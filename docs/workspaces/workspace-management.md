@@ -62,6 +62,7 @@ The following filters are supported:
   Accepts a `username`, user ID, or `me`, for example, `user:me`
 - `name` - Name of the workspace.
 - `template` - Name of the template.
+  Accepts multiple values and matches any of them, for example, `template:docker template:kubernetes` or `template:docker,kubernetes`.
 - `status` - Indicates the status of the workspace, for example, `status:failed` For a list of supported statuses, see [WorkspaceStatus documentation](https://pkg.go.dev/github.com/coder/coder/codersdk#WorkspaceStatus).
 - `outdated` - Filters workspaces using an outdated template version, for example, `outdated:true`
 - `dormant` - Filters workspaces based on the dormant state, for example, `dormant:true`
