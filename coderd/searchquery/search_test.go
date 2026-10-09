@@ -110,6 +110,27 @@ func TestSearchWorkspace(t *testing.T) {
 			},
 		},
 		{
+			Name:  "Status",
+			Query: "status:Running",
+			Expected: database.GetWorkspacesParams{
+				Statuses: []string{"running"},
+			},
+		},
+		{
+			Name:  "MultipleStatuses",
+			Query: "status:running status:stopped",
+			Expected: database.GetWorkspacesParams{
+				Statuses: []string{"running", "stopped"},
+			},
+		},
+		{
+			Name:  "MultipleStatusesCSV",
+			Query: "status:running,stopped",
+			Expected: database.GetWorkspacesParams{
+				Statuses: []string{"running", "stopped"},
+			},
+		},
+		{
 			// Quotes keep elements together
 			Name:  "QuotedSpecial",
 			Query: `name:"workspace:name"`,
@@ -494,6 +515,11 @@ func TestSearchWorkspace(t *testing.T) {
 			Name:                  "Double",
 			Query:                 `name:foo name:bar`,
 			ExpectedErrorContains: "provided more than once",
+		},
+		{
+			Name:                  "InvalidStatusInList",
+			Query:                 `status:running,bogus`,
+			ExpectedErrorContains: `"bogus" is not a valid value`,
 		},
 		{
 			Name:                  "ExtraSlashes",
