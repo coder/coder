@@ -110,6 +110,7 @@ These endpoints never populate a field marked Not returned.
 | `latest_build.created_at`                                      | `latest_build`                                |
 | `latest_build.daily_cost`                                      | `latest_build`                                |
 | `latest_build.deadline`                                        | `latest_build`                                |
+| `latest_build.deadline_change`                                 | `latest_build`                                |
 | `latest_build.has_external_agent`                              | `latest_build`                                |
 | `latest_build.id`                                              | `latest_build`                                |
 | `latest_build.initiator_id`                                    | `latest_build`                                |
