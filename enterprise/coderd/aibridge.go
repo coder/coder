@@ -163,7 +163,7 @@ func aiGatewayBYOKGuard(cfg codersdk.AIBridgeConfig) func(http.Handler) http.Han
 // @Produce json
 // @Tags AI Gateway
 // @Param q query string false "Search query in the format `key:value`. Available keys are: initiator, provider, provider_name, model, client, session_id, organization, started_after, started_before."
-// @Param limit query int false "Page limit"
+// @Param limit query int false "Maximum number of sessions to return. The default is `100` and the maximum is `1000`."
 // @Param after_session_id query string false "Cursor pagination after session ID (cannot be used with offset)"
 // @Param offset query int false "Offset pagination (cannot be used with after_session_id)"
 // @Success 200 {object} codersdk.AIBridgeListSessionsResponse
@@ -285,7 +285,7 @@ func (api *API) aiBridgeListSessions(rw http.ResponseWriter, r *http.Request) {
 // threads including agentic actions and thinking blocks.
 //
 // @Summary Get AI Gateway session threads
-// @Description Alias: also available at /api/v2/aibridge/sessions/{session_id} for backward compatibility.
+// @Description Alias: also available at `/api/v2/aibridge/sessions/{session_id}` for backward compatibility.
 // @ID get-ai-gateway-session-threads
 // @Security CoderSessionToken
 // @Produce json
