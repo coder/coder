@@ -5962,12 +5962,16 @@ const MockFoundationPlanSummary: TypesGen.FoundationPlanSummary = {
 			actions: ["update"],
 			after_unknown: false,
 			sensitive: false,
+			type_changed: false,
+			sensitivity_changed: false,
 		},
 		{
 			name: "cache_password",
 			actions: ["update"],
 			after_unknown: true,
 			sensitive: true,
+			type_changed: false,
+			sensitivity_changed: false,
 		},
 	],
 };
@@ -5979,7 +5983,7 @@ const MockFoundationBuildJob: TypesGen.ProvisionerJob = {
 	file_id: MockFoundationVersion.file_id,
 	initiator_id: MockUserOwner.id,
 	tags: { scope: "organization", owner: "", cluster: "primary" },
-	input: {},
+	input: { foundation_build_id: "test-foundation-build" }, // MockFoundationBuild.id
 	created_at: "2026-10-02T11:58:00Z",
 	started_at: "2026-10-02T11:58:05Z",
 	completed_at: "2026-10-02T12:00:00Z",
@@ -6015,6 +6019,8 @@ export const MockFoundationBuild: TypesGen.FoundationBuild = {
 				actions: ["create"],
 				after_unknown: false,
 				sensitive: false,
+				type_changed: false,
+				sensitivity_changed: false,
 			},
 		],
 	},
@@ -6031,6 +6037,7 @@ export const MockFoundationFailedBuild: TypesGen.FoundationBuild = {
 	job: {
 		...MockFoundationBuildJob,
 		id: "test-foundation-failed-build-job",
+		input: { foundation_build_id: "test-foundation-failed-build" },
 		status: "failed",
 		error:
 			"The plan differs from the reviewed Plan, so nothing was applied. Run and review a new Plan, then apply it.",
@@ -6045,7 +6052,11 @@ export const MockFoundationPlanBuild: TypesGen.FoundationBuild = {
 	id: "test-foundation-plan-build",
 	build_number: 3,
 	action: "plan",
-	job: { ...MockFoundationBuildJob, id: "test-foundation-plan-build-job" },
+	job: {
+		...MockFoundationBuildJob,
+		id: "test-foundation-plan-build-job",
+		input: { foundation_build_id: "test-foundation-plan-build" },
+	},
 	input_state_build_id: MockFoundationBuild.id,
 	plan_summary: MockFoundationPlanSummary,
 	state_disposition: undefined,
@@ -6060,6 +6071,7 @@ export const MockFoundationRunningApplyBuild: TypesGen.FoundationBuild = {
 	job: {
 		...MockFoundationBuildJob,
 		id: "test-foundation-running-apply-build-job",
+		input: { foundation_build_id: "test-foundation-running-apply-build" },
 		status: "running",
 		completed_at: undefined,
 	},
@@ -6105,3 +6117,46 @@ export const MockFoundationImpact: TypesGen.FoundationImpact = {
 	],
 	destroy_blocked: false,
 };
+
+/** MockFoundation's current snapshot, and an older one workspaces still use. */
+export const MockFoundationOutputSnapshots: TypesGen.FoundationOutputSnapshot[] =
+	[
+		{
+			id: "test-foundation-snapshot", // MockFoundation.output_snapshot_id
+			build_id: MockFoundationBuild.id,
+			created_at: "2026-10-02T12:00:00Z",
+			current: true,
+			workspaces: 8,
+		},
+		{
+			id: "test-foundation-previous-snapshot",
+			build_id: "test-foundation-previous-apply-build",
+			created_at: "2026-10-01T18:00:00Z",
+			current: false,
+			workspaces: 2,
+		},
+	];
+
+/**
+ * The impact of switching MockTemplate to MockFoundationNeverApplied, which
+ * publishes none of MockFoundation's outputs.
+ */
+export const MockTemplateFoundationSwitchImpact: TypesGen.TemplateFoundationSwitchImpact =
+	{
+		foundation_id: MockFoundationNeverApplied.id,
+		breaking_outputs: ["allowed_cidrs", "cache_password", "namespace"],
+		references: [
+			{
+				template_id: MockTemplate.id,
+				template_version_id: MockTemplateVersion.id,
+				output_names: ["namespace"],
+				resolved: true,
+			},
+			{
+				template_id: MockTemplate.id,
+				template_version_id: MockTemplateVersion2.id,
+				output_names: [],
+				resolved: false,
+			},
+		],
+	};

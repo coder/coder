@@ -1,4 +1,4 @@
-import { MutationObserver, QueryClient } from "react-query";
+import { MutationObserver, QueryClient, QueryObserver } from "react-query";
 import { afterEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { API } from "#/api/api";
 import type { FoundationBuild } from "#/api/typesGenerated";
@@ -9,10 +9,12 @@ import {
 	MockFoundationImpact,
 	MockFoundationNeedsReconciliation,
 	MockFoundationNeverApplied,
+	MockFoundationOutputSnapshots,
 	MockFoundationPlanBuild,
 	MockFoundationRunningApplyBuild,
 	MockFoundationVersion,
 	MockTemplate,
+	MockTemplateFoundationSwitchImpact,
 } from "#/testHelpers/entities";
 import {
 	attachTemplateFoundation,
@@ -27,11 +29,13 @@ import {
 	foundationBuild,
 	foundationBuilds,
 	foundationImpact,
+	foundationOutputSnapshots,
 	foundations,
 	foundationVersion,
 	foundationVersions,
 	invalidateFinishedFoundationBuild,
 	reconcileFoundation,
+	templateFoundationSwitchImpact,
 	updateFoundation,
 } from "./foundations";
 import { template, templateByName, templates } from "./templates";
@@ -55,6 +59,11 @@ const keys = {
 	version: foundationVersion(foundationId, MockFoundationVersion.id).queryKey,
 	builds: foundationBuilds(foundationId).queryKey,
 	build: foundationBuild(foundationId, MockFoundationBuild.id).queryKey,
+	snapshots: foundationOutputSnapshots(foundationId).queryKey,
+	switchImpact: templateFoundationSwitchImpact(
+		MockTemplate.id,
+		MockFoundationNeverApplied.id,
+	).queryKey,
 };
 
 const createSeededQueryClient = (): QueryClient => {
@@ -75,6 +84,11 @@ const createSeededQueryClient = (): QueryClient => {
 	queryClient.setQueryData(keys.version, MockFoundationVersion);
 	queryClient.setQueryData(keys.builds, [MockFoundationBuild]);
 	queryClient.setQueryData(keys.build, MockFoundationBuild);
+	queryClient.setQueryData(keys.snapshots, MockFoundationOutputSnapshots);
+	queryClient.setQueryData(
+		keys.switchImpact,
+		MockTemplateFoundationSwitchImpact,
+	);
 	return queryClient;
 };
 
@@ -171,6 +185,25 @@ describe("foundation queries", () => {
 			path: `${foundationPath}/impact?action=apply&version_id=${MockFoundationVersion.id}`,
 			data: MockFoundationImpact,
 		},
+		{
+			name: "foundationOutputSnapshots",
+			fetch: (queryClient) =>
+				queryClient.fetchQuery(foundationOutputSnapshots(foundationId)),
+			path: `${foundationPath}/snapshots`,
+			data: MockFoundationOutputSnapshots,
+		},
+		{
+			name: "templateFoundationSwitchImpact",
+			fetch: (queryClient) =>
+				queryClient.fetchQuery(
+					templateFoundationSwitchImpact(
+						MockTemplate.id,
+						MockFoundationNeverApplied.id,
+					),
+				),
+			path: `/api/experimental/templates/${MockTemplate.id}/foundation/switch-impact?foundation_id=${MockFoundationNeverApplied.id}`,
+			data: MockTemplateFoundationSwitchImpact,
+		},
 	])("$name fetches $path", async ({ fetch, path, data }) => {
 		const get = vi.spyOn(axiosInstance, "get").mockResolvedValueOnce({ data });
 
@@ -188,6 +221,20 @@ describe("foundation queries", () => {
 		);
 
 		expect(get).toHaveBeenCalledWith(`${foundationPath}/impact?action=destroy`);
+	});
+
+	it("waits for a target foundation before assessing a switch", () => {
+		const get = vi.spyOn(axiosInstance, "get");
+		const observer = new QueryObserver(
+			createSeededQueryClient(),
+			templateFoundationSwitchImpact(MockTemplate.id, undefined),
+		);
+
+		const unsubscribe = observer.subscribe(() => {});
+
+		expect(observer.getCurrentResult().fetchStatus).toBe("idle");
+		expect(get).not.toHaveBeenCalled();
+		unsubscribe();
 	});
 });
 
@@ -345,6 +392,7 @@ describe("foundation mutations", () => {
 			keys.version,
 			keys.builds,
 			keys.build,
+			keys.snapshots,
 		]) {
 			expect(queryClient.getQueryState(queryKey)).toBeUndefined();
 		}
@@ -406,6 +454,7 @@ describe("foundation mutations", () => {
 				keys.detail,
 				keys.impact,
 				keys.list,
+				keys.switchImpact,
 				otherFoundationKey,
 				...Object.values(templateKeys),
 			]) {
@@ -434,7 +483,7 @@ describe("foundation mutations", () => {
 });
 
 describe("invalidateFinishedFoundationBuild", () => {
-	it("refreshes the foundation and its builds when a build finishes", async () => {
+	it("refreshes only the foundation and its builds when a Plan finishes", async () => {
 		const queryClient = createSeededQueryClient();
 		const templateKeys = seedTemplateQueries(queryClient);
 
@@ -457,6 +506,34 @@ describe("invalidateFinishedFoundationBuild", () => {
 			expect(isInvalidated(queryClient, queryKey)).toBe(false);
 		}
 	});
+
+	it.each<{ name: string; build: FoundationBuild }>([
+		{ name: "an Apply", build: MockFoundationBuild },
+		{
+			name: "a Destroy",
+			build: { ...MockFoundationBuild, action: "destroy" },
+		},
+	])(
+		"refreshes snapshot usage and switch impacts when $name finishes",
+		async ({ build }) => {
+			const queryClient = createSeededQueryClient();
+
+			await invalidateFinishedFoundationBuild(queryClient, build);
+
+			const invalidatedKeys = Object.entries(keys)
+				.filter(([, queryKey]) => isInvalidated(queryClient, queryKey))
+				.map(([name]) => name);
+			expect(invalidatedKeys).toEqual([
+				"list",
+				"detail",
+				"impact",
+				"builds",
+				"build",
+				"snapshots",
+				"switchImpact",
+			]);
+		},
+	);
 
 	it("refreshes the templates a deleting Destroy detaches", async () => {
 		const queryClient = createSeededQueryClient();

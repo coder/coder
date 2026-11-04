@@ -3071,6 +3071,17 @@ class ApiMethods {
 					job.input.template_version_id,
 					job.id,
 				);
+
+			case "foundation_build":
+				if (!job.metadata.foundation_id || !job.input.foundation_build_id) {
+					throw new Error(
+						"Foundation ID and foundation build ID are required to cancel this job",
+					);
+				}
+				return this.experimental.cancelFoundationBuild(
+					job.metadata.foundation_id,
+					job.input.foundation_build_id,
+				);
 		}
 	};
 
@@ -4479,6 +4490,19 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
+	/**
+	 * Lists the foundation's current output snapshot and every older one that
+	 * workspaces still use, newest first.
+	 */
+	getFoundationOutputSnapshots = async (
+		foundationId: string,
+	): Promise<TypesGen.FoundationOutputSnapshot[]> => {
+		const response = await this.axios.get<TypesGen.FoundationOutputSnapshot[]>(
+			`${foundationPath(foundationId)}/snapshots`,
+		);
+		return response.data;
+	};
+
 	getFoundationVersions = async (
 		foundationId: string,
 	): Promise<TypesGen.FoundationVersion[]> => {
@@ -4581,6 +4605,24 @@ class ExperimentalApiMethods {
 		const response = await this.axios.delete<TypesGen.Template>(
 			templateFoundationPath(templateId),
 		);
+		return response.data;
+	};
+
+	/**
+	 * Estimates what switching the template to `foundationId` breaks, without
+	 * switching it. The server rejects the template's current foundation.
+	 */
+	getTemplateFoundationSwitchImpact = async (
+		templateId: string,
+		foundationId: string,
+	): Promise<TypesGen.TemplateFoundationSwitchImpact> => {
+		const response =
+			await this.axios.get<TypesGen.TemplateFoundationSwitchImpact>(
+				getURLWithSearchParams(
+					`${templateFoundationPath(templateId)}/switch-impact`,
+					{ foundation_id: foundationId },
+				),
+			);
 		return response.data;
 	};
 }

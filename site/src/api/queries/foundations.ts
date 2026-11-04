@@ -1,4 +1,9 @@
-import { mutationOptions, type QueryClient, queryOptions } from "react-query";
+import {
+	mutationOptions,
+	type QueryClient,
+	queryOptions,
+	skipToken,
+} from "react-query";
 import { API, type FoundationImpactAction } from "#/api/api";
 import type * as TypesGen from "#/api/typesGenerated";
 import {
@@ -21,6 +26,16 @@ const foundationBuildsKey = (foundationId: string) =>
 
 const foundationImpactsKey = (foundationId: string) =>
 	[...foundationKey(foundationId), "impact"] as const;
+
+const foundationOutputSnapshotsKey = (foundationId: string) =>
+	[...foundationKey(foundationId), "snapshots"] as const;
+
+// Switch impacts compare two foundations' outputs, so they live outside any
+// single foundation's key.
+const templateFoundationSwitchImpactsKey = [
+	...foundationsRootKey,
+	"switch-impact",
+] as const;
 
 /**
  * @param organization Can be the organization's ID or name
@@ -75,6 +90,31 @@ export const foundationImpact = (
 		queryKey: [...foundationImpactsKey(foundationId), action, versionId],
 		queryFn: () =>
 			API.experimental.getFoundationImpact(foundationId, action, versionId),
+	});
+
+export const foundationOutputSnapshots = (foundationId: string) =>
+	queryOptions({
+		queryKey: foundationOutputSnapshotsKey(foundationId),
+		queryFn: () => API.experimental.getFoundationOutputSnapshots(foundationId),
+	});
+
+/**
+ * @param foundationId The foundation to switch to. The query stays idle until
+ * one is chosen.
+ */
+export const templateFoundationSwitchImpact = (
+	templateId: string,
+	foundationId: string | undefined,
+) =>
+	queryOptions({
+		queryKey: [...templateFoundationSwitchImpactsKey, templateId, foundationId],
+		queryFn: foundationId
+			? () =>
+					API.experimental.getTemplateFoundationSwitchImpact(
+						templateId,
+						foundationId,
+					)
+			: skipToken,
 	});
 
 const invalidateFoundationLists = (queryClient: QueryClient) =>
@@ -134,6 +174,18 @@ export const invalidateFinishedFoundationBuild = async (
 	build: TypesGen.FoundationBuild,
 ) => {
 	await invalidateFoundationAndBuilds(queryClient, build.foundation_id);
+	// Apply and Destroy replace the current snapshot and its outputs, which
+	// any switch to or from this foundation compares. A Plan changes neither.
+	if (build.action !== "plan") {
+		await Promise.all([
+			queryClient.invalidateQueries({
+				queryKey: foundationOutputSnapshotsKey(build.foundation_id),
+			}),
+			queryClient.invalidateQueries({
+				queryKey: templateFoundationSwitchImpactsKey,
+			}),
+		]);
+	}
 	// A Destroy queued by deleting the foundation detaches its templates when
 	// it succeeds.
 	if (build.delete_on_success) {

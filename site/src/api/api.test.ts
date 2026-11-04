@@ -1,5 +1,7 @@
 import {
 	MockChatModelACL,
+	MockFoundation,
+	MockFoundationRunningApplyBuild,
 	MockMCPServerConfigACL,
 	MockMCPServerConfigACLAvailable,
 	MockOrganizationAISpendReport,
@@ -854,6 +856,53 @@ describe("api.ts", () => {
 				{ params: undefined },
 			);
 		});
+	});
+
+	describe("cancelProvisionerJob", () => {
+		const foundationBuildJob = MockFoundationRunningApplyBuild.job;
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		it("cancels a foundation build through its foundation", async () => {
+			const patchSpy = vi
+				.spyOn(axiosInstance, "patch")
+				.mockResolvedValueOnce({ data: { message: "Canceled." } });
+
+			await API.cancelProvisionerJob(foundationBuildJob);
+
+			expect(patchSpy).toHaveBeenCalledWith(
+				`/api/experimental/foundations/${MockFoundation.id}/builds/${MockFoundationRunningApplyBuild.id}/cancel`,
+			);
+		});
+
+		it.each<{ missing: string; job: TypesGen.ProvisionerJob }>([
+			{
+				missing: "foundation ID",
+				job: {
+					...foundationBuildJob,
+					metadata: {
+						...foundationBuildJob.metadata,
+						foundation_id: undefined,
+					},
+				},
+			},
+			{
+				missing: "build ID",
+				job: { ...foundationBuildJob, input: {} },
+			},
+		])(
+			"rejects a foundation build job without its $missing",
+			async ({ job }) => {
+				const patchSpy = vi.spyOn(axiosInstance, "patch");
+
+				await expect(API.cancelProvisionerJob(job)).rejects.toThrow(
+					"Foundation ID and foundation build ID are required to cancel this job",
+				);
+				expect(patchSpy).not.toHaveBeenCalled();
+			},
+		);
 	});
 
 	describe("watchFoundationBuildLogs", () => {
