@@ -27905,6 +27905,14 @@ const docTemplate = `{
                 },
                 "sensitive": {
                     "type": "boolean"
+                },
+                "sensitivity_changed": {
+                    "description": "SensitivityChanged is true when an existing output flips between\nsensitive and non-sensitive. Consumers read sensitive outputs\ndifferently, so this breaks them.",
+                    "type": "boolean"
+                },
+                "type_changed": {
+                    "description": "TypeChanged is true when an existing output's Terraform type changes.\nConsumers that rely on the old type break.",
+                    "type": "boolean"
                 }
             }
         },
@@ -31546,6 +31554,10 @@ const docTemplate = `{
             "properties": {
                 "error": {
                     "type": "string"
+                },
+                "foundation_build_id": {
+                    "type": "string",
+                    "format": "uuid"
                 },
                 "template_version_id": {
                     "type": "string",

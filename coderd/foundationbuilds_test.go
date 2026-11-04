@@ -253,6 +253,9 @@ func TestFoundationBuilds(t *testing.T) {
 		assert.Equal(t, f.ID, *jobs[0].Metadata.FoundationID)
 		assert.Equal(t, f.Name, jobs[0].Metadata.FoundationName)
 		assert.Nil(t, jobs[0].Metadata.WorkspaceID)
+		// The input identifies the build, so clients can cancel it.
+		require.NotNil(t, jobs[0].Input.FoundationBuildID)
+		assert.Equal(t, build.ID, *jobs[0].Input.FoundationBuildID)
 	})
 
 	t.Run("ListAndRead", func(t *testing.T) {
@@ -932,6 +935,26 @@ func TestDeleteFoundation(t *testing.T) {
 
 		_, err := env.owner.DeleteFoundation(ctx, f.ID)
 		requireSDKStatus(t, err, http.StatusConflict)
+	})
+
+	t.Run("DestroyProtectionWithoutState", func(t *testing.T) {
+		t.Parallel()
+		env := newFoundationsTestEnv(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		f := env.createFoundation(t)
+		env.addDependentWorkspace(t, f.ID)
+
+		_, err := env.owner.DeleteFoundation(ctx, f.ID)
+		requireSDKStatus(t, err, http.StatusConflict)
+		_, err = env.owner.Foundation(ctx, f.ID)
+		require.NoError(t, err)
+
+		off := false
+		_, err = env.owner.UpdateFoundation(ctx, f.ID, codersdk.UpdateFoundationRequest{PreventDestroyWithWorkspaces: &off})
+		require.NoError(t, err)
+		build, err := env.owner.DeleteFoundation(ctx, f.ID)
+		require.NoError(t, err)
+		assert.Nil(t, build)
 	})
 
 	t.Run("RequiresApplyToDestroy", func(t *testing.T) {

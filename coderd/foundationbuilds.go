@@ -422,6 +422,26 @@ func (api *API) foundationBuildState(rw http.ResponseWriter, r *http.Request) {
 	_, _ = rw.Write(row.ProvisionerState)
 }
 
+// checkFoundationDestroyProtection returns a conflict error when destroy
+// protection is on and workspaces depend on the foundation. Destroy and
+// Delete both call it.
+func checkFoundationDestroyProtection(ctx context.Context, db database.Store, current database.Foundation) error {
+	if !current.PreventDestroyWithWorkspaces {
+		return nil
+	}
+	dependents, err := db.CountFoundationDependentWorkspaces(ctx, current.ID)
+	if err != nil {
+		return xerrors.Errorf("count dependent workspaces: %w", err)
+	}
+	if dependents > 0 {
+		return httperror.NewResponseError(http.StatusConflict, codersdk.Response{
+			Message: fmt.Sprintf("Destroy protection is on and %d workspaces depend on the foundation.", dependents),
+			Detail:  "Delete the dependent workspaces, or detach their templates and restart the workspaces, or turn off destroy protection.",
+		})
+	}
+	return nil
+}
+
 // @Summary Delete foundation
 // @Description Deletes a foundation right away when its Terraform state holds
 // @Description nothing. Otherwise it queues a Destroy that deletes the
@@ -493,6 +513,11 @@ func (api *API) deleteFoundation(rw http.ResponseWriter, r *http.Request) {
 				return httperror.NewResponseError(http.StatusConflict, codersdk.Response{
 					Message: "The foundation was applied while it was being deleted. Try again.",
 				})
+			}
+			// Without infrastructure there is nothing to destroy, but the
+			// delete still detaches templates from under their workspaces.
+			if err := checkFoundationDestroyProtection(ctx, tx, current); err != nil {
+				return err
 			}
 			now := dbtime.Now()
 			err = tx.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{
@@ -800,17 +825,8 @@ func insertFoundationBuild(ctx context.Context, tx database.Store, foundationID,
 			jobInput.DenyDestructive = dependents > 0
 		}
 	case database.FoundationBuildActionDestroy:
-		if current.PreventDestroyWithWorkspaces {
-			dependents, err := tx.CountFoundationDependentWorkspaces(ctx, current.ID)
-			if err != nil {
-				return database.FoundationBuild{}, database.ProvisionerJob{}, xerrors.Errorf("count dependent workspaces: %w", err)
-			}
-			if dependents > 0 {
-				return database.FoundationBuild{}, database.ProvisionerJob{}, httperror.NewResponseError(http.StatusConflict, codersdk.Response{
-					Message: fmt.Sprintf("Destroy protection is on and %d workspaces depend on the foundation.", dependents),
-					Detail:  "Delete the dependent workspaces, or detach their templates and restart the workspaces, or turn off destroy protection.",
-				})
-			}
+		if err := checkFoundationDestroyProtection(ctx, tx, current); err != nil {
+			return database.FoundationBuild{}, database.ProvisionerJob{}, err
 		}
 	}
 	input, err := json.Marshal(jobInput)

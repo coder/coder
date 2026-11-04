@@ -10628,6 +10628,7 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
     "input": {
       "error": "string",
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
       "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
       "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
     },
@@ -10665,7 +10666,9 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
         ],
         "after_unknown": true,
         "name": "string",
-        "sensitive": true
+        "sensitive": true,
+        "sensitivity_changed": true,
+        "type_changed": true
       }
     ],
     "resource_changes": [
@@ -10754,18 +10757,22 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
   ],
   "after_unknown": true,
   "name": "string",
-  "sensitive": true
+  "sensitive": true,
+  "sensitivity_changed": true,
+  "type_changed": true
 }
 ```
 
 ### Properties
 
-| Name            | Type            | Required | Restrictions | Description                                                    |
-|-----------------|-----------------|----------|--------------|----------------------------------------------------------------|
-| `actions`       | array of string | false    |              |                                                                |
-| `after_unknown` | boolean         | false    |              | After unknown is true when the value is not known until Apply. |
-| `name`          | string          | false    |              |                                                                |
-| `sensitive`     | boolean         | false    |              |                                                                |
+| Name                  | Type            | Required | Restrictions | Description                                                                                                                                                       |
+|-----------------------|-----------------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `actions`             | array of string | false    |              |                                                                                                                                                                   |
+| `after_unknown`       | boolean         | false    |              | After unknown is true when the value is not known until Apply.                                                                                                    |
+| `name`                | string          | false    |              |                                                                                                                                                                   |
+| `sensitive`           | boolean         | false    |              |                                                                                                                                                                   |
+| `sensitivity_changed` | boolean         | false    |              | Sensitivity changed is true when an existing output flips between sensitive and non-sensitive. Consumers read sensitive outputs differently, so this breaks them. |
+| `type_changed`        | boolean         | false    |              | Type changed is true when an existing output's Terraform type changes. Consumers that rely on the old type break.                                                 |
 
 ## codersdk.FoundationPlanSummary
 
@@ -10778,7 +10785,9 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
       ],
       "after_unknown": true,
       "name": "string",
-      "sensitive": true
+      "sensitive": true,
+      "sensitivity_changed": true,
+      "type_changed": true
     }
   ],
   "resource_changes": [
@@ -14705,6 +14714,7 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
   "input": {
     "error": "string",
+    "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
     "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
     "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
   },
@@ -14775,6 +14785,7 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 ```json
 {
   "error": "string",
+  "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
   "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
   "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
 }
@@ -14785,6 +14796,7 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 | Name                  | Type   | Required | Restrictions | Description |
 |-----------------------|--------|----------|--------------|-------------|
 | `error`               | string | false    |              |             |
+| `foundation_build_id` | string | false    |              |             |
 | `template_version_id` | string | false    |              |             |
 | `workspace_build_id`  | string | false    |              |             |
 
@@ -17103,6 +17115,7 @@ Restarts will only happen on weekdays in this list on weeks which line up with W
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
     "input": {
       "error": "string",
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
       "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
       "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
     },
@@ -19618,6 +19631,7 @@ If the schedule is empty, the user will be updated to use the default schedule.|
       "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
       "input": {
         "error": "string",
+        "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
         "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
         "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
       },
@@ -21004,6 +21018,7 @@ If the schedule is empty, the user will be updated to use the default schedule.|
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
     "input": {
       "error": "string",
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
       "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
       "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
     },
@@ -21957,6 +21972,7 @@ If the schedule is empty, the user will be updated to use the default schedule.|
           "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
           "input": {
             "error": "string",
+            "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
             "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
             "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
           },

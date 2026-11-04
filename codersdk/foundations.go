@@ -173,6 +173,13 @@ type FoundationOutputChange struct {
 	// AfterUnknown is true when the value is not known until Apply.
 	AfterUnknown bool `json:"after_unknown"`
 	Sensitive    bool `json:"sensitive"`
+	// TypeChanged is true when an existing output's Terraform type changes.
+	// Consumers that rely on the old type break.
+	TypeChanged bool `json:"type_changed"`
+	// SensitivityChanged is true when an existing output flips between
+	// sensitive and non-sensitive. Consumers read sensitive outputs
+	// differently, so this breaks them.
+	SensitivityChanged bool `json:"sensitivity_changed"`
 }
 
 // CreateFoundationRequest creates a foundation. No build is started.

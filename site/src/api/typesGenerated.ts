@@ -6338,6 +6338,17 @@ export interface FoundationOutputChange {
 	 */
 	readonly after_unknown: boolean;
 	readonly sensitive: boolean;
+	/**
+	 * TypeChanged is true when an existing output's Terraform type changes.
+	 * Consumers that rely on the old type break.
+	 */
+	readonly type_changed: boolean;
+	/**
+	 * SensitivityChanged is true when an existing output flips between
+	 * sensitive and non-sensitive. Consumers read sensitive outputs
+	 * differently, so this breaks them.
+	 */
+	readonly sensitivity_changed: boolean;
 }
 
 // From codersdk/foundations.go
@@ -9143,6 +9154,7 @@ export interface ProvisionerJob {
 export interface ProvisionerJobInput {
 	readonly template_version_id?: string;
 	readonly workspace_build_id?: string;
+	readonly foundation_build_id?: string;
 	readonly error?: string;
 }
 
