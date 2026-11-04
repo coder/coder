@@ -465,6 +465,17 @@ export interface FoundationPlanSummary_OutputChange {
   /** after_unknown is true when the value is not known until apply. */
   afterUnknown: boolean;
   sensitive: boolean;
+  /**
+   * type_changed is true when an existing output's Terraform type differs
+   * between the prior state and the plan. False when either type is
+   * unknown.
+   */
+  typeChanged: boolean;
+  /**
+   * sensitivity_changed is true when an existing output flips between
+   * sensitive and non-sensitive.
+   */
+  sensitivityChanged: boolean;
 }
 
 /** Metadata is information about a workspace used in the execution of a build */
@@ -1450,6 +1461,12 @@ export const FoundationPlanSummary_OutputChange = {
     }
     if (message.sensitive !== false) {
       writer.uint32(32).bool(message.sensitive);
+    }
+    if (message.typeChanged !== false) {
+      writer.uint32(40).bool(message.typeChanged);
+    }
+    if (message.sensitivityChanged !== false) {
+      writer.uint32(48).bool(message.sensitivityChanged);
     }
     return writer;
   },

@@ -394,6 +394,13 @@ message FoundationPlanSummary {
     // after_unknown is true when the value is not known until apply.
     bool after_unknown = 3;
     bool sensitive = 4;
+    // type_changed is true when an existing output's Terraform type differs
+    // between the prior state and the plan. False when either type is
+    // unknown.
+    bool type_changed = 5;
+    // sensitivity_changed is true when an existing output flips between
+    // sensitive and non-sensitive.
+    bool sensitivity_changed = 6;
   }
   repeated ResourceChange resource_changes = 1;
   repeated OutputChange output_changes = 2;

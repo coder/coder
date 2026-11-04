@@ -119,7 +119,9 @@ import "github.com/coder/coder/v2/apiversion"
 //     jobs require API minor 21, so older daemons never acquire them.
 //   - Added `state_is_checkpoint` (field 3) to `FailedJob.WorkspaceBuild`.
 //   - Added `FoundationOutput` and `FoundationPlanSummary` messages to
-//     provisioner.proto.
+//     provisioner.proto. `FoundationPlanSummary.OutputChange` reports
+//     `type_changed` and `sensitivity_changed` so impact can flag breaking
+//     output changes.
 //   - Added `foundation_id`, `foundation_name`, `foundation_template_ids`,
 //     `foundation_snapshot_id`, and `foundation_outputs` (fields 26 to 30) to
 //     `provisioner.Metadata`.
