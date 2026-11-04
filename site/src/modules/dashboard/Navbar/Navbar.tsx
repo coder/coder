@@ -10,6 +10,7 @@ import {
 	canAccessAnyChatModelConfig,
 	canViewDeploymentSettings,
 } from "#/modules/permissions";
+import { canViewFoundations } from "#/modules/permissions/foundations";
 import { useCanShareOrganizationMCPServers } from "#/pages/AISettingsPage/MCPServersPage/organizationSharing";
 import { canViewAISpend } from "#/pages/AISettingsPage/SpendPage/spendAccess";
 import { useFeatureVisibility } from "../useFeatureVisibility";
@@ -22,6 +23,7 @@ export const Navbar: React.FC = () => {
 		appearance,
 		canViewOrganizationSettings,
 		entitlements,
+		experiments,
 		organizations,
 	} = useDashboard();
 	const { user: me, permissions, signOut } = useAuthenticated();
@@ -87,6 +89,7 @@ export const Navbar: React.FC = () => {
 				canViewHealth,
 			}}
 			canCreateChat={canCreateChat}
+			canViewFoundations={canViewFoundations(experiments, permissions)}
 			canViewLicenses={permissions.viewAllLicenses}
 			proxyContextValue={proxyContextValue}
 		/>

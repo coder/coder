@@ -3531,6 +3531,8 @@ export const MockPermissions: Permissions = {
 	editAnyChatModelConfig: true,
 	deleteAnyChatModelConfig: true,
 	shareAnyChatModelConfig: true,
+	viewAnyFoundation: true,
+	createAnyFoundation: true,
 };
 
 export const MockNoPermissions: Permissions = {
@@ -3579,6 +3581,8 @@ export const MockNoPermissions: Permissions = {
 	editAnyChatModelConfig: false,
 	deleteAnyChatModelConfig: false,
 	shareAnyChatModelConfig: false,
+	viewAnyFoundation: false,
+	createAnyFoundation: false,
 };
 
 export const MockOrganizationPermissions: OrganizationPermissions = {
@@ -5947,6 +5951,17 @@ export const MockFoundationNeedsReconciliation: TypesGen.Foundation = {
 	status: "needs_reconciliation",
 };
 
+/** A dedicated pool for MockFoundation's builds. */
+export const MockFoundationProvisioner: TypesGen.ProvisionerDaemon = {
+	...MockProvisioner,
+	id: "test-foundation-provisioner",
+	name: "foundation-pool-0",
+	provisioners: ["terraform"],
+	tags: { scope: "organization", owner: "", cluster: "primary" },
+	job_types: ["foundation_build"],
+	api_version: "1.21",
+};
+
 const MockFoundationPlanSummary: TypesGen.FoundationPlanSummary = {
 	resource_changes: [
 		{ address: "kubernetes_namespace.cache", actions: ["create"] },
@@ -6028,6 +6043,24 @@ export const MockFoundationBuild: TypesGen.FoundationBuild = {
 	delete_on_success: false,
 	created_at: "2026-10-02T11:58:00Z",
 	updated_at: "2026-10-02T12:00:00Z",
+};
+
+/** The Destroy queued by deleting MockFoundation, which still has state. */
+export const MockFoundationDeleteBuild: TypesGen.FoundationBuild = {
+	...MockFoundationBuild,
+	id: "test-foundation-delete-build",
+	build_number: 5,
+	action: "destroy",
+	job: {
+		...MockFoundationBuildJob,
+		id: "test-foundation-delete-build-job",
+		status: "pending",
+		started_at: undefined,
+		completed_at: undefined,
+	},
+	plan_summary: undefined,
+	state_disposition: undefined,
+	delete_on_success: true,
 };
 
 export const MockFoundationFailedBuild: TypesGen.FoundationBuild = {

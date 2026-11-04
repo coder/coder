@@ -62,9 +62,12 @@ export const foundationVersions = (foundationId: string) =>
 		queryFn: () => API.experimental.getFoundationVersions(foundationId),
 	});
 
+export const foundationVersionKey = (foundationId: string, versionId: string) =>
+	[...foundationVersionsKey(foundationId), versionId] as const;
+
 export const foundationVersion = (foundationId: string, versionId: string) =>
 	queryOptions({
-		queryKey: [...foundationVersionsKey(foundationId), versionId],
+		queryKey: foundationVersionKey(foundationId, versionId),
 		queryFn: () =>
 			API.experimental.getFoundationVersion(foundationId, versionId),
 	});

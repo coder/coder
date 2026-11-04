@@ -44,6 +44,7 @@ const itemStyles = {
 type MobileMenuProps = {
 	proxyContextValue?: ProxyContextValue;
 	adminPermissions: AdminSettingsPermissions;
+	canViewFoundations: boolean;
 	user?: TypesGen.User;
 	supportLinks?: readonly TypesGen.LinkConfig[];
 	onSignOut: () => void;
@@ -52,6 +53,7 @@ type MobileMenuProps = {
 
 export const MobileMenu: React.FC<MobileMenuProps> = ({
 	adminPermissions,
+	canViewFoundations,
 	proxyContextValue,
 	user,
 	supportLinks,
@@ -84,6 +86,11 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
 				<DropdownMenuItem asChild className={itemStyles.default}>
 					<Link to="/templates">Templates</Link>
 				</DropdownMenuItem>
+				{canViewFoundations && (
+					<DropdownMenuItem asChild className={itemStyles.default}>
+						<Link to="/foundations">Foundations</Link>
+					</DropdownMenuItem>
+				)}
 				<DropdownMenuItem asChild className={itemStyles.default}>
 					<Link to="/agents">Agents</Link>
 				</DropdownMenuItem>

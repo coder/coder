@@ -23,3 +23,12 @@ export const linkToTemplate =
 		dashboard.showOrganizations
 			? `/templates/${organizationName}/${templateName}`
 			: `/templates/${templateName}`;
+
+/**
+ * Foundation routes only exist as /foundations/:organization/:foundation, so
+ * unlike template links these ignore showOrganizations.
+ */
+export const linkToFoundation = (
+	organizationName: string,
+	foundationName: string,
+): string => `/foundations/${organizationName}/${foundationName}`;

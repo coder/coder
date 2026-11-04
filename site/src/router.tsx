@@ -12,10 +12,12 @@ import { GlobalErrorBoundary } from "./components/ErrorBoundary/GlobalErrorBound
 import { Loader } from "./components/Loader/Loader";
 import { RequireAuth } from "./contexts/auth/RequireAuth";
 import { DashboardLayout } from "./modules/dashboard/DashboardLayout";
+import { RequireFoundationsExperiment } from "./modules/foundations/RequireFoundationsExperiment";
 import { AISettingsIndexRedirect } from "./pages/AISettingsPage/AISettingsIndexRedirect";
 import { ModelDefaultsRedirect } from "./pages/AISettingsPage/ModelsPage/ModelDefaultsRedirect";
 import AuditPage from "./pages/AuditPage/AuditPage";
 import ConnectionLogPage from "./pages/ConnectionLogPage/ConnectionLogPage";
+import { FoundationLayout } from "./pages/FoundationPage/FoundationLayout";
 import { HealthLayout } from "./pages/HealthPage/HealthLayout";
 import LoginOAuthDevicePage from "./pages/LoginOAuthDevicePage/LoginOAuthDevicePage";
 import LoginPage from "./pages/LoginPage/LoginPage";
@@ -201,6 +203,24 @@ const StarterTemplatePage = lazy(
 );
 const CreateTemplatePage = lazy(
 	() => import("./pages/CreateTemplatePage/CreateTemplatePage"),
+);
+const FoundationsPage = lazy(
+	() => import("./pages/FoundationsPage/FoundationsPage"),
+);
+const CreateFoundationPage = lazy(
+	() => import("./pages/CreateFoundationPage/CreateFoundationPage"),
+);
+const FoundationOverviewPage = lazy(
+	() =>
+		import(
+			"./pages/FoundationPage/FoundationOverviewPage/FoundationOverviewPage"
+		),
+);
+const FoundationSettingsPage = lazy(
+	() =>
+		import(
+			"./pages/FoundationPage/FoundationSettingsPage/FoundationSettingsPage"
+		),
 );
 const TemplateBuilderPage = lazy(
 	() => import("./pages/TemplateBuilder/TemplateBuilderPage"),
@@ -606,6 +626,18 @@ export const router = createBrowserRouter(
 						</Route>
 						<Route path=":organization">{templateRouter()}</Route>
 						{templateRouter()}
+					</Route>
+
+					<Route path="/foundations" element={<RequireFoundationsExperiment />}>
+						<Route index element={<FoundationsPage />} />
+						<Route path="new" element={<CreateFoundationPage />} />
+						<Route
+							path=":organization/:foundation"
+							element={<FoundationLayout />}
+						>
+							<Route index element={<FoundationOverviewPage />} />
+							<Route path="settings" element={<FoundationSettingsPage />} />
+						</Route>
 					</Route>
 
 					<Route

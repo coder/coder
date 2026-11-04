@@ -41,6 +41,7 @@ const meta: Meta<typeof MobileMenu> = {
 		supportLinks: MockSupportLinks,
 		onSignOut: fn(),
 		isDefaultOpen: true,
+		canViewFoundations: false,
 		adminPermissions: {
 			canViewDeployment: true,
 			canViewOrganizations: true,
@@ -65,6 +66,10 @@ export const Closed: Story = {
 
 export const Admin: Story = {
 	play: openAdminSettings,
+};
+
+export const WithFoundations: Story = {
+	args: { canViewFoundations: true },
 };
 
 export const Auditor: Story = {

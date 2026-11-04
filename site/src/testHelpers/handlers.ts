@@ -461,6 +461,17 @@ export const handlers = [
 	http.get("/api/v2/workspaceagents/:agent/listening-ports", () => {
 		return HttpResponse.json(M.MockListeningPortsResponse);
 	}),
+
+	// foundations
+	http.get("/api/experimental/organizations/:organization/foundations", () => {
+		return HttpResponse.json([M.MockFoundation]);
+	}),
+	http.get("/api/experimental/foundations/:foundationId", () => {
+		return HttpResponse.json(M.MockFoundation);
+	}),
+	http.delete("/api/experimental/foundations/:foundationId", () => {
+		return new HttpResponse(null, { status: 204 });
+	}),
 ];
 
 function userSecretFromCreateRequest(

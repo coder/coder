@@ -57,6 +57,7 @@ const meta: Meta<typeof NavbarView> = {
 			canViewHealth: true,
 		},
 		canCreateChat: true,
+		canViewFoundations: false,
 		canViewLicenses: false,
 		supportLinks: [],
 	},
@@ -65,6 +66,11 @@ const meta: Meta<typeof NavbarView> = {
 
 export default meta;
 type Story = StoryObj<typeof NavbarView>;
+
+export const WithFoundations: Story = {
+	parameters: { pixel: { matrix: pixelWithDesktop } },
+	args: { canViewFoundations: true },
+};
 
 export const ForAdmin: Story = {
 	parameters: { pixel: { matrix: pixelWithDesktop } },
