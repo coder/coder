@@ -1206,15 +1206,9 @@ func convertFoundationBuild(build database.FoundationBuild, job codersdk.Provisi
 		converted.StateDisposition = &disposition
 	}
 	if build.PlanSummary.Valid {
-		var summary codersdk.FoundationPlanSummary
-		if err := json.Unmarshal(build.PlanSummary.RawMessage, &summary); err != nil {
+		summary, err := decodeFoundationPlanSummary(build.PlanSummary.RawMessage)
+		if err != nil {
 			return codersdk.FoundationBuild{}, xerrors.Errorf("decode plan summary: %w", err)
-		}
-		if summary.ResourceChanges == nil {
-			summary.ResourceChanges = []codersdk.FoundationResourceChange{}
-		}
-		if summary.OutputChanges == nil {
-			summary.OutputChanges = []codersdk.FoundationOutputChange{}
 		}
 		converted.PlanSummary = &summary
 	}

@@ -6330,6 +6330,56 @@ export const FoundationBuildActions: FoundationBuildAction[] = [
 
 // From codersdk/foundations.go
 /**
+ * FoundationImpact estimates what an Apply or Destroy affects. It is advisory,
+ * not a compatibility guarantee.
+ */
+export interface FoundationImpact {
+	readonly action: FoundationBuildAction;
+	readonly version_id: string;
+	/**
+	 * PlanBuildID is the Plan that ResourceChanges and OutputChanges come
+	 * from. Nil when there is no Plan of this version against the current
+	 * state, in which case changes are unknown.
+	 */
+	readonly plan_build_id?: string;
+	readonly templates: readonly FoundationImpactTemplate[];
+	readonly resource_changes: readonly FoundationResourceChange[];
+	readonly output_changes: readonly FoundationOutputChange[];
+	/**
+	 * References are template versions in use that reference a changed
+	 * output.
+	 */
+	readonly references: readonly FoundationOutputReference[];
+	/**
+	 * DestroyBlocked is true when destroy protection rejects this Destroy.
+	 */
+	readonly destroy_blocked: boolean;
+}
+
+// From codersdk/foundations.go
+/**
+ * FoundationImpactTemplate counts dependent workspaces for one template.
+ */
+export interface FoundationImpactTemplate {
+	readonly template_id: string;
+	readonly template_name: string;
+	/**
+	 * Associated is false for templates that switched or detached but still
+	 * have workspaces whose state was built with this foundation.
+	 */
+	readonly associated: boolean;
+	/**
+	 * InLastApply without Associated means this Apply drops the template
+	 * from template_ids, and its workspaces lose coverage.
+	 */
+	readonly in_last_apply: boolean;
+	readonly running: number;
+	readonly stopped: number;
+	readonly other: number;
+}
+
+// From codersdk/foundations.go
+/**
  * FoundationOutput is a Terraform root output published by a foundation.
  */
 export interface FoundationOutput {
@@ -6369,6 +6419,22 @@ export interface FoundationOutputChange {
 	 * differently, so this breaks them.
 	 */
 	readonly sensitivity_changed: boolean;
+}
+
+// From codersdk/foundations.go
+/**
+ * FoundationOutputReference is a template version that may use changed
+ * outputs.
+ */
+export interface FoundationOutputReference {
+	readonly template_id: string;
+	readonly template_version_id: string;
+	readonly output_names: readonly string[];
+	/**
+	 * Resolved is false when the scan could not tell which outputs the
+	 * version uses, for example through modules or dynamic indexing.
+	 */
+	readonly resolved: boolean;
 }
 
 // From codersdk/foundations.go

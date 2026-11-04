@@ -190,6 +190,51 @@ type FoundationOutputChange struct {
 	SensitivityChanged bool `json:"sensitivity_changed"`
 }
 
+// FoundationImpact estimates what an Apply or Destroy affects. It is advisory,
+// not a compatibility guarantee.
+type FoundationImpact struct {
+	Action    FoundationBuildAction `json:"action" enums:"apply,destroy"`
+	VersionID uuid.UUID             `json:"version_id" format:"uuid"`
+	// PlanBuildID is the Plan that ResourceChanges and OutputChanges come
+	// from. Nil when there is no Plan of this version against the current
+	// state, in which case changes are unknown.
+	PlanBuildID     *uuid.UUID                 `json:"plan_build_id,omitempty" format:"uuid"`
+	Templates       []FoundationImpactTemplate `json:"templates"`
+	ResourceChanges []FoundationResourceChange `json:"resource_changes"`
+	OutputChanges   []FoundationOutputChange   `json:"output_changes"`
+	// References are template versions in use that reference a changed
+	// output.
+	References []FoundationOutputReference `json:"references"`
+	// DestroyBlocked is true when destroy protection rejects this Destroy.
+	DestroyBlocked bool `json:"destroy_blocked"`
+}
+
+// FoundationImpactTemplate counts dependent workspaces for one template.
+type FoundationImpactTemplate struct {
+	TemplateID   uuid.UUID `json:"template_id" format:"uuid"`
+	TemplateName string    `json:"template_name"`
+	// Associated is false for templates that switched or detached but still
+	// have workspaces whose state was built with this foundation.
+	Associated bool `json:"associated"`
+	// InLastApply without Associated means this Apply drops the template
+	// from template_ids, and its workspaces lose coverage.
+	InLastApply bool  `json:"in_last_apply"`
+	Running     int64 `json:"running"`
+	Stopped     int64 `json:"stopped"`
+	Other       int64 `json:"other"`
+}
+
+// FoundationOutputReference is a template version that may use changed
+// outputs.
+type FoundationOutputReference struct {
+	TemplateID        uuid.UUID `json:"template_id" format:"uuid"`
+	TemplateVersionID uuid.UUID `json:"template_version_id" format:"uuid"`
+	OutputNames       []string  `json:"output_names"`
+	// Resolved is false when the scan could not tell which outputs the
+	// version uses, for example through modules or dynamic indexing.
+	Resolved bool `json:"resolved"`
+}
+
 // CreateFoundationRequest creates a foundation. No build is started.
 type CreateFoundationRequest struct {
 	Name            string            `json:"name" validate:"template_name,required"`
@@ -493,6 +538,27 @@ func (c *ExperimentalClient) FoundationBuildState(ctx context.Context, foundatio
 		return nil, ReadBodyAsError(res)
 	}
 	return io.ReadAll(res.Body)
+}
+
+// FoundationImpact estimates what an Apply or Destroy of a foundation
+// affects. For an Apply, versionID defaults to the latest version when it is
+// uuid.Nil. A Destroy always uses the version that produced the current
+// state, so versionID must be uuid.Nil.
+func (c *ExperimentalClient) FoundationImpact(ctx context.Context, foundationID uuid.UUID, action FoundationBuildAction, versionID uuid.UUID) (FoundationImpact, error) {
+	opts := []RequestOption{WithQueryParam("action", string(action))}
+	if versionID != uuid.Nil {
+		opts = append(opts, WithQueryParam("version_id", versionID.String()))
+	}
+	res, err := c.Request(ctx, http.MethodGet, foundationPath(foundationID)+"/impact", nil, opts...)
+	if err != nil {
+		return FoundationImpact{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return FoundationImpact{}, ReadBodyAsError(res)
+	}
+	var impact FoundationImpact
+	return impact, ReadBodyAsJSON(res, &impact)
 }
 
 // UpdateTemplateFoundation attaches a template to a foundation, or switches

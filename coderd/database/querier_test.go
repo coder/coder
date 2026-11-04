@@ -22197,6 +22197,168 @@ func TestFoundationBuildQueries(t *testing.T) {
 		}}, rows)
 	})
 
+	t.Run("GetFoundationConsumerTemplateVersions", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		org := dbgen.Organization(t, db, database.Organization{})
+		user := dbgen.User(t, db, database.User{})
+		foundation := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+		other := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+		snapshot := uuid.NullUUID{UUID: dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{FoundationID: foundation.ID}).ID, Valid: true}
+		otherSnapshot := uuid.NullUUID{UUID: dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{FoundationID: other.ID}).ID, Valid: true}
+
+		type versionWithFile struct {
+			database.TemplateVersion
+			file database.File
+		}
+		// Versions are created a minute apart so their order is stable.
+		createdAt := dbtime.Now().Add(-time.Hour)
+		// newVersion imports a template version from its own archive.
+		newVersion := func(templateID uuid.UUID) versionWithFile {
+			createdAt = createdAt.Add(time.Minute)
+			file := dbgen.File(t, db, database.File{
+				Hash:      uuid.NewString(),
+				CreatedBy: user.ID,
+				Data:      []byte("archive " + uuid.NewString()),
+			})
+			job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+				OrganizationID: org.ID,
+				InitiatorID:    user.ID,
+				FileID:         file.ID,
+				Type:           database.ProvisionerJobTypeTemplateVersionImport,
+			})
+			version := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+				TemplateID:     uuid.NullUUID{UUID: templateID, Valid: true},
+				OrganizationID: org.ID,
+				CreatedBy:      user.ID,
+				JobID:          job.ID,
+				CreatedAt:      createdAt,
+			})
+			return versionWithFile{TemplateVersion: version, file: file}
+		}
+		newTemplate := func(name string, foundationID uuid.NullUUID) database.Template {
+			tpl := dbgen.Template(t, db, database.Template{
+				OrganizationID: org.ID,
+				CreatedBy:      user.ID,
+				Name:           name,
+			})
+			if foundationID.Valid {
+				require.NoError(t, db.UpdateTemplateFoundationByID(ctx, database.UpdateTemplateFoundationByIDParams{
+					ID:           tpl.ID,
+					FoundationID: foundationID,
+					UpdatedAt:    dbtime.Now(),
+				}))
+			}
+			return tpl
+		}
+		setActive := func(tpl database.Template, versionID uuid.UUID) {
+			require.NoError(t, db.UpdateTemplateActiveVersionByID(ctx, database.UpdateTemplateActiveVersionByIDParams{
+				ID:              tpl.ID,
+				ActiveVersionID: versionID,
+				UpdatedAt:       dbtime.Now(),
+			}))
+		}
+		type build struct {
+			versionID     uuid.UUID
+			stateSnapshot uuid.NullUUID
+		}
+		newWorkspace := func(tpl database.Template, deleted bool, builds ...build) {
+			ws := dbgen.Workspace(t, db, database.WorkspaceTable{
+				OrganizationID: org.ID,
+				OwnerID:        user.ID,
+				TemplateID:     tpl.ID,
+				Deleted:        deleted,
+			})
+			var buildNumber int32
+			for _, b := range builds {
+				buildNumber++
+				job := newJob(t, db, org.ID, database.ProvisionerJobTypeWorkspaceBuild, database.ProvisionerJobStatusSucceeded)
+				dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{
+					WorkspaceID:               ws.ID,
+					TemplateVersionID:         b.versionID,
+					BuildNumber:               buildNumber,
+					Transition:                database.WorkspaceTransitionStart,
+					InitiatorID:               user.ID,
+					JobID:                     job.ID,
+					StateFoundationSnapshotID: b.stateSnapshot,
+				})
+			}
+		}
+
+		// alpha is attached. Its active version and the versions of its live
+		// workspaces' latest builds consume the foundation; earlier builds and
+		// deleted workspaces do not.
+		alpha := newTemplate("alpha", uuid.NullUUID{UUID: foundation.ID, Valid: true})
+		alphaAncient := newVersion(alpha.ID)
+		alphaOld := newVersion(alpha.ID)
+		alphaDeleted := newVersion(alpha.ID)
+		alphaActive := newVersion(alpha.ID)
+		setActive(alpha, alphaActive.ID)
+		newWorkspace(alpha, false, build{alphaActive.ID, snapshot})
+		newWorkspace(alpha, false, build{alphaAncient.ID, snapshot}, build{alphaOld.ID, uuid.NullUUID{}})
+		newWorkspace(alpha, false, build{alphaOld.ID, snapshot})
+		newWorkspace(alpha, true, build{alphaDeleted.ID, snapshot})
+
+		// bravo switched to the other foundation. Only workspaces whose
+		// latest build's state pairs with this foundation consume it, and
+		// its active version does not.
+		bravo := newTemplate("bravo", uuid.NullUUID{UUID: other.ID, Valid: true})
+		bravoRetained := newVersion(bravo.ID)
+		bravoMoved := newVersion(bravo.ID)
+		bravoActive := newVersion(bravo.ID)
+		setActive(bravo, bravoActive.ID)
+		newWorkspace(bravo, false, build{bravoRetained.ID, snapshot})
+		newWorkspace(bravo, false, build{bravoRetained.ID, snapshot}, build{bravoMoved.ID, otherSnapshot})
+
+		// charlie never used a foundation.
+		charlie := newTemplate("charlie", uuid.NullUUID{})
+		charlieActive := newVersion(charlie.ID)
+		setActive(charlie, charlieActive.ID)
+		newWorkspace(charlie, false, build{charlieActive.ID, uuid.NullUUID{}})
+
+		// delta is attached, but its active version's import job and archive
+		// are missing.
+		delta := newTemplate("delta", uuid.NullUUID{UUID: foundation.ID, Valid: true})
+		deltaActive := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+			TemplateID:     uuid.NullUUID{UUID: delta.ID, Valid: true},
+			OrganizationID: org.ID,
+			CreatedBy:      user.ID,
+		})
+		setActive(delta, deltaActive.ID)
+
+		rows, err := db.GetFoundationConsumerTemplateVersions(ctx, foundation.ID)
+		require.NoError(t, err)
+		consumer := func(tpl database.Template, version versionWithFile, active bool) database.GetFoundationConsumerTemplateVersionsRow {
+			return database.GetFoundationConsumerTemplateVersionsRow{
+				TemplateID:        tpl.ID,
+				TemplateVersionID: version.ID,
+				FileID:            uuid.NullUUID{UUID: version.file.ID, Valid: true},
+				FileSize:          int64(len(version.file.Data)),
+				Active:            active,
+			}
+		}
+		// Active versions of attached templates come first, then by template
+		// name and newest version. Each version appears once.
+		require.Equal(t, []database.GetFoundationConsumerTemplateVersionsRow{
+			consumer(alpha, alphaActive, true),
+			{TemplateID: delta.ID, TemplateVersionID: deltaActive.ID, Active: true},
+			consumer(alpha, alphaOld, false),
+			consumer(bravo, bravoRetained, false),
+		}, rows)
+
+		// From the other foundation's side, bravo is attached, so its active
+		// version and every live workspace's latest version consume it.
+		rows, err = db.GetFoundationConsumerTemplateVersions(ctx, other.ID)
+		require.NoError(t, err)
+		require.Equal(t, []database.GetFoundationConsumerTemplateVersionsRow{
+			consumer(bravo, bravoActive, true),
+			consumer(bravo, bravoMoved, false),
+			consumer(bravo, bravoRetained, false),
+		}, rows)
+	})
+
 	t.Run("WorkspaceBuildAndTemplateVersionSnapshots", func(t *testing.T) {
 		t.Parallel()
 		db, _ := dbtestutil.NewDB(t)

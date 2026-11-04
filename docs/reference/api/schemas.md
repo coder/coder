@@ -10734,6 +10734,101 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 |----------------------------|
 | `apply`, `destroy`, `plan` |
 
+## codersdk.FoundationImpact
+
+```json
+{
+  "action": "apply",
+  "destroy_blocked": true,
+  "output_changes": [
+    {
+      "actions": [
+        "string"
+      ],
+      "after_unknown": true,
+      "name": "string",
+      "sensitive": true
+    }
+  ],
+  "plan_build_id": "26bcc05f-9b8f-4823-b437-d738089b6483",
+  "references": [
+    {
+      "output_names": [
+        "string"
+      ],
+      "resolved": true,
+      "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+      "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1"
+    }
+  ],
+  "resource_changes": [
+    {
+      "actions": [
+        "string"
+      ],
+      "address": "string"
+    }
+  ],
+  "templates": [
+    {
+      "associated": true,
+      "in_last_apply": true,
+      "other": 0,
+      "running": 0,
+      "stopped": 0,
+      "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+      "template_name": "string"
+    }
+  ],
+  "version_id": "9e94c502-ca41-4342-a7f7-af96b444512c"
+}
+```
+
+### Properties
+
+| Name               | Type                                                                              | Required | Restrictions | Description                                                                                                                                                                         |
+|--------------------|-----------------------------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `action`           | [codersdk.FoundationBuildAction](#codersdkfoundationbuildaction)                  | false    |              |                                                                                                                                                                                     |
+| `destroy_blocked`  | boolean                                                                           | false    |              | Destroy blocked is true when destroy protection rejects this Destroy.                                                                                                               |
+| `output_changes`   | array of [codersdk.FoundationOutputChange](#codersdkfoundationoutputchange)       | false    |              |                                                                                                                                                                                     |
+| `plan_build_id`    | string                                                                            | false    |              | Plan build ID is the Plan that ResourceChanges and OutputChanges come from. Nil when there is no Plan of this version against the current state, in which case changes are unknown. |
+| `references`       | array of [codersdk.FoundationOutputReference](#codersdkfoundationoutputreference) | false    |              | References are template versions in use that reference a changed output.                                                                                                            |
+| `resource_changes` | array of [codersdk.FoundationResourceChange](#codersdkfoundationresourcechange)   | false    |              |                                                                                                                                                                                     |
+| `templates`        | array of [codersdk.FoundationImpactTemplate](#codersdkfoundationimpacttemplate)   | false    |              |                                                                                                                                                                                     |
+| `version_id`       | string                                                                            | false    |              |                                                                                                                                                                                     |
+
+#### Enumerated Values
+
+| Property | Value(s)           |
+|----------|--------------------|
+| `action` | `apply`, `destroy` |
+
+## codersdk.FoundationImpactTemplate
+
+```json
+{
+  "associated": true,
+  "in_last_apply": true,
+  "other": 0,
+  "running": 0,
+  "stopped": 0,
+  "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+  "template_name": "string"
+}
+```
+
+### Properties
+
+| Name            | Type    | Required | Restrictions | Description                                                                                                                       |
+|-----------------|---------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------------------|
+| `associated`    | boolean | false    |              | Associated is false for templates that switched or detached but still have workspaces whose state was built with this foundation. |
+| `in_last_apply` | boolean | false    |              | In last apply without Associated means this Apply drops the template from template_ids, and its workspaces lose coverage.         |
+| `other`         | integer | false    |              |                                                                                                                                   |
+| `running`       | integer | false    |              |                                                                                                                                   |
+| `stopped`       | integer | false    |              |                                                                                                                                   |
+| `template_id`   | string  | false    |              |                                                                                                                                   |
+| `template_name` | string  | false    |              |                                                                                                                                   |
+
 ## codersdk.FoundationOutput
 
 ```json
@@ -10779,6 +10874,28 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 | `sensitive`           | boolean         | false    |              |                                                                                                                                                                   |
 | `sensitivity_changed` | boolean         | false    |              | Sensitivity changed is true when an existing output flips between sensitive and non-sensitive. Consumers read sensitive outputs differently, so this breaks them. |
 | `type_changed`        | boolean         | false    |              | Type changed is true when an existing output's Terraform type changes. Consumers that rely on the old type break.                                                 |
+
+## codersdk.FoundationOutputReference
+
+```json
+{
+  "output_names": [
+    "string"
+  ],
+  "resolved": true,
+  "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+  "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1"
+}
+```
+
+### Properties
+
+| Name                  | Type            | Required | Restrictions | Description                                                                                                                     |
+|-----------------------|-----------------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------------|
+| `output_names`        | array of string | false    |              |                                                                                                                                 |
+| `resolved`            | boolean         | false    |              | Resolved is false when the scan could not tell which outputs the version uses, for example through modules or dynamic indexing. |
+| `template_id`         | string          | false    |              |                                                                                                                                 |
+| `template_version_id` | string          | false    |              |                                                                                                                                 |
 
 ## codersdk.FoundationPlanSummary
 

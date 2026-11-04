@@ -724,6 +724,13 @@ type sqlcQuerier interface {
 	GetFoundationBuildsByFoundationID(ctx context.Context, arg GetFoundationBuildsByFoundationIDParams) ([]FoundationBuild, error)
 	GetFoundationByID(ctx context.Context, id uuid.UUID) (Foundation, error)
 	GetFoundationByOrganizationAndName(ctx context.Context, arg GetFoundationByOrganizationAndNameParams) (Foundation, error)
+	// Returns the template versions that may read the foundation's outputs: the
+	// active versions of attached templates, and the versions of the latest
+	// builds of its dependent workspaces, as defined by
+	// CountFoundationDependentWorkspaces. Each version appears once, with the
+	// archive it was imported from and the archive's size, so callers can bound
+	// how much they read. Active versions of attached templates come first.
+	GetFoundationConsumerTemplateVersions(ctx context.Context, foundationID uuid.UUID) ([]GetFoundationConsumerTemplateVersionsRow, error)
 	// Counts the foundation's dependent workspaces per template, as defined by
 	// CountFoundationDependentWorkspaces. associated is true when the template is
 	// currently attached to the foundation. Workspaces are classified by their

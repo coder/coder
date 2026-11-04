@@ -4436,6 +4436,15 @@ func (q *querier) GetFoundationByOrganizationAndName(ctx context.Context, arg da
 	return fetch(q.log, q.auth, q.db.GetFoundationByOrganizationAndName)(ctx, arg)
 }
 
+func (q *querier) GetFoundationConsumerTemplateVersions(ctx context.Context, foundationID uuid.UUID) ([]database.GetFoundationConsumerTemplateVersionsRow, error) {
+	// Like dependents, consumers are deliberately not filtered by template or
+	// workspace permissions: impact needs the full blast radius.
+	if _, err := q.GetFoundationByID(ctx, foundationID); err != nil {
+		return nil, err
+	}
+	return q.db.GetFoundationConsumerTemplateVersions(ctx, foundationID)
+}
+
 func (q *querier) GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Context, foundationID uuid.UUID) ([]database.GetFoundationDependentWorkspaceCountsByTemplateRow, error) {
 	// Dependents are deliberately not filtered by workspace or template
 	// permissions: impact needs the full blast radius.

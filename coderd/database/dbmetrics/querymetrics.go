@@ -2456,6 +2456,14 @@ func (m queryMetricsStore) GetFoundationByOrganizationAndName(ctx context.Contex
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetFoundationConsumerTemplateVersions(ctx context.Context, foundationID uuid.UUID) ([]database.GetFoundationConsumerTemplateVersionsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationConsumerTemplateVersions(ctx, foundationID)
+	m.queryLatencies.WithLabelValues("GetFoundationConsumerTemplateVersions").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationConsumerTemplateVersions").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Context, foundationID uuid.UUID) ([]database.GetFoundationDependentWorkspaceCountsByTemplateRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetFoundationDependentWorkspaceCountsByTemplate(ctx, foundationID)

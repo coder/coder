@@ -626,3 +626,98 @@ GROUP BY
 ORDER BY
 	lower(templates.name) ASC,
 	templates.id ASC;
+
+-- name: GetFoundationConsumerTemplateVersions :many
+-- Returns the template versions that may read the foundation's outputs: the
+-- active versions of attached templates, and the versions of the latest
+-- builds of its dependent workspaces, as defined by
+-- CountFoundationDependentWorkspaces. Each version appears once, with the
+-- archive it was imported from and the archive's size, so callers can bound
+-- how much they read. Active versions of attached templates come first.
+WITH candidates AS (
+	-- Narrow the search with indexes before finding latest builds.
+	SELECT
+		workspaces.id AS workspace_id
+	FROM
+		workspaces
+	INNER JOIN
+		templates ON templates.id = workspaces.template_id
+	WHERE
+		templates.foundation_id = @foundation_id::uuid
+	UNION
+	SELECT
+		workspace_builds.workspace_id
+	FROM
+		workspace_builds
+	INNER JOIN
+		foundation_output_snapshots ON foundation_output_snapshots.id = workspace_builds.state_foundation_snapshot_id
+	WHERE
+		foundation_output_snapshots.foundation_id = @foundation_id::uuid
+),
+consumer_versions AS (
+	SELECT
+		templates.active_version_id AS template_version_id
+	FROM
+		templates
+	WHERE
+		templates.foundation_id = @foundation_id::uuid
+		AND templates.deleted = false
+	UNION
+	SELECT
+		latest_build.template_version_id
+	FROM
+		candidates
+	INNER JOIN
+		workspaces ON workspaces.id = candidates.workspace_id
+	INNER JOIN
+		templates ON templates.id = workspaces.template_id
+	INNER JOIN LATERAL (
+		SELECT
+			workspace_builds.template_version_id,
+			workspace_builds.state_foundation_snapshot_id
+		FROM
+			workspace_builds
+		WHERE
+			workspace_builds.workspace_id = workspaces.id
+		ORDER BY
+			workspace_builds.build_number DESC
+		LIMIT
+			1
+	) latest_build ON true
+	LEFT JOIN
+		foundation_output_snapshots ON foundation_output_snapshots.id = latest_build.state_foundation_snapshot_id
+	WHERE
+		workspaces.deleted = false
+		AND (
+			templates.foundation_id = @foundation_id::uuid
+			OR foundation_output_snapshots.foundation_id = @foundation_id::uuid
+		)
+)
+SELECT
+	templates.id AS template_id,
+	template_versions.id AS template_version_id,
+	-- NULL when the archive is missing.
+	files.id AS file_id,
+	-- octet_length reads the size without loading the archive.
+	COALESCE(octet_length(files.data), 0)::bigint AS file_size,
+	COALESCE(
+		templates.foundation_id = @foundation_id::uuid
+		AND templates.active_version_id = template_versions.id,
+		false
+	)::boolean AS active
+FROM
+	consumer_versions
+INNER JOIN
+	template_versions ON template_versions.id = consumer_versions.template_version_id
+INNER JOIN
+	templates ON templates.id = template_versions.template_id
+LEFT JOIN
+	provisioner_jobs ON provisioner_jobs.id = template_versions.job_id
+LEFT JOIN
+	files ON files.id = provisioner_jobs.file_id
+ORDER BY
+	active DESC,
+	lower(templates.name) ASC,
+	templates.id ASC,
+	template_versions.created_at DESC,
+	template_versions.id ASC;

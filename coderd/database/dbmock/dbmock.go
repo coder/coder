@@ -4612,6 +4612,21 @@ func (mr *MockStoreMockRecorder) GetFoundationByOrganizationAndName(ctx, arg any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationByOrganizationAndName", reflect.TypeOf((*MockStore)(nil).GetFoundationByOrganizationAndName), ctx, arg)
 }
 
+// GetFoundationConsumerTemplateVersions mocks base method.
+func (m *MockStore) GetFoundationConsumerTemplateVersions(ctx context.Context, foundationID uuid.UUID) ([]database.GetFoundationConsumerTemplateVersionsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetFoundationConsumerTemplateVersions", ctx, foundationID)
+	ret0, _ := ret[0].([]database.GetFoundationConsumerTemplateVersionsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetFoundationConsumerTemplateVersions indicates an expected call of GetFoundationConsumerTemplateVersions.
+func (mr *MockStoreMockRecorder) GetFoundationConsumerTemplateVersions(ctx, foundationID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationConsumerTemplateVersions", reflect.TypeOf((*MockStore)(nil).GetFoundationConsumerTemplateVersions), ctx, foundationID)
+}
+
 // GetFoundationDependentWorkspaceCountsByTemplate mocks base method.
 func (m *MockStore) GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Context, foundationID uuid.UUID) ([]database.GetFoundationDependentWorkspaceCountsByTemplateRow, error) {
 	m.ctrl.T.Helper()

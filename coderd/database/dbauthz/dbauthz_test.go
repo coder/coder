@@ -2778,6 +2778,20 @@ func (s *MethodTestSuite) TestFoundationBuild() {
 		// Templates and workspaces are not checked individually.
 		check.Args(f.ID).Asserts(f, policy.ActionRead).Returns(rows)
 	}))
+	s.Run("GetFoundationConsumerTemplateVersions", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		rows := []database.GetFoundationConsumerTemplateVersionsRow{{
+			TemplateID:        uuid.New(),
+			TemplateVersionID: uuid.New(),
+			FileID:            uuid.NullUUID{UUID: uuid.New(), Valid: true},
+			FileSize:          1024,
+			Active:            true,
+		}}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationConsumerTemplateVersions(gomock.Any(), f.ID).Return(rows, nil).AnyTimes()
+		// Templates, versions, and workspaces are not checked individually.
+		check.Args(f.ID).Asserts(f, policy.ActionRead).Returns(rows)
+	}))
 }
 
 func (s *MethodTestSuite) TestGroup() {

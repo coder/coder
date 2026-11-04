@@ -747,6 +747,63 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/foundations/{foundation}/impact": {
+            "get": {
+                "description": "Estimates what an Apply or Destroy of the foundation affects:\ndependent workspaces per template, including templates the\nApply drops, the changes of a Plan of the version against the\ncurrent state, and template versions that may use changed\noutputs. Counts include workspaces the caller cannot read.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Get foundation impact",
+                "operationId": "get-foundation-impact",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "apply",
+                            "destroy"
+                        ],
+                        "type": "string",
+                        "description": "Build action",
+                        "name": "action",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Version to Apply, the latest by default. Destroy rejects it.",
+                        "name": "version_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.FoundationImpact"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/foundations/{foundation}/reconcile": {
             "post": {
                 "description": "Clears needs_reconciliation after an interrupted Apply or\nDestroy. The last authoritative state is kept unless the request\nuploads a replacement, which is stored on the interrupted build.",
@@ -27970,6 +28027,89 @@ const docTemplate = `{
                 "FoundationBuildActionDestroy"
             ]
         },
+        "codersdk.FoundationImpact": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "enum": [
+                        "apply",
+                        "destroy"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.FoundationBuildAction"
+                        }
+                    ]
+                },
+                "destroy_blocked": {
+                    "description": "DestroyBlocked is true when destroy protection rejects this Destroy.",
+                    "type": "boolean"
+                },
+                "output_changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.FoundationOutputChange"
+                    }
+                },
+                "plan_build_id": {
+                    "description": "PlanBuildID is the Plan that ResourceChanges and OutputChanges come\nfrom. Nil when there is no Plan of this version against the current\nstate, in which case changes are unknown.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "references": {
+                    "description": "References are template versions in use that reference a changed\noutput.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.FoundationOutputReference"
+                    }
+                },
+                "resource_changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.FoundationResourceChange"
+                    }
+                },
+                "templates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.FoundationImpactTemplate"
+                    }
+                },
+                "version_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "codersdk.FoundationImpactTemplate": {
+            "type": "object",
+            "properties": {
+                "associated": {
+                    "description": "Associated is false for templates that switched or detached but still\nhave workspaces whose state was built with this foundation.",
+                    "type": "boolean"
+                },
+                "in_last_apply": {
+                    "description": "InLastApply without Associated means this Apply drops the template\nfrom template_ids, and its workspaces lose coverage.",
+                    "type": "boolean"
+                },
+                "other": {
+                    "type": "integer"
+                },
+                "running": {
+                    "type": "integer"
+                },
+                "stopped": {
+                    "type": "integer"
+                },
+                "template_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "template_name": {
+                    "type": "string"
+                }
+            }
+        },
         "codersdk.FoundationOutput": {
             "type": "object",
             "properties": {
@@ -28015,6 +28155,29 @@ const docTemplate = `{
                 "type_changed": {
                     "description": "TypeChanged is true when an existing output's Terraform type changes.\nConsumers that rely on the old type break.",
                     "type": "boolean"
+                }
+            }
+        },
+        "codersdk.FoundationOutputReference": {
+            "type": "object",
+            "properties": {
+                "output_names": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "resolved": {
+                    "description": "Resolved is false when the scan could not tell which outputs the\nversion uses, for example through modules or dynamic indexing.",
+                    "type": "boolean"
+                },
+                "template_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "template_version_id": {
+                    "type": "string",
+                    "format": "uuid"
                 }
             }
         },

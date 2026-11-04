@@ -1424,6 +1424,7 @@ func New(options *Options) *API {
 			r.Patch("/", api.patchFoundation)
 			r.Delete("/", api.deleteFoundation)
 			r.Post("/reconcile", api.postFoundationReconcile)
+			r.Get("/impact", api.foundationImpact)
 			r.Route("/versions", func(r chi.Router) {
 				r.Get("/", api.foundationVersions)
 				r.Post("/", api.postFoundationVersion)
