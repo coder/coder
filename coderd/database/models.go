@@ -612,6 +612,13 @@ const (
 	ApiKeyScopeWorkspaceSecretRead                 APIKeyScope = "workspace_secret:read"
 	ApiKeyScopeWorkspaceSecretReadSecret           APIKeyScope = "workspace_secret:read_secret"
 	ApiKeyScopeWorkspaceSecretUpdate               APIKeyScope = "workspace_secret:update"
+	ApiKeyScopeFoundation                          APIKeyScope = "foundation:*"
+	ApiKeyScopeFoundationApply                     APIKeyScope = "foundation:apply"
+	ApiKeyScopeFoundationCreate                    APIKeyScope = "foundation:create"
+	ApiKeyScopeFoundationDelete                    APIKeyScope = "foundation:delete"
+	ApiKeyScopeFoundationRead                      APIKeyScope = "foundation:read"
+	ApiKeyScopeFoundationUpdate                    APIKeyScope = "foundation:update"
+	ApiKeyScopeFoundationUse                       APIKeyScope = "foundation:use"
 )
 
 func (e *APIKeyScope) Scan(src interface{}) error {
@@ -914,7 +921,14 @@ func (e APIKeyScope) Valid() bool {
 		ApiKeyScopeWorkspaceSecretCreate,
 		ApiKeyScopeWorkspaceSecretRead,
 		ApiKeyScopeWorkspaceSecretReadSecret,
-		ApiKeyScopeWorkspaceSecretUpdate:
+		ApiKeyScopeWorkspaceSecretUpdate,
+		ApiKeyScopeFoundation,
+		ApiKeyScopeFoundationApply,
+		ApiKeyScopeFoundationCreate,
+		ApiKeyScopeFoundationDelete,
+		ApiKeyScopeFoundationRead,
+		ApiKeyScopeFoundationUpdate,
+		ApiKeyScopeFoundationUse:
 		return true
 	}
 	return false
@@ -1186,6 +1200,13 @@ func AllAPIKeyScopeValues() []APIKeyScope {
 		ApiKeyScopeWorkspaceSecretRead,
 		ApiKeyScopeWorkspaceSecretReadSecret,
 		ApiKeyScopeWorkspaceSecretUpdate,
+		ApiKeyScopeFoundation,
+		ApiKeyScopeFoundationApply,
+		ApiKeyScopeFoundationCreate,
+		ApiKeyScopeFoundationDelete,
+		ApiKeyScopeFoundationRead,
+		ApiKeyScopeFoundationUpdate,
+		ApiKeyScopeFoundationUse,
 	}
 }
 

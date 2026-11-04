@@ -32,6 +32,8 @@ const (
 	ActionShare Action = "share"
 
 	ActionReadSecret Action = "read_secret"
+
+	ActionApply Action = "apply"
 )
 
 type PermissionDefinition struct {
@@ -221,6 +223,16 @@ var RBACPermissions = map[string]PermissionDefinition{
 	"replicas": {
 		Actions: map[Action]ActionDefinition{
 			ActionRead: "read replicas",
+		},
+	},
+	"foundation": {
+		Actions: map[Action]ActionDefinition{
+			ActionCreate: "create a foundation",
+			ActionRead:   "read foundations, versions, files, non-sensitive outputs, builds, and logs",
+			ActionUpdate: "edit foundation settings, create versions, and run Plan",
+			ActionDelete: "delete a foundation",
+			ActionUse:    "attach a template to the foundation or use it as an import context, which implies reading sensitive outputs through Terraform",
+			ActionApply:  "apply or destroy foundation infrastructure, read or replace Terraform state, reconcile, and change destroy protection",
 		},
 	},
 	"template": {

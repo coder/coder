@@ -510,6 +510,9 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 		Site: Permissions(map[string][]policy.Action{
 			ResourceAssignOrgRole.Type: {policy.ActionRead},
 			ResourceTemplate.Type:      ResourceTemplate.AvailableActions(),
+			// Template admins already control provisioner credentials, so
+			// they get every foundation action.
+			ResourceFoundation.Type: ResourceFoundation.AvailableActions(),
 			// CRUD all files, even those they did not upload.
 			ResourceFile.Type:              {policy.ActionCreate, policy.ActionRead},
 			ResourceWorkspace.Type:         {policy.ActionRead},
@@ -570,8 +573,8 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 			return auditorRole
 		},
 
-		// templateAdmin grants all actions on templates, files,
-		// provisioner daemons, and prebuilt workspaces.
+		// templateAdmin grants all actions on templates, foundations,
+		// files, provisioner daemons, and prebuilt workspaces.
 		templateAdmin: func(_ uuid.UUID) Role {
 			return templateAdminRole
 		},
@@ -691,6 +694,9 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 							// a lot of overlap.
 							ResourceProvisionerDaemon.Type: {policy.ActionCreate, policy.ActionRead, policy.ActionUpdate, policy.ActionDelete},
 							ResourceProvisionerJobs.Type:   {policy.ActionRead, policy.ActionUpdate, policy.ActionCreate},
+							// Template admins already control provisioner
+							// credentials, so they get every foundation action.
+							ResourceFoundation.Type: ResourceFoundation.AvailableActions(),
 						}),
 						Member: []Permission{},
 					},

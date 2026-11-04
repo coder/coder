@@ -1,0 +1,2 @@
+-- No-op: Postgres cannot drop enum values safely, so the foundation
+-- api_key_scope values are intentionally not reverted.

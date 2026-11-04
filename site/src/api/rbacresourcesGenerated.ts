@@ -116,6 +116,15 @@ export const RBACResourceActions: Partial<
 		create: "create a file",
 		read: "read files",
 	},
+	foundation: {
+		apply:
+			"apply or destroy foundation infrastructure, read or replace Terraform state, reconcile, and change destroy protection",
+		create: "create a foundation",
+		delete: "delete a foundation",
+		read: "read foundations, versions, files, non-sensitive outputs, builds, and logs",
+		update: "edit foundation settings, create versions, and run Plan",
+		use: "attach a template to the foundation or use it as an import context, which implies reading sensitive outputs through Terraform",
+	},
 	group: {
 		create: "create a group",
 		delete: "delete a group",

@@ -207,6 +207,18 @@ var (
 		Type: "file",
 	}
 
+	// ResourceFoundation
+	// Valid Actions
+	//  - "ActionApply" :: apply or destroy foundation infrastructure, read or replace Terraform state, reconcile, and change destroy protection
+	//  - "ActionCreate" :: create a foundation
+	//  - "ActionDelete" :: delete a foundation
+	//  - "ActionRead" :: read foundations, versions, files, non-sensitive outputs, builds, and logs
+	//  - "ActionUpdate" :: edit foundation settings, create versions, and run Plan
+	//  - "ActionUse" :: attach a template to the foundation or use it as an import context, which implies reading sensitive outputs through Terraform
+	ResourceFoundation = Object{
+		Type: "foundation",
+	}
+
 	// ResourceGroup
 	// Valid Actions
 	//  - "ActionCreate" :: create a group
@@ -574,6 +586,7 @@ func AllResources() []Objecter {
 		ResourceDeploymentConfig,
 		ResourceDeploymentStats,
 		ResourceFile,
+		ResourceFoundation,
 		ResourceGroup,
 		ResourceGroupMember,
 		ResourceIdpsyncSettings,
@@ -614,6 +627,7 @@ func AllResources() []Objecter {
 func AllActions() []policy.Action {
 	return []policy.Action{
 		policy.ActionApplicationConnect,
+		policy.ActionApply,
 		policy.ActionAssign,
 		policy.ActionCreate,
 		policy.ActionCreateAgent,

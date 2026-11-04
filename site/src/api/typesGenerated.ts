@@ -846,6 +846,13 @@ export type APIKeyScope =
 	| "file:*"
 	| "file:create"
 	| "file:read"
+	| "foundation:*"
+	| "foundation:apply"
+	| "foundation:create"
+	| "foundation:delete"
+	| "foundation:read"
+	| "foundation:update"
+	| "foundation:use"
 	| "group:*"
 	| "group:create"
 	| "group:delete"
@@ -1114,6 +1121,13 @@ export const APIKeyScopes: APIKeyScope[] = [
 	"file:*",
 	"file:create",
 	"file:read",
+	"foundation:*",
+	"foundation:apply",
+	"foundation:create",
+	"foundation:delete",
+	"foundation:read",
+	"foundation:update",
+	"foundation:use",
 	"group:*",
 	"group:create",
 	"group:delete",
@@ -9058,6 +9072,7 @@ export interface PutOAuth2ProviderAppRequest {
 // From codersdk/rbacresources_gen.go
 export type RBACAction =
 	| "application_connect"
+	| "apply"
 	| "assign"
 	| "create"
 	| "create_agent"
@@ -9079,6 +9094,7 @@ export type RBACAction =
 
 export const RBACActions: RBACAction[] = [
 	"application_connect",
+	"apply",
 	"assign",
 	"create",
 	"create_agent",
@@ -9122,6 +9138,7 @@ export type RBACResource =
 	| "deployment_config"
 	| "deployment_stats"
 	| "file"
+	| "foundation"
 	| "group"
 	| "group_member"
 	| "idpsync_settings"
@@ -9180,6 +9197,7 @@ export const RBACResources: RBACResource[] = [
 	"deployment_config",
 	"deployment_stats",
 	"file",
+	"foundation",
 	"group",
 	"group_member",
 	"idpsync_settings",
