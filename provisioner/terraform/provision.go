@@ -30,7 +30,20 @@ import (
 
 const staleTerraformPluginRetention = 30 * 24 * time.Hour
 
-func (s *server) setupContexts(parent context.Context, canceledOrComplete <-chan struct{}) (
+// setupContexts returns a graceful context, which ends when the request is
+// canceled or its stream closes, and a kill context, which ends when kill is
+// called. Running commands are interrupted when the graceful context ends and
+// stopped by force when the kill context ends. Callers call kill once their
+// commands have finished.
+//
+// Unless waitForExit is set, kill is also called when the exit timeout passes
+// after the graceful context ends. Foundation builds set waitForExit, so that
+// Terraform is interrupted once and then waited for however long it takes to
+// exit: killing it loses track of what it applied, and the foundation then
+// needs reconciliation.
+//
+//nolint:revive // waitForExit depends on the build type, which only the caller knows.
+func (s *server) setupContexts(parent context.Context, canceledOrComplete <-chan struct{}, waitForExit bool) (
 	ctx context.Context, cancel func(), killCtx context.Context, kill func(),
 ) {
 	// Create a context for graceful cancellation bound to the session
@@ -47,6 +60,10 @@ func (s *server) setupContexts(parent context.Context, canceledOrComplete <-chan
 	go func() {
 		<-ctx.Done()
 		s.logger.Debug(ctx, "graceful context done")
+		if waitForExit {
+			s.logger.Debug(ctx, "waiting for commands to exit without an exit timeout")
+			return
+		}
 
 		// TODO(mafredri): We should track this provision request as
 		// part of graceful server shutdown procedure. Waiting on a
@@ -76,7 +93,7 @@ func (s *server) Init(
 ) *proto.InitComplete {
 	ctx, span := s.startTrace(sess.Context(), tracing.FuncName())
 	defer span.End()
-	ctx, cancel, killCtx, kill := s.setupContexts(ctx, canceledOrComplete)
+	ctx, cancel, killCtx, kill := s.setupContexts(ctx, canceledOrComplete, false)
 	defer cancel()
 	defer kill()
 
@@ -168,12 +185,18 @@ func (s *server) Init(
 	}
 }
 
+// Plan runs `terraform plan`. When the request is canceled or its stream
+// closes, Terraform is interrupted and then killed if it is still running
+// after the exit timeout. As in Apply, a foundation build is waited for
+// instead and never killed: its plan refreshes the foundation's resources and
+// reads its data sources through the providers, and a kill would cut those
+// calls off and leave the provider plugins running.
 func (s *server) Plan(
 	sess *provisionersdk.Session, request *proto.PlanRequest, canceledOrComplete <-chan struct{},
 ) *proto.PlanComplete {
 	ctx, span := s.startTrace(sess.Context(), tracing.FuncName())
 	defer span.End()
-	ctx, cancel, killCtx, kill := s.setupContexts(ctx, canceledOrComplete)
+	ctx, cancel, killCtx, kill := s.setupContexts(ctx, canceledOrComplete, isFoundationBuild(request.Metadata))
 	defer cancel()
 	defer kill()
 
@@ -280,7 +303,7 @@ func (s *server) Graph(
 ) *proto.GraphComplete {
 	ctx, span := s.startTrace(sess.Context(), tracing.FuncName())
 	defer span.End()
-	ctx, cancel, killCtx, kill := s.setupContexts(ctx, canceledOrComplete)
+	ctx, cancel, killCtx, kill := s.setupContexts(ctx, canceledOrComplete, false)
 	defer cancel()
 	defer kill()
 
@@ -421,12 +444,18 @@ func logScriptOrderWarnings(
 	}
 }
 
+// Apply runs `terraform apply` with the plan of the session. When the
+// request is canceled or its stream closes, Terraform is interrupted and then
+// killed if it is still running after the exit timeout. A foundation build is
+// never killed and is waited for instead, so that Terraform finishes the
+// operations in progress and writes state that can be trusted; a killed apply
+// would leave the foundation needing reconciliation.
 func (s *server) Apply(
 	sess *provisionersdk.Session, request *proto.ApplyRequest, canceledOrComplete <-chan struct{},
 ) *proto.ApplyComplete {
 	ctx, span := s.startTrace(sess.Context(), tracing.FuncName())
 	defer span.End()
-	ctx, cancel, killCtx, kill := s.setupContexts(ctx, canceledOrComplete)
+	ctx, cancel, killCtx, kill := s.setupContexts(ctx, canceledOrComplete, isFoundationBuild(request.Metadata))
 	defer cancel()
 	defer kill()
 

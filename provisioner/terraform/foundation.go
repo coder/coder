@@ -453,6 +453,8 @@ type applyExit struct {
 	// killed is true when the kill context ended, which interrupts Terraform
 	// a second time and then kills it. Terraform exits on a second interrupt
 	// without waiting for operations in progress, so its state may be stale.
+	// It is never set for a foundation build, whose kill context only ends
+	// after Terraform has exited.
 	killed bool
 }
 

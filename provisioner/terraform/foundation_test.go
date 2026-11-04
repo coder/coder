@@ -4,7 +4,11 @@ package terraform_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,6 +29,21 @@ func foundationMetadata(transition proto.WorkspaceTransition) *proto.Metadata {
 		FoundationId:          "9f0c8a8e-5c4f-4d7e-8f43-0b0f3c8f8d61",
 		FoundationName:        "network",
 		FoundationTemplateIds: []string{"0d8f5a62-27b8-4a8e-a6f6-08a1c5a1f6b5"},
+	}
+}
+
+// workspaceMetadata is the metadata coderd sends for a workspace build
+// without a foundation.
+func workspaceMetadata(transition proto.WorkspaceTransition) *proto.Metadata {
+	return &proto.Metadata{
+		CoderUrl:            "https://coder.example.com",
+		WorkspaceTransition: transition,
+		WorkspaceId:         "5b1fb1a9-2a62-4c8b-9a0c-3e4c3f7e9a10",
+		WorkspaceBuildId:    "e2b1f0a4-6d3b-4f8e-9b7c-1a2d3c4e5f60",
+		WorkspaceName:       "dev",
+		WorkspaceOwner:      "alice",
+		TemplateId:          "0d8f5a62-27b8-4a8e-a6f6-08a1c5a1f6b5",
+		TemplateVersionId:   "c6d7e8f9-0a1b-4c2d-8e3f-4a5b6c7d8e9f",
 	}
 }
 
@@ -373,17 +392,218 @@ resource "terraform_data" "slow" {
 		require.Contains(t, string(apply.GetState()), `"created"`)
 		require.True(t, apply.GetStateIsAuthoritative())
 	})
+}
 
-	t.Run("Killed", func(t *testing.T) {
+// heldStateServer serves a Terraform state to the http backend of a
+// terraform_remote_state data source, but holds every request until release
+// is called. Terraform waits for a data source read in progress before it
+// exits on an interrupt, so the server decides how long Terraform takes to
+// exit.
+type heldStateServer struct {
+	url string
+	// requested is closed when Terraform starts to read the state.
+	requested chan struct{}
+	// dropped is closed when Terraform closes a connection before its state
+	// is served, which happens when Terraform is killed.
+	dropped chan struct{}
+	release func()
+}
+
+func newHeldStateServer(t *testing.T) *heldStateServer {
+	t.Helper()
+	var requestedOnce, droppedOnce, releaseOnce sync.Once
+	released := make(chan struct{})
+	s := &heldStateServer{
+		requested: make(chan struct{}),
+		dropped:   make(chan struct{}),
+		release:   func() { releaseOnce.Do(func() { close(released) }) },
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestedOnce.Do(func() { close(s.requested) })
+		select {
+		case <-released:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"version":4,"terraform_version":"1.0.0","serial":1,"lineage":"held","outputs":{},"resources":[]}`))
+		case <-r.Context().Done():
+			droppedOnce.Do(func() { close(s.dropped) })
+		}
+	}))
+	// Close waits for requests in progress, so callers must release them
+	// first.
+	t.Cleanup(srv.Close)
+	s.url = srv.URL
+	return s
+}
+
+func (s *heldStateServer) isDropped() bool {
+	select {
+	case <-s.dropped:
+		return true
+	default:
+		return false
+	}
+}
+
+// TestFoundationBuild_CanceledNotKilled cancels a Plan and an Apply while
+// Terraform reads a data source that does not answer until the test lets it,
+// so that Terraform takes longer than the exit timeout to exit.
+func TestFoundationBuild_CanceledNotKilled(t *testing.T) {
+	t.Parallel()
+
+	const exitTimeout = time.Millisecond
+
+	// cancelHeld sends req and cancels it once Terraform reads the held state.
+	// When waitForExit is set, it requires Terraform to keep running well past
+	// the exit timeout after the interrupt, and then releases the state. It
+	// returns the response that completes req.
+	cancelHeld := func(t *testing.T, sess proto.DRPCProvisioner_SessionClient, server *heldStateServer, req *proto.Request, waitForExit bool) *proto.Response {
+		t.Helper()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		require.NoError(t, sess.Send(req))
+		testutil.TryReceive(ctx, t, server.requested)
+		require.NoError(t, sess.Send(&proto.Request{Type: &proto.Request_Cancel{Cancel: &proto.CancelRequest{}}}))
+		interrupted := false
+		for {
+			msg, err := sess.Recv()
+			require.NoError(t, err)
+			log := msg.GetLog()
+			if log == nil {
+				if waitForExit {
+					require.True(t, interrupted, "request finished before Terraform was interrupted")
+				}
+				return msg
+			}
+			t.Logf("log: [%s] %s", log.GetLevel(), log.GetOutput())
+			if waitForExit && !interrupted && strings.Contains(log.GetOutput(), "Interrupt received") {
+				interrupted = true
+				require.Never(t, server.isDropped, testutil.IntervalMedium, testutil.IntervalFast, "Terraform was killed")
+				server.release()
+			}
+		}
+	}
+
+	// heldSession starts a session for template, formatted with the address
+	// of a new held state server.
+	heldSession := func(t *testing.T, template string) (proto.DRPCProvisioner_SessionClient, *heldStateServer) {
+		t.Helper()
+		server := newHeldStateServer(t)
+		sess := foundationSession(t, &provisionerServeOptions{exitTimeout: exitTimeout}, map[string]string{
+			"main.tf": fmt.Sprintf(template, server.url),
+		})
+		// The provisioner waits for a foundation build to exit before it
+		// shuts down, so the state must be released first. Cleanups run in
+		// reverse order.
+		t.Cleanup(server.release)
+		return sess, server
+	}
+
+	// requireKilled requires Terraform to have been killed while it read the
+	// held state, or to have read it to the end.
+	requireKilled := func(t *testing.T, server *heldStateServer, killed bool) {
+		t.Helper()
+		if killed {
+			// The connection closes when Terraform exits, which can be
+			// noticed after the response is sent.
+			testutil.TryReceive(testutil.Context(t, testutil.WaitShort), t, server.dropped)
+			return
+		}
+		require.False(t, server.isDropped(), "Terraform was killed")
+	}
+
+	t.Run("Plan", func(t *testing.T) {
 		t.Parallel()
 
-		// The exit timeout ends before Terraform exits, so it is stopped by
-		// force and its state cannot be trusted.
-		apply := cancelApply(t, foundationSession(t, &provisionerServeOptions{
-			exitTimeout: time.Millisecond,
-		}, files))
-		require.Contains(t, apply.GetError(), "did not exit within the exit timeout")
-		require.False(t, apply.GetStateIsAuthoritative())
+		// Without dependencies, the data source is read during the plan.
+		template := `
+data "terraform_remote_state" "held" {
+  backend = "http"
+  config = {
+    address = %q
+  }
+}
+`
+		plan := func(t *testing.T, metadata *proto.Metadata, waitForExit bool) *proto.PlanComplete {
+			sess, server := heldSession(t, template)
+			resp := cancelHeld(t, sess, server, &proto.Request{Type: &proto.Request_Plan{Plan: &proto.PlanRequest{
+				Metadata: metadata,
+			}}}, waitForExit)
+			require.NotNil(t, resp.GetPlan())
+			requireKilled(t, server, !waitForExit)
+			return resp.GetPlan()
+		}
+
+		t.Run("Foundation", func(t *testing.T) {
+			t.Parallel()
+
+			plan := plan(t, foundationMetadata(proto.WorkspaceTransition_START), true)
+			require.Contains(t, plan.GetError(), "exit status 1")
+			require.NotContains(t, plan.GetError(), "did not exit within the exit timeout")
+		})
+
+		t.Run("Workspace", func(t *testing.T) {
+			t.Parallel()
+
+			plan := plan(t, workspaceMetadata(proto.WorkspaceTransition_START), false)
+			require.Contains(t, plan.GetError(), "did not exit within the exit timeout")
+		})
+	})
+
+	t.Run("Apply", func(t *testing.T) {
+		t.Parallel()
+
+		// The data source depends on a resource the plan creates, so it is
+		// read during the apply. The interrupt then stops Terraform before it
+		// creates the resource that depends on the data source.
+		template := `
+resource "terraform_data" "created" {
+  input = "created"
+}
+data "terraform_remote_state" "held" {
+  depends_on = [terraform_data.created]
+  backend    = "http"
+  config = {
+    address = %q
+  }
+}
+resource "terraform_data" "skipped" {
+  depends_on = [data.terraform_remote_state.held]
+}
+`
+		apply := func(t *testing.T, metadata *proto.Metadata, waitForExit bool) *proto.ApplyComplete {
+			sess, server := heldSession(t, template)
+			plan, _ := foundationPlan(t, sess, &proto.PlanRequest{Metadata: metadata})
+			require.Empty(t, plan.GetError())
+
+			resp := cancelHeld(t, sess, server, &proto.Request{Type: &proto.Request_Apply{Apply: &proto.ApplyRequest{
+				Metadata: metadata,
+			}}}, waitForExit)
+			require.NotNil(t, resp.GetApply())
+			requireKilled(t, server, !waitForExit)
+			return resp.GetApply()
+		}
+
+		t.Run("Foundation", func(t *testing.T) {
+			t.Parallel()
+
+			// Terraform finishes reading the data source, writes its state
+			// and exits with status 1, so the state is authoritative.
+			apply := apply(t, foundationMetadata(proto.WorkspaceTransition_START), true)
+			require.Contains(t, apply.GetError(), "exit status 1")
+			require.NotContains(t, apply.GetError(), "did not exit within the exit timeout")
+			require.Contains(t, string(apply.GetState()), `"created"`)
+			require.NotContains(t, string(apply.GetState()), `"skipped"`)
+			require.True(t, apply.GetStateIsAuthoritative())
+		})
+
+		t.Run("Workspace", func(t *testing.T) {
+			t.Parallel()
+
+			// The exit timeout ends before Terraform exits, so it is stopped
+			// by force and its state cannot be trusted.
+			apply := apply(t, workspaceMetadata(proto.WorkspaceTransition_START), false)
+			require.Contains(t, apply.GetError(), "did not exit within the exit timeout")
+			require.False(t, apply.GetStateIsAuthoritative())
+		})
 	})
 }
 

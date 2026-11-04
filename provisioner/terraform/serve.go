@@ -40,6 +40,11 @@ type ServeOptions struct {
 	// the command is interrupted again and killed if it is still running
 	// after forceExitTimeout or ExitTimeout, whichever is shorter.
 	//
+	// It does not apply to the Plan and Apply of a foundation build. These
+	// interrupt Terraform once and then wait for it to exit however long that
+	// takes: a killed apply loses track of what it applied, and the
+	// foundation then needs reconciliation.
+	//
 	// This is a no-op on Windows where the process can't be interrupted.
 	//
 	// Default value: 3 minutes (jobreaper.HungJobExitTimeout). This value plus
