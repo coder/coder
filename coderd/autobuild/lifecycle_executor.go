@@ -26,6 +26,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/provisionerjobs"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/files"
+	"github.com/coder/coder/v2/coderd/foundation"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/pproflabel"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
@@ -354,9 +355,15 @@ func (e *Executor) runOnce(t time.Time) Stats {
 					}
 
 					// Before creating the workspace build, check for available provisioners.
-					// These builds don't require a minimum provisionerd API minor version.
+					// Builds with a foundation context need a daemon that supplies
+					// foundation outputs, the same minimum wsbuilder sets on their jobs.
+					requiredAPIMinor := int32(0)
+					if tmpl.FoundationID.Valid ||
+						(nextTransition != database.WorkspaceTransitionStart && latestBuild.StateFoundationSnapshotID.Valid) {
+						requiredAPIMinor = foundation.RequiredAPIMinor
+					}
 					hasProvisioners, err := e.hasValidProvisioner(e.ctx, tx, t, ws, templateVersionJob.Tags,
-						database.ProvisionerJobTypeWorkspaceBuild, 0)
+						database.ProvisionerJobTypeWorkspaceBuild, requiredAPIMinor)
 					if err != nil {
 						return xerrors.Errorf("check provisioner availability: %w", err)
 					}

@@ -7959,25 +7959,27 @@ This is required on creation to enable a user-flow of validating a template work
   ],
   "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
   "template_version_preset_id": "512a53a7-30da-446e-a1fc-713c630baff1",
-  "transition": "start"
+  "transition": "start",
+  "use_current_foundation_snapshot": true
 }
 ```
 
 ### Properties
 
-| Name                         | Type                                                                                           | Required | Restrictions | Description                                                                                                                                                                                                   |
-|------------------------------|------------------------------------------------------------------------------------------------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `dry_run`                    | boolean                                                                                        | false    |              |                                                                                                                                                                                                               |
-| `log_level`                  | [codersdk.ProvisionerLogLevel](#codersdkprovisionerloglevel)                                   | false    |              | Log level changes the default logging verbosity of a provider ("info" if empty).                                                                                                                              |
-| `on_success`                 | [codersdk.CreateWorkspaceBuildOnSuccessRequest](#codersdkcreateworkspacebuildonsuccessrequest) | false    |              | On success queues a follow-up workspace build after this build succeeds. It currently supports restarting a workspace by starting it after a successful stop build.                                           |
-| `orphan`                     | boolean                                                                                        | false    |              | Orphan may be set for the Destroy transition.                                                                                                                                                                 |
-| `reason`                     | [codersdk.CreateWorkspaceBuildReason](#codersdkcreateworkspacebuildreason)                     | false    |              | Reason sets the reason for the workspace build.                                                                                                                                                               |
-| `rich_parameter_values`      | array of [codersdk.WorkspaceBuildParameter](#codersdkworkspacebuildparameter)                  | false    |              | Rich parameter values are optional. It will write params to the 'workspace' scope. This will overwrite any existing parameters with the same name. This will not delete old params not included in this list. |
-| `secrets`                    | array of [codersdk.WorkspaceSecretInput](#codersdkworkspacesecretinput)                        | false    |              | Secrets sets or removes workspace secrets for this build. Previous secrets that are not listed carry forward unless they were ephemeral or a listed secret uses their env_name or file_path.                  |
-| `state`                      | array of integer                                                                               | false    |              |                                                                                                                                                                                                               |
-| `template_version_id`        | string                                                                                         | false    |              |                                                                                                                                                                                                               |
-| `template_version_preset_id` | string                                                                                         | false    |              | Template version preset ID is the ID of the template version preset to use for the build.                                                                                                                     |
-| `transition`                 | [codersdk.WorkspaceTransition](#codersdkworkspacetransition)                                   | true     |              |                                                                                                                                                                                                               |
+| Name                              | Type                                                                                           | Required | Restrictions | Description                                                                                                                                                                                                   |
+|-----------------------------------|------------------------------------------------------------------------------------------------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `dry_run`                         | boolean                                                                                        | false    |              |                                                                                                                                                                                                               |
+| `log_level`                       | [codersdk.ProvisionerLogLevel](#codersdkprovisionerloglevel)                                   | false    |              | Log level changes the default logging verbosity of a provider ("info" if empty).                                                                                                                              |
+| `on_success`                      | [codersdk.CreateWorkspaceBuildOnSuccessRequest](#codersdkcreateworkspacebuildonsuccessrequest) | false    |              | On success queues a follow-up workspace build after this build succeeds. It currently supports restarting a workspace by starting it after a successful stop build.                                           |
+| `orphan`                          | boolean                                                                                        | false    |              | Orphan may be set for the Destroy transition.                                                                                                                                                                 |
+| `reason`                          | [codersdk.CreateWorkspaceBuildReason](#codersdkcreateworkspacebuildreason)                     | false    |              | Reason sets the reason for the workspace build.                                                                                                                                                               |
+| `rich_parameter_values`           | array of [codersdk.WorkspaceBuildParameter](#codersdkworkspacebuildparameter)                  | false    |              | Rich parameter values are optional. It will write params to the 'workspace' scope. This will overwrite any existing parameters with the same name. This will not delete old params not included in this list. |
+| `secrets`                         | array of [codersdk.WorkspaceSecretInput](#codersdkworkspacesecretinput)                        | false    |              | Secrets sets or removes workspace secrets for this build. Previous secrets that are not listed carry forward unless they were ephemeral or a listed secret uses their env_name or file_path.                  |
+| `state`                           | array of integer                                                                               | false    |              |                                                                                                                                                                                                               |
+| `template_version_id`             | string                                                                                         | false    |              |                                                                                                                                                                                                               |
+| `template_version_preset_id`      | string                                                                                         | false    |              | Template version preset ID is the ID of the template version preset to use for the build.                                                                                                                     |
+| `transition`                      | [codersdk.WorkspaceTransition](#codersdkworkspacetransition)                                   | true     |              |                                                                                                                                                                                                               |
+| `use_current_foundation_snapshot` | boolean                                                                                        | false    |              | Use current foundation snapshot retries a stop or delete with the template's current foundation snapshot instead of the one paired with the workspace's state. Requires template update and is audited.       |
 
 #### Enumerated Values
 
@@ -19613,6 +19615,11 @@ If the schedule is empty, the user will be updated to use the default schedule.|
     "created_at": "2019-08-24T14:15:22Z",
     "daily_cost": 0,
     "deadline": "2019-08-24T14:15:22Z",
+    "foundation": {
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "name": "string",
+      "snapshot_id": "163831af-8c1b-4992-a9cf-88c6306604c0"
+    },
     "has_external_agent": true,
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -21000,6 +21007,11 @@ If the schedule is empty, the user will be updated to use the default schedule.|
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "foundation": {
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "name": "string",
+    "snapshot_id": "163831af-8c1b-4992-a9cf-88c6306604c0"
+  },
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -21231,32 +21243,33 @@ If the schedule is empty, the user will be updated to use the default schedule.|
 
 ### Properties
 
-| Name                         | Type                                                              | Required | Restrictions | Description                                                         |
-|------------------------------|-------------------------------------------------------------------|----------|--------------|---------------------------------------------------------------------|
-| `build_number`               | integer                                                           | false    |              |                                                                     |
-| `created_at`                 | string                                                            | false    |              |                                                                     |
-| `daily_cost`                 | integer                                                           | false    |              |                                                                     |
-| `deadline`                   | string                                                            | false    |              |                                                                     |
-| `has_external_agent`         | boolean                                                           | false    |              |                                                                     |
-| `id`                         | string                                                            | false    |              |                                                                     |
-| `initiator_id`               | string                                                            | false    |              |                                                                     |
-| `initiator_name`             | string                                                            | false    |              |                                                                     |
-| `job`                        | [codersdk.ProvisionerJob](#codersdkprovisionerjob)                | false    |              |                                                                     |
-| `matched_provisioners`       | [codersdk.MatchedProvisioners](#codersdkmatchedprovisioners)      | false    |              |                                                                     |
-| `max_deadline`               | string                                                            | false    |              |                                                                     |
-| `reason`                     | [codersdk.BuildReason](#codersdkbuildreason)                      | false    |              |                                                                     |
-| `resources`                  | array of [codersdk.WorkspaceResource](#codersdkworkspaceresource) | false    |              |                                                                     |
-| `status`                     | [codersdk.WorkspaceStatus](#codersdkworkspacestatus)              | false    |              |                                                                     |
-| `template_version_id`        | string                                                            | false    |              |                                                                     |
-| `template_version_name`      | string                                                            | false    |              |                                                                     |
-| `template_version_preset_id` | string                                                            | false    |              |                                                                     |
-| `transition`                 | [codersdk.WorkspaceTransition](#codersdkworkspacetransition)      | false    |              |                                                                     |
-| `updated_at`                 | string                                                            | false    |              |                                                                     |
-| `workspace_id`               | string                                                            | false    |              |                                                                     |
-| `workspace_name`             | string                                                            | false    |              |                                                                     |
-| `workspace_owner_avatar_url` | string                                                            | false    |              |                                                                     |
-| `workspace_owner_id`         | string                                                            | false    |              |                                                                     |
-| `workspace_owner_name`       | string                                                            | false    |              | Workspace owner name is the username of the owner of the workspace. |
+| Name                         | Type                                                                   | Required | Restrictions | Description                                                                                                           |
+|------------------------------|------------------------------------------------------------------------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------|
+| `build_number`               | integer                                                                | false    |              |                                                                                                                       |
+| `created_at`                 | string                                                                 | false    |              |                                                                                                                       |
+| `daily_cost`                 | integer                                                                | false    |              |                                                                                                                       |
+| `deadline`                   | string                                                                 | false    |              |                                                                                                                       |
+| `foundation`                 | [codersdk.WorkspaceBuildFoundation](#codersdkworkspacebuildfoundation) | false    |              | Foundation is the foundation snapshot whose outputs the build received. Nil when the build had no foundation outputs. |
+| `has_external_agent`         | boolean                                                                | false    |              |                                                                                                                       |
+| `id`                         | string                                                                 | false    |              |                                                                                                                       |
+| `initiator_id`               | string                                                                 | false    |              |                                                                                                                       |
+| `initiator_name`             | string                                                                 | false    |              |                                                                                                                       |
+| `job`                        | [codersdk.ProvisionerJob](#codersdkprovisionerjob)                     | false    |              |                                                                                                                       |
+| `matched_provisioners`       | [codersdk.MatchedProvisioners](#codersdkmatchedprovisioners)           | false    |              |                                                                                                                       |
+| `max_deadline`               | string                                                                 | false    |              |                                                                                                                       |
+| `reason`                     | [codersdk.BuildReason](#codersdkbuildreason)                           | false    |              |                                                                                                                       |
+| `resources`                  | array of [codersdk.WorkspaceResource](#codersdkworkspaceresource)      | false    |              |                                                                                                                       |
+| `status`                     | [codersdk.WorkspaceStatus](#codersdkworkspacestatus)                   | false    |              |                                                                                                                       |
+| `template_version_id`        | string                                                                 | false    |              |                                                                                                                       |
+| `template_version_name`      | string                                                                 | false    |              |                                                                                                                       |
+| `template_version_preset_id` | string                                                                 | false    |              |                                                                                                                       |
+| `transition`                 | [codersdk.WorkspaceTransition](#codersdkworkspacetransition)           | false    |              |                                                                                                                       |
+| `updated_at`                 | string                                                                 | false    |              |                                                                                                                       |
+| `workspace_id`               | string                                                                 | false    |              |                                                                                                                       |
+| `workspace_name`             | string                                                                 | false    |              |                                                                                                                       |
+| `workspace_owner_avatar_url` | string                                                                 | false    |              |                                                                                                                       |
+| `workspace_owner_id`         | string                                                                 | false    |              |                                                                                                                       |
+| `workspace_owner_name`       | string                                                                 | false    |              | Workspace owner name is the username of the owner of the workspace.                                                   |
 
 #### Enumerated Values
 
@@ -21279,6 +21292,24 @@ If the schedule is empty, the user will be updated to use the default schedule.|
 | Name | Type   | Required | Restrictions | Description                                                                     |
 |------|--------|----------|--------------|---------------------------------------------------------------------------------|
 | `id` | string | true     |              | ID identifies this click so a later step of the funnel can be attributed to it. |
+
+## codersdk.WorkspaceBuildFoundation
+
+```json
+{
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "name": "string",
+  "snapshot_id": "163831af-8c1b-4992-a9cf-88c6306604c0"
+}
+```
+
+### Properties
+
+| Name          | Type   | Required | Restrictions | Description |
+|---------------|--------|----------|--------------|-------------|
+| `id`          | string | false    |              |             |
+| `name`        | string | false    |              |             |
+| `snapshot_id` | string | false    |              |             |
 
 ## codersdk.WorkspaceBuildParameter
 
@@ -21954,6 +21985,11 @@ If the schedule is empty, the user will be updated to use the default schedule.|
         "created_at": "2019-08-24T14:15:22Z",
         "daily_cost": 0,
         "deadline": "2019-08-24T14:15:22Z",
+        "foundation": {
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "name": "string",
+          "snapshot_id": "163831af-8c1b-4992-a9cf-88c6306604c0"
+        },
         "has_external_agent": true,
         "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
         "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",

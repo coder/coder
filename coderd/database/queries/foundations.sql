@@ -472,6 +472,21 @@ WHERE
 LIMIT
 	1;
 
+-- name: GetWorkspaceBuildFoundationsBySnapshotIDs :many
+-- Returns the foundation that published each snapshot, so workspace builds can
+-- show which foundation outputs they were supplied. Returns IDs and names
+-- only, never output values.
+SELECT
+	foundation_output_snapshots.id AS snapshot_id,
+	foundations.id AS foundation_id,
+	foundations.name AS foundation_name
+FROM
+	foundation_output_snapshots
+INNER JOIN
+	foundations ON foundations.id = foundation_output_snapshots.foundation_id
+WHERE
+	foundation_output_snapshots.id = ANY(@snapshot_ids :: uuid[]);
+
 -- name: CountFoundationDependentWorkspaces :one
 -- Counts the foundation's dependent workspaces: non-deleted workspaces,
 -- prebuilds included, whose template is attached to the foundation or whose

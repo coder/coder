@@ -92,6 +92,9 @@ type WorkspaceBuild struct {
 	MatchedProvisioners     *MatchedProvisioners `json:"matched_provisioners,omitempty"`
 	TemplateVersionPresetID *uuid.UUID           `json:"template_version_preset_id" format:"uuid"`
 	HasExternalAgent        *bool                `json:"has_external_agent,omitempty"`
+	// Foundation is the foundation snapshot whose outputs the build received.
+	// Nil when the build had no foundation outputs.
+	Foundation *WorkspaceBuildFoundation `json:"foundation,omitempty"`
 }
 
 // WorkspaceResource describes resources used to create a workspace, for instance:

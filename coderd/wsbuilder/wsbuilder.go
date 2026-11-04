@@ -25,6 +25,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/dynamicparameters"
 	"github.com/coder/coder/v2/coderd/files"
+	"github.com/coder/coder/v2/coderd/foundation"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpapi/httperror"
 	"github.com/coder/coder/v2/coderd/prebuilds"
@@ -66,6 +67,9 @@ type Builder struct {
 	initiator               uuid.UUID
 	reason                  database.BuildReason
 	templateVersionPresetID uuid.UUID
+	// useCurrentFoundationSnapshot supplies a stop or delete build with the
+	// template's current foundation snapshot instead of the state-paired one.
+	useCurrentFoundationSnapshot bool
 
 	// used during build, makes function arguments less verbose
 	ctx       context.Context
@@ -172,6 +176,18 @@ func (b Builder) State(state []byte) Builder {
 func (b Builder) Orphan() Builder {
 	// nolint: revive
 	b.state = stateTarget{orphan: true}
+	return b
+}
+
+// UseCurrentFoundationSnapshot supplies a stop or delete build with the
+// template's current foundation snapshot instead of the snapshot paired with
+// the workspace's state. It is the way out when the paired snapshot is stale,
+// for example because the foundation rotated a credential the template's
+// provider config reads. It requires template update and is rejected for
+// starts, which always use the current snapshot.
+func (b Builder) UseCurrentFoundationSnapshot() Builder {
+	// nolint: revive
+	b.useCurrentFoundationSnapshot = true
 	return b
 }
 
@@ -381,6 +397,10 @@ func (b *Builder) recordBuildMetrics(job *database.ProvisionerJob, err error) {
 func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Objecter) bool) (
 	*database.WorkspaceBuild, *database.ProvisionerJob, []database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow, error,
 ) {
+	if b.useCurrentFoundationSnapshot && b.trans == database.WorkspaceTransitionStart {
+		msg := "The current foundation snapshot can only be requested for stop and delete builds. Starts always use it."
+		return nil, nil, nil, BuildError{http.StatusBadRequest, msg, xerrors.New(msg)}
+	}
 	if authFunc != nil {
 		err := b.authorize(authFunc)
 		if err != nil {
@@ -407,6 +427,11 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 	template, err := b.getTemplate()
 	if err != nil {
 		return nil, nil, nil, BuildError{http.StatusInternalServerError, "failed to fetch template", err}
+	}
+
+	snapshots, err := b.getFoundationSnapshots()
+	if err != nil {
+		return nil, nil, nil, err // already wrapped BuildError
 	}
 
 	templateVersionJob, err := b.getTemplateVersionJob()
@@ -466,7 +491,7 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 			RawMessage: traceMetadataRaw,
 		},
 		LogsOverflowed:   false,
-		RequiredAPIMinor: 0,
+		RequiredAPIMinor: snapshots.requiredAPIMinor,
 	})
 	if err != nil {
 		return nil, nil, nil, BuildError{http.StatusInternalServerError, "insert provisioner job", err}
@@ -531,8 +556,8 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 				UUID:  b.templateVersionPresetID,
 				Valid: b.templateVersionPresetID != uuid.Nil,
 			},
-			FoundationSnapshotID:      uuid.NullUUID{},
-			StateFoundationSnapshotID: uuid.NullUUID{},
+			FoundationSnapshotID:      snapshots.pinned,
+			StateFoundationSnapshotID: snapshots.statePaired,
 		})
 		if err != nil {
 			code := http.StatusInternalServerError
@@ -947,6 +972,120 @@ func (b *Builder) getState() ([]byte, error) {
 		return nil, xerrors.Errorf("get workspace build provisioner state: %w", err)
 	}
 	return state.ProvisionerState, nil
+}
+
+// foundationSnapshots is what a new build gets from its template's
+// foundation.
+type foundationSnapshots struct {
+	// pinned is the snapshot whose outputs the build receives.
+	pinned uuid.NullUUID
+	// statePaired is the snapshot paired with the provisioner state the build
+	// starts from. Completion overwrites it only when the build returns
+	// authoritative state, so builds that the job reaper completes or that
+	// are canceled while pending keep the right pairing.
+	statePaired uuid.NullUUID
+	// requiredAPIMinor is the provisionerd API minor version the build's job
+	// needs. Builds with a foundation context need a daemon that supplies
+	// foundation outputs.
+	requiredAPIMinor int32
+}
+
+// getFoundationSnapshots works out the foundation snapshots of the new build.
+// Starts pin the template's current snapshot. Stops and deletes reuse the
+// snapshot paired with the state they act on, unless the caller asked for the
+// current one, and orphan deletes get none. No foundation lock is taken; a
+// Destroy that starts after this read checks for dependent workspaces again
+// when its job is acquired.
+func (b *Builder) getFoundationSnapshots() (foundationSnapshots, error) {
+	template, err := b.getTemplate()
+	if err != nil {
+		return foundationSnapshots{}, BuildError{http.StatusInternalServerError, "failed to fetch template", err}
+	}
+
+	var snapshots foundationSnapshots
+	// Explicit state keeps the previous pairing, since nothing says which
+	// snapshot it was produced with. Orphan deletes start without state.
+	if !b.state.orphan {
+		lastBuild, err := b.getLastBuild()
+		switch {
+		case xerrors.Is(err, sql.ErrNoRows):
+			// The first build starts without state.
+		case err != nil:
+			return foundationSnapshots{}, BuildError{http.StatusInternalServerError, "failed to fetch prior build", err}
+		default:
+			snapshots.statePaired = lastBuild.StateFoundationSnapshotID
+		}
+	}
+
+	switch {
+	case b.trans == database.WorkspaceTransitionStart:
+		current, attached, err := b.getTemplateFoundation(template)
+		if err != nil {
+			return foundationSnapshots{}, err
+		}
+		if attached {
+			if err := b.checkFoundationNotDestroying(current); err != nil {
+				return foundationSnapshots{}, err
+			}
+			snapshots.pinned = current.OutputSnapshotID
+		}
+	case b.state.orphan:
+		// Terraform gets no state to act on, so it needs no outputs.
+	case b.useCurrentFoundationSnapshot:
+		current, attached, err := b.getTemplateFoundation(template)
+		if err != nil {
+			return foundationSnapshots{}, err
+		}
+		if attached {
+			snapshots.pinned = current.OutputSnapshotID
+		}
+	default:
+		snapshots.pinned = snapshots.statePaired
+	}
+
+	if snapshots.pinned.Valid || template.FoundationID.Valid {
+		snapshots.requiredAPIMinor = foundation.RequiredAPIMinor
+	}
+	return snapshots, nil
+}
+
+// getTemplateFoundation returns the foundation the template is attached to.
+// attached is false when the template is not attached to one that exists.
+func (b *Builder) getTemplateFoundation(template *database.Template) (current database.Foundation, attached bool, err error) {
+	if !template.FoundationID.Valid {
+		return database.Foundation{}, false, nil
+	}
+	// Workspace owners need no foundation permissions to build, and
+	// autostart, prebuilds and chats build as subjects without them. The
+	// workspace builder subject reads foundations, but not snapshot values.
+	// nolint:gocritic // See above.
+	current, err = b.store.GetFoundationByID(dbauthz.AsWorkspaceBuilder(b.ctx), template.FoundationID.UUID)
+	if err != nil {
+		return database.Foundation{}, false, BuildError{http.StatusInternalServerError, "failed to fetch the template's foundation", err}
+	}
+	if current.Deleted {
+		return database.Foundation{}, false, nil
+	}
+	return current, true, nil
+}
+
+// checkFoundationNotDestroying rejects a start while the foundation's active
+// build is a Destroy, since the workspace would depend on infrastructure that
+// is going away.
+func (b *Builder) checkFoundationNotDestroying(current database.Foundation) error {
+	if !current.ActiveBuildID.Valid {
+		return nil
+	}
+	// nolint:gocritic // See getTemplateFoundation.
+	active, err := b.store.GetFoundationBuildByID(dbauthz.AsWorkspaceBuilder(b.ctx), current.ActiveBuildID.UUID)
+	if err != nil {
+		return BuildError{http.StatusInternalServerError, "failed to fetch the foundation's active build", err}
+	}
+	if active.Action == database.FoundationBuildActionDestroy {
+		msg := fmt.Sprintf("The template's foundation %q is being destroyed. Workspaces of this template can't start until the Destroy finishes.", current.Name)
+		return BuildError{http.StatusConflict, msg, xerrors.New(msg)}
+	}
+	return nil
 }
 
 func (b *Builder) getParameters() (names, values []string, err error) {
@@ -1438,6 +1577,13 @@ func (b *Builder) authorize(authFunc func(action policy.Action, object rbac.Obje
 		if !authFunc(policy.ActionUpdate, template.RBACObject()) {
 			return BuildError{http.StatusForbidden, "Only template managers may provide custom state", xerrors.New("Only template managers may provide custom state")}
 		}
+	}
+
+	// Supplying outputs the state was not built with can change what
+	// Terraform destroys, so it takes the same permission as custom state.
+	if b.useCurrentFoundationSnapshot && !authFunc(policy.ActionUpdate, template.RBACObject()) {
+		msg := "Only template managers may use the current foundation snapshot."
+		return BuildError{http.StatusForbidden, msg, xerrors.New(msg)}
 	}
 
 	if b.logLevel != "" && !authFunc(policy.ActionRead, rbac.ResourceDeploymentConfig) {

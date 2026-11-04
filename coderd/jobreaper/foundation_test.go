@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/jobreaper"
 	"github.com/coder/coder/v2/testutil"
@@ -202,4 +203,77 @@ func TestDetectorFoundationBuildWithoutFence(t *testing.T) {
 	gotBuild, err := env.DB.GetFoundationBuildByID(ctx, build.ID)
 	require.NoError(t, err)
 	require.Equal(t, database.FoundationStateDispositionUnknown, gotBuild.StateDisposition.FoundationStateDisposition)
+}
+
+// TestDetectorWorkspaceBuildFoundationPairing ensures that reaping a
+// workspace build keeps the foundation snapshot paired with its state when
+// the build was created: the build never returned authoritative state, so
+// its state is still the one built with the previous snapshot.
+func TestDetectorWorkspaceBuildFoundationPairing(t *testing.T) {
+	t.Parallel()
+
+	for _, pending := range []bool{true, false} {
+		name := "Hung"
+		if pending {
+			name = "Pending"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			env := newDetectorTestEnv(ctx, t)
+			defer env.close()
+
+			var (
+				now              = time.Now()
+				thirtyFiveMinAgo = now.Add(-35 * time.Minute)
+				twentyMinAgo     = now.Add(-20 * time.Minute)
+				tenMinAgo        = now.Add(-10 * time.Minute)
+				sixMinAgo        = now.Add(-6 * time.Minute)
+				org              = dbgen.Organization(t, env.DB, database.Organization{})
+				user             = dbgen.User(t, env.DB, database.User{})
+				f                = dbgen.Foundation(t, env.DB, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+				previous         = uuid.NullUUID{UUID: dbgen.FoundationOutputSnapshot(t, env.DB, database.FoundationOutputSnapshot{FoundationID: f.ID}).ID, Valid: true}
+				current          = uuid.NullUUID{UUID: dbgen.FoundationOutputSnapshot(t, env.DB, database.FoundationOutputSnapshot{FoundationID: f.ID}).ID, Valid: true}
+			)
+
+			previousBuild := dbfake.WorkspaceBuild(t, env.DB, database.WorkspaceTable{
+				OrganizationID: org.ID,
+				OwnerID:        user.ID,
+			}).Pubsub(env.Pubsub).Seed(database.WorkspaceBuild{
+				FoundationSnapshotID:      previous,
+				StateFoundationSnapshotID: previous,
+			}).ProvisionerState([]byte(`{"previous":true}`)).
+				Succeeded(dbfake.WithJobCompletedAt(twentyMinAgo)).
+				Do()
+
+			// A start that pinned the current snapshot. wsbuilder copied the
+			// previous build's state and its pairing.
+			builder := dbfake.WorkspaceBuild(t, env.DB, previousBuild.Workspace).
+				Pubsub(env.Pubsub).
+				Seed(database.WorkspaceBuild{
+					BuildNumber:               2,
+					FoundationSnapshotID:      current,
+					StateFoundationSnapshotID: previous,
+				}).ProvisionerState([]byte(`{"previous":true}`))
+			reapType := jobreaper.Hung
+			if pending {
+				builder = builder.Pending(dbfake.WithJobCreatedAt(thirtyFiveMinAgo), dbfake.WithJobUpdatedAt(thirtyFiveMinAgo))
+				reapType = jobreaper.Pending
+			} else {
+				builder = builder.Starting(dbfake.WithJobStartedAt(tenMinAgo), dbfake.WithJobUpdatedAt(sixMinAgo))
+			}
+			currentBuild := builder.Do()
+
+			stats := env.tick(ctx, now)
+			require.NoError(t, stats.Error)
+			require.Equal(t, []uuid.UUID{currentBuild.Build.JobID}, stats.TerminatedJobIDs)
+			requireTerminatedJob(ctx, t, env.DB, currentBuild.Build.JobID, now, reapType)
+
+			build, err := env.DB.GetWorkspaceBuildByID(ctx, currentBuild.Build.ID)
+			require.NoError(t, err)
+			require.Equal(t, current, build.FoundationSnapshotID)
+			require.Equal(t, previous, build.StateFoundationSnapshotID)
+		})
+	}
 }

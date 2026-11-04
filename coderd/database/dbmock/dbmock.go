@@ -7972,6 +7972,21 @@ func (mr *MockStoreMockRecorder) GetWorkspaceBuildByWorkspaceIDAndBuildNumber(ct
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceBuildByWorkspaceIDAndBuildNumber", reflect.TypeOf((*MockStore)(nil).GetWorkspaceBuildByWorkspaceIDAndBuildNumber), ctx, arg)
 }
 
+// GetWorkspaceBuildFoundationsBySnapshotIDs mocks base method.
+func (m *MockStore) GetWorkspaceBuildFoundationsBySnapshotIDs(ctx context.Context, snapshotIds []uuid.UUID) ([]database.GetWorkspaceBuildFoundationsBySnapshotIDsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetWorkspaceBuildFoundationsBySnapshotIDs", ctx, snapshotIds)
+	ret0, _ := ret[0].([]database.GetWorkspaceBuildFoundationsBySnapshotIDsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetWorkspaceBuildFoundationsBySnapshotIDs indicates an expected call of GetWorkspaceBuildFoundationsBySnapshotIDs.
+func (mr *MockStoreMockRecorder) GetWorkspaceBuildFoundationsBySnapshotIDs(ctx, snapshotIds any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceBuildFoundationsBySnapshotIDs", reflect.TypeOf((*MockStore)(nil).GetWorkspaceBuildFoundationsBySnapshotIDs), ctx, snapshotIds)
+}
+
 // GetWorkspaceBuildMetricsByResourceID mocks base method.
 func (m *MockStore) GetWorkspaceBuildMetricsByResourceID(ctx context.Context, id uuid.UUID) (database.GetWorkspaceBuildMetricsByResourceIDRow, error) {
 	m.ctrl.T.Helper()

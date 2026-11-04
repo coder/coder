@@ -169,3 +169,44 @@ func EncodeSnapshot(outputs []*sdkproto.FoundationOutput) (Snapshot, error) {
 	}
 	return snapshot, nil
 }
+
+// DecodeSnapshot lists every output of a snapshot, sensitive or not, with its
+// value, type and sensitivity, sorted by name. It is the inverse of
+// EncodeSnapshot, and its result is what provisioners receive. An output
+// without a stored value is null. Errors never include output values.
+func DecodeSnapshot(snapshot Snapshot) ([]*sdkproto.FoundationOutput, error) {
+	var metadata map[string]OutputMetadata
+	if err := json.Unmarshal(snapshot.OutputMetadata, &metadata); err != nil {
+		return nil, xerrors.Errorf("decode output metadata: %w", err)
+	}
+	var publicValues map[string]json.RawMessage
+	if err := json.Unmarshal(snapshot.PublicValues, &publicValues); err != nil {
+		return nil, xerrors.New("decode public values: the stored values are not a JSON object")
+	}
+	var sensitiveValues map[string]json.RawMessage
+	if err := json.Unmarshal(snapshot.SensitiveValues, &sensitiveValues); err != nil {
+		return nil, xerrors.New("decode sensitive values: the stored values are not a JSON object")
+	}
+
+	outputs := make([]*sdkproto.FoundationOutput, 0, len(metadata))
+	for name, meta := range metadata {
+		values := publicValues
+		if meta.Sensitive {
+			values = sensitiveValues
+		}
+		value, ok := values[name]
+		if !ok || len(value) == 0 {
+			value = json.RawMessage("null")
+		}
+		outputs = append(outputs, &sdkproto.FoundationOutput{
+			Name:      name,
+			Value:     value,
+			Type:      meta.Type,
+			Sensitive: meta.Sensitive,
+		})
+	}
+	slices.SortFunc(outputs, func(a, b *sdkproto.FoundationOutput) int {
+		return strings.Compare(a.GetName(), b.GetName())
+	})
+	return outputs, nil
+}

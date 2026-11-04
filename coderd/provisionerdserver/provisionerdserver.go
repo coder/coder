@@ -953,6 +953,16 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 			return nil, failJob(fmt.Sprintf("get workspace build provisioner state: %s", err))
 		}
 
+		// Starts were supplied the template's current snapshot when they were
+		// created, and stops and deletes the one paired with their state.
+		var buildFoundation workspaceBuildFoundation
+		if workspaceBuild.FoundationSnapshotID.Valid {
+			buildFoundation, err = s.loadWorkspaceBuildFoundation(ctx, workspaceBuild.FoundationSnapshotID.UUID)
+			if err != nil {
+				return nil, failJob(fmt.Sprintf("load foundation outputs: %s", err))
+			}
+		}
+
 		protoJob.Type = &proto.AcquiredJob_WorkspaceBuild_{
 			WorkspaceBuild: &proto.AcquiredJob_WorkspaceBuild{
 				WorkspaceBuildId:        workspaceBuild.ID.String(),
@@ -986,6 +996,11 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 					RunningAgentAuthTokens:        runningAgentAuthTokens,
 					PrebuiltWorkspaceBuildStage:   input.PrebuiltWorkspaceBuildStage,
 					TemplateVersionModulesFile:    versionModulesFile,
+					FoundationId:                  buildFoundation.id,
+					FoundationName:                buildFoundation.name,
+					FoundationTemplateIds:         buildFoundation.templateIDs,
+					FoundationSnapshotId:          buildFoundation.snapshotID,
+					FoundationOutputs:             buildFoundation.outputs,
 				},
 				LogLevel: input.LogLevel,
 			},
@@ -1495,6 +1510,15 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 				})
 				if err != nil {
 					return xerrors.Errorf("update workspace build state: %w", err)
+				}
+				// Only a checkpoint is known to be the state Terraform left
+				// behind with this build's outputs. Other state keeps the
+				// pairing inherited from the previous build.
+				if jobType.WorkspaceBuild.GetStateIsCheckpoint() {
+					err = pairWorkspaceBuildState(ctx, db, build, s.timeNow())
+					if err != nil {
+						return err
+					}
 				}
 
 				deadline := build.Deadline
@@ -2361,6 +2385,12 @@ func (s *server) completeWorkspaceBuildJob(ctx context.Context, job database.Pro
 		})
 		if err != nil {
 			return xerrors.Errorf("update workspace build provisioner state: %w", err)
+		}
+		// A successful apply returns authoritative state, built with the
+		// snapshot the build was supplied.
+		err = pairWorkspaceBuildState(ctx, db, workspaceBuild, now)
+		if err != nil {
+			return err
 		}
 		err = db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
 			ID:          workspaceBuild.ID,

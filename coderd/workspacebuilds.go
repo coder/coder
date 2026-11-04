@@ -34,6 +34,7 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/telemetry"
+	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/coderd/wsbuilder"
 	"github.com/coder/coder/v2/coderd/wspubsub"
 	"github.com/coder/coder/v2/codersdk"
@@ -93,6 +94,7 @@ func (api *API) workspaceBuild(rw http.ResponseWriter, r *http.Request) {
 			data.scripts,
 			data.logSources,
 			nil,
+			data.foundations,
 		),
 		data.templateVersions[0],
 	)
@@ -215,6 +217,7 @@ func (api *API) workspaceBuilds(rw http.ResponseWriter, r *http.Request) {
 		data.logSources,
 		data.templateVersions,
 		data.provisionerDaemons,
+		data.foundations,
 	)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
@@ -306,6 +309,7 @@ func (api *API) workspaceBuildByBuildNumber(rw http.ResponseWriter, r *http.Requ
 			data.scripts,
 			data.logSources,
 			data.provisionerDaemons,
+			data.foundations,
 		),
 		data.templateVersions[0],
 	)
@@ -493,10 +497,18 @@ func (api *API) postWorkspaceBuildsInternal(
 					Message: "ProvisionerState cannot be set alongside Orphan since state intent is unclear.",
 				})
 			}
+			if createBuild.UseCurrentFoundationSnapshot {
+				return httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
+					Message: "UseCurrentFoundationSnapshot cannot be set alongside Orphan, since an orphan delete supplies no foundation outputs.",
+				})
+			}
 			builder = builder.Orphan()
 		}
 		if len(createBuild.ProvisionerState) > 0 {
 			builder = builder.State(createBuild.ProvisionerState)
+		}
+		if createBuild.UseCurrentFoundationSnapshot {
+			builder = builder.UseCurrentFoundationSnapshot()
 		}
 
 		workspaceBuild, provisionerJob, provisionerDaemons, err = builder.Build(
@@ -578,6 +590,18 @@ func (api *API) postWorkspaceBuildsInternal(
 		return codersdk.WorkspaceBuild{}, err
 	}
 
+	if createBuild.UseCurrentFoundationSnapshot {
+		// The build's own audit entry records the initiator. This notes that
+		// it overrode the snapshot paired with the workspace's state.
+		api.Logger.Info(ctx, "workspace build uses the template's current foundation snapshot",
+			slog.F("workspace_id", workspace.ID),
+			slog.F("workspace_build_id", workspaceBuild.ID),
+			slog.F("initiator_id", apiKey.UserID),
+			slog.F("transition", createBuild.Transition),
+			slog.F("foundation_snapshot_id", workspaceBuild.FoundationSnapshotID),
+		)
+	}
+
 	var queuePos database.GetProvisionerJobsByIDsWithQueuePositionRow
 	if provisionerJob != nil {
 		queuePos.ProvisionerJob = *provisionerJob
@@ -622,11 +646,21 @@ func (api *API) postWorkspaceBuildsInternal(
 		}
 	}
 
+	buildFoundations, err := api.workspaceBuildFoundations(ctx, []database.WorkspaceBuild{*workspaceBuild})
+	if err != nil {
+		return codersdk.WorkspaceBuild{}, httperror.NewResponseError(
+			http.StatusInternalServerError,
+			codersdk.Response{
+				Message: "Internal error fetching workspace build foundation.",
+				Detail:  err.Error(),
+			},
+		)
+	}
 	apiBuild, err := api.convertWorkspaceBuild(
 		*workspaceBuild,
 		workspace,
 		queuePos,
-		newWorkspaceBuildIndex(nil, nil, nil, nil, nil, nil, nil, provisionerDaemons),
+		newWorkspaceBuildIndex(nil, nil, nil, nil, nil, nil, nil, provisionerDaemons, buildFoundations),
 		database.TemplateVersion{},
 	)
 	if err != nil {
@@ -1175,6 +1209,7 @@ type workspaceBuildsData struct {
 	scripts            []database.GetWorkspaceAgentScriptsByAgentIDsRow
 	logSources         []database.WorkspaceAgentLogSource
 	provisionerDaemons []database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow
+	foundations        []database.GetWorkspaceBuildFoundationsBySnapshotIDsRow
 }
 
 // provisionerJobsByIDs fetches provisioner jobs by ID, shaped as
@@ -1207,10 +1242,37 @@ func (api *API) provisionerJobsByIDs(ctx context.Context, jobIDs []uuid.UUID, cf
 	return jobs, nil
 }
 
+// workspaceBuildFoundations loads the foundation of every snapshot the builds
+// were supplied. It issues no query when no build had a snapshot.
+func (api *API) workspaceBuildFoundations(ctx context.Context, workspaceBuilds []database.WorkspaceBuild) ([]database.GetWorkspaceBuildFoundationsBySnapshotIDsRow, error) {
+	snapshotIDs := make([]uuid.UUID, 0)
+	for _, build := range workspaceBuilds {
+		if build.FoundationSnapshotID.Valid {
+			snapshotIDs = append(snapshotIDs, build.FoundationSnapshotID.UUID)
+		}
+	}
+	if len(snapshotIDs) == 0 {
+		return nil, nil
+	}
+	// Workspace readers may not be able to read the foundation. Only its ID
+	// and name are exposed, never output values.
+	// nolint:gocritic // See above.
+	foundations, err := api.Database.GetWorkspaceBuildFoundationsBySnapshotIDs(dbauthz.AsSystemRestricted(ctx), slice.Unique(snapshotIDs))
+	if err != nil {
+		return nil, xerrors.Errorf("get workspace build foundations: %w", err)
+	}
+	return foundations, nil
+}
+
 func (api *API) workspaceBuildsData(ctx context.Context, workspaceBuilds []database.WorkspaceBuild, cfg wsrelated.LatestBuild) (workspaceBuildsData, error) {
 	jobIDs := make([]uuid.UUID, 0, len(workspaceBuilds))
 	for _, build := range workspaceBuilds {
 		jobIDs = append(jobIDs, build.JobID)
+	}
+
+	foundations, err := api.workspaceBuildFoundations(ctx, workspaceBuilds)
+	if err != nil {
+		return workspaceBuildsData{}, err
 	}
 
 	var (
@@ -1256,6 +1318,7 @@ func (api *API) workspaceBuildsData(ctx context.Context, workspaceBuilds []datab
 			jobs:               jobs,
 			templateVersions:   templateVersions,
 			provisionerDaemons: pendingJobProvisioners,
+			foundations:        foundations,
 		}, nil
 	}
 
@@ -1270,6 +1333,7 @@ func (api *API) workspaceBuildsData(ctx context.Context, workspaceBuilds []datab
 			jobs:               jobs,
 			templateVersions:   templateVersions,
 			provisionerDaemons: pendingJobProvisioners,
+			foundations:        foundations,
 		}, nil
 	}
 
@@ -1314,6 +1378,7 @@ func (api *API) workspaceBuildsData(ctx context.Context, workspaceBuilds []datab
 			resources:          resources,
 			metadata:           metadata,
 			provisionerDaemons: pendingJobProvisioners,
+			foundations:        foundations,
 		}, nil
 	}
 	agentsCfg := cfg.Resources.Agents
@@ -1381,6 +1446,7 @@ func (api *API) workspaceBuildsData(ctx context.Context, workspaceBuilds []datab
 		scripts:            scripts,
 		logSources:         logSources,
 		provisionerDaemons: pendingJobProvisioners,
+		foundations:        foundations,
 	}, nil
 }
 
@@ -1396,6 +1462,7 @@ type workspaceBuildIndex struct {
 	scriptsByAgentID     map[uuid.UUID][]database.GetWorkspaceAgentScriptsByAgentIDsRow
 	logSourcesByAgentID  map[uuid.UUID][]database.WorkspaceAgentLogSource
 	daemonsByJobID       map[uuid.UUID][]database.ProvisionerDaemon
+	foundationBySnapshot map[uuid.UUID]codersdk.WorkspaceBuildFoundation
 }
 
 // newWorkspaceBuildIndex makes one pass over each slice, copying rows into
@@ -1409,6 +1476,7 @@ func newWorkspaceBuildIndex(
 	agentScripts []database.GetWorkspaceAgentScriptsByAgentIDsRow,
 	agentLogSources []database.WorkspaceAgentLogSource,
 	provisionerDaemons []database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow,
+	buildFoundations []database.GetWorkspaceBuildFoundationsBySnapshotIDsRow,
 ) *workspaceBuildIndex {
 	index := &workspaceBuildIndex{
 		resourcesByJobID:     make(map[uuid.UUID][]database.WorkspaceResource),
@@ -1419,6 +1487,7 @@ func newWorkspaceBuildIndex(
 		scriptsByAgentID:     make(map[uuid.UUID][]database.GetWorkspaceAgentScriptsByAgentIDsRow),
 		logSourcesByAgentID:  make(map[uuid.UUID][]database.WorkspaceAgentLogSource),
 		daemonsByJobID:       make(map[uuid.UUID][]database.ProvisionerDaemon),
+		foundationBySnapshot: make(map[uuid.UUID]codersdk.WorkspaceBuildFoundation, len(buildFoundations)),
 	}
 	for _, resource := range workspaceResources {
 		index.resourcesByJobID[resource.JobID] = append(index.resourcesByJobID[resource.JobID], resource)
@@ -1443,6 +1512,13 @@ func newWorkspaceBuildIndex(
 	}
 	for _, daemon := range provisionerDaemons {
 		index.daemonsByJobID[daemon.JobID] = append(index.daemonsByJobID[daemon.JobID], daemon.ProvisionerDaemon)
+	}
+	for _, row := range buildFoundations {
+		index.foundationBySnapshot[row.SnapshotID] = codersdk.WorkspaceBuildFoundation{
+			ID:         row.FoundationID,
+			Name:       row.FoundationName,
+			SnapshotID: row.SnapshotID,
+		}
 	}
 	// Agents within a resource are ordered by display order, then name.
 	for _, agents := range index.agentsByResourceID {
@@ -1470,6 +1546,7 @@ func (api *API) convertWorkspaceBuilds(
 	agentLogSources []database.WorkspaceAgentLogSource,
 	templateVersions []database.TemplateVersion,
 	provisionerDaemons []database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow,
+	buildFoundations []database.GetWorkspaceBuildFoundationsBySnapshotIDsRow,
 ) ([]codersdk.WorkspaceBuild, error) {
 	workspaceByID := map[uuid.UUID]database.Workspace{}
 	for _, workspace := range workspaces {
@@ -1493,6 +1570,7 @@ func (api *API) convertWorkspaceBuilds(
 		agentScripts,
 		agentLogSources,
 		provisionerDaemons,
+		buildFoundations,
 	)
 
 	// Should never be nil for API consistency
@@ -1586,6 +1664,12 @@ func (api *API) convertWorkspaceBuild(
 	if build.HasExternalAgent.Valid {
 		hasExternalAgent = &build.HasExternalAgent.Bool
 	}
+	var buildFoundation *codersdk.WorkspaceBuildFoundation
+	if build.FoundationSnapshotID.Valid {
+		if f, ok := index.foundationBySnapshot[build.FoundationSnapshotID.UUID]; ok {
+			buildFoundation = &f
+		}
+	}
 
 	apiJob := convertProvisionerJob(job)
 	transition := codersdk.WorkspaceTransition(build.Transition)
@@ -1614,6 +1698,7 @@ func (api *API) convertWorkspaceBuild(
 		MatchedProvisioners:     &matchedProvisioners,
 		TemplateVersionPresetID: presetID,
 		HasExternalAgent:        hasExternalAgent,
+		Foundation:              buildFoundation,
 	}, nil
 }
 

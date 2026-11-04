@@ -5089,6 +5089,12 @@ export interface CreateWorkspaceBuildRequest {
 	 * successful stop build.
 	 */
 	readonly on_success?: CreateWorkspaceBuildOnSuccessRequest;
+	/**
+	 * UseCurrentFoundationSnapshot retries a stop or delete with the
+	 * template's current foundation snapshot instead of the one paired with
+	 * the workspace's state. Requires template update and is audited.
+	 */
+	readonly use_current_foundation_snapshot?: boolean;
 }
 
 // From codersdk/workspaceproxy.go
@@ -13259,6 +13265,11 @@ export interface WorkspaceBuild {
 	readonly matched_provisioners?: MatchedProvisioners;
 	readonly template_version_preset_id: string | null;
 	readonly has_external_agent?: boolean;
+	/**
+	 * Foundation is the foundation snapshot whose outputs the build received.
+	 * Nil when the build had no foundation outputs.
+	 */
+	readonly foundation?: WorkspaceBuildFoundation;
 }
 
 // From codersdk/workspacebuilds.go
@@ -13272,6 +13283,17 @@ export interface WorkspaceBuildDebugEventRequest {
 	 * attributed to it.
 	 */
 	readonly id: string;
+}
+
+// From codersdk/foundations.go
+/**
+ * WorkspaceBuildFoundation is the foundation snapshot supplied to a workspace
+ * build. Set on WorkspaceBuild.Foundation.
+ */
+export interface WorkspaceBuildFoundation {
+	readonly id: string;
+	readonly name: string;
+	readonly snapshot_id: string;
 }
 
 // From codersdk/workspacebuilds.go

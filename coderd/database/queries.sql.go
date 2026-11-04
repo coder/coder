@@ -18106,6 +18106,51 @@ func (q *sqlQuerier) GetLatestSucceededFoundationPlanBuild(ctx context.Context, 
 	return i, err
 }
 
+const getWorkspaceBuildFoundationsBySnapshotIDs = `-- name: GetWorkspaceBuildFoundationsBySnapshotIDs :many
+SELECT
+	foundation_output_snapshots.id AS snapshot_id,
+	foundations.id AS foundation_id,
+	foundations.name AS foundation_name
+FROM
+	foundation_output_snapshots
+INNER JOIN
+	foundations ON foundations.id = foundation_output_snapshots.foundation_id
+WHERE
+	foundation_output_snapshots.id = ANY($1 :: uuid[])
+`
+
+type GetWorkspaceBuildFoundationsBySnapshotIDsRow struct {
+	SnapshotID     uuid.UUID `db:"snapshot_id" json:"snapshot_id"`
+	FoundationID   uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	FoundationName string    `db:"foundation_name" json:"foundation_name"`
+}
+
+// Returns the foundation that published each snapshot, so workspace builds can
+// show which foundation outputs they were supplied. Returns IDs and names
+// only, never output values.
+func (q *sqlQuerier) GetWorkspaceBuildFoundationsBySnapshotIDs(ctx context.Context, snapshotIds []uuid.UUID) ([]GetWorkspaceBuildFoundationsBySnapshotIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, getWorkspaceBuildFoundationsBySnapshotIDs, pq.Array(snapshotIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetWorkspaceBuildFoundationsBySnapshotIDsRow
+	for rows.Next() {
+		var i GetWorkspaceBuildFoundationsBySnapshotIDsRow
+		if err := rows.Scan(&i.SnapshotID, &i.FoundationID, &i.FoundationName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertFoundation = `-- name: InsertFoundation :one
 INSERT INTO
 	foundations (

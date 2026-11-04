@@ -144,6 +144,10 @@ type CreateWorkspaceBuildRequest struct {
 	// It currently supports restarting a workspace by starting it after a
 	// successful stop build.
 	OnSuccess *CreateWorkspaceBuildOnSuccessRequest `json:"on_success,omitempty"`
+	// UseCurrentFoundationSnapshot retries a stop or delete with the
+	// template's current foundation snapshot instead of the one paired with
+	// the workspace's state. Requires template update and is audited.
+	UseCurrentFoundationSnapshot bool `json:"use_current_foundation_snapshot,omitempty"`
 }
 
 // CreateWorkspaceBuildOnSuccessRequest queues a follow-up build that

@@ -36,6 +36,11 @@ curl -X GET http://coder-server:8080/api/v2/users/{user}/workspace/{workspacenam
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "foundation": {
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "name": "string",
+    "snapshot_id": "163831af-8c1b-4992-a9cf-88c6306604c0"
+  },
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -302,6 +307,11 @@ curl -X GET http://coder-server:8080/api/v2/workspacebuilds/{workspacebuild} \
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "foundation": {
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "name": "string",
+    "snapshot_id": "163831af-8c1b-4992-a9cf-88c6306604c0"
+  },
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -1154,6 +1164,11 @@ curl -X GET http://coder-server:8080/api/v2/workspacebuilds/{workspacebuild}/sta
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "foundation": {
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "name": "string",
+    "snapshot_id": "163831af-8c1b-4992-a9cf-88c6306604c0"
+  },
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -1531,6 +1546,11 @@ curl -X GET http://coder-server:8080/api/v2/workspaces/{workspace}/builds \
     "created_at": "2019-08-24T14:15:22Z",
     "daily_cost": 0,
     "deadline": "2019-08-24T14:15:22Z",
+    "foundation": {
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "name": "string",
+      "snapshot_id": "163831af-8c1b-4992-a9cf-88c6306604c0"
+    },
     "has_external_agent": true,
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -1778,6 +1798,10 @@ Status Code **200**
 | `» created_at`                        | string(date-time)                                                                                                  | false    |              |                                                                                                                                                                                                                                                                        |
 | `» daily_cost`                        | integer                                                                                                            | false    |              |                                                                                                                                                                                                                                                                        |
 | `» deadline`                          | string(date-time)                                                                                                  | false    |              |                                                                                                                                                                                                                                                                        |
+| `» foundation`                        | [codersdk.WorkspaceBuildFoundation](schemas.md#codersdkworkspacebuildfoundation)                                   | false    |              | Foundation is the foundation snapshot whose outputs the build received. Nil when the build had no foundation outputs.                                                                                                                                                  |
+| `»» id`                               | string(uuid)                                                                                                       | false    |              |                                                                                                                                                                                                                                                                        |
+| `»» name`                             | string                                                                                                             | false    |              |                                                                                                                                                                                                                                                                        |
+| `»» snapshot_id`                      | string(uuid)                                                                                                       | false    |              |                                                                                                                                                                                                                                                                        |
 | `» has_external_agent`                | boolean                                                                                                            | false    |              |                                                                                                                                                                                                                                                                        |
 | `» id`                                | string(uuid)                                                                                                       | false    |              |                                                                                                                                                                                                                                                                        |
 | `» initiator_id`                      | string(uuid)                                                                                                       | false    |              |                                                                                                                                                                                                                                                                        |
@@ -2028,7 +2052,8 @@ curl -X POST http://coder-server:8080/api/v2/workspaces/{workspace}/builds \
   ],
   "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
   "template_version_preset_id": "512a53a7-30da-446e-a1fc-713c630baff1",
-  "transition": "start"
+  "transition": "start",
+  "use_current_foundation_snapshot": true
 }
 ```
 
@@ -2049,6 +2074,11 @@ curl -X POST http://coder-server:8080/api/v2/workspaces/{workspace}/builds \
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "foundation": {
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "name": "string",
+    "snapshot_id": "163831af-8c1b-4992-a9cf-88c6306604c0"
+  },
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",

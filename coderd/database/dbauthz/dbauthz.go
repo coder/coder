@@ -810,6 +810,10 @@ var (
 					// Reading provisioner state requires template update
 					// permission.
 					rbac.ResourceTemplate.Type: {policy.ActionUpdate},
+					// Reading the template's foundation to pin its current
+					// output snapshot and to reject starts during a Destroy.
+					// Snapshot values need apply, which this subject lacks.
+					rbac.ResourceFoundation.Type: {policy.ActionRead},
 				}),
 				User:    []rbac.Permission{},
 				ByOrgID: map[string]rbac.OrgPermissions{},
@@ -1065,8 +1069,9 @@ func AsBoundaryUsageTracker(ctx context.Context) context.Context {
 
 // AsWorkspaceBuilder returns a context with an actor that has permissions
 // required for the workspace builder to prepare workspace builds. This
-// includes reading provisioner daemons, updating provisioner jobs, and
-// reading provisioner state (which requires template update permission).
+// includes reading provisioner daemons, updating provisioner jobs, reading
+// provisioner state (which requires template update permission), and reading
+// foundations.
 func AsWorkspaceBuilder(ctx context.Context) context.Context {
 	return As(ctx, subjectWorkspaceBuilder)
 }
@@ -6308,6 +6313,16 @@ func (q *querier) GetWorkspaceBuildByWorkspaceIDAndBuildNumber(ctx context.Conte
 		return database.WorkspaceBuild{}, err
 	}
 	return q.db.GetWorkspaceBuildByWorkspaceIDAndBuildNumber(ctx, arg)
+}
+
+func (q *querier) GetWorkspaceBuildFoundationsBySnapshotIDs(ctx context.Context, snapshotIDs []uuid.UUID) ([]database.GetWorkspaceBuildFoundationsBySnapshotIDsRow, error) {
+	// Workspace readers see which foundation a build received outputs from
+	// without foundation read, so this is a system function. Rows carry IDs
+	// and names only.
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetWorkspaceBuildFoundationsBySnapshotIDs(ctx, snapshotIDs)
 }
 
 func (q *querier) GetWorkspaceBuildMetricsByResourceID(ctx context.Context, id uuid.UUID) (database.GetWorkspaceBuildMetricsByResourceIDRow, error) {

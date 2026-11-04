@@ -1186,6 +1186,10 @@ type sqlcQuerier interface {
 	GetWorkspaceBuildByID(ctx context.Context, id uuid.UUID) (WorkspaceBuild, error)
 	GetWorkspaceBuildByJobID(ctx context.Context, jobID uuid.UUID) (WorkspaceBuild, error)
 	GetWorkspaceBuildByWorkspaceIDAndBuildNumber(ctx context.Context, arg GetWorkspaceBuildByWorkspaceIDAndBuildNumberParams) (WorkspaceBuild, error)
+	// Returns the foundation that published each snapshot, so workspace builds can
+	// show which foundation outputs they were supplied. Returns IDs and names
+	// only, never output values.
+	GetWorkspaceBuildFoundationsBySnapshotIDs(ctx context.Context, snapshotIds []uuid.UUID) ([]GetWorkspaceBuildFoundationsBySnapshotIDsRow, error)
 	// Returns build metadata for e2e workspace build duration metrics.
 	// Also checks if all agents are ready and returns the worst status.
 	GetWorkspaceBuildMetricsByResourceID(ctx context.Context, id uuid.UUID) (GetWorkspaceBuildMetricsByResourceIDRow, error)

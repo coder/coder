@@ -22241,4 +22241,39 @@ func TestFoundationBuildQueries(t *testing.T) {
 		require.Equal(t, pinned, got.FoundationSnapshotID)
 		require.Equal(t, pinned, got.StateFoundationSnapshotID)
 	})
+
+	t.Run("GetWorkspaceBuildFoundationsBySnapshotIDs", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		org := dbgen.Organization(t, db, database.Organization{})
+		user := dbgen.User(t, db, database.User{})
+		first := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+		second := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+		firstOld := dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{FoundationID: first.ID})
+		firstNew := dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{FoundationID: first.ID})
+		secondSnapshot := dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{FoundationID: second.ID})
+		// Not requested, so not returned.
+		_ = dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{FoundationID: second.ID})
+
+		// Deleted foundations keep their snapshots for stop and delete builds,
+		// so they are still returned.
+		require.NoError(t, db.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{
+			ID:        second.ID,
+			UpdatedAt: dbtime.Now(),
+		}))
+
+		rows, err := db.GetWorkspaceBuildFoundationsBySnapshotIDs(ctx, []uuid.UUID{firstOld.ID, firstNew.ID, secondSnapshot.ID, uuid.New()})
+		require.NoError(t, err)
+		require.ElementsMatch(t, []database.GetWorkspaceBuildFoundationsBySnapshotIDsRow{
+			{SnapshotID: firstOld.ID, FoundationID: first.ID, FoundationName: first.Name},
+			{SnapshotID: firstNew.ID, FoundationID: first.ID, FoundationName: first.Name},
+			{SnapshotID: secondSnapshot.ID, FoundationID: second.ID, FoundationName: second.Name},
+		}, rows)
+
+		rows, err = db.GetWorkspaceBuildFoundationsBySnapshotIDs(ctx, []uuid.UUID{})
+		require.NoError(t, err)
+		require.Empty(t, rows)
+	})
 }

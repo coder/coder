@@ -26406,6 +26406,10 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.WorkspaceTransition"
                         }
                     ]
+                },
+                "use_current_foundation_snapshot": {
+                    "description": "UseCurrentFoundationSnapshot retries a stop or delete with the\ntemplate's current foundation snapshot instead of the one paired with\nthe workspace's state. Requires template update and is audited.",
+                    "type": "boolean"
                 }
             }
         },
@@ -36884,6 +36888,14 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "foundation": {
+                    "description": "Foundation is the foundation snapshot whose outputs the build received.\nNil when the build had no foundation outputs.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.WorkspaceBuildFoundation"
+                        }
+                    ]
+                },
                 "has_external_agent": {
                     "type": "boolean"
                 },
@@ -37000,6 +37012,22 @@ const docTemplate = `{
             "properties": {
                 "id": {
                     "description": "ID identifies this click so a later step of the funnel can be\nattributed to it.",
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "codersdk.WorkspaceBuildFoundation": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "snapshot_id": {
                     "type": "string",
                     "format": "uuid"
                 }

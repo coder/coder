@@ -97,6 +97,14 @@ type FoundationOutput struct {
 	Value json.RawMessage `json:"value,omitempty" swaggertype:"object"`
 }
 
+// WorkspaceBuildFoundation is the foundation snapshot supplied to a workspace
+// build. Set on WorkspaceBuild.Foundation.
+type WorkspaceBuildFoundation struct {
+	ID         uuid.UUID `json:"id" format:"uuid"`
+	Name       string    `json:"name"`
+	SnapshotID uuid.UUID `json:"snapshot_id" format:"uuid"`
+}
+
 // FoundationTemplate is a template attached to a foundation, included in its
 // last successful Apply, or both.
 type FoundationTemplate struct {

@@ -2745,6 +2745,14 @@ func (s *MethodTestSuite) TestFoundationBuild() {
 		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
 		check.Args(snapshot.ID).Asserts(f, policy.ActionRead).Returns(snapshot)
 	}))
+	s.Run("GetWorkspaceBuildFoundationsBySnapshotIDs", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		row := testutil.Fake(s.T(), faker, database.GetWorkspaceBuildFoundationsBySnapshotIDsRow{})
+		ids := []uuid.UUID{row.SnapshotID}
+		dbm.EXPECT().GetWorkspaceBuildFoundationsBySnapshotIDs(gomock.Any(), ids).Return([]database.GetWorkspaceBuildFoundationsBySnapshotIDsRow{row}, nil).AnyTimes()
+		// Workspace readers may lack foundation read, so this is a system
+		// function.
+		check.Args(ids).Asserts(rbac.ResourceSystem, policy.ActionRead).Returns([]database.GetWorkspaceBuildFoundationsBySnapshotIDsRow{row})
+	}))
 	s.Run("CountFoundationDependentWorkspaces", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		f := testutil.Fake(s.T(), faker, database.Foundation{})
 		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()

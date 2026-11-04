@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	protobuf "google.golang.org/protobuf/proto"
 
 	"github.com/coder/coder/v2/coderd/foundation"
 	"github.com/coder/coder/v2/codersdk"
@@ -172,5 +173,62 @@ func TestEncodeSnapshot(t *testing.T) {
 		sensitive.Sensitive = true
 		_, err = foundation.EncodeSnapshot([]*sdkproto.FoundationOutput{sensitive})
 		require.True(t, foundation.IsOutputsError(err), "got %v", err)
+	})
+}
+
+func TestDecodeSnapshot(t *testing.T) {
+	t.Parallel()
+
+	t.Run("RoundTrip", func(t *testing.T) {
+		t.Parallel()
+
+		outputs := []*sdkproto.FoundationOutput{
+			{Name: "namespace", Value: []byte(`"shared"`), Type: []byte(`"string"`)},
+			{Name: "database_url", Value: []byte(`"postgres://secret"`), Type: []byte(`"string"`), Sensitive: true},
+			{Name: "cidrs", Value: []byte(`["10.0.0.0/8"]`), Type: []byte(`["list","string"]`)},
+			{Name: "empty", Type: []byte(`"string"`)},
+		}
+		snapshot, err := foundation.EncodeSnapshot(outputs)
+		require.NoError(t, err)
+
+		decoded, err := foundation.DecodeSnapshot(snapshot)
+		require.NoError(t, err)
+		want := []*sdkproto.FoundationOutput{
+			{Name: "cidrs", Value: []byte(`["10.0.0.0/8"]`), Type: []byte(`["list","string"]`)},
+			{Name: "database_url", Value: []byte(`"postgres://secret"`), Type: []byte(`"string"`), Sensitive: true},
+			{Name: "empty", Value: []byte(`null`), Type: []byte(`"string"`)},
+			{Name: "namespace", Value: []byte(`"shared"`), Type: []byte(`"string"`)},
+		}
+		require.Len(t, decoded, len(want))
+		for i := range want {
+			require.True(t, protobuf.Equal(want[i], decoded[i]), "output %d: want %v, got %v", i, want[i], decoded[i])
+		}
+	})
+
+	t.Run("MissingValueIsNull", func(t *testing.T) {
+		t.Parallel()
+
+		decoded, err := foundation.DecodeSnapshot(foundation.Snapshot{
+			PublicValues:    json.RawMessage(`{}`),
+			SensitiveValues: []byte(`{}`),
+			OutputMetadata:  json.RawMessage(`{"token": {"type": "string", "sensitive": true}}`),
+		})
+		require.NoError(t, err)
+		require.Len(t, decoded, 1)
+		require.Equal(t, "token", decoded[0].GetName())
+		require.JSONEq(t, `null`, string(decoded[0].GetValue()))
+		require.True(t, decoded[0].GetSensitive())
+	})
+
+	t.Run("InvalidValuesHideContent", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := foundation.DecodeSnapshot(foundation.Snapshot{
+			PublicValues:    json.RawMessage(`{}`),
+			SensitiveValues: []byte(`hunter2`),
+			OutputMetadata:  json.RawMessage(`{}`),
+		})
+		require.Error(t, err)
+		require.NotContains(t, err.Error(), "hunter2")
 	})
 }

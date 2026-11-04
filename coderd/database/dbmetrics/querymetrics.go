@@ -4232,6 +4232,14 @@ func (m queryMetricsStore) GetWorkspaceBuildByWorkspaceIDAndBuildNumber(ctx cont
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetWorkspaceBuildFoundationsBySnapshotIDs(ctx context.Context, snapshotIds []uuid.UUID) ([]database.GetWorkspaceBuildFoundationsBySnapshotIDsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetWorkspaceBuildFoundationsBySnapshotIDs(ctx, snapshotIds)
+	m.queryLatencies.WithLabelValues("GetWorkspaceBuildFoundationsBySnapshotIDs").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetWorkspaceBuildFoundationsBySnapshotIDs").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetWorkspaceBuildMetricsByResourceID(ctx context.Context, id uuid.UUID) (database.GetWorkspaceBuildMetricsByResourceIDRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetWorkspaceBuildMetricsByResourceID(ctx, id)
