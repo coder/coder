@@ -372,6 +372,18 @@ func (p *Server) acquireAndRunOne(client proto.DRPCProvisionerDaemonClient) erro
 		slog.F("job_id", job.JobId),
 	}
 
+	if build := job.GetFoundationBuild(); build != nil {
+		fields = append(fields,
+			slog.F("foundation_id", build.GetMetadata().GetFoundationId()),
+			slog.F("foundation_name", build.GetMetadata().GetFoundationName()),
+			slog.F("foundation_build_action", build.GetAction().String()),
+		)
+		span.SetAttributes(
+			attribute.String("foundation_id", build.GetMetadata().GetFoundationId()),
+			attribute.String("foundation_build_action", build.GetAction().String()),
+		)
+	}
+
 	if build := job.GetWorkspaceBuild(); build != nil {
 		fields = append(fields,
 			slog.F("workspace_transition", build.Metadata.WorkspaceTransition.String()),
@@ -401,10 +413,20 @@ func (p *Server) acquireAndRunOne(client proto.DRPCProvisionerDaemonClient) erro
 	p.opts.Connector.Connect(ctx, job, respCh)
 	resp := <-respCh
 	if resp.Error != nil {
-		err := p.FailJob(ctx, &proto.FailedJob{
+		failedJob := &proto.FailedJob{
 			JobId: job.JobId,
 			Error: fmt.Sprintf("failed to connect to provisioner: %s", resp.Error),
-		})
+		}
+		if build := job.GetFoundationBuild(); build != nil {
+			// Terraform never ran, so the input state is still current.
+			failedJob.Type = &proto.FailedJob_FoundationBuild_{
+				FoundationBuild: &proto.FailedJob_FoundationBuild{
+					State:            build.GetState(),
+					StateDisposition: proto.StateDisposition_UNCHANGED,
+				},
+			}
+		}
+		err := p.FailJob(ctx, failedJob)
 		if err != nil {
 			p.opts.Logger.Error(ctx, "failed to report provisioner job failed", slog.F("job_id", job.JobId), slog.Error(err))
 		}
@@ -640,6 +662,14 @@ func (p *Server) isClosed() bool {
 // Shutdown gracefully exists with the option to cancel the active job.
 // If false, it will wait for the job to complete.
 //
+// Canceling interrupts Terraform gracefully. Either way, Shutdown waits until
+// the job's result is sent or ctx expires, and returning on ctx expiry leaves
+// the job running. provisionerd never force-stops a foundation build: the
+// runner waits for Terraform to exit so that its state is reported. Only the
+// provisioner's own exit timeout after an interrupt, or killing the process,
+// for example when a Kubernetes termination grace period ends, stops
+// Terraform sooner.
+//
 //nolint:revive
 func (p *Server) Shutdown(ctx context.Context, cancelActiveJob bool) error {
 	p.mutex.Lock()
@@ -663,6 +693,11 @@ func (p *Server) Shutdown(ctx context.Context, cancelActiveJob bool) error {
 }
 
 // Close ends the provisioner. It will mark any running jobs as failed.
+//
+// A running foundation build is interrupted gracefully instead, and Close
+// waits for Terraform to exit and for the result, with Terraform's state, to
+// be sent before closing the connection to coderd. If coderd cannot be
+// reached, Close keeps retrying until it can.
 func (p *Server) Close() error {
 	p.opts.Logger.Info(p.closeContext, "closing provisionerd")
 	return p.closeWithError(nil)
@@ -686,12 +721,22 @@ func (p *Server) closeWithError(err error) error {
 		if err != nil {
 			errMsg = err.Error()
 		}
-		p.opts.Logger.Debug(p.closeContext, "failing active job because of close")
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		failErr := activeJob.Fail(ctx, &proto.FailedJob{Error: errMsg})
-		if failErr != nil {
-			activeJob.ForceStop()
+		var failErr error
+		if activeJob.IsFoundationBuild() {
+			// Canceling closeContext below closes the job's provisioner
+			// session and the connection to coderd, which would lose the
+			// Terraform state a foundation build must report. Let the
+			// runner interrupt Terraform and report its result first.
+			p.opts.Logger.Info(p.closeContext, "waiting for the active foundation build to report its result before closing")
+			failErr = activeJob.Fail(context.Background(), &proto.FailedJob{Error: errMsg})
+		} else {
+			p.opts.Logger.Debug(p.closeContext, "failing active job because of close")
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			failErr = activeJob.Fail(ctx, &proto.FailedJob{Error: errMsg})
+			if failErr != nil {
+				activeJob.ForceStop()
+			}
 		}
 		if err == nil {
 			err = failErr

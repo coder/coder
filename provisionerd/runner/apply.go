@@ -45,7 +45,7 @@ func (r *Runner) apply(ctx context.Context, stage string, req *sdkproto.ApplyReq
 			r.logProvisionerJobLog(context.Background(), msgType.Log.Level, "workspace provisioner job logged",
 				slog.F("level", msgType.Log.Level),
 				slog.F("output", msgType.Log.Output),
-				slog.F("workspace_build_id", r.job.GetWorkspaceBuild().WorkspaceBuildId),
+				slog.F("workspace_build_id", r.job.GetWorkspaceBuild().GetWorkspaceBuildId()),
 			)
 
 			r.queueLog(ctx, &proto.Log{

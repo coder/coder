@@ -691,7 +691,7 @@ func TestProvisionerd(t *testing.T) {
 		assert.True(t, didFail.Load(), "should fail the job")
 	})
 
-	t.Run("FoundationBuildNotSupported", func(t *testing.T) {
+	t.Run("WorkspaceBuildApplyFailedCheckpoint", func(t *testing.T) {
 		t.Parallel()
 		done := make(chan struct{})
 		t.Cleanup(func() {
@@ -705,9 +705,8 @@ func TestProvisionerd(t *testing.T) {
 				TemplateSourceArchive: testutil.CreateTar(t, map[string]string{
 					"test.txt": "content",
 				}),
-				Type: &proto.AcquiredJob_FoundationBuild_{
-					FoundationBuild: &proto.AcquiredJob_FoundationBuild{
-						Action:   proto.FoundationBuildAction_FOUNDATION_APPLY,
+				Type: &proto.AcquiredJob_WorkspaceBuild_{
+					WorkspaceBuild: &proto.AcquiredJob_WorkspaceBuild{
 						Metadata: &sdkproto.Metadata{},
 					},
 				},
@@ -723,19 +722,36 @@ func TestProvisionerd(t *testing.T) {
 					return &proto.Empty{}, nil
 				},
 				completeJob: func(ctx context.Context, job *proto.CompletedJob) (*proto.Empty, error) {
-					t.Error("should not complete a foundation build")
+					t.Error("should not complete when apply fails")
 					return &proto.Empty{}, nil
 				},
 			}), nil
 		}, provisionerd.LocalProvisioners{
-			"someprovisioner": createProvisionerClient(t, done, provisionerTestServer{}),
+			"someprovisioner": createProvisionerClient(t, done, provisionerTestServer{
+				init: func(s *provisionersdk.Session, r *provisionersdk.InitRequest, canceledOrComplete <-chan struct{}) *sdkproto.InitComplete {
+					return &sdkproto.InitComplete{}
+				},
+				plan: func(_ *provisionersdk.Session, _ *sdkproto.PlanRequest, _ <-chan struct{}) *sdkproto.PlanComplete {
+					return &sdkproto.PlanComplete{}
+				},
+				apply: func(_ *provisionersdk.Session, _ *sdkproto.ApplyRequest, _ <-chan struct{}) *sdkproto.ApplyComplete {
+					return &sdkproto.ApplyComplete{
+						Error:                "apply failed",
+						State:                []byte("checkpoint"),
+						StateIsAuthoritative: true,
+					}
+				},
+			}),
 		})
 		require.Condition(t, closedWithin(acq.complete, testutil.WaitShort))
 		require.NoError(t, closer.Close())
 		job := failedJob.Load()
 		require.NotNil(t, job, "should fail the job")
-		require.Equal(t, "test", job.JobId)
-		require.Contains(t, job.Error, "foundation builds are not supported yet")
+		assert.Equal(t, "apply failed", job.Error)
+		build := job.GetWorkspaceBuild()
+		require.NotNil(t, build)
+		assert.Equal(t, []byte("checkpoint"), build.State)
+		assert.True(t, build.StateIsCheckpoint)
 	})
 
 	// Simulates when there is no coderd to connect to. So the client connection
@@ -1241,12 +1257,16 @@ func TestProvisionerd(t *testing.T) {
 }
 
 // Creates a provisionerd implementation with the provided dialer and provisioners.
-func createProvisionerd(t *testing.T, dialer provisionerd.Dialer, connector provisionerd.LocalProvisioners) *provisionerd.Server {
-	server := provisionerd.New(dialer, &provisionerd.Options{
+func createProvisionerd(t *testing.T, dialer provisionerd.Dialer, connector provisionerd.LocalProvisioners, mutateOptions ...func(*provisionerd.Options)) *provisionerd.Server {
+	options := &provisionerd.Options{
 		Logger:         slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Named("provisionerd").Leveled(slog.LevelDebug),
 		UpdateInterval: 50 * time.Millisecond,
 		Connector:      connector,
-	})
+	}
+	for _, mutate := range mutateOptions {
+		mutate(options)
+	}
+	server := provisionerd.New(dialer, options)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
 		defer cancel()

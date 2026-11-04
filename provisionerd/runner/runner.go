@@ -68,6 +68,9 @@ type Runner struct {
 	// active as long as we haven't been force stopped
 	notStopped context.Context
 	stop       context.CancelFunc
+	// interruptReason is why a foundation build was interrupted by the
+	// daemon rather than by coderd, reported with its result.
+	interruptReason atomic.Pointer[string]
 
 	// mutex controls access to all the following variables.
 	mutex *sync.Mutex
@@ -142,6 +145,13 @@ func New(
 			slog.F("workspace_name", build.Metadata.WorkspaceName),
 			slog.F("workspace_owner", build.Metadata.WorkspaceOwner),
 			slog.F("workspace_transition", strings.ToLower(build.Metadata.WorkspaceTransition.String())),
+		)
+	}
+	if build := job.GetFoundationBuild(); build != nil {
+		logger = logger.With(
+			slog.F("foundation_id", build.GetMetadata().GetFoundationId()),
+			slog.F("foundation_name", build.GetMetadata().GetFoundationName()),
+			slog.F("foundation_build_action", strings.ToLower(build.GetAction().String())),
 		)
 	}
 
@@ -240,7 +250,7 @@ func (r *Runner) Run() {
 		err := r.sender.CompleteJob(ctx, r.completedJob)
 		if err != nil {
 			r.logger.Error(ctx, "sending CompletedJob failed", slog.Error(err))
-			err = r.sender.FailJob(ctx, r.failedJobf("internal provisionerserver error: %s", err))
+			err = r.sender.FailJob(ctx, r.failedJobForCompleteError(r.completedJob, err))
 			if err != nil {
 				r.logger.Error(ctx, "sending FailJob failed (while CompletedJob)", slog.Error(err))
 			}
@@ -262,10 +272,31 @@ func (r *Runner) Done() <-chan struct{} {
 	return r.done
 }
 
+// IsFoundationBuild reports whether the job is a foundation build, which is
+// never force-stopped. See Fail and ForceStop.
+func (r *Runner) IsFoundationBuild() bool {
+	return r.job.GetFoundationBuild() != nil
+}
+
 // Fail immediately halts updates and, if the job is not complete sends FailJob to the coder server. Running goroutines
 // are canceled but complete asynchronously (although they are prevented from further updating the job to the coder
 // server). The provided context sets how long to keep trying to send the FailJob.
+//
+// A foundation build is never failed this way, since a FailJob without Terraform's state would leave the foundation
+// needing reconciliation. Instead, Fail interrupts Terraform gracefully, records f.Error as the reason, and waits
+// until ctx expires for the runner to report Terraform's result with its state. The build keeps running if ctx
+// expires first.
 func (r *Runner) Fail(ctx context.Context, f *proto.FailedJob) error {
+	if r.job.GetFoundationBuild() != nil {
+		r.interrupt(f.Error)
+		select {
+		case <-r.done:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
 	f.JobId = r.job.JobId
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
@@ -309,7 +340,17 @@ func (r *Runner) setFail(f *proto.FailedJob) {
 }
 
 // ForceStop signals all goroutines to stop and prevents any further API calls back to coder server for this job
+//
+// A foundation build is never force-stopped: stopping closes its provisioner session, so Terraform's state could no
+// longer be received, and the provisioner kills Terraform if it does not exit in time. ForceStop interrupts
+// Terraform gracefully instead, and the runner still reports the result with Terraform's state once it exits.
 func (r *Runner) ForceStop() {
+	if r.job.GetFoundationBuild() != nil {
+		r.logger.Warn(context.Background(), "not force-stopping a foundation build; interrupting Terraform and waiting for it to exit")
+		r.Cancel()
+		return
+	}
+
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	r.stop()
@@ -398,6 +439,10 @@ func (r *Runner) doCleanFinish(ctx context.Context) {
 	r.session, err = r.provisioner.Session(ctx)
 	if err != nil {
 		failedJob = r.failedJobf("open session: %s", err)
+		if r.job.GetFoundationBuild() != nil {
+			// Terraform never ran.
+			failedJob = r.unchangedFoundationBuild(nil, "open session: %s", err)
+		}
 		return
 	}
 	defer r.session.Close()
@@ -453,7 +498,12 @@ func (r *Runner) do(ctx context.Context) (*proto.CompletedJob, *proto.FailedJob)
 		)
 		return r.runWorkspaceBuild(ctx)
 	case *proto.AcquiredJob_FoundationBuild_:
-		return nil, r.failedJobf("foundation builds are not supported yet")
+		r.logger.Debug(context.Background(), "acquired job is foundation build",
+			slog.F("state_length", len(jobType.FoundationBuild.GetState())),
+			slog.F("has_expected_plan", jobType.FoundationBuild.GetExpectedPlan() != nil),
+			slog.F("deny_destructive", jobType.FoundationBuild.GetDenyDestructive()),
+		)
+		return r.runFoundationBuild(ctx)
 	default:
 		return nil, r.failedJobf("unknown job type %q; ensure your provisioner daemon is up-to-date",
 			reflect.TypeOf(r.job.Type).String())
@@ -472,6 +522,11 @@ func (r *Runner) configure(config *sdkproto.Config) *proto.FailedJob {
 // from assuming the job is stalled, and allows the runner to learn if the job
 // has been canceled by the user.
 func (r *Runner) heartbeatRoutine(ctx context.Context) {
+	if r.job.GetFoundationBuild() != nil {
+		r.foundationHeartbeatRoutine(ctx)
+		return
+	}
+
 	ctx, span := r.startTrace(ctx, tracing.FuncName())
 	defer span.End()
 
@@ -1027,8 +1082,9 @@ func (r *Runner) runWorkspaceBuild(ctx context.Context) (*proto.CompletedJob, *p
 			Error: applyComplete.Error,
 			Type: &proto.FailedJob_WorkspaceBuild_{
 				WorkspaceBuild: &proto.FailedJob_WorkspaceBuild{
-					State:   applyComplete.State,
-					Timings: timings,
+					State:             applyComplete.State,
+					Timings:           timings,
+					StateIsCheckpoint: applyComplete.StateIsAuthoritative,
 				},
 			},
 		}
@@ -1058,8 +1114,9 @@ func (r *Runner) runWorkspaceBuild(ctx context.Context) (*proto.CompletedJob, *p
 			Type: &proto.FailedJob_WorkspaceBuild_{
 				WorkspaceBuild: &proto.FailedJob_WorkspaceBuild{
 					// Graph does not change the state, so return the state returned from apply.
-					State:   applyComplete.State,
-					Timings: timings,
+					State:             applyComplete.State,
+					Timings:           timings,
+					StateIsCheckpoint: applyComplete.StateIsAuthoritative,
 				},
 			},
 		}
