@@ -6388,12 +6388,12 @@ export interface FoundationOutput {
 	 * Type is the Terraform type, JSON encoded, for example `"string"` or
 	 * `["map","string"]`.
 	 */
-	readonly type: Record<string, string>;
+	readonly type: unknown;
 	readonly sensitive: boolean;
 	/**
 	 * Value is the JSON encoded value. Omitted when Sensitive is true.
 	 */
-	readonly value?: Record<string, string>;
+	readonly value?: unknown;
 }
 
 // From codersdk/foundations.go

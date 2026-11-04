@@ -80,6 +80,7 @@ func TSMutations(ts *guts.Typescript) {
 		FixSerpentStruct,
 		DiscriminatedChatMessagePart,
 		AgentHookRawMessages,
+		FoundationOutputRawMessages,
 		// Prefer enums as types
 		config.EnumAsTypes,
 		// Enum list generator
@@ -185,6 +186,26 @@ func AgentHookRawMessages(ts *guts.Typescript) {
 		}
 		if !found {
 			panic(fmt.Sprintf("agent hook field %q.%s was not generated", typeName, fieldName))
+		}
+	}
+}
+
+// FoundationOutputRawMessages maps the raw JSON fields of foundation outputs
+// to unknown instead of the global object type. A Terraform output's type and
+// value can be any JSON value, such as a string or a list.
+func FoundationOutputRawMessages(ts *guts.Typescript) {
+	node, ok := ts.Node("FoundationOutput")
+	if !ok {
+		return
+	}
+	iface, ok := node.(*bindings.Interface)
+	if !ok {
+		panic("foundation output type is not an interface")
+	}
+	unknown := bindings.KeywordUnknown
+	for _, field := range iface.Fields {
+		if field.Name == "type" || field.Name == "value" {
+			field.Type = &unknown
 		}
 	}
 }
