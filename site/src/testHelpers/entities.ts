@@ -5862,3 +5862,246 @@ export const MockCreateAIGatewayKeyResponse: TypesGen.CreateAIGatewayKeyResponse
 		key_prefix: "K3mNp7qRs2T",
 		created_at: "2024-05-28T12:00:00Z",
 	};
+
+export const MockFoundationVersion: TypesGen.FoundationVersion = {
+	id: "test-foundation-version",
+	foundation_id: "test-foundation", // MockFoundation.id
+	organization_id: MockOrganization.id,
+	name: "brave-hopper",
+	message: "Add a namespace for the shared build cache",
+	file_id: "test-foundation-file",
+	created_by: {
+		id: MockUserOwner.id,
+		username: MockUserOwner.username,
+		name: MockUserOwner.name,
+		avatar_url: MockUserOwner.avatar_url,
+	},
+	created_at: "2026-10-01T12:00:00Z",
+};
+
+export const MockFoundation: TypesGen.Foundation = {
+	id: "test-foundation",
+	organization_id: MockOrganization.id,
+	name: "shared-network",
+	display_name: "Shared Network",
+	description: "Namespaces and network policies shared by workspaces.",
+	icon: "/icon/k8s.svg",
+	provisioner: "terraform",
+	provisioner_tags: { cluster: "primary" },
+	status: "applied",
+	prevent_destroy_with_workspaces: true,
+	latest_version_id: MockFoundationVersion.id,
+	applied_version_id: MockFoundationVersion.id,
+	state_build_id: "test-foundation-build", // MockFoundationBuild.id
+	output_snapshot_id: "test-foundation-snapshot",
+	outputs: [
+		{
+			name: "namespace",
+			type: "string",
+			sensitive: false,
+			value: "coder-workspaces",
+		},
+		{
+			name: "allowed_cidrs",
+			type: ["list", "string"],
+			sensitive: false,
+			value: ["10.0.0.0/16", "10.1.0.0/16"],
+		},
+		{ name: "cache_password", type: "string", sensitive: true },
+	],
+	templates: [
+		{
+			id: MockTemplate.id,
+			name: MockTemplate.name,
+			display_name: MockTemplate.display_name,
+			icon: MockTemplate.icon,
+			associated: true,
+			in_last_apply: true,
+		},
+	],
+	created_by: MockFoundationVersion.created_by,
+	created_at: "2026-10-01T12:00:00Z",
+	updated_at: "2026-10-02T12:00:00Z",
+};
+
+export const MockFoundationNeverApplied: TypesGen.Foundation = {
+	...MockFoundation,
+	id: "test-foundation-never-applied",
+	name: "build-cache",
+	display_name: "Build Cache",
+	description: "",
+	status: "never_applied",
+	applied_version_id: undefined,
+	state_build_id: undefined,
+	output_snapshot_id: undefined,
+	outputs: [],
+	templates: [],
+};
+
+export const MockFoundationNeedsReconciliation: TypesGen.Foundation = {
+	...MockFoundation,
+	id: "test-foundation-needs-reconciliation",
+	name: "shared-database",
+	display_name: "Shared Database",
+	description: "A Postgres cluster for workspace services.",
+	status: "needs_reconciliation",
+};
+
+const MockFoundationPlanSummary: TypesGen.FoundationPlanSummary = {
+	resource_changes: [
+		{ address: "kubernetes_namespace.cache", actions: ["create"] },
+		{ address: "kubernetes_network_policy.workspaces", actions: ["update"] },
+		{
+			address: "kubernetes_secret.cache_credentials",
+			actions: ["delete", "create"],
+		},
+	],
+	output_changes: [
+		{
+			name: "allowed_cidrs",
+			actions: ["update"],
+			after_unknown: false,
+			sensitive: false,
+		},
+		{
+			name: "cache_password",
+			actions: ["update"],
+			after_unknown: true,
+			sensitive: true,
+		},
+	],
+};
+
+const MockFoundationBuildJob: TypesGen.ProvisionerJob = {
+	...MockProvisionerJob,
+	id: "test-foundation-build-job",
+	type: "foundation_build",
+	file_id: MockFoundationVersion.file_id,
+	initiator_id: MockUserOwner.id,
+	tags: { scope: "organization", owner: "", cluster: "primary" },
+	input: {},
+	created_at: "2026-10-02T11:58:00Z",
+	started_at: "2026-10-02T11:58:05Z",
+	completed_at: "2026-10-02T12:00:00Z",
+	metadata: {
+		template_version_name: "",
+		template_id: "",
+		template_name: "",
+		template_display_name: "",
+		template_icon: "",
+		foundation_id: MockFoundation.id,
+		foundation_name: MockFoundation.name,
+	},
+};
+
+/** The Apply that produced MockFoundation's current state. */
+export const MockFoundationBuild: TypesGen.FoundationBuild = {
+	id: "test-foundation-build",
+	foundation_id: MockFoundation.id,
+	foundation_version_id: MockFoundationVersion.id,
+	build_number: 1,
+	action: "apply",
+	initiator: MockFoundation.created_by,
+	job: MockFoundationBuildJob,
+	template_ids: [MockTemplate.id],
+	plan_summary: {
+		resource_changes: [
+			{ address: "kubernetes_namespace.workspaces", actions: ["create"] },
+			{ address: "kubernetes_network_policy.workspaces", actions: ["create"] },
+		],
+		output_changes: [
+			{
+				name: "namespace",
+				actions: ["create"],
+				after_unknown: false,
+				sensitive: false,
+			},
+		],
+	},
+	state_disposition: "checkpoint",
+	delete_on_success: false,
+	created_at: "2026-10-02T11:58:00Z",
+	updated_at: "2026-10-02T12:00:00Z",
+};
+
+export const MockFoundationFailedBuild: TypesGen.FoundationBuild = {
+	...MockFoundationBuild,
+	id: "test-foundation-failed-build",
+	build_number: 2,
+	job: {
+		...MockFoundationBuildJob,
+		id: "test-foundation-failed-build-job",
+		status: "failed",
+		error:
+			"The plan differs from the reviewed Plan, so nothing was applied. Run and review a new Plan, then apply it.",
+	},
+	input_state_build_id: MockFoundationBuild.id,
+	plan_summary: MockFoundationPlanSummary,
+	state_disposition: "unchanged",
+};
+
+export const MockFoundationPlanBuild: TypesGen.FoundationBuild = {
+	...MockFoundationBuild,
+	id: "test-foundation-plan-build",
+	build_number: 3,
+	action: "plan",
+	job: { ...MockFoundationBuildJob, id: "test-foundation-plan-build-job" },
+	input_state_build_id: MockFoundationBuild.id,
+	plan_summary: MockFoundationPlanSummary,
+	state_disposition: undefined,
+};
+
+/** An Apply of MockFoundationPlanBuild that is still running. */
+export const MockFoundationRunningApplyBuild: TypesGen.FoundationBuild = {
+	...MockFoundationPlanBuild,
+	id: "test-foundation-running-apply-build",
+	build_number: 4,
+	action: "apply",
+	job: {
+		...MockFoundationBuildJob,
+		id: "test-foundation-running-apply-build-job",
+		status: "running",
+		completed_at: undefined,
+	},
+};
+
+/**
+ * The impact of applying MockFoundationPlanBuild. A detached template whose
+ * workspaces still run on the foundation loses coverage.
+ */
+export const MockFoundationImpact: TypesGen.FoundationImpact = {
+	action: "apply",
+	version_id: MockFoundationVersion.id,
+	plan_build_id: MockFoundationPlanBuild.id,
+	templates: [
+		{
+			template_id: MockTemplate.id,
+			template_name: MockTemplate.name,
+			associated: true,
+			in_last_apply: true,
+			running: 3,
+			stopped: 5,
+			other: 0,
+		},
+		{
+			template_id: "test-detached-template",
+			template_name: "legacy-template",
+			associated: false,
+			in_last_apply: true,
+			running: 1,
+			stopped: 2,
+			other: 1,
+		},
+	],
+	resource_changes: MockFoundationPlanSummary.resource_changes,
+	output_changes: MockFoundationPlanSummary.output_changes,
+	references: [
+		{
+			template_id: MockTemplate.id,
+			template_version_id: MockTemplateVersion.id,
+			output_names: ["allowed_cidrs"],
+			resolved: true,
+		},
+	],
+	destroy_blocked: false,
+};

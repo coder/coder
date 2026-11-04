@@ -1,0 +1,475 @@
+import { MutationObserver, QueryClient } from "react-query";
+import { afterEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { API } from "#/api/api";
+import type { FoundationBuild } from "#/api/typesGenerated";
+import {
+	MockFoundation,
+	MockFoundationBuild,
+	MockFoundationFailedBuild,
+	MockFoundationImpact,
+	MockFoundationNeedsReconciliation,
+	MockFoundationNeverApplied,
+	MockFoundationPlanBuild,
+	MockFoundationRunningApplyBuild,
+	MockFoundationVersion,
+	MockTemplate,
+} from "#/testHelpers/entities";
+import {
+	attachTemplateFoundation,
+	cancelFoundationBuild,
+	createFoundation,
+	createFoundationBuild,
+	createFoundationVersion,
+	deleteFoundation,
+	detachTemplateFoundation,
+	downloadFoundationBuildState,
+	foundation,
+	foundationBuild,
+	foundationBuilds,
+	foundationImpact,
+	foundations,
+	foundationVersion,
+	foundationVersions,
+	invalidateFoundationBuildQueries,
+	reconcileFoundation,
+	updateFoundation,
+} from "./foundations";
+import { template, templateByName, templates } from "./templates";
+
+const axiosInstance = API.getAxiosInstance();
+
+const foundationId = MockFoundation.id;
+const foundationPath = `/api/experimental/foundations/${foundationId}`;
+
+const keys = {
+	list: foundations(MockFoundation.organization_id).queryKey,
+	detail: foundation(foundationId).queryKey,
+	impact: foundationImpact(foundationId, "apply").queryKey,
+	versions: foundationVersions(foundationId).queryKey,
+	version: foundationVersion(foundationId, MockFoundationVersion.id).queryKey,
+	builds: foundationBuilds(foundationId).queryKey,
+	build: foundationBuild(foundationId, MockFoundationBuild.id).queryKey,
+};
+
+// Seeded queries have no observers, so an infinite gcTime keeps them cached
+// until the assertions run.
+const createSeededQueryClient = (): QueryClient => {
+	const queryClient = new QueryClient({
+		defaultOptions: {
+			queries: {
+				retry: false,
+				gcTime: Number.POSITIVE_INFINITY,
+				refetchOnWindowFocus: false,
+				networkMode: "offlineFirst",
+			},
+		},
+	});
+	queryClient.setQueryData(keys.list, [MockFoundation]);
+	queryClient.setQueryData(keys.detail, MockFoundation);
+	queryClient.setQueryData(keys.impact, MockFoundationImpact);
+	queryClient.setQueryData(keys.versions, [MockFoundationVersion]);
+	queryClient.setQueryData(keys.version, MockFoundationVersion);
+	queryClient.setQueryData(keys.builds, [MockFoundationBuild]);
+	queryClient.setQueryData(keys.build, MockFoundationBuild);
+	return queryClient;
+};
+
+const isInvalidated = (
+	queryClient: QueryClient,
+	queryKey: readonly unknown[],
+) => queryClient.getQueryState(queryKey)?.isInvalidated;
+
+const seedTemplateQueries = (queryClient: QueryClient) => {
+	const templateKeys = {
+		byId: template(MockTemplate.id).queryKey,
+		byName: templateByName(MockTemplate.organization_name, MockTemplate.name)
+			.queryKey,
+		list: templates().queryKey,
+	};
+	queryClient.setQueryData(templateKeys.byId, MockTemplate);
+	queryClient.setQueryData(templateKeys.byName, MockTemplate);
+	queryClient.setQueryData(templateKeys.list, [MockTemplate]);
+	return templateKeys;
+};
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+describe("foundation queries", () => {
+	it.each<{
+		name: string;
+		fetch: (queryClient: QueryClient) => Promise<unknown>;
+		path: string;
+		data: unknown;
+	}>([
+		{
+			name: "foundations",
+			fetch: (queryClient) => queryClient.fetchQuery(foundations("my-org")),
+			path: "/api/experimental/organizations/my-org/foundations",
+			data: [
+				MockFoundation,
+				MockFoundationNeverApplied,
+				MockFoundationNeedsReconciliation,
+			],
+		},
+		{
+			name: "foundation",
+			fetch: (queryClient) => queryClient.fetchQuery(foundation(foundationId)),
+			path: foundationPath,
+			data: MockFoundation,
+		},
+		{
+			name: "foundationVersions",
+			fetch: (queryClient) =>
+				queryClient.fetchQuery(foundationVersions(foundationId)),
+			path: `${foundationPath}/versions`,
+			data: [MockFoundationVersion],
+		},
+		{
+			name: "foundationVersion",
+			fetch: (queryClient) =>
+				queryClient.fetchQuery(
+					foundationVersion(foundationId, MockFoundationVersion.id),
+				),
+			path: `${foundationPath}/versions/${MockFoundationVersion.id}`,
+			data: MockFoundationVersion,
+		},
+		{
+			name: "foundationBuilds",
+			fetch: (queryClient) =>
+				queryClient.fetchQuery(
+					foundationBuilds(foundationId, { limit: 25, offset: 50 }),
+				),
+			path: `${foundationPath}/builds?limit=25&offset=50`,
+			data: [
+				MockFoundationRunningApplyBuild,
+				MockFoundationPlanBuild,
+				MockFoundationFailedBuild,
+				MockFoundationBuild,
+			],
+		},
+		{
+			name: "foundationBuild",
+			fetch: (queryClient) =>
+				queryClient.fetchQuery(
+					foundationBuild(foundationId, MockFoundationPlanBuild.id),
+				),
+			path: `${foundationPath}/builds/${MockFoundationPlanBuild.id}`,
+			data: MockFoundationPlanBuild,
+		},
+		{
+			name: "foundationImpact",
+			fetch: (queryClient) =>
+				queryClient.fetchQuery(
+					foundationImpact(foundationId, "apply", MockFoundationVersion.id),
+				),
+			path: `${foundationPath}/impact?action=apply&version_id=${MockFoundationVersion.id}`,
+			data: MockFoundationImpact,
+		},
+	])("$name fetches $path", async ({ fetch, path, data }) => {
+		const get = vi.spyOn(axiosInstance, "get").mockResolvedValueOnce({ data });
+
+		await expect(fetch(createSeededQueryClient())).resolves.toEqual(data);
+		expect(get).toHaveBeenCalledWith(path);
+	});
+
+	it("omits the version from a Destroy impact", async () => {
+		const get = vi
+			.spyOn(axiosInstance, "get")
+			.mockResolvedValueOnce({ data: MockFoundationImpact });
+
+		await createSeededQueryClient().fetchQuery(
+			foundationImpact(foundationId, "destroy"),
+		);
+
+		expect(get).toHaveBeenCalledWith(`${foundationPath}/impact?action=destroy`);
+	});
+});
+
+describe("foundation mutations", () => {
+	it.each<{
+		name: string;
+		mockRequest: () => MockInstance;
+		run: (queryClient: QueryClient) => Promise<unknown>;
+		request: unknown[];
+		invalidated: (keyof typeof keys)[];
+	}>([
+		{
+			name: "createFoundation",
+			mockRequest: () =>
+				vi
+					.spyOn(axiosInstance, "post")
+					.mockResolvedValueOnce({ data: MockFoundationNeverApplied }),
+			run: (queryClient) =>
+				new MutationObserver(
+					queryClient,
+					createFoundation(queryClient, "my-org"),
+				).mutate({ name: MockFoundationNeverApplied.name }),
+			request: [
+				"/api/experimental/organizations/my-org/foundations",
+				{ name: MockFoundationNeverApplied.name },
+			],
+			invalidated: ["list"],
+		},
+		{
+			name: "updateFoundation",
+			mockRequest: () =>
+				vi
+					.spyOn(axiosInstance, "patch")
+					.mockResolvedValueOnce({ data: MockFoundation }),
+			run: (queryClient) =>
+				new MutationObserver(
+					queryClient,
+					updateFoundation(queryClient, foundationId),
+				).mutate({ prevent_destroy_with_workspaces: false }),
+			request: [foundationPath, { prevent_destroy_with_workspaces: false }],
+			invalidated: ["list", "detail", "impact"],
+		},
+		{
+			name: "createFoundationVersion",
+			mockRequest: () =>
+				vi
+					.spyOn(axiosInstance, "post")
+					.mockResolvedValueOnce({ data: MockFoundationVersion }),
+			run: (queryClient) =>
+				new MutationObserver(
+					queryClient,
+					createFoundationVersion(queryClient, foundationId),
+				).mutate({ file_id: MockFoundationVersion.file_id }),
+			request: [
+				`${foundationPath}/versions`,
+				{ file_id: MockFoundationVersion.file_id },
+			],
+			invalidated: ["list", "detail", "impact", "versions"],
+		},
+		{
+			name: "createFoundationBuild",
+			mockRequest: () =>
+				vi
+					.spyOn(axiosInstance, "post")
+					.mockResolvedValueOnce({ data: MockFoundationRunningApplyBuild }),
+			run: (queryClient) =>
+				new MutationObserver(
+					queryClient,
+					createFoundationBuild(queryClient, foundationId),
+				).mutate({
+					action: "apply",
+					plan_build_id: MockFoundationPlanBuild.id,
+				}),
+			request: [
+				`${foundationPath}/builds`,
+				{ action: "apply", plan_build_id: MockFoundationPlanBuild.id },
+			],
+			invalidated: ["list", "detail", "impact", "builds", "build"],
+		},
+		{
+			name: "cancelFoundationBuild",
+			mockRequest: () =>
+				vi
+					.spyOn(axiosInstance, "patch")
+					.mockResolvedValueOnce({ data: { message: "Canceled." } }),
+			run: (queryClient) =>
+				new MutationObserver(
+					queryClient,
+					cancelFoundationBuild(queryClient, foundationId),
+				).mutate(MockFoundationRunningApplyBuild.id),
+			request: [
+				`${foundationPath}/builds/${MockFoundationRunningApplyBuild.id}/cancel`,
+			],
+			invalidated: ["list", "detail", "impact", "builds", "build"],
+		},
+		{
+			name: "reconcileFoundation",
+			mockRequest: () =>
+				vi
+					.spyOn(axiosInstance, "post")
+					.mockResolvedValueOnce({ data: MockFoundation }),
+			run: (queryClient) =>
+				new MutationObserver(
+					queryClient,
+					reconcileFoundation(queryClient, foundationId),
+				).mutate({}),
+			request: [`${foundationPath}/reconcile`, {}],
+			invalidated: ["list", "detail", "impact"],
+		},
+		{
+			name: "deleteFoundation that queues a Destroy",
+			mockRequest: () =>
+				vi.spyOn(axiosInstance, "delete").mockResolvedValueOnce({
+					status: 202,
+					data: {
+						...MockFoundationRunningApplyBuild,
+						action: "destroy",
+						delete_on_success: true,
+					} satisfies FoundationBuild,
+				}),
+			run: (queryClient) =>
+				new MutationObserver(queryClient, deleteFoundation(queryClient)).mutate(
+					MockFoundation,
+				),
+			request: [foundationPath],
+			invalidated: ["list", "detail", "impact", "builds", "build"],
+		},
+	])(
+		"$name sends the request and refreshes the affected queries",
+		async ({ mockRequest, run, request, invalidated }) => {
+			const queryClient = createSeededQueryClient();
+			const sendRequest = mockRequest();
+
+			await run(queryClient);
+
+			expect(sendRequest).toHaveBeenCalledWith(...request);
+			const invalidatedKeys = Object.entries(keys)
+				.filter(([, queryKey]) => isInvalidated(queryClient, queryKey))
+				.map(([name]) => name);
+			expect(invalidatedKeys).toEqual(invalidated);
+		},
+	);
+
+	it("drops the caches of a foundation deleted right away", async () => {
+		const queryClient = createSeededQueryClient();
+		const templateKeys = seedTemplateQueries(queryClient);
+		vi.spyOn(axiosInstance, "delete").mockResolvedValueOnce({ status: 204 });
+
+		const destroyBuild = await new MutationObserver(
+			queryClient,
+			deleteFoundation(queryClient),
+		).mutate(MockFoundation);
+
+		expect(destroyBuild).toBeUndefined();
+		for (const queryKey of [
+			keys.detail,
+			keys.impact,
+			keys.versions,
+			keys.version,
+			keys.builds,
+			keys.build,
+		]) {
+			expect(queryClient.getQueryState(queryKey)).toBeUndefined();
+		}
+		for (const queryKey of [keys.list, templateKeys.byId, templateKeys.list]) {
+			expect(isInvalidated(queryClient, queryKey)).toBe(true);
+		}
+	});
+
+	it.each<{
+		name: string;
+		mockRequest: () => MockInstance;
+		run: (queryClient: QueryClient) => Promise<unknown>;
+		request: unknown[];
+	}>([
+		{
+			name: "attachTemplateFoundation",
+			mockRequest: () =>
+				vi
+					.spyOn(axiosInstance, "put")
+					.mockResolvedValueOnce({ data: MockTemplate }),
+			run: (queryClient) =>
+				new MutationObserver(
+					queryClient,
+					attachTemplateFoundation(queryClient),
+				).mutate({ templateId: MockTemplate.id, foundationId }),
+			request: [
+				`/api/experimental/templates/${MockTemplate.id}/foundation`,
+				{ foundation_id: foundationId },
+			],
+		},
+		{
+			name: "detachTemplateFoundation",
+			mockRequest: () =>
+				vi
+					.spyOn(axiosInstance, "delete")
+					.mockResolvedValueOnce({ data: MockTemplate }),
+			run: (queryClient) =>
+				new MutationObserver(
+					queryClient,
+					detachTemplateFoundation(queryClient),
+				).mutate(MockTemplate.id),
+			request: [`/api/experimental/templates/${MockTemplate.id}/foundation`],
+		},
+	])(
+		"$name refreshes the template and every foundation",
+		async ({ mockRequest, run, request }) => {
+			const queryClient = createSeededQueryClient();
+			const otherFoundationKey = foundation(
+				MockFoundationNeverApplied.id,
+			).queryKey;
+			queryClient.setQueryData(otherFoundationKey, MockFoundationNeverApplied);
+			const templateKeys = seedTemplateQueries(queryClient);
+			const sendRequest = mockRequest();
+
+			await run(queryClient);
+
+			expect(sendRequest).toHaveBeenCalledWith(...request);
+			for (const queryKey of [
+				keys.detail,
+				keys.impact,
+				keys.list,
+				otherFoundationKey,
+				...Object.values(templateKeys),
+			]) {
+				expect(isInvalidated(queryClient, queryKey)).toBe(true);
+			}
+		},
+	);
+
+	it("downloads a build's Terraform state as a file", async () => {
+		const state = new Blob(['{"version":4}'], { type: "application/json" });
+		const get = vi
+			.spyOn(axiosInstance, "get")
+			.mockResolvedValueOnce({ data: state });
+
+		const result = await new MutationObserver(
+			createSeededQueryClient(),
+			downloadFoundationBuildState(foundationId),
+		).mutate(MockFoundationBuild.id);
+
+		expect(result).toBe(state);
+		expect(get).toHaveBeenCalledWith(
+			`${foundationPath}/builds/${MockFoundationBuild.id}/state`,
+			{ responseType: "blob" },
+		);
+	});
+});
+
+describe("invalidateFoundationBuildQueries", () => {
+	it("refreshes the foundation and its builds when a build finishes", async () => {
+		const queryClient = createSeededQueryClient();
+		const templateKeys = seedTemplateQueries(queryClient);
+
+		await invalidateFoundationBuildQueries(
+			queryClient,
+			MockFoundationPlanBuild,
+		);
+
+		const invalidatedKeys = Object.entries(keys)
+			.filter(([, queryKey]) => isInvalidated(queryClient, queryKey))
+			.map(([name]) => name);
+		expect(invalidatedKeys).toEqual([
+			"list",
+			"detail",
+			"impact",
+			"builds",
+			"build",
+		]);
+		for (const queryKey of Object.values(templateKeys)) {
+			expect(isInvalidated(queryClient, queryKey)).toBe(false);
+		}
+	});
+
+	it("refreshes the templates a deleting Destroy detaches", async () => {
+		const queryClient = createSeededQueryClient();
+		const templateKeys = seedTemplateQueries(queryClient);
+
+		await invalidateFoundationBuildQueries(queryClient, {
+			...MockFoundationBuild,
+			action: "destroy",
+			delete_on_success: true,
+			template_ids: [MockTemplate.id],
+		});
+
+		expect(isInvalidated(queryClient, templateKeys.byId)).toBe(true);
+		expect(isInvalidated(queryClient, templateKeys.list)).toBe(true);
+	});
+});

@@ -243,25 +243,23 @@ type WatchWorkspaceAgentLogsParams = {
 	after?: number;
 };
 
-type WatchBuildLogsByBuildIdOptions = {
+type WatchProvisionerJobLogsOptions = {
 	after?: number;
 	onMessage: (log: TypesGen.ProvisionerJobLog) => void;
 	onDone?: () => void;
 	onError?: (error: Error) => void;
 };
-export const watchBuildLogsByBuildId = (
-	buildId: string,
-	{ onMessage, onDone, onError, after }: WatchBuildLogsByBuildIdOptions,
+
+const watchProvisionerJobLogs = (
+	path: string,
+	{ onMessage, onDone, onError, after }: WatchProvisionerJobLogsOptions,
 ) => {
 	const searchParams = new URLSearchParams({ follow: "true" });
 	if (after !== undefined) {
 		searchParams.append("after", after.toString());
 	}
 
-	const socket = createWebSocket(
-		`/api/v2/workspacebuilds/${buildId}/logs`,
-		searchParams,
-	);
+	const socket = createWebSocket(path, searchParams);
 
 	socket.addEventListener("message", (event) =>
 		onMessage(JSON.parse(event.data) as TypesGen.ProvisionerJobLog),
@@ -282,6 +280,26 @@ export const watchBuildLogsByBuildId = (
 
 	return socket;
 };
+
+export const watchBuildLogsByBuildId = (
+	buildId: string,
+	options: WatchProvisionerJobLogsOptions,
+) =>
+	watchProvisionerJobLogs(`/api/v2/workspacebuilds/${buildId}/logs`, options);
+
+/**
+ * Follows the logs of a foundation build. The socket closes when the build
+ * finishes or the connection fails, and either way calls `onDone`.
+ */
+export const watchFoundationBuildLogs = (
+	foundationId: string,
+	buildId: string,
+	options: WatchProvisionerJobLogsOptions,
+) =>
+	watchProvisionerJobLogs(
+		`${foundationBuildPath(foundationId, buildId)}/logs`,
+		options,
+	);
 
 // This is the base header that is used for several requests. This is defined as
 // a readonly value, but only copies of it should be passed into the API calls,
@@ -324,6 +342,12 @@ type RestartWorkspaceParameters = Readonly<{
 export type DeleteWorkspaceOptions = Pick<
 	TypesGen.CreateWorkspaceBuildRequest,
 	"log_level" | "orphan"
+>;
+
+/** The build actions whose impact the server can assess. */
+export type FoundationImpactAction = Exclude<
+	TypesGen.FoundationBuildAction,
+	"plan"
 >;
 
 export type DeploymentConfig = Readonly<{
@@ -383,6 +407,18 @@ const chatProjectSkillPath = (
 	name: string,
 ) =>
 	`${chatProjectSkillsPath(organizationId, projectId)}/${encodeURIComponent(name)}`;
+const organizationFoundationsPath = (organization: string) =>
+	`/api/experimental/organizations/${encodeURIComponent(organization)}/foundations`;
+const foundationPath = (foundationId: string) =>
+	`/api/experimental/foundations/${encodeURIComponent(foundationId)}`;
+const foundationVersionsPath = (foundationId: string) =>
+	`${foundationPath(foundationId)}/versions`;
+const foundationBuildsPath = (foundationId: string) =>
+	`${foundationPath(foundationId)}/builds`;
+const foundationBuildPath = (foundationId: string, buildId: string) =>
+	`${foundationBuildsPath(foundationId)}/${encodeURIComponent(buildId)}`;
+const templateFoundationPath = (templateId: string) =>
+	`/api/experimental/templates/${encodeURIComponent(templateId)}/foundation`;
 const userAIProviderKeysPath = (user = "me") =>
 	`/api/v2/users/${encodeURIComponent(user)}/ai-provider-keys`;
 const mcpServerConfigsPath = (organization: string) =>
@@ -4348,6 +4384,203 @@ class ExperimentalApiMethods {
 			await this.axios.delete<TypesGen.MCPServerOAuth2DisconnectResponse>(
 				mcpServerOAuth2DisconnectPath(id),
 			);
+		return response.data;
+	};
+
+	/**
+	 * @param organization Can be the organization's ID or name
+	 */
+	getFoundations = async (
+		organization: string,
+	): Promise<TypesGen.Foundation[]> => {
+		const response = await this.axios.get<TypesGen.Foundation[]>(
+			organizationFoundationsPath(organization),
+		);
+		return response.data;
+	};
+
+	/**
+	 * @param organization Can be the organization's ID or name
+	 */
+	createFoundation = async (
+		organization: string,
+		req: TypesGen.CreateFoundationRequest,
+	): Promise<TypesGen.Foundation> => {
+		const response = await this.axios.post<TypesGen.Foundation>(
+			organizationFoundationsPath(organization),
+			req,
+		);
+		return response.data;
+	};
+
+	getFoundation = async (
+		foundationId: string,
+	): Promise<TypesGen.Foundation> => {
+		const response = await this.axios.get<TypesGen.Foundation>(
+			foundationPath(foundationId),
+		);
+		return response.data;
+	};
+
+	updateFoundation = async (
+		foundationId: string,
+		req: TypesGen.UpdateFoundationRequest,
+	): Promise<TypesGen.Foundation> => {
+		const response = await this.axios.patch<TypesGen.Foundation>(
+			foundationPath(foundationId),
+			req,
+		);
+		return response.data;
+	};
+
+	/**
+	 * Deletes a foundation right away when its Terraform state holds nothing.
+	 * Otherwise the server queues a Destroy that deletes the foundation when it
+	 * succeeds, and that build is returned.
+	 */
+	deleteFoundation = async (
+		foundationId: string,
+	): Promise<TypesGen.FoundationBuild | undefined> => {
+		const response = await this.axios.delete<TypesGen.FoundationBuild>(
+			foundationPath(foundationId),
+		);
+		if (response.status === 202) {
+			return response.data;
+		}
+		return undefined;
+	};
+
+	reconcileFoundation = async (
+		foundationId: string,
+		req: TypesGen.ReconcileFoundationRequest,
+	): Promise<TypesGen.Foundation> => {
+		const response = await this.axios.post<TypesGen.Foundation>(
+			`${foundationPath(foundationId)}/reconcile`,
+			req,
+		);
+		return response.data;
+	};
+
+	/**
+	 * @param versionId The version to Apply. The server defaults to the latest
+	 * version, and rejects a version for a Destroy.
+	 */
+	getFoundationImpact = async (
+		foundationId: string,
+		action: FoundationImpactAction,
+		versionId?: string,
+	): Promise<TypesGen.FoundationImpact> => {
+		const response = await this.axios.get<TypesGen.FoundationImpact>(
+			getURLWithSearchParams(`${foundationPath(foundationId)}/impact`, {
+				action,
+				version_id: versionId,
+			}),
+		);
+		return response.data;
+	};
+
+	getFoundationVersions = async (
+		foundationId: string,
+	): Promise<TypesGen.FoundationVersion[]> => {
+		const response = await this.axios.get<TypesGen.FoundationVersion[]>(
+			foundationVersionsPath(foundationId),
+		);
+		return response.data;
+	};
+
+	createFoundationVersion = async (
+		foundationId: string,
+		req: TypesGen.CreateFoundationVersionRequest,
+	): Promise<TypesGen.FoundationVersion> => {
+		const response = await this.axios.post<TypesGen.FoundationVersion>(
+			foundationVersionsPath(foundationId),
+			req,
+		);
+		return response.data;
+	};
+
+	getFoundationVersion = async (
+		foundationId: string,
+		versionId: string,
+	): Promise<TypesGen.FoundationVersion> => {
+		const response = await this.axios.get<TypesGen.FoundationVersion>(
+			`${foundationVersionsPath(foundationId)}/${encodeURIComponent(versionId)}`,
+		);
+		return response.data;
+	};
+
+	getFoundationBuilds = async (
+		foundationId: string,
+		pagination?: TypesGen.Pagination,
+	): Promise<TypesGen.FoundationBuild[]> => {
+		const response = await this.axios.get<TypesGen.FoundationBuild[]>(
+			getURLWithSearchParams(foundationBuildsPath(foundationId), pagination),
+		);
+		return response.data;
+	};
+
+	createFoundationBuild = async (
+		foundationId: string,
+		req: TypesGen.CreateFoundationBuildRequest,
+	): Promise<TypesGen.FoundationBuild> => {
+		const response = await this.axios.post<TypesGen.FoundationBuild>(
+			foundationBuildsPath(foundationId),
+			req,
+		);
+		return response.data;
+	};
+
+	getFoundationBuild = async (
+		foundationId: string,
+		buildId: string,
+	): Promise<TypesGen.FoundationBuild> => {
+		const response = await this.axios.get<TypesGen.FoundationBuild>(
+			foundationBuildPath(foundationId, buildId),
+		);
+		return response.data;
+	};
+
+	cancelFoundationBuild = async (
+		foundationId: string,
+		buildId: string,
+	): Promise<TypesGen.Response> => {
+		const response = await this.axios.patch<TypesGen.Response>(
+			`${foundationBuildPath(foundationId, buildId)}/cancel`,
+		);
+		return response.data;
+	};
+
+	/**
+	 * Downloads the raw Terraform state of a foundation build as a JSON file.
+	 */
+	downloadFoundationBuildState = async (
+		foundationId: string,
+		buildId: string,
+	): Promise<Blob> => {
+		const response = await this.axios.get<Blob>(
+			`${foundationBuildPath(foundationId, buildId)}/state`,
+			{ responseType: "blob" },
+		);
+		return response.data;
+	};
+
+	attachTemplateFoundation = async (
+		templateId: string,
+		req: TypesGen.UpdateTemplateFoundationRequest,
+	): Promise<TypesGen.Template> => {
+		const response = await this.axios.put<TypesGen.Template>(
+			templateFoundationPath(templateId),
+			req,
+		);
+		return response.data;
+	};
+
+	detachTemplateFoundation = async (
+		templateId: string,
+	): Promise<TypesGen.Template> => {
+		const response = await this.axios.delete<TypesGen.Template>(
+			templateFoundationPath(templateId),
+		);
 		return response.data;
 	};
 }

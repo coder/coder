@@ -23,7 +23,7 @@ import type {
 import { delay } from "#/utils/delay";
 import { getTemplateVersionFiles } from "#/utils/templateVersion";
 
-const templateKey = (templateId: string) => ["template", templateId];
+export const templateKey = (templateId: string) => ["template", templateId];
 const templateListsKey = ["templates", "list"] as const;
 
 export const template = (templateId: string) => {
@@ -65,6 +65,19 @@ export const invalidateTemplateListQueries = (queryClient: QueryClient) =>
 		refetchType: "all",
 	});
 
+/** Refreshes a template's own queries and every template list. */
+export const invalidateTemplateQueries = (
+	queryClient: QueryClient,
+	template: Template,
+) =>
+	Promise.all([
+		invalidateTemplateListQueries(queryClient),
+		queryClient.invalidateQueries({ queryKey: templateKey(template.id) }),
+		queryClient.invalidateQueries({
+			queryKey: templateByNameKey(template.organization_name, template.name),
+		}),
+	]);
+
 type UpdateTemplateMetaVariables = {
 	template: Template;
 	data: UpdateTemplateMeta;
@@ -74,21 +87,8 @@ export const updateTemplateMeta = (queryClient: QueryClient) =>
 	mutationOptions({
 		mutationFn: ({ template, data }: UpdateTemplateMetaVariables) =>
 			API.updateTemplateMeta(template.id, data),
-		onSuccess: async (result, { template }) => {
-			const updatedTemplate = result ?? template;
-			await Promise.all([
-				invalidateTemplateListQueries(queryClient),
-				queryClient.invalidateQueries({
-					queryKey: templateKey(template.id),
-				}),
-				queryClient.invalidateQueries({
-					queryKey: templateByNameKey(
-						updatedTemplate.organization_name,
-						updatedTemplate.name,
-					),
-				}),
-			]);
-		},
+		onSuccess: (result, { template }) =>
+			invalidateTemplateQueries(queryClient, result ?? template),
 	});
 
 export const templateACL = (templateId: string) => {

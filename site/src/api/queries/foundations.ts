@@ -1,0 +1,277 @@
+import { mutationOptions, type QueryClient, queryOptions } from "react-query";
+import { API, type FoundationImpactAction } from "#/api/api";
+import type * as TypesGen from "#/api/typesGenerated";
+import {
+	invalidateTemplateListQueries,
+	invalidateTemplateQueries,
+	templateKey,
+} from "./templates";
+
+const foundationsRootKey = ["foundations"] as const;
+const foundationListsKey = [...foundationsRootKey, "list"] as const;
+
+const foundationKey = (foundationId: string) =>
+	[...foundationsRootKey, "detail", foundationId] as const;
+
+const foundationVersionsKey = (foundationId: string) =>
+	[...foundationKey(foundationId), "versions"] as const;
+
+const foundationBuildsKey = (foundationId: string) =>
+	[...foundationKey(foundationId), "builds"] as const;
+
+const foundationImpactsKey = (foundationId: string) =>
+	[...foundationKey(foundationId), "impact"] as const;
+
+/**
+ * @param organization Can be the organization's ID or name
+ */
+export const foundations = (organization: string) =>
+	queryOptions({
+		queryKey: [...foundationListsKey, organization],
+		queryFn: () => API.experimental.getFoundations(organization),
+	});
+
+export const foundation = (foundationId: string) =>
+	queryOptions({
+		queryKey: foundationKey(foundationId),
+		queryFn: () => API.experimental.getFoundation(foundationId),
+	});
+
+export const foundationVersions = (foundationId: string) =>
+	queryOptions({
+		queryKey: foundationVersionsKey(foundationId),
+		queryFn: () => API.experimental.getFoundationVersions(foundationId),
+	});
+
+export const foundationVersion = (foundationId: string, versionId: string) =>
+	queryOptions({
+		queryKey: [...foundationVersionsKey(foundationId), versionId],
+		queryFn: () =>
+			API.experimental.getFoundationVersion(foundationId, versionId),
+	});
+
+export const foundationBuilds = (
+	foundationId: string,
+	pagination?: TypesGen.Pagination,
+) =>
+	queryOptions({
+		queryKey: [...foundationBuildsKey(foundationId), pagination],
+		queryFn: () =>
+			API.experimental.getFoundationBuilds(foundationId, pagination),
+	});
+
+export const foundationBuild = (foundationId: string, buildId: string) =>
+	queryOptions({
+		queryKey: [...foundationBuildsKey(foundationId), buildId],
+		queryFn: () => API.experimental.getFoundationBuild(foundationId, buildId),
+	});
+
+export const foundationImpact = (
+	foundationId: string,
+	action: FoundationImpactAction,
+	versionId?: string,
+) =>
+	queryOptions({
+		queryKey: [...foundationImpactsKey(foundationId), action, versionId],
+		queryFn: () =>
+			API.experimental.getFoundationImpact(foundationId, action, versionId),
+	});
+
+const invalidateFoundationLists = (queryClient: QueryClient) =>
+	queryClient.invalidateQueries({ queryKey: foundationListsKey });
+
+/**
+ * Refreshes the queries built from a foundation's own fields, but not its
+ * builds or versions. Impact depends on its state, latest version, and destroy
+ * protection.
+ */
+const invalidateFoundation = (queryClient: QueryClient, foundationId: string) =>
+	Promise.all([
+		queryClient.invalidateQueries({
+			queryKey: foundationKey(foundationId),
+			exact: true,
+		}),
+		queryClient.invalidateQueries({
+			queryKey: foundationImpactsKey(foundationId),
+		}),
+		invalidateFoundationLists(queryClient),
+	]);
+
+const invalidateFoundationAndBuilds = (
+	queryClient: QueryClient,
+	foundationId: string,
+) =>
+	Promise.all([
+		invalidateFoundation(queryClient, foundationId),
+		queryClient.invalidateQueries({
+			queryKey: foundationBuildsKey(foundationId),
+		}),
+	]);
+
+/**
+ * Refreshes templates whose foundation the server cleared. Queries keyed by
+ * template name are left to refetch on mount, because their keys need the
+ * organization name, which foundations do not carry.
+ */
+const invalidateDetachedTemplates = (
+	queryClient: QueryClient,
+	templateIds: readonly string[],
+) =>
+	Promise.all([
+		invalidateTemplateListQueries(queryClient),
+		...templateIds.map((templateId) =>
+			queryClient.invalidateQueries({ queryKey: templateKey(templateId) }),
+		),
+	]);
+
+/**
+ * Refreshes what a finished build changed: the foundation's status, outputs,
+ * and active build, and its builds. Call it when the build's log stream
+ * closes.
+ */
+export const invalidateFoundationBuildQueries = async (
+	queryClient: QueryClient,
+	build: TypesGen.FoundationBuild,
+) => {
+	await invalidateFoundationAndBuilds(queryClient, build.foundation_id);
+	// A Destroy queued by deleting the foundation detaches its templates when
+	// it succeeds.
+	if (build.delete_on_success) {
+		await invalidateDetachedTemplates(queryClient, build.template_ids);
+	}
+};
+
+/**
+ * @param organization Can be the organization's ID or name
+ */
+export const createFoundation = (
+	queryClient: QueryClient,
+	organization: string,
+) =>
+	mutationOptions({
+		mutationFn: (req: TypesGen.CreateFoundationRequest) =>
+			API.experimental.createFoundation(organization, req),
+		onSuccess: () => invalidateFoundationLists(queryClient),
+	});
+
+export const updateFoundation = (
+	queryClient: QueryClient,
+	foundationId: string,
+) =>
+	mutationOptions({
+		mutationFn: (req: TypesGen.UpdateFoundationRequest) =>
+			API.experimental.updateFoundation(foundationId, req),
+		onSuccess: () => invalidateFoundation(queryClient, foundationId),
+	});
+
+export const createFoundationVersion = (
+	queryClient: QueryClient,
+	foundationId: string,
+) =>
+	mutationOptions({
+		mutationFn: (req: TypesGen.CreateFoundationVersionRequest) =>
+			API.experimental.createFoundationVersion(foundationId, req),
+		onSuccess: () =>
+			Promise.all([
+				invalidateFoundation(queryClient, foundationId),
+				queryClient.invalidateQueries({
+					queryKey: foundationVersionsKey(foundationId),
+					exact: true,
+				}),
+			]),
+	});
+
+export const createFoundationBuild = (
+	queryClient: QueryClient,
+	foundationId: string,
+) =>
+	mutationOptions({
+		mutationFn: (req: TypesGen.CreateFoundationBuildRequest) =>
+			API.experimental.createFoundationBuild(foundationId, req),
+		onSuccess: () => invalidateFoundationAndBuilds(queryClient, foundationId),
+	});
+
+export const cancelFoundationBuild = (
+	queryClient: QueryClient,
+	foundationId: string,
+) =>
+	mutationOptions({
+		mutationFn: (buildId: string) =>
+			API.experimental.cancelFoundationBuild(foundationId, buildId),
+		onSuccess: () => invalidateFoundationAndBuilds(queryClient, foundationId),
+	});
+
+export const downloadFoundationBuildState = (foundationId: string) =>
+	mutationOptions({
+		mutationFn: (buildId: string) =>
+			API.experimental.downloadFoundationBuildState(foundationId, buildId),
+	});
+
+export const reconcileFoundation = (
+	queryClient: QueryClient,
+	foundationId: string,
+) =>
+	mutationOptions({
+		mutationFn: (req: TypesGen.ReconcileFoundationRequest) =>
+			API.experimental.reconcileFoundation(foundationId, req),
+		onSuccess: () => invalidateFoundation(queryClient, foundationId),
+	});
+
+export const deleteFoundation = (queryClient: QueryClient) =>
+	mutationOptions({
+		mutationFn: (foundation: TypesGen.Foundation) =>
+			API.experimental.deleteFoundation(foundation.id),
+		onSuccess: async (destroyBuild, foundation) => {
+			// A foundation that still has infrastructure is deleted once the
+			// queued Destroy succeeds.
+			if (destroyBuild) {
+				await invalidateFoundationAndBuilds(queryClient, foundation.id);
+				return;
+			}
+			queryClient.removeQueries({ queryKey: foundationKey(foundation.id) });
+			const attachedTemplateIds = foundation.templates
+				.filter((template) => template.associated)
+				.map((template) => template.id);
+			await Promise.all([
+				invalidateFoundationLists(queryClient),
+				invalidateDetachedTemplates(queryClient, attachedTemplateIds),
+			]);
+		},
+	});
+
+const invalidateTemplateFoundation = (
+	queryClient: QueryClient,
+	template: TypesGen.Template,
+) =>
+	Promise.all([
+		invalidateTemplateQueries(queryClient, template),
+		// Both the previous and the new foundation list the template and count
+		// its workspaces, and the previous one is not known here.
+		queryClient.invalidateQueries({ queryKey: foundationsRootKey }),
+	]);
+
+type AttachTemplateFoundationArgs = {
+	templateId: string;
+	foundationId: string;
+};
+
+/**
+ * Attaches a template to a foundation, or switches it from its current one.
+ */
+export const attachTemplateFoundation = (queryClient: QueryClient) =>
+	mutationOptions({
+		mutationFn: ({ templateId, foundationId }: AttachTemplateFoundationArgs) =>
+			API.experimental.attachTemplateFoundation(templateId, {
+				foundation_id: foundationId,
+			}),
+		onSuccess: (template) =>
+			invalidateTemplateFoundation(queryClient, template),
+	});
+
+export const detachTemplateFoundation = (queryClient: QueryClient) =>
+	mutationOptions({
+		mutationFn: (templateId: string) =>
+			API.experimental.detachTemplateFoundation(templateId),
+		onSuccess: (template) =>
+			invalidateTemplateFoundation(queryClient, template),
+	});

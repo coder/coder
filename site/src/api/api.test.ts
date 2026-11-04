@@ -9,8 +9,14 @@ import {
 	MockTemplateVersion2,
 	MockWorkspace,
 	MockWorkspaceBuild,
+	MockWorkspaceBuildLogs,
 } from "#/testHelpers/entities";
-import { API, getURLWithSearchParams, ParameterValidationError } from "./api";
+import {
+	API,
+	getURLWithSearchParams,
+	ParameterValidationError,
+	watchFoundationBuildLogs,
+} from "./api";
 import type * as TypesGen from "./typesGenerated";
 
 const axiosInstance = API.getAxiosInstance();
@@ -847,6 +853,41 @@ describe("api.ts", () => {
 				`/api/v2/workspaces/${MockWorkspace.id}`,
 				{ params: undefined },
 			);
+		});
+	});
+
+	describe("watchFoundationBuildLogs", () => {
+		class FakeWebSocket extends EventTarget {
+			constructor(readonly url: string) {
+				super();
+			}
+		}
+
+		afterEach(() => {
+			vi.unstubAllGlobals();
+		});
+
+		it("follows a build's logs until the server closes the socket", () => {
+			vi.stubGlobal("WebSocket", FakeWebSocket);
+			const [log] = MockWorkspaceBuildLogs;
+			const onMessage = vi.fn();
+			const onDone = vi.fn();
+
+			const socket = watchFoundationBuildLogs("foundation-id", "build-id", {
+				after: 3,
+				onMessage,
+				onDone,
+			});
+			socket.dispatchEvent(
+				new MessageEvent("message", { data: JSON.stringify(log) }),
+			);
+			socket.dispatchEvent(new CloseEvent("close"));
+
+			expect(socket.url).toBe(
+				`ws://${location.host}/api/experimental/foundations/foundation-id/builds/build-id/logs?follow=true&after=3`,
+			);
+			expect(onMessage).toHaveBeenCalledWith(log);
+			expect(onDone).toHaveBeenCalledOnce();
 		});
 	});
 });
