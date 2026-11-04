@@ -22,6 +22,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
+	"github.com/coder/coder/v2/coderd/foundation"
 	"github.com/coder/coder/v2/coderd/jobreaper"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/rbac"
@@ -47,12 +48,21 @@ type detectorTestEnv struct {
 // newDetectorTestEnv creates a new test environment with a started detector.
 func newDetectorTestEnv(ctx context.Context, t *testing.T) *detectorTestEnv {
 	t.Helper()
+	return newDetectorTestEnvWithRecorder(ctx, t, nil)
+}
+
+// newDetectorTestEnvWithRecorder creates a new test environment with a
+// started detector that counts the foundation builds it reaps with recorder.
+func newDetectorTestEnvWithRecorder(ctx context.Context, t *testing.T, recorder foundation.BuildRecorder) *detectorTestEnv {
+	t.Helper()
 	db, ps := dbtestutil.NewDB(t)
 	log := testutil.Logger(t)
 	tickCh := make(chan time.Time)
 	statsCh := make(chan jobreaper.Stats)
 
-	detector := jobreaper.New(ctx, wrapDBAuthz(db, log), ps, log, tickCh).WithStatsChannel(statsCh)
+	detector := jobreaper.New(ctx, wrapDBAuthz(db, log), ps, log, tickCh).
+		WithStatsChannel(statsCh).
+		WithFoundationBuildRecorder(recorder)
 	detector.Start()
 
 	return &detectorTestEnv{

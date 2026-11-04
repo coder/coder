@@ -451,7 +451,7 @@ coderd_dbpurge_records_purged_total{record_type=""} 0
 # HELP coderd_experiments Indicates whether each experiment is enabled (1) or not (0)
 # TYPE coderd_experiments gauge
 coderd_experiments{experiment=""} 0
-# HELP coderd_foundation_builds_total The number of foundation build jobs that provisioner daemons finished, by action and result. A result of unknown means the foundation needs reconciliation.
+# HELP coderd_foundation_builds_total The number of finished foundation build jobs by action and result, including jobs completed by the job reaper or by canceling a pending build. A result of unknown means the foundation needs reconciliation.
 # TYPE coderd_foundation_builds_total counter
 coderd_foundation_builds_total{action="",result=""} 0
 # HELP coderd_insights_applications_usage_seconds The app usage per template. connection_method is workspace_app for template apps, or ssh, reconnecting_pty, or port_forwarding for built-in apps, which have one series per app name in slug. Overlapping apps each count their own minutes.

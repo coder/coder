@@ -9,11 +9,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	promtest "github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
@@ -768,6 +771,75 @@ func TestFoundationBuilds(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, got.ActiveBuildID)
 		assert.Equal(t, running.ID, *got.ActiveBuildID)
+	})
+
+	t.Run("CancelMetrics", func(t *testing.T) {
+		t.Parallel()
+		reg := prometheus.NewRegistry()
+		metrics := provisionerdserver.NewMetrics(testutil.Logger(t))
+		require.NoError(t, metrics.Register(reg))
+		env := newFoundationsTestEnvWith(t, func(o *coderdtest.Options) {
+			o.ProvisionerdServerMetrics = metrics
+		})
+		ctx := testutil.Context(t, testutil.WaitLong)
+		f := env.createFoundation(t)
+		requireCanceledCounts := func(want ...database.FoundationBuildAction) {
+			t.Helper()
+			series, err := promtest.GatherAndCount(reg, "coderd_foundation_builds_total")
+			require.NoError(t, err)
+			require.Equal(t, len(want), series)
+			for _, action := range want {
+				require.Equal(t, 1, promhelp.CounterValue(t, reg, "coderd_foundation_builds_total", prometheus.Labels{
+					"action": string(action),
+					"result": foundation.BuildResultCanceled,
+				}), "action %s", action)
+			}
+		}
+
+		// Canceling a pending build completes its job, so the API counts
+		// it.
+		apply, err := env.owner.CreateFoundationBuild(ctx, f.ID, codersdk.CreateFoundationBuildRequest{
+			Action: codersdk.FoundationBuildActionApply,
+		})
+		require.NoError(t, err)
+		require.NoError(t, env.owner.CancelFoundationBuild(ctx, f.ID, apply.ID))
+		requireCanceledCounts(database.FoundationBuildActionApply)
+
+		plan, err := env.owner.CreateFoundationBuild(ctx, f.ID, codersdk.CreateFoundationBuildRequest{
+			Action: codersdk.FoundationBuildActionPlan,
+		})
+		require.NoError(t, err)
+		require.NoError(t, env.owner.CancelFoundationBuild(ctx, f.ID, plan.ID))
+		requireCanceledCounts(database.FoundationBuildActionApply, database.FoundationBuildActionPlan)
+
+		// A rejected second cancel counts nothing.
+		err = env.owner.CancelFoundationBuild(ctx, f.ID, plan.ID)
+		requireSDKStatus(t, err, http.StatusBadRequest)
+		requireCanceledCounts(database.FoundationBuildActionApply, database.FoundationBuildActionPlan)
+
+		// A running build is counted once the provisioner reports how it
+		// stopped, not when it is asked to cancel.
+		job := dbgen.ProvisionerJob(t, env.db, nil, database.ProvisionerJob{
+			OrganizationID: env.ownerUser.OrganizationID,
+			InitiatorID:    env.ownerUser.UserID,
+			Provisioner:    database.ProvisionerTypeTerraform,
+			Type:           database.ProvisionerJobTypeFoundationBuild,
+			StartedAt:      sql.NullTime{Time: dbtime.Now(), Valid: true},
+			WorkerID:       uuid.NullUUID{UUID: uuid.New(), Valid: true},
+		})
+		running := dbgen.FoundationBuild(t, env.db, database.FoundationBuild{
+			FoundationID:        f.ID,
+			FoundationVersionID: *f.LatestVersionID,
+			Action:              database.FoundationBuildActionDestroy,
+			JobID:               job.ID,
+		})
+		_, err = env.db.AcquireFoundationBuildFence(ctx, database.AcquireFoundationBuildFenceParams{
+			FoundationID: f.ID,
+			BuildID:      running.ID,
+		})
+		require.NoError(t, err)
+		require.NoError(t, env.owner.CancelFoundationBuild(ctx, f.ID, running.ID))
+		requireCanceledCounts(database.FoundationBuildActionApply, database.FoundationBuildActionPlan)
 	})
 
 	t.Run("Logs", func(t *testing.T) {

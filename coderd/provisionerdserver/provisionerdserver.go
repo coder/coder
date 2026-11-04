@@ -610,7 +610,9 @@ func (s *server) failAcquiredJob(logger slog.Logger, job database.ProvisionerJob
 	now := s.timeNow()
 	//nolint:gocritic // Provisionerd has specific authz rules.
 	ctx := dbauthz.AsProvisionerd(context.Background())
+	var finished *foundation.FinishedBuild
 	err := s.Database.InTx(func(tx database.Store) error {
+		finished = nil
 		err := tx.UpdateProvisionerJobWithCompleteByID(ctx, database.UpdateProvisionerJobWithCompleteByIDParams{
 			ID: job.ID,
 			CompletedAt: sql.NullTime{
@@ -635,11 +637,18 @@ func (s *server) failAcquiredJob(logger slog.Logger, job database.ProvisionerJob
 		if err != nil {
 			return xerrors.Errorf("get foundation build: %w", err)
 		}
-		return foundation.ReleaseUnstartedBuild(ctx, tx, build, now)
+		err = foundation.ReleaseUnstartedBuild(ctx, tx, build, now)
+		if err != nil {
+			return err
+		}
+		finished, err = foundation.LoadFinishedBuild(ctx, tx, build.ID, job.CanceledAt.Valid, true)
+		return err
 	}, nil)
 	if err != nil {
 		logger.Error(s.lifecycleCtx, "error updating failed job", slog.Error(err))
+		return
 	}
+	s.recordFoundationBuild(finished)
 }
 
 func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJob) (*proto.AcquiredJob, error) {
@@ -681,9 +690,9 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 			return err
 		}
 		if foundationBuild != nil {
-			s.recordFoundationBuild(&finishedFoundationBuild{
-				action: foundationBuild.Action,
-				result: foundationBuildResult(job.CanceledAt.Valid, true, database.NullFoundationStateDisposition{}),
+			s.recordFoundationBuild(&foundation.FinishedBuild{
+				Action: foundationBuild.Action,
+				Result: foundation.BuildResult(job.CanceledAt.Valid, true, database.NullFoundationStateDisposition{}),
 			})
 		}
 		return xerrors.Errorf("request job was invalidated: %s", errorMessage)

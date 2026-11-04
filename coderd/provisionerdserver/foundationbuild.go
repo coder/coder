@@ -154,7 +154,7 @@ func (s *server) completeFoundationBuildJob(ctx context.Context, jobID uuid.UUID
 		// failedHere is true when this call completed the job as failed.
 		failedHere bool
 		// finished is set when this call completed the job.
-		finished *finishedFoundationBuild
+		finished *foundation.FinishedBuild
 	)
 	err := s.Database.InTx(func(tx database.Store) error {
 		rejectErr, failedHere, finished = nil, false, nil
@@ -226,7 +226,7 @@ func (s *server) completeFoundationBuildJob(ctx context.Context, jobID uuid.UUID
 		if err != nil {
 			return err
 		}
-		finished, err = foundationBuildOutcome(ctx, tx, job, build.ID, jobError != "")
+		finished, err = foundation.LoadFinishedBuild(ctx, tx, build.ID, job.CanceledAt.Valid, jobError != "")
 		return err
 	}, nil)
 	if err != nil {
@@ -382,7 +382,7 @@ func (s *server) failFoundationBuildJob(ctx context.Context, failJob *proto.Fail
 	var (
 		failedJob database.ProvisionerJob
 		lateErr   error
-		finished  *finishedFoundationBuild
+		finished  *foundation.FinishedBuild
 	)
 	err := s.Database.InTx(func(tx database.Store) error {
 		lateErr, finished = nil, nil
@@ -418,7 +418,7 @@ func (s *server) failFoundationBuildJob(ctx context.Context, failJob *proto.Fail
 		if err != nil {
 			return err
 		}
-		finished, err = foundationBuildOutcome(ctx, tx, job, build.ID, true)
+		finished, err = foundation.LoadFinishedBuild(ctx, tx, build.ID, job.CanceledAt.Valid, true)
 		return err
 	}, nil)
 	if err != nil {
@@ -472,32 +472,12 @@ func (s *server) recordFailedFoundationBuild(ctx context.Context, tx database.St
 	}
 }
 
-// finishedFoundationBuild is a foundation build job that a call completed,
-// as counted by the coderd_foundation_builds_total metric.
-type finishedFoundationBuild struct {
-	action database.FoundationBuildAction
-	result string
-}
-
-// foundationBuildOutcome classifies a foundation build job that the
-// transaction completed, from the build's final state disposition.
-func foundationBuildOutcome(ctx context.Context, tx database.Store, job database.ProvisionerJob, buildID uuid.UUID, failed bool) (*finishedFoundationBuild, error) {
-	build, err := tx.GetFoundationBuildByID(ctx, buildID)
-	if err != nil {
-		return nil, xerrors.Errorf("get foundation build: %w", err)
-	}
-	return &finishedFoundationBuild{
-		action: build.Action,
-		result: foundationBuildResult(job.CanceledAt.Valid, failed, build.StateDisposition),
-	}, nil
-}
-
 // recordFoundationBuild counts a finished foundation build job, if any.
-func (s *server) recordFoundationBuild(finished *finishedFoundationBuild) {
-	if s.metrics == nil || finished == nil {
+func (s *server) recordFoundationBuild(finished *foundation.FinishedBuild) {
+	if s.metrics == nil {
 		return
 	}
-	s.metrics.RecordFoundationBuild(finished.action, finished.result)
+	finished.Record(s.metrics)
 }
 
 // checkpointFailedFoundationBuild records an Apply or Destroy that failed

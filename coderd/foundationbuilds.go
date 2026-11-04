@@ -310,7 +310,12 @@ func (api *API) patchCancelFoundationBuild(rw http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// finished is set when the cancellation completes the job, which only
+	// happens before a provisioner acquires it. A running build is counted
+	// once the provisioner reports how it stopped.
+	var finished *foundation.FinishedBuild
 	err = api.Database.InTx(func(tx database.Store) error {
+		finished = nil
 		// The lock keeps provisioners from acquiring the job until the
 		// cancellation commits.
 		job, err := tx.GetProvisionerJobByIDWithLock(ctx, build.JobID)
@@ -340,7 +345,15 @@ func (api *API) patchCancelFoundationBuild(rw http.ResponseWriter, r *http.Reque
 		if err != nil {
 			return xerrors.Errorf("cancel provisioner job: %w", err)
 		}
-		if started || build.Action == database.FoundationBuildActionPlan {
+		if started {
+			return nil
+		}
+		// Terraform never ran, so the state disposition is never unknown.
+		finished = &foundation.FinishedBuild{
+			Action: build.Action,
+			Result: foundation.BuildResult(true, false, database.NullFoundationStateDisposition{}),
+		}
+		if build.Action == database.FoundationBuildActionPlan {
 			return nil
 		}
 
@@ -370,6 +383,7 @@ func (api *API) patchCancelFoundationBuild(rw http.ResponseWriter, r *http.Reque
 		writeFoundationBuildError(ctx, rw, err)
 		return
 	}
+	finished.Record(api.ProvisionerdServerMetrics)
 
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.Response{
 		Message: "Job has been marked as canceled...",

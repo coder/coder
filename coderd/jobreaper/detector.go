@@ -97,6 +97,9 @@ type Detector struct {
 	log    slog.Logger
 	tick   <-chan time.Time
 	stats  chan<- Stats
+	// foundationBuilds counts the foundation builds that the detector
+	// terminates. It may be nil.
+	foundationBuilds foundation.BuildRecorder
 }
 
 // Stats contains statistics about the last run of the detector.
@@ -132,6 +135,15 @@ func New(ctx context.Context, db database.Store, pub pubsub.Pubsub, log slog.Log
 // hang. This should only be used in tests.
 func (d *Detector) WithStatsChannel(ch chan<- Stats) *Detector {
 	d.stats = ch
+	return d
+}
+
+// WithFoundationBuildRecorder makes the detector count the foundation builds
+// it terminates in the coderd_foundation_builds_total metric. Pass the
+// recorder that provisionerdserver uses so the reaped builds land in the same
+// counter.
+func (d *Detector) WithFoundationBuildRecorder(r foundation.BuildRecorder) *Detector {
+	d.foundationBuilds = r
 	return d
 }
 
@@ -221,7 +233,7 @@ func (d *Detector) run(t time.Time) Stats {
 	for _, job := range jobsToReap {
 		log := d.log.With(slog.F("job_id", job.ID))
 
-		err := reapJob(ctx, log, d.db, d.pubsub, job)
+		err := reapJob(ctx, log, d.db, d.pubsub, d.foundationBuilds, job)
 		if err != nil {
 			if (!xerrors.As(err, &acquireLockError{}) && !xerrors.As(err, &jobIneligibleError{})) {
 				log.Error(ctx, "error forcefully terminating provisioner job", slog.F("type", job.Type), slog.Error(err))
@@ -235,10 +247,16 @@ func (d *Detector) run(t time.Time) Stats {
 	return stats
 }
 
-func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub.Pubsub, jobToReap *jobToReap) error {
-	var lowestLogID int64
+func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub.Pubsub, foundationBuilds foundation.BuildRecorder, jobToReap *jobToReap) error {
+	var (
+		lowestLogID int64
+		// finished is set when the job is a foundation build, to count
+		// once the transaction commits.
+		finished *foundation.FinishedBuild
+	)
 
 	err := db.InTx(func(db database.Store) error {
+		finished = nil
 		// Refetch the job while we hold the lock.
 		job, err := db.GetProvisionerJobByIDForUpdate(ctx, jobToReap.ID)
 		if err != nil {
@@ -366,6 +384,10 @@ func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub
 			if err != nil {
 				return xerrors.Errorf("record reaped foundation build: %w", err)
 			}
+			finished, err = foundation.LoadFinishedBuild(ctx, db, foundationBuild.ID, job.CanceledAt.Valid, true)
+			if err != nil {
+				return xerrors.Errorf("classify reaped foundation build: %w", err)
+			}
 		}
 
 		// If the provisioner job is a workspace build, copy the
@@ -414,6 +436,7 @@ func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub
 	if err != nil {
 		return xerrors.Errorf("in tx: %w", err)
 	}
+	finished.Record(foundationBuilds)
 
 	// Publish the new log notification to pubsub. Use the lowest log ID
 	// inserted so the log stream will fetch everything after that point.

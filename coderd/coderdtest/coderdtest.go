@@ -451,7 +451,8 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 
 	jobReaperTicker := time.NewTicker(options.DeploymentValues.JobReaperDetectorInterval.Value())
 	defer jobReaperTicker.Stop()
-	jobReaper := jobreaper.New(ctx, options.Database, options.Pubsub, options.Logger.Named("reaper.detector"), jobReaperTicker.C)
+	jobReaper := jobreaper.New(ctx, options.Database, options.Pubsub, options.Logger.Named("reaper.detector"), jobReaperTicker.C).
+		WithFoundationBuildRecorder(options.ProvisionerdServerMetrics)
 	jobReaper.Start()
 	t.Cleanup(jobReaper.Close)
 

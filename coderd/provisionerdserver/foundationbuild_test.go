@@ -21,7 +21,9 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/foundation"
+	"github.com/coder/coder/v2/coderd/jobreaper"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionerd/proto"
@@ -34,6 +36,7 @@ import (
 type foundationEnv struct {
 	srv        proto.DRPCProvisionerDaemonServer
 	db         database.Store
+	ps         pubsub.Pubsub
 	pd         database.ProvisionerDaemon
 	user       database.User
 	foundation database.Foundation
@@ -53,7 +56,7 @@ func setupFoundationLogs(t *testing.T, ignoreLogErrors bool) foundationEnv {
 
 func setupFoundationWith(t *testing.T, ignoreLogErrors bool, ov *overrides) foundationEnv {
 	t.Helper()
-	srv, db, _, pd := setup(t, ignoreLogErrors, ov)
+	srv, db, ps, pd := setup(t, ignoreLogErrors, ov)
 	user := dbgen.User(t, db, database.User{})
 	f := dbgen.Foundation(t, db, database.Foundation{
 		OrganizationID: pd.OrganizationID,
@@ -75,6 +78,7 @@ func setupFoundationWith(t *testing.T, ignoreLogErrors bool, ov *overrides) foun
 	return foundationEnv{
 		srv:        srv,
 		db:         db,
+		ps:         ps,
 		pd:         pd,
 		user:       user,
 		foundation: f,
@@ -928,15 +932,24 @@ func reapFoundationBuild(ctx context.Context, t *testing.T, db database.Store, b
 	require.NoError(t, err)
 }
 
+// setupWithRecorder returns a foundation environment whose server counts
+// finished builds, the registry the counter is registered on, and the
+// metrics to share with other recorders such as the job reaper.
+func setupWithRecorder(t *testing.T, ignoreLogErrors bool) (foundationEnv, *prometheus.Registry, *provisionerdserver.Metrics) {
+	t.Helper()
+	reg := prometheus.NewRegistry()
+	metrics := provisionerdserver.NewMetrics(testutil.Logger(t))
+	require.NoError(t, metrics.Register(reg))
+	return setupFoundationWith(t, ignoreLogErrors, &overrides{metrics: metrics}), reg, metrics
+}
+
 func TestFoundationBuildMetrics(t *testing.T) {
 	t.Parallel()
 
 	setupWithMetrics := func(t *testing.T, ignoreLogErrors bool) (foundationEnv, *prometheus.Registry) {
 		t.Helper()
-		reg := prometheus.NewRegistry()
-		metrics := provisionerdserver.NewMetrics(testutil.Logger(t))
-		require.NoError(t, metrics.Register(reg))
-		return setupFoundationWith(t, ignoreLogErrors, &overrides{metrics: metrics}), reg
+		env, reg, _ := setupWithRecorder(t, ignoreLogErrors)
+		return env, reg
 	}
 	requireCount := func(t *testing.T, reg *prometheus.Registry, action database.FoundationBuildAction, result string) {
 		t.Helper()
@@ -969,7 +982,7 @@ func TestFoundationBuildMetrics(t *testing.T) {
 			}},
 		})
 		require.NoError(t, err)
-		requireCount(t, reg, database.FoundationBuildActionPlan, provisionerdserver.FoundationBuildResultSuccess)
+		requireCount(t, reg, database.FoundationBuildActionPlan, foundation.BuildResultSuccess)
 	})
 
 	t.Run("ApplyFailed", func(t *testing.T) {
@@ -988,7 +1001,7 @@ func TestFoundationBuildMetrics(t *testing.T) {
 			}},
 		})
 		require.NoError(t, err)
-		requireCount(t, reg, database.FoundationBuildActionApply, provisionerdserver.FoundationBuildResultFailed)
+		requireCount(t, reg, database.FoundationBuildActionApply, foundation.BuildResultFailed)
 	})
 
 	t.Run("ApplyUnknown", func(t *testing.T) {
@@ -1007,7 +1020,7 @@ func TestFoundationBuildMetrics(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Equal(t, database.FoundationStatusNeedsReconciliation, env.getFoundation(ctx, t).Status)
-		requireCount(t, reg, database.FoundationBuildActionApply, provisionerdserver.FoundationBuildResultUnknown)
+		requireCount(t, reg, database.FoundationBuildActionApply, foundation.BuildResultUnknown)
 	})
 
 	t.Run("ApplyWithoutStateUnknown", func(t *testing.T) {
@@ -1023,7 +1036,7 @@ func TestFoundationBuildMetrics(t *testing.T) {
 			Type:  &proto.CompletedJob_FoundationBuild_{FoundationBuild: &proto.CompletedJob_FoundationBuild{}},
 		})
 		require.NoError(t, err)
-		requireCount(t, reg, database.FoundationBuildActionApply, provisionerdserver.FoundationBuildResultUnknown)
+		requireCount(t, reg, database.FoundationBuildActionApply, foundation.BuildResultUnknown)
 	})
 
 	t.Run("DestroyCanceled", func(t *testing.T) {
@@ -1047,7 +1060,7 @@ func TestFoundationBuildMetrics(t *testing.T) {
 			}},
 		})
 		require.NoError(t, err)
-		requireCount(t, reg, database.FoundationBuildActionDestroy, provisionerdserver.FoundationBuildResultCanceled)
+		requireCount(t, reg, database.FoundationBuildActionDestroy, foundation.BuildResultCanceled)
 	})
 
 	t.Run("AcquisitionFailed", func(t *testing.T) {
@@ -1063,6 +1076,82 @@ func TestFoundationBuildMetrics(t *testing.T) {
 		_, err := env.srv.AcquireJob(ctx, nil)
 		require.ErrorContains(t, err, "The foundation was deleted.")
 		require.Equal(t, database.ProvisionerJobStatusFailed, env.getJob(ctx, t, build.JobID).JobStatus)
-		requireCount(t, reg, database.FoundationBuildActionPlan, provisionerdserver.FoundationBuildResultFailed)
+		requireCount(t, reg, database.FoundationBuildActionPlan, foundation.BuildResultFailed)
+	})
+
+	t.Run("Undelivered", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		// The server logs the failed send as an error.
+		env, reg := setupWithMetrics(t, true)
+		build := env.queue(ctx, t, database.FoundationBuildActionApply, queueOptions{})
+
+		err := env.srv.AcquireJobWithCancel(&failingSendStream{fakeStream: newFakeStream(ctx)})
+		require.ErrorContains(t, err, "send failed")
+		require.True(t, env.getJob(ctx, t, build.JobID).CompletedAt.Valid)
+		requireCount(t, reg, database.FoundationBuildActionApply, foundation.BuildResultFailed)
+	})
+
+	t.Run("LateCompleteAfterReaper", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env, reg, metrics := setupWithRecorder(t, false)
+		build := env.queue(ctx, t, database.FoundationBuildActionApply, queueOptions{})
+		env.acquire(ctx, t, build)
+
+		// The daemon stops sending updates, so the reaper terminates the
+		// build and counts it with the same metrics.
+		now := time.Now()
+		require.NoError(t, env.db.UpdateProvisionerJobByID(ctx, database.UpdateProvisionerJobByIDParams{
+			ID:        build.JobID,
+			UpdatedAt: now.Add(-2 * jobreaper.HungJobDuration),
+		}))
+		tickCh := make(chan time.Time)
+		statsCh := make(chan jobreaper.Stats)
+		detector := jobreaper.New(ctx, env.db, env.ps, testutil.Logger(t), tickCh).
+			WithStatsChannel(statsCh).
+			WithFoundationBuildRecorder(metrics)
+		detector.Start()
+		t.Cleanup(detector.Close)
+		testutil.RequireSend(ctx, t, tickCh, now)
+		stats := testutil.RequireReceive(ctx, t, statsCh)
+		require.NoError(t, stats.Error)
+		require.Equal(t, []uuid.UUID{build.JobID}, stats.TerminatedJobIDs)
+		requireCount(t, reg, database.FoundationBuildActionApply, foundation.BuildResultUnknown)
+
+		// The daemon's result arrives late. It is kept as a candidate
+		// state, and the build is not counted again.
+		late := []byte(`{"version":4,"lineage":"late","serial":2}`)
+		_, err := env.srv.CompleteJob(ctx, &proto.CompletedJob{
+			JobId: build.JobID.String(),
+			Type: &proto.CompletedJob_FoundationBuild_{FoundationBuild: &proto.CompletedJob_FoundationBuild{
+				State: late,
+			}},
+		})
+		require.ErrorContains(t, err, "job already completed")
+		require.Equal(t, late, env.getState(ctx, t, build.ID))
+		requireCount(t, reg, database.FoundationBuildActionApply, foundation.BuildResultUnknown)
+
+		// A late failure is not counted either.
+		_, err = env.srv.FailJob(ctx, &proto.FailedJob{
+			JobId: build.JobID.String(),
+			Error: "terraform interrupted",
+			Type: &proto.FailedJob_FoundationBuild_{FoundationBuild: &proto.FailedJob_FoundationBuild{
+				State:            late,
+				StateDisposition: proto.StateDisposition_UNKNOWN,
+			}},
+		})
+		require.ErrorContains(t, err, "job already completed")
+		requireCount(t, reg, database.FoundationBuildActionApply, foundation.BuildResultUnknown)
+	})
+
+	t.Run("NilMetrics", func(t *testing.T) {
+		t.Parallel()
+		var metrics *provisionerdserver.Metrics
+		require.NotPanics(t, func() {
+			metrics.RecordFoundationBuild(database.FoundationBuildActionApply, foundation.BuildResultSuccess)
+			finished := &foundation.FinishedBuild{Action: database.FoundationBuildActionApply, Result: foundation.BuildResultSuccess}
+			finished.Record(metrics)
+		})
 	})
 }

@@ -8,6 +8,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/foundation"
 )
 
 type Metrics struct {
@@ -18,15 +19,7 @@ type Metrics struct {
 	foundationBuilds         *prometheus.CounterVec
 }
 
-// Results of the coderd_foundation_builds_total metric.
-const (
-	FoundationBuildResultSuccess  = "success"
-	FoundationBuildResultFailed   = "failed"
-	FoundationBuildResultCanceled = "canceled"
-	// FoundationBuildResultUnknown is an Apply or Destroy that stopped
-	// without authoritative state, so the foundation needs reconciliation.
-	FoundationBuildResultUnknown = "unknown"
-)
+var _ foundation.BuildRecorder = (*Metrics)(nil)
 
 type WorkspaceTimingType int
 
@@ -136,7 +129,7 @@ func NewMetrics(logger slog.Logger) *Metrics {
 		foundationBuilds: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "coderd",
 			Name:      "foundation_builds_total",
-			Help:      "The number of foundation build jobs that provisioner daemons finished, by action and result. A result of unknown means the foundation needs reconciliation.",
+			Help:      "The number of finished foundation build jobs by action and result, including jobs completed by the job reaper or by canceling a pending build. A result of unknown means the foundation needs reconciliation.",
 		}, []string{"action", "result"}),
 	}
 }
@@ -223,25 +216,11 @@ func (m *Metrics) ObserveJobQueueWait(provisionerType, jobType, transition, buil
 	m.jobQueueWait.WithLabelValues(provisionerType, jobType, transition, buildReason).Observe(waitSeconds)
 }
 
-// foundationBuildResult classifies a finished foundation build job for the
-// coderd_foundation_builds_total metric. An unknown state disposition comes
-// first, since the foundation then needs reconciliation whatever the job
-// reported. A canceled job comes next, even though the daemon reports a
-// canceled build as failed.
-func foundationBuildResult(canceled, failed bool, disposition database.NullFoundationStateDisposition) string {
-	switch {
-	case disposition.Valid && disposition.FoundationStateDisposition == database.FoundationStateDispositionUnknown:
-		return FoundationBuildResultUnknown
-	case canceled:
-		return FoundationBuildResultCanceled
-	case failed:
-		return FoundationBuildResultFailed
-	default:
-		return FoundationBuildResultSuccess
-	}
-}
-
-// RecordFoundationBuild counts a finished foundation build job.
+// RecordFoundationBuild counts a finished foundation build job. It is a no-op
+// on a nil Metrics, so a nil *Metrics can serve as a foundation.BuildRecorder.
 func (m *Metrics) RecordFoundationBuild(action database.FoundationBuildAction, result string) {
+	if m == nil {
+		return
+	}
 	m.foundationBuilds.WithLabelValues(string(action), result).Inc()
 }

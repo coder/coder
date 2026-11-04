@@ -285,6 +285,10 @@ type Options struct {
 
 	MetadataBatcherOptions []metadatabatcher.Option
 
+	// ProvisionerdServerMetrics also counts the foundation builds that the
+	// API cancels before a provisioner acquires them. Give the job reaper
+	// the same value so every finished foundation build lands in one
+	// coderd_foundation_builds_total counter.
 	ProvisionerdServerMetrics *provisionerdserver.Metrics
 	WorkspaceBuilderMetrics   *wsbuilder.Metrics
 

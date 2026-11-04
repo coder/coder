@@ -35,17 +35,28 @@ type foundationsTestEnv struct {
 
 func newFoundationsTestEnv(t *testing.T) foundationsTestEnv {
 	t.Helper()
+	return newFoundationsTestEnvWith(t, nil)
+}
+
+// newFoundationsTestEnvWith is newFoundationsTestEnv with a hook to adjust the
+// coderd options.
+func newFoundationsTestEnvWith(t *testing.T, mutate func(*coderdtest.Options)) foundationsTestEnv {
+	t.Helper()
 
 	db, pubsub := dbtestutil.NewDB(t)
 	auditor := audit.NewMock()
-	client := coderdtest.New(t, &coderdtest.Options{
+	options := &coderdtest.Options{
 		Database: db,
 		Pubsub:   pubsub,
 		Auditor:  auditor,
 		DeploymentValues: coderdtest.DeploymentValues(t, func(dv *codersdk.DeploymentValues) {
 			dv.Experiments = []string{string(codersdk.ExperimentFoundations)}
 		}),
-	})
+	}
+	if mutate != nil {
+		mutate(options)
+	}
+	client := coderdtest.New(t, options)
 	ownerUser := coderdtest.CreateFirstUser(t, client)
 	return foundationsTestEnv{
 		owner:     codersdk.NewExperimentalClient(client),

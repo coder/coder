@@ -6,20 +6,53 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	promtest "github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
+	"github.com/coder/coder/v2/coderd/foundation"
 	"github.com/coder/coder/v2/coderd/jobreaper"
+	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/testutil"
 )
+
+const foundationBuildsMetric = "coderd_foundation_builds_total"
+
+// newFoundationBuildMetrics returns the provisionerdserver metrics that
+// production gives the detector, registered on a fresh registry.
+func newFoundationBuildMetrics(t *testing.T) (*provisionerdserver.Metrics, *prometheus.Registry) {
+	t.Helper()
+	reg := prometheus.NewRegistry()
+	metrics := provisionerdserver.NewMetrics(testutil.Logger(t))
+	require.NoError(t, metrics.Register(reg))
+	return metrics, reg
+}
+
+// requireFoundationBuildCounts requires coderd_foundation_builds_total to
+// hold exactly one series per entry in want, each counted once.
+func requireFoundationBuildCounts(t *testing.T, reg *prometheus.Registry, want ...foundation.FinishedBuild) {
+	t.Helper()
+	series, err := promtest.GatherAndCount(reg, foundationBuildsMetric)
+	require.NoError(t, err)
+	require.Equal(t, len(want), series)
+	for _, build := range want {
+		require.Equal(t, 1, promhelp.CounterValue(t, reg, foundationBuildsMetric, prometheus.Labels{
+			"action": string(build.Action),
+			"result": build.Result,
+		}), "action %s, result %s", build.Action, build.Result)
+	}
+}
 
 func TestDetectorFoundationBuilds(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitLong)
-	env := newDetectorTestEnv(ctx, t)
+	metrics, reg := newFoundationBuildMetrics(t)
+	env := newDetectorTestEnvWithRecorder(ctx, t, metrics)
 	defer env.close()
 
 	var (
@@ -120,10 +153,37 @@ func TestDetectorFoundationBuilds(t *testing.T) {
 	// A Plan changes nothing even if it ran.
 	planFoundation := dbgen.Foundation(t, env.DB, database.Foundation{})
 	startedPlan := queue(planFoundation, database.FoundationBuildActionPlan, true, sixMinAgo)
+	// A Plan that was asked to cancel but never reported back.
+	canceledPlan := queue(planFoundation, database.FoundationBuildActionPlan, true, sixMinAgo)
+	require.NoError(t, env.DB.UpdateProvisionerJobWithCancelByID(ctx, database.UpdateProvisionerJobWithCancelByIDParams{
+		ID:         canceledPlan.JobID,
+		CanceledAt: sql.NullTime{Time: tenMinAgo, Valid: true},
+	}))
 
 	stats := env.tick(ctx, now)
 	require.NoError(t, stats.Error)
-	require.ElementsMatch(t, []uuid.UUID{startedApply.JobID, pendingDestroy.JobID, startedPlan.JobID}, stats.TerminatedJobIDs)
+	require.ElementsMatch(t, []uuid.UUID{startedApply.JobID, pendingDestroy.JobID, startedPlan.JobID, canceledPlan.JobID}, stats.TerminatedJobIDs)
+
+	// Each reaped build is counted once. The interrupted Apply's outcome is
+	// unknown, and the others failed or were canceled without running
+	// Terraform to completion.
+	requireFoundationBuildCounts(t, reg,
+		foundation.FinishedBuild{Action: database.FoundationBuildActionApply, Result: foundation.BuildResultUnknown},
+		foundation.FinishedBuild{Action: database.FoundationBuildActionDestroy, Result: foundation.BuildResultFailed},
+		foundation.FinishedBuild{Action: database.FoundationBuildActionPlan, Result: foundation.BuildResultFailed},
+		foundation.FinishedBuild{Action: database.FoundationBuildActionPlan, Result: foundation.BuildResultCanceled},
+	)
+
+	// A later run finds nothing left to reap and counts nothing more.
+	stats = env.tick(ctx, now)
+	require.NoError(t, stats.Error)
+	require.Empty(t, stats.TerminatedJobIDs)
+	requireFoundationBuildCounts(t, reg,
+		foundation.FinishedBuild{Action: database.FoundationBuildActionApply, Result: foundation.BuildResultUnknown},
+		foundation.FinishedBuild{Action: database.FoundationBuildActionDestroy, Result: foundation.BuildResultFailed},
+		foundation.FinishedBuild{Action: database.FoundationBuildActionPlan, Result: foundation.BuildResultFailed},
+		foundation.FinishedBuild{Action: database.FoundationBuildActionPlan, Result: foundation.BuildResultCanceled},
+	)
 
 	requireTerminatedJob(ctx, t, env.DB, startedApply.JobID, now, jobreaper.Hung)
 	require.Contains(t, getJob(startedApply.JobID).Error.String, "outcome unknown; reconcile required")
@@ -153,6 +213,9 @@ func TestDetectorFoundationBuilds(t *testing.T) {
 	require.NotContains(t, getJob(startedPlan.JobID).Error.String, "reconcile")
 	require.False(t, getBuild(startedPlan.ID).StateDisposition.Valid)
 	require.Equal(t, database.FoundationStatusNeverApplied, getFoundation(planFoundation.ID).Status)
+
+	requireTerminatedJob(ctx, t, env.DB, canceledPlan.JobID, now, jobreaper.Hung)
+	require.False(t, getBuild(canceledPlan.ID).StateDisposition.Valid)
 }
 
 // A started Apply that no longer holds the fence must not touch the
@@ -161,7 +224,8 @@ func TestDetectorFoundationBuildWithoutFence(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitLong)
-	env := newDetectorTestEnv(ctx, t)
+	metrics, reg := newFoundationBuildMetrics(t)
+	env := newDetectorTestEnvWithRecorder(ctx, t, metrics)
 	defer env.close()
 
 	now := time.Now()
@@ -203,6 +267,9 @@ func TestDetectorFoundationBuildWithoutFence(t *testing.T) {
 	gotBuild, err := env.DB.GetFoundationBuildByID(ctx, build.ID)
 	require.NoError(t, err)
 	require.Equal(t, database.FoundationStateDispositionUnknown, gotBuild.StateDisposition.FoundationStateDisposition)
+	requireFoundationBuildCounts(t, reg,
+		foundation.FinishedBuild{Action: database.FoundationBuildActionApply, Result: foundation.BuildResultUnknown},
+	)
 }
 
 // TestDetectorWorkspaceBuildFoundationPairing ensures that reaping a
