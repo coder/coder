@@ -47,6 +47,7 @@ As your Coder deployment grows, you can create more templates to meet the needs 
 - [Manage templates with Ci/Cd pipelines](./managing-templates/change-management.md): Learn how to source control your templates and use GitOps to ensure template changes are reviewed and tested.
 - [Permissions and Policies](./template-permissions.md): Control who may access and modify your template.
 - [External Workspaces](./managing-templates/external-workspaces.md): Learn how to connect your existing infrastructure to Coder workspaces.
+- [Foundations](./foundations/index.md): Manage shared infrastructure, such as network policies, that many templates attach to and read outputs from.
 
 > [!WARNING]
 > Envbuilder is in **maintenance mode** with no new features planned.

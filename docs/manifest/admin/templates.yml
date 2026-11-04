@@ -8,6 +8,7 @@ children:
     path: ./admin/templates/creating-templates.md
   - include: admin/templates/managing-templates.yml
   - include: admin/templates/extending-templates.yml
+  - include: admin/templates/foundations.yml
   - title: Open in Coder
     description: Add an Open in Coder button to your repositories and wikis so users can create workspaces fast.
     path: ./admin/templates/open-in-coder.md

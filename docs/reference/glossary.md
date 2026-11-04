@@ -316,6 +316,12 @@ Refer to [External workspaces](../admin/templates/managing-templates/external-wo
 The Early Access, Beta, and General Availability labels that describe how production-ready a feature is.
 Refer to [Feature stages](./feature-stages.md).
 
+### Foundation
+
+An organization-scoped Terraform deployment of shared infrastructure, such as a namespace or a network policy, that templates attach to and read outputs from.
+This is an experimental feature.
+Refer to [Foundations](../admin/templates/foundations/index.md).
+
 ## G
 
 ### Group

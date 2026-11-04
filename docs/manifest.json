@@ -787,6 +787,50 @@
 							]
 						},
 						{
+							"title": "Foundations",
+							"description": "Manage shared infrastructure, such as namespaces and network policies, that many templates attach to and read outputs from.",
+							"path": "./admin/templates/foundations/index.md",
+							"state": ["early access"],
+							"children": [
+								{
+									"title": "Get started",
+									"description": "Create a foundation, apply it, attach a template, and read its outputs in a workspace.",
+									"path": "./admin/templates/foundations/get-started.md",
+									"state": ["early access"]
+								},
+								{
+									"title": "Use in templates",
+									"description": "Read foundation outputs in templates, and attach, switch, or detach a template's foundation.",
+									"path": "./admin/templates/foundations/templates.md",
+									"state": ["early access"]
+								},
+								{
+									"title": "Manage foundations",
+									"description": "Change, roll back, destroy, and delete foundations, and recover from interrupted builds.",
+									"path": "./admin/templates/foundations/manage.md",
+									"state": ["early access"]
+								},
+								{
+									"title": "Network egress",
+									"description": "Control workspace network egress on Kubernetes with network policies that a foundation manages.",
+									"path": "./admin/templates/foundations/network-egress.md",
+									"state": ["early access"]
+								},
+								{
+									"title": "Permissions and security",
+									"description": "Review the permissions that foundations use, their trust boundaries, and how Coder protects sensitive outputs.",
+									"path": "./admin/templates/foundations/security.md",
+									"state": ["early access"]
+								},
+								{
+									"title": "Limitations",
+									"description": "Plan around the limits of foundations, such as output size, provisioner versions, and import-time outputs.",
+									"path": "./admin/templates/foundations/limitations.md",
+									"state": ["early access"]
+								}
+							]
+						},
+						{
 							"title": "Open in Coder",
 							"description": "Add an Open in Coder button to your repositories and wikis so users can create workspaces fast.",
 							"path": "./admin/templates/open-in-coder.md"

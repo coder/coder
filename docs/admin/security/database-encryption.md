@@ -25,6 +25,7 @@ The following database fields are currently encrypted:
 - `user_secrets.value`
 - `gitsshkeys.private_key`
 - `chat_mcp_servers.headers`
+- `foundation_output_snapshots.sensitive_values`
 
 Additional database fields may be encrypted in the future.
 

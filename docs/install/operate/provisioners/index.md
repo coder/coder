@@ -208,6 +208,23 @@ This is illustrated in the below table:
 > go test -v -count=1 ./coderd/provisionerdserver/ -test.run='^TestAcquirer_MatchTags/GenTable$'
 > ```
 
+## Job types
+
+A provisioner runs every job type by default: template imports, template dry runs, workspace builds, and foundation builds.
+To limit a provisioner to some job types, pass [`--job-types`](../../../reference/cli/provisioner/start.md#--job-types) or set `CODER_PROVISIONER_DAEMON_JOB_TYPES` when you start it:
+
+```sh
+coder provisioner start --job-types=foundation_build
+```
+
+The accepted values are `template_version_import`, `template_version_dry_run`, `workspace_build`, and `foundation_build`.
+A provisioner picks up a job only when the job's tags match and the provisioner accepts the job's type.
+Built-in provisioners accept every job type.
+
+Builds of [foundations](../../../admin/templates/foundations/index.md), an experimental feature, can hold credentials that templates must not use.
+Run them on provisioners that accept only `foundation_build`.
+Refer to [Run a dedicated provisioner pool](../../../admin/templates/foundations/network-egress.md#run-a-dedicated-provisioner-pool).
+
 ## Types of provisioners
 
 Provisioners can broadly be categorized by scope: `organization` or `user`.
