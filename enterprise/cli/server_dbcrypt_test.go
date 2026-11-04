@@ -46,6 +46,7 @@ func TestServerDBCrypt(t *testing.T) {
 	// Populate the database with some unencrypted data.
 	t.Log("Generating unencrypted data")
 	users := genData(t, db)
+	snapshotIDs := genFoundationSnapshots(t, db)
 
 	// Setup an initial cipher A
 	keyA := testutil.MustRandString(t, 32)
@@ -59,12 +60,15 @@ func TestServerDBCrypt(t *testing.T) {
 	// Populate the database with some encrypted data using cipher A.
 	t.Log("Generating data encrypted with cipher A")
 	newUsers := genData(t, cryptdb)
+	newSnapshotIDs := genFoundationSnapshots(t, cryptdb)
 
 	// Validate that newly created users were encrypted with cipher A
 	for _, usr := range newUsers {
 		requireEncryptedWithCipher(ctx, t, db, cipherA[0], usr.ID)
 	}
+	requireSnapshotsEncryptedWithCipher(ctx, t, db, cipherA[0], newSnapshotIDs)
 	users = append(users, newUsers...)
+	snapshotIDs = append(snapshotIDs, newSnapshotIDs...)
 
 	// Encrypt all the data with the initial cipher.
 	t.Log("Encrypting all data with cipher A")
@@ -80,6 +84,7 @@ func TestServerDBCrypt(t *testing.T) {
 	for _, usr := range users {
 		requireEncryptedWithCipher(ctx, t, db, cipherA[0], usr.ID)
 	}
+	requireSnapshotsEncryptedWithCipher(ctx, t, db, cipherA[0], snapshotIDs)
 
 	// Re-encrypt all existing data with a new cipher.
 	keyB := testutil.MustRandString(t, 32)
@@ -100,6 +105,7 @@ func TestServerDBCrypt(t *testing.T) {
 	for _, usr := range users {
 		requireEncryptedWithCipher(ctx, t, db, cipherBA[0], usr.ID)
 	}
+	requireSnapshotsEncryptedWithCipher(ctx, t, db, cipherBA[0], snapshotIDs)
 
 	// Assert that we can revoke the old key.
 	t.Log("Revoking cipher A")
@@ -147,6 +153,7 @@ func TestServerDBCrypt(t *testing.T) {
 	for _, usr := range users {
 		requireEncryptedWithCipher(ctx, t, db, &nullCipher{}, usr.ID)
 	}
+	requireSnapshotsEncryptedWithCipher(ctx, t, db, &nullCipher{}, snapshotIDs)
 
 	// Re-encrypt all existing data with a new cipher.
 	keyC := testutil.MustRandString(t, 32)
@@ -166,6 +173,7 @@ func TestServerDBCrypt(t *testing.T) {
 	for _, usr := range users {
 		requireEncryptedWithCipher(ctx, t, db, cipherC[0], usr.ID)
 	}
+	requireSnapshotsEncryptedWithCipher(ctx, t, db, cipherC[0], snapshotIDs)
 
 	// Now delete all the encrypted data.
 	t.Log("Deleting all encrypted data")
@@ -199,6 +207,15 @@ func TestServerDBCrypt(t *testing.T) {
 		chatMCPServers, err := db.GetChatMCPServersByChatOwnerID(ctx, usr.ID)
 		require.NoError(t, err, "failed to get chat MCP servers for user %s", usr.ID)
 		require.Empty(t, chatMCPServers)
+	}
+
+	// Foundation output snapshots are kept for cleanup; only their
+	// sensitive values are cleared.
+	for _, id := range snapshotIDs {
+		snapshot, err := db.GetFoundationOutputSnapshotByID(ctx, id)
+		require.NoError(t, err, "expected foundation output snapshot %s to remain", id)
+		require.JSONEq(t, `{}`, string(snapshot.SensitiveValues), "expected sensitive values to be cleared for snapshot %s", id)
+		require.False(t, snapshot.SensitiveValuesKeyID.Valid, "expected sensitive_values_key_id to be cleared for snapshot %s", id)
 	}
 
 	// Validate that the key has been revoked in the database.
@@ -295,6 +312,41 @@ func genData(t *testing.T, db database.Store) []database.User {
 		}
 	}
 	return users
+}
+
+// genFoundationSnapshots inserts foundation output snapshots whose sensitive
+// values name their own ID, so checks can tell them apart.
+func genFoundationSnapshots(t *testing.T, db database.Store) []uuid.UUID {
+	t.Helper()
+	var ids []uuid.UUID
+	for range 2 {
+		id := uuid.New()
+		_ = dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{
+			ID:              id,
+			SensitiveValues: []byte(foundationSnapshotSensitiveValues(id)),
+		})
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func foundationSnapshotSensitiveValues(id uuid.UUID) string {
+	return `{"database_url":"secret-` + id.String() + `"}`
+}
+
+// requireSnapshotsEncryptedWithCipher checks that each snapshot's sensitive
+// values are stored encrypted with c. bytea columns hold raw ciphertext, so
+// unlike text columns they are not base64 encoded.
+func requireSnapshotsEncryptedWithCipher(ctx context.Context, t *testing.T, db database.Store, c dbcrypt.Cipher, ids []uuid.UUID) {
+	t.Helper()
+	for _, id := range ids {
+		snapshot, err := db.GetFoundationOutputSnapshotByID(ctx, id)
+		require.NoError(t, err, "failed to get foundation output snapshot %s", id)
+		val, err := c.Decrypt(snapshot.SensitiveValues)
+		require.NoError(t, err, "failed to decrypt sensitive values of snapshot %s", id)
+		require.Equal(t, foundationSnapshotSensitiveValues(id), string(val))
+		require.Equal(t, c.HexDigest(), snapshot.SensitiveValuesKeyID.String)
+	}
 }
 
 func requireEncryptedEquals(t *testing.T, c dbcrypt.Cipher, expected, actual string) {

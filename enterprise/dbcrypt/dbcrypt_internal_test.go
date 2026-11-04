@@ -2391,3 +2391,122 @@ func TestWorkspaceSecrets(t *testing.T) {
 		require.ErrorAs(t, err, &derr)
 	})
 }
+
+func TestFoundationOutputSnapshots(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	//nolint:gosec // test credentials
+	const sensitive = `{"database_url":"postgres://secret"}`
+
+	t.Run("InsertEncryptsAndReadsDecrypt", func(t *testing.T) {
+		t.Parallel()
+		db, crypt, ciphers := setup(t)
+
+		snapshot := dbgen.FoundationOutputSnapshot(t, crypt, database.FoundationOutputSnapshot{
+			PublicValues:    []byte(`{"namespace":"shared"}`),
+			SensitiveValues: []byte(sensitive),
+		})
+		require.Equal(t, sensitive, string(snapshot.SensitiveValues))
+		require.Equal(t, ciphers[0].HexDigest(), snapshot.SensitiveValuesKeyID.String)
+
+		// bytea holds the raw ciphertext, without base64.
+		raw, err := db.GetFoundationOutputSnapshotByID(ctx, snapshot.ID)
+		require.NoError(t, err)
+		require.Equal(t, ciphers[0].HexDigest(), raw.SensitiveValuesKeyID.String)
+		require.NotEqual(t, sensitive, string(raw.SensitiveValues))
+		decrypted, err := ciphers[0].Decrypt(raw.SensitiveValues)
+		require.NoError(t, err)
+		require.Equal(t, sensitive, string(decrypted))
+		require.JSONEq(t, `{"namespace":"shared"}`, string(raw.PublicValues), "public values are never encrypted")
+
+		got, err := crypt.GetFoundationOutputSnapshotByID(ctx, snapshot.ID)
+		require.NoError(t, err)
+		require.Equal(t, sensitive, string(got.SensitiveValues))
+
+		page, err := crypt.GetFoundationOutputSnapshotsSensitive(ctx, database.GetFoundationOutputSnapshotsSensitiveParams{LimitCount: 10})
+		require.NoError(t, err)
+		require.Len(t, page, 1)
+		require.Equal(t, snapshot.ID, page[0].ID)
+		require.Equal(t, sensitive, string(page[0].SensitiveValues))
+	})
+
+	t.Run("UpdateEncrypts", func(t *testing.T) {
+		t.Parallel()
+		db, crypt, ciphers := setup(t)
+		snapshot := dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{
+			SensitiveValues: []byte(sensitive),
+		})
+		require.False(t, snapshot.SensitiveValuesKeyID.Valid)
+
+		err := crypt.UpdateFoundationOutputSnapshotSensitiveValuesByID(ctx, database.UpdateFoundationOutputSnapshotSensitiveValuesByIDParams{
+			ID:              snapshot.ID,
+			SensitiveValues: []byte(sensitive),
+		})
+		require.NoError(t, err)
+
+		raw, err := db.GetFoundationOutputSnapshotByID(ctx, snapshot.ID)
+		require.NoError(t, err)
+		require.Equal(t, ciphers[0].HexDigest(), raw.SensitiveValuesKeyID.String)
+		decrypted, err := ciphers[0].Decrypt(raw.SensitiveValues)
+		require.NoError(t, err)
+		require.Equal(t, sensitive, string(decrypted))
+	})
+
+	t.Run("NoCiphers", func(t *testing.T) {
+		t.Parallel()
+		db, crypt := setupNoCiphers(t)
+		snapshot := dbgen.FoundationOutputSnapshot(t, crypt, database.FoundationOutputSnapshot{
+			SensitiveValues: []byte(sensitive),
+		})
+		require.False(t, snapshot.SensitiveValuesKeyID.Valid)
+
+		raw, err := db.GetFoundationOutputSnapshotByID(ctx, snapshot.ID)
+		require.NoError(t, err)
+		require.Equal(t, sensitive, string(raw.SensitiveValues))
+	})
+
+	t.Run("DecryptErr", func(t *testing.T) {
+		t.Parallel()
+		db, crypt, ciphers := setup(t)
+		snapshot := dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{
+			SensitiveValues:      []byte("not encrypted with the key"),
+			SensitiveValuesKeyID: sql.NullString{String: ciphers[0].HexDigest(), Valid: true},
+		})
+
+		var derr *DecryptFailedError
+		_, err := crypt.GetFoundationOutputSnapshotByID(ctx, snapshot.ID)
+		require.ErrorAs(t, err, &derr)
+		// Code outside the enterprise packages detects the failure with the
+		// sentinel.
+		require.ErrorIs(t, err, database.ErrDecryptFailed)
+		_, err = crypt.GetFoundationOutputSnapshotsSensitive(ctx, database.GetFoundationOutputSnapshotsSensitiveParams{LimitCount: 10})
+		require.ErrorAs(t, err, &derr)
+
+		// The public read does not touch sensitive values, so it still works.
+		public, err := crypt.GetFoundationOutputSnapshotPublicByID(ctx, snapshot.ID)
+		require.NoError(t, err)
+		require.Equal(t, snapshot.ID, public.ID)
+	})
+
+	t.Run("MissingKey", func(t *testing.T) {
+		t.Parallel()
+		db, _, ciphers := setup(t)
+		snapshot := dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{
+			SensitiveValues:      []byte(sensitive),
+			SensitiveValuesKeyID: sql.NullString{String: ciphers[0].HexDigest(), Valid: true},
+		})
+
+		// A store configured with a different key cannot decrypt the
+		// snapshot, for example after the original key was lost.
+		other := initCipher(t)
+		cryptOther := &dbCrypt{
+			primaryCipherDigest: other.HexDigest(),
+			ciphers:             map[string]Cipher{other.HexDigest(): other},
+			Store:               db,
+		}
+		_, err := cryptOther.GetFoundationOutputSnapshotByID(ctx, snapshot.ID)
+		require.ErrorIs(t, err, database.ErrDecryptFailed)
+		require.ErrorContains(t, err, "no cipher with digest")
+	})
+}

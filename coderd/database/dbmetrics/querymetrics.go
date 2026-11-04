@@ -2440,6 +2440,14 @@ func (m queryMetricsStore) GetFoundationBuildsByFoundationID(ctx context.Context
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetFoundationBuildsForTelemetry(ctx context.Context, since time.Time) ([]database.GetFoundationBuildsForTelemetryRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationBuildsForTelemetry(ctx, since)
+	m.queryLatencies.WithLabelValues("GetFoundationBuildsForTelemetry").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationBuildsForTelemetry").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetFoundationByID(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetFoundationByID(ctx, id)
@@ -2496,6 +2504,14 @@ func (m queryMetricsStore) GetFoundationOutputSnapshotUsage(ctx context.Context,
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetFoundationOutputSnapshotsSensitive(ctx context.Context, arg database.GetFoundationOutputSnapshotsSensitiveParams) ([]database.GetFoundationOutputSnapshotsSensitiveRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationOutputSnapshotsSensitive(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetFoundationOutputSnapshotsSensitive").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationOutputSnapshotsSensitive").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg database.GetFoundationVersionByFoundationIDAndNameParams) (database.FoundationVersion, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetFoundationVersionByFoundationIDAndName(ctx, arg)
@@ -2525,6 +2541,14 @@ func (m queryMetricsStore) GetFoundations(ctx context.Context, organizationID uu
 	r0, r1 := m.s.GetFoundations(ctx, organizationID)
 	m.queryLatencies.WithLabelValues("GetFoundations").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundations").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetFoundationsForTelemetry(ctx context.Context) ([]database.GetFoundationsForTelemetryRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationsForTelemetry(ctx)
+	m.queryLatencies.WithLabelValues("GetFoundationsForTelemetry").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationsForTelemetry").Inc()
 	return r0, r1
 }
 
@@ -6207,6 +6231,14 @@ func (m queryMetricsStore) UpdateFoundationMetaByID(ctx context.Context, arg dat
 	m.queryLatencies.WithLabelValues("UpdateFoundationMetaByID").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateFoundationMetaByID").Inc()
 	return r0, r1
+}
+
+func (m queryMetricsStore) UpdateFoundationOutputSnapshotSensitiveValuesByID(ctx context.Context, arg database.UpdateFoundationOutputSnapshotSensitiveValuesByIDParams) error {
+	start := time.Now()
+	r0 := m.s.UpdateFoundationOutputSnapshotSensitiveValuesByID(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateFoundationOutputSnapshotSensitiveValuesByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateFoundationOutputSnapshotSensitiveValuesByID").Inc()
+	return r0
 }
 
 func (m queryMetricsStore) UpdateFoundationStatusByID(ctx context.Context, arg database.UpdateFoundationStatusByIDParams) (database.Foundation, error) {

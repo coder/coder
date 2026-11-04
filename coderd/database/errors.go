@@ -5,7 +5,14 @@ import (
 	"errors"
 
 	"github.com/lib/pq"
+	"golang.org/x/xerrors"
 )
+
+// ErrDecryptFailed is matched by errors.Is when a Store wrapper that encrypts
+// values at rest, such as the enterprise dbcrypt package, cannot decrypt a
+// stored value, for example because the key that encrypted it is no longer
+// configured. It lets code outside the enterprise packages detect the failure.
+var ErrDecryptFailed = xerrors.New("decrypt failed")
 
 func IsSerializedError(err error) bool {
 	var pqErr *pq.Error

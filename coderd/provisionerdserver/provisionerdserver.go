@@ -680,6 +680,12 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 		if err != nil {
 			return err
 		}
+		if foundationBuild != nil {
+			s.recordFoundationBuild(&finishedFoundationBuild{
+				action: foundationBuild.Action,
+				result: foundationBuildResult(job.CanceledAt.Valid, true, database.NullFoundationStateDisposition{}),
+			})
+		}
 		return xerrors.Errorf("request job was invalidated: %s", errorMessage)
 	}
 
@@ -955,7 +961,7 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 
 		// Starts were supplied the template's current snapshot when they were
 		// created, and stops and deletes the one paired with their state.
-		buildFoundation, err := s.loadFoundationSnapshot(ctx, workspaceBuild.FoundationSnapshotID)
+		buildFoundation, err := s.loadFoundationSnapshot(ctx, job.ID, workspaceBuild.FoundationSnapshotID)
 		if err != nil {
 			return nil, failJob(fmt.Sprintf("load foundation outputs: %s", err))
 		}
@@ -1017,7 +1023,7 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
 			return nil, failJob(fmt.Sprintf("get template version variables: %s", err))
 		}
-		dryRunFoundation, err := s.loadFoundationSnapshot(ctx, input.FoundationSnapshotID)
+		dryRunFoundation, err := s.loadFoundationSnapshot(ctx, job.ID, input.FoundationSnapshotID)
 		if err != nil {
 			return nil, failJob(fmt.Sprintf("load foundation outputs: %s", err))
 		}
@@ -1065,7 +1071,7 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 			if err != nil {
 				return nil, failJob(fmt.Sprintf("get template version: %s", err))
 			}
-			importFoundation, err = s.loadFoundationSnapshot(ctx, templateVersion.ImportFoundationSnapshotID)
+			importFoundation, err = s.loadFoundationSnapshot(ctx, job.ID, templateVersion.ImportFoundationSnapshotID)
 			if err != nil {
 				return nil, failJob(fmt.Sprintf("load foundation outputs: %s", err))
 			}

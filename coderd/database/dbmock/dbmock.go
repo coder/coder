@@ -4582,6 +4582,21 @@ func (mr *MockStoreMockRecorder) GetFoundationBuildsByFoundationID(ctx, arg any)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationBuildsByFoundationID", reflect.TypeOf((*MockStore)(nil).GetFoundationBuildsByFoundationID), ctx, arg)
 }
 
+// GetFoundationBuildsForTelemetry mocks base method.
+func (m *MockStore) GetFoundationBuildsForTelemetry(ctx context.Context, since time.Time) ([]database.GetFoundationBuildsForTelemetryRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetFoundationBuildsForTelemetry", ctx, since)
+	ret0, _ := ret[0].([]database.GetFoundationBuildsForTelemetryRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetFoundationBuildsForTelemetry indicates an expected call of GetFoundationBuildsForTelemetry.
+func (mr *MockStoreMockRecorder) GetFoundationBuildsForTelemetry(ctx, since any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationBuildsForTelemetry", reflect.TypeOf((*MockStore)(nil).GetFoundationBuildsForTelemetry), ctx, since)
+}
+
 // GetFoundationByID mocks base method.
 func (m *MockStore) GetFoundationByID(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
 	m.ctrl.T.Helper()
@@ -4687,6 +4702,21 @@ func (mr *MockStoreMockRecorder) GetFoundationOutputSnapshotUsage(ctx, foundatio
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationOutputSnapshotUsage", reflect.TypeOf((*MockStore)(nil).GetFoundationOutputSnapshotUsage), ctx, foundationID)
 }
 
+// GetFoundationOutputSnapshotsSensitive mocks base method.
+func (m *MockStore) GetFoundationOutputSnapshotsSensitive(ctx context.Context, arg database.GetFoundationOutputSnapshotsSensitiveParams) ([]database.GetFoundationOutputSnapshotsSensitiveRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetFoundationOutputSnapshotsSensitive", ctx, arg)
+	ret0, _ := ret[0].([]database.GetFoundationOutputSnapshotsSensitiveRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetFoundationOutputSnapshotsSensitive indicates an expected call of GetFoundationOutputSnapshotsSensitive.
+func (mr *MockStoreMockRecorder) GetFoundationOutputSnapshotsSensitive(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationOutputSnapshotsSensitive", reflect.TypeOf((*MockStore)(nil).GetFoundationOutputSnapshotsSensitive), ctx, arg)
+}
+
 // GetFoundationVersionByFoundationIDAndName mocks base method.
 func (m *MockStore) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg database.GetFoundationVersionByFoundationIDAndNameParams) (database.FoundationVersion, error) {
 	m.ctrl.T.Helper()
@@ -4745,6 +4775,21 @@ func (m *MockStore) GetFoundations(ctx context.Context, organizationID uuid.UUID
 func (mr *MockStoreMockRecorder) GetFoundations(ctx, organizationID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundations", reflect.TypeOf((*MockStore)(nil).GetFoundations), ctx, organizationID)
+}
+
+// GetFoundationsForTelemetry mocks base method.
+func (m *MockStore) GetFoundationsForTelemetry(ctx context.Context) ([]database.GetFoundationsForTelemetryRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetFoundationsForTelemetry", ctx)
+	ret0, _ := ret[0].([]database.GetFoundationsForTelemetryRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetFoundationsForTelemetry indicates an expected call of GetFoundationsForTelemetry.
+func (mr *MockStoreMockRecorder) GetFoundationsForTelemetry(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationsForTelemetry", reflect.TypeOf((*MockStore)(nil).GetFoundationsForTelemetry), ctx)
 }
 
 // GetGitSSHKey mocks base method.
@@ -11748,6 +11793,20 @@ func (m *MockStore) UpdateFoundationMetaByID(ctx context.Context, arg database.U
 func (mr *MockStoreMockRecorder) UpdateFoundationMetaByID(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateFoundationMetaByID", reflect.TypeOf((*MockStore)(nil).UpdateFoundationMetaByID), ctx, arg)
+}
+
+// UpdateFoundationOutputSnapshotSensitiveValuesByID mocks base method.
+func (m *MockStore) UpdateFoundationOutputSnapshotSensitiveValuesByID(ctx context.Context, arg database.UpdateFoundationOutputSnapshotSensitiveValuesByIDParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateFoundationOutputSnapshotSensitiveValuesByID", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateFoundationOutputSnapshotSensitiveValuesByID indicates an expected call of UpdateFoundationOutputSnapshotSensitiveValuesByID.
+func (mr *MockStoreMockRecorder) UpdateFoundationOutputSnapshotSensitiveValuesByID(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateFoundationOutputSnapshotSensitiveValuesByID", reflect.TypeOf((*MockStore)(nil).UpdateFoundationOutputSnapshotSensitiveValuesByID), ctx, arg)
 }
 
 // UpdateFoundationStatusByID mocks base method.

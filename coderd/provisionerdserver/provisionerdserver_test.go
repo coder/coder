@@ -5346,6 +5346,11 @@ type overrides struct {
 	sessionCancel               context.CancelFunc
 	apiVersion                  string
 	jobTypes                    []database.ProvisionerJobType
+	// wrapDB wraps the store the server uses, beneath its authorization
+	// layer, the way enterprise wraps it with database encryption.
+	wrapDB func(database.Store) database.Store
+	// metrics replaces the server's metrics.
+	metrics *provisionerdserver.Metrics
 }
 
 func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisionerDaemonServer, database.Store, pubsub.Pubsub, database.ProvisionerDaemon) {
@@ -5469,7 +5474,15 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 	// Use an authz wrapped database for the server to ensure permission checks
 	// work.
 	authorizer := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
-	serverDB := dbauthz.New(db, authorizer, logger, coderdtest.AccessControlStorePointer())
+	innerDB := db
+	if ov.wrapDB != nil {
+		innerDB = ov.wrapDB(db)
+	}
+	serverDB := dbauthz.New(innerDB, authorizer, logger, coderdtest.AccessControlStorePointer())
+	metrics := ov.metrics
+	if metrics == nil {
+		metrics = provisionerdserver.NewMetrics(logger)
+	}
 	srv, err := provisionerdserver.NewServer(
 		ov.ctx,
 		apiVersion,
@@ -5509,7 +5522,7 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 		},
 		notifEnq,
 		&op,
-		provisionerdserver.NewMetrics(logger),
+		metrics,
 		coderd.ReadExperiments(logger, deploymentValues.Experiments),
 	)
 	require.NoError(t, err)

@@ -488,6 +488,35 @@ func (r *remoteReporter) createSnapshot() (*Snapshot, error) {
 		return nil
 	})
 	eg.Go(func() error {
+		foundations, err := r.options.Database.GetFoundationsForTelemetry(ctx)
+		if err != nil {
+			return xerrors.Errorf("get foundations: %w", err)
+		}
+		snapshot.Foundations = make([]Foundation, 0, len(foundations))
+		for _, dbFoundation := range foundations {
+			// Foundations are few, and each count is bounded by indexes on
+			// the attached templates and the snapshots' workspace builds,
+			// so one query per foundation stays cheap.
+			counts, err := r.options.Database.GetFoundationDependentWorkspaceCountsByTemplate(ctx, dbFoundation.ID)
+			if err != nil {
+				return xerrors.Errorf("get foundation dependent workspace counts: %w", err)
+			}
+			snapshot.Foundations = append(snapshot.Foundations, ConvertFoundation(dbFoundation, counts))
+		}
+		return nil
+	})
+	eg.Go(func() error {
+		builds, err := r.options.Database.GetFoundationBuildsForTelemetry(ctx, createdAfter)
+		if err != nil {
+			return xerrors.Errorf("get foundation builds: %w", err)
+		}
+		snapshot.FoundationBuilds = make([]FoundationBuild, 0, len(builds))
+		for _, build := range builds {
+			snapshot.FoundationBuilds = append(snapshot.FoundationBuilds, ConvertFoundationBuild(build))
+		}
+		return nil
+	})
+	eg.Go(func() error {
 		templateVersions, err := r.options.Database.GetTemplateVersionsCreatedAfter(ctx, createdAfter)
 		if err != nil {
 			return xerrors.Errorf("get template versions: %w", err)
@@ -1455,6 +1484,49 @@ func ConvertTemplateVersion(version database.TemplateVersion) TemplateVersion {
 	return snapVersion
 }
 
+// ConvertFoundation anonymizes a foundation and totals its dependent
+// workspaces across templates. It reports IDs, enums, flags, counts and
+// timestamps only: never names, tags, state or outputs.
+func ConvertFoundation(dbFoundation database.GetFoundationsForTelemetryRow, dependents []database.GetFoundationDependentWorkspaceCountsByTemplateRow) Foundation {
+	foundation := Foundation{
+		ID:                           dbFoundation.ID,
+		OrganizationID:               dbFoundation.OrganizationID,
+		CreatedAt:                    dbFoundation.CreatedAt,
+		Status:                       dbFoundation.Status,
+		Deleted:                      dbFoundation.Deleted,
+		TemplateCount:                dbFoundation.TemplateCount,
+		HasApplied:                   dbFoundation.HasApplied,
+		PreventDestroyWithWorkspaces: dbFoundation.PreventDestroyWithWorkspaces,
+	}
+	for _, row := range dependents {
+		foundation.DependentWorkspacesRunning += row.Running
+		foundation.DependentWorkspacesStopped += row.Stopped
+		foundation.DependentWorkspacesOther += row.Other
+	}
+	return foundation
+}
+
+// ConvertFoundationBuild anonymizes a foundation build. It reports IDs, enums
+// and timestamps only: never state, plan summaries or outputs.
+func ConvertFoundationBuild(build database.GetFoundationBuildsForTelemetryRow) FoundationBuild {
+	snapBuild := FoundationBuild{
+		ID:             build.ID,
+		FoundationID:   build.FoundationID,
+		OrganizationID: build.OrganizationID,
+		JobID:          build.JobID,
+		Action:         build.Action,
+		CreatedAt:      build.CreatedAt,
+		JobStatus:      build.JobStatus,
+	}
+	if build.StateDisposition.Valid {
+		snapBuild.StateDisposition = &build.StateDisposition.FoundationStateDisposition
+	}
+	if build.CompletedAt.Valid {
+		snapBuild.CompletedAt = &build.CompletedAt.Time
+	}
+	return snapBuild
+}
+
 func ConvertLicense(license database.License) License {
 	// License is intentionally not anonymized because it's
 	// deployment-wide, and we already have an index of all issued
@@ -1528,6 +1600,8 @@ type Snapshot struct {
 	TemplateVersions                     []TemplateVersion                     `json:"template_versions"`
 	ScriptOrderSummary                   *ScriptOrderSummary                   `json:"script_order_summary"`
 	Templates                            []Template                            `json:"templates"`
+	Foundations                          []Foundation                          `json:"foundations"`
+	FoundationBuilds                     []FoundationBuild                     `json:"foundation_builds"`
 	Users                                []User                                `json:"users"`
 	Groups                               []Group                               `json:"groups"`
 	GroupMembers                         []GroupMember                         `json:"group_members"`
@@ -1791,6 +1865,36 @@ type TemplateVersion struct {
 	OrganizationID  uuid.UUID  `json:"organization_id"`
 	JobID           uuid.UUID  `json:"job_id"`
 	SourceExampleID *string    `json:"source_example_id,omitempty"`
+}
+
+// Foundation is an anonymized foundation. Dependent workspaces are counted by
+// their latest build: a succeeded start is running, a succeeded stop is
+// stopped, and anything else is other.
+type Foundation struct {
+	ID                           uuid.UUID                 `json:"id"`
+	OrganizationID               uuid.UUID                 `json:"organization_id"`
+	CreatedAt                    time.Time                 `json:"created_at"`
+	Status                       database.FoundationStatus `json:"status"`
+	Deleted                      bool                      `json:"deleted"`
+	TemplateCount                int64                     `json:"template_count"`
+	HasApplied                   bool                      `json:"has_applied"`
+	PreventDestroyWithWorkspaces bool                      `json:"prevent_destroy_with_workspaces"`
+	DependentWorkspacesRunning   int64                     `json:"dependent_workspaces_running"`
+	DependentWorkspacesStopped   int64                     `json:"dependent_workspaces_stopped"`
+	DependentWorkspacesOther     int64                     `json:"dependent_workspaces_other"`
+}
+
+// FoundationBuild is an anonymized foundation build.
+type FoundationBuild struct {
+	ID               uuid.UUID                            `json:"id"`
+	FoundationID     uuid.UUID                            `json:"foundation_id"`
+	OrganizationID   uuid.UUID                            `json:"organization_id"`
+	JobID            uuid.UUID                            `json:"job_id"`
+	Action           database.FoundationBuildAction       `json:"action"`
+	CreatedAt        time.Time                            `json:"created_at"`
+	CompletedAt      *time.Time                           `json:"completed_at,omitempty"`
+	JobStatus        database.ProvisionerJobStatus        `json:"job_status"`
+	StateDisposition *database.FoundationStateDisposition `json:"state_disposition,omitempty"`
 }
 
 type ProvisionerJob struct {

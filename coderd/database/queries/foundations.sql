@@ -472,6 +472,93 @@ WHERE
 LIMIT
 	1;
 
+-- name: GetFoundationOutputSnapshotsSensitive :many
+-- Returns a page of snapshots' sensitive values and their key across the
+-- deployment, ordered by id. Pass the last returned id as after_id to fetch
+-- the next page. Used only by the dbcrypt key rotation utility.
+SELECT
+	id,
+	sensitive_values,
+	sensitive_values_key_id
+FROM
+	foundation_output_snapshots
+WHERE
+	id > @after_id::uuid
+ORDER BY
+	id
+LIMIT
+	@limit_count::int;
+
+-- name: UpdateFoundationOutputSnapshotSensitiveValuesByID :exec
+-- Rewrites only a snapshot's sensitive values and their key. Used by the
+-- dbcrypt key rotation utility to re-encrypt or decrypt them in place.
+UPDATE
+	foundation_output_snapshots
+SET
+	sensitive_values = @sensitive_values,
+	sensitive_values_key_id = sqlc.narg('sensitive_values_key_id')
+WHERE
+	id = @id;
+
+-- name: GetFoundationsForTelemetry :many
+-- Returns every foundation with the counts telemetry reports. Select only
+-- IDs, enums, flags, counts and timestamps here: never names, tags, state or
+-- outputs. has_applied is true once an Apply published outputs.
+SELECT
+	foundations.id,
+	foundations.organization_id,
+	foundations.created_at,
+	foundations.status,
+	foundations.prevent_destroy_with_workspaces,
+	foundations.deleted,
+	(
+		SELECT
+			COUNT(*)
+		FROM
+			templates
+		WHERE
+			templates.foundation_id = foundations.id
+			AND templates.deleted = false
+	) AS template_count,
+	EXISTS (
+		SELECT
+			1
+		FROM
+			foundation_output_snapshots
+		WHERE
+			foundation_output_snapshots.foundation_id = foundations.id
+	) AS has_applied
+FROM
+	foundations
+ORDER BY
+	foundations.created_at ASC,
+	foundations.id ASC;
+
+-- name: GetFoundationBuildsForTelemetry :many
+-- Returns the foundation builds created or completed since the given time,
+-- with their job's status, for telemetry. Select only IDs, enums and
+-- timestamps here: never state, plan summaries or outputs.
+SELECT
+	foundation_builds.id,
+	foundation_builds.foundation_id,
+	foundation_builds.organization_id,
+	foundation_builds.job_id,
+	foundation_builds.action,
+	foundation_builds.state_disposition,
+	foundation_builds.created_at,
+	provisioner_jobs.job_status,
+	provisioner_jobs.completed_at
+FROM
+	foundation_builds
+INNER JOIN
+	provisioner_jobs ON provisioner_jobs.id = foundation_builds.job_id
+WHERE
+	foundation_builds.created_at > @since::timestamptz
+	OR provisioner_jobs.completed_at > @since::timestamptz
+ORDER BY
+	foundation_builds.created_at ASC,
+	foundation_builds.id ASC;
+
 -- name: GetWorkspaceBuildFoundationsBySnapshotIDs :many
 -- Returns the foundation that published each snapshot, so workspace builds can
 -- show which foundation outputs they were supplied. Returns IDs and names

@@ -153,9 +153,11 @@ func (s *server) completeFoundationBuildJob(ctx context.Context, jobID uuid.UUID
 		rejectErr error
 		// failedHere is true when this call completed the job as failed.
 		failedHere bool
+		// finished is set when this call completed the job.
+		finished *finishedFoundationBuild
 	)
 	err := s.Database.InTx(func(tx database.Store) error {
-		rejectErr, failedHere = nil, false
+		rejectErr, failedHere, finished = nil, false, nil
 		job, build, err := lockFoundationBuildJob(ctx, tx, jobID)
 		if err != nil {
 			return err
@@ -220,11 +222,17 @@ func (s *server) completeFoundationBuildJob(ctx context.Context, jobID uuid.UUID
 		if err != nil {
 			return xerrors.Errorf("update provisioner job: %w", err)
 		}
-		return s.insertProvisionerJobTimings(ctx, tx, jobID, result.GetTimings(), slog.F("foundation_build_id", build.ID))
+		err = s.insertProvisionerJobTimings(ctx, tx, jobID, result.GetTimings(), slog.F("foundation_build_id", build.ID))
+		if err != nil {
+			return err
+		}
+		finished, err = foundationBuildOutcome(ctx, tx, job, build.ID, jobError != "")
+		return err
 	}, nil)
 	if err != nil {
 		return err
 	}
+	s.recordFoundationBuild(finished)
 	if rejectErr != nil {
 		if failedHere {
 			if err := s.publishEndOfLogs(ctx, jobID); err != nil {
@@ -374,9 +382,10 @@ func (s *server) failFoundationBuildJob(ctx context.Context, failJob *proto.Fail
 	var (
 		failedJob database.ProvisionerJob
 		lateErr   error
+		finished  *finishedFoundationBuild
 	)
 	err := s.Database.InTx(func(tx database.Store) error {
-		lateErr = nil
+		lateErr, finished = nil, nil
 		job, build, err := lockFoundationBuildJob(ctx, tx, jobID)
 		if err != nil {
 			return err
@@ -405,35 +414,12 @@ func (s *server) failFoundationBuildJob(ctx context.Context, failJob *proto.Fail
 		if err != nil {
 			return err
 		}
-		if build.Action == database.FoundationBuildActionPlan {
-			// A Plan changes nothing.
-			return nil
-		}
-
-		current, err := tx.GetFoundationByID(ctx, build.FoundationID)
+		err = s.recordFailedFoundationBuild(ctx, tx, jobID, build, result, now)
 		if err != nil {
-			return xerrors.Errorf("get foundation: %w", err)
+			return err
 		}
-		if !foundation.HoldsFence(current, build.ID) {
-			s.Logger.Warn(ctx, "failed foundation build no longer holds the build fence, leaving the foundation unchanged",
-				slog.F("job_id", jobID), slog.F("foundation_build_id", build.ID))
-			return storeLateFoundationState(ctx, tx, build, result.GetState(), now)
-		}
-
-		disposition := result.GetStateDisposition()
-		if disposition == proto.StateDisposition_CHECKPOINT && len(result.GetState()) == 0 {
-			// Terraform always writes state, so an empty checkpoint cannot
-			// be trusted.
-			disposition = proto.StateDisposition_UNKNOWN
-		}
-		switch disposition {
-		case proto.StateDisposition_CHECKPOINT:
-			return checkpointFailedFoundationBuild(ctx, tx, build, current, result.GetState(), now)
-		case proto.StateDisposition_UNCHANGED:
-			return foundation.ReleaseUnstartedBuild(ctx, tx, build, now)
-		default:
-			return foundation.InterruptBuild(ctx, tx, build, result.GetState(), now)
-		}
+		finished, err = foundationBuildOutcome(ctx, tx, job, build.ID, true)
+		return err
 	}, nil)
 	if err != nil {
 		return err
@@ -442,12 +428,76 @@ func (s *server) failFoundationBuildJob(ctx context.Context, failJob *proto.Fail
 		s.jobFinished(jobID)
 		return lateErr
 	}
+	s.recordFoundationBuild(finished)
 	s.reportFailedJob(failedJob)
 	if err := s.publishEndOfLogs(ctx, jobID); err != nil {
 		return err
 	}
 	s.jobFinished(jobID)
 	return nil
+}
+
+// recordFailedFoundationBuild records on the foundation a build whose job
+// failed. How much of the returned state to trust depends on its
+// disposition.
+func (s *server) recordFailedFoundationBuild(ctx context.Context, tx database.Store, jobID uuid.UUID, build database.FoundationBuild, result *proto.FailedJob_FoundationBuild, now time.Time) error {
+	if build.Action == database.FoundationBuildActionPlan {
+		// A Plan changes nothing.
+		return nil
+	}
+
+	current, err := tx.GetFoundationByID(ctx, build.FoundationID)
+	if err != nil {
+		return xerrors.Errorf("get foundation: %w", err)
+	}
+	if !foundation.HoldsFence(current, build.ID) {
+		s.Logger.Warn(ctx, "failed foundation build no longer holds the build fence, leaving the foundation unchanged",
+			slog.F("job_id", jobID), slog.F("foundation_build_id", build.ID))
+		return storeLateFoundationState(ctx, tx, build, result.GetState(), now)
+	}
+
+	disposition := result.GetStateDisposition()
+	if disposition == proto.StateDisposition_CHECKPOINT && len(result.GetState()) == 0 {
+		// Terraform always writes state, so an empty checkpoint cannot be
+		// trusted.
+		disposition = proto.StateDisposition_UNKNOWN
+	}
+	switch disposition {
+	case proto.StateDisposition_CHECKPOINT:
+		return checkpointFailedFoundationBuild(ctx, tx, build, current, result.GetState(), now)
+	case proto.StateDisposition_UNCHANGED:
+		return foundation.ReleaseUnstartedBuild(ctx, tx, build, now)
+	default:
+		return foundation.InterruptBuild(ctx, tx, build, result.GetState(), now)
+	}
+}
+
+// finishedFoundationBuild is a foundation build job that a call completed,
+// as counted by the coderd_foundation_builds_total metric.
+type finishedFoundationBuild struct {
+	action database.FoundationBuildAction
+	result string
+}
+
+// foundationBuildOutcome classifies a foundation build job that the
+// transaction completed, from the build's final state disposition.
+func foundationBuildOutcome(ctx context.Context, tx database.Store, job database.ProvisionerJob, buildID uuid.UUID, failed bool) (*finishedFoundationBuild, error) {
+	build, err := tx.GetFoundationBuildByID(ctx, buildID)
+	if err != nil {
+		return nil, xerrors.Errorf("get foundation build: %w", err)
+	}
+	return &finishedFoundationBuild{
+		action: build.Action,
+		result: foundationBuildResult(job.CanceledAt.Valid, failed, build.StateDisposition),
+	}, nil
+}
+
+// recordFoundationBuild counts a finished foundation build job, if any.
+func (s *server) recordFoundationBuild(finished *finishedFoundationBuild) {
+	if s.metrics == nil || finished == nil {
+		return
+	}
+	s.metrics.RecordFoundationBuild(finished.action, finished.result)
 }
 
 // checkpointFailedFoundationBuild records an Apply or Destroy that failed

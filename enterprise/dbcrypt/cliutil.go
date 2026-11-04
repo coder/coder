@@ -259,6 +259,26 @@ func Rotate(ctx context.Context, log slog.Logger, sqlDB *sql.DB, ciphers []Ciphe
 		return err
 	}
 
+	log.Info(ctx, "encrypting foundation output snapshots")
+	err = forEachFoundationOutputSnapshot(ctx, cryptDB, func(snapshot database.GetFoundationOutputSnapshotsSensitiveRow) error {
+		if snapshot.SensitiveValuesKeyID.Valid && snapshot.SensitiveValuesKeyID.String == ciphers[0].HexDigest() {
+			log.Debug(ctx, "skipping foundation output snapshot", slog.F("foundation_output_snapshot_id", snapshot.ID), slog.F("cipher", ciphers[0].HexDigest()))
+			return nil
+		}
+		if err := cryptDB.UpdateFoundationOutputSnapshotSensitiveValuesByID(ctx, database.UpdateFoundationOutputSnapshotSensitiveValuesByIDParams{
+			ID:                   snapshot.ID,
+			SensitiveValues:      snapshot.SensitiveValues,
+			SensitiveValuesKeyID: sql.NullString{}, // dbcrypt will re-encrypt
+		}); err != nil {
+			return xerrors.Errorf("rotate foundation output snapshot id=%s: %w", snapshot.ID, err)
+		}
+		log.Debug(ctx, "rotated foundation output snapshot", slog.F("foundation_output_snapshot_id", snapshot.ID), slog.F("cipher", ciphers[0].HexDigest()))
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
 	// Revoke old keys
 	for _, c := range ciphers[1:] {
 		if err := db.RevokeDBCryptKey(ctx, c.HexDigest()); err != nil {
@@ -503,6 +523,26 @@ func Decrypt(ctx context.Context, log slog.Logger, sqlDB *sql.DB, ciphers []Ciph
 		return err
 	}
 
+	log.Info(ctx, "decrypting foundation output snapshots")
+	err = forEachFoundationOutputSnapshot(ctx, cryptDB, func(snapshot database.GetFoundationOutputSnapshotsSensitiveRow) error {
+		if !snapshot.SensitiveValuesKeyID.Valid {
+			log.Debug(ctx, "skipping foundation output snapshot", slog.F("foundation_output_snapshot_id", snapshot.ID))
+			return nil
+		}
+		if err := cryptDB.UpdateFoundationOutputSnapshotSensitiveValuesByID(ctx, database.UpdateFoundationOutputSnapshotSensitiveValuesByIDParams{
+			ID:                   snapshot.ID,
+			SensitiveValues:      snapshot.SensitiveValues,
+			SensitiveValuesKeyID: sql.NullString{}, // primaryCipherDigest is empty, so dbcrypt writes these values as plaintext.
+		}); err != nil {
+			return xerrors.Errorf("decrypt foundation output snapshot id=%s: %w", snapshot.ID, err)
+		}
+		log.Debug(ctx, "decrypted foundation output snapshot", slog.F("foundation_output_snapshot_id", snapshot.ID))
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
 	// Revoke _all_ keys
 	for _, c := range ciphers {
 		if err := db.RevokeDBCryptKey(ctx, c.HexDigest()); err != nil {
@@ -536,6 +576,34 @@ func forEachWorkspaceSecret(ctx context.Context, store database.Store, fn func(d
 			}
 		}
 		if len(page) < workspaceSecretsPageSize {
+			return nil
+		}
+		afterID = page[len(page)-1].ID
+	}
+}
+
+// foundationOutputSnapshotsPageSize bounds how many foundation output
+// snapshots Rotate and Decrypt hold in memory at once.
+const foundationOutputSnapshotsPageSize = 100
+
+// forEachFoundationOutputSnapshot calls fn for the sensitive values of every
+// foundation output snapshot, one page at a time.
+func forEachFoundationOutputSnapshot(ctx context.Context, store database.Store, fn func(database.GetFoundationOutputSnapshotsSensitiveRow) error) error {
+	afterID := uuid.Nil
+	for {
+		page, err := store.GetFoundationOutputSnapshotsSensitive(ctx, database.GetFoundationOutputSnapshotsSensitiveParams{
+			AfterID:    afterID,
+			LimitCount: foundationOutputSnapshotsPageSize,
+		})
+		if err != nil {
+			return xerrors.Errorf("get foundation output snapshots after id=%s: %w", afterID, err)
+		}
+		for _, snapshot := range page {
+			if err := fn(snapshot); err != nil {
+				return err
+			}
+		}
+		if len(page) < foundationOutputSnapshotsPageSize {
 			return nil
 		}
 		afterID = page[len(page)-1].ID
@@ -576,6 +644,14 @@ UPDATE ai_providers
 	WHERE settings_key_id IS NOT NULL;
 DELETE FROM ai_provider_keys
 	WHERE api_key_key_id IS NOT NULL;
+-- Keep foundation_output_snapshots rows: workspace builds reference them,
+-- and stop and delete builds still need their public outputs. Clearing the
+-- sensitive values instead means builds supplied these snapshots receive
+-- every sensitive output as null.
+UPDATE foundation_output_snapshots
+	SET sensitive_values = convert_to('{}', 'UTF8'),
+		sensitive_values_key_id = NULL
+	WHERE sensitive_values_key_id IS NOT NULL;
 COMMIT;
 `
 
@@ -583,6 +659,12 @@ COMMIT;
 // This is a destructive operation and should only be used
 // as a last resort, for example, if the database encryption key has been
 // lost.
+//
+// Foundation output snapshots are kept, since workspace builds reference
+// them and need them for cleanup, but their sensitive values become an empty
+// JSON object. Builds supplied those snapshots afterwards, including stop and
+// delete builds of workspaces pinned to them, receive every sensitive
+// foundation output as null.
 func Delete(ctx context.Context, log slog.Logger, sqlDB *sql.DB) error {
 	store := database.New(sqlDB)
 	_, err := sqlDB.ExecContext(ctx, sqlDeleteEncryptedUserTokens)

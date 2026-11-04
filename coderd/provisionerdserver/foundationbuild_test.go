@@ -10,12 +10,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 	protobuf "google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
@@ -46,7 +48,12 @@ func setupFoundation(t *testing.T) foundationEnv {
 
 func setupFoundationLogs(t *testing.T, ignoreLogErrors bool) foundationEnv {
 	t.Helper()
-	srv, db, _, pd := setup(t, ignoreLogErrors, nil)
+	return setupFoundationWith(t, ignoreLogErrors, nil)
+}
+
+func setupFoundationWith(t *testing.T, ignoreLogErrors bool, ov *overrides) foundationEnv {
+	t.Helper()
+	srv, db, _, pd := setup(t, ignoreLogErrors, ov)
 	user := dbgen.User(t, db, database.User{})
 	f := dbgen.Foundation(t, db, database.Foundation{
 		OrganizationID: pd.OrganizationID,
@@ -919,4 +926,143 @@ func reapFoundationBuild(ctx context.Context, t *testing.T, db database.Store, b
 	require.NoError(t, err)
 	err = foundation.InterruptBuild(ctx, db, build, nil, now)
 	require.NoError(t, err)
+}
+
+func TestFoundationBuildMetrics(t *testing.T) {
+	t.Parallel()
+
+	setupWithMetrics := func(t *testing.T, ignoreLogErrors bool) (foundationEnv, *prometheus.Registry) {
+		t.Helper()
+		reg := prometheus.NewRegistry()
+		metrics := provisionerdserver.NewMetrics(testutil.Logger(t))
+		require.NoError(t, metrics.Register(reg))
+		return setupFoundationWith(t, ignoreLogErrors, &overrides{metrics: metrics}), reg
+	}
+	requireCount := func(t *testing.T, reg *prometheus.Registry, action database.FoundationBuildAction, result string) {
+		t.Helper()
+		families, err := reg.Gather()
+		require.NoError(t, err)
+		var series int
+		for _, family := range families {
+			if family.GetName() == "coderd_foundation_builds_total" {
+				series = len(family.GetMetric())
+			}
+		}
+		require.Equal(t, 1, series, "expected exactly one series")
+		require.Equal(t, 1, promhelp.CounterValue(t, reg, "coderd_foundation_builds_total", prometheus.Labels{
+			"action": string(action),
+			"result": result,
+		}))
+	}
+
+	t.Run("PlanSucceeded", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env, reg := setupWithMetrics(t, false)
+		build := env.queue(ctx, t, database.FoundationBuildActionPlan, queueOptions{})
+		env.acquire(ctx, t, build)
+
+		_, err := env.srv.CompleteJob(ctx, &proto.CompletedJob{
+			JobId: build.JobID.String(),
+			Type: &proto.CompletedJob_FoundationBuild_{FoundationBuild: &proto.CompletedJob_FoundationBuild{
+				PlanSummary: &sdkproto.FoundationPlanSummary{},
+			}},
+		})
+		require.NoError(t, err)
+		requireCount(t, reg, database.FoundationBuildActionPlan, provisionerdserver.FoundationBuildResultSuccess)
+	})
+
+	t.Run("ApplyFailed", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env, reg := setupWithMetrics(t, false)
+		build := env.queue(ctx, t, database.FoundationBuildActionApply, queueOptions{})
+		env.acquire(ctx, t, build)
+
+		_, err := env.srv.FailJob(ctx, &proto.FailedJob{
+			JobId: build.JobID.String(),
+			Error: "apply failed",
+			Type: &proto.FailedJob_FoundationBuild_{FoundationBuild: &proto.FailedJob_FoundationBuild{
+				State:            []byte(`{"version":4,"lineage":"checkpoint"}`),
+				StateDisposition: proto.StateDisposition_CHECKPOINT,
+			}},
+		})
+		require.NoError(t, err)
+		requireCount(t, reg, database.FoundationBuildActionApply, provisionerdserver.FoundationBuildResultFailed)
+	})
+
+	t.Run("ApplyUnknown", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env, reg := setupWithMetrics(t, false)
+		build := env.queue(ctx, t, database.FoundationBuildActionApply, queueOptions{})
+		env.acquire(ctx, t, build)
+
+		_, err := env.srv.FailJob(ctx, &proto.FailedJob{
+			JobId: build.JobID.String(),
+			Error: "terraform crashed",
+			Type: &proto.FailedJob_FoundationBuild_{FoundationBuild: &proto.FailedJob_FoundationBuild{
+				StateDisposition: proto.StateDisposition_UNKNOWN,
+			}},
+		})
+		require.NoError(t, err)
+		require.Equal(t, database.FoundationStatusNeedsReconciliation, env.getFoundation(ctx, t).Status)
+		requireCount(t, reg, database.FoundationBuildActionApply, provisionerdserver.FoundationBuildResultUnknown)
+	})
+
+	t.Run("ApplyWithoutStateUnknown", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env, reg := setupWithMetrics(t, false)
+		build := env.queue(ctx, t, database.FoundationBuildActionApply, queueOptions{})
+		env.acquire(ctx, t, build)
+
+		// A completed Apply without state is failed with an unknown outcome.
+		_, err := env.srv.CompleteJob(ctx, &proto.CompletedJob{
+			JobId: build.JobID.String(),
+			Type:  &proto.CompletedJob_FoundationBuild_{FoundationBuild: &proto.CompletedJob_FoundationBuild{}},
+		})
+		require.NoError(t, err)
+		requireCount(t, reg, database.FoundationBuildActionApply, provisionerdserver.FoundationBuildResultUnknown)
+	})
+
+	t.Run("DestroyCanceled", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env, reg := setupWithMetrics(t, false)
+		build := env.queue(ctx, t, database.FoundationBuildActionDestroy, queueOptions{})
+		env.acquire(ctx, t, build)
+		err := env.db.UpdateProvisionerJobWithCancelByID(ctx, database.UpdateProvisionerJobWithCancelByIDParams{
+			ID:         build.JobID,
+			CanceledAt: sql.NullTime{Time: dbtime.Now(), Valid: true},
+		})
+		require.NoError(t, err)
+
+		// The daemon reports a canceled build as failed.
+		_, err = env.srv.FailJob(ctx, &proto.FailedJob{
+			JobId: build.JobID.String(),
+			Error: "canceled",
+			Type: &proto.FailedJob_FoundationBuild_{FoundationBuild: &proto.FailedJob_FoundationBuild{
+				StateDisposition: proto.StateDisposition_UNCHANGED,
+			}},
+		})
+		require.NoError(t, err)
+		requireCount(t, reg, database.FoundationBuildActionDestroy, provisionerdserver.FoundationBuildResultCanceled)
+	})
+
+	t.Run("AcquisitionFailed", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env, reg := setupWithMetrics(t, true)
+		build := env.queue(ctx, t, database.FoundationBuildActionPlan, queueOptions{})
+		require.NoError(t, env.db.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{
+			ID:        env.foundation.ID,
+			UpdatedAt: dbtime.Now(),
+		}))
+
+		_, err := env.srv.AcquireJob(ctx, nil)
+		require.ErrorContains(t, err, "The foundation was deleted.")
+		require.Equal(t, database.ProvisionerJobStatusFailed, env.getJob(ctx, t, build.JobID).JobStatus)
+		requireCount(t, reg, database.FoundationBuildActionPlan, provisionerdserver.FoundationBuildResultFailed)
+	})
 }

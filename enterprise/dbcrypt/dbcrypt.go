@@ -32,6 +32,12 @@ func (e *DecryptFailedError) Error() string {
 	return xerrors.Errorf("decrypt failed: %w", e.Inner).Error()
 }
 
+// Is reports whether target is database.ErrDecryptFailed, so that code
+// outside the enterprise packages can detect decryption failures.
+func (*DecryptFailedError) Is(target error) bool {
+	return target == database.ErrDecryptFailed
+}
+
 // New creates a database.Store wrapper that encrypts/decrypts values
 // stored at rest in the database.
 func New(ctx context.Context, db database.Store, ciphers ...Cipher) (database.Store, error) {
@@ -1155,6 +1161,103 @@ func (db *dbCrypt) UpdateGitSSHKey(ctx context.Context, params database.UpdateGi
 		return database.GitSSHKey{}, err
 	}
 	return key, nil
+}
+
+func (db *dbCrypt) InsertFoundationOutputSnapshot(ctx context.Context, params database.InsertFoundationOutputSnapshotParams) (database.FoundationOutputSnapshot, error) {
+	if err := db.encryptBytesField(&params.SensitiveValues, &params.SensitiveValuesKeyID); err != nil {
+		return database.FoundationOutputSnapshot{}, err
+	}
+	snapshot, err := db.Store.InsertFoundationOutputSnapshot(ctx, params)
+	if err != nil {
+		return database.FoundationOutputSnapshot{}, err
+	}
+	if err := db.decryptBytesField(&snapshot.SensitiveValues, snapshot.SensitiveValuesKeyID); err != nil {
+		return database.FoundationOutputSnapshot{}, err
+	}
+	return snapshot, nil
+}
+
+func (db *dbCrypt) GetFoundationOutputSnapshotByID(ctx context.Context, id uuid.UUID) (database.FoundationOutputSnapshot, error) {
+	snapshot, err := db.Store.GetFoundationOutputSnapshotByID(ctx, id)
+	if err != nil {
+		return database.FoundationOutputSnapshot{}, err
+	}
+	if err := db.decryptBytesField(&snapshot.SensitiveValues, snapshot.SensitiveValuesKeyID); err != nil {
+		return database.FoundationOutputSnapshot{}, err
+	}
+	return snapshot, nil
+}
+
+func (db *dbCrypt) GetFoundationOutputSnapshotsSensitive(ctx context.Context, arg database.GetFoundationOutputSnapshotsSensitiveParams) ([]database.GetFoundationOutputSnapshotsSensitiveRow, error) {
+	rows, err := db.Store.GetFoundationOutputSnapshotsSensitive(ctx, arg)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		if err := db.decryptBytesField(&rows[i].SensitiveValues, rows[i].SensitiveValuesKeyID); err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
+}
+
+func (db *dbCrypt) UpdateFoundationOutputSnapshotSensitiveValuesByID(ctx context.Context, params database.UpdateFoundationOutputSnapshotSensitiveValuesByIDParams) error {
+	if err := db.encryptBytesField(&params.SensitiveValues, &params.SensitiveValuesKeyID); err != nil {
+		return err
+	}
+	return db.Store.UpdateFoundationOutputSnapshotSensitiveValuesByID(ctx, params)
+}
+
+// encryptBytesField is encryptField for bytea columns. bytea holds the
+// ciphertext as is, so unlike text columns it is not base64 encoded.
+func (db *dbCrypt) encryptBytesField(field *[]byte, digest *sql.NullString) error {
+	// If no cipher is loaded, then we can't encrypt anything!
+	if db.ciphers == nil || db.primaryCipherDigest == "" {
+		return nil
+	}
+
+	if field == nil {
+		return xerrors.Errorf("developer error: encryptBytesField called with nil field")
+	}
+	if digest == nil {
+		return xerrors.Errorf("developer error: encryptBytesField called with nil digest")
+	}
+
+	encrypted, err := db.ciphers[db.primaryCipherDigest].Encrypt(*field)
+	if err != nil {
+		return err
+	}
+	*field = encrypted
+	*digest = sql.NullString{String: db.primaryCipherDigest, Valid: true}
+	return nil
+}
+
+// decryptBytesField is decryptField for bytea columns, which hold raw
+// ciphertext. It returns a *DecryptFailedError when the value cannot be
+// decrypted.
+func (db *dbCrypt) decryptBytesField(field *[]byte, digest sql.NullString) error {
+	if field == nil {
+		return xerrors.Errorf("developer error: decryptBytesField called with nil field")
+	}
+
+	if !digest.Valid || digest.String == "" {
+		// This field is not encrypted.
+		return nil
+	}
+
+	key, ok := db.ciphers[digest.String]
+	if !ok {
+		return &DecryptFailedError{
+			Inner: xerrors.Errorf("no cipher with digest %q", digest.String),
+		}
+	}
+
+	decrypted, err := key.Decrypt(*field)
+	if err != nil {
+		return &DecryptFailedError{Inner: err}
+	}
+	*field = decrypted
+	return nil
 }
 
 func (db *dbCrypt) encryptField(field *string, digest *sql.NullString) error {

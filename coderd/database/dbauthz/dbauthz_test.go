@@ -2751,6 +2751,31 @@ func (s *MethodTestSuite) TestFoundationBuild() {
 		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
 		check.Args(snapshot.ID).Asserts(f, policy.ActionRead).Returns(snapshot)
 	}))
+	s.Run("GetFoundationOutputSnapshotsSensitive", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		row := testutil.Fake(s.T(), faker, database.GetFoundationOutputSnapshotsSensitiveRow{})
+		arg := database.GetFoundationOutputSnapshotsSensitiveParams{LimitCount: 10}
+		dbm.EXPECT().GetFoundationOutputSnapshotsSensitive(gomock.Any(), arg).Return([]database.GetFoundationOutputSnapshotsSensitiveRow{row}, nil).AnyTimes()
+		// Only the dbcrypt key rotation utility lists sensitive outputs
+		// across the deployment.
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionRead).Returns([]database.GetFoundationOutputSnapshotsSensitiveRow{row})
+	}))
+	s.Run("UpdateFoundationOutputSnapshotSensitiveValuesByID", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.UpdateFoundationOutputSnapshotSensitiveValuesByIDParams{
+			ID:              uuid.New(),
+			SensitiveValues: []byte("encrypted"),
+		}
+		dbm.EXPECT().UpdateFoundationOutputSnapshotSensitiveValuesByID(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionUpdate).Returns()
+	}))
+	s.Run("GetFoundationsForTelemetry", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().GetFoundationsForTelemetry(gomock.Any()).Return([]database.GetFoundationsForTelemetryRow{}, nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceSystem, policy.ActionRead)
+	}))
+	s.Run("GetFoundationBuildsForTelemetry", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		ts := dbtime.Now()
+		dbm.EXPECT().GetFoundationBuildsForTelemetry(gomock.Any(), ts).Return([]database.GetFoundationBuildsForTelemetryRow{}, nil).AnyTimes()
+		check.Args(ts).Asserts(rbac.ResourceSystem, policy.ActionRead)
+	}))
 	s.Run("GetWorkspaceBuildFoundationsBySnapshotIDs", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		row := testutil.Fake(s.T(), faker, database.GetWorkspaceBuildFoundationsBySnapshotIDsRow{})
 		ids := []uuid.UUID{row.SnapshotID}

@@ -1992,3 +1992,183 @@ func TestFullLifecycleAllHandledTables(t *testing.T) {
 
 	requireAllKeysRevoked(ctx, t, rawDB)
 }
+
+// seedFoundationOutputSnapshot inserts a foundation output snapshot through
+// store, which encrypts its sensitive values when it is a dbcrypt store.
+func seedFoundationOutputSnapshot(t *testing.T, store database.Store, sensitive string) database.FoundationOutputSnapshot {
+	t.Helper()
+	return dbgen.FoundationOutputSnapshot(t, store, database.FoundationOutputSnapshot{
+		PublicValues:    []byte(`{"namespace":"shared"}`),
+		SensitiveValues: []byte(sensitive),
+		OutputMetadata: []byte(`{
+			"namespace": {"type": "string", "sensitive": false},
+			"database_url": {"type": "string", "sensitive": true}
+		}`),
+	})
+}
+
+// decryptRawBytes decrypts a raw bytea ciphertext read directly from the
+// database. Unlike text columns, bytea columns are not base64 encoded.
+func decryptRawBytes(t *testing.T, c dbcrypt.Cipher, raw []byte) string {
+	t.Helper()
+	plain, err := c.Decrypt(raw)
+	require.NoError(t, err, "must decrypt with the expected cipher")
+	return string(plain)
+}
+
+// TestRotateFoundationOutputSnapshots covers the sensitive values of
+// foundation_output_snapshots:
+//
+//	coder server dbcrypt rotate \
+//	  --postgres-url "$CODER_PG_CONNECTION_URL" \
+//	  --new-key <base64 key B> \
+//	  --old-keys <base64 key A>
+func TestRotateFoundationOutputSnapshots(t *testing.T) {
+	t.Parallel()
+
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+		f := newRotateFixture(t)
+
+		const wantValue = `{"database_url":"postgres://secret"}`
+		encrypted := seedFoundationOutputSnapshot(t, f.cryptDBA, wantValue)
+		require.Equal(t, f.cipherA.HexDigest(), encrypted.SensitiveValuesKeyID.String, "sanity check: seed must be encrypted under cipher A")
+		// Snapshots published before encryption was enabled are encrypted
+		// too.
+		plaintext := seedFoundationOutputSnapshot(t, f.rawDB, wantValue)
+
+		// A row already under the primary cipher is skipped, so its
+		// ciphertext is unchanged.
+		current := seedFoundationOutputSnapshot(t, f.registerCipher(t, f.cipherB), wantValue)
+		currentBefore, err := f.rawDB.GetFoundationOutputSnapshotByID(f.ctx, current.ID)
+		require.NoError(t, err)
+		require.Equal(t, f.cipherB.HexDigest(), currentBefore.SensitiveValuesKeyID.String, "sanity check: seed must be encrypted under cipher B")
+
+		f.rotate(t)
+
+		for _, id := range []uuid.UUID{encrypted.ID, plaintext.ID} {
+			snapshot, err := f.rawDB.GetFoundationOutputSnapshotByID(f.ctx, id)
+			require.NoError(t, err)
+			require.Equal(t, f.cipherB.HexDigest(), snapshot.SensitiveValuesKeyID.String)
+			require.Equal(t, wantValue, decryptRawBytes(t, f.cipherB, snapshot.SensitiveValues))
+			require.JSONEq(t, `{"namespace":"shared"}`, string(snapshot.PublicValues), "public values are never encrypted")
+		}
+
+		currentAfter, err := f.rawDB.GetFoundationOutputSnapshotByID(f.ctx, current.ID)
+		require.NoError(t, err)
+		require.Equal(t, currentBefore, currentAfter, "row under the primary cipher must not be rewritten")
+	})
+
+	t.Run("DecryptErr", func(t *testing.T) {
+		t.Parallel()
+		f := newRotateFixture(t)
+
+		cipherC := newCipher(t)
+		seeded := seedFoundationOutputSnapshot(t, f.registerCipher(t, cipherC), `{"database_url":"postgres://secret"}`)
+		require.Equal(t, cipherC.HexDigest(), seeded.SensitiveValuesKeyID.String, "sanity check: seed must be encrypted under cipher C")
+
+		err := f.rotateErr(t)
+		require.Error(t, err, "expected an error: cipher C is active in dbcrypt_keys but was never passed to Rotate")
+		var derr *dbcrypt.DecryptFailedError
+		require.ErrorAs(t, err, &derr, "expected a decrypt error")
+
+		snapshot, getErr := f.rawDB.GetFoundationOutputSnapshotByID(f.ctx, seeded.ID)
+		require.NoError(t, getErr)
+		require.Equal(t, cipherC.HexDigest(), snapshot.SensitiveValuesKeyID.String, "row must remain encrypted under cipher C after a failed rotation")
+	})
+}
+
+// TestDecryptFoundationOutputSnapshots covers the sensitive values of
+// foundation_output_snapshots:
+//
+//	coder server dbcrypt decrypt \
+//	  --postgres-url "$CODER_PG_CONNECTION_URL" \
+//	  --keys <base64 key A>
+func TestDecryptFoundationOutputSnapshots(t *testing.T) {
+	t.Parallel()
+
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+		f := newDecryptFixture(t)
+
+		const wantValue = `{"database_url":"postgres://secret"}`
+		encrypted := seedFoundationOutputSnapshot(t, f.cryptDBA, wantValue)
+		require.Equal(t, f.cipherA.HexDigest(), encrypted.SensitiveValuesKeyID.String, "sanity check: seed must be encrypted under cipher A")
+		plaintext := seedFoundationOutputSnapshot(t, f.rawDB, wantValue)
+
+		f.decrypt(t)
+
+		for _, id := range []uuid.UUID{encrypted.ID, plaintext.ID} {
+			snapshot, err := f.rawDB.GetFoundationOutputSnapshotByID(f.ctx, id)
+			require.NoError(t, err)
+			require.False(t, snapshot.SensitiveValuesKeyID.Valid)
+			require.Equal(t, wantValue, string(snapshot.SensitiveValues))
+		}
+		requireDBCryptKeyRevoked(f.ctx, t, f.rawDB, f.cipherA)
+	})
+
+	// DecryptErr simulates an operator omitting a key from --keys. See
+	// TestDecryptUserLinks/DecryptErr for the underlying mechanism.
+	t.Run("DecryptErr", func(t *testing.T) {
+		t.Parallel()
+		f := newDecryptFixture(t)
+
+		cipherC := newCipher(t)
+		seeded := seedFoundationOutputSnapshot(t, f.registerCipher(t, cipherC), `{"database_url":"postgres://secret"}`)
+		require.Equal(t, cipherC.HexDigest(), seeded.SensitiveValuesKeyID.String, "sanity check: seed must be encrypted under cipher C")
+
+		err := f.decryptErr(t)
+		require.Error(t, err, "expected an error: cipher C is active in dbcrypt_keys but was never passed to Decrypt")
+		var derr *dbcrypt.DecryptFailedError
+		require.ErrorAs(t, err, &derr, "expected a decrypt error")
+
+		snapshot, getErr := f.rawDB.GetFoundationOutputSnapshotByID(f.ctx, seeded.ID)
+		require.NoError(t, getErr)
+		require.Equal(t, cipherC.HexDigest(), snapshot.SensitiveValuesKeyID.String, "row must remain encrypted under cipher C after a failed decrypt")
+	})
+}
+
+// TestDeleteFoundationOutputSnapshots covers the sensitive values of
+// foundation_output_snapshots. Rows are kept because workspace builds
+// reference them for cleanup; only their sensitive values are cleared:
+//
+//	coder server dbcrypt delete \
+//	  --postgres-url "$CODER_PG_CONNECTION_URL"
+func TestDeleteFoundationOutputSnapshots(t *testing.T) {
+	t.Parallel()
+	f := newDeleteFixture(t)
+
+	const wantValue = `{"database_url":"postgres://secret"}`
+	encrypted := seedFoundationOutputSnapshot(t, f.cryptDBA, wantValue)
+	plaintext := seedFoundationOutputSnapshot(t, f.rawDB, wantValue)
+
+	// A workspace whose state was built with the encrypted snapshot still
+	// needs it to stop or delete, and its build keeps the row from being
+	// deleted.
+	pinned := dbfake.WorkspaceBuild(t, f.rawDB, database.WorkspaceTable{
+		OrganizationID: dbgen.Organization(t, f.rawDB, database.Organization{}).ID,
+		OwnerID:        dbgen.User(t, f.rawDB, database.User{}).ID,
+	}).Seed(database.WorkspaceBuild{
+		FoundationSnapshotID:      uuid.NullUUID{UUID: encrypted.ID, Valid: true},
+		StateFoundationSnapshotID: uuid.NullUUID{UUID: encrypted.ID, Valid: true},
+	}).Do()
+
+	f.delete(t)
+
+	cleared, err := f.rawDB.GetFoundationOutputSnapshotByID(f.ctx, encrypted.ID)
+	require.NoError(t, err, "snapshot rows are kept, only cleared")
+	require.False(t, cleared.SensitiveValuesKeyID.Valid, "sensitive_values_key_id should be cleared")
+	require.JSONEq(t, `{}`, string(cleared.SensitiveValues), "sensitive values become an empty JSON object")
+	require.JSONEq(t, `{"namespace":"shared"}`, string(cleared.PublicValues), "public values are never touched")
+	require.Equal(t, encrypted.OutputMetadata, cleared.OutputMetadata, "output metadata is never touched")
+
+	build, err := f.rawDB.GetWorkspaceBuildByID(f.ctx, pinned.Build.ID)
+	require.NoError(t, err)
+	require.Equal(t, encrypted.ID, build.StateFoundationSnapshotID.UUID, "workspace builds keep their snapshot")
+
+	untouched, err := f.rawDB.GetFoundationOutputSnapshotByID(f.ctx, plaintext.ID)
+	require.NoError(t, err)
+	require.Equal(t, wantValue, string(untouched.SensitiveValues), "never-encrypted sensitive values should survive untouched")
+
+	requireAllKeysRevoked(f.ctx, t, f.rawDB)
+}

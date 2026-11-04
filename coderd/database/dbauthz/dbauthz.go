@@ -4428,6 +4428,14 @@ func (q *querier) GetFoundationBuildsByFoundationID(ctx context.Context, arg dat
 	return q.db.GetFoundationBuildsByFoundationID(ctx, arg)
 }
 
+func (q *querier) GetFoundationBuildsForTelemetry(ctx context.Context, since time.Time) ([]database.GetFoundationBuildsForTelemetryRow, error) {
+	// Telemetry queries are called from system contexts only.
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetFoundationBuildsForTelemetry(ctx, since)
+}
+
 func (q *querier) GetFoundationByID(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
 	return fetch(q.log, q.auth, q.db.GetFoundationByID)(ctx, id)
 }
@@ -4488,6 +4496,15 @@ func (q *querier) GetFoundationOutputSnapshotUsage(ctx context.Context, foundati
 	return q.db.GetFoundationOutputSnapshotUsage(ctx, foundationID)
 }
 
+func (q *querier) GetFoundationOutputSnapshotsSensitive(ctx context.Context, arg database.GetFoundationOutputSnapshotsSensitiveParams) ([]database.GetFoundationOutputSnapshotsSensitiveRow, error) {
+	// Deployment-wide listing of sensitive outputs exists only for the
+	// dbcrypt key rotation utility.
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetFoundationOutputSnapshotsSensitive(ctx, arg)
+}
+
 func (q *querier) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg database.GetFoundationVersionByFoundationIDAndNameParams) (database.FoundationVersion, error) {
 	return fetch(q.log, q.auth, q.db.GetFoundationVersionByFoundationIDAndName)(ctx, arg)
 }
@@ -4507,6 +4524,14 @@ func (q *querier) GetFoundationVersionsByFoundationID(ctx context.Context, found
 
 func (q *querier) GetFoundations(ctx context.Context, organizationID uuid.UUID) ([]database.Foundation, error) {
 	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetFoundations)(ctx, organizationID)
+}
+
+func (q *querier) GetFoundationsForTelemetry(ctx context.Context) ([]database.GetFoundationsForTelemetryRow, error) {
+	// Telemetry queries are called from system contexts only.
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetFoundationsForTelemetry(ctx)
 }
 
 func (q *querier) GetGitSSHKey(ctx context.Context, userID uuid.UUID) (database.GitSSHKey, error) {
@@ -8669,6 +8694,14 @@ func (q *querier) UpdateFoundationMetaByID(ctx context.Context, arg database.Upd
 		return q.db.GetFoundationByID(ctx, arg.ID)
 	}
 	return updateWithReturn(q.log, q.auth, fetch, q.db.UpdateFoundationMetaByID)(ctx, arg)
+}
+
+func (q *querier) UpdateFoundationOutputSnapshotSensitiveValuesByID(ctx context.Context, arg database.UpdateFoundationOutputSnapshotSensitiveValuesByIDParams) error {
+	// Only the dbcrypt key rotation utility rewrites sensitive outputs.
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
+		return err
+	}
+	return q.db.UpdateFoundationOutputSnapshotSensitiveValuesByID(ctx, arg)
 }
 
 func (q *querier) UpdateFoundationStatusByID(ctx context.Context, arg database.UpdateFoundationStatusByIDParams) (database.Foundation, error) {

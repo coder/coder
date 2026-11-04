@@ -7,6 +7,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/coderd/database"
 )
 
 type Metrics struct {
@@ -14,7 +15,18 @@ type Metrics struct {
 	workspaceCreationTimings *prometheus.HistogramVec
 	workspaceClaimTimings    *prometheus.HistogramVec
 	jobQueueWait             *prometheus.HistogramVec
+	foundationBuilds         *prometheus.CounterVec
 }
+
+// Results of the coderd_foundation_builds_total metric.
+const (
+	FoundationBuildResultSuccess  = "success"
+	FoundationBuildResultFailed   = "failed"
+	FoundationBuildResultCanceled = "canceled"
+	// FoundationBuildResultUnknown is an Apply or Destroy that stopped
+	// without authoritative state, so the foundation needs reconciliation.
+	FoundationBuildResultUnknown = "unknown"
+)
 
 type WorkspaceTimingType int
 
@@ -121,6 +133,11 @@ func NewMetrics(logger slog.Logger) *Metrics {
 			NativeHistogramZeroThreshold:    0,
 			NativeHistogramMaxZeroThreshold: 0,
 		}, []string{"provisioner_type", "job_type", "transition", "build_reason"}),
+		foundationBuilds: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: "coderd",
+			Name:      "foundation_builds_total",
+			Help:      "The number of foundation build jobs that provisioner daemons finished, by action and result. A result of unknown means the foundation needs reconciliation.",
+		}, []string{"action", "result"}),
 	}
 }
 
@@ -131,7 +148,10 @@ func (m *Metrics) Register(reg prometheus.Registerer) error {
 	if err := reg.Register(m.workspaceClaimTimings); err != nil {
 		return err
 	}
-	return reg.Register(m.jobQueueWait)
+	if err := reg.Register(m.jobQueueWait); err != nil {
+		return err
+	}
+	return reg.Register(m.foundationBuilds)
 }
 
 // IsTrackable returns true if the workspace build should be tracked in metrics.
@@ -201,4 +221,27 @@ func (m *Metrics) UpdateWorkspaceTimingsMetrics(
 // For non-workspace-build jobs, transition and buildReason should be empty strings.
 func (m *Metrics) ObserveJobQueueWait(provisionerType, jobType, transition, buildReason string, waitSeconds float64) {
 	m.jobQueueWait.WithLabelValues(provisionerType, jobType, transition, buildReason).Observe(waitSeconds)
+}
+
+// foundationBuildResult classifies a finished foundation build job for the
+// coderd_foundation_builds_total metric. An unknown state disposition comes
+// first, since the foundation then needs reconciliation whatever the job
+// reported. A canceled job comes next, even though the daemon reports a
+// canceled build as failed.
+func foundationBuildResult(canceled, failed bool, disposition database.NullFoundationStateDisposition) string {
+	switch {
+	case disposition.Valid && disposition.FoundationStateDisposition == database.FoundationStateDispositionUnknown:
+		return FoundationBuildResultUnknown
+	case canceled:
+		return FoundationBuildResultCanceled
+	case failed:
+		return FoundationBuildResultFailed
+	default:
+		return FoundationBuildResultSuccess
+	}
+}
+
+// RecordFoundationBuild counts a finished foundation build job.
+func (m *Metrics) RecordFoundationBuild(action database.FoundationBuildAction, result string) {
+	m.foundationBuilds.WithLabelValues(string(action), result).Inc()
 }

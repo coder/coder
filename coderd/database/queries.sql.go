@@ -17536,6 +17536,77 @@ func (q *sqlQuerier) GetFoundationBuildsByFoundationID(ctx context.Context, arg 
 	return items, nil
 }
 
+const getFoundationBuildsForTelemetry = `-- name: GetFoundationBuildsForTelemetry :many
+SELECT
+	foundation_builds.id,
+	foundation_builds.foundation_id,
+	foundation_builds.organization_id,
+	foundation_builds.job_id,
+	foundation_builds.action,
+	foundation_builds.state_disposition,
+	foundation_builds.created_at,
+	provisioner_jobs.job_status,
+	provisioner_jobs.completed_at
+FROM
+	foundation_builds
+INNER JOIN
+	provisioner_jobs ON provisioner_jobs.id = foundation_builds.job_id
+WHERE
+	foundation_builds.created_at > $1::timestamptz
+	OR provisioner_jobs.completed_at > $1::timestamptz
+ORDER BY
+	foundation_builds.created_at ASC,
+	foundation_builds.id ASC
+`
+
+type GetFoundationBuildsForTelemetryRow struct {
+	ID               uuid.UUID                      `db:"id" json:"id"`
+	FoundationID     uuid.UUID                      `db:"foundation_id" json:"foundation_id"`
+	OrganizationID   uuid.UUID                      `db:"organization_id" json:"organization_id"`
+	JobID            uuid.UUID                      `db:"job_id" json:"job_id"`
+	Action           FoundationBuildAction          `db:"action" json:"action"`
+	StateDisposition NullFoundationStateDisposition `db:"state_disposition" json:"state_disposition"`
+	CreatedAt        time.Time                      `db:"created_at" json:"created_at"`
+	JobStatus        ProvisionerJobStatus           `db:"job_status" json:"job_status"`
+	CompletedAt      sql.NullTime                   `db:"completed_at" json:"completed_at"`
+}
+
+// Returns the foundation builds created or completed since the given time,
+// with their job's status, for telemetry. Select only IDs, enums and
+// timestamps here: never state, plan summaries or outputs.
+func (q *sqlQuerier) GetFoundationBuildsForTelemetry(ctx context.Context, since time.Time) ([]GetFoundationBuildsForTelemetryRow, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationBuildsForTelemetry, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetFoundationBuildsForTelemetryRow
+	for rows.Next() {
+		var i GetFoundationBuildsForTelemetryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FoundationID,
+			&i.OrganizationID,
+			&i.JobID,
+			&i.Action,
+			&i.StateDisposition,
+			&i.CreatedAt,
+			&i.JobStatus,
+			&i.CompletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getFoundationByID = `-- name: GetFoundationByID :one
 SELECT
 	id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, status, state_build_id, output_snapshot_id, active_build_id, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted
@@ -18093,6 +18164,58 @@ func (q *sqlQuerier) GetFoundationOutputSnapshotUsage(ctx context.Context, found
 	return items, nil
 }
 
+const getFoundationOutputSnapshotsSensitive = `-- name: GetFoundationOutputSnapshotsSensitive :many
+SELECT
+	id,
+	sensitive_values,
+	sensitive_values_key_id
+FROM
+	foundation_output_snapshots
+WHERE
+	id > $1::uuid
+ORDER BY
+	id
+LIMIT
+	$2::int
+`
+
+type GetFoundationOutputSnapshotsSensitiveParams struct {
+	AfterID    uuid.UUID `db:"after_id" json:"after_id"`
+	LimitCount int32     `db:"limit_count" json:"limit_count"`
+}
+
+type GetFoundationOutputSnapshotsSensitiveRow struct {
+	ID                   uuid.UUID      `db:"id" json:"id"`
+	SensitiveValues      []byte         `db:"sensitive_values" json:"sensitive_values"`
+	SensitiveValuesKeyID sql.NullString `db:"sensitive_values_key_id" json:"sensitive_values_key_id"`
+}
+
+// Returns a page of snapshots' sensitive values and their key across the
+// deployment, ordered by id. Pass the last returned id as after_id to fetch
+// the next page. Used only by the dbcrypt key rotation utility.
+func (q *sqlQuerier) GetFoundationOutputSnapshotsSensitive(ctx context.Context, arg GetFoundationOutputSnapshotsSensitiveParams) ([]GetFoundationOutputSnapshotsSensitiveRow, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationOutputSnapshotsSensitive, arg.AfterID, arg.LimitCount)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetFoundationOutputSnapshotsSensitiveRow
+	for rows.Next() {
+		var i GetFoundationOutputSnapshotsSensitiveRow
+		if err := rows.Scan(&i.ID, &i.SensitiveValues, &i.SensitiveValuesKeyID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getFoundationVersionByFoundationIDAndName = `-- name: GetFoundationVersionByFoundationIDAndName :one
 SELECT
 	id, foundation_id, organization_id, name, message, file_id, created_by, created_at
@@ -18242,6 +18365,84 @@ func (q *sqlQuerier) GetFoundations(ctx context.Context, organizationID uuid.UUI
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Deleted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getFoundationsForTelemetry = `-- name: GetFoundationsForTelemetry :many
+SELECT
+	foundations.id,
+	foundations.organization_id,
+	foundations.created_at,
+	foundations.status,
+	foundations.prevent_destroy_with_workspaces,
+	foundations.deleted,
+	(
+		SELECT
+			COUNT(*)
+		FROM
+			templates
+		WHERE
+			templates.foundation_id = foundations.id
+			AND templates.deleted = false
+	) AS template_count,
+	EXISTS (
+		SELECT
+			1
+		FROM
+			foundation_output_snapshots
+		WHERE
+			foundation_output_snapshots.foundation_id = foundations.id
+	) AS has_applied
+FROM
+	foundations
+ORDER BY
+	foundations.created_at ASC,
+	foundations.id ASC
+`
+
+type GetFoundationsForTelemetryRow struct {
+	ID                           uuid.UUID        `db:"id" json:"id"`
+	OrganizationID               uuid.UUID        `db:"organization_id" json:"organization_id"`
+	CreatedAt                    time.Time        `db:"created_at" json:"created_at"`
+	Status                       FoundationStatus `db:"status" json:"status"`
+	PreventDestroyWithWorkspaces bool             `db:"prevent_destroy_with_workspaces" json:"prevent_destroy_with_workspaces"`
+	Deleted                      bool             `db:"deleted" json:"deleted"`
+	TemplateCount                int64            `db:"template_count" json:"template_count"`
+	HasApplied                   bool             `db:"has_applied" json:"has_applied"`
+}
+
+// Returns every foundation with the counts telemetry reports. Select only
+// IDs, enums, flags, counts and timestamps here: never names, tags, state or
+// outputs. has_applied is true once an Apply published outputs.
+func (q *sqlQuerier) GetFoundationsForTelemetry(ctx context.Context) ([]GetFoundationsForTelemetryRow, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationsForTelemetry)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetFoundationsForTelemetryRow
+	for rows.Next() {
+		var i GetFoundationsForTelemetryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.CreatedAt,
+			&i.Status,
+			&i.PreventDestroyWithWorkspaces,
+			&i.Deleted,
+			&i.TemplateCount,
+			&i.HasApplied,
 		); err != nil {
 			return nil, err
 		}
@@ -19035,6 +19236,29 @@ func (q *sqlQuerier) UpdateFoundationMetaByID(ctx context.Context, arg UpdateFou
 		&i.Deleted,
 	)
 	return i, err
+}
+
+const updateFoundationOutputSnapshotSensitiveValuesByID = `-- name: UpdateFoundationOutputSnapshotSensitiveValuesByID :exec
+UPDATE
+	foundation_output_snapshots
+SET
+	sensitive_values = $1,
+	sensitive_values_key_id = $2
+WHERE
+	id = $3
+`
+
+type UpdateFoundationOutputSnapshotSensitiveValuesByIDParams struct {
+	SensitiveValues      []byte         `db:"sensitive_values" json:"sensitive_values"`
+	SensitiveValuesKeyID sql.NullString `db:"sensitive_values_key_id" json:"sensitive_values_key_id"`
+	ID                   uuid.UUID      `db:"id" json:"id"`
+}
+
+// Rewrites only a snapshot's sensitive values and their key. Used by the
+// dbcrypt key rotation utility to re-encrypt or decrypt them in place.
+func (q *sqlQuerier) UpdateFoundationOutputSnapshotSensitiveValuesByID(ctx context.Context, arg UpdateFoundationOutputSnapshotSensitiveValuesByIDParams) error {
+	_, err := q.db.ExecContext(ctx, updateFoundationOutputSnapshotSensitiveValuesByID, arg.SensitiveValues, arg.SensitiveValuesKeyID, arg.ID)
+	return err
 }
 
 const updateFoundationStatusByID = `-- name: UpdateFoundationStatusByID :one

@@ -722,6 +722,10 @@ type sqlcQuerier interface {
 	// Returns a foundation's builds, newest first. after_id is the last build of
 	// the previous page, and a zero limit_opt returns every remaining build.
 	GetFoundationBuildsByFoundationID(ctx context.Context, arg GetFoundationBuildsByFoundationIDParams) ([]FoundationBuild, error)
+	// Returns the foundation builds created or completed since the given time,
+	// with their job's status, for telemetry. Select only IDs, enums and
+	// timestamps here: never state, plan summaries or outputs.
+	GetFoundationBuildsForTelemetry(ctx context.Context, since time.Time) ([]GetFoundationBuildsForTelemetryRow, error)
 	GetFoundationByID(ctx context.Context, id uuid.UUID) (Foundation, error)
 	GetFoundationByOrganizationAndName(ctx context.Context, arg GetFoundationByOrganizationAndNameParams) (Foundation, error)
 	// Returns the template versions that may read the foundation's outputs: the
@@ -752,11 +756,19 @@ type sqlcQuerier interface {
 	// UNION keeps each workspace once per snapshot, even when its latest build
 	// pinned the snapshot its state is paired with.
 	GetFoundationOutputSnapshotUsage(ctx context.Context, foundationID uuid.UUID) ([]GetFoundationOutputSnapshotUsageRow, error)
+	// Returns a page of snapshots' sensitive values and their key across the
+	// deployment, ordered by id. Pass the last returned id as after_id to fetch
+	// the next page. Used only by the dbcrypt key rotation utility.
+	GetFoundationOutputSnapshotsSensitive(ctx context.Context, arg GetFoundationOutputSnapshotsSensitiveParams) ([]GetFoundationOutputSnapshotsSensitiveRow, error)
 	GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg GetFoundationVersionByFoundationIDAndNameParams) (FoundationVersion, error)
 	GetFoundationVersionByID(ctx context.Context, id uuid.UUID) (FoundationVersion, error)
 	// Returns every version of a foundation, newest first.
 	GetFoundationVersionsByFoundationID(ctx context.Context, foundationID uuid.UUID) ([]FoundationVersion, error)
 	GetFoundations(ctx context.Context, organizationID uuid.UUID) ([]Foundation, error)
+	// Returns every foundation with the counts telemetry reports. Select only
+	// IDs, enums, flags, counts and timestamps here: never names, tags, state or
+	// outputs. has_applied is true once an Apply published outputs.
+	GetFoundationsForTelemetry(ctx context.Context) ([]GetFoundationsForTelemetryRow, error)
 	GetGitSSHKey(ctx context.Context, userID uuid.UUID) (GitSSHKey, error)
 	GetGroupAIBudget(ctx context.Context, groupID uuid.UUID) (GroupAIBudget, error)
 	GetGroupByID(ctx context.Context, id uuid.UUID) (Group, error)
@@ -1788,6 +1800,9 @@ type sqlcQuerier interface {
 	UpdateFoundationDeletedByID(ctx context.Context, arg UpdateFoundationDeletedByIDParams) error
 	UpdateFoundationDestroyProtectionByID(ctx context.Context, arg UpdateFoundationDestroyProtectionByIDParams) (Foundation, error)
 	UpdateFoundationMetaByID(ctx context.Context, arg UpdateFoundationMetaByIDParams) (Foundation, error)
+	// Rewrites only a snapshot's sensitive values and their key. Used by the
+	// dbcrypt key rotation utility to re-encrypt or decrypt them in place.
+	UpdateFoundationOutputSnapshotSensitiveValuesByID(ctx context.Context, arg UpdateFoundationOutputSnapshotSensitiveValuesByIDParams) error
 	// Sets the status and the build holding the authoritative state without
 	// touching the fence or the outputs. Reconcile uses it to leave
 	// needs_reconciliation.

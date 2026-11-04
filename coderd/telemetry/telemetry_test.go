@@ -2104,3 +2104,182 @@ func TestCollectAgentsAdvisor(t *testing.T) {
 		require.Empty(t, payload.Overrides)
 	})
 }
+
+func TestFoundationsTelemetry(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	db, _ := dbtestutil.NewDB(t)
+	now := dbtime.Now()
+
+	org, err := db.GetDefaultOrganization(ctx)
+	require.NoError(t, err)
+	user := dbgen.User(t, db, database.User{})
+
+	// applied has published outputs and two attached templates with
+	// workspaces in every state.
+	applied := dbgen.Foundation(t, db, database.Foundation{
+		OrganizationID: org.ID,
+		CreatedBy:      user.ID,
+		ProvisionerTags: database.StringMap{
+			"pool": "foundation-secret-tag",
+		},
+	})
+	snapshot := dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{
+		FoundationID:    applied.ID,
+		SensitiveValues: []byte(`{"token":"foundation-secret-output"}`),
+	})
+	_, err = db.UpdateFoundationStatusByID(ctx, database.UpdateFoundationStatusByIDParams{
+		ID:           applied.ID,
+		Status:       database.FoundationStatusApplied,
+		StateBuildID: uuid.NullUUID{UUID: snapshot.BuildID, Valid: true},
+	})
+	require.NoError(t, err)
+	err = db.UpdateFoundationBuildResultByID(ctx, database.UpdateFoundationBuildResultByIDParams{
+		ID: snapshot.BuildID,
+		StateDisposition: database.NullFoundationStateDisposition{
+			FoundationStateDisposition: database.FoundationStateDispositionCheckpoint,
+			Valid:                      true,
+		},
+		UpdatedAt: now,
+	})
+	require.NoError(t, err)
+
+	attach := func() (database.Template, database.TemplateVersion) {
+		tpl := dbgen.Template(t, db, database.Template{
+			OrganizationID: org.ID,
+			CreatedBy:      user.ID,
+		})
+		err := db.UpdateTemplateFoundationByID(ctx, database.UpdateTemplateFoundationByIDParams{
+			ID:           tpl.ID,
+			FoundationID: uuid.NullUUID{UUID: applied.ID, Valid: true},
+			UpdatedAt:    now,
+		})
+		require.NoError(t, err)
+		version := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+			OrganizationID: org.ID,
+			CreatedBy:      user.ID,
+			TemplateID:     uuid.NullUUID{UUID: tpl.ID, Valid: true},
+		})
+		return tpl, version
+	}
+	addWorkspace := func(tpl database.Template, version database.TemplateVersion, transition database.WorkspaceTransition, jobError string) {
+		ws := dbgen.Workspace(t, db, database.WorkspaceTable{
+			OrganizationID: org.ID,
+			OwnerID:        user.ID,
+			TemplateID:     tpl.ID,
+		})
+		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			Type:           database.ProvisionerJobTypeWorkspaceBuild,
+			CompletedAt:    sql.NullTime{Time: now, Valid: true},
+			Error:          sql.NullString{String: jobError, Valid: jobError != ""},
+		})
+		dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{
+			WorkspaceID:       ws.ID,
+			TemplateVersionID: version.ID,
+			Transition:        transition,
+			JobID:             job.ID,
+			BuildNumber:       1,
+		})
+	}
+	firstTemplate, firstVersion := attach()
+	secondTemplate, secondVersion := attach()
+	addWorkspace(firstTemplate, firstVersion, database.WorkspaceTransitionStart, "")
+	addWorkspace(firstTemplate, firstVersion, database.WorkspaceTransitionStop, "")
+	addWorkspace(secondTemplate, secondVersion, database.WorkspaceTransitionStart, "failed")
+
+	// A Plan created long ago reports its outcome once its job completes.
+	// Older builds are not reported again.
+	recentlyCompleted := dbgen.FoundationBuild(t, db, database.FoundationBuild{
+		FoundationID: applied.ID,
+		Action:       database.FoundationBuildActionPlan,
+		CreatedAt:    now.Add(-3 * time.Hour),
+		JobID: dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			Type:           database.ProvisionerJobTypeFoundationBuild,
+			CreatedAt:      now.Add(-3 * time.Hour),
+			CompletedAt:    sql.NullTime{Time: now, Valid: true},
+			Error:          sql.NullString{String: "plan failed", Valid: true},
+		}).ID,
+	})
+	old := dbgen.FoundationBuild(t, db, database.FoundationBuild{
+		FoundationID: applied.ID,
+		Action:       database.FoundationBuildActionPlan,
+		CreatedAt:    now.Add(-3 * time.Hour),
+		JobID: dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			Type:           database.ProvisionerJobTypeFoundationBuild,
+			CreatedAt:      now.Add(-3 * time.Hour),
+			CompletedAt:    sql.NullTime{Time: now.Add(-2 * time.Hour), Valid: true},
+		}).ID,
+	})
+
+	neverApplied := dbgen.Foundation(t, db, database.Foundation{
+		OrganizationID: org.ID,
+		CreatedBy:      user.ID,
+	})
+
+	_, snap := collectSnapshot(ctx, t, db, nil)
+
+	foundations := make(map[uuid.UUID]telemetry.Foundation)
+	for _, f := range snap.Foundations {
+		foundations[f.ID] = f
+	}
+	require.Len(t, foundations, 2)
+	require.Equal(t, telemetry.Foundation{
+		ID:                           applied.ID,
+		OrganizationID:               org.ID,
+		CreatedAt:                    applied.CreatedAt.UTC(),
+		Status:                       database.FoundationStatusApplied,
+		TemplateCount:                2,
+		HasApplied:                   true,
+		PreventDestroyWithWorkspaces: true,
+		DependentWorkspacesRunning:   1,
+		DependentWorkspacesStopped:   1,
+		DependentWorkspacesOther:     1,
+	}, withUTCCreatedAt(foundations[applied.ID]))
+	require.Equal(t, telemetry.Foundation{
+		ID:                           neverApplied.ID,
+		OrganizationID:               org.ID,
+		CreatedAt:                    neverApplied.CreatedAt.UTC(),
+		Status:                       database.FoundationStatusNeverApplied,
+		PreventDestroyWithWorkspaces: true,
+	}, withUTCCreatedAt(foundations[neverApplied.ID]))
+
+	builds := make(map[uuid.UUID]telemetry.FoundationBuild)
+	for _, b := range snap.FoundationBuilds {
+		builds[b.ID] = b
+	}
+	require.Contains(t, builds, snapshot.BuildID)
+	apply := builds[snapshot.BuildID]
+	require.Equal(t, applied.ID, apply.FoundationID)
+	require.Equal(t, database.FoundationBuildActionApply, apply.Action)
+	require.NotNil(t, apply.StateDisposition)
+	require.Equal(t, database.FoundationStateDispositionCheckpoint, *apply.StateDisposition)
+	require.Contains(t, builds, recentlyCompleted.ID)
+	plan := builds[recentlyCompleted.ID]
+	require.Equal(t, database.FoundationBuildActionPlan, plan.Action)
+	require.Equal(t, database.ProvisionerJobStatusFailed, plan.JobStatus)
+	require.Equal(t, recentlyCompleted.JobID, plan.JobID)
+	require.NotNil(t, plan.CompletedAt)
+	require.Nil(t, plan.StateDisposition)
+	require.NotContains(t, builds, old.ID)
+
+	// Names, tags and outputs never leave the deployment.
+	data, err := json.Marshal(struct {
+		Foundations      []telemetry.Foundation
+		FoundationBuilds []telemetry.FoundationBuild
+	}{snap.Foundations, snap.FoundationBuilds})
+	require.NoError(t, err)
+	for _, secret := range []string{applied.Name, applied.DisplayName, "foundation-secret-tag", "foundation-secret-output"} {
+		require.NotContains(t, string(data), secret)
+	}
+}
+
+// withUTCCreatedAt normalizes a foundation's creation time to UTC, so that it
+// compares equal regardless of the location it was decoded with.
+func withUTCCreatedAt(f telemetry.Foundation) telemetry.Foundation {
+	f.CreatedAt = f.CreatedAt.UTC()
+	return f
+}

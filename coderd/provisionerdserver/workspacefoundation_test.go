@@ -8,7 +8,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
@@ -31,9 +33,14 @@ type workspaceFoundationEnv struct {
 
 func setupWorkspaceFoundation(t *testing.T) workspaceFoundationEnv {
 	t.Helper()
+	return setupWorkspaceFoundationWith(t, nil)
+}
+
+func setupWorkspaceFoundationWith(t *testing.T, ov *overrides) workspaceFoundationEnv {
+	t.Helper()
 	ctx := testutil.Context(t, testutil.WaitShort)
 
-	env := workspaceFoundationEnv{foundationEnv: setupFoundation(t)}
+	env := workspaceFoundationEnv{foundationEnv: setupFoundationWith(t, false, ov)}
 	env.template = env.attachWorkspace(ctx, t)
 	env.templateVersion = dbgen.TemplateVersion(t, env.db, database.TemplateVersion{
 		OrganizationID: env.foundation.OrganizationID,
@@ -304,4 +311,145 @@ func TestWorkspaceBuildFoundationStatePairing(t *testing.T) {
 			}
 		})
 	}
+}
+
+// undecryptableStore fails to decrypt the sensitive values of every
+// snapshot, the way the enterprise database encryption store does when the
+// key that encrypted them is not configured.
+type undecryptableStore struct {
+	database.Store
+}
+
+func (s undecryptableStore) InTx(fn func(database.Store) error, opts *database.TxOptions) error {
+	return s.Store.InTx(func(tx database.Store) error {
+		return fn(undecryptableStore{Store: tx})
+	}, opts)
+}
+
+func (s undecryptableStore) GetFoundationOutputSnapshotByID(ctx context.Context, id uuid.UUID) (database.FoundationOutputSnapshot, error) {
+	if _, err := s.Store.GetFoundationOutputSnapshotByID(ctx, id); err != nil {
+		return database.FoundationOutputSnapshot{}, err
+	}
+	return database.FoundationOutputSnapshot{}, xerrors.Errorf("decrypt sensitive values: %w", database.ErrDecryptFailed)
+}
+
+func TestAcquireJob_UndecryptableFoundationOutputs(t *testing.T) {
+	t.Parallel()
+
+	setupUndecryptable := func(t *testing.T) (templateJobFoundation, *recordingSlogSink) {
+		t.Helper()
+		sink := &recordingSlogSink{}
+		logger := slog.Make(sink)
+		env := setupWorkspaceFoundationWith(t, &overrides{
+			wrapDB: func(db database.Store) database.Store {
+				return undecryptableStore{Store: db}
+			},
+			provisionerdLogger: &logger,
+		})
+		published := env.snapshot(t, database.FoundationOutputSnapshot{
+			PublicValues:    json.RawMessage(`{"namespace":"shared"}`),
+			SensitiveValues: []byte(`{"token":"secret"}`),
+			OutputMetadata: json.RawMessage(`{
+				"namespace": {"type": "string", "sensitive": false},
+				"token": {"type": "string", "sensitive": true}
+			}`),
+			TemplateIDs: []uuid.UUID{env.template.ID},
+		})
+		return templateJobFoundation{workspaceFoundationEnv: env, published: published}, sink
+	}
+
+	// requireFallback asserts that the job received the public outputs and a
+	// null value for every sensitive output, and that both the job log and
+	// the server log say so without including any value.
+	requireFallback := func(ctx context.Context, t *testing.T, env templateJobFoundation, sink *recordingSlogSink, jobID uuid.UUID, metadata *sdkproto.Metadata) {
+		t.Helper()
+		require.Equal(t, env.foundation.ID.String(), metadata.GetFoundationId())
+		require.Equal(t, env.published.ID.String(), metadata.GetFoundationSnapshotId())
+		require.Equal(t, []string{env.template.ID.String()}, metadata.GetFoundationTemplateIds())
+		outputs := metadata.GetFoundationOutputs()
+		require.Len(t, outputs, 2)
+		require.Equal(t, "namespace", outputs[0].GetName())
+		require.JSONEq(t, `"shared"`, string(outputs[0].GetValue()))
+		require.Equal(t, "token", outputs[1].GetName())
+		require.True(t, outputs[1].GetSensitive())
+		require.JSONEq(t, `null`, string(outputs[1].GetValue()))
+
+		logs, err := env.db.GetProvisionerLogsAfterID(ctx, database.GetProvisionerLogsAfterIDParams{JobID: jobID})
+		require.NoError(t, err)
+		require.Len(t, logs, 1)
+		require.Equal(t, database.LogLevelWarn, logs[0].Level)
+		require.Equal(t, database.LogSourceProvisionerDaemon, logs[0].Source)
+		require.Contains(t, logs[0].Output, "Sensitive foundation outputs were unavailable")
+		require.Contains(t, logs[0].Output, env.published.ID.String())
+		require.NotContains(t, logs[0].Output, "secret")
+		job, err := env.db.GetProvisionerJobByID(ctx, jobID)
+		require.NoError(t, err)
+		require.EqualValues(t, len(logs[0].Output), job.LogsLength)
+		require.False(t, job.CompletedAt.Valid, "the job must not fail")
+
+		var warned bool
+		for _, entry := range sink.Entries() {
+			if entry.Level != slog.LevelWarn {
+				continue
+			}
+			fields := slogFieldsByName(entry.Fields)
+			if fields["foundation_snapshot_id"] == env.published.ID {
+				warned = true
+				require.Equal(t, jobID, fields["job_id"])
+			}
+			require.NotContains(t, entry.Message, "secret")
+		}
+		require.True(t, warned, "expected a warning naming the snapshot")
+	}
+
+	// A workspace whose state was built with the snapshot can still be
+	// deleted.
+	t.Run("WorkspaceBuild", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env, sink := setupUndecryptable(t)
+		build := env.queueWorkspaceBuild(t, database.WorkspaceTransitionDelete, someID(env.published.ID), someID(env.published.ID))
+
+		metadata := env.acquireWorkspaceBuild(ctx, t, build).GetMetadata()
+		requireFallback(ctx, t, env, sink, build.JobID, metadata)
+	})
+
+	t.Run("Import", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env, sink := setupUndecryptable(t)
+		version := dbgen.TemplateVersion(t, env.db, database.TemplateVersion{
+			OrganizationID:             env.foundation.OrganizationID,
+			CreatedBy:                  env.user.ID,
+			TemplateID:                 someID(env.template.ID),
+			JobID:                      uuid.New(),
+			ImportFoundationSnapshotID: someID(env.published.ID),
+		})
+		env.queueJob(t, database.ProvisionerJobTypeTemplateVersionImport, version.JobID, provisionerdserver.TemplateVersionImportJob{
+			TemplateID:        someID(env.template.ID),
+			TemplateVersionID: version.ID,
+		})
+
+		acquired, err := env.srv.AcquireJob(ctx, nil)
+		require.NoError(t, err)
+		require.Equal(t, version.JobID.String(), acquired.JobId)
+		requireFallback(ctx, t, env, sink, version.JobID, acquired.GetTemplateImport().GetMetadata())
+	})
+
+	t.Run("DryRun", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env, sink := setupUndecryptable(t)
+		jobID := uuid.New()
+		env.queueJob(t, database.ProvisionerJobTypeTemplateVersionDryRun, jobID, provisionerdserver.TemplateVersionDryRunJob{
+			TemplateVersionID:    env.templateVersion.ID,
+			WorkspaceName:        "preview",
+			FoundationSnapshotID: someID(env.published.ID),
+		})
+
+		acquired, err := env.srv.AcquireJob(ctx, nil)
+		require.NoError(t, err)
+		require.Equal(t, jobID.String(), acquired.JobId)
+		requireFallback(ctx, t, env, sink, jobID, acquired.GetTemplateDryRun().GetMetadata())
+	})
 }
