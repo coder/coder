@@ -468,6 +468,219 @@ func TestGetEligibleProvisionerDaemonsByProvisionerJobIDs(t *testing.T) {
 		daemonIDs := []uuid.UUID{daemons[0].ProvisionerDaemon.ID, daemons[1].ProvisionerDaemon.ID}
 		require.ElementsMatch(t, []uuid.UUID{daemon1.ID, daemon2.ID}, daemonIDs)
 	})
+
+	t.Run("MatchesJobTypes", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		org := dbgen.Organization(t, db, database.Organization{})
+		tags := database.StringMap{provisionersdk.TagScope: provisionersdk.ScopeOrganization}
+
+		workspaceJob := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			Type:           database.ProvisionerJobTypeWorkspaceBuild,
+			Tags:           tags,
+		})
+		foundationJob := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			Type:           database.ProvisionerJobTypeFoundationBuild,
+			Tags:           tags,
+		})
+
+		anyTypeDaemon := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+			Name:           "any-type-daemon",
+			OrganizationID: org.ID,
+			Tags:           tags,
+		})
+		workspaceDaemon := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+			Name:           "workspace-daemon",
+			OrganizationID: org.ID,
+			Tags:           tags,
+			JobTypes: []database.ProvisionerJobType{
+				database.ProvisionerJobTypeWorkspaceBuild,
+				database.ProvisionerJobTypeTemplateVersionImport,
+			},
+		})
+		foundationDaemon := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+			Name:           "foundation-daemon",
+			OrganizationID: org.ID,
+			Tags:           tags,
+			JobTypes:       []database.ProvisionerJobType{database.ProvisionerJobTypeFoundationBuild},
+		})
+
+		rows, err := db.GetEligibleProvisionerDaemonsByProvisionerJobIDs(context.Background(), []uuid.UUID{workspaceJob.ID, foundationJob.ID})
+		require.NoError(t, err)
+		got := map[uuid.UUID][]uuid.UUID{}
+		for _, row := range rows {
+			got[row.JobID] = append(got[row.JobID], row.ProvisionerDaemon.ID)
+		}
+		require.ElementsMatch(t, []uuid.UUID{anyTypeDaemon.ID, workspaceDaemon.ID}, got[workspaceJob.ID])
+		require.ElementsMatch(t, []uuid.UUID{anyTypeDaemon.ID, foundationDaemon.ID}, got[foundationJob.ID])
+	})
+
+	t.Run("MatchesRequiredAPIMinor", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		org := dbgen.Organization(t, db, database.Organization{})
+		tags := database.StringMap{provisionersdk.TagScope: provisionersdk.ScopeOrganization}
+
+		anyVersionJob := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			Tags:           tags,
+		})
+		newVersionJob := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID:   org.ID,
+			Tags:             tags,
+			RequiredAPIMinor: 21,
+		})
+
+		daemonsByVersion := map[string]database.ProvisionerDaemon{}
+		// An unparsable version counts as minor 0.
+		for _, version := range []string{"1.20", "1.21", "1.22", "invalid"} {
+			daemonsByVersion[version] = dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+				Name:           "daemon-" + version,
+				OrganizationID: org.ID,
+				Tags:           tags,
+				APIVersion:     version,
+			})
+		}
+
+		rows, err := db.GetEligibleProvisionerDaemonsByProvisionerJobIDs(context.Background(), []uuid.UUID{anyVersionJob.ID, newVersionJob.ID})
+		require.NoError(t, err)
+		got := map[uuid.UUID][]uuid.UUID{}
+		for _, row := range rows {
+			got[row.JobID] = append(got[row.JobID], row.ProvisionerDaemon.ID)
+		}
+		require.ElementsMatch(t, []uuid.UUID{
+			daemonsByVersion["1.20"].ID,
+			daemonsByVersion["1.21"].ID,
+			daemonsByVersion["1.22"].ID,
+			daemonsByVersion["invalid"].ID,
+		}, got[anyVersionJob.ID])
+		require.ElementsMatch(t, []uuid.UUID{
+			daemonsByVersion["1.21"].ID,
+			daemonsByVersion["1.22"].ID,
+		}, got[newVersionJob.ID])
+	})
+}
+
+func TestGetProvisionerDaemonsByOrganization(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	tags := database.StringMap{provisionersdk.TagScope: provisionersdk.ScopeOrganization}
+
+	anyType := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+		Name:           "any-type",
+		OrganizationID: org.ID,
+		Tags:           tags,
+		APIVersion:     "1.21",
+	})
+	foundationOnly := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+		Name:           "foundation-only",
+		OrganizationID: org.ID,
+		Tags:           tags,
+		APIVersion:     "1.21",
+		JobTypes:       []database.ProvisionerJobType{database.ProvisionerJobTypeFoundationBuild},
+	})
+	oldVersion := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+		Name:           "old-version",
+		OrganizationID: org.ID,
+		Tags:           tags,
+		APIVersion:     "1.20",
+	})
+
+	for _, tc := range []struct {
+		name             string
+		jobType          database.NullProvisionerJobType
+		requiredAPIMinor int32
+		want             []uuid.UUID
+	}{
+		{
+			name: "NoFilter",
+			want: []uuid.UUID{anyType.ID, foundationOnly.ID, oldVersion.ID},
+		},
+		{
+			name:    "WorkspaceBuild",
+			jobType: database.NullProvisionerJobType{ProvisionerJobType: database.ProvisionerJobTypeWorkspaceBuild, Valid: true},
+			want:    []uuid.UUID{anyType.ID, oldVersion.ID},
+		},
+		{
+			name:    "FoundationBuild",
+			jobType: database.NullProvisionerJobType{ProvisionerJobType: database.ProvisionerJobTypeFoundationBuild, Valid: true},
+			want:    []uuid.UUID{anyType.ID, foundationOnly.ID, oldVersion.ID},
+		},
+		{
+			name:             "RequiredAPIMinor",
+			requiredAPIMinor: 21,
+			want:             []uuid.UUID{anyType.ID, foundationOnly.ID},
+		},
+		{
+			name:             "WorkspaceBuildRequiredAPIMinor",
+			jobType:          database.NullProvisionerJobType{ProvisionerJobType: database.ProvisionerJobTypeWorkspaceBuild, Valid: true},
+			requiredAPIMinor: 21,
+			want:             []uuid.UUID{anyType.ID},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			daemons, err := db.GetProvisionerDaemonsByOrganization(context.Background(), database.GetProvisionerDaemonsByOrganizationParams{
+				OrganizationID:   org.ID,
+				WantTags:         tags,
+				JobType:          tc.jobType,
+				RequiredAPIMinor: tc.requiredAPIMinor,
+			})
+			require.NoError(t, err)
+			got := make([]uuid.UUID, 0, len(daemons))
+			for _, d := range daemons {
+				got = append(got, d.ID)
+			}
+			require.ElementsMatch(t, tc.want, got)
+		})
+	}
+}
+
+func TestGetProvisionerJobsByOrganizationAndStatusWithQueuePositionAndProvisioner_AvailableWorkers(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	tags := database.StringMap{provisionersdk.TagScope: provisionersdk.ScopeOrganization}
+
+	job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+		OrganizationID:   org.ID,
+		Type:             database.ProvisionerJobTypeWorkspaceBuild,
+		Tags:             tags,
+		RequiredAPIMinor: 21,
+	})
+	eligible := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+		Name:           "eligible",
+		OrganizationID: org.ID,
+		Tags:           tags,
+		APIVersion:     "1.21",
+		JobTypes:       []database.ProvisionerJobType{database.ProvisionerJobTypeWorkspaceBuild},
+	})
+	dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+		Name:           "foundation-only",
+		OrganizationID: org.ID,
+		Tags:           tags,
+		APIVersion:     "1.21",
+		JobTypes:       []database.ProvisionerJobType{database.ProvisionerJobTypeFoundationBuild},
+	})
+	dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+		Name:           "old-version",
+		OrganizationID: org.ID,
+		Tags:           tags,
+		APIVersion:     "1.20",
+	})
+
+	rows, err := db.GetProvisionerJobsByOrganizationAndStatusWithQueuePositionAndProvisioner(context.Background(), database.GetProvisionerJobsByOrganizationAndStatusWithQueuePositionAndProvisionerParams{
+		OrganizationID: org.ID,
+		IDs:            []uuid.UUID{job.ID},
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, []uuid.UUID{eligible.ID}, rows[0].AvailableWorkers)
 }
 
 func TestGetProvisionerDaemonsWithStatusByOrganization(t *testing.T) {
@@ -3100,6 +3313,64 @@ func TestQueuePosition(t *testing.T) {
 
 func TestAcquireProvisionerJob(t *testing.T) {
 	t.Parallel()
+
+	t.Run("FiltersJobTypesAndAPIMinor", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitMedium)
+		org := dbgen.Organization(t, db, database.Organization{})
+		tags := database.StringMap{provisionersdk.TagScope: provisionersdk.ScopeOrganization}
+
+		workspaceJob := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			Type:           database.ProvisionerJobTypeWorkspaceBuild,
+			Tags:           tags,
+		})
+		foundationJob := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			Type:           database.ProvisionerJobTypeFoundationBuild,
+			Tags:           tags,
+		})
+		newVersionJob := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID:   org.ID,
+			Type:             database.ProvisionerJobTypeWorkspaceBuild,
+			Tags:             tags,
+			RequiredAPIMinor: 21,
+		})
+
+		dbTags, err := json.Marshal(tags)
+		require.NoError(t, err)
+		acquire := func(jobTypes []database.ProvisionerJobType, apiMinor int32) (database.ProvisionerJob, error) {
+			return db.AcquireProvisionerJob(ctx, database.AcquireProvisionerJobParams{
+				OrganizationID:  org.ID,
+				StartedAt:       sql.NullTime{Time: dbtime.Now(), Valid: true},
+				WorkerID:        uuid.NullUUID{UUID: uuid.New(), Valid: true},
+				Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+				ProvisionerTags: dbTags,
+				JobTypes:        jobTypes,
+				APIMinor:        apiMinor,
+			})
+		}
+		foundationOnly := []database.ProvisionerJobType{database.ProvisionerJobTypeFoundationBuild}
+
+		// A foundation-only daemon takes only the foundation build.
+		acquired, err := acquire(foundationOnly, 21)
+		require.NoError(t, err)
+		require.Equal(t, foundationJob.ID, acquired.ID)
+		_, err = acquire(foundationOnly, 21)
+		require.ErrorIs(t, err, sql.ErrNoRows)
+
+		// A daemon at minor 20 skips the job that requires 21.
+		acquired, err = acquire(nil, 20)
+		require.NoError(t, err)
+		require.Equal(t, workspaceJob.ID, acquired.ID)
+		_, err = acquire(nil, 20)
+		require.ErrorIs(t, err, sql.ErrNoRows)
+
+		acquired, err = acquire([]database.ProvisionerJobType{}, 21)
+		require.NoError(t, err)
+		require.Equal(t, newVersionJob.ID, acquired.ID)
+	})
 
 	t.Run("HumanInitiatedJobsFirst", func(t *testing.T) {
 		t.Parallel()

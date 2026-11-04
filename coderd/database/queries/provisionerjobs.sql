@@ -26,6 +26,14 @@ WHERE
 			-- elsewhere, we use the tagset type, but here we use jsonb for backward compatibility
 			-- they are aliases and the code that calls this query already relies on a different type
 			AND provisioner_tagset_contains(@provisioner_tags :: jsonb, potential_job.tags :: jsonb)
+			-- Ensure the caller accepts the job type. An empty list accepts
+			-- every type.
+			AND (
+				COALESCE(cardinality(@job_types :: provisioner_job_type[]), 0) = 0
+				OR potential_job.type = ANY(@job_types :: provisioner_job_type[])
+			)
+			-- Ensure the caller speaks a new enough provisionerd API.
+			AND potential_job.required_api_minor <= @api_minor :: integer
 		ORDER BY
 			-- Ensure that human-initiated jobs are prioritized over prebuilds.
 			potential_job.initiator_id = 'c42fdf75-3097-471c-8c33-fb52454d81c0'::uuid ASC,
@@ -199,6 +207,9 @@ SELECT
 			AND pj.organization_id = pd.organization_id
 			AND pj.provisioner = ANY(pd.provisioners)
 			AND provisioner_tagset_contains(pd.tags, pj.tags)
+			AND (cardinality(pd.job_types) = 0 OR pj.type = ANY(pd.job_types))
+			-- Daemon API minor, see GetEligibleProvisionerDaemonsByProvisionerJobIDs.
+			AND pj.required_api_minor <= COALESCE(substring(pd.api_version FROM '^[0-9]+\.([0-9]{1,9})$')::integer, 0)
 	) AS available_workers,
 	-- Include template and workspace information.
 	COALESCE(tv.name, '') AS template_version_name,
@@ -280,10 +291,11 @@ INSERT INTO
 		"input",
 		tags,
 		trace_metadata,
-		logs_overflowed
+		logs_overflowed,
+		required_api_minor
 	)
 VALUES
-	($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *;
+	($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *;
 
 -- name: UpdateProvisionerJobByID :exec
 UPDATE

@@ -17,6 +17,12 @@ OPTIONS:
   -c, --cache-dir string, $CODER_CACHE_DIRECTORY (default: [cache dir])
           Directory to store cached data.
 
+      --job-types [template_version_import|workspace_build|template_version_dry_run|foundation_build], $CODER_PROVISIONER_DAEMON_JOB_TYPES
+          Job types this provisioner daemon acquires. Defaults to every job
+          type. A pool dedicated to foundations should use
+          --job-types=foundation_build so it never runs template or workspace
+          jobs.
+
       --key string, $CODER_PROVISIONER_DAEMON_KEY
           Provisioner key to authenticate with Coder server.
 

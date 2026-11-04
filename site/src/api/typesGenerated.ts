@@ -8770,6 +8770,11 @@ export interface ProvisionerDaemon {
 	readonly provisioners: readonly ProvisionerType[];
 	readonly tags: Record<string, string>;
 	/**
+	 * JobTypes are the job types the daemon acquires. Empty accepts every
+	 * job type.
+	 */
+	readonly job_types: readonly ProvisionerJobType[];
+	/**
 	 * Optional fields.
 	 */
 	readonly key_name: string | null;
@@ -8910,11 +8915,13 @@ export const ProvisionerJobStatuses: ProvisionerJobStatus[] = [
 
 // From codersdk/provisionerdaemons.go
 export type ProvisionerJobType =
+	| "foundation_build"
 	| "template_version_dry_run"
 	| "template_version_import"
 	| "workspace_build";
 
 export const ProvisionerJobTypes: ProvisionerJobType[] = [
+	"foundation_build",
 	"template_version_dry_run",
 	"template_version_import",
 	"workspace_build",

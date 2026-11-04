@@ -1537,6 +1537,7 @@ func ProvisionerDaemon(t testing.TB, db database.Store, orig database.Provisione
 		LastSeenAt:     takeFirst(orig.LastSeenAt, sql.NullTime{Time: dbtime.Now(), Valid: true}),
 		Version:        takeFirst(orig.Version, "v0.0.0"),
 		APIVersion:     takeFirst(orig.APIVersion, "1.1"),
+		JobTypes:       orig.JobTypes,
 	}
 
 	if daemon.KeyID == uuid.Nil {
@@ -1581,19 +1582,20 @@ func ProvisionerJob(t testing.TB, db database.Store, ps pubsub.Pubsub, orig data
 	}
 
 	job, err := db.InsertProvisionerJob(genCtx, database.InsertProvisionerJobParams{
-		ID:             jobID,
-		CreatedAt:      takeFirst(orig.CreatedAt, dbtime.Now()),
-		UpdatedAt:      takeFirst(orig.UpdatedAt, dbtime.Now()),
-		OrganizationID: takeFirst(orig.OrganizationID, defOrgID, uuid.New()),
-		InitiatorID:    takeFirst(orig.InitiatorID, uuid.New()),
-		Provisioner:    takeFirst(orig.Provisioner, database.ProvisionerTypeEcho),
-		StorageMethod:  takeFirst(orig.StorageMethod, database.ProvisionerStorageMethodFile),
-		FileID:         takeFirst(orig.FileID, uuid.New()),
-		Type:           takeFirst(orig.Type, database.ProvisionerJobTypeWorkspaceBuild),
-		Input:          takeFirstSlice(orig.Input, []byte("{}")),
-		Tags:           tags,
-		TraceMetadata:  pqtype.NullRawMessage{},
-		LogsOverflowed: false,
+		ID:               jobID,
+		CreatedAt:        takeFirst(orig.CreatedAt, dbtime.Now()),
+		UpdatedAt:        takeFirst(orig.UpdatedAt, dbtime.Now()),
+		OrganizationID:   takeFirst(orig.OrganizationID, defOrgID, uuid.New()),
+		InitiatorID:      takeFirst(orig.InitiatorID, uuid.New()),
+		Provisioner:      takeFirst(orig.Provisioner, database.ProvisionerTypeEcho),
+		StorageMethod:    takeFirst(orig.StorageMethod, database.ProvisionerStorageMethodFile),
+		FileID:           takeFirst(orig.FileID, uuid.New()),
+		Type:             takeFirst(orig.Type, database.ProvisionerJobTypeWorkspaceBuild),
+		Input:            takeFirstSlice(orig.Input, []byte("{}")),
+		Tags:             tags,
+		TraceMetadata:    pqtype.NullRawMessage{},
+		LogsOverflowed:   false,
+		RequiredAPIMinor: orig.RequiredAPIMinor,
 	})
 	require.NoError(t, err, "insert job")
 	if ps != nil {
@@ -1607,6 +1609,8 @@ func ProvisionerJob(t testing.TB, db database.Store, ps pubsub.Pubsub, orig data
 			Types:           []database.ProvisionerType{job.Provisioner},
 			ProvisionerTags: must(json.Marshal(tags)),
 			WorkerID:        takeFirst(orig.WorkerID, uuid.NullUUID{}),
+			JobTypes:        nil,
+			APIMinor:        job.RequiredAPIMinor,
 		})
 		require.NoError(t, err)
 		// There is no easy way to make sure we acquire the correct job.

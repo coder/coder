@@ -465,7 +465,8 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 			Valid:      true,
 			RawMessage: traceMetadataRaw,
 		},
-		LogsOverflowed: false,
+		LogsOverflowed:   false,
+		RequiredAPIMinor: 0,
 	})
 	if err != nil {
 		return nil, nil, nil, BuildError{http.StatusInternalServerError, "insert provisioner job", err}

@@ -16,13 +16,19 @@ type JobPosting struct {
 	OrganizationID  uuid.UUID                `json:"organization_id"`
 	ProvisionerType database.ProvisionerType `json:"type"`
 	Tags            map[string]string        `json:"tags"`
+	// JobType is empty in postings from replicas that predate job type
+	// routing.
+	JobType          database.ProvisionerJobType `json:"job_type,omitempty"`
+	RequiredAPIMinor int32                       `json:"required_api_minor,omitempty"`
 }
 
 func PostJob(ps pubsub.Pubsub, job database.ProvisionerJob) error {
 	msg, err := json.Marshal(JobPosting{
-		OrganizationID:  job.OrganizationID,
-		ProvisionerType: job.Provisioner,
-		Tags:            job.Tags,
+		OrganizationID:   job.OrganizationID,
+		ProvisionerType:  job.Provisioner,
+		Tags:             job.Tags,
+		JobType:          job.Type,
+		RequiredAPIMinor: job.RequiredAPIMinor,
 	})
 	if err != nil {
 		return xerrors.Errorf("marshal job posting: %w", err)

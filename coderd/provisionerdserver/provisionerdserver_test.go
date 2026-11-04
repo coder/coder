@@ -359,6 +359,112 @@ func TestAcquireJob_ReservedProvisionerKey(t *testing.T) {
 	require.Equal(t, &proto.AcquiredJob{}, job)
 }
 
+// TestAcquireJob_JobRouting verifies that the server acquires only jobs whose
+// type is in the daemon's job types and whose required API minor version the
+// daemon's API version meets.
+func TestAcquireJob_JobRouting(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name             string
+		apiVersion       string
+		jobTypes         []database.ProvisionerJobType
+		requiredAPIMinor int32
+		expectAcquire    bool
+	}{
+		{
+			name:          "JobTypeExcluded",
+			jobTypes:      []database.ProvisionerJobType{database.ProvisionerJobTypeFoundationBuild},
+			expectAcquire: false,
+		},
+		{
+			name: "JobTypeIncluded",
+			jobTypes: []database.ProvisionerJobType{
+				database.ProvisionerJobTypeFoundationBuild,
+				database.ProvisionerJobTypeTemplateVersionImport,
+			},
+			expectAcquire: true,
+		},
+		{
+			name:             "APIMinorTooOld",
+			apiVersion:       "1.20",
+			requiredAPIMinor: 21,
+			expectAcquire:    false,
+		},
+		{
+			name:             "APIMinorNewEnough",
+			apiVersion:       "1.21",
+			requiredAPIMinor: 21,
+			expectAcquire:    true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
+
+			ov := &overrides{
+				apiVersion: tc.apiVersion,
+				jobTypes:   tc.jobTypes,
+			}
+			if !tc.expectAcquire {
+				// The long poll returns an empty job once it expires.
+				ov.acquireJobLongPollDuration = testutil.IntervalFast
+			}
+			srv, db, ps, pd := setup(t, false, ov)
+
+			user := dbgen.User(t, db, database.User{})
+			file := dbgen.File(t, db, database.File{CreatedBy: user.ID})
+			pj := dbgen.ProvisionerJob(t, db, ps, database.ProvisionerJob{
+				FileID:           file.ID,
+				InitiatorID:      user.ID,
+				Provisioner:      database.ProvisionerTypeEcho,
+				StorageMethod:    database.ProvisionerStorageMethodFile,
+				Type:             database.ProvisionerJobTypeTemplateVersionImport,
+				Tags:             pd.Tags,
+				RequiredAPIMinor: tc.requiredAPIMinor,
+			})
+
+			job, err := srv.AcquireJob(ctx, nil)
+			require.NoError(t, err)
+			if tc.expectAcquire {
+				require.Equal(t, pj.ID.String(), job.JobId)
+				return
+			}
+			require.Equal(t, &proto.AcquiredJob{}, job)
+			got, err := db.GetProvisionerJobByID(ctx, pj.ID)
+			require.NoError(t, err)
+			require.False(t, got.StartedAt.Valid)
+		})
+	}
+}
+
+func TestAPIMinor(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		version string
+		want    int32
+		wantErr bool
+	}{
+		{version: "1.0", want: 0},
+		{version: "1.20", want: 20},
+		{version: "2.3", want: 3},
+		{version: "1", wantErr: true},
+		{version: "1.x", wantErr: true},
+		{version: "1.-1", wantErr: true},
+		{version: "1.4294967296", wantErr: true},
+	} {
+		got, err := provisionerdserver.APIMinor(tc.version)
+		if tc.wantErr {
+			require.Error(t, err, tc.version)
+			continue
+		}
+		require.NoError(t, err, tc.version)
+		require.Equal(t, tc.want, got, tc.version)
+	}
+}
+
 func TestHeartbeat(t *testing.T) {
 	t.Parallel()
 
@@ -5196,6 +5302,8 @@ type overrides struct {
 	provisionerdLogger          *slog.Logger
 	keyID                       uuid.UUID
 	sessionCancel               context.CancelFunc
+	apiVersion                  string
+	jobTypes                    []database.ProvisionerJobType
 }
 
 func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisionerDaemonServer, database.Store, pubsub.Pubsub, database.ProvisionerDaemon) {
@@ -5290,6 +5398,11 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 		}
 	}
 
+	apiVersion := proto.CurrentVersion.String()
+	if ov.apiVersion != "" {
+		apiVersion = ov.apiVersion
+	}
+
 	daemon, err := db.UpsertProvisionerDaemon(ov.ctx, database.UpsertProvisionerDaemonParams{
 		Name:           "test",
 		CreatedAt:      dbtime.Now(),
@@ -5297,9 +5410,10 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 		Tags:           database.StringMap{},
 		LastSeenAt:     sql.NullTime{},
 		Version:        buildinfo.Version(),
-		APIVersion:     proto.CurrentVersion.String(),
+		APIVersion:     apiVersion,
 		OrganizationID: defOrg.ID,
 		KeyID:          keyID,
+		JobTypes:       ov.jobTypes,
 	})
 	require.NoError(t, err)
 
@@ -5316,7 +5430,7 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 	serverDB := dbauthz.New(db, authorizer, logger, coderdtest.AccessControlStorePointer())
 	srv, err := provisionerdserver.NewServer(
 		ov.ctx,
-		proto.CurrentVersion.String(),
+		apiVersion,
 		&url.URL{},
 		daemon.ID,
 		defOrg.ID,
@@ -5349,6 +5463,7 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 			HeartbeatFn:           ov.heartbeatFn,
 			KeyID:                 keyID,
 			SessionCancel:         ov.sessionCancel,
+			JobTypes:              ov.jobTypes,
 		},
 		notifEnq,
 		&op,

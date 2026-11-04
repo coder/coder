@@ -63,6 +63,50 @@ func TestProvisionerDaemon_PSK(t *testing.T) {
 		require.Equal(t, proto.CurrentVersion.String(), daemons[0].APIVersion)
 	})
 
+	t.Run("JobTypes", func(t *testing.T) {
+		t.Parallel()
+
+		client, _ := coderdenttest.New(t, &coderdenttest.Options{
+			ProvisionerDaemonPSK: "provisionersftw",
+			LicenseOptions: &coderdenttest.LicenseOptions{
+				Features: license.Features{
+					codersdk.FeatureExternalProvisionerDaemons: 1,
+				},
+			},
+		})
+		inv, conf := newCLI(t, "provisionerd", "start", "--psk=provisionersftw", "--name=job-types-daemon",
+			"--job-types=workspace_build,Foundation_Build")
+		err := conf.URL().Write(client.URL.String())
+		require.NoError(t, err)
+		stdout := expecter.NewAttachedToInvocation(t, inv)
+		ctx, cancel := context.WithTimeout(inv.Context(), testutil.WaitLong)
+		defer cancel()
+		clitest.Start(t, inv)
+		stdout.ExpectMatch(ctx, "starting provisioner daemon")
+
+		var daemons []codersdk.ProvisionerDaemon
+		require.Eventually(t, func() bool {
+			daemons, err = client.ProvisionerDaemons(ctx)
+			if err != nil {
+				return false
+			}
+			return len(daemons) == 1
+		}, testutil.WaitShort, testutil.IntervalSlow)
+		require.Equal(t, []codersdk.ProvisionerJobType{
+			codersdk.ProvisionerJobTypeFoundationBuild,
+			codersdk.ProvisionerJobTypeWorkspaceBuild,
+		}, daemons[0].JobTypes)
+	})
+
+	t.Run("InvalidJobType", func(t *testing.T) {
+		t.Parallel()
+
+		inv, _ := newCLI(t, "provisionerd", "start", "--psk=provisionersftw", "--job-types=bogus")
+		ctx := testutil.Context(t, testutil.WaitShort)
+		err := inv.WithContext(ctx).Run()
+		require.ErrorContains(t, err, "invalid choice: bogus")
+	})
+
 	t.Run("AnotherOrgByNameWithUser", func(t *testing.T) {
 		t.Parallel()
 		client, _ := coderdenttest.New(t, &coderdenttest.Options{

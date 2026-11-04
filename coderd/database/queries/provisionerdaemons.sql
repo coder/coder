@@ -14,7 +14,17 @@ WHERE
 	organization_id = @organization_id :: uuid
 	AND
 	-- adding support for searching by tags:
-	(@want_tags :: tagset = 'null' :: tagset OR provisioner_tagset_contains(provisioner_daemons.tags::tagset, @want_tags::tagset));
+	(@want_tags :: tagset = 'null' :: tagset OR provisioner_tagset_contains(provisioner_daemons.tags::tagset, @want_tags::tagset))
+	-- When a job type is given, only include daemons that accept it. An empty
+	-- job_types list accepts every type.
+	AND (
+		sqlc.narg('job_type') :: provisioner_job_type IS NULL
+		OR cardinality(provisioner_daemons.job_types) = 0
+		OR sqlc.narg('job_type') :: provisioner_job_type = ANY(provisioner_daemons.job_types)
+	)
+	-- Only include daemons whose API minor version is at least the given one.
+	-- See GetEligibleProvisionerDaemonsByProvisionerJobIDs.
+	AND @required_api_minor :: integer <= COALESCE(substring(provisioner_daemons.api_version FROM '^[0-9]+\.([0-9]{1,9})$')::integer, 0);
 
 -- name: GetEligibleProvisionerDaemonsByProvisionerJobIDs :many
 SELECT DISTINCT
@@ -25,6 +35,11 @@ JOIN
     provisioner_daemons ON provisioner_daemons.organization_id = provisioner_jobs.organization_id
     AND provisioner_tagset_contains(provisioner_daemons.tags::tagset, provisioner_jobs.tags::tagset)
     AND provisioner_jobs.provisioner = ANY(provisioner_daemons.provisioners)
+    -- An empty job_types list accepts every job type.
+    AND (cardinality(provisioner_daemons.job_types) = 0 OR provisioner_jobs.type = ANY(provisioner_daemons.job_types))
+    -- api_version is "major.minor". A value that doesn't parse counts as
+    -- minor 0, so the daemon only matches jobs without a minimum.
+    AND provisioner_jobs.required_api_minor <= COALESCE(substring(provisioner_daemons.api_version FROM '^[0-9]+\.([0-9]{1,9})$')::integer, 0)
 WHERE
     provisioner_jobs.id = ANY(@provisioner_job_ids :: uuid[]);
 
@@ -169,7 +184,8 @@ INSERT INTO
 		"version",
 		organization_id,
 		api_version,
-		key_id
+		key_id,
+		job_types
 	)
 VALUES (
 	gen_random_uuid(),
@@ -181,7 +197,9 @@ VALUES (
 	@version,
 	@organization_id,
 	@api_version,
-	@key_id
+	@key_id,
+	-- A nil slice arrives as NULL; store it as an empty list (every type).
+	COALESCE(@job_types :: provisioner_job_type[], '{}' :: provisioner_job_type[])
 ) ON CONFLICT("organization_id", "name", LOWER(COALESCE(tags ->> 'owner'::text, ''::text))) DO UPDATE SET
 	provisioners = @provisioners,
 	tags = @tags,
@@ -189,7 +207,8 @@ VALUES (
 	"version" = @version,
 	api_version = @api_version,
 	organization_id = @organization_id,
-	key_id = @key_id
+	key_id = @key_id,
+	job_types = COALESCE(@job_types :: provisioner_job_type[], '{}' :: provisioner_job_type[])
 RETURNING *;
 
 -- name: UpdateProvisionerDaemonLastSeenAt :exec

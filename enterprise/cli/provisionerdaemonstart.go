@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,6 +26,7 @@ import (
 	"github.com/coder/coder/v2/cli/cliutil"
 	"github.com/coder/coder/v2/coderd"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/drpcsdk"
 	"github.com/coder/coder/v2/provisioner/terraform"
@@ -44,6 +46,7 @@ func (r *RootCmd) provisionerDaemonStart() *serpent.Command {
 		logFilter      []string
 		name           string
 		rawTags        []string
+		rawJobTypes    []string
 		pollInterval   time.Duration
 		pollJitter     time.Duration
 		preSharedKey   string
@@ -117,6 +120,13 @@ func (r *RootCmd) provisionerDaemonStart() *serpent.Command {
 				for key, val := range tags {
 					displayedTags[key] = val
 				}
+			}
+
+			// The flag accepts any letter case, but the server expects the
+			// canonical lowercase names.
+			jobTypes := make([]codersdk.ProvisionerJobType, 0, len(rawJobTypes))
+			for _, jobType := range rawJobTypes {
+				jobTypes = append(jobTypes, codersdk.ProvisionerJobType(strings.ToLower(jobType)))
 			}
 
 			if name == "" {
@@ -218,7 +228,7 @@ func (r *RootCmd) provisionerDaemonStart() *serpent.Command {
 				defer closeFunc()
 			}
 
-			logger.Info(ctx, "starting provisioner daemon", slog.F("tags", displayedTags), slog.F("name", name))
+			logger.Info(ctx, "starting provisioner daemon", slog.F("tags", displayedTags), slog.F("name", name), slog.F("job_types", jobTypes))
 
 			connector := provisionerd.LocalProvisioners{
 				string(database.ProvisionerTypeTerraform): proto.NewDRPCProvisionerClient(terraformClient),
@@ -230,6 +240,7 @@ func (r *RootCmd) provisionerDaemonStart() *serpent.Command {
 						codersdk.ProvisionerTypeTerraform,
 					},
 					Tags:           tags,
+					JobTypes:       jobTypes,
 					PreSharedKey:   preSharedKey,
 					Organization:   orgID,
 					ProvisionerKey: provisionerKey,
@@ -302,6 +313,14 @@ func (r *RootCmd) provisionerDaemonStart() *serpent.Command {
 			Env:           "CODER_PROVISIONERD_TAGS",
 			Description:   "Tags to filter provisioner jobs by.",
 			Value:         serpent.StringArrayOf(&rawTags),
+		},
+		{
+			Flag: "job-types",
+			Env:  "CODER_PROVISIONER_DAEMON_JOB_TYPES",
+			Description: "Job types this provisioner daemon acquires. Defaults to every job type. " +
+				"A pool dedicated to foundations should use --job-types=foundation_build so it never " +
+				"runs template or workspace jobs.",
+			Value: serpent.EnumArrayOf(&rawJobTypes, slice.ToStrings(codersdk.ProvisionerJobTypeEnums())...),
 		},
 		{
 			Flag:        "poll-interval",

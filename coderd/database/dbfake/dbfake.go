@@ -322,19 +322,20 @@ func (b WorkspaceBuildBuilder) doInTX() WorkspaceResponse {
 	tags := database.StringMap{jobID.String(): "true", "scope": "organization"}
 
 	job, err := b.db.InsertProvisionerJob(ownerCtx, database.InsertProvisionerJobParams{
-		ID:             jobID,
-		CreatedAt:      takeFirstTime(b.jobCreatedAt, b.ws.CreatedAt, dbtime.Now()),
-		UpdatedAt:      takeFirstTime(b.jobCreatedAt, b.ws.CreatedAt, dbtime.Now()),
-		OrganizationID: b.ws.OrganizationID,
-		InitiatorID:    b.ws.OwnerID,
-		Provisioner:    database.ProvisionerTypeEcho,
-		StorageMethod:  database.ProvisionerStorageMethodFile,
-		FileID:         uuid.New(),
-		Type:           database.ProvisionerJobTypeWorkspaceBuild,
-		Input:          payload,
-		Tags:           tags,
-		TraceMetadata:  pqtype.NullRawMessage{},
-		LogsOverflowed: false,
+		ID:               jobID,
+		CreatedAt:        takeFirstTime(b.jobCreatedAt, b.ws.CreatedAt, dbtime.Now()),
+		UpdatedAt:        takeFirstTime(b.jobCreatedAt, b.ws.CreatedAt, dbtime.Now()),
+		OrganizationID:   b.ws.OrganizationID,
+		InitiatorID:      b.ws.OwnerID,
+		Provisioner:      database.ProvisionerTypeEcho,
+		StorageMethod:    database.ProvisionerStorageMethodFile,
+		FileID:           uuid.New(),
+		Type:             database.ProvisionerJobTypeWorkspaceBuild,
+		Input:            payload,
+		Tags:             tags,
+		TraceMetadata:    pqtype.NullRawMessage{},
+		LogsOverflowed:   false,
+		RequiredAPIMinor: 0,
 	})
 	require.NoError(b.t, err, "insert job")
 	b.logger.Debug(context.Background(), "inserted provisioner job", slog.F("job_id", job.ID))
@@ -358,6 +359,8 @@ func (b WorkspaceBuildBuilder) doInTX() WorkspaceResponse {
 			},
 			Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
 			ProvisionerTags: must(json.Marshal(tags)),
+			JobTypes:        nil,
+			APIMinor:        job.RequiredAPIMinor,
 		})
 		require.NoError(b.t, err, "acquire the provisioner job")
 		require.Equal(b.t, job.ID, j.ID, "acquired wrong provisioner job")

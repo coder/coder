@@ -66,6 +66,9 @@ type ProvisionerDaemon struct {
 	APIVersion     string            `json:"api_version" table:"api version"`
 	Provisioners   []ProvisionerType `json:"provisioners" table:"-"`
 	Tags           map[string]string `json:"tags" table:"tags"`
+	// JobTypes are the job types the daemon acquires. Empty accepts every
+	// job type.
+	JobTypes []ProvisionerJobType `json:"job_types" table:"job types"`
 
 	// Optional fields.
 	KeyName     *string                  `json:"key_name" table:"key name"`
@@ -159,7 +162,18 @@ const (
 	ProvisionerJobTypeTemplateVersionImport ProvisionerJobType = "template_version_import"
 	ProvisionerJobTypeWorkspaceBuild        ProvisionerJobType = "workspace_build"
 	ProvisionerJobTypeTemplateVersionDryRun ProvisionerJobType = "template_version_dry_run"
+	ProvisionerJobTypeFoundationBuild       ProvisionerJobType = "foundation_build"
 )
+
+// ProvisionerJobTypeEnums returns every provisioner job type.
+func ProvisionerJobTypeEnums() []ProvisionerJobType {
+	return []ProvisionerJobType{
+		ProvisionerJobTypeTemplateVersionImport,
+		ProvisionerJobTypeWorkspaceBuild,
+		ProvisionerJobTypeTemplateVersionDryRun,
+		ProvisionerJobTypeFoundationBuild,
+	}
+}
 
 // JobErrorCode defines the error code returned by job runner.
 type JobErrorCode string
@@ -281,6 +295,9 @@ type ServeProvisionerDaemonRequest struct {
 	Provisioners []ProvisionerType `json:"provisioners"`
 	// Tags is a map of key-value pairs that tag the jobs this provisioner daemon can handle
 	Tags map[string]string `json:"tags"`
+	// JobTypes limits the job types the provisioner daemon acquires. Empty
+	// accepts every job type.
+	JobTypes []ProvisionerJobType `json:"job_types,omitempty"`
 	// PreSharedKey is an authentication key to use on the API instead of the normal session token from the client.
 	PreSharedKey string `json:"pre_shared_key"`
 	// ProvisionerKey is an authentication key to use on the API instead of the normal session token from the client.
@@ -310,6 +327,9 @@ func (c *Client) ServeProvisionerDaemon(ctx context.Context, req ServeProvisione
 	}
 	for key, value := range req.Tags {
 		query.Add("tag", fmt.Sprintf("%s=%s", key, value))
+	}
+	for _, jobType := range req.JobTypes {
+		query.Add("job_type", string(jobType))
 	}
 	serverURL.RawQuery = query.Encode()
 	httpClient := &http.Client{

@@ -14126,6 +14126,9 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
     "template_name": "string"
   },
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "job_types": [
+    "template_version_import"
+  ],
   "key_id": "1e779c8a-6786-4c89-b7c3-a6666f5fd6b5",
   "key_name": "string",
   "last_seen_at": "2019-08-24T14:15:22Z",
@@ -14152,23 +14155,24 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 ### Properties
 
-| Name               | Type                                                                 | Required | Restrictions | Description      |
-|--------------------|----------------------------------------------------------------------|----------|--------------|------------------|
-| `api_version`      | string                                                               | false    |              |                  |
-| `created_at`       | string                                                               | false    |              |                  |
-| `current_job`      | [codersdk.ProvisionerDaemonJob](#codersdkprovisionerdaemonjob)       | false    |              |                  |
-| `id`               | string                                                               | false    |              |                  |
-| `key_id`           | string                                                               | false    |              |                  |
-| `key_name`         | string                                                               | false    |              | Optional fields. |
-| `last_seen_at`     | string                                                               | false    |              |                  |
-| `name`             | string                                                               | false    |              |                  |
-| `organization_id`  | string                                                               | false    |              |                  |
-| `previous_job`     | [codersdk.ProvisionerDaemonJob](#codersdkprovisionerdaemonjob)       | false    |              |                  |
-| `provisioners`     | array of string                                                      | false    |              |                  |
-| `status`           | [codersdk.ProvisionerDaemonStatus](#codersdkprovisionerdaemonstatus) | false    |              |                  |
-| `tags`             | object                                                               | false    |              |                  |
-| » `[any property]` | string                                                               | false    |              |                  |
-| `version`          | string                                                               | false    |              |                  |
+| Name               | Type                                                                 | Required | Restrictions | Description                                                                    |
+|--------------------|----------------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------|
+| `api_version`      | string                                                               | false    |              |                                                                                |
+| `created_at`       | string                                                               | false    |              |                                                                                |
+| `current_job`      | [codersdk.ProvisionerDaemonJob](#codersdkprovisionerdaemonjob)       | false    |              |                                                                                |
+| `id`               | string                                                               | false    |              |                                                                                |
+| `job_types`        | array of [codersdk.ProvisionerJobType](#codersdkprovisionerjobtype)  | false    |              | Job types are the job types the daemon acquires. Empty accepts every job type. |
+| `key_id`           | string                                                               | false    |              |                                                                                |
+| `key_name`         | string                                                               | false    |              | Optional fields.                                                               |
+| `last_seen_at`     | string                                                               | false    |              |                                                                                |
+| `name`             | string                                                               | false    |              |                                                                                |
+| `organization_id`  | string                                                               | false    |              |                                                                                |
+| `previous_job`     | [codersdk.ProvisionerDaemonJob](#codersdkprovisionerdaemonjob)       | false    |              |                                                                                |
+| `provisioners`     | array of string                                                      | false    |              |                                                                                |
+| `status`           | [codersdk.ProvisionerDaemonStatus](#codersdkprovisionerdaemonstatus) | false    |              |                                                                                |
+| `tags`             | object                                                               | false    |              |                                                                                |
+| » `[any property]` | string                                                               | false    |              |                                                                                |
+| `version`          | string                                                               | false    |              |                                                                                |
 
 #### Enumerated Values
 
@@ -14398,9 +14402,9 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 #### Enumerated Values
 
-| Value(s)                                                                 |
-|--------------------------------------------------------------------------|
-| `template_version_dry_run`, `template_version_import`, `workspace_build` |
+| Value(s)                                                                                     |
+|----------------------------------------------------------------------------------------------|
+| `foundation_build`, `template_version_dry_run`, `template_version_import`, `workspace_build` |
 
 ## codersdk.ProvisionerKey
 
@@ -14443,6 +14447,9 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
         "template_name": "string"
       },
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "job_types": [
+        "template_version_import"
+      ],
       "key_id": "1e779c8a-6786-4c89-b7c3-a6666f5fd6b5",
       "key_name": "string",
       "last_seen_at": "2019-08-24T14:15:22Z",
@@ -22538,6 +22545,9 @@ Zero means unspecified. There might be a limit, but the client need not try to r
             "template_name": "string"
           },
           "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "job_types": [
+            "template_version_import"
+          ],
           "key_id": "1e779c8a-6786-4c89-b7c3-a6666f5fd6b5",
           "key_name": "string",
           "last_seen_at": "2019-08-24T14:15:22Z",
@@ -22678,6 +22688,9 @@ Zero means unspecified. There might be a limit, but the client need not try to r
           "template_name": "string"
         },
         "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+        "job_types": [
+          "template_version_import"
+        ],
         "key_id": "1e779c8a-6786-4c89-b7c3-a6666f5fd6b5",
         "key_name": "string",
         "last_seen_at": "2019-08-24T14:15:22Z",
@@ -22749,6 +22762,9 @@ Zero means unspecified. There might be a limit, but the client need not try to r
       "template_name": "string"
     },
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "job_types": [
+      "template_version_import"
+    ],
     "key_id": "1e779c8a-6786-4c89-b7c3-a6666f5fd6b5",
     "key_name": "string",
     "last_seen_at": "2019-08-24T14:15:22Z",

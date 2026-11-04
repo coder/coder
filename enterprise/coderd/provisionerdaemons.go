@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -193,6 +194,25 @@ func (api *API) provisionerDaemonServe(rw http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	// An empty list accepts every job type.
+	jobTypes := []database.ProvisionerJobType{}
+	for _, jobType := range r.URL.Query()["job_type"] {
+		jt := database.ProvisionerJobType(jobType)
+		if !jt.Valid() {
+			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+				Message: fmt.Sprintf("Unknown job type %q", jobType),
+				Validations: []codersdk.ValidationError{
+					{Field: "job_type", Detail: fmt.Sprintf("must be one of %v", database.AllProvisionerJobTypeValues())},
+				},
+			})
+			return
+		}
+		if !slices.Contains(jobTypes, jt) {
+			jobTypes = append(jobTypes, jt)
+		}
+	}
+	slices.Sort(jobTypes)
+
 	name := namesgenerator.NameDigitWith("_")
 	if vals, ok := r.URL.Query()["name"]; ok && len(vals) > 0 {
 		name = vals[0]
@@ -238,6 +258,7 @@ func (api *API) provisionerDaemonServe(rw http.ResponseWriter, r *http.Request) 
 		slog.F("name", name),
 		slog.F("provisioners", provisioners),
 		slog.F("tags", tags),
+		slog.F("job_types", jobTypes),
 	)
 
 	authCtx := ctx
@@ -276,6 +297,7 @@ func (api *API) provisionerDaemonServe(rw http.ResponseWriter, r *http.Request) 
 		APIVersion:     apiVersion,
 		OrganizationID: authRes.orgID,
 		KeyID:          authRes.keyID,
+		JobTypes:       jobTypes,
 	})
 	if err != nil {
 		if !xerrors.Is(err, context.Canceled) {
@@ -359,6 +381,7 @@ func (api *API) provisionerDaemonServe(rw http.ResponseWriter, r *http.Request) 
 			Clock:               api.Clock,
 			KeyID:               authRes.keyID,
 			SessionCancel:       srvCancel,
+			JobTypes:            daemon.JobTypes,
 		},
 		api.NotificationsEnqueuer,
 		&api.AGPL.PrebuildsReconciler,

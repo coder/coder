@@ -826,9 +826,13 @@ func ProvisionerDaemon(dbDaemon database.ProvisionerDaemon) codersdk.Provisioner
 		Version:        dbDaemon.Version,
 		APIVersion:     dbDaemon.APIVersion,
 		KeyID:          dbDaemon.KeyID,
+		JobTypes:       make([]codersdk.ProvisionerJobType, 0, len(dbDaemon.JobTypes)),
 	}
 	for _, provisionerType := range dbDaemon.Provisioners {
 		result.Provisioners = append(result.Provisioners, codersdk.ProvisionerType(provisionerType))
+	}
+	for _, jobType := range dbDaemon.JobTypes {
+		result.JobTypes = append(result.JobTypes, codersdk.ProvisionerJobType(jobType))
 	}
 	return result
 }

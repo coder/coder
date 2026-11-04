@@ -76,8 +76,10 @@ func (api *API) templateVersion(rw http.ResponseWriter, r *http.Request) {
 		// permission to read provisioner daemons, but we want to show them
 		// information about the provisioner daemons that are available.
 		provisioners, err := api.Database.GetProvisionerDaemonsByOrganization(dbauthz.AsSystemReadProvisionerDaemons(ctx), database.GetProvisionerDaemonsByOrganizationParams{
-			OrganizationID: jobs[0].ProvisionerJob.OrganizationID,
-			WantTags:       jobs[0].ProvisionerJob.Tags,
+			OrganizationID:   jobs[0].ProvisionerJob.OrganizationID,
+			WantTags:         jobs[0].ProvisionerJob.Tags,
+			JobType:          database.NullProvisionerJobType{ProvisionerJobType: jobs[0].ProvisionerJob.Type, Valid: true},
+			RequiredAPIMinor: jobs[0].ProvisionerJob.RequiredAPIMinor,
 		})
 		if err != nil {
 			api.Logger.Error(ctx, "failed to fetch provisioners for job id", slog.F("job_id", jobs[0].ProvisionerJob.ID), slog.Error(err))
@@ -208,8 +210,10 @@ func (api *API) patchTemplateVersion(rw http.ResponseWriter, r *http.Request) {
 		// permission to read provisioner daemons, but we want to show them
 		// information about the provisioner daemons that are available.
 		provisioners, err := api.Database.GetProvisionerDaemonsByOrganization(dbauthz.AsSystemReadProvisionerDaemons(ctx), database.GetProvisionerDaemonsByOrganizationParams{
-			OrganizationID: jobs[0].ProvisionerJob.OrganizationID,
-			WantTags:       jobs[0].ProvisionerJob.Tags,
+			OrganizationID:   jobs[0].ProvisionerJob.OrganizationID,
+			WantTags:         jobs[0].ProvisionerJob.Tags,
+			JobType:          database.NullProvisionerJobType{ProvisionerJobType: jobs[0].ProvisionerJob.Type, Valid: true},
+			RequiredAPIMinor: jobs[0].ProvisionerJob.RequiredAPIMinor,
 		})
 		if err != nil {
 			api.Logger.Error(ctx, "failed to fetch provisioners for job id", slog.F("job_id", jobs[0].ProvisionerJob.ID), slog.Error(err))
@@ -589,7 +593,8 @@ func (api *API) postTemplateVersionDryRun(rw http.ResponseWriter, r *http.Reques
 			Valid:      true,
 			RawMessage: metadataRaw,
 		},
-		LogsOverflowed: false,
+		LogsOverflowed:   false,
+		RequiredAPIMinor: 0,
 	})
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
@@ -648,8 +653,10 @@ func (api *API) templateVersionDryRunMatchedProvisioners(rw http.ResponseWriter,
 	// nolint:gocritic // The user may not have permissions to read all
 	// provisioner daemons in the org.
 	daemons, err := api.Database.GetProvisionerDaemonsByOrganization(dbauthz.AsSystemReadProvisionerDaemons(ctx), database.GetProvisionerDaemonsByOrganizationParams{
-		OrganizationID: job.ProvisionerJob.OrganizationID,
-		WantTags:       job.ProvisionerJob.Tags,
+		OrganizationID:   job.ProvisionerJob.OrganizationID,
+		WantTags:         job.ProvisionerJob.Tags,
+		JobType:          database.NullProvisionerJobType{ProvisionerJobType: job.ProvisionerJob.Type, Valid: true},
+		RequiredAPIMinor: job.ProvisionerJob.RequiredAPIMinor,
 	})
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -1006,8 +1013,10 @@ func (api *API) templateVersionByName(rw http.ResponseWriter, r *http.Request) {
 		// permission to read provisioner daemons, but we want to show them
 		// information about the provisioner daemons that are available.
 		provisioners, err := api.Database.GetProvisionerDaemonsByOrganization(dbauthz.AsSystemReadProvisionerDaemons(ctx), database.GetProvisionerDaemonsByOrganizationParams{
-			OrganizationID: jobs[0].ProvisionerJob.OrganizationID,
-			WantTags:       jobs[0].ProvisionerJob.Tags,
+			OrganizationID:   jobs[0].ProvisionerJob.OrganizationID,
+			WantTags:         jobs[0].ProvisionerJob.Tags,
+			JobType:          database.NullProvisionerJobType{ProvisionerJobType: jobs[0].ProvisionerJob.Type, Valid: true},
+			RequiredAPIMinor: jobs[0].ProvisionerJob.RequiredAPIMinor,
 		})
 		if err != nil {
 			api.Logger.Error(ctx, "failed to fetch provisioners for job id", slog.F("job_id", jobs[0].ProvisionerJob.ID), slog.Error(err))
@@ -1090,8 +1099,10 @@ func (api *API) templateVersionByOrganizationTemplateAndName(rw http.ResponseWri
 		// permission to read provisioner daemons, but we want to show them
 		// information about the provisioner daemons that are available.
 		provisioners, err := api.Database.GetProvisionerDaemonsByOrganization(dbauthz.AsSystemReadProvisionerDaemons(ctx), database.GetProvisionerDaemonsByOrganizationParams{
-			OrganizationID: jobs[0].ProvisionerJob.OrganizationID,
-			WantTags:       jobs[0].ProvisionerJob.Tags,
+			OrganizationID:   jobs[0].ProvisionerJob.OrganizationID,
+			WantTags:         jobs[0].ProvisionerJob.Tags,
+			JobType:          database.NullProvisionerJobType{ProvisionerJobType: jobs[0].ProvisionerJob.Type, Valid: true},
+			RequiredAPIMinor: jobs[0].ProvisionerJob.RequiredAPIMinor,
 		})
 		if err != nil {
 			api.Logger.Error(ctx, "failed to fetch provisioners for job id", slog.F("job_id", jobs[0].ProvisionerJob.ID), slog.Error(err))
@@ -1194,8 +1205,10 @@ func (api *API) previousTemplateVersionByOrganizationTemplateAndName(rw http.Res
 		// permission to read provisioner daemons, but we want to show them
 		// information about the provisioner daemons that are available.
 		provisioners, err := api.Database.GetProvisionerDaemonsByOrganization(dbauthz.AsSystemReadProvisionerDaemons(ctx), database.GetProvisionerDaemonsByOrganizationParams{
-			OrganizationID: jobs[0].ProvisionerJob.OrganizationID,
-			WantTags:       jobs[0].ProvisionerJob.Tags,
+			OrganizationID:   jobs[0].ProvisionerJob.OrganizationID,
+			WantTags:         jobs[0].ProvisionerJob.Tags,
+			JobType:          database.NullProvisionerJobType{ProvisionerJobType: jobs[0].ProvisionerJob.Type, Valid: true},
+			RequiredAPIMinor: jobs[0].ProvisionerJob.RequiredAPIMinor,
 		})
 		if err != nil {
 			api.Logger.Error(ctx, "failed to fetch provisioners for job id", slog.F("job_id", jobs[0].ProvisionerJob.ID), slog.Error(err))
@@ -1688,7 +1701,8 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 				Valid:      true,
 				RawMessage: traceMetadataRaw,
 			},
-			LogsOverflowed: false,
+			LogsOverflowed:   false,
+			RequiredAPIMinor: 0,
 		})
 		if err != nil {
 			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
@@ -1704,8 +1718,10 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 		// permission to read provisioner daemons, but we want to show them
 		// information about the provisioner daemons that are available.
 		eligibleProvisioners, err := tx.GetProvisionerDaemonsByOrganization(dbauthz.AsSystemReadProvisionerDaemons(ctx), database.GetProvisionerDaemonsByOrganizationParams{
-			OrganizationID: organization.ID,
-			WantTags:       provisionerJob.Tags,
+			OrganizationID:   organization.ID,
+			WantTags:         provisionerJob.Tags,
+			JobType:          database.NullProvisionerJobType{ProvisionerJobType: provisionerJob.Type, Valid: true},
+			RequiredAPIMinor: provisionerJob.RequiredAPIMinor,
 		})
 		if err != nil {
 			// Log the error but do not return any warnings. This is purely advisory and we should not block.

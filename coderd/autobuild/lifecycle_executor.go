@@ -135,11 +135,17 @@ func (e *Executor) Run() {
 }
 
 // hasValidProvisioner checks whether there is at least one valid (non-stale, correct tags) provisioner
-// based on time t and the tags maps (such as from a templateVersionJob).
-func (e *Executor) hasValidProvisioner(ctx context.Context, tx database.Store, t time.Time, ws database.Workspace, tags map[string]string) (bool, error) {
+// based on time t and the tags maps (such as from a templateVersionJob). The provisioner must also
+// accept jobType and speak at least requiredAPIMinor, since the check runs before the job exists.
+func (e *Executor) hasValidProvisioner(
+	ctx context.Context, tx database.Store, t time.Time, ws database.Workspace, tags map[string]string,
+	jobType database.ProvisionerJobType, requiredAPIMinor int32,
+) (bool, error) {
 	queryParams := database.GetProvisionerDaemonsByOrganizationParams{
-		OrganizationID: ws.OrganizationID,
-		WantTags:       tags,
+		OrganizationID:   ws.OrganizationID,
+		WantTags:         tags,
+		JobType:          database.NullProvisionerJobType{ProvisionerJobType: jobType, Valid: true},
+		RequiredAPIMinor: requiredAPIMinor,
 	}
 
 	// nolint: gocritic // The user (in this case, the user/context for autostart builds) may not have the full
@@ -150,7 +156,11 @@ func (e *Executor) hasValidProvisioner(ctx context.Context, tx database.Store, t
 		return false, xerrors.Errorf("get provisioner daemons: %w", err)
 	}
 
-	logger := e.log.With(slog.F("tags", tags))
+	logger := e.log.With(
+		slog.F("tags", tags),
+		slog.F("job_type", jobType),
+		slog.F("required_api_minor", requiredAPIMinor),
+	)
 	// Check if any provisioners are active (not stale)
 	for _, pd := range provisionerDaemons {
 		if pd.LastSeenAt.Valid {
@@ -343,8 +353,10 @@ func (e *Executor) runOnce(t time.Time) Stats {
 						return xerrors.Errorf("get template version job: %w", err)
 					}
 
-					// Before creating the workspace build, check for available provisioners
-					hasProvisioners, err := e.hasValidProvisioner(e.ctx, tx, t, ws, templateVersionJob.Tags)
+					// Before creating the workspace build, check for available provisioners.
+					// These builds don't require a minimum provisionerd API minor version.
+					hasProvisioners, err := e.hasValidProvisioner(e.ctx, tx, t, ws, templateVersionJob.Tags,
+						database.ProvisionerJobTypeWorkspaceBuild, 0)
 					if err != nil {
 						return xerrors.Errorf("check provisioner availability: %w", err)
 					}

@@ -5,10 +5,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
+	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/schedule"
+	"github.com/coder/coder/v2/provisionersdk"
+	"github.com/coder/coder/v2/testutil"
 )
 
 func Test_getNextTransition_NoAction(t *testing.T) {
@@ -375,6 +381,77 @@ func Test_isEligibleForAutostart(t *testing.T) {
 
 			autostart := isEligibleForAutostart(c.User, c.Workspace, c.Build, c.Job, c.TemplateSchedule, c.Tick)
 			require.Equal(t, c.ExpectedResponse, autostart, "autostart not expected")
+		})
+	}
+}
+
+func TestHasValidProvisioner(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	e := &Executor{log: testutil.Logger(t)}
+	tags := map[string]string{
+		provisionersdk.TagScope: provisionersdk.ScopeOrganization,
+		provisionersdk.TagOwner: "",
+	}
+
+	// foundationOrg's only daemon accepts foundation builds.
+	foundationOrg := dbgen.Organization(t, db, database.Organization{})
+	dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+		OrganizationID: foundationOrg.ID,
+		Tags:           tags,
+		APIVersion:     "1.21",
+		JobTypes:       []database.ProvisionerJobType{database.ProvisionerJobTypeFoundationBuild},
+	})
+	// oldVersionOrg's only daemon accepts every job type at API v1.20.
+	oldVersionOrg := dbgen.Organization(t, db, database.Organization{})
+	dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+		OrganizationID: oldVersionOrg.ID,
+		Tags:           tags,
+		APIVersion:     "1.20",
+	})
+
+	for _, tc := range []struct {
+		name             string
+		orgID            uuid.UUID
+		jobType          database.ProvisionerJobType
+		requiredAPIMinor int32
+		want             bool
+	}{
+		{
+			name:    "JobTypeExcluded",
+			orgID:   foundationOrg.ID,
+			jobType: database.ProvisionerJobTypeWorkspaceBuild,
+			want:    false,
+		},
+		{
+			name:    "JobTypeIncluded",
+			orgID:   foundationOrg.ID,
+			jobType: database.ProvisionerJobTypeFoundationBuild,
+			want:    true,
+		},
+		{
+			name:             "APIMinorTooOld",
+			orgID:            oldVersionOrg.ID,
+			jobType:          database.ProvisionerJobTypeWorkspaceBuild,
+			requiredAPIMinor: 21,
+			want:             false,
+		},
+		{
+			name:             "APIMinorNewEnough",
+			orgID:            oldVersionOrg.ID,
+			jobType:          database.ProvisionerJobTypeWorkspaceBuild,
+			requiredAPIMinor: 20,
+			want:             true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
+			ws := database.Workspace{OrganizationID: tc.orgID}
+			got, err := e.hasValidProvisioner(ctx, db, dbtime.Now(), ws, tags, tc.jobType, tc.requiredAPIMinor)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
 		})
 	}
 }

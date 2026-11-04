@@ -18,6 +18,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/provisionerjobs"
@@ -645,7 +646,7 @@ func TestAcquirer_MatchTags(t *testing.T) {
 				acq := provisionerdserver.NewAcquirer(ctx, log, db, ps,
 					provisionerdserver.WithClock(quartz.NewMock(t)),
 				)
-				aj, err := acq.AcquireJob(ctx, acquireOrgID, uuid.New(), ptypes, tt.acquireJobTags, uuid.Nil)
+				aj, err := acq.AcquireJob(ctx, acquireOrgID, uuid.New(), ptypes, tt.acquireJobTags, nil, 0, uuid.Nil)
 				assert.NoError(t, err)
 				assert.Equal(t, pj.ID, aj.ID)
 				return
@@ -712,12 +713,305 @@ func TestAcquirer_MatchTags(t *testing.T) {
 	})
 }
 
+// TestAcquirer_MatchJobTypesAndAPIMinor tests that acquisition honors the
+// acquiree's job type allowlist and provisionerd API minor version against the
+// database.
+func TestAcquirer_MatchJobTypesAndAPIMinor(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("skipping this test due to -short")
+	}
+
+	foundationOnly := []database.ProvisionerJobType{database.ProvisionerJobTypeFoundationBuild}
+	testCases := []struct {
+		name             string
+		jobType          database.ProvisionerJobType
+		requiredAPIMinor int32
+		acquireJobTypes  []database.ProvisionerJobType
+		acquireAPIMinor  int32
+		expectAcquire    bool
+	}{
+		{
+			name:            "foundation pool skips workspace build",
+			jobType:         database.ProvisionerJobTypeWorkspaceBuild,
+			acquireJobTypes: foundationOnly,
+			expectAcquire:   false,
+		},
+		{
+			name:            "foundation pool skips template version import",
+			jobType:         database.ProvisionerJobTypeTemplateVersionImport,
+			acquireJobTypes: foundationOnly,
+			expectAcquire:   false,
+		},
+		{
+			name:            "foundation pool skips template version dry run",
+			jobType:         database.ProvisionerJobTypeTemplateVersionDryRun,
+			acquireJobTypes: foundationOnly,
+			expectAcquire:   false,
+		},
+		{
+			name:            "foundation pool acquires foundation build",
+			jobType:         database.ProvisionerJobTypeFoundationBuild,
+			acquireJobTypes: foundationOnly,
+			expectAcquire:   true,
+		},
+		{
+			name:          "unrestricted pool acquires foundation build",
+			jobType:       database.ProvisionerJobTypeFoundationBuild,
+			expectAcquire: true,
+		},
+		{
+			name:    "workspace pool acquires workspace build",
+			jobType: database.ProvisionerJobTypeWorkspaceBuild,
+			acquireJobTypes: []database.ProvisionerJobType{
+				database.ProvisionerJobTypeWorkspaceBuild,
+				database.ProvisionerJobTypeTemplateVersionImport,
+			},
+			expectAcquire: true,
+		},
+		{
+			name:            "workspace pool skips foundation build",
+			jobType:         database.ProvisionerJobTypeFoundationBuild,
+			acquireJobTypes: []database.ProvisionerJobType{database.ProvisionerJobTypeWorkspaceBuild},
+			expectAcquire:   false,
+		},
+		{
+			name:             "older API minor skips job",
+			jobType:          database.ProvisionerJobTypeWorkspaceBuild,
+			requiredAPIMinor: 21,
+			acquireAPIMinor:  20,
+			expectAcquire:    false,
+		},
+		{
+			name:             "equal API minor acquires job",
+			jobType:          database.ProvisionerJobTypeWorkspaceBuild,
+			requiredAPIMinor: 21,
+			acquireAPIMinor:  21,
+			expectAcquire:    true,
+		},
+		{
+			name:             "newer API minor acquires job",
+			jobType:          database.ProvisionerJobTypeWorkspaceBuild,
+			requiredAPIMinor: 21,
+			acquireAPIMinor:  22,
+			expectAcquire:    true,
+		},
+		{
+			name:            "job without a minimum is acquired by any API minor",
+			jobType:         database.ProvisionerJobTypeWorkspaceBuild,
+			acquireAPIMinor: 20,
+			expectAcquire:   true,
+		},
+	}
+	// NOTE: explicitly not using fake store for this test. Each case uses its
+	// own organization, so cases can share the database.
+	db, ps := dbtestutil.NewDB(t)
+	for _, tt := range testCases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
+			log := testutil.Logger(t)
+			org := dbgen.Organization(t, db, database.Organization{})
+			tags := provisionerdserver.Tags{"scope": "organization", "owner": ""}
+			pj, err := db.InsertProvisionerJob(ctx, database.InsertProvisionerJobParams{
+				ID:               uuid.New(),
+				CreatedAt:        dbtime.Now(),
+				UpdatedAt:        dbtime.Now(),
+				OrganizationID:   org.ID,
+				InitiatorID:      uuid.New(),
+				Provisioner:      database.ProvisionerTypeEcho,
+				StorageMethod:    database.ProvisionerStorageMethodFile,
+				FileID:           uuid.New(),
+				Type:             tt.jobType,
+				Input:            []byte("{}"),
+				Tags:             database.StringMap(tags),
+				TraceMetadata:    pqtype.NullRawMessage{},
+				RequiredAPIMinor: tt.requiredAPIMinor,
+			})
+			require.NoError(t, err)
+			ptypes := []database.ProvisionerType{database.ProvisionerTypeEcho}
+			if tt.expectAcquire {
+				acq := provisionerdserver.NewAcquirer(ctx, log, db, ps,
+					provisionerdserver.WithClock(quartz.NewMock(t)),
+				)
+				aj, err := acq.AcquireJob(ctx, org.ID, uuid.New(), ptypes, tags, tt.acquireJobTypes, tt.acquireAPIMinor, uuid.Nil)
+				require.NoError(t, err)
+				require.Equal(t, pj.ID, aj.ID)
+				return
+			}
+
+			store := &acquirerStoreSpy{
+				Store:         db,
+				callCompleted: make(chan struct{}, 1),
+			}
+			acq := provisionerdserver.NewAcquirer(ctx, log, store, ps,
+				provisionerdserver.WithClock(quartz.NewMock(t)),
+			)
+			acquireCtx, acquireCancel := context.WithCancel(ctx)
+			acquiree := newTestAcquiree(t, org.ID, uuid.New(), ptypes, tags)
+			acquiree.jobTypes = tt.acquireJobTypes
+			acquiree.apiMinor = tt.acquireAPIMinor
+			acquiree.startAcquire(acquireCtx, acq)
+			testutil.TryReceive(ctx, t, store.callCompleted)
+			acquireCancel()
+			acquiree.requireCanceled(ctx)
+
+			job, err := db.GetProvisionerJobByID(ctx, pj.ID)
+			require.NoError(t, err)
+			require.False(t, job.StartedAt.Valid)
+			require.False(t, job.WorkerID.Valid)
+		})
+	}
+}
+
+// TestAcquirer_JobPostingWakesMatchingDomain tests that a job posting wakes
+// the domain that can acquire the job instead of a domain whose job types or
+// API minor version exclude it. A posting wakes a single domain, so waking the
+// wrong one would leave the job waiting for the backup poll.
+func TestAcquirer_JobPostingWakesMatchingDomain(t *testing.T) {
+	t.Parallel()
+
+	orgID := uuid.New()
+	pt := []database.ProvisionerType{database.ProvisionerTypeEcho}
+	tags := provisionerdserver.Tags{"environment": "on-prem"}
+
+	testCases := []struct {
+		name string
+		// configureExcluded sets up an acquiree that cannot take the posted
+		// job, and configureMatching one that can.
+		configureExcluded func(*testAcquiree)
+		configureMatching func(*testAcquiree)
+		job               database.ProvisionerJob
+	}{
+		{
+			name: "JobTypes",
+			configureExcluded: func(a *testAcquiree) {
+				a.jobTypes = []database.ProvisionerJobType{database.ProvisionerJobTypeFoundationBuild}
+			},
+			configureMatching: func(*testAcquiree) {},
+			job: database.ProvisionerJob{
+				Type: database.ProvisionerJobTypeWorkspaceBuild,
+			},
+		},
+		{
+			name: "APIMinor",
+			configureExcluded: func(a *testAcquiree) {
+				a.apiMinor = 20
+			},
+			configureMatching: func(a *testAcquiree) {
+				a.apiMinor = 21
+			},
+			job: database.ProvisionerJob{
+				Type:             database.ProvisionerJobTypeWorkspaceBuild,
+				RequiredAPIMinor: 21,
+			},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fs := newFakeTaggedStore(t)
+			ps := pubsub.NewInMemory()
+			ctx := testutil.Context(t, testutil.WaitShort)
+			logger := testutil.Logger(t)
+			uut := provisionerdserver.NewAcquirer(ctx, logger.Named("acquirer"), fs, ps,
+				provisionerdserver.WithClock(quartz.NewMock(t)),
+			)
+
+			excludedWorker := uuid.New()
+			excluded := newTestAcquiree(t, orgID, excludedWorker, pt, tags)
+			tc.configureExcluded(excluded)
+			matchingWorker := uuid.New()
+			matching := newTestAcquiree(t, orgID, matchingWorker, pt, tags)
+			tc.configureMatching(matching)
+
+			// Each acquiree is alone in its domain, so each queries once,
+			// finds no job, and waits.
+			excludedCtx, excludedCancel := context.WithCancel(ctx)
+			defer excludedCancel()
+			excluded.startAcquire(excludedCtx, uut)
+			params := testutil.RequireReceive(ctx, t, fs.params)
+			require.Equal(t, excludedWorker, params.WorkerID.UUID)
+			matching.startAcquire(ctx, uut)
+			params = testutil.RequireReceive(ctx, t, fs.params)
+			require.Equal(t, matchingWorker, params.WorkerID.UUID)
+
+			job := tc.job
+			job.ID = uuid.New()
+			job.OrganizationID = orgID
+			job.Provisioner = database.ProvisionerTypeEcho
+			job.Tags = database.StringMap(tags)
+			fs.mu.Lock()
+			fs.jobs = append(fs.jobs, job)
+			fs.mu.Unlock()
+			postJobPosting(t, ps, provisionerjobs.JobPosting{
+				OrganizationID:   orgID,
+				ProvisionerType:  job.Provisioner,
+				Tags:             job.Tags,
+				JobType:          job.Type,
+				RequiredAPIMinor: job.RequiredAPIMinor,
+			})
+
+			got := matching.success(ctx)
+			require.Equal(t, job.ID, got.ID)
+			params = testutil.RequireReceive(ctx, t, fs.params)
+			require.Equal(t, matchingWorker, params.WorkerID.UUID)
+
+			excluded.requireBlocked()
+			excludedCancel()
+			excluded.requireCanceled(ctx)
+		})
+	}
+}
+
+// TestAcquirer_LegacyJobPostingWakesJobTypeDomain tests that a posting without
+// a job type, as sent by replicas that predate job type routing, still wakes a
+// domain that restricts job types.
+func TestAcquirer_LegacyJobPostingWakesJobTypeDomain(t *testing.T) {
+	t.Parallel()
+	fs := newFakeTaggedStore(t)
+	ps := pubsub.NewInMemory()
+	ctx := testutil.Context(t, testutil.WaitShort)
+	logger := testutil.Logger(t)
+	uut := provisionerdserver.NewAcquirer(ctx, logger.Named("acquirer"), fs, ps,
+		provisionerdserver.WithClock(quartz.NewMock(t)),
+	)
+
+	orgID := uuid.New()
+	pt := []database.ProvisionerType{database.ProvisionerTypeEcho}
+	tags := provisionerdserver.Tags{"environment": "on-prem"}
+	acquiree := newTestAcquiree(t, orgID, uuid.New(), pt, tags)
+	acquiree.jobTypes = []database.ProvisionerJobType{database.ProvisionerJobTypeFoundationBuild}
+	acquiree.startAcquire(ctx, uut)
+	_ = testutil.RequireReceive(ctx, t, fs.params)
+
+	job := database.ProvisionerJob{
+		ID:             uuid.New(),
+		OrganizationID: orgID,
+		Provisioner:    database.ProvisionerTypeEcho,
+		Type:           database.ProvisionerJobTypeFoundationBuild,
+		Tags:           database.StringMap(tags),
+	}
+	fs.mu.Lock()
+	fs.jobs = append(fs.jobs, job)
+	fs.mu.Unlock()
+	postJob(t, ps, database.ProvisionerTypeEcho, tags)
+
+	got := acquiree.success(ctx)
+	require.Equal(t, job.ID, got.ID)
+}
+
 func postJob(t *testing.T, ps pubsub.Pubsub, pt database.ProvisionerType, tags provisionerdserver.Tags) {
 	t.Helper()
-	msg, err := json.Marshal(provisionerjobs.JobPosting{
+	postJobPosting(t, ps, provisionerjobs.JobPosting{
 		ProvisionerType: pt,
 		Tags:            tags,
 	})
+}
+
+func postJobPosting(t *testing.T, ps pubsub.Pubsub, posting provisionerjobs.JobPosting) {
+	t.Helper()
+	msg, err := json.Marshal(posting)
 	require.NoError(t, err)
 	err = ps.Publish(provisionerjobs.EventJobPosted, msg)
 	require.NoError(t, err)
@@ -878,8 +1172,8 @@ func (s *fakeOrderedStore) sendCtx(ctx context.Context, job database.Provisioner
 }
 
 // fakeTaggedStore is a test store that allows tests to specify which jobs are
-// available, and returns them to callers with the appropriate provisioner type
-// and tags. It doesn't care about the order. The embedded Store panics on any
+// available, and returns them to callers with the appropriate provisioner type,
+// tags, job type, and API minor version. It doesn't care about the order. The embedded Store panics on any
 // unstubbed method.
 type fakeTaggedStore struct {
 	database.Store
@@ -914,6 +1208,12 @@ jobLoop:
 		if !slices.Contains(params.Types, job.Provisioner) {
 			continue
 		}
+		if len(params.JobTypes) > 0 && !slices.Contains(params.JobTypes, job.Type) {
+			continue
+		}
+		if job.RequiredAPIMinor > params.APIMinor {
+			continue
+		}
 		for k, v := range job.Tags {
 			pv, ok := tags[k]
 			if !ok {
@@ -944,6 +1244,8 @@ type testAcquiree struct {
 	workerID uuid.UUID
 	pt       []database.ProvisionerType
 	tags     provisionerdserver.Tags
+	jobTypes []database.ProvisionerJobType
+	apiMinor int32
 	ec       chan error
 	jc       chan database.ProvisionerJob
 }
@@ -966,7 +1268,7 @@ func (a *testAcquiree) startAcquire(ctx context.Context, uut *provisionerdserver
 
 func (a *testAcquiree) startAcquireWithKey(ctx context.Context, uut *provisionerdserver.Acquirer, keyID uuid.UUID) {
 	go func() {
-		j, e := uut.AcquireJob(ctx, a.orgID, a.workerID, a.pt, a.tags, keyID)
+		j, e := uut.AcquireJob(ctx, a.orgID, a.workerID, a.pt, a.tags, a.jobTypes, a.apiMinor, keyID)
 		a.ec <- e
 		a.jc <- j
 	}()

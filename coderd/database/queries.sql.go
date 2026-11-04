@@ -27071,6 +27071,11 @@ JOIN
     provisioner_daemons ON provisioner_daemons.organization_id = provisioner_jobs.organization_id
     AND provisioner_tagset_contains(provisioner_daemons.tags::tagset, provisioner_jobs.tags::tagset)
     AND provisioner_jobs.provisioner = ANY(provisioner_daemons.provisioners)
+    -- An empty job_types list accepts every job type.
+    AND (cardinality(provisioner_daemons.job_types) = 0 OR provisioner_jobs.type = ANY(provisioner_daemons.job_types))
+    -- api_version is "major.minor". A value that doesn't parse counts as
+    -- minor 0, so the daemon only matches jobs without a minimum.
+    AND provisioner_jobs.required_api_minor <= COALESCE(substring(provisioner_daemons.api_version FROM '^[0-9]+\.([0-9]{1,9})$')::integer, 0)
 WHERE
     provisioner_jobs.id = ANY($1 :: uuid[])
 `
@@ -27171,15 +27176,32 @@ WHERE
 	AND
 	-- adding support for searching by tags:
 	($2 :: tagset = 'null' :: tagset OR provisioner_tagset_contains(provisioner_daemons.tags::tagset, $2::tagset))
+	-- When a job type is given, only include daemons that accept it. An empty
+	-- job_types list accepts every type.
+	AND (
+		$3 :: provisioner_job_type IS NULL
+		OR cardinality(provisioner_daemons.job_types) = 0
+		OR $3 :: provisioner_job_type = ANY(provisioner_daemons.job_types)
+	)
+	-- Only include daemons whose API minor version is at least the given one.
+	-- See GetEligibleProvisionerDaemonsByProvisionerJobIDs.
+	AND $4 :: integer <= COALESCE(substring(provisioner_daemons.api_version FROM '^[0-9]+\.([0-9]{1,9})$')::integer, 0)
 `
 
 type GetProvisionerDaemonsByOrganizationParams struct {
-	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
-	WantTags       StringMap `db:"want_tags" json:"want_tags"`
+	OrganizationID   uuid.UUID              `db:"organization_id" json:"organization_id"`
+	WantTags         StringMap              `db:"want_tags" json:"want_tags"`
+	JobType          NullProvisionerJobType `db:"job_type" json:"job_type"`
+	RequiredAPIMinor int32                  `db:"required_api_minor" json:"required_api_minor"`
 }
 
 func (q *sqlQuerier) GetProvisionerDaemonsByOrganization(ctx context.Context, arg GetProvisionerDaemonsByOrganizationParams) ([]ProvisionerDaemon, error) {
-	rows, err := q.db.QueryContext(ctx, getProvisionerDaemonsByOrganization, arg.OrganizationID, arg.WantTags)
+	rows, err := q.db.QueryContext(ctx, getProvisionerDaemonsByOrganization,
+		arg.OrganizationID,
+		arg.WantTags,
+		arg.JobType,
+		arg.RequiredAPIMinor,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -27450,7 +27472,8 @@ INSERT INTO
 		"version",
 		organization_id,
 		api_version,
-		key_id
+		key_id,
+		job_types
 	)
 VALUES (
 	gen_random_uuid(),
@@ -27462,7 +27485,9 @@ VALUES (
 	$6,
 	$7,
 	$8,
-	$9
+	$9,
+	-- A nil slice arrives as NULL; store it as an empty list (every type).
+	COALESCE($10 :: provisioner_job_type[], '{}' :: provisioner_job_type[])
 ) ON CONFLICT("organization_id", "name", LOWER(COALESCE(tags ->> 'owner'::text, ''::text))) DO UPDATE SET
 	provisioners = $3,
 	tags = $4,
@@ -27470,20 +27495,22 @@ VALUES (
 	"version" = $6,
 	api_version = $8,
 	organization_id = $7,
-	key_id = $9
+	key_id = $9,
+	job_types = COALESCE($10 :: provisioner_job_type[], '{}' :: provisioner_job_type[])
 RETURNING id, created_at, name, provisioners, replica_id, tags, last_seen_at, version, api_version, organization_id, key_id, job_types
 `
 
 type UpsertProvisionerDaemonParams struct {
-	CreatedAt      time.Time         `db:"created_at" json:"created_at"`
-	Name           string            `db:"name" json:"name"`
-	Provisioners   []ProvisionerType `db:"provisioners" json:"provisioners"`
-	Tags           StringMap         `db:"tags" json:"tags"`
-	LastSeenAt     sql.NullTime      `db:"last_seen_at" json:"last_seen_at"`
-	Version        string            `db:"version" json:"version"`
-	OrganizationID uuid.UUID         `db:"organization_id" json:"organization_id"`
-	APIVersion     string            `db:"api_version" json:"api_version"`
-	KeyID          uuid.UUID         `db:"key_id" json:"key_id"`
+	CreatedAt      time.Time            `db:"created_at" json:"created_at"`
+	Name           string               `db:"name" json:"name"`
+	Provisioners   []ProvisionerType    `db:"provisioners" json:"provisioners"`
+	Tags           StringMap            `db:"tags" json:"tags"`
+	LastSeenAt     sql.NullTime         `db:"last_seen_at" json:"last_seen_at"`
+	Version        string               `db:"version" json:"version"`
+	OrganizationID uuid.UUID            `db:"organization_id" json:"organization_id"`
+	APIVersion     string               `db:"api_version" json:"api_version"`
+	KeyID          uuid.UUID            `db:"key_id" json:"key_id"`
+	JobTypes       []ProvisionerJobType `db:"job_types" json:"job_types"`
 }
 
 func (q *sqlQuerier) UpsertProvisionerDaemon(ctx context.Context, arg UpsertProvisionerDaemonParams) (ProvisionerDaemon, error) {
@@ -27497,6 +27524,7 @@ func (q *sqlQuerier) UpsertProvisionerDaemon(ctx context.Context, arg UpsertProv
 		arg.OrganizationID,
 		arg.APIVersion,
 		arg.KeyID,
+		pq.Array(arg.JobTypes),
 	)
 	var i ProvisionerDaemon
 	err := row.Scan(
@@ -27683,6 +27711,14 @@ WHERE
 			-- elsewhere, we use the tagset type, but here we use jsonb for backward compatibility
 			-- they are aliases and the code that calls this query already relies on a different type
 			AND provisioner_tagset_contains($5 :: jsonb, potential_job.tags :: jsonb)
+			-- Ensure the caller accepts the job type. An empty list accepts
+			-- every type.
+			AND (
+				COALESCE(cardinality($6 :: provisioner_job_type[]), 0) = 0
+				OR potential_job.type = ANY($6 :: provisioner_job_type[])
+			)
+			-- Ensure the caller speaks a new enough provisionerd API.
+			AND potential_job.required_api_minor <= $7 :: integer
 		ORDER BY
 			-- Ensure that human-initiated jobs are prioritized over prebuilds.
 			potential_job.initiator_id = 'c42fdf75-3097-471c-8c33-fb52454d81c0'::uuid ASC,
@@ -27695,11 +27731,13 @@ WHERE
 `
 
 type AcquireProvisionerJobParams struct {
-	StartedAt       sql.NullTime      `db:"started_at" json:"started_at"`
-	WorkerID        uuid.NullUUID     `db:"worker_id" json:"worker_id"`
-	OrganizationID  uuid.UUID         `db:"organization_id" json:"organization_id"`
-	Types           []ProvisionerType `db:"types" json:"types"`
-	ProvisionerTags json.RawMessage   `db:"provisioner_tags" json:"provisioner_tags"`
+	StartedAt       sql.NullTime         `db:"started_at" json:"started_at"`
+	WorkerID        uuid.NullUUID        `db:"worker_id" json:"worker_id"`
+	OrganizationID  uuid.UUID            `db:"organization_id" json:"organization_id"`
+	Types           []ProvisionerType    `db:"types" json:"types"`
+	ProvisionerTags json.RawMessage      `db:"provisioner_tags" json:"provisioner_tags"`
+	JobTypes        []ProvisionerJobType `db:"job_types" json:"job_types"`
+	APIMinor        int32                `db:"api_minor" json:"api_minor"`
 }
 
 // Acquires the lock for a single job that isn't started, completed,
@@ -27715,6 +27753,8 @@ func (q *sqlQuerier) AcquireProvisionerJob(ctx context.Context, arg AcquireProvi
 		arg.OrganizationID,
 		pq.Array(arg.Types),
 		arg.ProvisionerTags,
+		pq.Array(arg.JobTypes),
+		arg.APIMinor,
 	)
 	var i ProvisionerJob
 	err := row.Scan(
@@ -28148,6 +28188,9 @@ SELECT
 			AND pj.organization_id = pd.organization_id
 			AND pj.provisioner = ANY(pd.provisioners)
 			AND provisioner_tagset_contains(pd.tags, pj.tags)
+			AND (cardinality(pd.job_types) = 0 OR pj.type = ANY(pd.job_types))
+			-- Daemon API minor, see GetEligibleProvisionerDaemonsByProvisionerJobIDs.
+			AND pj.required_api_minor <= COALESCE(substring(pd.api_version FROM '^[0-9]+\.([0-9]{1,9})$')::integer, 0)
 	) AS available_workers,
 	-- Include template and workspace information.
 	COALESCE(tv.name, '') AS template_version_name,
@@ -28443,26 +28486,28 @@ INSERT INTO
 		"input",
 		tags,
 		trace_metadata,
-		logs_overflowed
+		logs_overflowed,
+		required_api_minor
 	)
 VALUES
-	($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id, created_at, updated_at, started_at, canceled_at, completed_at, error, organization_id, initiator_id, provisioner, storage_method, type, input, worker_id, file_id, tags, error_code, trace_metadata, job_status, logs_length, logs_overflowed, required_api_minor
+	($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id, created_at, updated_at, started_at, canceled_at, completed_at, error, organization_id, initiator_id, provisioner, storage_method, type, input, worker_id, file_id, tags, error_code, trace_metadata, job_status, logs_length, logs_overflowed, required_api_minor
 `
 
 type InsertProvisionerJobParams struct {
-	ID             uuid.UUID                `db:"id" json:"id"`
-	CreatedAt      time.Time                `db:"created_at" json:"created_at"`
-	UpdatedAt      time.Time                `db:"updated_at" json:"updated_at"`
-	OrganizationID uuid.UUID                `db:"organization_id" json:"organization_id"`
-	InitiatorID    uuid.UUID                `db:"initiator_id" json:"initiator_id"`
-	Provisioner    ProvisionerType          `db:"provisioner" json:"provisioner"`
-	StorageMethod  ProvisionerStorageMethod `db:"storage_method" json:"storage_method"`
-	FileID         uuid.UUID                `db:"file_id" json:"file_id"`
-	Type           ProvisionerJobType       `db:"type" json:"type"`
-	Input          json.RawMessage          `db:"input" json:"input"`
-	Tags           StringMap                `db:"tags" json:"tags"`
-	TraceMetadata  pqtype.NullRawMessage    `db:"trace_metadata" json:"trace_metadata"`
-	LogsOverflowed bool                     `db:"logs_overflowed" json:"logs_overflowed"`
+	ID               uuid.UUID                `db:"id" json:"id"`
+	CreatedAt        time.Time                `db:"created_at" json:"created_at"`
+	UpdatedAt        time.Time                `db:"updated_at" json:"updated_at"`
+	OrganizationID   uuid.UUID                `db:"organization_id" json:"organization_id"`
+	InitiatorID      uuid.UUID                `db:"initiator_id" json:"initiator_id"`
+	Provisioner      ProvisionerType          `db:"provisioner" json:"provisioner"`
+	StorageMethod    ProvisionerStorageMethod `db:"storage_method" json:"storage_method"`
+	FileID           uuid.UUID                `db:"file_id" json:"file_id"`
+	Type             ProvisionerJobType       `db:"type" json:"type"`
+	Input            json.RawMessage          `db:"input" json:"input"`
+	Tags             StringMap                `db:"tags" json:"tags"`
+	TraceMetadata    pqtype.NullRawMessage    `db:"trace_metadata" json:"trace_metadata"`
+	LogsOverflowed   bool                     `db:"logs_overflowed" json:"logs_overflowed"`
+	RequiredAPIMinor int32                    `db:"required_api_minor" json:"required_api_minor"`
 }
 
 func (q *sqlQuerier) InsertProvisionerJob(ctx context.Context, arg InsertProvisionerJobParams) (ProvisionerJob, error) {
@@ -28480,6 +28525,7 @@ func (q *sqlQuerier) InsertProvisionerJob(ctx context.Context, arg InsertProvisi
 		arg.Tags,
 		arg.TraceMetadata,
 		arg.LogsOverflowed,
+		arg.RequiredAPIMinor,
 	)
 	var i ProvisionerJob
 	err := row.Scan(

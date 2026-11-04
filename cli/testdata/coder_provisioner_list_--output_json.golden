@@ -15,6 +15,7 @@
       "owner": "",
       "scope": "organization"
     },
+    "job_types": [],
     "key_name": "built-in",
     "status": "idle",
     "current_job": null,

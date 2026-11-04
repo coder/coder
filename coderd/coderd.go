@@ -2562,6 +2562,8 @@ func (api *API) CreateInMemoryTaggedProvisionerDaemon(dialCtx context.Context, n
 		Version:        buildinfo.Version(),
 		APIVersion:     apiVersion,
 		KeyID:          keyID,
+		// Built-in daemons accept every job type.
+		JobTypes: nil,
 	})
 	if err != nil {
 		return nil, xerrors.Errorf("failed to create in-memory provisioner daemon: %w", err)

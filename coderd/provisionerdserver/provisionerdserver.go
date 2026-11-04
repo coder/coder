@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -29,6 +30,7 @@ import (
 	protobuf "google.golang.org/protobuf/proto"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/apiversion"
 	"github.com/coder/coder/v2/coderd/aiseats"
 	"github.com/coder/coder/v2/coderd/apikey"
 	"github.com/coder/coder/v2/coderd/audit"
@@ -87,6 +89,10 @@ type Options struct {
 	// deletable provisioner key; optional otherwise.
 	SessionCancel context.CancelFunc
 
+	// JobTypes limits the job types the daemon acquires. Empty accepts every
+	// job type.
+	JobTypes []database.ProvisionerJobType
+
 	// Clock for testing
 	Clock quartz.Clock
 
@@ -106,6 +112,9 @@ type Options struct {
 
 type server struct {
 	apiVersion string
+	// apiMinor is the minor version parsed from apiVersion. The daemon only
+	// acquires jobs whose required_api_minor is at most this value.
+	apiMinor int32
 	// lifecycleCtx must be tied to the API server's lifecycle
 	// as when the API server shuts down, we want to cancel any
 	// long-running operations.
@@ -117,6 +126,7 @@ type server struct {
 	OrganizationID              uuid.UUID
 	Logger                      slog.Logger
 	Provisioners                []database.ProvisionerType
+	JobTypes                    []database.ProvisionerJobType
 	ExternalAuthConfigs         []*externalauth.Config
 	Tags                        Tags
 	Database                    database.Store
@@ -268,10 +278,15 @@ func NewServer(
 	if options.Clock == nil {
 		options.Clock = quartz.NewReal()
 	}
+	apiMinor, err := APIMinor(apiVersion)
+	if err != nil {
+		return nil, xerrors.Errorf("invalid api version: %w", err)
+	}
 
 	s := &server{
 		lifecycleCtx:                lifecycleCtx,
 		apiVersion:                  apiVersion,
+		apiMinor:                    apiMinor,
 		AccessURL:                   accessURL,
 		ID:                          id,
 		KeyID:                       options.KeyID,
@@ -279,6 +294,7 @@ func NewServer(
 		OrganizationID:              organizationID,
 		Logger:                      logger,
 		Provisioners:                provisioners,
+		JobTypes:                    options.JobTypes,
 		ExternalAuthConfigs:         options.ExternalAuthConfigs,
 		Tags:                        tags,
 		Database:                    db,
@@ -398,6 +414,19 @@ func (s *server) keyDeleted(ctx context.Context) (bool, error) {
 	return false, nil
 }
 
+// APIMinor returns the minor version of a provisionerd API version string such
+// as "1.20". Job routing compares it against provisioner_jobs.required_api_minor.
+func APIMinor(apiVersion string) (int32, error) {
+	_, minor, err := apiversion.Parse(apiVersion)
+	if err != nil {
+		return 0, err
+	}
+	if minor < 0 || minor > math.MaxInt32 {
+		return 0, xerrors.Errorf("minor version %d out of range", minor)
+	}
+	return int32(minor), nil
+}
+
 // TerminateSession cancels the session. Cancellation is deferred while a job
 // claimed by this session is active so the daemon can report the job's
 // result; the last active job's completion performs it. Requires a configured
@@ -457,7 +486,7 @@ func (s *server) AcquireJob(ctx context.Context, _ *proto.Empty) (*proto.Acquire
 	// database.
 	acqCtx, acqCancel := context.WithTimeout(ctx, s.acquireJobLongPollDur)
 	defer acqCancel()
-	job, err := s.Acquirer.AcquireJob(acqCtx, s.OrganizationID, s.ID, s.Provisioners, s.Tags, s.KeyID)
+	job, err := s.Acquirer.AcquireJob(acqCtx, s.OrganizationID, s.ID, s.Provisioners, s.Tags, s.JobTypes, s.apiMinor, s.KeyID)
 	if database.IsQueryCanceledError(err) {
 		s.Logger.Debug(ctx, "successful cancel")
 		return &proto.AcquiredJob{}, nil
@@ -513,7 +542,7 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 	}()
 	jec := make(chan jobAndErr, 1)
 	go func() {
-		job, err := s.Acquirer.AcquireJob(acqCtx, s.OrganizationID, s.ID, s.Provisioners, s.Tags, s.KeyID)
+		job, err := s.Acquirer.AcquireJob(acqCtx, s.OrganizationID, s.ID, s.Provisioners, s.Tags, s.JobTypes, s.apiMinor, s.KeyID)
 		jec <- jobAndErr{job: job, err: err}
 	}()
 	var recvErr error

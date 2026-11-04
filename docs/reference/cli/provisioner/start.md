@@ -35,6 +35,15 @@ Directory to store cached data.
 
 Tags to filter provisioner jobs by.
 
+### --job-types
+
+| Property    | Value                                                                                               |
+|-------------|-----------------------------------------------------------------------------------------------------|
+| Type        | <code>[template_version_import\|workspace_build\|template_version_dry_run\|foundation_build]</code> |
+| Environment | <code>$CODER_PROVISIONER_DAEMON_JOB_TYPES</code>                                                    |
+
+Job types this provisioner daemon acquires. Defaults to every job type. A pool dedicated to foundations should use --job-types=foundation_build so it never runs template or workspace jobs.
+
 ### --poll-interval
 
 | Property    | Value                                          |

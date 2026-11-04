@@ -497,7 +497,8 @@ func (api *API) templateBuilderCreateTemplate(rw http.ResponseWriter, r *http.Re
 				Valid:      true,
 				RawMessage: traceMetadataRaw,
 			},
-			LogsOverflowed: false,
+			LogsOverflowed:   false,
+			RequiredAPIMinor: 0,
 		})
 		if err != nil {
 			return xerrors.Errorf("insert provisioner job: %w", err)

@@ -30153,6 +30153,13 @@ const docTemplate = `{
                     "type": "string",
                     "format": "uuid"
                 },
+                "job_types": {
+                    "description": "JobTypes are the job types the daemon acquires. Empty accepts every\njob type.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.ProvisionerJobType"
+                    }
+                },
                 "key_id": {
                     "type": "string",
                     "format": "uuid"
@@ -30462,12 +30469,14 @@ const docTemplate = `{
             "enum": [
                 "template_version_import",
                 "workspace_build",
-                "template_version_dry_run"
+                "template_version_dry_run",
+                "foundation_build"
             ],
             "x-enum-varnames": [
                 "ProvisionerJobTypeTemplateVersionImport",
                 "ProvisionerJobTypeWorkspaceBuild",
-                "ProvisionerJobTypeTemplateVersionDryRun"
+                "ProvisionerJobTypeTemplateVersionDryRun",
+                "ProvisionerJobTypeFoundationBuild"
             ]
         },
         "codersdk.ProvisionerKey": {

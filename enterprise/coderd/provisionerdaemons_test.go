@@ -71,7 +71,89 @@ func TestProvisionerDaemonServe(t *testing.T) {
 			assert.Equal(t, daemonName, daemons[0].Name)
 			assert.Equal(t, buildinfo.Version(), daemons[0].Version)
 			assert.Equal(t, proto.CurrentVersion.String(), daemons[0].APIVersion)
+			assert.Empty(t, daemons[0].JobTypes)
 		}
+	})
+
+	t.Run("JobTypes", func(t *testing.T) {
+		t.Parallel()
+		client, user := coderdenttest.New(t, &coderdenttest.Options{LicenseOptions: &coderdenttest.LicenseOptions{
+			Features: license.Features{
+				codersdk.FeatureExternalProvisionerDaemons: 1,
+			},
+		}})
+		templateAdminClient, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleTemplateAdmin())
+		ctx := testutil.Context(t, testutil.WaitLong)
+		req := codersdk.ServeProvisionerDaemonRequest{
+			Name:         testutil.MustRandString(t, 63),
+			Organization: user.OrganizationID,
+			Provisioners: []codersdk.ProvisionerType{
+				codersdk.ProvisionerTypeEcho,
+			},
+			Tags: map[string]string{},
+			JobTypes: []codersdk.ProvisionerJobType{
+				codersdk.ProvisionerJobTypeFoundationBuild,
+				codersdk.ProvisionerJobTypeFoundationBuild,
+			},
+		}
+		srv, err := templateAdminClient.ServeProvisionerDaemon(ctx, req)
+		require.NoError(t, err)
+		require.NoError(t, srv.DRPCConn().Close())
+
+		daemons, err := client.ProvisionerDaemons(ctx) //nolint:gocritic // Test assertion.
+		require.NoError(t, err)
+		require.Len(t, daemons, 1)
+		require.Equal(t, []codersdk.ProvisionerJobType{codersdk.ProvisionerJobTypeFoundationBuild}, daemons[0].JobTypes)
+
+		// A daemon that only takes foundation builds does not count as a
+		// match for a template version import.
+		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+		require.NotNil(t, version.MatchedProvisioners)
+		require.Zero(t, version.MatchedProvisioners.Count)
+
+		// Reconnecting without job types accepts every job type again.
+		req.JobTypes = nil
+		srv, err = templateAdminClient.ServeProvisionerDaemon(ctx, req)
+		require.NoError(t, err)
+		require.NoError(t, srv.DRPCConn().Close())
+
+		daemons, err = client.ProvisionerDaemons(ctx) //nolint:gocritic // Test assertion.
+		require.NoError(t, err)
+		require.Len(t, daemons, 1)
+		require.Empty(t, daemons[0].JobTypes)
+
+		version, err = client.TemplateVersion(ctx, version.ID)
+		require.NoError(t, err)
+		require.NotNil(t, version.MatchedProvisioners)
+		require.Equal(t, 1, version.MatchedProvisioners.Count)
+	})
+
+	t.Run("UnknownJobType", func(t *testing.T) {
+		t.Parallel()
+		client, user := coderdenttest.New(t, &coderdenttest.Options{LicenseOptions: &coderdenttest.LicenseOptions{
+			Features: license.Features{
+				codersdk.FeatureExternalProvisionerDaemons: 1,
+			},
+		}})
+		templateAdminClient, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleTemplateAdmin())
+		ctx := testutil.Context(t, testutil.WaitLong)
+		_, err := templateAdminClient.ServeProvisionerDaemon(ctx, codersdk.ServeProvisionerDaemonRequest{
+			Name:         testutil.MustRandString(t, 63),
+			Organization: user.OrganizationID,
+			Provisioners: []codersdk.ProvisionerType{
+				codersdk.ProvisionerTypeEcho,
+			},
+			Tags:     map[string]string{},
+			JobTypes: []codersdk.ProvisionerJobType{"bogus"},
+		})
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusBadRequest, apiErr.StatusCode())
+		require.Contains(t, apiErr.Message, `Unknown job type "bogus"`)
+
+		daemons, err := client.ProvisionerDaemons(ctx) //nolint:gocritic // Test assertion.
+		require.NoError(t, err)
+		require.Empty(t, daemons)
 	})
 
 	t.Run("NoVersion", func(t *testing.T) {
