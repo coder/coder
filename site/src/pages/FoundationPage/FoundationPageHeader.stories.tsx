@@ -1,9 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import {
+	MockDefaultOrganization,
 	MockFoundation,
 	MockFoundationNeedsReconciliation,
 	MockFoundationNeverApplied,
+	MockFoundationPermissions,
 } from "#/testHelpers/entities";
+import { FoundationBuildButtons } from "./FoundationBuildButtons";
 import { FoundationPageHeader } from "./FoundationPageHeader";
 
 const meta: Meta<typeof FoundationPageHeader> = {
@@ -28,5 +31,17 @@ export const NeedsReconciliation: Story = {
 export const WithoutDisplayNameOrIcon: Story = {
 	args: {
 		foundation: { ...MockFoundation, display_name: "", icon: "" },
+	},
+};
+
+export const WithBuildActions: Story = {
+	args: {
+		actions: (
+			<FoundationBuildButtons
+				foundation={MockFoundation}
+				organizationName={MockDefaultOrganization.name}
+				permissions={MockFoundationPermissions}
+			/>
+		),
 	},
 };

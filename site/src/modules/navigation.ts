@@ -32,3 +32,11 @@ export const linkToFoundation = (
 	organizationName: string,
 	foundationName: string,
 ): string => `/foundations/${organizationName}/${foundationName}`;
+
+/** Links to a foundation build's page, which the URL addresses by number. */
+export const linkToFoundationBuild = (
+	organizationName: string,
+	foundationName: string,
+	buildNumber: number,
+): string =>
+	`${linkToFoundation(organizationName, foundationName)}/builds/${buildNumber}`;

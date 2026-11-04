@@ -7,7 +7,6 @@ import type {
 } from "#/api/typesGenerated";
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { CodeExample } from "#/components/CodeExample/CodeExample";
 import {
 	SettingsHeader,
 	SettingsHeaderDescription,
@@ -16,6 +15,7 @@ import {
 import { Stats, StatsItem } from "#/components/Stats/Stats";
 import { FoundationStatusBadge } from "#/modules/foundations/FoundationStatusBadge";
 import { FoundationVersionName } from "#/modules/foundations/FoundationVersionName";
+import { NeedsReconciliationAlert } from "#/modules/foundations/NeedsReconciliationAlert";
 import {
 	foundationRequiredAPIMinor,
 	getFoundationProvisionerWarnings,
@@ -197,24 +197,7 @@ const StatusAlert: React.FC<StatusAlertProps> = ({
 	reconcileCommand,
 }) => {
 	if (status === "needs_reconciliation") {
-		return (
-			<Alert severity="error" prominent>
-				<AlertTitle>This foundation needs reconciliation</AlertTitle>
-				<AlertDescription>
-					<p className="m-0">
-						An Apply or Destroy was interrupted before Coder received the final
-						Terraform state. Apply and Destroy are blocked until an operator
-						reconciles the foundation, keeping the last known state or uploading
-						a replacement.
-					</p>
-					<CodeExample
-						code={reconcileCommand}
-						secret={false}
-						className="mt-3"
-					/>
-				</AlertDescription>
-			</Alert>
-		);
+		return <NeedsReconciliationAlert reconcileCommand={reconcileCommand} />;
 	}
 	if (status === "failed") {
 		return (

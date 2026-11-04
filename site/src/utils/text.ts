@@ -33,3 +33,14 @@ export const exceedsClampThreshold = (
 	}
 	return Array.from(trimmed).length > maxLen;
 };
+
+/**
+ * Formats a count followed by the singular or plural form of what it counts,
+ * for example "1 workspace" or "1,200 workspaces".
+ */
+export const pluralize = (
+	count: number,
+	singular: string,
+	plural: string,
+): string =>
+	`${count.toLocaleString("en-US")} ${count === 1 ? singular : plural}`;

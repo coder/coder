@@ -5,6 +5,7 @@ import {
 	skipToken,
 } from "react-query";
 import { API, type FoundationImpactAction } from "#/api/api";
+import { getErrorStatus } from "#/api/errors";
 import type * as TypesGen from "#/api/typesGenerated";
 import {
 	invalidateTemplateListQueries,
@@ -88,13 +89,19 @@ export const foundationBuild = (foundationId: string, buildId: string) =>
 		queryFn: () => API.experimental.getFoundationBuild(foundationId, buildId),
 	});
 
+export const foundationImpactKey = (
+	foundationId: string,
+	action: FoundationImpactAction,
+	versionId?: string,
+) => [...foundationImpactsKey(foundationId), action, versionId] as const;
+
 export const foundationImpact = (
 	foundationId: string,
 	action: FoundationImpactAction,
 	versionId?: string,
 ) =>
 	queryOptions({
-		queryKey: [...foundationImpactsKey(foundationId), action, versionId],
+		queryKey: foundationImpactKey(foundationId, action, versionId),
 		queryFn: () =>
 			API.experimental.getFoundationImpact(foundationId, action, versionId),
 	});
@@ -246,6 +253,12 @@ export const createFoundationBuild = (
 		mutationFn: (req: TypesGen.CreateFoundationBuildRequest) =>
 			API.experimental.createFoundationBuild(foundationId, req),
 		onSuccess: () => invalidateFoundationAndBuilds(queryClient, foundationId),
+		// A conflict means the foundation, its impact, or its builds changed
+		// since they were fetched, for example another build took the fence.
+		onError: (error) =>
+			getErrorStatus(error) === 409
+				? invalidateFoundationAndBuilds(queryClient, foundationId)
+				: undefined,
 	});
 
 export const cancelFoundationBuild = (

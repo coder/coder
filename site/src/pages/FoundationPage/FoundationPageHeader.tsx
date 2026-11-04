@@ -10,17 +10,19 @@ import { FoundationStatusBadge } from "#/modules/foundations/FoundationStatusBad
 
 type FoundationPageHeaderProps = {
 	foundation: Foundation;
+	actions?: React.ReactNode;
 };
 
 /** Identifies the foundation above its tabs, with its current status. */
 export const FoundationPageHeader: React.FC<FoundationPageHeaderProps> = ({
 	foundation,
+	actions,
 }) => {
 	const title = foundation.display_name || foundation.name;
 
 	return (
 		<Margins>
-			<PageHeader>
+			<PageHeader actions={actions}>
 				<div className="flex flex-row gap-4">
 					<Avatar
 						size="lg"

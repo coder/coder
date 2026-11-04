@@ -5,6 +5,7 @@ import {
 } from "#/api/queries/foundations";
 import { provisionerDaemons } from "#/api/queries/organizations";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
+import { getFoundationCLICommand } from "#/modules/foundations/cliCommand";
 import { foundationJobTags } from "#/modules/foundations/provisionerWarnings";
 import { pageTitle } from "#/utils/page";
 import { useFoundationLayoutContext } from "../FoundationLayout";
@@ -32,11 +33,6 @@ const FoundationOverviewPage: React.FC = () => {
 		enabled: permissions.viewProvisionerDaemons,
 	});
 
-	let reconcileCommand = `coder exp foundations reconcile ${foundation.name}`;
-	if (showOrganizations) {
-		reconcileCommand += ` --org ${organizationName}`;
-	}
-
 	return (
 		<>
 			<title>
@@ -45,7 +41,12 @@ const FoundationOverviewPage: React.FC = () => {
 			<FoundationOverviewPageView
 				foundation={foundation}
 				organizationName={organizationName}
-				reconcileCommand={reconcileCommand}
+				reconcileCommand={getFoundationCLICommand(
+					"reconcile",
+					foundation,
+					organizationName,
+					showOrganizations,
+				)}
 				impactTemplates={hasVersion ? impactQuery.data?.templates : []}
 				impactError={impactQuery.data ? undefined : impactQuery.error}
 				outputSnapshots={outputSnapshotsQuery.data}

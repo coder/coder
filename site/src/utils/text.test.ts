@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampContent, exceedsClampThreshold } from "./text";
+import { clampContent, exceedsClampThreshold, pluralize } from "./text";
 
 describe("clampContent", () => {
 	it("returns the input unchanged when shorter than the limit", () => {
@@ -58,5 +58,16 @@ describe("exceedsClampThreshold", () => {
 
 	it("returns true when code-point count exceeds the limit", () => {
 		expect(exceedsClampThreshold("🎉".repeat(81), 80)).toBe(true);
+	});
+});
+
+describe("pluralize", () => {
+	it("uses the singular form for one", () => {
+		expect(pluralize(1, "workspace", "workspaces")).toBe("1 workspace");
+	});
+
+	it("uses the plural form and groups digits otherwise", () => {
+		expect(pluralize(0, "workspace", "workspaces")).toBe("0 workspaces");
+		expect(pluralize(1200, "workspace", "workspaces")).toBe("1,200 workspaces");
 	});
 });

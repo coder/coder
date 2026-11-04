@@ -11,6 +11,12 @@ import { permissionChecks } from "#/modules/permissions";
 import * as M from "./entities";
 import { MockGroup, MockWorkspaceQuota } from "./entities";
 
+/** MockFoundation's versions, newest first. */
+const mockFoundationVersions = [
+	M.MockFoundationVersion,
+	M.MockFoundationOlderVersion,
+];
+
 export const handlers = [
 	http.get("/api/v2/templates/:templateId/daus", () => {
 		return HttpResponse.json(M.MockTemplateDAUResponse);
@@ -472,6 +478,23 @@ export const handlers = [
 	http.delete("/api/experimental/foundations/:foundationId", () => {
 		return new HttpResponse(null, { status: 204 });
 	}),
+	http.get("/api/experimental/foundations/:foundationId/impact", () => {
+		return HttpResponse.json(M.MockFoundationImpact);
+	}),
+	http.get("/api/experimental/foundations/:foundationId/versions", () => {
+		return HttpResponse.json(mockFoundationVersions);
+	}),
+	http.get(
+		"/api/experimental/foundations/:foundationId/versions/:versionId",
+		({ params }) => {
+			const version = mockFoundationVersions.find(
+				(item) => item.id === params.versionId,
+			);
+			return version
+				? HttpResponse.json(version)
+				: HttpResponse.json({ message: "Not found." }, { status: 404 });
+		},
+	),
 ];
 
 function userSecretFromCreateRequest(

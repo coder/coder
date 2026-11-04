@@ -8,6 +8,7 @@ import type { FieldError } from "#/api/errors";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { ProxyLatencyReport } from "#/contexts/useProxyLatency";
 import type { Permissions } from "#/modules/permissions";
+import type { FoundationPermissions } from "#/modules/permissions/foundations";
 import type { OrganizationPermissions } from "#/modules/permissions/organizations";
 import type { FileTree } from "#/utils/filetree";
 import type { TemplateVersionFiles } from "#/utils/templateVersion";
@@ -5883,6 +5884,16 @@ export const MockFoundationVersion: TypesGen.FoundationVersion = {
 	created_at: "2026-10-01T12:00:00Z",
 };
 
+/** A version of MockFoundation saved before MockFoundationVersion. */
+export const MockFoundationOlderVersion: TypesGen.FoundationVersion = {
+	...MockFoundationVersion,
+	id: "test-foundation-older-version",
+	name: "calm-turing",
+	message: "Allow egress to the package mirror",
+	file_id: "test-foundation-older-file",
+	created_at: "2026-09-20T12:00:00Z",
+};
+
 export const MockFoundation: TypesGen.Foundation = {
 	id: "test-foundation",
 	organization_id: MockOrganization.id,
@@ -5951,6 +5962,14 @@ export const MockFoundationNeedsReconciliation: TypesGen.Foundation = {
 	status: "needs_reconciliation",
 };
 
+/** What a user who may do everything with a foundation is allowed. */
+export const MockFoundationPermissions: FoundationPermissions = {
+	updateFoundation: true,
+	applyFoundation: true,
+	deleteFoundation: true,
+	viewProvisionerDaemons: true,
+};
+
 /** A dedicated pool for MockFoundation's builds. */
 export const MockFoundationProvisioner: TypesGen.ProvisionerDaemon = {
 	...MockProvisioner,
@@ -5962,7 +5981,7 @@ export const MockFoundationProvisioner: TypesGen.ProvisionerDaemon = {
 	api_version: "1.21",
 };
 
-const MockFoundationPlanSummary: TypesGen.FoundationPlanSummary = {
+export const MockFoundationPlanSummary: TypesGen.FoundationPlanSummary = {
 	resource_changes: [
 		{ address: "kubernetes_namespace.cache", actions: ["create"] },
 		{ address: "kubernetes_network_policy.workspaces", actions: ["update"] },
@@ -6110,6 +6129,12 @@ export const MockFoundationRunningApplyBuild: TypesGen.FoundationBuild = {
 	},
 };
 
+/** MockFoundation while MockFoundationRunningApplyBuild holds its fence. */
+export const MockFoundationApplying: TypesGen.Foundation = {
+	...MockFoundation,
+	active_build_id: MockFoundationRunningApplyBuild.id,
+};
+
 /**
  * The impact of applying MockFoundationPlanBuild. A detached template whose
  * workspaces still run on the foundation loses coverage.
@@ -6195,3 +6220,78 @@ export const MockTemplateFoundationSwitchImpact: TypesGen.TemplateFoundationSwit
 			},
 		],
 	};
+
+/** The Apply impact of a version that has no Plan against the current state. */
+export const MockFoundationUnplannedImpact: TypesGen.FoundationImpact = {
+	...MockFoundationImpact,
+	plan_build_id: undefined,
+	templates: MockFoundationImpact.templates.filter(
+		(template) => template.associated,
+	),
+	resource_changes: [],
+	output_changes: [],
+	references: [],
+};
+
+/** A Destroy impact that destroy protection does not block. */
+export const MockFoundationDestroyImpact: TypesGen.FoundationImpact = {
+	...MockFoundationImpact,
+	action: "destroy",
+	plan_build_id: undefined,
+	resource_changes: [],
+	output_changes: [],
+	references: [],
+};
+
+/** The version that restoring MockFoundationOlderVersion creates. */
+export const MockFoundationRestoredVersion: TypesGen.FoundationVersion = {
+	...MockFoundationOlderVersion,
+	id: "test-foundation-restored-version",
+	name: "quiet-lovelace",
+	message: "",
+	created_at: "2026-10-03T12:00:00Z",
+};
+
+/** Logs of MockFoundationRunningApplyBuild while it applies. */
+export const MockFoundationBuildLogs: TypesGen.ProvisionerJobLog[] = [
+	{
+		id: 1,
+		created_at: "2026-10-02T11:58:05Z",
+		log_source: "provisioner_daemon",
+		log_level: "info",
+		stage: "Setting up",
+		output: "",
+	},
+	{
+		id: 2,
+		created_at: "2026-10-02T11:58:06Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Planning Infrastructure",
+		output: "Terraform 1.13.0",
+	},
+	{
+		id: 3,
+		created_at: "2026-10-02T11:58:20Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Planning Infrastructure",
+		output: "Plan: 2 to add, 1 to change, 1 to destroy.",
+	},
+	{
+		id: 4,
+		created_at: "2026-10-02T11:58:22Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Applying foundation",
+		output: "kubernetes_namespace.cache: Creating...",
+	},
+	{
+		id: 5,
+		created_at: "2026-10-02T11:58:25Z",
+		log_source: "provisioner",
+		log_level: "info",
+		stage: "Applying foundation",
+		output: "kubernetes_namespace.cache: Creation complete after 3s",
+	},
+];

@@ -376,6 +376,36 @@ describe("foundation mutations", () => {
 		},
 	);
 
+	it.each<{ status: number; invalidated: (keyof typeof keys)[] }>([
+		{
+			status: 409,
+			invalidated: ["list", "detail", "impact", "builds", "build"],
+		},
+		{ status: 400, invalidated: [] },
+	])(
+		"createFoundationBuild refreshes the foundation after a $status only on a conflict",
+		async ({ status, invalidated }) => {
+			const queryClient = createSeededQueryClient();
+			vi.spyOn(axiosInstance, "post").mockRejectedValueOnce({
+				isAxiosError: true,
+				status,
+				response: { status, data: { message: "Rejected." } },
+			});
+
+			await new MutationObserver(
+				queryClient,
+				createFoundationBuild(queryClient, foundationId),
+			)
+				.mutate({ action: "apply" })
+				.catch(() => {});
+
+			const invalidatedKeys = Object.entries(keys)
+				.filter(([, queryKey]) => isInvalidated(queryClient, queryKey))
+				.map(([name]) => name);
+			expect(invalidatedKeys).toEqual(invalidated);
+		},
+	);
+
 	it("drops the caches of a foundation deleted right away", async () => {
 		const queryClient = createSeededQueryClient();
 		const templateKeys = seedTemplateQueries(queryClient);
