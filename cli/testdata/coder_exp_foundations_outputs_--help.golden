@@ -1,0 +1,23 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations outputs [flags] <foundation>
+
+  Show the current outputs of a foundation
+
+  Outputs come from the foundation's last successful Apply and are what new
+  workspace builds of attached templates receive. Destroy clears them. Sensitive
+  values are never shown.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+  -c, --column [name|type|sensitive|value] (default: name,type,sensitive,value)
+          Columns to display in table output.
+
+  -o, --output table|json (default: table)
+          Output format.
+
+———
+Run `coder --help` for a list of global options.

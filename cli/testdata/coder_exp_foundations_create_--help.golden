@@ -1,0 +1,49 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations create [flags] <name>
+
+  Create a foundation from a directory of Terraform files
+
+  Packages the directory like `coder templates push` and saves it as the
+  foundation's first version. No build is started: plan and apply the foundation
+  to create its infrastructure.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --description string
+          Specify a description for the foundation.
+
+  -d, --directory string (default: .)
+          Specify the directory with the foundation's Terraform files, use '-'
+          to read tar from stdin.
+
+      --display-name string
+          Specify a display name for the foundation.
+
+      --icon string
+          Specify an icon path or external URL for the foundation.
+
+      --ignore-lockfile bool (default: false)
+          Ignore warnings about not having a .terraform.lock.hcl file present in
+          the directory.
+
+      --no-files bool
+          Create the foundation without a version. Upload its files later with
+          push.
+
+      --prevent-destroy-with-workspaces bool (default: true)
+          Block Destroy while workspaces depend on the foundation. Turning this
+          off requires permission to apply the foundation.
+
+      --provisioner-tag string-array
+          Specify a set of tags to target provisioner daemons for the
+          foundation's builds.
+
+  -y, --yes bool
+          Bypass confirmation prompts.
+
+———
+Run `coder --help` for a list of global options.

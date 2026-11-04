@@ -1,0 +1,37 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations edit [flags] <foundation>
+
+  Edit the settings of a foundation
+
+  Only the settings whose flags are set change. Changing destroy protection
+  requires permission to apply the foundation. New provisioner tags take effect
+  on the next build.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --description string
+          Edit the description of the foundation.
+
+      --display-name string
+          Edit the display name of the foundation.
+
+      --icon string
+          Edit the icon path or external URL of the foundation.
+
+      --name string
+          Rename the foundation.
+
+      --prevent-destroy-with-workspaces bool
+          Block Destroy while workspaces depend on the foundation. Changing this
+          requires permission to apply the foundation.
+
+      --provisioner-tag string-array
+          Replace the tags that target provisioner daemons for the foundation's
+          builds. To remove all tags, use --provisioner-tag="-".
+
+———
+Run `coder --help` for a list of global options.

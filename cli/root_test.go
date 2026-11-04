@@ -103,6 +103,39 @@ func TestCommandHelp(t *testing.T) {
 			Name: "coder exp sync list --help",
 			Cmd:  []string{"exp", "sync", "list", "--help"},
 		},
+		// TODO: Remove these once the foundations commands are promoted out of experimental.
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations --help",
+			Cmd:  []string{"exp", "foundations", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations list --help",
+			Cmd:  []string{"exp", "foundations", "list", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations create --help",
+			Cmd:  []string{"exp", "foundations", "create", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations edit --help",
+			Cmd:  []string{"exp", "foundations", "edit", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations push --help",
+			Cmd:  []string{"exp", "foundations", "push", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations outputs --help",
+			Cmd:  []string{"exp", "foundations", "outputs", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations attach --help",
+			Cmd:  []string{"exp", "foundations", "attach", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations detach --help",
+			Cmd:  []string{"exp", "foundations", "detach", "--help"},
+		},
 	))
 }
 

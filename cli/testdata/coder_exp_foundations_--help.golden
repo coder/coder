@@ -1,0 +1,37 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations
+
+  Manage foundations, the shared infrastructure that templates attach to
+
+  Aliases: foundation
+
+  Foundations are organization-scoped Terraform deployments of shared
+  infrastructure, such as networks, namespaces, and clusters. Templates attach
+  to a foundation and read its outputs. The API and these commands are
+  experimental and require the "foundations" experiment.
+    - Create a foundation from the Terraform files in the current directory:
+  
+       $ coder exp foundations create network
+  
+    - Upload a new version of a foundation's files:
+  
+       $ coder exp foundations push network --directory ./network
+  
+    - Attach a template to a foundation:
+  
+       $ coder exp foundations attach network my-template
+
+SUBCOMMANDS:
+    attach     Attach a template to a foundation, or switch it from its current
+               one
+    create     Create a foundation from a directory of Terraform files
+    detach     Detach a template from its foundation
+    edit       Edit the settings of a foundation
+    list       List the foundations in an organization
+    outputs    Show the current outputs of a foundation
+    push       Upload a new version of a foundation's Terraform files
+
+———
+Run `coder --help` for a list of global options.

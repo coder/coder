@@ -41,6 +41,7 @@ func (r *RootCmd) templatePush() *serpent.Command {
 		activate             bool
 		displayName          string
 		icon                 string
+		foundationName       string
 		orgContext           = NewOrganizationContext()
 	)
 	cmd := &serpent.Command{
@@ -76,6 +77,17 @@ func (r *RootCmd) templatePush() *serpent.Command {
 				if err != nil {
 					return xerrors.Errorf("template version name %q is invalid: %w", versionName, err)
 				}
+			}
+
+			// The foundation is only an import context and must be in the
+			// template's organization. Resolve it before uploading.
+			var foundationID *uuid.UUID
+			if foundationName != "" {
+				foundation, err := foundationByName(inv.Context(), codersdk.NewExperimentalClient(client), organization, foundationName)
+				if err != nil {
+					return err
+				}
+				foundationID = &foundation.ID
 			}
 
 			var createTemplate bool
@@ -189,6 +201,7 @@ func (r *RootCmd) templatePush() *serpent.Command {
 				FileID:             resp.ID,
 				ProvisionerTags:    tags,
 				UserVariableValues: userVariableValues,
+				FoundationID:       foundationID,
 			}
 
 			// This ensures the version name is set in the request arguments regardless of whether you're creating a new template or updating an existing one.
@@ -329,6 +342,13 @@ func (r *RootCmd) templatePush() *serpent.Command {
 			Flag:        "icon",
 			Description: "Specify an icon path or external URL for the template. Takes precedence over icon in README.md front matter, if present.",
 			Value:       serpent.StringOf(&icon),
+		},
+		{
+			Flag:        "foundation",
+			Description: "Import the template version with the current outputs of this foundation. It does not attach the template to the foundation.",
+			Value:       serpent.StringOf(&foundationName),
+			// Foundations are experimental.
+			Hidden: true,
 		},
 		cliui.SkipPromptOption(),
 	}
@@ -494,6 +514,9 @@ type createValidTemplateVersionArgs struct {
 	ReuseParameters    bool
 	ProvisionerTags    map[string]string
 	UserVariableValues []codersdk.VariableValue
+	// FoundationID is the foundation whose outputs the import receives.
+	// Nil uses the template's foundation, if any.
+	FoundationID *uuid.UUID
 }
 
 func createValidTemplateVersion(inv *serpent.Invocation, args createValidTemplateVersionArgs) (*codersdk.TemplateVersion, error) {
@@ -507,6 +530,7 @@ func createValidTemplateVersion(inv *serpent.Invocation, args createValidTemplat
 		Provisioner:        args.Provisioner,
 		ProvisionerTags:    args.ProvisionerTags,
 		UserVariableValues: args.UserVariableValues,
+		FoundationID:       args.FoundationID,
 	}
 	if args.Template != nil {
 		req.TemplateID = args.Template.ID

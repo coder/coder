@@ -1,0 +1,36 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations push [flags] <foundation>
+
+  Upload a new version of a foundation's Terraform files
+
+  Packages the directory like `coder templates push` and saves it as the
+  foundation's latest version. No build is started: plan and apply the
+  foundation to roll out the version.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+  -d, --directory string (default: .)
+          Specify the directory with the foundation's Terraform files, use '-'
+          to read tar from stdin.
+
+      --ignore-lockfile bool (default: false)
+          Ignore warnings about not having a .terraform.lock.hcl file present in
+          the directory.
+
+  -m, --message string
+          Specify a message describing the changes in this version of the
+          foundation.
+
+      --name string
+          Specify a name for the new version. It will be automatically generated
+          if not provided.
+
+  -y, --yes bool
+          Bypass confirmation prompts.
+
+———
+Run `coder --help` for a list of global options.
