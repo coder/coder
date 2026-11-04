@@ -231,6 +231,8 @@ sql:
           tasks_with_status: Task
           template_version: TemplateVersionTable
           template_version_with_user: TemplateVersion
+          foundation_build: FoundationBuildTable
+          foundation_build_with_user: FoundationBuild
           api_key: APIKey
           api_key_scope: APIKeyScope
           api_key_scope_all: APIKeyScopeAll

@@ -530,6 +530,8 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 				UUID:  b.templateVersionPresetID,
 				Valid: b.templateVersionPresetID != uuid.Nil,
 			},
+			FoundationSnapshotID:      uuid.NullUUID{},
+			StateFoundationSnapshotID: uuid.NullUUID{},
 		})
 		if err != nil {
 			code := http.StatusInternalServerError

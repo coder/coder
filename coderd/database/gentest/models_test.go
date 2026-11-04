@@ -2,6 +2,7 @@ package gentest_test
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -108,6 +109,29 @@ func TestViewSubsetChat(t *testing.T) {
 	if !assert.Subset(t, fieldNames(joinedFields), fieldNames(tableFields), "table is not subset") {
 		t.Log("Some fields were added to the Chat Table without updating the 'chats_expanded' view.")
 		t.Log("See migration 000496_chat_database_foundation.up.sql to create the view.")
+	}
+}
+
+// TestViewSubsetFoundationBuild ensures FoundationBuildTable is a subset of
+// FoundationBuild, except for ProvisionerState, which the
+// foundation_build_with_user view excludes because Terraform state holds
+// secrets. Callers that need it use GetFoundationBuildProvisionerStateByID.
+func TestViewSubsetFoundationBuild(t *testing.T) {
+	t.Parallel()
+	table := reflect.TypeOf(database.FoundationBuildTable{})
+	joined := reflect.TypeOf(database.FoundationBuild{})
+
+	tableFields := fieldNames(allFields(table))
+	joinedFields := fieldNames(allFields(joined))
+	require.Contains(t, tableFields, "ProvisionerState")
+	require.NotContains(t, joinedFields, "ProvisionerState")
+
+	filtered := slices.DeleteFunc(tableFields, func(name string) bool {
+		return name == "ProvisionerState"
+	})
+	if !assert.Subset(t, joinedFields, filtered, "table is not subset") {
+		t.Log("Some fields were added to the FoundationBuild Table without updating the 'foundation_build_with_user' view.")
+		t.Log("See migration 000642_foundation_build_with_user.up.sql to create the view.")
 	}
 }
 

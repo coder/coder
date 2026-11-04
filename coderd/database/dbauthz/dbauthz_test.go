@@ -2566,6 +2566,183 @@ func (s *MethodTestSuite) TestFoundation() {
 	}))
 }
 
+func (s *MethodTestSuite) TestFoundationBuild() {
+	fakeBuild := func(faker *gofakeit.Faker, f database.Foundation) database.FoundationBuild {
+		return testutil.Fake(s.T(), faker, database.FoundationBuild{FoundationID: f.ID, OrganizationID: f.OrganizationID})
+	}
+	insertBuildCase := func(action database.FoundationBuildAction, want policy.Action) func() {
+		return s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+			f := testutil.Fake(s.T(), faker, database.Foundation{})
+			arg := database.InsertFoundationBuildParams{
+				ID:             uuid.New(),
+				FoundationID:   f.ID,
+				OrganizationID: f.OrganizationID,
+				Action:         action,
+			}
+			dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+			dbm.EXPECT().InsertFoundationBuild(gomock.Any(), arg).Return(nil).AnyTimes()
+			check.Args(arg).Asserts(f, want).Returns()
+		})
+	}
+	s.Run("Plan/InsertFoundationBuild", insertBuildCase(database.FoundationBuildActionPlan, policy.ActionUpdate))
+	s.Run("Apply/InsertFoundationBuild", insertBuildCase(database.FoundationBuildActionApply, policy.ActionApply))
+	s.Run("Destroy/InsertFoundationBuild", insertBuildCase(database.FoundationBuildActionDestroy, policy.ActionApply))
+	s.Run("GetFoundationBuildByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		b := fakeBuild(faker, f)
+		dbm.EXPECT().GetFoundationBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
+		check.Args(b.ID).Asserts(f, policy.ActionRead).Returns(b)
+	}))
+	s.Run("GetFoundationBuildByJobID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		b := fakeBuild(faker, f)
+		dbm.EXPECT().GetFoundationBuildByJobID(gomock.Any(), b.JobID).Return(b, nil).AnyTimes()
+		check.Args(b.JobID).Asserts(f, policy.ActionRead).Returns(b)
+	}))
+	s.Run("GetFoundationBuildsByFoundationID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		b := fakeBuild(faker, f)
+		arg := database.GetFoundationBuildsByFoundationIDParams{FoundationID: f.ID, LimitOpt: 10}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationBuildsByFoundationID(gomock.Any(), arg).Return([]database.FoundationBuild{b}, nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionRead).Returns([]database.FoundationBuild{b})
+	}))
+	s.Run("GetLatestFoundationBuildByFoundationIDAndActions", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		b := fakeBuild(faker, f)
+		arg := database.GetLatestFoundationBuildByFoundationIDAndActionsParams{
+			FoundationID: f.ID,
+			Actions:      []database.FoundationBuildAction{database.FoundationBuildActionApply, database.FoundationBuildActionDestroy},
+		}
+		dbm.EXPECT().GetLatestFoundationBuildByFoundationIDAndActions(gomock.Any(), arg).Return(b, nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionRead).Returns(b)
+	}))
+	s.Run("GetLatestSucceededFoundationPlanBuild", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		b := fakeBuild(faker, f)
+		arg := database.GetLatestSucceededFoundationPlanBuildParams{FoundationID: f.ID, FoundationVersionID: b.FoundationVersionID}
+		dbm.EXPECT().GetLatestSucceededFoundationPlanBuild(gomock.Any(), arg).Return(b, nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionRead).Returns(b)
+	}))
+	s.Run("UpdateFoundationBuildResultByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		b := fakeBuild(faker, f)
+		arg := database.UpdateFoundationBuildResultByIDParams{
+			ID: b.ID,
+			StateDisposition: database.NullFoundationStateDisposition{
+				FoundationStateDisposition: database.FoundationStateDispositionCheckpoint,
+				Valid:                      true,
+			},
+		}
+		dbm.EXPECT().GetFoundationBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
+		dbm.EXPECT().UpdateFoundationBuildResultByID(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionUpdate).Returns()
+	}))
+	s.Run("GetFoundationBuildProvisionerStateByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		row := database.GetFoundationBuildProvisionerStateByIDRow{
+			ProvisionerState: []byte("state"),
+			FoundationID:     f.ID,
+			OrganizationID:   f.OrganizationID,
+		}
+		buildID := uuid.New()
+		dbm.EXPECT().GetFoundationBuildProvisionerStateByID(gomock.Any(), buildID).Return(row, nil).AnyTimes()
+		check.Args(buildID).Asserts(f, policy.ActionApply).Returns(row)
+	}))
+	s.Run("UpdateFoundationBuildProvisionerStateByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		b := fakeBuild(faker, f)
+		arg := database.UpdateFoundationBuildProvisionerStateByIDParams{ID: b.ID, ProvisionerState: []byte("state")}
+		dbm.EXPECT().GetFoundationBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
+		dbm.EXPECT().UpdateFoundationBuildProvisionerStateByID(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionApply).Returns()
+	}))
+	s.Run("AcquireFoundationBuildFence", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		arg := database.AcquireFoundationBuildFenceParams{FoundationID: f.ID, BuildID: uuid.New()}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().AcquireFoundationBuildFence(gomock.Any(), arg).Return(f, nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionApply).Returns(f)
+	}))
+	s.Run("ReleaseFoundationBuildFence", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		arg := database.ReleaseFoundationBuildFenceParams{FoundationID: f.ID, BuildID: uuid.New()}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().ReleaseFoundationBuildFence(gomock.Any(), arg).Return(int64(1), nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionApply).Returns(int64(1))
+	}))
+	s.Run("CompleteFoundationBuild", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		arg := database.CompleteFoundationBuildParams{
+			FoundationID:     f.ID,
+			BuildID:          uuid.New(),
+			Status:           database.FoundationStatusApplied,
+			StateBuildID:     uuid.NullUUID{UUID: uuid.New(), Valid: true},
+			OutputSnapshotID: uuid.NullUUID{UUID: uuid.New(), Valid: true},
+		}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().CompleteFoundationBuild(gomock.Any(), arg).Return(f, nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionApply).Returns(f)
+	}))
+	s.Run("UpdateFoundationStatusByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		arg := database.UpdateFoundationStatusByIDParams{
+			ID:           f.ID,
+			Status:       database.FoundationStatusApplied,
+			StateBuildID: uuid.NullUUID{UUID: uuid.New(), Valid: true},
+		}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().UpdateFoundationStatusByID(gomock.Any(), arg).Return(f, nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionApply).Returns(f)
+	}))
+	s.Run("InsertFoundationOutputSnapshot", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		snapshot := testutil.Fake(s.T(), faker, database.FoundationOutputSnapshot{FoundationID: f.ID})
+		arg := database.InsertFoundationOutputSnapshotParams{
+			ID:           snapshot.ID,
+			FoundationID: f.ID,
+			BuildID:      snapshot.BuildID,
+		}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().InsertFoundationOutputSnapshot(gomock.Any(), arg).Return(snapshot, nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionApply).Returns(snapshot)
+	}))
+	s.Run("GetFoundationOutputSnapshotByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		snapshot := testutil.Fake(s.T(), faker, database.FoundationOutputSnapshot{FoundationID: f.ID})
+		dbm.EXPECT().GetFoundationOutputSnapshotByID(gomock.Any(), snapshot.ID).Return(snapshot, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		// The full snapshot carries sensitive outputs.
+		check.Args(snapshot.ID).Asserts(f, policy.ActionApply).Returns(snapshot)
+	}))
+	s.Run("GetFoundationOutputSnapshotPublicByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		snapshot := testutil.Fake(s.T(), faker, database.GetFoundationOutputSnapshotPublicByIDRow{FoundationID: f.ID})
+		dbm.EXPECT().GetFoundationOutputSnapshotPublicByID(gomock.Any(), snapshot.ID).Return(snapshot, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		check.Args(snapshot.ID).Asserts(f, policy.ActionRead).Returns(snapshot)
+	}))
+	s.Run("CountFoundationDependentWorkspaces", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().CountFoundationDependentWorkspaces(gomock.Any(), f.ID).Return(int64(3), nil).AnyTimes()
+		// Workspaces are not checked individually.
+		check.Args(f.ID).Asserts(f, policy.ActionRead).Returns(int64(3))
+	}))
+	s.Run("GetFoundationDependentWorkspaceCountsByTemplate", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		rows := []database.GetFoundationDependentWorkspaceCountsByTemplateRow{{
+			TemplateID: uuid.New(),
+			Associated: true,
+			Running:    1,
+		}}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationDependentWorkspaceCountsByTemplate(gomock.Any(), f.ID).Return(rows, nil).AnyTimes()
+		// Templates and workspaces are not checked individually.
+		check.Args(f.ID).Asserts(f, policy.ActionRead).Returns(rows)
+	}))
+}
+
 func (s *MethodTestSuite) TestGroup() {
 	s.Run("DeleteGroupByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		g := testutil.Fake(s.T(), faker, database.Group{})
@@ -3384,6 +3561,18 @@ func (s *MethodTestSuite) TestTemplate() {
 		arg := database.InsertTemplateVersionParams{TemplateID: uuid.NullUUID{UUID: t1.ID, Valid: true}, OrganizationID: t1.OrganizationID}
 		dbm.EXPECT().GetTemplateByID(gomock.Any(), t1.ID).Return(t1, nil).AnyTimes()
 		dbm.EXPECT().InsertTemplateVersion(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(t1, policy.ActionRead, t1, policy.ActionCreate)
+	}))
+	s.Run("FoundationSnapshot/InsertTemplateVersion", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		t1 := testutil.Fake(s.T(), faker, database.Template{})
+		arg := database.InsertTemplateVersionParams{
+			TemplateID:                 uuid.NullUUID{UUID: t1.ID, Valid: true},
+			OrganizationID:             t1.OrganizationID,
+			ImportFoundationSnapshotID: uuid.NullUUID{UUID: uuid.New(), Valid: true},
+		}
+		dbm.EXPECT().GetTemplateByID(gomock.Any(), t1.ID).Return(t1, nil).AnyTimes()
+		dbm.EXPECT().InsertTemplateVersion(gomock.Any(), arg).Return(nil).AnyTimes()
+		// The import context does not change what creating a version requires.
 		check.Args(arg).Asserts(t1, policy.ActionRead, t1, policy.ActionCreate)
 	}))
 	s.Run("InsertTemplateVersionTerraformValuesByJobID", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
@@ -4648,6 +4837,25 @@ func (s *MethodTestSuite) TestWorkspace() {
 		dbm.EXPECT().InsertWorkspaceBuild(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionWorkspaceStop)
 	}))
+	s.Run("Stop/FoundationSnapshot/InsertWorkspaceBuild", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		w := testutil.Fake(s.T(), faker, database.Workspace{})
+		tv := testutil.Fake(s.T(), faker, database.TemplateVersion{})
+		pj := testutil.Fake(s.T(), faker, database.ProvisionerJob{})
+		snapshotID := uuid.NullUUID{UUID: uuid.New(), Valid: true}
+		arg := database.InsertWorkspaceBuildParams{
+			WorkspaceID:               w.ID,
+			TemplateVersionID:         tv.ID,
+			Transition:                database.WorkspaceTransitionStop,
+			Reason:                    database.BuildReasonInitiator,
+			JobID:                     pj.ID,
+			FoundationSnapshotID:      snapshotID,
+			StateFoundationSnapshotID: snapshotID,
+		}
+		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().InsertWorkspaceBuild(gomock.Any(), arg).Return(nil).AnyTimes()
+		// Pinning a snapshot does not change what the build requires.
+		check.Args(arg).Asserts(w, policy.ActionWorkspaceStop)
+	}))
 	s.Run("Start/RequireActiveVersion/VersionMismatch/InsertWorkspaceBuild", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		// Require active version and mismatch triggers template update authorization
 		t := testutil.Fake(s.T(), faker, database.Template{RequireActiveVersion: true, ActiveVersionID: uuid.New()})
@@ -5597,6 +5805,15 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		b := testutil.Fake(s.T(), faker, database.WorkspaceBuild{})
 		arg := database.UpdateWorkspaceBuildProvisionerStateByIDParams{ID: b.ID, ProvisionerState: []byte("testing")}
 		dbm.EXPECT().UpdateWorkspaceBuildProvisionerStateByID(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionUpdate)
+	}))
+	s.Run("UpdateWorkspaceBuildStateFoundationSnapshotByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		b := testutil.Fake(s.T(), faker, database.WorkspaceBuild{})
+		arg := database.UpdateWorkspaceBuildStateFoundationSnapshotByIDParams{
+			ID:                        b.ID,
+			StateFoundationSnapshotID: uuid.NullUUID{UUID: uuid.New(), Valid: true},
+		}
+		dbm.EXPECT().UpdateWorkspaceBuildStateFoundationSnapshotByID(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionUpdate)
 	}))
 	s.Run("UpsertLastUpdateCheck", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {

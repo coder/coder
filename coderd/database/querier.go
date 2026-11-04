@@ -15,6 +15,11 @@ type sqlcQuerier interface {
 	// Set the lease to expire according to the provided timeout.  If there is
 	// already a lease, an exception is raised.
 	AcquireExternalAuthLinkRefreshLease(ctx context.Context, arg AcquireExternalAuthLinkRefreshLeaseParams) (ExternalAuthLink, error)
+	// Makes build_id the foundation's active build so that only one Apply or
+	// Destroy runs at a time. Returns no rows when another build holds the fence,
+	// the foundation needs reconciliation or is deleted, or the build belongs to a
+	// different foundation.
+	AcquireFoundationBuildFence(ctx context.Context, arg AcquireFoundationBuildFenceParams) (Foundation, error)
 	// Blocks until the lock is acquired.
 	//
 	// This must be called from within a transaction. The lock will be automatically
@@ -106,6 +111,11 @@ type sqlcQuerier interface {
 	// Drops the values of every live row of the workspace, keeping the rows as
 	// history. Used when the workspace is deleted.
 	ClearWorkspaceSecretsByWorkspaceID(ctx context.Context, workspaceID uuid.UUID) error
+	// Records the outcome of an Apply or Destroy in one statement: clears the
+	// fence and writes the status and both pointers exactly as given, so pass the
+	// current pointers to keep them. Returns no rows when build_id no longer holds
+	// the fence, for example because the job reaper released it.
+	CompleteFoundationBuild(ctx context.Context, arg CompleteFoundationBuildParams) (Foundation, error)
 	CountAIBridgeSessions(ctx context.Context, arg CountAIBridgeSessionsParams) (int64, error)
 	CountAuditLogs(ctx context.Context, arg CountAuditLogsParams) (int64, error)
 	// Excluding the candidate keeps ownership takeover capacity-neutral.
@@ -118,6 +128,12 @@ type sqlcQuerier interface {
 	CountChatProjectsByOwnerID(ctx context.Context, ownerID uuid.UUID) (int64, error)
 	CountChatQueuedMessages(ctx context.Context, chatID uuid.UUID) (int64, error)
 	CountConnectionLogs(ctx context.Context, arg CountConnectionLogsParams) (int64, error)
+	// Counts the foundation's dependent workspaces: non-deleted workspaces,
+	// prebuilds included, whose template is attached to the foundation or whose
+	// latest build's state was paired with one of the foundation's snapshots.
+	// Keep the definition in sync with
+	// GetFoundationDependentWorkspaceCountsByTemplate.
+	CountFoundationDependentWorkspaces(ctx context.Context, foundationID uuid.UUID) (int64, error)
 	// CountInProgressPrebuilds returns the number of in-progress prebuilds, grouped by preset ID and transition.
 	// Prebuild considered in-progress if it's in the "pending", "starting", "stopping", or "deleting" state.
 	CountInProgressPrebuilds(ctx context.Context) ([]CountInProgressPrebuildsRow, error)
@@ -696,8 +712,30 @@ type sqlcQuerier interface {
 	// param limit_opt: The limit of notifications to fetch. If the limit is not specified, it defaults to 25
 	GetFilteredInboxNotificationsByUserID(ctx context.Context, arg GetFilteredInboxNotificationsByUserIDParams) ([]InboxNotification, error)
 	GetForcedMCPServerConfigsByOrganization(ctx context.Context, organizationID uuid.UUID) ([]MCPServerConfig, error)
+	GetFoundationBuildByID(ctx context.Context, id uuid.UUID) (FoundationBuild, error)
+	GetFoundationBuildByJobID(ctx context.Context, jobID uuid.UUID) (FoundationBuild, error)
+	// Returns the Terraform state of a foundation build, with the foundation and
+	// organization so that dbauthz can require foundation:apply. This is the only
+	// query that reads foundation_builds.provisioner_state, since the state holds
+	// secrets.
+	GetFoundationBuildProvisionerStateByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildProvisionerStateByIDRow, error)
+	// Returns a foundation's builds, newest first. after_id is the last build of
+	// the previous page, and a zero limit_opt returns every remaining build.
+	GetFoundationBuildsByFoundationID(ctx context.Context, arg GetFoundationBuildsByFoundationIDParams) ([]FoundationBuild, error)
 	GetFoundationByID(ctx context.Context, id uuid.UUID) (Foundation, error)
 	GetFoundationByOrganizationAndName(ctx context.Context, arg GetFoundationByOrganizationAndNameParams) (Foundation, error)
+	// Counts the foundation's dependent workspaces per template, as defined by
+	// CountFoundationDependentWorkspaces. associated is true when the template is
+	// currently attached to the foundation. Workspaces are classified by their
+	// latest build: a succeeded start is running, a succeeded stop is stopped,
+	// and anything else is other.
+	GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Context, foundationID uuid.UUID) ([]GetFoundationDependentWorkspaceCountsByTemplateRow, error)
+	// Returns a snapshot including its sensitive values, for provisioners. Use
+	// GetFoundationOutputSnapshotPublicByID for anything shown to users.
+	GetFoundationOutputSnapshotByID(ctx context.Context, id uuid.UUID) (FoundationOutputSnapshot, error)
+	// Returns a snapshot without its sensitive values or their key, for
+	// management responses.
+	GetFoundationOutputSnapshotPublicByID(ctx context.Context, id uuid.UUID) (GetFoundationOutputSnapshotPublicByIDRow, error)
 	GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg GetFoundationVersionByFoundationIDAndNameParams) (FoundationVersion, error)
 	GetFoundationVersionByID(ctx context.Context, id uuid.UUID) (FoundationVersion, error)
 	// Returns every version of a foundation, newest first.
@@ -754,7 +792,12 @@ type sqlcQuerier interface {
 	GetLastChatMessageByRole(ctx context.Context, arg GetLastChatMessageByRoleParams) (ChatMessage, error)
 	GetLastUpdateCheck(ctx context.Context) (string, error)
 	GetLatestCryptoKeyByFeature(ctx context.Context, feature CryptoKeyFeature) (CryptoKey, error)
+	// Returns the foundation's newest build whose action is one of actions, such
+	// as the latest Apply or Destroy.
+	GetLatestFoundationBuildByFoundationIDAndActions(ctx context.Context, arg GetLatestFoundationBuildByFoundationIDAndActionsParams) (FoundationBuild, error)
 	GetLatestFoundationVersionByFoundationID(ctx context.Context, foundationID uuid.UUID) (FoundationVersion, error)
+	// Returns the newest Plan of a foundation version whose job succeeded.
+	GetLatestSucceededFoundationPlanBuild(ctx context.Context, arg GetLatestSucceededFoundationPlanBuildParams) (FoundationBuild, error)
 	GetLatestWorkspaceAgentContextSnapshot(ctx context.Context, workspaceAgentID uuid.UUID) (WorkspaceAgentContextSnapshot, error)
 	GetLatestWorkspaceAppStatusByAppID(ctx context.Context, appID uuid.UUID) (WorkspaceAppStatus, error)
 	// id DESC is a stability tiebreaker, not an insertion-order signal: back-to-back
@@ -1288,6 +1331,15 @@ type sqlcQuerier interface {
 	InsertExternalAuthLink(ctx context.Context, arg InsertExternalAuthLinkParams) (ExternalAuthLink, error)
 	InsertFile(ctx context.Context, arg InsertFileParams) (File, error)
 	InsertFoundation(ctx context.Context, arg InsertFoundationParams) (Foundation, error)
+	// Inserts a build numbered one past the foundation's latest build. Two
+	// concurrent inserts for the same foundation can pick the same number, and the
+	// later one fails with UniqueFoundationBuildsFoundationIDBuildNumberKey.
+	// Callers should treat that as a conflict and retry their transaction, which
+	// picks the next number. Callers must check that the version and the input
+	// state build belong to the foundation. Read the build back with
+	// GetFoundationBuildByID.
+	InsertFoundationBuild(ctx context.Context, arg InsertFoundationBuildParams) error
+	InsertFoundationOutputSnapshot(ctx context.Context, arg InsertFoundationOutputSnapshotParams) (FoundationOutputSnapshot, error)
 	InsertFoundationVersion(ctx context.Context, arg InsertFoundationVersionParams) (FoundationVersion, error)
 	InsertGitSSHKey(ctx context.Context, arg InsertGitSSHKeyParams) (GitSSHKey, error)
 	InsertGroup(ctx context.Context, arg InsertGroupParams) (Group, error)
@@ -1513,6 +1565,9 @@ type sqlcQuerier interface {
 	ReindexStaleChatMessagesSearchTsv(ctx context.Context, batchSize int32) (int64, error)
 	// The lease is only removed if it is the current lease.
 	ReleaseExternalAuthLinkRefreshLease(ctx context.Context, arg ReleaseExternalAuthLinkRefreshLeaseParams) error
+	// Clears the fence if build_id holds it. Returns zero when it does not, for
+	// example because the build already completed.
+	ReleaseFoundationBuildFence(ctx context.Context, arg ReleaseFoundationBuildFenceParams) (int64, error)
 	RemoveUserFromGroups(ctx context.Context, arg RemoveUserFromGroupsParams) ([]uuid.UUID, error)
 	// Renews (chat_id, runner_id) leases that are still fresh and still own
 	// their chat, and returns the renewed pairs. A stale lease is never
@@ -1695,9 +1750,15 @@ type sqlcQuerier interface {
 	UpdateEncryptedWorkspaceSecretValue(ctx context.Context, arg UpdateEncryptedWorkspaceSecretValueParams) (WorkspaceSecret, error)
 	// If a refresh lease is provided, the row is only updated if the lease matches.
 	UpdateExternalAuthLink(ctx context.Context, arg UpdateExternalAuthLinkParams) (ExternalAuthLink, error)
+	UpdateFoundationBuildProvisionerStateByID(ctx context.Context, arg UpdateFoundationBuildProvisionerStateByIDParams) error
+	UpdateFoundationBuildResultByID(ctx context.Context, arg UpdateFoundationBuildResultByIDParams) error
 	UpdateFoundationDeletedByID(ctx context.Context, arg UpdateFoundationDeletedByIDParams) error
 	UpdateFoundationDestroyProtectionByID(ctx context.Context, arg UpdateFoundationDestroyProtectionByIDParams) (Foundation, error)
 	UpdateFoundationMetaByID(ctx context.Context, arg UpdateFoundationMetaByIDParams) (Foundation, error)
+	// Sets the status and the build holding the authoritative state without
+	// touching the fence or the outputs. Reconcile uses it to leave
+	// needs_reconciliation.
+	UpdateFoundationStatusByID(ctx context.Context, arg UpdateFoundationStatusByIDParams) (Foundation, error)
 	UpdateGitSSHKey(ctx context.Context, arg UpdateGitSSHKeyParams) (GitSSHKey, error)
 	UpdateGroupByID(ctx context.Context, arg UpdateGroupByIDParams) (Group, error)
 	UpdateInactiveUsersToDormant(ctx context.Context, arg UpdateInactiveUsersToDormantParams) ([]UpdateInactiveUsersToDormantRow, error)
@@ -1809,6 +1870,9 @@ type sqlcQuerier interface {
 	UpdateWorkspaceBuildOrchestrationFailedByID(ctx context.Context, arg UpdateWorkspaceBuildOrchestrationFailedByIDParams) (WorkspaceBuildOrchestration, error)
 	UpdateWorkspaceBuildOrchestrationRetryByID(ctx context.Context, arg UpdateWorkspaceBuildOrchestrationRetryByIDParams) (WorkspaceBuildOrchestration, error)
 	UpdateWorkspaceBuildProvisionerStateByID(ctx context.Context, arg UpdateWorkspaceBuildProvisionerStateByIDParams) error
+	// Pairs a build's provisioner_state with the foundation snapshot it was
+	// produced with. Stop and delete builds supply that snapshot's outputs.
+	UpdateWorkspaceBuildStateFoundationSnapshotByID(ctx context.Context, arg UpdateWorkspaceBuildStateFoundationSnapshotByIDParams) error
 	UpdateWorkspaceDeletedByID(ctx context.Context, arg UpdateWorkspaceDeletedByIDParams) error
 	UpdateWorkspaceDormantDeletingAt(ctx context.Context, arg UpdateWorkspaceDormantDeletingAtParams) (WorkspaceTable, error)
 	UpdateWorkspaceLastUsedAt(ctx context.Context, arg UpdateWorkspaceLastUsedAtParams) error

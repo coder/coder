@@ -103,10 +103,12 @@ INSERT INTO
 		deadline,
 		max_deadline,
 		reason,
-		template_version_preset_id
+		template_version_preset_id,
+		foundation_snapshot_id,
+		state_foundation_snapshot_id
 	)
 VALUES
-	($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);
+	($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16);
 
 -- name: UpdateWorkspaceBuildCostByID :exec
 UPDATE
@@ -138,6 +140,16 @@ UPDATE
 	workspace_builds
 SET
 	provisioner_state = @provisioner_state::bytea,
+	updated_at = @updated_at::timestamptz
+WHERE id = @id::uuid;
+
+-- name: UpdateWorkspaceBuildStateFoundationSnapshotByID :exec
+-- Pairs a build's provisioner_state with the foundation snapshot it was
+-- produced with. Stop and delete builds supply that snapshot's outputs.
+UPDATE
+	workspace_builds
+SET
+	state_foundation_snapshot_id = sqlc.narg('state_foundation_snapshot_id')::uuid,
 	updated_at = @updated_at::timestamptz
 WHERE id = @id::uuid;
 

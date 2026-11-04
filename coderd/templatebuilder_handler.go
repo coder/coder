@@ -505,17 +505,18 @@ func (api *API) templateBuilderCreateTemplate(rw http.ResponseWriter, r *http.Re
 
 		versionName := namesgenerator.NameDigitWith("_")
 		err = tx.InsertTemplateVersion(ctx, database.InsertTemplateVersionParams{
-			ID:              templateVersionID,
-			TemplateID:      uuid.NullUUID{},
-			OrganizationID:  organization.ID,
-			CreatedAt:       dbtime.Now(),
-			UpdatedAt:       dbtime.Now(),
-			Name:            versionName,
-			Message:         "",
-			Readme:          string(result.Readme),
-			JobID:           provisionerJob.ID,
-			CreatedBy:       apiKey.UserID,
-			SourceExampleID: sql.NullString{},
+			ID:                         templateVersionID,
+			TemplateID:                 uuid.NullUUID{},
+			OrganizationID:             organization.ID,
+			CreatedAt:                  dbtime.Now(),
+			UpdatedAt:                  dbtime.Now(),
+			Name:                       versionName,
+			Message:                    "",
+			Readme:                     string(result.Readme),
+			JobID:                      provisionerJob.ID,
+			CreatedBy:                  apiKey.UserID,
+			SourceExampleID:            sql.NullString{},
+			ImportFoundationSnapshotID: uuid.NullUUID{},
 		})
 		if err != nil {
 			return xerrors.Errorf("insert template version: %w", err)

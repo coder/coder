@@ -6057,8 +6057,30 @@ type Foundation struct {
 	Deleted bool `db:"deleted" json:"deleted"`
 }
 
-// Plan, Apply, and Destroy runs of a foundation, each backed by a foundation_build provisioner job.
+// Joins in the initiator of foundation builds. Excludes provisioner_state, which holds Terraform state.
 type FoundationBuild struct {
+	ID                   uuid.UUID                      `db:"id" json:"id"`
+	FoundationID         uuid.UUID                      `db:"foundation_id" json:"foundation_id"`
+	OrganizationID       uuid.UUID                      `db:"organization_id" json:"organization_id"`
+	FoundationVersionID  uuid.UUID                      `db:"foundation_version_id" json:"foundation_version_id"`
+	BuildNumber          int32                          `db:"build_number" json:"build_number"`
+	Action               FoundationBuildAction          `db:"action" json:"action"`
+	InitiatorID          uuid.UUID                      `db:"initiator_id" json:"initiator_id"`
+	JobID                uuid.UUID                      `db:"job_id" json:"job_id"`
+	TemplateIDs          []uuid.UUID                    `db:"template_ids" json:"template_ids"`
+	InputStateBuildID    uuid.NullUUID                  `db:"input_state_build_id" json:"input_state_build_id"`
+	StateDisposition     NullFoundationStateDisposition `db:"state_disposition" json:"state_disposition"`
+	PlanSummary          pqtype.NullRawMessage          `db:"plan_summary" json:"plan_summary"`
+	DeleteOnSuccess      bool                           `db:"delete_on_success" json:"delete_on_success"`
+	CreatedAt            time.Time                      `db:"created_at" json:"created_at"`
+	UpdatedAt            time.Time                      `db:"updated_at" json:"updated_at"`
+	InitiatorByAvatarUrl string                         `db:"initiator_by_avatar_url" json:"initiator_by_avatar_url"`
+	InitiatorByUsername  string                         `db:"initiator_by_username" json:"initiator_by_username"`
+	InitiatorByName      string                         `db:"initiator_by_name" json:"initiator_by_name"`
+}
+
+// Plan, Apply, and Destroy runs of a foundation, each backed by a foundation_build provisioner job.
+type FoundationBuildTable struct {
 	ID                  uuid.UUID             `db:"id" json:"id"`
 	FoundationID        uuid.UUID             `db:"foundation_id" json:"foundation_id"`
 	OrganizationID      uuid.UUID             `db:"organization_id" json:"organization_id"`

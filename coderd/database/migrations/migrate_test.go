@@ -4488,9 +4488,9 @@ func testMigration000625TemplateVersionScriptOrderUsage(t *testing.T, sqlDB *sql
 	require.NoError(t, err)
 	user := dbgen.User(t, db, database.User{})
 	// GIVEN: An existing template version and a user-secrets telemetry lock.
-	// Template versions are inserted and read without dbgen.TemplateVersion
-	// or GetTemplateVersionByID: the view they read gains columns in later
-	// migrations.
+	// Template versions are inserted and read with SQL rather than
+	// dbgen.TemplateVersion, InsertTemplateVersion or GetTemplateVersionByID:
+	// the table and the view those use gain columns in later migrations.
 	insertTemplateVersion := func() database.InsertTemplateVersionParams {
 		t.Helper()
 		params := database.InsertTemplateVersionParams{
@@ -4502,7 +4502,11 @@ func testMigration000625TemplateVersionScriptOrderUsage(t *testing.T, sqlDB *sql
 			CreatedAt:      dbtime.Now(),
 			UpdatedAt:      dbtime.Now(),
 		}
-		require.NoError(t, db.InsertTemplateVersion(ctx, params))
+		_, err := sqlDB.ExecContext(ctx, `
+			INSERT INTO template_versions (id, organization_id, created_at, updated_at, name, readme, job_id, created_by)
+			VALUES ($1, $2, $3, $4, $5, '', $6, $7)
+		`, params.ID, params.OrganizationID, params.CreatedAt, params.UpdatedAt, params.Name, params.JobID, params.CreatedBy)
+		require.NoError(t, err)
 		return params
 	}
 	type scriptOrderUsage struct {

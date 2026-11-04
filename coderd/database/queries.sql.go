@@ -17172,6 +17172,370 @@ func (q *sqlQuerier) InsertFile(ctx context.Context, arg InsertFileParams) (File
 	return i, err
 }
 
+const acquireFoundationBuildFence = `-- name: AcquireFoundationBuildFence :one
+UPDATE
+	foundations
+SET
+	active_build_id = $1::uuid
+WHERE
+	id = $2::uuid
+	AND active_build_id IS NULL
+	AND status != 'needs_reconciliation'::foundation_status
+	AND deleted = false
+	AND EXISTS (
+		SELECT
+			1
+		FROM
+			foundation_builds
+		WHERE
+			foundation_builds.id = $1::uuid
+			AND foundation_builds.foundation_id = $2::uuid
+	)
+RETURNING id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, status, state_build_id, output_snapshot_id, active_build_id, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted
+`
+
+type AcquireFoundationBuildFenceParams struct {
+	BuildID      uuid.UUID `db:"build_id" json:"build_id"`
+	FoundationID uuid.UUID `db:"foundation_id" json:"foundation_id"`
+}
+
+// Makes build_id the foundation's active build so that only one Apply or
+// Destroy runs at a time. Returns no rows when another build holds the fence,
+// the foundation needs reconciliation or is deleted, or the build belongs to a
+// different foundation.
+func (q *sqlQuerier) AcquireFoundationBuildFence(ctx context.Context, arg AcquireFoundationBuildFenceParams) (Foundation, error) {
+	row := q.db.QueryRowContext(ctx, acquireFoundationBuildFence, arg.BuildID, arg.FoundationID)
+	var i Foundation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.DisplayName,
+		&i.Description,
+		&i.Icon,
+		&i.Provisioner,
+		&i.ProvisionerTags,
+		&i.Status,
+		&i.StateBuildID,
+		&i.OutputSnapshotID,
+		&i.ActiveBuildID,
+		&i.PreventDestroyWithWorkspaces,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const completeFoundationBuild = `-- name: CompleteFoundationBuild :one
+UPDATE
+	foundations
+SET
+	active_build_id = NULL,
+	status = $1,
+	state_build_id = $2::uuid,
+	output_snapshot_id = $3::uuid
+WHERE
+	id = $4::uuid
+	AND active_build_id = $5::uuid
+RETURNING id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, status, state_build_id, output_snapshot_id, active_build_id, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted
+`
+
+type CompleteFoundationBuildParams struct {
+	Status           FoundationStatus `db:"status" json:"status"`
+	StateBuildID     uuid.NullUUID    `db:"state_build_id" json:"state_build_id"`
+	OutputSnapshotID uuid.NullUUID    `db:"output_snapshot_id" json:"output_snapshot_id"`
+	FoundationID     uuid.UUID        `db:"foundation_id" json:"foundation_id"`
+	BuildID          uuid.UUID        `db:"build_id" json:"build_id"`
+}
+
+// Records the outcome of an Apply or Destroy in one statement: clears the
+// fence and writes the status and both pointers exactly as given, so pass the
+// current pointers to keep them. Returns no rows when build_id no longer holds
+// the fence, for example because the job reaper released it.
+func (q *sqlQuerier) CompleteFoundationBuild(ctx context.Context, arg CompleteFoundationBuildParams) (Foundation, error) {
+	row := q.db.QueryRowContext(ctx, completeFoundationBuild,
+		arg.Status,
+		arg.StateBuildID,
+		arg.OutputSnapshotID,
+		arg.FoundationID,
+		arg.BuildID,
+	)
+	var i Foundation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.DisplayName,
+		&i.Description,
+		&i.Icon,
+		&i.Provisioner,
+		&i.ProvisionerTags,
+		&i.Status,
+		&i.StateBuildID,
+		&i.OutputSnapshotID,
+		&i.ActiveBuildID,
+		&i.PreventDestroyWithWorkspaces,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const countFoundationDependentWorkspaces = `-- name: CountFoundationDependentWorkspaces :one
+WITH candidates AS (
+	-- Narrow the search with indexes before finding latest builds.
+	SELECT
+		workspaces.id AS workspace_id
+	FROM
+		workspaces
+	INNER JOIN
+		templates ON templates.id = workspaces.template_id
+	WHERE
+		templates.foundation_id = $1::uuid
+	UNION
+	SELECT
+		workspace_builds.workspace_id
+	FROM
+		workspace_builds
+	INNER JOIN
+		foundation_output_snapshots ON foundation_output_snapshots.id = workspace_builds.state_foundation_snapshot_id
+	WHERE
+		foundation_output_snapshots.foundation_id = $1::uuid
+)
+SELECT
+	COUNT(*)
+FROM
+	candidates
+INNER JOIN
+	workspaces ON workspaces.id = candidates.workspace_id
+INNER JOIN
+	templates ON templates.id = workspaces.template_id
+LEFT JOIN LATERAL (
+	SELECT
+		workspace_builds.state_foundation_snapshot_id
+	FROM
+		workspace_builds
+	WHERE
+		workspace_builds.workspace_id = workspaces.id
+	ORDER BY
+		workspace_builds.build_number DESC
+	LIMIT
+		1
+) latest_build ON true
+LEFT JOIN
+	foundation_output_snapshots ON foundation_output_snapshots.id = latest_build.state_foundation_snapshot_id
+WHERE
+	workspaces.deleted = false
+	AND (
+		templates.foundation_id = $1::uuid
+		OR foundation_output_snapshots.foundation_id = $1::uuid
+	)
+`
+
+// Counts the foundation's dependent workspaces: non-deleted workspaces,
+// prebuilds included, whose template is attached to the foundation or whose
+// latest build's state was paired with one of the foundation's snapshots.
+// Keep the definition in sync with
+// GetFoundationDependentWorkspaceCountsByTemplate.
+func (q *sqlQuerier) CountFoundationDependentWorkspaces(ctx context.Context, foundationID uuid.UUID) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFoundationDependentWorkspaces, foundationID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const getFoundationBuildByID = `-- name: GetFoundationBuildByID :one
+SELECT
+	id, foundation_id, organization_id, foundation_version_id, build_number, action, initiator_id, job_id, template_ids, input_state_build_id, state_disposition, plan_summary, delete_on_success, created_at, updated_at, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+FROM
+	foundation_build_with_user
+WHERE
+	id = $1
+LIMIT
+	1
+`
+
+func (q *sqlQuerier) GetFoundationBuildByID(ctx context.Context, id uuid.UUID) (FoundationBuild, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationBuildByID, id)
+	var i FoundationBuild
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.FoundationVersionID,
+		&i.BuildNumber,
+		&i.Action,
+		&i.InitiatorID,
+		&i.JobID,
+		pq.Array(&i.TemplateIDs),
+		&i.InputStateBuildID,
+		&i.StateDisposition,
+		&i.PlanSummary,
+		&i.DeleteOnSuccess,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.InitiatorByAvatarUrl,
+		&i.InitiatorByUsername,
+		&i.InitiatorByName,
+	)
+	return i, err
+}
+
+const getFoundationBuildByJobID = `-- name: GetFoundationBuildByJobID :one
+SELECT
+	id, foundation_id, organization_id, foundation_version_id, build_number, action, initiator_id, job_id, template_ids, input_state_build_id, state_disposition, plan_summary, delete_on_success, created_at, updated_at, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+FROM
+	foundation_build_with_user
+WHERE
+	job_id = $1
+LIMIT
+	1
+`
+
+func (q *sqlQuerier) GetFoundationBuildByJobID(ctx context.Context, jobID uuid.UUID) (FoundationBuild, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationBuildByJobID, jobID)
+	var i FoundationBuild
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.FoundationVersionID,
+		&i.BuildNumber,
+		&i.Action,
+		&i.InitiatorID,
+		&i.JobID,
+		pq.Array(&i.TemplateIDs),
+		&i.InputStateBuildID,
+		&i.StateDisposition,
+		&i.PlanSummary,
+		&i.DeleteOnSuccess,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.InitiatorByAvatarUrl,
+		&i.InitiatorByUsername,
+		&i.InitiatorByName,
+	)
+	return i, err
+}
+
+const getFoundationBuildProvisionerStateByID = `-- name: GetFoundationBuildProvisionerStateByID :one
+SELECT
+	provisioner_state,
+	foundation_id,
+	organization_id
+FROM
+	foundation_builds
+WHERE
+	id = $1
+`
+
+type GetFoundationBuildProvisionerStateByIDRow struct {
+	ProvisionerState []byte    `db:"provisioner_state" json:"provisioner_state"`
+	FoundationID     uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	OrganizationID   uuid.UUID `db:"organization_id" json:"organization_id"`
+}
+
+// Returns the Terraform state of a foundation build, with the foundation and
+// organization so that dbauthz can require foundation:apply. This is the only
+// query that reads foundation_builds.provisioner_state, since the state holds
+// secrets.
+func (q *sqlQuerier) GetFoundationBuildProvisionerStateByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildProvisionerStateByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationBuildProvisionerStateByID, id)
+	var i GetFoundationBuildProvisionerStateByIDRow
+	err := row.Scan(&i.ProvisionerState, &i.FoundationID, &i.OrganizationID)
+	return i, err
+}
+
+const getFoundationBuildsByFoundationID = `-- name: GetFoundationBuildsByFoundationID :many
+SELECT
+	id, foundation_id, organization_id, foundation_version_id, build_number, action, initiator_id, job_id, template_ids, input_state_build_id, state_disposition, plan_summary, delete_on_success, created_at, updated_at, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+FROM
+	foundation_build_with_user
+WHERE
+	foundation_id = $1::uuid
+	AND CASE
+		-- The page is ordered by descending build number, so the builds after
+		-- the cursor have lower numbers.
+		WHEN $2::uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
+			build_number < (
+				SELECT
+					build_number
+				FROM
+					foundation_builds
+				WHERE
+					id = $2::uuid
+			)
+		ELSE true
+	END
+ORDER BY
+	build_number DESC
+OFFSET
+	$3
+LIMIT
+	-- A null limit means "no limit", so 0 means return all.
+	NULLIF($4::int, 0)
+`
+
+type GetFoundationBuildsByFoundationIDParams struct {
+	FoundationID uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	AfterID      uuid.UUID `db:"after_id" json:"after_id"`
+	OffsetOpt    int32     `db:"offset_opt" json:"offset_opt"`
+	LimitOpt     int32     `db:"limit_opt" json:"limit_opt"`
+}
+
+// Returns a foundation's builds, newest first. after_id is the last build of
+// the previous page, and a zero limit_opt returns every remaining build.
+func (q *sqlQuerier) GetFoundationBuildsByFoundationID(ctx context.Context, arg GetFoundationBuildsByFoundationIDParams) ([]FoundationBuild, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationBuildsByFoundationID,
+		arg.FoundationID,
+		arg.AfterID,
+		arg.OffsetOpt,
+		arg.LimitOpt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FoundationBuild
+	for rows.Next() {
+		var i FoundationBuild
+		if err := rows.Scan(
+			&i.ID,
+			&i.FoundationID,
+			&i.OrganizationID,
+			&i.FoundationVersionID,
+			&i.BuildNumber,
+			&i.Action,
+			&i.InitiatorID,
+			&i.JobID,
+			pq.Array(&i.TemplateIDs),
+			&i.InputStateBuildID,
+			&i.StateDisposition,
+			&i.PlanSummary,
+			&i.DeleteOnSuccess,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.InitiatorByAvatarUrl,
+			&i.InitiatorByUsername,
+			&i.InitiatorByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getFoundationByID = `-- name: GetFoundationByID :one
 SELECT
 	id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, status, state_build_id, output_snapshot_id, active_build_id, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted
@@ -17247,6 +17611,207 @@ func (q *sqlQuerier) GetFoundationByOrganizationAndName(ctx context.Context, arg
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Deleted,
+	)
+	return i, err
+}
+
+const getFoundationDependentWorkspaceCountsByTemplate = `-- name: GetFoundationDependentWorkspaceCountsByTemplate :many
+WITH candidates AS (
+	-- Narrow the search with indexes before finding latest builds.
+	SELECT
+		workspaces.id AS workspace_id
+	FROM
+		workspaces
+	INNER JOIN
+		templates ON templates.id = workspaces.template_id
+	WHERE
+		templates.foundation_id = $1::uuid
+	UNION
+	SELECT
+		workspace_builds.workspace_id
+	FROM
+		workspace_builds
+	INNER JOIN
+		foundation_output_snapshots ON foundation_output_snapshots.id = workspace_builds.state_foundation_snapshot_id
+	WHERE
+		foundation_output_snapshots.foundation_id = $1::uuid
+)
+SELECT
+	templates.id AS template_id,
+	templates.name AS template_name,
+	templates.display_name AS template_display_name,
+	COALESCE(templates.foundation_id = $1::uuid, false)::boolean AS associated,
+	COUNT(*) FILTER (
+		WHERE
+			latest_build.transition = 'start'::workspace_transition
+			AND latest_build.job_status = 'succeeded'::provisioner_job_status
+	) AS running,
+	COUNT(*) FILTER (
+		WHERE
+			latest_build.transition = 'stop'::workspace_transition
+			AND latest_build.job_status = 'succeeded'::provisioner_job_status
+	) AS stopped,
+	COUNT(*) FILTER (
+		WHERE
+			latest_build.job_status IS DISTINCT FROM 'succeeded'::provisioner_job_status
+			OR latest_build.transition NOT IN ('start'::workspace_transition, 'stop'::workspace_transition)
+	) AS other
+FROM
+	candidates
+INNER JOIN
+	workspaces ON workspaces.id = candidates.workspace_id
+INNER JOIN
+	templates ON templates.id = workspaces.template_id
+LEFT JOIN LATERAL (
+	SELECT
+		workspace_builds.transition,
+		workspace_builds.state_foundation_snapshot_id,
+		provisioner_jobs.job_status
+	FROM
+		workspace_builds
+	INNER JOIN
+		provisioner_jobs ON provisioner_jobs.id = workspace_builds.job_id
+	WHERE
+		workspace_builds.workspace_id = workspaces.id
+	ORDER BY
+		workspace_builds.build_number DESC
+	LIMIT
+		1
+) latest_build ON true
+LEFT JOIN
+	foundation_output_snapshots ON foundation_output_snapshots.id = latest_build.state_foundation_snapshot_id
+WHERE
+	workspaces.deleted = false
+	AND (
+		templates.foundation_id = $1::uuid
+		OR foundation_output_snapshots.foundation_id = $1::uuid
+	)
+GROUP BY
+	templates.id,
+	templates.name,
+	templates.display_name,
+	templates.foundation_id
+ORDER BY
+	lower(templates.name) ASC,
+	templates.id ASC
+`
+
+type GetFoundationDependentWorkspaceCountsByTemplateRow struct {
+	TemplateID          uuid.UUID `db:"template_id" json:"template_id"`
+	TemplateName        string    `db:"template_name" json:"template_name"`
+	TemplateDisplayName string    `db:"template_display_name" json:"template_display_name"`
+	Associated          bool      `db:"associated" json:"associated"`
+	Running             int64     `db:"running" json:"running"`
+	Stopped             int64     `db:"stopped" json:"stopped"`
+	Other               int64     `db:"other" json:"other"`
+}
+
+// Counts the foundation's dependent workspaces per template, as defined by
+// CountFoundationDependentWorkspaces. associated is true when the template is
+// currently attached to the foundation. Workspaces are classified by their
+// latest build: a succeeded start is running, a succeeded stop is stopped,
+// and anything else is other.
+func (q *sqlQuerier) GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Context, foundationID uuid.UUID) ([]GetFoundationDependentWorkspaceCountsByTemplateRow, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationDependentWorkspaceCountsByTemplate, foundationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetFoundationDependentWorkspaceCountsByTemplateRow
+	for rows.Next() {
+		var i GetFoundationDependentWorkspaceCountsByTemplateRow
+		if err := rows.Scan(
+			&i.TemplateID,
+			&i.TemplateName,
+			&i.TemplateDisplayName,
+			&i.Associated,
+			&i.Running,
+			&i.Stopped,
+			&i.Other,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getFoundationOutputSnapshotByID = `-- name: GetFoundationOutputSnapshotByID :one
+SELECT
+	id, foundation_id, build_id, public_values, sensitive_values, sensitive_values_key_id, output_metadata, template_ids, created_at
+FROM
+	foundation_output_snapshots
+WHERE
+	id = $1
+LIMIT
+	1
+`
+
+// Returns a snapshot including its sensitive values, for provisioners. Use
+// GetFoundationOutputSnapshotPublicByID for anything shown to users.
+func (q *sqlQuerier) GetFoundationOutputSnapshotByID(ctx context.Context, id uuid.UUID) (FoundationOutputSnapshot, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationOutputSnapshotByID, id)
+	var i FoundationOutputSnapshot
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.BuildID,
+		&i.PublicValues,
+		&i.SensitiveValues,
+		&i.SensitiveValuesKeyID,
+		&i.OutputMetadata,
+		pq.Array(&i.TemplateIDs),
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getFoundationOutputSnapshotPublicByID = `-- name: GetFoundationOutputSnapshotPublicByID :one
+SELECT
+	id,
+	foundation_id,
+	build_id,
+	public_values,
+	output_metadata,
+	template_ids,
+	created_at
+FROM
+	foundation_output_snapshots
+WHERE
+	id = $1
+LIMIT
+	1
+`
+
+type GetFoundationOutputSnapshotPublicByIDRow struct {
+	ID             uuid.UUID       `db:"id" json:"id"`
+	FoundationID   uuid.UUID       `db:"foundation_id" json:"foundation_id"`
+	BuildID        uuid.UUID       `db:"build_id" json:"build_id"`
+	PublicValues   json.RawMessage `db:"public_values" json:"public_values"`
+	OutputMetadata json.RawMessage `db:"output_metadata" json:"output_metadata"`
+	TemplateIDs    []uuid.UUID     `db:"template_ids" json:"template_ids"`
+	CreatedAt      time.Time       `db:"created_at" json:"created_at"`
+}
+
+// Returns a snapshot without its sensitive values or their key, for
+// management responses.
+func (q *sqlQuerier) GetFoundationOutputSnapshotPublicByID(ctx context.Context, id uuid.UUID) (GetFoundationOutputSnapshotPublicByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationOutputSnapshotPublicByID, id)
+	var i GetFoundationOutputSnapshotPublicByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.BuildID,
+		&i.PublicValues,
+		&i.OutputMetadata,
+		pq.Array(&i.TemplateIDs),
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -17414,6 +17979,53 @@ func (q *sqlQuerier) GetFoundations(ctx context.Context, organizationID uuid.UUI
 	return items, nil
 }
 
+const getLatestFoundationBuildByFoundationIDAndActions = `-- name: GetLatestFoundationBuildByFoundationIDAndActions :one
+SELECT
+	id, foundation_id, organization_id, foundation_version_id, build_number, action, initiator_id, job_id, template_ids, input_state_build_id, state_disposition, plan_summary, delete_on_success, created_at, updated_at, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+FROM
+	foundation_build_with_user
+WHERE
+	foundation_id = $1::uuid
+	AND action = ANY($2::foundation_build_action[])
+ORDER BY
+	build_number DESC
+LIMIT
+	1
+`
+
+type GetLatestFoundationBuildByFoundationIDAndActionsParams struct {
+	FoundationID uuid.UUID               `db:"foundation_id" json:"foundation_id"`
+	Actions      []FoundationBuildAction `db:"actions" json:"actions"`
+}
+
+// Returns the foundation's newest build whose action is one of actions, such
+// as the latest Apply or Destroy.
+func (q *sqlQuerier) GetLatestFoundationBuildByFoundationIDAndActions(ctx context.Context, arg GetLatestFoundationBuildByFoundationIDAndActionsParams) (FoundationBuild, error) {
+	row := q.db.QueryRowContext(ctx, getLatestFoundationBuildByFoundationIDAndActions, arg.FoundationID, pq.Array(arg.Actions))
+	var i FoundationBuild
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.FoundationVersionID,
+		&i.BuildNumber,
+		&i.Action,
+		&i.InitiatorID,
+		&i.JobID,
+		pq.Array(&i.TemplateIDs),
+		&i.InputStateBuildID,
+		&i.StateDisposition,
+		&i.PlanSummary,
+		&i.DeleteOnSuccess,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.InitiatorByAvatarUrl,
+		&i.InitiatorByUsername,
+		&i.InitiatorByName,
+	)
+	return i, err
+}
+
 const getLatestFoundationVersionByFoundationID = `-- name: GetLatestFoundationVersionByFoundationID :one
 SELECT
 	id, foundation_id, organization_id, name, message, file_id, created_by, created_at
@@ -17440,6 +18052,56 @@ func (q *sqlQuerier) GetLatestFoundationVersionByFoundationID(ctx context.Contex
 		&i.FileID,
 		&i.CreatedBy,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getLatestSucceededFoundationPlanBuild = `-- name: GetLatestSucceededFoundationPlanBuild :one
+SELECT
+	foundation_build_with_user.id, foundation_build_with_user.foundation_id, foundation_build_with_user.organization_id, foundation_build_with_user.foundation_version_id, foundation_build_with_user.build_number, foundation_build_with_user.action, foundation_build_with_user.initiator_id, foundation_build_with_user.job_id, foundation_build_with_user.template_ids, foundation_build_with_user.input_state_build_id, foundation_build_with_user.state_disposition, foundation_build_with_user.plan_summary, foundation_build_with_user.delete_on_success, foundation_build_with_user.created_at, foundation_build_with_user.updated_at, foundation_build_with_user.initiator_by_avatar_url, foundation_build_with_user.initiator_by_username, foundation_build_with_user.initiator_by_name
+FROM
+	foundation_build_with_user
+INNER JOIN
+	provisioner_jobs ON provisioner_jobs.id = foundation_build_with_user.job_id
+WHERE
+	foundation_build_with_user.foundation_id = $1::uuid
+	AND foundation_build_with_user.foundation_version_id = $2::uuid
+	AND foundation_build_with_user.action = 'plan'::foundation_build_action
+	AND provisioner_jobs.job_status = 'succeeded'::provisioner_job_status
+ORDER BY
+	foundation_build_with_user.build_number DESC
+LIMIT
+	1
+`
+
+type GetLatestSucceededFoundationPlanBuildParams struct {
+	FoundationID        uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	FoundationVersionID uuid.UUID `db:"foundation_version_id" json:"foundation_version_id"`
+}
+
+// Returns the newest Plan of a foundation version whose job succeeded.
+func (q *sqlQuerier) GetLatestSucceededFoundationPlanBuild(ctx context.Context, arg GetLatestSucceededFoundationPlanBuildParams) (FoundationBuild, error) {
+	row := q.db.QueryRowContext(ctx, getLatestSucceededFoundationPlanBuild, arg.FoundationID, arg.FoundationVersionID)
+	var i FoundationBuild
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.FoundationVersionID,
+		&i.BuildNumber,
+		&i.Action,
+		&i.InitiatorID,
+		&i.JobID,
+		pq.Array(&i.TemplateIDs),
+		&i.InputStateBuildID,
+		&i.StateDisposition,
+		&i.PlanSummary,
+		&i.DeleteOnSuccess,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.InitiatorByAvatarUrl,
+		&i.InitiatorByUsername,
+		&i.InitiatorByName,
 	)
 	return i, err
 }
@@ -17531,6 +18193,155 @@ func (q *sqlQuerier) InsertFoundation(ctx context.Context, arg InsertFoundationP
 	return i, err
 }
 
+const insertFoundationBuild = `-- name: InsertFoundationBuild :exec
+INSERT INTO
+	foundation_builds (
+		id,
+		foundation_id,
+		organization_id,
+		foundation_version_id,
+		build_number,
+		action,
+		initiator_id,
+		job_id,
+		template_ids,
+		input_state_build_id,
+		delete_on_success,
+		created_at,
+		updated_at
+	)
+VALUES
+	(
+		$1,
+		$2::uuid,
+		$3,
+		$4,
+		(
+			SELECT
+				COALESCE(MAX(build_number), 0) + 1
+			FROM
+				foundation_builds
+			WHERE
+				foundation_id = $2::uuid
+		),
+		$5,
+		$6,
+		$7,
+		$8::uuid[],
+		$9::uuid,
+		$10,
+		$11,
+		$12
+	)
+`
+
+type InsertFoundationBuildParams struct {
+	ID                  uuid.UUID             `db:"id" json:"id"`
+	FoundationID        uuid.UUID             `db:"foundation_id" json:"foundation_id"`
+	OrganizationID      uuid.UUID             `db:"organization_id" json:"organization_id"`
+	FoundationVersionID uuid.UUID             `db:"foundation_version_id" json:"foundation_version_id"`
+	Action              FoundationBuildAction `db:"action" json:"action"`
+	InitiatorID         uuid.UUID             `db:"initiator_id" json:"initiator_id"`
+	JobID               uuid.UUID             `db:"job_id" json:"job_id"`
+	TemplateIDs         []uuid.UUID           `db:"template_ids" json:"template_ids"`
+	InputStateBuildID   uuid.NullUUID         `db:"input_state_build_id" json:"input_state_build_id"`
+	DeleteOnSuccess     bool                  `db:"delete_on_success" json:"delete_on_success"`
+	CreatedAt           time.Time             `db:"created_at" json:"created_at"`
+	UpdatedAt           time.Time             `db:"updated_at" json:"updated_at"`
+}
+
+// Inserts a build numbered one past the foundation's latest build. Two
+// concurrent inserts for the same foundation can pick the same number, and the
+// later one fails with UniqueFoundationBuildsFoundationIDBuildNumberKey.
+// Callers should treat that as a conflict and retry their transaction, which
+// picks the next number. Callers must check that the version and the input
+// state build belong to the foundation. Read the build back with
+// GetFoundationBuildByID.
+func (q *sqlQuerier) InsertFoundationBuild(ctx context.Context, arg InsertFoundationBuildParams) error {
+	_, err := q.db.ExecContext(ctx, insertFoundationBuild,
+		arg.ID,
+		arg.FoundationID,
+		arg.OrganizationID,
+		arg.FoundationVersionID,
+		arg.Action,
+		arg.InitiatorID,
+		arg.JobID,
+		pq.Array(arg.TemplateIDs),
+		arg.InputStateBuildID,
+		arg.DeleteOnSuccess,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const insertFoundationOutputSnapshot = `-- name: InsertFoundationOutputSnapshot :one
+INSERT INTO
+	foundation_output_snapshots (
+		id,
+		foundation_id,
+		build_id,
+		public_values,
+		sensitive_values,
+		sensitive_values_key_id,
+		output_metadata,
+		template_ids,
+		created_at
+	)
+VALUES
+	(
+		$1,
+		$2,
+		$3,
+		$4,
+		$5,
+		$6,
+		$7,
+		$8::uuid[],
+		$9
+	)
+RETURNING id, foundation_id, build_id, public_values, sensitive_values, sensitive_values_key_id, output_metadata, template_ids, created_at
+`
+
+type InsertFoundationOutputSnapshotParams struct {
+	ID                   uuid.UUID       `db:"id" json:"id"`
+	FoundationID         uuid.UUID       `db:"foundation_id" json:"foundation_id"`
+	BuildID              uuid.UUID       `db:"build_id" json:"build_id"`
+	PublicValues         json.RawMessage `db:"public_values" json:"public_values"`
+	SensitiveValues      []byte          `db:"sensitive_values" json:"sensitive_values"`
+	SensitiveValuesKeyID sql.NullString  `db:"sensitive_values_key_id" json:"sensitive_values_key_id"`
+	OutputMetadata       json.RawMessage `db:"output_metadata" json:"output_metadata"`
+	TemplateIDs          []uuid.UUID     `db:"template_ids" json:"template_ids"`
+	CreatedAt            time.Time       `db:"created_at" json:"created_at"`
+}
+
+func (q *sqlQuerier) InsertFoundationOutputSnapshot(ctx context.Context, arg InsertFoundationOutputSnapshotParams) (FoundationOutputSnapshot, error) {
+	row := q.db.QueryRowContext(ctx, insertFoundationOutputSnapshot,
+		arg.ID,
+		arg.FoundationID,
+		arg.BuildID,
+		arg.PublicValues,
+		arg.SensitiveValues,
+		arg.SensitiveValuesKeyID,
+		arg.OutputMetadata,
+		pq.Array(arg.TemplateIDs),
+		arg.CreatedAt,
+	)
+	var i FoundationOutputSnapshot
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.BuildID,
+		&i.PublicValues,
+		&i.SensitiveValues,
+		&i.SensitiveValuesKeyID,
+		&i.OutputMetadata,
+		pq.Array(&i.TemplateIDs),
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertFoundationVersion = `-- name: InsertFoundationVersion :one
 INSERT INTO
 	foundation_versions (
@@ -17591,6 +18402,80 @@ func (q *sqlQuerier) InsertFoundationVersion(ctx context.Context, arg InsertFoun
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const releaseFoundationBuildFence = `-- name: ReleaseFoundationBuildFence :execrows
+UPDATE
+	foundations
+SET
+	active_build_id = NULL
+WHERE
+	id = $1::uuid
+	AND active_build_id = $2::uuid
+`
+
+type ReleaseFoundationBuildFenceParams struct {
+	FoundationID uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	BuildID      uuid.UUID `db:"build_id" json:"build_id"`
+}
+
+// Clears the fence if build_id holds it. Returns zero when it does not, for
+// example because the build already completed.
+func (q *sqlQuerier) ReleaseFoundationBuildFence(ctx context.Context, arg ReleaseFoundationBuildFenceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, releaseFoundationBuildFence, arg.FoundationID, arg.BuildID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateFoundationBuildProvisionerStateByID = `-- name: UpdateFoundationBuildProvisionerStateByID :exec
+UPDATE
+	foundation_builds
+SET
+	provisioner_state = $1::bytea,
+	updated_at = $2
+WHERE
+	id = $3
+`
+
+type UpdateFoundationBuildProvisionerStateByIDParams struct {
+	ProvisionerState []byte    `db:"provisioner_state" json:"provisioner_state"`
+	UpdatedAt        time.Time `db:"updated_at" json:"updated_at"`
+	ID               uuid.UUID `db:"id" json:"id"`
+}
+
+func (q *sqlQuerier) UpdateFoundationBuildProvisionerStateByID(ctx context.Context, arg UpdateFoundationBuildProvisionerStateByIDParams) error {
+	_, err := q.db.ExecContext(ctx, updateFoundationBuildProvisionerStateByID, arg.ProvisionerState, arg.UpdatedAt, arg.ID)
+	return err
+}
+
+const updateFoundationBuildResultByID = `-- name: UpdateFoundationBuildResultByID :exec
+UPDATE
+	foundation_builds
+SET
+	plan_summary = $1,
+	state_disposition = $2,
+	updated_at = $3
+WHERE
+	id = $4
+`
+
+type UpdateFoundationBuildResultByIDParams struct {
+	PlanSummary      pqtype.NullRawMessage          `db:"plan_summary" json:"plan_summary"`
+	StateDisposition NullFoundationStateDisposition `db:"state_disposition" json:"state_disposition"`
+	UpdatedAt        time.Time                      `db:"updated_at" json:"updated_at"`
+	ID               uuid.UUID                      `db:"id" json:"id"`
+}
+
+func (q *sqlQuerier) UpdateFoundationBuildResultByID(ctx context.Context, arg UpdateFoundationBuildResultByIDParams) error {
+	_, err := q.db.ExecContext(ctx, updateFoundationBuildResultByID,
+		arg.PlanSummary,
+		arg.StateDisposition,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	return err
 }
 
 const updateFoundationDeletedByID = `-- name: UpdateFoundationDeletedByID :exec
@@ -17690,6 +18575,51 @@ func (q *sqlQuerier) UpdateFoundationMetaByID(ctx context.Context, arg UpdateFou
 		arg.UpdatedAt,
 		arg.ID,
 	)
+	var i Foundation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.DisplayName,
+		&i.Description,
+		&i.Icon,
+		&i.Provisioner,
+		&i.ProvisionerTags,
+		&i.Status,
+		&i.StateBuildID,
+		&i.OutputSnapshotID,
+		&i.ActiveBuildID,
+		&i.PreventDestroyWithWorkspaces,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const updateFoundationStatusByID = `-- name: UpdateFoundationStatusByID :one
+UPDATE
+	foundations
+SET
+	status = $1,
+	state_build_id = $2::uuid
+WHERE
+	id = $3
+RETURNING id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, status, state_build_id, output_snapshot_id, active_build_id, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted
+`
+
+type UpdateFoundationStatusByIDParams struct {
+	Status       FoundationStatus `db:"status" json:"status"`
+	StateBuildID uuid.NullUUID    `db:"state_build_id" json:"state_build_id"`
+	ID           uuid.UUID        `db:"id" json:"id"`
+}
+
+// Sets the status and the build holding the authoritative state without
+// touching the fence or the outputs. Reconcile uses it to leave
+// needs_reconciliation.
+func (q *sqlQuerier) UpdateFoundationStatusByID(ctx context.Context, arg UpdateFoundationStatusByIDParams) (Foundation, error) {
+	row := q.db.QueryRowContext(ctx, updateFoundationStatusByID, arg.Status, arg.StateBuildID, arg.ID)
 	var i Foundation
 	err := row.Scan(
 		&i.ID,
@@ -32731,24 +33661,26 @@ INSERT INTO
 		readme,
 		job_id,
 		created_by,
-		source_example_id
+		source_example_id,
+		import_foundation_snapshot_id
 	)
 VALUES
-	($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+	($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 `
 
 type InsertTemplateVersionParams struct {
-	ID              uuid.UUID      `db:"id" json:"id"`
-	TemplateID      uuid.NullUUID  `db:"template_id" json:"template_id"`
-	OrganizationID  uuid.UUID      `db:"organization_id" json:"organization_id"`
-	CreatedAt       time.Time      `db:"created_at" json:"created_at"`
-	UpdatedAt       time.Time      `db:"updated_at" json:"updated_at"`
-	Name            string         `db:"name" json:"name"`
-	Message         string         `db:"message" json:"message"`
-	Readme          string         `db:"readme" json:"readme"`
-	JobID           uuid.UUID      `db:"job_id" json:"job_id"`
-	CreatedBy       uuid.UUID      `db:"created_by" json:"created_by"`
-	SourceExampleID sql.NullString `db:"source_example_id" json:"source_example_id"`
+	ID                         uuid.UUID      `db:"id" json:"id"`
+	TemplateID                 uuid.NullUUID  `db:"template_id" json:"template_id"`
+	OrganizationID             uuid.UUID      `db:"organization_id" json:"organization_id"`
+	CreatedAt                  time.Time      `db:"created_at" json:"created_at"`
+	UpdatedAt                  time.Time      `db:"updated_at" json:"updated_at"`
+	Name                       string         `db:"name" json:"name"`
+	Message                    string         `db:"message" json:"message"`
+	Readme                     string         `db:"readme" json:"readme"`
+	JobID                      uuid.UUID      `db:"job_id" json:"job_id"`
+	CreatedBy                  uuid.UUID      `db:"created_by" json:"created_by"`
+	SourceExampleID            sql.NullString `db:"source_example_id" json:"source_example_id"`
+	ImportFoundationSnapshotID uuid.NullUUID  `db:"import_foundation_snapshot_id" json:"import_foundation_snapshot_id"`
 }
 
 func (q *sqlQuerier) InsertTemplateVersion(ctx context.Context, arg InsertTemplateVersionParams) error {
@@ -32764,6 +33696,7 @@ func (q *sqlQuerier) InsertTemplateVersion(ctx context.Context, arg InsertTempla
 		arg.JobID,
 		arg.CreatedBy,
 		arg.SourceExampleID,
+		arg.ImportFoundationSnapshotID,
 	)
 	return err
 }
@@ -42121,27 +43054,31 @@ INSERT INTO
 		deadline,
 		max_deadline,
 		reason,
-		template_version_preset_id
+		template_version_preset_id,
+		foundation_snapshot_id,
+		state_foundation_snapshot_id
 	)
 VALUES
-	($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 `
 
 type InsertWorkspaceBuildParams struct {
-	ID                      uuid.UUID           `db:"id" json:"id"`
-	CreatedAt               time.Time           `db:"created_at" json:"created_at"`
-	UpdatedAt               time.Time           `db:"updated_at" json:"updated_at"`
-	WorkspaceID             uuid.UUID           `db:"workspace_id" json:"workspace_id"`
-	TemplateVersionID       uuid.UUID           `db:"template_version_id" json:"template_version_id"`
-	BuildNumber             int32               `db:"build_number" json:"build_number"`
-	Transition              WorkspaceTransition `db:"transition" json:"transition"`
-	InitiatorID             uuid.UUID           `db:"initiator_id" json:"initiator_id"`
-	JobID                   uuid.UUID           `db:"job_id" json:"job_id"`
-	ProvisionerState        []byte              `db:"provisioner_state" json:"provisioner_state"`
-	Deadline                time.Time           `db:"deadline" json:"deadline"`
-	MaxDeadline             time.Time           `db:"max_deadline" json:"max_deadline"`
-	Reason                  BuildReason         `db:"reason" json:"reason"`
-	TemplateVersionPresetID uuid.NullUUID       `db:"template_version_preset_id" json:"template_version_preset_id"`
+	ID                        uuid.UUID           `db:"id" json:"id"`
+	CreatedAt                 time.Time           `db:"created_at" json:"created_at"`
+	UpdatedAt                 time.Time           `db:"updated_at" json:"updated_at"`
+	WorkspaceID               uuid.UUID           `db:"workspace_id" json:"workspace_id"`
+	TemplateVersionID         uuid.UUID           `db:"template_version_id" json:"template_version_id"`
+	BuildNumber               int32               `db:"build_number" json:"build_number"`
+	Transition                WorkspaceTransition `db:"transition" json:"transition"`
+	InitiatorID               uuid.UUID           `db:"initiator_id" json:"initiator_id"`
+	JobID                     uuid.UUID           `db:"job_id" json:"job_id"`
+	ProvisionerState          []byte              `db:"provisioner_state" json:"provisioner_state"`
+	Deadline                  time.Time           `db:"deadline" json:"deadline"`
+	MaxDeadline               time.Time           `db:"max_deadline" json:"max_deadline"`
+	Reason                    BuildReason         `db:"reason" json:"reason"`
+	TemplateVersionPresetID   uuid.NullUUID       `db:"template_version_preset_id" json:"template_version_preset_id"`
+	FoundationSnapshotID      uuid.NullUUID       `db:"foundation_snapshot_id" json:"foundation_snapshot_id"`
+	StateFoundationSnapshotID uuid.NullUUID       `db:"state_foundation_snapshot_id" json:"state_foundation_snapshot_id"`
 }
 
 func (q *sqlQuerier) InsertWorkspaceBuild(ctx context.Context, arg InsertWorkspaceBuildParams) error {
@@ -42160,6 +43097,8 @@ func (q *sqlQuerier) InsertWorkspaceBuild(ctx context.Context, arg InsertWorkspa
 		arg.MaxDeadline,
 		arg.Reason,
 		arg.TemplateVersionPresetID,
+		arg.FoundationSnapshotID,
+		arg.StateFoundationSnapshotID,
 	)
 	return err
 }
@@ -42280,6 +43219,28 @@ type UpdateWorkspaceBuildProvisionerStateByIDParams struct {
 
 func (q *sqlQuerier) UpdateWorkspaceBuildProvisionerStateByID(ctx context.Context, arg UpdateWorkspaceBuildProvisionerStateByIDParams) error {
 	_, err := q.db.ExecContext(ctx, updateWorkspaceBuildProvisionerStateByID, arg.ProvisionerState, arg.UpdatedAt, arg.ID)
+	return err
+}
+
+const updateWorkspaceBuildStateFoundationSnapshotByID = `-- name: UpdateWorkspaceBuildStateFoundationSnapshotByID :exec
+UPDATE
+	workspace_builds
+SET
+	state_foundation_snapshot_id = $1::uuid,
+	updated_at = $2::timestamptz
+WHERE id = $3::uuid
+`
+
+type UpdateWorkspaceBuildStateFoundationSnapshotByIDParams struct {
+	StateFoundationSnapshotID uuid.NullUUID `db:"state_foundation_snapshot_id" json:"state_foundation_snapshot_id"`
+	UpdatedAt                 time.Time     `db:"updated_at" json:"updated_at"`
+	ID                        uuid.UUID     `db:"id" json:"id"`
+}
+
+// Pairs a build's provisioner_state with the foundation snapshot it was
+// produced with. Stop and delete builds supply that snapshot's outputs.
+func (q *sqlQuerier) UpdateWorkspaceBuildStateFoundationSnapshotByID(ctx context.Context, arg UpdateWorkspaceBuildStateFoundationSnapshotByIDParams) error {
+	_, err := q.db.ExecContext(ctx, updateWorkspaceBuildStateFoundationSnapshotByID, arg.StateFoundationSnapshotID, arg.UpdatedAt, arg.ID)
 	return err
 }
 

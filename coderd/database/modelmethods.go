@@ -460,6 +460,18 @@ func (f GetFileFoundationsRow) RBACObject() rbac.Object {
 	return rbac.ResourceFoundation.WithID(f.FoundationID).InOrg(f.FoundationOrganizationID)
 }
 
+// RBACObject for a foundation build is its foundation, since builds have no
+// permissions of their own.
+func (b FoundationBuild) RBACObject() rbac.Object {
+	return rbac.ResourceFoundation.WithID(b.FoundationID).InOrg(b.OrganizationID)
+}
+
+// RBACObject for a foundation build's Terraform state is its foundation.
+// dbauthz requires foundation:apply to read it.
+func (r GetFoundationBuildProvisionerStateByIDRow) RBACObject() rbac.Object {
+	return rbac.ResourceFoundation.WithID(r.FoundationID).InOrg(r.OrganizationID)
+}
+
 // RBACObject for a workspace build's provisioner state requires Update access of the template.
 func (t GetWorkspaceBuildProvisionerStateByIDRow) RBACObject() rbac.Object {
 	return rbac.ResourceTemplate.WithID(t.TemplateID).

@@ -172,3 +172,431 @@ ORDER BY
 	id DESC
 LIMIT
 	1;
+
+-- name: InsertFoundationBuild :exec
+-- Inserts a build numbered one past the foundation's latest build. Two
+-- concurrent inserts for the same foundation can pick the same number, and the
+-- later one fails with UniqueFoundationBuildsFoundationIDBuildNumberKey.
+-- Callers should treat that as a conflict and retry their transaction, which
+-- picks the next number. Callers must check that the version and the input
+-- state build belong to the foundation. Read the build back with
+-- GetFoundationBuildByID.
+INSERT INTO
+	foundation_builds (
+		id,
+		foundation_id,
+		organization_id,
+		foundation_version_id,
+		build_number,
+		action,
+		initiator_id,
+		job_id,
+		template_ids,
+		input_state_build_id,
+		delete_on_success,
+		created_at,
+		updated_at
+	)
+VALUES
+	(
+		@id,
+		@foundation_id::uuid,
+		@organization_id,
+		@foundation_version_id,
+		(
+			SELECT
+				COALESCE(MAX(build_number), 0) + 1
+			FROM
+				foundation_builds
+			WHERE
+				foundation_id = @foundation_id::uuid
+		),
+		@action,
+		@initiator_id,
+		@job_id,
+		@template_ids::uuid[],
+		sqlc.narg('input_state_build_id')::uuid,
+		@delete_on_success,
+		@created_at,
+		@updated_at
+	);
+
+-- name: GetFoundationBuildByID :one
+SELECT
+	*
+FROM
+	foundation_build_with_user
+WHERE
+	id = @id
+LIMIT
+	1;
+
+-- name: GetFoundationBuildByJobID :one
+SELECT
+	*
+FROM
+	foundation_build_with_user
+WHERE
+	job_id = @job_id
+LIMIT
+	1;
+
+-- name: GetFoundationBuildsByFoundationID :many
+-- Returns a foundation's builds, newest first. after_id is the last build of
+-- the previous page, and a zero limit_opt returns every remaining build.
+SELECT
+	*
+FROM
+	foundation_build_with_user
+WHERE
+	foundation_id = @foundation_id::uuid
+	AND CASE
+		-- The page is ordered by descending build number, so the builds after
+		-- the cursor have lower numbers.
+		WHEN @after_id::uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
+			build_number < (
+				SELECT
+					build_number
+				FROM
+					foundation_builds
+				WHERE
+					id = @after_id::uuid
+			)
+		ELSE true
+	END
+ORDER BY
+	build_number DESC
+OFFSET
+	@offset_opt
+LIMIT
+	-- A null limit means "no limit", so 0 means return all.
+	NULLIF(@limit_opt::int, 0);
+
+-- name: GetLatestFoundationBuildByFoundationIDAndActions :one
+-- Returns the foundation's newest build whose action is one of actions, such
+-- as the latest Apply or Destroy.
+SELECT
+	*
+FROM
+	foundation_build_with_user
+WHERE
+	foundation_id = @foundation_id::uuid
+	AND action = ANY(@actions::foundation_build_action[])
+ORDER BY
+	build_number DESC
+LIMIT
+	1;
+
+-- name: GetLatestSucceededFoundationPlanBuild :one
+-- Returns the newest Plan of a foundation version whose job succeeded.
+SELECT
+	foundation_build_with_user.*
+FROM
+	foundation_build_with_user
+INNER JOIN
+	provisioner_jobs ON provisioner_jobs.id = foundation_build_with_user.job_id
+WHERE
+	foundation_build_with_user.foundation_id = @foundation_id::uuid
+	AND foundation_build_with_user.foundation_version_id = @foundation_version_id::uuid
+	AND foundation_build_with_user.action = 'plan'::foundation_build_action
+	AND provisioner_jobs.job_status = 'succeeded'::provisioner_job_status
+ORDER BY
+	foundation_build_with_user.build_number DESC
+LIMIT
+	1;
+
+-- name: UpdateFoundationBuildResultByID :exec
+UPDATE
+	foundation_builds
+SET
+	plan_summary = sqlc.narg('plan_summary'),
+	state_disposition = sqlc.narg('state_disposition'),
+	updated_at = @updated_at
+WHERE
+	id = @id;
+
+-- name: GetFoundationBuildProvisionerStateByID :one
+-- Returns the Terraform state of a foundation build, with the foundation and
+-- organization so that dbauthz can require foundation:apply. This is the only
+-- query that reads foundation_builds.provisioner_state, since the state holds
+-- secrets.
+SELECT
+	provisioner_state,
+	foundation_id,
+	organization_id
+FROM
+	foundation_builds
+WHERE
+	id = @id;
+
+-- name: UpdateFoundationBuildProvisionerStateByID :exec
+UPDATE
+	foundation_builds
+SET
+	provisioner_state = @provisioner_state::bytea,
+	updated_at = @updated_at
+WHERE
+	id = @id;
+
+-- name: AcquireFoundationBuildFence :one
+-- Makes build_id the foundation's active build so that only one Apply or
+-- Destroy runs at a time. Returns no rows when another build holds the fence,
+-- the foundation needs reconciliation or is deleted, or the build belongs to a
+-- different foundation.
+UPDATE
+	foundations
+SET
+	active_build_id = @build_id::uuid
+WHERE
+	id = @foundation_id::uuid
+	AND active_build_id IS NULL
+	AND status != 'needs_reconciliation'::foundation_status
+	AND deleted = false
+	AND EXISTS (
+		SELECT
+			1
+		FROM
+			foundation_builds
+		WHERE
+			foundation_builds.id = @build_id::uuid
+			AND foundation_builds.foundation_id = @foundation_id::uuid
+	)
+RETURNING *;
+
+-- name: ReleaseFoundationBuildFence :execrows
+-- Clears the fence if build_id holds it. Returns zero when it does not, for
+-- example because the build already completed.
+UPDATE
+	foundations
+SET
+	active_build_id = NULL
+WHERE
+	id = @foundation_id::uuid
+	AND active_build_id = @build_id::uuid;
+
+-- name: CompleteFoundationBuild :one
+-- Records the outcome of an Apply or Destroy in one statement: clears the
+-- fence and writes the status and both pointers exactly as given, so pass the
+-- current pointers to keep them. Returns no rows when build_id no longer holds
+-- the fence, for example because the job reaper released it.
+UPDATE
+	foundations
+SET
+	active_build_id = NULL,
+	status = @status,
+	state_build_id = sqlc.narg('state_build_id')::uuid,
+	output_snapshot_id = sqlc.narg('output_snapshot_id')::uuid
+WHERE
+	id = @foundation_id::uuid
+	AND active_build_id = @build_id::uuid
+RETURNING *;
+
+-- name: UpdateFoundationStatusByID :one
+-- Sets the status and the build holding the authoritative state without
+-- touching the fence or the outputs. Reconcile uses it to leave
+-- needs_reconciliation.
+UPDATE
+	foundations
+SET
+	status = @status,
+	state_build_id = sqlc.narg('state_build_id')::uuid
+WHERE
+	id = @id
+RETURNING *;
+
+-- name: InsertFoundationOutputSnapshot :one
+INSERT INTO
+	foundation_output_snapshots (
+		id,
+		foundation_id,
+		build_id,
+		public_values,
+		sensitive_values,
+		sensitive_values_key_id,
+		output_metadata,
+		template_ids,
+		created_at
+	)
+VALUES
+	(
+		@id,
+		@foundation_id,
+		@build_id,
+		@public_values,
+		@sensitive_values,
+		sqlc.narg('sensitive_values_key_id'),
+		@output_metadata,
+		@template_ids::uuid[],
+		@created_at
+	)
+RETURNING *;
+
+-- name: GetFoundationOutputSnapshotByID :one
+-- Returns a snapshot including its sensitive values, for provisioners. Use
+-- GetFoundationOutputSnapshotPublicByID for anything shown to users.
+SELECT
+	*
+FROM
+	foundation_output_snapshots
+WHERE
+	id = @id
+LIMIT
+	1;
+
+-- name: GetFoundationOutputSnapshotPublicByID :one
+-- Returns a snapshot without its sensitive values or their key, for
+-- management responses.
+SELECT
+	id,
+	foundation_id,
+	build_id,
+	public_values,
+	output_metadata,
+	template_ids,
+	created_at
+FROM
+	foundation_output_snapshots
+WHERE
+	id = @id
+LIMIT
+	1;
+
+-- name: CountFoundationDependentWorkspaces :one
+-- Counts the foundation's dependent workspaces: non-deleted workspaces,
+-- prebuilds included, whose template is attached to the foundation or whose
+-- latest build's state was paired with one of the foundation's snapshots.
+-- Keep the definition in sync with
+-- GetFoundationDependentWorkspaceCountsByTemplate.
+WITH candidates AS (
+	-- Narrow the search with indexes before finding latest builds.
+	SELECT
+		workspaces.id AS workspace_id
+	FROM
+		workspaces
+	INNER JOIN
+		templates ON templates.id = workspaces.template_id
+	WHERE
+		templates.foundation_id = @foundation_id::uuid
+	UNION
+	SELECT
+		workspace_builds.workspace_id
+	FROM
+		workspace_builds
+	INNER JOIN
+		foundation_output_snapshots ON foundation_output_snapshots.id = workspace_builds.state_foundation_snapshot_id
+	WHERE
+		foundation_output_snapshots.foundation_id = @foundation_id::uuid
+)
+SELECT
+	COUNT(*)
+FROM
+	candidates
+INNER JOIN
+	workspaces ON workspaces.id = candidates.workspace_id
+INNER JOIN
+	templates ON templates.id = workspaces.template_id
+LEFT JOIN LATERAL (
+	SELECT
+		workspace_builds.state_foundation_snapshot_id
+	FROM
+		workspace_builds
+	WHERE
+		workspace_builds.workspace_id = workspaces.id
+	ORDER BY
+		workspace_builds.build_number DESC
+	LIMIT
+		1
+) latest_build ON true
+LEFT JOIN
+	foundation_output_snapshots ON foundation_output_snapshots.id = latest_build.state_foundation_snapshot_id
+WHERE
+	workspaces.deleted = false
+	AND (
+		templates.foundation_id = @foundation_id::uuid
+		OR foundation_output_snapshots.foundation_id = @foundation_id::uuid
+	);
+
+-- name: GetFoundationDependentWorkspaceCountsByTemplate :many
+-- Counts the foundation's dependent workspaces per template, as defined by
+-- CountFoundationDependentWorkspaces. associated is true when the template is
+-- currently attached to the foundation. Workspaces are classified by their
+-- latest build: a succeeded start is running, a succeeded stop is stopped,
+-- and anything else is other.
+WITH candidates AS (
+	-- Narrow the search with indexes before finding latest builds.
+	SELECT
+		workspaces.id AS workspace_id
+	FROM
+		workspaces
+	INNER JOIN
+		templates ON templates.id = workspaces.template_id
+	WHERE
+		templates.foundation_id = @foundation_id::uuid
+	UNION
+	SELECT
+		workspace_builds.workspace_id
+	FROM
+		workspace_builds
+	INNER JOIN
+		foundation_output_snapshots ON foundation_output_snapshots.id = workspace_builds.state_foundation_snapshot_id
+	WHERE
+		foundation_output_snapshots.foundation_id = @foundation_id::uuid
+)
+SELECT
+	templates.id AS template_id,
+	templates.name AS template_name,
+	templates.display_name AS template_display_name,
+	COALESCE(templates.foundation_id = @foundation_id::uuid, false)::boolean AS associated,
+	COUNT(*) FILTER (
+		WHERE
+			latest_build.transition = 'start'::workspace_transition
+			AND latest_build.job_status = 'succeeded'::provisioner_job_status
+	) AS running,
+	COUNT(*) FILTER (
+		WHERE
+			latest_build.transition = 'stop'::workspace_transition
+			AND latest_build.job_status = 'succeeded'::provisioner_job_status
+	) AS stopped,
+	COUNT(*) FILTER (
+		WHERE
+			latest_build.job_status IS DISTINCT FROM 'succeeded'::provisioner_job_status
+			OR latest_build.transition NOT IN ('start'::workspace_transition, 'stop'::workspace_transition)
+	) AS other
+FROM
+	candidates
+INNER JOIN
+	workspaces ON workspaces.id = candidates.workspace_id
+INNER JOIN
+	templates ON templates.id = workspaces.template_id
+LEFT JOIN LATERAL (
+	SELECT
+		workspace_builds.transition,
+		workspace_builds.state_foundation_snapshot_id,
+		provisioner_jobs.job_status
+	FROM
+		workspace_builds
+	INNER JOIN
+		provisioner_jobs ON provisioner_jobs.id = workspace_builds.job_id
+	WHERE
+		workspace_builds.workspace_id = workspaces.id
+	ORDER BY
+		workspace_builds.build_number DESC
+	LIMIT
+		1
+) latest_build ON true
+LEFT JOIN
+	foundation_output_snapshots ON foundation_output_snapshots.id = latest_build.state_foundation_snapshot_id
+WHERE
+	workspaces.deleted = false
+	AND (
+		templates.foundation_id = @foundation_id::uuid
+		OR foundation_output_snapshots.foundation_id = @foundation_id::uuid
+	)
+GROUP BY
+	templates.id,
+	templates.name,
+	templates.display_name,
+	templates.foundation_id
+ORDER BY
+	lower(templates.name) ASC,
+	templates.id ASC;

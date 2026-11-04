@@ -774,6 +774,115 @@ func FoundationVersion(t testing.TB, db database.Store, seed database.Foundation
 	return version
 }
 
+// FoundationBuild inserts a foundation build. It creates a version, and a
+// foundation when the seed sets neither, plus a foundation_build provisioner
+// job unless the seed sets JobID. Builds are Plans unless the seed sets the
+// action. A seeded state disposition or plan summary is written after the
+// insert.
+func FoundationBuild(t testing.TB, db database.Store, seed database.FoundationBuild) database.FoundationBuild {
+	t.Helper()
+
+	var version database.FoundationVersion
+	if seed.FoundationVersionID == uuid.Nil {
+		version = FoundationVersion(t, db, database.FoundationVersion{
+			FoundationID:   seed.FoundationID,
+			OrganizationID: seed.OrganizationID,
+		})
+	} else {
+		var err error
+		version, err = db.GetFoundationVersionByID(genCtx, seed.FoundationVersionID)
+		require.NoError(t, err, "get foundation version")
+	}
+	foundationID := takeFirst(seed.FoundationID, version.FoundationID)
+	organizationID := takeFirst(seed.OrganizationID, version.OrganizationID)
+	initiatorID := takeFirst(seed.InitiatorID, version.CreatedBy)
+	jobID := seed.JobID
+	if jobID == uuid.Nil {
+		jobID = ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: organizationID,
+			InitiatorID:    initiatorID,
+			Provisioner:    database.ProvisionerTypeTerraform,
+			FileID:         version.FileID,
+			Type:           database.ProvisionerJobTypeFoundationBuild,
+		}).ID
+	}
+	templateIDs := seed.TemplateIDs
+	if templateIDs == nil {
+		templateIDs = []uuid.UUID{}
+	}
+
+	buildID := takeFirst(seed.ID, uuid.New())
+	err := db.InsertFoundationBuild(genCtx, database.InsertFoundationBuildParams{
+		ID:                  buildID,
+		FoundationID:        foundationID,
+		OrganizationID:      organizationID,
+		FoundationVersionID: version.ID,
+		Action:              takeFirst(seed.Action, database.FoundationBuildActionPlan),
+		InitiatorID:         initiatorID,
+		JobID:               jobID,
+		TemplateIDs:         templateIDs,
+		InputStateBuildID:   seed.InputStateBuildID,
+		DeleteOnSuccess:     seed.DeleteOnSuccess,
+		CreatedAt:           takeFirst(seed.CreatedAt, dbtime.Now()),
+		UpdatedAt:           takeFirst(seed.UpdatedAt, dbtime.Now()),
+	})
+	require.NoError(t, err, "insert foundation build")
+
+	if seed.StateDisposition.Valid || seed.PlanSummary.Valid {
+		err = db.UpdateFoundationBuildResultByID(genCtx, database.UpdateFoundationBuildResultByIDParams{
+			ID:               buildID,
+			PlanSummary:      seed.PlanSummary,
+			StateDisposition: seed.StateDisposition,
+			UpdatedAt:        dbtime.Now(),
+		})
+		require.NoError(t, err, "update foundation build result")
+	}
+
+	build, err := db.GetFoundationBuildByID(genCtx, buildID)
+	require.NoError(t, err, "get foundation build")
+	return build
+}
+
+// FoundationOutputSnapshot inserts an output snapshot. It creates an Apply
+// build, and a foundation when the seed sets neither, and defaults every value
+// to an empty JSON object.
+func FoundationOutputSnapshot(t testing.TB, db database.Store, seed database.FoundationOutputSnapshot) database.FoundationOutputSnapshot {
+	t.Helper()
+
+	buildID := seed.BuildID
+	foundationID := seed.FoundationID
+	if buildID == uuid.Nil {
+		build := FoundationBuild(t, db, database.FoundationBuild{
+			FoundationID: foundationID,
+			Action:       database.FoundationBuildActionApply,
+		})
+		buildID = build.ID
+		foundationID = build.FoundationID
+	} else if foundationID == uuid.Nil {
+		build, err := db.GetFoundationBuildByID(genCtx, buildID)
+		require.NoError(t, err, "get foundation build")
+		foundationID = build.FoundationID
+	}
+	templateIDs := seed.TemplateIDs
+	if templateIDs == nil {
+		templateIDs = []uuid.UUID{}
+	}
+
+	snapshot, err := db.InsertFoundationOutputSnapshot(genCtx, database.InsertFoundationOutputSnapshotParams{
+		ID:                   takeFirst(seed.ID, uuid.New()),
+		FoundationID:         foundationID,
+		BuildID:              buildID,
+		PublicValues:         takeFirstSlice(seed.PublicValues, json.RawMessage("{}")),
+		SensitiveValues:      takeFirstSlice(seed.SensitiveValues, []byte("{}")),
+		SensitiveValuesKeyID: seed.SensitiveValuesKeyID,
+		OutputMetadata:       takeFirstSlice(seed.OutputMetadata, json.RawMessage("{}")),
+		TemplateIDs:          templateIDs,
+		CreatedAt:            takeFirst(seed.CreatedAt, dbtime.Now()),
+	})
+	require.NoError(t, err, "insert foundation output snapshot")
+	return snapshot
+}
+
 func APIKey(t testing.TB, db database.Store, seed database.APIKey, munge ...func(*database.InsertAPIKeyParams)) (key database.APIKey, token string) {
 	id, _ := cryptorand.String(10)
 	secret, hashed, err := apikey.GenerateSecret(22)
@@ -1108,6 +1217,8 @@ func WorkspaceBuild(t testing.TB, db database.Store, orig database.WorkspaceBuil
 				UUID:  uuid.UUID{},
 				Valid: false,
 			}),
+			FoundationSnapshotID:      orig.FoundationSnapshotID,
+			StateFoundationSnapshotID: orig.StateFoundationSnapshotID,
 		})
 		if err != nil {
 			return err
@@ -1753,17 +1864,18 @@ func TemplateVersion(t testing.TB, db database.Store, orig database.TemplateVers
 	err := db.InTx(func(db database.Store) error {
 		versionID := takeFirst(orig.ID, uuid.New())
 		err := db.InsertTemplateVersion(genCtx, database.InsertTemplateVersionParams{
-			ID:              versionID,
-			TemplateID:      takeFirst(orig.TemplateID, uuid.NullUUID{}),
-			OrganizationID:  takeFirst(orig.OrganizationID, uuid.New()),
-			CreatedAt:       takeFirst(orig.CreatedAt, dbtime.Now()),
-			UpdatedAt:       takeFirst(orig.UpdatedAt, dbtime.Now()),
-			Name:            takeFirst(orig.Name, testutil.GetRandomName(t)),
-			Message:         orig.Message,
-			Readme:          takeFirst(orig.Readme, testutil.GetRandomName(t)),
-			JobID:           jobID,
-			CreatedBy:       takeFirst(orig.CreatedBy, uuid.New()),
-			SourceExampleID: takeFirst(orig.SourceExampleID, sql.NullString{}),
+			ID:                         versionID,
+			TemplateID:                 takeFirst(orig.TemplateID, uuid.NullUUID{}),
+			OrganizationID:             takeFirst(orig.OrganizationID, uuid.New()),
+			CreatedAt:                  takeFirst(orig.CreatedAt, dbtime.Now()),
+			UpdatedAt:                  takeFirst(orig.UpdatedAt, dbtime.Now()),
+			Name:                       takeFirst(orig.Name, testutil.GetRandomName(t)),
+			Message:                    orig.Message,
+			Readme:                     takeFirst(orig.Readme, testutil.GetRandomName(t)),
+			JobID:                      jobID,
+			CreatedBy:                  takeFirst(orig.CreatedBy, uuid.New()),
+			SourceExampleID:            takeFirst(orig.SourceExampleID, sql.NullString{}),
+			ImportFoundationSnapshotID: orig.ImportFoundationSnapshotID,
 		})
 		if err != nil {
 			return err

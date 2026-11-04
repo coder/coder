@@ -112,6 +112,14 @@ func (m queryMetricsStore) AcquireExternalAuthLinkRefreshLease(ctx context.Conte
 	return r0, r1
 }
 
+func (m queryMetricsStore) AcquireFoundationBuildFence(ctx context.Context, arg database.AcquireFoundationBuildFenceParams) (database.Foundation, error) {
+	start := time.Now()
+	r0, r1 := m.s.AcquireFoundationBuildFence(ctx, arg)
+	m.queryLatencies.WithLabelValues("AcquireFoundationBuildFence").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "AcquireFoundationBuildFence").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) AcquireLock(ctx context.Context, pgAdvisoryXactLock int64) error {
 	start := time.Now()
 	r0 := m.s.AcquireLock(ctx, pgAdvisoryXactLock)
@@ -336,6 +344,14 @@ func (m queryMetricsStore) ClearWorkspaceSecretsByWorkspaceID(ctx context.Contex
 	return r0
 }
 
+func (m queryMetricsStore) CompleteFoundationBuild(ctx context.Context, arg database.CompleteFoundationBuildParams) (database.Foundation, error) {
+	start := time.Now()
+	r0, r1 := m.s.CompleteFoundationBuild(ctx, arg)
+	m.queryLatencies.WithLabelValues("CompleteFoundationBuild").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "CompleteFoundationBuild").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) CountAIBridgeSessions(ctx context.Context, arg database.CountAIBridgeSessionsParams) (int64, error) {
 	start := time.Now()
 	r0, r1 := m.s.CountAIBridgeSessions(ctx, arg)
@@ -397,6 +413,14 @@ func (m queryMetricsStore) CountConnectionLogs(ctx context.Context, arg database
 	r0, r1 := m.s.CountConnectionLogs(ctx, arg)
 	m.queryLatencies.WithLabelValues("CountConnectionLogs").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "CountConnectionLogs").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) CountFoundationDependentWorkspaces(ctx context.Context, foundationID uuid.UUID) (int64, error) {
+	start := time.Now()
+	r0, r1 := m.s.CountFoundationDependentWorkspaces(ctx, foundationID)
+	m.queryLatencies.WithLabelValues("CountFoundationDependentWorkspaces").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "CountFoundationDependentWorkspaces").Inc()
 	return r0, r1
 }
 
@@ -2384,6 +2408,38 @@ func (m queryMetricsStore) GetForcedMCPServerConfigsByOrganization(ctx context.C
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetFoundationBuildByID(ctx context.Context, id uuid.UUID) (database.FoundationBuild, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationBuildByID(ctx, id)
+	m.queryLatencies.WithLabelValues("GetFoundationBuildByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationBuildByID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetFoundationBuildByJobID(ctx context.Context, jobID uuid.UUID) (database.FoundationBuild, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationBuildByJobID(ctx, jobID)
+	m.queryLatencies.WithLabelValues("GetFoundationBuildByJobID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationBuildByJobID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetFoundationBuildProvisionerStateByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildProvisionerStateByIDRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationBuildProvisionerStateByID(ctx, id)
+	m.queryLatencies.WithLabelValues("GetFoundationBuildProvisionerStateByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationBuildProvisionerStateByID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetFoundationBuildsByFoundationID(ctx context.Context, arg database.GetFoundationBuildsByFoundationIDParams) ([]database.FoundationBuild, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationBuildsByFoundationID(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetFoundationBuildsByFoundationID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationBuildsByFoundationID").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetFoundationByID(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetFoundationByID(ctx, id)
@@ -2397,6 +2453,30 @@ func (m queryMetricsStore) GetFoundationByOrganizationAndName(ctx context.Contex
 	r0, r1 := m.s.GetFoundationByOrganizationAndName(ctx, arg)
 	m.queryLatencies.WithLabelValues("GetFoundationByOrganizationAndName").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationByOrganizationAndName").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Context, foundationID uuid.UUID) ([]database.GetFoundationDependentWorkspaceCountsByTemplateRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationDependentWorkspaceCountsByTemplate(ctx, foundationID)
+	m.queryLatencies.WithLabelValues("GetFoundationDependentWorkspaceCountsByTemplate").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationDependentWorkspaceCountsByTemplate").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetFoundationOutputSnapshotByID(ctx context.Context, id uuid.UUID) (database.FoundationOutputSnapshot, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationOutputSnapshotByID(ctx, id)
+	m.queryLatencies.WithLabelValues("GetFoundationOutputSnapshotByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationOutputSnapshotByID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetFoundationOutputSnapshotPublicByID(ctx context.Context, id uuid.UUID) (database.GetFoundationOutputSnapshotPublicByIDRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationOutputSnapshotPublicByID(ctx, id)
+	m.queryLatencies.WithLabelValues("GetFoundationOutputSnapshotPublicByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationOutputSnapshotPublicByID").Inc()
 	return r0, r1
 }
 
@@ -2584,11 +2664,27 @@ func (m queryMetricsStore) GetLatestCryptoKeyByFeature(ctx context.Context, feat
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetLatestFoundationBuildByFoundationIDAndActions(ctx context.Context, arg database.GetLatestFoundationBuildByFoundationIDAndActionsParams) (database.FoundationBuild, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetLatestFoundationBuildByFoundationIDAndActions(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetLatestFoundationBuildByFoundationIDAndActions").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetLatestFoundationBuildByFoundationIDAndActions").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetLatestFoundationVersionByFoundationID(ctx context.Context, foundationID uuid.UUID) (database.FoundationVersion, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetLatestFoundationVersionByFoundationID(ctx, foundationID)
 	m.queryLatencies.WithLabelValues("GetLatestFoundationVersionByFoundationID").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetLatestFoundationVersionByFoundationID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetLatestSucceededFoundationPlanBuild(ctx context.Context, arg database.GetLatestSucceededFoundationPlanBuildParams) (database.FoundationBuild, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetLatestSucceededFoundationPlanBuild(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetLatestSucceededFoundationPlanBuild").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetLatestSucceededFoundationPlanBuild").Inc()
 	return r0, r1
 }
 
@@ -4680,6 +4776,22 @@ func (m queryMetricsStore) InsertFoundation(ctx context.Context, arg database.In
 	return r0, r1
 }
 
+func (m queryMetricsStore) InsertFoundationBuild(ctx context.Context, arg database.InsertFoundationBuildParams) error {
+	start := time.Now()
+	r0 := m.s.InsertFoundationBuild(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertFoundationBuild").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertFoundationBuild").Inc()
+	return r0
+}
+
+func (m queryMetricsStore) InsertFoundationOutputSnapshot(ctx context.Context, arg database.InsertFoundationOutputSnapshotParams) (database.FoundationOutputSnapshot, error) {
+	start := time.Now()
+	r0, r1 := m.s.InsertFoundationOutputSnapshot(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertFoundationOutputSnapshot").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertFoundationOutputSnapshot").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) InsertFoundationVersion(ctx context.Context, arg database.InsertFoundationVersionParams) (database.FoundationVersion, error) {
 	start := time.Now()
 	r0, r1 := m.s.InsertFoundationVersion(ctx, arg)
@@ -5528,6 +5640,14 @@ func (m queryMetricsStore) ReleaseExternalAuthLinkRefreshLease(ctx context.Conte
 	return r0
 }
 
+func (m queryMetricsStore) ReleaseFoundationBuildFence(ctx context.Context, arg database.ReleaseFoundationBuildFenceParams) (int64, error) {
+	start := time.Now()
+	r0, r1 := m.s.ReleaseFoundationBuildFence(ctx, arg)
+	m.queryLatencies.WithLabelValues("ReleaseFoundationBuildFence").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "ReleaseFoundationBuildFence").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) RemoveUserFromGroups(ctx context.Context, arg database.RemoveUserFromGroupsParams) ([]uuid.UUID, error) {
 	start := time.Now()
 	r0, r1 := m.s.RemoveUserFromGroups(ctx, arg)
@@ -6001,6 +6121,22 @@ func (m queryMetricsStore) UpdateExternalAuthLink(ctx context.Context, arg datab
 	return r0, r1
 }
 
+func (m queryMetricsStore) UpdateFoundationBuildProvisionerStateByID(ctx context.Context, arg database.UpdateFoundationBuildProvisionerStateByIDParams) error {
+	start := time.Now()
+	r0 := m.s.UpdateFoundationBuildProvisionerStateByID(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateFoundationBuildProvisionerStateByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateFoundationBuildProvisionerStateByID").Inc()
+	return r0
+}
+
+func (m queryMetricsStore) UpdateFoundationBuildResultByID(ctx context.Context, arg database.UpdateFoundationBuildResultByIDParams) error {
+	start := time.Now()
+	r0 := m.s.UpdateFoundationBuildResultByID(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateFoundationBuildResultByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateFoundationBuildResultByID").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) UpdateFoundationDeletedByID(ctx context.Context, arg database.UpdateFoundationDeletedByIDParams) error {
 	start := time.Now()
 	r0 := m.s.UpdateFoundationDeletedByID(ctx, arg)
@@ -6022,6 +6158,14 @@ func (m queryMetricsStore) UpdateFoundationMetaByID(ctx context.Context, arg dat
 	r0, r1 := m.s.UpdateFoundationMetaByID(ctx, arg)
 	m.queryLatencies.WithLabelValues("UpdateFoundationMetaByID").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateFoundationMetaByID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) UpdateFoundationStatusByID(ctx context.Context, arg database.UpdateFoundationStatusByIDParams) (database.Foundation, error) {
+	start := time.Now()
+	r0, r1 := m.s.UpdateFoundationStatusByID(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateFoundationStatusByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateFoundationStatusByID").Inc()
 	return r0, r1
 }
 
@@ -6790,6 +6934,14 @@ func (m queryMetricsStore) UpdateWorkspaceBuildProvisionerStateByID(ctx context.
 	r0 := m.s.UpdateWorkspaceBuildProvisionerStateByID(ctx, arg)
 	m.queryLatencies.WithLabelValues("UpdateWorkspaceBuildProvisionerStateByID").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateWorkspaceBuildProvisionerStateByID").Inc()
+	return r0
+}
+
+func (m queryMetricsStore) UpdateWorkspaceBuildStateFoundationSnapshotByID(ctx context.Context, arg database.UpdateWorkspaceBuildStateFoundationSnapshotByIDParams) error {
+	start := time.Now()
+	r0 := m.s.UpdateWorkspaceBuildStateFoundationSnapshotByID(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateWorkspaceBuildStateFoundationSnapshotByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateWorkspaceBuildStateFoundationSnapshotByID").Inc()
 	return r0
 }
 

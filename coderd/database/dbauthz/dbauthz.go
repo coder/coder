@@ -255,8 +255,12 @@ var (
 					rbac.ResourceAiSeat.Type:          {policy.ActionCreate}, // Required for UpsertAISeatState via SeatTracker.
 					rbac.ResourceTemplate.Type:        {policy.ActionRead, policy.ActionUpdate},
 					// Provisionerd reads foundation versions to find the
-					// archive of a foundation build.
-					rbac.ResourceFoundation.Type: {policy.ActionRead},
+					// archive of a foundation build, and completes foundation
+					// builds: it writes their Terraform state and results,
+					// publishes output snapshots, moves the foundation's
+					// pointers and releases the build fence. It also reads full
+					// snapshots to supply outputs to workspace builds.
+					rbac.ResourceFoundation.Type: {policy.ActionRead, policy.ActionUpdate, policy.ActionApply},
 					// Unsure why provisionerd needs update and read personal
 					rbac.ResourceUser.Type:             {policy.ActionRead, policy.ActionReadPersonal, policy.ActionUpdatePersonal},
 					rbac.ResourceWorkspaceDormant.Type: {policy.ActionDelete, policy.ActionRead, policy.ActionUpdate, policy.ActionWorkspaceStop, policy.ActionCreateAgent},
@@ -321,6 +325,11 @@ var (
 					rbac.ResourceWorkspace.Type:        {policy.ActionRead, policy.ActionUpdate},
 					rbac.ResourceWorkspaceDormant.Type: {policy.ActionRead, policy.ActionUpdate},
 					rbac.ResourceProvisionerJobs.Type:  {policy.ActionRead, policy.ActionUpdate},
+					// The reaper finishes hung foundation builds: it records
+					// their state disposition (update), and for an Apply or
+					// Destroy that held the fence it marks the foundation as
+					// needing reconciliation and releases the fence (apply).
+					rbac.ResourceFoundation.Type: {policy.ActionRead, policy.ActionUpdate, policy.ActionApply},
 				}),
 				User:    []rbac.Permission{},
 				ByOrgID: map[string]rbac.OrgPermissions{},
@@ -1419,6 +1428,17 @@ func (q *querier) authorizeReadFileFoundation(ctx context.Context, file database
 	}
 }
 
+// authorizeFoundationByID authorizes an action on the foundation with the
+// given ID. Rows that belong to a foundation but do not carry its
+// organization, such as output snapshots, are authorized through it.
+func (q *querier) authorizeFoundationByID(ctx context.Context, action policy.Action, foundationID uuid.UUID) error {
+	foundation, err := q.db.GetFoundationByID(ctx, foundationID)
+	if err != nil {
+		return xerrors.Errorf("get foundation: %w", err)
+	}
+	return q.authorizeContext(ctx, action, foundation)
+}
+
 // convertToOrganizationRoles converts a set of scoped role names to their unique
 // scoped names. The database stores roles as an array of strings, and needs to be
 // converted.
@@ -1861,6 +1881,13 @@ func (q *querier) AcquireExternalAuthLinkRefreshLease(ctx context.Context, arg d
 	return fetchAndQuery(q.log, q.auth, policy.ActionUpdatePersonal, fetch, q.db.AcquireExternalAuthLinkRefreshLease)(ctx, arg)
 }
 
+func (q *querier) AcquireFoundationBuildFence(ctx context.Context, arg database.AcquireFoundationBuildFenceParams) (database.Foundation, error) {
+	fetch := func(ctx context.Context, arg database.AcquireFoundationBuildFenceParams) (database.Foundation, error) {
+		return q.db.GetFoundationByID(ctx, arg.FoundationID)
+	}
+	return fetchAndQuery(q.log, q.auth, policy.ActionApply, fetch, q.db.AcquireFoundationBuildFence)(ctx, arg)
+}
+
 func (q *querier) AcquireLock(ctx context.Context, id int64) error {
 	return q.db.AcquireLock(ctx, id)
 }
@@ -2102,6 +2129,13 @@ func (q *querier) ClearWorkspaceSecretsByWorkspaceID(ctx context.Context, worksp
 	return q.db.ClearWorkspaceSecretsByWorkspaceID(ctx, workspaceID)
 }
 
+func (q *querier) CompleteFoundationBuild(ctx context.Context, arg database.CompleteFoundationBuildParams) (database.Foundation, error) {
+	fetch := func(ctx context.Context, arg database.CompleteFoundationBuildParams) (database.Foundation, error) {
+		return q.db.GetFoundationByID(ctx, arg.FoundationID)
+	}
+	return fetchAndQuery(q.log, q.auth, policy.ActionApply, fetch, q.db.CompleteFoundationBuild)(ctx, arg)
+}
+
 func (q *querier) CountAIBridgeSessions(ctx context.Context, arg database.CountAIBridgeSessionsParams) (int64, error) {
 	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceAibridgeInterception.Type)
 	if err != nil {
@@ -2173,6 +2207,15 @@ func (q *querier) CountConnectionLogs(ctx context.Context, arg database.CountCon
 		return 0, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
 	}
 	return q.db.CountAuthorizedConnectionLogs(ctx, arg, prep)
+}
+
+func (q *querier) CountFoundationDependentWorkspaces(ctx context.Context, foundationID uuid.UUID) (int64, error) {
+	// Dependents are deliberately not filtered by workspace permissions:
+	// destroy protection and impact need the full blast radius.
+	if _, err := q.GetFoundationByID(ctx, foundationID); err != nil {
+		return 0, err
+	}
+	return q.db.CountFoundationDependentWorkspaces(ctx, foundationID)
 }
 
 func (q *querier) CountInProgressPrebuilds(ctx context.Context) ([]database.CountInProgressPrebuildsRow, error) {
@@ -4334,12 +4377,68 @@ func (q *querier) GetForcedMCPServerConfigsByOrganization(ctx context.Context, o
 	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetForcedMCPServerConfigsByOrganization)(ctx, organizationID)
 }
 
+func (q *querier) GetFoundationBuildByID(ctx context.Context, id uuid.UUID) (database.FoundationBuild, error) {
+	return fetch(q.log, q.auth, q.db.GetFoundationBuildByID)(ctx, id)
+}
+
+func (q *querier) GetFoundationBuildByJobID(ctx context.Context, jobID uuid.UUID) (database.FoundationBuild, error) {
+	return fetch(q.log, q.auth, q.db.GetFoundationBuildByJobID)(ctx, jobID)
+}
+
+func (q *querier) GetFoundationBuildProvisionerStateByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildProvisionerStateByIDRow, error) {
+	// Terraform state holds secrets, so reading it takes the same permission
+	// as Apply.
+	return fetchWithAction(q.log, q.auth, policy.ActionApply, q.db.GetFoundationBuildProvisionerStateByID)(ctx, id)
+}
+
+func (q *querier) GetFoundationBuildsByFoundationID(ctx context.Context, arg database.GetFoundationBuildsByFoundationIDParams) ([]database.FoundationBuild, error) {
+	// Builds share their foundation's permissions, so one check on the
+	// foundation covers every row.
+	if _, err := q.GetFoundationByID(ctx, arg.FoundationID); err != nil {
+		return nil, err
+	}
+	return q.db.GetFoundationBuildsByFoundationID(ctx, arg)
+}
+
 func (q *querier) GetFoundationByID(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
 	return fetch(q.log, q.auth, q.db.GetFoundationByID)(ctx, id)
 }
 
 func (q *querier) GetFoundationByOrganizationAndName(ctx context.Context, arg database.GetFoundationByOrganizationAndNameParams) (database.Foundation, error) {
 	return fetch(q.log, q.auth, q.db.GetFoundationByOrganizationAndName)(ctx, arg)
+}
+
+func (q *querier) GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Context, foundationID uuid.UUID) ([]database.GetFoundationDependentWorkspaceCountsByTemplateRow, error) {
+	// Dependents are deliberately not filtered by workspace or template
+	// permissions: impact needs the full blast radius.
+	if _, err := q.GetFoundationByID(ctx, foundationID); err != nil {
+		return nil, err
+	}
+	return q.db.GetFoundationDependentWorkspaceCountsByTemplate(ctx, foundationID)
+}
+
+func (q *querier) GetFoundationOutputSnapshotByID(ctx context.Context, id uuid.UUID) (database.FoundationOutputSnapshot, error) {
+	snapshot, err := q.db.GetFoundationOutputSnapshotByID(ctx, id)
+	if err != nil {
+		return database.FoundationOutputSnapshot{}, err
+	}
+	// The full snapshot includes sensitive outputs, so reading it takes the
+	// same permission as Apply.
+	if err := q.authorizeFoundationByID(ctx, policy.ActionApply, snapshot.FoundationID); err != nil {
+		return database.FoundationOutputSnapshot{}, err
+	}
+	return snapshot, nil
+}
+
+func (q *querier) GetFoundationOutputSnapshotPublicByID(ctx context.Context, id uuid.UUID) (database.GetFoundationOutputSnapshotPublicByIDRow, error) {
+	snapshot, err := q.db.GetFoundationOutputSnapshotPublicByID(ctx, id)
+	if err != nil {
+		return database.GetFoundationOutputSnapshotPublicByIDRow{}, err
+	}
+	if err := q.authorizeFoundationByID(ctx, policy.ActionRead, snapshot.FoundationID); err != nil {
+		return database.GetFoundationOutputSnapshotPublicByIDRow{}, err
+	}
+	return snapshot, nil
 }
 
 func (q *querier) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg database.GetFoundationVersionByFoundationIDAndNameParams) (database.FoundationVersion, error) {
@@ -4492,8 +4591,16 @@ func (q *querier) GetLatestCryptoKeyByFeature(ctx context.Context, feature datab
 	return q.db.GetLatestCryptoKeyByFeature(ctx, feature)
 }
 
+func (q *querier) GetLatestFoundationBuildByFoundationIDAndActions(ctx context.Context, arg database.GetLatestFoundationBuildByFoundationIDAndActionsParams) (database.FoundationBuild, error) {
+	return fetch(q.log, q.auth, q.db.GetLatestFoundationBuildByFoundationIDAndActions)(ctx, arg)
+}
+
 func (q *querier) GetLatestFoundationVersionByFoundationID(ctx context.Context, foundationID uuid.UUID) (database.FoundationVersion, error) {
 	return fetch(q.log, q.auth, q.db.GetLatestFoundationVersionByFoundationID)(ctx, foundationID)
+}
+
+func (q *querier) GetLatestSucceededFoundationPlanBuild(ctx context.Context, arg database.GetLatestSucceededFoundationPlanBuildParams) (database.FoundationBuild, error) {
+	return fetch(q.log, q.auth, q.db.GetLatestSucceededFoundationPlanBuild)(ctx, arg)
 }
 
 func (q *querier) GetLatestWorkspaceAgentContextSnapshot(ctx context.Context, workspaceAgentID uuid.UUID) (database.WorkspaceAgentContextSnapshot, error) {
@@ -6752,6 +6859,32 @@ func (q *querier) InsertFoundation(ctx context.Context, arg database.InsertFound
 	return insert(q.log, q.auth, rbac.ResourceFoundation.InOrg(arg.OrganizationID), q.db.InsertFoundation)(ctx, arg)
 }
 
+func (q *querier) InsertFoundationBuild(ctx context.Context, arg database.InsertFoundationBuildParams) error {
+	// Planning is part of editing a foundation, while Apply and Destroy
+	// change infrastructure and are granted separately.
+	var action policy.Action
+	switch arg.Action {
+	case database.FoundationBuildActionPlan:
+		action = policy.ActionUpdate
+	case database.FoundationBuildActionApply, database.FoundationBuildActionDestroy:
+		action = policy.ActionApply
+	default:
+		return xerrors.Errorf("unknown foundation build action %q", arg.Action)
+	}
+	if err := q.authorizeFoundationByID(ctx, action, arg.FoundationID); err != nil {
+		return err
+	}
+	return q.db.InsertFoundationBuild(ctx, arg)
+}
+
+func (q *querier) InsertFoundationOutputSnapshot(ctx context.Context, arg database.InsertFoundationOutputSnapshotParams) (database.FoundationOutputSnapshot, error) {
+	// Publishing outputs is part of Apply.
+	if err := q.authorizeFoundationByID(ctx, policy.ActionApply, arg.FoundationID); err != nil {
+		return database.FoundationOutputSnapshot{}, err
+	}
+	return q.db.InsertFoundationOutputSnapshot(ctx, arg)
+}
+
 func (q *querier) InsertFoundationVersion(ctx context.Context, arg database.InsertFoundationVersionParams) (database.FoundationVersion, error) {
 	// Creating a version edits the foundation.
 	foundation, err := q.db.GetFoundationByID(ctx, arg.FoundationID)
@@ -7742,6 +7875,13 @@ func (q *querier) ReleaseExternalAuthLinkRefreshLease(ctx context.Context, arg d
 	return fetchAndExec(q.log, q.auth, policy.ActionUpdatePersonal, fetch, q.db.ReleaseExternalAuthLinkRefreshLease)(ctx, arg)
 }
 
+func (q *querier) ReleaseFoundationBuildFence(ctx context.Context, arg database.ReleaseFoundationBuildFenceParams) (int64, error) {
+	if err := q.authorizeFoundationByID(ctx, policy.ActionApply, arg.FoundationID); err != nil {
+		return 0, err
+	}
+	return q.db.ReleaseFoundationBuildFence(ctx, arg)
+}
+
 func (q *querier) RemoveUserFromGroups(ctx context.Context, arg database.RemoveUserFromGroupsParams) ([]uuid.UUID, error) {
 	// This is a system function to clear user groups in group sync.
 	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
@@ -8393,6 +8533,20 @@ func (q *querier) UpdateExternalAuthLink(ctx context.Context, arg database.Updat
 	return fetchAndQuery(q.log, q.auth, policy.ActionUpdatePersonal, fetch, q.db.UpdateExternalAuthLink)(ctx, arg)
 }
 
+func (q *querier) UpdateFoundationBuildProvisionerStateByID(ctx context.Context, arg database.UpdateFoundationBuildProvisionerStateByIDParams) error {
+	fetch := func(ctx context.Context, arg database.UpdateFoundationBuildProvisionerStateByIDParams) (database.FoundationBuild, error) {
+		return q.db.GetFoundationBuildByID(ctx, arg.ID)
+	}
+	return fetchAndExec(q.log, q.auth, policy.ActionApply, fetch, q.db.UpdateFoundationBuildProvisionerStateByID)(ctx, arg)
+}
+
+func (q *querier) UpdateFoundationBuildResultByID(ctx context.Context, arg database.UpdateFoundationBuildResultByIDParams) error {
+	fetch := func(ctx context.Context, arg database.UpdateFoundationBuildResultByIDParams) (database.FoundationBuild, error) {
+		return q.db.GetFoundationBuildByID(ctx, arg.ID)
+	}
+	return update(q.log, q.auth, fetch, q.db.UpdateFoundationBuildResultByID)(ctx, arg)
+}
+
 func (q *querier) UpdateFoundationDeletedByID(ctx context.Context, arg database.UpdateFoundationDeletedByIDParams) error {
 	fetch := func(ctx context.Context, arg database.UpdateFoundationDeletedByIDParams) (database.Foundation, error) {
 		return q.db.GetFoundationByID(ctx, arg.ID)
@@ -8414,6 +8568,13 @@ func (q *querier) UpdateFoundationMetaByID(ctx context.Context, arg database.Upd
 		return q.db.GetFoundationByID(ctx, arg.ID)
 	}
 	return updateWithReturn(q.log, q.auth, fetch, q.db.UpdateFoundationMetaByID)(ctx, arg)
+}
+
+func (q *querier) UpdateFoundationStatusByID(ctx context.Context, arg database.UpdateFoundationStatusByIDParams) (database.Foundation, error) {
+	fetch := func(ctx context.Context, arg database.UpdateFoundationStatusByIDParams) (database.Foundation, error) {
+		return q.db.GetFoundationByID(ctx, arg.ID)
+	}
+	return fetchAndQuery(q.log, q.auth, policy.ActionApply, fetch, q.db.UpdateFoundationStatusByID)(ctx, arg)
 }
 
 func (q *querier) UpdateGitSSHKey(ctx context.Context, arg database.UpdateGitSSHKeyParams) (database.GitSSHKey, error) {
@@ -9580,6 +9741,13 @@ func (q *querier) UpdateWorkspaceBuildProvisionerStateByID(ctx context.Context, 
 		return err
 	}
 	return q.db.UpdateWorkspaceBuildProvisionerStateByID(ctx, arg)
+}
+
+func (q *querier) UpdateWorkspaceBuildStateFoundationSnapshotByID(ctx context.Context, arg database.UpdateWorkspaceBuildStateFoundationSnapshotByIDParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
+		return err
+	}
+	return q.db.UpdateWorkspaceBuildStateFoundationSnapshotByID(ctx, arg)
 }
 
 // Deprecated: Use SoftDeleteWorkspaceByID

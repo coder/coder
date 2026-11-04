@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -21387,5 +21388,552 @@ func TestFoundationQueries(t *testing.T) {
 			FoundationID:             foundation.ID,
 			FoundationOrganizationID: foundation.OrganizationID,
 		}}, rows)
+	})
+}
+
+func TestFoundationBuildQueries(t *testing.T) {
+	t.Parallel()
+
+	// newJob inserts a provisioner job of the given type that is pending,
+	// succeeded, or failed.
+	newJob := func(t *testing.T, db database.Store, orgID uuid.UUID, jobType database.ProvisionerJobType, status database.ProvisionerJobStatus) database.ProvisionerJob {
+		t.Helper()
+		seed := database.ProvisionerJob{
+			OrganizationID: orgID,
+			Type:           jobType,
+		}
+		switch status {
+		case database.ProvisionerJobStatusPending:
+		case database.ProvisionerJobStatusSucceeded:
+			seed.CompletedAt = sql.NullTime{Time: dbtime.Now(), Valid: true}
+		case database.ProvisionerJobStatusFailed:
+			seed.CompletedAt = sql.NullTime{Time: dbtime.Now(), Valid: true}
+			seed.Error = sql.NullString{String: "failed", Valid: true}
+		default:
+			t.Fatalf("unsupported job status %q", status)
+		}
+		job := dbgen.ProvisionerJob(t, db, nil, seed)
+		require.Equal(t, status, job.JobStatus)
+		return job
+	}
+
+	t.Run("BuildNumberIncrementsPerFoundation", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+
+		a := dbgen.Foundation(t, db, database.Foundation{})
+		b := dbgen.Foundation(t, db, database.Foundation{})
+
+		a1 := dbgen.FoundationBuild(t, db, database.FoundationBuild{FoundationID: a.ID})
+		b1 := dbgen.FoundationBuild(t, db, database.FoundationBuild{FoundationID: b.ID})
+		a2 := dbgen.FoundationBuild(t, db, database.FoundationBuild{FoundationID: a.ID, Action: database.FoundationBuildActionApply})
+		a3 := dbgen.FoundationBuild(t, db, database.FoundationBuild{FoundationID: a.ID, Action: database.FoundationBuildActionDestroy})
+		b2 := dbgen.FoundationBuild(t, db, database.FoundationBuild{FoundationID: b.ID})
+
+		require.EqualValues(t, 1, a1.BuildNumber)
+		require.EqualValues(t, 2, a2.BuildNumber)
+		require.EqualValues(t, 3, a3.BuildNumber)
+		require.EqualValues(t, 1, b1.BuildNumber)
+		require.EqualValues(t, 2, b2.BuildNumber)
+	})
+
+	t.Run("Fence", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		foundation := dbgen.Foundation(t, db, database.Foundation{})
+		first := dbgen.FoundationBuild(t, db, database.FoundationBuild{FoundationID: foundation.ID, Action: database.FoundationBuildActionApply})
+		second := dbgen.FoundationBuild(t, db, database.FoundationBuild{FoundationID: foundation.ID, Action: database.FoundationBuildActionApply})
+		otherBuild := dbgen.FoundationBuild(t, db, database.FoundationBuild{Action: database.FoundationBuildActionApply})
+		snapshot := dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{FoundationID: foundation.ID, BuildID: first.ID})
+
+		acquire := func(buildID uuid.UUID) (database.Foundation, error) {
+			return db.AcquireFoundationBuildFence(ctx, database.AcquireFoundationBuildFenceParams{
+				FoundationID: foundation.ID,
+				BuildID:      buildID,
+			})
+		}
+		release := func(buildID uuid.UUID) int64 {
+			n, err := db.ReleaseFoundationBuildFence(ctx, database.ReleaseFoundationBuildFenceParams{
+				FoundationID: foundation.ID,
+				BuildID:      buildID,
+			})
+			require.NoError(t, err)
+			return n
+		}
+		activeBuild := func() uuid.NullUUID {
+			got, err := db.GetFoundationByID(ctx, foundation.ID)
+			require.NoError(t, err)
+			return got.ActiveBuildID
+		}
+
+		// A build of another foundation cannot take this foundation's fence.
+		_, err := acquire(otherBuild.ID)
+		require.ErrorIs(t, err, sql.ErrNoRows)
+
+		got, err := acquire(first.ID)
+		require.NoError(t, err)
+		require.Equal(t, uuid.NullUUID{UUID: first.ID, Valid: true}, got.ActiveBuildID)
+
+		// The fence is held, so a second build cannot take it, even the same
+		// build again.
+		_, err = acquire(second.ID)
+		require.ErrorIs(t, err, sql.ErrNoRows)
+		_, err = acquire(first.ID)
+		require.ErrorIs(t, err, sql.ErrNoRows)
+
+		// Only the holder can release the fence or complete its build.
+		require.Zero(t, release(second.ID))
+		require.Equal(t, uuid.NullUUID{UUID: first.ID, Valid: true}, activeBuild())
+		_, err = db.CompleteFoundationBuild(ctx, database.CompleteFoundationBuildParams{
+			FoundationID: foundation.ID,
+			BuildID:      second.ID,
+			Status:       database.FoundationStatusApplied,
+			StateBuildID: uuid.NullUUID{UUID: second.ID, Valid: true},
+		})
+		require.ErrorIs(t, err, sql.ErrNoRows)
+		got, err = db.GetFoundationByID(ctx, foundation.ID)
+		require.NoError(t, err)
+		require.Equal(t, database.FoundationStatusNeverApplied, got.Status)
+		require.False(t, got.StateBuildID.Valid)
+
+		got, err = db.CompleteFoundationBuild(ctx, database.CompleteFoundationBuildParams{
+			FoundationID:     foundation.ID,
+			BuildID:          first.ID,
+			Status:           database.FoundationStatusApplied,
+			StateBuildID:     uuid.NullUUID{UUID: first.ID, Valid: true},
+			OutputSnapshotID: uuid.NullUUID{UUID: snapshot.ID, Valid: true},
+		})
+		require.NoError(t, err)
+		require.False(t, got.ActiveBuildID.Valid)
+		require.Equal(t, database.FoundationStatusApplied, got.Status)
+		require.Equal(t, uuid.NullUUID{UUID: first.ID, Valid: true}, got.StateBuildID)
+		require.Equal(t, uuid.NullUUID{UUID: snapshot.ID, Valid: true}, got.OutputSnapshotID)
+
+		// Completing released the fence, so completing or releasing again
+		// changes nothing.
+		require.Zero(t, release(first.ID))
+		_, err = db.CompleteFoundationBuild(ctx, database.CompleteFoundationBuildParams{
+			FoundationID: foundation.ID,
+			BuildID:      first.ID,
+			Status:       database.FoundationStatusFailed,
+		})
+		require.ErrorIs(t, err, sql.ErrNoRows)
+
+		got, err = acquire(second.ID)
+		require.NoError(t, err)
+		require.Equal(t, uuid.NullUUID{UUID: second.ID, Valid: true}, got.ActiveBuildID)
+		require.EqualValues(t, 1, release(second.ID))
+		require.False(t, activeBuild().Valid)
+
+		// An interrupted build leaves the foundation needing reconciliation,
+		// which blocks the fence and keeps the pointers it is given.
+		_, err = acquire(second.ID)
+		require.NoError(t, err)
+		got, err = db.CompleteFoundationBuild(ctx, database.CompleteFoundationBuildParams{
+			FoundationID:     foundation.ID,
+			BuildID:          second.ID,
+			Status:           database.FoundationStatusNeedsReconciliation,
+			StateBuildID:     uuid.NullUUID{UUID: first.ID, Valid: true},
+			OutputSnapshotID: uuid.NullUUID{UUID: snapshot.ID, Valid: true},
+		})
+		require.NoError(t, err)
+		require.Equal(t, uuid.NullUUID{UUID: first.ID, Valid: true}, got.StateBuildID)
+		require.Equal(t, uuid.NullUUID{UUID: snapshot.ID, Valid: true}, got.OutputSnapshotID)
+		_, err = acquire(second.ID)
+		require.ErrorIs(t, err, sql.ErrNoRows)
+
+		// Reconciling clears the block without touching the outputs.
+		got, err = db.UpdateFoundationStatusByID(ctx, database.UpdateFoundationStatusByIDParams{
+			ID:           foundation.ID,
+			Status:       database.FoundationStatusApplied,
+			StateBuildID: uuid.NullUUID{UUID: second.ID, Valid: true},
+		})
+		require.NoError(t, err)
+		require.Equal(t, database.FoundationStatusApplied, got.Status)
+		require.Equal(t, uuid.NullUUID{UUID: second.ID, Valid: true}, got.StateBuildID)
+		require.Equal(t, uuid.NullUUID{UUID: snapshot.ID, Valid: true}, got.OutputSnapshotID)
+		_, err = acquire(second.ID)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, release(second.ID))
+
+		// Deleted foundations cannot be fenced.
+		err = db.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{
+			ID:        foundation.ID,
+			UpdatedAt: dbtime.Now(),
+		})
+		require.NoError(t, err)
+		_, err = acquire(second.ID)
+		require.ErrorIs(t, err, sql.ErrNoRows)
+	})
+
+	t.Run("GetLatestSucceededFoundationPlanBuild", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		foundation := dbgen.Foundation(t, db, database.Foundation{})
+		version := dbgen.FoundationVersion(t, db, database.FoundationVersion{FoundationID: foundation.ID})
+		otherVersion := dbgen.FoundationVersion(t, db, database.FoundationVersion{FoundationID: foundation.ID})
+		unplanned := dbgen.FoundationVersion(t, db, database.FoundationVersion{FoundationID: foundation.ID})
+
+		build := func(version database.FoundationVersion, action database.FoundationBuildAction, status database.ProvisionerJobStatus) database.FoundationBuild {
+			job := newJob(t, db, foundation.OrganizationID, database.ProvisionerJobTypeFoundationBuild, status)
+			return dbgen.FoundationBuild(t, db, database.FoundationBuild{
+				FoundationID:        foundation.ID,
+				FoundationVersionID: version.ID,
+				Action:              action,
+				JobID:               job.ID,
+			})
+		}
+		build(version, database.FoundationBuildActionPlan, database.ProvisionerJobStatusSucceeded)
+		want := build(version, database.FoundationBuildActionPlan, database.ProvisionerJobStatusSucceeded)
+		build(version, database.FoundationBuildActionPlan, database.ProvisionerJobStatusFailed)
+		build(version, database.FoundationBuildActionPlan, database.ProvisionerJobStatusPending)
+		build(version, database.FoundationBuildActionApply, database.ProvisionerJobStatusSucceeded)
+		wantOther := build(otherVersion, database.FoundationBuildActionPlan, database.ProvisionerJobStatusSucceeded)
+		build(unplanned, database.FoundationBuildActionPlan, database.ProvisionerJobStatusFailed)
+		build(unplanned, database.FoundationBuildActionApply, database.ProvisionerJobStatusSucceeded)
+
+		got, err := db.GetLatestSucceededFoundationPlanBuild(ctx, database.GetLatestSucceededFoundationPlanBuildParams{
+			FoundationID:        foundation.ID,
+			FoundationVersionID: version.ID,
+		})
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+
+		got, err = db.GetLatestSucceededFoundationPlanBuild(ctx, database.GetLatestSucceededFoundationPlanBuildParams{
+			FoundationID:        foundation.ID,
+			FoundationVersionID: otherVersion.ID,
+		})
+		require.NoError(t, err)
+		require.Equal(t, wantOther, got)
+
+		_, err = db.GetLatestSucceededFoundationPlanBuild(ctx, database.GetLatestSucceededFoundationPlanBuildParams{
+			FoundationID:        foundation.ID,
+			FoundationVersionID: unplanned.ID,
+		})
+		require.ErrorIs(t, err, sql.ErrNoRows)
+	})
+
+	t.Run("GetLatestFoundationBuildByFoundationIDAndActions", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		foundation := dbgen.Foundation(t, db, database.Foundation{})
+		apply := dbgen.FoundationBuild(t, db, database.FoundationBuild{FoundationID: foundation.ID, Action: database.FoundationBuildActionApply})
+		plan := dbgen.FoundationBuild(t, db, database.FoundationBuild{FoundationID: foundation.ID, Action: database.FoundationBuildActionPlan})
+		// Another foundation's newer build is never returned.
+		dbgen.FoundationBuild(t, db, database.FoundationBuild{Action: database.FoundationBuildActionDestroy})
+
+		latest := func(actions ...database.FoundationBuildAction) (database.FoundationBuild, error) {
+			return db.GetLatestFoundationBuildByFoundationIDAndActions(ctx, database.GetLatestFoundationBuildByFoundationIDAndActionsParams{
+				FoundationID: foundation.ID,
+				Actions:      actions,
+			})
+		}
+		got, err := latest(database.FoundationBuildActionApply, database.FoundationBuildActionDestroy)
+		require.NoError(t, err)
+		require.Equal(t, apply, got)
+		got, err = latest(database.FoundationBuildActionPlan, database.FoundationBuildActionApply)
+		require.NoError(t, err)
+		require.Equal(t, plan, got)
+		_, err = latest(database.FoundationBuildActionDestroy)
+		require.ErrorIs(t, err, sql.ErrNoRows)
+	})
+
+	t.Run("BuildReadsExcludeProvisionerState", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		// Every build read returns FoundationBuild, which has no field for
+		// the Terraform state.
+		_, ok := reflect.TypeOf(database.FoundationBuild{}).FieldByName("ProvisionerState")
+		require.False(t, ok, "FoundationBuild must not carry provisioner_state")
+
+		foundation := dbgen.Foundation(t, db, database.Foundation{})
+		build := dbgen.FoundationBuild(t, db, database.FoundationBuild{FoundationID: foundation.ID, Action: database.FoundationBuildActionApply})
+		state := []byte(`{"version":4}`)
+		err := db.UpdateFoundationBuildProvisionerStateByID(ctx, database.UpdateFoundationBuildProvisionerStateByIDParams{
+			ID:               build.ID,
+			ProvisionerState: state,
+			UpdatedAt:        dbtime.Now(),
+		})
+		require.NoError(t, err)
+
+		got, err := db.GetFoundationBuildProvisionerStateByID(ctx, build.ID)
+		require.NoError(t, err)
+		require.Equal(t, state, got.ProvisionerState)
+		require.Equal(t, foundation.ID, got.FoundationID)
+		require.Equal(t, foundation.OrganizationID, got.OrganizationID)
+	})
+
+	t.Run("GetFoundationBuildsByFoundationID", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		user := dbgen.User(t, db, database.User{})
+		foundation := dbgen.Foundation(t, db, database.Foundation{CreatedBy: user.ID})
+		var builds []database.FoundationBuild
+		for range 4 {
+			builds = append(builds, dbgen.FoundationBuild(t, db, database.FoundationBuild{FoundationID: foundation.ID}))
+		}
+		dbgen.FoundationBuild(t, db, database.FoundationBuild{})
+		slices.Reverse(builds)
+
+		list := func(arg database.GetFoundationBuildsByFoundationIDParams) []database.FoundationBuild {
+			arg.FoundationID = foundation.ID
+			got, err := db.GetFoundationBuildsByFoundationID(ctx, arg)
+			require.NoError(t, err)
+			return got
+		}
+		all := list(database.GetFoundationBuildsByFoundationIDParams{})
+		require.Equal(t, builds, all)
+		require.Equal(t, user.Username, all[0].InitiatorByUsername)
+		require.Equal(t, builds[:2], list(database.GetFoundationBuildsByFoundationIDParams{LimitOpt: 2}))
+		require.Equal(t, builds[2:3], list(database.GetFoundationBuildsByFoundationIDParams{OffsetOpt: 2, LimitOpt: 1}))
+		require.Equal(t, builds[2:], list(database.GetFoundationBuildsByFoundationIDParams{AfterID: builds[1].ID}))
+		require.Empty(t, list(database.GetFoundationBuildsByFoundationIDParams{AfterID: builds[3].ID}))
+	})
+
+	t.Run("UpdateFoundationBuildResultByID", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		build := dbgen.FoundationBuild(t, db, database.FoundationBuild{Action: database.FoundationBuildActionApply})
+		require.False(t, build.StateDisposition.Valid)
+		require.False(t, build.PlanSummary.Valid)
+
+		summary := json.RawMessage(`{"resource_changes":[]}`)
+		err := db.UpdateFoundationBuildResultByID(ctx, database.UpdateFoundationBuildResultByIDParams{
+			ID:          build.ID,
+			PlanSummary: pqtype.NullRawMessage{RawMessage: summary, Valid: true},
+			StateDisposition: database.NullFoundationStateDisposition{
+				FoundationStateDisposition: database.FoundationStateDispositionCheckpoint,
+				Valid:                      true,
+			},
+			UpdatedAt: dbtime.Now(),
+		})
+		require.NoError(t, err)
+		got, err := db.GetFoundationBuildByJobID(ctx, build.JobID)
+		require.NoError(t, err)
+		require.Equal(t, build.ID, got.ID)
+		require.JSONEq(t, string(summary), string(got.PlanSummary.RawMessage))
+		require.Equal(t, database.FoundationStateDispositionCheckpoint, got.StateDisposition.FoundationStateDisposition)
+	})
+
+	t.Run("OutputSnapshots", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		templateID := uuid.New()
+		snapshot := dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{
+			PublicValues:    json.RawMessage(`{"namespace":"shared"}`),
+			SensitiveValues: []byte(`{"token":"secret"}`),
+			OutputMetadata:  json.RawMessage(`{"namespace":{"type":"string","sensitive":false},"token":{"type":"string","sensitive":true}}`),
+			TemplateIDs:     []uuid.UUID{templateID},
+		})
+
+		full, err := db.GetFoundationOutputSnapshotByID(ctx, snapshot.ID)
+		require.NoError(t, err)
+		require.Equal(t, []byte(`{"token":"secret"}`), full.SensitiveValues)
+
+		public, err := db.GetFoundationOutputSnapshotPublicByID(ctx, snapshot.ID)
+		require.NoError(t, err)
+		require.Equal(t, snapshot.FoundationID, public.FoundationID)
+		require.Equal(t, snapshot.BuildID, public.BuildID)
+		require.JSONEq(t, `{"namespace":"shared"}`, string(public.PublicValues))
+		require.JSONEq(t, string(snapshot.OutputMetadata), string(public.OutputMetadata))
+		require.Equal(t, []uuid.UUID{templateID}, public.TemplateIDs)
+		for _, field := range []string{"SensitiveValues", "SensitiveValuesKeyID"} {
+			_, ok := reflect.TypeOf(public).FieldByName(field)
+			require.False(t, ok, "public snapshot must not carry %s", field)
+		}
+	})
+
+	t.Run("Dependents", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		org := dbgen.Organization(t, db, database.Organization{})
+		user := dbgen.User(t, db, database.User{})
+		foundation := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+		other := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+		snapshot := uuid.NullUUID{UUID: dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{FoundationID: foundation.ID}).ID, Valid: true}
+		otherSnapshot := uuid.NullUUID{UUID: dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{FoundationID: other.ID}).ID, Valid: true}
+
+		type templateWithVersion struct {
+			database.Template
+			versionID uuid.UUID
+		}
+		newTemplate := func(name string, foundationID uuid.NullUUID) templateWithVersion {
+			tpl := dbgen.Template(t, db, database.Template{OrganizationID: org.ID, CreatedBy: user.ID, Name: name, DisplayName: strings.ToUpper(name)})
+			if foundationID.Valid {
+				err := db.UpdateTemplateFoundationByID(ctx, database.UpdateTemplateFoundationByIDParams{
+					ID:           tpl.ID,
+					FoundationID: foundationID,
+					UpdatedAt:    dbtime.Now(),
+				})
+				require.NoError(t, err)
+			}
+			version := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+				TemplateID:     uuid.NullUUID{UUID: tpl.ID, Valid: true},
+				OrganizationID: org.ID,
+				CreatedBy:      user.ID,
+			})
+			return templateWithVersion{Template: tpl, versionID: version.ID}
+		}
+		type build struct {
+			transition    database.WorkspaceTransition
+			status        database.ProvisionerJobStatus
+			stateSnapshot uuid.NullUUID
+		}
+		newWorkspace := func(tpl templateWithVersion, ownerID uuid.UUID, deleted bool, builds ...build) {
+			ws := dbgen.Workspace(t, db, database.WorkspaceTable{
+				OrganizationID: org.ID,
+				OwnerID:        ownerID,
+				TemplateID:     tpl.ID,
+				Deleted:        deleted,
+			})
+			var buildNumber int32
+			for _, b := range builds {
+				buildNumber++
+				job := newJob(t, db, org.ID, database.ProvisionerJobTypeWorkspaceBuild, b.status)
+				dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{
+					WorkspaceID:               ws.ID,
+					TemplateVersionID:         tpl.versionID,
+					BuildNumber:               buildNumber,
+					Transition:                b.transition,
+					InitiatorID:               user.ID,
+					JobID:                     job.ID,
+					StateFoundationSnapshotID: b.stateSnapshot,
+				})
+			}
+		}
+		var (
+			start     = database.WorkspaceTransitionStart
+			stop      = database.WorkspaceTransitionStop
+			succeeded = database.ProvisionerJobStatusSucceeded
+			failed    = database.ProvisionerJobStatusFailed
+			pending   = database.ProvisionerJobStatusPending
+		)
+
+		// alpha is attached, so all of its live workspaces depend on the
+		// foundation whatever their state was built with.
+		alpha := newTemplate("alpha", uuid.NullUUID{UUID: foundation.ID, Valid: true})
+		newWorkspace(alpha, user.ID, false, build{start, succeeded, snapshot})
+		newWorkspace(alpha, database.PrebuildsSystemUserID, false, build{start, succeeded, uuid.NullUUID{}})
+		newWorkspace(alpha, user.ID, false, build{start, succeeded, snapshot}, build{stop, succeeded, snapshot})
+		newWorkspace(alpha, user.ID, false, build{start, failed, uuid.NullUUID{}})
+		newWorkspace(alpha, user.ID, false, build{start, succeeded, snapshot}, build{stop, pending, snapshot})
+		newWorkspace(alpha, user.ID, true, build{start, succeeded, snapshot})
+
+		// bravo was switched to the other foundation. Its workspaces depend on
+		// this foundation only while their latest build's state pairs with one
+		// of its snapshots.
+		bravo := newTemplate("bravo", uuid.NullUUID{UUID: other.ID, Valid: true})
+		newWorkspace(bravo, user.ID, false, build{start, succeeded, snapshot}, build{stop, succeeded, snapshot})
+		newWorkspace(bravo, user.ID, false, build{start, succeeded, snapshot}, build{start, succeeded, otherSnapshot})
+		newWorkspace(bravo, user.ID, true, build{start, succeeded, snapshot})
+
+		// charlie never used a foundation.
+		charlie := newTemplate("charlie", uuid.NullUUID{})
+		newWorkspace(charlie, user.ID, false, build{start, succeeded, uuid.NullUUID{}})
+
+		count, err := db.CountFoundationDependentWorkspaces(ctx, foundation.ID)
+		require.NoError(t, err)
+		require.EqualValues(t, 6, count)
+
+		rows, err := db.GetFoundationDependentWorkspaceCountsByTemplate(ctx, foundation.ID)
+		require.NoError(t, err)
+		require.Equal(t, []database.GetFoundationDependentWorkspaceCountsByTemplateRow{
+			{
+				TemplateID:          alpha.ID,
+				TemplateName:        alpha.Name,
+				TemplateDisplayName: alpha.DisplayName,
+				Associated:          true,
+				Running:             2,
+				Stopped:             1,
+				Other:               2,
+			},
+			{
+				TemplateID:          bravo.ID,
+				TemplateName:        bravo.Name,
+				TemplateDisplayName: bravo.DisplayName,
+				Associated:          false,
+				Running:             0,
+				Stopped:             1,
+				Other:               0,
+			},
+		}, rows)
+
+		// From the other foundation's side, bravo is attached and both of its
+		// live workspaces count.
+		count, err = db.CountFoundationDependentWorkspaces(ctx, other.ID)
+		require.NoError(t, err)
+		require.EqualValues(t, 2, count)
+		rows, err = db.GetFoundationDependentWorkspaceCountsByTemplate(ctx, other.ID)
+		require.NoError(t, err)
+		require.Equal(t, []database.GetFoundationDependentWorkspaceCountsByTemplateRow{{
+			TemplateID:          bravo.ID,
+			TemplateName:        bravo.Name,
+			TemplateDisplayName: bravo.DisplayName,
+			Associated:          true,
+			Running:             1,
+			Stopped:             1,
+			Other:               0,
+		}}, rows)
+	})
+
+	t.Run("WorkspaceBuildAndTemplateVersionSnapshots", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		org := dbgen.Organization(t, db, database.Organization{})
+		user := dbgen.User(t, db, database.User{})
+		foundation := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+		pinned := uuid.NullUUID{UUID: dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{FoundationID: foundation.ID}).ID, Valid: true}
+		previous := uuid.NullUUID{UUID: dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{FoundationID: foundation.ID}).ID, Valid: true}
+
+		tpl := dbgen.Template(t, db, database.Template{OrganizationID: org.ID, CreatedBy: user.ID})
+		version := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+			TemplateID:                 uuid.NullUUID{UUID: tpl.ID, Valid: true},
+			OrganizationID:             org.ID,
+			CreatedBy:                  user.ID,
+			ImportFoundationSnapshotID: pinned,
+		})
+		require.Equal(t, pinned, version.ImportFoundationSnapshotID)
+
+		ws := dbgen.Workspace(t, db, database.WorkspaceTable{OrganizationID: org.ID, OwnerID: user.ID, TemplateID: tpl.ID})
+		job := newJob(t, db, org.ID, database.ProvisionerJobTypeWorkspaceBuild, database.ProvisionerJobStatusPending)
+		build := dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{
+			WorkspaceID:               ws.ID,
+			TemplateVersionID:         version.ID,
+			InitiatorID:               user.ID,
+			JobID:                     job.ID,
+			FoundationSnapshotID:      pinned,
+			StateFoundationSnapshotID: previous,
+		})
+		require.Equal(t, pinned, build.FoundationSnapshotID)
+		require.Equal(t, previous, build.StateFoundationSnapshotID)
+
+		err := db.UpdateWorkspaceBuildStateFoundationSnapshotByID(ctx, database.UpdateWorkspaceBuildStateFoundationSnapshotByIDParams{
+			ID:                        build.ID,
+			StateFoundationSnapshotID: pinned,
+			UpdatedAt:                 dbtime.Now(),
+		})
+		require.NoError(t, err)
+		got, err := db.GetWorkspaceBuildByID(ctx, build.ID)
+		require.NoError(t, err)
+		require.Equal(t, pinned, got.FoundationSnapshotID)
+		require.Equal(t, pinned, got.StateFoundationSnapshotID)
 	})
 }

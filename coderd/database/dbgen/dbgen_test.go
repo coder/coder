@@ -225,6 +225,28 @@ func TestGenerator(t *testing.T) {
 		require.NotEqual(t, exp.FileID, second.FileID)
 	})
 
+	t.Run("FoundationBuild", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		exp := dbgen.FoundationBuild(t, db, database.FoundationBuild{})
+		require.Equal(t, exp, must(db.GetFoundationBuildByID(context.Background(), exp.ID)))
+		require.Equal(t, database.FoundationBuildActionPlan, exp.Action)
+		require.EqualValues(t, 1, exp.BuildNumber)
+		job := must(db.GetProvisionerJobByID(context.Background(), exp.JobID))
+		require.Equal(t, database.ProvisionerJobTypeFoundationBuild, job.Type)
+		require.Equal(t, exp.OrganizationID, job.OrganizationID)
+	})
+
+	t.Run("FoundationOutputSnapshot", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		exp := dbgen.FoundationOutputSnapshot(t, db, database.FoundationOutputSnapshot{})
+		require.Equal(t, exp, must(db.GetFoundationOutputSnapshotByID(context.Background(), exp.ID)))
+		build := must(db.GetFoundationBuildByID(context.Background(), exp.BuildID))
+		require.Equal(t, database.FoundationBuildActionApply, build.Action)
+		require.Equal(t, build.FoundationID, exp.FoundationID)
+	})
+
 	t.Run("WorkspaceBuild", func(t *testing.T) {
 		t.Parallel()
 		db, _ := dbtestutil.NewDB(t)
