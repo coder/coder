@@ -25,6 +25,7 @@ func TestPlanSummary(t *testing.T) {
 			OutputChanges: []*sdkproto.FoundationPlanSummary_OutputChange{
 				{Name: "namespace", Actions: []string{"create"}},
 				{Name: "token", Actions: []string{"update"}, AfterUnknown: true, Sensitive: true},
+				{Name: "port", Actions: []string{"update"}, TypeChanged: true, SensitivityChanged: true},
 			},
 		}
 		converted := foundation.PlanSummaryFromProto(summary)
@@ -36,6 +37,7 @@ func TestPlanSummary(t *testing.T) {
 			OutputChanges: []codersdk.FoundationOutputChange{
 				{Name: "namespace", Actions: []string{"create"}},
 				{Name: "token", Actions: []string{"update"}, AfterUnknown: true, Sensitive: true},
+				{Name: "port", Actions: []string{"update"}, TypeChanged: true, SensitivityChanged: true},
 			},
 		}, converted)
 		require.True(t, protobuf.Equal(summary, foundation.PlanSummaryToProto(converted)))

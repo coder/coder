@@ -21,10 +21,12 @@ func PlanSummaryFromProto(summary *sdkproto.FoundationPlanSummary) codersdk.Foun
 	}
 	for _, change := range summary.GetOutputChanges() {
 		converted.OutputChanges = append(converted.OutputChanges, codersdk.FoundationOutputChange{
-			Name:         change.GetName(),
-			Actions:      nonNilStrings(change.GetActions()),
-			AfterUnknown: change.GetAfterUnknown(),
-			Sensitive:    change.GetSensitive(),
+			Name:               change.GetName(),
+			Actions:            nonNilStrings(change.GetActions()),
+			AfterUnknown:       change.GetAfterUnknown(),
+			Sensitive:          change.GetSensitive(),
+			TypeChanged:        change.GetTypeChanged(),
+			SensitivityChanged: change.GetSensitivityChanged(),
 		})
 	}
 	return converted
@@ -45,10 +47,12 @@ func PlanSummaryToProto(summary codersdk.FoundationPlanSummary) *sdkproto.Founda
 	}
 	for _, change := range summary.OutputChanges {
 		converted.OutputChanges = append(converted.OutputChanges, &sdkproto.FoundationPlanSummary_OutputChange{
-			Name:         change.Name,
-			Actions:      change.Actions,
-			AfterUnknown: change.AfterUnknown,
-			Sensitive:    change.Sensitive,
+			Name:               change.Name,
+			Actions:            change.Actions,
+			AfterUnknown:       change.AfterUnknown,
+			Sensitive:          change.Sensitive,
+			TypeChanged:        change.TypeChanged,
+			SensitivityChanged: change.SensitivityChanged,
 		})
 	}
 	return converted

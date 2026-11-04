@@ -10,6 +10,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/provisionersdk"
 	sdkproto "github.com/coder/coder/v2/provisionersdk/proto"
 )
 
@@ -56,8 +57,9 @@ func PublicOutputs(publicValues, outputMetadata json.RawMessage) ([]codersdk.Fou
 // MaxOutputsSize is the largest size, in bytes, of a foundation's encoded
 // outputs. Provisioners pass every output to Terraform in one environment
 // variable, CODER_FOUNDATION_OUTPUTS, and Linux limits a single environment
-// string to 128 KiB.
-const MaxOutputsSize = 64 << 10
+// string to 128 KiB. The Terraform provisioner checks known values against the
+// same limit at Plan.
+const MaxOutputsSize = provisionersdk.FoundationMaxOutputsSize
 
 // Snapshot holds an Apply's root outputs encoded for an output snapshot.
 type Snapshot struct {
