@@ -284,7 +284,7 @@ func (r *RootCmd) foundationsDestroy() *serpent.Command {
 				_, _ = fmt.Fprintln(inv.Stdout, "Workspaces that depend on the foundation:")
 				writeFoundationDependents(inv.Stdout, impact.Templates)
 				return xerrors.Errorf("destroy protection is on and workspaces depend on foundation %q (%d): "+
-					"delete those workspaces or detach their templates, or turn destroy protection off with %s",
+					"delete those workspaces, or detach their templates and restart the workspaces, or turn destroy protection off with %s",
 					foundation.Name, foundationDependentCount(impact.Templates),
 					foundationCommand(orgContext, organization, "edit", foundation.Name, "--prevent-destroy-with-workspaces=false"))
 			}
