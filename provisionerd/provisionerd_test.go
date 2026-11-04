@@ -386,6 +386,103 @@ func TestProvisionerd(t *testing.T) {
 		assert.True(t, didComplete.Load(), "should complete the job")
 	})
 
+	t.Run("TemplateImportFoundationMetadata", func(t *testing.T) {
+		t.Parallel()
+		done := make(chan struct{})
+		t.Cleanup(func() {
+			close(done)
+		})
+		outputs := []*sdkproto.FoundationOutput{
+			{Name: "namespace", Value: []byte(`"workspaces"`), Type: []byte(`"string"`)},
+			{Name: "token", Value: []byte(`"s3cret"`), Type: []byte(`"string"`), Sensitive: true},
+		}
+		var (
+			mu        sync.Mutex
+			metadatas []*sdkproto.Metadata
+			acq       = newAcquireOne(t, &proto.AcquiredJob{
+				JobId:       "test",
+				Provisioner: "someprovisioner",
+				TemplateSourceArchive: testutil.CreateTar(t, map[string]string{
+					"test.txt": "content",
+				}),
+				Type: &proto.AcquiredJob_TemplateImport_{
+					TemplateImport: &proto.AcquiredJob_TemplateImport{
+						Metadata: &sdkproto.Metadata{
+							CoderUrl:              "https://coder.example.com",
+							FoundationId:          "foundation-id",
+							FoundationName:        "egress",
+							FoundationTemplateIds: []string{"template-id"},
+							FoundationSnapshotId:  "snapshot-id",
+							FoundationOutputs:     outputs,
+						},
+					},
+				},
+			})
+		)
+
+		closer := createProvisionerd(t, func(ctx context.Context) (proto.DRPCProvisionerDaemonClient, error) {
+			return createProvisionerDaemonClient(t, done, provisionerDaemonTestServer{
+				acquireJobWithCancel: acq.acquireWithCancel,
+				updateJob: func(ctx context.Context, update *proto.UpdateJobRequest) (*proto.UpdateJobResponse, error) {
+					return &proto.UpdateJobResponse{}, nil
+				},
+				completeJob: func(ctx context.Context, job *proto.CompletedJob) (*proto.Empty, error) {
+					return &proto.Empty{}, nil
+				},
+			}), nil
+		}, provisionerd.LocalProvisioners{
+			"someprovisioner": createProvisionerClient(t, done, provisionerTestServer{
+				init: extractInit(t),
+				parse: func(
+					_ *provisionersdk.Session,
+					_ *sdkproto.ParseRequest,
+					_ <-chan struct{},
+				) *sdkproto.ParseComplete {
+					return &sdkproto.ParseComplete{}
+				},
+				plan: func(
+					_ *provisionersdk.Session,
+					req *sdkproto.PlanRequest,
+					_ <-chan struct{},
+				) *sdkproto.PlanComplete {
+					mu.Lock()
+					metadatas = append(metadatas, req.GetMetadata())
+					mu.Unlock()
+					return &sdkproto.PlanComplete{}
+				},
+				graph: func(_ *provisionersdk.Session, _ *sdkproto.GraphRequest, _ <-chan struct{}) *sdkproto.GraphComplete {
+					return &sdkproto.GraphComplete{Resources: []*sdkproto.Resource{}}
+				},
+			}),
+		})
+
+		require.Condition(t, closedWithin(acq.complete, testutil.WaitShort))
+		require.NoError(t, closer.Close())
+
+		mu.Lock()
+		defer mu.Unlock()
+		require.Len(t, metadatas, 2, "import should plan once for start and once for stop")
+		transitions := []sdkproto.WorkspaceTransition{}
+		for _, metadata := range metadatas {
+			transitions = append(transitions, metadata.GetWorkspaceTransition())
+			assert.Equal(t, "https://coder.example.com", metadata.GetCoderUrl())
+			assert.Equal(t, "foundation-id", metadata.GetFoundationId())
+			assert.Equal(t, "egress", metadata.GetFoundationName())
+			assert.Equal(t, []string{"template-id"}, metadata.GetFoundationTemplateIds())
+			assert.Equal(t, "snapshot-id", metadata.GetFoundationSnapshotId())
+			require.Len(t, metadata.GetFoundationOutputs(), len(outputs))
+			for i, output := range outputs {
+				assert.Equal(t, output.GetName(), metadata.GetFoundationOutputs()[i].GetName())
+				assert.Equal(t, output.GetValue(), metadata.GetFoundationOutputs()[i].GetValue())
+				assert.Equal(t, output.GetSensitive(), metadata.GetFoundationOutputs()[i].GetSensitive())
+			}
+		}
+		assert.ElementsMatch(t, []sdkproto.WorkspaceTransition{
+			sdkproto.WorkspaceTransition_START,
+			sdkproto.WorkspaceTransition_STOP,
+		}, transitions)
+	})
+
 	t.Run("TemplateDryRun", func(t *testing.T) {
 		t.Parallel()
 		done := make(chan struct{})

@@ -631,11 +631,7 @@ func (r *Runner) runTemplateImport(ctx context.Context) (*proto.CompletedJob, *p
 		Stage:     "Detecting persistent resources",
 		CreatedAt: time.Now().UnixMilli(),
 	})
-	startProvision, err := r.runTemplateImportProvision(ctx, updateResponse.VariableValues, &sdkproto.Metadata{
-		CoderUrl:             r.job.GetTemplateImport().Metadata.CoderUrl,
-		WorkspaceOwnerGroups: r.job.GetTemplateImport().Metadata.WorkspaceOwnerGroups,
-		WorkspaceTransition:  sdkproto.WorkspaceTransition_START,
-	})
+	startProvision, err := r.runTemplateImportProvision(ctx, updateResponse.VariableValues, templateImportProvisionMetadata(r.job.GetTemplateImport().Metadata, sdkproto.WorkspaceTransition_START))
 	if err != nil {
 		return nil, r.failedJobf("template import provision for start: %s", err)
 	}
@@ -647,11 +643,7 @@ func (r *Runner) runTemplateImport(ctx context.Context) (*proto.CompletedJob, *p
 		Stage:     "Detecting ephemeral resources",
 		CreatedAt: time.Now().UnixMilli(),
 	})
-	stopProvision, err := r.runTemplateImportProvision(ctx, updateResponse.VariableValues, &sdkproto.Metadata{
-		CoderUrl:             r.job.GetTemplateImport().Metadata.CoderUrl,
-		WorkspaceOwnerGroups: r.job.GetTemplateImport().Metadata.WorkspaceOwnerGroups,
-		WorkspaceTransition:  sdkproto.WorkspaceTransition_STOP,
-	})
+	stopProvision, err := r.runTemplateImportProvision(ctx, updateResponse.VariableValues, templateImportProvisionMetadata(r.job.GetTemplateImport().Metadata, sdkproto.WorkspaceTransition_STOP))
 	if err != nil {
 		return nil, r.failedJobf("template import provision for stop: %s", err)
 	}
@@ -740,6 +732,22 @@ type templateImportProvision struct {
 	Presets               []*sdkproto.Preset
 	Plan                  json.RawMessage
 	HasExternalAgents     bool
+}
+
+// templateImportProvisionMetadata builds the metadata for one import
+// provision. The foundation context must be passed through so the template
+// can read the foundation's outputs at import time.
+func templateImportProvisionMetadata(metadata *sdkproto.Metadata, transition sdkproto.WorkspaceTransition) *sdkproto.Metadata {
+	return &sdkproto.Metadata{
+		CoderUrl:              metadata.GetCoderUrl(),
+		WorkspaceOwnerGroups:  metadata.GetWorkspaceOwnerGroups(),
+		WorkspaceTransition:   transition,
+		FoundationId:          metadata.GetFoundationId(),
+		FoundationName:        metadata.GetFoundationName(),
+		FoundationTemplateIds: metadata.GetFoundationTemplateIds(),
+		FoundationSnapshotId:  metadata.GetFoundationSnapshotId(),
+		FoundationOutputs:     metadata.GetFoundationOutputs(),
+	}
 }
 
 // Performs a dry-run provision when importing a template.
