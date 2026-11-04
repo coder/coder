@@ -221,7 +221,10 @@ SELECT
 	COALESCE(w.name, '') AS workspace_name,
 	-- Include the name of the provisioner_daemon associated to the job
 	COALESCE(pd.name, '') AS worker_name,
-	wb.transition as workspace_build_transition
+	wb.transition as workspace_build_transition,
+	-- Include foundation information for foundation build jobs.
+	f.id AS foundation_id,
+	COALESCE(f.name, '') AS foundation_name
 FROM
 	provisioner_jobs pj
 LEFT JOIN
@@ -247,6 +250,13 @@ LEFT JOIN
 		AND t.organization_id = pj.organization_id
 	)
 LEFT JOIN
+	foundation_builds fb ON fb.job_id = pj.id
+LEFT JOIN
+	foundations f ON (
+		f.id = fb.foundation_id
+		AND f.organization_id = pj.organization_id
+	)
+LEFT JOIN
 	-- Join to get the daemon name corresponding to the job's worker_id
 	provisioner_daemons pd ON pd.id = pj.worker_id
 WHERE
@@ -267,7 +277,9 @@ GROUP BY
 	w.id,
 	w.name,
 	pd.name,
-	wb.transition
+	wb.transition,
+	f.id,
+	f.name
 ORDER BY
 	pj.created_at DESC
 LIMIT

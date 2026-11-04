@@ -1422,11 +1422,24 @@ func New(options *Options) *API {
 			)
 			r.Get("/", api.foundation)
 			r.Patch("/", api.patchFoundation)
+			r.Delete("/", api.deleteFoundation)
+			r.Post("/reconcile", api.postFoundationReconcile)
 			r.Route("/versions", func(r chi.Router) {
 				r.Get("/", api.foundationVersions)
 				r.Post("/", api.postFoundationVersion)
 				r.With(httpmw.ExtractFoundationVersionParam(options.Database)).
 					Get("/{foundationversion}", api.foundationVersion)
+			})
+			r.Route("/builds", func(r chi.Router) {
+				r.Get("/", api.foundationBuilds)
+				r.Post("/", api.postFoundationBuild)
+				r.Route("/{foundationbuild}", func(r chi.Router) {
+					r.Use(httpmw.ExtractFoundationBuildParam(options.Database))
+					r.Get("/", api.foundationBuild)
+					r.Get("/logs", api.foundationBuildLogs)
+					r.Patch("/cancel", api.patchCancelFoundationBuild)
+					r.Get("/state", api.foundationBuildState)
+				})
 			})
 		})
 

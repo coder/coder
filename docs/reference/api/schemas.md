@@ -7333,6 +7333,32 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `last_name`    | string | false    |              |             |
 | `phone_number` | string | false    |              |             |
 
+## codersdk.CreateFoundationBuildRequest
+
+```json
+{
+  "action": "plan",
+  "allow_destructive": true,
+  "plan_build_id": "26bcc05f-9b8f-4823-b437-d738089b6483",
+  "version_id": "9e94c502-ca41-4342-a7f7-af96b444512c"
+}
+```
+
+### Properties
+
+| Name                | Type                                                             | Required | Restrictions | Description                                                                                                                                                                                                                |
+|---------------------|------------------------------------------------------------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `action`            | [codersdk.FoundationBuildAction](#codersdkfoundationbuildaction) | true     |              |                                                                                                                                                                                                                            |
+| `allow_destructive` | boolean                                                          | false    |              | Allow destructive permits deletes and replacements while dependent workspaces exist when PlanBuildID is not set.                                                                                                           |
+| `plan_build_id`     | string                                                           | false    |              | Plan build ID is the reviewed Plan for an Apply. The Apply aborts before changing anything if the fresh plan's resource actions or template IDs differ from it.                                                            |
+| `version_id`        | string                                                           | false    |              | Version ID defaults to the latest version for Plan, and for Apply to the version of PlanBuildID when set, else the latest version. Destroy always uses the version that produced the current state and rejects this field. |
+
+#### Enumerated Values
+
+| Property | Value(s)                   |
+|----------|----------------------------|
+| `action` | `apply`, `destroy`, `plan` |
+
 ## codersdk.CreateFoundationRequest
 
 ```json
@@ -10570,6 +10596,135 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 | `provisioner` | `terraform`                                                               |
 | `status`      | `applied`, `destroyed`, `failed`, `needs_reconciliation`, `never_applied` |
 
+## codersdk.FoundationBuild
+
+```json
+{
+  "action": "plan",
+  "build_number": 0,
+  "created_at": "2019-08-24T14:15:22Z",
+  "delete_on_success": true,
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+  "foundation_version_id": "80736e73-32b3-4b75-894b-48c741cf1ff5",
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "initiator": {
+    "avatar_url": "http://example.com",
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "name": "string",
+    "username": "string"
+  },
+  "input_state_build_id": "e5254b59-9020-4cc9-9d91-1e5385e7dd89",
+  "job": {
+    "available_workers": [
+      "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+    ],
+    "canceled_at": "2019-08-24T14:15:22Z",
+    "completed_at": "2019-08-24T14:15:22Z",
+    "created_at": "2019-08-24T14:15:22Z",
+    "error": "string",
+    "error_code": "REQUIRED_TEMPLATE_VARIABLES",
+    "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
+    "input": {
+      "error": "string",
+      "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
+      "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
+    },
+    "logs_overflowed": true,
+    "metadata": {
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+      "foundation_name": "string",
+      "template_display_name": "string",
+      "template_icon": "string",
+      "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+      "template_name": "string",
+      "template_version_name": "string",
+      "workspace_build_transition": "start",
+      "workspace_id": "0967198e-ec7b-4c6b-b4d3-f71244cadbe9",
+      "workspace_name": "string"
+    },
+    "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+    "queue_position": 0,
+    "queue_size": 0,
+    "started_at": "2019-08-24T14:15:22Z",
+    "status": "pending",
+    "tags": {
+      "property1": "string",
+      "property2": "string"
+    },
+    "type": "template_version_import",
+    "worker_id": "ae5fa6f7-c55b-40c1-b40a-b36ac467652b",
+    "worker_name": "string"
+  },
+  "plan_summary": {
+    "output_changes": [
+      {
+        "actions": [
+          "string"
+        ],
+        "after_unknown": true,
+        "name": "string",
+        "sensitive": true
+      }
+    ],
+    "resource_changes": [
+      {
+        "actions": [
+          "string"
+        ],
+        "address": "string"
+      }
+    ]
+  },
+  "state_disposition": "unchanged",
+  "template_ids": [
+    "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+  ],
+  "updated_at": "2019-08-24T14:15:22Z"
+}
+```
+
+### Properties
+
+| Name                    | Type                                                                       | Required | Restrictions | Description                                                                                                                                   |
+|-------------------------|----------------------------------------------------------------------------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
+| `action`                | [codersdk.FoundationBuildAction](#codersdkfoundationbuildaction)           | false    |              |                                                                                                                                               |
+| `build_number`          | integer                                                                    | false    |              |                                                                                                                                               |
+| `created_at`            | string                                                                     | false    |              |                                                                                                                                               |
+| `delete_on_success`     | boolean                                                                    | false    |              | Delete on success is true for the Destroy queued by deleting the foundation.                                                                  |
+| `foundation_id`         | string                                                                     | false    |              |                                                                                                                                               |
+| `foundation_version_id` | string                                                                     | false    |              |                                                                                                                                               |
+| `id`                    | string                                                                     | false    |              |                                                                                                                                               |
+| `initiator`             | [codersdk.MinimalUser](#codersdkminimaluser)                               | false    |              |                                                                                                                                               |
+| `input_state_build_id`  | string                                                                     | false    |              | Input state build ID is the state build this build started from. A Plan whose InputStateBuildID isn't the foundation's StateBuildID is stale. |
+| `job`                   | [codersdk.ProvisionerJob](#codersdkprovisionerjob)                         | false    |              |                                                                                                                                               |
+| `plan_summary`          | [codersdk.FoundationPlanSummary](#codersdkfoundationplansummary)           | false    |              | Plan summary is set once Terraform has planned.                                                                                               |
+| `state_disposition`     | [codersdk.FoundationStateDisposition](#codersdkfoundationstatedisposition) | false    |              | State disposition is set when an Apply or Destroy finishes.                                                                                   |
+| `template_ids`          | array of string                                                            | false    |              | Template ids are the templates attached when the build was created. Terraform sees them as `data.coder_foundation.<name>.template_ids`.       |
+| `updated_at`            | string                                                                     | false    |              |                                                                                                                                               |
+
+#### Enumerated Values
+
+| Property            | Value(s)                             |
+|---------------------|--------------------------------------|
+| `action`            | `apply`, `destroy`, `plan`           |
+| `state_disposition` | `checkpoint`, `unchanged`, `unknown` |
+
+## codersdk.FoundationBuildAction
+
+```json
+"plan"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                   |
+|----------------------------|
+| `apply`, `destroy`, `plan` |
+
 ## codersdk.FoundationOutput
 
 ```json
@@ -10589,6 +10744,92 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 | `sensitive` | boolean | false    |              |                                                                                         |
 | `type`      | object  | false    |              | Type is the Terraform type, JSON encoded, for example `"string"` or `["map","string"]`. |
 | `value`     | object  | false    |              | Value is the JSON encoded value. Omitted when Sensitive is true.                        |
+
+## codersdk.FoundationOutputChange
+
+```json
+{
+  "actions": [
+    "string"
+  ],
+  "after_unknown": true,
+  "name": "string",
+  "sensitive": true
+}
+```
+
+### Properties
+
+| Name            | Type            | Required | Restrictions | Description                                                    |
+|-----------------|-----------------|----------|--------------|----------------------------------------------------------------|
+| `actions`       | array of string | false    |              |                                                                |
+| `after_unknown` | boolean         | false    |              | After unknown is true when the value is not known until Apply. |
+| `name`          | string          | false    |              |                                                                |
+| `sensitive`     | boolean         | false    |              |                                                                |
+
+## codersdk.FoundationPlanSummary
+
+```json
+{
+  "output_changes": [
+    {
+      "actions": [
+        "string"
+      ],
+      "after_unknown": true,
+      "name": "string",
+      "sensitive": true
+    }
+  ],
+  "resource_changes": [
+    {
+      "actions": [
+        "string"
+      ],
+      "address": "string"
+    }
+  ]
+}
+```
+
+### Properties
+
+| Name               | Type                                                                            | Required | Restrictions | Description |
+|--------------------|---------------------------------------------------------------------------------|----------|--------------|-------------|
+| `output_changes`   | array of [codersdk.FoundationOutputChange](#codersdkfoundationoutputchange)     | false    |              |             |
+| `resource_changes` | array of [codersdk.FoundationResourceChange](#codersdkfoundationresourcechange) | false    |              |             |
+
+## codersdk.FoundationResourceChange
+
+```json
+{
+  "actions": [
+    "string"
+  ],
+  "address": "string"
+}
+```
+
+### Properties
+
+| Name      | Type            | Required | Restrictions | Description                                                                                 |
+|-----------|-----------------|----------|--------------|---------------------------------------------------------------------------------------------|
+| `actions` | array of string | false    |              | Actions are Terraform plan actions. A replacement is `delete` and `create` in either order. |
+| `address` | string          | false    |              |                                                                                             |
+
+## codersdk.FoundationStateDisposition
+
+```json
+"unchanged"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                             |
+|--------------------------------------|
+| `checkpoint`, `unchanged`, `unknown` |
 
 ## codersdk.FoundationStatus
 
@@ -14469,6 +14710,8 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
   },
   "logs_overflowed": true,
   "metadata": {
+    "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+    "foundation_name": "string",
     "template_display_name": "string",
     "template_icon": "string",
     "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -14579,6 +14822,8 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 ```json
 {
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+  "foundation_name": "string",
   "template_display_name": "string",
   "template_icon": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -14592,16 +14837,18 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 ### Properties
 
-| Name                         | Type                                                         | Required | Restrictions | Description |
-|------------------------------|--------------------------------------------------------------|----------|--------------|-------------|
-| `template_display_name`      | string                                                       | false    |              |             |
-| `template_icon`              | string                                                       | false    |              |             |
-| `template_id`                | string                                                       | false    |              |             |
-| `template_name`              | string                                                       | false    |              |             |
-| `template_version_name`      | string                                                       | false    |              |             |
-| `workspace_build_transition` | [codersdk.WorkspaceTransition](#codersdkworkspacetransition) | false    |              |             |
-| `workspace_id`               | string                                                       | false    |              |             |
-| `workspace_name`             | string                                                       | false    |              |             |
+| Name                         | Type                                                         | Required | Restrictions | Description                                                                         |
+|------------------------------|--------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------|
+| `foundation_id`              | string                                                       | false    |              | Foundation ID and FoundationName identify the foundation of a foundation build job. |
+| `foundation_name`            | string                                                       | false    |              |                                                                                     |
+| `template_display_name`      | string                                                       | false    |              |                                                                                     |
+| `template_icon`              | string                                                       | false    |              |                                                                                     |
+| `template_id`                | string                                                       | false    |              |                                                                                     |
+| `template_name`              | string                                                       | false    |              |                                                                                     |
+| `template_version_name`      | string                                                       | false    |              |                                                                                     |
+| `workspace_build_transition` | [codersdk.WorkspaceTransition](#codersdkworkspacetransition) | false    |              |                                                                                     |
+| `workspace_id`               | string                                                       | false    |              |                                                                                     |
+| `workspace_name`             | string                                                       | false    |              |                                                                                     |
 
 ## codersdk.ProvisionerJobStatus
 
@@ -14926,6 +15173,22 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 |---------------|---------|----------|--------------|-------------|
 | `api`         | integer | false    |              |             |
 | `disable_all` | boolean | false    |              |             |
+
+## codersdk.ReconcileFoundationRequest
+
+```json
+{
+  "state": [
+    0
+  ]
+}
+```
+
+### Properties
+
+| Name    | Type             | Required | Restrictions | Description                                                                                         |
+|---------|------------------|----------|--------------|-----------------------------------------------------------------------------------------------------|
+| `state` | array of integer | false    |              | State replaces the authoritative Terraform state. When empty, the last authoritative state is kept. |
 
 ## codersdk.ReducedUser
 
@@ -16845,6 +17108,8 @@ Restarts will only happen on weekdays in this list on weeks which line up with W
     },
     "logs_overflowed": true,
     "metadata": {
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+      "foundation_name": "string",
       "template_display_name": "string",
       "template_icon": "string",
       "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -19358,6 +19623,8 @@ If the schedule is empty, the user will be updated to use the default schedule.|
       },
       "logs_overflowed": true,
       "metadata": {
+        "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+        "foundation_name": "string",
         "template_display_name": "string",
         "template_icon": "string",
         "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -20742,6 +21009,8 @@ If the schedule is empty, the user will be updated to use the default schedule.|
     },
     "logs_overflowed": true,
     "metadata": {
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+      "foundation_name": "string",
       "template_display_name": "string",
       "template_icon": "string",
       "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -21693,6 +21962,8 @@ If the schedule is empty, the user will be updated to use the default schedule.|
           },
           "logs_overflowed": true,
           "metadata": {
+            "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+            "foundation_name": "string",
             "template_display_name": "string",
             "template_icon": "string",
             "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",

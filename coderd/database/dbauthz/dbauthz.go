@@ -1824,10 +1824,31 @@ func (q *querier) authorizeProvisionerJob(ctx context.Context, job database.Prov
 		if err != nil {
 			return xerrors.Errorf("fetch related template version: %w", err)
 		}
+	case database.ProvisionerJobTypeFoundationBuild:
+		// Authorized call to get the foundation build. If we can read the
+		// build, we can read the job.
+		_, err := q.GetFoundationBuildByJobID(ctx, job.ID)
+		if err != nil {
+			return xerrors.Errorf("fetch related foundation build: %w", err)
+		}
 	default:
 		return xerrors.Errorf("unknown job type: %q", job.Type)
 	}
 	return nil
+}
+
+// foundationBuildAction returns the foundation action that creating or
+// canceling a build takes. Planning is part of editing a foundation, while
+// Apply and Destroy change infrastructure and are granted separately.
+func foundationBuildAction(action database.FoundationBuildAction) (policy.Action, error) {
+	switch action {
+	case database.FoundationBuildActionPlan:
+		return policy.ActionUpdate, nil
+	case database.FoundationBuildActionApply, database.FoundationBuildActionDestroy:
+		return policy.ActionApply, nil
+	default:
+		return "", xerrors.Errorf("unknown foundation build action %q", action)
+	}
 }
 
 // scopedOrgRoleIdentifiers wraps each role name as a RoleIdentifier scoped
@@ -6860,18 +6881,11 @@ func (q *querier) InsertFoundation(ctx context.Context, arg database.InsertFound
 }
 
 func (q *querier) InsertFoundationBuild(ctx context.Context, arg database.InsertFoundationBuildParams) error {
-	// Planning is part of editing a foundation, while Apply and Destroy
-	// change infrastructure and are granted separately.
-	var action policy.Action
-	switch arg.Action {
-	case database.FoundationBuildActionPlan:
-		action = policy.ActionUpdate
-	case database.FoundationBuildActionApply, database.FoundationBuildActionDestroy:
-		action = policy.ActionApply
-	default:
-		return xerrors.Errorf("unknown foundation build action %q", arg.Action)
+	action, err := foundationBuildAction(arg.Action)
+	if err != nil {
+		return err
 	}
-	if err := q.authorizeFoundationByID(ctx, action, arg.FoundationID); err != nil {
+	if err = q.authorizeFoundationByID(ctx, action, arg.FoundationID); err != nil {
 		return err
 	}
 	return q.db.InsertFoundationBuild(ctx, arg)
@@ -8541,10 +8555,21 @@ func (q *querier) UpdateFoundationBuildProvisionerStateByID(ctx context.Context,
 }
 
 func (q *querier) UpdateFoundationBuildResultByID(ctx context.Context, arg database.UpdateFoundationBuildResultByIDParams) error {
-	fetch := func(ctx context.Context, arg database.UpdateFoundationBuildResultByIDParams) (database.FoundationBuild, error) {
-		return q.db.GetFoundationBuildByID(ctx, arg.ID)
+	build, err := q.db.GetFoundationBuildByID(ctx, arg.ID)
+	if err != nil {
+		return err
 	}
-	return update(q.log, q.auth, fetch, q.db.UpdateFoundationBuildResultByID)(ctx, arg)
+	// Recording a build's result takes the permission that creating it
+	// does, so whoever can cancel a pending Apply can also record that it
+	// left the state unchanged.
+	action, err := foundationBuildAction(build.Action)
+	if err != nil {
+		return err
+	}
+	if err = q.authorizeContext(ctx, action, build); err != nil {
+		return err
+	}
+	return q.db.UpdateFoundationBuildResultByID(ctx, arg)
 }
 
 func (q *querier) UpdateFoundationDeletedByID(ctx context.Context, arg database.UpdateFoundationDeletedByIDParams) error {
@@ -8918,6 +8943,20 @@ func (q *querier) UpdateProvisionerJobWithCancelByID(ctx context.Context, arg da
 			if err != nil {
 				return err
 			}
+		}
+	case database.ProvisionerJobTypeFoundationBuild:
+		build, err := q.db.GetFoundationBuildByJobID(ctx, arg.ID)
+		if err != nil {
+			return err
+		}
+		// Canceling a build takes the same permission as creating it.
+		action, err := foundationBuildAction(build.Action)
+		if err != nil {
+			return err
+		}
+		err = q.authorizeContext(ctx, action, build)
+		if err != nil {
+			return err
 		}
 	default:
 		return xerrors.Errorf("unknown job type: %q", job.Type)

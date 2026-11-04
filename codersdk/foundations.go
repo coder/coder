@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -22,6 +23,31 @@ const (
 	// interrupted and its outcome is unknown. Apply and Destroy are blocked
 	// until an operator reconciles the state.
 	FoundationStatusNeedsReconciliation FoundationStatus = "needs_reconciliation"
+)
+
+// FoundationBuildAction is the Terraform operation a foundation build runs.
+type FoundationBuildAction string
+
+const (
+	FoundationBuildActionPlan    FoundationBuildAction = "plan"
+	FoundationBuildActionApply   FoundationBuildAction = "apply"
+	FoundationBuildActionDestroy FoundationBuildAction = "destroy"
+)
+
+// FoundationStateDisposition reports what happened to the foundation's
+// authoritative state when an Apply or Destroy finished.
+type FoundationStateDisposition string
+
+const (
+	// FoundationStateDispositionUnchanged means Terraform never started
+	// applying, so the stored state was kept.
+	FoundationStateDispositionUnchanged FoundationStateDisposition = "unchanged"
+	// FoundationStateDispositionCheckpoint means Terraform exited normally,
+	// even if it failed, and its state replaced the stored state.
+	FoundationStateDispositionCheckpoint FoundationStateDisposition = "checkpoint"
+	// FoundationStateDispositionUnknown means the build was interrupted. The
+	// stored state was kept and the foundation needs reconciliation.
+	FoundationStateDispositionUnknown FoundationStateDisposition = "unknown"
 )
 
 // Foundation is an organization-scoped Terraform deployment of shared
@@ -99,6 +125,56 @@ type FoundationVersion struct {
 	CreatedAt      time.Time   `json:"created_at" format:"date-time"`
 }
 
+// FoundationBuild is a Plan, Apply, or Destroy of a foundation version.
+type FoundationBuild struct {
+	ID                  uuid.UUID             `json:"id" format:"uuid"`
+	FoundationID        uuid.UUID             `json:"foundation_id" format:"uuid"`
+	FoundationVersionID uuid.UUID             `json:"foundation_version_id" format:"uuid"`
+	BuildNumber         int32                 `json:"build_number"`
+	Action              FoundationBuildAction `json:"action" enums:"plan,apply,destroy"`
+	Initiator           MinimalUser           `json:"initiator"`
+	Job                 ProvisionerJob        `json:"job"`
+	// TemplateIDs are the templates attached when the build was created.
+	// Terraform sees them as `data.coder_foundation.<name>.template_ids`.
+	TemplateIDs []uuid.UUID `json:"template_ids" format:"uuid"`
+	// InputStateBuildID is the state build this build started from. A Plan
+	// whose InputStateBuildID isn't the foundation's StateBuildID is stale.
+	InputStateBuildID *uuid.UUID `json:"input_state_build_id,omitempty" format:"uuid"`
+	// PlanSummary is set once Terraform has planned.
+	PlanSummary *FoundationPlanSummary `json:"plan_summary,omitempty"`
+	// StateDisposition is set when an Apply or Destroy finishes.
+	StateDisposition *FoundationStateDisposition `json:"state_disposition,omitempty" enums:"unchanged,checkpoint,unknown"`
+	// DeleteOnSuccess is true for the Destroy queued by deleting the
+	// foundation.
+	DeleteOnSuccess bool      `json:"delete_on_success"`
+	CreatedAt       time.Time `json:"created_at" format:"date-time"`
+	UpdatedAt       time.Time `json:"updated_at" format:"date-time"`
+}
+
+// FoundationPlanSummary is the sanitized result of a Terraform plan. It never
+// contains resource attributes or output values.
+type FoundationPlanSummary struct {
+	ResourceChanges []FoundationResourceChange `json:"resource_changes"`
+	OutputChanges   []FoundationOutputChange   `json:"output_changes"`
+}
+
+// FoundationResourceChange is a planned change to one resource.
+type FoundationResourceChange struct {
+	Address string `json:"address"`
+	// Actions are Terraform plan actions. A replacement is `delete` and
+	// `create` in either order.
+	Actions []string `json:"actions"`
+}
+
+// FoundationOutputChange is a planned change to one root output.
+type FoundationOutputChange struct {
+	Name    string   `json:"name"`
+	Actions []string `json:"actions"`
+	// AfterUnknown is true when the value is not known until Apply.
+	AfterUnknown bool `json:"after_unknown"`
+	Sensitive    bool `json:"sensitive"`
+}
+
 // CreateFoundationRequest creates a foundation. No build is started.
 type CreateFoundationRequest struct {
 	Name            string            `json:"name" validate:"template_name,required"`
@@ -133,6 +209,30 @@ type CreateFoundationVersionRequest struct {
 	Message       string    `json:"message,omitempty" validate:"lt=1048577"`
 	FileID        uuid.UUID `json:"file_id,omitempty" format:"uuid" validate:"required_without=FromVersionID,excluded_with=FromVersionID"`
 	FromVersionID uuid.UUID `json:"from_version_id,omitempty" format:"uuid" validate:"required_without=FileID,excluded_with=FileID"`
+}
+
+// CreateFoundationBuildRequest starts a Plan, Apply, or Destroy.
+type CreateFoundationBuildRequest struct {
+	Action FoundationBuildAction `json:"action" validate:"oneof=plan apply destroy,required" enums:"plan,apply,destroy"`
+	// VersionID defaults to the latest version for Plan, and for Apply to
+	// the version of PlanBuildID when set, else the latest version. Destroy
+	// always uses the version that produced the current state and rejects
+	// this field.
+	VersionID uuid.UUID `json:"version_id,omitempty" format:"uuid"`
+	// PlanBuildID is the reviewed Plan for an Apply. The Apply aborts before
+	// changing anything if the fresh plan's resource actions or template IDs
+	// differ from it.
+	PlanBuildID uuid.UUID `json:"plan_build_id,omitempty" format:"uuid"`
+	// AllowDestructive permits deletes and replacements while dependent
+	// workspaces exist when PlanBuildID is not set.
+	AllowDestructive bool `json:"allow_destructive,omitempty"`
+}
+
+// ReconcileFoundationRequest clears needs_reconciliation.
+type ReconcileFoundationRequest struct {
+	// State replaces the authoritative Terraform state. When empty, the last
+	// authoritative state is kept.
+	State []byte `json:"state,omitempty"`
 }
 
 func organizationFoundationsPath(organizationID uuid.UUID) string {
@@ -245,4 +345,127 @@ func (c *ExperimentalClient) FoundationVersion(ctx context.Context, foundationID
 	}
 	var version FoundationVersion
 	return version, ReadBodyAsJSON(res, &version)
+}
+
+func foundationBuildsPath(foundationID uuid.UUID) string {
+	return foundationPath(foundationID) + "/builds"
+}
+
+func foundationBuildPath(foundationID, buildID uuid.UUID) string {
+	return fmt.Sprintf("%s/%s", foundationBuildsPath(foundationID), buildID)
+}
+
+// DeleteFoundation deletes a foundation. A foundation whose Terraform state
+// still holds resources is destroyed first: the Destroy build that deletes
+// the foundation when it succeeds is returned. Otherwise the foundation is
+// deleted right away and the build is nil.
+func (c *ExperimentalClient) DeleteFoundation(ctx context.Context, foundationID uuid.UUID) (*FoundationBuild, error) {
+	res, err := c.Request(ctx, http.MethodDelete, foundationPath(foundationID), nil)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusNoContent:
+		return nil, nil //nolint:nilnil // No build means the foundation was deleted right away.
+	case http.StatusAccepted:
+		var build FoundationBuild
+		if err := ReadBodyAsJSON(res, &build); err != nil {
+			return nil, err
+		}
+		return &build, nil
+	default:
+		return nil, ReadBodyAsError(res)
+	}
+}
+
+// ReconcileFoundation clears needs_reconciliation after an interrupted Apply
+// or Destroy, keeping the last authoritative state or replacing it.
+func (c *ExperimentalClient) ReconcileFoundation(ctx context.Context, foundationID uuid.UUID, req ReconcileFoundationRequest) (Foundation, error) {
+	res, err := c.Request(ctx, http.MethodPost, foundationPath(foundationID)+"/reconcile", req)
+	if err != nil {
+		return Foundation{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return Foundation{}, ReadBodyAsError(res)
+	}
+	var foundation Foundation
+	return foundation, ReadBodyAsJSON(res, &foundation)
+}
+
+// FoundationBuilds lists a foundation's builds, newest first.
+func (c *ExperimentalClient) FoundationBuilds(ctx context.Context, foundationID uuid.UUID, pagination Pagination) ([]FoundationBuild, error) {
+	res, err := c.Request(ctx, http.MethodGet, foundationBuildsPath(foundationID), nil, pagination.asRequestOption())
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, ReadBodyAsError(res)
+	}
+	var builds []FoundationBuild
+	return builds, ReadBodyAsJSON(res, &builds)
+}
+
+// CreateFoundationBuild queues a Plan, Apply, or Destroy of a foundation.
+func (c *ExperimentalClient) CreateFoundationBuild(ctx context.Context, foundationID uuid.UUID, req CreateFoundationBuildRequest) (FoundationBuild, error) {
+	res, err := c.Request(ctx, http.MethodPost, foundationBuildsPath(foundationID), req)
+	if err != nil {
+		return FoundationBuild{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusCreated {
+		return FoundationBuild{}, ReadBodyAsError(res)
+	}
+	var build FoundationBuild
+	return build, ReadBodyAsJSON(res, &build)
+}
+
+// FoundationBuild returns a build of a foundation by ID.
+func (c *ExperimentalClient) FoundationBuild(ctx context.Context, foundationID, buildID uuid.UUID) (FoundationBuild, error) {
+	res, err := c.Request(ctx, http.MethodGet, foundationBuildPath(foundationID, buildID), nil)
+	if err != nil {
+		return FoundationBuild{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return FoundationBuild{}, ReadBodyAsError(res)
+	}
+	var build FoundationBuild
+	return build, ReadBodyAsJSON(res, &build)
+}
+
+// FoundationBuildLogsAfter streams the logs of a foundation build that come
+// after the log with the given ID.
+func (c *ExperimentalClient) FoundationBuildLogsAfter(ctx context.Context, foundationID, buildID uuid.UUID, after int64) (<-chan ProvisionerJobLog, io.Closer, error) {
+	return c.provisionerJobLogsAfter(ctx, foundationBuildPath(foundationID, buildID)+"/logs", after)
+}
+
+// CancelFoundationBuild cancels a foundation build. A build that has not
+// started is canceled right away; a running build is asked to stop.
+func (c *ExperimentalClient) CancelFoundationBuild(ctx context.Context, foundationID, buildID uuid.UUID) error {
+	res, err := c.Request(ctx, http.MethodPatch, foundationBuildPath(foundationID, buildID)+"/cancel", nil)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return ReadBodyAsError(res)
+	}
+	return nil
+}
+
+// FoundationBuildState returns the raw Terraform state of a foundation
+// build.
+func (c *ExperimentalClient) FoundationBuildState(ctx context.Context, foundationID, buildID uuid.UUID) ([]byte, error) {
+	res, err := c.Request(ctx, http.MethodGet, foundationBuildPath(foundationID, buildID)+"/state", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, ReadBodyAsError(res)
+	}
+	return io.ReadAll(res.Body)
 }

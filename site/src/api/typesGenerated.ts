@@ -4552,6 +4552,32 @@ export interface CreateFirstUserTrialInfo {
 
 // From codersdk/foundations.go
 /**
+ * CreateFoundationBuildRequest starts a Plan, Apply, or Destroy.
+ */
+export interface CreateFoundationBuildRequest {
+	readonly action: FoundationBuildAction;
+	/**
+	 * VersionID defaults to the latest version for Plan, and for Apply to
+	 * the version of PlanBuildID when set, else the latest version. Destroy
+	 * always uses the version that produced the current state and rejects
+	 * this field.
+	 */
+	readonly version_id?: string;
+	/**
+	 * PlanBuildID is the reviewed Plan for an Apply. The Apply aborts before
+	 * changing anything if the fresh plan's resource actions or template IDs
+	 * differ from it.
+	 */
+	readonly plan_build_id?: string;
+	/**
+	 * AllowDestructive permits deletes and replacements while dependent
+	 * workspaces exist when PlanBuildID is not set.
+	 */
+	readonly allow_destructive?: boolean;
+}
+
+// From codersdk/foundations.go
+/**
  * CreateFoundationRequest creates a foundation. No build is started.
  */
 export interface CreateFoundationRequest {
@@ -6236,6 +6262,54 @@ export interface Foundation {
 
 // From codersdk/foundations.go
 /**
+ * FoundationBuild is a Plan, Apply, or Destroy of a foundation version.
+ */
+export interface FoundationBuild {
+	readonly id: string;
+	readonly foundation_id: string;
+	readonly foundation_version_id: string;
+	readonly build_number: number;
+	readonly action: FoundationBuildAction;
+	readonly initiator: MinimalUser;
+	readonly job: ProvisionerJob;
+	/**
+	 * TemplateIDs are the templates attached when the build was created.
+	 * Terraform sees them as `data.coder_foundation.<name>.template_ids`.
+	 */
+	readonly template_ids: readonly string[];
+	/**
+	 * InputStateBuildID is the state build this build started from. A Plan
+	 * whose InputStateBuildID isn't the foundation's StateBuildID is stale.
+	 */
+	readonly input_state_build_id?: string;
+	/**
+	 * PlanSummary is set once Terraform has planned.
+	 */
+	readonly plan_summary?: FoundationPlanSummary;
+	/**
+	 * StateDisposition is set when an Apply or Destroy finishes.
+	 */
+	readonly state_disposition?: FoundationStateDisposition;
+	/**
+	 * DeleteOnSuccess is true for the Destroy queued by deleting the
+	 * foundation.
+	 */
+	readonly delete_on_success: boolean;
+	readonly created_at: string;
+	readonly updated_at: string;
+}
+
+// From codersdk/foundations.go
+export type FoundationBuildAction = "apply" | "destroy" | "plan";
+
+export const FoundationBuildActions: FoundationBuildAction[] = [
+	"apply",
+	"destroy",
+	"plan",
+];
+
+// From codersdk/foundations.go
+/**
  * FoundationOutput is a Terraform root output published by a foundation.
  */
 export interface FoundationOutput {
@@ -6251,6 +6325,52 @@ export interface FoundationOutput {
 	 */
 	readonly value?: Record<string, string>;
 }
+
+// From codersdk/foundations.go
+/**
+ * FoundationOutputChange is a planned change to one root output.
+ */
+export interface FoundationOutputChange {
+	readonly name: string;
+	readonly actions: readonly string[];
+	/**
+	 * AfterUnknown is true when the value is not known until Apply.
+	 */
+	readonly after_unknown: boolean;
+	readonly sensitive: boolean;
+}
+
+// From codersdk/foundations.go
+/**
+ * FoundationPlanSummary is the sanitized result of a Terraform plan. It never
+ * contains resource attributes or output values.
+ */
+export interface FoundationPlanSummary {
+	readonly resource_changes: readonly FoundationResourceChange[];
+	readonly output_changes: readonly FoundationOutputChange[];
+}
+
+// From codersdk/foundations.go
+/**
+ * FoundationResourceChange is a planned change to one resource.
+ */
+export interface FoundationResourceChange {
+	readonly address: string;
+	/**
+	 * Actions are Terraform plan actions. A replacement is `delete` and
+	 * `create` in either order.
+	 */
+	readonly actions: readonly string[];
+}
+
+// From codersdk/foundations.go
+export type FoundationStateDisposition = "checkpoint" | "unchanged" | "unknown";
+
+export const FoundationStateDispositions: FoundationStateDisposition[] = [
+	"checkpoint",
+	"unchanged",
+	"unknown",
+];
 
 // From codersdk/foundations.go
 export type FoundationStatus =
@@ -9052,6 +9172,12 @@ export interface ProvisionerJobMetadata {
 	readonly workspace_id?: string;
 	readonly workspace_name?: string;
 	readonly workspace_build_transition?: WorkspaceTransition;
+	/**
+	 * FoundationID and FoundationName identify the foundation of a
+	 * foundation build job.
+	 */
+	readonly foundation_id?: string;
+	readonly foundation_name?: string;
 }
 
 // From codersdk/provisionerdaemons.go
@@ -9407,6 +9533,18 @@ export const RBACResources: RBACResource[] = [
 export interface RateLimitConfig {
 	readonly disable_all: boolean;
 	readonly api: number;
+}
+
+// From codersdk/foundations.go
+/**
+ * ReconcileFoundationRequest clears needs_reconciliation.
+ */
+export interface ReconcileFoundationRequest {
+	/**
+	 * State replaces the authoritative Terraform state. When empty, the last
+	 * authoritative state is kept.
+	 */
+	readonly state?: string;
 }
 
 // From codersdk/users.go

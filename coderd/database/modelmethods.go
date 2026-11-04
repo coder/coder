@@ -930,8 +930,10 @@ func (g Group) IsEveryone() bool {
 func (p ProvisionerJob) RBACObject() rbac.Object {
 	switch p.Type {
 	// Only acceptable for known job types at this time because template
-	// admins may not be allowed to view new types.
-	case ProvisionerJobTypeTemplateVersionImport, ProvisionerJobTypeTemplateVersionDryRun, ProvisionerJobTypeWorkspaceBuild:
+	// admins may not be allowed to view new types. Template admins hold
+	// every foundation action, so they may view foundation builds.
+	case ProvisionerJobTypeTemplateVersionImport, ProvisionerJobTypeTemplateVersionDryRun, ProvisionerJobTypeWorkspaceBuild,
+		ProvisionerJobTypeFoundationBuild:
 		return rbac.ResourceProvisionerJobs.InOrg(p.OrganizationID)
 
 	default:

@@ -2624,20 +2624,26 @@ func (s *MethodTestSuite) TestFoundationBuild() {
 		dbm.EXPECT().GetLatestSucceededFoundationPlanBuild(gomock.Any(), arg).Return(b, nil).AnyTimes()
 		check.Args(arg).Asserts(f, policy.ActionRead).Returns(b)
 	}))
-	s.Run("UpdateFoundationBuildResultByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		f := testutil.Fake(s.T(), faker, database.Foundation{})
-		b := fakeBuild(faker, f)
-		arg := database.UpdateFoundationBuildResultByIDParams{
-			ID: b.ID,
-			StateDisposition: database.NullFoundationStateDisposition{
-				FoundationStateDisposition: database.FoundationStateDispositionCheckpoint,
-				Valid:                      true,
-			},
-		}
-		dbm.EXPECT().GetFoundationBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
-		dbm.EXPECT().UpdateFoundationBuildResultByID(gomock.Any(), arg).Return(nil).AnyTimes()
-		check.Args(arg).Asserts(f, policy.ActionUpdate).Returns()
-	}))
+	updateBuildResultCase := func(action database.FoundationBuildAction, want policy.Action) func() {
+		return s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+			f := testutil.Fake(s.T(), faker, database.Foundation{})
+			b := fakeBuild(faker, f)
+			b.Action = action
+			arg := database.UpdateFoundationBuildResultByIDParams{
+				ID: b.ID,
+				StateDisposition: database.NullFoundationStateDisposition{
+					FoundationStateDisposition: database.FoundationStateDispositionCheckpoint,
+					Valid:                      true,
+				},
+			}
+			dbm.EXPECT().GetFoundationBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
+			dbm.EXPECT().UpdateFoundationBuildResultByID(gomock.Any(), arg).Return(nil).AnyTimes()
+			check.Args(arg).Asserts(f, want).Returns()
+		})
+	}
+	s.Run("Plan/UpdateFoundationBuildResultByID", updateBuildResultCase(database.FoundationBuildActionPlan, policy.ActionUpdate))
+	s.Run("Apply/UpdateFoundationBuildResultByID", updateBuildResultCase(database.FoundationBuildActionApply, policy.ActionApply))
+	s.Run("Destroy/UpdateFoundationBuildResultByID", updateBuildResultCase(database.FoundationBuildActionDestroy, policy.ActionApply))
 	s.Run("GetFoundationBuildProvisionerStateByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		f := testutil.Fake(s.T(), faker, database.Foundation{})
 		row := database.GetFoundationBuildProvisionerStateByIDRow{
@@ -2947,6 +2953,31 @@ func (s *MethodTestSuite) TestProvisionerJob() {
 		dbm.EXPECT().GetTemplateVersionByID(gomock.Any(), v.ID).Return(v, nil).AnyTimes()
 		dbm.EXPECT().GetTemplateByID(gomock.Any(), tpl.ID).Return(tpl, nil).AnyTimes()
 		check.Args(j.ID).Asserts(v.RBACObject(tpl), policy.ActionRead).Returns(j)
+	}))
+	s.Run("FoundationBuild/GetProvisionerJobByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		j := testutil.Fake(s.T(), faker, database.ProvisionerJob{Type: database.ProvisionerJobTypeFoundationBuild})
+		build := testutil.Fake(s.T(), faker, database.FoundationBuild{JobID: j.ID, Action: database.FoundationBuildActionApply})
+		dbm.EXPECT().GetProvisionerJobByID(gomock.Any(), j.ID).Return(j, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationBuildByJobID(gomock.Any(), j.ID).Return(build, nil).AnyTimes()
+		check.Args(j.ID).Asserts(build, policy.ActionRead).Returns(j)
+	}))
+	s.Run("FoundationPlan/UpdateProvisionerJobWithCancelByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		j := testutil.Fake(s.T(), faker, database.ProvisionerJob{Type: database.ProvisionerJobTypeFoundationBuild})
+		build := testutil.Fake(s.T(), faker, database.FoundationBuild{JobID: j.ID, Action: database.FoundationBuildActionPlan})
+		arg := database.UpdateProvisionerJobWithCancelByIDParams{ID: j.ID}
+		dbm.EXPECT().GetProvisionerJobByID(gomock.Any(), j.ID).Return(j, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationBuildByJobID(gomock.Any(), j.ID).Return(build, nil).AnyTimes()
+		dbm.EXPECT().UpdateProvisionerJobWithCancelByID(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(build, policy.ActionUpdate).Returns()
+	}))
+	s.Run("FoundationApply/UpdateProvisionerJobWithCancelByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		j := testutil.Fake(s.T(), faker, database.ProvisionerJob{Type: database.ProvisionerJobTypeFoundationBuild})
+		build := testutil.Fake(s.T(), faker, database.FoundationBuild{JobID: j.ID, Action: database.FoundationBuildActionDestroy})
+		arg := database.UpdateProvisionerJobWithCancelByIDParams{ID: j.ID}
+		dbm.EXPECT().GetProvisionerJobByID(gomock.Any(), j.ID).Return(j, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationBuildByJobID(gomock.Any(), j.ID).Return(build, nil).AnyTimes()
+		dbm.EXPECT().UpdateProvisionerJobWithCancelByID(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(build, policy.ActionApply).Returns()
 	}))
 	s.Run("Build/UpdateProvisionerJobWithCancelByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		tpl := testutil.Fake(s.T(), faker, database.Template{AllowUserCancelWorkspaceJobs: true})

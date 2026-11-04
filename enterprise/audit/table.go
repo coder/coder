@@ -47,7 +47,8 @@ var AuditActionMap = map[string][]codersdk.AuditAction{
 	"ChatOperationalSettings":          {codersdk.AuditActionWrite},
 	"ChatOrganizationSystemPrompt":     {codersdk.AuditActionWrite},
 	"ExperimentRule":                   {codersdk.AuditActionWrite},
-	"Foundation":                       {codersdk.AuditActionCreate, codersdk.AuditActionWrite},
+	"Foundation":                       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"FoundationBuild":                  {codersdk.AuditActionCreate},
 }
 
 type Action string
@@ -679,6 +680,26 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"created_at":                      ActionIgnore, // Never changes, but is implicit and not helpful in a diff.
 		"updated_at":                      ActionIgnore, // Changes, but is implicit and not helpful in a diff.
 		"deleted":                         ActionIgnore, // Changes, but is implicit when a delete event is fired.
+	},
+	&database.FoundationBuild{}: {
+		"id":                      ActionIgnore, // Identifies the resource.
+		"foundation_id":           ActionIgnore, // Recorded in the additional fields.
+		"organization_id":         ActionIgnore, // Never changes.
+		"foundation_version_id":   ActionTrack,
+		"build_number":            ActionIgnore, // Part of the resource target.
+		"action":                  ActionTrack,
+		"initiator_id":            ActionTrack,
+		"job_id":                  ActionIgnore, // Bookkeeping.
+		"template_ids":            ActionIgnore, // Bookkeeping, set from the attached templates.
+		"input_state_build_id":    ActionIgnore, // Set by the system when the build starts.
+		"state_disposition":       ActionIgnore, // Set by the system when the build finishes.
+		"plan_summary":            ActionIgnore, // Set by the system when Terraform plans.
+		"delete_on_success":       ActionTrack,
+		"created_at":              ActionIgnore, // Never changes, but is implicit and not helpful in a diff.
+		"updated_at":              ActionIgnore, // Changes, but is implicit and not helpful in a diff.
+		"initiator_by_avatar_url": ActionIgnore,
+		"initiator_by_username":   ActionIgnore,
+		"initiator_by_name":       ActionIgnore,
 	},
 	&database.ExperimentRule{}: {
 		"id":         ActionIgnore, // Derived from the experiment name.

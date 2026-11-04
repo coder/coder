@@ -153,6 +153,10 @@ type ProvisionerJobMetadata struct {
 	WorkspaceID              *uuid.UUID          `json:"workspace_id,omitempty" format:"uuid" table:"workspace id"`
 	WorkspaceName            string              `json:"workspace_name,omitempty" table:"workspace name"`
 	WorkspaceBuildTransition WorkspaceTransition `json:"workspace_build_transition,omitempty" table:"workspace build transition"`
+	// FoundationID and FoundationName identify the foundation of a
+	// foundation build job.
+	FoundationID   *uuid.UUID `json:"foundation_id,omitempty" format:"uuid" table:"foundation id"`
+	FoundationName string     `json:"foundation_name,omitempty" table:"foundation name"`
 }
 
 // ProvisionerJobType represents the type of job.

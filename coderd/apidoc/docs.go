@@ -335,6 +335,46 @@ const docTemplate = `{
                     "skip": true
                 }
             },
+            "delete": {
+                "description": "Deletes a foundation right away when its Terraform state holds\nnothing. Otherwise it queues a Destroy that deletes the\nfoundation when it succeeds, and returns that build.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Delete foundation",
+                "operationId": "delete-foundation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.FoundationBuild"
+                        }
+                    },
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
             "patch": {
                 "consumes": [
                     "application/json"
@@ -363,6 +403,380 @@ const docTemplate = `{
                         "required": true,
                         "schema": {
                             "$ref": "#/definitions/codersdk.UpdateFoundationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Foundation"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/foundations/{foundation}/builds": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Get foundation builds",
+                "operationId": "get-foundation-builds",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "After ID",
+                        "name": "after_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page limit",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.FoundationBuild"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "post": {
+                "description": "Queues a Plan, Apply, or Destroy of the foundation. Only one\nApply or Destroy runs at a time; Plans run alongside them.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Create foundation build",
+                "operationId": "create-foundation-build",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Create foundation build request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.CreateFoundationBuildRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.FoundationBuild"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/foundations/{foundation}/builds/{foundationbuild}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Get foundation build",
+                "operationId": "get-foundation-build",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation build ID",
+                        "name": "foundationbuild",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.FoundationBuild"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/foundations/{foundation}/builds/{foundationbuild}/cancel": {
+            "patch": {
+                "description": "A build that has not started is canceled right away. A running\nbuild is asked to stop, and finishes once Terraform exits.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Cancel foundation build",
+                "operationId": "cancel-foundation-build",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation build ID",
+                        "name": "foundationbuild",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Response"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/foundations/{foundation}/builds/{foundationbuild}/logs": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Get foundation build logs",
+                "operationId": "get-foundation-build-logs",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation build ID",
+                        "name": "foundationbuild",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Before log id",
+                        "name": "before",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "After log id",
+                        "name": "after",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Follow log stream",
+                        "name": "follow",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "json",
+                            "text"
+                        ],
+                        "type": "string",
+                        "description": "Log output format. Accepted: 'json' (default), 'text' (plain text with RFC3339 timestamps and ANSI colors). Not supported with follow=true.",
+                        "name": "format",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.ProvisionerJobLog"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/foundations/{foundation}/builds/{foundationbuild}/state": {
+            "get": {
+                "description": "Returns the raw Terraform state of a foundation build.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Get foundation build state",
+                "operationId": "get-foundation-build-state",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation build ID",
+                        "name": "foundationbuild",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/foundations/{foundation}/reconcile": {
+            "post": {
+                "description": "Clears needs_reconciliation after an interrupted Apply or\nDestroy. The last authoritative state is kept unless the request\nuploads a replacement, which is stored on the interrupted build.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Reconcile foundation",
+                "operationId": "reconcile-foundation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Reconcile foundation request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ReconcileFoundationRequest"
                         }
                     }
                 ],
@@ -25116,6 +25530,40 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.CreateFoundationBuildRequest": {
+            "type": "object",
+            "required": [
+                "action"
+            ],
+            "properties": {
+                "action": {
+                    "enum": [
+                        "plan",
+                        "apply",
+                        "destroy"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.FoundationBuildAction"
+                        }
+                    ]
+                },
+                "allow_destructive": {
+                    "description": "AllowDestructive permits deletes and replacements while dependent\nworkspaces exist when PlanBuildID is not set.",
+                    "type": "boolean"
+                },
+                "plan_build_id": {
+                    "description": "PlanBuildID is the reviewed Plan for an Apply. The Apply aborts before\nchanging anything if the fresh plan's resource actions or template IDs\ndiffer from it.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "version_id": {
+                    "description": "VersionID defaults to the latest version for Plan, and for Apply to\nthe version of PlanBuildID when set, else the latest version. Destroy\nalways uses the version that produced the current state and rejects\nthis field.",
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
         "codersdk.CreateFoundationRequest": {
             "type": "object",
             "required": [
@@ -27323,6 +27771,103 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.FoundationBuild": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "enum": [
+                        "plan",
+                        "apply",
+                        "destroy"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.FoundationBuildAction"
+                        }
+                    ]
+                },
+                "build_number": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "delete_on_success": {
+                    "description": "DeleteOnSuccess is true for the Destroy queued by deleting the\nfoundation.",
+                    "type": "boolean"
+                },
+                "foundation_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "foundation_version_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "initiator": {
+                    "$ref": "#/definitions/codersdk.MinimalUser"
+                },
+                "input_state_build_id": {
+                    "description": "InputStateBuildID is the state build this build started from. A Plan\nwhose InputStateBuildID isn't the foundation's StateBuildID is stale.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "job": {
+                    "$ref": "#/definitions/codersdk.ProvisionerJob"
+                },
+                "plan_summary": {
+                    "description": "PlanSummary is set once Terraform has planned.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.FoundationPlanSummary"
+                        }
+                    ]
+                },
+                "state_disposition": {
+                    "description": "StateDisposition is set when an Apply or Destroy finishes.",
+                    "enum": [
+                        "unchanged",
+                        "checkpoint",
+                        "unknown"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.FoundationStateDisposition"
+                        }
+                    ]
+                },
+                "template_ids": {
+                    "description": "TemplateIDs are the templates attached when the build was created.\nTerraform sees them as ` + "`" + `data.coder_foundation.\u003cname\u003e.template_ids` + "`" + `.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
+                    }
+                },
+                "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
+        },
+        "codersdk.FoundationBuildAction": {
+            "type": "string",
+            "enum": [
+                "plan",
+                "apply",
+                "destroy"
+            ],
+            "x-enum-varnames": [
+                "FoundationBuildActionPlan",
+                "FoundationBuildActionApply",
+                "FoundationBuildActionDestroy"
+            ]
+        },
         "codersdk.FoundationOutput": {
             "type": "object",
             "properties": {
@@ -27341,6 +27886,72 @@ const docTemplate = `{
                     "type": "object"
                 }
             }
+        },
+        "codersdk.FoundationOutputChange": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "after_unknown": {
+                    "description": "AfterUnknown is true when the value is not known until Apply.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "sensitive": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "codersdk.FoundationPlanSummary": {
+            "type": "object",
+            "properties": {
+                "output_changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.FoundationOutputChange"
+                    }
+                },
+                "resource_changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.FoundationResourceChange"
+                    }
+                }
+            }
+        },
+        "codersdk.FoundationResourceChange": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "description": "Actions are Terraform plan actions. A replacement is ` + "`" + `delete` + "`" + ` and\n` + "`" + `create` + "`" + ` in either order.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "address": {
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.FoundationStateDisposition": {
+            "type": "string",
+            "enum": [
+                "unchanged",
+                "checkpoint",
+                "unknown"
+            ],
+            "x-enum-varnames": [
+                "FoundationStateDispositionUnchanged",
+                "FoundationStateDispositionCheckpoint",
+                "FoundationStateDispositionUnknown"
+            ]
         },
         "codersdk.FoundationStatus": {
             "type": "string",
@@ -30984,6 +31595,14 @@ const docTemplate = `{
         "codersdk.ProvisionerJobMetadata": {
             "type": "object",
             "properties": {
+                "foundation_id": {
+                    "description": "FoundationID and FoundationName identify the foundation of a\nfoundation build job.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "foundation_name": {
+                    "type": "string"
+                },
                 "template_display_name": {
                     "type": "string"
                 },
@@ -31416,6 +32035,18 @@ const docTemplate = `{
                 },
                 "disable_all": {
                     "type": "boolean"
+                }
+            }
+        },
+        "codersdk.ReconcileFoundationRequest": {
+            "type": "object",
+            "properties": {
+                "state": {
+                    "description": "State replaces the authoritative Terraform state. When empty, the last\nauthoritative state is kept.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
                 }
             }
         },

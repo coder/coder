@@ -1,6 +1,7 @@
 // Package foundation holds logic shared by the foundation API handlers and
-// the provisioner server: archive validation for foundation versions and the
-// encoding of output snapshots.
+// the provisioner server: archive validation for foundation versions, the
+// encoding of output snapshots, and the rules for foundation builds and their
+// Terraform state.
 package foundation
 
 import (

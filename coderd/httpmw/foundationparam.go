@@ -14,6 +14,7 @@ import (
 type (
 	foundationParamContextKey        struct{}
 	foundationVersionParamContextKey struct{}
+	foundationBuildParamContextKey   struct{}
 )
 
 // FoundationParam returns the foundation from the ExtractFoundationParam
@@ -93,6 +94,46 @@ func ExtractFoundationVersionParam(db database.Store) func(http.Handler) http.Ha
 			}
 
 			ctx = context.WithValue(ctx, foundationVersionParamContextKey{}, version)
+			next.ServeHTTP(rw, r.WithContext(ctx))
+		})
+	}
+}
+
+// FoundationBuildParam returns the foundation build from the
+// ExtractFoundationBuildParam handler.
+func FoundationBuildParam(r *http.Request) database.FoundationBuild {
+	build, ok := r.Context().Value(foundationBuildParamContextKey{}).(database.FoundationBuild)
+	if !ok {
+		panic("developer error: foundation build param middleware not provided")
+	}
+	return build
+}
+
+// ExtractFoundationBuildParam grabs a foundation build from the
+// "foundationbuild" URL parameter. It must run after ExtractFoundationParam;
+// builds of other foundations are reported as not found.
+func ExtractFoundationBuildParam(db database.Store) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+			buildID, parsed := ParseUUIDParam(rw, r, "foundationbuild")
+			if !parsed {
+				return
+			}
+			build, err := db.GetFoundationBuildByID(ctx, buildID)
+			if httpapi.Is404Error(err) || (err == nil && build.FoundationID != FoundationParam(r).ID) {
+				httpapi.ResourceNotFound(rw)
+				return
+			}
+			if err != nil {
+				httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+					Message: "Internal error fetching foundation build.",
+					Detail:  err.Error(),
+				})
+				return
+			}
+
+			ctx = context.WithValue(ctx, foundationBuildParamContextKey{}, build)
 			next.ServeHTTP(rw, r.WithContext(ctx))
 		})
 	}

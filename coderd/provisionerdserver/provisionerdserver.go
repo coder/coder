@@ -3469,6 +3469,20 @@ type WorkspaceProvisionJob struct {
 	PrebuiltWorkspaceBuildStage sdkproto.PrebuiltWorkspaceBuildStage `json:"prebuilt_workspace_stage,omitempty"`
 }
 
+// FoundationBuildJob is the payload for the "foundation_build" job type.
+type FoundationBuildJob struct {
+	FoundationBuildID uuid.UUID `json:"foundation_build_id"`
+	// PlanBuildID is the reviewed Plan of an Apply. The Apply must abort
+	// before changing anything if its fresh plan's resource actions or
+	// template IDs differ from this Plan's.
+	PlanBuildID uuid.NullUUID `json:"plan_build_id"`
+	// DenyDestructive makes an Apply without a reviewed Plan abort before
+	// changing anything if it would delete or replace resources. It is set
+	// when dependent workspaces existed at creation and the caller did not
+	// allow destructive changes.
+	DenyDestructive bool `json:"deny_destructive"`
+}
+
 // TemplateVersionDryRunJob is the payload for the "template_version_dry_run" job type.
 type TemplateVersionDryRunJob struct {
 	TemplateVersionID   uuid.UUID                          `json:"template_version_id"`

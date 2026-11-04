@@ -183,6 +183,13 @@ func ResourceTarget[T Auditable](tgt T) string {
 		return typed.Experiment
 	case database.Foundation:
 		return typed.Name
+	case database.FoundationBuild:
+		if typed.BuildNumber == 0 {
+			return ""
+		}
+		// For example "apply #3". The foundation is in the additional
+		// fields.
+		return fmt.Sprintf("%s #%d", typed.Action, typed.BuildNumber)
 	default:
 		panic(fmt.Sprintf("unknown resource %T for ResourceTarget", tgt))
 	}
@@ -309,6 +316,8 @@ func ResourceID[T Auditable](tgt T) uuid.UUID {
 		return typed.ID
 	case database.Foundation:
 		return typed.ID
+	case database.FoundationBuild:
+		return typed.ID
 	default:
 		panic(fmt.Sprintf("unknown resource %T for ResourceID", tgt))
 	}
@@ -406,6 +415,8 @@ func ResourceType[T Auditable](tgt T) database.ResourceType {
 		return database.ResourceTypeExperimentRule
 	case database.Foundation:
 		return database.ResourceTypeFoundation
+	case database.FoundationBuild:
+		return database.ResourceTypeFoundationBuild
 	default:
 		panic(fmt.Sprintf("unknown resource %T for ResourceType", typed))
 	}
@@ -519,7 +530,7 @@ func ResourceRequiresOrgID[T Auditable]() bool {
 	case database.ExperimentRule:
 		// Deployment settings, not scoped to any organization.
 		return false
-	case database.Foundation:
+	case database.Foundation, database.FoundationBuild:
 		return true
 	default:
 		panic(fmt.Sprintf("unknown resource %T for ResourceRequiresOrgID", tgt))

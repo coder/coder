@@ -464,7 +464,7 @@ Actions: `write`
 
 ### Foundation
 
-Actions: `create`, `write`
+Actions: `create`, `write`, `delete`
 
 <table width="100%">
 <thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
@@ -485,6 +485,34 @@ Actions: `create`, `write`
 <tr><td><code>provisioner_tags</code></td><td>Yes</td></tr>
 <tr><td><code>state_build_id</code></td><td>No</td></tr>
 <tr><td><code>status</code></td><td>No</td></tr>
+<tr><td><code>updated_at</code></td><td>No</td></tr>
+</tbody>
+</table>
+
+### FoundationBuild
+
+Actions: `create`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>action</code></td><td>Yes</td></tr>
+<tr><td><code>build_number</code></td><td>No</td></tr>
+<tr><td><code>created_at</code></td><td>No</td></tr>
+<tr><td><code>delete_on_success</code></td><td>Yes</td></tr>
+<tr><td><code>foundation_id</code></td><td>No</td></tr>
+<tr><td><code>foundation_version_id</code></td><td>Yes</td></tr>
+<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>initiator_by_avatar_url</code></td><td>No</td></tr>
+<tr><td><code>initiator_by_name</code></td><td>No</td></tr>
+<tr><td><code>initiator_by_username</code></td><td>No</td></tr>
+<tr><td><code>initiator_id</code></td><td>Yes</td></tr>
+<tr><td><code>input_state_build_id</code></td><td>No</td></tr>
+<tr><td><code>job_id</code></td><td>No</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>plan_summary</code></td><td>No</td></tr>
+<tr><td><code>state_disposition</code></td><td>No</td></tr>
+<tr><td><code>template_ids</code></td><td>No</td></tr>
 <tr><td><code>updated_at</code></td><td>No</td></tr>
 </tbody>
 </table>
