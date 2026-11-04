@@ -63,7 +63,7 @@ func (s *server) acquireFoundationBuild(ctx context.Context, job database.Provis
 			return nil, xerrors.Errorf("count dependent workspaces: %w", err)
 		}
 		if dependents > 0 {
-			return nil, xerrors.Errorf("Destroy protection is on and %d workspaces depend on the foundation, so the Destroy was not started. Delete the dependent workspaces or detach their templates, or turn off destroy protection, then try again.", dependents)
+			return nil, xerrors.Errorf("Destroy protection is on and %d workspaces depend on the foundation, so the Destroy was not started. Delete the dependent workspaces, or detach their templates and restart the workspaces, or turn off destroy protection, then try again.", dependents)
 		}
 	}
 
