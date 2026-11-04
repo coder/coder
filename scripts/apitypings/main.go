@@ -203,10 +203,15 @@ func FoundationOutputRawMessages(ts *guts.Typescript) {
 		panic("foundation output type is not an interface")
 	}
 	unknown := bindings.KeywordUnknown
+	found := 0
 	for _, field := range iface.Fields {
 		if field.Name == "type" || field.Name == "value" {
 			field.Type = &unknown
+			found++
 		}
+	}
+	if found != 2 {
+		panic("foundation output type and value fields were not generated")
 	}
 }
 
