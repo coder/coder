@@ -129,7 +129,7 @@ const invalidateDetachedTemplates = (
  * and active build, and its builds. Call it when the build's log stream
  * closes.
  */
-export const invalidateFoundationBuildQueries = async (
+export const invalidateFinishedFoundationBuild = async (
 	queryClient: QueryClient,
 	build: TypesGen.FoundationBuild,
 ) => {

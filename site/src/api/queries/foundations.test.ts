@@ -30,7 +30,7 @@ import {
 	foundations,
 	foundationVersion,
 	foundationVersions,
-	invalidateFoundationBuildQueries,
+	invalidateFinishedFoundationBuild,
 	reconcileFoundation,
 	updateFoundation,
 } from "./foundations";
@@ -40,6 +40,12 @@ const axiosInstance = API.getAxiosInstance();
 
 const foundationId = MockFoundation.id;
 const foundationPath = `/api/experimental/foundations/${foundationId}`;
+
+const mockDeletingDestroyBuild: FoundationBuild = {
+	...MockFoundationBuild,
+	action: "destroy",
+	delete_on_success: true,
+};
 
 const keys = {
 	list: foundations(MockFoundation.organization_id).queryKey,
@@ -51,8 +57,6 @@ const keys = {
 	build: foundationBuild(foundationId, MockFoundationBuild.id).queryKey,
 };
 
-// Seeded queries have no observers, so an infinite gcTime keeps them cached
-// until the assertions run.
 const createSeededQueryClient = (): QueryClient => {
 	const queryClient = new QueryClient({
 		defaultOptions: {
@@ -298,11 +302,7 @@ describe("foundation mutations", () => {
 			mockRequest: () =>
 				vi.spyOn(axiosInstance, "delete").mockResolvedValueOnce({
 					status: 202,
-					data: {
-						...MockFoundationRunningApplyBuild,
-						action: "destroy",
-						delete_on_success: true,
-					} satisfies FoundationBuild,
+					data: mockDeletingDestroyBuild,
 				}),
 			run: (queryClient) =>
 				new MutationObserver(queryClient, deleteFoundation(queryClient)).mutate(
@@ -433,12 +433,12 @@ describe("foundation mutations", () => {
 	});
 });
 
-describe("invalidateFoundationBuildQueries", () => {
+describe("invalidateFinishedFoundationBuild", () => {
 	it("refreshes the foundation and its builds when a build finishes", async () => {
 		const queryClient = createSeededQueryClient();
 		const templateKeys = seedTemplateQueries(queryClient);
 
-		await invalidateFoundationBuildQueries(
+		await invalidateFinishedFoundationBuild(
 			queryClient,
 			MockFoundationPlanBuild,
 		);
@@ -462,12 +462,10 @@ describe("invalidateFoundationBuildQueries", () => {
 		const queryClient = createSeededQueryClient();
 		const templateKeys = seedTemplateQueries(queryClient);
 
-		await invalidateFoundationBuildQueries(queryClient, {
-			...MockFoundationBuild,
-			action: "destroy",
-			delete_on_success: true,
-			template_ids: [MockTemplate.id],
-		});
+		await invalidateFinishedFoundationBuild(
+			queryClient,
+			mockDeletingDestroyBuild,
+		);
 
 		expect(isInvalidated(queryClient, templateKeys.byId)).toBe(true);
 		expect(isInvalidated(queryClient, templateKeys.list)).toBe(true);
