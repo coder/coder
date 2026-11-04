@@ -808,7 +808,7 @@ func insertFoundationBuild(ctx context.Context, tx database.Store, foundationID,
 			if dependents > 0 {
 				return database.FoundationBuild{}, database.ProvisionerJob{}, httperror.NewResponseError(http.StatusConflict, codersdk.Response{
 					Message: fmt.Sprintf("Destroy protection is on and %d workspaces depend on the foundation.", dependents),
-					Detail:  "Delete the dependent workspaces or detach their templates, or turn off destroy protection.",
+					Detail:  "Delete the dependent workspaces, or detach their templates and restart the workspaces, or turn off destroy protection.",
 				})
 			}
 		}
