@@ -1,0 +1,21 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations destroy [flags] <foundation>
+
+  Destroy the infrastructure of a foundation
+
+  Runs terraform destroy with the version that produced the current state, and
+  clears the foundation's outputs. The foundation and its versions are kept.
+  While destroy protection is on, Destroy is refused as long as workspaces
+  depend on the foundation.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+  -y, --yes bool
+          Bypass confirmation prompts.
+
+———
+Run `coder --help` for a list of global options.

@@ -1,0 +1,20 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations state pull [flags] <foundation> [file]
+
+  Write the Terraform state of a foundation to a file or stdout
+
+  Terraform state holds the foundation's secrets in clear text, so reading it
+  requires permission to apply the foundation. Store the file accordingly.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+  -b, --build string
+          Specify the build number or ID to read the state of. Defaults to the
+          build holding the foundation's authoritative state.
+
+———
+Run `coder --help` for a list of global options.

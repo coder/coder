@@ -1,0 +1,22 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations plan [flags] <foundation>
+
+  Preview the changes an Apply of a foundation would make
+
+  Runs terraform plan against the foundation's current state and prints the
+  resource and output changes. Pass the Plan's build number to apply to make
+  sure the Apply runs exactly what was reviewed. Plans run the foundation's
+  provider code with the foundation provisioner's credentials.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --version string
+          Specify the name or ID of the foundation version to plan. Defaults to
+          the latest version.
+
+———
+Run `coder --help` for a list of global options.

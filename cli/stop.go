@@ -13,8 +13,11 @@ import (
 )
 
 func (r *RootCmd) stop() *serpent.Command {
-	var bflags buildFlags
-	var templateVersion string
+	var (
+		bflags                       buildFlags
+		templateVersion              string
+		useCurrentFoundationSnapshot bool
+	)
 	cmd := &serpent.Command{
 		Annotations: serpent.Annotations(workspaceCommand).Mark(annotationClientSessionID, "").Mark(annotationFlightRecorder, ""),
 		Use:         "stop <workspace>",
@@ -28,6 +31,7 @@ func (r *RootCmd) stop() *serpent.Command {
 				Description: "Stop with a version of the workspace template, by name or ID. Defaults to the workspace's current version.",
 				Value:       serpent.StringOf(&templateVersion),
 			},
+			useCurrentFoundationSnapshotOption(&useCurrentFoundationSnapshot, "stop"),
 			cliui.SkipPromptOption(),
 		},
 		Handler: func(inv *serpent.Invocation) error {
@@ -56,7 +60,7 @@ func (r *RootCmd) stop() *serpent.Command {
 			if err != nil {
 				return err
 			}
-			build, err := stopWorkspace(inv, client, workspace, bflags, versionID)
+			build, err := stopWorkspace(inv, client, workspace, bflags, versionID, useCurrentFoundationSnapshot)
 			if err != nil {
 				return err
 			}
@@ -80,7 +84,7 @@ func (r *RootCmd) stop() *serpent.Command {
 	return cmd
 }
 
-func stopWorkspace(inv *serpent.Invocation, client *codersdk.Client, workspace codersdk.Workspace, bflags buildFlags, templateVersionID uuid.UUID) (codersdk.WorkspaceBuild, error) {
+func stopWorkspace(inv *serpent.Invocation, client *codersdk.Client, workspace codersdk.Workspace, bflags buildFlags, templateVersionID uuid.UUID, useCurrentFoundationSnapshot bool) (codersdk.WorkspaceBuild, error) {
 	if workspace.LatestBuild.Job.Status == codersdk.ProvisionerJobPending {
 		// cliutil.WarnMatchedProvisioners also checks if the job is pending
 		// but we still want to avoid users spamming multiple builds that will
@@ -96,11 +100,26 @@ func stopWorkspace(inv *serpent.Invocation, client *codersdk.Client, workspace c
 		}
 	}
 	wbr := codersdk.CreateWorkspaceBuildRequest{
-		Transition:        codersdk.WorkspaceTransitionStop,
-		TemplateVersionID: templateVersionID,
+		Transition:                   codersdk.WorkspaceTransitionStop,
+		TemplateVersionID:            templateVersionID,
+		UseCurrentFoundationSnapshot: useCurrentFoundationSnapshot,
 	}
 	if bflags.provisionerLogDebug {
 		wbr.LogLevel = codersdk.ProvisionerLogLevelDebug
 	}
 	return client.CreateWorkspaceBuild(inv.Context(), workspace.ID, wbr)
+}
+
+// useCurrentFoundationSnapshotOption is the way out for a stop or delete
+// that fails because the foundation outputs paired with the workspace's
+// state no longer work, for example after the foundation rotated a
+// credential that the template's provider configuration reads.
+func useCurrentFoundationSnapshotOption(value *bool, transition string) serpent.Option {
+	return serpent.Option{
+		Flag: "use-current-foundation-snapshot",
+		Description: fmt.Sprintf("Build with the current outputs of the template's foundation instead of the outputs "+
+			"the workspace was started with. Only use this when a %s fails because those outputs no longer work, "+
+			"for example after the foundation rotated a credential. Requires template admin permissions.", transition),
+		Value: serpent.BoolOf(value),
+	}
 }

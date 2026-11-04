@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"time"
 
+	"golang.org/x/xerrors"
+
 	"github.com/coder/coder/v2/cli/cliui"
 	"github.com/coder/coder/v2/cli/cliutil"
 	"github.com/coder/coder/v2/codersdk"
@@ -13,8 +15,9 @@ import (
 // nolint
 func (r *RootCmd) deleteWorkspace() *serpent.Command {
 	var (
-		orphan bool
-		prov   buildFlags
+		orphan                       bool
+		useCurrentFoundationSnapshot bool
+		prov                         buildFlags
 	)
 	cmd := &serpent.Command{
 		Annotations: workspaceCommand,
@@ -30,6 +33,10 @@ func (r *RootCmd) deleteWorkspace() *serpent.Command {
 			serpent.RequireNArgs(1),
 		),
 		Handler: func(inv *serpent.Invocation) error {
+			if orphan && useCurrentFoundationSnapshot {
+				return xerrors.New("--orphan and --use-current-foundation-snapshot cannot be used together: an orphan delete runs no Terraform, so it needs no foundation outputs")
+			}
+
 			client, err := r.InitClient(inv)
 			if err != nil {
 				return err
@@ -54,9 +61,10 @@ func (r *RootCmd) deleteWorkspace() *serpent.Command {
 
 			var state []byte
 			req := codersdk.CreateWorkspaceBuildRequest{
-				Transition:       codersdk.WorkspaceTransitionDelete,
-				ProvisionerState: state,
-				Orphan:           orphan,
+				Transition:                   codersdk.WorkspaceTransitionDelete,
+				ProvisionerState:             state,
+				Orphan:                       orphan,
+				UseCurrentFoundationSnapshot: useCurrentFoundationSnapshot,
 			}
 			if prov.provisionerLogDebug {
 				req.LogLevel = codersdk.ProvisionerLogLevelDebug
@@ -87,6 +95,7 @@ func (r *RootCmd) deleteWorkspace() *serpent.Command {
 
 			Value: serpent.BoolOf(&orphan),
 		},
+		useCurrentFoundationSnapshotOption(&useCurrentFoundationSnapshot, "delete"),
 		cliui.SkipPromptOption(),
 	}
 	cmd.Options = append(cmd.Options, prov.cliOptions()...)

@@ -1,0 +1,38 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations apply [flags] <foundation>
+
+  Apply a version of a foundation to its infrastructure
+
+  Prints what the Apply affects and asks for confirmation. A successful Apply
+  publishes the foundation's outputs to new workspace builds of attached
+  templates and covers the templates attached when it started. Apply runs what
+  was reviewed: with a Plan, from --plan or the newest Plan of the version that
+  still matches the current state, it stops before changing anything if
+  Terraform now plans different resource actions. Without a Plan, it refuses to
+  delete or replace resources while workspaces depend on the foundation, unless
+  --allow-destructive is set.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --allow-destructive bool
+          Allow an Apply without a reviewed Plan to delete or replace resources
+          while workspaces depend on the foundation.
+
+      --plan string
+          Specify the build number or ID of the reviewed Plan. The Apply stops
+          before changing anything if Terraform now plans different resource
+          actions.
+
+      --version string
+          Specify the name or ID of the foundation version to apply. Defaults to
+          the version of --plan, else the latest version.
+
+  -y, --yes bool
+          Bypass confirmation prompts.
+
+———
+Run `coder --help` for a list of global options.

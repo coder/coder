@@ -1,0 +1,12 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations state
+
+  Read the Terraform state of a foundation
+
+SUBCOMMANDS:
+    pull    Write the Terraform state of a foundation to a file or stdout
+
+———
+Run `coder --help` for a list of global options.

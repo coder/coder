@@ -43,6 +43,14 @@ func (r *RootCmd) foundationsCommand() *serpent.Command {
 					Description: "Attach a template to a foundation",
 					Command:     "coder exp foundations attach network my-template",
 				},
+				Example{
+					Description: "Preview the changes of the latest version",
+					Command:     "coder exp foundations plan network",
+				},
+				Example{
+					Description: "Apply exactly the changes that Plan build 3 showed",
+					Command:     "coder exp foundations apply network --plan 3",
+				},
 			),
 		Handler: func(inv *serpent.Invocation) error {
 			return inv.Command.HelpHandler(inv)
@@ -55,6 +63,13 @@ func (r *RootCmd) foundationsCommand() *serpent.Command {
 			r.foundationsOutputs(),
 			r.foundationsAttach(),
 			r.foundationsDetach(),
+			r.foundationsPlan(),
+			r.foundationsApply(),
+			r.foundationsDestroy(),
+			r.foundationsDelete(),
+			r.foundationsBuilds(),
+			r.foundationsState(),
+			r.foundationsReconcile(),
 		},
 	}
 }

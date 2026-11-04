@@ -88,7 +88,7 @@ func (r *RootCmd) update() *serpent.Command {
 					}
 				}
 
-				build, err := stopWorkspace(inv, client, workspace, bflags, stopVersionID)
+				build, err := stopWorkspace(inv, client, workspace, bflags, stopVersionID, false)
 				if err != nil {
 					return xerrors.Errorf("stop workspace: %w", err)
 				}

@@ -22,16 +22,33 @@ USAGE:
     - Attach a template to a foundation:
   
        $ coder exp foundations attach network my-template
+  
+    - Preview the changes of the latest version:
+  
+       $ coder exp foundations plan network
+  
+    - Apply exactly the changes that Plan build 3 showed:
+  
+       $ coder exp foundations apply network --plan 3
 
 SUBCOMMANDS:
-    attach     Attach a template to a foundation, or switch it from its current
-               one
-    create     Create a foundation from a directory of Terraform files
-    detach     Detach a template from its foundation
-    edit       Edit the settings of a foundation
-    list       List the foundations in an organization
-    outputs    Show the current outputs of a foundation
-    push       Upload a new version of a foundation's Terraform files
+    apply        Apply a version of a foundation to its infrastructure
+    attach       Attach a template to a foundation, or switch it from its
+                 current one
+    builds       List the Plans, Applies, and Destroys of a foundation, newest
+                 first
+    create       Create a foundation from a directory of Terraform files
+    delete       Delete a foundation
+    destroy      Destroy the infrastructure of a foundation
+    detach       Detach a template from its foundation
+    edit         Edit the settings of a foundation
+    list         List the foundations in an organization
+    outputs      Show the current outputs of a foundation
+    plan         Preview the changes an Apply of a foundation would make
+    push         Upload a new version of a foundation's Terraform files
+    reconcile    Accept the state of a foundation after an interrupted Apply or
+                 Destroy
+    state        Read the Terraform state of a foundation
 
 ———
 Run `coder --help` for a list of global options.

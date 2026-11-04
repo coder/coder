@@ -1,0 +1,22 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations builds [flags] <foundation>
+
+  List the Plans, Applies, and Destroys of a foundation, newest first
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+  -c, --column [build|action|status|disposition|version|initiator|created at|id] (default: build,action,status,disposition,version,initiator,created at)
+          Columns to display in table output.
+
+  -l, --limit int (default: 50)
+          Limit the number of builds returned. Use 0 to list every build.
+
+  -o, --output table|json (default: table)
+          Output format.
+
+———
+Run `coder --help` for a list of global options.

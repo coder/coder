@@ -1,0 +1,21 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations delete [flags] <foundation>
+
+  Delete a foundation
+
+  Aliases: rm
+
+  A foundation whose state still holds infrastructure is destroyed first, and
+  deleted once the Destroy succeeds. Attached templates are detached.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+  -y, --yes bool
+          Bypass confirmation prompts.
+
+———
+Run `coder --help` for a list of global options.

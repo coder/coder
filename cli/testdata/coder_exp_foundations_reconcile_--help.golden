@@ -1,0 +1,27 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder exp foundations reconcile [flags] <foundation>
+
+  Accept the state of a foundation after an interrupted Apply or Destroy
+
+  When an Apply or Destroy ends without authoritative state, for example because
+  its provisioner was lost, Coder cannot tell what Terraform changed, and blocks
+  Apply and Destroy until an operator reconciles the foundation. Inspect the
+  infrastructure first. Reconciling keeps the last authoritative state, or
+  replaces it with --state, and sets the foundation's status to failed. The next
+  Plan shows how the infrastructure differs from that state.
+
+OPTIONS:
+  -O, --org string, $CODER_ORGANIZATION
+          Select which organization (uuid or name) to use.
+
+      --state string
+          Specify a Terraform state file that replaces the foundation's state.
+          It must continue the lineage of the current state.
+
+  -y, --yes bool
+          Bypass confirmation prompts.
+
+———
+Run `coder --help` for a list of global options.

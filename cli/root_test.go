@@ -136,6 +136,38 @@ func TestCommandHelp(t *testing.T) {
 			Name: "coder exp foundations detach --help",
 			Cmd:  []string{"exp", "foundations", "detach", "--help"},
 		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations plan --help",
+			Cmd:  []string{"exp", "foundations", "plan", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations apply --help",
+			Cmd:  []string{"exp", "foundations", "apply", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations destroy --help",
+			Cmd:  []string{"exp", "foundations", "destroy", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations delete --help",
+			Cmd:  []string{"exp", "foundations", "delete", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations builds --help",
+			Cmd:  []string{"exp", "foundations", "builds", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations state --help",
+			Cmd:  []string{"exp", "foundations", "state", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations state pull --help",
+			Cmd:  []string{"exp", "foundations", "state", "pull", "--help"},
+		},
+		clitest.CommandHelpCase{
+			Name: "coder exp foundations reconcile --help",
+			Cmd:  []string{"exp", "foundations", "reconcile", "--help"},
+		},
 	))
 }
 

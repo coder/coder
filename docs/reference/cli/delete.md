@@ -36,6 +36,14 @@ coder delete [flags] <workspace>
 
 Delete a workspace without deleting its resources. This can delete a workspace in a broken state, but may also lead to unaccounted cloud resources.
 
+### --use-current-foundation-snapshot
+
+| Property | Value             |
+|----------|-------------------|
+| Type     | <code>bool</code> |
+
+Build with the current outputs of the template's foundation instead of the outputs the workspace was started with. Only use this when a delete fails because those outputs no longer work, for example after the foundation rotated a credential. Requires template admin permissions.
+
 ### -y, --yes
 
 | Property | Value             |
