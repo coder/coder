@@ -20,6 +20,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisioner/echo"
+	"github.com/coder/coder/v2/provisionersdk"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -465,16 +466,57 @@ func TestExpFoundations(t *testing.T) {
 		require.NotContains(t, stdout, "hunter2")
 	})
 
+	t.Run("AttachWarnsAboutOldProvisioners", func(t *testing.T) {
+		t.Parallel()
+		f := env.createFoundation(t)
+
+		// Only a daemon older than the API version foundation consumers
+		// require serves this template's tags.
+		tags := database.StringMap{
+			"pool":                  testutil.GetRandomNameHyphenated(t),
+			provisionersdk.TagScope: provisionersdk.ScopeOrganization,
+			provisionersdk.TagOwner: "",
+		}
+		job := dbgen.ProvisionerJob(t, env.db, nil, database.ProvisionerJob{
+			OrganizationID: env.owner.OrganizationID,
+			InitiatorID:    env.owner.UserID,
+			Type:           database.ProvisionerJobTypeTemplateVersionImport,
+			Tags:           tags,
+		})
+		version := dbgen.TemplateVersion(t, env.db, database.TemplateVersion{
+			OrganizationID: env.owner.OrganizationID,
+			CreatedBy:      env.owner.UserID,
+			JobID:          job.ID,
+		})
+		template := dbgen.Template(t, env.db, database.Template{
+			OrganizationID:  env.owner.OrganizationID,
+			CreatedBy:       env.owner.UserID,
+			ActiveVersionID: version.ID,
+		})
+		dbgen.ProvisionerDaemon(t, env.db, database.ProvisionerDaemon{
+			OrganizationID: env.owner.OrganizationID,
+			Tags:           tags,
+			Provisioners:   []database.ProvisionerType{template.Provisioner},
+			APIVersion:     "1.20",
+		})
+
+		_, stderr, err := env.runFoundations(t, "attach", f.Name, template.Name)
+		require.NoError(t, err)
+		require.Contains(t, stderr, "reports API version 1.21 or later")
+	})
+
 	t.Run("AttachDetach", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		f := env.createFoundation(t)
 		template := env.template(t)
 
-		stdout, _, err := env.runFoundations(t, "attach", f.Name, template.Name)
+		stdout, stderr, err := env.runFoundations(t, "attach", f.Name, template.Name)
 		require.NoError(t, err)
 		require.Contains(t, stdout, "is attached to foundation")
 		require.Contains(t, stdout, "pending Apply")
+		// The test daemon reports the current API version.
+		require.NotContains(t, stderr, "reports API version")
 		got, err := env.client.Template(ctx, template.ID)
 		require.NoError(t, err)
 		require.Equal(t, &f.ID, got.FoundationID)

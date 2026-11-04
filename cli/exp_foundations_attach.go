@@ -2,6 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
 
 	"golang.org/x/xerrors"
 
@@ -48,6 +51,7 @@ func (r *RootCmd) foundationsAttach() *serpent.Command {
 
 			_, _ = fmt.Fprintf(inv.Stdout, "Template %s is attached to foundation %s.\n",
 				cliui.Keyword(updated.Name), cliui.Keyword(foundation.Name))
+			warnNoFoundationCapableDaemon(inv, client, updated)
 
 			// Reattaching a template that was detached since the last Apply
 			// leaves it covered, so check before reporting it as pending.
@@ -68,6 +72,60 @@ func (r *RootCmd) foundationsAttach() *serpent.Command {
 	}
 	orgContext.AttachOptions(cmd)
 	return cmd
+}
+
+// foundationRequiredAPIMinor is the provisioner API minor version that every
+// build of a template attached to a foundation requires. Keep in sync with
+// RequiredAPIMinor in coderd/foundation.
+const foundationRequiredAPIMinor = 21
+
+// warnNoFoundationCapableDaemon warns when no provisioner daemon that matches
+// the template's active version tags and acquires workspace builds reports
+// the API version that builds of a foundation consumer require. Those
+// builds, including autostop, would stay pending.
+func warnNoFoundationCapableDaemon(inv *serpent.Invocation, client *codersdk.Client, template codersdk.Template) {
+	ctx := inv.Context()
+	version, err := client.TemplateVersion(ctx, template.ActiveVersionID)
+	if err != nil {
+		cliui.Warnf(inv.Stderr, "Could not check provisioner versions for template %s: %v", template.Name, err)
+		return
+	}
+	daemons, err := client.OrganizationProvisionerDaemons(ctx, template.OrganizationID, &codersdk.OrganizationProvisionerDaemonsOptions{
+		Tags: version.Job.Tags,
+	})
+	if err != nil {
+		cliui.Warnf(inv.Stderr, "Could not check provisioner versions for template %s: %v", template.Name, err)
+		return
+	}
+	for _, daemon := range daemons {
+		if !slices.Contains(daemon.Provisioners, template.Provisioner) {
+			continue
+		}
+		if len(daemon.JobTypes) > 0 && !slices.Contains(daemon.JobTypes, codersdk.ProvisionerJobTypeWorkspaceBuild) {
+			continue
+		}
+		if provisionerAPIMinor(daemon.APIVersion) >= foundationRequiredAPIMinor {
+			return
+		}
+	}
+	cliui.Warnf(inv.Stderr, "No provisioner daemon that matches template %s reports API version 1.%d or later. "+
+		"Its workspace builds, including autostop, stay pending until one does.",
+		template.Name, foundationRequiredAPIMinor)
+}
+
+// provisionerAPIMinor returns the minor version of a provisioner API version
+// such as "1.21". A version that does not parse counts as 0, as it does when
+// coderd routes jobs.
+func provisionerAPIMinor(apiVersion string) int {
+	_, minor, ok := strings.Cut(apiVersion, ".")
+	if !ok {
+		return 0
+	}
+	value, err := strconv.Atoi(minor)
+	if err != nil || value < 0 {
+		return 0
+	}
+	return value
 }
 
 func (r *RootCmd) foundationsDetach() *serpent.Command {
