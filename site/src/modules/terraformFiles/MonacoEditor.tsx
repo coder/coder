@@ -10,6 +10,7 @@ export type MonacoEditorProps = {
 	value?: string;
 	path?: string;
 	onChange?: (value: string) => void;
+	readOnly?: boolean;
 };
 
 // Monaco exposes the keybinding service only as a private field, so we describe
@@ -30,6 +31,7 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
 	onChange,
 	value,
 	path,
+	readOnly = false,
 }) => {
 	const theme = useTheme();
 
@@ -53,6 +55,7 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
 			theme="vs-dark"
 			options={{
 				automaticLayout: true,
+				readOnly,
 				fontFamily: MONOSPACE_FONT_FAMILY,
 				fontSize: 14,
 				wordWrap: "on",
@@ -68,8 +71,8 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
 				}
 			}}
 			onMount={(editor) => {
-				// This jank allows for Ctrl + Enter to work outside the editor.
-				// We use this keybind to trigger a build.
+				// This jank unbinds Ctrl + Enter's insert-line action so the
+				// keystroke reaches shortcuts outside the editor.
 				(
 					editor as EditorWithKeybindingService
 				)._standaloneKeybindingService.addDynamicKeybinding(

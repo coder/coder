@@ -4,7 +4,6 @@ import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { AvatarData } from "#/components/Avatar/AvatarData";
 import { AvatarDataSkeleton } from "#/components/Avatar/AvatarDataSkeleton";
-import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import { CodeExample } from "#/components/CodeExample/CodeExample";
 import {
@@ -28,6 +27,7 @@ import {
 	TableRowSkeleton,
 } from "#/components/TableLoader/TableLoader";
 import { getApplyBlockedReason } from "#/modules/foundations/builds";
+import { FoundationVersionLabel } from "#/modules/foundations/FoundationVersionLabel";
 import { formatDate } from "#/utils/time";
 
 type FoundationVersionsPageViewProps = {
@@ -130,26 +130,13 @@ const VersionRow: React.FC<VersionRowProps> = ({
 	onApply,
 }) => {
 	const isLatest = version.id === foundation.latest_version_id;
-	const isApplied = version.id === foundation.applied_version_id;
 	const applyBlockedReason = getApplyBlockedReason(foundation);
 	const isApplyBlocked = applyBlockedReason !== undefined;
 
 	return (
 		<TableRow>
 			<TableCell>
-				<div className="flex flex-wrap items-center gap-2">
-					<span className="font-mono font-semibold">{version.name}</span>
-					{isLatest && (
-						<Badge size="sm" variant="info">
-							Latest
-						</Badge>
-					)}
-					{isApplied && (
-						<Badge size="sm" variant="green">
-							Applied
-						</Badge>
-					)}
-				</div>
+				<FoundationVersionLabel foundation={foundation} version={version} />
 			</TableCell>
 			<TableCell>
 				{version.message || (

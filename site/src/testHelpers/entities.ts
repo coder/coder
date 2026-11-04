@@ -5884,6 +5884,45 @@ export const MockFoundationVersion: TypesGen.FoundationVersion = {
 	created_at: "2026-10-01T12:00:00Z",
 };
 
+/** MockFoundationVersion's Terraform files, which call a nested module. */
+export const MockFoundationFileTree: FileTree = {
+	"main.tf": `module "network" {
+  source    = "./modules/network"
+  namespace = "coder-workspaces"
+}
+
+output "namespace" {
+  value = module.network.namespace
+}
+`,
+	"providers.tf": `terraform {
+  required_providers {
+    kubernetes = {
+      source = "hashicorp/kubernetes"
+    }
+  }
+}
+`,
+	modules: {
+		network: {
+			"main.tf": `resource "kubernetes_namespace" "workspaces" {
+  metadata {
+    name = var.namespace
+  }
+}
+`,
+			"outputs.tf": `output "namespace" {
+  value = kubernetes_namespace.workspaces.metadata[0].name
+}
+`,
+			"variables.tf": `variable "namespace" {
+  type = string
+}
+`,
+		},
+	},
+};
+
 /** A version of MockFoundation saved before MockFoundationVersion. */
 export const MockFoundationOlderVersion: TypesGen.FoundationVersion = {
 	...MockFoundationVersion,
@@ -5951,6 +5990,12 @@ export const MockFoundationNeverApplied: TypesGen.Foundation = {
 	output_snapshot_id: undefined,
 	outputs: [],
 	templates: [],
+};
+
+/** A foundation that no version has been saved for yet. */
+export const MockFoundationWithoutVersions: TypesGen.Foundation = {
+	...MockFoundationNeverApplied,
+	latest_version_id: undefined,
 };
 
 export const MockFoundationNeedsReconciliation: TypesGen.Foundation = {

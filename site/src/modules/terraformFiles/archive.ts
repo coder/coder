@@ -27,6 +27,8 @@ export const createArchiveFile = async (
 
 		tar.addFolder(fullPath, baseFileInfo);
 	});
-	const blob = (await tar.write()) as Blob;
-	return new File([blob], fileName, { type: "application/x-tar" });
+	// write() returns a Blob or an ArrayBuffer depending on the environment,
+	// while the buffer it fills is always an ArrayBuffer.
+	await tar.write();
+	return new File([tar.buffer], fileName, { type: "application/x-tar" });
 };

@@ -2,15 +2,18 @@ import { TriangleAlertIcon } from "lucide-react";
 import { isBinaryData } from "#/modules/templates/TemplateFiles/isBinaryData";
 import { type FileTree, getFileText, updateFile } from "#/utils/filetree";
 import { MonacoEditor } from "./MonacoEditor";
+import type { FileTreeChangeHandler } from "./types";
 
 type TerraformFileEditorProps = {
 	fileTree: FileTree;
-	onFileTreeChange: (updater: (fileTree: FileTree) => FileTree) => void;
+	/** Omit to show the file read-only. */
+	onFileTreeChange?: FileTreeChangeHandler;
 	activePath: string | undefined;
 };
 
 /**
- * Edits the active file of the tree in Monaco, or explains why it cannot.
+ * Edits, or shows read-only, the active file of the tree in Monaco, or
+ * explains why it cannot.
  */
 export const TerraformFileEditor: React.FC<TerraformFileEditorProps> = ({
 	fileTree,
@@ -44,9 +47,15 @@ export const TerraformFileEditor: React.FC<TerraformFileEditorProps> = ({
 		<MonacoEditor
 			value={editorValue}
 			path={activePath}
-			onChange={(value) => {
-				onFileTreeChange((fileTree) => updateFile(activePath, value, fileTree));
-			}}
+			readOnly={!onFileTreeChange}
+			onChange={
+				onFileTreeChange &&
+				((value) => {
+					onFileTreeChange((fileTree) =>
+						updateFile(activePath, value, fileTree),
+					);
+				})
+			}
 		/>
 	);
 };

@@ -6,7 +6,11 @@ import {
 	XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link as RouterLink, useNavigate } from "react-router";
+import {
+	type BlockerFunction,
+	Link as RouterLink,
+	useNavigate,
+} from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import type {
 	ProvisionerJobLog,
@@ -43,6 +47,7 @@ import { WildcardHostnameWarning } from "#/modules/resources/WildcardHostnameWar
 import { TemplateResourcesTable } from "#/modules/templates/TemplateResourcesTable/TemplateResourcesTable";
 import { TerraformFileEditor } from "#/modules/terraformFiles/TerraformFileEditor";
 import { TerraformFilesSidebar } from "#/modules/terraformFiles/TerraformFilesSidebar";
+import type { FileTreeChangeHandler } from "#/modules/terraformFiles/types";
 import { useLeaveSiteWarning } from "#/modules/terraformFiles/useLeaveSiteWarning";
 import { WorkspaceBuildLogs } from "#/modules/workspaces/WorkspaceBuildLogs/WorkspaceBuildLogs";
 import type { PublishVersionData } from "#/pages/TemplateVersionEditorPage/types";
@@ -54,11 +59,16 @@ import { TemplateVersionStatusBadge } from "./TemplateVersionStatusBadge";
 
 type Tab = "logs" | "resources" | undefined; // Undefined is to hide the tab
 
+// We need to check the path because we change the URL when new template
+// version is created during builds
+const leavesEditor: BlockerFunction = ({ nextLocation }) =>
+	!nextLocation.pathname.endsWith("/edit");
+
 type TemplateVersionEditorProps = {
 	template: Template;
 	templateVersion: TemplateVersion;
 	fileTree: FileTree;
-	onFileTreeChange: (updater: (fileTree: FileTree) => FileTree) => void;
+	onFileTreeChange: FileTreeChangeHandler;
 	buildLogs?: ProvisionerJobLog[];
 	resources?: WorkspaceResource[];
 	isBuilding: boolean;
@@ -186,12 +196,10 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 	useLeaveSiteWarning({
 		enabled: dirty,
 		message: "You have unpublished changes. Are you sure you want to leave?",
-		// We need to check the path because we change the URL when new template
-		// version is created during builds
-		isLeaving: ({ nextLocation }) => !nextLocation.pathname.endsWith("/edit"),
+		isLeaving: leavesEditor,
 	});
 
-	const changeFileTree = (updater: (fileTree: FileTree) => FileTree) => {
+	const changeFileTree: FileTreeChangeHandler = (updater) => {
 		onFileTreeChange(updater);
 		setDirty(true);
 	};

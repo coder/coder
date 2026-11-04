@@ -1,6 +1,7 @@
 import { existsFile, type FileTree, traverse } from "#/utils/filetree";
 
 const defaultMainTerraformFile = "main.tf";
+const activePathSearchParam = "path";
 
 // findEntrypointFile function locates the entrypoint file to open in the Editor.
 // It browses the filetree following these steps:
@@ -36,6 +37,23 @@ export const findEntrypointFile = (fileTree: FileTree): string | undefined => {
 };
 
 /**
+ * Returns a copy of the search parameters that names the active file in
+ * `path`, or clears it.
+ */
+export const setActivePath = (
+	searchParams: URLSearchParams,
+	path: string | undefined,
+): URLSearchParams => {
+	const next = new URLSearchParams(searchParams);
+	if (path) {
+		next.set(activePathSearchParam, path);
+	} else {
+		next.delete(activePathSearchParam);
+	}
+	return next;
+};
+
+/**
  * Returns the file named by the `path` search parameter when it exists in the
  * tree, else the entrypoint file.
  */
@@ -43,7 +61,7 @@ export const getActivePath = (
 	searchParams: URLSearchParams,
 	fileTree: FileTree,
 ): string | undefined => {
-	const selectedPath = searchParams.get("path");
+	const selectedPath = searchParams.get(activePathSearchParam);
 	if (selectedPath && existsFile(selectedPath, fileTree)) {
 		return selectedPath;
 	}

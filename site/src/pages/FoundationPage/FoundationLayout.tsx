@@ -171,6 +171,9 @@ export const FoundationLayout: React.FC = () => {
 						<TabLink to="." value="overview">
 							Overview
 						</TabLink>
+						<TabLink to="files" value="files">
+							Files
+						</TabLink>
 						<TabLink to="versions" value="versions">
 							Versions
 						</TabLink>

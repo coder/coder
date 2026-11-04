@@ -216,6 +216,10 @@ const FoundationOverviewPage = lazy(
 			"./pages/FoundationPage/FoundationOverviewPage/FoundationOverviewPage"
 		),
 );
+const FoundationFilesPage = lazy(
+	() =>
+		import("./pages/FoundationPage/FoundationFilesPage/FoundationFilesPage"),
+);
 const FoundationVersionsPage = lazy(
 	() =>
 		import(
@@ -650,6 +654,7 @@ export const router = createBrowserRouter(
 							element={<FoundationLayout />}
 						>
 							<Route index element={<FoundationOverviewPage />} />
+							<Route path="files" element={<FoundationFilesPage />} />
 							<Route path="versions" element={<FoundationVersionsPage />} />
 							<Route path="builds">
 								<Route index element={<FoundationBuildsPage />} />

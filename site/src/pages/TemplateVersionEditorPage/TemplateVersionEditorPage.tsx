@@ -23,7 +23,10 @@ import type {
 import { Loader } from "#/components/Loader/Loader";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
 import { useWatchVersionLogs } from "#/modules/templates/useWatchVersionLogs";
-import { getActivePath } from "#/modules/terraformFiles/activePath";
+import {
+	getActivePath,
+	setActivePath,
+} from "#/modules/terraformFiles/activePath";
 import { createArchiveFile } from "#/modules/terraformFiles/archive";
 import { useArchiveFileTree } from "#/modules/terraformFiles/useArchiveFileTree";
 import { pageTitle } from "#/utils/page";
@@ -96,12 +99,7 @@ const TemplateVersionEditorPage: React.FC = () => {
 	const activePath = getActivePath(searchParams, fileTree || {});
 
 	const onActivePathChange = (path: string | undefined) => {
-		if (path) {
-			searchParams.set("path", path);
-		} else {
-			searchParams.delete("path");
-		}
-		setSearchParams(searchParams);
+		setSearchParams(setActivePath(searchParams, path));
 	};
 
 	const navigateToVersion = (version: TemplateVersion) => {
