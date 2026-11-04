@@ -48,6 +48,19 @@ func (r *RootCmd) foundationsAttach() *serpent.Command {
 
 			_, _ = fmt.Fprintf(inv.Stdout, "Template %s is attached to foundation %s.\n",
 				cliui.Keyword(updated.Name), cliui.Keyword(foundation.Name))
+
+			// Reattaching a template that was detached since the last Apply
+			// leaves it covered, so check before reporting it as pending.
+			foundation, err = exp.Foundation(ctx, foundation.ID)
+			if err != nil {
+				return xerrors.Errorf("get foundation %q: %w", inv.Args[0], err)
+			}
+			for _, covered := range foundation.Templates {
+				if covered.ID == template.ID && covered.InLastApply {
+					_, _ = fmt.Fprintln(inv.Stdout, "The foundation's last Apply already covers the template.")
+					return nil
+				}
+			}
 			_, _ = fmt.Fprintf(inv.Stdout, "The template is pending Apply: the foundation covers it only after its next Apply. Run %s to include it.\n",
 				foundationCommand(orgContext, organization, "apply", foundation.Name))
 			return nil

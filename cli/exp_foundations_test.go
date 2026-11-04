@@ -494,6 +494,16 @@ func TestExpFoundations(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, stdout, "is not attached to a foundation")
 
+		// Reattaching a template that the last Apply included is not
+		// pending Apply.
+		publishFoundationSnapshot(t, env.db, f.ID, database.FoundationOutputSnapshot{
+			TemplateIDs: []uuid.UUID{template.ID},
+		})
+		stdout, _, err = env.runFoundations(t, "attach", f.Name, template.Name)
+		require.NoError(t, err)
+		require.Contains(t, stdout, "last Apply already covers the template")
+		require.NotContains(t, stdout, "pending Apply")
+
 		_, _, err = env.runFoundations(t, "attach", f.Name, "missing-template")
 		require.ErrorContains(t, err, `get template "missing-template"`)
 	})
