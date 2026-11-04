@@ -366,6 +366,38 @@ enum PrebuiltWorkspaceBuildStage {
   CLAIM = 2;  // A prebuilt workspace is being claimed.
 }
 
+// FoundationOutput is a root output of a foundation's Terraform state.
+// Values of sensitive outputs are secrets and must never be logged.
+message FoundationOutput {
+  string name = 1;
+  // value is the JSON encoded output value.
+  bytes value = 2;
+  // type is the JSON encoded Terraform type of the output.
+  bytes type = 3;
+  bool sensitive = 4;
+}
+
+// FoundationPlanSummary is the sanitized result of a foundation plan. It
+// never contains resource attributes or output values.
+message FoundationPlanSummary {
+  // ResourceChange is a planned change to one resource.
+  message ResourceChange {
+    string address = 1;
+    // actions are Terraform plan actions. A replacement is "delete" and
+    // "create" in either order.
+    repeated string actions = 2;
+  }
+  // OutputChange is a planned change to one root output.
+  message OutputChange {
+    string name = 1;
+    repeated string actions = 2;
+    // after_unknown is true when the value is not known until apply.
+    bool after_unknown = 3;
+    bool sensitive = 4;
+  }
+  repeated ResourceChange resource_changes = 1;
+  repeated OutputChange output_changes = 2;
+}
 
 // Metadata is information about a workspace used in the execution of a build
 message Metadata {
@@ -394,6 +426,19 @@ message Metadata {
   reserved "task_id", "task_prompt";
   string template_version_id = 24;
   string template_version_modules_file = 25;
+  // Foundation fields are empty when no foundation applies to the build. In
+  // foundation builds they describe the foundation itself; in workspace
+  // builds and template imports they describe the attached foundation.
+  string foundation_id = 26;
+  string foundation_name = 27;
+  // foundation_template_ids are the template associations captured on a
+  // foundation build, or the ones recorded in the snapshot supplied to a
+  // workspace build.
+  repeated string foundation_template_ids = 28;
+  string foundation_snapshot_id = 29;
+  // foundation_outputs are the snapshot outputs supplied to the build. Empty
+  // in the foundation's own builds. Contains secrets: never log this field.
+  repeated FoundationOutput foundation_outputs = 30;
 }
 
 // Config represents execution configuration shared by all subsequent requests in the Session
@@ -466,6 +511,8 @@ message PlanComplete {
   repeated ResourceReplacement resource_replacements = 5;
   reserved 6;
   reserved "ai_task_count";
+  // foundation_plan_summary is set only for foundation builds.
+  FoundationPlanSummary foundation_plan_summary = 7;
 }
 
 // ApplyRequest asks the provisioner to apply the changes.  Apply MUST be preceded by a successful plan request/response
@@ -479,6 +526,13 @@ message ApplyComplete {
   bytes state = 1;
   string error = 2;
   repeated Timing timings = 3;
+  // state_is_authoritative is true when Terraform exited normally, including
+  // a failed apply or a graceful cancel, and the returned state parses.
+  // Forced kills and crashes leave it false.
+  bool state_is_authoritative = 4;
+  // foundation_outputs are the root outputs after apply, set only for
+  // foundation builds.
+  repeated FoundationOutput foundation_outputs = 5;
 }
 
 enum GraphSource {

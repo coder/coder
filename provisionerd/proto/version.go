@@ -110,9 +110,25 @@ import "github.com/coder/coder/v2/apiversion"
 //     from the provisioner to coderd. `dependencies` is empty when the script
 //     has no prerequisites. `resource_address` is empty only for the legacy
 //     agent startup and shutdown scripts.
+//
+// API v1.21:
+//   - Added foundation builds: `AcquiredJob.FoundationBuild` (oneof field 10),
+//     `CompletedJob.FoundationBuild` (oneof field 5), and
+//     `FailedJob.FoundationBuild` (oneof field 7), with the
+//     `FoundationBuildAction` and `StateDisposition` enums. Foundation build
+//     jobs require API minor 21, so older daemons never acquire them.
+//   - Added `state_is_checkpoint` (field 3) to `FailedJob.WorkspaceBuild`.
+//   - Added `FoundationOutput` and `FoundationPlanSummary` messages to
+//     provisioner.proto.
+//   - Added `foundation_id`, `foundation_name`, `foundation_template_ids`,
+//     `foundation_snapshot_id`, and `foundation_outputs` (fields 26 to 30) to
+//     `provisioner.Metadata`.
+//   - Added `foundation_plan_summary` (field 7) to `provisioner.PlanComplete`.
+//   - Added `state_is_authoritative` (field 4) and `foundation_outputs`
+//     (field 5) to `provisioner.ApplyComplete`.
 const (
 	CurrentMajor = 1
-	CurrentMinor = 20
+	CurrentMinor = 21
 )
 
 // CurrentVersion is the current provisionerd API version.

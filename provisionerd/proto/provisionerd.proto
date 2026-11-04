@@ -9,6 +9,24 @@ import "provisionersdk/proto/provisioner.proto";
 // Empty indicates a successful request/response.
 message Empty {}
 
+// FoundationBuildAction is the Terraform operation a foundation build runs.
+enum FoundationBuildAction {
+  FOUNDATION_PLAN = 0;
+  FOUNDATION_APPLY = 1;
+  FOUNDATION_DESTROY = 2;
+}
+
+// StateDisposition describes how far the state returned by a failed
+// foundation build can be trusted.
+enum StateDisposition {
+  // Outcome uncertain. Keep the stored state and fence the foundation.
+  UNKNOWN = 0;
+  // Apply never started, so the stored state is still current.
+  UNCHANGED = 1;
+  // Terraform exited normally. The returned state is authoritative.
+  CHECKPOINT = 2;
+}
+
 // AcquiredJob is returned when a provisioner daemon has a job locked.
 message AcquiredJob {
   message WorkspaceBuild {
@@ -43,6 +61,19 @@ message AcquiredJob {
     repeated provisioner.VariableValue variable_values = 3;
     provisioner.Metadata metadata = 4;
   }
+  // FoundationBuild runs a foundation version. The version archive travels
+  // in template_source_archive.
+  message FoundationBuild {
+    FoundationBuildAction action = 1;
+    bytes state = 2;
+    provisioner.Metadata metadata = 3;
+    // expected_plan is the reviewed plan. Apply aborts before applying if
+    // the fresh plan differs.
+    provisioner.FoundationPlanSummary expected_plan = 4;
+    // deny_destructive aborts before applying if the plan deletes or
+    // replaces anything.
+    bool deny_destructive = 5;
+  }
 
   string job_id = 1;
   int64 created_at = 2;
@@ -53,6 +84,7 @@ message AcquiredJob {
     WorkspaceBuild workspace_build = 6;
     TemplateImport template_import = 7;
     TemplateDryRun template_dry_run = 8;
+    FoundationBuild foundation_build = 10;
   }
   // trace_metadata is currently used for tracing information only. It allows
   // jobs to be tied to the request that created them.
@@ -63,9 +95,17 @@ message FailedJob {
   message WorkspaceBuild {
     bytes state = 1;
     repeated provisioner.Timing timings = 2;
+    // state_is_checkpoint is true when Terraform exited normally and the
+    // returned state is authoritative.
+    bool state_is_checkpoint = 3;
   }
   message TemplateImport {}
   message TemplateDryRun {}
+  message FoundationBuild {
+    bytes state = 1;
+    StateDisposition state_disposition = 2;
+    repeated provisioner.Timing timings = 3;
+  }
 
   string job_id = 1;
   string error = 2;
@@ -73,6 +113,7 @@ message FailedJob {
     WorkspaceBuild workspace_build = 3;
     TemplateImport template_import = 4;
     TemplateDryRun template_dry_run = 5;
+    FoundationBuild foundation_build = 7;
   }
   string error_code = 6;
 }
@@ -108,12 +149,21 @@ message CompletedJob {
     repeated provisioner.Resource resources = 1;
     repeated provisioner.Module modules = 2;
   }
+  message FoundationBuild {
+    bytes state = 1;
+    // outputs are the root outputs after an apply. Empty for plans and
+    // destroys.
+    repeated provisioner.FoundationOutput outputs = 2;
+    provisioner.FoundationPlanSummary plan_summary = 3;
+    repeated provisioner.Timing timings = 4;
+  }
 
   string job_id = 1;
   oneof type {
     WorkspaceBuild workspace_build = 2;
     TemplateImport template_import = 3;
     TemplateDryRun template_dry_run = 4;
+    FoundationBuild foundation_build = 5;
   }
 }
 

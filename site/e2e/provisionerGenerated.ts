@@ -426,6 +426,47 @@ export interface RunningAgentAuthToken {
   token: string;
 }
 
+/**
+ * FoundationOutput is a root output of a foundation's Terraform state.
+ * Values of sensitive outputs are secrets and must never be logged.
+ */
+export interface FoundationOutput {
+  name: string;
+  /** value is the JSON encoded output value. */
+  value: Uint8Array;
+  /** type is the JSON encoded Terraform type of the output. */
+  type: Uint8Array;
+  sensitive: boolean;
+}
+
+/**
+ * FoundationPlanSummary is the sanitized result of a foundation plan. It
+ * never contains resource attributes or output values.
+ */
+export interface FoundationPlanSummary {
+  resourceChanges: FoundationPlanSummary_ResourceChange[];
+  outputChanges: FoundationPlanSummary_OutputChange[];
+}
+
+/** ResourceChange is a planned change to one resource. */
+export interface FoundationPlanSummary_ResourceChange {
+  address: string;
+  /**
+   * actions are Terraform plan actions. A replacement is "delete" and
+   * "create" in either order.
+   */
+  actions: string[];
+}
+
+/** OutputChange is a planned change to one root output. */
+export interface FoundationPlanSummary_OutputChange {
+  name: string;
+  actions: string[];
+  /** after_unknown is true when the value is not known until apply. */
+  afterUnknown: boolean;
+  sensitive: boolean;
+}
+
 /** Metadata is information about a workspace used in the execution of a build */
 export interface Metadata {
   coderUrl: string;
@@ -452,6 +493,25 @@ export interface Metadata {
   runningAgentAuthTokens: RunningAgentAuthToken[];
   templateVersionId: string;
   templateVersionModulesFile: string;
+  /**
+   * Foundation fields are empty when no foundation applies to the build. In
+   * foundation builds they describe the foundation itself; in workspace
+   * builds and template imports they describe the attached foundation.
+   */
+  foundationId: string;
+  foundationName: string;
+  /**
+   * foundation_template_ids are the template associations captured on a
+   * foundation build, or the ones recorded in the snapshot supplied to a
+   * workspace build.
+   */
+  foundationTemplateIds: string[];
+  foundationSnapshotId: string;
+  /**
+   * foundation_outputs are the snapshot outputs supplied to the build. Empty
+   * in the foundation's own builds. Contains secrets: never log this field.
+   */
+  foundationOutputs: FoundationOutput[];
 }
 
 /** Config represents execution configuration shared by all subsequent requests in the Session */
@@ -522,6 +582,8 @@ export interface PlanComplete {
   plan: Uint8Array;
   dailyCost: number;
   resourceReplacements: ResourceReplacement[];
+  /** foundation_plan_summary is set only for foundation builds. */
+  foundationPlanSummary: FoundationPlanSummary | undefined;
 }
 
 /**
@@ -537,6 +599,17 @@ export interface ApplyComplete {
   state: Uint8Array;
   error: string;
   timings: Timing[];
+  /**
+   * state_is_authoritative is true when Terraform exited normally, including
+   * a failed apply or a graceful cancel, and the returned state parses.
+   * Forced kills and crashes leave it false.
+   */
+  stateIsAuthoritative: boolean;
+  /**
+   * foundation_outputs are the root outputs after apply, set only for
+   * foundation builds.
+   */
+  foundationOutputs: FoundationOutput[];
 }
 
 export interface GraphRequest {
@@ -1322,6 +1395,66 @@ export const RunningAgentAuthToken = {
   },
 };
 
+export const FoundationOutput = {
+  encode(message: FoundationOutput, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.name !== "") {
+      writer.uint32(10).string(message.name);
+    }
+    if (message.value.length !== 0) {
+      writer.uint32(18).bytes(message.value);
+    }
+    if (message.type.length !== 0) {
+      writer.uint32(26).bytes(message.type);
+    }
+    if (message.sensitive !== false) {
+      writer.uint32(32).bool(message.sensitive);
+    }
+    return writer;
+  },
+};
+
+export const FoundationPlanSummary = {
+  encode(message: FoundationPlanSummary, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    for (const v of message.resourceChanges) {
+      FoundationPlanSummary_ResourceChange.encode(v!, writer.uint32(10).fork()).ldelim();
+    }
+    for (const v of message.outputChanges) {
+      FoundationPlanSummary_OutputChange.encode(v!, writer.uint32(18).fork()).ldelim();
+    }
+    return writer;
+  },
+};
+
+export const FoundationPlanSummary_ResourceChange = {
+  encode(message: FoundationPlanSummary_ResourceChange, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.address !== "") {
+      writer.uint32(10).string(message.address);
+    }
+    for (const v of message.actions) {
+      writer.uint32(18).string(v!);
+    }
+    return writer;
+  },
+};
+
+export const FoundationPlanSummary_OutputChange = {
+  encode(message: FoundationPlanSummary_OutputChange, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.name !== "") {
+      writer.uint32(10).string(message.name);
+    }
+    for (const v of message.actions) {
+      writer.uint32(18).string(v!);
+    }
+    if (message.afterUnknown !== false) {
+      writer.uint32(24).bool(message.afterUnknown);
+    }
+    if (message.sensitive !== false) {
+      writer.uint32(32).bool(message.sensitive);
+    }
+    return writer;
+  },
+};
+
 export const Metadata = {
   encode(message: Metadata, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
     if (message.coderUrl !== "") {
@@ -1392,6 +1525,21 @@ export const Metadata = {
     }
     if (message.templateVersionModulesFile !== "") {
       writer.uint32(202).string(message.templateVersionModulesFile);
+    }
+    if (message.foundationId !== "") {
+      writer.uint32(210).string(message.foundationId);
+    }
+    if (message.foundationName !== "") {
+      writer.uint32(218).string(message.foundationName);
+    }
+    for (const v of message.foundationTemplateIds) {
+      writer.uint32(226).string(v!);
+    }
+    if (message.foundationSnapshotId !== "") {
+      writer.uint32(234).string(message.foundationSnapshotId);
+    }
+    for (const v of message.foundationOutputs) {
+      FoundationOutput.encode(v!, writer.uint32(242).fork()).ldelim();
     }
     return writer;
   },
@@ -1525,6 +1673,9 @@ export const PlanComplete = {
     for (const v of message.resourceReplacements) {
       ResourceReplacement.encode(v!, writer.uint32(42).fork()).ldelim();
     }
+    if (message.foundationPlanSummary !== undefined) {
+      FoundationPlanSummary.encode(message.foundationPlanSummary, writer.uint32(58).fork()).ldelim();
+    }
     return writer;
   },
 };
@@ -1548,6 +1699,12 @@ export const ApplyComplete = {
     }
     for (const v of message.timings) {
       Timing.encode(v!, writer.uint32(26).fork()).ldelim();
+    }
+    if (message.stateIsAuthoritative !== false) {
+      writer.uint32(32).bool(message.stateIsAuthoritative);
+    }
+    for (const v of message.foundationOutputs) {
+      FoundationOutput.encode(v!, writer.uint32(42).fork()).ldelim();
     }
     return writer;
   },

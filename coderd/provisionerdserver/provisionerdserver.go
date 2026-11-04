@@ -1389,6 +1389,11 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 	if job.CompletedAt.Valid {
 		return nil, xerrors.Errorf("job already completed")
 	}
+	// Reject before marking the job failed so the returned state is not
+	// silently dropped.
+	if _, ok := failJob.Type.(*proto.FailedJob_FoundationBuild_); ok {
+		return nil, xerrors.New("foundation builds are not supported yet")
+	}
 	job.CompletedAt = sql.NullTime{
 		Time:  s.timeNow(),
 		Valid: true,
@@ -1867,6 +1872,8 @@ func (s *server) CompleteJob(ctx context.Context, completed *proto.CompletedJob)
 		if err != nil {
 			return nil, err
 		}
+	case *proto.CompletedJob_FoundationBuild_:
+		return nil, xerrors.New("foundation builds are not supported yet")
 	default:
 		if completed.Type == nil {
 			return nil, xerrors.Errorf("type payload must be provided")

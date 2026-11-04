@@ -833,6 +833,8 @@ const createTemplateVersionTar = async (
 			error: "",
 			state: new Uint8Array(),
 			timings: [],
+			stateIsAuthoritative: false,
+			foundationOutputs: [],
 			...response.apply,
 		} as ApplyComplete;
 

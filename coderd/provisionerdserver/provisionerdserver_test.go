@@ -1687,6 +1687,29 @@ func TestFailJob(t *testing.T) {
 		})
 		require.ErrorContains(t, err, "job already completed")
 	})
+	t.Run("FoundationBuildNotSupported", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		srv, db, _, pd := setup(t, false, nil)
+		job := acquireTemplateImportJob(ctx, t, db, pd)
+		_, err := srv.FailJob(ctx, &proto.FailedJob{
+			JobId: job.ID.String(),
+			Error: "boom",
+			Type: &proto.FailedJob_FoundationBuild_{
+				FoundationBuild: &proto.FailedJob_FoundationBuild{
+					State:            []byte("state"),
+					StateDisposition: proto.StateDisposition_CHECKPOINT,
+				},
+			},
+		})
+		require.ErrorContains(t, err, "foundation builds are not supported yet")
+
+		// The job must stay running so the returned state is not dropped.
+		job, err = db.GetProvisionerJobByID(ctx, job.ID)
+		require.NoError(t, err)
+		require.False(t, job.CompletedAt.Valid)
+		require.False(t, job.Error.Valid)
+	})
 	t.Run("WorkspaceBuild", func(t *testing.T) {
 		t.Parallel()
 		auditor := audit.NewMock()
@@ -1858,6 +1881,25 @@ func TestCompleteJob(t *testing.T) {
 			JobId: job.ID.String(),
 		})
 		require.ErrorContains(t, err, "you don't own this job")
+	})
+	t.Run("FoundationBuildNotSupported", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		srv, db, _, pd := setup(t, false, nil)
+		job := acquireTemplateImportJob(ctx, t, db, pd)
+		_, err := srv.CompleteJob(ctx, &proto.CompletedJob{
+			JobId: job.ID.String(),
+			Type: &proto.CompletedJob_FoundationBuild_{
+				FoundationBuild: &proto.CompletedJob_FoundationBuild{
+					State: []byte("state"),
+				},
+			},
+		})
+		require.ErrorContains(t, err, "foundation builds are not supported yet")
+
+		job, err = db.GetProvisionerJobByID(ctx, job.ID)
+		require.NoError(t, err)
+		require.False(t, job.CompletedAt.Valid)
 	})
 
 	// Test for verifying transaction behavior on the extracted methods
@@ -5472,6 +5514,45 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 	)
 	require.NoError(t, err)
 	return srv, db, ps, daemon
+}
+
+// acquireTemplateImportJob inserts a template import job and acquires it for
+// the provisioner daemon pd.
+func acquireTemplateImportJob(ctx context.Context, t *testing.T, db database.Store, pd database.ProvisionerDaemon) database.ProvisionerJob {
+	t.Helper()
+	user := dbgen.User(t, db, database.User{})
+	version := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+		CreatedBy:      user.ID,
+		OrganizationID: pd.OrganizationID,
+		JobID:          uuid.New(),
+	})
+	job, err := db.InsertProvisionerJob(ctx, database.InsertProvisionerJobParams{
+		ID:            version.JobID,
+		Provisioner:   database.ProvisionerTypeEcho,
+		StorageMethod: database.ProvisionerStorageMethodFile,
+		Type:          database.ProvisionerJobTypeTemplateVersionImport,
+		Input: must(json.Marshal(provisionerdserver.TemplateVersionImportJob{
+			TemplateVersionID: version.ID,
+		})),
+		OrganizationID: pd.OrganizationID,
+		Tags:           pd.Tags,
+	})
+	require.NoError(t, err)
+	job, err = db.AcquireProvisionerJob(ctx, database.AcquireProvisionerJobParams{
+		WorkerID: uuid.NullUUID{
+			UUID:  pd.ID,
+			Valid: true,
+		},
+		Types: []database.ProvisionerType{database.ProvisionerTypeEcho},
+		StartedAt: sql.NullTime{
+			Time:  dbtime.Now(),
+			Valid: true,
+		},
+		OrganizationID:  pd.OrganizationID,
+		ProvisionerTags: must(json.Marshal(job.Tags)),
+	})
+	require.NoError(t, err)
+	return job
 }
 
 func must[T any](value T, err error) T {
