@@ -254,6 +254,58 @@ locals {
 		assert.Len(t, impact.Templates, 1)
 	})
 
+	t.Run("BreakingOutputChanges", func(t *testing.T) {
+		t.Parallel()
+		env := newFoundationsTestEnv(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		f := env.createFoundation(t)
+
+		// consumer reads namespace and registry.
+		consumer, consumerVersion := env.consumerTemplate(t, "consumer", f.ID, consumerFiles)
+		// remover reads an output the Plan removes.
+		remover, removerVersion := env.consumerTemplate(t, "remover", f.ID, map[string]string{
+			"main.tf": `
+data "coder_foundation" "current" {}
+locals {
+  cache = data.coder_foundation.current.outputs.cache_url
+}
+`,
+		})
+		templateIDs := []uuid.UUID{consumer.ID, remover.ID}
+		stateBuild, _ := env.seedFoundationApply(t, f.ID, *f.LatestVersionID, templateIDs)
+		next := env.createVersion(t, f.ID)
+		// The Plan keeps every value but changes the contract: namespace
+		// changes type, registry becomes sensitive, and cache_url is removed.
+		summary := codersdk.FoundationPlanSummary{
+			ResourceChanges: []codersdk.FoundationResourceChange{},
+			OutputChanges: []codersdk.FoundationOutputChange{
+				{Name: "namespace", Actions: []string{"no-op"}, TypeChanged: true},
+				{Name: "registry", Actions: []string{"no-op"}, Sensitive: true, SensitivityChanged: true},
+				{Name: "cache_url", Actions: []string{"delete"}},
+			},
+		}
+		env.seedFoundationPlan(t, f.ID, next.ID, uuid.NullUUID{UUID: stateBuild.ID, Valid: true}, templateIDs, summary)
+
+		impact, err := env.owner.FoundationImpact(ctx, f.ID, codersdk.FoundationBuildActionApply, next.ID)
+		require.NoError(t, err)
+		require.NotNil(t, impact.PlanBuildID)
+		assert.Equal(t, summary.OutputChanges, impact.OutputChanges)
+		assert.Equal(t, []codersdk.FoundationOutputReference{
+			{
+				TemplateID:        consumer.ID,
+				TemplateVersionID: consumerVersion.ID,
+				OutputNames:       []string{"namespace", "registry"},
+				Resolved:          true,
+			},
+			{
+				TemplateID:        remover.ID,
+				TemplateVersionID: removerVersion.ID,
+				OutputNames:       []string{"cache_url"},
+				Resolved:          true,
+			},
+		}, impact.References)
+	})
+
 	t.Run("ApplyWithoutCurrentPlan", func(t *testing.T) {
 		t.Parallel()
 		env := newFoundationsTestEnv(t)

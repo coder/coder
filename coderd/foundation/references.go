@@ -50,13 +50,15 @@ type ConsumerVersion struct {
 type ArchiveLoader func(ctx context.Context, fileID uuid.UUID) ([]byte, error)
 
 // ChangedOutputNames returns the sorted names of the outputs whose planned
-// change can break consumers: outputs that are deleted or updated, and
-// outputs whose value is not known until Apply. New outputs cannot break a
-// consumer, so they are left out.
+// change can break consumers. Removing an output, changing its type, or
+// flipping its sensitivity breaks the contract consumers rely on, and an
+// updated value, or one not known until Apply, may break consumers that
+// depend on it. New outputs cannot break a consumer, so they are left out.
 func ChangedOutputNames(changes []codersdk.FoundationOutputChange) []string {
 	names := []string{}
 	for _, change := range changes {
-		if change.AfterUnknown || slices.Contains(change.Actions, "delete") || slices.Contains(change.Actions, "update") {
+		breaking := slices.Contains(change.Actions, "delete") || change.TypeChanged || change.SensitivityChanged
+		if breaking || change.AfterUnknown || slices.Contains(change.Actions, "update") {
 			names = append(names, change.Name)
 		}
 	}

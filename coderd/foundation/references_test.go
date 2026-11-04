@@ -260,8 +260,12 @@ func TestChangedOutputNames(t *testing.T) {
 		{Name: "unknown", Actions: []string{"no-op"}, AfterUnknown: true},
 		{Name: "created_unknown", Actions: []string{"create"}, AfterUnknown: true},
 		{Name: "updated", Actions: []string{"update"}, Sensitive: true},
+		// Type and sensitivity changes break consumers even when the plan
+		// reports no change to the value.
+		{Name: "retyped", Actions: []string{"no-op"}, TypeChanged: true},
+		{Name: "now_sensitive", Actions: []string{"no-op"}, Sensitive: true, SensitivityChanged: true},
 	})
-	assert.Equal(t, []string{"created_unknown", "deleted", "unknown", "updated"}, got)
+	assert.Equal(t, []string{"created_unknown", "deleted", "now_sensitive", "retyped", "unknown", "updated"}, got)
 	assert.Equal(t, []string{}, foundation.ChangedOutputNames(nil))
 }
 
