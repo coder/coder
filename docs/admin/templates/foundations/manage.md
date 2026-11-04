@@ -273,7 +273,9 @@ Deleting a foundation detaches its templates.
 - If the foundation has no infrastructure, because it has never been applied or was destroyed, Coder deletes it right away.
 - Otherwise, Coder starts a Destroy and deletes the foundation when the Destroy succeeds.
   If the Destroy fails, the foundation stays.
-  Destroy protection applies.
+
+Destroy protection applies in both cases.
+While it's on, Coder refuses to delete a foundation that has dependent workspaces, even one without infrastructure, because deleting it detaches templates from under those workspaces.
 
 <div class="tabs">
 

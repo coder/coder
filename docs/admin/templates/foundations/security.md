@@ -103,7 +103,7 @@ The [audit log](../../security/audit-logs.md) records the following foundation e
 - Attaching, switching, and detaching a template, as changes to the template's `foundation_id`.
 
 Canceling a build isn't recorded.
-Retrying a stop or delete with current outputs appears as a workspace build, and `coderd`, the process that runs the control plane, logs that the build used current outputs.
+Retrying a stop or delete with current outputs appears as a workspace build whose audit entry sets `used_current_foundation_snapshot` in its additional fields.
 
 ## Learn more
 

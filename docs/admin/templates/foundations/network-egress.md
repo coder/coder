@@ -347,7 +347,8 @@ Coder can't enforce either, so enforce both in the cluster:
   Require the label on workspace pods and reject changes to it with an admission policy, such as a [`ValidatingAdmissionPolicy`](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/).
   Only let people you trust with the allowlists push template versions.
 - **Other policies in the namespace**: policies add to each other, so a policy that another tool creates can widen egress.
-  If your network plugin supports cluster-wide policies that can deny traffic, such as Cilium's `CiliumClusterwideNetworkPolicy`, use them for rules that no namespace policy can override.
+  If your network plugin supports cluster-wide policies that can deny traffic, use them for rules that no namespace policy can override.
+  Examples are the Kubernetes Network Policy API's [`ClusterNetworkPolicy`](https://network-policy-api.sigs.k8s.io/api-overview/) in the `Admin` tier, which replaced `AdminNetworkPolicy`, and Cilium's `CiliumClusterwideNetworkPolicy`.
 
 ## Change the policies
 

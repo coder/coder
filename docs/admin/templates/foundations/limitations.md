@@ -74,6 +74,11 @@ A prebuilt workspace keeps the outputs it was built with until someone claims it
 Claiming it starts a build with the current outputs.
 Prebuilt workspaces count as dependent workspaces, so they block a Destroy while destroy protection is on.
 
+If the foundation's infrastructure fails, prebuilds that use it fail too.
+After enough consecutive failures, set by `CODER_WORKSPACE_PREBUILDS_FAILURE_HARD_LIMIT`, a preset stops creating prebuilds, and it stays stopped after the foundation recovers, because Coder doesn't reset the limit when outputs change.
+To resume prebuilds, promote a new template version, which creates new presets.
+See [Prebuilt workspaces](../extending-templates/prebuilt-workspaces.md).
+
 ## Adopt existing infrastructure
 
 Coder can't start a new foundation from an existing Terraform state.
