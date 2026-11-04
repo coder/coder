@@ -1607,6 +1607,11 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 				if err != nil {
 					s.Logger.Error(ctx, "audit log - workspace build fields", slog.Error(err))
 				}
+				var buildInput WorkspaceProvisionJob
+				if err := json.Unmarshal(job.Input, &buildInput); err != nil {
+					s.Logger.Error(ctx, "audit log - unmarshal workspace provision input", slog.Error(err))
+				}
+				buildResourceInfo.UsedCurrentFoundationSnapshot = buildInput.UseCurrentFoundationSnapshot
 
 				wriBytes, err := json.Marshal(buildResourceInfo)
 				if err != nil {
@@ -2612,6 +2617,7 @@ func (s *server) completeWorkspaceBuildJob(ctx context.Context, job database.Pro
 		if err != nil {
 			s.Logger.Error(ctx, "audit log - workspace build fields", slog.Error(err))
 		}
+		buildResourceInfo.UsedCurrentFoundationSnapshot = input.UseCurrentFoundationSnapshot
 
 		wriBytes, err := json.Marshal(buildResourceInfo)
 		if err != nil {
@@ -3577,6 +3583,10 @@ type WorkspaceProvisionJob struct {
 	DryRun                      bool                                 `json:"dry_run"`
 	LogLevel                    string                               `json:"log_level,omitempty"`
 	PrebuiltWorkspaceBuildStage sdkproto.PrebuiltWorkspaceBuildStage `json:"prebuilt_workspace_stage,omitempty"`
+	// UseCurrentFoundationSnapshot records that the build was given the
+	// template's current foundation snapshot instead of the state-paired
+	// one, so the build's audit entry can say so.
+	UseCurrentFoundationSnapshot bool `json:"use_current_foundation_snapshot,omitempty"`
 }
 
 // FoundationBuildJob is the payload for the "foundation_build" job type.

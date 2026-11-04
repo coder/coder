@@ -590,18 +590,6 @@ func (api *API) postWorkspaceBuildsInternal(
 		return codersdk.WorkspaceBuild{}, err
 	}
 
-	if createBuild.UseCurrentFoundationSnapshot {
-		// The build's own audit entry records the initiator. This notes that
-		// it overrode the snapshot paired with the workspace's state.
-		api.Logger.Info(ctx, "workspace build uses the template's current foundation snapshot",
-			slog.F("workspace_id", workspace.ID),
-			slog.F("workspace_build_id", workspaceBuild.ID),
-			slog.F("initiator_id", apiKey.UserID),
-			slog.F("transition", createBuild.Transition),
-			slog.F("foundation_snapshot_id", workspaceBuild.FoundationSnapshotID),
-		)
-	}
-
 	var queuePos database.GetProvisionerJobsByIDsWithQueuePositionRow
 	if provisionerJob != nil {
 		queuePos.ProvisionerJob = *provisionerJob

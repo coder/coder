@@ -452,9 +452,10 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 
 	workspaceBuildID := uuid.New()
 	input, err := json.Marshal(provisionerdserver.WorkspaceProvisionJob{
-		WorkspaceBuildID:            workspaceBuildID,
-		LogLevel:                    b.logLevel,
-		PrebuiltWorkspaceBuildStage: b.prebuiltWorkspaceBuildStage,
+		WorkspaceBuildID:             workspaceBuildID,
+		LogLevel:                     b.logLevel,
+		PrebuiltWorkspaceBuildStage:  b.prebuiltWorkspaceBuildStage,
+		UseCurrentFoundationSnapshot: b.useCurrentFoundationSnapshot,
 	})
 	if err != nil {
 		return nil, nil, nil, BuildError{

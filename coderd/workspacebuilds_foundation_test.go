@@ -1,12 +1,15 @@
 package coderd_test
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
@@ -53,9 +56,11 @@ func TestWorkspaceBuildFoundation(t *testing.T) {
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	db, ps := dbtestutil.NewDB(t)
+	auditor := audit.NewMock()
 	owner, daemon := coderdtest.NewWithProvisionerCloser(t, &coderdtest.Options{
 		Database: db,
 		Pubsub:   ps,
+		Auditor:  auditor,
 	})
 	first := coderdtest.CreateFirstUser(t, owner)
 	// The workspace owner has no foundation permissions.
@@ -87,6 +92,23 @@ func TestWorkspaceBuildFoundation(t *testing.T) {
 
 	wantFoundation := func(snapshotID uuid.UUID) *codersdk.WorkspaceBuildFoundation {
 		return &codersdk.WorkspaceBuildFoundation{ID: f.ID, Name: f.Name, SnapshotID: snapshotID}
+	}
+	// buildAuditFields waits for the audit entry written when the build's
+	// job finished and returns its additional fields.
+	buildAuditFields := func(buildID uuid.UUID) audit.AdditionalFields {
+		var entry database.AuditLog
+		testutil.Eventually(ctx, t, func(context.Context) bool {
+			for _, log := range auditor.AuditLogs() {
+				if log.ResourceType == database.ResourceTypeWorkspaceBuild && log.ResourceID == buildID {
+					entry = log
+					return true
+				}
+			}
+			return false
+		}, testutil.IntervalFast)
+		var fields audit.AdditionalFields
+		require.NoError(t, json.Unmarshal(entry.AdditionalFields, &fields))
+		return fields
 	}
 	statePaired := func(buildID uuid.UUID) uuid.NullUUID {
 		build, err := db.GetWorkspaceBuildByID(ctx, buildID)
@@ -125,6 +147,7 @@ func TestWorkspaceBuildFoundation(t *testing.T) {
 	})
 	require.Equal(t, codersdk.WorkspaceStatusStopped, stopped.Status)
 	require.Equal(t, wantFoundation(snapshot1), stopped.Foundation)
+	require.False(t, buildAuditFields(stopped.ID).UsedCurrentFoundationSnapshot)
 
 	started = build(member, workspace.ID, codersdk.CreateWorkspaceBuildRequest{
 		Transition:        codersdk.WorkspaceTransitionStart,
@@ -159,6 +182,8 @@ func TestWorkspaceBuildFoundation(t *testing.T) {
 	})
 	require.Equal(t, codersdk.WorkspaceStatusStopped, stopped.Status)
 	require.Equal(t, wantFoundation(snapshot3), stopped.Foundation)
+	// The retry is recorded on the build's audit entry.
+	require.True(t, buildAuditFields(stopped.ID).UsedCurrentFoundationSnapshot)
 
 	// Lists include the foundation of every build.
 	builds, err := member.WorkspaceBuilds(ctx, codersdk.WorkspaceBuildsRequest{WorkspaceID: workspace.ID})

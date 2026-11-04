@@ -29,6 +29,10 @@ type AdditionalFields struct {
 	// secrets could not be listed, so the entry is not mistaken for a build
 	// without secrets.
 	WorkspaceSecretsError string `json:"workspace_secrets_error,omitempty"`
+	// UsedCurrentFoundationSnapshot is true when a stop or delete build was
+	// given the template's current foundation snapshot instead of the one
+	// paired with the workspace's state. Set only on workspace build entries.
+	UsedCurrentFoundationSnapshot bool `json:"used_current_foundation_snapshot,omitempty"`
 }
 
 func NewNop() Auditor {
