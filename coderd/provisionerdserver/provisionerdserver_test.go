@@ -1687,7 +1687,7 @@ func TestFailJob(t *testing.T) {
 		})
 		require.ErrorContains(t, err, "job already completed")
 	})
-	t.Run("FoundationBuildNotSupported", func(t *testing.T) {
+	t.Run("FoundationPayloadForOtherJobType", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
 		srv, db, _, pd := setup(t, false, nil)
@@ -1702,7 +1702,7 @@ func TestFailJob(t *testing.T) {
 				},
 			},
 		})
-		require.ErrorContains(t, err, "foundation builds are not supported yet")
+		require.ErrorContains(t, err, "not a foundation build")
 
 		// The job must stay running so the returned state is not dropped.
 		job, err = db.GetProvisionerJobByID(ctx, job.ID)
@@ -1882,7 +1882,7 @@ func TestCompleteJob(t *testing.T) {
 		})
 		require.ErrorContains(t, err, "you don't own this job")
 	})
-	t.Run("FoundationBuildNotSupported", func(t *testing.T) {
+	t.Run("FoundationPayloadForOtherJobType", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
 		srv, db, _, pd := setup(t, false, nil)
@@ -1895,7 +1895,7 @@ func TestCompleteJob(t *testing.T) {
 				},
 			},
 		})
-		require.ErrorContains(t, err, "foundation builds are not supported yet")
+		require.ErrorContains(t, err, "not a foundation build")
 
 		job, err = db.GetProvisionerJobByID(ctx, job.ID)
 		require.NoError(t, err)

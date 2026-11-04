@@ -39,6 +39,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/externalauth"
+	"github.com/coder/coder/v2/coderd/foundation"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/prebuilds"
 	"github.com/coder/coder/v2/coderd/promoauth"
@@ -579,7 +580,7 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 		logger.Error(streamCtx, "recv error and failed to cancel acquire job", slog.Error(recvErr))
 		// Well, this is awkward.  We hit an error receiving from the stream, but didn't cancel before we locked a job
 		// in the database.  We need to mark this job as failed so the end user can retry if they want to.
-		s.failAcquiredJob(logger, je.job.ID, "connection to provisioner daemon broken")
+		s.failAcquiredJob(logger, je.job, "connection to provisioner daemon broken")
 		s.jobFinished(je.job.ID)
 		return recvErr
 	}
@@ -595,7 +596,7 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 		s.Logger.Error(streamCtx, "failed to send job", slog.Error(err))
 		// The job was locked but never delivered, so mark it failed instead of
 		// leaving it assigned to a worker that does not have it.
-		s.failAcquiredJob(logger, je.job.ID, "connection to provisioner daemon broken")
+		s.failAcquiredJob(logger, je.job, "connection to provisioner daemon broken")
 		s.jobFinished(je.job.ID)
 		return err
 	}
@@ -605,13 +606,13 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 // failAcquiredJob marks a job that was claimed but never delivered to the
 // daemon as failed. It uses a fresh context so the update succeeds even when
 // the session context is canceled.
-func (s *server) failAcquiredJob(logger slog.Logger, jobID uuid.UUID, message string) {
+func (s *server) failAcquiredJob(logger slog.Logger, job database.ProvisionerJob, message string) {
 	now := s.timeNow()
-	err := s.Database.UpdateProvisionerJobWithCompleteByID(
-		//nolint:gocritic // Provisionerd has specific authz rules.
-		dbauthz.AsProvisionerd(context.Background()),
-		database.UpdateProvisionerJobWithCompleteByIDParams{
-			ID: jobID,
+	//nolint:gocritic // Provisionerd has specific authz rules.
+	ctx := dbauthz.AsProvisionerd(context.Background())
+	err := s.Database.InTx(func(tx database.Store) error {
+		err := tx.UpdateProvisionerJobWithCompleteByID(ctx, database.UpdateProvisionerJobWithCompleteByIDParams{
+			ID: job.ID,
 			CompletedAt: sql.NullTime{
 				Time:  now,
 				Valid: true,
@@ -623,21 +624,37 @@ func (s *server) failAcquiredJob(logger slog.Logger, jobID uuid.UUID, message st
 			},
 			ErrorCode: sql.NullString{},
 		})
+		if err != nil {
+			return xerrors.Errorf("update provisioner job: %w", err)
+		}
+		if job.Type != database.ProvisionerJobTypeFoundationBuild {
+			return nil
+		}
+		// The daemon never received the build, so Terraform never ran.
+		build, err := tx.GetFoundationBuildByJobID(ctx, job.ID)
+		if err != nil {
+			return xerrors.Errorf("get foundation build: %w", err)
+		}
+		return foundation.ReleaseUnstartedBuild(ctx, tx, build, now)
+	}, nil)
 	if err != nil {
 		logger.Error(s.lifecycleCtx, "error updating failed job", slog.Error(err))
 	}
 }
 
 func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJob) (*proto.AcquiredJob, error) {
+	// foundationBuild is set once the build of a foundation build job is
+	// loaded, so that failing the job also releases the build's fence.
+	var foundationBuild *database.FoundationBuild
 	// Marks the acquired job as failed with the error message provided. The
 	// update runs on a fresh context so it succeeds even when the session
 	// context is canceled; otherwise the claimed job would stay assigned to
 	// this worker until the job reaper.
 	failJob := func(errorMessage string) error {
-		err := s.Database.UpdateProvisionerJobWithCompleteByID(
-			//nolint:gocritic // Provisionerd has specific authz rules.
-			dbauthz.AsProvisionerd(context.Background()),
-			database.UpdateProvisionerJobWithCompleteByIDParams{
+		//nolint:gocritic // Provisionerd has specific authz rules.
+		failCtx := dbauthz.AsProvisionerd(context.Background())
+		err := s.Database.InTx(func(tx database.Store) error {
+			err := tx.UpdateProvisionerJobWithCompleteByID(failCtx, database.UpdateProvisionerJobWithCompleteByIDParams{
 				ID: job.ID,
 				CompletedAt: sql.NullTime{
 					Time:  s.timeNow(),
@@ -650,8 +667,18 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 				ErrorCode: job.ErrorCode,
 				UpdatedAt: s.timeNow(),
 			})
+			if err != nil {
+				return xerrors.Errorf("update provisioner job: %w", err)
+			}
+			if foundationBuild != nil {
+				// Terraform never ran, so the foundation's state is
+				// unchanged.
+				return foundation.ReleaseUnstartedBuild(failCtx, tx, *foundationBuild, s.timeNow())
+			}
+			return nil
+		}, nil)
 		if err != nil {
-			return xerrors.Errorf("update provisioner job: %w", err)
+			return err
 		}
 		return xerrors.Errorf("request job was invalidated: %s", errorMessage)
 	}
@@ -1022,6 +1049,17 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 				},
 			},
 		}
+	case database.ProvisionerJobTypeFoundationBuild:
+		build, err := s.Database.GetFoundationBuildByJobID(ctx, job.ID)
+		if err != nil {
+			return nil, failJob(fmt.Sprintf("get foundation build: %s", err))
+		}
+		foundationBuild = &build
+		acquired, err := s.acquireFoundationBuild(ctx, job, build)
+		if err != nil {
+			return nil, failJob(err.Error())
+		}
+		protoJob.Type = &proto.AcquiredJob_FoundationBuild_{FoundationBuild: acquired}
 	}
 	switch job.StorageMethod {
 	case database.ProvisionerStorageMethodFile:
@@ -1386,13 +1424,22 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 	if job.WorkerID.UUID.String() != s.ID.String() {
 		return nil, xerrors.New("you don't own this job")
 	}
+	if job.Type == database.ProvisionerJobTypeFoundationBuild {
+		// Foundation builds check for completion themselves, since state
+		// reported after the job completed is kept for reconcile.
+		err = s.failFoundationBuildJob(ctx, failJob, jobID)
+		if err != nil {
+			return nil, err
+		}
+		return &proto.Empty{}, nil
+	}
 	if job.CompletedAt.Valid {
 		return nil, xerrors.Errorf("job already completed")
 	}
 	// Reject before marking the job failed so the returned state is not
 	// silently dropped.
 	if _, ok := failJob.Type.(*proto.FailedJob_FoundationBuild_); ok {
-		return nil, xerrors.New("foundation builds are not supported yet")
+		return nil, xerrors.Errorf("job is a %s, not a foundation build", job.Type)
 	}
 	job.CompletedAt = sql.NullTime{
 		Time:  s.timeNow(),
@@ -1417,9 +1464,7 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 	if err != nil {
 		return nil, xerrors.Errorf("update provisioner job: %w", err)
 	}
-	s.Telemetry.Report(&telemetry.Snapshot{
-		ProvisionerJobs: []telemetry.ProvisionerJob{telemetry.ConvertProvisionerJob(job)},
-	})
+	s.reportFailedJob(job)
 
 	switch jobType := failJob.Type.(type) {
 	case *proto.FailedJob_WorkspaceBuild_:
@@ -1564,17 +1609,33 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 		}
 	}
 
+	err = s.publishEndOfLogs(ctx, jobID)
+	if err != nil {
+		return nil, err
+	}
+	s.jobFinished(jobID)
+	return &proto.Empty{}, nil
+}
+
+// reportFailedJob reports a job that failed to telemetry.
+func (s *server) reportFailedJob(job database.ProvisionerJob) {
+	s.Telemetry.Report(&telemetry.Snapshot{
+		ProvisionerJobs: []telemetry.ProvisionerJob{telemetry.ConvertProvisionerJob(job)},
+	})
+}
+
+// publishEndOfLogs tells log streams that a finished job has no more logs.
+func (s *server) publishEndOfLogs(ctx context.Context, jobID uuid.UUID) error {
 	data, err := json.Marshal(provisionersdk.ProvisionerJobLogsNotifyMessage{EndOfLogs: true})
 	if err != nil {
-		return nil, xerrors.Errorf("marshal job log: %w", err)
+		return xerrors.Errorf("marshal job log: %w", err)
 	}
 	err = s.Pubsub.Publish(provisionersdk.ProvisionerJobLogsNotifyChannel(jobID), data)
 	if err != nil {
 		s.Logger.Error(ctx, "failed to publish end of job logs", slog.F("job_id", jobID), slog.Error(err))
-		return nil, xerrors.Errorf("publish end of job logs: %w", err)
+		return xerrors.Errorf("publish end of job logs: %w", err)
 	}
-	s.jobFinished(jobID)
-	return &proto.Empty{}, nil
+	return nil
 }
 
 func (s *server) notifyWorkspaceBuildFailed(ctx context.Context, workspace database.Workspace, build database.WorkspaceBuild) {
@@ -1852,6 +1913,10 @@ func (s *server) CompleteJob(ctx context.Context, completed *proto.CompletedJob)
 		return nil, xerrors.Errorf("you don't own this job")
 	}
 
+	if _, ok := completed.Type.(*proto.CompletedJob_FoundationBuild_); !ok && job.Type == database.ProvisionerJobTypeFoundationBuild {
+		return nil, xerrors.Errorf("completed job payload %T does not match the foundation build job", completed.Type)
+	}
+
 	telemetrySnapshot := &telemetry.Snapshot{}
 	// Items are added to this snapshot as they complete!
 	defer s.Telemetry.Report(telemetrySnapshot)
@@ -1873,7 +1938,10 @@ func (s *server) CompleteJob(ctx context.Context, completed *proto.CompletedJob)
 			return nil, err
 		}
 	case *proto.CompletedJob_FoundationBuild_:
-		return nil, xerrors.New("foundation builds are not supported yet")
+		err = s.completeFoundationBuildJob(ctx, jobID, jobType)
+		if err != nil {
+			return nil, err
+		}
 	default:
 		if completed.Type == nil {
 			return nil, xerrors.Errorf("type payload must be provided")
@@ -2381,49 +2449,10 @@ func (s *server) completeWorkspaceBuildJob(ctx context.Context, job database.Pro
 		}
 
 		// Insert timings inside the transaction now
-		// nolint:exhaustruct // The other fields are set further down.
-		params := database.InsertProvisionerJobTimingsParams{
-			JobID: jobID,
-		}
-		for _, t := range jobType.WorkspaceBuild.Timings {
-			start := t.GetStart()
-			if !start.IsValid() || start.AsTime().IsZero() {
-				s.Logger.Warn(ctx, "timings entry has nil or zero start time", slog.F("job_id", job.ID.String()), slog.F("workspace_id", workspace.ID), slog.F("workspace_build_id", workspaceBuild.ID), slog.F("user_id", workspace.OwnerID))
-				continue
-			}
-
-			end := t.GetEnd()
-			if !end.IsValid() || end.AsTime().IsZero() {
-				s.Logger.Warn(ctx, "timings entry has nil or zero end time, skipping", slog.F("job_id", job.ID.String()), slog.F("workspace_id", workspace.ID), slog.F("workspace_build_id", workspaceBuild.ID), slog.F("user_id", workspace.OwnerID))
-				continue
-			}
-
-			var stg database.ProvisionerJobTimingStage
-			if err := stg.Scan(t.Stage); err != nil {
-				s.Logger.Warn(ctx, "failed to parse timings stage, skipping", slog.F("value", t.Stage))
-				continue
-			}
-
-			// Scan does not guarantee validity
-			if !stg.Valid() {
-				s.Logger.Warn(ctx, "invalid stage, will fail insert based one enum", slog.F("value", t.Stage))
-				continue
-			}
-
-			params.Stage = append(params.Stage, stg)
-			params.Source = append(params.Source, t.Source)
-			params.Resource = append(params.Resource, t.Resource)
-			params.Action = append(params.Action, t.Action)
-			params.StartedAt = append(params.StartedAt, t.Start.AsTime())
-			params.EndedAt = append(params.EndedAt, t.End.AsTime())
-		}
-		_, err = db.InsertProvisionerJobTimings(ctx, params)
+		err = s.insertProvisionerJobTimings(ctx, db, jobID, jobType.WorkspaceBuild.Timings,
+			slog.F("workspace_id", workspace.ID), slog.F("workspace_build_id", workspaceBuild.ID), slog.F("user_id", workspace.OwnerID))
 		if err != nil {
-			// A database error here will "fail" this transaction. Making this error fatal.
-			// If this error is seen, add checks above to validate the insert parameters. In
-			// production, timings should not be a fatal error.
-			s.Logger.Warn(ctx, "failed to update provisioner job timings", slog.F("job_id", jobID), slog.Error(err))
-			return xerrors.Errorf("update provisioner job timings: %w", err)
+			return err
 		}
 
 		// On start, we want to ensure that workspace agents timeout statuses
@@ -2735,6 +2764,57 @@ func (s *server) completeTemplateDryRunJob(ctx context.Context, job database.Pro
 
 		return nil
 	}, nil) // End of transaction
+}
+
+// insertProvisionerJobTimings stores a job's timings, skipping malformed
+// entries. Fields describe the job in the warnings about skipped entries.
+func (s *server) insertProvisionerJobTimings(ctx context.Context, db database.Store, jobID uuid.UUID, timings []*sdkproto.Timing, fields ...slog.Field) error {
+	logFields := append([]slog.Field{slog.F("job_id", jobID.String())}, fields...)
+	//nolint:exhaustruct // The other fields are set further down.
+	params := database.InsertProvisionerJobTimingsParams{
+		JobID: jobID,
+	}
+	for _, t := range timings {
+		start := t.GetStart()
+		if !start.IsValid() || start.AsTime().IsZero() {
+			s.Logger.Warn(ctx, "timings entry has nil or zero start time", logFields...)
+			continue
+		}
+
+		end := t.GetEnd()
+		if !end.IsValid() || end.AsTime().IsZero() {
+			s.Logger.Warn(ctx, "timings entry has nil or zero end time, skipping", logFields...)
+			continue
+		}
+
+		var stg database.ProvisionerJobTimingStage
+		if err := stg.Scan(t.Stage); err != nil {
+			s.Logger.Warn(ctx, "failed to parse timings stage, skipping", slog.F("value", t.Stage))
+			continue
+		}
+
+		// Scan does not guarantee validity
+		if !stg.Valid() {
+			s.Logger.Warn(ctx, "invalid stage, will fail insert based one enum", slog.F("value", t.Stage))
+			continue
+		}
+
+		params.Stage = append(params.Stage, stg)
+		params.Source = append(params.Source, t.Source)
+		params.Resource = append(params.Resource, t.Resource)
+		params.Action = append(params.Action, t.Action)
+		params.StartedAt = append(params.StartedAt, t.Start.AsTime())
+		params.EndedAt = append(params.EndedAt, t.End.AsTime())
+	}
+	_, err := db.InsertProvisionerJobTimings(ctx, params)
+	if err != nil {
+		// A database error here will "fail" this transaction. Making this error fatal.
+		// If this error is seen, add checks above to validate the insert parameters. In
+		// production, timings should not be a fatal error.
+		s.Logger.Warn(ctx, "failed to update provisioner job timings", slog.F("job_id", jobID), slog.Error(err))
+		return xerrors.Errorf("update provisioner job timings: %w", err)
+	}
+	return nil
 }
 
 func (s *server) notifyWorkspaceDeleted(ctx context.Context, workspace database.Workspace, build database.WorkspaceBuild) {

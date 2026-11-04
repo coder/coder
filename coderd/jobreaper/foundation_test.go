@@ -1,0 +1,205 @@
+package jobreaper_test
+
+import (
+	"database/sql"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
+	"github.com/coder/coder/v2/coderd/jobreaper"
+	"github.com/coder/coder/v2/testutil"
+)
+
+func TestDetectorFoundationBuilds(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	env := newDetectorTestEnv(ctx, t)
+	defer env.close()
+
+	var (
+		now              = time.Now()
+		thirtyFiveMinAgo = now.Add(-35 * time.Minute)
+		tenMinAgo        = now.Add(-10 * time.Minute)
+		sixMinAgo        = now.Add(-6 * time.Minute)
+	)
+
+	// appliedFoundation creates a foundation whose last Apply succeeded, so
+	// it has a state build and a published snapshot.
+	appliedFoundation := func() (database.Foundation, database.FoundationBuild, database.FoundationOutputSnapshot) {
+		f := dbgen.Foundation(t, env.DB, database.Foundation{})
+		stateBuild := dbgen.FoundationBuild(t, env.DB, database.FoundationBuild{
+			FoundationID: f.ID,
+			Action:       database.FoundationBuildActionApply,
+		})
+		snapshot := dbgen.FoundationOutputSnapshot(t, env.DB, database.FoundationOutputSnapshot{
+			FoundationID: f.ID,
+			BuildID:      stateBuild.ID,
+		})
+		_, err := env.DB.AcquireFoundationBuildFence(ctx, database.AcquireFoundationBuildFenceParams{
+			FoundationID: f.ID,
+			BuildID:      stateBuild.ID,
+		})
+		require.NoError(t, err)
+		f, err = env.DB.CompleteFoundationBuild(ctx, database.CompleteFoundationBuildParams{
+			Status:           database.FoundationStatusApplied,
+			StateBuildID:     uuid.NullUUID{UUID: stateBuild.ID, Valid: true},
+			OutputSnapshotID: uuid.NullUUID{UUID: snapshot.ID, Valid: true},
+			FoundationID:     f.ID,
+			BuildID:          stateBuild.ID,
+		})
+		require.NoError(t, err)
+		return f, stateBuild, snapshot
+	}
+
+	// queue inserts a foundation build whose job is pending, or running
+	// when started is set, and has not been updated since updatedAt.
+	queue := func(f database.Foundation, action database.FoundationBuildAction, started bool, updatedAt time.Time) database.FoundationBuild {
+		seed := database.ProvisionerJob{
+			CreatedAt:      updatedAt,
+			UpdatedAt:      updatedAt,
+			OrganizationID: f.OrganizationID,
+			Provisioner:    database.ProvisionerTypeEcho,
+			StorageMethod:  database.ProvisionerStorageMethodFile,
+			Type:           database.ProvisionerJobTypeFoundationBuild,
+		}
+		if started {
+			seed.CreatedAt = tenMinAgo
+			seed.StartedAt = sql.NullTime{Time: tenMinAgo, Valid: true}
+		}
+		job := dbgen.ProvisionerJob(t, env.DB, env.Pubsub, seed)
+		if started {
+			// Acquiring the job moved updated_at to started_at.
+			require.NoError(t, env.DB.UpdateProvisionerJobByID(ctx, database.UpdateProvisionerJobByIDParams{
+				ID:        job.ID,
+				UpdatedAt: updatedAt,
+			}))
+		}
+		build := dbgen.FoundationBuild(t, env.DB, database.FoundationBuild{
+			FoundationID: f.ID,
+			Action:       action,
+			JobID:        job.ID,
+		})
+		if action != database.FoundationBuildActionPlan {
+			_, err := env.DB.AcquireFoundationBuildFence(ctx, database.AcquireFoundationBuildFenceParams{
+				FoundationID: f.ID,
+				BuildID:      build.ID,
+			})
+			require.NoError(t, err)
+		}
+		return build
+	}
+
+	getFoundation := func(id uuid.UUID) database.Foundation {
+		f, err := env.DB.GetFoundationByID(ctx, id)
+		require.NoError(t, err)
+		return f
+	}
+	getBuild := func(id uuid.UUID) database.FoundationBuild {
+		build, err := env.DB.GetFoundationBuildByID(ctx, id)
+		require.NoError(t, err)
+		return build
+	}
+	getJob := func(id uuid.UUID) database.ProvisionerJob {
+		job, err := env.DB.GetProvisionerJobByID(ctx, id)
+		require.NoError(t, err)
+		return job
+	}
+
+	// An Apply that a provisioner acquired may have changed infrastructure.
+	startedApplyFoundation, startedApplyState, startedApplySnapshot := appliedFoundation()
+	startedApply := queue(startedApplyFoundation, database.FoundationBuildActionApply, true, sixMinAgo)
+	// A Destroy that no provisioner acquired never ran Terraform.
+	pendingDestroyFoundation, pendingDestroyState, pendingDestroySnapshot := appliedFoundation()
+	pendingDestroy := queue(pendingDestroyFoundation, database.FoundationBuildActionDestroy, false, thirtyFiveMinAgo)
+	// A Plan changes nothing even if it ran.
+	planFoundation := dbgen.Foundation(t, env.DB, database.Foundation{})
+	startedPlan := queue(planFoundation, database.FoundationBuildActionPlan, true, sixMinAgo)
+
+	stats := env.tick(ctx, now)
+	require.NoError(t, stats.Error)
+	require.ElementsMatch(t, []uuid.UUID{startedApply.JobID, pendingDestroy.JobID, startedPlan.JobID}, stats.TerminatedJobIDs)
+
+	requireTerminatedJob(ctx, t, env.DB, startedApply.JobID, now, jobreaper.Hung)
+	require.Contains(t, getJob(startedApply.JobID).Error.String, "outcome unknown; reconcile required")
+	require.Equal(t, database.NullFoundationStateDisposition{
+		FoundationStateDisposition: database.FoundationStateDispositionUnknown,
+		Valid:                      true,
+	}, getBuild(startedApply.ID).StateDisposition)
+	f := getFoundation(startedApplyFoundation.ID)
+	require.Equal(t, database.FoundationStatusNeedsReconciliation, f.Status)
+	require.Equal(t, uuid.NullUUID{UUID: startedApplyState.ID, Valid: true}, f.StateBuildID)
+	require.Equal(t, uuid.NullUUID{UUID: startedApplySnapshot.ID, Valid: true}, f.OutputSnapshotID)
+	require.False(t, f.ActiveBuildID.Valid)
+
+	requireTerminatedJob(ctx, t, env.DB, pendingDestroy.JobID, now, jobreaper.Pending)
+	require.NotContains(t, getJob(pendingDestroy.JobID).Error.String, "reconcile")
+	require.Equal(t, database.NullFoundationStateDisposition{
+		FoundationStateDisposition: database.FoundationStateDispositionUnchanged,
+		Valid:                      true,
+	}, getBuild(pendingDestroy.ID).StateDisposition)
+	f = getFoundation(pendingDestroyFoundation.ID)
+	require.Equal(t, database.FoundationStatusApplied, f.Status)
+	require.Equal(t, uuid.NullUUID{UUID: pendingDestroyState.ID, Valid: true}, f.StateBuildID)
+	require.Equal(t, uuid.NullUUID{UUID: pendingDestroySnapshot.ID, Valid: true}, f.OutputSnapshotID)
+	require.False(t, f.ActiveBuildID.Valid)
+
+	requireTerminatedJob(ctx, t, env.DB, startedPlan.JobID, now, jobreaper.Hung)
+	require.NotContains(t, getJob(startedPlan.JobID).Error.String, "reconcile")
+	require.False(t, getBuild(startedPlan.ID).StateDisposition.Valid)
+	require.Equal(t, database.FoundationStatusNeverApplied, getFoundation(planFoundation.ID).Status)
+}
+
+// A started Apply that no longer holds the fence must not touch the
+// foundation, even though its outcome is unknown.
+func TestDetectorFoundationBuildWithoutFence(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	env := newDetectorTestEnv(ctx, t)
+	defer env.close()
+
+	now := time.Now()
+	tenMinAgo := now.Add(-10 * time.Minute)
+	f := dbgen.Foundation(t, env.DB, database.Foundation{})
+	job := dbgen.ProvisionerJob(t, env.DB, env.Pubsub, database.ProvisionerJob{
+		CreatedAt:      tenMinAgo,
+		UpdatedAt:      tenMinAgo,
+		StartedAt:      sql.NullTime{Time: tenMinAgo, Valid: true},
+		OrganizationID: f.OrganizationID,
+		Provisioner:    database.ProvisionerTypeEcho,
+		StorageMethod:  database.ProvisionerStorageMethodFile,
+		Type:           database.ProvisionerJobTypeFoundationBuild,
+	})
+	build := dbgen.FoundationBuild(t, env.DB, database.FoundationBuild{
+		FoundationID: f.ID,
+		Action:       database.FoundationBuildActionApply,
+		JobID:        job.ID,
+	})
+	// Another build holds the fence.
+	other := dbgen.FoundationBuild(t, env.DB, database.FoundationBuild{
+		FoundationID: f.ID,
+		Action:       database.FoundationBuildActionApply,
+	})
+	_, err := env.DB.AcquireFoundationBuildFence(ctx, database.AcquireFoundationBuildFenceParams{
+		FoundationID: f.ID,
+		BuildID:      other.ID,
+	})
+	require.NoError(t, err)
+
+	stats := env.tick(ctx, now)
+	require.NoError(t, stats.Error)
+	require.Equal(t, []uuid.UUID{job.ID}, stats.TerminatedJobIDs)
+
+	got, err := env.DB.GetFoundationByID(ctx, f.ID)
+	require.NoError(t, err)
+	require.Equal(t, database.FoundationStatusNeverApplied, got.Status)
+	require.Equal(t, uuid.NullUUID{UUID: other.ID, Valid: true}, got.ActiveBuildID)
+	gotBuild, err := env.DB.GetFoundationBuildByID(ctx, build.ID)
+	require.NoError(t, err)
+	require.Equal(t, database.FoundationStateDispositionUnknown, gotBuild.StateDisposition.FoundationStateDisposition)
+}

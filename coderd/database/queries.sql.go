@@ -18429,6 +18429,29 @@ func (q *sqlQuerier) ReleaseFoundationBuildFence(ctx context.Context, arg Releas
 	return result.RowsAffected()
 }
 
+const updateFoundationBuildInputStateByID = `-- name: UpdateFoundationBuildInputStateByID :exec
+UPDATE
+	foundation_builds
+SET
+	input_state_build_id = $1::uuid,
+	updated_at = $2
+WHERE
+	id = $3
+`
+
+type UpdateFoundationBuildInputStateByIDParams struct {
+	InputStateBuildID uuid.NullUUID `db:"input_state_build_id" json:"input_state_build_id"`
+	UpdatedAt         time.Time     `db:"updated_at" json:"updated_at"`
+	ID                uuid.UUID     `db:"id" json:"id"`
+}
+
+// Records the build holding the state that a build starts from. Provisioners
+// set it when they acquire the build; NULL means the foundation had no state.
+func (q *sqlQuerier) UpdateFoundationBuildInputStateByID(ctx context.Context, arg UpdateFoundationBuildInputStateByIDParams) error {
+	_, err := q.db.ExecContext(ctx, updateFoundationBuildInputStateByID, arg.InputStateBuildID, arg.UpdatedAt, arg.ID)
+	return err
+}
+
 const updateFoundationBuildProvisionerStateByID = `-- name: UpdateFoundationBuildProvisionerStateByID :exec
 UPDATE
 	foundation_builds

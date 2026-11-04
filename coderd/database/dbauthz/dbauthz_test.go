@@ -2644,6 +2644,23 @@ func (s *MethodTestSuite) TestFoundationBuild() {
 	s.Run("Plan/UpdateFoundationBuildResultByID", updateBuildResultCase(database.FoundationBuildActionPlan, policy.ActionUpdate))
 	s.Run("Apply/UpdateFoundationBuildResultByID", updateBuildResultCase(database.FoundationBuildActionApply, policy.ActionApply))
 	s.Run("Destroy/UpdateFoundationBuildResultByID", updateBuildResultCase(database.FoundationBuildActionDestroy, policy.ActionApply))
+	updateBuildInputStateCase := func(action database.FoundationBuildAction, want policy.Action) func() {
+		return s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+			f := testutil.Fake(s.T(), faker, database.Foundation{})
+			b := fakeBuild(faker, f)
+			b.Action = action
+			arg := database.UpdateFoundationBuildInputStateByIDParams{
+				ID:                b.ID,
+				InputStateBuildID: uuid.NullUUID{UUID: uuid.New(), Valid: true},
+			}
+			dbm.EXPECT().GetFoundationBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
+			dbm.EXPECT().UpdateFoundationBuildInputStateByID(gomock.Any(), arg).Return(nil).AnyTimes()
+			check.Args(arg).Asserts(f, want).Returns()
+		})
+	}
+	s.Run("Plan/UpdateFoundationBuildInputStateByID", updateBuildInputStateCase(database.FoundationBuildActionPlan, policy.ActionUpdate))
+	s.Run("Apply/UpdateFoundationBuildInputStateByID", updateBuildInputStateCase(database.FoundationBuildActionApply, policy.ActionApply))
+	s.Run("Destroy/UpdateFoundationBuildInputStateByID", updateBuildInputStateCase(database.FoundationBuildActionDestroy, policy.ActionApply))
 	s.Run("GetFoundationBuildProvisionerStateByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		f := testutil.Fake(s.T(), faker, database.Foundation{})
 		row := database.GetFoundationBuildProvisionerStateByIDRow{

@@ -1750,6 +1750,9 @@ type sqlcQuerier interface {
 	UpdateEncryptedWorkspaceSecretValue(ctx context.Context, arg UpdateEncryptedWorkspaceSecretValueParams) (WorkspaceSecret, error)
 	// If a refresh lease is provided, the row is only updated if the lease matches.
 	UpdateExternalAuthLink(ctx context.Context, arg UpdateExternalAuthLinkParams) (ExternalAuthLink, error)
+	// Records the build holding the state that a build starts from. Provisioners
+	// set it when they acquire the build; NULL means the foundation had no state.
+	UpdateFoundationBuildInputStateByID(ctx context.Context, arg UpdateFoundationBuildInputStateByIDParams) error
 	UpdateFoundationBuildProvisionerStateByID(ctx context.Context, arg UpdateFoundationBuildProvisionerStateByIDParams) error
 	UpdateFoundationBuildResultByID(ctx context.Context, arg UpdateFoundationBuildResultByIDParams) error
 	UpdateFoundationDeletedByID(ctx context.Context, arg UpdateFoundationDeletedByIDParams) error

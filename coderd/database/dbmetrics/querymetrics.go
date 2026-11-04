@@ -6121,6 +6121,14 @@ func (m queryMetricsStore) UpdateExternalAuthLink(ctx context.Context, arg datab
 	return r0, r1
 }
 
+func (m queryMetricsStore) UpdateFoundationBuildInputStateByID(ctx context.Context, arg database.UpdateFoundationBuildInputStateByIDParams) error {
+	start := time.Now()
+	r0 := m.s.UpdateFoundationBuildInputStateByID(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateFoundationBuildInputStateByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateFoundationBuildInputStateByID").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) UpdateFoundationBuildProvisionerStateByID(ctx context.Context, arg database.UpdateFoundationBuildProvisionerStateByIDParams) error {
 	start := time.Now()
 	r0 := m.s.UpdateFoundationBuildProvisionerStateByID(ctx, arg)

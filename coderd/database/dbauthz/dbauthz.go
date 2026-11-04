@@ -258,9 +258,11 @@ var (
 					// archive of a foundation build, and completes foundation
 					// builds: it writes their Terraform state and results,
 					// publishes output snapshots, moves the foundation's
-					// pointers and releases the build fence. It also reads full
-					// snapshots to supply outputs to workspace builds.
-					rbac.ResourceFoundation.Type: {policy.ActionRead, policy.ActionUpdate, policy.ActionApply},
+					// pointers and releases the build fence. It deletes a
+					// foundation once the Destroy queued by deleting it
+					// succeeds. It also reads full snapshots to supply outputs
+					// to workspace builds.
+					rbac.ResourceFoundation.Type: {policy.ActionRead, policy.ActionUpdate, policy.ActionApply, policy.ActionDelete},
 					// Unsure why provisionerd needs update and read personal
 					rbac.ResourceUser.Type:             {policy.ActionRead, policy.ActionReadPersonal, policy.ActionUpdatePersonal},
 					rbac.ResourceWorkspaceDormant.Type: {policy.ActionDelete, policy.ActionRead, policy.ActionUpdate, policy.ActionWorkspaceStop, policy.ActionCreateAgent},
@@ -8545,6 +8547,23 @@ func (q *querier) UpdateExternalAuthLink(ctx context.Context, arg database.Updat
 		return q.db.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{UserID: arg.UserID, ProviderID: arg.ProviderID})
 	}
 	return fetchAndQuery(q.log, q.auth, policy.ActionUpdatePersonal, fetch, q.db.UpdateExternalAuthLink)(ctx, arg)
+}
+
+func (q *querier) UpdateFoundationBuildInputStateByID(ctx context.Context, arg database.UpdateFoundationBuildInputStateByIDParams) error {
+	build, err := q.db.GetFoundationBuildByID(ctx, arg.ID)
+	if err != nil {
+		return err
+	}
+	// Recording where a build starts is part of running it, so it takes the
+	// permission that creating the build does.
+	action, err := foundationBuildAction(build.Action)
+	if err != nil {
+		return err
+	}
+	if err = q.authorizeContext(ctx, action, build); err != nil {
+		return err
+	}
+	return q.db.UpdateFoundationBuildInputStateByID(ctx, arg)
 }
 
 func (q *querier) UpdateFoundationBuildProvisionerStateByID(ctx context.Context, arg database.UpdateFoundationBuildProvisionerStateByIDParams) error {

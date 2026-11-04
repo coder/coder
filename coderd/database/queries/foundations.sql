@@ -315,6 +315,17 @@ SET
 WHERE
 	id = @id;
 
+-- name: UpdateFoundationBuildInputStateByID :exec
+-- Records the build holding the state that a build starts from. Provisioners
+-- set it when they acquire the build; NULL means the foundation had no state.
+UPDATE
+	foundation_builds
+SET
+	input_state_build_id = sqlc.narg('input_state_build_id')::uuid,
+	updated_at = @updated_at
+WHERE
+	id = @id;
+
 -- name: GetFoundationBuildProvisionerStateByID :one
 -- Returns the Terraform state of a foundation build, with the foundation and
 -- organization so that dbauthz can require foundation:apply. This is the only

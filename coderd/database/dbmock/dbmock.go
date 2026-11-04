@@ -11589,6 +11589,20 @@ func (mr *MockStoreMockRecorder) UpdateExternalAuthLink(ctx, arg any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateExternalAuthLink", reflect.TypeOf((*MockStore)(nil).UpdateExternalAuthLink), ctx, arg)
 }
 
+// UpdateFoundationBuildInputStateByID mocks base method.
+func (m *MockStore) UpdateFoundationBuildInputStateByID(ctx context.Context, arg database.UpdateFoundationBuildInputStateByIDParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateFoundationBuildInputStateByID", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateFoundationBuildInputStateByID indicates an expected call of UpdateFoundationBuildInputStateByID.
+func (mr *MockStoreMockRecorder) UpdateFoundationBuildInputStateByID(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateFoundationBuildInputStateByID", reflect.TypeOf((*MockStore)(nil).UpdateFoundationBuildInputStateByID), ctx, arg)
+}
+
 // UpdateFoundationBuildProvisionerStateByID mocks base method.
 func (m *MockStore) UpdateFoundationBuildProvisionerStateByID(ctx context.Context, arg database.UpdateFoundationBuildProvisionerStateByIDParams) error {
 	m.ctrl.T.Helper()

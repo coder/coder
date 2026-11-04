@@ -21998,6 +21998,40 @@ func TestFoundationBuildQueries(t *testing.T) {
 		require.Equal(t, database.FoundationStateDispositionCheckpoint, got.StateDisposition.FoundationStateDisposition)
 	})
 
+	t.Run("UpdateFoundationBuildInputStateByID", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		foundation := dbgen.Foundation(t, db, database.Foundation{})
+		stateBuild := dbgen.FoundationBuild(t, db, database.FoundationBuild{FoundationID: foundation.ID, Action: database.FoundationBuildActionApply})
+		build := dbgen.FoundationBuild(t, db, database.FoundationBuild{FoundationID: foundation.ID})
+		require.False(t, build.InputStateBuildID.Valid)
+
+		setInputState := func(inputStateBuildID uuid.NullUUID) database.FoundationBuild {
+			err := db.UpdateFoundationBuildInputStateByID(ctx, database.UpdateFoundationBuildInputStateByIDParams{
+				ID:                build.ID,
+				InputStateBuildID: inputStateBuildID,
+				UpdatedAt:         dbtime.Now(),
+			})
+			require.NoError(t, err)
+			got, err := db.GetFoundationBuildByID(ctx, build.ID)
+			require.NoError(t, err)
+			return got
+		}
+		want := uuid.NullUUID{UUID: stateBuild.ID, Valid: true}
+		require.Equal(t, want, setInputState(want).InputStateBuildID)
+		require.False(t, setInputState(uuid.NullUUID{}).InputStateBuildID.Valid)
+
+		// The input state must be a build.
+		err := db.UpdateFoundationBuildInputStateByID(ctx, database.UpdateFoundationBuildInputStateByIDParams{
+			ID:                build.ID,
+			InputStateBuildID: uuid.NullUUID{UUID: uuid.New(), Valid: true},
+			UpdatedAt:         dbtime.Now(),
+		})
+		require.True(t, database.IsForeignKeyViolation(err, database.ForeignKeyFoundationBuildsInputStateBuildID), "got %v", err)
+	})
+
 	t.Run("OutputSnapshots", func(t *testing.T) {
 		t.Parallel()
 		db, _ := dbtestutil.NewDB(t)

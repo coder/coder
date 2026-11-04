@@ -15,6 +15,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
+	"github.com/coder/coder/v2/coderd/foundation"
 	"github.com/coder/coder/v2/provisionersdk"
 )
 
@@ -308,6 +309,23 @@ func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub
 
 		// Mark the job as failed.
 		now = dbtime.Now()
+		errorMessage := fmt.Sprintf("Coder: Build has been detected as %s for %.0f minutes and has been terminated by the reaper.", jobToReap.Type, jobToReap.Threshold.Minutes())
+
+		// A foundation Apply or Destroy that a provisioner acquired may
+		// have changed infrastructure, and its state was never reported.
+		var foundationBuild *database.FoundationBuild
+		foundationBuildStarted := false
+		if job.Type == database.ProvisionerJobTypeFoundationBuild {
+			build, err := db.GetFoundationBuildByJobID(ctx, job.ID)
+			if err != nil {
+				return xerrors.Errorf("get foundation build for foundation build job by job id: %w", err)
+			}
+			foundationBuild = &build
+			foundationBuildStarted = job.StartedAt.Valid && build.Action != database.FoundationBuildActionPlan
+			if foundationBuildStarted {
+				errorMessage += " Foundation build outcome unknown; reconcile required."
+			}
+		}
 
 		// If the job was never started (pending), set the StartedAt time to the current
 		// time so that the build duration is correct.
@@ -325,7 +343,7 @@ func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub
 				Valid: true,
 			},
 			Error: sql.NullString{
-				String: fmt.Sprintf("Coder: Build has been detected as %s for %.0f minutes and has been terminated by the reaper.", jobToReap.Type, jobToReap.Threshold.Minutes()),
+				String: errorMessage,
 				Valid:  true,
 			},
 			ErrorCode: sql.NullString{
@@ -335,6 +353,19 @@ func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub
 		})
 		if err != nil {
 			return xerrors.Errorf("mark job as failed: %w", err)
+		}
+
+		if foundationBuild != nil {
+			if foundationBuildStarted {
+				err = foundation.InterruptBuild(ctx, db, *foundationBuild, nil, now)
+			} else {
+				// Terraform never ran for a pending build, and Plans
+				// change nothing.
+				err = foundation.ReleaseUnstartedBuild(ctx, db, *foundationBuild, now)
+			}
+			if err != nil {
+				return xerrors.Errorf("record reaped foundation build: %w", err)
+			}
 		}
 
 		// If the provisioner job is a workspace build, copy the
