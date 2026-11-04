@@ -462,6 +462,33 @@ Actions: `write`
 </tbody>
 </table>
 
+### Foundation
+
+Actions: `create`, `write`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>active_build_id</code></td><td>No</td></tr>
+<tr><td><code>created_at</code></td><td>No</td></tr>
+<tr><td><code>created_by</code></td><td>Yes</td></tr>
+<tr><td><code>deleted</code></td><td>No</td></tr>
+<tr><td><code>description</code></td><td>Yes</td></tr>
+<tr><td><code>display_name</code></td><td>Yes</td></tr>
+<tr><td><code>icon</code></td><td>Yes</td></tr>
+<tr><td><code>id</code></td><td>Yes</td></tr>
+<tr><td><code>name</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>output_snapshot_id</code></td><td>No</td></tr>
+<tr><td><code>prevent_destroy_with_workspaces</code></td><td>Yes</td></tr>
+<tr><td><code>provisioner</code></td><td>No</td></tr>
+<tr><td><code>provisioner_tags</code></td><td>Yes</td></tr>
+<tr><td><code>state_build_id</code></td><td>No</td></tr>
+<tr><td><code>status</code></td><td>No</td></tr>
+<tr><td><code>updated_at</code></td><td>No</td></tr>
+</tbody>
+</table>
+
 ### GitSSHKey
 
 Actions: `create`

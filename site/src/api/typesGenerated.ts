@@ -4550,6 +4550,40 @@ export interface CreateFirstUserTrialInfo {
 	readonly developers: string;
 }
 
+// From codersdk/foundations.go
+/**
+ * CreateFoundationRequest creates a foundation. No build is started.
+ */
+export interface CreateFoundationRequest {
+	readonly name: string;
+	readonly display_name?: string;
+	readonly description?: string;
+	readonly icon?: string;
+	readonly provisioner_tags?: Record<string, string>;
+	/**
+	 * FileID optionally creates the first version from an uploaded archive.
+	 */
+	readonly file_id?: string;
+	/**
+	 * PreventDestroyWithWorkspaces defaults to true. Setting it to false
+	 * requires the foundation apply permission.
+	 */
+	readonly prevent_destroy_with_workspaces?: boolean;
+}
+
+// From codersdk/foundations.go
+/**
+ * CreateFoundationVersionRequest saves a new immutable version. Exactly one of
+ * FileID or FromVersionID is required. FromVersionID copies an earlier
+ * version's files, which is how rollback works.
+ */
+export interface CreateFoundationVersionRequest {
+	readonly name?: string;
+	readonly message?: string;
+	readonly file_id?: string;
+	readonly from_version_id?: string;
+}
+
 // From codersdk/groups.go
 export interface CreateGroupRequest {
 	readonly name: string;
@@ -5764,6 +5798,7 @@ export type Experiment =
 	| "chat-virtual-desktop"
 	| "enable-ai-workspace-debug"
 	| "example"
+	| "foundations"
 	| "mcp-server-http"
 	| "no_nats_pubsub"
 	| "notifications"
@@ -5843,6 +5878,7 @@ export const Experiments: Experiment[] = [
 	"chat-virtual-desktop",
 	"enable-ai-workspace-debug",
 	"example",
+	"foundations",
 	"mcp-server-http",
 	"no_nats_pubsub",
 	"notifications",
@@ -6144,6 +6180,131 @@ export const FeatureSets: FeatureSet[] = ["enterprise", "", "premium"];
 
 // From codersdk/files.go
 export const FormatZip = "zip";
+
+// From codersdk/foundations.go
+/**
+ * Foundation is an organization-scoped Terraform deployment of shared
+ * infrastructure that templates attach to.
+ */
+export interface Foundation {
+	readonly id: string;
+	readonly organization_id: string;
+	readonly name: string;
+	readonly display_name: string;
+	readonly description: string;
+	readonly icon: string;
+	readonly provisioner: ProvisionerType;
+	readonly provisioner_tags: Record<string, string>;
+	readonly status: FoundationStatus;
+	readonly prevent_destroy_with_workspaces: boolean;
+	/**
+	 * LatestVersionID is the most recently saved version. Nil until the
+	 * first version is created.
+	 */
+	readonly latest_version_id?: string;
+	/**
+	 * AppliedVersionID is the version that produced the current
+	 * infrastructure. Nil before the first Apply and after Destroy.
+	 */
+	readonly applied_version_id?: string;
+	/**
+	 * StateBuildID is the build holding the authoritative Terraform state.
+	 */
+	readonly state_build_id?: string;
+	/**
+	 * ActiveBuildID is the build currently holding the one-build-at-a-time
+	 * fence, if any.
+	 */
+	readonly active_build_id?: string;
+	/**
+	 * OutputSnapshotID identifies the outputs that new workspace starts pin.
+	 * Nil before the first Apply and after Destroy.
+	 */
+	readonly output_snapshot_id?: string;
+	/**
+	 * Outputs come from OutputSnapshotID. Sensitive values are omitted.
+	 */
+	readonly outputs: readonly FoundationOutput[];
+	/**
+	 * Templates lists templates attached now or included in the last Apply.
+	 */
+	readonly templates: readonly FoundationTemplate[];
+	readonly created_by: MinimalUser;
+	readonly created_at: string;
+	readonly updated_at: string;
+}
+
+// From codersdk/foundations.go
+/**
+ * FoundationOutput is a Terraform root output published by a foundation.
+ */
+export interface FoundationOutput {
+	readonly name: string;
+	/**
+	 * Type is the Terraform type, JSON encoded, for example `"string"` or
+	 * `["map","string"]`.
+	 */
+	readonly type: Record<string, string>;
+	readonly sensitive: boolean;
+	/**
+	 * Value is the JSON encoded value. Omitted when Sensitive is true.
+	 */
+	readonly value?: Record<string, string>;
+}
+
+// From codersdk/foundations.go
+export type FoundationStatus =
+	| "applied"
+	| "destroyed"
+	| "failed"
+	| "needs_reconciliation"
+	| "never_applied";
+
+export const FoundationStatuses: FoundationStatus[] = [
+	"applied",
+	"destroyed",
+	"failed",
+	"needs_reconciliation",
+	"never_applied",
+];
+
+// From codersdk/foundations.go
+/**
+ * FoundationTemplate is a template attached to a foundation, included in its
+ * last successful Apply, or both.
+ */
+export interface FoundationTemplate {
+	readonly id: string;
+	readonly name: string;
+	readonly display_name: string;
+	readonly icon: string;
+	/**
+	 * Associated is true when the template is attached to the foundation.
+	 */
+	readonly associated: boolean;
+	/**
+	 * InLastApply is true when the template was included in the last
+	 * successful Apply. Associated without InLastApply means the template is
+	 * pending Apply; the reverse means it was detached since.
+	 */
+	readonly in_last_apply: boolean;
+}
+
+// From codersdk/foundations.go
+/**
+ * FoundationVersion is an immutable revision of a foundation's Terraform
+ * files.
+ */
+export interface FoundationVersion {
+	readonly id: string;
+	readonly foundation_id: string;
+	readonly organization_id: string;
+	readonly name: string;
+	readonly message: string;
+	readonly file_id: string;
+	readonly created_by: MinimalUser;
+	readonly created_at: string;
+}
 
 // From codersdk/parameters.go
 /**
@@ -11145,6 +11306,23 @@ export interface UpdateCheckResponse {
 	 * URL to download the latest release of Coder.
 	 */
 	readonly url: string;
+}
+
+// From codersdk/foundations.go
+/**
+ * UpdateFoundationRequest updates foundation settings. Nil fields are left
+ * unchanged.
+ */
+export interface UpdateFoundationRequest {
+	readonly name?: string;
+	readonly display_name?: string;
+	readonly description?: string;
+	readonly icon?: string;
+	readonly provisioner_tags?: Record<string, string>;
+	/**
+	 * PreventDestroyWithWorkspaces requires the foundation apply permission.
+	 */
+	readonly prevent_destroy_with_workspaces?: boolean;
 }
 
 // From healthsdk/healthsdk.go

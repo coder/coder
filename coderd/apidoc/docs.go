@@ -298,6 +298,228 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/foundations/{foundation}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Get foundation by ID",
+                "operationId": "get-foundation-by-id",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Foundation"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Update foundation by ID",
+                "operationId": "update-foundation-by-id",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update foundation request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateFoundationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Foundation"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/foundations/{foundation}/versions": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Get foundation versions",
+                "operationId": "get-foundation-versions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.FoundationVersion"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "post": {
+                "description": "Saves an immutable version of the foundation's Terraform files,\neither from an uploaded archive or by copying an earlier version.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Create foundation version",
+                "operationId": "create-foundation-version",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Create foundation version request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.CreateFoundationVersionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.FoundationVersion"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/foundations/{foundation}/versions/{foundationversion}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Get foundation version",
+                "operationId": "get-foundation-version",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation version ID",
+                        "name": "foundationversion",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.FoundationVersion"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/mcp/servers/{mcpServer}/oauth2/callback": {
             "get": {
                 "produces": [
@@ -1324,6 +1546,95 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/codersdk.Skill"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/foundations": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Get foundations by organization",
+                "operationId": "get-foundations-by-organization",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.Foundation"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Create foundation by organization",
+                "operationId": "create-foundation-by-organization",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Create foundation request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.CreateFoundationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Foundation"
                         }
                     }
                 },
@@ -24805,6 +25116,60 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.CreateFoundationRequest": {
+            "type": "object",
+            "required": [
+                "name"
+            ],
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "file_id": {
+                    "description": "FileID optionally creates the first version from an uploaded archive.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "prevent_destroy_with_workspaces": {
+                    "description": "PreventDestroyWithWorkspaces defaults to true. Setting it to false\nrequires the foundation apply permission.",
+                    "type": "boolean"
+                },
+                "provisioner_tags": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "codersdk.CreateFoundationVersionRequest": {
+            "type": "object",
+            "properties": {
+                "file_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "from_version_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "codersdk.CreateGroupRequest": {
             "type": "object",
             "required": [
@@ -26456,7 +26821,8 @@ const docTemplate = `{
                 "chat-inline-mcp-servers",
                 "enable-ai-workspace-debug",
                 "chat-stage-metrics",
-                "chat-acp-subagents"
+                "chat-acp-subagents",
+                "foundations"
             ],
             "x-enum-comments": {
                 "ExperimentAIGatewayReverseProxy": "Uses stateless reverse proxy routing when MCP injection is not configured.",
@@ -26469,6 +26835,7 @@ const docTemplate = `{
                 "ExperimentChatVirtualDesktop": "Enables virtual desktop and computer use for agents.",
                 "ExperimentEnableAIWorkspaceDebug": "Enables debugging failed workspace builds with Coder Agents.",
                 "ExperimentExample": "This isn't used for anything.",
+                "ExperimentFoundations": "Enables the foundations management API for shared Terraform infrastructure.",
                 "ExperimentMCPServerHTTP": "Enables the MCP HTTP server functionality.",
                 "ExperimentNoNATSPubsub": "Disables the embedded NATS pubsub, falling back to PostgreSQL pubsub.",
                 "ExperimentNotifications": "Sends notifications via SMTP and webhooks following certain events.",
@@ -26492,7 +26859,8 @@ const docTemplate = `{
                 "Enables inline MCP servers declared on POST /chats.",
                 "Enables debugging failed workspace builds with Coder Agents.",
                 "Exposes chat lifecycle stage durations as Prometheus metrics.",
-                "Enables workspace-local ACP subagent tools in root chats."
+                "Enables workspace-local ACP subagent tools in root chats.",
+                "Enables the foundations management API for shared Terraform infrastructure."
             ],
             "x-enum-varnames": [
                 "ExperimentExample",
@@ -26510,7 +26878,8 @@ const docTemplate = `{
                 "ExperimentChatInlineMCPServers",
                 "ExperimentEnableAIWorkspaceDebug",
                 "ExperimentChatStageMetrics",
-                "ExperimentChatACPSubagents"
+                "ExperimentChatACPSubagents",
+                "ExperimentFoundations"
             ]
         },
         "codersdk.ExperimentRule": {
@@ -26847,6 +27216,206 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.UsagePeriod"
                         }
                     ]
+                }
+            }
+        },
+        "codersdk.Foundation": {
+            "type": "object",
+            "properties": {
+                "active_build_id": {
+                    "description": "ActiveBuildID is the build currently holding the one-build-at-a-time\nfence, if any.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "applied_version_id": {
+                    "description": "AppliedVersionID is the version that produced the current\ninfrastructure. Nil before the first Apply and after Destroy.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "created_by": {
+                    "$ref": "#/definitions/codersdk.MinimalUser"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "latest_version_id": {
+                    "description": "LatestVersionID is the most recently saved version. Nil until the\nfirst version is created.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "organization_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "output_snapshot_id": {
+                    "description": "OutputSnapshotID identifies the outputs that new workspace starts pin.\nNil before the first Apply and after Destroy.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "outputs": {
+                    "description": "Outputs come from OutputSnapshotID. Sensitive values are omitted.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.FoundationOutput"
+                    }
+                },
+                "prevent_destroy_with_workspaces": {
+                    "type": "boolean"
+                },
+                "provisioner": {
+                    "type": "string",
+                    "enum": [
+                        "terraform"
+                    ]
+                },
+                "provisioner_tags": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "state_build_id": {
+                    "description": "StateBuildID is the build holding the authoritative Terraform state.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "status": {
+                    "enum": [
+                        "never_applied",
+                        "applied",
+                        "failed",
+                        "destroyed",
+                        "needs_reconciliation"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.FoundationStatus"
+                        }
+                    ]
+                },
+                "templates": {
+                    "description": "Templates lists templates attached now or included in the last Apply.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.FoundationTemplate"
+                    }
+                },
+                "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
+        },
+        "codersdk.FoundationOutput": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "sensitive": {
+                    "type": "boolean"
+                },
+                "type": {
+                    "description": "Type is the Terraform type, JSON encoded, for example ` + "`" + `\"string\"` + "`" + ` or\n` + "`" + `[\"map\",\"string\"]` + "`" + `.",
+                    "type": "object"
+                },
+                "value": {
+                    "description": "Value is the JSON encoded value. Omitted when Sensitive is true.",
+                    "type": "object"
+                }
+            }
+        },
+        "codersdk.FoundationStatus": {
+            "type": "string",
+            "enum": [
+                "never_applied",
+                "applied",
+                "failed",
+                "destroyed",
+                "needs_reconciliation"
+            ],
+            "x-enum-varnames": [
+                "FoundationStatusNeverApplied",
+                "FoundationStatusApplied",
+                "FoundationStatusFailed",
+                "FoundationStatusDestroyed",
+                "FoundationStatusNeedsReconciliation"
+            ]
+        },
+        "codersdk.FoundationTemplate": {
+            "type": "object",
+            "properties": {
+                "associated": {
+                    "description": "Associated is true when the template is attached to the foundation.",
+                    "type": "boolean"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "in_last_apply": {
+                    "description": "InLastApply is true when the template was included in the last\nsuccessful Apply. Associated without InLastApply means the template is\npending Apply; the reverse means it was detached since.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.FoundationVersion": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "created_by": {
+                    "$ref": "#/definitions/codersdk.MinimalUser"
+                },
+                "file_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "foundation_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "organization_id": {
+                    "type": "string",
+                    "format": "uuid"
                 }
             }
         },
@@ -33181,6 +33750,33 @@ const docTemplate = `{
                 "version": {
                     "description": "Version is the semantic version for the latest release of Coder.",
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.UpdateFoundationRequest": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "prevent_destroy_with_workspaces": {
+                    "description": "PreventDestroyWithWorkspaces requires the foundation apply permission.",
+                    "type": "boolean"
+                },
+                "provisioner_tags": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
                 }
             }
         },

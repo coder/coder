@@ -7333,6 +7333,56 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `last_name`    | string | false    |              |             |
 | `phone_number` | string | false    |              |             |
 
+## codersdk.CreateFoundationRequest
+
+```json
+{
+  "description": "string",
+  "display_name": "string",
+  "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
+  "icon": "string",
+  "name": "string",
+  "prevent_destroy_with_workspaces": true,
+  "provisioner_tags": {
+    "property1": "string",
+    "property2": "string"
+  }
+}
+```
+
+### Properties
+
+| Name                              | Type    | Required | Restrictions | Description                                                                                                     |
+|-----------------------------------|---------|----------|--------------|-----------------------------------------------------------------------------------------------------------------|
+| `description`                     | string  | false    |              |                                                                                                                 |
+| `display_name`                    | string  | false    |              |                                                                                                                 |
+| `file_id`                         | string  | false    |              | File ID optionally creates the first version from an uploaded archive.                                          |
+| `icon`                            | string  | false    |              |                                                                                                                 |
+| `name`                            | string  | true     |              |                                                                                                                 |
+| `prevent_destroy_with_workspaces` | boolean | false    |              | Prevent destroy with workspaces defaults to true. Setting it to false requires the foundation apply permission. |
+| `provisioner_tags`                | object  | false    |              |                                                                                                                 |
+| » `[any property]`                | string  | false    |              |                                                                                                                 |
+
+## codersdk.CreateFoundationVersionRequest
+
+```json
+{
+  "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
+  "from_version_id": "b43b4c91-8c43-48b3-91e7-00ec1cedc2ab",
+  "message": "string",
+  "name": "string"
+}
+```
+
+### Properties
+
+| Name              | Type   | Required | Restrictions | Description |
+|-------------------|--------|----------|--------------|-------------|
+| `file_id`         | string | false    |              |             |
+| `from_version_id` | string | false    |              |             |
+| `message`         | string | false    |              |             |
+| `name`            | string | false    |              |             |
+
 ## codersdk.CreateGroupRequest
 
 ```json
@@ -10105,9 +10155,9 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 
 #### Enumerated Values
 
-| Value(s)                                                                                                                                                                                                                                                                                                                                                                           |
-|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `agent-lifecycle-hooks`, `ai-gateway-reverse-proxy`, `ai-gateway-seat-exclusion`, `chat-acp-subagents`, `chat-inline-mcp-servers`, `chat-project-sharing`, `chat-stage-metrics`, `chat-virtual-desktop`, `enable-ai-workspace-debug`, `example`, `mcp-server-http`, `no_nats_pubsub`, `notifications`, `workspace-build-updates`, `workspace-capable-licensing`, `workspace-usage` |
+| Value(s)                                                                                                                                                                                                                                                                                                                                                                                          |
+|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `agent-lifecycle-hooks`, `ai-gateway-reverse-proxy`, `ai-gateway-seat-exclusion`, `chat-acp-subagents`, `chat-inline-mcp-servers`, `chat-project-sharing`, `chat-stage-metrics`, `chat-virtual-desktop`, `enable-ai-workspace-debug`, `example`, `foundations`, `mcp-server-http`, `no_nats_pubsub`, `notifications`, `workspace-build-updates`, `workspace-capable-licensing`, `workspace-usage` |
 
 ## codersdk.ExperimentRule
 
@@ -10435,6 +10485,181 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 | `limit`        | integer                                      | false    |              | Limit is the maximum value the license grants for the feature, in the feature's own unit. For FeatureAgentRuntimeHours, an enabled feature with Limit omitted means the license grants unlimited runtime hours.                                                                                                                                                                                                                                                             |
 | `soft_limit`   | integer                                      | false    |              | Soft limit is the advisory warning threshold that accompanies Limit for features whose license carries it. For these features, Limit carries the purchased allocation; an unlimited allocation has no thresholds, so SoftLimit is omitted alongside the omitted Limit. Only FeatureAgentRuntimeHours sets this field.                                                                                                                                                       |
 | `usage_period` | [codersdk.UsagePeriod](#codersdkusageperiod) | false    |              | Usage period denotes that the usage is a counter that accumulates over this period (and most likely resets with the issuance of the next license). These dates are determined from the license that this entitlement comes from, see enterprise/coderd/license/license.go. Only FeatureManagedAgentLimit and FeatureAgentRuntimeHours set this field.                                                                                                                       |
+
+## codersdk.Foundation
+
+```json
+{
+  "active_build_id": "44c236cc-84ca-4cc0-9884-39dcdb4c2ae3",
+  "applied_version_id": "f74936ae-5c9a-44af-a3bc-8ee0060e8b60",
+  "created_at": "2019-08-24T14:15:22Z",
+  "created_by": {
+    "avatar_url": "http://example.com",
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "name": "string",
+    "username": "string"
+  },
+  "description": "string",
+  "display_name": "string",
+  "icon": "string",
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "latest_version_id": "8562ca50-d99e-4ec5-9529-9c17b0fd462e",
+  "name": "string",
+  "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+  "output_snapshot_id": "9b0d7638-9ad6-45ce-805b-4e33b0d93d38",
+  "outputs": [
+    {
+      "name": "string",
+      "sensitive": true,
+      "type": {},
+      "value": {}
+    }
+  ],
+  "prevent_destroy_with_workspaces": true,
+  "provisioner": "terraform",
+  "provisioner_tags": {
+    "property1": "string",
+    "property2": "string"
+  },
+  "state_build_id": "4690a886-e8d2-4061-8481-fcebf8f49c0e",
+  "status": "never_applied",
+  "templates": [
+    {
+      "associated": true,
+      "display_name": "string",
+      "icon": "string",
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "in_last_apply": true,
+      "name": "string"
+    }
+  ],
+  "updated_at": "2019-08-24T14:15:22Z"
+}
+```
+
+### Properties
+
+| Name                              | Type                                                                | Required | Restrictions | Description                                                                                                               |
+|-----------------------------------|---------------------------------------------------------------------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------|
+| `active_build_id`                 | string                                                              | false    |              | Active build ID is the build currently holding the one-build-at-a-time fence, if any.                                     |
+| `applied_version_id`              | string                                                              | false    |              | Applied version ID is the version that produced the current infrastructure. Nil before the first Apply and after Destroy. |
+| `created_at`                      | string                                                              | false    |              |                                                                                                                           |
+| `created_by`                      | [codersdk.MinimalUser](#codersdkminimaluser)                        | false    |              |                                                                                                                           |
+| `description`                     | string                                                              | false    |              |                                                                                                                           |
+| `display_name`                    | string                                                              | false    |              |                                                                                                                           |
+| `icon`                            | string                                                              | false    |              |                                                                                                                           |
+| `id`                              | string                                                              | false    |              |                                                                                                                           |
+| `latest_version_id`               | string                                                              | false    |              | Latest version ID is the most recently saved version. Nil until the first version is created.                             |
+| `name`                            | string                                                              | false    |              |                                                                                                                           |
+| `organization_id`                 | string                                                              | false    |              |                                                                                                                           |
+| `output_snapshot_id`              | string                                                              | false    |              | Output snapshot ID identifies the outputs that new workspace starts pin. Nil before the first Apply and after Destroy.    |
+| `outputs`                         | array of [codersdk.FoundationOutput](#codersdkfoundationoutput)     | false    |              | Outputs come from OutputSnapshotID. Sensitive values are omitted.                                                         |
+| `prevent_destroy_with_workspaces` | boolean                                                             | false    |              |                                                                                                                           |
+| `provisioner`                     | string                                                              | false    |              |                                                                                                                           |
+| `provisioner_tags`                | object                                                              | false    |              |                                                                                                                           |
+| » `[any property]`                | string                                                              | false    |              |                                                                                                                           |
+| `state_build_id`                  | string                                                              | false    |              | State build ID is the build holding the authoritative Terraform state.                                                    |
+| `status`                          | [codersdk.FoundationStatus](#codersdkfoundationstatus)              | false    |              |                                                                                                                           |
+| `templates`                       | array of [codersdk.FoundationTemplate](#codersdkfoundationtemplate) | false    |              | Templates lists templates attached now or included in the last Apply.                                                     |
+| `updated_at`                      | string                                                              | false    |              |                                                                                                                           |
+
+#### Enumerated Values
+
+| Property      | Value(s)                                                                  |
+|---------------|---------------------------------------------------------------------------|
+| `provisioner` | `terraform`                                                               |
+| `status`      | `applied`, `destroyed`, `failed`, `needs_reconciliation`, `never_applied` |
+
+## codersdk.FoundationOutput
+
+```json
+{
+  "name": "string",
+  "sensitive": true,
+  "type": {},
+  "value": {}
+}
+```
+
+### Properties
+
+| Name        | Type    | Required | Restrictions | Description                                                                             |
+|-------------|---------|----------|--------------|-----------------------------------------------------------------------------------------|
+| `name`      | string  | false    |              |                                                                                         |
+| `sensitive` | boolean | false    |              |                                                                                         |
+| `type`      | object  | false    |              | Type is the Terraform type, JSON encoded, for example `"string"` or `["map","string"]`. |
+| `value`     | object  | false    |              | Value is the JSON encoded value. Omitted when Sensitive is true.                        |
+
+## codersdk.FoundationStatus
+
+```json
+"never_applied"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                                                                  |
+|---------------------------------------------------------------------------|
+| `applied`, `destroyed`, `failed`, `needs_reconciliation`, `never_applied` |
+
+## codersdk.FoundationTemplate
+
+```json
+{
+  "associated": true,
+  "display_name": "string",
+  "icon": "string",
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "in_last_apply": true,
+  "name": "string"
+}
+```
+
+### Properties
+
+| Name            | Type    | Required | Restrictions | Description                                                                                                                                                                                     |
+|-----------------|---------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `associated`    | boolean | false    |              | Associated is true when the template is attached to the foundation.                                                                                                                             |
+| `display_name`  | string  | false    |              |                                                                                                                                                                                                 |
+| `icon`          | string  | false    |              |                                                                                                                                                                                                 |
+| `id`            | string  | false    |              |                                                                                                                                                                                                 |
+| `in_last_apply` | boolean | false    |              | In last apply is true when the template was included in the last successful Apply. Associated without InLastApply means the template is pending Apply; the reverse means it was detached since. |
+| `name`          | string  | false    |              |                                                                                                                                                                                                 |
+
+## codersdk.FoundationVersion
+
+```json
+{
+  "created_at": "2019-08-24T14:15:22Z",
+  "created_by": {
+    "avatar_url": "http://example.com",
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "name": "string",
+    "username": "string"
+  },
+  "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "message": "string",
+  "name": "string",
+  "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6"
+}
+```
+
+### Properties
+
+| Name              | Type                                         | Required | Restrictions | Description |
+|-------------------|----------------------------------------------|----------|--------------|-------------|
+| `created_at`      | string                                       | false    |              |             |
+| `created_by`      | [codersdk.MinimalUser](#codersdkminimaluser) | false    |              |             |
+| `file_id`         | string                                       | false    |              |             |
+| `foundation_id`   | string                                       | false    |              |             |
+| `id`              | string                                       | false    |              |             |
+| `message`         | string                                       | false    |              |             |
+| `name`            | string                                       | false    |              |             |
+| `organization_id` | string                                       | false    |              |             |
 
 ## codersdk.FriendlyDiagnostic
 
@@ -17514,6 +17739,34 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 | `current` | boolean | false    |              | Current indicates whether the server version is the same as the latest. |
 | `url`     | string  | false    |              | URL to download the latest release of Coder.                            |
 | `version` | string  | false    |              | Version is the semantic version for the latest release of Coder.        |
+
+## codersdk.UpdateFoundationRequest
+
+```json
+{
+  "description": "string",
+  "display_name": "string",
+  "icon": "string",
+  "name": "string",
+  "prevent_destroy_with_workspaces": true,
+  "provisioner_tags": {
+    "property1": "string",
+    "property2": "string"
+  }
+}
+```
+
+### Properties
+
+| Name                              | Type    | Required | Restrictions | Description                                                               |
+|-----------------------------------|---------|----------|--------------|---------------------------------------------------------------------------|
+| `description`                     | string  | false    |              |                                                                           |
+| `display_name`                    | string  | false    |              |                                                                           |
+| `icon`                            | string  | false    |              |                                                                           |
+| `name`                            | string  | false    |              |                                                                           |
+| `prevent_destroy_with_workspaces` | boolean | false    |              | Prevent destroy with workspaces requires the foundation apply permission. |
+| `provisioner_tags`                | object  | false    |              |                                                                           |
+| » `[any property]`                | string  | false    |              |                                                                           |
 
 ## codersdk.UpdateMCPServerConfigACLRequest
 

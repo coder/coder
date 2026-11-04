@@ -47,6 +47,7 @@ var AuditActionMap = map[string][]codersdk.AuditAction{
 	"ChatOperationalSettings":          {codersdk.AuditActionWrite},
 	"ChatOrganizationSystemPrompt":     {codersdk.AuditActionWrite},
 	"ExperimentRule":                   {codersdk.AuditActionWrite},
+	"Foundation":                       {codersdk.AuditActionCreate, codersdk.AuditActionWrite},
 }
 
 type Action string
@@ -659,6 +660,25 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"workspace_ttl":                    ActionTrack,
 		"debug_logging_allow_users":        ActionTrack,
 		"personal_model_overrides_enabled": ActionTrack,
+	},
+	&database.Foundation{}: {
+		"id":                              ActionTrack,
+		"organization_id":                 ActionIgnore, // Never changes.
+		"name":                            ActionTrack,
+		"display_name":                    ActionTrack,
+		"description":                     ActionTrack,
+		"icon":                            ActionTrack,
+		"provisioner":                     ActionIgnore, // Never changes.
+		"provisioner_tags":                ActionTrack,
+		"status":                          ActionIgnore, // Set by builds, which are audited separately.
+		"state_build_id":                  ActionIgnore, // Set by builds, which are audited separately.
+		"output_snapshot_id":              ActionIgnore, // Set by builds, which are audited separately.
+		"active_build_id":                 ActionIgnore, // Set by builds, which are audited separately.
+		"prevent_destroy_with_workspaces": ActionTrack,
+		"created_by":                      ActionTrack,
+		"created_at":                      ActionIgnore, // Never changes, but is implicit and not helpful in a diff.
+		"updated_at":                      ActionIgnore, // Changes, but is implicit and not helpful in a diff.
+		"deleted":                         ActionIgnore, // Changes, but is implicit when a delete event is fired.
 	},
 	&database.ExperimentRule{}: {
 		"id":         ActionIgnore, // Derived from the experiment name.

@@ -1408,6 +1408,26 @@ func New(options *Options) *API {
 				r.Get("/", api.getOrganizationSkillPreferences)
 				r.Patch("/", api.patchOrganizationSkillPreferences)
 			})
+			r.Route("/foundations", func(r chi.Router) {
+				r.Use(httpmw.RequireExperiment(api.Experiments, codersdk.ExperimentFoundations))
+				r.Get("/", api.foundationsByOrganization)
+				r.Post("/", api.postFoundationByOrganization)
+			})
+		})
+		r.Route("/foundations/{foundation}", func(r chi.Router) {
+			r.Use(
+				apiKeyMiddleware,
+				httpmw.RequireExperiment(api.Experiments, codersdk.ExperimentFoundations),
+				httpmw.ExtractFoundationParam(options.Database),
+			)
+			r.Get("/", api.foundation)
+			r.Patch("/", api.patchFoundation)
+			r.Route("/versions", func(r chi.Router) {
+				r.Get("/", api.foundationVersions)
+				r.Post("/", api.postFoundationVersion)
+				r.With(httpmw.ExtractFoundationVersionParam(options.Database)).
+					Get("/{foundationversion}", api.foundationVersion)
+			})
 		})
 
 		r.Route("/mcp", func(r chi.Router) {
