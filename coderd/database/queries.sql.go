@@ -17022,6 +17022,50 @@ func (q *sqlQuerier) GetFileByID(ctx context.Context, id uuid.UUID) (File, error
 	return i, err
 }
 
+const getFileFoundations = `-- name: GetFileFoundations :many
+SELECT DISTINCT
+	foundation_versions.file_id,
+	foundations.id AS foundation_id,
+	foundations.organization_id AS foundation_organization_id
+FROM
+	foundations
+INNER JOIN
+	foundation_versions
+	ON foundations.id = foundation_versions.foundation_id
+WHERE
+	foundation_versions.file_id = $1
+`
+
+type GetFileFoundationsRow struct {
+	FileID                   uuid.UUID `db:"file_id" json:"file_id"`
+	FoundationID             uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	FoundationOrganizationID uuid.UUID `db:"foundation_organization_id" json:"foundation_organization_id"`
+}
+
+// Get all foundations whose versions use a file.
+func (q *sqlQuerier) GetFileFoundations(ctx context.Context, fileID uuid.UUID) ([]GetFileFoundationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, getFileFoundations, fileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetFileFoundationsRow
+	for rows.Next() {
+		var i GetFileFoundationsRow
+		if err := rows.Scan(&i.FileID, &i.FoundationID, &i.FoundationOrganizationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getFileTemplates = `-- name: GetFileTemplates :many
 SELECT
 	files.id AS file_id,
@@ -17124,6 +17168,547 @@ func (q *sqlQuerier) InsertFile(ctx context.Context, arg InsertFileParams) (File
 		&i.Mimetype,
 		&i.Data,
 		&i.ID,
+	)
+	return i, err
+}
+
+const getFoundationByID = `-- name: GetFoundationByID :one
+SELECT
+	id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, status, state_build_id, output_snapshot_id, active_build_id, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted
+FROM
+	foundations
+WHERE
+	id = $1
+LIMIT
+	1
+`
+
+func (q *sqlQuerier) GetFoundationByID(ctx context.Context, id uuid.UUID) (Foundation, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationByID, id)
+	var i Foundation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.DisplayName,
+		&i.Description,
+		&i.Icon,
+		&i.Provisioner,
+		&i.ProvisionerTags,
+		&i.Status,
+		&i.StateBuildID,
+		&i.OutputSnapshotID,
+		&i.ActiveBuildID,
+		&i.PreventDestroyWithWorkspaces,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const getFoundationByOrganizationAndName = `-- name: GetFoundationByOrganizationAndName :one
+SELECT
+	id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, status, state_build_id, output_snapshot_id, active_build_id, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted
+FROM
+	foundations
+WHERE
+	organization_id = $1
+	AND deleted = false
+	AND lower(name) = lower($2)
+LIMIT
+	1
+`
+
+type GetFoundationByOrganizationAndNameParams struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	Name           string    `db:"name" json:"name"`
+}
+
+func (q *sqlQuerier) GetFoundationByOrganizationAndName(ctx context.Context, arg GetFoundationByOrganizationAndNameParams) (Foundation, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationByOrganizationAndName, arg.OrganizationID, arg.Name)
+	var i Foundation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.DisplayName,
+		&i.Description,
+		&i.Icon,
+		&i.Provisioner,
+		&i.ProvisionerTags,
+		&i.Status,
+		&i.StateBuildID,
+		&i.OutputSnapshotID,
+		&i.ActiveBuildID,
+		&i.PreventDestroyWithWorkspaces,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const getFoundationVersionByFoundationIDAndName = `-- name: GetFoundationVersionByFoundationIDAndName :one
+SELECT
+	id, foundation_id, organization_id, name, message, file_id, created_by, created_at
+FROM
+	foundation_versions
+WHERE
+	foundation_id = $1
+	AND name = $2
+LIMIT
+	1
+`
+
+type GetFoundationVersionByFoundationIDAndNameParams struct {
+	FoundationID uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	Name         string    `db:"name" json:"name"`
+}
+
+func (q *sqlQuerier) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg GetFoundationVersionByFoundationIDAndNameParams) (FoundationVersion, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationVersionByFoundationIDAndName, arg.FoundationID, arg.Name)
+	var i FoundationVersion
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.Message,
+		&i.FileID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getFoundationVersionByID = `-- name: GetFoundationVersionByID :one
+SELECT
+	id, foundation_id, organization_id, name, message, file_id, created_by, created_at
+FROM
+	foundation_versions
+WHERE
+	id = $1
+LIMIT
+	1
+`
+
+func (q *sqlQuerier) GetFoundationVersionByID(ctx context.Context, id uuid.UUID) (FoundationVersion, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationVersionByID, id)
+	var i FoundationVersion
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.Message,
+		&i.FileID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getFoundationVersionsByFoundationID = `-- name: GetFoundationVersionsByFoundationID :many
+SELECT
+	id, foundation_id, organization_id, name, message, file_id, created_by, created_at
+FROM
+	foundation_versions
+WHERE
+	foundation_id = $1
+ORDER BY
+	created_at DESC,
+	id DESC
+`
+
+// Returns every version of a foundation, newest first.
+func (q *sqlQuerier) GetFoundationVersionsByFoundationID(ctx context.Context, foundationID uuid.UUID) ([]FoundationVersion, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationVersionsByFoundationID, foundationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FoundationVersion
+	for rows.Next() {
+		var i FoundationVersion
+		if err := rows.Scan(
+			&i.ID,
+			&i.FoundationID,
+			&i.OrganizationID,
+			&i.Name,
+			&i.Message,
+			&i.FileID,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getFoundations = `-- name: GetFoundations :many
+SELECT
+	id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, status, state_build_id, output_snapshot_id, active_build_id, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted
+FROM
+	foundations
+WHERE
+	deleted = false
+	AND CASE
+		WHEN $1::uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
+			organization_id = $1
+		ELSE true
+	END
+ORDER BY
+	lower(name) ASC,
+	id ASC
+`
+
+func (q *sqlQuerier) GetFoundations(ctx context.Context, organizationID uuid.UUID) ([]Foundation, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundations, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Foundation
+	for rows.Next() {
+		var i Foundation
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.Name,
+			&i.DisplayName,
+			&i.Description,
+			&i.Icon,
+			&i.Provisioner,
+			&i.ProvisionerTags,
+			&i.Status,
+			&i.StateBuildID,
+			&i.OutputSnapshotID,
+			&i.ActiveBuildID,
+			&i.PreventDestroyWithWorkspaces,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Deleted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getLatestFoundationVersionByFoundationID = `-- name: GetLatestFoundationVersionByFoundationID :one
+SELECT
+	id, foundation_id, organization_id, name, message, file_id, created_by, created_at
+FROM
+	foundation_versions
+WHERE
+	foundation_id = $1
+ORDER BY
+	created_at DESC,
+	id DESC
+LIMIT
+	1
+`
+
+func (q *sqlQuerier) GetLatestFoundationVersionByFoundationID(ctx context.Context, foundationID uuid.UUID) (FoundationVersion, error) {
+	row := q.db.QueryRowContext(ctx, getLatestFoundationVersionByFoundationID, foundationID)
+	var i FoundationVersion
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.Message,
+		&i.FileID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const insertFoundation = `-- name: InsertFoundation :one
+INSERT INTO
+	foundations (
+		id,
+		organization_id,
+		name,
+		display_name,
+		description,
+		icon,
+		provisioner,
+		provisioner_tags,
+		prevent_destroy_with_workspaces,
+		created_by,
+		created_at,
+		updated_at
+	)
+VALUES
+	(
+		$1,
+		$2,
+		$3,
+		$4,
+		$5,
+		$6,
+		$7,
+		$8,
+		$9,
+		$10,
+		$11,
+		$12
+	)
+RETURNING id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, status, state_build_id, output_snapshot_id, active_build_id, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted
+`
+
+type InsertFoundationParams struct {
+	ID                           uuid.UUID       `db:"id" json:"id"`
+	OrganizationID               uuid.UUID       `db:"organization_id" json:"organization_id"`
+	Name                         string          `db:"name" json:"name"`
+	DisplayName                  string          `db:"display_name" json:"display_name"`
+	Description                  string          `db:"description" json:"description"`
+	Icon                         string          `db:"icon" json:"icon"`
+	Provisioner                  ProvisionerType `db:"provisioner" json:"provisioner"`
+	ProvisionerTags              StringMap       `db:"provisioner_tags" json:"provisioner_tags"`
+	PreventDestroyWithWorkspaces bool            `db:"prevent_destroy_with_workspaces" json:"prevent_destroy_with_workspaces"`
+	CreatedBy                    uuid.UUID       `db:"created_by" json:"created_by"`
+	CreatedAt                    time.Time       `db:"created_at" json:"created_at"`
+	UpdatedAt                    time.Time       `db:"updated_at" json:"updated_at"`
+}
+
+func (q *sqlQuerier) InsertFoundation(ctx context.Context, arg InsertFoundationParams) (Foundation, error) {
+	row := q.db.QueryRowContext(ctx, insertFoundation,
+		arg.ID,
+		arg.OrganizationID,
+		arg.Name,
+		arg.DisplayName,
+		arg.Description,
+		arg.Icon,
+		arg.Provisioner,
+		arg.ProvisionerTags,
+		arg.PreventDestroyWithWorkspaces,
+		arg.CreatedBy,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	var i Foundation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.DisplayName,
+		&i.Description,
+		&i.Icon,
+		&i.Provisioner,
+		&i.ProvisionerTags,
+		&i.Status,
+		&i.StateBuildID,
+		&i.OutputSnapshotID,
+		&i.ActiveBuildID,
+		&i.PreventDestroyWithWorkspaces,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const insertFoundationVersion = `-- name: InsertFoundationVersion :one
+INSERT INTO
+	foundation_versions (
+		id,
+		foundation_id,
+		organization_id,
+		name,
+		message,
+		file_id,
+		created_by,
+		created_at
+	)
+VALUES
+	(
+		$1,
+		$2,
+		$3,
+		$4,
+		$5,
+		$6,
+		$7,
+		$8
+	)
+RETURNING id, foundation_id, organization_id, name, message, file_id, created_by, created_at
+`
+
+type InsertFoundationVersionParams struct {
+	ID             uuid.UUID `db:"id" json:"id"`
+	FoundationID   uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	Name           string    `db:"name" json:"name"`
+	Message        string    `db:"message" json:"message"`
+	FileID         uuid.UUID `db:"file_id" json:"file_id"`
+	CreatedBy      uuid.UUID `db:"created_by" json:"created_by"`
+	CreatedAt      time.Time `db:"created_at" json:"created_at"`
+}
+
+func (q *sqlQuerier) InsertFoundationVersion(ctx context.Context, arg InsertFoundationVersionParams) (FoundationVersion, error) {
+	row := q.db.QueryRowContext(ctx, insertFoundationVersion,
+		arg.ID,
+		arg.FoundationID,
+		arg.OrganizationID,
+		arg.Name,
+		arg.Message,
+		arg.FileID,
+		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	var i FoundationVersion
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.Message,
+		&i.FileID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateFoundationDeletedByID = `-- name: UpdateFoundationDeletedByID :exec
+UPDATE
+	foundations
+SET
+	deleted = true,
+	updated_at = $1
+WHERE
+	id = $2
+`
+
+type UpdateFoundationDeletedByIDParams struct {
+	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+	ID        uuid.UUID `db:"id" json:"id"`
+}
+
+func (q *sqlQuerier) UpdateFoundationDeletedByID(ctx context.Context, arg UpdateFoundationDeletedByIDParams) error {
+	_, err := q.db.ExecContext(ctx, updateFoundationDeletedByID, arg.UpdatedAt, arg.ID)
+	return err
+}
+
+const updateFoundationDestroyProtectionByID = `-- name: UpdateFoundationDestroyProtectionByID :one
+UPDATE
+	foundations
+SET
+	prevent_destroy_with_workspaces = $1,
+	updated_at = $2
+WHERE
+	id = $3
+RETURNING id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, status, state_build_id, output_snapshot_id, active_build_id, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted
+`
+
+type UpdateFoundationDestroyProtectionByIDParams struct {
+	PreventDestroyWithWorkspaces bool      `db:"prevent_destroy_with_workspaces" json:"prevent_destroy_with_workspaces"`
+	UpdatedAt                    time.Time `db:"updated_at" json:"updated_at"`
+	ID                           uuid.UUID `db:"id" json:"id"`
+}
+
+func (q *sqlQuerier) UpdateFoundationDestroyProtectionByID(ctx context.Context, arg UpdateFoundationDestroyProtectionByIDParams) (Foundation, error) {
+	row := q.db.QueryRowContext(ctx, updateFoundationDestroyProtectionByID, arg.PreventDestroyWithWorkspaces, arg.UpdatedAt, arg.ID)
+	var i Foundation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.DisplayName,
+		&i.Description,
+		&i.Icon,
+		&i.Provisioner,
+		&i.ProvisionerTags,
+		&i.Status,
+		&i.StateBuildID,
+		&i.OutputSnapshotID,
+		&i.ActiveBuildID,
+		&i.PreventDestroyWithWorkspaces,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const updateFoundationMetaByID = `-- name: UpdateFoundationMetaByID :one
+UPDATE
+	foundations
+SET
+	name = $1,
+	display_name = $2,
+	description = $3,
+	icon = $4,
+	provisioner_tags = $5,
+	updated_at = $6
+WHERE
+	id = $7
+RETURNING id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, status, state_build_id, output_snapshot_id, active_build_id, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted
+`
+
+type UpdateFoundationMetaByIDParams struct {
+	Name            string    `db:"name" json:"name"`
+	DisplayName     string    `db:"display_name" json:"display_name"`
+	Description     string    `db:"description" json:"description"`
+	Icon            string    `db:"icon" json:"icon"`
+	ProvisionerTags StringMap `db:"provisioner_tags" json:"provisioner_tags"`
+	UpdatedAt       time.Time `db:"updated_at" json:"updated_at"`
+	ID              uuid.UUID `db:"id" json:"id"`
+}
+
+func (q *sqlQuerier) UpdateFoundationMetaByID(ctx context.Context, arg UpdateFoundationMetaByIDParams) (Foundation, error) {
+	row := q.db.QueryRowContext(ctx, updateFoundationMetaByID,
+		arg.Name,
+		arg.DisplayName,
+		arg.Description,
+		arg.Icon,
+		arg.ProvisionerTags,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i Foundation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.DisplayName,
+		&i.Description,
+		&i.Icon,
+		&i.Provisioner,
+		&i.ProvisionerTags,
+		&i.Status,
+		&i.StateBuildID,
+		&i.OutputSnapshotID,
+		&i.ActiveBuildID,
+		&i.PreventDestroyWithWorkspaces,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Deleted,
 	)
 	return i, err
 }
@@ -23824,6 +24409,14 @@ SELECT
 		SELECT
 			count(*)
 		FROM
+			foundations
+		WHERE
+			foundations.organization_id = $1
+			AND foundations.deleted = FALSE) AS foundation_count,
+	(
+		SELECT
+			count(*)
+		FROM
 			organization_members
 		LEFT JOIN users ON organization_members.user_id = users.id
 	WHERE
@@ -23842,6 +24435,7 @@ type GetOrganizationResourceCountByIDRow struct {
 	WorkspaceCount      int64 `db:"workspace_count" json:"workspace_count"`
 	GroupCount          int64 `db:"group_count" json:"group_count"`
 	TemplateCount       int64 `db:"template_count" json:"template_count"`
+	FoundationCount     int64 `db:"foundation_count" json:"foundation_count"`
 	MemberCount         int64 `db:"member_count" json:"member_count"`
 	ProvisionerKeyCount int64 `db:"provisioner_key_count" json:"provisioner_key_count"`
 }
@@ -23853,6 +24447,7 @@ func (q *sqlQuerier) GetOrganizationResourceCountByID(ctx context.Context, organ
 		&i.WorkspaceCount,
 		&i.GroupCount,
 		&i.TemplateCount,
+		&i.FoundationCount,
 		&i.MemberCount,
 		&i.ProvisionerKeyCount,
 	)
@@ -30612,6 +31207,28 @@ func (q *sqlQuerier) InsertTelemetryLock(ctx context.Context, arg InsertTelemetr
 	return err
 }
 
+const clearTemplatesFoundationByFoundationID = `-- name: ClearTemplatesFoundationByFoundationID :exec
+UPDATE
+	templates
+SET
+	foundation_id = NULL,
+	updated_at = $1
+WHERE
+	foundation_id = $2::uuid
+`
+
+type ClearTemplatesFoundationByFoundationIDParams struct {
+	UpdatedAt    time.Time `db:"updated_at" json:"updated_at"`
+	FoundationID uuid.UUID `db:"foundation_id" json:"foundation_id"`
+}
+
+// Detaches every template, deleted or not, from a foundation. Used when the
+// foundation is deleted so no template keeps pointing at it.
+func (q *sqlQuerier) ClearTemplatesFoundationByFoundationID(ctx context.Context, arg ClearTemplatesFoundationByFoundationIDParams) error {
+	_, err := q.db.ExecContext(ctx, clearTemplatesFoundationByFoundationID, arg.UpdatedAt, arg.FoundationID)
+	return err
+}
+
 const getTemplateAverageBuildTime = `-- name: GetTemplateAverageBuildTime :one
 WITH build_times AS (
 SELECT
@@ -30802,6 +31419,83 @@ ORDER BY (name, id) ASC
 
 func (q *sqlQuerier) GetTemplates(ctx context.Context) ([]Template, error) {
 	rows, err := q.db.QueryContext(ctx, getTemplates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Template
+	for rows.Next() {
+		var i Template
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.OrganizationID,
+			&i.Deleted,
+			&i.Name,
+			&i.Provisioner,
+			&i.ActiveVersionID,
+			&i.Description,
+			&i.DefaultTTL,
+			&i.CreatedBy,
+			&i.Icon,
+			&i.UserACL,
+			&i.GroupACL,
+			&i.DisplayName,
+			&i.AllowUserCancelWorkspaceJobs,
+			&i.AllowUserAutostart,
+			&i.AllowUserAutostop,
+			&i.FailureTTL,
+			&i.TimeTilDormant,
+			&i.TimeTilDormantAutoDelete,
+			&i.AutostopRequirementDaysOfWeek,
+			&i.AutostopRequirementWeeks,
+			&i.AutostartBlockDaysOfWeek,
+			&i.RequireActiveVersion,
+			&i.Deprecated,
+			&i.ActivityBump,
+			&i.MaxPortSharingLevel,
+			&i.UseClassicParameterFlow,
+			&i.CorsBehavior,
+			&i.DisableModuleCache,
+			&i.TimeTilAutostopNotify,
+			&i.AgentsAllowed,
+			&i.AllowWorkspaceRenames,
+			&i.FoundationID,
+			&i.CreatedByAvatarURL,
+			&i.CreatedByUsername,
+			&i.CreatedByName,
+			&i.OrganizationName,
+			&i.OrganizationDisplayName,
+			&i.OrganizationIcon,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getTemplatesByFoundationID = `-- name: GetTemplatesByFoundationID :many
+SELECT
+	id, created_at, updated_at, organization_id, deleted, name, provisioner, active_version_id, description, default_ttl, created_by, icon, user_acl, group_acl, display_name, allow_user_cancel_workspace_jobs, allow_user_autostart, allow_user_autostop, failure_ttl, time_til_dormant, time_til_dormant_autodelete, autostop_requirement_days_of_week, autostop_requirement_weeks, autostart_block_days_of_week, require_active_version, deprecated, activity_bump, max_port_sharing_level, use_classic_parameter_flow, cors_behavior, disable_module_cache, time_til_autostop_notify, agents_allowed, allow_workspace_renames, foundation_id, created_by_avatar_url, created_by_username, created_by_name, organization_name, organization_display_name, organization_icon
+FROM
+	template_with_names AS templates
+WHERE
+	foundation_id = $1::uuid
+	AND deleted = false
+ORDER BY
+	(name, id) ASC
+`
+
+func (q *sqlQuerier) GetTemplatesByFoundationID(ctx context.Context, foundationID uuid.UUID) ([]Template, error) {
+	rows, err := q.db.QueryContext(ctx, getTemplatesByFoundationID, foundationID)
 	if err != nil {
 		return nil, err
 	}
@@ -31214,6 +31908,29 @@ type UpdateTemplateDeletedByIDParams struct {
 
 func (q *sqlQuerier) UpdateTemplateDeletedByID(ctx context.Context, arg UpdateTemplateDeletedByIDParams) error {
 	_, err := q.db.ExecContext(ctx, updateTemplateDeletedByID, arg.ID, arg.Deleted, arg.UpdatedAt)
+	return err
+}
+
+const updateTemplateFoundationByID = `-- name: UpdateTemplateFoundationByID :exec
+UPDATE
+	templates
+SET
+	foundation_id = $1,
+	updated_at = $2
+WHERE
+	id = $3
+`
+
+type UpdateTemplateFoundationByIDParams struct {
+	FoundationID uuid.NullUUID `db:"foundation_id" json:"foundation_id"`
+	UpdatedAt    time.Time     `db:"updated_at" json:"updated_at"`
+	ID           uuid.UUID     `db:"id" json:"id"`
+}
+
+// Attaches the template to a foundation, or detaches it when foundation_id is
+// NULL.
+func (q *sqlQuerier) UpdateTemplateFoundationByID(ctx context.Context, arg UpdateTemplateFoundationByIDParams) error {
+	_, err := q.db.ExecContext(ctx, updateTemplateFoundationByID, arg.FoundationID, arg.UpdatedAt, arg.ID)
 	return err
 }
 

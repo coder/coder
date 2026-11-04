@@ -202,6 +202,29 @@ func TestGenerator(t *testing.T) {
 		require.Equal(t, exp, must(db.GetTemplateVersionByID(context.Background(), exp.ID)))
 	})
 
+	t.Run("Foundation", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		exp := dbgen.Foundation(t, db, database.Foundation{})
+		require.Equal(t, exp, must(db.GetFoundationByID(context.Background(), exp.ID)))
+		require.True(t, exp.PreventDestroyWithWorkspaces)
+		require.Equal(t, database.FoundationStatusNeverApplied, exp.Status)
+	})
+
+	t.Run("FoundationVersion", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		exp := dbgen.FoundationVersion(t, db, database.FoundationVersion{})
+		require.Equal(t, exp, must(db.GetFoundationVersionByID(context.Background(), exp.ID)))
+		foundation := must(db.GetFoundationByID(context.Background(), exp.FoundationID))
+		require.Equal(t, foundation.OrganizationID, exp.OrganizationID)
+		require.Equal(t, foundation.CreatedBy, exp.CreatedBy)
+
+		// A second version of the same foundation gets its own archive.
+		second := dbgen.FoundationVersion(t, db, database.FoundationVersion{FoundationID: foundation.ID})
+		require.NotEqual(t, exp.FileID, second.FileID)
+	})
+
 	t.Run("WorkspaceBuild", func(t *testing.T) {
 		t.Parallel()
 		db, _ := dbtestutil.NewDB(t)

@@ -254,6 +254,9 @@ var (
 					rbac.ResourceSystem.Type:          {policy.WildcardSymbol},
 					rbac.ResourceAiSeat.Type:          {policy.ActionCreate}, // Required for UpsertAISeatState via SeatTracker.
 					rbac.ResourceTemplate.Type:        {policy.ActionRead, policy.ActionUpdate},
+					// Provisionerd reads foundation versions to find the
+					// archive of a foundation build.
+					rbac.ResourceFoundation.Type: {policy.ActionRead},
 					// Unsure why provisionerd needs update and read personal
 					rbac.ResourceUser.Type:             {policy.ActionRead, policy.ActionReadPersonal, policy.ActionUpdatePersonal},
 					rbac.ResourceWorkspaceDormant.Type: {policy.ActionDelete, policy.ActionRead, policy.ActionUpdate, policy.ActionWorkspaceStop, policy.ActionCreateAgent},
@@ -1397,6 +1400,25 @@ func (q *querier) authorizeUpdateFileTemplate(ctx context.Context, file database
 	}
 }
 
+// authorizeReadFileFoundation grants read access to a file when the user can
+// read any foundation with a version that uses it. Foundation readers can
+// already see the foundation's versions, so they may read their archives.
+func (q *querier) authorizeReadFileFoundation(ctx context.Context, file database.File) error {
+	foundations, err := q.db.GetFileFoundations(ctx, file.ID)
+	if err != nil {
+		return err
+	}
+	for _, foundation := range foundations {
+		if err := q.authorizeContext(ctx, policy.ActionRead, foundation); err == nil {
+			return nil
+		}
+	}
+
+	return NotAuthorizedError{
+		Err: xerrors.Errorf("not authorized to read file %s", file.ID),
+	}
+}
+
 // convertToOrganizationRoles converts a set of scoped role names to their unique
 // scoped names. The database stores roles as an array of strings, and needs to be
 // converted.
@@ -2048,6 +2070,14 @@ func (q *querier) ClearChatDiffStatusPR(ctx context.Context, arg database.ClearC
 		return err
 	}
 	return q.db.ClearChatDiffStatusPR(ctx, arg)
+}
+
+func (q *querier) ClearTemplatesFoundationByFoundationID(ctx context.Context, arg database.ClearTemplatesFoundationByFoundationIDParams) error {
+	// Detaching every template is part of deleting the foundation.
+	fetch := func(ctx context.Context, arg database.ClearTemplatesFoundationByFoundationIDParams) (database.Foundation, error) {
+		return q.db.GetFoundationByID(ctx, arg.FoundationID)
+	}
+	return fetchAndExec(q.log, q.auth, policy.ActionDelete, fetch, q.db.ClearTemplatesFoundationByFoundationID)(ctx, arg)
 }
 
 func (q *querier) ClearWorkspaceSecretsBeforeBuild(ctx context.Context, arg database.ClearWorkspaceSecretsBeforeBuildParams) error {
@@ -4272,13 +4302,21 @@ func (q *querier) GetFileByID(ctx context.Context, id uuid.UUID) (database.File,
 	}
 	err = q.authorizeContext(ctx, policy.ActionRead, file)
 	if err != nil {
-		// Check the user's access to the file's templates.
-		if q.authorizeUpdateFileTemplate(ctx, file) != nil {
+		// Check the user's access to the file's templates, then to the
+		// foundations whose versions use it.
+		if q.authorizeUpdateFileTemplate(ctx, file) != nil && q.authorizeReadFileFoundation(ctx, file) != nil {
 			return database.File{}, err
 		}
 	}
 
 	return file, nil
+}
+
+func (q *querier) GetFileFoundations(ctx context.Context, fileID uuid.UUID) ([]database.GetFileFoundationsRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetFileFoundations(ctx, fileID)
 }
 
 func (q *querier) GetFileTemplates(ctx context.Context, fileID uuid.UUID) ([]database.GetFileTemplatesRow, error) {
@@ -4294,6 +4332,35 @@ func (q *querier) GetFilteredInboxNotificationsByUserID(ctx context.Context, arg
 
 func (q *querier) GetForcedMCPServerConfigsByOrganization(ctx context.Context, organizationID uuid.UUID) ([]database.MCPServerConfig, error) {
 	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetForcedMCPServerConfigsByOrganization)(ctx, organizationID)
+}
+
+func (q *querier) GetFoundationByID(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
+	return fetch(q.log, q.auth, q.db.GetFoundationByID)(ctx, id)
+}
+
+func (q *querier) GetFoundationByOrganizationAndName(ctx context.Context, arg database.GetFoundationByOrganizationAndNameParams) (database.Foundation, error) {
+	return fetch(q.log, q.auth, q.db.GetFoundationByOrganizationAndName)(ctx, arg)
+}
+
+func (q *querier) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg database.GetFoundationVersionByFoundationIDAndNameParams) (database.FoundationVersion, error) {
+	return fetch(q.log, q.auth, q.db.GetFoundationVersionByFoundationIDAndName)(ctx, arg)
+}
+
+func (q *querier) GetFoundationVersionByID(ctx context.Context, id uuid.UUID) (database.FoundationVersion, error) {
+	return fetch(q.log, q.auth, q.db.GetFoundationVersionByID)(ctx, id)
+}
+
+func (q *querier) GetFoundationVersionsByFoundationID(ctx context.Context, foundationID uuid.UUID) ([]database.FoundationVersion, error) {
+	// Versions share their foundation's permissions, so one check on the
+	// foundation covers every row.
+	if _, err := q.GetFoundationByID(ctx, foundationID); err != nil {
+		return nil, err
+	}
+	return q.db.GetFoundationVersionsByFoundationID(ctx, foundationID)
+}
+
+func (q *querier) GetFoundations(ctx context.Context, organizationID uuid.UUID) ([]database.Foundation, error) {
+	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetFoundations)(ctx, organizationID)
 }
 
 func (q *querier) GetGitSSHKey(ctx context.Context, userID uuid.UUID) (database.GitSSHKey, error) {
@@ -4423,6 +4490,10 @@ func (q *querier) GetLatestCryptoKeyByFeature(ctx context.Context, feature datab
 		return database.CryptoKey{}, err
 	}
 	return q.db.GetLatestCryptoKeyByFeature(ctx, feature)
+}
+
+func (q *querier) GetLatestFoundationVersionByFoundationID(ctx context.Context, foundationID uuid.UUID) (database.FoundationVersion, error) {
+	return fetch(q.log, q.auth, q.db.GetLatestFoundationVersionByFoundationID)(ctx, foundationID)
 }
 
 func (q *querier) GetLatestWorkspaceAgentContextSnapshot(ctx context.Context, workspaceAgentID uuid.UUID) (database.WorkspaceAgentContextSnapshot, error) {
@@ -4722,6 +4793,11 @@ func (q *querier) GetOrganizationResourceCountByID(ctx context.Context, organiza
 
 	// Can read org templates
 	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceTemplate.InOrg(organizationID)); err != nil {
+		return database.GetOrganizationResourceCountByIDRow{}, err
+	}
+
+	// Can read org foundations
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceFoundation.InOrg(organizationID)); err != nil {
 		return database.GetOrganizationResourceCountByIDRow{}, err
 	}
 
@@ -5409,6 +5485,13 @@ func (q *querier) GetTemplates(ctx context.Context) ([]database.Template, error)
 		return nil, err
 	}
 	return q.db.GetTemplates(ctx)
+}
+
+func (q *querier) GetTemplatesByFoundationID(ctx context.Context, foundationID uuid.UUID) ([]database.Template, error) {
+	if _, err := q.GetFoundationByID(ctx, foundationID); err != nil {
+		return nil, err
+	}
+	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetTemplatesByFoundationID)(ctx, foundationID)
 }
 
 func (q *querier) GetTemplatesWithFilter(ctx context.Context, arg database.GetTemplatesWithFilterParams) ([]database.Template, error) {
@@ -6663,6 +6746,22 @@ func (q *querier) InsertExternalAuthLink(ctx context.Context, arg database.Inser
 
 func (q *querier) InsertFile(ctx context.Context, arg database.InsertFileParams) (database.File, error) {
 	return insert(q.log, q.auth, rbac.ResourceFile.WithOwner(arg.CreatedBy.String()), q.db.InsertFile)(ctx, arg)
+}
+
+func (q *querier) InsertFoundation(ctx context.Context, arg database.InsertFoundationParams) (database.Foundation, error) {
+	return insert(q.log, q.auth, rbac.ResourceFoundation.InOrg(arg.OrganizationID), q.db.InsertFoundation)(ctx, arg)
+}
+
+func (q *querier) InsertFoundationVersion(ctx context.Context, arg database.InsertFoundationVersionParams) (database.FoundationVersion, error) {
+	// Creating a version edits the foundation.
+	foundation, err := q.db.GetFoundationByID(ctx, arg.FoundationID)
+	if err != nil {
+		return database.FoundationVersion{}, xerrors.Errorf("get foundation: %w", err)
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, foundation); err != nil {
+		return database.FoundationVersion{}, err
+	}
+	return q.db.InsertFoundationVersion(ctx, arg)
 }
 
 func (q *querier) InsertGitSSHKey(ctx context.Context, arg database.InsertGitSSHKeyParams) (database.GitSSHKey, error) {
@@ -8294,6 +8393,29 @@ func (q *querier) UpdateExternalAuthLink(ctx context.Context, arg database.Updat
 	return fetchAndQuery(q.log, q.auth, policy.ActionUpdatePersonal, fetch, q.db.UpdateExternalAuthLink)(ctx, arg)
 }
 
+func (q *querier) UpdateFoundationDeletedByID(ctx context.Context, arg database.UpdateFoundationDeletedByIDParams) error {
+	fetch := func(ctx context.Context, arg database.UpdateFoundationDeletedByIDParams) (database.Foundation, error) {
+		return q.db.GetFoundationByID(ctx, arg.ID)
+	}
+	return deleteQ(q.log, q.auth, fetch, q.db.UpdateFoundationDeletedByID)(ctx, arg)
+}
+
+func (q *querier) UpdateFoundationDestroyProtectionByID(ctx context.Context, arg database.UpdateFoundationDestroyProtectionByIDParams) (database.Foundation, error) {
+	// Turning destroy protection off allows destroying infrastructure that
+	// workspaces still use, so it takes the same permission as Destroy.
+	fetch := func(ctx context.Context, arg database.UpdateFoundationDestroyProtectionByIDParams) (database.Foundation, error) {
+		return q.db.GetFoundationByID(ctx, arg.ID)
+	}
+	return fetchAndQuery(q.log, q.auth, policy.ActionApply, fetch, q.db.UpdateFoundationDestroyProtectionByID)(ctx, arg)
+}
+
+func (q *querier) UpdateFoundationMetaByID(ctx context.Context, arg database.UpdateFoundationMetaByIDParams) (database.Foundation, error) {
+	fetch := func(ctx context.Context, arg database.UpdateFoundationMetaByIDParams) (database.Foundation, error) {
+		return q.db.GetFoundationByID(ctx, arg.ID)
+	}
+	return updateWithReturn(q.log, q.auth, fetch, q.db.UpdateFoundationMetaByID)(ctx, arg)
+}
+
 func (q *querier) UpdateGitSSHKey(ctx context.Context, arg database.UpdateGitSSHKeyParams) (database.GitSSHKey, error) {
 	fetch := func(ctx context.Context, arg database.UpdateGitSSHKeyParams) (database.GitSSHKey, error) {
 		return q.db.GetGitSSHKey(ctx, arg.UserID)
@@ -8696,6 +8818,43 @@ func (q *querier) UpdateTemplateActiveVersionByID(ctx context.Context, arg datab
 // Deprecated: use SoftDeleteTemplateByID instead.
 func (q *querier) UpdateTemplateDeletedByID(ctx context.Context, arg database.UpdateTemplateDeletedByIDParams) error {
 	return q.SoftDeleteTemplateByID(ctx, arg.ID)
+}
+
+func (q *querier) UpdateTemplateFoundationByID(ctx context.Context, arg database.UpdateTemplateFoundationByIDParams) error {
+	template, err := q.db.GetTemplateByID(ctx, arg.ID)
+	if err != nil {
+		return xerrors.Errorf("get template: %w", err)
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, template); err != nil {
+		return err
+	}
+
+	// Attaching hands the foundation's outputs, including sensitive ones, to
+	// the template, so it requires use on the new foundation.
+	if arg.FoundationID.Valid {
+		foundation, err := q.db.GetFoundationByID(ctx, arg.FoundationID.UUID)
+		if err != nil {
+			return xerrors.Errorf("get foundation: %w", err)
+		}
+		if err := q.authorizeContext(ctx, policy.ActionUse, foundation); err != nil {
+			return err
+		}
+	}
+
+	// Switching or detaching drops the template from the current
+	// foundation's next Apply, silently removing whatever coverage that
+	// foundation gives it, so it requires use on the current foundation too.
+	if template.FoundationID.Valid && template.FoundationID != arg.FoundationID {
+		current, err := q.db.GetFoundationByID(ctx, template.FoundationID.UUID)
+		if err != nil {
+			return xerrors.Errorf("get current foundation: %w", err)
+		}
+		if err := q.authorizeContext(ctx, policy.ActionUse, current); err != nil {
+			return err
+		}
+	}
+
+	return q.db.UpdateTemplateFoundationByID(ctx, arg)
 }
 
 func (q *querier) UpdateTemplateMetaByID(ctx context.Context, arg database.UpdateTemplateMetaByIDParams) error {

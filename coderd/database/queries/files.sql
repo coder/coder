@@ -55,3 +55,18 @@ WHERE
 	AND provisioner_jobs.type = 'template_version_import'
 	AND file_id = @file_id
 ;
+
+-- name: GetFileFoundations :many
+-- Get all foundations whose versions use a file.
+SELECT DISTINCT
+	foundation_versions.file_id,
+	foundations.id AS foundation_id,
+	foundations.organization_id AS foundation_organization_id
+FROM
+	foundations
+INNER JOIN
+	foundation_versions
+	ON foundations.id = foundation_versions.foundation_id
+WHERE
+	foundation_versions.file_id = @file_id
+;

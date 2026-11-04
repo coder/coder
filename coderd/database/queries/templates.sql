@@ -251,6 +251,39 @@ SELECT
 FROM build_times
 ;
 
+-- name: UpdateTemplateFoundationByID :exec
+-- Attaches the template to a foundation, or detaches it when foundation_id is
+-- NULL.
+UPDATE
+	templates
+SET
+	foundation_id = @foundation_id,
+	updated_at = @updated_at
+WHERE
+	id = @id;
+
+-- name: GetTemplatesByFoundationID :many
+SELECT
+	*
+FROM
+	template_with_names AS templates
+WHERE
+	foundation_id = @foundation_id::uuid
+	AND deleted = false
+ORDER BY
+	(name, id) ASC;
+
+-- name: ClearTemplatesFoundationByFoundationID :exec
+-- Detaches every template, deleted or not, from a foundation. Used when the
+-- foundation is deleted so no template keeps pointing at it.
+UPDATE
+	templates
+SET
+	foundation_id = NULL,
+	updated_at = @updated_at
+WHERE
+	foundation_id = @foundation_id::uuid;
+
 -- name: UpdateTemplateAccessControlByID :exec
 UPDATE
 	templates

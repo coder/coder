@@ -446,6 +446,20 @@ func (t GetFileTemplatesRow) RBACObject() rbac.Object {
 		WithGroupACL(t.GroupACL)
 }
 
+func (f Foundation) RBACObject() rbac.Object {
+	return rbac.ResourceFoundation.WithID(f.ID).InOrg(f.OrganizationID)
+}
+
+// RBACObject for a foundation version is its foundation, since versions have
+// no permissions of their own.
+func (v FoundationVersion) RBACObject() rbac.Object {
+	return rbac.ResourceFoundation.WithID(v.FoundationID).InOrg(v.OrganizationID)
+}
+
+func (f GetFileFoundationsRow) RBACObject() rbac.Object {
+	return rbac.ResourceFoundation.WithID(f.FoundationID).InOrg(f.FoundationOrganizationID)
+}
+
 // RBACObject for a workspace build's provisioner state requires Update access of the template.
 func (t GetWorkspaceBuildProvisionerStateByIDRow) RBACObject() rbac.Object {
 	return rbac.ResourceTemplate.WithID(t.TemplateID).

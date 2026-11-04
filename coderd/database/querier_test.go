@@ -21148,3 +21148,244 @@ func TestGetWorkspaceBuildParametersByBuildIDsAndNames(t *testing.T) {
 		"agent_relay_cursor_pool_name": "pool",
 	}, got)
 }
+
+func TestFoundationQueries(t *testing.T) {
+	t.Parallel()
+
+	t.Run("NameUniqueCaseInsensitive", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		org := dbgen.Organization(t, db, database.Organization{})
+		otherOrg := dbgen.Organization(t, db, database.Organization{})
+		user := dbgen.User(t, db, database.User{})
+		original := dbgen.Foundation(t, db, database.Foundation{
+			OrganizationID: org.ID,
+			CreatedBy:      user.ID,
+			Name:           "Network",
+		})
+
+		insert := func(orgID uuid.UUID, name string) (database.Foundation, error) {
+			now := dbtime.Now()
+			return db.InsertFoundation(ctx, database.InsertFoundationParams{
+				ID:                           uuid.New(),
+				OrganizationID:               orgID,
+				Name:                         name,
+				Provisioner:                  database.ProvisionerTypeTerraform,
+				ProvisionerTags:              database.StringMap{},
+				PreventDestroyWithWorkspaces: true,
+				CreatedBy:                    user.ID,
+				CreatedAt:                    now,
+				UpdatedAt:                    now,
+			})
+		}
+
+		_, err := insert(org.ID, "network")
+		require.Error(t, err)
+		require.True(t, database.IsUniqueViolation(err, database.UniqueFoundationsOrganizationIDNameIndex), "expected unique violation, got %v", err)
+
+		// Names are unique per organization.
+		_, err = insert(otherOrg.ID, "network")
+		require.NoError(t, err)
+
+		got, err := db.GetFoundationByOrganizationAndName(ctx, database.GetFoundationByOrganizationAndNameParams{
+			OrganizationID: org.ID,
+			Name:           "NETWORK",
+		})
+		require.NoError(t, err)
+		require.Equal(t, original.ID, got.ID)
+
+		// A deleted foundation frees its name and is no longer found by it.
+		err = db.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{
+			ID:        original.ID,
+			UpdatedAt: dbtime.Now(),
+		})
+		require.NoError(t, err)
+		_, err = db.GetFoundationByOrganizationAndName(ctx, database.GetFoundationByOrganizationAndNameParams{
+			OrganizationID: org.ID,
+			Name:           "network",
+		})
+		require.ErrorIs(t, err, sql.ErrNoRows)
+
+		replacement, err := insert(org.ID, "network")
+		require.NoError(t, err)
+		got, err = db.GetFoundationByOrganizationAndName(ctx, database.GetFoundationByOrganizationAndNameParams{
+			OrganizationID: org.ID,
+			Name:           "Network",
+		})
+		require.NoError(t, err)
+		require.Equal(t, replacement.ID, got.ID)
+	})
+
+	t.Run("GetFoundationsExcludesDeleted", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		org := dbgen.Organization(t, db, database.Organization{})
+		otherOrg := dbgen.Organization(t, db, database.Organization{})
+		user := dbgen.User(t, db, database.User{})
+		zeta := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID, Name: "Zeta"})
+		alpha := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID, Name: "alpha"})
+		deleted := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID, Name: "beta"})
+		other := dbgen.Foundation(t, db, database.Foundation{OrganizationID: otherOrg.ID, CreatedBy: user.ID, Name: "gamma"})
+
+		err := db.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{
+			ID:        deleted.ID,
+			UpdatedAt: dbtime.Now(),
+		})
+		require.NoError(t, err)
+
+		ids := func(foundations []database.Foundation) []uuid.UUID {
+			out := make([]uuid.UUID, 0, len(foundations))
+			for _, f := range foundations {
+				out = append(out, f.ID)
+			}
+			return out
+		}
+
+		// Ordered by lowercased name, so "alpha" sorts before "Zeta".
+		got, err := db.GetFoundations(ctx, org.ID)
+		require.NoError(t, err)
+		require.Equal(t, []uuid.UUID{alpha.ID, zeta.ID}, ids(got))
+
+		got, err = db.GetFoundations(ctx, uuid.Nil)
+		require.NoError(t, err)
+		require.Equal(t, []uuid.UUID{alpha.ID, other.ID, zeta.ID}, ids(got))
+
+		// Deleted foundations are still readable by ID.
+		got1, err := db.GetFoundationByID(ctx, deleted.ID)
+		require.NoError(t, err)
+		require.True(t, got1.Deleted)
+	})
+
+	t.Run("ClearTemplatesFoundationByFoundationID", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		org := dbgen.Organization(t, db, database.Organization{})
+		user := dbgen.User(t, db, database.User{})
+		target := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+		other := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+
+		attach := func(foundationID uuid.NullUUID) database.Template {
+			tpl := dbgen.Template(t, db, database.Template{OrganizationID: org.ID, CreatedBy: user.ID})
+			if foundationID.Valid {
+				err := db.UpdateTemplateFoundationByID(ctx, database.UpdateTemplateFoundationByIDParams{
+					ID:           tpl.ID,
+					FoundationID: foundationID,
+					UpdatedAt:    dbtime.Now(),
+				})
+				require.NoError(t, err)
+			}
+			return tpl
+		}
+		attachedA := attach(uuid.NullUUID{UUID: target.ID, Valid: true})
+		attachedB := attach(uuid.NullUUID{UUID: target.ID, Valid: true})
+		attachedOther := attach(uuid.NullUUID{UUID: other.ID, Valid: true})
+		unattached := attach(uuid.NullUUID{})
+
+		templates, err := db.GetTemplatesByFoundationID(ctx, target.ID)
+		require.NoError(t, err)
+		require.Len(t, templates, 2)
+		require.ElementsMatch(t, []uuid.UUID{attachedA.ID, attachedB.ID}, []uuid.UUID{templates[0].ID, templates[1].ID})
+
+		err = db.ClearTemplatesFoundationByFoundationID(ctx, database.ClearTemplatesFoundationByFoundationIDParams{
+			FoundationID: target.ID,
+			UpdatedAt:    dbtime.Now(),
+		})
+		require.NoError(t, err)
+
+		templates, err = db.GetTemplatesByFoundationID(ctx, target.ID)
+		require.NoError(t, err)
+		require.Empty(t, templates)
+
+		for _, tpl := range []database.Template{attachedA, attachedB, unattached} {
+			got, err := db.GetTemplateByID(ctx, tpl.ID)
+			require.NoError(t, err)
+			require.False(t, got.FoundationID.Valid, "template %s should have no foundation", tpl.Name)
+		}
+		got, err := db.GetTemplateByID(ctx, attachedOther.ID)
+		require.NoError(t, err)
+		require.Equal(t, uuid.NullUUID{UUID: other.ID, Valid: true}, got.FoundationID)
+
+		templates, err = db.GetTemplatesByFoundationID(ctx, other.ID)
+		require.NoError(t, err)
+		require.Len(t, templates, 1)
+		require.Equal(t, attachedOther.ID, templates[0].ID)
+	})
+
+	t.Run("OrganizationResourceCount", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		org := dbgen.Organization(t, db, database.Organization{})
+		otherOrg := dbgen.Organization(t, db, database.Organization{})
+		user := dbgen.User(t, db, database.User{})
+		dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+		dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+		deleted := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+		dbgen.Foundation(t, db, database.Foundation{OrganizationID: otherOrg.ID, CreatedBy: user.ID})
+
+		err := db.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{
+			ID:        deleted.ID,
+			UpdatedAt: dbtime.Now(),
+		})
+		require.NoError(t, err)
+
+		count, err := db.GetOrganizationResourceCountByID(ctx, org.ID)
+		require.NoError(t, err)
+		require.EqualValues(t, 2, count.FoundationCount)
+
+		count, err = db.GetOrganizationResourceCountByID(ctx, otherOrg.ID)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, count.FoundationCount)
+	})
+
+	t.Run("Versions", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		foundation := dbgen.Foundation(t, db, database.Foundation{})
+		now := dbtime.Now()
+		older := dbgen.FoundationVersion(t, db, database.FoundationVersion{
+			FoundationID: foundation.ID,
+			CreatedAt:    now.Add(-time.Minute),
+		})
+		newer := dbgen.FoundationVersion(t, db, database.FoundationVersion{
+			FoundationID: foundation.ID,
+			CreatedAt:    now,
+		})
+		// Versions of other foundations are never returned.
+		dbgen.FoundationVersion(t, db, database.FoundationVersion{})
+
+		versions, err := db.GetFoundationVersionsByFoundationID(ctx, foundation.ID)
+		require.NoError(t, err)
+		require.Len(t, versions, 2)
+		require.Equal(t, newer.ID, versions[0].ID)
+		require.Equal(t, older.ID, versions[1].ID)
+
+		latest, err := db.GetLatestFoundationVersionByFoundationID(ctx, foundation.ID)
+		require.NoError(t, err)
+		require.Equal(t, newer.ID, latest.ID)
+
+		byName, err := db.GetFoundationVersionByFoundationIDAndName(ctx, database.GetFoundationVersionByFoundationIDAndNameParams{
+			FoundationID: foundation.ID,
+			Name:         older.Name,
+		})
+		require.NoError(t, err)
+		require.Equal(t, older.ID, byName.ID)
+
+		rows, err := db.GetFileFoundations(ctx, older.FileID)
+		require.NoError(t, err)
+		require.Equal(t, []database.GetFileFoundationsRow{{
+			FileID:                   older.FileID,
+			FoundationID:             foundation.ID,
+			FoundationOrganizationID: foundation.OrganizationID,
+		}}, rows)
+	})
+}

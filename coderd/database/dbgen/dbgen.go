@@ -692,6 +692,88 @@ func Template(t testing.TB, db database.Store, seed database.Template) database.
 	return template
 }
 
+// Foundation inserts a foundation. It belongs to the default organization and
+// a new user unless the seed sets them. Destroy protection is always on, as it
+// is by default; turn it off with UpdateFoundationDestroyProtectionByID.
+func Foundation(t testing.TB, db database.Store, seed database.Foundation) database.Foundation {
+	t.Helper()
+
+	organizationID := seed.OrganizationID
+	if organizationID == uuid.Nil {
+		defaultOrg, err := db.GetDefaultOrganization(genCtx)
+		require.NoError(t, err, "get default organization")
+		organizationID = defaultOrg.ID
+	}
+	createdBy := seed.CreatedBy
+	if createdBy == uuid.Nil {
+		createdBy = User(t, db, database.User{}).ID
+	}
+	provisionerTags := seed.ProvisionerTags
+	if provisionerTags == nil {
+		provisionerTags = database.StringMap{}
+	}
+
+	foundation, err := db.InsertFoundation(genCtx, database.InsertFoundationParams{
+		ID:                           takeFirst(seed.ID, uuid.New()),
+		OrganizationID:               organizationID,
+		Name:                         takeFirst(seed.Name, testutil.GetRandomName(t)),
+		DisplayName:                  takeFirst(seed.DisplayName, testutil.GetRandomName(t)),
+		Description:                  takeFirst(seed.Description, testutil.GetRandomName(t)),
+		Icon:                         seed.Icon,
+		Provisioner:                  takeFirst(seed.Provisioner, database.ProvisionerTypeTerraform),
+		ProvisionerTags:              provisionerTags,
+		PreventDestroyWithWorkspaces: true,
+		CreatedBy:                    createdBy,
+		CreatedAt:                    takeFirst(seed.CreatedAt, dbtime.Now()),
+		UpdatedAt:                    takeFirst(seed.UpdatedAt, dbtime.Now()),
+	})
+	require.NoError(t, err, "insert foundation")
+	return foundation
+}
+
+// FoundationVersion inserts a foundation version. It creates a foundation and
+// an empty archive unless the seed sets them, and defaults the organization
+// and creator to the foundation's.
+func FoundationVersion(t testing.TB, db database.Store, seed database.FoundationVersion) database.FoundationVersion {
+	t.Helper()
+
+	var foundation database.Foundation
+	if seed.FoundationID == uuid.Nil {
+		foundation = Foundation(t, db, database.Foundation{
+			OrganizationID: seed.OrganizationID,
+			CreatedBy:      seed.CreatedBy,
+		})
+	} else {
+		var err error
+		foundation, err = db.GetFoundationByID(genCtx, seed.FoundationID)
+		require.NoError(t, err, "get foundation")
+	}
+	createdBy := takeFirst(seed.CreatedBy, foundation.CreatedBy)
+	fileID := seed.FileID
+	if fileID == uuid.Nil {
+		// Files are unique per hash and creator, so give each archive its
+		// own hash.
+		hash := uuid.New()
+		fileID = File(t, db, database.File{
+			Hash:      hex.EncodeToString(hash[:]),
+			CreatedBy: createdBy,
+		}).ID
+	}
+
+	version, err := db.InsertFoundationVersion(genCtx, database.InsertFoundationVersionParams{
+		ID:             takeFirst(seed.ID, uuid.New()),
+		FoundationID:   foundation.ID,
+		OrganizationID: takeFirst(seed.OrganizationID, foundation.OrganizationID),
+		Name:           takeFirst(seed.Name, testutil.GetRandomName(t)),
+		Message:        seed.Message,
+		FileID:         fileID,
+		CreatedBy:      createdBy,
+		CreatedAt:      takeFirst(seed.CreatedAt, dbtime.Now()),
+	})
+	require.NoError(t, err, "insert foundation version")
+	return version
+}
+
 func APIKey(t testing.TB, db database.Store, seed database.APIKey, munge ...func(*database.InsertAPIKeyParams)) (key database.APIKey, token string) {
 	id, _ := cryptorand.String(10)
 	secret, hashed, err := apikey.GenerateSecret(22)
