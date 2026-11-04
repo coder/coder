@@ -67,17 +67,27 @@ func ChangedOutputNames(changes []codersdk.FoundationOutputChange) []string {
 }
 
 // FindOutputReferences reports the consumer versions that may use any of the
-// changed outputs. Each archive is scanned once, even when several versions
-// share it, and at most limits worth of archives are read; versions beyond
-// that, or whose archive cannot be loaded, are reported as unresolved without
-// output names. Resolved versions that reference none of the changed outputs
-// are left out. References keep the order of versions.
+// changed outputs, as FindMatchingOutputReferences does. It reads no archives
+// when nothing changed.
 func FindOutputReferences(ctx context.Context, versions []ConsumerVersion, changed []string, limits ReferenceScanLimits, load ArchiveLoader) ([]codersdk.FoundationOutputReference, error) {
-	references := []codersdk.FoundationOutputReference{}
 	if len(changed) == 0 {
-		return references, nil
+		return []codersdk.FoundationOutputReference{}, nil
 	}
+	return FindMatchingOutputReferences(ctx, versions, func(name string) bool {
+		return slices.Contains(changed, name)
+	}, limits, load)
+}
 
+// FindMatchingOutputReferences reports the consumer versions that may use an
+// output whose name match accepts. It suits callers that cannot list the
+// outputs up front, such as every output a foundation lacks. Each archive is
+// scanned once, even when several versions share it, and at most limits worth
+// of archives are read; versions beyond that, or whose archive cannot be
+// loaded, are reported as unresolved without output names. Resolved versions
+// that reference no matching output are left out. References keep the order
+// of versions.
+func FindMatchingOutputReferences(ctx context.Context, versions []ConsumerVersion, match func(name string) bool, limits ReferenceScanLimits, load ArchiveLoader) ([]codersdk.FoundationOutputReference, error) {
+	references := []codersdk.FoundationOutputReference{}
 	var (
 		scanned        = map[uuid.UUID]OutputReferences{}
 		seenVersions   = map[uuid.UUID]bool{}
@@ -119,7 +129,7 @@ func FindOutputReferences(ctx context.Context, versions []ConsumerVersion, chang
 			scanned[version.FileID] = result
 		}
 
-		names := intersectSorted(result.Names, changed)
+		names := filterNames(result.Names, match)
 		if result.Resolved && len(names) == 0 {
 			continue
 		}
@@ -291,12 +301,12 @@ func traverseAttrName(step hcl.Traverser) string {
 	}
 }
 
-// intersectSorted returns the names in both lists, sorted. It never returns
-// nil.
-func intersectSorted(names, other []string) []string {
+// filterNames returns the names that match accepts, sorted and without
+// duplicates. It never returns nil.
+func filterNames(names []string, match func(name string) bool) []string {
 	result := []string{}
 	for _, name := range names {
-		if slices.Contains(other, name) {
+		if match(name) {
 			result = append(result, name)
 		}
 	}

@@ -743,6 +743,15 @@ type sqlcQuerier interface {
 	// Returns a snapshot without its sensitive values or their key, for
 	// management responses.
 	GetFoundationOutputSnapshotPublicByID(ctx context.Context, id uuid.UUID) (GetFoundationOutputSnapshotPublicByIDRow, error)
+	// Returns the foundation's current output snapshot and every other snapshot
+	// of it that workspaces use, newest first. workspaces counts non-deleted
+	// workspaces, prebuilds included, whose latest build pinned the snapshot or
+	// whose latest build's state is paired with it. A workspace whose latest
+	// build pinned one snapshot while its state is still paired with another
+	// counts for both.
+	// UNION keeps each workspace once per snapshot, even when its latest build
+	// pinned the snapshot its state is paired with.
+	GetFoundationOutputSnapshotUsage(ctx context.Context, foundationID uuid.UUID) ([]GetFoundationOutputSnapshotUsageRow, error)
 	GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg GetFoundationVersionByFoundationIDAndNameParams) (FoundationVersion, error)
 	GetFoundationVersionByID(ctx context.Context, id uuid.UUID) (FoundationVersion, error)
 	// Returns every version of a foundation, newest first.
@@ -1026,6 +1035,11 @@ type sqlcQuerier interface {
 	GetTemplateVersionsByIDs(ctx context.Context, ids []uuid.UUID) ([]TemplateVersion, error)
 	GetTemplateVersionsByTemplateID(ctx context.Context, arg GetTemplateVersionsByTemplateIDParams) ([]TemplateVersion, error)
 	GetTemplateVersionsCreatedAfter(ctx context.Context, createdAt time.Time) ([]TemplateVersion, error)
+	// Returns the template's versions that read whichever foundation it is
+	// attached to: its active version, and the versions of the latest builds of
+	// its non-deleted workspaces, prebuilds included. Rows have the shape of
+	// GetFoundationConsumerTemplateVersions, active version first.
+	GetTemplateVersionsInUseByTemplateID(ctx context.Context, templateID uuid.UUID) ([]GetTemplateVersionsInUseByTemplateIDRow, error)
 	GetTemplates(ctx context.Context) ([]Template, error)
 	GetTemplatesByFoundationID(ctx context.Context, foundationID uuid.UUID) ([]Template, error)
 	GetTemplatesWithFilter(ctx context.Context, arg GetTemplatesWithFilterParams) ([]Template, error)

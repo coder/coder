@@ -2488,6 +2488,14 @@ func (m queryMetricsStore) GetFoundationOutputSnapshotPublicByID(ctx context.Con
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetFoundationOutputSnapshotUsage(ctx context.Context, foundationID uuid.UUID) ([]database.GetFoundationOutputSnapshotUsageRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationOutputSnapshotUsage(ctx, foundationID)
+	m.queryLatencies.WithLabelValues("GetFoundationOutputSnapshotUsage").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationOutputSnapshotUsage").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg database.GetFoundationVersionByFoundationIDAndNameParams) (database.FoundationVersion, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetFoundationVersionByFoundationIDAndName(ctx, arg)
@@ -3613,6 +3621,14 @@ func (m queryMetricsStore) GetTemplateVersionsCreatedAfter(ctx context.Context, 
 	r0, r1 := m.s.GetTemplateVersionsCreatedAfter(ctx, createdAt)
 	m.queryLatencies.WithLabelValues("GetTemplateVersionsCreatedAfter").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetTemplateVersionsCreatedAfter").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetTemplateVersionsInUseByTemplateID(ctx context.Context, templateID uuid.UUID) ([]database.GetTemplateVersionsInUseByTemplateIDRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetTemplateVersionsInUseByTemplateID(ctx, templateID)
+	m.queryLatencies.WithLabelValues("GetTemplateVersionsInUseByTemplateID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetTemplateVersionsInUseByTemplateID").Inc()
 	return r0, r1
 }
 

@@ -340,6 +340,26 @@ locals {
 		}, got)
 	})
 
+	t.Run("Matching", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		store := newStore()
+
+		// The target publishes only namespace, so every other output
+		// matches, including ones nobody listed up front.
+		usesOthers := consumer(add(store, references("namespace", "registry", "cluster")))
+		usesTarget := consumer(add(store, references("namespace")))
+
+		got, err := foundation.FindMatchingOutputReferences(ctx,
+			[]foundation.ConsumerVersion{usesOthers, usesTarget},
+			func(name string) bool { return name != "namespace" },
+			foundation.DefaultReferenceScanLimits, load(store))
+		require.NoError(t, err)
+		assert.Equal(t, []codersdk.FoundationOutputReference{
+			{TemplateID: usesOthers.TemplateID, TemplateVersionID: usesOthers.TemplateVersionID, OutputNames: []string{"cluster", "registry"}, Resolved: true},
+		}, got)
+	})
+
 	t.Run("NothingChanged", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)

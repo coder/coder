@@ -855,6 +855,48 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/foundations/{foundation}/snapshots": {
+            "get": {
+                "description": "Lists the foundation's current output snapshot and every older\nsnapshot that workspaces still use, newest first, with how many\nworkspaces use each. Operators use it to tell when resources\nonly an old snapshot references are safe to remove. Counts\ninclude workspaces the caller cannot read.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Get foundation output snapshots in use",
+                "operationId": "get-foundation-output-snapshots",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation ID",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.FoundationOutputSnapshot"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/foundations/{foundation}/versions": {
             "get": {
                 "produces": [
@@ -2758,6 +2800,53 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/codersdk.Template"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/templates/{template}/foundation/switch-impact": {
+            "get": {
+                "description": "Estimates what switching the template to another foundation\nbreaks, without switching it: outputs of the current foundation\nthat the target lacks or publishes with a different type or\nsensitivity, and template versions in use that reference an\noutput the target lacks or changes.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Get template foundation switch impact",
+                "operationId": "get-template-foundation-switch-impact",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Template ID",
+                        "name": "template",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Foundation to switch to",
+                        "name": "foundation_id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.TemplateFoundationSwitchImpact"
                         }
                     }
                 },
@@ -28181,6 +28270,31 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.FoundationOutputSnapshot": {
+            "type": "object",
+            "properties": {
+                "build_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "current": {
+                    "description": "Current is true for the snapshot new workspace starts pin.",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "workspaces": {
+                    "description": "Workspaces counts non-deleted workspaces, prebuilds included, whose\nlatest build pinned this snapshot or whose retained state is paired\nwith it.",
+                    "type": "integer"
+                }
+            }
+        },
         "codersdk.FoundationPlanSummary": {
             "type": "object",
             "properties": {
@@ -33698,6 +33812,29 @@ const docTemplate = `{
                 },
                 "url": {
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.TemplateFoundationSwitchImpact": {
+            "type": "object",
+            "properties": {
+                "breaking_outputs": {
+                    "description": "BreakingOutputs are outputs of the template's current foundation\nthat the target lacks or publishes with a different type or\nsensitivity. Empty when the template has no foundation.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "foundation_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "references": {
+                    "description": "References are template versions that reference any output the\ntarget lacks or changes, from the same static scan impact uses.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.FoundationOutputReference"
+                    }
                 }
             }
         },

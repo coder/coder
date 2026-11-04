@@ -67,7 +67,6 @@ func (e foundationsTestEnv) templateAdmin(t *testing.T) (*codersdk.ExperimentalC
 // role with exactly the given foundation actions.
 func (e foundationsTestEnv) customRoleUser(t *testing.T, actions ...policy.Action) *codersdk.ExperimentalClient {
 	t.Helper()
-	ctx := testutil.Context(t, testutil.WaitShort)
 
 	permissions := make(database.CustomRolePermissions, 0, len(actions))
 	for _, action := range actions {
@@ -76,6 +75,15 @@ func (e foundationsTestEnv) customRoleUser(t *testing.T, actions ...policy.Actio
 			Action:       action,
 		})
 	}
+	return e.customPermissionsUser(t, permissions)
+}
+
+// customPermissionsUser returns a client for a new member holding an
+// organization role with exactly the given permissions.
+func (e foundationsTestEnv) customPermissionsUser(t *testing.T, permissions database.CustomRolePermissions) *codersdk.ExperimentalClient {
+	t.Helper()
+	ctx := testutil.Context(t, testutil.WaitShort)
+
 	role, err := e.db.InsertCustomRole(ctx, database.InsertCustomRoleParams{
 		Name:           testutil.GetRandomNameHyphenated(t),
 		DisplayName:    "Foundation Test Role",

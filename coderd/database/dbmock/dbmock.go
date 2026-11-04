@@ -4672,6 +4672,21 @@ func (mr *MockStoreMockRecorder) GetFoundationOutputSnapshotPublicByID(ctx, id a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationOutputSnapshotPublicByID", reflect.TypeOf((*MockStore)(nil).GetFoundationOutputSnapshotPublicByID), ctx, id)
 }
 
+// GetFoundationOutputSnapshotUsage mocks base method.
+func (m *MockStore) GetFoundationOutputSnapshotUsage(ctx context.Context, foundationID uuid.UUID) ([]database.GetFoundationOutputSnapshotUsageRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetFoundationOutputSnapshotUsage", ctx, foundationID)
+	ret0, _ := ret[0].([]database.GetFoundationOutputSnapshotUsageRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetFoundationOutputSnapshotUsage indicates an expected call of GetFoundationOutputSnapshotUsage.
+func (mr *MockStoreMockRecorder) GetFoundationOutputSnapshotUsage(ctx, foundationID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationOutputSnapshotUsage", reflect.TypeOf((*MockStore)(nil).GetFoundationOutputSnapshotUsage), ctx, foundationID)
+}
+
 // GetFoundationVersionByFoundationIDAndName mocks base method.
 func (m *MockStore) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg database.GetFoundationVersionByFoundationIDAndNameParams) (database.FoundationVersion, error) {
 	m.ctrl.T.Helper()
@@ -6815,6 +6830,21 @@ func (m *MockStore) GetTemplateVersionsCreatedAfter(ctx context.Context, created
 func (mr *MockStoreMockRecorder) GetTemplateVersionsCreatedAfter(ctx, createdAt any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTemplateVersionsCreatedAfter", reflect.TypeOf((*MockStore)(nil).GetTemplateVersionsCreatedAfter), ctx, createdAt)
+}
+
+// GetTemplateVersionsInUseByTemplateID mocks base method.
+func (m *MockStore) GetTemplateVersionsInUseByTemplateID(ctx context.Context, templateID uuid.UUID) ([]database.GetTemplateVersionsInUseByTemplateIDRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetTemplateVersionsInUseByTemplateID", ctx, templateID)
+	ret0, _ := ret[0].([]database.GetTemplateVersionsInUseByTemplateIDRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetTemplateVersionsInUseByTemplateID indicates an expected call of GetTemplateVersionsInUseByTemplateID.
+func (mr *MockStoreMockRecorder) GetTemplateVersionsInUseByTemplateID(ctx, templateID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTemplateVersionsInUseByTemplateID", reflect.TypeOf((*MockStore)(nil).GetTemplateVersionsInUseByTemplateID), ctx, templateID)
 }
 
 // GetTemplates mocks base method.

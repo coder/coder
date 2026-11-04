@@ -17949,6 +17949,145 @@ func (q *sqlQuerier) GetFoundationOutputSnapshotPublicByID(ctx context.Context, 
 	return i, err
 }
 
+const getFoundationOutputSnapshotUsage = `-- name: GetFoundationOutputSnapshotUsage :many
+WITH candidates AS (
+	-- Narrow the search with the partial snapshot indexes before finding
+	-- latest builds.
+	SELECT
+		workspace_builds.workspace_id
+	FROM
+		workspace_builds
+	INNER JOIN
+		foundation_output_snapshots ON foundation_output_snapshots.id = workspace_builds.foundation_snapshot_id
+	WHERE
+		foundation_output_snapshots.foundation_id = $1::uuid
+	UNION
+	SELECT
+		workspace_builds.workspace_id
+	FROM
+		workspace_builds
+	INNER JOIN
+		foundation_output_snapshots ON foundation_output_snapshots.id = workspace_builds.state_foundation_snapshot_id
+	WHERE
+		foundation_output_snapshots.foundation_id = $1::uuid
+),
+latest_builds AS (
+	SELECT
+		workspaces.id AS workspace_id,
+		latest_build.foundation_snapshot_id,
+		latest_build.state_foundation_snapshot_id
+	FROM
+		candidates
+	INNER JOIN
+		workspaces ON workspaces.id = candidates.workspace_id
+	INNER JOIN LATERAL (
+		SELECT
+			workspace_builds.foundation_snapshot_id,
+			workspace_builds.state_foundation_snapshot_id
+		FROM
+			workspace_builds
+		WHERE
+			workspace_builds.workspace_id = workspaces.id
+		ORDER BY
+			workspace_builds.build_number DESC
+		LIMIT
+			1
+	) latest_build ON true
+	WHERE
+		workspaces.deleted = false
+),
+snapshot_workspaces AS (
+	SELECT
+		latest_builds.workspace_id,
+		latest_builds.foundation_snapshot_id AS snapshot_id
+	FROM
+		latest_builds
+	UNION
+	SELECT
+		latest_builds.workspace_id,
+		latest_builds.state_foundation_snapshot_id AS snapshot_id
+	FROM
+		latest_builds
+),
+snapshot_usage AS (
+	SELECT
+		snapshot_workspaces.snapshot_id,
+		COUNT(*) AS workspaces
+	FROM
+		snapshot_workspaces
+	WHERE
+		snapshot_workspaces.snapshot_id IS NOT NULL
+	GROUP BY
+		snapshot_workspaces.snapshot_id
+)
+SELECT
+	foundation_output_snapshots.id,
+	foundation_output_snapshots.build_id,
+	foundation_output_snapshots.created_at,
+	COALESCE(foundation_output_snapshots.id = foundations.output_snapshot_id, false)::boolean AS current,
+	COALESCE(snapshot_usage.workspaces, 0)::bigint AS workspaces
+FROM
+	foundation_output_snapshots
+INNER JOIN
+	foundations ON foundations.id = foundation_output_snapshots.foundation_id
+LEFT JOIN
+	snapshot_usage ON snapshot_usage.snapshot_id = foundation_output_snapshots.id
+WHERE
+	foundation_output_snapshots.foundation_id = $1::uuid
+	AND (
+		foundation_output_snapshots.id = foundations.output_snapshot_id
+		OR snapshot_usage.workspaces > 0
+	)
+ORDER BY
+	foundation_output_snapshots.created_at DESC,
+	foundation_output_snapshots.id DESC
+`
+
+type GetFoundationOutputSnapshotUsageRow struct {
+	ID         uuid.UUID `db:"id" json:"id"`
+	BuildID    uuid.UUID `db:"build_id" json:"build_id"`
+	CreatedAt  time.Time `db:"created_at" json:"created_at"`
+	Current    bool      `db:"current" json:"current"`
+	Workspaces int64     `db:"workspaces" json:"workspaces"`
+}
+
+// Returns the foundation's current output snapshot and every other snapshot
+// of it that workspaces use, newest first. workspaces counts non-deleted
+// workspaces, prebuilds included, whose latest build pinned the snapshot or
+// whose latest build's state is paired with it. A workspace whose latest
+// build pinned one snapshot while its state is still paired with another
+// counts for both.
+// UNION keeps each workspace once per snapshot, even when its latest build
+// pinned the snapshot its state is paired with.
+func (q *sqlQuerier) GetFoundationOutputSnapshotUsage(ctx context.Context, foundationID uuid.UUID) ([]GetFoundationOutputSnapshotUsageRow, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationOutputSnapshotUsage, foundationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetFoundationOutputSnapshotUsageRow
+	for rows.Next() {
+		var i GetFoundationOutputSnapshotUsageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BuildID,
+			&i.CreatedAt,
+			&i.Current,
+			&i.Workspaces,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getFoundationVersionByFoundationIDAndName = `-- name: GetFoundationVersionByFoundationIDAndName :one
 SELECT
 	id, foundation_id, organization_id, name, message, file_id, created_by, created_at
@@ -18237,6 +18376,100 @@ func (q *sqlQuerier) GetLatestSucceededFoundationPlanBuild(ctx context.Context, 
 		&i.InitiatorByName,
 	)
 	return i, err
+}
+
+const getTemplateVersionsInUseByTemplateID = `-- name: GetTemplateVersionsInUseByTemplateID :many
+WITH versions_in_use AS (
+	SELECT
+		templates.active_version_id AS template_version_id
+	FROM
+		templates
+	WHERE
+		templates.id = $1::uuid
+	UNION
+	SELECT
+		latest_build.template_version_id
+	FROM
+		workspaces
+	INNER JOIN LATERAL (
+		SELECT
+			workspace_builds.template_version_id
+		FROM
+			workspace_builds
+		WHERE
+			workspace_builds.workspace_id = workspaces.id
+		ORDER BY
+			workspace_builds.build_number DESC
+		LIMIT
+			1
+	) latest_build ON true
+	WHERE
+		workspaces.template_id = $1::uuid
+		AND workspaces.deleted = false
+)
+SELECT
+	templates.id AS template_id,
+	template_versions.id AS template_version_id,
+	-- NULL when the archive is missing.
+	files.id AS file_id,
+	-- octet_length reads the size without loading the archive.
+	COALESCE(octet_length(files.data), 0)::bigint AS file_size,
+	(templates.active_version_id = template_versions.id)::boolean AS active
+FROM
+	versions_in_use
+INNER JOIN
+	template_versions ON template_versions.id = versions_in_use.template_version_id
+INNER JOIN
+	templates ON templates.id = template_versions.template_id
+LEFT JOIN
+	provisioner_jobs ON provisioner_jobs.id = template_versions.job_id
+LEFT JOIN
+	files ON files.id = provisioner_jobs.file_id
+ORDER BY
+	active DESC,
+	template_versions.created_at DESC,
+	template_versions.id ASC
+`
+
+type GetTemplateVersionsInUseByTemplateIDRow struct {
+	TemplateID        uuid.UUID     `db:"template_id" json:"template_id"`
+	TemplateVersionID uuid.UUID     `db:"template_version_id" json:"template_version_id"`
+	FileID            uuid.NullUUID `db:"file_id" json:"file_id"`
+	FileSize          int64         `db:"file_size" json:"file_size"`
+	Active            bool          `db:"active" json:"active"`
+}
+
+// Returns the template's versions that read whichever foundation it is
+// attached to: its active version, and the versions of the latest builds of
+// its non-deleted workspaces, prebuilds included. Rows have the shape of
+// GetFoundationConsumerTemplateVersions, active version first.
+func (q *sqlQuerier) GetTemplateVersionsInUseByTemplateID(ctx context.Context, templateID uuid.UUID) ([]GetTemplateVersionsInUseByTemplateIDRow, error) {
+	rows, err := q.db.QueryContext(ctx, getTemplateVersionsInUseByTemplateID, templateID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetTemplateVersionsInUseByTemplateIDRow
+	for rows.Next() {
+		var i GetTemplateVersionsInUseByTemplateIDRow
+		if err := rows.Scan(
+			&i.TemplateID,
+			&i.TemplateVersionID,
+			&i.FileID,
+			&i.FileSize,
+			&i.Active,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getWorkspaceBuildFoundationsBySnapshotIDs = `-- name: GetWorkspaceBuildFoundationsBySnapshotIDs :many

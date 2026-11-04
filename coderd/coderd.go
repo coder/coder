@@ -1425,6 +1425,7 @@ func New(options *Options) *API {
 			r.Delete("/", api.deleteFoundation)
 			r.Post("/reconcile", api.postFoundationReconcile)
 			r.Get("/impact", api.foundationImpact)
+			r.Get("/snapshots", api.foundationOutputSnapshots)
 			r.Route("/versions", func(r chi.Router) {
 				r.Get("/", api.foundationVersions)
 				r.Post("/", api.postFoundationVersion)
@@ -1451,6 +1452,7 @@ func New(options *Options) *API {
 			)
 			r.Put("/", api.putTemplateFoundation)
 			r.Delete("/", api.deleteTemplateFoundation)
+			r.Get("/switch-impact", api.templateFoundationSwitchImpact)
 		})
 
 		r.Route("/mcp", func(r chi.Router) {

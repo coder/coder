@@ -235,6 +235,33 @@ type FoundationOutputReference struct {
 	Resolved bool `json:"resolved"`
 }
 
+// FoundationOutputSnapshot is an output snapshot of a foundation that is
+// current or still used by workspaces.
+type FoundationOutputSnapshot struct {
+	ID        uuid.UUID `json:"id" format:"uuid"`
+	BuildID   uuid.UUID `json:"build_id" format:"uuid"`
+	CreatedAt time.Time `json:"created_at" format:"date-time"`
+	// Current is true for the snapshot new workspace starts pin.
+	Current bool `json:"current"`
+	// Workspaces counts non-deleted workspaces, prebuilds included, whose
+	// latest build pinned this snapshot or whose retained state is paired
+	// with it.
+	Workspaces int64 `json:"workspaces"`
+}
+
+// TemplateFoundationSwitchImpact estimates what switching a template to
+// another foundation breaks. It is advisory.
+type TemplateFoundationSwitchImpact struct {
+	FoundationID uuid.UUID `json:"foundation_id" format:"uuid"`
+	// BreakingOutputs are outputs of the template's current foundation
+	// that the target lacks or publishes with a different type or
+	// sensitivity. Empty when the template has no foundation.
+	BreakingOutputs []string `json:"breaking_outputs"`
+	// References are template versions that reference any output the
+	// target lacks or changes, from the same static scan impact uses.
+	References []FoundationOutputReference `json:"references"`
+}
+
 // CreateFoundationRequest creates a foundation. No build is started.
 type CreateFoundationRequest struct {
 	Name            string            `json:"name" validate:"template_name,required"`
@@ -558,6 +585,38 @@ func (c *ExperimentalClient) FoundationImpact(ctx context.Context, foundationID 
 		return FoundationImpact{}, ReadBodyAsError(res)
 	}
 	var impact FoundationImpact
+	return impact, ReadBodyAsJSON(res, &impact)
+}
+
+// FoundationOutputSnapshots lists a foundation's current output snapshot and
+// every older snapshot that workspaces still use, newest first. Counts
+// include workspaces the caller cannot read.
+func (c *ExperimentalClient) FoundationOutputSnapshots(ctx context.Context, foundationID uuid.UUID) ([]FoundationOutputSnapshot, error) {
+	res, err := c.Request(ctx, http.MethodGet, foundationPath(foundationID)+"/snapshots", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, ReadBodyAsError(res)
+	}
+	var snapshots []FoundationOutputSnapshot
+	return snapshots, ReadBodyAsJSON(res, &snapshots)
+}
+
+// TemplateFoundationSwitchImpact estimates what switching a template to
+// another foundation in its organization breaks, without switching it.
+func (c *ExperimentalClient) TemplateFoundationSwitchImpact(ctx context.Context, templateID, foundationID uuid.UUID) (TemplateFoundationSwitchImpact, error) {
+	res, err := c.Request(ctx, http.MethodGet, templateFoundationPath(templateID)+"/switch-impact", nil,
+		WithQueryParam("foundation_id", foundationID.String()))
+	if err != nil {
+		return TemplateFoundationSwitchImpact{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return TemplateFoundationSwitchImpact{}, ReadBodyAsError(res)
+	}
+	var impact TemplateFoundationSwitchImpact
 	return impact, ReadBodyAsJSON(res, &impact)
 }
 

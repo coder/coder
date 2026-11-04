@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
@@ -15,6 +16,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/codersdk"
@@ -119,9 +121,45 @@ func (e foundationsTestEnv) workspace(t *testing.T, templateID, versionID uuid.U
 	})
 }
 
+// workspaceWithBuilds creates a workspace of the template, owned by the first
+// user, with the given builds of the version, oldest first. Every build's
+// job is completed.
+func (e foundationsTestEnv) workspaceWithBuilds(t *testing.T, templateID, versionID uuid.UUID, builds ...database.WorkspaceBuild) database.WorkspaceTable {
+	t.Helper()
+
+	ws := dbgen.Workspace(t, e.db, database.WorkspaceTable{
+		OwnerID:        e.ownerUser.UserID,
+		OrganizationID: e.ownerUser.OrganizationID,
+		TemplateID:     templateID,
+	})
+	for i, build := range builds {
+		job := dbgen.ProvisionerJob(t, e.db, nil, database.ProvisionerJob{
+			OrganizationID: e.ownerUser.OrganizationID,
+			InitiatorID:    e.ownerUser.UserID,
+			Type:           database.ProvisionerJobTypeWorkspaceBuild,
+			CompletedAt:    sql.NullTime{Time: dbtime.Now(), Valid: true},
+		})
+		build.WorkspaceID = ws.ID
+		build.TemplateVersionID = versionID
+		build.BuildNumber = int32(i + 1) //nolint:gosec // Tests create a handful of builds.
+		build.InitiatorID = e.ownerUser.UserID
+		build.JobID = job.ID
+		dbgen.WorkspaceBuild(t, e.db, build)
+	}
+	return ws
+}
+
 // seedFoundationApply records a successful Apply of the version that covered
-// templateIDs and published a snapshot, as a provisioner would.
+// templateIDs and published a snapshot without outputs, as a provisioner
+// would.
 func (e foundationsTestEnv) seedFoundationApply(t *testing.T, foundationID, versionID uuid.UUID, templateIDs []uuid.UUID) (database.FoundationBuild, uuid.NullUUID) {
+	t.Helper()
+	return e.seedFoundationApplyWithOutputs(t, foundationID, versionID, templateIDs, nil)
+}
+
+// seedFoundationApplyWithOutputs is seedFoundationApply for a snapshot with
+// the given output metadata, keyed by output name.
+func (e foundationsTestEnv) seedFoundationApplyWithOutputs(t *testing.T, foundationID, versionID uuid.UUID, templateIDs []uuid.UUID, outputMetadata json.RawMessage) (database.FoundationBuild, uuid.NullUUID) {
 	t.Helper()
 	ctx := testutil.Context(t, testutil.WaitShort)
 
@@ -137,9 +175,10 @@ func (e foundationsTestEnv) seedFoundationApply(t *testing.T, foundationID, vers
 	})
 	succeedFoundationJob(t, e.db, build.JobID)
 	snapshot := dbgen.FoundationOutputSnapshot(t, e.db, database.FoundationOutputSnapshot{
-		FoundationID: foundationID,
-		BuildID:      build.ID,
-		TemplateIDs:  templateIDs,
+		FoundationID:   foundationID,
+		BuildID:        build.ID,
+		TemplateIDs:    templateIDs,
+		OutputMetadata: outputMetadata,
 	})
 	_, err = e.db.AcquireFoundationBuildFence(ctx, database.AcquireFoundationBuildFenceParams{
 		FoundationID: foundationID,
@@ -533,5 +572,331 @@ locals {
 		impact, err = reader.FoundationImpact(ctx, f.ID, codersdk.FoundationBuildActionDestroy, uuid.Nil)
 		require.NoError(t, err)
 		assert.True(t, impact.DestroyBlocked)
+	})
+}
+
+func TestFoundationOutputSnapshots(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Usage", func(t *testing.T) {
+		t.Parallel()
+		env := newFoundationsTestEnv(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		f := env.createFoundation(t)
+		consumer, consumerVersion := env.consumerTemplate(t, "consumer", f.ID, consumerFiles)
+		templateIDs := []uuid.UUID{consumer.ID}
+
+		// Nothing is published before the first Apply.
+		snapshots, err := env.owner.FoundationOutputSnapshots(ctx, f.ID)
+		require.NoError(t, err)
+		require.NotNil(t, snapshots)
+		assert.Empty(t, snapshots)
+
+		// The first snapshot is replaced before any workspace uses it, so it
+		// isn't listed.
+		env.seedFoundationApply(t, f.ID, *f.LatestVersionID, templateIDs)
+		first, s1 := env.seedFoundationApply(t, f.ID, *f.LatestVersionID, templateIDs)
+		second, s2 := env.seedFoundationApply(t, f.ID, *f.LatestVersionID, templateIDs)
+		third, s3 := env.seedFoundationApply(t, f.ID, *f.LatestVersionID, templateIDs)
+		build := func(transition database.WorkspaceTransition, pinned, paired uuid.NullUUID) database.WorkspaceBuild {
+			return database.WorkspaceBuild{
+				Transition:                transition,
+				FoundationSnapshotID:      pinned,
+				StateFoundationSnapshotID: paired,
+			}
+		}
+		start, stop := database.WorkspaceTransitionStart, database.WorkspaceTransitionStop
+
+		// A running workspace whose latest build pinned the first snapshot.
+		env.workspaceWithBuilds(t, consumer.ID, consumerVersion.ID, build(start, s1, s1))
+		// A stop reuses the snapshot its state is paired with, even though a
+		// newer one is current.
+		env.workspaceWithBuilds(t, consumer.ID, consumerVersion.ID, build(start, s1, s1), build(stop, s1, s1))
+		// Only the latest build counts: this workspace moved on to the second
+		// snapshot.
+		env.workspaceWithBuilds(t, consumer.ID, consumerVersion.ID, build(start, s1, s1), build(start, s2, s2))
+		// A start that pinned the current snapshot without returning state
+		// keeps the state paired with the second, so it counts for both.
+		env.workspaceWithBuilds(t, consumer.ID, consumerVersion.ID, build(start, s2, s2), build(start, s3, s2))
+		// Deleted workspaces don't count.
+		deleted := env.workspaceWithBuilds(t, consumer.ID, consumerVersion.ID, build(start, s1, s1))
+		require.NoError(t, env.db.UpdateWorkspaceDeletedByID(ctx, database.UpdateWorkspaceDeletedByIDParams{
+			ID:      deleted.ID,
+			Deleted: true,
+		}))
+		// Snapshots of other foundations aren't listed.
+		other := env.createFoundation(t)
+		_, otherSnapshot := env.seedFoundationApply(t, other.ID, *other.LatestVersionID, templateIDs)
+		env.workspaceWithBuilds(t, consumer.ID, consumerVersion.ID, build(start, otherSnapshot, otherSnapshot))
+
+		want := []codersdk.FoundationOutputSnapshot{
+			{ID: s3.UUID, BuildID: third.ID, Current: true, Workspaces: 1},
+			{ID: s2.UUID, BuildID: second.ID, Current: false, Workspaces: 2},
+			{ID: s1.UUID, BuildID: first.ID, Current: false, Workspaces: 2},
+		}
+		requireSnapshots := func(t *testing.T, client *codersdk.ExperimentalClient, want []codersdk.FoundationOutputSnapshot) {
+			t.Helper()
+			got, err := client.FoundationOutputSnapshots(ctx, f.ID)
+			require.NoError(t, err)
+			require.Len(t, got, len(want))
+			for i := range got {
+				assert.False(t, got[i].CreatedAt.IsZero())
+				if i > 0 {
+					assert.False(t, got[i].CreatedAt.After(got[i-1].CreatedAt), "snapshots are listed newest first")
+				}
+			}
+			for i := range got {
+				got[i].CreatedAt = time.Time{}
+			}
+			assert.Equal(t, want, got)
+		}
+		requireSnapshots(t, env.owner, want)
+
+		// A new current snapshot is listed before any workspace pins it.
+		fourth, s4 := env.seedFoundationApply(t, f.ID, *f.LatestVersionID, templateIDs)
+		want = append([]codersdk.FoundationOutputSnapshot{
+			{ID: s4.UUID, BuildID: fourth.ID, Current: true, Workspaces: 0},
+		}, want...)
+		want[1].Current = false
+		requireSnapshots(t, env.owner, want)
+
+		// Foundation readers see every workspace, including ones they cannot
+		// read themselves.
+		reader := env.customRoleUser(t, policy.ActionRead)
+		workspaces, err := reader.Workspaces(ctx, codersdk.WorkspaceFilter{})
+		require.NoError(t, err)
+		require.Zero(t, workspaces.Count, "the reader cannot read the workspaces")
+		requireSnapshots(t, reader, want)
+	})
+
+	t.Run("Permissions", func(t *testing.T) {
+		t.Parallel()
+		env := newFoundationsTestEnv(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		f := env.createFoundation(t)
+
+		member, _ := coderdtest.CreateAnotherUser(t, env.owner.Client, env.ownerUser.OrganizationID)
+		_, err := codersdk.NewExperimentalClient(member).FoundationOutputSnapshots(ctx, f.ID)
+		requireSDKStatus(t, err, http.StatusNotFound)
+	})
+}
+
+// switchFoundationOutputs is the output metadata of the foundation the
+// switching template is attached to.
+const switchFoundationOutputs = `{
+	"namespace": {"type": "string", "sensitive": false},
+	"registry": {"type": "string", "sensitive": false},
+	"token": {"type": "string", "sensitive": true},
+	"cluster": {"type": "string", "sensitive": false},
+	"kept": {"type": ["object", {"a": "string", "b": "number"}], "sensitive": false}
+}`
+
+// switchTargetOutputs changes the type of namespace, makes token public,
+// drops cluster, and adds extra. registry and kept are unchanged.
+const switchTargetOutputs = `{
+	"namespace": {"type": ["list", "string"], "sensitive": false},
+	"registry": {"type": "string", "sensitive": false},
+	"token": {"type": "string", "sensitive": false},
+	"kept": {"type": ["object", {"b": "number", "a": "string"}], "sensitive": false},
+	"extra": {"type": "string", "sensitive": false}
+}`
+
+func TestTemplateFoundationSwitchImpact(t *testing.T) {
+	t.Parallel()
+
+	// switchEnv has a template attached to from with versions in use that
+	// read outputs from and target publish differently.
+	type switchEnv struct {
+		foundationsTestEnv
+		from, target codersdk.Foundation
+		template     database.Template
+		active       database.TemplateVersion
+		old          database.TemplateVersion
+	}
+	setup := func(t *testing.T) switchEnv {
+		t.Helper()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		env := newFoundationsTestEnv(t)
+		from := env.createFoundation(t)
+		target := env.createFoundation(t)
+
+		// The active version reads namespace and registry.
+		template, active := env.consumerTemplate(t, "switching", from.ID, consumerFiles)
+		// A workspace still runs an old version that reads cluster, kept,
+		// and an output neither foundation publishes.
+		old := env.templateVersion(t, template.ID, map[string]string{
+			"main.tf": `
+data "coder_foundation" "current" {}
+locals {
+  cluster    = data.coder_foundation.current.outputs.cluster
+  kept       = data.coder_foundation.current.outputs.kept
+  undeclared = data.coder_foundation.current.outputs["undeclared"]
+}
+`,
+		})
+		env.workspaceWithBuilds(t, template.ID, old.ID, database.WorkspaceBuild{Transition: database.WorkspaceTransitionStart})
+		// No workspace uses this version, so it isn't scanned.
+		env.templateVersion(t, template.ID, map[string]string{
+			"main.tf": `
+data "coder_foundation" "current" {}
+locals {
+  cluster = data.coder_foundation.current.outputs.cluster
+}
+`,
+		})
+		// Deleted workspaces don't keep their version in use.
+		deletedVersion := env.templateVersion(t, template.ID, map[string]string{
+			"main.tf": `
+data "coder_foundation" "current" {}
+locals {
+  token = data.coder_foundation.current.sensitive_outputs.token
+}
+`,
+		})
+		deleted := env.workspaceWithBuilds(t, template.ID, deletedVersion.ID, database.WorkspaceBuild{Transition: database.WorkspaceTransitionStart})
+		require.NoError(t, env.db.UpdateWorkspaceDeletedByID(ctx, database.UpdateWorkspaceDeletedByIDParams{
+			ID:      deleted.ID,
+			Deleted: true,
+		}))
+
+		env.seedFoundationApplyWithOutputs(t, from.ID, *from.LatestVersionID, []uuid.UUID{template.ID}, json.RawMessage(switchFoundationOutputs))
+		return switchEnv{
+			foundationsTestEnv: env,
+			from:               from,
+			target:             target,
+			template:           template,
+			active:             active,
+			old:                old,
+		}
+	}
+
+	t.Run("Breaking", func(t *testing.T) {
+		t.Parallel()
+		env := setup(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env.seedFoundationApplyWithOutputs(t, env.target.ID, *env.target.LatestVersionID, []uuid.UUID{}, json.RawMessage(switchTargetOutputs))
+
+		impact, err := env.owner.TemplateFoundationSwitchImpact(ctx, env.template.ID, env.target.ID)
+		require.NoError(t, err)
+		assert.Equal(t, env.target.ID, impact.FoundationID)
+		assert.Equal(t, []string{"cluster", "namespace", "token"}, impact.BreakingOutputs)
+		// The active version comes first. registry and kept are unchanged,
+		// and undeclared is absent from the target.
+		assert.Equal(t, []codersdk.FoundationOutputReference{
+			{TemplateID: env.template.ID, TemplateVersionID: env.active.ID, OutputNames: []string{"namespace"}, Resolved: true},
+			{TemplateID: env.template.ID, TemplateVersionID: env.old.ID, OutputNames: []string{"cluster", "undeclared"}, Resolved: true},
+		}, impact.References)
+	})
+
+	t.Run("TargetWithoutSnapshot", func(t *testing.T) {
+		t.Parallel()
+		env := setup(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// The target was never applied, so it publishes nothing.
+		impact, err := env.owner.TemplateFoundationSwitchImpact(ctx, env.template.ID, env.target.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"cluster", "kept", "namespace", "registry", "token"}, impact.BreakingOutputs)
+		assert.Equal(t, []codersdk.FoundationOutputReference{
+			{TemplateID: env.template.ID, TemplateVersionID: env.active.ID, OutputNames: []string{"namespace", "registry"}, Resolved: true},
+			{TemplateID: env.template.ID, TemplateVersionID: env.old.ID, OutputNames: []string{"cluster", "kept", "undeclared"}, Resolved: true},
+		}, impact.References)
+	})
+
+	t.Run("TemplateWithoutFoundation", func(t *testing.T) {
+		t.Parallel()
+		env := setup(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env.seedFoundationApplyWithOutputs(t, env.target.ID, *env.target.LatestVersionID, []uuid.UUID{}, json.RawMessage(switchTargetOutputs))
+
+		detached, version := env.consumerTemplate(t, "detached", uuid.Nil, map[string]string{
+			"main.tf": `
+data "coder_foundation" "current" {}
+locals {
+  namespace = data.coder_foundation.current.outputs.namespace
+  missing   = data.coder_foundation.current.outputs.missing
+}
+`,
+		})
+		impact, err := env.owner.TemplateFoundationSwitchImpact(ctx, detached.ID, env.target.ID)
+		require.NoError(t, err)
+		// Nothing is published to the template today, so nothing breaks,
+		// but it reads an output the target lacks.
+		assert.NotNil(t, impact.BreakingOutputs)
+		assert.Empty(t, impact.BreakingOutputs)
+		assert.Equal(t, []codersdk.FoundationOutputReference{
+			{TemplateID: detached.ID, TemplateVersionID: version.ID, OutputNames: []string{"missing"}, Resolved: true},
+		}, impact.References)
+	})
+
+	t.Run("InvalidRequests", func(t *testing.T) {
+		t.Parallel()
+		env := setup(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		otherOrg := dbgen.Organization(t, env.db, database.Organization{})
+		otherOrgFoundation := dbgen.Foundation(t, env.db, database.Foundation{
+			OrganizationID: otherOrg.ID,
+			CreatedBy:      env.ownerUser.UserID,
+		})
+
+		for _, tc := range []struct {
+			name   string
+			query  string
+			status int
+			field  string
+		}{
+			{name: "MissingFoundation", query: "", status: http.StatusBadRequest, field: "foundation_id"},
+			{name: "InvalidFoundation", query: "foundation_id=latest", status: http.StatusBadRequest, field: "foundation_id"},
+			{name: "UnknownParam", query: "foundation_id=" + env.target.ID.String() + "&action=apply", status: http.StatusBadRequest, field: "action"},
+			{name: "CurrentFoundation", query: "foundation_id=" + env.from.ID.String(), status: http.StatusBadRequest, field: "foundation_id"},
+			{name: "OtherOrganization", query: "foundation_id=" + otherOrgFoundation.ID.String(), status: http.StatusBadRequest, field: "foundation_id"},
+			{name: "NotFound", query: "foundation_id=" + uuid.NewString(), status: http.StatusNotFound, field: "foundation_id"},
+		} {
+			res, err := env.owner.Request(ctx, http.MethodGet, "/api/experimental/templates/"+env.template.ID.String()+"/foundation/switch-impact?"+tc.query, nil)
+			require.NoError(t, err, tc.name)
+			sdkErr := requireSDKStatus(t, codersdk.ReadBodyAsError(res), tc.status)
+			_ = res.Body.Close()
+			require.NotEmpty(t, sdkErr.Validations, tc.name)
+			assert.Equal(t, tc.field, sdkErr.Validations[0].Field, tc.name)
+		}
+	})
+
+	t.Run("Permissions", func(t *testing.T) {
+		t.Parallel()
+		env := setup(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env.seedFoundationApplyWithOutputs(t, env.target.ID, *env.target.LatestVersionID, []uuid.UUID{}, json.RawMessage(switchTargetOutputs))
+
+		templateRead := database.CustomRolePermission{ResourceType: rbac.ResourceTemplate.Type, Action: policy.ActionRead}
+		foundationRead := database.CustomRolePermission{ResourceType: rbac.ResourceFoundation.Type, Action: policy.ActionRead}
+
+		// Reading the template is required. Org members read templates
+		// through the default ACL, so clear it.
+		require.NoError(t, env.db.UpdateTemplateACLByID(ctx, database.UpdateTemplateACLByIDParams{
+			ID:       env.template.ID,
+			GroupACL: database.TemplateACL{},
+			UserACL:  database.TemplateACL{},
+		}))
+		foundationReader := env.customRoleUser(t, policy.ActionRead)
+		_, err := foundationReader.TemplateFoundationSwitchImpact(ctx, env.template.ID, env.target.ID)
+		requireSDKStatus(t, err, http.StatusNotFound)
+
+		// So is reading the target.
+		templateReader := env.customPermissionsUser(t, database.CustomRolePermissions{templateRead})
+		_, err = templateReader.TemplateFoundationSwitchImpact(ctx, env.template.ID, env.target.ID)
+		sdkErr := requireSDKStatus(t, err, http.StatusNotFound)
+		require.NotEmpty(t, sdkErr.Validations)
+		assert.Equal(t, "foundation_id", sdkErr.Validations[0].Field)
+
+		// Both are enough, and the scan covers versions of workspaces the
+		// caller cannot read.
+		reader := env.customPermissionsUser(t, database.CustomRolePermissions{templateRead, foundationRead})
+		workspaces, err := reader.Workspaces(ctx, codersdk.WorkspaceFilter{})
+		require.NoError(t, err)
+		require.Zero(t, workspaces.Count, "the reader cannot read the workspaces")
+		impact, err := reader.TemplateFoundationSwitchImpact(ctx, env.template.ID, env.target.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"cluster", "namespace", "token"}, impact.BreakingOutputs)
+		assert.Len(t, impact.References, 2)
 	})
 }

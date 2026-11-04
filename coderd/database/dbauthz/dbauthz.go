@@ -4478,6 +4478,16 @@ func (q *querier) GetFoundationOutputSnapshotPublicByID(ctx context.Context, id 
 	return snapshot, nil
 }
 
+func (q *querier) GetFoundationOutputSnapshotUsage(ctx context.Context, foundationID uuid.UUID) ([]database.GetFoundationOutputSnapshotUsageRow, error) {
+	// Like dependents, snapshot usage is deliberately not filtered by
+	// workspace permissions: operators need every workspace still using an
+	// old snapshot to know when its resources are safe to remove.
+	if _, err := q.GetFoundationByID(ctx, foundationID); err != nil {
+		return nil, err
+	}
+	return q.db.GetFoundationOutputSnapshotUsage(ctx, foundationID)
+}
+
 func (q *querier) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg database.GetFoundationVersionByFoundationIDAndNameParams) (database.FoundationVersion, error) {
 	return fetch(q.log, q.auth, q.db.GetFoundationVersionByFoundationIDAndName)(ctx, arg)
 }
@@ -5622,6 +5632,16 @@ func (q *querier) GetTemplateVersionsCreatedAfter(ctx context.Context, createdAt
 		return nil, err
 	}
 	return q.db.GetTemplateVersionsCreatedAfter(ctx, createdAt)
+}
+
+func (q *querier) GetTemplateVersionsInUseByTemplateID(ctx context.Context, templateID uuid.UUID) ([]database.GetTemplateVersionsInUseByTemplateIDRow, error) {
+	// Template readers can read every version of the template. Workspaces are
+	// deliberately not filtered: a foundation switch reaches every version
+	// in use, not just those of workspaces the caller can read.
+	if _, err := q.GetTemplateByID(ctx, templateID); err != nil {
+		return nil, err
+	}
+	return q.db.GetTemplateVersionsInUseByTemplateID(ctx, templateID)
 }
 
 func (q *querier) GetTemplates(ctx context.Context) ([]database.Template, error) {

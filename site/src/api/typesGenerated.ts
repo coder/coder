@@ -6439,6 +6439,27 @@ export interface FoundationOutputReference {
 
 // From codersdk/foundations.go
 /**
+ * FoundationOutputSnapshot is an output snapshot of a foundation that is
+ * current or still used by workspaces.
+ */
+export interface FoundationOutputSnapshot {
+	readonly id: string;
+	readonly build_id: string;
+	readonly created_at: string;
+	/**
+	 * Current is true for the snapshot new workspace starts pin.
+	 */
+	readonly current: boolean;
+	/**
+	 * Workspaces counts non-deleted workspaces, prebuilds included, whose
+	 * latest build pinned this snapshot or whose retained state is paired
+	 * with it.
+	 */
+	readonly workspaces: number;
+}
+
+// From codersdk/foundations.go
+/**
  * FoundationPlanSummary is the sanitized result of a Terraform plan. It never
  * contains resource attributes or output values.
  */
@@ -10978,6 +10999,26 @@ export interface TemplateExample {
 // From codersdk/organizations.go
 export interface TemplateFilter {
 	readonly q?: string;
+}
+
+// From codersdk/foundations.go
+/**
+ * TemplateFoundationSwitchImpact estimates what switching a template to
+ * another foundation breaks. It is advisory.
+ */
+export interface TemplateFoundationSwitchImpact {
+	readonly foundation_id: string;
+	/**
+	 * BreakingOutputs are outputs of the template's current foundation
+	 * that the target lacks or publishes with a different type or
+	 * sensitivity. Empty when the template has no foundation.
+	 */
+	readonly breaking_outputs: readonly string[];
+	/**
+	 * References are template versions that reference any output the
+	 * target lacks or changes, from the same static scan impact uses.
+	 */
+	readonly references: readonly FoundationOutputReference[];
 }
 
 // From codersdk/templates.go

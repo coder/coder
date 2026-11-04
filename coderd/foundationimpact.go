@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -236,6 +237,182 @@ func (api *API) foundationImpactTemplates(ctx context.Context, foundationID uuid
 		)
 	})
 	return templates, nil
+}
+
+// @Summary Get foundation output snapshots in use
+// @Description Lists the foundation's current output snapshot and every older
+// @Description snapshot that workspaces still use, newest first, with how many
+// @Description workspaces use each. Operators use it to tell when resources
+// @Description only an old snapshot references are safe to remove. Counts
+// @Description include workspaces the caller cannot read.
+// @ID get-foundation-output-snapshots
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Templates
+// @Param foundation path string true "Foundation ID" format(uuid)
+// @Success 200 {array} codersdk.FoundationOutputSnapshot
+// @Router /api/experimental/foundations/{foundation}/snapshots [get]
+// @x-apidocgen {"skip": true}
+func (api *API) foundationOutputSnapshots(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx     = r.Context()
+		current = httpmw.FoundationParam(r)
+	)
+	rows, err := api.Database.GetFoundationOutputSnapshotUsage(ctx, current.ID)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error fetching foundation output snapshots.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	snapshots := make([]codersdk.FoundationOutputSnapshot, 0, len(rows))
+	for _, row := range rows {
+		snapshots = append(snapshots, codersdk.FoundationOutputSnapshot{
+			ID:         row.ID,
+			BuildID:    row.BuildID,
+			CreatedAt:  row.CreatedAt,
+			Current:    row.Current,
+			Workspaces: row.Workspaces,
+		})
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, snapshots)
+}
+
+// @Summary Get template foundation switch impact
+// @Description Estimates what switching the template to another foundation
+// @Description breaks, without switching it: outputs of the current foundation
+// @Description that the target lacks or publishes with a different type or
+// @Description sensitivity, and template versions in use that reference an
+// @Description output the target lacks or changes.
+// @ID get-template-foundation-switch-impact
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Templates
+// @Param template path string true "Template ID" format(uuid)
+// @Param foundation_id query string true "Foundation to switch to" format(uuid)
+// @Success 200 {object} codersdk.TemplateFoundationSwitchImpact
+// @Router /api/experimental/templates/{template}/foundation/switch-impact [get]
+// @x-apidocgen {"skip": true}
+func (api *API) templateFoundationSwitchImpact(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx      = r.Context()
+		template = httpmw.TemplateParam(r)
+		vals     = r.URL.Query()
+		parser   = httpapi.NewQueryParamParser().RequiredNotEmpty("foundation_id")
+		targetID = parser.UUID(vals, uuid.Nil, "foundation_id")
+	)
+	parser.ErrorExcessParams(vals)
+	if len(parser.Errors) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Query parameters have invalid values.",
+			Validations: parser.Errors,
+		})
+		return
+	}
+
+	impact, err := api.assessTemplateFoundationSwitch(ctx, template, targetID)
+	if err != nil {
+		if _, ok := httperror.IsResponder(err); ok {
+			httperror.WriteResponseError(ctx, rw, err)
+			return
+		}
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error assessing template foundation switch impact.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, impact)
+}
+
+// assessTemplateFoundationSwitch compares the outputs of the template's
+// current foundation with the target's, and scans the template's versions in
+// use for references to outputs the target lacks or changes. Old versions
+// receive the new foundation's outputs too, so they are scanned along with
+// the active version.
+func (api *API) assessTemplateFoundationSwitch(ctx context.Context, template database.Template, targetID uuid.UUID) (codersdk.TemplateFoundationSwitchImpact, error) {
+	// Reading the target requires foundation read.
+	target, err := organizationFoundation(ctx, api.Database, template.OrganizationID, targetID)
+	if err != nil {
+		return codersdk.TemplateFoundationSwitchImpact{}, err
+	}
+	if template.FoundationID.Valid && template.FoundationID.UUID == target.ID {
+		return codersdk.TemplateFoundationSwitchImpact{}, httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
+			Message: fmt.Sprintf("Template %q is already attached to foundation %q.", template.Name, target.Name),
+			Validations: []codersdk.ValidationError{
+				{Field: "foundation_id", Detail: "Must be a foundation other than the template's current one."},
+			},
+		})
+	}
+	targetOutputs, err := foundationCurrentOutputMetadata(ctx, api.Database, target)
+	if err != nil {
+		return codersdk.TemplateFoundationSwitchImpact{}, err
+	}
+
+	currentOutputs := map[string]foundation.OutputMetadata{}
+	if template.FoundationID.Valid {
+		// The template's Terraform already receives these outputs, and only
+		// their names leave, so template readers need no permission on the
+		// current foundation.
+		//nolint:gocritic // See above.
+		systemCtx := dbauthz.AsSystemRestricted(ctx)
+		current, err := api.Database.GetFoundationByID(systemCtx, template.FoundationID.UUID)
+		if err != nil {
+			return codersdk.TemplateFoundationSwitchImpact{}, xerrors.Errorf("get current foundation: %w", err)
+		}
+		currentOutputs, err = foundationCurrentOutputMetadata(systemCtx, api.Database, current)
+		if err != nil {
+			return codersdk.TemplateFoundationSwitchImpact{}, err
+		}
+	}
+
+	impact := codersdk.TemplateFoundationSwitchImpact{
+		FoundationID:    target.ID,
+		BreakingOutputs: foundation.BreakingOutputNames(currentOutputs, targetOutputs),
+	}
+	breaking := make(map[string]bool, len(impact.BreakingOutputs))
+	for _, name := range impact.BreakingOutputs {
+		breaking[name] = true
+	}
+
+	rows, err := api.Database.GetTemplateVersionsInUseByTemplateID(ctx, template.ID)
+	if err != nil {
+		return codersdk.TemplateFoundationSwitchImpact{}, xerrors.Errorf("get template versions in use: %w", err)
+	}
+	versions := make([]foundation.ConsumerVersion, 0, len(rows))
+	for _, row := range rows {
+		versions = append(versions, foundation.ConsumerVersion{
+			TemplateID:        row.TemplateID,
+			TemplateVersionID: row.TemplateVersionID,
+			FileID:            row.FileID.UUID,
+			FileSize:          row.FileSize,
+		})
+	}
+	// Match by name rather than listing outputs, so references to outputs
+	// that neither foundation publishes are found too.
+	impact.References, err = foundation.FindMatchingOutputReferences(ctx, versions, func(name string) bool {
+		_, published := targetOutputs[name]
+		return !published || breaking[name]
+	}, foundation.DefaultReferenceScanLimits, api.foundationConsumerArchive)
+	if err != nil {
+		return codersdk.TemplateFoundationSwitchImpact{}, xerrors.Errorf("find output references: %w", err)
+	}
+	return impact, nil
+}
+
+// foundationCurrentOutputMetadata returns the type and sensitivity of the
+// outputs in the foundation's current snapshot, keyed by name. A deleted
+// foundation, or one that has no snapshot, supplies no outputs.
+func foundationCurrentOutputMetadata(ctx context.Context, db database.Store, f database.Foundation) (map[string]foundation.OutputMetadata, error) {
+	if f.Deleted || !f.OutputSnapshotID.Valid {
+		return map[string]foundation.OutputMetadata{}, nil
+	}
+	snapshot, err := db.GetFoundationOutputSnapshotPublicByID(ctx, f.OutputSnapshotID.UUID)
+	if err != nil {
+		return nil, xerrors.Errorf("get output snapshot of foundation %s: %w", f.ID, err)
+	}
+	return foundation.DecodeOutputMetadata(snapshot.OutputMetadata)
 }
 
 // currentFoundationPlan returns the newest successful Plan of the version if

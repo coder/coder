@@ -2792,6 +2792,34 @@ func (s *MethodTestSuite) TestFoundationBuild() {
 		// Templates, versions, and workspaces are not checked individually.
 		check.Args(f.ID).Asserts(f, policy.ActionRead).Returns(rows)
 	}))
+	s.Run("GetFoundationOutputSnapshotUsage", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		rows := []database.GetFoundationOutputSnapshotUsageRow{{
+			ID:         uuid.New(),
+			BuildID:    uuid.New(),
+			CreatedAt:  dbtime.Now(),
+			Current:    true,
+			Workspaces: 2,
+		}}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationOutputSnapshotUsage(gomock.Any(), f.ID).Return(rows, nil).AnyTimes()
+		// Workspaces are not checked individually.
+		check.Args(f.ID).Asserts(f, policy.ActionRead).Returns(rows)
+	}))
+	s.Run("GetTemplateVersionsInUseByTemplateID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		tpl := testutil.Fake(s.T(), faker, database.Template{})
+		rows := []database.GetTemplateVersionsInUseByTemplateIDRow{{
+			TemplateID:        tpl.ID,
+			TemplateVersionID: tpl.ActiveVersionID,
+			FileID:            uuid.NullUUID{UUID: uuid.New(), Valid: true},
+			FileSize:          1024,
+			Active:            true,
+		}}
+		dbm.EXPECT().GetTemplateByID(gomock.Any(), tpl.ID).Return(tpl, nil).AnyTimes()
+		dbm.EXPECT().GetTemplateVersionsInUseByTemplateID(gomock.Any(), tpl.ID).Return(rows, nil).AnyTimes()
+		// Versions and workspaces are not checked individually.
+		check.Args(tpl.ID).Asserts(tpl, policy.ActionRead).Returns(rows)
+	}))
 }
 
 func (s *MethodTestSuite) TestGroup() {

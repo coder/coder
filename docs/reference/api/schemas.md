@@ -10747,7 +10747,9 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
       ],
       "after_unknown": true,
       "name": "string",
-      "sensitive": true
+      "sensitive": true,
+      "sensitivity_changed": true,
+      "type_changed": true
     }
   ],
   "plan_build_id": "26bcc05f-9b8f-4823-b437-d738089b6483",
@@ -10896,6 +10898,28 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 | `resolved`            | boolean         | false    |              | Resolved is false when the scan could not tell which outputs the version uses, for example through modules or dynamic indexing. |
 | `template_id`         | string          | false    |              |                                                                                                                                 |
 | `template_version_id` | string          | false    |              |                                                                                                                                 |
+
+## codersdk.FoundationOutputSnapshot
+
+```json
+{
+  "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
+  "created_at": "2019-08-24T14:15:22Z",
+  "current": true,
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "workspaces": 0
+}
+```
+
+### Properties
+
+| Name         | Type    | Required | Restrictions | Description                                                                                                                                      |
+|--------------|---------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------|
+| `build_id`   | string  | false    |              |                                                                                                                                                  |
+| `created_at` | string  | false    |              |                                                                                                                                                  |
+| `current`    | boolean | false    |              | Current is true for the snapshot new workspace starts pin.                                                                                       |
+| `id`         | string  | false    |              |                                                                                                                                                  |
+| `workspaces` | integer | false    |              | Workspaces counts non-deleted workspaces, prebuilds included, whose latest build pinned this snapshot or whose retained state is paired with it. |
 
 ## codersdk.FoundationPlanSummary
 
@@ -16864,6 +16888,35 @@ Restarts will only happen on weekdays in this list on weeks which line up with W
 | `name`        | string          | false    |              |             |
 | `tags`        | array of string | false    |              |             |
 | `url`         | string          | false    |              |             |
+
+## codersdk.TemplateFoundationSwitchImpact
+
+```json
+{
+  "breaking_outputs": [
+    "string"
+  ],
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+  "references": [
+    {
+      "output_names": [
+        "string"
+      ],
+      "resolved": true,
+      "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+      "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1"
+    }
+  ]
+}
+```
+
+### Properties
+
+| Name               | Type                                                                              | Required | Restrictions | Description                                                                                                                                                                           |
+|--------------------|-----------------------------------------------------------------------------------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `breaking_outputs` | array of string                                                                   | false    |              | Breaking outputs are outputs of the template's current foundation that the target lacks or publishes with a different type or sensitivity. Empty when the template has no foundation. |
+| `foundation_id`    | string                                                                            | false    |              |                                                                                                                                                                                       |
+| `references`       | array of [codersdk.FoundationOutputReference](#codersdkfoundationoutputreference) | false    |              | References are template versions that reference any output the target lacks or changes, from the same static scan impact uses.                                                        |
 
 ## codersdk.TemplateGroup
 
