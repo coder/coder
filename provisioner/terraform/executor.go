@@ -353,7 +353,7 @@ func (e *executor) plan(ctx, killCtx context.Context, env, vars []string, logr l
 		return nil, nil, xerrors.Errorf("terraform plan: %w", err)
 	}
 
-	plan, err := e.parsePlan(ctx, killCtx, planfilePath)
+	plan, rawPlan, err := e.parsePlan(ctx, killCtx, planfilePath)
 	if err != nil {
 		return nil, nil, xerrors.Errorf("show terraform plan file: %w", err)
 	}
@@ -361,6 +361,13 @@ func (e *executor) plan(ctx, killCtx context.Context, env, vars []string, logr l
 	// Foundation builds report a summary without values instead of the raw
 	// plan, which holds sensitive values in clear text.
 	foundationBuild := isFoundationBuild(metadata)
+	var foundationSummary *proto.FoundationPlanSummary
+	if foundationBuild {
+		foundationSummary, err = foundationPlanResult(plan, rawPlan, req.GetState(), metadata.GetWorkspaceTransition())
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	var planJSON []byte
 	if !foundationBuild {
 		planJSON, err = json.Marshal(plan)
@@ -416,7 +423,7 @@ func (e *executor) plan(ctx, killCtx context.Context, env, vars []string, logr l
 		ResourceReplacements: resReps,
 	}
 	if foundationBuild {
-		msg.FoundationPlanSummary = foundationPlanSummary(plan)
+		msg.FoundationPlanSummary = foundationSummary
 	}
 
 	var planConfig *tfjson.Config
@@ -443,15 +450,23 @@ func onlyDataResources(sm tfjson.StateModule) tfjson.StateModule {
 	return filtered
 }
 
-// parsePlan must only be called while the lock is held.
-func (e *executor) parsePlan(ctx, killCtx context.Context, planfilePath string) (*tfjson.Plan, error) {
+// parsePlan returns the plan in planfilePath and the JSON that `terraform
+// show` reports for it, which holds sensitive values in clear text. It must
+// only be called while the lock is held.
+func (e *executor) parsePlan(ctx, killCtx context.Context, planfilePath string) (*tfjson.Plan, json.RawMessage, error) {
 	ctx, span := e.server.startTrace(ctx, tracing.FuncName())
 	defer span.End()
 
 	args := []string{"show", "-json", "-no-color", planfilePath}
+	var raw json.RawMessage
+	if err := e.execParseJSON(ctx, killCtx, args, e.basicEnv(), &raw); err != nil {
+		return nil, nil, err
+	}
 	p := new(tfjson.Plan)
-	err := e.execParseJSON(ctx, killCtx, args, e.basicEnv(), p)
-	return p, err
+	if err := json.Unmarshal(raw, p); err != nil {
+		return nil, nil, xerrors.Errorf("decode terraform json: %w", err)
+	}
+	return p, raw, nil
 }
 
 // logDrift must only be called while the lock is held.

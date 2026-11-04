@@ -113,9 +113,11 @@ func foundationApply(t *testing.T, sess proto.DRPCProvisioner_SessionClient, met
 }
 
 type wantOutputChange struct {
-	actions      []string
-	afterUnknown bool
-	sensitive    bool
+	actions            []string
+	afterUnknown       bool
+	sensitive          bool
+	typeChanged        bool
+	sensitivityChanged bool
 }
 
 func requirePlanSummary(t *testing.T, summary *proto.FoundationPlanSummary, resources map[string][]string, outputs map[string]wantOutputChange) {
@@ -129,9 +131,11 @@ func requirePlanSummary(t *testing.T, summary *proto.FoundationPlanSummary, reso
 	gotOutputs := map[string]wantOutputChange{}
 	for _, change := range summary.GetOutputChanges() {
 		gotOutputs[change.GetName()] = wantOutputChange{
-			actions:      change.GetActions(),
-			afterUnknown: change.GetAfterUnknown(),
-			sensitive:    change.GetSensitive(),
+			actions:            change.GetActions(),
+			afterUnknown:       change.GetAfterUnknown(),
+			sensitive:          change.GetSensitive(),
+			typeChanged:        change.GetTypeChanged(),
+			sensitivityChanged: change.GetSensitivityChanged(),
 		}
 	}
 	require.Equal(t, outputs, gotOutputs)
@@ -305,6 +309,143 @@ func TestFoundationBuild_DestroyWithoutState(t *testing.T) {
 	require.Empty(t, apply.GetError())
 	require.Empty(t, apply.GetState())
 	require.True(t, apply.GetStateIsAuthoritative())
+}
+
+func TestFoundationBuild_BreakingOutputChanges(t *testing.T) {
+	t.Parallel()
+
+	initial := map[string]string{"main.tf": `
+resource "terraform_data" "source" {
+  input = "source-before"
+}
+output "typed" {
+  value = "5"
+}
+output "list_to_set" {
+  value = tolist(["element"])
+}
+output "flip_on" {
+  value = "flip-on-value"
+}
+output "flip_off" {
+  value     = "flip-off-value"
+  sensitive = true
+}
+output "becomes_unknown" {
+  value = terraform_data.source.output
+}
+output "unchanged" {
+  value = "unchanged-value"
+}
+output "deleted" {
+  value = "deleted-value"
+}
+`}
+	changed := map[string]string{"main.tf": `
+resource "terraform_data" "source" {
+  input = "source-after"
+}
+output "typed" {
+  value = 5
+}
+output "list_to_set" {
+  value = toset(["element"])
+}
+output "flip_on" {
+  value     = "flip-on-value"
+  sensitive = true
+}
+output "flip_off" {
+  value = "flip-off-value"
+}
+output "becomes_unknown" {
+  value = terraform_data.source.output
+}
+output "unchanged" {
+  value = "unchanged-value"
+}
+output "new" {
+  value = "new-value"
+}
+`}
+
+	// Without a state, every output is new.
+	sess := foundationSession(t, nil, initial)
+	start := foundationMetadata(proto.WorkspaceTransition_START)
+	plan, _ := foundationPlan(t, sess, &proto.PlanRequest{Metadata: start})
+	require.Empty(t, plan.GetError())
+	requirePlanSummary(t, plan.GetFoundationPlanSummary(), map[string][]string{
+		"terraform_data.source": {"create"},
+	}, map[string]wantOutputChange{
+		"becomes_unknown": {actions: []string{"create"}, afterUnknown: true},
+		"deleted":         {actions: []string{"create"}},
+		"flip_off":        {actions: []string{"create"}, sensitive: true},
+		"flip_on":         {actions: []string{"create"}},
+		"list_to_set":     {actions: []string{"create"}},
+		"typed":           {actions: []string{"create"}},
+		"unchanged":       {actions: []string{"create"}},
+	})
+	apply, _ := foundationApply(t, sess, start)
+	require.Empty(t, apply.GetError())
+
+	// The plan compares the outputs with the state it starts from.
+	sess = foundationSession(t, nil, changed)
+	plan, _ = foundationPlan(t, sess, &proto.PlanRequest{Metadata: start, State: apply.GetState()})
+	require.Empty(t, plan.GetError())
+	requirePlanSummary(t, plan.GetFoundationPlanSummary(), map[string][]string{
+		"terraform_data.source": {"update"},
+	}, map[string]wantOutputChange{
+		"becomes_unknown": {actions: []string{"update"}, afterUnknown: true},
+		"deleted":         {actions: []string{"delete"}},
+		"flip_off":        {actions: []string{"update"}, sensitive: true, sensitivityChanged: true},
+		"flip_on":         {actions: []string{"update"}, sensitive: true, sensitivityChanged: true},
+		"list_to_set":     {actions: []string{"update"}, typeChanged: true},
+		"new":             {actions: []string{"create"}},
+		"typed":           {actions: []string{"update"}, typeChanged: true},
+		"unchanged":       {actions: []string{"no-op"}},
+	})
+}
+
+func TestFoundationBuild_OutputsSizeLimit(t *testing.T) {
+	t.Parallel()
+
+	// 1024 chunks of 64 bytes take the whole limit before encoding.
+	const large = `join("", [for i in range(1024) : "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"])`
+
+	t.Run("Known", func(t *testing.T) {
+		t.Parallel()
+
+		sess := foundationSession(t, nil, map[string]string{"main.tf": `
+output "large" {
+  value = ` + large + `
+}
+`})
+		plan, _ := foundationPlan(t, sess, &proto.PlanRequest{Metadata: foundationMetadata(proto.WorkspaceTransition_START)})
+		require.Contains(t, plan.GetError(), "exceeds the limit of 65536 bytes (64 KiB)")
+		require.Contains(t, plan.GetError(), "without counting outputs whose values are not known until apply")
+		require.Nil(t, plan.GetFoundationPlanSummary())
+	})
+
+	t.Run("Unknown", func(t *testing.T) {
+		t.Parallel()
+
+		// The value is not known until apply, so the plan cannot count it.
+		sess := foundationSession(t, nil, map[string]string{"main.tf": `
+resource "terraform_data" "large" {
+  input = ` + large + `
+}
+output "large" {
+  value = terraform_data.large.output
+}
+`})
+		plan, _ := foundationPlan(t, sess, &proto.PlanRequest{Metadata: foundationMetadata(proto.WorkspaceTransition_START)})
+		require.Empty(t, plan.GetError())
+		requirePlanSummary(t, plan.GetFoundationPlanSummary(), map[string][]string{
+			"terraform_data.large": {"create"},
+		}, map[string]wantOutputChange{
+			"large": {actions: []string{"create"}, afterUnknown: true},
+		})
+	})
 }
 
 func TestFoundationBuild_ApplyFailure(t *testing.T) {

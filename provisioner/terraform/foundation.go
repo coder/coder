@@ -10,8 +10,10 @@ import (
 	"strings"
 
 	tfjson "github.com/hashicorp/terraform-json"
+	"github.com/zclconf/go-cty/cty"
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/provisionersdk"
 	"github.com/coder/coder/v2/provisionersdk/proto"
 )
 
@@ -314,15 +316,79 @@ func encodeFoundationOutputs(outputs []*proto.FoundationOutput) ([]byte, error) 
 	return data, nil
 }
 
+// foundationPlanResult summarizes the plan of a foundation build for
+// transition and checks the size of its known outputs. rawPlan is the JSON of
+// plan from `terraform show`, and state is the Terraform state file the plan
+// starts from. A destroy plan deletes every output, so it reports no type or
+// sensitivity changes and its outputs are not checked. Errors never include
+// values.
+func foundationPlanResult(plan *tfjson.Plan, rawPlan, state []byte, transition proto.WorkspaceTransition) (*proto.FoundationPlanSummary, error) {
+	if transition == proto.WorkspaceTransition_DESTROY {
+		return foundationPlanSummary(plan, nil), nil
+	}
+	prior, err := priorStateOutputs(state)
+	if err != nil {
+		return nil, err
+	}
+	var planned plannedOutputsJSON
+	if err := json.Unmarshal(rawPlan, &planned); err != nil {
+		// Decode errors can quote the input, so do not wrap them.
+		return nil, xerrors.New("decode the planned outputs")
+	}
+	if err := checkFoundationOutputsSize(plan, planned); err != nil {
+		return nil, err
+	}
+	return foundationPlanSummary(plan, prior), nil
+}
+
+// priorStateOutput is a root output as recorded in the Terraform state file
+// that a plan starts from.
+type priorStateOutput struct {
+	// Type is cty.NilType when the state records no type.
+	Type      cty.Type `json:"type"`
+	Sensitive bool     `json:"sensitive"`
+}
+
+// priorStateOutputs decodes the root outputs of the Terraform state file that
+// a plan starts from, which is the state of the foundation's last Apply. An
+// empty state, as before the first Apply, has no outputs. Errors never
+// include values.
+//
+// The prior_state of the plan JSON cannot replace the state file: during the
+// plan, Terraform writes every output value it knows into that refreshed
+// state with its new type and the sensitivity of the new configuration, and
+// adds new outputs to it. Only the state file still describes the outputs
+// that consumers read today.
+func priorStateOutputs(state []byte) (map[string]priorStateOutput, error) {
+	if len(state) == 0 {
+		return map[string]priorStateOutput{}, nil
+	}
+	var file struct {
+		Outputs map[string]priorStateOutput `json:"outputs"`
+	}
+	if err := json.Unmarshal(state, &file); err != nil {
+		// Decode errors can quote the input, so do not wrap them.
+		return nil, xerrors.New("decode the outputs of the Terraform state")
+	}
+	if file.Outputs == nil {
+		return map[string]priorStateOutput{}, nil
+	}
+	return file.Outputs, nil
+}
+
 // foundationPlanSummary summarizes a plan for a foundation build without any
-// values: raw plan JSON holds sensitive values in clear text.
+// values: raw plan JSON holds sensitive values in clear text. prior holds the
+// root outputs of the state the plan starts from, as priorStateOutputs
+// decodes them.
 //
 // Resource changes leave out no-op entries, which list every unchanged
 // resource, and deferred data source reads, which change no infrastructure.
 // No-op changes that import a resource are kept, since importing changes the
 // state. Output changes keep every root output, including unchanged ones, so
-// reviewers see the whole output contract and its sensitivity.
-func foundationPlanSummary(plan *tfjson.Plan) *proto.FoundationPlanSummary {
+// reviewers see the whole output contract and its sensitivity. Outputs in
+// prior that the plan keeps report whether their type or sensitivity
+// changes, which breaks consumers; new and deleted outputs report neither.
+func foundationPlanSummary(plan *tfjson.Plan, prior map[string]priorStateOutput) *proto.FoundationPlanSummary {
 	summary := &proto.FoundationPlanSummary{
 		ResourceChanges: []*proto.FoundationPlanSummary_ResourceChange{},
 		OutputChanges:   []*proto.FoundationPlanSummary_OutputChange{},
@@ -359,14 +425,105 @@ func foundationPlanSummary(plan *tfjson.Plan) *proto.FoundationPlanSummary {
 	slices.Sort(names)
 	for _, name := range names {
 		change := plan.OutputChanges[name]
-		summary.OutputChanges = append(summary.OutputChanges, &proto.FoundationPlanSummary_OutputChange{
+		outputChange := &proto.FoundationPlanSummary_OutputChange{
 			Name:         name,
 			Actions:      planActions(change.Actions),
 			AfterUnknown: containsTrue(change.AfterUnknown),
 			Sensitive:    containsTrue(change.AfterSensitive) || containsTrue(change.BeforeSensitive),
-		})
+		}
+		if before, ok := prior[name]; ok && !change.Actions.Delete() {
+			after := plannedOutputType(plan, name)
+			outputChange.TypeChanged = before.Type != cty.NilType && after != cty.NilType &&
+				!before.Type.Equals(after)
+			outputChange.SensitivityChanged = before.Sensitive != plannedOutputSensitive(plan, name)
+		}
+		summary.OutputChanges = append(summary.OutputChanges, outputChange)
 	}
 	return summary
+}
+
+// plannedOutputType returns the type of a root output's value after the plan,
+// or cty.NilType when the value is not wholly known: Terraform reports types
+// only for known values.
+func plannedOutputType(plan *tfjson.Plan, name string) cty.Type {
+	if change := plan.OutputChanges[name]; change == nil || containsTrue(change.AfterUnknown) {
+		return cty.NilType
+	}
+	if plan.PlannedValues == nil || plan.PlannedValues.Outputs[name] == nil {
+		return cty.NilType
+	}
+	return plan.PlannedValues.Outputs[name].Type
+}
+
+// plannedOutputSensitive reports whether a root output is sensitive once the
+// plan is applied. Apply records the sensitivity of the configuration in the
+// state. The plan's planned_values and output_changes cannot tell: they mark
+// an output sensitive when either the prior state or the configuration does,
+// so they only serve when the configuration does not list the output.
+func plannedOutputSensitive(plan *tfjson.Plan, name string) bool {
+	if plan.Config != nil && plan.Config.RootModule != nil {
+		if output := plan.Config.RootModule.Outputs[name]; output != nil {
+			return output.Sensitive
+		}
+	}
+	if plan.PlannedValues != nil && plan.PlannedValues.Outputs[name] != nil {
+		return plan.PlannedValues.Outputs[name].Sensitive
+	}
+	return false
+}
+
+// plannedOutputsJSON is the part of `terraform show -json` output for a plan
+// that holds the planned root outputs. Values and types stay raw JSON, as in
+// stateOutputsJSON, so they encode exactly as the outputs of the Apply will.
+// Terraform omits both for a value that is not wholly known.
+type plannedOutputsJSON struct {
+	PlannedValues *struct {
+		Outputs map[string]struct {
+			Value json.RawMessage `json:"value"`
+			Type  json.RawMessage `json:"type"`
+		} `json:"outputs"`
+	} `json:"planned_values"`
+}
+
+// checkFoundationOutputsSize fails a foundation plan whose known root outputs
+// exceed provisionersdk.FoundationMaxOutputsSize once encoded as
+// CODER_FOUNDATION_OUTPUTS, the encoding coderd checks when an Apply
+// publishes them. plan and planned decode the same plan JSON. Outputs whose
+// values are not known until Apply are not counted, and neither are null
+// outputs, which Terraform does not record in the state. Errors never include
+// values.
+func checkFoundationOutputsSize(plan *tfjson.Plan, planned plannedOutputsJSON) error {
+	if planned.PlannedValues == nil {
+		return nil
+	}
+	outputs := make([]*proto.FoundationOutput, 0, len(planned.PlannedValues.Outputs))
+	for name, output := range planned.PlannedValues.Outputs {
+		change := plan.OutputChanges[name]
+		if change != nil && (change.Actions.Delete() || containsTrue(change.AfterUnknown)) {
+			continue
+		}
+		if len(output.Type) == 0 || string(output.Type) == "null" ||
+			len(output.Value) == 0 || string(output.Value) == "null" {
+			continue
+		}
+		outputs = append(outputs, &proto.FoundationOutput{
+			Name:      name,
+			Value:     output.Value,
+			Type:      output.Type,
+			Sensitive: plannedOutputSensitive(plan, name),
+		})
+	}
+	encoded, err := encodeFoundationOutputs(outputs)
+	if err != nil {
+		return xerrors.Errorf("encode planned outputs: %w", err)
+	}
+	if len(encoded) <= provisionersdk.FoundationMaxOutputsSize {
+		return nil
+	}
+	return xerrors.Errorf(
+		"the foundation's outputs take %d bytes encoded, which exceeds the limit of %d bytes (64 KiB) without counting outputs whose values are not known until apply; reduce the size of the foundation's outputs",
+		len(encoded), provisionersdk.FoundationMaxOutputsSize,
+	)
 }
 
 func planActions(actions tfjson.Actions) []string {

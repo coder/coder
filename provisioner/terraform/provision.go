@@ -215,7 +215,7 @@ func (s *server) Plan(
 		sess.ProvisionLog(proto.LogLevel_INFO, "The terraform state does not exist, there is nothing to do")
 		resp := &proto.PlanComplete{}
 		if isFoundationBuild(request.Metadata) {
-			resp.FoundationPlanSummary = foundationPlanSummary(nil)
+			resp.FoundationPlanSummary = foundationPlanSummary(nil, nil)
 		}
 		return resp
 	}
@@ -323,7 +323,7 @@ func (s *server) Graph(
 	case proto.GraphSource_SOURCE_PLAN:
 		scriptOrderSource = proto.GraphSource_SOURCE_PLAN
 		e.mut.Lock()
-		plan, err := e.parsePlan(ctx, killCtx, e.files.PlanFilePath())
+		plan, _, err := e.parsePlan(ctx, killCtx, e.files.PlanFilePath())
 		e.mut.Unlock()
 		if err != nil {
 			return provisionersdk.GraphError("parse plan for graph: %s", err)

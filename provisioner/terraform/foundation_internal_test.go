@@ -3,6 +3,7 @@ package terraform
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	protobuf "google.golang.org/protobuf/proto"
 
+	"github.com/coder/coder/v2/provisionersdk"
 	"github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/preview"
@@ -346,7 +348,7 @@ func TestIsFoundationBuild(t *testing.T) {
 func TestFoundationPlanSummary(t *testing.T) {
 	t.Parallel()
 
-	require.True(t, protobuf.Equal(&proto.FoundationPlanSummary{}, foundationPlanSummary(nil)))
+	require.True(t, protobuf.Equal(&proto.FoundationPlanSummary{}, foundationPlanSummary(nil, nil)))
 
 	// A plan as `terraform show -json` reports it, with sensitive values in
 	// clear text.
@@ -381,7 +383,7 @@ func TestFoundationPlanSummary(t *testing.T) {
 	var plan tfjson.Plan
 	require.NoError(t, json.Unmarshal([]byte(planJSON), &plan))
 
-	summary := foundationPlanSummary(&plan)
+	summary := foundationPlanSummary(&plan, nil)
 	want := &proto.FoundationPlanSummary{
 		ResourceChanges: []*proto.FoundationPlanSummary_ResourceChange{
 			{Address: "terraform_data.created", Actions: []string{"create"}},
@@ -404,6 +406,340 @@ func TestFoundationPlanSummary(t *testing.T) {
 	encoded, err := protojson.Marshal(summary)
 	require.NoError(t, err)
 	require.NotContains(t, string(encoded), "s3cret")
+}
+
+// breakingChangesState is a Terraform state file left by an Apply, before a
+// plan that changes the outputs as breakingChangesPlan describes.
+const breakingChangesState = `{
+	"version": 4,
+	"terraform_version": "1.16.2",
+	"serial": 3,
+	"lineage": "6f1c2d3e-4a5b-6c7d-8e9f-0a1b2c3d4e5f",
+	"outputs": {
+		"typed": {"value": "5", "type": "string"},
+		"list_to_set": {"value": ["s3cret-l"], "type": ["list", "string"]},
+		"unchanged": {"value": {"a": "s3cret-a", "b": 1}, "type": ["object", {"a": "string", "b": "number"}]},
+		"flip_on": {"value": "s3cret-on", "type": "string"},
+		"flip_off": {"value": "s3cret-off", "type": "string", "sensitive": true},
+		"becomes_unknown": {"value": "s3cret-u", "type": "string"},
+		"nulled": {"value": "s3cret-null", "type": "string"},
+		"deleted": {"value": "s3cret-d", "type": "string", "sensitive": true}
+	},
+	"resources": [],
+	"check_results": null
+}`
+
+// breakingChangesPlan is a plan as `terraform show -json` reports it. As in
+// real plans, prior_state already holds the new known output values with
+// their new types and configured sensitivity, and lists the new output, and
+// planned_values and output_changes mark an output sensitive when the state
+// or the configuration does.
+const breakingChangesPlan = `{
+	"format_version": "1.2",
+	"prior_state": {
+		"format_version": "1.0",
+		"values": {
+			"outputs": {
+				"typed": {"sensitive": false, "value": 5, "type": "number"},
+				"list_to_set": {"sensitive": false, "value": ["s3cret-l"], "type": ["set", "string"]},
+				"unchanged": {"sensitive": false, "value": {"a": "s3cret-a", "b": 1}, "type": ["object", {"a": "string", "b": "number"}]},
+				"flip_on": {"sensitive": true, "value": "s3cret-on", "type": "string"},
+				"flip_off": {"sensitive": false, "value": "s3cret-off", "type": "string"},
+				"becomes_unknown": {"sensitive": false, "value": "s3cret-u", "type": "string"},
+				"new": {"sensitive": false, "value": "s3cret-n", "type": "string"}
+			},
+			"root_module": {}
+		}
+	},
+	"planned_values": {
+		"outputs": {
+			"typed": {"sensitive": false, "type": "number", "value": 5},
+			"list_to_set": {"sensitive": false, "type": ["set", "string"], "value": ["s3cret-l"]},
+			"unchanged": {"sensitive": false, "type": ["object", {"b": "number", "a": "string"}], "value": {"a": "s3cret-a", "b": 1}},
+			"flip_on": {"sensitive": true, "type": "string", "value": "s3cret-on"},
+			"flip_off": {"sensitive": true, "type": "string", "value": "s3cret-off"},
+			"becomes_unknown": {"sensitive": false},
+			"nulled": {"sensitive": false, "type": "dynamic", "value": null},
+			"new": {"sensitive": false, "type": "string", "value": "s3cret-n"}
+		},
+		"root_module": {}
+	},
+	"output_changes": {
+		"typed": {"actions": ["update"], "before": "5", "after": 5, "after_unknown": false, "before_sensitive": false, "after_sensitive": false},
+		"list_to_set": {"actions": ["update"], "before": ["s3cret-l"], "after": ["s3cret-l"], "after_unknown": false, "before_sensitive": false, "after_sensitive": false},
+		"unchanged": {"actions": ["no-op"], "before": {"a": "s3cret-a", "b": 1}, "after": {"a": "s3cret-a", "b": 1}, "after_unknown": false, "before_sensitive": false, "after_sensitive": false},
+		"flip_on": {"actions": ["update"], "before": "s3cret-on", "after": "s3cret-on", "after_unknown": false, "before_sensitive": true, "after_sensitive": true},
+		"flip_off": {"actions": ["update"], "before": "s3cret-off", "after": "s3cret-off", "after_unknown": false, "before_sensitive": true, "after_sensitive": true},
+		"becomes_unknown": {"actions": ["update"], "before": "s3cret-u", "after_unknown": true, "before_sensitive": false, "after_sensitive": false},
+		"nulled": {"actions": ["update"], "before": "s3cret-null", "after": null, "after_unknown": false, "before_sensitive": false, "after_sensitive": false},
+		"new": {"actions": ["create"], "before": null, "after": "s3cret-n", "after_unknown": false, "before_sensitive": false, "after_sensitive": false},
+		"deleted": {"actions": ["delete"], "before": "s3cret-d", "after": null, "after_unknown": false, "before_sensitive": true, "after_sensitive": true}
+	},
+	"configuration": {
+		"root_module": {
+			"outputs": {
+				"typed": {"expression": {"constant_value": 5}},
+				"list_to_set": {"expression": {}},
+				"unchanged": {"expression": {}},
+				"flip_on": {"sensitive": true, "expression": {}},
+				"flip_off": {"expression": {}},
+				"becomes_unknown": {"expression": {"references": ["terraform_data.x.output", "terraform_data.x"]}},
+				"nulled": {"expression": {"constant_value": null}},
+				"new": {"expression": {}}
+			}
+		}
+	}
+}`
+
+func TestFoundationPlanSummary_BreakingOutputChanges(t *testing.T) {
+	t.Parallel()
+
+	prior := mustPriorStateOutputs(t, breakingChangesState)
+
+	t.Run("ChangedOutputs", func(t *testing.T) {
+		t.Parallel()
+
+		var plan tfjson.Plan
+		require.NoError(t, json.Unmarshal([]byte(breakingChangesPlan), &plan))
+		summary := foundationPlanSummary(&plan, prior)
+		want := &proto.FoundationPlanSummary{
+			ResourceChanges: []*proto.FoundationPlanSummary_ResourceChange{},
+			OutputChanges: []*proto.FoundationPlanSummary_OutputChange{
+				// An unknown value has no type yet.
+				{Name: "becomes_unknown", Actions: []string{"update"}, AfterUnknown: true},
+				// Deletion shows in the actions.
+				{Name: "deleted", Actions: []string{"delete"}, Sensitive: true},
+				{Name: "flip_off", Actions: []string{"update"}, Sensitive: true, SensitivityChanged: true},
+				{Name: "flip_on", Actions: []string{"update"}, Sensitive: true, SensitivityChanged: true},
+				// The values encode alike, but the types differ.
+				{Name: "list_to_set", Actions: []string{"update"}, TypeChanged: true},
+				{Name: "new", Actions: []string{"create"}},
+				// Terraform drops a null output from the state, so consumers
+				// lose it.
+				{Name: "nulled", Actions: []string{"update"}, TypeChanged: true},
+				{Name: "typed", Actions: []string{"update"}, TypeChanged: true},
+				{Name: "unchanged", Actions: []string{"no-op"}},
+			},
+		}
+		require.True(t, protobuf.Equal(want, summary), "got %s", protojson.Format(summary))
+
+		encoded, err := protojson.Marshal(summary)
+		require.NoError(t, err)
+		require.NotContains(t, string(encoded), "s3cret")
+	})
+
+	t.Run("FirstApply", func(t *testing.T) {
+		t.Parallel()
+
+		// Without a prior state, every output is new.
+		var plan tfjson.Plan
+		require.NoError(t, json.Unmarshal([]byte(breakingChangesPlan), &plan))
+		for _, change := range foundationPlanSummary(&plan, mustPriorStateOutputs(t, "")).GetOutputChanges() {
+			require.False(t, change.GetTypeChanged(), change.GetName())
+			require.False(t, change.GetSensitivityChanged(), change.GetName())
+		}
+	})
+
+	t.Run("NoConfiguration", func(t *testing.T) {
+		t.Parallel()
+
+		// Without the configuration, the planned sensitivity is all that is
+		// known, and it stays true when the output stops being sensitive.
+		var plan tfjson.Plan
+		require.NoError(t, json.Unmarshal([]byte(breakingChangesPlan), &plan))
+		plan.Config = nil
+		changes := map[string]*proto.FoundationPlanSummary_OutputChange{}
+		for _, change := range foundationPlanSummary(&plan, prior).GetOutputChanges() {
+			changes[change.GetName()] = change
+		}
+		require.True(t, changes["flip_on"].GetSensitivityChanged())
+		require.False(t, changes["flip_off"].GetSensitivityChanged())
+	})
+}
+
+func TestPriorStateOutputs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Outputs", func(t *testing.T) {
+		t.Parallel()
+
+		outputs, err := priorStateOutputs([]byte(breakingChangesState))
+		require.NoError(t, err)
+		require.Len(t, outputs, 8)
+		require.True(t, outputs["typed"].Type.Equals(cty.String))
+		require.False(t, outputs["typed"].Sensitive)
+		require.True(t, outputs["list_to_set"].Type.Equals(cty.List(cty.String)))
+		require.True(t, outputs["unchanged"].Type.Equals(cty.Object(map[string]cty.Type{"a": cty.String, "b": cty.Number})))
+		require.True(t, outputs["flip_off"].Sensitive)
+	})
+
+	t.Run("EmptyState", func(t *testing.T) {
+		t.Parallel()
+
+		for _, state := range []string{"", `{"version": 4, "lineage": "l", "resources": []}`} {
+			outputs, err := priorStateOutputs([]byte(state))
+			require.NoError(t, err)
+			require.NotNil(t, outputs)
+			require.Empty(t, outputs)
+		}
+	})
+
+	t.Run("Invalid", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := priorStateOutputs([]byte(`{"outputs": {"password": {"value": "s3cret", "type": 1}}}`))
+		require.ErrorContains(t, err, "decode the outputs of the Terraform state")
+		require.NotContains(t, err.Error(), "s3cret")
+	})
+}
+
+// sizePlan is the JSON of a plan with the given planned_values outputs and
+// output_changes, which are JSON object members.
+func sizePlan(plannedOutputs, outputChanges string) string {
+	return `{
+		"format_version": "1.2",
+		"planned_values": {"outputs": {` + plannedOutputs + `}, "root_module": {}},
+		"output_changes": {` + outputChanges + `}
+	}`
+}
+
+func decodeSizePlan(t *testing.T, planJSON string) (*tfjson.Plan, plannedOutputsJSON) {
+	t.Helper()
+	var plan tfjson.Plan
+	require.NoError(t, json.Unmarshal([]byte(planJSON), &plan))
+	var planned plannedOutputsJSON
+	require.NoError(t, json.Unmarshal([]byte(planJSON), &planned))
+	return &plan, planned
+}
+
+func TestCheckFoundationOutputsSize(t *testing.T) {
+	t.Parallel()
+
+	const created = `"actions": ["create"], "before": null, "after_unknown": false, "before_sensitive": false, "after_sensitive": false`
+
+	t.Run("Limit", func(t *testing.T) {
+		t.Parallel()
+
+		// The outputs encode as coderd encodes them, with values as
+		// Terraform reports them. A float64 would shorten the number by a
+		// byte. The null output is not recorded in the state.
+		const big = `12345678901234567890123`
+		encodedWithout := func(text string) string {
+			return `{"big":{"value":` + big + `,"type":"number","sensitive":false},"text":{"value":"` + text + `","type":"string","sensitive":false}}`
+		}
+		textLen := provisionersdk.FoundationMaxOutputsSize - len(encodedWithout(""))
+		planWith := func(text string) string {
+			return sizePlan(
+				`"big": {"sensitive": false, "type": "number", "value": `+big+`},
+				 "text": {"sensitive": false, "type": "string", "value": "`+text+`"},
+				 "nothing": {"sensitive": false, "type": "dynamic", "value": null}`,
+				`"big": {`+created+`}, "text": {`+created+`}, "nothing": {`+created+`}`,
+			)
+		}
+
+		text := strings.Repeat("a", textLen)
+		require.Len(t, encodedWithout(text), provisionersdk.FoundationMaxOutputsSize)
+		plan, planned := decodeSizePlan(t, planWith(text))
+		require.NoError(t, checkFoundationOutputsSize(plan, planned))
+
+		plan, planned = decodeSizePlan(t, planWith(text+"s"))
+		err := checkFoundationOutputsSize(plan, planned)
+		require.ErrorContains(t, err, fmt.Sprintf("take %d bytes encoded", provisionersdk.FoundationMaxOutputsSize+1))
+		require.ErrorContains(t, err, "exceeds the limit of 65536 bytes (64 KiB)")
+		require.ErrorContains(t, err, "without counting outputs whose values are not known until apply")
+		require.NotContains(t, err.Error(), "aaaa")
+	})
+
+	t.Run("SensitiveOutputs", func(t *testing.T) {
+		t.Parallel()
+
+		secret := strings.Repeat("s", provisionersdk.FoundationMaxOutputsSize)
+		plan, planned := decodeSizePlan(t, sizePlan(
+			`"secret": {"sensitive": true, "type": "string", "value": "`+secret+`"}`,
+			`"secret": {"actions": ["create"], "before": null, "after_unknown": false, "before_sensitive": true, "after_sensitive": true}`,
+		))
+		err := checkFoundationOutputsSize(plan, planned)
+		require.ErrorContains(t, err, "exceeds the limit")
+		require.NotContains(t, err.Error(), "sss")
+	})
+
+	t.Run("UnknownNotCounted", func(t *testing.T) {
+		t.Parallel()
+
+		// Terraform reports neither the value nor the type of an output that
+		// is not wholly known, but output_changes keeps its known parts.
+		known := strings.Repeat("k", provisionersdk.FoundationMaxOutputsSize)
+		plan, planned := decodeSizePlan(t, sizePlan(
+			`"small": {"sensitive": false, "type": "string", "value": "small"},
+			 "pending": {"sensitive": false},
+			 "partial": {"sensitive": false}`,
+			`"small": {`+created+`},
+			 "pending": {"actions": ["create"], "before": null, "after_unknown": true, "before_sensitive": false, "after_sensitive": false},
+			 "partial": {"actions": ["create"], "before": null, "after": {"known": "`+known+`"}, "after_unknown": {"unknown": true}, "before_sensitive": false, "after_sensitive": false}`,
+		))
+		require.NoError(t, checkFoundationOutputsSize(plan, planned))
+	})
+
+	t.Run("NoOutputs", func(t *testing.T) {
+		t.Parallel()
+
+		plan, planned := decodeSizePlan(t, `{"format_version": "1.2"}`)
+		require.NoError(t, checkFoundationOutputsSize(plan, planned))
+	})
+}
+
+func TestFoundationPlanResult(t *testing.T) {
+	t.Parallel()
+
+	tooLarge := sizePlan(
+		`"typed": {"sensitive": false, "type": "string", "value": "`+strings.Repeat("x", provisionersdk.FoundationMaxOutputsSize)+`"}`,
+		`"typed": {"actions": ["update"], "before": "5", "after_unknown": false, "before_sensitive": false, "after_sensitive": false}`,
+	)
+	var plan tfjson.Plan
+	require.NoError(t, json.Unmarshal([]byte(tooLarge), &plan))
+
+	t.Run("Plan", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := foundationPlanResult(&plan, []byte(tooLarge), []byte(breakingChangesState), proto.WorkspaceTransition_START)
+		require.ErrorContains(t, err, "exceeds the limit")
+
+		var changed tfjson.Plan
+		require.NoError(t, json.Unmarshal([]byte(breakingChangesPlan), &changed))
+		summary, err := foundationPlanResult(&changed, []byte(breakingChangesPlan), []byte(breakingChangesState), proto.WorkspaceTransition_START)
+		require.NoError(t, err)
+		require.True(t, protobuf.Equal(foundationPlanSummary(&changed, mustPriorStateOutputs(t, breakingChangesState)), summary))
+
+		_, err = foundationPlanResult(&changed, []byte(breakingChangesPlan), []byte(`{"outputs": "s3cret"}`), proto.WorkspaceTransition_START)
+		require.ErrorContains(t, err, "decode the outputs of the Terraform state")
+		require.NotContains(t, err.Error(), "s3cret")
+	})
+
+	t.Run("Destroy", func(t *testing.T) {
+		t.Parallel()
+
+		// Destroy plans neither check the outputs nor compare them with the
+		// state.
+		_, err := foundationPlanResult(&plan, []byte(tooLarge), []byte(breakingChangesState), proto.WorkspaceTransition_DESTROY)
+		require.NoError(t, err)
+
+		var changed tfjson.Plan
+		require.NoError(t, json.Unmarshal([]byte(breakingChangesPlan), &changed))
+		summary, err := foundationPlanResult(&changed, []byte(breakingChangesPlan), []byte(breakingChangesState), proto.WorkspaceTransition_DESTROY)
+		require.NoError(t, err)
+		require.Len(t, summary.GetOutputChanges(), 9)
+		for _, change := range summary.GetOutputChanges() {
+			require.False(t, change.GetTypeChanged(), change.GetName())
+			require.False(t, change.GetSensitivityChanged(), change.GetName())
+		}
+	})
+}
+
+func mustPriorStateOutputs(t *testing.T, state string) map[string]priorStateOutput {
+	t.Helper()
+	outputs, err := priorStateOutputs([]byte(state))
+	require.NoError(t, err)
+	return outputs
 }
 
 func TestFoundationOutputs(t *testing.T) {
