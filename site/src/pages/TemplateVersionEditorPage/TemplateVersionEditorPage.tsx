@@ -7,8 +7,7 @@ import {
 } from "react-query";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { API } from "#/api/api";
-import { getErrorDetail } from "#/api/errors";
-import { file, uploadFile } from "#/api/queries/files";
+import { uploadFile } from "#/api/queries/files";
 import {
 	createTemplateVersion,
 	resources,
@@ -22,13 +21,12 @@ import type {
 	TemplateVersion,
 } from "#/api/typesGenerated";
 import { Loader } from "#/components/Loader/Loader";
-import { toast } from "#/components/Toaster/toast";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
 import { useWatchVersionLogs } from "#/modules/templates/useWatchVersionLogs";
-import { existsFile, type FileTree, traverse } from "#/utils/filetree";
+import { getActivePath } from "#/modules/terraformFiles/activePath";
+import { createArchiveFile } from "#/modules/terraformFiles/archive";
+import { useArchiveFileTree } from "#/modules/terraformFiles/useArchiveFileTree";
 import { pageTitle } from "#/utils/page";
-import { TarReader, TarWriter } from "#/utils/tar";
-import { createTemplateVersionFileTree } from "#/utils/templateVersion";
 import { TemplateVersionEditor } from "./TemplateVersionEditor";
 
 const TemplateVersionEditorPage: React.FC = () => {
@@ -72,7 +70,9 @@ const TemplateVersionEditorPage: React.FC = () => {
 	const logs = useWatchVersionLogs(activeTemplateVersion, {
 		onDone: activeTemplateVersionQuery.refetch,
 	});
-	const { fileTree, setFileTree, tarFile } = useFileTree(activeTemplateVersion);
+	const { fileTree, setFileTree, tarFile } = useArchiveFileTree(
+		activeTemplateVersion?.job.file_id,
+	);
 	const {
 		missingVariables,
 		setIsMissingVariablesDialogOpen,
@@ -146,9 +146,10 @@ const TemplateVersionEditorPage: React.FC = () => {
 						if (!tarFile) {
 							return;
 						}
-						const newVersionFile = await generateVersionFiles(
-							tarFile,
+						const newVersionFile = await createArchiveFile(
 							newFileTree,
+							tarFile,
+							"template.tar",
 						);
 						const serverFile =
 							await uploadFileMutation.mutateAsync(newVersionFile);
@@ -242,46 +243,6 @@ const TemplateVersionEditorPage: React.FC = () => {
 	);
 };
 
-const useFileTree = (templateVersion: TemplateVersion | undefined) => {
-	const fileQuery = useQuery({
-		...file(templateVersion?.job.file_id ?? ""),
-		enabled: templateVersion !== undefined,
-	});
-	const [fileTree, setFileTree] = useState<FileTree | undefined>(undefined);
-	const [tarFile, setTarFile] = useState<TarReader | undefined>(undefined);
-
-	useEffect(() => {
-		let stale = false;
-		const initializeFileTree = async (file: ArrayBuffer) => {
-			const tarFile = new TarReader();
-			try {
-				await tarFile.readFile(file);
-				// Ignore stale updates if this effect has been cancelled.
-				if (stale) {
-					return;
-				}
-				setFileTree(createTemplateVersionFileTree(tarFile));
-				setTarFile(tarFile);
-			} catch (error) {
-				console.error(error);
-				toast.error("Error on initializing the editor.", {
-					description: getErrorDetail(error),
-				});
-			}
-		};
-
-		if (fileQuery.data) {
-			void initializeFileTree(fileQuery.data);
-		}
-
-		return () => {
-			stale = true;
-		};
-	}, [fileQuery.data]);
-
-	return { fileTree, setFileTree, tarFile };
-};
-
 const useMissingVariables = (templateVersion: TemplateVersion | undefined) => {
 	const isRequiringVariables =
 		templateVersion?.job.error_code === "REQUIRED_TEMPLATE_VARIABLES";
@@ -303,31 +264,6 @@ const useMissingVariables = (templateVersion: TemplateVersion | undefined) => {
 		isMissingVariablesDialogOpen,
 		setIsMissingVariablesDialogOpen,
 	};
-};
-
-const generateVersionFiles = async (
-	tarReader: TarReader,
-	fileTree: FileTree,
-) => {
-	const tar = new TarWriter();
-
-	traverse(fileTree, (content, _filename, fullPath) => {
-		// When a file is deleted. Don't add it to the tar.
-		if (content === undefined) {
-			return;
-		}
-
-		const baseFileInfo = tarReader.fileInfo.find((i) => i.name === fullPath);
-
-		if (typeof content === "string") {
-			tar.addFile(fullPath, content, baseFileInfo);
-			return;
-		}
-
-		tar.addFolder(fullPath, baseFileInfo);
-	});
-	const blob = (await tar.write()) as Blob;
-	return new File([blob], "template.tar", { type: "application/x-tar" });
 };
 
 const publishVersion = async (options: {
@@ -353,52 +289,6 @@ const publishVersion = async (options: {
 	}
 
 	return Promise.all(publishActions);
-};
-
-const defaultMainTerraformFile = "main.tf";
-
-// findEntrypointFile function locates the entrypoint file to open in the Editor.
-// It browses the filetree following these steps:
-// 1. If "main.tf" exists in root, return it.
-// 2. Traverse through sub-directories.
-// 3. If "main.tf" exists in a sub-directory, skip further browsing, and return the path.
-// 4. If "main.tf" was not found, return the last reviewed "".tf" file.
-export const findEntrypointFile = (fileTree: FileTree): string | undefined => {
-	let initialFile: string | undefined;
-
-	if (Object.keys(fileTree).find((key) => key === defaultMainTerraformFile)) {
-		return defaultMainTerraformFile;
-	}
-
-	let skip = false;
-	traverse(fileTree, (_, filename, path) => {
-		if (skip) {
-			return;
-		}
-
-		if (filename === defaultMainTerraformFile) {
-			initialFile = path;
-			skip = true;
-			return;
-		}
-
-		if (filename.endsWith(".tf")) {
-			initialFile = path;
-		}
-	});
-
-	return initialFile;
-};
-
-export const getActivePath = (
-	searchParams: URLSearchParams,
-	fileTree: FileTree,
-): string | undefined => {
-	const selectedPath = searchParams.get("path");
-	if (selectedPath && existsFile(selectedPath, fileTree)) {
-		return selectedPath;
-	}
-	return findEntrypointFile(fileTree);
 };
 
 export default TemplateVersionEditorPage;
