@@ -3,7 +3,9 @@ package terraform
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -17,6 +19,8 @@ import (
 	protobuf "google.golang.org/protobuf/proto"
 
 	"github.com/coder/coder/v2/provisionersdk/proto"
+	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/preview"
 )
 
 // foundationEnvValues returns the values of the CODER_FOUNDATION_* variables in env.
@@ -545,4 +549,163 @@ func TestFoundationPlanFailureMessage(t *testing.T) {
 	require.Contains(t, withoutSnapshot, "no outputs")
 	require.Contains(t, withoutSnapshot, "apply the foundation")
 	require.Contains(t, withoutSnapshot, "update the template")
+}
+
+func TestSuppliesSensitiveFoundationOutputs(t *testing.T) {
+	t.Parallel()
+
+	public := &proto.FoundationOutput{Name: "region", Value: []byte(`"us-east-1"`), Type: []byte(`"string"`)}
+	sensitive := &proto.FoundationOutput{Name: "token", Value: []byte(`"s3cret"`), Type: []byte(`"string"`), Sensitive: true}
+	importMetadata := func(outputs ...*proto.FoundationOutput) *proto.Metadata {
+		return &proto.Metadata{
+			TemplateVersionId:    "version",
+			FoundationId:         "foundation",
+			FoundationSnapshotId: "snapshot",
+			FoundationOutputs:    outputs,
+		}
+	}
+	require.True(t, suppliesSensitiveFoundationOutputs(importMetadata(public, sensitive)))
+	require.False(t, suppliesSensitiveFoundationOutputs(importMetadata(public)))
+	require.False(t, suppliesSensitiveFoundationOutputs(importMetadata()))
+	require.False(t, suppliesSensitiveFoundationOutputs(&proto.Metadata{FoundationId: "foundation"}))
+	require.False(t, suppliesSensitiveFoundationOutputs(nil))
+}
+
+// stateResource returns the resource with the given address in a module.
+func stateResource(t *testing.T, module *tfjson.StateModule, address string) *tfjson.StateResource {
+	t.Helper()
+	require.NotNil(t, module)
+	for _, resource := range module.Resources {
+		if resource.Address == address {
+			return resource
+		}
+	}
+	require.FailNow(t, "resource not found", address)
+	return nil
+}
+
+func TestRedactSensitivePlanValues(t *testing.T) {
+	t.Parallel()
+
+	t.Run("TemplateImport", func(t *testing.T) {
+		t.Parallel()
+
+		// testdata/foundation-consumer holds a template that reads a
+		// foundation's outputs and the plan Terraform produced for it with a
+		// coder provider that has the coder_foundation data source. The plan
+		// carries the sensitive outputs, and values derived from them, in
+		// clear text.
+		dir := filepath.Join("testdata", "foundation-consumer")
+		raw, err := os.ReadFile(filepath.Join(dir, "plan.json"))
+		require.NoError(t, err)
+		require.Contains(t, string(raw), "s3cret-password")
+		require.Contains(t, string(raw), "s3cret-token")
+
+		redacted, err := redactSensitivePlanValues(raw)
+		require.NoError(t, err)
+		require.NotContains(t, string(redacted), "s3cret")
+
+		var plan tfjson.Plan
+		require.NoError(t, json.Unmarshal(redacted, &plan))
+
+		// Every coder_foundation instance keeps its public outputs and loses
+		// its sensitive ones.
+		root := plan.PriorState.Values.RootModule
+		require.Len(t, root.ChildModules, 1)
+		for _, foundation := range []*tfjson.StateResource{
+			stateResource(t, root, "data.coder_foundation.current"),
+			stateResource(t, root.ChildModules[0], "module.network.data.coder_foundation.current"),
+		} {
+			require.Equal(t, map[string]any{"region": "us-east-1"}, foundation.AttributeValues["outputs"])
+			require.Equal(t, map[string]any{}, foundation.AttributeValues["sensitive_outputs"])
+			require.Equal(t, "network", foundation.AttributeValues["name"])
+		}
+
+		// Values derived from sensitive outputs are null wherever they
+		// appear, and public values next to them stay.
+		http := stateResource(t, root, "data.http.discovery")
+		require.Equal(t, map[string]any{"Authorization": nil}, http.AttributeValues["request_headers"])
+		require.NotEmpty(t, http.AttributeValues["response_body"])
+
+		agentEnv := map[string]any{"REGION": "us-east-1", "DATABASE_URL": nil}
+		require.Equal(t, agentEnv, stateResource(t, plan.PlannedValues.RootModule, "terraform_data.agent_env").AttributeValues["input"])
+		require.Len(t, plan.ResourceChanges, 1)
+		require.Equal(t, agentEnv, plan.ResourceChanges[0].Change.After.(map[string]any)["input"])
+
+		for _, outputs := range []map[string]*tfjson.StateOutput{plan.PriorState.Values.Outputs, plan.PlannedValues.Outputs} {
+			require.Nil(t, outputs["database_url"].Value)
+			require.True(t, outputs["database_url"].Sensitive)
+			require.Equal(t, "us-east-1", outputs["region"].Value)
+		}
+		require.Nil(t, plan.OutputChanges["database_url"].After)
+		require.Equal(t, "us-east-1", plan.OutputChanges["region"].After)
+
+		// Dynamic parameters render from the redacted plan as they do from
+		// the original one.
+		ctx := testutil.Context(t, testutil.WaitMedium)
+		parameters := func(planJSON []byte) map[string]string {
+			output, diags := preview.Preview(ctx, preview.Input{PlanJSON: planJSON}, os.DirFS(dir))
+			require.False(t, diags.HasErrors(), diags.Error())
+			defaults := map[string]string{}
+			for _, parameter := range output.Parameters {
+				defaults[parameter.Name] = parameter.DefaultValue.AsString()
+			}
+			return defaults
+		}
+		got := parameters(redacted)
+		require.Equal(t, parameters(raw), got)
+		require.Equal(t, "/v1/modules/", got["modules_path"])
+	})
+
+	t.Run("OtherSections", func(t *testing.T) {
+		t.Parallel()
+
+		// Parts of a plan the template import fixture does not exercise: a
+		// coder_foundation read deferred to apply, drift, deferred changes,
+		// action invocations and masks of lists.
+		const planJSON = `{
+			"format_version": "1.2",
+			"resource_changes": [
+				{"address": "data.coder_foundation.current", "mode": "data", "type": "coder_foundation", "name": "current",
+				 "change": {"actions": ["read"], "before": null, "after": {"id": "f"}, "after_unknown": {"outputs": true, "sensitive_outputs": true}, "before_sensitive": false, "after_sensitive": {"sensitive_outputs": true}}},
+				{"address": "terraform_data.list", "mode": "managed", "type": "terraform_data", "name": "list",
+				 "change": {"actions": ["update"], "before": {"input": ["public", "s3cret-old"]}, "after": {"input": ["public", "s3cret-new"]}, "before_sensitive": {"input": [false, true]}, "after_sensitive": {"input": [false, true]}}}
+			],
+			"resource_drift": [
+				{"address": "terraform_data.drifted", "mode": "managed", "type": "terraform_data", "name": "drifted",
+				 "change": {"actions": ["update"], "before": {"input": "s3cret-drift"}, "after": {"input": "s3cret-drift"}, "before_sensitive": {"input": true}, "after_sensitive": {"input": true}}}
+			],
+			"deferred_changes": [
+				{"reason": "provider_config_unknown", "resource_change": {"address": "terraform_data.deferred", "mode": "managed", "type": "terraform_data", "name": "deferred",
+				 "change": {"actions": ["create"], "before": null, "after": {"input": "s3cret-deferred", "store": "public"}, "after_sensitive": {"input": true}}}}
+			],
+			"action_invocations": [
+				{"address": "action.local_command.notify", "type": "local_command", "name": "notify", "config_values": {"command": "notify", "env": {"TOKEN": "s3cret-action"}}, "config_sensitive": {"env": {"TOKEN": true}}}
+			]
+		}`
+		redacted, err := redactSensitivePlanValues([]byte(planJSON))
+		require.NoError(t, err)
+		require.NotContains(t, string(redacted), "s3cret")
+
+		var plan map[string]any
+		require.NoError(t, json.Unmarshal(redacted, &plan))
+		changes := plan["resource_changes"].([]any)
+		deferredRead := changes[0].(map[string]any)["change"].(map[string]any)
+		require.Equal(t, map[string]any{"id": "f"}, deferredRead["after"], "unknown sensitive_outputs stay absent")
+		list := changes[1].(map[string]any)["change"].(map[string]any)
+		require.Equal(t, map[string]any{"input": []any{"public", nil}}, list["after"])
+		require.Equal(t, map[string]any{"input": []any{"public", nil}}, list["before"])
+		deferred := plan["deferred_changes"].([]any)[0].(map[string]any)["resource_change"].(map[string]any)["change"].(map[string]any)
+		require.Equal(t, map[string]any{"input": nil, "store": "public"}, deferred["after"])
+		action := plan["action_invocations"].([]any)[0].(map[string]any)
+		require.Equal(t, map[string]any{"command": "notify", "env": map[string]any{"TOKEN": nil}}, action["config_values"])
+	})
+
+	t.Run("InvalidJSON", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := redactSensitivePlanValues([]byte(`{"prior_state": "s3cret`))
+		require.Error(t, err)
+		require.NotContains(t, err.Error(), "s3cret")
+	})
 }

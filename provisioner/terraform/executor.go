@@ -367,6 +367,14 @@ func (e *executor) plan(ctx, killCtx context.Context, env, vars []string, logr l
 		if err != nil {
 			return nil, nil, xerrors.Errorf("marshal plan: %w", err)
 		}
+		// Template imports store the plan in coderd, so builds that read
+		// sensitive foundation outputs send it without sensitive values.
+		if suppliesSensitiveFoundationOutputs(metadata) {
+			planJSON, err = redactSensitivePlanValues(planJSON)
+			if err != nil {
+				return nil, nil, xerrors.Errorf("redact plan: %w", err)
+			}
+		}
 	}
 
 	isPrebuildClaimAttempt := !destroy &&

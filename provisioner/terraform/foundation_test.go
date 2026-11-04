@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	tfjson "github.com/hashicorp/terraform-json"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -533,5 +534,75 @@ variable "required" {}
 		for _, log := range logs {
 			require.NotContains(t, log.GetOutput(), "apply the foundation")
 		}
+	})
+}
+
+func TestFoundationConsumer_PlanRedactsSensitiveValues(t *testing.T) {
+	t.Parallel()
+
+	// The coder_foundation data source marks its sensitive outputs, and
+	// Terraform propagates the mark to every value derived from them.
+	// sensitive() produces the same marks without the provider.
+	files := map[string]string{"main.tf": `
+locals {
+  token = sensitive("s3cret-derived")
+}
+resource "terraform_data" "env" {
+  input = {
+    public = "public-value"
+    token  = local.token
+  }
+}
+output "token" {
+  value     = local.token
+  sensitive = true
+}
+output "public" {
+  value = "public-output"
+}
+`}
+	importMetadata := func(outputs ...*proto.FoundationOutput) *proto.Metadata {
+		return &proto.Metadata{
+			CoderUrl:              "https://coder.example.com",
+			WorkspaceOwnerGroups:  []string{"Everyone"},
+			TemplateId:            "0d8f5a62-27b8-4a8e-a6f6-08a1c5a1f6b5",
+			TemplateVersionId:     "c6d7e8f9-0a1b-4c2d-8e3f-4a5b6c7d8e9f",
+			FoundationId:          "9f0c8a8e-5c4f-4d7e-8f43-0b0f3c8f8d61",
+			FoundationName:        "network",
+			FoundationTemplateIds: []string{"0d8f5a62-27b8-4a8e-a6f6-08a1c5a1f6b5"},
+			FoundationSnapshotId:  "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d",
+			FoundationOutputs:     outputs,
+		}
+	}
+	public := &proto.FoundationOutput{Name: "region", Value: []byte(`"us-east-1"`), Type: []byte(`"string"`)}
+	sensitive := &proto.FoundationOutput{Name: "token", Value: []byte(`"s3cret-foundation"`), Type: []byte(`"string"`), Sensitive: true}
+
+	t.Run("SensitiveOutputs", func(t *testing.T) {
+		t.Parallel()
+
+		plan, _ := foundationPlan(t, foundationSession(t, nil, files), &proto.PlanRequest{
+			Metadata: importMetadata(public, sensitive),
+		})
+		require.Empty(t, plan.GetError())
+		require.NotEmpty(t, plan.GetPlan())
+		require.NotContains(t, string(plan.GetPlan()), "s3cret")
+		require.Contains(t, string(plan.GetPlan()), "public-value")
+		require.Contains(t, string(plan.GetPlan()), "public-output")
+
+		var parsed tfjson.Plan
+		require.NoError(t, json.Unmarshal(plan.GetPlan(), &parsed))
+		require.Nil(t, parsed.OutputChanges["token"].After)
+		require.Equal(t, "public-output", parsed.OutputChanges["public"].After)
+	})
+
+	t.Run("PublicOutputsOnly", func(t *testing.T) {
+		t.Parallel()
+
+		// Without sensitive foundation outputs, the plan is sent as before.
+		plan, _ := foundationPlan(t, foundationSession(t, nil, files), &proto.PlanRequest{
+			Metadata: importMetadata(public),
+		})
+		require.Empty(t, plan.GetError())
+		require.Contains(t, string(plan.GetPlan()), "s3cret-derived")
 	})
 }

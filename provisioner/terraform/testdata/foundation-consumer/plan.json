@@ -1,0 +1,470 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.16.2",
+  "planned_values": {
+    "outputs": {
+      "database_url": {
+        "sensitive": true,
+        "type": "string",
+        "value": "postgres://app:s3cret-password@db:5432/app"
+      },
+      "region": {
+        "sensitive": false,
+        "type": "string",
+        "value": "us-east-1"
+      }
+    },
+    "root_module": {
+      "resources": [
+        {
+          "address": "terraform_data.agent_env",
+          "mode": "managed",
+          "type": "terraform_data",
+          "name": "agent_env",
+          "provider_name": "terraform.io/builtin/terraform",
+          "schema_version": 0,
+          "values": {
+            "input": {
+              "DATABASE_URL": "postgres://app:s3cret-password@db:5432/app",
+              "REGION": "us-east-1"
+            },
+            "store": null,
+            "triggers_replace": null
+          },
+          "sensitive_values": {
+            "input": {
+              "DATABASE_URL": true
+            },
+            "output": {}
+          }
+        }
+      ]
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "terraform_data.agent_env",
+      "mode": "managed",
+      "type": "terraform_data",
+      "name": "agent_env",
+      "provider_name": "terraform.io/builtin/terraform",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "input": {
+            "DATABASE_URL": "postgres://app:s3cret-password@db:5432/app",
+            "REGION": "us-east-1"
+          },
+          "store": null,
+          "triggers_replace": null
+        },
+        "after_unknown": {
+          "id": true,
+          "input": {},
+          "output": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "input": {
+            "DATABASE_URL": true
+          },
+          "output": {}
+        }
+      }
+    }
+  ],
+  "output_changes": {
+    "database_url": {
+      "actions": [
+        "create"
+      ],
+      "before": null,
+      "after": "postgres://app:s3cret-password@db:5432/app",
+      "after_unknown": false,
+      "before_sensitive": true,
+      "after_sensitive": true
+    },
+    "region": {
+      "actions": [
+        "create"
+      ],
+      "before": null,
+      "after": "us-east-1",
+      "after_unknown": false,
+      "before_sensitive": false,
+      "after_sensitive": false
+    }
+  },
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.16.2",
+    "values": {
+      "outputs": {
+        "database_url": {
+          "sensitive": true,
+          "value": "postgres://app:s3cret-password@db:5432/app",
+          "type": "string"
+        },
+        "region": {
+          "sensitive": false,
+          "value": "us-east-1",
+          "type": "string"
+        }
+      },
+      "root_module": {
+        "resources": [
+          {
+            "address": "data.coder_foundation.current",
+            "mode": "data",
+            "type": "coder_foundation",
+            "name": "current",
+            "provider_name": "registry.terraform.io/coder/coder",
+            "schema_version": 0,
+            "values": {
+              "id": "9f0c8a8e-5c4f-4d7e-8f43-0b0f3c8f8d61",
+              "name": "network",
+              "outputs": {
+                "region": "us-east-1"
+              },
+              "sensitive_outputs": {
+                "database_url": "postgres://app:s3cret-password@db:5432/app",
+                "token": "s3cret-token"
+              },
+              "snapshot_id": "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d",
+              "template_ids": [
+                "0d8f5a62-27b8-4a8e-a6f6-08a1c5a1f6b5"
+              ]
+            },
+            "sensitive_values": {
+              "outputs": {},
+              "sensitive_outputs": true,
+              "template_ids": [
+                false
+              ]
+            }
+          },
+          {
+            "address": "data.coder_parameter.modules_path",
+            "mode": "data",
+            "type": "coder_parameter",
+            "name": "modules_path",
+            "provider_name": "registry.terraform.io/coder/coder",
+            "schema_version": 1,
+            "values": {
+              "default": "/v1/modules/",
+              "description": null,
+              "display_name": null,
+              "ephemeral": false,
+              "form_type": "input",
+              "icon": null,
+              "id": "3b28ac0f-d41f-4c93-a779-9bd6becb6ea1",
+              "mutable": false,
+              "name": "modules_path",
+              "option": null,
+              "optional": true,
+              "order": null,
+              "styling": "{}",
+              "type": "string",
+              "validation": [],
+              "value": "/v1/modules/"
+            },
+            "sensitive_values": {
+              "validation": []
+            }
+          },
+          {
+            "address": "data.coder_parameter.region",
+            "mode": "data",
+            "type": "coder_parameter",
+            "name": "region",
+            "provider_name": "registry.terraform.io/coder/coder",
+            "schema_version": 1,
+            "values": {
+              "default": "us-east-1",
+              "description": null,
+              "display_name": null,
+              "ephemeral": false,
+              "form_type": "input",
+              "icon": null,
+              "id": "a1693ba3-eb73-46a4-b21c-358d80b5da1e",
+              "mutable": false,
+              "name": "region",
+              "option": null,
+              "optional": true,
+              "order": null,
+              "styling": "{}",
+              "type": "string",
+              "validation": [],
+              "value": "us-east-1"
+            },
+            "sensitive_values": {
+              "validation": []
+            }
+          },
+          {
+            "address": "data.http.discovery",
+            "mode": "data",
+            "type": "http",
+            "name": "discovery",
+            "provider_name": "registry.terraform.io/hashicorp/http",
+            "schema_version": 0,
+            "values": {
+              "body": "{\"modules.v1\":\"/v1/modules/\",\"providers.v1\":\"/v1/providers/\"}\n",
+              "ca_cert_pem": null,
+              "client_cert_pem": null,
+              "client_key_pem": null,
+              "id": "https://registry.terraform.io/.well-known/terraform.json",
+              "insecure": null,
+              "method": null,
+              "request_body": null,
+              "request_headers": {
+                "Authorization": "Bearer s3cret-token"
+              },
+              "request_timeout_ms": null,
+              "response_body": "{\"modules.v1\":\"/v1/modules/\",\"providers.v1\":\"/v1/providers/\"}\n",
+              "response_body_base64": "eyJtb2R1bGVzLnYxIjoiL3YxL21vZHVsZXMvIiwicHJvdmlkZXJzLnYxIjoiL3YxL3Byb3ZpZGVycy8ifQo=",
+              "response_headers": {
+                "Accept-Ranges": "bytes",
+                "Cache-Control": "stale-if-error=31536000, public, max-age=3600",
+                "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.google-analytics.com https://www.googletagmanager.com https://api.consentjs.datagrail.io https://a.optnmstr.com; style-src 'self' 'unsafe-inline' https://maxcdn.bootstrapcdn.com https://fonts.googleapis.com https://p.typekit.net https://use.typekit.net; img-src 'self' data: https: https://www.google-analytics.com; font-src 'self' https://maxcdn.bootstrapcdn.com https://fonts.googleapis.com https://fonts.gstatic.com https://use.typekit.net; connect-src 'self' https://analytics.google.com https://www.google-analytics.com https://*.launchdarkly.com https://api.consentjs.datagrail.io https://sentry.io https://api.omappapi.com https://api.opmnstr.com https://api.optmnstr.com https://*.algolia.net https://*.algolianet.com https://app.terraform.io https://app.staging.terraform.io https://api.github.com/emojis",
+                "Content-Type": "application/json",
+                "Date": "Wed, 04 Nov 2026 13:53:53 GMT",
+                "Feature-Policy": "",
+                "Last-Modified": "Fri, 23 Oct 2026 06:59:38 GMT",
+                "Referrer-Policy": "no-referrer-when-downgrade",
+                "Server": "terraform-registry/df56baec7e8bce6edae811d95ffe41fa31dd30a1",
+                "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+                "Vary": "Accept-Encoding",
+                "Via": "1.1 ee69b76a5cc347d08cfa52caefe86a72.cloudfront.net (CloudFront)",
+                "X-Amz-Cf-Id": "e69uWW_6pLac9tuKvgLbDNCdmc6p1FJHI8zVAN3W4vj9m9fhU0DLqw==",
+                "X-Amz-Cf-Pop": "EWR53-P1",
+                "X-Cache": "Miss from cloudfront",
+                "X-Content-Type-Options": "nosniff",
+                "X-Frame-Options": "DENY",
+                "X-Xss-Protection": "1; mode=block"
+              },
+              "retry": null,
+              "status_code": 200,
+              "url": "https://registry.terraform.io/.well-known/terraform.json"
+            },
+            "sensitive_values": {
+              "request_headers": {
+                "Authorization": true
+              },
+              "response_headers": {}
+            }
+          }
+        ],
+        "child_modules": [
+          {
+            "resources": [
+              {
+                "address": "module.network.data.coder_foundation.current",
+                "mode": "data",
+                "type": "coder_foundation",
+                "name": "current",
+                "provider_name": "registry.terraform.io/coder/coder",
+                "schema_version": 0,
+                "values": {
+                  "id": "9f0c8a8e-5c4f-4d7e-8f43-0b0f3c8f8d61",
+                  "name": "network",
+                  "outputs": {
+                    "region": "us-east-1"
+                  },
+                  "sensitive_outputs": {
+                    "database_url": "postgres://app:s3cret-password@db:5432/app",
+                    "token": "s3cret-token"
+                  },
+                  "snapshot_id": "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d",
+                  "template_ids": [
+                    "0d8f5a62-27b8-4a8e-a6f6-08a1c5a1f6b5"
+                  ]
+                },
+                "sensitive_values": {
+                  "outputs": {},
+                  "sensitive_outputs": true,
+                  "template_ids": [
+                    false
+                  ]
+                }
+              }
+            ],
+            "address": "module.network"
+          }
+        ]
+      }
+    }
+  },
+  "configuration": {
+    "provider_config": {
+      "coder": {
+        "name": "coder",
+        "full_name": "registry.terraform.io/coder/coder"
+      },
+      "http": {
+        "name": "http",
+        "full_name": "registry.terraform.io/hashicorp/http"
+      },
+      "terraform": {
+        "name": "terraform",
+        "full_name": "terraform.io/builtin/terraform"
+      }
+    },
+    "root_module": {
+      "outputs": {
+        "database_url": {
+          "sensitive": true,
+          "expression": {
+            "references": [
+              "data.coder_foundation.current.sensitive_outputs.database_url",
+              "data.coder_foundation.current.sensitive_outputs",
+              "data.coder_foundation.current"
+            ]
+          }
+        },
+        "region": {
+          "expression": {
+            "references": [
+              "data.coder_foundation.current.outputs.region",
+              "data.coder_foundation.current.outputs",
+              "data.coder_foundation.current"
+            ]
+          }
+        }
+      },
+      "resources": [
+        {
+          "address": "terraform_data.agent_env",
+          "mode": "managed",
+          "type": "terraform_data",
+          "name": "agent_env",
+          "provider_config_key": "terraform",
+          "expressions": {
+            "input": {
+              "references": [
+                "data.coder_foundation.current.outputs.region",
+                "data.coder_foundation.current.outputs",
+                "data.coder_foundation.current",
+                "data.coder_foundation.current.sensitive_outputs.database_url",
+                "data.coder_foundation.current.sensitive_outputs",
+                "data.coder_foundation.current"
+              ]
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "data.coder_foundation.current",
+          "mode": "data",
+          "type": "coder_foundation",
+          "name": "current",
+          "provider_config_key": "coder",
+          "schema_version": 0
+        },
+        {
+          "address": "data.coder_parameter.modules_path",
+          "mode": "data",
+          "type": "coder_parameter",
+          "name": "modules_path",
+          "provider_config_key": "coder",
+          "expressions": {
+            "default": {
+              "references": [
+                "data.http.discovery.response_body",
+                "data.http.discovery"
+              ]
+            },
+            "name": {
+              "constant_value": "modules_path"
+            },
+            "type": {
+              "constant_value": "string"
+            }
+          },
+          "schema_version": 1
+        },
+        {
+          "address": "data.coder_parameter.region",
+          "mode": "data",
+          "type": "coder_parameter",
+          "name": "region",
+          "provider_config_key": "coder",
+          "expressions": {
+            "default": {
+              "references": [
+                "data.coder_foundation.current.outputs.region",
+                "data.coder_foundation.current.outputs",
+                "data.coder_foundation.current"
+              ]
+            },
+            "name": {
+              "constant_value": "region"
+            },
+            "type": {
+              "constant_value": "string"
+            }
+          },
+          "schema_version": 1
+        },
+        {
+          "address": "data.http.discovery",
+          "mode": "data",
+          "type": "http",
+          "name": "discovery",
+          "provider_config_key": "http",
+          "expressions": {
+            "request_headers": {
+              "references": [
+                "data.coder_foundation.current.sensitive_outputs.token",
+                "data.coder_foundation.current.sensitive_outputs",
+                "data.coder_foundation.current"
+              ]
+            },
+            "url": {
+              "constant_value": "https://registry.terraform.io/.well-known/terraform.json"
+            }
+          },
+          "schema_version": 0
+        }
+      ],
+      "module_calls": {
+        "network": {
+          "source": "./network",
+          "module": {
+            "resources": [
+              {
+                "address": "data.coder_foundation.current",
+                "mode": "data",
+                "type": "coder_foundation",
+                "name": "current",
+                "provider_config_key": "coder",
+                "schema_version": 0
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "relevant_attributes": [
+    {
+      "resource": "data.coder_foundation.current",
+      "attribute": [
+        "outputs"
+      ]
+    },
+    {
+      "resource": "data.coder_foundation.current",
+      "attribute": [
+        "sensitive_outputs"
+      ]
+    }
+  ],
+  "timestamp": "2026-11-04T13:53:53Z",
+  "applyable": true,
+  "complete": true,
+  "errored": false
+}

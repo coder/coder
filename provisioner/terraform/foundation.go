@@ -1,6 +1,7 @@
 package terraform
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,6 +58,180 @@ func consumesFoundation(metadata *proto.Metadata) bool {
 		return false
 	}
 	return metadata.GetFoundationId() != "" || metadata.GetFoundationSnapshotId() != ""
+}
+
+// suppliesSensitiveFoundationOutputs reports whether metadata gives a
+// consumer build sensitive foundation outputs, which then appear in clear
+// text in its plan.
+func suppliesSensitiveFoundationOutputs(metadata *proto.Metadata) bool {
+	if !consumesFoundation(metadata) {
+		return false
+	}
+	return slices.ContainsFunc(metadata.GetFoundationOutputs(), (*proto.FoundationOutput).GetSensitive)
+}
+
+// redactSensitivePlanValues removes sensitive values from the JSON of a plan
+// that read sensitive foundation outputs, so that the plan can leave the
+// provisioner. Terraform reports sensitive values in clear text, next to
+// masks that mark them sensitive, and it propagates the marks of the
+// coder_foundation data source's sensitive_outputs to every value derived
+// from them, such as resource attributes, other data sources' arguments and
+// root outputs. Every value a mask marks sensitive becomes null, and the
+// sensitive_outputs of each coder_foundation instance become an empty object.
+// Public outputs stay, so the plan keeps what dynamic parameters read.
+//
+// Variables are left alone: they cannot reference data sources, and their
+// values come from the template version rather than the foundation.
+func redactSensitivePlanValues(planJSON []byte) ([]byte, error) {
+	dec := json.NewDecoder(bytes.NewReader(planJSON))
+	dec.UseNumber()
+	var plan map[string]any
+	if err := dec.Decode(&plan); err != nil {
+		// Decode errors can quote the input, so do not wrap them.
+		return nil, xerrors.New("decode plan JSON")
+	}
+
+	if priorState, ok := plan["prior_state"].(map[string]any); ok {
+		redactStateValues(priorState["values"])
+	}
+	redactStateValues(plan["planned_values"])
+	for _, key := range []string{"resource_changes", "resource_drift"} {
+		changes, _ := plan[key].([]any)
+		for _, change := range changes {
+			redactResourceChange(change)
+		}
+	}
+	deferred, _ := plan["deferred_changes"].([]any)
+	for _, change := range deferred {
+		if change, ok := change.(map[string]any); ok {
+			redactResourceChange(change["resource_change"])
+		}
+	}
+	if outputChanges, ok := plan["output_changes"].(map[string]any); ok {
+		for _, change := range outputChanges {
+			if change, ok := change.(map[string]any); ok {
+				redactMasked(change, "before", "before_sensitive", false)
+				redactMasked(change, "after", "after_sensitive", false)
+			}
+		}
+	}
+	invocations, _ := plan["action_invocations"].([]any)
+	for _, invocation := range invocations {
+		if invocation, ok := invocation.(map[string]any); ok {
+			redactMasked(invocation, "config_values", "config_sensitive", false)
+		}
+	}
+
+	redacted, err := json.Marshal(plan)
+	if err != nil {
+		return nil, xerrors.New("encode plan JSON")
+	}
+	return redacted, nil
+}
+
+// redactStateValues redacts the outputs and resources of a state
+// representation, such as a plan's prior_state values or planned_values.
+func redactStateValues(v any) {
+	values, ok := v.(map[string]any)
+	if !ok {
+		return
+	}
+	if outputs, ok := values["outputs"].(map[string]any); ok {
+		for _, output := range outputs {
+			output, ok := output.(map[string]any)
+			if !ok {
+				continue
+			}
+			if sensitive, _ := output["sensitive"].(bool); !sensitive {
+				continue
+			}
+			if _, ok := output["value"]; ok {
+				output["value"] = nil
+			}
+		}
+	}
+	redactStateModule(values["root_module"])
+}
+
+func redactStateModule(v any) {
+	module, ok := v.(map[string]any)
+	if !ok {
+		return
+	}
+	resources, _ := module["resources"].([]any)
+	for _, resource := range resources {
+		if resource, ok := resource.(map[string]any); ok {
+			redactMasked(resource, "values", "sensitive_values", isFoundationDataSource(resource))
+		}
+	}
+	children, _ := module["child_modules"].([]any)
+	for _, child := range children {
+		redactStateModule(child)
+	}
+}
+
+func redactResourceChange(v any) {
+	resourceChange, ok := v.(map[string]any)
+	if !ok {
+		return
+	}
+	change, ok := resourceChange["change"].(map[string]any)
+	if !ok {
+		return
+	}
+	foundation := isFoundationDataSource(resourceChange)
+	redactMasked(change, "before", "before_sensitive", foundation)
+	redactMasked(change, "after", "after_sensitive", foundation)
+}
+
+// isFoundationDataSource reports whether a resource of a plan, in state or
+// change representation, is an instance of the coder_foundation data source.
+func isFoundationDataSource(resource map[string]any) bool {
+	return resource["mode"] == "data" && resource["type"] == "coder_foundation"
+}
+
+// redactMasked redacts the value at valueKey of object with the mask at
+// maskKey. For a coder_foundation instance, known sensitive_outputs become an
+// empty object; unknown ones are absent or null and stay as they are.
+func redactMasked(object map[string]any, valueKey, maskKey string, foundation bool) {
+	value, ok := object[valueKey]
+	if !ok {
+		return
+	}
+	attributes, _ := value.(map[string]any)
+	knownSensitiveOutputs := foundation && attributes != nil && attributes["sensitive_outputs"] != nil
+	value = redactSensitive(value, object[maskKey])
+	if attributes, ok := value.(map[string]any); ok && knownSensitiveOutputs {
+		attributes["sensitive_outputs"] = map[string]any{}
+	}
+	object[valueKey] = value
+}
+
+// redactSensitive returns value with every part that mask marks sensitive
+// replaced by null. A mask is true for a wholly sensitive value, or an object
+// or array of masks for the attributes or elements of value.
+func redactSensitive(value, mask any) any {
+	switch mask := mask.(type) {
+	case bool:
+		if mask {
+			return nil
+		}
+	case map[string]any:
+		if object, ok := value.(map[string]any); ok {
+			for key, elemMask := range mask {
+				if elem, ok := object[key]; ok {
+					object[key] = redactSensitive(elem, elemMask)
+				}
+			}
+		}
+	case []any:
+		if list, ok := value.([]any); ok {
+			for i := range min(len(list), len(mask)) {
+				list[i] = redactSensitive(list[i], mask[i])
+			}
+		}
+	}
+	return value
 }
 
 // foundationEnvOutput is one entry of CODER_FOUNDATION_OUTPUTS, keyed by
