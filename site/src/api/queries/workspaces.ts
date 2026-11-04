@@ -393,6 +393,28 @@ export const stopWorkspace = (
 	};
 };
 
+/**
+ * Retries a workspace's failed stop or delete with the template's current
+ * foundation snapshot instead of the snapshot paired with its state. The
+ * server requires template update permission.
+ */
+export const retryWithCurrentFoundationSnapshot = (
+	workspace: Workspace,
+	queryClient: QueryClient,
+) => {
+	return {
+		mutationFn: () => {
+			return API.postWorkspaceBuild(workspace.id, {
+				transition: workspace.latest_build.transition,
+				use_current_foundation_snapshot: true,
+			});
+		},
+		onSuccess: async (build: WorkspaceBuild) => {
+			await updateWorkspaceBuild(build, queryClient);
+		},
+	};
+};
+
 export const startWorkspace = (
 	workspace: Workspace,
 	queryClient: QueryClient,
@@ -573,12 +595,18 @@ export const workspaceUsage = (options: WorkspaceUsageOptions) => {
 	};
 };
 
+export const workspacePermissionsKey = (workspaceId: string | undefined) => [
+	"workspaces",
+	workspaceId,
+	"permissions",
+];
+
 export const workspacePermissions = (workspace?: Workspace) => {
 	return {
 		...checkAuthorization<WorkspacePermissions>({
 			checks: workspace ? workspaceChecks(workspace) : {},
 		}),
-		queryKey: ["workspaces", workspace?.id, "permissions"],
+		queryKey: workspacePermissionsKey(workspace?.id),
 		enabled: Boolean(workspace),
 		staleTime: Number.POSITIVE_INFINITY,
 	};

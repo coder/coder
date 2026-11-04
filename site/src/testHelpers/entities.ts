@@ -5978,6 +5978,63 @@ export const MockFoundation: TypesGen.Foundation = {
 	updated_at: "2026-10-02T12:00:00Z",
 };
 
+/**
+ * A second applied foundation in MockOrganization. Compared with
+ * MockFoundation, it adds, retypes, unmasks, and changes outputs.
+ */
+export const MockFoundationEdge: TypesGen.Foundation = {
+	...MockFoundation,
+	id: "test-foundation-edge",
+	name: "edge-network",
+	display_name: "Edge Network",
+	icon: "/icon/cloud.svg",
+	output_snapshot_id: "test-foundation-edge-snapshot",
+	outputs: [
+		{
+			name: "namespace",
+			type: "string",
+			sensitive: false,
+			value: "edge-workspaces",
+		},
+		{
+			name: "allowed_cidrs",
+			type: "string",
+			sensitive: false,
+			value: "10.2.0.0/16",
+		},
+		{ name: "cache_password", type: "string", sensitive: false, value: "" },
+		{
+			name: "proxy_url",
+			type: "string",
+			sensitive: false,
+			value: "http://proxy.edge:3128",
+		},
+	],
+	templates: [],
+};
+
+export const MockTemplateWithFoundation: TypesGen.Template = {
+	...MockTemplate,
+	foundation_id: MockFoundation.id,
+};
+
+/** The MockFoundation snapshot a workspace build received outputs from. */
+export const MockWorkspaceBuildFoundation: TypesGen.WorkspaceBuildFoundation = {
+	id: MockFoundation.id,
+	name: MockFoundation.name,
+	snapshot_id: "5c3e9a7b-2d41-4f8e-9b6a-0e1d2c3b4a59",
+};
+
+/** A workspace whose stop with MockFoundation's outputs failed. */
+export const MockFailedStopWorkspaceWithFoundation: TypesGen.Workspace = {
+	...MockFailedWorkspace,
+	latest_build: {
+		...MockFailedWorkspace.latest_build,
+		transition: "stop",
+		foundation: MockWorkspaceBuildFoundation,
+	},
+};
+
 export const MockFoundationNeverApplied: TypesGen.Foundation = {
 	...MockFoundation,
 	id: "test-foundation-never-applied",

@@ -3,6 +3,7 @@ import {
 	Alert,
 	type AlertColor,
 	AlertDescription,
+	type AlertProps,
 	AlertTitle,
 } from "#/components/Alert/Alert";
 import { ProvisionerTag } from "#/modules/provisioners/ProvisionerTag";
@@ -42,6 +43,29 @@ const getAlertClassName = (variant: AlertVariant, severity: AlertColor) => {
 	return undefined;
 };
 
+type VariantAlertProps = AlertProps & {
+	variant?: AlertVariant;
+};
+
+/**
+ * An Alert drawn as a standalone box, or inline with a divider and a left
+ * border in its severity's color.
+ */
+export const VariantAlert: React.FC<VariantAlertProps> = ({
+	variant = AlertVariant.Standalone,
+	severity = "info",
+	className,
+	...alertProps
+}) => {
+	return (
+		<Alert
+			severity={severity}
+			className={cn(getAlertClassName(variant, severity), className)}
+			{...alertProps}
+		/>
+	);
+};
+
 export const ProvisionerAlert: React.FC<ProvisionerAlertProps> = ({
 	title,
 	detail,
@@ -50,7 +74,7 @@ export const ProvisionerAlert: React.FC<ProvisionerAlertProps> = ({
 	variant = AlertVariant.Standalone,
 }) => {
 	return (
-		<Alert severity={severity} className={getAlertClassName(variant, severity)}>
+		<VariantAlert severity={severity} variant={variant}>
 			<AlertTitle>{title}</AlertTitle>
 			<AlertDescription>
 				<div>{detail}</div>
@@ -62,6 +86,6 @@ export const ProvisionerAlert: React.FC<ProvisionerAlertProps> = ({
 						))}
 				</div>
 			</AlertDescription>
-		</Alert>
+		</VariantAlert>
 	);
 };

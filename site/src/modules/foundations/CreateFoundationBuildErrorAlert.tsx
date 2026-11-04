@@ -1,11 +1,12 @@
-import { getErrorDetail, getErrorMessage, getErrorStatus } from "#/api/errors";
-import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
-import { ErrorAlert } from "#/components/Alert/ErrorAlert";
+import {
+	type ErrorExplanation,
+	ExplainedErrorAlert,
+} from "./ExplainedErrorAlert";
 
-const getCreateFoundationBuildErrorExplanation = (
-	error: unknown,
-): { title: string; description: string } | undefined => {
-	switch (getErrorStatus(error)) {
+const explainCreateFoundationBuildError = (
+	status: number | undefined,
+): ErrorExplanation | undefined => {
+	switch (status) {
 		case 409:
 			return {
 				title: "The foundation changed since you reviewed it",
@@ -30,23 +31,10 @@ type CreateFoundationBuildErrorAlertProps = {
 export const CreateFoundationBuildErrorAlert: React.FC<
 	CreateFoundationBuildErrorAlertProps
 > = ({ error }) => {
-	const explanation = getCreateFoundationBuildErrorExplanation(error);
-	if (!explanation) {
-		return <ErrorAlert error={error} />;
-	}
-	const message = getErrorMessage(error, explanation.title);
-	const detail = getErrorDetail(error);
-
 	return (
-		<Alert severity="error" prominent>
-			<AlertTitle>{explanation.title}</AlertTitle>
-			<AlertDescription>
-				<p className="m-0">
-					{message}
-					{detail && detail !== message && ` ${detail}`}
-				</p>
-				<p className="m-0 mt-2">{explanation.description}</p>
-			</AlertDescription>
-		</Alert>
+		<ExplainedErrorAlert
+			error={error}
+			explain={explainCreateFoundationBuildError}
+		/>
 	);
 };

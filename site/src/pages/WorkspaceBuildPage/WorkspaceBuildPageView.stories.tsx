@@ -1,7 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { linkToFoundation } from "#/modules/navigation";
 import {
+	MockDefaultOrganization,
 	MockFailedWorkspaceBuild,
+	MockFoundation,
 	MockWorkspaceBuild,
+	MockWorkspaceBuildFoundation,
 	MockWorkspaceBuildLogs,
 } from "#/testHelpers/entities";
 import { WorkspaceBuildPageView } from "./WorkspaceBuildPageView";
@@ -44,6 +48,29 @@ export const FailedDelete: Story = {
 		build: failedBuild,
 		builds: [failedBuild, ...defaultBuilds],
 		activeBuildNumber: failedBuild.build_number,
+	},
+};
+
+const mockBuildWithFoundation = {
+	...MockWorkspaceBuild,
+	foundation: MockWorkspaceBuildFoundation,
+};
+
+export const WithFoundation: Story = {
+	args: {
+		build: mockBuildWithFoundation,
+		showFoundation: true,
+		foundationLink: linkToFoundation(
+			MockDefaultOrganization.name,
+			MockFoundation.name,
+		),
+	},
+};
+
+export const WithUnreadableFoundation: Story = {
+	args: {
+		build: mockBuildWithFoundation,
+		showFoundation: true,
 	},
 };
 

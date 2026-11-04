@@ -1,7 +1,10 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { API } from "#/api/api";
+import { mockAuthorizationChecks } from "#/testHelpers/authorization";
 import {
+	MockFoundation,
 	MockTemplate,
 	MockTemplateExample,
 	MockTemplateVersion,
@@ -11,6 +14,7 @@ import {
 	mockApiError,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
+import { server } from "#/testHelpers/server";
 import CreateTemplatePage from "./CreateTemplatePage";
 
 const renderPage = async (searchParams: URLSearchParams) => {
@@ -102,6 +106,43 @@ test("Create template from starter template", { timeout: 20_000 }, async () => {
 			{ name: "third_variable", value: "true" },
 		],
 	});
+});
+
+test("Create template attached to a foundation", async () => {
+	server.use(
+		http.get("/api/v2/experiments", () => HttpResponse.json(["foundations"])),
+	);
+	mockAuthorizationChecks(() => true);
+	const searchParams = new URLSearchParams({
+		exampleId: MockTemplateExample.id,
+	});
+	await renderPage(searchParams);
+	vi.spyOn(API, "createTemplateVersion").mockResolvedValue(MockTemplateVersion);
+	vi.spyOn(API, "getTemplateVersion").mockResolvedValue(MockTemplateVersion);
+	vi.spyOn(API, "createTemplate").mockResolvedValue(MockTemplate);
+	const user = userEvent.setup();
+
+	await user.click(await screen.findByRole("combobox", { name: "Foundation" }));
+	await user.click(
+		await screen.findByRole("option", { name: MockFoundation.display_name }),
+	);
+	await user.click(screen.getByRole("button", { name: /save/i }));
+
+	await waitFor(() => expect(API.createTemplate).toBeCalledTimes(1));
+	expect(API.createTemplateVersion).toHaveBeenCalledWith(
+		"default",
+		expect.objectContaining({
+			example_id: MockTemplateExample.id,
+			foundation_id: MockFoundation.id,
+		}),
+	);
+	expect(API.createTemplate).toHaveBeenCalledWith(
+		"default",
+		expect.objectContaining({
+			template_version_id: MockTemplateVersion.id,
+			foundation_id: MockFoundation.id,
+		}),
+	);
 });
 
 test("Create template from duplicating a template", async () => {

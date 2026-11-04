@@ -9,17 +9,7 @@ import {
 	TableRow,
 } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
-
-/**
- * Output values and Terraform types, such as `["list","string"]`, are JSON.
- * Strings read best unquoted.
- */
-const formatOutputValue = (value: unknown): string => {
-	if (typeof value === "string") {
-		return value;
-	}
-	return JSON.stringify(value) ?? "null";
-};
+import { formatOutputValue } from "#/modules/foundations/outputs";
 
 const emptyOutputsDescription = (status: FoundationStatus): string => {
 	switch (status) {

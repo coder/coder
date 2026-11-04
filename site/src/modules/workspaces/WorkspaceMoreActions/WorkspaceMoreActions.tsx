@@ -21,6 +21,7 @@ import {
 import {
 	changeVersion,
 	deleteWorkspace,
+	retryWithCurrentFoundationSnapshot,
 	workspacePermissions,
 } from "#/api/queries/workspaces";
 import type { Workspace } from "#/api/typesGenerated";
@@ -33,10 +34,12 @@ import {
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
 import { toast } from "#/components/Toaster/toast";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { WorkspaceErrorDialog } from "../ErrorDialog/WorkspaceErrorDialog";
 import { UpdateBuildParametersDialog } from "../WorkspaceUpdateDialogs";
 import { ChangeWorkspaceVersionDialog } from "./ChangeWorkspaceVersionDialog";
 import { DownloadLogsDialog } from "./DownloadLogsDialog";
+import { RetryWithCurrentFoundationDialog } from "./RetryWithCurrentFoundationDialog";
 import { useWorkspaceDuplication } from "./useWorkspaceDuplication";
 import { WorkspaceDeleteDialog } from "./WorkspaceDeleteDialog";
 
@@ -108,6 +111,39 @@ export const WorkspaceMoreActions: React.FC<WorkspaceMoreActionsProps> = ({
 		},
 		onError: (error: unknown) => {
 			handleError(error);
+		},
+	});
+
+	// Retry a failed stop or delete with the foundation's current outputs
+	const { experiments } = useDashboard();
+	const latestBuild = workspace.latest_build;
+	const canRetryWithCurrentFoundation =
+		experiments.includes("foundations") &&
+		// Template update, the permission the server requires for the retry.
+		Boolean(permissions?.deleteFailedWorkspace) &&
+		latestBuild.status === "failed" &&
+		latestBuild.transition !== "start" &&
+		latestBuild.foundation !== undefined;
+	const [isConfirmingFoundationRetry, setIsConfirmingFoundationRetry] =
+		useState(false);
+	const foundationRetryOptions = retryWithCurrentFoundationSnapshot(
+		workspace,
+		queryClient,
+	);
+	const foundationRetryMutation = useMutation({
+		...foundationRetryOptions,
+		onSuccess: async (build) => {
+			await foundationRetryOptions.onSuccess(build);
+			await onActionSuccess?.();
+		},
+		onError: (error: unknown) => {
+			toast.error(
+				getErrorMessage(
+					error,
+					`Failed to retry the ${latestBuild.transition} of workspace "${workspace.name}".`,
+				),
+				{ description: getErrorDetail(error) },
+			);
 		},
 	});
 
@@ -189,6 +225,15 @@ export const WorkspaceMoreActions: React.FC<WorkspaceMoreActionsProps> = ({
 						Download logs&hellip;
 					</DropdownMenuItem>
 
+					{canRetryWithCurrentFoundation && (
+						<DropdownMenuItem
+							onClick={() => setIsConfirmingFoundationRetry(true)}
+						>
+							<RotateCcwIcon />
+							Retry with current foundation outputs&hellip;
+						</DropdownMenuItem>
+					)}
+
 					<DropdownMenuSeparator />
 
 					<DropdownMenuItem
@@ -242,6 +287,16 @@ export const WorkspaceMoreActions: React.FC<WorkspaceMoreActionsProps> = ({
 				onConfirm={(orphan) => {
 					deleteWorkspaceMutation.mutate({ orphan });
 					setIsConfirmingDelete(false);
+				}}
+			/>
+
+			<RetryWithCurrentFoundationDialog
+				build={latestBuild}
+				open={isConfirmingFoundationRetry}
+				onClose={() => setIsConfirmingFoundationRetry(false)}
+				onConfirm={() => {
+					foundationRetryMutation.mutate();
+					setIsConfirmingFoundationRetry(false);
 				}}
 			/>
 

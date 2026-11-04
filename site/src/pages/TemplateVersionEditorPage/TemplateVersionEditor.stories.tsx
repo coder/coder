@@ -3,10 +3,13 @@ import { action } from "storybook/actions";
 import { expect, userEvent, within } from "storybook/test";
 import {
 	MockFailedProvisionerJob,
+	MockFoundation,
+	MockFoundationNeverApplied,
 	MockRunningProvisionerJob,
 	MockTemplate,
 	MockTemplateVersion,
 	MockTemplateVersionFileTree,
+	MockTemplateWithFoundation,
 	MockWorkspaceBuildLogs,
 	MockWorkspaceContainerResource,
 	MockWorkspaceExtendedBuildLogs,
@@ -164,6 +167,44 @@ export const WithError = {
 			},
 		},
 		buildLogs: MockWorkspaceExtendedBuildLogs,
+	},
+};
+
+const mockFailedImportVersion = {
+	...MockTemplateVersion,
+	job: {
+		...MockFailedProvisionerJob,
+		error: "template import provision for start: terraform plan: exit status 1",
+	},
+};
+
+export const ImportFailedWithFoundation: Story = {
+	args: {
+		defaultTab: "logs",
+		buildLogs: MockWorkspaceExtendedBuildLogs,
+		template: MockTemplateWithFoundation,
+		foundation: MockFoundation,
+		templateVersion: {
+			...mockFailedImportVersion,
+			import_foundation_snapshot_id: MockFoundation.output_snapshot_id,
+		},
+	},
+};
+
+export const ImportFailedBeforeFoundationOutputs: Story = {
+	args: {
+		...ImportFailedWithFoundation.args,
+		templateVersion: mockFailedImportVersion,
+	},
+};
+
+export const ImportFailedFoundationWithoutOutputs: Story = {
+	args: {
+		defaultTab: "logs",
+		buildLogs: MockWorkspaceExtendedBuildLogs,
+		template: { ...MockTemplate, foundation_id: MockFoundationNeverApplied.id },
+		foundation: MockFoundationNeverApplied,
+		templateVersion: mockFailedImportVersion,
 	},
 };
 

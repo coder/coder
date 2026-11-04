@@ -6,4 +6,5 @@ export type CreateTemplatePageViewProps = {
 	variablesSectionRef: React.RefObject<HTMLDivElement | null>;
 	error: unknown;
 	isCreating: boolean;
+	showFoundationPicker: boolean;
 };

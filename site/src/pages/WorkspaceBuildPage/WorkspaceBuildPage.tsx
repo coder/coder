@@ -3,10 +3,16 @@ import dayjs from "dayjs";
 import { keepPreviousData, useQuery } from "react-query";
 import { useParams } from "react-router";
 import { API } from "#/api/api";
+import { linkedFoundation } from "#/api/queries/foundations";
 import { workspaceBuildByNumber } from "#/api/queries/workspaceBuilds";
 import { workspaceByOwnerAndName } from "#/api/queries/workspaces";
 import { useWorkspaceBuildLogs } from "#/hooks/useWorkspaceBuildLogs";
-import { linkToTemplate, useLinks } from "#/modules/navigation";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
+import {
+	linkToFoundation,
+	linkToTemplate,
+	useLinks,
+} from "#/modules/navigation";
 import { pageTitle } from "#/utils/page";
 import { WorkspaceBuildPageView } from "./WorkspaceBuildPageView";
 
@@ -50,6 +56,18 @@ const WorkspaceBuildPage: React.FC = () => {
 		enabled: Boolean(build),
 	});
 	const logs = useWorkspaceBuildLogs(build?.id);
+	const { experiments, organizations } = useDashboard();
+	// Users who cannot read the foundation see its name unlinked.
+	const { data: foundation } = useQuery(
+		linkedFoundation(experiments, build?.foundation?.id),
+	);
+	const foundationOrganization = organizations.find(
+		(organization) => organization.id === foundation?.organization_id,
+	);
+	const foundationLink =
+		foundation && foundationOrganization
+			? linkToFoundation(foundationOrganization.name, foundation.name)
+			: undefined;
 	const getLink = useLinks();
 	const workspace = workspaceQuery.data;
 	const deletedWorkspaceBanner =
@@ -89,6 +107,8 @@ const WorkspaceBuildPage: React.FC = () => {
 				deletedWorkspaceBanner={deletedWorkspaceBanner}
 				builds={buildsQuery.data}
 				activeBuildNumber={buildNumber}
+				showFoundation={experiments.includes("foundations")}
+				foundationLink={foundationLink}
 			/>
 		</>
 	);

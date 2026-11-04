@@ -19,6 +19,7 @@ export const UploadTemplateView: React.FC<CreateTemplatePageViewProps> = ({
 	variablesSectionRef,
 	isCreating,
 	error,
+	showFoundationPicker,
 }) => {
 	const navigate = useNavigate();
 	const { entitlements, showOrganizations } = useDashboard();
@@ -47,6 +48,7 @@ export const UploadTemplateView: React.FC<CreateTemplatePageViewProps> = ({
 			variables={missedVariables.data}
 			error={error}
 			isSubmitting={isCreating}
+			showFoundationPicker={showFoundationPicker}
 			onCancel={() => navigate(-1)}
 			jobError={isJobError ? error.job.error : undefined}
 			logs={templateVersionLogsQuery.data}

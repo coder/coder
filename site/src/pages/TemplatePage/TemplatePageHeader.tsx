@@ -11,6 +11,7 @@ import { useQuery } from "react-query";
 import { Link as RouterLink, useNavigate } from "react-router";
 import { API } from "#/api/api";
 import { getErrorDetail } from "#/api/errors";
+import { linkedFoundation } from "#/api/queries/foundations";
 import { workspaces } from "#/api/queries/workspaces";
 import type {
 	AuthorizationResponse,
@@ -37,6 +38,7 @@ import {
 	PageHeaderTitle,
 } from "#/components/PageHeader/PageHeader";
 import { toast } from "#/components/Toaster/toast";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
 import type { WorkspacePermissions } from "#/modules/permissions/workspaces";
 import { TemplateStats } from "./TemplateStats";
@@ -215,6 +217,10 @@ export const TemplatePageHeader: React.FC<TemplatePageHeaderProps> = ({
 	const templateLink = getLink(
 		linkToTemplate(template.organization_name, template.name),
 	);
+	const { experiments } = useDashboard();
+	const { data: foundation } = useQuery(
+		linkedFoundation(experiments, template.foundation_id),
+	);
 
 	return (
 		<Margins>
@@ -276,7 +282,11 @@ export const TemplatePageHeader: React.FC<TemplatePageHeaderProps> = ({
 				</div>
 			</PageHeader>
 			<div className="pb-8">
-				<TemplateStats template={template} activeVersion={activeVersion} />
+				<TemplateStats
+					template={template}
+					activeVersion={activeVersion}
+					foundation={foundation}
+				/>
 			</div>
 		</Margins>
 	);

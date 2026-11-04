@@ -24,6 +24,7 @@ export const DuplicateTemplateView: React.FC<CreateTemplatePageViewProps> = ({
 	variablesSectionRef,
 	error,
 	isCreating,
+	showFoundationPicker,
 }) => {
 	const navigate = useNavigate();
 	const { entitlements } = useDashboard();
@@ -91,6 +92,7 @@ export const DuplicateTemplateView: React.FC<CreateTemplatePageViewProps> = ({
 				copiedTemplate={templateQuery.data as Template}
 				error={error}
 				isSubmitting={isCreating}
+				showFoundationPicker={showFoundationPicker}
 				variables={templateVersionVariablesQuery.data}
 				onCancel={() => navigate(-1)}
 				jobError={isJobError ? error.job.error : undefined}

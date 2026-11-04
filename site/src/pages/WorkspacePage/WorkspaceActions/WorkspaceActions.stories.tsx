@@ -1,7 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, screen, userEvent, within } from "storybook/test";
 import { deploymentConfigQueryKey } from "#/api/queries/deployment";
-import { agentLogsKey, buildLogsKey } from "#/api/queries/workspaces";
+import {
+	agentLogsKey,
+	buildLogsKey,
+	workspacePermissionsKey,
+} from "#/api/queries/workspaces";
 import * as Mocks from "#/testHelpers/entities";
 import {
 	withAuthProvider,
@@ -259,6 +263,71 @@ export const CanDeleteDormantWorkspace: Story = {
 		const screen = within(document.body);
 		const deleteButton = screen.getByText("Delete…");
 		await expect(deleteButton).toBeEnabled();
+	},
+};
+
+export const FailedStopRetryWithCurrentFoundation: Story = {
+	args: {
+		workspace: Mocks.MockFailedStopWorkspaceWithFoundation,
+	},
+	parameters: {
+		experiments: ["foundations"],
+		queries: [
+			{ key: deploymentConfigQueryKey, data: Mocks.MockDeploymentConfig },
+			{
+				key: workspacePermissionsKey(
+					Mocks.MockFailedStopWorkspaceWithFoundation.id,
+				),
+				data: {
+					readWorkspace: true,
+					shareWorkspace: true,
+					updateWorkspace: true,
+					updateWorkspaceVersion: true,
+					deleteFailedWorkspace: true,
+				},
+			},
+		],
+	},
+	// Opens the menu that offers the retry to template admins.
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Workspace actions" }),
+		);
+	},
+};
+
+export const FailedStopRetryWithCurrentFoundationDialog: Story = {
+	args: {
+		workspace: Mocks.MockFailedStopWorkspaceWithFoundation,
+	},
+	parameters: {
+		experiments: ["foundations"],
+		queries: [
+			{ key: deploymentConfigQueryKey, data: Mocks.MockDeploymentConfig },
+			{
+				key: workspacePermissionsKey(
+					Mocks.MockFailedStopWorkspaceWithFoundation.id,
+				),
+				data: {
+					readWorkspace: true,
+					shareWorkspace: true,
+					updateWorkspace: true,
+					updateWorkspaceVersion: true,
+					deleteFailedWorkspace: true,
+				},
+			},
+		],
+	},
+	// Opens the confirmation that explains when to use the retry.
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Workspace actions" }),
+		);
+		await userEvent.click(
+			screen.getByRole("menuitem", {
+				name: "Retry with current foundation outputs…",
+			}),
+		);
 	},
 };
 

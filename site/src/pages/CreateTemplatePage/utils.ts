@@ -43,6 +43,7 @@ export const newTemplate = (
 			days_of_week: formData.autostart_requirement_days_of_week,
 		},
 		require_active_version: false,
+		foundation_id: formData.foundation_id,
 	};
 };
 

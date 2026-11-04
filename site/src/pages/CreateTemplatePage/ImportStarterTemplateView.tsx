@@ -25,6 +25,7 @@ export const ImportStarterTemplateView: React.FC<
 	variablesSectionRef,
 	error,
 	isCreating,
+	showFoundationPicker,
 }) => {
 	const navigate = useNavigate();
 	const { entitlements, showOrganizations } = useDashboard();
@@ -69,6 +70,7 @@ export const ImportStarterTemplateView: React.FC<
 			variables={missedVariables.data}
 			error={error}
 			isSubmitting={isCreating}
+			showFoundationPicker={showFoundationPicker}
 			onCancel={() => navigate(-1)}
 			jobError={isJobError ? error.job.error : undefined}
 			logs={templateVersionLogsQuery.data}

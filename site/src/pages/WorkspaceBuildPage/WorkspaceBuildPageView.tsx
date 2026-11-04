@@ -26,6 +26,7 @@ import {
 	TabsTrigger,
 } from "#/components/Tabs/Tabs";
 import { DashboardFullPage } from "#/modules/dashboard/DashboardLayout";
+import { shortSnapshotId } from "#/modules/foundations/outputs";
 import { AgentLogs } from "#/modules/resources/AgentLogs/AgentLogs";
 import { useAgentLogs } from "#/modules/resources/useAgentLogs";
 import { BuildIcon } from "#/modules/workspaces/BuildIcon/BuildIcon";
@@ -68,6 +69,9 @@ type WorkspaceBuildPageViewProps = {
 	deletedWorkspaceBanner?: DeletedWorkspaceBannerProps;
 	builds: WorkspaceBuild[] | undefined;
 	activeBuildNumber: number;
+	showFoundation?: boolean;
+	/** Links the build's foundation, for users who can read it. */
+	foundationLink?: string;
 };
 
 export const WorkspaceBuildPageView: React.FC<WorkspaceBuildPageViewProps> = ({
@@ -77,6 +81,8 @@ export const WorkspaceBuildPageView: React.FC<WorkspaceBuildPageViewProps> = ({
 	deletedWorkspaceBanner,
 	builds,
 	activeBuildNumber,
+	showFoundation = false,
+	foundationLink,
 }) => {
 	const [searchParams, setSearchParams] = useSearchParams();
 
@@ -142,6 +148,20 @@ export const WorkspaceBuildPageView: React.FC<WorkspaceBuildPageViewProps> = ({
 					<BuildStatsItem label="Action">
 						<span className="capitalize">{build.transition}</span>
 					</BuildStatsItem>
+					{showFoundation && build.foundation && (
+						<BuildStatsItem label="Foundation">
+							<span>
+								{foundationLink ? (
+									<Link to={foundationLink}>{build.foundation.name}</Link>
+								) : (
+									build.foundation.name
+								)}{" "}
+								<span className="text-content-secondary">
+									(snapshot {shortSnapshotId(build.foundation.snapshot_id)})
+								</span>
+							</span>
+						</BuildStatsItem>
+					)}
 				</Stats>
 			</FullWidthPageHeader>
 

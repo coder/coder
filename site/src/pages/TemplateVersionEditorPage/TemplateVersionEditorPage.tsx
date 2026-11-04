@@ -8,6 +8,7 @@ import {
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { API } from "#/api/api";
 import { uploadFile } from "#/api/queries/files";
+import { linkedFoundation } from "#/api/queries/foundations";
 import {
 	createTemplateVersion,
 	resources,
@@ -21,6 +22,7 @@ import type {
 	TemplateVersion,
 } from "#/api/typesGenerated";
 import { Loader } from "#/components/Loader/Loader";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
 import { useWatchVersionLogs } from "#/modules/templates/useWatchVersionLogs";
 import {
@@ -48,6 +50,10 @@ const TemplateVersionEditorPage: React.FC = () => {
 	const [searchParams, setSearchParams] = useSearchParams();
 	const templateQuery = useQuery(
 		templateByName(organizationName, templateName),
+	);
+	const { experiments } = useDashboard();
+	const { data: foundation } = useQuery(
+		linkedFoundation(experiments, templateQuery.data?.foundation_id),
 	);
 	const templateVersionOptions = templateVersionByName(
 		organizationName,
@@ -135,6 +141,7 @@ const TemplateVersionEditorPage: React.FC = () => {
 					activePath={activePath}
 					onActivePathChange={onActivePathChange}
 					template={templateQuery.data}
+					foundation={foundation}
 					templateVersion={activeTemplateVersion}
 					fileTree={fileTree}
 					onFileTreeChange={(updater) => {

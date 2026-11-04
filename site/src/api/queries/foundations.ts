@@ -17,7 +17,7 @@ const foundationsRootKey = ["foundations"] as const;
 const foundationListsKey = [...foundationsRootKey, "list"] as const;
 const foundationDetailsKey = [...foundationsRootKey, "detail"] as const;
 
-const foundationKey = (foundationId: string) =>
+export const foundationKey = (foundationId: string) =>
 	[...foundationDetailsKey, foundationId] as const;
 
 const foundationVersionsKey = (foundationId: string) =>
@@ -45,9 +45,15 @@ const templateFoundationSwitchImpactsKey = (templateId: string) =>
 /**
  * @param organization Can be the organization's ID or name
  */
+export const foundationsKey = (organization: string) =>
+	[...foundationListsKey, organization] as const;
+
+/**
+ * @param organization Can be the organization's ID or name
+ */
 export const foundations = (organization: string) =>
 	queryOptions({
-		queryKey: [...foundationListsKey, organization],
+		queryKey: foundationsKey(organization),
 		queryFn: () => API.experimental.getFoundations(organization),
 	});
 
@@ -56,6 +62,19 @@ export const foundation = (foundationId: string) =>
 		queryKey: foundationKey(foundationId),
 		queryFn: () => API.experimental.getFoundation(foundationId),
 	});
+
+/**
+ * Fetches the foundation that a template or workspace build names, while the
+ * foundations experiment is enabled. Users who cannot read the foundation get
+ * a 404, so callers render the foundation only when the query has data.
+ */
+export const linkedFoundation = (
+	experiments: readonly TypesGen.Experiment[],
+	foundationId: string | undefined,
+) => ({
+	...foundation(foundationId ?? ""),
+	enabled: experiments.includes("foundations") && foundationId !== undefined,
+});
 
 export const foundationVersions = (foundationId: string) =>
 	queryOptions({
@@ -309,6 +328,17 @@ export const deleteFoundation = (queryClient: QueryClient) =>
 		},
 	});
 
+/**
+ * Refreshes every foundation's list entries and details. Foundations list the
+ * templates attached to them, so any change to a template's foundation changes
+ * them. Switch impacts are left alone, since they belong to a template.
+ */
+export const invalidateFoundations = (queryClient: QueryClient) =>
+	Promise.all([
+		invalidateFoundationLists(queryClient),
+		queryClient.invalidateQueries({ queryKey: foundationDetailsKey }),
+	]);
+
 const invalidateTemplateFoundation = (
 	queryClient: QueryClient,
 	template: TypesGen.Template,
@@ -317,8 +347,7 @@ const invalidateTemplateFoundation = (
 		invalidateTemplateQueries(queryClient, template),
 		// Both the previous and the new foundation list the template and count
 		// its workspaces, and the previous one is not known here.
-		invalidateFoundationLists(queryClient),
-		queryClient.invalidateQueries({ queryKey: foundationDetailsKey }),
+		invalidateFoundations(queryClient),
 		// Not refetched now: an active query for the switch just made would get
 		// a 400, since the template now uses that foundation.
 		queryClient.invalidateQueries({

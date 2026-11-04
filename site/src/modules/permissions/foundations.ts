@@ -48,6 +48,28 @@ export type FoundationPermissions = Record<
 >;
 
 /**
+ * Checks `use` on each foundation, keyed by foundation ID. Attaching a template
+ * needs `use` on the new foundation, and switching or detaching it also needs
+ * `use` on the current one.
+ */
+export const foundationUsePermissionChecks = (
+	foundations: readonly Pick<Foundation, "id" | "organization_id">[],
+): Record<string, AuthorizationCheck> =>
+	Object.fromEntries(
+		foundations.map((foundation) => [
+			foundation.id,
+			{
+				object: {
+					resource_type: "foundation",
+					resource_id: foundation.id,
+					organization_id: foundation.organization_id,
+				},
+				action: "use",
+			},
+		]),
+	);
+
+/**
  * Checks `apply` on any foundation in an organization, for a foundation that
  * does not exist yet.
  */

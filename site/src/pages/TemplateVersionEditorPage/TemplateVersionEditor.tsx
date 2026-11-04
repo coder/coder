@@ -13,6 +13,7 @@ import {
 } from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import type {
+	Foundation,
 	ProvisionerJobLog,
 	Template,
 	TemplateVersion,
@@ -52,6 +53,7 @@ import { useLeaveSiteWarning } from "#/modules/terraformFiles/useLeaveSiteWarnin
 import { WorkspaceBuildLogs } from "#/modules/workspaces/WorkspaceBuildLogs/WorkspaceBuildLogs";
 import type { PublishVersionData } from "#/pages/TemplateVersionEditorPage/types";
 import type { FileTree } from "#/utils/filetree";
+import { FoundationImportFailureHint } from "./FoundationImportFailureHint";
 import { MissingTemplateVariablesDialog } from "./MissingTemplateVariablesDialog";
 import { ProvisionerTagsPopover } from "./ProvisionerTagsPopover";
 import { PublishTemplateVersionDialog } from "./PublishTemplateVersionDialog";
@@ -66,6 +68,8 @@ const leavesEditor: BlockerFunction = ({ nextLocation }) =>
 
 type TemplateVersionEditorProps = {
 	template: Template;
+	/** The foundation the template is attached to, when the user can read it. */
+	foundation?: Foundation;
 	templateVersion: TemplateVersion;
 	fileTree: FileTree;
 	onFileTreeChange: FileTreeChangeHandler;
@@ -97,6 +101,7 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 	isBuilding,
 	canPublish,
 	template,
+	foundation,
 	templateVersion,
 	fileTree,
 	onFileTreeChange,
@@ -402,6 +407,17 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 												tags={templateVersion.job.tags}
 												variant={AlertVariant.Inline}
 											/>
+											{foundation &&
+												templateVersion.job.status === "failed" && (
+													<FoundationImportFailureHint
+														foundation={foundation}
+														importSnapshotId={
+															templateVersion.import_foundation_snapshot_id
+														}
+														organizationName={template.organization_name}
+														variant={AlertVariant.Inline}
+													/>
+												)}
 										</div>
 									) : (
 										!gotBuildLogs && (

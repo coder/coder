@@ -49,6 +49,7 @@ import {
 	type TemplateAutostartRequirementDaysValue,
 	type TemplateAutostopRequirementDaysValue,
 } from "#/utils/schedule";
+import { FoundationField } from "./FoundationField";
 import { TemplateUpload, type TemplateUploadProps } from "./TemplateUpload";
 import { VariableInput } from "./VariableInput";
 
@@ -72,6 +73,7 @@ export type CreateTemplateFormData = {
 	provisioner_type: ProvisionerType;
 	organization: string;
 	tags: CreateTemplateVersionRequest["tags"];
+	foundation_id?: string;
 };
 
 const validationSchema = Yup.object({
@@ -113,6 +115,7 @@ type GetInitialValuesParams = {
 	fromCopy?: Template;
 	variables?: TemplateVersionVariable[];
 	allowAdvancedScheduling: boolean;
+	allowFoundation: boolean;
 	searchParams: URLSearchParams;
 };
 
@@ -120,6 +123,7 @@ const getInitialValues = ({
 	fromExample,
 	fromCopy,
 	allowAdvancedScheduling,
+	allowFoundation,
 	variables,
 	searchParams,
 }: GetInitialValuesParams) => {
@@ -156,6 +160,9 @@ const getInitialValues = ({
 			display_name: fromCopy.display_name
 				? `Copy of ${fromCopy.display_name}`
 				: "",
+			// Keep the copied foundation only when the picker shows it, so the
+			// form never submits a foundation the user cannot see.
+			foundation_id: allowFoundation ? fromCopy.foundation_id : undefined,
 		};
 	}
 
@@ -194,6 +201,7 @@ type CreateTemplateFormProps = (
 	allowAdvancedScheduling: boolean;
 	variablesSectionRef: React.RefObject<HTMLDivElement | null>;
 	showOrganizationPicker?: boolean;
+	showFoundationPicker?: boolean;
 };
 
 // Stable reference for empty org options to avoid re-render loops
@@ -217,11 +225,13 @@ export const CreateTemplateForm: React.FC<CreateTemplateFormProps> = (
 		allowAdvancedScheduling,
 		variablesSectionRef,
 		showOrganizationPicker,
+		showFoundationPicker = false,
 	} = props;
 
 	const form = useFormik<CreateTemplateFormData>({
 		initialValues: getInitialValues({
 			allowAdvancedScheduling,
+			allowFoundation: showFoundationPicker,
 			fromExample:
 				"starterTemplate" in props ? props.starterTemplate : undefined,
 			fromCopy: "copiedTemplate" in props ? props.copiedTemplate : undefined,
@@ -254,6 +264,7 @@ export const CreateTemplateForm: React.FC<CreateTemplateFormProps> = (
 		if (selectedOrg && !orgOptions.some((o) => o.id === selectedOrg.id)) {
 			setSelectedOrg(null);
 			void form.setFieldValue("organization", "");
+			void form.setFieldValue("foundation_id", undefined);
 		}
 	}
 
@@ -277,6 +288,13 @@ export const CreateTemplateForm: React.FC<CreateTemplateFormProps> = (
 	// provisioner, and then not refresh the page. Even if they submit without
 	// a provisioner, it'll just sit in the job queue until they connect one.
 	const showProvisionerWarning = provisioners ? provisioners.length < 1 : false;
+
+	const foundationOrganization =
+		"copiedTemplate" in props
+			? props.copiedTemplate.organization_id
+			: showOrganizationPicker
+				? selectedOrg?.id
+				: form.values.organization;
 
 	return (
 		<HorizontalForm onSubmit={form.handleSubmit} className="pb-12">
@@ -316,6 +334,7 @@ export const CreateTemplateForm: React.FC<CreateTemplateFormProps> = (
 											"organization",
 											newValue?.name || "",
 										);
+										void form.setFieldValue("foundation_id", undefined);
 									}}
 								/>
 							</div>
@@ -392,6 +411,19 @@ export const CreateTemplateForm: React.FC<CreateTemplateFormProps> = (
 					/>
 				</FormFields>
 			</FormSection>
+
+			{showFoundationPicker && (
+				<FoundationField
+					field={getFieldHelpers("foundation_id")}
+					organization={foundationOrganization}
+					value={form.values.foundation_id}
+					onChange={(foundationId) =>
+						form.setFieldValue("foundation_id", foundationId)
+					}
+					disabled={isSubmitting}
+					submitError={error}
+				/>
+			)}
 
 			{provisioners && provisioners.length > 0 && (
 				<FormSection

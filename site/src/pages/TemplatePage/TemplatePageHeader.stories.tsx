@@ -1,9 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
+import { foundationKey } from "#/api/queries/foundations";
 import { workspacesKey } from "#/api/queries/workspaces";
 import {
+	MockFoundation,
 	MockTemplate,
 	MockTemplateVersion,
+	MockTemplateWithFoundation,
 	MockWorkspace,
 } from "#/testHelpers/entities";
 import { withDashboardProvider } from "#/testHelpers/storybook";
@@ -116,5 +119,23 @@ export const Deprecated: Story = {
 			deprecation_message:
 				"This template is not going to be used anymore. [See details](#details).",
 		},
+	},
+};
+
+export const WithFoundation: Story = {
+	args: {
+		template: MockTemplateWithFoundation,
+	},
+	parameters: {
+		experiments: ["foundations"],
+		queries: [
+			{
+				key: workspacesKey({
+					q: `organization:${MockTemplate.organization_name} template:${MockTemplate.name}`,
+				}),
+				data: { workspaces: [], count: 0 },
+			},
+			{ key: foundationKey(MockFoundation.id), data: MockFoundation },
+		],
 	},
 };

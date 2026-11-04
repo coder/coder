@@ -11,11 +11,13 @@ import {
 	type DashboardProvider,
 } from "#/modules/dashboard/DashboardProvider";
 import type { WorkspacePermissions } from "#/modules/workspaces/permissions";
+import { mockAuthorizationChecks } from "#/testHelpers/authorization";
 import {
 	MockAppearanceConfig,
 	MockBuildInfo,
 	MockDeploymentConfig,
 	MockEntitlements,
+	MockFailedStopWorkspaceWithFoundation,
 	MockFailedWorkspace,
 	MockOrganization,
 	MockOutdatedWorkspace,
@@ -172,6 +174,34 @@ describe("WorkspacePage", () => {
 			log_level: undefined,
 			orphan: true,
 		});
+	});
+
+	it("retries a failed stop with the current foundation outputs", async () => {
+		const user = userEvent.setup({ delay: 0 });
+		server.use(
+			http.get("/api/v2/experiments", () => HttpResponse.json(["foundations"])),
+		);
+		mockAuthorizationChecks(() => true);
+		const postWorkspaceBuildMock = vi
+			.spyOn(API, "postWorkspaceBuild")
+			.mockResolvedValueOnce(MockWorkspaceBuild);
+		await renderWorkspacePage(MockFailedStopWorkspaceWithFoundation);
+
+		await user.click(screen.getByRole("button", { name: "Workspace actions" }));
+		await user.click(
+			await screen.findByRole("menuitem", {
+				name: "Retry with current foundation outputs…",
+			}),
+		);
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Retry" }));
+
+		await waitFor(() =>
+			expect(postWorkspaceBuildMock).toHaveBeenCalledWith(
+				MockFailedStopWorkspaceWithFoundation.id,
+				{ transition: "stop", use_current_foundation_snapshot: true },
+			),
+		);
 	});
 
 	it("requests a start job when the user presses Start", async () => {

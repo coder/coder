@@ -301,10 +301,13 @@ export type CreateTemplateOptions = {
 };
 
 const createTemplateFn = async (options: CreateTemplateOptions) => {
-	const version = await API.createTemplateVersion(
-		options.organization,
-		options.version,
-	);
+	const version = await API.createTemplateVersion(options.organization, {
+		...options.version,
+		// The first version is imported before the template exists, so it
+		// cannot inherit the template's foundation. Naming the foundation runs
+		// the import against its current outputs.
+		foundation_id: options.template.foundation_id,
+	});
 	options.onCreateVersion?.(version);
 	await waitBuildToBeFinished(version, options.onTemplateVersionChanges);
 	return API.createTemplate(options.organization, {

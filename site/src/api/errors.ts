@@ -136,6 +136,19 @@ export const getErrorDetail = (error: unknown): string | undefined => {
 	return undefined;
 };
 
+/**
+ * Joins an API error's message and detail, leaving out a detail that repeats
+ * the message.
+ */
+export const getErrorMessageWithDetail = (
+	error: unknown,
+	fallback: string,
+): string => {
+	const message = getErrorMessage(error, fallback);
+	const detail = getErrorDetail(error);
+	return detail && detail !== message ? `${message} ${detail}` : message;
+};
+
 export const getErrorStatus = (error: unknown): number | undefined => {
 	if (isApiError(error)) {
 		return error.status;

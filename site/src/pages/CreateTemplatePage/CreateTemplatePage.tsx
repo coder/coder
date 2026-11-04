@@ -1,10 +1,14 @@
 import { useRef, useState } from "react";
-import { useMutation } from "react-query";
+import { useMutation, useQueryClient } from "react-query";
 import { useNavigate, useSearchParams } from "react-router";
+import { invalidateFoundations } from "#/api/queries/foundations";
 import { createTemplate } from "#/api/queries/templates";
 import type { TemplateVersion } from "#/api/typesGenerated";
 import { FullPageHorizontalForm } from "#/components/FullPageForm/FullPageHorizontalForm";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
+import { canViewFoundations } from "#/modules/permissions/foundations";
 import { pageTitle } from "#/utils/page";
 import { BuildLogsDrawer } from "./BuildLogsDrawer";
 import { DuplicateTemplateView } from "./DuplicateTemplateView";
@@ -15,10 +19,17 @@ import { UploadTemplateView } from "./UploadTemplateView";
 const CreateTemplatePage: React.FC = () => {
 	const navigate = useNavigate();
 	const getLink = useLinks();
+	const { experiments } = useDashboard();
+	const { permissions } = useAuthenticated();
 	const [searchParams] = useSearchParams();
 	const [isBuildLogsOpen, setIsBuildLogsOpen] = useState(false);
 	const [templateVersion, setTemplateVersion] = useState<TemplateVersion>();
-	const createTemplateMutation = useMutation(createTemplate());
+	const queryClient = useQueryClient();
+	const createTemplateMutation = useMutation({
+		...createTemplate(),
+		onSuccess: (template) =>
+			template.foundation_id ? invalidateFoundations(queryClient) : undefined,
+	});
 	const variablesSectionRef = useRef<HTMLDivElement>(null);
 	// Remember what had focus when the drawer opened so it can be restored on
 	// close. The drawer is opened from buttons outside its tree, so Radix has no
@@ -79,6 +90,7 @@ const CreateTemplatePage: React.FC = () => {
 		error: createTemplateMutation.error,
 		isCreating: createTemplateMutation.isPending,
 		variablesSectionRef,
+		showFoundationPicker: canViewFoundations(experiments, permissions),
 	};
 
 	return (
