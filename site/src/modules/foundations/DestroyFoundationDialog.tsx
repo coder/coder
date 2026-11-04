@@ -131,8 +131,8 @@ const DestroyFoundationDialogContent: React.FC<
 										"dependent workspace blocks",
 										"dependent workspaces block",
 									)}{" "}
-									this Destroy. Delete them or detach their templates, or turn
-									off destroy protection in{" "}
+									this Destroy. Delete them, or detach their templates and
+									restart the workspaces, or turn off destroy protection in{" "}
 									<Link asChild showExternalIcon={false} className="pl-0">
 										{/* Following the link may not unmount the dialog, so it
 										    closes the dialog too. */}
