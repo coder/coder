@@ -358,9 +358,15 @@ func (e *executor) plan(ctx, killCtx context.Context, env, vars []string, logr l
 		return nil, nil, xerrors.Errorf("show terraform plan file: %w", err)
 	}
 
-	planJSON, err := json.Marshal(plan)
-	if err != nil {
-		return nil, nil, xerrors.Errorf("marshal plan: %w", err)
+	// Foundation builds report a summary without values instead of the raw
+	// plan, which holds sensitive values in clear text.
+	foundationBuild := isFoundationBuild(metadata)
+	var planJSON []byte
+	if !foundationBuild {
+		planJSON, err = json.Marshal(plan)
+		if err != nil {
+			return nil, nil, xerrors.Errorf("marshal plan: %w", err)
+		}
 	}
 
 	isPrebuildClaimAttempt := !destroy &&
@@ -400,6 +406,9 @@ func (e *executor) plan(ctx, killCtx context.Context, env, vars []string, logr l
 		Plan:                 planJSON,
 		DailyCost:            state.DailyCost,
 		ResourceReplacements: resReps,
+	}
+	if foundationBuild {
+		msg.FoundationPlanSummary = foundationPlanSummary(plan)
 	}
 
 	var planConfig *tfjson.Config
@@ -540,10 +549,15 @@ func (e *executor) graph(ctx, killCtx context.Context) (string, error) {
 	return out.String(), nil
 }
 
+// apply runs `terraform apply` with the plan of the session. Terraform can
+// fail an apply and still write state that must be stored, so when the error
+// is not nil, the response is still set and carries whatever state Terraform
+// left behind and whether it is authoritative.
 func (e *executor) apply(
 	ctx, killCtx context.Context,
 	env []string,
 	logr logSink,
+	metadata *proto.Metadata,
 ) (*proto.ApplyComplete, error) {
 	ctx, span := e.server.startTrace(ctx, tracing.FuncName())
 	defer span.End()
@@ -570,20 +584,53 @@ func (e *executor) apply(
 	}()
 
 	// `terraform apply`
-	err := e.execWriteOutput(ctx, killCtx, args, env, outWriter, errWriter)
-	if err != nil {
-		return nil, xerrors.Errorf("terraform apply: %w", err)
+	applyErr := e.execWriteOutput(ctx, killCtx, args, env, outWriter, errWriter)
+	exit := applyExit{
+		err:      applyErr,
+		canceled: ctx.Err() != nil,
+		killed:   killCtx.Err() != nil,
 	}
 
 	statefilePath := e.files.StateFilePath()
-	stateContent, err := os.ReadFile(statefilePath)
-	if err != nil {
-		return nil, xerrors.Errorf("read statefile %q: %w", statefilePath, err)
+	stateContent, readErr := os.ReadFile(statefilePath)
+	resp := &proto.ApplyComplete{
+		State:                stateContent,
+		StateIsAuthoritative: readErr == nil && stateIsAuthoritative(exit, runtime.GOOS, stateContent),
+	}
+	if applyErr != nil {
+		return resp, xerrors.Errorf("terraform apply: %w", applyErr)
+	}
+	if readErr != nil {
+		return resp, xerrors.Errorf("read statefile %q: %w", statefilePath, readErr)
 	}
 
-	return &proto.ApplyComplete{
-		State: stateContent,
-	}, nil
+	if isFoundationBuild(metadata) {
+		// The apply finished, so read its outputs even if the build is being
+		// canceled: they describe the infrastructure that now exists.
+		outputs, err := e.stateOutputs(context.WithoutCancel(ctx), killCtx)
+		if err != nil {
+			return resp, xerrors.Errorf("read foundation outputs: %w", err)
+		}
+		resp.FoundationOutputs = outputs
+	}
+	return resp, nil
+}
+
+// stateOutputs returns the root outputs of the state, with their values,
+// types and sensitivity. It must only be called while the lock is held.
+func (e *executor) stateOutputs(ctx, killCtx context.Context) ([]*proto.FoundationOutput, error) {
+	ctx, span := e.server.startTrace(ctx, tracing.FuncName())
+	defer span.End()
+
+	// The output holds sensitive values in clear text, so it is decoded but
+	// never logged.
+	args := []string{"show", "-json", "-no-color"}
+	var state stateOutputsJSON
+	err := e.execParseJSON(ctx, killCtx, args, e.basicEnv(), &state)
+	if err != nil {
+		return nil, xerrors.Errorf("terraform show state: %w", err)
+	}
+	return foundationOutputs(state)
 }
 
 // state must only be called while the lock is held.

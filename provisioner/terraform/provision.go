@@ -190,7 +190,11 @@ func (s *server) Plan(
 	// broken this hard.
 	if request.Metadata.GetWorkspaceTransition() == proto.WorkspaceTransition_DESTROY && len(request.GetState()) == 0 {
 		sess.ProvisionLog(proto.LogLevel_INFO, "The terraform state does not exist, there is nothing to do")
-		return &proto.PlanComplete{}
+		resp := &proto.PlanComplete{}
+		if isFoundationBuild(request.Metadata) {
+			resp.FoundationPlanSummary = foundationPlanSummary(nil)
+		}
+		return resp
 	}
 
 	statefilePath := sess.Files.StateFilePath()
@@ -216,6 +220,12 @@ func (s *server) Plan(
 	resp, planConfig, err := e.plan(ctx, killCtx, env, vars, sess, request)
 	endStage(err)
 	if err != nil {
+		// Terraform's diagnostics have been logged by now. Templates that read
+		// foundation outputs fail when an output they expect is missing or has
+		// changed, so point at the foundation after them.
+		if consumesFoundation(request.Metadata) {
+			sess.ProvisionLog(proto.LogLevel_ERROR, foundationPlanFailureMessage(request.Metadata))
+		}
 		return provisionersdk.PlanErrorf("%s", err.Error())
 	}
 	// State JSON omits configuration, so retain the plan configuration needed to
@@ -437,7 +447,9 @@ func (s *server) Apply(
 	if request.Metadata.GetWorkspaceTransition() == proto.WorkspaceTransition_DESTROY {
 		if _, err := os.Stat(statefilePath); errors.Is(err, os.ErrNotExist) {
 			sess.ProvisionLog(proto.LogLevel_INFO, "The terraform state does not exist, there is nothing to do")
-			return &proto.ApplyComplete{}
+			// Without state there is nothing to destroy, so the empty state
+			// is accurate.
+			return &proto.ApplyComplete{StateIsAuthoritative: true}
 		}
 	}
 
@@ -448,19 +460,16 @@ func (s *server) Apply(
 	env = otelEnvInject(ctx, env)
 	endStage := e.timings.startStage(database.ProvisionerJobTimingStageApply)
 	resp, err := e.apply(
-		ctx, killCtx, env, sess,
+		ctx, killCtx, env, sess, request.Metadata,
 	)
 	endStage(err)
+	if resp == nil {
+		resp = &proto.ApplyComplete{}
+	}
 	if err != nil {
-		errorMessage := err.Error()
-		// Terraform can fail and apply and still need to store it's state.
-		// In this case, we return Complete with an explicit error message.
-		stateData, _ := os.ReadFile(statefilePath)
-		return &proto.ApplyComplete{
-			State:   stateData,
-			Error:   errorMessage,
-			Timings: e.timings.aggregate(),
-		}
+		// Terraform can fail an apply and still need to store its state, so
+		// the response keeps the state with an explicit error message.
+		resp.Error = err.Error()
 	}
 	resp.Timings = e.timings.aggregate()
 	return resp
@@ -511,6 +520,13 @@ func provisionEnv(
 		"CODER_WORKSPACE_BUILD_ID="+metadata.GetWorkspaceBuildId(),
 		awsSDKUserAgentEnv(safeEnvironValue(env, awsSDKUserAgentEnvKey)),
 	)
+	// The foundation variables carry sensitive outputs, so like the rest of
+	// the environment they must never be logged.
+	foundationVars, err := foundationEnv(metadata)
+	if err != nil {
+		return nil, xerrors.Errorf("foundation env: %w", err)
+	}
+	env = append(env, foundationVars...)
 	if metadata.GetPrebuiltWorkspaceBuildStage().IsPrebuild() {
 		env = append(env, provider.IsPrebuildEnvironmentVariable()+"=true")
 	}

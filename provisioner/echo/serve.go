@@ -278,6 +278,9 @@ func (*echo) Plan(sess *provisionersdk.Session, req *proto.PlanRequest, canceled
 }
 
 // Apply reads requests from the provided directory to stream responses.
+// Configured responses can set the foundation fields of ApplyComplete, and
+// state_is_authoritative defaults to true for successful applies, as it does
+// for a Terraform apply that exits normally.
 func (*echo) Apply(sess *provisionersdk.Session, req *proto.ApplyRequest, canceledOrComplete <-chan struct{}) *proto.ApplyComplete {
 	responses, err := readResponses(
 		sess,
@@ -291,6 +294,9 @@ func (*echo) Apply(sess *provisionersdk.Session, req *proto.ApplyRequest, cancel
 			sess.ProvisionLog(log.Level, log.Output)
 		}
 		if complete := response.GetApply(); complete != nil {
+			if complete.GetError() == "" {
+				complete.StateIsAuthoritative = true
+			}
 			return complete
 		}
 	}

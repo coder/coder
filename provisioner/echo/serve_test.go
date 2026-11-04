@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	protobuf "google.golang.org/protobuf/proto"
 
 	"github.com/coder/coder/v2/codersdk/drpcsdk"
 	"github.com/coder/coder/v2/provisioner/echo"
@@ -241,6 +242,104 @@ func TestEcho(t *testing.T) {
 			"DEFAULT",
 			complete.GetGraph().Resources[0].Name,
 		)
+	})
+
+	t.Run("Foundation", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(ctx, testutil.WaitShort)
+		defer cancel()
+
+		summary := &proto.FoundationPlanSummary{
+			ResourceChanges: []*proto.FoundationPlanSummary_ResourceChange{
+				{Address: "terraform_data.network", Actions: []string{"create"}},
+			},
+			OutputChanges: []*proto.FoundationPlanSummary_OutputChange{
+				{Name: "network_id", Actions: []string{"create"}, AfterUnknown: true},
+			},
+		}
+		outputs := []*proto.FoundationOutput{{
+			Name:  "network_id",
+			Value: []byte(`"net-1"`),
+			Type:  []byte(`"string"`),
+		}}
+		data, err := echo.Tar(&echo.Responses{
+			ProvisionPlan: []*proto.Response{{
+				Type: &proto.Response_Plan{Plan: &proto.PlanComplete{
+					FoundationPlanSummary: summary,
+				}},
+			}},
+			ProvisionApplyMap: map[proto.WorkspaceTransition][]*proto.Response{
+				// A successful apply defaults to authoritative state.
+				proto.WorkspaceTransition_START: {{
+					Type: &proto.Response_Apply{Apply: &proto.ApplyComplete{
+						State:             []byte("state"),
+						FoundationOutputs: outputs,
+					}},
+				}},
+				// A failed apply keeps the configured value.
+				proto.WorkspaceTransition_STOP: {{
+					Type: &proto.Response_Apply{Apply: &proto.ApplyComplete{
+						State:                []byte("checkpoint"),
+						Error:                "failed!",
+						StateIsAuthoritative: true,
+					}},
+				}},
+				proto.WorkspaceTransition_DESTROY: {{
+					Type: &proto.Response_Apply{Apply: &proto.ApplyComplete{
+						Error: "failed!",
+					}},
+				}},
+			},
+		})
+		require.NoError(t, err)
+
+		client, err := api.Session(ctx)
+		require.NoError(t, err)
+		defer func() {
+			err := client.Close()
+			require.NoError(t, err)
+		}()
+		err = client.Send(&proto.Request{Type: &proto.Request_Config{Config: &proto.Config{}}})
+		require.NoError(t, err)
+		err = client.Send(&proto.Request{Type: &proto.Request_Init{Init: &proto.InitRequest{
+			TemplateSourceArchive: data,
+		}}})
+		require.NoError(t, err)
+		_, err = client.Recv()
+		require.NoError(t, err)
+
+		err = client.Send(&proto.Request{Type: &proto.Request_Plan{Plan: &proto.PlanRequest{}}})
+		require.NoError(t, err)
+		resp, err := client.Recv()
+		require.NoError(t, err)
+		require.True(t, protobuf.Equal(summary, resp.GetPlan().GetFoundationPlanSummary()))
+
+		apply := func(transition proto.WorkspaceTransition) *proto.ApplyComplete {
+			err := client.Send(&proto.Request{Type: &proto.Request_Apply{Apply: &proto.ApplyRequest{
+				Metadata: &proto.Metadata{WorkspaceTransition: transition},
+			}}})
+			require.NoError(t, err)
+			resp, err := client.Recv()
+			require.NoError(t, err)
+			complete := resp.GetApply()
+			require.NotNil(t, complete)
+			return complete
+		}
+
+		started := apply(proto.WorkspaceTransition_START)
+		require.Empty(t, started.GetError())
+		require.True(t, started.GetStateIsAuthoritative())
+		require.Len(t, started.GetFoundationOutputs(), 1)
+		require.True(t, protobuf.Equal(outputs[0], started.GetFoundationOutputs()[0]))
+
+		stopped := apply(proto.WorkspaceTransition_STOP)
+		require.Equal(t, "failed!", stopped.GetError())
+		require.Equal(t, []byte("checkpoint"), stopped.GetState())
+		require.True(t, stopped.GetStateIsAuthoritative())
+
+		destroyed := apply(proto.WorkspaceTransition_DESTROY)
+		require.Equal(t, "failed!", destroyed.GetError())
+		require.False(t, destroyed.GetStateIsAuthoritative())
 	})
 
 	t.Run("ProvisionWithLogLevel", func(t *testing.T) {
