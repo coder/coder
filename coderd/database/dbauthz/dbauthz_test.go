@@ -2564,6 +2564,12 @@ func (s *MethodTestSuite) TestFoundation() {
 				return nil
 			})
 	}))
+	s.Run("LockTemplateByIDForUpdate", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		t1 := testutil.Fake(s.T(), faker, database.Template{})
+		dbm.EXPECT().GetTemplateByID(gomock.Any(), t1.ID).Return(t1, nil).AnyTimes()
+		dbm.EXPECT().LockTemplateByIDForUpdate(gomock.Any(), t1.ID).Return(t1.ID, nil).AnyTimes()
+		check.Args(t1.ID).Asserts(t1, policy.ActionUpdate).Returns(t1.ID)
+	}))
 }
 
 func (s *MethodTestSuite) TestFoundationBuild() {

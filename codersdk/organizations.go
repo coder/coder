@@ -135,6 +135,13 @@ type CreateTemplateVersionRequest struct {
 	ProvisionerTags map[string]string        `json:"tags"`
 
 	UserVariableValues []VariableValue `json:"user_variable_values,omitempty"`
+
+	// FoundationID is the foundation whose current outputs the import
+	// receives. It is an import and validation context only: it defaults to
+	// the template's foundation and never changes which foundation the
+	// template is attached to. Setting it requires permission to use the
+	// foundation.
+	FoundationID *uuid.UUID `json:"foundation_id,omitempty" format:"uuid"`
 }
 
 type VariableValue struct {
@@ -238,6 +245,11 @@ type CreateTemplateRequest struct {
 	// template. Renaming can be destructive for templates whose Terraform
 	// references the workspace name, so this defaults to false.
 	AllowWorkspaceRenames *bool `json:"allow_workspace_renames,omitempty"`
+
+	// FoundationID attaches the new template to a foundation in the same
+	// organization. Requires the foundations experiment and permission to
+	// use the foundation.
+	FoundationID *uuid.UUID `json:"foundation_id,omitempty" format:"uuid"`
 }
 
 // CreateWorkspaceRequest provides options for creating a new workspace.

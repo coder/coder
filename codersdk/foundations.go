@@ -250,12 +250,22 @@ type ReconcileFoundationRequest struct {
 	State []byte `json:"state,omitempty"`
 }
 
+// UpdateTemplateFoundationRequest attaches a template to a foundation, or
+// switches it from its current one.
+type UpdateTemplateFoundationRequest struct {
+	FoundationID uuid.UUID `json:"foundation_id" format:"uuid" validate:"required"`
+}
+
 func organizationFoundationsPath(organizationID uuid.UUID) string {
 	return fmt.Sprintf("/api/experimental/organizations/%s/foundations", organizationID)
 }
 
 func foundationPath(foundationID uuid.UUID) string {
 	return fmt.Sprintf("/api/experimental/foundations/%s", foundationID)
+}
+
+func templateFoundationPath(templateID uuid.UUID) string {
+	return fmt.Sprintf("/api/experimental/templates/%s/foundation", templateID)
 }
 
 func foundationVersionsPath(foundationID uuid.UUID) string {
@@ -483,4 +493,36 @@ func (c *ExperimentalClient) FoundationBuildState(ctx context.Context, foundatio
 		return nil, ReadBodyAsError(res)
 	}
 	return io.ReadAll(res.Body)
+}
+
+// UpdateTemplateFoundation attaches a template to a foundation, or switches
+// it from its current one. Switching also requires permission to use the
+// current foundation. No Terraform runs: the foundation's next Apply covers
+// the template, and new workspace builds receive its outputs.
+func (c *ExperimentalClient) UpdateTemplateFoundation(ctx context.Context, templateID uuid.UUID, req UpdateTemplateFoundationRequest) (Template, error) {
+	res, err := c.Request(ctx, http.MethodPut, templateFoundationPath(templateID), req)
+	if err != nil {
+		return Template{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return Template{}, ReadBodyAsError(res)
+	}
+	var template Template
+	return template, ReadBodyAsJSON(res, &template)
+}
+
+// DeleteTemplateFoundation detaches a template from its foundation. It
+// requires permission to use the current foundation.
+func (c *ExperimentalClient) DeleteTemplateFoundation(ctx context.Context, templateID uuid.UUID) (Template, error) {
+	res, err := c.Request(ctx, http.MethodDelete, templateFoundationPath(templateID), nil)
+	if err != nil {
+		return Template{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return Template{}, ReadBodyAsError(res)
+	}
+	var template Template
+	return template, ReadBodyAsJSON(res, &template)
 }

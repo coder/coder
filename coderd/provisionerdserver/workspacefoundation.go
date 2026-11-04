@@ -12,9 +12,10 @@ import (
 	sdkproto "github.com/coder/coder/v2/provisionersdk/proto"
 )
 
-// workspaceBuildFoundation is the foundation snapshot supplied to a workspace
-// build, in the shape of the foundation fields of sdkproto.Metadata.
-type workspaceBuildFoundation struct {
+// jobFoundation is the foundation snapshot supplied to a workspace build,
+// template version import, or dry run, in the shape of the foundation fields
+// of sdkproto.Metadata. The zero value supplies no foundation.
+type jobFoundation struct {
 	id          string
 	name        string
 	templateIDs []string
@@ -22,19 +23,23 @@ type workspaceBuildFoundation struct {
 	outputs     []*sdkproto.FoundationOutput
 }
 
-// loadWorkspaceBuildFoundation loads the snapshot a workspace build was
-// supplied, including its sensitive outputs, for the provisioner to split into
-// public and sensitive outputs. The foundation may since have been deleted,
-// since stop and delete builds still need the outputs their state was built
-// with. Output values are never logged, and errors never include them.
-func (s *server) loadWorkspaceBuildFoundation(ctx context.Context, snapshotID uuid.UUID) (workspaceBuildFoundation, error) {
-	snapshot, err := s.Database.GetFoundationOutputSnapshotByID(ctx, snapshotID)
+// loadFoundationSnapshot loads the snapshot a job was supplied, including its
+// sensitive outputs, for the provisioner to split into public and sensitive
+// outputs. It returns the zero value when snapshotID is not valid. The
+// foundation may since have been deleted, since stop and delete builds still
+// need the outputs their state was built with. Output values are never
+// logged, and errors never include them.
+func (s *server) loadFoundationSnapshot(ctx context.Context, snapshotID uuid.NullUUID) (jobFoundation, error) {
+	if !snapshotID.Valid {
+		return jobFoundation{}, nil
+	}
+	snapshot, err := s.Database.GetFoundationOutputSnapshotByID(ctx, snapshotID.UUID)
 	if err != nil {
-		return workspaceBuildFoundation{}, xerrors.Errorf("get foundation output snapshot %s: %w", snapshotID, err)
+		return jobFoundation{}, xerrors.Errorf("get foundation output snapshot %s: %w", snapshotID.UUID, err)
 	}
 	current, err := s.Database.GetFoundationByID(ctx, snapshot.FoundationID)
 	if err != nil {
-		return workspaceBuildFoundation{}, xerrors.Errorf("get foundation %s: %w", snapshot.FoundationID, err)
+		return jobFoundation{}, xerrors.Errorf("get foundation %s: %w", snapshot.FoundationID, err)
 	}
 	outputs, err := foundation.DecodeSnapshot(foundation.Snapshot{
 		PublicValues:    snapshot.PublicValues,
@@ -42,13 +47,13 @@ func (s *server) loadWorkspaceBuildFoundation(ctx context.Context, snapshotID uu
 		OutputMetadata:  snapshot.OutputMetadata,
 	})
 	if err != nil {
-		return workspaceBuildFoundation{}, xerrors.Errorf("decode foundation output snapshot %s: %w", snapshotID, err)
+		return jobFoundation{}, xerrors.Errorf("decode foundation output snapshot %s: %w", snapshotID.UUID, err)
 	}
 	templateIDs := make([]string, 0, len(snapshot.TemplateIDs))
 	for _, id := range snapshot.TemplateIDs {
 		templateIDs = append(templateIDs, id.String())
 	}
-	return workspaceBuildFoundation{
+	return jobFoundation{
 		id:          current.ID.String(),
 		name:        current.Name,
 		templateIDs: templateIDs,

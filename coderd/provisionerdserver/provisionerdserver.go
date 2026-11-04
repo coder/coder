@@ -955,12 +955,9 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 
 		// Starts were supplied the template's current snapshot when they were
 		// created, and stops and deletes the one paired with their state.
-		var buildFoundation workspaceBuildFoundation
-		if workspaceBuild.FoundationSnapshotID.Valid {
-			buildFoundation, err = s.loadWorkspaceBuildFoundation(ctx, workspaceBuild.FoundationSnapshotID.UUID)
-			if err != nil {
-				return nil, failJob(fmt.Sprintf("load foundation outputs: %s", err))
-			}
+		buildFoundation, err := s.loadFoundationSnapshot(ctx, workspaceBuild.FoundationSnapshotID)
+		if err != nil {
+			return nil, failJob(fmt.Sprintf("load foundation outputs: %s", err))
 		}
 
 		protoJob.Type = &proto.AcquiredJob_WorkspaceBuild_{
@@ -1020,6 +1017,10 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
 			return nil, failJob(fmt.Sprintf("get template version variables: %s", err))
 		}
+		dryRunFoundation, err := s.loadFoundationSnapshot(ctx, input.FoundationSnapshotID)
+		if err != nil {
+			return nil, failJob(fmt.Sprintf("load foundation outputs: %s", err))
+		}
 
 		protoJob.Type = &proto.AcquiredJob_TemplateDryRun_{
 			TemplateDryRun: &proto.AcquiredJob_TemplateDryRun{
@@ -1030,7 +1031,12 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 					WorkspaceName: input.WorkspaceName,
 					// There is no owner for a template import, but we can assume
 					// the "Everyone" group as a placeholder.
-					WorkspaceOwnerGroups: []string{database.EveryoneGroup},
+					WorkspaceOwnerGroups:  []string{database.EveryoneGroup},
+					FoundationId:          dryRunFoundation.id,
+					FoundationName:        dryRunFoundation.name,
+					FoundationTemplateIds: dryRunFoundation.templateIDs,
+					FoundationSnapshotId:  dryRunFoundation.snapshotID,
+					FoundationOutputs:     dryRunFoundation.outputs,
 				},
 			},
 		}
@@ -1051,6 +1057,20 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 			templateID = input.TemplateID.UUID.String()
 		}
 
+		// The import receives the snapshot of its foundation context that
+		// was current when the version was created.
+		var importFoundation jobFoundation
+		if input.TemplateVersionID != uuid.Nil {
+			templateVersion, err := s.Database.GetTemplateVersionByID(ctx, input.TemplateVersionID)
+			if err != nil {
+				return nil, failJob(fmt.Sprintf("get template version: %s", err))
+			}
+			importFoundation, err = s.loadFoundationSnapshot(ctx, templateVersion.ImportFoundationSnapshotID)
+			if err != nil {
+				return nil, failJob(fmt.Sprintf("load foundation outputs: %s", err))
+			}
+		}
+
 		protoJob.Type = &proto.AcquiredJob_TemplateImport_{
 			TemplateImport: &proto.AcquiredJob_TemplateImport{
 				UserVariableValues: convertVariableValues(userVariableValues),
@@ -1058,9 +1078,14 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 					CoderUrl: s.AccessURL.String(),
 					// There is no owner for a template import, but we can assume
 					// the "Everyone" group as a placeholder.
-					WorkspaceOwnerGroups: []string{database.EveryoneGroup},
-					TemplateId:           templateID,
-					TemplateVersionId:    input.TemplateVersionID.String(),
+					WorkspaceOwnerGroups:  []string{database.EveryoneGroup},
+					TemplateId:            templateID,
+					TemplateVersionId:     input.TemplateVersionID.String(),
+					FoundationId:          importFoundation.id,
+					FoundationName:        importFoundation.name,
+					FoundationTemplateIds: importFoundation.templateIDs,
+					FoundationSnapshotId:  importFoundation.snapshotID,
+					FoundationOutputs:     importFoundation.outputs,
 				},
 			},
 		}
@@ -3608,6 +3633,10 @@ type TemplateVersionDryRunJob struct {
 	TemplateVersionID   uuid.UUID                          `json:"template_version_id"`
 	WorkspaceName       string                             `json:"workspace_name"`
 	RichParameterValues []database.WorkspaceBuildParameter `json:"rich_parameter_values"`
+	// FoundationSnapshotID is the output snapshot the dry run receives: the
+	// current snapshot of the template's foundation when the dry run was
+	// created, as a workspace start would pin.
+	FoundationSnapshotID uuid.NullUUID `json:"foundation_snapshot_id"`
 }
 
 func asVariableValues(templateVariables []database.TemplateVersionVariable) []*sdkproto.VariableValue {

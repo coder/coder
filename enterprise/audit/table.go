@@ -167,7 +167,7 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"has_external_agent":             ActionIgnore, // Never changes.
 		"script_order_data_source_count": ActionIgnore, // Telemetry-only metadata.
 		"script_order_rule_count":        ActionIgnore, // Telemetry-only metadata.
-		"import_foundation_snapshot_id":  ActionIgnore, // Set by the import job, not by user action.
+		"import_foundation_snapshot_id":  ActionIgnore, // Never changes. Derived from the import's foundation context at creation.
 	},
 	&database.User{}: {
 		"id":                           ActionTrack,

@@ -4851,6 +4851,12 @@ export interface CreateTemplateRequest {
 	 * references the workspace name, so this defaults to false.
 	 */
 	readonly allow_workspace_renames?: boolean;
+	/**
+	 * FoundationID attaches the new template to a foundation in the same
+	 * organization. Requires the foundations experiment and permission to
+	 * use the foundation.
+	 */
+	readonly foundation_id?: string;
 }
 
 // From codersdk/templateversions.go
@@ -4881,6 +4887,14 @@ export interface CreateTemplateVersionRequest {
 	readonly provisioner: ProvisionerType;
 	readonly tags: Record<string, string>;
 	readonly user_variable_values?: readonly VariableValue[];
+	/**
+	 * FoundationID is the foundation whose current outputs the import
+	 * receives. It is an import and validation context only: it defaults to
+	 * the template's foundation and never changes which foundation the
+	 * template is attached to. Setting it requires permission to use the
+	 * foundation.
+	 */
+	readonly foundation_id?: string;
 }
 
 // From codersdk/audit.go
@@ -10643,6 +10657,11 @@ export interface Template {
 	 * references the workspace name.
 	 */
 	readonly allow_workspace_renames: boolean;
+	/**
+	 * FoundationID is the foundation whose outputs new workspace builds of
+	 * this template receive. Nil when the template is not attached to one.
+	 */
+	readonly foundation_id?: string;
 }
 
 // From codersdk/templates.go
@@ -11019,6 +11038,12 @@ export interface TemplateVersion {
 	readonly warnings?: readonly TemplateVersionWarning[];
 	readonly matched_provisioners?: MatchedProvisioners;
 	readonly has_external_agent: boolean;
+	/**
+	 * ImportFoundationSnapshotID is the foundation output snapshot the import
+	 * received. Nil when the import had no foundation context or the
+	 * foundation had no outputs.
+	 */
+	readonly import_foundation_snapshot_id?: string;
 }
 
 // From codersdk/templateversions.go
@@ -11669,6 +11694,15 @@ export interface UpdateTemplateACL {
 	 * (available as a constant named codersdk.TemplateRoleDeleted)
 	 */
 	readonly group_perms?: Record<string, TemplateRole>;
+}
+
+// From codersdk/foundations.go
+/**
+ * UpdateTemplateFoundationRequest attaches a template to a foundation, or
+ * switches it from its current one.
+ */
+export interface UpdateTemplateFoundationRequest {
+	readonly foundation_id: string;
 }
 
 // From codersdk/templates.go

@@ -35,6 +35,11 @@ type TemplateVersion struct {
 	MatchedProvisioners *MatchedProvisioners     `json:"matched_provisioners,omitempty"`
 
 	HasExternalAgent bool `json:"has_external_agent"`
+
+	// ImportFoundationSnapshotID is the foundation output snapshot the import
+	// received. Nil when the import had no foundation context or the
+	// foundation had no outputs.
+	ImportFoundationSnapshotID *uuid.UUID `json:"import_foundation_snapshot_id,omitempty" format:"uuid"`
 }
 
 type TemplateVersionExternalAuth struct {

@@ -7591,6 +7591,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "display_name": "string",
   "dormant_ttl_ms": 0,
   "failure_ttl_ms": 0,
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
   "icon": "string",
   "max_port_share_level": "owner",
   "name": "string",
@@ -7621,6 +7622,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `display_name`                        | string                                                                         | false    |              | Display name is the displayed name of the template.                                                                                                                                                                                                                                                                 |
 | `dormant_ttl_ms`                      | integer                                                                        | false    |              | Dormant ttl ms allows optionally specifying the max lifetime before Coder locks inactive workspaces created from this template.                                                                                                                                                                                     |
 | `failure_ttl_ms`                      | integer                                                                        | false    |              | Failure ttl ms allows optionally specifying the max lifetime before Coder stops all resources for failed workspaces created from this template.                                                                                                                                                                     |
+| `foundation_id`                       | string                                                                         | false    |              | Foundation ID attaches the new template to a foundation in the same organization. Requires the foundations experiment and permission to use the foundation.                                                                                                                                                         |
 | `icon`                                | string                                                                         | false    |              | Icon is a relative path or external URL that specifies an icon to be displayed in the dashboard.                                                                                                                                                                                                                    |
 | `max_port_share_level`                | [codersdk.WorkspaceAgentPortShareLevel](#codersdkworkspaceagentportsharelevel) | false    |              | Max port share level allows optionally specifying the maximum port share level for workspaces created from the template.                                                                                                                                                                                            |
 | `name`                                | string                                                                         | true     |              | Name is the name of the template.                                                                                                                                                                                                                                                                                   |
@@ -7664,6 +7666,7 @@ This is required on creation to enable a user-flow of validating a template work
 {
   "example_id": "string",
   "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
   "message": "string",
   "name": "string",
   "provisioner": "terraform",
@@ -7684,18 +7687,19 @@ This is required on creation to enable a user-flow of validating a template work
 
 ### Properties
 
-| Name                   | Type                                                                   | Required | Restrictions | Description                                                  |
-|------------------------|------------------------------------------------------------------------|----------|--------------|--------------------------------------------------------------|
-| `example_id`           | string                                                                 | false    |              |                                                              |
-| `file_id`              | string                                                                 | false    |              |                                                              |
-| `message`              | string                                                                 | false    |              |                                                              |
-| `name`                 | string                                                                 | false    |              |                                                              |
-| `provisioner`          | string                                                                 | true     |              |                                                              |
-| `storage_method`       | [codersdk.ProvisionerStorageMethod](#codersdkprovisionerstoragemethod) | true     |              |                                                              |
-| `tags`                 | object                                                                 | false    |              |                                                              |
-| » `[any property]`     | string                                                                 | false    |              |                                                              |
-| `template_id`          | string                                                                 | false    |              | Template ID optionally associates a version with a template. |
-| `user_variable_values` | array of [codersdk.VariableValue](#codersdkvariablevalue)              | false    |              |                                                              |
+| Name                   | Type                                                                   | Required | Restrictions | Description                                                                                                                                                                                                                                                                            |
+|------------------------|------------------------------------------------------------------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `example_id`           | string                                                                 | false    |              |                                                                                                                                                                                                                                                                                        |
+| `file_id`              | string                                                                 | false    |              |                                                                                                                                                                                                                                                                                        |
+| `foundation_id`        | string                                                                 | false    |              | Foundation ID is the foundation whose current outputs the import receives. It is an import and validation context only: it defaults to the template's foundation and never changes which foundation the template is attached to. Setting it requires permission to use the foundation. |
+| `message`              | string                                                                 | false    |              |                                                                                                                                                                                                                                                                                        |
+| `name`                 | string                                                                 | false    |              |                                                                                                                                                                                                                                                                                        |
+| `provisioner`          | string                                                                 | true     |              |                                                                                                                                                                                                                                                                                        |
+| `storage_method`       | [codersdk.ProvisionerStorageMethod](#codersdkprovisionerstoragemethod) | true     |              |                                                                                                                                                                                                                                                                                        |
+| `tags`                 | object                                                                 | false    |              |                                                                                                                                                                                                                                                                                        |
+| » `[any property]`     | string                                                                 | false    |              |                                                                                                                                                                                                                                                                                        |
+| `template_id`          | string                                                                 | false    |              | Template ID optionally associates a version with a template.                                                                                                                                                                                                                           |
+| `user_variable_values` | array of [codersdk.VariableValue](#codersdkvariablevalue)              | false    |              |                                                                                                                                                                                                                                                                                        |
 
 #### Enumerated Values
 
@@ -16018,6 +16022,7 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
   "disable_module_cache": true,
   "display_name": "string",
   "failure_ttl_ms": 0,
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
   "icon": "string",
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "max_port_share_level": "owner",
@@ -16064,6 +16069,7 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 | `disable_module_cache`                | boolean                                                                        | false    |              | Disable module cache disables the use of cached Terraform modules during provisioning for this template. It is read-only while ModuleCacheDisabledByDeployment is true.                                                    |
 | `display_name`                        | string                                                                         | false    |              |                                                                                                                                                                                                                            |
 | `failure_ttl_ms`                      | integer                                                                        | false    |              | Failure ttl ms TimeTilDormantMillis, and TimeTilDormantAutoDeleteMillis are Premium features. Their values are used if your license is entitled to use the advanced template scheduling feature.                           |
+| `foundation_id`                       | string                                                                         | false    |              | Foundation ID is the foundation whose outputs new workspace builds of this template receive. Nil when the template is not attached to one.                                                                                 |
 | `icon`                                | string                                                                         | false    |              |                                                                                                                                                                                                                            |
 | `id`                                  | string                                                                         | false    |              |                                                                                                                                                                                                                            |
 | `max_port_share_level`                | [codersdk.WorkspaceAgentPortShareLevel](#codersdkworkspaceagentportsharelevel) | false    |              |                                                                                                                                                                                                                            |
@@ -16515,6 +16521,7 @@ Restarts will only happen on weekdays in this list on weeks which line up with W
     "disable_module_cache": true,
     "display_name": "string",
     "failure_ttl_ms": 0,
+    "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
     "icon": "string",
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "max_port_share_level": "owner",
@@ -17103,6 +17110,7 @@ Restarts will only happen on weekdays in this list on weeks which line up with W
   },
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "import_foundation_snapshot_id": "65d654c6-666f-4f17-a747-72b22e90a984",
   "job": {
     "available_workers": [
       "497f6eca-6276-4993-bfeb-53cbbbba6f08"
@@ -17166,22 +17174,23 @@ Restarts will only happen on weekdays in this list on weeks which line up with W
 
 ### Properties
 
-| Name                   | Type                                                                        | Required | Restrictions | Description |
-|------------------------|-----------------------------------------------------------------------------|----------|--------------|-------------|
-| `archived`             | boolean                                                                     | false    |              |             |
-| `created_at`           | string                                                                      | false    |              |             |
-| `created_by`           | [codersdk.MinimalUser](#codersdkminimaluser)                                | false    |              |             |
-| `has_external_agent`   | boolean                                                                     | false    |              |             |
-| `id`                   | string                                                                      | false    |              |             |
-| `job`                  | [codersdk.ProvisionerJob](#codersdkprovisionerjob)                          | false    |              |             |
-| `matched_provisioners` | [codersdk.MatchedProvisioners](#codersdkmatchedprovisioners)                | false    |              |             |
-| `message`              | string                                                                      | false    |              |             |
-| `name`                 | string                                                                      | false    |              |             |
-| `organization_id`      | string                                                                      | false    |              |             |
-| `readme`               | string                                                                      | false    |              |             |
-| `template_id`          | string                                                                      | false    |              |             |
-| `updated_at`           | string                                                                      | false    |              |             |
-| `warnings`             | array of [codersdk.TemplateVersionWarning](#codersdktemplateversionwarning) | false    |              |             |
+| Name                            | Type                                                                        | Required | Restrictions | Description                                                                                                                                                          |
+|---------------------------------|-----------------------------------------------------------------------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `archived`                      | boolean                                                                     | false    |              |                                                                                                                                                                      |
+| `created_at`                    | string                                                                      | false    |              |                                                                                                                                                                      |
+| `created_by`                    | [codersdk.MinimalUser](#codersdkminimaluser)                                | false    |              |                                                                                                                                                                      |
+| `has_external_agent`            | boolean                                                                     | false    |              |                                                                                                                                                                      |
+| `id`                            | string                                                                      | false    |              |                                                                                                                                                                      |
+| `import_foundation_snapshot_id` | string                                                                      | false    |              | Import foundation snapshot ID is the foundation output snapshot the import received. Nil when the import had no foundation context or the foundation had no outputs. |
+| `job`                           | [codersdk.ProvisionerJob](#codersdkprovisionerjob)                          | false    |              |                                                                                                                                                                      |
+| `matched_provisioners`          | [codersdk.MatchedProvisioners](#codersdkmatchedprovisioners)                | false    |              |                                                                                                                                                                      |
+| `message`                       | string                                                                      | false    |              |                                                                                                                                                                      |
+| `name`                          | string                                                                      | false    |              |                                                                                                                                                                      |
+| `organization_id`               | string                                                                      | false    |              |                                                                                                                                                                      |
+| `readme`                        | string                                                                      | false    |              |                                                                                                                                                                      |
+| `template_id`                   | string                                                                      | false    |              |                                                                                                                                                                      |
+| `updated_at`                    | string                                                                      | false    |              |                                                                                                                                                                      |
+| `warnings`                      | array of [codersdk.TemplateVersionWarning](#codersdktemplateversionwarning) | false    |              |                                                                                                                                                                      |
 
 ## codersdk.TemplateVersionExternalAuth
 
@@ -18308,6 +18317,20 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 | » `[any property]` | [codersdk.TemplateRole](#codersdktemplaterole) | false    |              |                                                                                                                                                                                                                   |
 | `user_perms`       | object                                         | false    |              | User perms is a mapping from valid user UUIDs to the template role they should be granted. To remove a user from the template, use "" as the role (available as a constant named codersdk.TemplateRoleDeleted)    |
 | » `[any property]` | [codersdk.TemplateRole](#codersdktemplaterole) | false    |              |                                                                                                                                                                                                                   |
+
+## codersdk.UpdateTemplateFoundationRequest
+
+```json
+{
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1"
+}
+```
+
+### Properties
+
+| Name            | Type   | Required | Restrictions | Description |
+|-----------------|--------|----------|--------------|-------------|
+| `foundation_id` | string | true     |              |             |
 
 ## codersdk.UpdateTemplateMeta
 

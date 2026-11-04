@@ -7789,6 +7789,19 @@ func (q *querier) LockProvisionerKeyByIDForShare(ctx context.Context, id uuid.UU
 	return q.db.LockProvisionerKeyByIDForShare(ctx, id)
 }
 
+func (q *querier) LockTemplateByIDForUpdate(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	// The lock query returns only the template ID, so fetch the template to
+	// authorize. Locking for update requires permission to update it.
+	template, err := q.db.GetTemplateByID(ctx, id)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, template); err != nil {
+		return uuid.Nil, err
+	}
+	return q.db.LockTemplateByIDForUpdate(ctx, id)
+}
+
 func (q *querier) MarkAllInboxNotificationsAsRead(ctx context.Context, arg database.MarkAllInboxNotificationsAsReadParams) error {
 	resource := rbac.ResourceInboxNotification.WithOwner(arg.UserID.String())
 

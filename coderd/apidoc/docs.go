@@ -2626,6 +2626,94 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/templates/{template}/foundation": {
+            "put": {
+                "description": "Attaches a template to a foundation, or switches it from its\ncurrent one. Switching also requires permission to use the\ncurrent foundation. No Terraform runs: the foundation's next\nApply covers the template, and new workspace builds receive\nits outputs.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Update template foundation",
+                "operationId": "update-template-foundation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Template ID",
+                        "name": "template",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update template foundation request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateTemplateFoundationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Template"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "delete": {
+                "description": "Detaches a template from its foundation. Requires permission to\nuse the current foundation, since its next Apply stops covering\nthe template.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Delete template foundation",
+                "operationId": "delete-template-foundation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Template ID",
+                        "name": "template",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Template"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/users/email": {
             "put": {
                 "consumes": [
@@ -25897,6 +25985,11 @@ const docTemplate = `{
                     "description": "FailureTTLMillis allows optionally specifying the max lifetime before Coder\nstops all resources for failed workspaces created from this template.",
                     "type": "integer"
                 },
+                "foundation_id": {
+                    "description": "FoundationID attaches the new template to a foundation in the same\norganization. Requires the foundations experiment and permission to\nuse the foundation.",
+                    "type": "string",
+                    "format": "uuid"
+                },
                 "icon": {
                     "description": "Icon is a relative path or external URL that specifies\nan icon to be displayed in the dashboard.",
                     "type": "string"
@@ -25963,6 +26056,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "file_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "foundation_id": {
+                    "description": "FoundationID is the foundation whose current outputs the import\nreceives. It is an import and validation context only: it defaults to\nthe template's foundation and never changes which foundation the\ntemplate is attached to. Setting it requires permission to use the\nfoundation.",
                     "type": "string",
                     "format": "uuid"
                 },
@@ -32920,6 +33018,11 @@ const docTemplate = `{
                     "description": "FailureTTLMillis, TimeTilDormantMillis, and TimeTilDormantAutoDeleteMillis are Premium features. Their\nvalues are used if your license is entitled to use the advanced\ntemplate scheduling feature.",
                     "type": "integer"
                 },
+                "foundation_id": {
+                    "description": "FoundationID is the foundation whose outputs new workspace builds of\nthis template receive. Nil when the template is not attached to one.",
+                    "type": "string",
+                    "format": "uuid"
+                },
                 "icon": {
                     "type": "string"
                 },
@@ -33745,6 +33848,11 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "import_foundation_snapshot_id": {
+                    "description": "ImportFoundationSnapshotID is the foundation output snapshot the import\nreceived. Nil when the import had no foundation context or the\nfoundation had no outputs.",
                     "type": "string",
                     "format": "uuid"
                 },
@@ -34691,6 +34799,18 @@ const docTemplate = `{
                         "4df59e74-c027-470b-ab4d-cbba8963a5e9": "use",
                         "\u003cuser_id\u003e": "admin"
                     }
+                }
+            }
+        },
+        "codersdk.UpdateTemplateFoundationRequest": {
+            "type": "object",
+            "required": [
+                "foundation_id"
+            ],
+            "properties": {
+                "foundation_id": {
+                    "type": "string",
+                    "format": "uuid"
                 }
             }
         },

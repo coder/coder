@@ -1442,6 +1442,15 @@ func New(options *Options) *API {
 				})
 			})
 		})
+		r.Route("/templates/{template}/foundation", func(r chi.Router) {
+			r.Use(
+				apiKeyMiddleware,
+				httpmw.RequireExperiment(api.Experiments, codersdk.ExperimentFoundations),
+				httpmw.ExtractTemplateParam(options.Database),
+			)
+			r.Put("/", api.putTemplateFoundation)
+			r.Delete("/", api.deleteTemplateFoundation)
+		})
 
 		r.Route("/mcp", func(r chi.Router) {
 			// Providers pin the redirect URI when a session is established,

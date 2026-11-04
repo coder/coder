@@ -1534,6 +1534,11 @@ type sqlcQuerier interface {
 	// is held the key cannot be deleted, and a committed deletion is observed as
 	// no rows by later calls.
 	LockProvisionerKeyByIDForShare(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	// Locks the template row with FOR UPDATE for the rest of the current
+	// transaction. Later reads in the transaction see every change committed
+	// before the lock was granted, so concurrent updates that check the current
+	// foundation_id before writing it run one at a time.
+	LockTemplateByIDForUpdate(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	MarkAllInboxNotificationsAsRead(ctx context.Context, arg MarkAllInboxNotificationsAsReadParams) error
 	// Flips active, already-hydrated chats for an agent to dirty when the
 	// agent's latest snapshot hash differs from the chat's pinned hash. The
@@ -1805,6 +1810,9 @@ type sqlcQuerier interface {
 	UpdateTemplateACLByID(ctx context.Context, arg UpdateTemplateACLByIDParams) error
 	UpdateTemplateAccessControlByID(ctx context.Context, arg UpdateTemplateAccessControlByIDParams) error
 	UpdateTemplateActiveVersionByID(ctx context.Context, arg UpdateTemplateActiveVersionByIDParams) error
+	// Deleting a template also detaches it from its foundation. Only prebuilds
+	// can outlive a deleted template, and their stops and deletes use the
+	// snapshot paired with their state, not the template's foundation.
 	UpdateTemplateDeletedByID(ctx context.Context, arg UpdateTemplateDeletedByIDParams) error
 	// Attaches the template to a foundation, or detaches it when foundation_id is
 	// NULL.

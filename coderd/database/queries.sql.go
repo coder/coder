@@ -32887,6 +32887,27 @@ func (q *sqlQuerier) InsertTemplate(ctx context.Context, arg InsertTemplateParam
 	return err
 }
 
+const lockTemplateByIDForUpdate = `-- name: LockTemplateByIDForUpdate :one
+SELECT
+	id
+FROM
+	templates
+WHERE
+	id = $1
+FOR UPDATE
+`
+
+// Locks the template row with FOR UPDATE for the rest of the current
+// transaction. Later reads in the transaction see every change committed
+// before the lock was granted, so concurrent updates that check the current
+// foundation_id before writing it run one at a time.
+func (q *sqlQuerier) LockTemplateByIDForUpdate(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, lockTemplateByIDForUpdate, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const updateTemplateACLByID = `-- name: UpdateTemplateACLByID :exec
 UPDATE
 	templates
@@ -32955,6 +32976,7 @@ UPDATE
 	templates
 SET
 	deleted = $2,
+	foundation_id = CASE WHEN $2 THEN NULL ELSE foundation_id END,
 	updated_at = $3
 WHERE
 	id = $1
@@ -32966,6 +32988,9 @@ type UpdateTemplateDeletedByIDParams struct {
 	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
 }
 
+// Deleting a template also detaches it from its foundation. Only prebuilds
+// can outlive a deleted template, and their stops and deletes use the
+// snapshot paired with their state, not the template's foundation.
 func (q *sqlQuerier) UpdateTemplateDeletedByID(ctx context.Context, arg UpdateTemplateDeletedByIDParams) error {
 	_, err := q.db.ExecContext(ctx, updateTemplateDeletedByID, arg.ID, arg.Deleted, arg.UpdatedAt)
 	return err

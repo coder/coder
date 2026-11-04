@@ -84,6 +84,10 @@ type Template struct {
 	// template. Renaming can be destructive for templates whose Terraform
 	// references the workspace name.
 	AllowWorkspaceRenames bool `json:"allow_workspace_renames"`
+
+	// FoundationID is the foundation whose outputs new workspace builds of
+	// this template receive. Nil when the template is not attached to one.
+	FoundationID *uuid.UUID `json:"foundation_id,omitempty" format:"uuid"`
 }
 
 // WeekdaysToBitmap converts a list of weekdays to a bitmap in accordance with

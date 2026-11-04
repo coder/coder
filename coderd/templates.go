@@ -21,6 +21,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/coderd/httpapi/httperror"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/rbac"
@@ -207,6 +208,10 @@ func (api *API) postTemplateByOrganization(rw http.ResponseWriter, r *http.Reque
 	defer commitTemplateVersionAudit()
 
 	if !httpapi.Read(ctx, rw, r, &createTemplate) {
+		return
+	}
+	if createTemplate.FoundationID != nil && !api.Experiments.Enabled(codersdk.ExperimentFoundations) {
+		httperror.WriteResponseError(ctx, rw, foundationsExperimentRequiredError())
 		return
 	}
 
@@ -429,7 +434,11 @@ func (api *API) postTemplateByOrganization(rw http.ResponseWriter, r *http.Reque
 		// in this organization.
 		defaultsGroups[organization.ID.String()] = db2sdk.TemplateRoleActions(codersdk.TemplateRoleUse)
 	}
+	// attachErr is set when attaching the new template to its foundation
+	// fails, which has its own responses.
+	var attachErr error
 	err = api.Database.InTx(func(tx database.Store) error {
+		attachErr = nil
 		now := dbtime.Now()
 		id := uuid.New()
 		err = tx.InsertTemplate(ctx, database.InsertTemplateParams{
@@ -495,6 +504,17 @@ func (api *API) postTemplateByOrganization(rw http.ResponseWriter, r *http.Reque
 			return xerrors.Errorf("set template schedule options: %s", err)
 		}
 
+		if createTemplate.FoundationID != nil {
+			attachErr = attachNewTemplate(ctx, tx, organization.ID, id, *createTemplate.FoundationID)
+			if attachErr != nil {
+				return attachErr
+			}
+			dbTemplate, err = tx.GetTemplateByID(ctx, id)
+			if err != nil {
+				return xerrors.Errorf("get attached template: %w", err)
+			}
+		}
+
 		templateAudit.New = dbTemplate
 
 		err = tx.UpdateTemplateVersionByID(ctx, database.UpdateTemplateVersionByIDParams{
@@ -520,6 +540,10 @@ func (api *API) postTemplateByOrganization(rw http.ResponseWriter, r *http.Reque
 		return nil
 	}, database.DefaultTXOptions().WithID("postTemplate"))
 	if err != nil {
+		if attachErr != nil {
+			writeTemplateFoundationError(ctx, rw, attachErr)
+			return
+		}
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error inserting template.",
 			Detail:  err.Error(),
@@ -1064,6 +1088,7 @@ func (api *API) convertTemplate(
 		ModuleCacheDisabledByDeployment: codersdk.ModuleCacheDisabledByDeployment(api.DeploymentValues),
 		AgentsAllowed:                   template.AgentsAllowed,
 		AllowWorkspaceRenames:           template.AllowWorkspaceRenames,
+		FoundationID:                    nullUUIDPtr(template.FoundationID),
 	}
 }
 

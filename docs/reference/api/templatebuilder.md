@@ -213,6 +213,7 @@ curl -X POST http://coder-server:8080/api/v2/templatebuilder/compose/template \
     "disable_module_cache": true,
     "display_name": "string",
     "failure_ttl_ms": 0,
+    "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
     "icon": "string",
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "max_port_share_level": "owner",

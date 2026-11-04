@@ -13,6 +13,7 @@ import (
 	stdslog "log/slog" //nolint:depguard // preview.Input.Logger requires a *log/slog.Logger.
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -550,12 +551,27 @@ func (api *API) postTemplateVersionDryRun(rw http.ResponseWriter, r *http.Reques
 		}
 	}
 
+	// A dry run previews a workspace start, which receives the current
+	// outputs of the template's foundation.
+	var dryRunFoundation foundationContext
+	if templateVersion.TemplateID.Valid {
+		dryRunFoundation, err = templateFoundationContext(ctx, api.Database, httpmw.TemplateParam(r))
+		if err != nil {
+			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+				Message: "Internal error fetching the template's foundation.",
+				Detail:  err.Error(),
+			})
+			return
+		}
+	}
+
 	// Marshal template version dry-run job with the parameters from the
 	// request.
 	input, err := json.Marshal(provisionerdserver.TemplateVersionDryRunJob{
-		TemplateVersionID:   templateVersion.ID,
-		WorkspaceName:       req.WorkspaceName,
-		RichParameterValues: richParameterValues,
+		TemplateVersionID:    templateVersion.ID,
+		WorkspaceName:        req.WorkspaceName,
+		RichParameterValues:  richParameterValues,
+		FoundationSnapshotID: dryRunFoundation.snapshotID,
 	})
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
@@ -594,7 +610,7 @@ func (api *API) postTemplateVersionDryRun(rw http.ResponseWriter, r *http.Reques
 			RawMessage: metadataRaw,
 		},
 		LogsOverflowed:   false,
-		RequiredAPIMinor: 0,
+		RequiredAPIMinor: dryRunFoundation.requiredAPIMinor(),
 	})
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
@@ -1523,8 +1539,10 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 	}
 
 	dynamicTemplate := true // Default to using dynamic templates
+	var tpl database.Template
 	if req.TemplateID != uuid.Nil {
-		tpl, err := api.Database.GetTemplateByID(ctx, req.TemplateID)
+		var err error
+		tpl, err = api.Database.GetTemplateByID(ctx, req.TemplateID)
 		if httpapi.Is404Error(err) {
 			httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
 				Message: "Template does not exist.",
@@ -1539,6 +1557,30 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 			return
 		}
 		dynamicTemplate = !tpl.UseClassicParameterFlow
+	}
+
+	// The import receives the outputs of the requested foundation, or of the
+	// template's foundation by default. This never changes which foundation
+	// the template is attached to.
+	var importFoundation foundationContext
+	switch {
+	case req.FoundationID != nil:
+		var err error
+		importFoundation, err = api.requestedImportFoundationContext(r, organization.ID, *req.FoundationID)
+		if err != nil {
+			writeTemplateFoundationError(ctx, rw, err)
+			return
+		}
+	case req.TemplateID != uuid.Nil:
+		var err error
+		importFoundation, err = templateFoundationContext(ctx, api.Database, tpl)
+		if err != nil {
+			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+				Message: "Internal error fetching the template's foundation.",
+				Detail:  err.Error(),
+			})
+			return
+		}
 	}
 
 	if req.ExampleID != "" && req.FileID != uuid.Nil {
@@ -1702,7 +1744,7 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 				RawMessage: traceMetadataRaw,
 			},
 			LogsOverflowed:   false,
-			RequiredAPIMinor: 0,
+			RequiredAPIMinor: importFoundation.requiredAPIMinor(),
 		})
 		if err != nil {
 			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
@@ -1771,7 +1813,7 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 				String: req.ExampleID,
 				Valid:  req.ExampleID != "",
 			},
-			ImportFoundationSnapshotID: uuid.NullUUID{},
+			ImportFoundationSnapshotID: importFoundation.snapshotID,
 		})
 		if err != nil {
 			if database.IsUniqueViolation(err, database.UniqueTemplateVersionsTemplateIDNameKey) {
@@ -1861,6 +1903,10 @@ func (api *API) dynamicTemplateVersionTags(ctx context.Context, rw http.Response
 		return nil, false
 	}
 
+	if !rejectFoundationWorkspaceTags(ctx, rw, files) {
+		return nil, false
+	}
+
 	// Pass in any manually specified template variables as TFVars.
 	// TODO: Does this break if the type is not a string?
 	tfVarValues := make(map[string]cty.Value)
@@ -1926,6 +1972,10 @@ func (api *API) classicTemplateVersionTags(ctx context.Context, rw http.Response
 		return nil, false
 	}
 
+	if !rejectFoundationWorkspaceTags(ctx, rw, os.DirFS(tempDir)) {
+		return nil, false
+	}
+
 	parser, diags := tfparse.New(tempDir, tfparse.WithLogger(api.Logger.Named("tfparse")))
 	if diags.HasErrors() {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
@@ -1945,6 +1995,32 @@ func (api *API) classicTemplateVersionTags(ctx context.Context, rw http.Response
 	}
 
 	return parsedTags, true
+}
+
+// rejectFoundationWorkspaceTags writes a 400 and returns false when a
+// coder_workspace_tags data source in the template's root module references a
+// coder_foundation data source. Workspace tags are rendered from the import's
+// plan, so tags computed from foundation outputs would keep routing every
+// build with the outputs the import received.
+func rejectFoundationWorkspaceTags(ctx context.Context, rw http.ResponseWriter, files fs.FS) bool {
+	references, err := tfparse.WorkspaceTagDataSourceReferences(files, "coder_foundation")
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error checking workspace tags",
+			Detail:  "find workspace tag references: " + err.Error(),
+		})
+		return false
+	}
+	if len(references) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Workspace tags can't reference coder_foundation data sources.",
+			Detail: fmt.Sprintf("coder_workspace_tags references %s. Workspace tags are evaluated once when the template version is imported, "+
+				"so tags computed from foundation outputs would route provisioner jobs using outdated values. "+
+				"Use static values, variables, or parameters for workspace tags instead.", strings.Join(references, ", ")),
+		})
+		return false
+	}
+	return true
 }
 
 // templateVersionResources returns the workspace agent resources associated
@@ -2029,10 +2105,11 @@ func convertTemplateVersion(version database.TemplateVersion, job codersdk.Provi
 			Name:      version.CreatedByName,
 			AvatarURL: version.CreatedByAvatarURL,
 		},
-		Archived:            version.Archived,
-		Warnings:            warnings,
-		MatchedProvisioners: matchedProvisioners,
-		HasExternalAgent:    version.HasExternalAgent.Bool,
+		Archived:                   version.Archived,
+		Warnings:                   warnings,
+		MatchedProvisioners:        matchedProvisioners,
+		HasExternalAgent:           version.HasExternalAgent.Bool,
+		ImportFoundationSnapshotID: nullUUIDPtr(version.ImportFoundationSnapshotID),
 	}
 }
 

@@ -160,10 +160,14 @@ WHERE
 	id = $1;
 
 -- name: UpdateTemplateDeletedByID :exec
+-- Deleting a template also detaches it from its foundation. Only prebuilds
+-- can outlive a deleted template, and their stops and deletes use the
+-- snapshot paired with their state, not the template's foundation.
 UPDATE
 	templates
 SET
 	deleted = $2,
+	foundation_id = CASE WHEN $2 THEN NULL ELSE foundation_id END,
 	updated_at = $3
 WHERE
 	id = $1;
@@ -261,6 +265,19 @@ SET
 	updated_at = @updated_at
 WHERE
 	id = @id;
+
+-- name: LockTemplateByIDForUpdate :one
+-- Locks the template row with FOR UPDATE for the rest of the current
+-- transaction. Later reads in the transaction see every change committed
+-- before the lock was granted, so concurrent updates that check the current
+-- foundation_id before writing it run one at a time.
+SELECT
+	id
+FROM
+	templates
+WHERE
+	id = @id
+FOR UPDATE;
 
 -- name: GetTemplatesByFoundationID :many
 SELECT
