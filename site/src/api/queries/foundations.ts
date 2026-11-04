@@ -14,9 +14,10 @@ import {
 
 const foundationsRootKey = ["foundations"] as const;
 const foundationListsKey = [...foundationsRootKey, "list"] as const;
+const foundationDetailsKey = [...foundationsRootKey, "detail"] as const;
 
 const foundationKey = (foundationId: string) =>
-	[...foundationsRootKey, "detail", foundationId] as const;
+	[...foundationDetailsKey, foundationId] as const;
 
 const foundationVersionsKey = (foundationId: string) =>
 	[...foundationKey(foundationId), "versions"] as const;
@@ -32,10 +33,13 @@ const foundationOutputSnapshotsKey = (foundationId: string) =>
 
 // Switch impacts compare two foundations' outputs, so they live outside any
 // single foundation's key.
-const templateFoundationSwitchImpactsKey = [
+const foundationSwitchImpactsKey = [
 	...foundationsRootKey,
 	"switch-impact",
 ] as const;
+
+const templateFoundationSwitchImpactsKey = (templateId: string) =>
+	[...foundationSwitchImpactsKey, templateId] as const;
 
 /**
  * @param organization Can be the organization's ID or name
@@ -107,7 +111,7 @@ export const templateFoundationSwitchImpact = (
 	foundationId: string | undefined,
 ) =>
 	queryOptions({
-		queryKey: [...templateFoundationSwitchImpactsKey, templateId, foundationId],
+		queryKey: [...templateFoundationSwitchImpactsKey(templateId), foundationId],
 		queryFn: foundationId
 			? () =>
 					API.experimental.getTemplateFoundationSwitchImpact(
@@ -166,8 +170,8 @@ const invalidateDetachedTemplates = (
 
 /**
  * Refreshes what a finished build changed: the foundation's status, outputs,
- * and active build, and its builds. Call it when the build's log stream
- * closes.
+ * and active build, its builds, and after an Apply or Destroy, its snapshot
+ * usage and every switch impact. Call it when the build's log stream closes.
  */
 export const invalidateFinishedFoundationBuild = async (
 	queryClient: QueryClient,
@@ -181,9 +185,7 @@ export const invalidateFinishedFoundationBuild = async (
 			queryClient.invalidateQueries({
 				queryKey: foundationOutputSnapshotsKey(build.foundation_id),
 			}),
-			queryClient.invalidateQueries({
-				queryKey: templateFoundationSwitchImpactsKey,
-			}),
+			queryClient.invalidateQueries({ queryKey: foundationSwitchImpactsKey }),
 		]);
 	}
 	// A Destroy queued by deleting the foundation detaches its templates when
@@ -299,7 +301,14 @@ const invalidateTemplateFoundation = (
 		invalidateTemplateQueries(queryClient, template),
 		// Both the previous and the new foundation list the template and count
 		// its workspaces, and the previous one is not known here.
-		queryClient.invalidateQueries({ queryKey: foundationsRootKey }),
+		invalidateFoundationLists(queryClient),
+		queryClient.invalidateQueries({ queryKey: foundationDetailsKey }),
+		// Not refetched now: an active query for the switch just made would get
+		// a 400, since the template now uses that foundation.
+		queryClient.invalidateQueries({
+			queryKey: templateFoundationSwitchImpactsKey(template.id),
+			refetchType: "none",
+		}),
 	]);
 
 type AttachTemplateFoundationArgs = {

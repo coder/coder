@@ -97,6 +97,11 @@ const isInvalidated = (
 	queryKey: readonly unknown[],
 ) => queryClient.getQueryState(queryKey)?.isInvalidated;
 
+const invalidatedKeyNames = (queryClient: QueryClient) =>
+	Object.entries(keys)
+		.filter(([, queryKey]) => isInvalidated(queryClient, queryKey))
+		.map(([name]) => name);
+
 const seedTemplateQueries = (queryClient: QueryClient) => {
 	const templateKeys = {
 		byId: template(MockTemplate.id).queryKey,
@@ -367,10 +372,7 @@ describe("foundation mutations", () => {
 			await run(queryClient);
 
 			expect(sendRequest).toHaveBeenCalledWith(...request);
-			const invalidatedKeys = Object.entries(keys)
-				.filter(([, queryKey]) => isInvalidated(queryClient, queryKey))
-				.map(([name]) => name);
-			expect(invalidatedKeys).toEqual(invalidated);
+			expect(invalidatedKeyNames(queryClient)).toEqual(invalidated);
 		},
 	);
 
@@ -463,6 +465,33 @@ describe("foundation mutations", () => {
 		},
 	);
 
+	it("does not reassess the switch a template just made", async () => {
+		const queryClient = createSeededQueryClient();
+		const unsubscribe = new QueryObserver(queryClient, {
+			...templateFoundationSwitchImpact(
+				MockTemplate.id,
+				MockFoundationNeverApplied.id,
+			),
+			staleTime: Number.POSITIVE_INFINITY,
+		}).subscribe(() => {});
+		const get = vi.spyOn(axiosInstance, "get");
+		vi.spyOn(axiosInstance, "put").mockResolvedValueOnce({
+			data: MockTemplate,
+		});
+
+		await new MutationObserver(
+			queryClient,
+			attachTemplateFoundation(queryClient),
+		).mutate({
+			templateId: MockTemplate.id,
+			foundationId: MockFoundationNeverApplied.id,
+		});
+
+		expect(isInvalidated(queryClient, keys.switchImpact)).toBe(true);
+		expect(get).not.toHaveBeenCalled();
+		unsubscribe();
+	});
+
 	it("downloads a build's Terraform state as a file", async () => {
 		const state = new Blob(['{"version":4}'], { type: "application/json" });
 		const get = vi
@@ -483,47 +512,20 @@ describe("foundation mutations", () => {
 });
 
 describe("invalidateFinishedFoundationBuild", () => {
-	it("refreshes only the foundation and its builds when a Plan finishes", async () => {
-		const queryClient = createSeededQueryClient();
-		const templateKeys = seedTemplateQueries(queryClient);
-
-		await invalidateFinishedFoundationBuild(
-			queryClient,
-			MockFoundationPlanBuild,
-		);
-
-		const invalidatedKeys = Object.entries(keys)
-			.filter(([, queryKey]) => isInvalidated(queryClient, queryKey))
-			.map(([name]) => name);
-		expect(invalidatedKeys).toEqual([
-			"list",
-			"detail",
-			"impact",
-			"builds",
-			"build",
-		]);
-		for (const queryKey of Object.values(templateKeys)) {
-			expect(isInvalidated(queryClient, queryKey)).toBe(false);
-		}
-	});
-
-	it.each<{ name: string; build: FoundationBuild }>([
-		{ name: "an Apply", build: MockFoundationBuild },
+	it.each<{
+		name: string;
+		build: FoundationBuild;
+		invalidated: (keyof typeof keys)[];
+	}>([
 		{
-			name: "a Destroy",
-			build: { ...MockFoundationBuild, action: "destroy" },
+			name: "a Plan",
+			build: MockFoundationPlanBuild,
+			invalidated: ["list", "detail", "impact", "builds", "build"],
 		},
-	])(
-		"refreshes snapshot usage and switch impacts when $name finishes",
-		async ({ build }) => {
-			const queryClient = createSeededQueryClient();
-
-			await invalidateFinishedFoundationBuild(queryClient, build);
-
-			const invalidatedKeys = Object.entries(keys)
-				.filter(([, queryKey]) => isInvalidated(queryClient, queryKey))
-				.map(([name]) => name);
-			expect(invalidatedKeys).toEqual([
+		{
+			name: "an Apply",
+			build: MockFoundationBuild,
+			invalidated: [
 				"list",
 				"detail",
 				"impact",
@@ -531,7 +533,33 @@ describe("invalidateFinishedFoundationBuild", () => {
 				"build",
 				"snapshots",
 				"switchImpact",
-			]);
+			],
+		},
+		{
+			name: "a Destroy",
+			build: { ...MockFoundationBuild, action: "destroy" },
+			invalidated: [
+				"list",
+				"detail",
+				"impact",
+				"builds",
+				"build",
+				"snapshots",
+				"switchImpact",
+			],
+		},
+	])(
+		"refreshes what $name changed when it finishes",
+		async ({ build, invalidated }) => {
+			const queryClient = createSeededQueryClient();
+			const templateKeys = seedTemplateQueries(queryClient);
+
+			await invalidateFinishedFoundationBuild(queryClient, build);
+
+			expect(invalidatedKeyNames(queryClient)).toEqual(invalidated);
+			for (const queryKey of Object.values(templateKeys)) {
+				expect(isInvalidated(queryClient, queryKey)).toBe(false);
+			}
 		},
 	);
 

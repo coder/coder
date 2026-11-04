@@ -6138,8 +6138,8 @@ export const MockFoundationOutputSnapshots: TypesGen.FoundationOutputSnapshot[] 
 	];
 
 /**
- * The impact of switching MockTemplate to MockFoundationNeverApplied, which
- * publishes none of MockFoundation's outputs.
+ * The impact of switching MockTemplate from MockFoundation to
+ * MockFoundationNeverApplied, which publishes none of its outputs.
  */
 export const MockTemplateFoundationSwitchImpact: TypesGen.TemplateFoundationSwitchImpact =
 	{
@@ -6149,7 +6149,7 @@ export const MockTemplateFoundationSwitchImpact: TypesGen.TemplateFoundationSwit
 			{
 				template_id: MockTemplate.id,
 				template_version_id: MockTemplateVersion.id,
-				output_names: ["namespace"],
+				output_names: ["allowed_cidrs", "namespace"],
 				resolved: true,
 			},
 			{
