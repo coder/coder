@@ -410,6 +410,7 @@ func TestMigrationChain(t *testing.T) {
 		{"Migration000625TemplateVersionScriptOrderUsage", 625, testMigration000625TemplateVersionScriptOrderUsage},
 		{"Migration000635ChatModelOverrideComputerUse", 635, testMigration000635ChatModelOverrideComputerUse},
 		{"Migration000637DeleteMCPToolSearchExperimentRule", 637, testMigration000637DeleteMCPToolSearchExperimentRule},
+		{"Migration000640Foundations", 640, testMigration000640Foundations},
 	}
 	for _, step := range steps {
 		stepTo(step.version - 1)
@@ -4487,18 +4488,37 @@ func testMigration000625TemplateVersionScriptOrderUsage(t *testing.T, sqlDB *sql
 	require.NoError(t, err)
 	user := dbgen.User(t, db, database.User{})
 	// GIVEN: An existing template version and a user-secrets telemetry lock.
-	// (Avoid dbgen.TemplateVersion: its view query expects the new columns.)
-	legacyID := uuid.New()
-	err = db.InsertTemplateVersion(ctx, database.InsertTemplateVersionParams{
-		ID:             legacyID,
-		OrganizationID: orgID,
-		CreatedBy:      user.ID,
-		JobID:          uuid.New(),
-		Name:           testutil.GetRandomName(t),
-		CreatedAt:      dbtime.Now(),
-		UpdatedAt:      dbtime.Now(),
-	})
-	require.NoError(t, err)
+	// Template versions are inserted and read without dbgen.TemplateVersion
+	// or GetTemplateVersionByID: the view they read gains columns in later
+	// migrations.
+	insertTemplateVersion := func() database.InsertTemplateVersionParams {
+		t.Helper()
+		params := database.InsertTemplateVersionParams{
+			ID:             uuid.New(),
+			OrganizationID: orgID,
+			CreatedBy:      user.ID,
+			JobID:          uuid.New(),
+			Name:           testutil.GetRandomName(t),
+			CreatedAt:      dbtime.Now(),
+			UpdatedAt:      dbtime.Now(),
+		}
+		require.NoError(t, db.InsertTemplateVersion(ctx, params))
+		return params
+	}
+	type scriptOrderUsage struct {
+		name               string
+		dataSources, rules int32
+	}
+	getScriptOrderUsage := func(id uuid.UUID) scriptOrderUsage {
+		t.Helper()
+		var usage scriptOrderUsage
+		err := sqlDB.QueryRowContext(ctx,
+			`SELECT name, script_order_data_source_count, script_order_rule_count FROM template_versions WHERE id = $1`,
+			id).Scan(&usage.name, &usage.dataSources, &usage.rules)
+		require.NoError(t, err)
+		return usage
+	}
+	legacyVersion := insertTemplateVersion()
 
 	// An existing event type's lock must survive both upgrade and rollback.
 	legacyLock := database.InsertTelemetryLockParams{
@@ -4521,18 +4541,14 @@ func testMigration000625TemplateVersionScriptOrderUsage(t *testing.T, sqlDB *sql
 	}
 	require.NoError(t, db.InsertTelemetryLock(ctx, scriptOrderLock))
 
-	legacyVersion, err := db.GetTemplateVersionByID(ctx, legacyID)
-	require.NoError(t, err)
-	require.Zero(t, legacyVersion.ScriptOrderDataSourceCount)
-	require.Zero(t, legacyVersion.ScriptOrderRuleCount)
+	legacyUsage := getScriptOrderUsage(legacyVersion.ID)
+	require.Zero(t, legacyUsage.dataSources)
+	require.Zero(t, legacyUsage.rules)
 
 	// An older provisioner omits the counts, so new rows also default to zero.
-	newVersion := dbgen.TemplateVersion(t, db, database.TemplateVersion{
-		OrganizationID: orgID,
-		CreatedBy:      user.ID,
-	})
-	require.Zero(t, newVersion.ScriptOrderDataSourceCount)
-	require.Zero(t, newVersion.ScriptOrderRuleCount)
+	newUsage := getScriptOrderUsage(insertTemplateVersion().ID)
+	require.Zero(t, newUsage.dataSources)
+	require.Zero(t, newUsage.rules)
 
 	for _, tt := range []struct {
 		query      string
@@ -4562,10 +4578,9 @@ func testMigration000625TemplateVersionScriptOrderUsage(t *testing.T, sqlDB *sql
 		UpdatedAt:                  dbtime.Now(),
 	})
 	require.NoError(t, err)
-	updated, err := db.GetTemplateVersionByID(ctx, legacyVersion.ID)
-	require.NoError(t, err)
-	require.Equal(t, int32(2), updated.ScriptOrderDataSourceCount)
-	require.Equal(t, int32(3), updated.ScriptOrderRuleCount)
+	updated := getScriptOrderUsage(legacyVersion.ID)
+	require.Equal(t, int32(2), updated.dataSources)
+	require.Equal(t, int32(3), updated.rules)
 
 	// Roll back the migration to verify script-order locks are rejected.
 	down, err := os.ReadFile("000625_template_version_script_order_usage.down.sql")
@@ -4585,11 +4600,10 @@ func testMigration000625TemplateVersionScriptOrderUsage(t *testing.T, sqlDB *sql
 	err = db.InsertTelemetryLock(ctx, legacyLock)
 	require.True(t, database.IsUniqueViolation(err, database.UniqueTelemetryLocksPkey), "unexpected error: %v", err)
 
-	updated, err = db.GetTemplateVersionByID(ctx, legacyVersion.ID)
-	require.NoError(t, err)
-	require.Equal(t, legacyVersion.Name, updated.Name)
-	require.Zero(t, updated.ScriptOrderDataSourceCount)
-	require.Zero(t, updated.ScriptOrderRuleCount)
+	updated = getScriptOrderUsage(legacyVersion.ID)
+	require.Equal(t, legacyVersion.Name, updated.name)
+	require.Zero(t, updated.dataSources)
+	require.Zero(t, updated.rules)
 }
 
 func TestMigration000627WorkspaceAgentScriptTimingSkippedCanceled(t *testing.T) {

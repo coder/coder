@@ -71,6 +71,9 @@ sql:
           - column: "provisioner_jobs.tags"
             go_type:
               type: "StringMap"
+          - column: "foundations.provisioner_tags"
+            go_type:
+              type: "StringMap"
           - column: "chats.labels"
             go_type:
               type: "StringMap"
@@ -233,6 +236,7 @@ sql:
           api_key_scope_all: APIKeyScopeAll
           api_key_scope_application_connect: APIKeyScopeApplicationConnect
           api_version: APIVersion
+          required_api_minor: RequiredAPIMinor
           avatar_url: AvatarURL
           created_by_avatar_url: CreatedByAvatarURL
           diff_url: DiffURL

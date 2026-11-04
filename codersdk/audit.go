@@ -71,6 +71,8 @@ const (
 	ResourceTypeChatProjectInstructions      ResourceType = "chat_project_instructions"
 	ResourceTypeChatProjectSkill             ResourceType = "chat_project_skill"
 	ResourceTypeExperimentRule               ResourceType = "experiment_rule"
+	ResourceTypeFoundation                   ResourceType = "foundation"
+	ResourceTypeFoundationBuild              ResourceType = "foundation_build"
 )
 
 func (r ResourceType) FriendlyString() string {
@@ -173,6 +175,10 @@ func (r ResourceType) FriendlyString() string {
 		return "chat project skill"
 	case ResourceTypeExperimentRule:
 		return "experiment rule"
+	case ResourceTypeFoundation:
+		return "foundation"
+	case ResourceTypeFoundationBuild:
+		return "foundation build"
 	default:
 		return "unknown"
 	}

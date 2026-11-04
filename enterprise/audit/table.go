@@ -143,6 +143,7 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"time_til_autostop_notify":          ActionTrack,
 		"agents_allowed":                    ActionTrack,
 		"allow_workspace_renames":           ActionTrack,
+		"foundation_id":                     ActionTrack,
 	},
 	&database.TemplateVersion{}: {
 		"id":                             ActionTrack,
@@ -164,6 +165,7 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"has_external_agent":             ActionIgnore, // Never changes.
 		"script_order_data_source_count": ActionIgnore, // Telemetry-only metadata.
 		"script_order_rule_count":        ActionIgnore, // Telemetry-only metadata.
+		"import_foundation_snapshot_id":  ActionIgnore, // Set by the import job, not by user action.
 	},
 	&database.User{}: {
 		"id":                           ActionTrack,
@@ -208,25 +210,27 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"user_acl":           ActionTrack,
 	},
 	&database.WorkspaceBuild{}: {
-		"id":                         ActionIgnore,
-		"created_at":                 ActionIgnore,
-		"updated_at":                 ActionIgnore,
-		"workspace_id":               ActionIgnore,
-		"template_version_id":        ActionTrack,
-		"build_number":               ActionIgnore,
-		"transition":                 ActionIgnore,
-		"initiator_id":               ActionIgnore,
-		"job_id":                     ActionIgnore,
-		"deadline":                   ActionIgnore,
-		"reason":                     ActionIgnore,
-		"daily_cost":                 ActionIgnore,
-		"max_deadline":               ActionIgnore,
-		"initiator_by_avatar_url":    ActionIgnore,
-		"initiator_by_username":      ActionIgnore,
-		"initiator_by_name":          ActionIgnore,
-		"template_version_preset_id": ActionIgnore, // Never changes.
-		"has_external_agent":         ActionIgnore, // Never changes.
-		"notified_autostop_deadline": ActionIgnore, // Updated by the notification system, not by user action.
+		"id":                           ActionIgnore,
+		"created_at":                   ActionIgnore,
+		"updated_at":                   ActionIgnore,
+		"workspace_id":                 ActionIgnore,
+		"template_version_id":          ActionTrack,
+		"build_number":                 ActionIgnore,
+		"transition":                   ActionIgnore,
+		"initiator_id":                 ActionIgnore,
+		"job_id":                       ActionIgnore,
+		"deadline":                     ActionIgnore,
+		"reason":                       ActionIgnore,
+		"daily_cost":                   ActionIgnore,
+		"max_deadline":                 ActionIgnore,
+		"initiator_by_avatar_url":      ActionIgnore,
+		"initiator_by_username":        ActionIgnore,
+		"initiator_by_name":            ActionIgnore,
+		"template_version_preset_id":   ActionIgnore, // Never changes.
+		"has_external_agent":           ActionIgnore, // Never changes.
+		"notified_autostop_deadline":   ActionIgnore, // Updated by the notification system, not by user action.
+		"foundation_snapshot_id":       ActionIgnore, // Pinned by the system when the build is created.
+		"state_foundation_snapshot_id": ActionIgnore, // Updated by the system when the build completes.
 	},
 	&database.AuditableGroup{}: {
 		"id":                      ActionTrack,

@@ -9340,6 +9340,8 @@ export type ResourceType =
 	| "convert_login"
 	| "custom_role"
 	| "experiment_rule"
+	| "foundation"
+	| "foundation_build"
 	| "git_ssh_key"
 	| "group"
 	| "group_ai_budget"
@@ -9390,6 +9392,8 @@ export const ResourceTypes: ResourceType[] = [
 	"convert_login",
 	"custom_role",
 	"experiment_rule",
+	"foundation",
+	"foundation_build",
 	"git_ssh_key",
 	"group",
 	"group_ai_budget",

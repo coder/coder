@@ -2483,6 +2483,195 @@ func AllDisplayAppValues() []DisplayApp {
 	}
 }
 
+type FoundationBuildAction string
+
+const (
+	FoundationBuildActionPlan    FoundationBuildAction = "plan"
+	FoundationBuildActionApply   FoundationBuildAction = "apply"
+	FoundationBuildActionDestroy FoundationBuildAction = "destroy"
+)
+
+func (e *FoundationBuildAction) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = FoundationBuildAction(s)
+	case string:
+		*e = FoundationBuildAction(s)
+	default:
+		return fmt.Errorf("unsupported scan type for FoundationBuildAction: %T", src)
+	}
+	return nil
+}
+
+type NullFoundationBuildAction struct {
+	FoundationBuildAction FoundationBuildAction `json:"foundation_build_action"`
+	Valid                 bool                  `json:"valid"` // Valid is true if FoundationBuildAction is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullFoundationBuildAction) Scan(value interface{}) error {
+	if value == nil {
+		ns.FoundationBuildAction, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.FoundationBuildAction.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullFoundationBuildAction) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.FoundationBuildAction), nil
+}
+
+func (e FoundationBuildAction) Valid() bool {
+	switch e {
+	case FoundationBuildActionPlan,
+		FoundationBuildActionApply,
+		FoundationBuildActionDestroy:
+		return true
+	}
+	return false
+}
+
+func AllFoundationBuildActionValues() []FoundationBuildAction {
+	return []FoundationBuildAction{
+		FoundationBuildActionPlan,
+		FoundationBuildActionApply,
+		FoundationBuildActionDestroy,
+	}
+}
+
+type FoundationStateDisposition string
+
+const (
+	FoundationStateDispositionUnchanged  FoundationStateDisposition = "unchanged"
+	FoundationStateDispositionCheckpoint FoundationStateDisposition = "checkpoint"
+	FoundationStateDispositionUnknown    FoundationStateDisposition = "unknown"
+)
+
+func (e *FoundationStateDisposition) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = FoundationStateDisposition(s)
+	case string:
+		*e = FoundationStateDisposition(s)
+	default:
+		return fmt.Errorf("unsupported scan type for FoundationStateDisposition: %T", src)
+	}
+	return nil
+}
+
+type NullFoundationStateDisposition struct {
+	FoundationStateDisposition FoundationStateDisposition `json:"foundation_state_disposition"`
+	Valid                      bool                       `json:"valid"` // Valid is true if FoundationStateDisposition is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullFoundationStateDisposition) Scan(value interface{}) error {
+	if value == nil {
+		ns.FoundationStateDisposition, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.FoundationStateDisposition.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullFoundationStateDisposition) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.FoundationStateDisposition), nil
+}
+
+func (e FoundationStateDisposition) Valid() bool {
+	switch e {
+	case FoundationStateDispositionUnchanged,
+		FoundationStateDispositionCheckpoint,
+		FoundationStateDispositionUnknown:
+		return true
+	}
+	return false
+}
+
+func AllFoundationStateDispositionValues() []FoundationStateDisposition {
+	return []FoundationStateDisposition{
+		FoundationStateDispositionUnchanged,
+		FoundationStateDispositionCheckpoint,
+		FoundationStateDispositionUnknown,
+	}
+}
+
+type FoundationStatus string
+
+const (
+	FoundationStatusNeverApplied        FoundationStatus = "never_applied"
+	FoundationStatusApplied             FoundationStatus = "applied"
+	FoundationStatusFailed              FoundationStatus = "failed"
+	FoundationStatusDestroyed           FoundationStatus = "destroyed"
+	FoundationStatusNeedsReconciliation FoundationStatus = "needs_reconciliation"
+)
+
+func (e *FoundationStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = FoundationStatus(s)
+	case string:
+		*e = FoundationStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for FoundationStatus: %T", src)
+	}
+	return nil
+}
+
+type NullFoundationStatus struct {
+	FoundationStatus FoundationStatus `json:"foundation_status"`
+	Valid            bool             `json:"valid"` // Valid is true if FoundationStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullFoundationStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.FoundationStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.FoundationStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullFoundationStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.FoundationStatus), nil
+}
+
+func (e FoundationStatus) Valid() bool {
+	switch e {
+	case FoundationStatusNeverApplied,
+		FoundationStatusApplied,
+		FoundationStatusFailed,
+		FoundationStatusDestroyed,
+		FoundationStatusNeedsReconciliation:
+		return true
+	}
+	return false
+}
+
+func AllFoundationStatusValues() []FoundationStatus {
+	return []FoundationStatus{
+		FoundationStatusNeverApplied,
+		FoundationStatusApplied,
+		FoundationStatusFailed,
+		FoundationStatusDestroyed,
+		FoundationStatusNeedsReconciliation,
+	}
+}
+
 type GroupSource string
 
 const (
@@ -3639,6 +3828,7 @@ const (
 	ProvisionerJobTypeTemplateVersionImport ProvisionerJobType = "template_version_import"
 	ProvisionerJobTypeWorkspaceBuild        ProvisionerJobType = "workspace_build"
 	ProvisionerJobTypeTemplateVersionDryRun ProvisionerJobType = "template_version_dry_run"
+	ProvisionerJobTypeFoundationBuild       ProvisionerJobType = "foundation_build"
 )
 
 func (e *ProvisionerJobType) Scan(src interface{}) error {
@@ -3680,7 +3870,8 @@ func (e ProvisionerJobType) Valid() bool {
 	switch e {
 	case ProvisionerJobTypeTemplateVersionImport,
 		ProvisionerJobTypeWorkspaceBuild,
-		ProvisionerJobTypeTemplateVersionDryRun:
+		ProvisionerJobTypeTemplateVersionDryRun,
+		ProvisionerJobTypeFoundationBuild:
 		return true
 	}
 	return false
@@ -3691,6 +3882,7 @@ func AllProvisionerJobTypeValues() []ProvisionerJobType {
 		ProvisionerJobTypeTemplateVersionImport,
 		ProvisionerJobTypeWorkspaceBuild,
 		ProvisionerJobTypeTemplateVersionDryRun,
+		ProvisionerJobTypeFoundationBuild,
 	}
 }
 
@@ -3858,6 +4050,8 @@ const (
 	ResourceTypeChatProjectInstructions      ResourceType = "chat_project_instructions"
 	ResourceTypeOrganizationSkill            ResourceType = "organization_skill"
 	ResourceTypeChatProjectSkill             ResourceType = "chat_project_skill"
+	ResourceTypeFoundation                   ResourceType = "foundation"
+	ResourceTypeFoundationBuild              ResourceType = "foundation_build"
 )
 
 func (e *ResourceType) Scan(src interface{}) error {
@@ -3944,7 +4138,9 @@ func (e ResourceType) Valid() bool {
 		ResourceTypeChatOrganizationSystemPrompt,
 		ResourceTypeChatProjectInstructions,
 		ResourceTypeOrganizationSkill,
-		ResourceTypeChatProjectSkill:
+		ResourceTypeChatProjectSkill,
+		ResourceTypeFoundation,
+		ResourceTypeFoundationBuild:
 		return true
 	}
 	return false
@@ -4000,6 +4196,8 @@ func AllResourceTypeValues() []ResourceType {
 		ResourceTypeChatProjectInstructions,
 		ResourceTypeOrganizationSkill,
 		ResourceTypeChatProjectSkill,
+		ResourceTypeFoundation,
+		ResourceTypeFoundationBuild,
 	}
 }
 
@@ -5812,6 +6010,89 @@ type File struct {
 	ID        uuid.UUID `db:"id" json:"id"`
 }
 
+// Organization-scoped Terraform deployments of shared infrastructure whose outputs attached templates consume.
+type Foundation struct {
+	ID             uuid.UUID       `db:"id" json:"id"`
+	OrganizationID uuid.UUID       `db:"organization_id" json:"organization_id"`
+	Name           string          `db:"name" json:"name"`
+	DisplayName    string          `db:"display_name" json:"display_name"`
+	Description    string          `db:"description" json:"description"`
+	Icon           string          `db:"icon" json:"icon"`
+	Provisioner    ProvisionerType `db:"provisioner" json:"provisioner"`
+	// Tags that route foundation builds to provisioner daemons.
+	ProvisionerTags StringMap        `db:"provisioner_tags" json:"provisioner_tags"`
+	Status          FoundationStatus `db:"status" json:"status"`
+	// Build holding the authoritative Terraform state.
+	StateBuildID uuid.NullUUID `db:"state_build_id" json:"state_build_id"`
+	// Latest published outputs. NULL before the first Apply and after Destroy.
+	OutputSnapshotID uuid.NullUUID `db:"output_snapshot_id" json:"output_snapshot_id"`
+	// The running Apply or Destroy. Only one may be active at a time.
+	ActiveBuildID                uuid.NullUUID `db:"active_build_id" json:"active_build_id"`
+	PreventDestroyWithWorkspaces bool          `db:"prevent_destroy_with_workspaces" json:"prevent_destroy_with_workspaces"`
+	CreatedBy                    uuid.UUID     `db:"created_by" json:"created_by"`
+	CreatedAt                    time.Time     `db:"created_at" json:"created_at"`
+	UpdatedAt                    time.Time     `db:"updated_at" json:"updated_at"`
+	// Soft delete flag.
+	Deleted bool `db:"deleted" json:"deleted"`
+}
+
+// Plan, Apply, and Destroy runs of a foundation, each backed by a foundation_build provisioner job.
+type FoundationBuild struct {
+	ID                  uuid.UUID             `db:"id" json:"id"`
+	FoundationID        uuid.UUID             `db:"foundation_id" json:"foundation_id"`
+	OrganizationID      uuid.UUID             `db:"organization_id" json:"organization_id"`
+	FoundationVersionID uuid.UUID             `db:"foundation_version_id" json:"foundation_version_id"`
+	BuildNumber         int32                 `db:"build_number" json:"build_number"`
+	Action              FoundationBuildAction `db:"action" json:"action"`
+	InitiatorID         uuid.UUID             `db:"initiator_id" json:"initiator_id"`
+	JobID               uuid.UUID             `db:"job_id" json:"job_id"`
+	// Templates attached to the foundation when the build was created.
+	TemplateIDs []uuid.UUID `db:"template_ids" json:"template_ids"`
+	// State build this build started from. Plans against older state are stale.
+	InputStateBuildID uuid.NullUUID `db:"input_state_build_id" json:"input_state_build_id"`
+	// Terraform state returned by Apply and Destroy builds.
+	ProvisionerState []byte                         `db:"provisioner_state" json:"provisioner_state"`
+	StateDisposition NullFoundationStateDisposition `db:"state_disposition" json:"state_disposition"`
+	// Resource and output change metadata from the plan. Never contains values.
+	PlanSummary pqtype.NullRawMessage `db:"plan_summary" json:"plan_summary"`
+	// Soft delete the foundation when this Destroy succeeds.
+	DeleteOnSuccess bool      `db:"delete_on_success" json:"delete_on_success"`
+	CreatedAt       time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt       time.Time `db:"updated_at" json:"updated_at"`
+}
+
+// Immutable root outputs published by a successful foundation Apply.
+type FoundationOutputSnapshot struct {
+	ID           uuid.UUID `db:"id" json:"id"`
+	FoundationID uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	// The Apply that published these outputs.
+	BuildID uuid.UUID `db:"build_id" json:"build_id"`
+	// Non-sensitive root outputs.
+	PublicValues json.RawMessage `db:"public_values" json:"public_values"`
+	// JSON object of sensitive root outputs, encrypted by dbcrypt when enabled.
+	SensitiveValues []byte `db:"sensitive_values" json:"sensitive_values"`
+	// Digest of the dbcrypt key that encrypted sensitive_values.
+	SensitiveValuesKeyID sql.NullString `db:"sensitive_values_key_id" json:"sensitive_values_key_id"`
+	// Type and sensitivity of each output, keyed by output name.
+	OutputMetadata json.RawMessage `db:"output_metadata" json:"output_metadata"`
+	// Templates attached to the foundation when the Apply ran.
+	TemplateIDs []uuid.UUID `db:"template_ids" json:"template_ids"`
+	CreatedAt   time.Time   `db:"created_at" json:"created_at"`
+}
+
+// Immutable versions of a foundation's Terraform files.
+type FoundationVersion struct {
+	ID             uuid.UUID `db:"id" json:"id"`
+	FoundationID   uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	Name           string    `db:"name" json:"name"`
+	Message        string    `db:"message" json:"message"`
+	// The tar archive of the version's Terraform files.
+	FileID    uuid.UUID `db:"file_id" json:"file_id"`
+	CreatedBy uuid.UUID `db:"created_by" json:"created_by"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
 type GitSSHKey struct {
 	UserID     uuid.UUID `db:"user_id" json:"user_id"`
 	CreatedAt  time.Time `db:"created_at" json:"created_at"`
@@ -6196,6 +6477,8 @@ type ProvisionerDaemon struct {
 	APIVersion     string    `db:"api_version" json:"api_version"`
 	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
 	KeyID          uuid.UUID `db:"key_id" json:"key_id"`
+	// Job types this daemon accepts. Empty accepts all types.
+	JobTypes []ProvisionerJobType `db:"job_types" json:"job_types"`
 }
 
 type ProvisionerJob struct {
@@ -6223,6 +6506,8 @@ type ProvisionerJob struct {
 	LogsLength int32 `db:"logs_length" json:"logs_length"`
 	// Whether the provisioner logs overflowed in length
 	LogsOverflowed bool `db:"logs_overflowed" json:"logs_overflowed"`
+	// Minimum provisionerd API minor version that can acquire this job.
+	RequiredAPIMinor int32 `db:"required_api_minor" json:"required_api_minor"`
 }
 
 type ProvisionerJobLog struct {
@@ -6385,6 +6670,7 @@ type Template struct {
 	TimeTilAutostopNotify         int64           `db:"time_til_autostop_notify" json:"time_til_autostop_notify"`
 	AgentsAllowed                 bool            `db:"agents_allowed" json:"agents_allowed"`
 	AllowWorkspaceRenames         bool            `db:"allow_workspace_renames" json:"allow_workspace_renames"`
+	FoundationID                  uuid.NullUUID   `db:"foundation_id" json:"foundation_id"`
 	CreatedByAvatarURL            string          `db:"created_by_avatar_url" json:"created_by_avatar_url"`
 	CreatedByUsername             string          `db:"created_by_username" json:"created_by_username"`
 	CreatedByName                 string          `db:"created_by_name" json:"created_by_name"`
@@ -6441,6 +6727,8 @@ type TemplateTable struct {
 	AgentsAllowed bool `db:"agents_allowed" json:"agents_allowed"`
 	// Whether workspaces built from this template may be renamed. Renaming can be destructive for templates whose Terraform references the workspace name.
 	AllowWorkspaceRenames bool `db:"allow_workspace_renames" json:"allow_workspace_renames"`
+	// Foundation whose outputs new workspace builds of this template pin.
+	FoundationID uuid.NullUUID `db:"foundation_id" json:"foundation_id"`
 }
 
 // Records aggregated usage statistics for templates/users. All usage is rounded up to the nearest minute.
@@ -6490,6 +6778,7 @@ type TemplateVersion struct {
 	HasExternalAgent           sql.NullBool    `db:"has_external_agent" json:"has_external_agent"`
 	ScriptOrderDataSourceCount int32           `db:"script_order_data_source_count" json:"script_order_data_source_count"`
 	ScriptOrderRuleCount       int32           `db:"script_order_rule_count" json:"script_order_rule_count"`
+	ImportFoundationSnapshotID uuid.NullUUID   `db:"import_foundation_snapshot_id" json:"import_foundation_snapshot_id"`
 	CreatedByAvatarURL         string          `db:"created_by_avatar_url" json:"created_by_avatar_url"`
 	CreatedByUsername          string          `db:"created_by_username" json:"created_by_username"`
 	CreatedByName              string          `db:"created_by_name" json:"created_by_name"`
@@ -6584,7 +6873,8 @@ type TemplateVersionTable struct {
 	// Number of coder_script_order data source declarations in the template configuration.
 	ScriptOrderDataSourceCount int32 `db:"script_order_data_source_count" json:"script_order_data_source_count"`
 	// Number of rule blocks across coder_script_order declarations in the template configuration.
-	ScriptOrderRuleCount int32 `db:"script_order_rule_count" json:"script_order_rule_count"`
+	ScriptOrderRuleCount       int32         `db:"script_order_rule_count" json:"script_order_rule_count"`
+	ImportFoundationSnapshotID uuid.NullUUID `db:"import_foundation_snapshot_id" json:"import_foundation_snapshot_id"`
 }
 
 type TemplateVersionTerraformValue struct {
@@ -7094,25 +7384,27 @@ type WorkspaceAppStatus struct {
 
 // Joins in the username + avatar url of the initiated by user.
 type WorkspaceBuild struct {
-	ID                       uuid.UUID           `db:"id" json:"id"`
-	CreatedAt                time.Time           `db:"created_at" json:"created_at"`
-	UpdatedAt                time.Time           `db:"updated_at" json:"updated_at"`
-	WorkspaceID              uuid.UUID           `db:"workspace_id" json:"workspace_id"`
-	TemplateVersionID        uuid.UUID           `db:"template_version_id" json:"template_version_id"`
-	BuildNumber              int32               `db:"build_number" json:"build_number"`
-	Transition               WorkspaceTransition `db:"transition" json:"transition"`
-	InitiatorID              uuid.UUID           `db:"initiator_id" json:"initiator_id"`
-	JobID                    uuid.UUID           `db:"job_id" json:"job_id"`
-	Deadline                 time.Time           `db:"deadline" json:"deadline"`
-	Reason                   BuildReason         `db:"reason" json:"reason"`
-	DailyCost                int32               `db:"daily_cost" json:"daily_cost"`
-	MaxDeadline              time.Time           `db:"max_deadline" json:"max_deadline"`
-	TemplateVersionPresetID  uuid.NullUUID       `db:"template_version_preset_id" json:"template_version_preset_id"`
-	HasExternalAgent         sql.NullBool        `db:"has_external_agent" json:"has_external_agent"`
-	NotifiedAutostopDeadline time.Time           `db:"notified_autostop_deadline" json:"notified_autostop_deadline"`
-	InitiatorByAvatarUrl     string              `db:"initiator_by_avatar_url" json:"initiator_by_avatar_url"`
-	InitiatorByUsername      string              `db:"initiator_by_username" json:"initiator_by_username"`
-	InitiatorByName          string              `db:"initiator_by_name" json:"initiator_by_name"`
+	ID                        uuid.UUID           `db:"id" json:"id"`
+	CreatedAt                 time.Time           `db:"created_at" json:"created_at"`
+	UpdatedAt                 time.Time           `db:"updated_at" json:"updated_at"`
+	WorkspaceID               uuid.UUID           `db:"workspace_id" json:"workspace_id"`
+	TemplateVersionID         uuid.UUID           `db:"template_version_id" json:"template_version_id"`
+	BuildNumber               int32               `db:"build_number" json:"build_number"`
+	Transition                WorkspaceTransition `db:"transition" json:"transition"`
+	InitiatorID               uuid.UUID           `db:"initiator_id" json:"initiator_id"`
+	JobID                     uuid.UUID           `db:"job_id" json:"job_id"`
+	Deadline                  time.Time           `db:"deadline" json:"deadline"`
+	Reason                    BuildReason         `db:"reason" json:"reason"`
+	DailyCost                 int32               `db:"daily_cost" json:"daily_cost"`
+	MaxDeadline               time.Time           `db:"max_deadline" json:"max_deadline"`
+	TemplateVersionPresetID   uuid.NullUUID       `db:"template_version_preset_id" json:"template_version_preset_id"`
+	HasExternalAgent          sql.NullBool        `db:"has_external_agent" json:"has_external_agent"`
+	NotifiedAutostopDeadline  time.Time           `db:"notified_autostop_deadline" json:"notified_autostop_deadline"`
+	FoundationSnapshotID      uuid.NullUUID       `db:"foundation_snapshot_id" json:"foundation_snapshot_id"`
+	StateFoundationSnapshotID uuid.NullUUID       `db:"state_foundation_snapshot_id" json:"state_foundation_snapshot_id"`
+	InitiatorByAvatarUrl      string              `db:"initiator_by_avatar_url" json:"initiator_by_avatar_url"`
+	InitiatorByUsername       string              `db:"initiator_by_username" json:"initiator_by_username"`
+	InitiatorByName           string              `db:"initiator_by_name" json:"initiator_by_name"`
 }
 
 // Tracks durable follow-up workspace build operations, such as server-side restart, where one child build is created after a parent build completes successfully.
@@ -7167,6 +7459,10 @@ type WorkspaceBuildTable struct {
 	HasExternalAgent        sql.NullBool        `db:"has_external_agent" json:"has_external_agent"`
 	// The autostop deadline value that an autostop reminder notification was last sent for. Used for idempotence: when it equals the build deadline the reminder has already been sent, and it re-arms automatically when the deadline changes.
 	NotifiedAutostopDeadline time.Time `db:"notified_autostop_deadline" json:"notified_autostop_deadline"`
+	// Foundation outputs supplied to this build.
+	FoundationSnapshotID uuid.NullUUID `db:"foundation_snapshot_id" json:"foundation_snapshot_id"`
+	// Foundation outputs paired with this build's provisioner_state. Stop and delete builds use these.
+	StateFoundationSnapshotID uuid.NullUUID `db:"state_foundation_snapshot_id" json:"state_foundation_snapshot_id"`
 }
 
 type WorkspaceLatestBuild struct {

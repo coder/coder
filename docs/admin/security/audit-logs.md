@@ -755,6 +755,7 @@ Actions: `write`, `delete`
 <tr><td><code>disable_module_cache</code></td><td>Yes</td></tr>
 <tr><td><code>display_name</code></td><td>Yes</td></tr>
 <tr><td><code>failure_ttl</code></td><td>Yes</td></tr>
+<tr><td><code>foundation_id</code></td><td>Yes</td></tr>
 <tr><td><code>group_acl</code></td><td>Yes</td></tr>
 <tr><td><code>icon</code></td><td>Yes</td></tr>
 <tr><td><code>id</code></td><td>Yes</td></tr>
@@ -791,6 +792,7 @@ Actions: `create`, `write`
 <tr><td><code>external_auth_providers</code></td><td>No</td></tr>
 <tr><td><code>has_external_agent</code></td><td>No</td></tr>
 <tr><td><code>id</code></td><td>Yes</td></tr>
+<tr><td><code>import_foundation_snapshot_id</code></td><td>No</td></tr>
 <tr><td><code>job_id</code></td><td>No</td></tr>
 <tr><td><code>message</code></td><td>No</td></tr>
 <tr><td><code>name</code></td><td>Yes</td></tr>
@@ -866,6 +868,7 @@ Actions: `start`, `stop`
 <tr><td><code>created_at</code></td><td>No</td></tr>
 <tr><td><code>daily_cost</code></td><td>No</td></tr>
 <tr><td><code>deadline</code></td><td>No</td></tr>
+<tr><td><code>foundation_snapshot_id</code></td><td>No</td></tr>
 <tr><td><code>has_external_agent</code></td><td>No</td></tr>
 <tr><td><code>id</code></td><td>No</td></tr>
 <tr><td><code>initiator_by_avatar_url</code></td><td>No</td></tr>
@@ -876,6 +879,7 @@ Actions: `start`, `stop`
 <tr><td><code>max_deadline</code></td><td>No</td></tr>
 <tr><td><code>notified_autostop_deadline</code></td><td>No</td></tr>
 <tr><td><code>reason</code></td><td>No</td></tr>
+<tr><td><code>state_foundation_snapshot_id</code></td><td>No</td></tr>
 <tr><td><code>template_version_id</code></td><td>Yes</td></tr>
 <tr><td><code>template_version_preset_id</code></td><td>No</td></tr>
 <tr><td><code>transition</code></td><td>No</td></tr>
