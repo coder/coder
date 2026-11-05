@@ -6003,7 +6003,7 @@ export const MockFoundationBuild: TypesGen.FoundationBuild = {
 	id: "test-foundation-build",
 	foundation_id: MockFoundation.id,
 	foundation_version_id: MockFoundationVersion.id,
-	build_number: 1,
+	build_number: 2,
 	action: "apply",
 	initiator: MockFoundation.created_by,
 	job: MockFoundationBuildJob,
@@ -6033,7 +6033,7 @@ export const MockFoundationBuild: TypesGen.FoundationBuild = {
 export const MockFoundationFailedBuild: TypesGen.FoundationBuild = {
 	...MockFoundationBuild,
 	id: "test-foundation-failed-build",
-	build_number: 2,
+	build_number: 3,
 	job: {
 		...MockFoundationBuildJob,
 		id: "test-foundation-failed-build-job",
@@ -6050,7 +6050,7 @@ export const MockFoundationFailedBuild: TypesGen.FoundationBuild = {
 export const MockFoundationPlanBuild: TypesGen.FoundationBuild = {
 	...MockFoundationBuild,
 	id: "test-foundation-plan-build",
-	build_number: 3,
+	build_number: 4,
 	action: "plan",
 	job: {
 		...MockFoundationBuildJob,
@@ -6066,7 +6066,7 @@ export const MockFoundationPlanBuild: TypesGen.FoundationBuild = {
 export const MockFoundationRunningApplyBuild: TypesGen.FoundationBuild = {
 	...MockFoundationPlanBuild,
 	id: "test-foundation-running-apply-build",
-	build_number: 4,
+	build_number: 5,
 	action: "apply",
 	job: {
 		...MockFoundationBuildJob,
@@ -6124,6 +6124,7 @@ export const MockFoundationOutputSnapshots: TypesGen.FoundationOutputSnapshot[] 
 		{
 			id: "test-foundation-snapshot", // MockFoundation.output_snapshot_id
 			build_id: MockFoundationBuild.id,
+			build_number: MockFoundationBuild.build_number,
 			created_at: "2026-10-02T12:00:00Z",
 			current: true,
 			workspaces: 8,
@@ -6131,6 +6132,7 @@ export const MockFoundationOutputSnapshots: TypesGen.FoundationOutputSnapshot[] 
 		{
 			id: "test-foundation-previous-snapshot",
 			build_id: "test-foundation-previous-apply-build",
+			build_number: 1,
 			created_at: "2026-10-01T18:00:00Z",
 			current: false,
 			workspaces: 2,
