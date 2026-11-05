@@ -12,6 +12,7 @@ import { cn } from "cn";
 import {
 	FoldersIcon,
 	PanelLeftCloseIcon,
+	RotateCwFadingClockIcon,
 	SearchIcon,
 	SettingsIcon,
 	SquarePenIcon,
@@ -605,6 +606,12 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 						to={{ pathname: "/agents/projects", search: locationSearch }}
 					/>
 				)}
+				<SettingsNavItem
+					icon={RotateCwFadingClockIcon}
+					label="Automations"
+					active={location.pathname === "/agents/automations"}
+					to={{ pathname: "/agents/automations", search: locationSearch }}
+				/>
 				{onOpenSearchDialog && (
 					<SettingsNavItem
 						icon={SearchIcon}

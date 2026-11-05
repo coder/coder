@@ -283,7 +283,8 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 					!activeChatId &&
 					sidebarView.panel === "chats" &&
 					!sidebarView.projectId &&
-					!sidebarView.projectsPage
+						!sidebarView.projectsPage &&
+					location.pathname !== "/agents/automations"
 				}
 				isProjectsActive={
 					sidebarView.panel === "chats" && Boolean(sidebarView.projectsPage)
