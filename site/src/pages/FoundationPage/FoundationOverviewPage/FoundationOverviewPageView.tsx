@@ -164,6 +164,7 @@ export const FoundationOverviewPageView: React.FC<
 				)}
 				{(outputSnapshots || !outputSnapshotsError) && (
 					<FoundationOutputSnapshotsTable
+						organizationName={organizationName}
 						foundation={foundation}
 						snapshots={outputSnapshots}
 						now={now}

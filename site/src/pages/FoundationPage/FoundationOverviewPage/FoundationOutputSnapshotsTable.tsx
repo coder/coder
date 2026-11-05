@@ -1,8 +1,10 @@
+import { Link as RouterLink } from "react-router";
 import type {
 	Foundation,
 	FoundationOutputSnapshot,
 } from "#/api/typesGenerated";
 import { Badge } from "#/components/Badge/Badge";
+import { Link } from "#/components/Link/Link";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import {
 	Table,
@@ -17,9 +19,11 @@ import {
 	TableLoaderSkeleton,
 	TableRowSkeleton,
 } from "#/components/TableLoader/TableLoader";
+import { linkToFoundationBuild } from "#/modules/navigation";
 import { DATE_FORMAT, formatDateTime, timeFrom } from "#/utils/time";
 
 type FoundationOutputSnapshotsTableProps = {
+	organizationName: string;
 	foundation: Foundation;
 	/** Undefined while the snapshots load. */
 	snapshots: readonly FoundationOutputSnapshot[] | undefined;
@@ -33,13 +37,14 @@ type FoundationOutputSnapshotsTableProps = {
  */
 export const FoundationOutputSnapshotsTable: React.FC<
 	FoundationOutputSnapshotsTableProps
-> = ({ foundation, snapshots, now }) => {
+> = ({ organizationName, foundation, snapshots, now }) => {
 	return (
 		<Table aria-label="Output snapshots">
 			<TableHeader>
 				<TableRow>
 					<TableHead className="w-[35%]">Snapshot</TableHead>
 					<TableHead>Published</TableHead>
+					<TableHead>Published by</TableHead>
 					<TableHead>Workspaces</TableHead>
 				</TableRow>
 			</TableHeader>
@@ -52,6 +57,9 @@ export const FoundationOutputSnapshotsTable: React.FC<
 							</TableCell>
 							<TableCell>
 								<Skeleton variant="text" className="w-24" />
+							</TableCell>
+							<TableCell>
+								<Skeleton variant="text" className="w-16" />
 							</TableCell>
 							<TableCell>
 								<Skeleton variant="text" className="w-6" />
@@ -70,7 +78,16 @@ export const FoundationOutputSnapshotsTable: React.FC<
 					/>
 				) : (
 					snapshots.map((snapshot) => (
-						<SnapshotRow key={snapshot.id} snapshot={snapshot} now={now} />
+						<SnapshotRow
+							key={snapshot.id}
+							buildLink={linkToFoundationBuild(
+								organizationName,
+								foundation.name,
+								snapshot.build_number,
+							)}
+							snapshot={snapshot}
+							now={now}
+						/>
 					))
 				)}
 			</TableBody>
@@ -80,9 +97,15 @@ export const FoundationOutputSnapshotsTable: React.FC<
 
 type SnapshotRowProps = Pick<FoundationOutputSnapshotsTableProps, "now"> & {
 	snapshot: FoundationOutputSnapshot;
+	/** The page of the Apply that published the snapshot. */
+	buildLink: string;
 };
 
-const SnapshotRow: React.FC<SnapshotRowProps> = ({ snapshot, now }) => {
+const SnapshotRow: React.FC<SnapshotRowProps> = ({
+	snapshot,
+	buildLink,
+	now,
+}) => {
 	return (
 		<TableRow>
 			<TableCell>
@@ -104,6 +127,11 @@ const SnapshotRow: React.FC<SnapshotRowProps> = ({ snapshot, now }) => {
 				>
 					{timeFrom(snapshot.created_at, now)}
 				</time>
+			</TableCell>
+			<TableCell className="whitespace-nowrap">
+				<Link asChild showExternalIcon={false} className="pl-0">
+					<RouterLink to={buildLink}>Build #{snapshot.build_number}</RouterLink>
+				</Link>
 			</TableCell>
 			<TableCell>{snapshot.workspaces.toLocaleString("en-US")}</TableCell>
 		</TableRow>
