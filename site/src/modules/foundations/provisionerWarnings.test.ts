@@ -2,10 +2,13 @@ import type { ProvisionerDaemon } from "#/api/typesGenerated";
 import {
 	MockFoundation,
 	MockFoundationProvisioner,
+	MockProvisioner,
+	MockTemplate,
 } from "#/testHelpers/entities";
 import {
 	foundationJobTags,
 	getFoundationProvisionerWarnings,
+	hasFoundationCapableWorkspaceDaemon,
 } from "./provisionerWarnings";
 
 const mockSharedDaemon: ProvisionerDaemon = {
@@ -103,5 +106,46 @@ describe("getFoundationProvisionerWarnings", () => {
 		expect(
 			getFoundationProvisionerWarnings(MockFoundation, []).noCompatibleDaemon,
 		).toBe(true);
+	});
+});
+
+describe("hasFoundationCapableWorkspaceDaemon", () => {
+	const mockWorkspaceDaemon: ProvisionerDaemon = {
+		...MockProvisioner,
+		provisioners: [MockTemplate.provisioner],
+		job_types: ["workspace_build"],
+		api_version: "1.21",
+	};
+
+	it("accepts a daemon that runs the template's workspace builds", () => {
+		expect(
+			hasFoundationCapableWorkspaceDaemon(MockTemplate, [mockWorkspaceDaemon]),
+		).toBe(true);
+	});
+
+	it("treats a daemon without job types as accepting workspace builds", () => {
+		expect(
+			hasFoundationCapableWorkspaceDaemon(MockTemplate, [
+				{ ...mockWorkspaceDaemon, job_types: [] },
+			]),
+		).toBe(true);
+	});
+
+	it("ignores daemons that cannot run the template's workspace builds", () => {
+		expect(
+			hasFoundationCapableWorkspaceDaemon(MockTemplate, [
+				{ ...mockWorkspaceDaemon, provisioners: ["terraform"] },
+				{
+					...mockWorkspaceDaemon,
+					job_types: ["template_version_import", "foundation_build"],
+				},
+				{ ...mockWorkspaceDaemon, api_version: "1.20" },
+				{ ...mockWorkspaceDaemon, api_version: "v1.30" },
+			]),
+		).toBe(false);
+	});
+
+	it("returns false when no daemon matches the tags", () => {
+		expect(hasFoundationCapableWorkspaceDaemon(MockTemplate, [])).toBe(false);
 	});
 });

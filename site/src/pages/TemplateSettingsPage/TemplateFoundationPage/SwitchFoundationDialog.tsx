@@ -1,4 +1,7 @@
+import { useQuery } from "react-query";
 import { Link as RouterLink } from "react-router";
+import { templateFoundationSwitchImpact } from "#/api/queries/foundations";
+import { templateVersions } from "#/api/queries/templates";
 import type { Foundation, Template } from "#/api/typesGenerated";
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import {
@@ -28,13 +31,19 @@ import {
 } from "#/modules/foundations/outputs";
 import { useOpenerFocusReturn } from "#/modules/foundations/useOpenerFocusReturn";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
+import { SwitchReferenceScan } from "./SwitchReferenceScan";
 import { TemplateFoundationErrorAlert } from "./TemplateFoundationErrorAlert";
+import {
+	WorkspaceProvisionerAlert,
+	type WorkspaceProvisioners,
+} from "./WorkspaceProvisionerAlert";
 
 type SwitchFoundationDialogProps = {
 	template: Template;
 	/** Undefined when the user cannot read the current foundation. */
 	current: Foundation | undefined;
 	target: Foundation;
+	workspaceProvisioners: WorkspaceProvisioners;
 	open: boolean;
 	onClose: () => void;
 	onConfirm: () => void;
@@ -45,13 +54,15 @@ type SwitchFoundationDialogProps = {
 
 /**
  * Confirms switching a template to another foundation after comparing the
- * outputs each foundation publishes now and explaining what keeps the old
- * foundation's outputs or infrastructure.
+ * outputs each foundation publishes now, scanning the template's versions in
+ * use for outputs the target lacks or changes, and explaining what keeps the
+ * old foundation's outputs or infrastructure.
  */
 export const SwitchFoundationDialog: React.FC<SwitchFoundationDialogProps> = ({
 	template,
 	current,
 	target,
+	workspaceProvisioners,
 	open,
 	onClose,
 	onConfirm,
@@ -64,9 +75,22 @@ export const SwitchFoundationDialog: React.FC<SwitchFoundationDialogProps> = ({
 		? current.display_name || current.name
 		: undefined;
 	const targetName = target.display_name || target.name;
-	const generalSettingsLink = `${getLink(
+	const templateLink = getLink(
 		linkToTemplate(template.organization_name, template.name),
-	)}/settings`;
+	);
+	// Disabled once closed, since the server rejects the assessment after the
+	// switch makes the target the current foundation.
+	const impactQuery = useQuery({
+		...templateFoundationSwitchImpact(template.id, target.id),
+		enabled: open,
+	});
+	const versionsQuery = useQuery({
+		...templateVersions(template.id),
+		enabled: open && Boolean(impactQuery.data?.references.length),
+	});
+	const versionNames = versionsQuery.data
+		? new Map(versionsQuery.data.map((version) => [version.id, version.name]))
+		: undefined;
 
 	return (
 		<Dialog
@@ -99,6 +123,18 @@ export const SwitchFoundationDialog: React.FC<SwitchFoundationDialogProps> = ({
 						)}
 					</ImpactSection>
 
+					<ImpactSection title="Template versions that use incompatible outputs">
+						<SwitchReferenceScan
+							templateLink={templateLink}
+							activeVersionId={template.active_version_id}
+							targetName={targetName}
+							impact={impactQuery.data}
+							impactError={impactQuery.error}
+							versionNames={versionNames}
+							versionsError={versionsQuery.error}
+						/>
+					</ImpactSection>
+
 					<ImpactSection title="What changes when">
 						<ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-content-secondary">
 							<li>
@@ -119,6 +155,11 @@ export const SwitchFoundationDialog: React.FC<SwitchFoundationDialogProps> = ({
 						</ul>
 					</ImpactSection>
 
+					<WorkspaceProvisionerAlert
+						template={template}
+						{...workspaceProvisioners}
+					/>
+
 					{!template.require_active_version && (
 						<Alert severity="warning">
 							<AlertTitle>Consider requiring the active version</AlertTitle>
@@ -127,7 +168,7 @@ export const SwitchFoundationDialog: React.FC<SwitchFoundationDialogProps> = ({
 								keeps older template versions from building against {targetName}
 								&apos;s outputs. You can turn it on in{" "}
 								<Link asChild showExternalIcon={false}>
-									<RouterLink to={generalSettingsLink}>
+									<RouterLink to={`${templateLink}/settings`}>
 										general settings
 									</RouterLink>
 								</Link>

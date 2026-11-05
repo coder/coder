@@ -131,6 +131,12 @@ export const foundationOutputSnapshots = (foundationId: string) =>
 		queryFn: () => API.experimental.getFoundationOutputSnapshots(foundationId),
 	});
 
+/** Keys the impact of switching a template to the given foundation. */
+export const templateFoundationSwitchImpactKey = (
+	templateId: string,
+	foundationId: string | undefined,
+) => [...templateFoundationSwitchImpactsKey(templateId), foundationId] as const;
+
 /**
  * @param foundationId The foundation to switch to. The query stays idle until
  * one is chosen.
@@ -140,7 +146,7 @@ export const templateFoundationSwitchImpact = (
 	foundationId: string | undefined,
 ) =>
 	queryOptions({
-		queryKey: [...templateFoundationSwitchImpactsKey(templateId), foundationId],
+		queryKey: templateFoundationSwitchImpactKey(templateId, foundationId),
 		queryFn: foundationId
 			? () =>
 					API.experimental.getTemplateFoundationSwitchImpact(

@@ -2,11 +2,13 @@ import type {
 	Foundation,
 	ProvisionerDaemon,
 	ProvisionerJobType,
+	Template,
 } from "#/api/typesGenerated";
 
 /**
- * The provisioner API minor version foundation builds require. Keep in sync
- * with RequiredAPIMinor in coderd/foundation.
+ * The provisioner API minor version that foundation builds, and workspace
+ * builds of templates attached to a foundation, require. Keep in sync with
+ * RequiredAPIMinor in coderd/foundation.
  */
 export const foundationRequiredAPIMinor = 21;
 
@@ -80,3 +82,19 @@ export const getFoundationProvisionerWarnings = (
 		),
 	};
 };
+
+/**
+ * Returns whether any daemon can run the template's workspace builds while it
+ * is attached to a foundation. Pass the daemons the provisioner daemons
+ * endpoint returns for the job tags of the template's active version.
+ */
+export const hasFoundationCapableWorkspaceDaemon = (
+	template: Pick<Template, "provisioner">,
+	tagMatchingDaemons: readonly ProvisionerDaemon[],
+): boolean =>
+	tagMatchingDaemons.some(
+		(daemon) =>
+			daemon.provisioners.includes(template.provisioner) &&
+			acceptsJobType(daemon, "workspace_build") &&
+			apiMinorVersion(daemon.api_version) >= foundationRequiredAPIMinor,
+	);

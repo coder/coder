@@ -26,6 +26,10 @@ import {
 	attachSettingsTemplateFoundation,
 	detachSettingsTemplateFoundation,
 } from "./templateFoundationMutations";
+import {
+	WorkspaceProvisionerAlert,
+	type WorkspaceProvisioners,
+} from "./WorkspaceProvisionerAlert";
 
 type TemplateFoundationPageViewProps = {
 	template: Template;
@@ -44,6 +48,7 @@ type TemplateFoundationPageViewProps = {
 	canUseByFoundationId: Readonly<Record<string, boolean>> | undefined;
 	canUseError: unknown;
 	canUpdateTemplate: boolean;
+	workspaceProvisioners: WorkspaceProvisioners;
 };
 
 /**
@@ -60,6 +65,7 @@ export const TemplateFoundationPageView: React.FC<
 	canUseByFoundationId,
 	canUseError,
 	canUpdateTemplate,
+	workspaceProvisioners,
 }) => {
 	const errorWithFoundations = foundationsError ?? canUseError;
 
@@ -92,6 +98,7 @@ export const TemplateFoundationPageView: React.FC<
 						canUseByFoundationId={canUseByFoundationId}
 						canUseError={canUseError}
 						canUpdateTemplate={canUpdateTemplate}
+						workspaceProvisioners={workspaceProvisioners}
 					/>
 				</>
 			) : foundationsError ? (
@@ -146,7 +153,8 @@ const getChangeBlockedReason = (
 };
 
 const FoundationSettings: React.FC<FoundationSettingsProps> = (props) => {
-	const { template, organizationName, foundations } = props;
+	const { template, organizationName, foundations, workspaceProvisioners } =
+		props;
 	const queryClient = useQueryClient();
 	const detachMutation = useMutation(
 		detachSettingsTemplateFoundation(queryClient, organizationName),
@@ -170,6 +178,7 @@ const FoundationSettings: React.FC<FoundationSettingsProps> = (props) => {
 				<CurrentFoundation
 					template={template}
 					foundation={current}
+					workspaceProvisioners={workspaceProvisioners}
 					detachBlockedReason={getChangeBlockedReason(
 						props,
 						currentName,
@@ -188,6 +197,7 @@ const FoundationSettings: React.FC<FoundationSettingsProps> = (props) => {
 				organizationName={organizationName}
 				foundations={foundations}
 				canUseByFoundationId={props.canUseByFoundationId}
+				workspaceProvisioners={workspaceProvisioners}
 				current={current}
 				pickerBlockedReason={getChangeBlockedReason(
 					props,
@@ -221,6 +231,7 @@ type CurrentFoundationProps = {
 	template: Template;
 	/** Undefined when there is none or the user cannot read it. */
 	foundation: Foundation | undefined;
+	workspaceProvisioners: WorkspaceProvisioners;
 	detachBlockedReason: string | undefined;
 	onDetach: () => void;
 };
@@ -228,6 +239,7 @@ type CurrentFoundationProps = {
 const CurrentFoundation: React.FC<CurrentFoundationProps> = ({
 	template,
 	foundation,
+	workspaceProvisioners,
 	detachBlockedReason,
 	onDetach,
 }) => {
@@ -291,13 +303,23 @@ const CurrentFoundation: React.FC<CurrentFoundationProps> = ({
 					</AlertDescription>
 				</Alert>
 			)}
+			{template.foundation_id && (
+				<WorkspaceProvisionerAlert
+					template={template}
+					{...workspaceProvisioners}
+				/>
+			)}
 		</div>
 	);
 };
 
 type FoundationPickerProps = Pick<
 	FoundationSettingsProps,
-	"template" | "organizationName" | "foundations" | "canUseByFoundationId"
+	| "template"
+	| "organizationName"
+	| "foundations"
+	| "canUseByFoundationId"
+	| "workspaceProvisioners"
 > & {
 	current: Foundation | undefined;
 	/** Why the user can't attach or switch, if they can't. */
@@ -314,6 +336,7 @@ const FoundationPicker: React.FC<FoundationPickerProps> = ({
 	current,
 	foundations,
 	canUseByFoundationId,
+	workspaceProvisioners,
 	pickerBlockedReason,
 }) => {
 	const queryClient = useQueryClient();
@@ -426,6 +449,12 @@ const FoundationPicker: React.FC<FoundationPickerProps> = ({
 					{getHelp()}
 				</p>
 			</form>
+			{!isAttached && isSelectionListed && (
+				<WorkspaceProvisionerAlert
+					template={template}
+					{...workspaceProvisioners}
+				/>
+			)}
 			{!isAttached && attachMutation.error !== null && (
 				<TemplateFoundationErrorAlert error={attachMutation.error} />
 			)}
@@ -435,6 +464,7 @@ const FoundationPicker: React.FC<FoundationPickerProps> = ({
 					template={template}
 					current={switchFoundations.current}
 					target={switchFoundations.target}
+					workspaceProvisioners={workspaceProvisioners}
 					open={isSwitchDialogOpen}
 					onClose={() => setIsSwitchDialogOpen(false)}
 					isSwitching={attachMutation.isPending}

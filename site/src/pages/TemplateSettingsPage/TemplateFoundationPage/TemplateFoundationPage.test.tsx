@@ -11,6 +11,8 @@ import {
 	MockFoundation,
 	MockFoundationEdge,
 	MockTemplate,
+	MockTemplateFoundationSwitchImpact,
+	MockTemplateVersion,
 	MockTemplateWithFoundation,
 } from "#/testHelpers/entities";
 import {
@@ -24,14 +26,20 @@ type FoundationRequest =
 	| { method: "PUT"; templateId: string; body: UpdateTemplateFoundationRequest }
 	| { method: "DELETE"; templateId: string };
 
+type SetupOptions = {
+	failSwitchImpact?: boolean;
+};
+
 /**
  * Serves the template and the organization's foundations, and records the
- * requests that change the template's foundation. The template reflects each
- * change, as the server's would.
+ * requests the page makes. The template reflects each change, as the server's
+ * would.
  */
-const setup = (template: Template) => {
+const setup = (template: Template, options: SetupOptions = {}) => {
 	let current = template;
 	const requests: FoundationRequest[] = [];
+	const switchImpactTargets: (string | null)[] = [];
+	const daemonTags: (string | null)[] = [];
 	server.use(
 		http.get("/api/v2/experiments", () => HttpResponse.json(["foundations"])),
 		http.get("/api/v2/organizations/:organization/templates/:template", () =>
@@ -39,6 +47,32 @@ const setup = (template: Template) => {
 		),
 		http.get("/api/experimental/organizations/:organization/foundations", () =>
 			HttpResponse.json([MockFoundation, MockFoundationEdge]),
+		),
+		http.get(
+			"/api/experimental/templates/:templateId/foundation/switch-impact",
+			({ request }) => {
+				const foundationId = new URL(request.url).searchParams.get(
+					"foundation_id",
+				);
+				switchImpactTargets.push(foundationId);
+				if (options.failSwitchImpact) {
+					return HttpResponse.json(
+						{ message: "Internal error assessing the switch." },
+						{ status: 500 },
+					);
+				}
+				return HttpResponse.json({
+					...MockTemplateFoundationSwitchImpact,
+					foundation_id: foundationId,
+				});
+			},
+		),
+		http.get(
+			"/api/v2/organizations/:organization/provisionerdaemons",
+			({ request }) => {
+				daemonTags.push(new URL(request.url).searchParams.get("tags"));
+				return HttpResponse.json([]);
+			},
 		),
 		http.put(
 			"/api/experimental/templates/:templateId/foundation",
@@ -65,7 +99,7 @@ const setup = (template: Template) => {
 			},
 		),
 	);
-	return requests;
+	return { requests, switchImpactTargets, daemonTags };
 };
 
 const renderPage = async () => {
@@ -91,7 +125,7 @@ describe("TemplateFoundationPage", () => {
 
 	it("attaches the template to the selected foundation", async () => {
 		mockAuthorizationChecks(() => true);
-		const requests = setup(MockTemplate);
+		const { requests } = setup(MockTemplate);
 		const user = userEvent.setup();
 		await renderPage();
 
@@ -111,9 +145,9 @@ describe("TemplateFoundationPage", () => {
 		);
 	});
 
-	it("switches foundations after comparing their outputs", async () => {
+	it("switches foundations after comparing their outputs and scanning references", async () => {
 		mockAuthorizationChecks(() => true);
-		const requests = setup(MockTemplateWithFoundation);
+		const { requests, switchImpactTargets } = setup(MockTemplateWithFoundation);
 		const user = userEvent.setup();
 		await renderPage();
 
@@ -121,6 +155,9 @@ describe("TemplateFoundationPage", () => {
 		await user.click(screen.getByRole("button", { name: "Switch…" }));
 
 		const dialog = await screen.findByRole("dialog");
+		await waitFor(() =>
+			expect(switchImpactTargets).toEqual([MockFoundationEdge.id]),
+		);
 		expect(requests).toHaveLength(0);
 
 		await user.click(
@@ -142,9 +179,47 @@ describe("TemplateFoundationPage", () => {
 		);
 	});
 
+	it("switches foundations when the reference scan fails", async () => {
+		mockAuthorizationChecks(() => true);
+		const { requests } = setup(MockTemplateWithFoundation, {
+			failSwitchImpact: true,
+		});
+		const user = userEvent.setup();
+		await renderPage();
+
+		await selectFoundation(user, MockFoundationEdge.display_name);
+		await user.click(screen.getByRole("button", { name: "Switch…" }));
+		const dialog = await screen.findByRole("dialog");
+		// Confirms only once the scan has failed, so the switch can't depend on it.
+		await within(dialog).findByText(
+			"Could not scan the template versions in use",
+		);
+		await user.click(
+			within(dialog).getByRole("button", { name: "Switch foundation" }),
+		);
+
+		await waitFor(() => expect(requests).toHaveLength(1));
+		expect(requests[0]).toEqual({
+			method: "PUT",
+			templateId: MockTemplate.id,
+			body: { foundation_id: MockFoundationEdge.id },
+		});
+	});
+
+	it("checks the provisioners that match the active version's job tags", async () => {
+		mockAuthorizationChecks(() => true);
+		const { daemonTags } = setup(MockTemplateWithFoundation);
+		await renderPage();
+
+		await waitFor(() => expect(daemonTags).toHaveLength(1));
+		expect(daemonTags.map((tags) => tags && JSON.parse(tags))).toEqual([
+			MockTemplateVersion.job.tags,
+		]);
+	});
+
 	it("detaches the template after confirmation", async () => {
 		mockAuthorizationChecks(() => true);
-		const requests = setup(MockTemplateWithFoundation);
+		const { requests } = setup(MockTemplateWithFoundation);
 		const user = userEvent.setup();
 		await renderPage();
 

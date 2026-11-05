@@ -1,16 +1,28 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { screen, userEvent, within } from "storybook/test";
-import type { Foundation } from "#/api/typesGenerated";
+import { screen, spyOn, userEvent, within } from "storybook/test";
+import { API } from "#/api/api";
+import { templateFoundationSwitchImpactKey } from "#/api/queries/foundations";
+import { templateVersionsQueryKey } from "#/api/queries/templates";
+import type {
+	Foundation,
+	ProvisionerDaemon,
+	TemplateFoundationSwitchImpact,
+} from "#/api/typesGenerated";
 import {
 	MockFoundation,
 	MockFoundationEdge,
 	MockFoundationNeverApplied,
+	MockProvisioner,
 	MockTemplate,
+	MockTemplateFoundationSwitchImpact,
+	MockTemplateVersion,
+	MockTemplateVersion2,
 	MockTemplateWithFoundation,
 	mockApiError,
 } from "#/testHelpers/entities";
 import { withDashboardProvider } from "#/testHelpers/storybook";
 import { TemplateFoundationPageView } from "./TemplateFoundationPageView";
+import type { WorkspaceProvisioners } from "./WorkspaceProvisionerAlert";
 
 const mockPendingFoundation: Foundation = {
 	...MockFoundation,
@@ -18,6 +30,28 @@ const mockPendingFoundation: Foundation = {
 		...template,
 		in_last_apply: false,
 	})),
+};
+
+/** A daemon that runs MockTemplate's workspace builds with foundation outputs. */
+const mockWorkspaceDaemon: ProvisionerDaemon = {
+	...MockProvisioner,
+	api_version: "1.21",
+};
+
+const mockOutdatedWorkspaceDaemon: ProvisionerDaemon = {
+	...MockProvisioner,
+	api_version: "1.20",
+};
+
+const mockOutdatedWorkspaceProvisioners: WorkspaceProvisioners = {
+	tags: MockTemplateVersion.job.tags,
+	daemons: [mockOutdatedWorkspaceDaemon],
+	error: null,
+};
+
+const mockSwitchImpact: TemplateFoundationSwitchImpact = {
+	...MockTemplateFoundationSwitchImpact,
+	foundation_id: MockFoundationEdge.id,
 };
 
 const meta: Meta<typeof TemplateFoundationPageView> = {
@@ -40,6 +74,11 @@ const meta: Meta<typeof TemplateFoundationPageView> = {
 		},
 		canUseError: null,
 		canUpdateTemplate: true,
+		workspaceProvisioners: {
+			tags: MockTemplateVersion.job.tags,
+			daemons: [mockWorkspaceDaemon],
+			error: null,
+		},
 	},
 };
 
@@ -110,6 +149,39 @@ export const Attached: Story = {
 	},
 };
 
+export const AttachedWithoutCompatibleProvisioner: Story = {
+	args: {
+		template: MockTemplateWithFoundation,
+		workspaceProvisioners: mockOutdatedWorkspaceProvisioners,
+	},
+};
+
+export const AttachedProvisionerCheckError: Story = {
+	args: {
+		template: MockTemplateWithFoundation,
+		workspaceProvisioners: {
+			tags: MockTemplateVersion.job.tags,
+			daemons: undefined,
+			error: mockApiError({ message: "Failed to fetch provisioner daemons." }),
+		},
+	},
+};
+
+export const AttachWithoutCompatibleProvisioner: Story = {
+	args: {
+		workspaceProvisioners: mockOutdatedWorkspaceProvisioners,
+	},
+	// Selects a foundation, which shows the warning before attaching.
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("combobox", { name: "Foundation" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("option", { name: MockFoundation.display_name }),
+		);
+	},
+};
+
 export const AttachedPendingApply: Story = {
 	args: {
 		template: MockTemplateWithFoundation,
@@ -173,6 +245,21 @@ export const SwitchDialog: Story = {
 	args: {
 		template: MockTemplateWithFoundation,
 	},
+	parameters: {
+		queries: [
+			{
+				key: templateFoundationSwitchImpactKey(
+					MockTemplateWithFoundation.id,
+					MockFoundationEdge.id,
+				),
+				data: mockSwitchImpact,
+			},
+			{
+				key: templateVersionsQueryKey(MockTemplateWithFoundation.id),
+				data: [MockTemplateVersion, MockTemplateVersion2],
+			},
+		],
+	},
 	play: openSwitchDialog,
 };
 
@@ -184,6 +271,17 @@ export const SwitchDialogWithoutOutputChanges: Story = {
 			{ ...MockFoundationEdge, outputs: MockFoundation.outputs },
 		],
 	},
+	parameters: {
+		queries: [
+			{
+				key: templateFoundationSwitchImpactKey(
+					MockTemplateWithFoundation.id,
+					MockFoundationEdge.id,
+				),
+				data: { ...mockSwitchImpact, breaking_outputs: [], references: [] },
+			},
+		],
+	},
 	play: openSwitchDialog,
 };
 
@@ -191,6 +289,95 @@ export const SwitchDialogFromUnreadableFoundation: Story = {
 	args: {
 		template: MockTemplateWithFoundation,
 		foundations: [MockFoundationEdge],
+	},
+	parameters: {
+		queries: [
+			{
+				key: templateFoundationSwitchImpactKey(
+					MockTemplateWithFoundation.id,
+					MockFoundationEdge.id,
+				),
+				data: mockSwitchImpact,
+			},
+			{
+				key: templateVersionsQueryKey(MockTemplateWithFoundation.id),
+				data: [MockTemplateVersion, MockTemplateVersion2],
+			},
+		],
+	},
+	play: openSwitchDialog,
+};
+
+export const SwitchDialogWithoutCompatibleProvisioner: Story = {
+	args: {
+		template: MockTemplateWithFoundation,
+		workspaceProvisioners: mockOutdatedWorkspaceProvisioners,
+	},
+	parameters: {
+		queries: [
+			{
+				key: templateFoundationSwitchImpactKey(
+					MockTemplateWithFoundation.id,
+					MockFoundationEdge.id,
+				),
+				data: mockSwitchImpact,
+			},
+			{
+				key: templateVersionsQueryKey(MockTemplateWithFoundation.id),
+				data: [MockTemplateVersion, MockTemplateVersion2],
+			},
+		],
+	},
+	play: openSwitchDialog,
+};
+
+export const SwitchDialogScanning: Story = {
+	args: {
+		template: MockTemplateWithFoundation,
+	},
+	beforeEach: () => {
+		spyOn(
+			API.experimental,
+			"getTemplateFoundationSwitchImpact",
+		).mockReturnValue(new Promise(() => {}));
+	},
+	play: openSwitchDialog,
+};
+
+export const SwitchDialogScanError: Story = {
+	args: {
+		template: MockTemplateWithFoundation,
+	},
+	beforeEach: () => {
+		spyOn(
+			API.experimental,
+			"getTemplateFoundationSwitchImpact",
+		).mockRejectedValue(
+			mockApiError({ message: "Internal error assessing the switch." }),
+		);
+	},
+	play: openSwitchDialog,
+};
+
+export const SwitchDialogVersionNamesError: Story = {
+	args: {
+		template: MockTemplateWithFoundation,
+	},
+	parameters: {
+		queries: [
+			{
+				key: templateFoundationSwitchImpactKey(
+					MockTemplateWithFoundation.id,
+					MockFoundationEdge.id,
+				),
+				data: mockSwitchImpact,
+			},
+		],
+	},
+	beforeEach: () => {
+		spyOn(API, "getTemplateVersions").mockRejectedValue(
+			mockApiError({ message: "Failed to fetch template versions." }),
+		);
 	},
 	play: openSwitchDialog,
 };
