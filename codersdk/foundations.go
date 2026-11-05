@@ -238,9 +238,11 @@ type FoundationOutputReference struct {
 // FoundationOutputSnapshot is an output snapshot of a foundation that is
 // current or still used by workspaces.
 type FoundationOutputSnapshot struct {
-	ID        uuid.UUID `json:"id" format:"uuid"`
-	BuildID   uuid.UUID `json:"build_id" format:"uuid"`
-	CreatedAt time.Time `json:"created_at" format:"date-time"`
+	ID      uuid.UUID `json:"id" format:"uuid"`
+	BuildID uuid.UUID `json:"build_id" format:"uuid"`
+	// BuildNumber is the number of the Apply that published the snapshot.
+	BuildNumber int32     `json:"build_number"`
+	CreatedAt   time.Time `json:"created_at" format:"date-time"`
 	// Current is true for the snapshot new workspace starts pin.
 	Current bool `json:"current"`
 	// Workspaces counts non-deleted workspaces, prebuilds included, whose

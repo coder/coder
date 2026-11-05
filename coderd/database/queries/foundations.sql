@@ -860,6 +860,7 @@ snapshot_usage AS (
 SELECT
 	foundation_output_snapshots.id,
 	foundation_output_snapshots.build_id,
+	foundation_builds.build_number,
 	foundation_output_snapshots.created_at,
 	COALESCE(foundation_output_snapshots.id = foundations.output_snapshot_id, false)::boolean AS current,
 	COALESCE(snapshot_usage.workspaces, 0)::bigint AS workspaces
@@ -867,6 +868,8 @@ FROM
 	foundation_output_snapshots
 INNER JOIN
 	foundations ON foundations.id = foundation_output_snapshots.foundation_id
+INNER JOIN
+	foundation_builds ON foundation_builds.id = foundation_output_snapshots.build_id
 LEFT JOIN
 	snapshot_usage ON snapshot_usage.snapshot_id = foundation_output_snapshots.id
 WHERE

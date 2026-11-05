@@ -28277,6 +28277,10 @@ const docTemplate = `{
                     "type": "string",
                     "format": "uuid"
                 },
+                "build_number": {
+                    "description": "BuildNumber is the number of the Apply that published the snapshot.",
+                    "type": "integer"
+                },
                 "created_at": {
                     "type": "string",
                     "format": "date-time"

@@ -18023,6 +18023,7 @@ snapshot_usage AS (
 SELECT
 	foundation_output_snapshots.id,
 	foundation_output_snapshots.build_id,
+	foundation_builds.build_number,
 	foundation_output_snapshots.created_at,
 	COALESCE(foundation_output_snapshots.id = foundations.output_snapshot_id, false)::boolean AS current,
 	COALESCE(snapshot_usage.workspaces, 0)::bigint AS workspaces
@@ -18030,6 +18031,8 @@ FROM
 	foundation_output_snapshots
 INNER JOIN
 	foundations ON foundations.id = foundation_output_snapshots.foundation_id
+INNER JOIN
+	foundation_builds ON foundation_builds.id = foundation_output_snapshots.build_id
 LEFT JOIN
 	snapshot_usage ON snapshot_usage.snapshot_id = foundation_output_snapshots.id
 WHERE
@@ -18044,11 +18047,12 @@ ORDER BY
 `
 
 type GetFoundationOutputSnapshotUsageRow struct {
-	ID         uuid.UUID `db:"id" json:"id"`
-	BuildID    uuid.UUID `db:"build_id" json:"build_id"`
-	CreatedAt  time.Time `db:"created_at" json:"created_at"`
-	Current    bool      `db:"current" json:"current"`
-	Workspaces int64     `db:"workspaces" json:"workspaces"`
+	ID          uuid.UUID `db:"id" json:"id"`
+	BuildID     uuid.UUID `db:"build_id" json:"build_id"`
+	BuildNumber int32     `db:"build_number" json:"build_number"`
+	CreatedAt   time.Time `db:"created_at" json:"created_at"`
+	Current     bool      `db:"current" json:"current"`
+	Workspaces  int64     `db:"workspaces" json:"workspaces"`
 }
 
 // Returns the foundation's current output snapshot and every other snapshot
@@ -18071,6 +18075,7 @@ func (q *sqlQuerier) GetFoundationOutputSnapshotUsage(ctx context.Context, found
 		if err := rows.Scan(
 			&i.ID,
 			&i.BuildID,
+			&i.BuildNumber,
 			&i.CreatedAt,
 			&i.Current,
 			&i.Workspaces,

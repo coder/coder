@@ -6445,6 +6445,10 @@ export interface FoundationOutputReference {
 export interface FoundationOutputSnapshot {
 	readonly id: string;
 	readonly build_id: string;
+	/**
+	 * BuildNumber is the number of the Apply that published the snapshot.
+	 */
+	readonly build_number: number;
 	readonly created_at: string;
 	/**
 	 * Current is true for the snapshot new workspace starts pin.

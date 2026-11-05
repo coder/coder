@@ -10904,6 +10904,7 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 ```json
 {
   "build_id": "bfb1f3fa-bf7b-43a5-9e0b-26cc050e44cb",
+  "build_number": 0,
   "created_at": "2019-08-24T14:15:22Z",
   "current": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
@@ -10913,13 +10914,14 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 ### Properties
 
-| Name         | Type    | Required | Restrictions | Description                                                                                                                                      |
-|--------------|---------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------|
-| `build_id`   | string  | false    |              |                                                                                                                                                  |
-| `created_at` | string  | false    |              |                                                                                                                                                  |
-| `current`    | boolean | false    |              | Current is true for the snapshot new workspace starts pin.                                                                                       |
-| `id`         | string  | false    |              |                                                                                                                                                  |
-| `workspaces` | integer | false    |              | Workspaces counts non-deleted workspaces, prebuilds included, whose latest build pinned this snapshot or whose retained state is paired with it. |
+| Name           | Type    | Required | Restrictions | Description                                                                                                                                      |
+|----------------|---------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------|
+| `build_id`     | string  | false    |              |                                                                                                                                                  |
+| `build_number` | integer | false    |              | Build number is the number of the Apply that published the snapshot.                                                                             |
+| `created_at`   | string  | false    |              |                                                                                                                                                  |
+| `current`      | boolean | false    |              | Current is true for the snapshot new workspace starts pin.                                                                                       |
+| `id`           | string  | false    |              |                                                                                                                                                  |
+| `workspaces`   | integer | false    |              | Workspaces counts non-deleted workspaces, prebuilds included, whose latest build pinned this snapshot or whose retained state is paired with it. |
 
 ## codersdk.FoundationPlanSummary
 

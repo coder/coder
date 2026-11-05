@@ -630,9 +630,9 @@ func TestFoundationOutputSnapshots(t *testing.T) {
 		env.workspaceWithBuilds(t, consumer.ID, consumerVersion.ID, build(start, otherSnapshot, otherSnapshot))
 
 		want := []codersdk.FoundationOutputSnapshot{
-			{ID: s3.UUID, BuildID: third.ID, Current: true, Workspaces: 1},
-			{ID: s2.UUID, BuildID: second.ID, Current: false, Workspaces: 2},
-			{ID: s1.UUID, BuildID: first.ID, Current: false, Workspaces: 2},
+			{ID: s3.UUID, BuildID: third.ID, BuildNumber: third.BuildNumber, Current: true, Workspaces: 1},
+			{ID: s2.UUID, BuildID: second.ID, BuildNumber: second.BuildNumber, Current: false, Workspaces: 2},
+			{ID: s1.UUID, BuildID: first.ID, BuildNumber: first.BuildNumber, Current: false, Workspaces: 2},
 		}
 		requireSnapshots := func(t *testing.T, client *codersdk.ExperimentalClient, want []codersdk.FoundationOutputSnapshot) {
 			t.Helper()
@@ -655,7 +655,7 @@ func TestFoundationOutputSnapshots(t *testing.T) {
 		// A new current snapshot is listed before any workspace pins it.
 		fourth, s4 := env.seedFoundationApply(t, f.ID, *f.LatestVersionID, templateIDs)
 		want = append([]codersdk.FoundationOutputSnapshot{
-			{ID: s4.UUID, BuildID: fourth.ID, Current: true, Workspaces: 0},
+			{ID: s4.UUID, BuildID: fourth.ID, BuildNumber: fourth.BuildNumber, Current: true, Workspaces: 0},
 		}, want...)
 		want[1].Current = false
 		requireSnapshots(t, env.owner, want)

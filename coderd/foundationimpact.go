@@ -269,11 +269,12 @@ func (api *API) foundationOutputSnapshots(rw http.ResponseWriter, r *http.Reques
 	snapshots := make([]codersdk.FoundationOutputSnapshot, 0, len(rows))
 	for _, row := range rows {
 		snapshots = append(snapshots, codersdk.FoundationOutputSnapshot{
-			ID:         row.ID,
-			BuildID:    row.BuildID,
-			CreatedAt:  row.CreatedAt,
-			Current:    row.Current,
-			Workspaces: row.Workspaces,
+			ID:          row.ID,
+			BuildID:     row.BuildID,
+			BuildNumber: row.BuildNumber,
+			CreatedAt:   row.CreatedAt,
+			Current:     row.Current,
+			Workspaces:  row.Workspaces,
 		})
 	}
 	httpapi.Write(ctx, rw, http.StatusOK, snapshots)
