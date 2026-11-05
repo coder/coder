@@ -271,7 +271,6 @@ export const FailedStopRetryWithCurrentFoundation: Story = {
 		workspace: Mocks.MockFailedStopWorkspaceWithFoundation,
 	},
 	parameters: {
-		experiments: ["foundations"],
 		queries: [
 			{ key: deploymentConfigQueryKey, data: Mocks.MockDeploymentConfig },
 			{
@@ -301,7 +300,6 @@ export const FailedStopRetryWithCurrentFoundationDialog: Story = {
 		workspace: Mocks.MockFailedStopWorkspaceWithFoundation,
 	},
 	parameters: {
-		experiments: ["foundations"],
 		queries: [
 			{ key: deploymentConfigQueryKey, data: Mocks.MockDeploymentConfig },
 			{

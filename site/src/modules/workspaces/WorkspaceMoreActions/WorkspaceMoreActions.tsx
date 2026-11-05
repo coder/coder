@@ -34,7 +34,6 @@ import {
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
 import { toast } from "#/components/Toaster/toast";
-import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { WorkspaceErrorDialog } from "../ErrorDialog/WorkspaceErrorDialog";
 import { UpdateBuildParametersDialog } from "../WorkspaceUpdateDialogs";
 import { ChangeWorkspaceVersionDialog } from "./ChangeWorkspaceVersionDialog";
@@ -114,11 +113,10 @@ export const WorkspaceMoreActions: React.FC<WorkspaceMoreActionsProps> = ({
 		},
 	});
 
-	// Retry a failed stop or delete with the foundation's current outputs
-	const { experiments } = useDashboard();
+	// Retry a failed stop or delete with the foundation's current outputs. Not
+	// gated on the foundations experiment, so cleanup works with it off.
 	const latestBuild = workspace.latest_build;
 	const canRetryWithCurrentFoundation =
-		experiments.includes("foundations") &&
 		// Template update, the permission the server requires for the retry.
 		Boolean(permissions?.deleteFailedWorkspace) &&
 		latestBuild.status === "failed" &&

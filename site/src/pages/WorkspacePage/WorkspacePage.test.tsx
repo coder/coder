@@ -176,11 +176,9 @@ describe("WorkspacePage", () => {
 		});
 	});
 
-	it("retries a failed stop with the current foundation outputs", async () => {
+	it("retries a failed stop with the current foundation outputs when the foundations experiment is off", async () => {
 		const user = userEvent.setup({ delay: 0 });
-		server.use(
-			http.get("/api/v2/experiments", () => HttpResponse.json(["foundations"])),
-		);
+		server.use(http.get("/api/v2/experiments", () => HttpResponse.json([])));
 		mockAuthorizationChecks(() => true);
 		const postWorkspaceBuildMock = vi
 			.spyOn(API, "postWorkspaceBuild")
