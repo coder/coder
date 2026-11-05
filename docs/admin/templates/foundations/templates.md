@@ -110,7 +110,8 @@ Switching runs no Terraform.
 1. In the dialog, compare the outputs of both foundations.
 
    The dialog lists outputs that are removed, change type, or change sensitivity in the new foundation.
-   Template versions that read those outputs can fail to build.
+   It also lists the template's versions in use that read those outputs, from the same scan that the Apply dialog uses.
+   Those versions can fail to build.
 
 1. Select **Switch foundation**.
 

@@ -114,8 +114,10 @@ Before you confirm, the Apply dialog and the CLI show the following:
 
 - The dependent workspaces of each template, by status.
 - Templates that lose coverage because they were detached after the last Apply.
-- Template versions in use that read outputs that the Apply changes or removes.
+- Template versions in use that read outputs that the Apply changes or removes, or whose type or sensitivity it changes.
   Coder can't trace outputs that a template reads through modules, so it lists those templates separately.
+
+The Plan's output changes mark outputs that are removed, change type, or change sensitivity, because template versions that read them can fail to build.
 
 ### The Apply guard
 

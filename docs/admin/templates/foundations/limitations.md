@@ -12,8 +12,9 @@ For how foundations work, refer to [Foundations](./index.md).
 ## Output size limit
 
 The JSON encoding of all of a foundation's outputs, including sensitive outputs, must fit in 64&nbsp;kibibytes (KiB).
-Coder checks the size when an Apply finishes, not during the Plan.
-If the outputs are too large, the Apply's infrastructure changes stay, and Terraform's state replaces the stored state, but Coder doesn't publish the new outputs.
+A Plan fails when the outputs whose values are already known exceed the limit, and an Apply's own plan step fails the same way, before it changes anything.
+Outputs that are only known after the Apply aren't counted then, so Coder checks the size again when an Apply finishes.
+If the outputs are too large at that point, the Apply's infrastructure changes stay, and Terraform's state replaces the stored state, but Coder doesn't publish the new outputs.
 The foundation's status changes to **Failed**, and the previous outputs stay published.
 
 Publish identifiers and small values, such as names, addresses, and IDs, instead of large documents.
@@ -54,6 +55,7 @@ A foundation that has never been applied publishes no outputs, and the `coder_fo
 Foundation builds, and the builds of templates that are attached to a foundation, need provisioners that support provisioner API version 1.21 or later.
 Run your external provisioners on the same Coder release as the control plane.
 Older provisioners never pick up these jobs, including the autostop builds of attached templates, so the jobs stay queued.
+`coder exp foundations attach` and the template's **Foundation** settings warn when no provisioner that matches the template's tags supports foundations.
 The foundation's **Overview** tab shows **No compatible provisioner is connected** when no provisioner that matches the foundation's tags supports foundations.
 
 ## Stops and deletes use the outputs a workspace was built with
@@ -67,6 +69,8 @@ Refer to [Retry a failed stop or delete with current outputs](./templates.md#ret
 A workspace receives outputs when it starts, for example in the agent's environment variables and startup scripts.
 It keeps those values until it restarts, and Coder doesn't mark workspaces whose outputs are outdated.
 Keep the infrastructure that old outputs point to until the workspaces that use it restart.
+The foundation's **Overview** tab lists every output snapshot that workspaces still use, with the number of workspaces that use it.
+When an older snapshot no longer appears, no workspace uses its outputs.
 
 ## Prebuilt workspaces
 
