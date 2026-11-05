@@ -1,18 +1,41 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { foundationVersionKey } from "#/api/queries/foundations";
-import type { Foundation, ProvisionerDaemon } from "#/api/typesGenerated";
+import type {
+	Foundation,
+	FoundationOutputSnapshot,
+	ProvisionerDaemon,
+} from "#/api/typesGenerated";
 import {
 	MockDefaultOrganization,
 	MockFoundation,
 	MockFoundationImpact,
 	MockFoundationNeedsReconciliation,
 	MockFoundationNeverApplied,
+	MockFoundationOutputSnapshots,
 	MockFoundationProvisioner,
 	MockFoundationVersion,
 	mockApiError,
 } from "#/testHelpers/entities";
 import { withDashboardProvider } from "#/testHelpers/storybook";
 import { FoundationOverviewPageView } from "./FoundationOverviewPageView";
+
+const hoursAgo = (hours: number) =>
+	new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+
+// Publish times are relative to now so the relative labels stay stable, and
+// the IDs differ in their first characters, which the table shows.
+const mockOutputSnapshots: FoundationOutputSnapshot[] = [
+	{
+		...MockFoundationOutputSnapshots[0],
+		id: "3f9c2a71-5d1e-4b8a-9c6f-2e7d4a1b0c95",
+		created_at: hoursAgo(2),
+	},
+	{
+		...MockFoundationOutputSnapshots[1],
+		id: "a84e17d2-0b3c-4f59-8e21-6c9d5b7f3a40",
+		created_at: hoursAgo(30),
+	},
+];
 
 const meta: Meta<typeof FoundationOverviewPageView> = {
 	title: "pages/FoundationPage/FoundationOverviewPageView",
@@ -46,6 +69,8 @@ const meta: Meta<typeof FoundationOverviewPageView> = {
 		reconcileCommand: `coder exp foundations reconcile ${MockFoundation.name}`,
 		impactTemplates: MockFoundationImpact.templates,
 		impactError: undefined,
+		outputSnapshots: mockOutputSnapshots,
+		outputSnapshotsError: undefined,
 		provisionerDaemons: [MockFoundationProvisioner],
 		provisionerDaemonsError: undefined,
 	},
@@ -60,6 +85,7 @@ export const NeverApplied: Story = {
 	args: {
 		foundation: MockFoundationNeverApplied,
 		impactTemplates: [],
+		outputSnapshots: [],
 	},
 };
 
@@ -157,6 +183,7 @@ export const Destroyed: Story = {
 			status: "destroyed",
 			templates: MockFoundation.templates,
 		},
+		outputSnapshots: [],
 	},
 };
 
@@ -183,5 +210,18 @@ export const NonStringOutputs: Story = {
 				{ name: "enabled", type: "bool", sensitive: false, value: true },
 			],
 		},
+	},
+};
+
+export const LoadingOutputSnapshots: Story = {
+	args: { outputSnapshots: undefined },
+};
+
+export const OutputSnapshotsError: Story = {
+	args: {
+		outputSnapshots: undefined,
+		outputSnapshotsError: mockApiError({
+			message: "Internal error fetching foundation output snapshots.",
+		}),
 	},
 };

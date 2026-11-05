@@ -1,5 +1,8 @@
 import { useQuery } from "react-query";
-import { foundationImpact } from "#/api/queries/foundations";
+import {
+	foundationImpact,
+	foundationOutputSnapshots,
+} from "#/api/queries/foundations";
 import { provisionerDaemons } from "#/api/queries/organizations";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { foundationJobTags } from "#/modules/foundations/provisionerWarnings";
@@ -18,6 +21,9 @@ const FoundationOverviewPage: React.FC = () => {
 		...foundationImpact(foundation.id, "apply"),
 		enabled: hasVersion,
 	});
+	const outputSnapshotsQuery = useQuery(
+		foundationOutputSnapshots(foundation.id),
+	);
 	// The server matches daemon tags the same way job acquisition does.
 	const daemonsQuery = useQuery({
 		...provisionerDaemons(foundation.organization_id, {
@@ -42,6 +48,10 @@ const FoundationOverviewPage: React.FC = () => {
 				reconcileCommand={reconcileCommand}
 				impactTemplates={hasVersion ? impactQuery.data?.templates : []}
 				impactError={impactQuery.data ? undefined : impactQuery.error}
+				outputSnapshots={outputSnapshotsQuery.data}
+				outputSnapshotsError={
+					outputSnapshotsQuery.data ? undefined : outputSnapshotsQuery.error
+				}
 				provisionerDaemons={daemonsQuery.data}
 				provisionerDaemonsError={
 					daemonsQuery.data ? undefined : daemonsQuery.error

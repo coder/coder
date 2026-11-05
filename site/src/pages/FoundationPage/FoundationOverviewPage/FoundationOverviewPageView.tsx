@@ -1,13 +1,18 @@
 import type {
 	Foundation,
 	FoundationImpactTemplate,
+	FoundationOutputSnapshot,
 	FoundationStatus,
 	ProvisionerDaemon,
 } from "#/api/typesGenerated";
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { CodeExample } from "#/components/CodeExample/CodeExample";
-import { SettingsHeaderTitle } from "#/components/SettingsHeader/SettingsHeader";
+import {
+	SettingsHeader,
+	SettingsHeaderDescription,
+	SettingsHeaderTitle,
+} from "#/components/SettingsHeader/SettingsHeader";
 import { Stats, StatsItem } from "#/components/Stats/Stats";
 import { FoundationStatusBadge } from "#/modules/foundations/FoundationStatusBadge";
 import { FoundationVersionName } from "#/modules/foundations/FoundationVersionName";
@@ -17,6 +22,7 @@ import {
 } from "#/modules/foundations/provisionerWarnings";
 import { ProvisionerAlert } from "#/modules/provisioners/ProvisionerAlert";
 import { ProvisionerTag } from "#/modules/provisioners/ProvisionerTag";
+import { FoundationOutputSnapshotsTable } from "./FoundationOutputSnapshotsTable";
 import { FoundationOutputsTable } from "./FoundationOutputsTable";
 import { FoundationTemplatesTable } from "./FoundationTemplatesTable";
 
@@ -26,6 +32,9 @@ type FoundationOverviewPageViewProps = {
 	reconcileCommand: string;
 	impactTemplates: readonly FoundationImpactTemplate[] | undefined;
 	impactError: unknown;
+	/** Undefined while they load or when they failed to load. */
+	outputSnapshots: readonly FoundationOutputSnapshot[] | undefined;
+	outputSnapshotsError: unknown;
 	/**
 	 * The daemons whose tags match the foundation's builds. Undefined while
 	 * they load, when they failed to load, or when the user cannot list them.
@@ -35,8 +44,8 @@ type FoundationOverviewPageViewProps = {
 };
 
 /**
- * Shows a foundation's state, outputs, and templates, with alerts for the
- * problems that block or endanger its builds.
+ * Shows a foundation's state, outputs, output snapshot usage, and templates,
+ * with alerts for the problems that block or endanger its builds.
  */
 export const FoundationOverviewPageView: React.FC<
 	FoundationOverviewPageViewProps
@@ -46,6 +55,8 @@ export const FoundationOverviewPageView: React.FC<
 	reconcileCommand,
 	impactTemplates,
 	impactError,
+	outputSnapshots,
+	outputSnapshotsError,
 	provisionerDaemons,
 	provisionerDaemonsError,
 }) => {
@@ -132,6 +143,28 @@ export const FoundationOverviewPageView: React.FC<
 					Outputs
 				</SettingsHeaderTitle>
 				<FoundationOutputsTable foundation={foundation} />
+			</section>
+
+			<section className="flex flex-col gap-4">
+				<SettingsHeader className="pb-0">
+					<SettingsHeaderTitle level="h2" hierarchy="tertiary">
+						Output snapshots
+					</SettingsHeaderTitle>
+					<SettingsHeaderDescription>
+						Workspaces keep the outputs they started with until they restart, so
+						infrastructure that an older snapshot points to stays in use while
+						its workspace count is above zero.
+					</SettingsHeaderDescription>
+				</SettingsHeader>
+				{Boolean(outputSnapshotsError) && (
+					<ErrorAlert error={outputSnapshotsError} />
+				)}
+				{(outputSnapshots || !outputSnapshotsError) && (
+					<FoundationOutputSnapshotsTable
+						foundation={foundation}
+						snapshots={outputSnapshots}
+					/>
+				)}
 			</section>
 
 			<section className="flex flex-col gap-4">
