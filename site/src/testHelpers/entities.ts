@@ -6049,7 +6049,7 @@ export const MockFoundationBuild: TypesGen.FoundationBuild = {
 export const MockFoundationDeleteBuild: TypesGen.FoundationBuild = {
 	...MockFoundationBuild,
 	id: "test-foundation-delete-build",
-	build_number: 5,
+	build_number: 6,
 	action: "destroy",
 	job: {
 		...MockFoundationBuildJob,
