@@ -49,9 +49,7 @@ const FoundationOverviewPage: React.FC = () => {
 				impactTemplates={hasVersion ? impactQuery.data?.templates : []}
 				impactError={impactQuery.data ? undefined : impactQuery.error}
 				outputSnapshots={outputSnapshotsQuery.data}
-				outputSnapshotsError={
-					outputSnapshotsQuery.data ? undefined : outputSnapshotsQuery.error
-				}
+				outputSnapshotsError={outputSnapshotsQuery.error}
 				provisionerDaemons={daemonsQuery.data}
 				provisionerDaemonsError={
 					daemonsQuery.data ? undefined : daemonsQuery.error

@@ -19,21 +19,16 @@ import {
 import { withDashboardProvider } from "#/testHelpers/storybook";
 import { FoundationOverviewPageView } from "./FoundationOverviewPageView";
 
-const hoursAgo = (hours: number) =>
-	new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
-
-// Publish times are relative to now so the relative labels stay stable, and
-// the IDs differ in their first characters, which the table shows.
+// The table shows the first characters of each ID, which the shared
+// fixture's IDs have in common.
 const mockOutputSnapshots: FoundationOutputSnapshot[] = [
 	{
 		...MockFoundationOutputSnapshots[0],
 		id: "3f9c2a71-5d1e-4b8a-9c6f-2e7d4a1b0c95",
-		created_at: hoursAgo(2),
 	},
 	{
 		...MockFoundationOutputSnapshots[1],
 		id: "a84e17d2-0b3c-4f59-8e21-6c9d5b7f3a40",
-		created_at: hoursAgo(30),
 	},
 ];
 
@@ -71,6 +66,7 @@ const meta: Meta<typeof FoundationOverviewPageView> = {
 		impactError: undefined,
 		outputSnapshots: mockOutputSnapshots,
 		outputSnapshotsError: undefined,
+		now: new Date("2026-10-02T14:00:00Z"),
 		provisionerDaemons: [MockFoundationProvisioner],
 		provisionerDaemonsError: undefined,
 	},
@@ -220,6 +216,14 @@ export const LoadingOutputSnapshots: Story = {
 export const OutputSnapshotsError: Story = {
 	args: {
 		outputSnapshots: undefined,
+		outputSnapshotsError: mockApiError({
+			message: "Internal error fetching foundation output snapshots.",
+		}),
+	},
+};
+
+export const OutputSnapshotsRefetchError: Story = {
+	args: {
 		outputSnapshotsError: mockApiError({
 			message: "Internal error fetching foundation output snapshots.",
 		}),

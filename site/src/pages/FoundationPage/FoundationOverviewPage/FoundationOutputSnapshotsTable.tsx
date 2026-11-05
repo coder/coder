@@ -1,7 +1,6 @@
 import type {
 	Foundation,
 	FoundationOutputSnapshot,
-	FoundationStatus,
 } from "#/api/typesGenerated";
 import { Badge } from "#/components/Badge/Badge";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
@@ -18,19 +17,14 @@ import {
 	TableLoaderSkeleton,
 	TableRowSkeleton,
 } from "#/components/TableLoader/TableLoader";
-import { DATE_FORMAT, formatDateTime, relativeTime } from "#/utils/time";
-
-const emptySnapshotsDescription = (status: FoundationStatus): string => {
-	if (status === "destroyed") {
-		return "The foundation was destroyed, and no workspace still uses its earlier outputs.";
-	}
-	return "Each successful Apply publishes a snapshot of the outputs.";
-};
+import { DATE_FORMAT, formatDateTime, timeFrom } from "#/utils/time";
 
 type FoundationOutputSnapshotsTableProps = {
 	foundation: Foundation;
 	/** Undefined while the snapshots load. */
 	snapshots: readonly FoundationOutputSnapshot[] | undefined;
+	/** The time publish times are relative to. Defaults to the current time. */
+	now?: Date;
 };
 
 /**
@@ -39,7 +33,7 @@ type FoundationOutputSnapshotsTableProps = {
  */
 export const FoundationOutputSnapshotsTable: React.FC<
 	FoundationOutputSnapshotsTableProps
-> = ({ foundation, snapshots }) => {
+> = ({ foundation, snapshots, now }) => {
 	return (
 		<Table aria-label="Output snapshots">
 			<TableHeader>
@@ -68,11 +62,15 @@ export const FoundationOutputSnapshotsTable: React.FC<
 					<TableEmpty
 						isCompact
 						message="No output snapshots"
-						description={emptySnapshotsDescription(foundation.status)}
+						description={
+							foundation.status === "destroyed"
+								? "The foundation was destroyed, and no workspace still uses its earlier outputs."
+								: "Each successful Apply publishes a snapshot of the outputs."
+						}
 					/>
 				) : (
 					snapshots.map((snapshot) => (
-						<SnapshotRow key={snapshot.id} snapshot={snapshot} />
+						<SnapshotRow key={snapshot.id} snapshot={snapshot} now={now} />
 					))
 				)}
 			</TableBody>
@@ -80,11 +78,11 @@ export const FoundationOutputSnapshotsTable: React.FC<
 	);
 };
 
-type SnapshotRowProps = {
+type SnapshotRowProps = Pick<FoundationOutputSnapshotsTableProps, "now"> & {
 	snapshot: FoundationOutputSnapshot;
 };
 
-const SnapshotRow: React.FC<SnapshotRowProps> = ({ snapshot }) => {
+const SnapshotRow: React.FC<SnapshotRowProps> = ({ snapshot, now }) => {
 	return (
 		<TableRow>
 			<TableCell>
@@ -104,7 +102,7 @@ const SnapshotRow: React.FC<SnapshotRowProps> = ({ snapshot }) => {
 					dateTime={snapshot.created_at}
 					title={formatDateTime(snapshot.created_at, DATE_FORMAT.FULL_DATETIME)}
 				>
-					{relativeTime(snapshot.created_at)}
+					{timeFrom(snapshot.created_at, now)}
 				</time>
 			</TableCell>
 			<TableCell>{snapshot.workspaces.toLocaleString("en-US")}</TableCell>

@@ -32,9 +32,11 @@ type FoundationOverviewPageViewProps = {
 	reconcileCommand: string;
 	impactTemplates: readonly FoundationImpactTemplate[] | undefined;
 	impactError: unknown;
-	/** Undefined while they load or when they failed to load. */
+	/** Undefined while they load or when the first load failed. */
 	outputSnapshots: readonly FoundationOutputSnapshot[] | undefined;
 	outputSnapshotsError: unknown;
+	/** The time snapshot publish times are relative to. Defaults to now. */
+	now?: Date;
 	/**
 	 * The daemons whose tags match the foundation's builds. Undefined while
 	 * they load, when they failed to load, or when the user cannot list them.
@@ -57,6 +59,7 @@ export const FoundationOverviewPageView: React.FC<
 	impactError,
 	outputSnapshots,
 	outputSnapshotsError,
+	now,
 	provisionerDaemons,
 	provisionerDaemonsError,
 }) => {
@@ -163,6 +166,7 @@ export const FoundationOverviewPageView: React.FC<
 					<FoundationOutputSnapshotsTable
 						foundation={foundation}
 						snapshots={outputSnapshots}
+						now={now}
 					/>
 				)}
 			</section>
