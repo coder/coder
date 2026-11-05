@@ -5981,6 +5981,16 @@ export const MockFoundationProvisioner: TypesGen.ProvisionerDaemon = {
 	api_version: "1.21",
 };
 
+/** A planned update to an output whose type and sensitivity stay the same. */
+export const MockFoundationOutputChange: TypesGen.FoundationOutputChange = {
+	name: "namespace",
+	actions: ["update"],
+	after_unknown: false,
+	sensitive: false,
+	type_changed: false,
+	sensitivity_changed: false,
+};
+
 export const MockFoundationPlanSummary: TypesGen.FoundationPlanSummary = {
 	resource_changes: [
 		{ address: "kubernetes_namespace.cache", actions: ["create"] },

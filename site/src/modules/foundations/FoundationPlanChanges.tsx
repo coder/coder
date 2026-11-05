@@ -2,6 +2,7 @@ import type {
 	FoundationOutputChange,
 	FoundationResourceChange,
 } from "#/api/typesGenerated";
+import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { Badge, type BadgeProps } from "#/components/Badge/Badge";
 import {
 	Table,
@@ -12,10 +13,12 @@ import {
 	TableRow,
 } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
+import { pluralize } from "#/utils/text";
 import {
 	describeResourceChangeCount,
 	getOutputChangeKind,
 	groupResourceChanges,
+	isBreakingOutputChange,
 	type OutputChangeKind,
 	resourceChangeKindLabels,
 } from "./planChanges";
@@ -39,6 +42,7 @@ export const FoundationPlanChanges: React.FC<FoundationPlanChangesProps> = ({
 			describeResourceChangeCount(group.kind, group.changes.length),
 		)
 		.join(", ");
+	const breakingCount = outputChanges.filter(isBreakingOutputChange).length;
 
 	return (
 		<div className="flex flex-col gap-6">
@@ -82,6 +86,19 @@ export const FoundationPlanChanges: React.FC<FoundationPlanChangesProps> = ({
 			</div>
 
 			<div className="flex flex-col gap-2">
+				{breakingCount > 0 && (
+					<Alert severity="warning" prominent>
+						<AlertTitle>
+							{pluralize(breakingCount, "output change", "output changes")} can
+							break templates
+						</AlertTitle>
+						<AlertDescription>
+							Templates that read a removed output, or one whose type or
+							sensitivity changes, can fail to build. Add new outputs instead of
+							changing existing ones.
+						</AlertDescription>
+					</Alert>
+				)}
 				<p className="m-0 text-sm text-content-secondary">
 					Outputs are listed without their values.
 				</p>
@@ -134,14 +151,28 @@ const OutputChangeRow: React.FC<OutputChangeRowProps> = ({ change }) => {
 						<Badge size="sm" variant={variant}>
 							{label}
 						</Badge>
+						{change.type_changed && (
+							<Badge size="sm" variant="destructive">
+								Type changes
+							</Badge>
+						)}
+						{change.sensitivity_changed && (
+							<Badge size="sm" variant="destructive">
+								Sensitivity changes
+							</Badge>
+						)}
 						{change.after_unknown && kind !== "removed" && (
 							<Badge size="sm" variant="warning">
 								Known after Apply
 							</Badge>
 						)}
-						{change.sensitive && <Badge size="sm">Sensitive</Badge>}
+						{/* `sensitive` is true when either the current or the planned
+						    output is sensitive, so it misleads once sensitivity changes. */}
+						{change.sensitive && !change.sensitivity_changed && (
+							<Badge size="sm">Sensitive</Badge>
+						)}
 					</div>
-					{kind === "removed" && (
+					{isBreakingOutputChange(change) && (
 						<span>Templates that read this output break.</span>
 					)}
 					{change.after_unknown && kind !== "removed" && (

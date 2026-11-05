@@ -1,7 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { Table, TableBody } from "#/components/Table/Table";
-import { MockProvisionerJob } from "#/testHelpers/entities";
+import {
+	MockFoundationRunningApplyBuild,
+	MockOrganization,
+	MockProvisionerJob,
+} from "#/testHelpers/entities";
 import { daysAgo } from "#/utils/time";
 import { JobRow } from "./JobRow";
 
@@ -13,6 +17,7 @@ const meta: Meta<typeof JobRow> = {
 			...MockProvisionerJob,
 			created_at: daysAgo(2),
 		},
+		organizationName: MockOrganization.name,
 	},
 	render: (args) => {
 		return (
@@ -54,5 +59,15 @@ export const HideOnClick: Story = {
 
 		const jobId = canvas.queryByText(args.job.id);
 		expect(jobId).not.toBeInTheDocument();
+	},
+};
+
+export const FoundationBuild: Story = {
+	args: {
+		job: {
+			...MockFoundationRunningApplyBuild.job,
+			created_at: daysAgo(2),
+		},
+		defaultIsOpen: true,
 	},
 };

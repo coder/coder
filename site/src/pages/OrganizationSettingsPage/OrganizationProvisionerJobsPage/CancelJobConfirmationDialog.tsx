@@ -36,12 +36,17 @@ export const CancelJobConfirmationDialog: React.FC<
 		},
 	});
 
+	const consequence =
+		job.type === "foundation_build"
+			? "Changes Terraform made before the cancel stay in place, and the foundation keeps the outputs of its last successful Apply."
+			: "This operation will result in the associated workspaces not getting created.";
+
 	return (
 		<ConfirmDialog
 			{...dialogProps}
 			type="delete"
 			title="Cancel provisioner job"
-			description={`Are you sure you want to cancel the provisioner job "${job.id}"? This operation will result in the associated workspaces not getting created.`}
+			description={`Are you sure you want to cancel the provisioner job "${job.id}"? ${consequence}`}
 			confirmText="Confirm"
 			cancelText="Cancel"
 			confirmLoading={cancelMutation.isPending}

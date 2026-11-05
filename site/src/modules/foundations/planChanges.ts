@@ -91,7 +91,7 @@ export type OutputChangeKind = "added" | "changed" | "removed" | "unchanged";
 /**
  * Classifies a planned output change. A delete paired with a create changes
  * the output rather than removing or adding it, and a change without create,
- * update, or delete leaves it unchanged.
+ * update, or delete leaves it unchanged unless its type or sensitivity changes.
  */
 export const getOutputChangeKind = (
 	change: FoundationOutputChange,
@@ -102,8 +102,23 @@ export const getOutputChangeKind = (
 	if (change.actions.includes("create")) {
 		return "added";
 	}
-	if (change.actions.includes("update")) {
+	if (
+		change.actions.includes("update") ||
+		change.type_changed ||
+		change.sensitivity_changed
+	) {
 		return "changed";
 	}
 	return "unchanged";
 };
+
+/**
+ * Whether a planned output change breaks the templates that read the output:
+ * it removes the output or changes its type or sensitivity.
+ */
+export const isBreakingOutputChange = (
+	change: FoundationOutputChange,
+): boolean =>
+	getOutputChangeKind(change) === "removed" ||
+	change.type_changed ||
+	change.sensitivity_changed;

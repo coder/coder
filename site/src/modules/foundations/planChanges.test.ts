@@ -2,20 +2,15 @@ import type {
 	FoundationOutputChange,
 	FoundationResourceChange,
 } from "#/api/typesGenerated";
+import { MockFoundationOutputChange } from "#/testHelpers/entities";
 import {
 	describeResourceChangeCount,
 	getOutputChangeKind,
 	groupResourceChanges,
+	isBreakingOutputChange,
 	type OutputChangeKind,
 	type ResourceChangeKind,
 } from "./planChanges";
-
-const mockOutputChange: FoundationOutputChange = {
-	name: "namespace",
-	actions: ["update"],
-	after_unknown: false,
-	sensitive: false,
-};
 
 describe("groupResourceChanges", () => {
 	it("groups changes destructive first and drops empty groups", () => {
@@ -62,7 +57,38 @@ describe("getOutputChangeKind", () => {
 		[["delete", "create"], "changed"],
 		[["no-op"], "unchanged"],
 	])("classifies %j as %s", (actions, kind) => {
-		expect(getOutputChangeKind({ ...mockOutputChange, actions })).toBe(kind);
+		expect(
+			getOutputChangeKind({ ...MockFoundationOutputChange, actions }),
+		).toBe(kind);
+	});
+
+	it.each<Partial<FoundationOutputChange>>([
+		{ type_changed: true },
+		{ sensitivity_changed: true },
+	])("classifies a no-op with %j as changed", (flags) => {
+		expect(
+			getOutputChangeKind({
+				...MockFoundationOutputChange,
+				actions: ["no-op"],
+				...flags,
+			}),
+		).toBe("changed");
+	});
+});
+
+describe("isBreakingOutputChange", () => {
+	it.each<[Partial<FoundationOutputChange>, boolean]>([
+		[{}, false],
+		[{ after_unknown: true }, false],
+		[{ sensitive: true }, false],
+		[{ actions: ["create"] }, false],
+		[{ actions: ["delete"] }, true],
+		[{ type_changed: true }, true],
+		[{ sensitivity_changed: true }, true],
+	])("classifies %j as breaking: %s", (fields, breaking) => {
+		expect(
+			isBreakingOutputChange({ ...MockFoundationOutputChange, ...fields }),
+		).toBe(breaking);
 	});
 });
 

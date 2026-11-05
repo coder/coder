@@ -1,5 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { MockFoundationPlanSummary } from "#/testHelpers/entities";
+import {
+	MockFoundationOutputChange,
+	MockFoundationPlanSummary,
+} from "#/testHelpers/entities";
 import { FoundationPlanChanges } from "./FoundationPlanChanges";
 
 const meta: Meta<typeof FoundationPlanChanges> = {
@@ -28,24 +31,44 @@ export const DestructiveChanges: Story = {
 			{ address: "kubernetes_namespace.cache", actions: ["create"] },
 		],
 		outputChanges: [
+			{ ...MockFoundationOutputChange, actions: ["delete"] },
 			{
-				name: "namespace",
-				actions: ["delete"],
-				after_unknown: false,
-				sensitive: false,
-			},
-			{
+				...MockFoundationOutputChange,
 				name: "cache_endpoint",
 				actions: ["create"],
 				after_unknown: true,
-				sensitive: false,
 			},
 			{
+				...MockFoundationOutputChange,
 				name: "allowed_cidrs",
 				actions: ["no-op"],
-				after_unknown: false,
-				sensitive: false,
 			},
+		],
+	},
+};
+
+export const BreakingOutputChanges: Story = {
+	args: {
+		outputChanges: [
+			{
+				...MockFoundationOutputChange,
+				name: "allowed_cidrs",
+				type_changed: true,
+			},
+			{
+				...MockFoundationOutputChange,
+				name: "cache_password",
+				sensitive: true,
+				sensitivity_changed: true,
+			},
+			{
+				...MockFoundationOutputChange,
+				name: "cache_port",
+				sensitive: true,
+				type_changed: true,
+				sensitivity_changed: true,
+			},
+			{ ...MockFoundationOutputChange, actions: ["delete"] },
 		],
 	},
 };

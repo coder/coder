@@ -189,6 +189,7 @@ const OrganizationProvisionerJobsPageView: React.FC<
 										defaultIsOpen={filter.ids.includes(j.id)}
 										key={j.id}
 										job={j}
+										organizationName={organization.name}
 									/>
 								))
 							) : (
