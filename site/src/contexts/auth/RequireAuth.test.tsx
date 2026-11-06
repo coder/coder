@@ -1,4 +1,4 @@
-import { renderHook, screen } from "@testing-library/react";
+import { renderHook, screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { QueryClientProvider } from "react-query";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
@@ -29,6 +29,27 @@ describe("RequireAuth", () => {
 		});
 
 		await screen.findByText("Login");
+	});
+
+	it("keeps the query string and heading anchor in the login redirect", async () => {
+		server.use(
+			http.get("/api/v2/users/me", () => {
+				return HttpResponse.json({ message: "no user here" }, { status: 401 });
+			}),
+		);
+
+		const { router } = renderWithAuth(<h1>Docs</h1>, {
+			path: "/templates/:template/docs",
+			route: "/templates/windows/docs?version=1#remote-desktop-access",
+			nonAuthenticatedRoutes: [{ path: "login", element: <h1>Login</h1> }],
+		});
+
+		await waitFor(() => {
+			expect(router.state.location.pathname).toBe("/login");
+		});
+		expect(
+			new URLSearchParams(router.state.location.search).get("redirect"),
+		).toBe("/templates/windows/docs?version=1#remote-desktop-access");
 	});
 });
 
