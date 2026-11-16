@@ -255,6 +255,7 @@ jobs:
           version="$(./scripts/version.sh)"
           make gen/mark-fresh
           make -j \
+            build/coder_"$version"_schema.json \
             build/coder_"$version"_linux_{amd64,armv7,arm64}.{tar.gz,apk,deb,rpm} \
             build/coder_"$version"_{darwin,windows}_{amd64,arm64}.zip \
             build/coder_"$version"_windows_amd64_installer.exe \
@@ -519,6 +520,15 @@ jobs:
           version="$(./scripts/version.sh)"
           make -j build/coder_docs_"$version".tgz
 
+      - name: Publish configuration schema to GCS
+        if: ${{ !inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          version="$(./scripts/version.sh)"
+          gcloud storage cp --content-type=application/schema+json \
+            "./build/coder_${version}_schema.json" \
+            "gs://releases.coder.com/coder-config/${version}/coder.schema.json"
+
       - name: ls build
         run: ls -lh build
 
@@ -584,6 +594,8 @@ jobs:
             ./build/*.deb
             ./build/*.rpm
           )
+
+          files+=("./build/coder_${VERSION}_schema.json")
 
           # The SBOM is only generated for real releases.
           if [[ $CODER_DRY_RUN != *t* ]]; then
@@ -690,6 +702,7 @@ jobs:
             ./build/*.apk
             ./build/*.deb
             ./build/*.rpm
+            ./build/coder_${{ steps.version.outputs.version }}_schema.json
             ./coder_${{ steps.version.outputs.version }}_sbom.spdx.json
           retention-days: 7
 

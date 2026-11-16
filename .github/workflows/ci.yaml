@@ -86,6 +86,7 @@ jobs:
               - "docs/admin/integrations/prometheus.md"
               - "docs/admin/security/audit-logs.md"
               - "docs/admin/setup/configuration-reference.md"
+              - "docs/admin/setup/configuration.schema.json"
             db:
               - "**.sql"
               - "coderd/database/**"

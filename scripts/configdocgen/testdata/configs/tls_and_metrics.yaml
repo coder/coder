@@ -1,0 +1,18 @@
+networking:
+  accessURL: https://coder.example.com
+  redirectToAccessURL: true
+  tls:
+    enable: true
+    address: 0.0.0.0:443
+    certFiles:
+      - /etc/coder/tls/cert.pem
+    keyFiles:
+      - /etc/coder/tls/key.pem
+  proxyTrustedHeaders:
+    - X-Forwarded-For
+introspection:
+  prometheus:
+    enable: true
+    address: 127.0.0.1:2112
+  logging:
+    humanPath: /dev/stderr

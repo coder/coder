@@ -1,0 +1,18 @@
+{
+  "externalAuthProviders": [
+    {
+      "type": "github",
+      "id": "primary-github",
+      "client_id": "abc123",
+      "scopes": ["repo", "read:org"],
+      "device_flow": true
+    }
+  ],
+  "supportLinks": [
+    {"name": "Docs", "target": "https://docs.example.com", "icon": "docs"}
+  ],
+  "provisioning": {"daemons": 5},
+  "autobuildPollInterval": "30s",
+  "networking": {"http": {"maxTokenLifetime": "720h"}},
+  "updateCheck": false
+}

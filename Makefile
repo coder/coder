@@ -82,6 +82,7 @@ endif
 	docs/admin/integrations/prometheus.md \
 	docs/admin/security/audit-logs.md \
 	docs/admin/setup/configuration-reference.md \
+	docs/admin/setup/configuration.schema.json \
 	docs/reference/api-key-scopes.md \
 	docs/reference/cli/index.md \
 	coderd/apidoc/swagger.json \
@@ -180,7 +181,7 @@ _gen/bin/docsmanifestgen: $(DOCSMANIFESTGEN_INPUTS) | _gen
 
 # configdocgen reflects over codersdk.DeploymentValues to produce the
 # configuration reference page.
-_gen/bin/configdocgen: $(wildcard scripts/configdocgen/*.go) $(wildcard codersdk/*.go) | _gen
+_gen/bin/configdocgen: go.mod go.sum $(wildcard scripts/configdocgen/*.go) $(wildcard scripts/docgenenv/*.go) $(wildcard codersdk/*.go) | _gen
 	@mkdir -p _gen/bin
 	go build -o $@ ./scripts/configdocgen
 
@@ -1128,6 +1129,7 @@ GEN_FILES := \
 	docs/reference/cli/index.md \
 	docs/admin/security/audit-logs.md \
 	docs/admin/setup/configuration-reference.md \
+	docs/admin/setup/configuration.schema.json \
 	docs/reference/api-key-scopes.md \
 	coderd/apidoc/swagger.json \
 	docs/manifest.json \
@@ -1235,6 +1237,7 @@ gen/mark-fresh:
 		docs/reference/cli/index.md \
 		docs/admin/security/audit-logs.md \
 		docs/admin/setup/configuration-reference.md \
+		docs/admin/setup/configuration.schema.json \
 		docs/reference/api-key-scopes.md \
 		coderd/apidoc/swagger.json \
 		docs/manifest.json \
@@ -1481,6 +1484,13 @@ docs/admin/security/audit-logs.md: node_modules/.installed coderd/database/queri
 		pnpm exec markdownlint-cli2 --fix "$$tmpfile" && \
 		pnpm exec markdown-table-formatter "$$tmpfile" && \
 		mv "$$tmpfile" "$@" && rm -rf "$$tmpdir"
+
+docs/admin/setup/configuration.schema.json: _gen/bin/configdocgen | _gen
+	_gen/bin/configdocgen --format=json-schema --out="$@"
+
+build/coder_$(VERSION)_schema.json: docs/admin/setup/configuration.schema.json
+	@mkdir -p $(dir $@)
+	cp "$<" "$@"
 
 docs/admin/setup/configuration-reference.md: node_modules/.installed $(wildcard scripts/configdocgen/*.go) $(wildcard codersdk/*.go) _gen/bin/configdocgen | _gen
 	tmpdir=$$(mktemp -d -p _gen) && tmpfile=$$(realpath "$$tmpdir")/$(notdir $@) && \

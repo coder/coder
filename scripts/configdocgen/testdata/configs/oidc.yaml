@@ -1,0 +1,13 @@
+oidc:
+  allowSignups: true
+  clientID: coder
+  issuerURL: https://idp.example.com/realms/coder
+  emailDomain:
+    - example.com
+    - example.org
+  scopes: [openid, profile, email, groups]
+  groupField: groups
+  groupMapping:
+    idp-admins: coder-admins
+    idp-devs: developers
+  signInText: Sign in with SSO

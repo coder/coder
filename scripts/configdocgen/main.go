@@ -1,5 +1,6 @@
 // Command configdocgen generates the Coder server configuration reference at
 // docs/admin/setup/configuration-reference.md from codersdk.DeploymentValues.
+// It also generates the json-schema reference of the server configuration.
 // It lists every visible deployment option grouped by serpent group. Each
 // option is rendered as a heading with its description followed by the
 // environment variable, CLI flag, YAML key, and default that apply to it.
@@ -8,19 +9,29 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
 	"flag"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/xerrors"
+
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/scripts/atomicwrite"
+	"github.com/coder/coder/v2/scripts/docgenenv"
 	"github.com/coder/flog"
 	"github.com/coder/serpent"
+)
+
+const (
+	formatMarkdown       = "markdown"
+	formatJSONSchema     = "json-schema"
+	defaultReferencePath = "docs/admin/setup/configuration-reference.md"
 )
 
 const header = `---
@@ -94,51 +105,48 @@ func (n *node) child(name string) *node {
 	return c
 }
 
-// prepareEnv mirrors scripts/clidocgen so the generated defaults do not
-// depend on the generating host. Without it, defaults derived from
-// os.UserCacheDir and the config dir embed the local home directory.
-func prepareEnv() {
-	for _, env := range os.Environ() {
-		if strings.HasPrefix(env, "CODER_") {
-			name, _, _ := strings.Cut(env, "=")
-			if err := os.Unsetenv(name); err != nil {
-				panic(err)
-			}
-		}
-	}
-
-	err := os.Setenv("CLIDOCGEN_CACHE_DIRECTORY", "~/.cache")
-	if err != nil {
-		panic(err)
-	}
-	err = os.Setenv("CLIDOCGEN_CONFIG_DIRECTORY", "~/.config/coderv2")
-	if err != nil {
-		panic(err)
-	}
-	err = os.Setenv("TMPDIR", "/tmp")
-	if err != nil {
-		panic(err)
-	}
-}
-
 func main() {
-	prepareEnv()
-
-	out := flag.String("out", "docs/admin/setup/configuration-reference.md", "path to write the generated reference page")
+	docgenenv.Prepare()
+	format := flag.String("format", formatMarkdown, "output format: markdown or json-schema")
+	out := flag.String("out", "", "output path (required for json-schema)")
 	flag.Parse()
-
+	if *out == "" {
+		if *format != formatMarkdown {
+			flog.Fatalf("--out is required for %s", *format)
+		}
+		*out = defaultReferencePath
+	}
 	var vals codersdk.DeploymentValues
-	opts := vals.Options()
-
-	root := buildTree(opts)
-	body := render(root)
-
-	content := header + body
-	content = strings.TrimRight(content, "\n") + "\n"
-	if err := atomicwrite.File(*out, []byte(content)); err != nil {
+	content, err := generate(vals.Options(), *format)
+	if err != nil {
+		flog.Fatalf("generate %s: %v", *format, err)
+	}
+	if err := atomicwrite.File(*out, content); err != nil {
 		flog.Fatalf("write %s: %v", *out, err)
 	}
 	flog.Successf("wrote %s", *out)
+}
+
+func generate(opts serpent.OptionSet, format string) ([]byte, error) {
+	switch format {
+	case formatMarkdown:
+		return []byte(strings.TrimRight(header+render(buildTree(opts)), "\n") + "\n"), nil
+	case formatJSONSchema:
+		schema, err := opts.JSONSchema()
+		if err != nil {
+			return nil, err
+		}
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(schema); err != nil {
+			return nil, err
+		}
+		return buf.Bytes(), nil
+	default:
+		return nil, xerrors.Errorf("unknown format %q", format)
+	}
 }
 
 // buildTree groups options into a section tree, skipping hidden options and
