@@ -1,16 +1,45 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": false,
-  "properties": {
-    "agentFallbackTroubleshootingURL": {
-      "default": "https://coder.com/docs/admin/templates/troubleshooting",
-      "description": "URL to use for agent troubleshooting when not set in the template.",
-      "format": "uri-reference",
-      "title": "Agent Fallback Troubleshooting URL",
+  "$comment": "https://www.coder.com",
+  "$defs": {
+    "duration": {
+      "maximum": 0,
+      "minLength": 1,
+      "minimum": 0,
+      "pattern": "^(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)w)?(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)d)?(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)h)?(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)m)?(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)s)?(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)ms)?(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)ns)?)$",
+      "type": [
+        "string",
+        "integer"
+      ]
+    },
+    "goRegexp": {
+      "description": "Go RE2 regular expression syntax.",
       "type": [
         "string",
         "null"
       ]
+    },
+    "hostPort": {
+      "pattern": "^(?:\\[[^\\[\\]]*\\]|[^:\\[\\]]*):[^:\\[\\]]*$",
+      "type": "string"
+    },
+    "url": {
+      "format": "uri-reference",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "$id": "https://coder.com/download/jsonschema/configuration.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "JSON schema for Coder Server configuration file.",
+  "properties": {
+    "agentFallbackTroubleshootingURL": {
+      "$ref": "#/$defs/url",
+      "default": "https://coder.com/docs/admin/templates/troubleshooting",
+      "description": "URL to use for agent troubleshooting when not set in the template.",
+      "title": "Agent Fallback Troubleshooting URL"
     },
     "ai_gateway": {
       "additionalProperties": false,
@@ -86,12 +115,10 @@
           "type": "integer"
         },
         "circuit_breaker_interval": {
+          "$ref": "#/$defs/duration",
           "default": "10s",
           "description": "Cyclic period of the closed state for clearing internal failure counts.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "AI Gateway Circuit Breaker Interval",
-          "type": "string"
+          "title": "AI Gateway Circuit Breaker Interval"
         },
         "circuit_breaker_max_requests": {
           "default": 3,
@@ -100,12 +127,10 @@
           "type": "integer"
         },
         "circuit_breaker_timeout": {
+          "$ref": "#/$defs/duration",
           "default": "30s",
           "description": "How long the circuit breaker stays open before transitioning to half-open state.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "AI Gateway Circuit Breaker Timeout",
-          "type": "string"
+          "title": "AI Gateway Circuit Breaker Timeout"
         },
         "disable_content_recording": {
           "default": false,
@@ -144,12 +169,10 @@
           "type": "integer"
         },
         "retention": {
+          "$ref": "#/$defs/duration",
           "default": "1440h0m0s",
           "description": "Length of time to retain data such as interceptions and all related records (token, prompt, tool use).",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "AI Gateway Data Retention Duration",
-          "type": "string"
+          "title": "AI Gateway Data Retention Duration"
         },
         "send_actor_headers": {
           "default": false,
@@ -311,13 +334,11 @@
           "type": "integer"
         },
         "circuit_breaker_interval": {
+          "$ref": "#/$defs/duration",
           "default": "10s",
           "deprecated": true,
           "description": "Deprecated: use --ai-gateway-circuit-breaker-interval or CODER_AI_GATEWAY_CIRCUIT_BREAKER_INTERVAL instead. Cyclic period of the closed state for clearing internal failure counts.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "AI Bridge Circuit Breaker Interval",
-          "type": "string"
+          "title": "AI Bridge Circuit Breaker Interval"
         },
         "circuit_breaker_max_requests": {
           "default": 3,
@@ -327,13 +348,11 @@
           "type": "integer"
         },
         "circuit_breaker_timeout": {
+          "$ref": "#/$defs/duration",
           "default": "30s",
           "deprecated": true,
           "description": "Deprecated: use --ai-gateway-circuit-breaker-timeout or CODER_AI_GATEWAY_CIRCUIT_BREAKER_TIMEOUT instead. How long the circuit breaker stays open before transitioning to half-open state.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "AI Bridge Circuit Breaker Timeout",
-          "type": "string"
+          "title": "AI Bridge Circuit Breaker Timeout"
         },
         "enabled": {
           "default": true,
@@ -364,13 +383,11 @@
           "type": "integer"
         },
         "retention": {
+          "$ref": "#/$defs/duration",
           "default": "1440h0m0s",
           "deprecated": true,
           "description": "Deprecated: use --ai-gateway-retention or CODER_AI_GATEWAY_RETENTION instead. Length of time to retain data such as interceptions and all related records (token, prompt, tool use).",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "AI Bridge Data Retention Duration",
-          "type": "string"
+          "title": "AI Bridge Data Retention Duration"
         },
         "send_actor_headers": {
           "default": false,
@@ -508,12 +525,10 @@
       "type": "boolean"
     },
     "autobuildPollInterval": {
+      "$ref": "#/$defs/duration",
       "default": "1m0s",
       "description": "Interval to poll for scheduled workspace builds.",
-      "minLength": 1,
-      "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-      "title": "Autobuild Poll Interval",
-      "type": "string"
+      "title": "Autobuild Poll Interval"
     },
     "cacheDir": {
       "default": "~/.cache/coder",
@@ -559,21 +574,15 @@
           "type": "boolean"
         },
         "hookTimeout": {
+          "$ref": "#/$defs/duration",
           "default": "1.5s",
           "description": "Maximum time to wait for a chat agent lifecycle hook response.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Chat: Hook Timeout",
-          "type": "string"
+          "title": "Chat: Hook Timeout"
         },
         "hookURL": {
+          "$ref": "#/$defs/url",
           "description": "HTTPS URL to receive chat agent lifecycle hook events (plain HTTP requires --chat-hook-allow-insecure). Hooks are disabled when unset. Requires the agent-lifecycle-hooks experiment.",
-          "format": "uri-reference",
-          "title": "Chat: Hook URL",
-          "type": [
-            "string",
-            "null"
-          ]
+          "title": "Chat: Hook URL"
         },
         "maxAttachmentsPerChat": {
           "default": 50,
@@ -612,12 +621,10 @@
           "type": "integer"
         },
         "streamSilenceTimeout": {
+          "$ref": "#/$defs/duration",
           "default": "10m0s",
           "description": "Maximum time to wait for the next streamed part from the chat model before the attempt is canceled and retried. This also bounds the time to first token. Set to 0 to disable. Must be no more than 24h.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Chat: Stream Silence Timeout",
-          "type": "string"
+          "title": "Chat: Stream Silence Timeout"
         }
       },
       "title": "Chat",
@@ -679,20 +686,16 @@
       "type": "object"
     },
     "defaultOAuthRefreshLifetime": {
+      "$ref": "#/$defs/duration",
       "default": "720h0m0s",
       "description": "The default lifetime duration for OAuth2 refresh tokens. This controls how long refresh tokens remain valid after issuance or rotation.",
-      "minLength": 1,
-      "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-      "title": "Default OAuth Refresh Lifetime",
-      "type": "string"
+      "title": "Default OAuth Refresh Lifetime"
     },
     "defaultTokenLifetime": {
+      "$ref": "#/$defs/duration",
       "default": "168h0m0s",
       "description": "The default lifetime duration for API tokens. This value is used when creating a token without specifying a duration, such as when authenticating the CLI or an IDE plugin.",
-      "minLength": 1,
-      "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-      "title": "Default Token Lifetime",
-      "type": "string"
+      "title": "Default Token Lifetime"
     },
     "disableChatCallerSuppliedTools": {
       "description": "Disable caller-supplied tools in chats. Chat requests that include unsafe_dynamic_tools or inline_mcp_servers are rejected, and existing chats run without their dynamic tools and inline MCP servers.",
@@ -867,7 +870,7 @@
       "type": "boolean"
     },
     "experiments": {
-      "description": "Enable one or more experiments. These are not ready for production. Separate multiple experiments with commas, or enter '*' to opt-in to all available experiments.",
+      "description": "Enable one or more experiments. These are not ready for production. Separate multiple experiments with commas, or enter '*' to opt-in to the experiments that are marked safe.",
       "items": {
         "type": "string"
       },
@@ -995,20 +998,16 @@
           "additionalProperties": false,
           "properties": {
             "refresh": {
+              "$ref": "#/$defs/duration",
               "default": "10m0s",
               "description": "Refresh interval for healthchecks.",
-              "minLength": 1,
-              "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-              "title": "Health Check Refresh",
-              "type": "string"
+              "title": "Health Check Refresh"
             },
             "thresholdDatabase": {
+              "$ref": "#/$defs/duration",
               "default": "15ms",
               "description": "The threshold for the database health check. If the median latency of the database exceeds this threshold over 5 attempts, the database is considered unhealthy. The default value is 15ms.",
-              "minLength": 1,
-              "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-              "title": "Health Check Threshold: Database",
-              "type": "string"
+              "title": "Health Check Threshold: Database"
             }
           },
           "title": "Health Check",
@@ -1073,11 +1072,10 @@
           "additionalProperties": false,
           "properties": {
             "address": {
+              "$ref": "#/$defs/hostPort",
               "default": "127.0.0.1:6060",
               "description": "The bind address to serve pprof.",
-              "pattern": "^(?:\\[[^\\[\\]]*\\]|[^:\\[\\]]*):[^:\\[\\]]*$",
-              "title": "pprof Address",
-              "type": "string"
+              "title": "pprof Address"
             },
             "enable": {
               "description": "Serve pprof metrics on the address defined by pprof address.",
@@ -1092,11 +1090,10 @@
           "additionalProperties": false,
           "properties": {
             "address": {
+              "$ref": "#/$defs/hostPort",
               "default": "127.0.0.1:2112",
               "description": "The bind address to serve prometheus metrics.",
-              "pattern": "^(?:\\[[^\\[\\]]*\\]|[^:\\[\\]]*):[^:\\[\\]]*$",
-              "title": "Prometheus Address",
-              "type": "string"
+              "title": "Prometheus Address"
             },
             "aggregate_agent_stats_by": {
               "default": [
@@ -1189,12 +1186,10 @@
       "type": "object"
     },
     "jobHangDetectorInterval": {
+      "$ref": "#/$defs/duration",
       "default": "1m0s",
       "description": "Interval to poll for hung and pending jobs and automatically terminate them.",
-      "minLength": 1,
-      "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-      "title": "Job Reaper Detect Interval",
-      "type": "string"
+      "title": "Job Reaper Detect Interval"
     },
     "mcp": {
       "additionalProperties": false,
@@ -1218,13 +1213,9 @@
       "additionalProperties": false,
       "properties": {
         "accessURL": {
+          "$ref": "#/$defs/url",
           "description": "The URL that users will use to access the Coder deployment.",
-          "format": "uri-reference",
-          "title": "Access URL",
-          "type": [
-            "string",
-            "null"
-          ]
+          "title": "Access URL"
         },
         "browserOnly": {
           "description": "Whether Coder only allows connections to workspaces via the browser.",
@@ -1300,13 +1291,9 @@
               ]
             },
             "relayURL": {
+              "$ref": "#/$defs/url",
               "description": "An HTTP URL that is accessible by other replicas to relay DERP traffic. Required for high availability.",
-              "format": "uri-reference",
-              "title": "DERP Server Relay URL",
-              "type": [
-                "string",
-                "null"
-              ]
+              "title": "DERP Server Relay URL"
             },
             "stunAddresses": {
               "default": [
@@ -1339,14 +1326,10 @@
           "type": "object"
         },
         "docsURL": {
+          "$ref": "#/$defs/url",
           "default": "https://coder.com/docs",
           "description": "Specifies the custom docs URL.",
-          "format": "uri-reference",
-          "title": "Docs URL",
-          "type": [
-            "string",
-            "null"
-          ]
+          "title": "Docs URL"
         },
         "hostPrefixCookie": {
           "default": false,
@@ -1388,36 +1371,28 @@
               ]
             },
             "maxAdminTokenLifetime": {
+              "$ref": "#/$defs/duration",
               "default": "168h0m0s",
               "description": "The maximum lifetime duration administrators can specify when creating an API token.",
-              "minLength": 1,
-              "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-              "title": "Maximum Admin Token Lifetime",
-              "type": "string"
+              "title": "Maximum Admin Token Lifetime"
             },
             "maxTokenLifetime": {
+              "$ref": "#/$defs/duration",
               "default": "876600h0m0s",
               "description": "The maximum lifetime duration users can specify when creating an API token.",
-              "minLength": 1,
-              "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-              "title": "Max Token Lifetime",
-              "type": "string"
+              "title": "Max Token Lifetime"
             },
             "proxyHealthInterval": {
+              "$ref": "#/$defs/duration",
               "default": "1m0s",
               "description": "The interval in which coderd should be checking the status of workspace proxies.",
-              "minLength": 1,
-              "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-              "title": "Proxy Health Check Interval",
-              "type": "string"
+              "title": "Proxy Health Check Interval"
             },
             "sessionDuration": {
+              "$ref": "#/$defs/duration",
               "default": "24h0m0s",
               "description": "The token expiry duration for browser sessions. Sessions may last longer if they are actively making requests, but this functionality can be disabled via --disable-session-expiry-refresh.",
-              "minLength": 1,
-              "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-              "title": "Session Duration",
-              "type": "string"
+              "title": "Session Duration"
             }
           },
           "title": "HTTP",
@@ -1470,11 +1445,10 @@
           "description": "Configure TLS / HTTPS for your Coder deployment. If you're running\n Coder behind a TLS-terminating reverse proxy or are accessing Coder over a\n secure link, you can safely ignore these settings.",
           "properties": {
             "address": {
+              "$ref": "#/$defs/hostPort",
               "default": "127.0.0.1:3443",
               "description": "HTTPS bind address of the server.",
-              "pattern": "^(?:\\[[^\\[\\]]*\\]|[^:\\[\\]]*):[^:\\[\\]]*$",
-              "title": "TLS Address",
-              "type": "string"
+              "title": "TLS Address"
             },
             "certFiles": {
               "description": "Path to each certificate for TLS. It requires a PEM-encoded file. To configure the listener to use a CA certificate, concatenate the primary certificate and the CA certificate together. The primary certificate should appear first in the combined file.",
@@ -1607,12 +1581,10 @@
       "description": "Configure how notifications are processed and delivered.",
       "properties": {
         "dispatchTimeout": {
+          "$ref": "#/$defs/duration",
           "default": "1m0s",
           "description": "How long to wait while a notification is being sent before giving up.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Notifications: Dispatch Timeout",
-          "type": "string"
+          "title": "Notifications: Dispatch Timeout"
         },
         "email": {
           "additionalProperties": false,
@@ -1747,12 +1719,10 @@
           "type": "object"
         },
         "fetchInterval": {
+          "$ref": "#/$defs/duration",
           "default": "15s",
           "description": "How often to query the database for queued notifications.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Notifications: Fetch Interval",
-          "type": "string"
+          "title": "Notifications: Fetch Interval"
         },
         "inbox": {
           "additionalProperties": false,
@@ -1774,12 +1744,10 @@
           "type": "integer"
         },
         "leasePeriod": {
+          "$ref": "#/$defs/duration",
           "default": "2m0s",
           "description": "How long a notifier should lease a message. This is effectively how long a notification is 'owned' by a notifier, and once this period expires it will be available for lease by another notifier. Leasing is important in order for multiple running notifiers to not pick the same messages to deliver concurrently. This lease period will only expire if a notifier shuts down ungracefully; a dispatch of the notification releases the lease.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Notifications: Lease Period",
-          "type": "string"
+          "title": "Notifications: Lease Period"
         },
         "maxSendAttempts": {
           "default": 5,
@@ -1797,12 +1765,10 @@
           ]
         },
         "retryInterval": {
+          "$ref": "#/$defs/duration",
           "default": "5m0s",
           "description": "The minimum time between retries.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Notifications: Retry Interval",
-          "type": "string"
+          "title": "Notifications: Retry Interval"
         },
         "storeSyncBufferSize": {
           "default": 50,
@@ -1811,24 +1777,18 @@
           "type": "integer"
         },
         "storeSyncInterval": {
+          "$ref": "#/$defs/duration",
           "default": "2s",
           "description": "The notifications system buffers message updates in memory to ease pressure on the database. This option controls how often it synchronizes its state with the database. The shorter this value the lower the change of state inconsistency in a non-graceful shutdown - but it also increases load on the database. It is recommended to keep this option at its default value.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Notifications: Store Sync Interval",
-          "type": "string"
+          "title": "Notifications: Store Sync Interval"
         },
         "webhook": {
           "additionalProperties": false,
           "properties": {
             "endpoint": {
+              "$ref": "#/$defs/url",
               "description": "The endpoint to which to send webhooks.",
-              "format": "uri-reference",
-              "title": "Notifications: Webhook: Endpoint",
-              "type": [
-                "string",
-                "null"
-              ]
+              "title": "Notifications: Webhook: Endpoint"
             }
           },
           "title": "Webhook",
@@ -2031,23 +1991,15 @@
           ]
         },
         "groupRegexFilter": {
+          "$ref": "#/$defs/goRegexp",
           "default": ".*",
           "description": "If provided any group name not matching the regex is ignored. This allows for filtering out groups that are not needed. This filter is applied after the group mapping.",
-          "format": "regex",
-          "title": "OIDC Regex Group Filter",
-          "type": [
-            "string",
-            "null"
-          ]
+          "title": "OIDC Regex Group Filter"
         },
         "iconURL": {
+          "$ref": "#/$defs/url",
           "description": "URL pointing to the icon to use on the OpenID Connect login button.",
-          "format": "uri-reference",
-          "title": "OpenID connect icon URL",
-          "type": [
-            "string",
-            "null"
-          ]
+          "title": "OpenID connect icon URL"
         },
         "ignoreEmailVerified": {
           "description": "Ignore the email_verified claim from the upstream provider.",
@@ -2078,13 +2030,9 @@
           ]
         },
         "oidc-redirect-url": {
+          "$ref": "#/$defs/url",
           "description": "Optional override of the default redirect url which uses the deployment's access url. Useful in situations where a deployment has more than 1 domain. Using this setting can also break OIDC, so use with caution.",
-          "format": "uri-reference",
-          "title": "OIDC Redirect URL",
-          "type": [
-            "string",
-            "null"
-          ]
+          "title": "OIDC Redirect URL"
         },
         "oidc-repair-links": {
           "default": true,
@@ -2264,20 +2212,16 @@
       "description": "Tune the behavior of the provisioner, which is responsible for creating, updating, and deleting workspace resources.",
       "properties": {
         "daemonPollInterval": {
+          "$ref": "#/$defs/duration",
           "default": "1s",
           "description": "Deprecated and ignored.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Poll Interval",
-          "type": "string"
+          "title": "Poll Interval"
         },
         "daemonPollJitter": {
+          "$ref": "#/$defs/duration",
           "default": "100ms",
           "description": "Deprecated and ignored.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Poll Jitter",
-          "type": "string"
+          "title": "Poll Jitter"
         },
         "daemonTypes": {
           "default": [
@@ -2306,12 +2250,10 @@
           "type": "boolean"
         },
         "forceCancelInterval": {
+          "$ref": "#/$defs/duration",
           "default": "10m0s",
           "description": "Time to force cancel provisioning tasks that are stuck.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Force Cancel Interval",
-          "type": "string"
+          "title": "Force Cancel Interval"
         }
       },
       "title": "Provisioning",
@@ -2322,44 +2264,34 @@
       "description": "Configure data retention policies for various database tables. Retention policies automatically purge old data to reduce database size and improve performance. Setting a retention duration to 0 disables automatic purging for that data type.",
       "properties": {
         "api_keys": {
+          "$ref": "#/$defs/duration",
           "default": "168h0m0s",
           "description": "How long expired API keys are retained before being deleted. Keeping expired keys allows the backend to return a more helpful error when a user tries to use an expired key. Set to 0 to disable automatic deletion of expired keys.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "API Keys Retention",
-          "type": "string"
+          "title": "API Keys Retention"
         },
         "audit_logs": {
+          "$ref": "#/$defs/duration",
           "default": "0s",
           "description": "How long audit log entries are retained. Set to 0 to disable (keep indefinitely). We advise keeping audit logs for at least a year, and in accordance with your compliance requirements.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Audit Logs Retention",
-          "type": "string"
+          "title": "Audit Logs Retention"
         },
         "boundary_logs": {
+          "$ref": "#/$defs/duration",
           "default": "0s",
           "description": "How long boundary audit log entries are retained. Boundary logs record HTTP requests processed by a Boundary confinement proxy. Set to 0 to disable automatic deletion (keep indefinitely). Adjust to match your organization's regulatory requirements.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Boundary Log Retention",
-          "type": "string"
+          "title": "Boundary Log Retention"
         },
         "connection_logs": {
+          "$ref": "#/$defs/duration",
           "default": "0s",
           "description": "How long connection log entries are retained. Set to 0 to disable (keep indefinitely).",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Connection Logs Retention",
-          "type": "string"
+          "title": "Connection Logs Retention"
         },
         "workspace_agent_logs": {
+          "$ref": "#/$defs/duration",
           "default": "168h0m0s",
           "description": "How long workspace agent logs are retained. Logs from non-latest builds are deleted if the agent hasn't connected within this period. Logs from the latest build are always retained. Set to 0 to disable automatic deletion.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Workspace Agent Logs Retention",
-          "type": "string"
+          "title": "Workspace Agent Logs Retention"
         }
       },
       "title": "Retention",
@@ -2417,14 +2349,10 @@
           "type": "boolean"
         },
         "url": {
+          "$ref": "#/$defs/url",
           "default": "https://telemetry.coder.com",
           "description": "URL to send telemetry.",
-          "format": "uri-reference",
-          "title": "Telemetry URL",
-          "type": [
-            "string",
-            "null"
-          ]
+          "title": "Telemetry URL"
         }
       },
       "title": "Telemetry",
@@ -2477,7 +2405,7 @@
         },
         "defaultQuietHoursSchedule": {
           "default": "CRON_TZ=UTC 0 0 * * *",
-          "description": "The default daily cron schedule applied to users that haven't set a custom quiet hours schedule themselves. The quiet hours schedule determines when workspaces will be force stopped due to the template's autostop requirement, and will round the max deadline up to be within the user's quiet hours window (or default). The format is the same as the standard cron format, but the day-of-month, month and day-of-week must be *. Only one hour and minute can be specified (ranges or comma separated values are not supported).",
+          "description": "The default daily cron schedule applied to users that haven't set a custom quiet hours schedule themselves. The quiet hours schedule determines when workspaces will be force stopped due to the template's autostop requirement, and will set the max deadline to the start of the user's quiet hours window on the next day that the template's autostop requirement applies (or default). The format is the same as the standard cron format, but the day-of-month, month and day-of-week must be *. Only one hour and minute can be specified (ranges or comma separated values are not supported).",
           "title": "Default Quiet Hours Schedule",
           "type": [
             "string",
@@ -2507,33 +2435,28 @@
           "type": "integer"
         },
         "reconciliation_backoff_interval": {
+          "$ref": "#/$defs/duration",
           "default": "1m0s",
           "description": "Interval to increase reconciliation backoff by when prebuilds fail, after which a retry attempt is made.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Reconciliation Backoff Interval",
-          "type": "string"
+          "title": "Reconciliation Backoff Interval"
         },
         "reconciliation_backoff_lookback_period": {
+          "$ref": "#/$defs/duration",
           "default": "1h0m0s",
           "description": "Interval to look back to determine number of failed prebuilds, which influences backoff.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Reconciliation Backoff Lookback Period",
-          "type": "string"
+          "title": "Reconciliation Backoff Lookback Period"
         },
         "reconciliation_interval": {
+          "$ref": "#/$defs/duration",
           "default": "1m0s",
           "description": "How often to reconcile workspace prebuilds state.",
-          "minLength": 1,
-          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?w)?(?:[0-9]+(?:\\.[0-9]+)?d)?(?:[0-9]+(?:\\.[0-9]+)?h)?(?:[0-9]+(?:\\.[0-9]+)?m)?(?:[0-9]+(?:\\.[0-9]+)?s)?(?:[0-9]+(?:\\.[0-9]+)?ms)?(?:[0-9]+(?:\\.[0-9]+)?(?:us|µs))?(?:[0-9]+(?:\\.[0-9]+)?ns)?)$",
-          "title": "Reconciliation Interval",
-          "type": "string"
+          "title": "Reconciliation Interval"
         }
       },
       "title": "Workspace Prebuilds",
       "type": "object"
     }
   },
+  "title": "Coder Configuration",
   "type": "object"
 }

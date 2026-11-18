@@ -34,6 +34,21 @@ const (
 	defaultReferencePath = "docs/admin/setup/configuration-reference.md"
 )
 
+const (
+	schemaID          = "https://coder.com/download/jsonschema/configuration.json"
+	schemaTitle       = "Coder Configuration"
+	schemaDescription = "JSON schema for Coder Server configuration file."
+	schemaComment     = "https://www.coder.com"
+)
+
+var schemaOptions = serpent.JSONSchemaOptions{
+	Strict:      true,
+	ID:          schemaID,
+	Title:       schemaTitle,
+	Description: schemaDescription,
+	Comment:     schemaComment,
+}
+
 const header = `---
 toc_depth: 2
 ---
@@ -132,7 +147,7 @@ func generate(opts serpent.OptionSet, format string) ([]byte, error) {
 	case formatMarkdown:
 		return []byte(strings.TrimRight(header+render(buildTree(opts)), "\n") + "\n"), nil
 	case formatJSONSchema:
-		schema, err := opts.JSONSchema()
+		schema, err := opts.JSONSchema(schemaOptions)
 		if err != nil {
 			return nil, err
 		}
