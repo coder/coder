@@ -18,6 +18,7 @@ type DeleteDialogProps = {
 	isOpen: boolean;
 	onConfirm: () => void;
 	onCancel: () => void;
+	onCloseAutoFocus?: (event: Event) => void;
 	entity: string;
 	name: string;
 	info?: string;
@@ -32,6 +33,7 @@ type DeleteDialogProps = {
 export const DeleteDialog: React.FC<DeleteDialogProps> = ({
 	isOpen,
 	onCancel,
+	onCloseAutoFocus,
 	onConfirm,
 	entity,
 	info,

@@ -104,7 +104,7 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 		canManageAgentSettings = false,
 		currentUserId,
 	} = props;
-	const { organizations } = useDashboard();
+	const { organizations, experiments } = useDashboard();
 	const initialOrganizationId =
 		getDefaultOrganizationId(organizations) ?? organizations[0]?.id;
 	// The sidebar lists the user's projects across organizations.
@@ -244,6 +244,7 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 		<div className="relative flex size-full min-h-0 border-r overflow-hidden">
 			<ChatsPanel
 				chatProjectsEnabled={chatProjectsEnabled}
+					chatAutomationsEnabled={experiments.includes("chat-automations")}
 				pinnedProjects={pinnedProjects}
 				projectSummaries={projectSummaries}
 				organizations={organizations}

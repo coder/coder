@@ -114,6 +114,7 @@ const dragSensors = [
 
 type ChatsPanelProps = {
 	readonly chatProjectsEnabled: boolean;
+	readonly chatAutomationsEnabled: boolean;
 	/** The user's pinned projects, in pin order. */
 	readonly pinnedProjects: readonly ChatProjectWithSummary[];
 	/** Every project's summary, pinned or not. */
@@ -154,6 +155,7 @@ type ChatsPanelProps = {
 
 export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	chatProjectsEnabled,
+	chatAutomationsEnabled,
 	pinnedProjects,
 	projectSummaries,
 	organizations,
@@ -595,23 +597,25 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 					onClick={onBeforeNewAgent}
 					disabled={isCreating}
 				/>
-				{chatProjectsEnabled && (
-					<SettingsNavItem
-						icon={FoldersIcon}
+					{chatProjectsEnabled && (
+						<SettingsNavItem
+							icon={FoldersIcon}
 						label="Projects"
 						active={isProjectsActive}
 						ref={(element) => {
-							projectsNavItemRef.current = element;
-						}}
+								projectsNavItemRef.current = element;
+							}}
 						to={{ pathname: "/agents/projects", search: locationSearch }}
-					/>
-				)}
-				<SettingsNavItem
-					icon={RotateCwFadingClockIcon}
-					label="Automations"
-					active={location.pathname === "/agents/automations"}
-					to={{ pathname: "/agents/automations", search: locationSearch }}
-				/>
+						/>
+					)}
+				{chatAutomationsEnabled && (
+						<SettingsNavItem
+							icon={RotateCwFadingClockIcon}
+							label="Automations"
+							active={location.pathname === "/agents/automations"}
+							to={{ pathname: "/agents/automations", search: locationSearch }}
+						/>
+					)}
 				{onOpenSearchDialog && (
 					<SettingsNavItem
 						icon={SearchIcon}

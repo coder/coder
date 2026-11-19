@@ -103,6 +103,7 @@ type WrapperProps = React.PropsWithChildren<{
 	organizations?: TypesGen.Organization[];
 	initialEntry?: string;
 	queryClient?: QueryClient;
+	experiments?: TypesGen.Experiment[];
 }>;
 
 const Wrapper: React.FC<WrapperProps> = ({
@@ -110,10 +111,11 @@ const Wrapper: React.FC<WrapperProps> = ({
 	organizations = [MockDefaultOrganization],
 	initialEntry = "/agents",
 	queryClient = createTestQueryClient(),
+	experiments = [],
 }) => {
 	const dashboardValue = {
 		entitlements: MockEntitlements,
-		experiments: [],
+		experiments,
 		appearance: MockAppearanceConfig,
 		buildInfo: MockBuildInfo,
 		organizations,
@@ -1056,7 +1058,7 @@ describe("ChatsSidebar Projects link", () => {
 it("opens the Automations page", async () => {
 	const user = userEvent.setup();
 	render(
-		<Wrapper initialEntry="/agents/chat-1">
+		<Wrapper initialEntry="/agents/chat-1" experiments={["chat-automations"]}>
 			<ChatsSidebar {...defaultProps} />
 			<ProjectLocationProbe />
 		</Wrapper>,
