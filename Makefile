@@ -875,11 +875,12 @@ lint/docs-html:
 .PHONY: lint/docs-html
 
 # Fails when the YAML sidebar.yml files under docs are unformatted or invalid:
-# unknown or misordered keys, missing pages, overlays that match no generated
-# route, sidebar files that no folder entry references, a page that its own
-# folder's sidebar does not list, a page description (in the sources, a
-# generated sidebar, or page front matter) that doesn't end with a period, or a
-# route state that repeats a state set on an ancestor.
+# unknown or misordered keys, missing pages, description, icon_path, or state
+# set in a hand-edited sidebar (they belong in the page's front matter),
+# sidebar files that no folder entry references, a page that its own folder's
+# sidebar does not list, a page description (in a generated sidebar or page
+# front matter) that doesn't end with a period, or a route state that repeats a
+# state set on an ancestor.
 lint/docs-manifest: _gen/bin/docsmanifestgen
 	echo "--- check docs sidebar sources"
 	_gen/bin/docsmanifestgen check
@@ -1490,7 +1491,7 @@ docs/admin/integrations/prometheus.md: node_modules/.installed scripts/metricsdo
 		pnpm exec markdown-table-formatter "$$tmpfile" && \
 		mv "$$tmpfile" "$@" && rm -rf "$$tmpdir"
 
-docs/reference/cli/index.md: node_modules/.installed examples/examples.gen.json $(DOCS_MANIFEST_SOURCES) _gen/bin/clidocgen _gen/bin/docsmanifestgen | _gen
+docs/reference/cli/index.md: node_modules/.installed examples/examples.gen.json scripts/clidocgen/overlays.yml $(DOCS_MANIFEST_SOURCES) _gen/bin/clidocgen _gen/bin/docsmanifestgen | _gen
 	tmpdir=$$(mktemp -d -p _gen) && \
 		tmpdir=$$(realpath "$$tmpdir") && \
 		mkdir -p "$$tmpdir/docs/reference/cli" && \
@@ -1517,14 +1518,14 @@ docs/admin/setup/configuration-reference.md: node_modules/.installed $(wildcard 
 		pnpm exec markdown-table-formatter "$$tmpfile" && \
 		mv "$$tmpfile" "$@" && rm -rf "$$tmpdir"
 
-docs/reference/api-key-scopes.md: node_modules/.installed $(wildcard scripts/scopesdocgen/*.go) $(RBAC_GO_FILES) $(DOCS_MANIFEST_SOURCES) _gen/bin/scopesdocgen | _gen
+docs/reference/api-key-scopes.md: node_modules/.installed $(wildcard scripts/scopesdocgen/*.go) scripts/scopesdocgen/overlays.yml $(RBAC_GO_FILES) $(DOCS_MANIFEST_SOURCES) _gen/bin/scopesdocgen | _gen
 	tmpdir=$$(mktemp -d -p _gen) && tmpfile=$$(realpath "$$tmpdir")/$(notdir $@) && \
 		_gen/bin/scopesdocgen --out="$$tmpfile" && \
 		pnpm exec markdownlint-cli2 --fix "$$tmpfile" && \
 		pnpm exec markdown-table-formatter "$$tmpfile" && \
 		mv "$$tmpfile" "$@" && rm -rf "$$tmpdir"
 
-docs/reference/workspace-related-data.md: node_modules/.installed $(DOCS_MANIFEST_SOURCES) _gen/bin/wsrelateddocgen | _gen
+docs/reference/workspace-related-data.md: node_modules/.installed scripts/wsrelateddocgen/overlays.yml $(DOCS_MANIFEST_SOURCES) _gen/bin/wsrelateddocgen | _gen
 	tmpdir=$$(mktemp -d -p _gen) && tmpfile=$$(realpath "$$tmpdir")/$(notdir $@) && \
 		_gen/bin/wsrelateddocgen --out="$$tmpfile" && \
 		pnpm exec markdownlint-cli2 --fix "$$tmpfile" && \
@@ -1584,7 +1585,7 @@ define build-docs-manifest
 		mv "$$tmpfile" docs/manifest.json && rm -rf "$$tmpdir"
 endef
 
-docs/manifest.json: $(DOCS_MANIFEST_SOURCES) docs/reference/api/sidebar.yml site/node_modules/.installed _gen/bin/docsmanifestgen docs/reference/cli/index.md | _gen
+docs/manifest.json: $(DOCS_MANIFEST_SOURCES) $(shell find docs -type f -name '*.md' -not -path '*/node_modules/*') docs/reference/api/sidebar.yml site/node_modules/.installed _gen/bin/docsmanifestgen docs/reference/cli/index.md | _gen
 	$(build-docs-manifest)
 
 coderd/apidoc/swagger.json: site/node_modules/.installed coderd/apidoc/.gen

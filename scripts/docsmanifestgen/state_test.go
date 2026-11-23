@@ -3,9 +3,12 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/coder/coder/v2/scripts/docgenenv"
 )
 
 func writeDocs(t *testing.T, files map[string]string) string {
@@ -19,10 +22,25 @@ func writeDocs(t *testing.T, files map[string]string) string {
 	return dir
 }
 
+// statePage returns a Markdown page whose front matter sets states.
+func statePage(title string, states ...string) string {
+	fm := "---\ntitle: " + title + "\n"
+	if len(states) > 0 {
+		fm += "state: [" + strings.Join(states, ", ") + "]\n"
+	}
+	return fm + "---\n\n# " + title + "\n"
+}
+
 func TestRepeatedStates(t *testing.T) {
 	t.Parallel()
 
-	const root = "versions: [main]\nroutes:\n  - folder: home\n"
+	const (
+		root    = "versions: [main]\nroutes:\n  - folder: home\n"
+		home    = "title: Home\npath: ./index.md\nchildren:\n  - title: A\n    path: ./a.md\n"
+		homeSub = "title: Home\npath: ./index.md\nchildren:\n  - folder: sub\n"
+		sub     = "title: Sub\npath: ./index.md\nchildren:\n  - folder: x\n"
+		x       = "title: X\npath: ./index.md\n"
+	)
 	for _, tc := range []struct {
 		name  string
 		files map[string]string
@@ -31,68 +49,80 @@ func TestRepeatedStates(t *testing.T) {
 		{
 			name: "NoStates",
 			files: map[string]string{
-				"home/sidebar.yml": "title: Home\npath: ./index.md\nchildren:\n  - title: A\n    path: ./a.md\n",
+				"home/sidebar.yml": home,
+				"home/index.md":    statePage("Home"),
+				"home/a.md":        statePage("A"),
 			},
 		},
 		{
 			name: "DifferentStateOnDescendant",
 			files: map[string]string{
-				"home/sidebar.yml": "title: Home\npath: ./index.md\nstate: [premium]\nchildren:\n  - title: A\n    path: ./a.md\n    state: [early access]\n",
+				"home/sidebar.yml": home,
+				"home/index.md":    statePage("Home", "premium"),
+				"home/a.md":        statePage("A", "early access"),
 			},
 		},
 		{
 			name: "SameStateOnSiblings",
 			files: map[string]string{
-				"home/sidebar.yml": "title: Home\npath: ./index.md\nchildren:\n  - title: A\n    path: ./a.md\n    state: [beta]\n  - title: B\n    path: ./b.md\n    state: [beta]\n",
+				"home/sidebar.yml": "title: Home\npath: ./index.md\nchildren:\n  - title: A\n    path: ./a.md\n  - title: B\n    path: ./b.md\n",
+				"home/index.md":    statePage("Home"),
+				"home/a.md":        statePage("A", "beta"),
+				"home/b.md":        statePage("B", "beta"),
 			},
 		},
 		{
 			name: "ChildRepeatsParent",
 			files: map[string]string{
-				"home/sidebar.yml": "title: Home\npath: ./index.md\nstate: [premium]\nchildren:\n  - title: A\n    path: ./a.md\n    state: [premium]\n",
+				"home/sidebar.yml": home,
+				"home/index.md":    statePage("Home", "premium"),
+				"home/a.md":        statePage("A", "premium"),
 			},
-			want: []string{`Home > A: state "premium" is already set on ancestor "Home"`},
+			want: []string{`./home/a.md: Home > A: state "premium" is already set on ancestor "Home" in ./home/index.md`},
 		},
 		{
 			name: "OnlyRepeatedValueReported",
 			files: map[string]string{
-				"home/sidebar.yml": "title: Home\npath: ./index.md\nstate: [premium]\nchildren:\n  - title: A\n    path: ./a.md\n    state: [premium, beta]\n",
+				"home/sidebar.yml": home,
+				"home/index.md":    statePage("Home", "premium"),
+				"home/a.md":        statePage("A", "premium", "beta"),
 			},
-			want: []string{`Home > A: state "premium"`},
+			want: []string{`./home/a.md: Home > A: state "premium"`},
 		},
 		{
 			name: "StateListedTwiceOnOneRoute",
 			files: map[string]string{
-				"home/sidebar.yml": "title: Home\npath: ./index.md\nstate: [beta, beta]\n",
+				"home/sidebar.yml": "title: Home\npath: ./index.md\n",
+				"home/index.md":    statePage("Home", "beta", "beta"),
 			},
-			want: []string{`Home: state "beta" is listed more than once`},
+			want: []string{`./home/index.md: Home: state "beta" is listed more than once`},
 		},
 		{
 			name: "FolderFileRepeatsAncestor",
 			files: map[string]string{
-				"home/sidebar.yml":       "title: Home\npath: ./index.md\nstate: [premium]\nchildren:\n  - folder: sub\n",
-				"home/sub/sidebar.yml":   "title: Sub\npath: ./index.md\nchildren:\n  - folder: x\n",
-				"home/sub/x/sidebar.yml": "title: X\npath: ./index.md\nstate: [premium]\n",
+				"home/sidebar.yml":       homeSub,
+				"home/sub/sidebar.yml":   sub,
+				"home/sub/x/sidebar.yml": x,
+				"home/index.md":          statePage("Home", "premium"),
+				"home/sub/index.md":      statePage("Sub"),
+				"home/sub/x/index.md":    statePage("X", "premium"),
 			},
-			want: []string{`Home > Sub > X: state "premium" is already set on ancestor "Home"`},
+			want: []string{`./home/sub/x/index.md: Home > Sub > X: state "premium" is already set on ancestor "Home" in ./home/index.md`},
 		},
 		{
 			name: "EachRepeatReportedAgainstFirstAncestor",
 			files: map[string]string{
-				"home/sidebar.yml":     "title: Home\npath: ./index.md\nstate: [beta]\nchildren:\n  - folder: sub\n",
-				"home/sub/sidebar.yml": "title: Sub\npath: ./index.md\nstate: [beta]\nchildren:\n  - title: X\n    path: ./x.md\n    state: [beta]\n",
+				"home/sidebar.yml":       homeSub,
+				"home/sub/sidebar.yml":   sub,
+				"home/sub/x/sidebar.yml": x,
+				"home/index.md":          statePage("Home", "beta"),
+				"home/sub/index.md":      statePage("Sub", "beta"),
+				"home/sub/x/index.md":    statePage("X", "beta"),
 			},
 			want: []string{
-				`Home > Sub: state "beta" is already set on ancestor "Home"`,
-				`Home > Sub > X: state "beta" is already set on ancestor "Home"`,
+				`./home/sub/index.md: Home > Sub: state "beta" is already set on ancestor "Home" in ./home/index.md`,
+				`./home/sub/x/index.md: Home > Sub > X: state "beta" is already set on ancestor "Home" in ./home/index.md`,
 			},
-		},
-		{
-			name: "OverlayRepeatsAncestor",
-			files: map[string]string{
-				"home/sidebar.yml": "title: Home\npath: ./index.md\nstate: [premium]\nchildren:\n  - title: Gen\n    path: ./gen/index.md\n    folder: gen\n    children:\n      - title: A\n        state: [premium]\n",
-			},
-			want: []string{`Home > Gen > A: state "premium" is already set on ancestor "Home"`},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -102,8 +132,10 @@ func TestRepeatedStates(t *testing.T) {
 				files[name] = body
 			}
 			dir := writeDocs(t, files)
+			m, err := docgenenv.BuildManifest(dir)
+			require.NoError(t, err)
 
-			errs := repeatedStates(dir)
+			errs := repeatedStates(m)
 			require.Len(t, errs, len(tc.want), "errors: %v", errs)
 			for i, want := range tc.want {
 				require.ErrorContains(t, errs[i], want)
@@ -117,13 +149,13 @@ func TestCheckReportsRepeatedStates(t *testing.T) {
 
 	dir := writeDocs(t, map[string]string{
 		"sidebar.yml":      "versions: [main]\nroutes:\n  - folder: home\n",
-		"home/index.md":    "# page\n",
-		"home/a.md":        "# page\n",
-		"home/sidebar.yml": "title: Home\npath: ./index.md\nstate: [premium]\nchildren:\n  - title: A\n    path: ./a.md\n    state: [premium]\n",
+		"home/index.md":    statePage("Home", "premium"),
+		"home/a.md":        statePage("A", "premium"),
+		"home/sidebar.yml": "title: Home\npath: ./index.md\nchildren:\n  - title: A\n    path: ./a.md\n",
 	})
 
 	err := run([]string{"check", "-docs", dir})
-	require.ErrorContains(t, err, `Home > A: state "premium" is already set on ancestor "Home"`)
+	require.ErrorContains(t, err, `./home/a.md: Home > A: state "premium" is already set on ancestor "Home" in ./home/index.md`)
 }
 
 func TestCheckReportsUnlistedPages(t *testing.T) {

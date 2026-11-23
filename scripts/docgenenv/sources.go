@@ -37,7 +37,7 @@ type Sources struct {
 	// Manifest holds the top-level routes with every folder entry resolved.
 	// Routes whose children come from a generator are returned unresolved:
 	// Folder holds the generated folder, relative to the docs directory, and
-	// Children holds only the curated metadata overlays.
+	// Children is empty.
 	Manifest *Manifest
 	// ListedBy maps each page that a hand-written sidebar lists, as a slash
 	// path relative to the docs directory, to the folder of the sidebar that
@@ -63,10 +63,10 @@ func LoadManifestSources(docsDir string) (*Manifest, error) {
 }
 
 // BuildManifest reads the sidebar sources under docsDir, splices every
-// generated sidebar into its route, and validates the result. Every route
-// path must name an existing file under docsDir. It fails on any sidebar file
-// that nothing references, so a folder can't silently drop out of the
-// sidebar.
+// generated sidebar into its route, fills each page's metadata from its front
+// matter, and validates the result. Every route path must name an existing
+// file under docsDir. It fails on any sidebar file that nothing references, so
+// a folder can't silently drop out of the sidebar.
 func BuildManifest(docsDir string) (*Manifest, error) {
 	s, err := LoadSources(docsDir)
 	if err != nil {
@@ -75,7 +75,7 @@ func BuildManifest(docsDir string) (*Manifest, error) {
 	m := s.Manifest
 	var errs []error
 	m.Routes = resolveRoutes(docsDir, m.Routes, nil, s.used, &errs)
-	checkPaths(docsDir, m.Routes, nil, &errs)
+	applyPageMetadata(docsDir, m.Routes, nil, &errs)
 	errs = append(errs, unreferencedSidebars(docsDir, s.used)...)
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
@@ -174,9 +174,9 @@ func (l *loader) entry(dir, file string, e Route, crumb []string) (Route, bool) 
 }
 
 // child loads one child entry of a route in the sidebar file named file. A
-// sidebar file holds one level of children, so a child can have children only
-// when it sets folder: a folder entry has none, and a generated folder's are
-// metadata overlays.
+// sidebar file holds one level of children, so a child can't have children of
+// its own: a folder entry's children live in that folder's sidebar file, and a
+// generated folder's come from the generator.
 func (l *loader) child(dir, file string, c Route, crumb []string) (Route, bool) {
 	if c.Folder == "" && len(c.Children) > 0 {
 		where := file + ": " + breadcrumb(append(slices.Clip(crumb), c.Title))
@@ -228,8 +228,8 @@ func (l *loader) claimFolder(dir, subfolder, where string) (rel, name string, ok
 // route checks the hand-written route r from the sidebar file named file,
 // which sits in dir, and makes its paths and its children's relative to the
 // docs directory. A route that sets folder and other keys takes its children
-// from the sidebar file a doc generator writes in that folder; its children
-// here are metadata overlays.
+// from the sidebar file a doc generator writes in that folder, so it can't
+// list children here.
 func (l *loader) route(dir, file, where string, r Route, crumb []string) (Route, bool) {
 	checkSourceRoute(where, r, &l.errs)
 	if r.Path != "" {
@@ -244,7 +244,7 @@ func (l *loader) route(dir, file, where string, r Route, crumb []string) (Route,
 		}
 	}
 	if r.Folder != "" {
-		checkOverlays(where, r, &l.errs)
+		checkGeneratedFolder(where, r, &l.errs)
 		rel, _, ok := l.claimFolder(dir, r.Folder, where)
 		if !ok {
 			return Route{}, false
@@ -279,7 +279,8 @@ func resolveSourcePath(dir, p string) (string, error) {
 	return joined, nil
 }
 
-// checkSourceRoute checks the keys every hand-edited route needs.
+// checkSourceRoute checks the keys every hand-edited route needs. Page metadata
+// lives in the page's front matter, so a sidebar route can't set it.
 func checkSourceRoute(where string, r Route, errs *[]error) {
 	if r.Title == "" {
 		*errs = append(*errs, xerrors.Errorf("%s: route is missing a title", where))
@@ -287,7 +288,9 @@ func checkSourceRoute(where string, r Route, errs *[]error) {
 	if r.Path == "" {
 		*errs = append(*errs, xerrors.Errorf("%s: route is missing a path", where))
 	}
-	checkDescription(where, "description", r.Description, errs)
+	if r.Description != "" || r.IconPath != "" || len(r.State) > 0 {
+		*errs = append(*errs, xerrors.Errorf("%s: description, icon_path, and state belong in the page's front matter, not the sidebar", where))
+	}
 }
 
 // checkDescription requires a non-empty page description to end with a
@@ -299,24 +302,17 @@ func checkDescription(where, field, desc string, errs *[]error) {
 	}
 }
 
-// checkOverlays checks a generated route's overlays before its sidebar is
-// resolved. With a generated sidebar, children are metadata overlays matched by
-// title onto the generated routes, so they can't carry structure of their own.
-func checkOverlays(where string, r Route, errs *[]error) {
-	for _, o := range r.Children {
-		ow := where + " > " + o.Title
-		switch {
-		case o.Title == "":
-			*errs = append(*errs, xerrors.Errorf("%s: overlay is missing a title", where))
-		case o.Path != "" || len(o.Children) > 0 || o.Folder != "":
-			*errs = append(*errs, xerrors.Errorf("%s: overlays under a generated folder may set only title, description, icon_path, and state", ow))
-		}
-		checkDescription(ow, "description", o.Description, errs)
+// checkGeneratedFolder checks a generated route before its sidebar is
+// resolved. The generated sidebar supplies every child, so the route can't
+// list children of its own.
+func checkGeneratedFolder(where string, r Route, errs *[]error) {
+	if len(r.Children) > 0 {
+		*errs = append(*errs, xerrors.Errorf("%s: the generated sidebar in folder %q supplies the children; remove the children list", where, r.Folder))
 	}
 }
 
-// resolveRoutes returns routes with every generated sidebar spliced in and its
-// overlays applied. Paths in a generated sidebar are relative to its folder.
+// resolveRoutes returns routes with every generated sidebar spliced in. Paths
+// in a generated sidebar are relative to its folder.
 func resolveRoutes(docsDir string, routes []Route, crumb []string, used map[string]bool, errs *[]error) []Route {
 	out := slices.Clone(routes)
 	for i := range out {
@@ -334,7 +330,7 @@ func resolveRoutes(docsDir string, routes []Route, crumb []string, used map[stri
 		}
 		validateFragment(name, generated, nil, errs)
 		generated = resolveFragmentPaths(r.Folder, generated, name, errs)
-		r.Children = applyOverlays(name, generated, r.Children, breadcrumb(c), errs)
+		r.Children = generated
 		r.Folder = ""
 	}
 	return out
@@ -372,97 +368,77 @@ func validateFragment(file string, routes []Route, crumb []string, errs *[]error
 	}
 }
 
-// applyOverlays fills empty metadata on the generated routes from the curated
-// overlays with the same title. A field set on both sides must match, so the
-// manifest and the generated page front matter can't disagree. An overlay
-// that matches no generated route is an error rather than silently dropped
-// metadata.
-func applyOverlays(file string, generated, overlays []Route, where string, errs *[]error) []Route {
-	byTitle := make(map[string]Route, len(overlays))
-	for _, o := range overlays {
-		if _, dup := byTitle[o.Title]; dup {
-			*errs = append(*errs, xerrors.Errorf("%s: overlay %q is listed more than once", where, o.Title))
-		}
-		byTitle[o.Title] = o
-	}
-	matched := make(map[string]bool, len(overlays))
-	out := slices.Clone(generated)
-	for i := range out {
-		g := &out[i]
-		o, ok := byTitle[g.Title]
-		if !ok {
-			continue
-		}
-		matched[g.Title] = true
-		ow := where + " > " + g.Title
-		fill := func(field string, dst *string, src string) {
-			switch {
-			case src == "":
-			case *dst == "":
-				*dst = src
-			case *dst != src:
-				*errs = append(*errs, xerrors.Errorf("%s: overlay %s %q conflicts with generated %q in %s", ow, field, src, *dst, file))
-			}
-		}
-		fill("description", &g.Description, o.Description)
-		fill("icon_path", &g.IconPath, o.IconPath)
-		switch {
-		case len(o.State) == 0:
-		case len(g.State) == 0:
-			g.State = o.State
-		case !slices.Equal(g.State, o.State):
-			*errs = append(*errs, xerrors.Errorf("%s: overlay state %q conflicts with generated %q in %s", ow, o.State, g.State, file))
-		}
-	}
-	for _, o := range overlays {
-		if !matched[o.Title] {
-			*errs = append(*errs, xerrors.Errorf("%s: overlay %q matches no route in %s; rename or remove it", where, o.Title, file))
-		}
-	}
-	return out
-}
-
-func checkPaths(docsDir string, routes []Route, crumb []string, errs *[]error) {
-	for _, r := range routes {
+// applyPageMetadata checks that every route path names an existing file under
+// docsDir and fills each Markdown page's route metadata from its front matter.
+func applyPageMetadata(docsDir string, routes []Route, crumb []string, errs *[]error) {
+	for i := range routes {
+		r := &routes[i]
 		c := append(slices.Clip(crumb), r.Title)
 		page := filepath.Join(docsDir, filepath.FromSlash(r.Path))
 		info, err := os.Stat(page)
-		if err != nil || !info.Mode().IsRegular() {
+		switch {
+		case err != nil || !info.Mode().IsRegular():
 			*errs = append(*errs, xerrors.Errorf("%s: path %q does not exist under %s", breadcrumb(c), r.Path, docsDir))
-		} else {
-			checkFrontMatterDescription(page, strings.TrimPrefix(r.Path, "./")+": "+breadcrumb(c), errs)
+		case strings.HasSuffix(page, ".md"):
+			mergePageMetadata(strings.TrimPrefix(r.Path, "./")+": "+breadcrumb(c), page, r, errs)
 		}
-		checkPaths(docsDir, r.Children, c, errs)
+		applyPageMetadata(docsDir, r.Children, c, errs)
 	}
 }
 
-// checkFrontMatterDescription checks the description in a Markdown page's
-// front matter, which the docs site shows in place of the manifest's.
-func checkFrontMatterDescription(page, where string, errs *[]error) {
-	if !strings.HasSuffix(page, ".md") {
-		return
-	}
-	b, err := os.ReadFile(page)
+// mergePageMetadata fills the route's empty metadata from the front matter of
+// the Markdown page at page. A field the route already sets, such as a
+// description from a generated sidebar, must match the front matter.
+func mergePageMetadata(where, page string, r *Route, errs *[]error) {
+	pm, err := readFrontMatterMetadata(page)
 	if err != nil {
 		*errs = append(*errs, xerrors.Errorf("%s: %w", where, err))
 		return
 	}
-	body, ok := bytes.CutPrefix(b, []byte("---\n"))
+	checkDescription(where, "front matter description", pm.Description, errs)
+	fill := func(field string, dst *string, src string) {
+		switch {
+		case src == "":
+		case *dst == "":
+			*dst = src
+		case *dst != src:
+			*errs = append(*errs, xerrors.Errorf("%s: front matter %s %q conflicts with %q set on the route", where, field, src, *dst))
+		}
+	}
+	fill("description", &r.Description, pm.Description)
+	fill("icon_path", &r.IconPath, pm.IconPath)
+	switch {
+	case len(pm.State) == 0:
+	case len(r.State) == 0:
+		r.State = pm.State
+	case !slices.Equal(r.State, pm.State):
+		*errs = append(*errs, xerrors.Errorf("%s: front matter state %q conflicts with %q set on the route", where, pm.State, r.State))
+	}
+}
+
+// readFrontMatterMetadata returns the description, icon_path, and state in the
+// YAML front matter of a Markdown page. CRLF line endings are normalized first,
+// so a Windows checkout parses the same as an LF one. A page without front
+// matter has no metadata.
+func readFrontMatterMetadata(page string) (PageMetadata, error) {
+	b, err := os.ReadFile(page)
+	if err != nil {
+		return PageMetadata{}, err
+	}
+	text := strings.ReplaceAll(string(b), "\r\n", "\n")
+	body, ok := strings.CutPrefix(text, "---\n")
 	if !ok {
-		return
+		return PageMetadata{}, nil
 	}
-	end := bytes.Index(body, []byte("\n---\n"))
+	end := strings.Index(body, "\n---\n")
 	if end < 0 {
-		return
+		return PageMetadata{}, nil
 	}
-	var fm struct {
-		Description string `yaml:"description"`
+	var pm PageMetadata
+	if err := yaml.Unmarshal([]byte(body[:end+1]), &pm); err != nil {
+		return PageMetadata{}, xerrors.Errorf("front matter: %w", err)
 	}
-	if err := yaml.Unmarshal(body[:end+1], &fm); err != nil {
-		*errs = append(*errs, xerrors.Errorf("%s: front matter: %w", where, err))
-		return
-	}
-	checkDescription(where, "front matter description", fm.Description, errs)
+	return pm, nil
 }
 
 // unreferencedSidebars reports every sidebar file under docsDir that is not in
