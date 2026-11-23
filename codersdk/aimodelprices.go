@@ -16,14 +16,16 @@ import (
 // Prices are integer micro-units per million tokens, so 1000000 is $1.00 per
 // million tokens. A nil price means the price is not known, which the cost
 // calculation treats the same as zero. Distinguish that from an explicit 0,
-// which declares the model free of charge.
+// which declares the model free of charge. A nil cache_write_1h_price instead
+// uses cache_write_price.
 type AIModelPrice struct {
-	Provider        string `json:"provider"`
-	Model           string `json:"model"`
-	InputPrice      *int64 `json:"input_price"`
-	OutputPrice     *int64 `json:"output_price"`
-	CacheReadPrice  *int64 `json:"cache_read_price"`
-	CacheWritePrice *int64 `json:"cache_write_price"`
+	Provider          string `json:"provider"`
+	Model             string `json:"model"`
+	InputPrice        *int64 `json:"input_price"`
+	OutputPrice       *int64 `json:"output_price"`
+	CacheReadPrice    *int64 `json:"cache_read_price"`
+	CacheWritePrice   *int64 `json:"cache_write_price"`
+	CacheWrite1hPrice *int64 `json:"cache_write_1h_price"`
 	// Long-context prices, sorted by threshold_tokens.
 	Tiers     []AIModelPriceTier `json:"tiers"`
 	Source    AIModelPriceSource `json:"source"`
@@ -40,6 +42,9 @@ type AIModelPriceTier struct {
 	OutputPrice     *int64 `json:"output_price"`
 	CacheReadPrice  *int64 `json:"cache_read_price"`
 	CacheWritePrice *int64 `json:"cache_write_price"`
+	// When nil, falls back to the cache write price that applies to the
+	// tier, not to the base cache_write_1h_price.
+	CacheWrite1hPrice *int64 `json:"cache_write_1h_price"`
 }
 
 // AIModelPriceSource is where a model price came from.
@@ -76,15 +81,17 @@ type UpsertAIModelPricesRequest struct {
 }
 
 // AIModelPriceUpsert is one model's prices in an upsert request. It carries
-// only the writable fields of AIModelPrice. Omitting tiers clears them.
+// only the writable fields of AIModelPrice. Omitting cache_write_1h_price or
+// tiers clears them.
 type AIModelPriceUpsert struct {
-	Provider        string             `json:"provider"`
-	Model           string             `json:"model"`
-	InputPrice      *int64             `json:"input_price"`
-	OutputPrice     *int64             `json:"output_price"`
-	CacheReadPrice  *int64             `json:"cache_read_price"`
-	CacheWritePrice *int64             `json:"cache_write_price"`
-	Tiers           []AIModelPriceTier `json:"tiers,omitempty"`
+	Provider          string             `json:"provider"`
+	Model             string             `json:"model"`
+	InputPrice        *int64             `json:"input_price"`
+	OutputPrice       *int64             `json:"output_price"`
+	CacheReadPrice    *int64             `json:"cache_read_price"`
+	CacheWritePrice   *int64             `json:"cache_write_price"`
+	CacheWrite1hPrice *int64             `json:"cache_write_1h_price,omitempty"`
+	Tiers             []AIModelPriceTier `json:"tiers,omitempty"`
 }
 
 // AIModelPricesFilter narrows the listed model prices. An empty field does not

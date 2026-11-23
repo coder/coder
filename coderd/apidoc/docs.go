@@ -21898,6 +21898,9 @@ const docTemplate = `{
                 "cache_read_price": {
                     "type": "integer"
                 },
+                "cache_write_1h_price": {
+                    "type": "integer"
+                },
                 "cache_write_price": {
                     "type": "integer"
                 },
@@ -21950,6 +21953,10 @@ const docTemplate = `{
                 "cache_read_price": {
                     "type": "integer"
                 },
+                "cache_write_1h_price": {
+                    "description": "When nil, falls back to the cache write price that applies to the\ntier, not to the base cache_write_1h_price.",
+                    "type": "integer"
+                },
                 "cache_write_price": {
                     "type": "integer"
                 },
@@ -21968,6 +21975,9 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "cache_read_price": {
+                    "type": "integer"
+                },
+                "cache_write_1h_price": {
                     "type": "integer"
                 },
                 "cache_write_price": {
