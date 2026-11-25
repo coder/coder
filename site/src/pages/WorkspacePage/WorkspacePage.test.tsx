@@ -126,25 +126,27 @@ describe("WorkspacePage", () => {
 		const deleteWorkspaceMock = vi
 			.spyOn(API, "deleteWorkspace")
 			.mockResolvedValueOnce(MockWorkspaceBuild);
-		const workspace: Workspace = {
+		const mockOtherUsersWorkspace: Workspace = {
 			...MockWorkspace,
 			owner_id: MockUserMember.id,
 			owner_name: MockUserMember.username,
 		};
-		await renderWorkspacePage(workspace);
+		await renderWorkspacePage(mockOtherUsersWorkspace);
 
-		await user.click(screen.getByTestId("workspace-options-button"));
-		await user.click(await screen.findByTestId("delete-button"));
+		await user.click(screen.getByRole("button", { name: "Workspace actions" }));
+		await user.click(await screen.findByRole("menuitem", { name: /^Delete/ }));
 
-		const dialog = await screen.findByTestId("dialog");
+		const dialog = await screen.findByRole("dialog", {
+			name: "Delete workspace",
+		});
 		const textField = within(dialog).getByLabelText("Workspace name");
-		await user.type(textField, `${workspace.name}{Enter}`);
+		await user.type(textField, `${mockOtherUsersWorkspace.name}{Enter}`);
 		expect(deleteWorkspaceMock).not.toHaveBeenCalled();
 
 		await user.clear(textField);
 		await user.type(
 			textField,
-			`${MockUserMember.username}/${workspace.name}{Enter}`,
+			`${MockUserMember.username}/${mockOtherUsersWorkspace.name}{Enter}`,
 		);
 		await waitFor(() => expect(deleteWorkspaceMock).toHaveBeenCalled());
 	});

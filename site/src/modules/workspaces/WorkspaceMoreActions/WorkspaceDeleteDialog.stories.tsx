@@ -72,7 +72,6 @@ export const UnhealthyAdminView: Story = {
 	},
 };
 
-// Shows `owner/name` in the summary and the confirmation prompt.
 export const OtherUsersWorkspace: Story = {
 	args: {
 		showOwner: true,
