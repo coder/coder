@@ -18,6 +18,12 @@ const warnBoxClassName =
 
 type WorkspaceDeleteDialogProps = {
 	workspace: Workspace;
+	/**
+	 * Prefix the workspace name with its owner's username, in both the displayed
+	 * and the required confirmation text. Set this when the workspace belongs to
+	 * another user so it cannot be confused with a similarly named one.
+	 */
+	showOwner: boolean;
 	canDeleteFailedWorkspace: boolean;
 	isOpen: boolean;
 	onCancel: () => void;
@@ -26,6 +32,7 @@ type WorkspaceDeleteDialogProps = {
 
 export const WorkspaceDeleteDialog: React.FC<WorkspaceDeleteDialogProps> = ({
 	workspace,
+	showOwner,
 	canDeleteFailedWorkspace,
 	isOpen,
 	onCancel,
@@ -33,7 +40,10 @@ export const WorkspaceDeleteDialog: React.FC<WorkspaceDeleteDialogProps> = ({
 }) => {
 	const orphanId = useId();
 
-	const confirmation = useDeleteConfirmation(workspace.name, isOpen);
+	const workspaceName = showOwner
+		? `${workspace.owner_name}/${workspace.name}`
+		: workspace.name;
+	const confirmation = useDeleteConfirmation(workspaceName, isOpen);
 	const [orphanWorkspace, setOrphanWorkspace] =
 		useState<CreateWorkspaceBuildRequest["orphan"]>(false);
 	const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
@@ -82,7 +92,7 @@ export const WorkspaceDeleteDialog: React.FC<WorkspaceDeleteDialogProps> = ({
 					<div className="flex items-center justify-between rounded-md border p-4 mb-5 leading-snug">
 						<div>
 							<p className="m-0 text-base font-semibold text-content-primary">
-								{workspace.name}
+								{workspaceName}
 							</p>
 							<p className="m-0 text-xs text-content-secondary">workspace</p>
 						</div>
@@ -96,7 +106,7 @@ export const WorkspaceDeleteDialog: React.FC<WorkspaceDeleteDialogProps> = ({
 
 					<p>Deleting this workspace is irreversible!</p>
 					<p>
-						Type &ldquo;<strong>{workspace.name}</strong>&rdquo; below to
+						Type &ldquo;<strong>{workspaceName}</strong>&rdquo; below to
 						confirm:
 					</p>
 

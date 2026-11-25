@@ -16,6 +16,7 @@ const meta: Meta<typeof WorkspaceDeleteDialog> = {
 			},
 		},
 		canDeleteFailedWorkspace: false,
+		showOwner: false,
 		isOpen: true,
 		onCancel: fn(),
 		onConfirm: fn(),
@@ -68,6 +69,13 @@ export const UnhealthyAdminView: Story = {
 		await userEvent.type(confirm, MockFailedWorkspace.name);
 		await userEvent.click(body.getByRole("button", { name: "Delete" }));
 		await expect(args.onConfirm).toHaveBeenCalledWith(true);
+	},
+};
+
+// Shows `owner/name` in the summary and the confirmation prompt.
+export const OtherUsersWorkspace: Story = {
+	args: {
+		showOwner: true,
 	},
 };
 

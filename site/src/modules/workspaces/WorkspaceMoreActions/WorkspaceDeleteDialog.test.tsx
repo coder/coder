@@ -23,6 +23,7 @@ const Harness: React.FC<HarnessProps> = ({ onConfirm, onCancel, ...props }) => {
 			</button>
 			<WorkspaceDeleteDialog
 				{...props}
+				showOwner={false}
 				isOpen={isOpen}
 				onCancel={() => {
 					setIsOpen(false);

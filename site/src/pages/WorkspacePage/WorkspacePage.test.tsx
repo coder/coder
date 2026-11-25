@@ -24,6 +24,7 @@ import {
 	MockStoppedWorkspace,
 	MockTemplate,
 	MockTemplateVersion2,
+	MockUserMember,
 	MockWorkspace,
 	MockWorkspaceBuild,
 	MockWorkspaceBuildDelete,
@@ -118,6 +119,34 @@ describe("WorkspacePage", () => {
 		});
 		await user.click(confirmButton);
 		expect(deleteWorkspaceMock).toBeCalled();
+	});
+
+	it("requires the owner-prefixed name to delete another user's workspace", async () => {
+		const user = userEvent.setup({ delay: 0 });
+		const deleteWorkspaceMock = vi
+			.spyOn(API, "deleteWorkspace")
+			.mockResolvedValueOnce(MockWorkspaceBuild);
+		const workspace: Workspace = {
+			...MockWorkspace,
+			owner_id: MockUserMember.id,
+			owner_name: MockUserMember.username,
+		};
+		await renderWorkspacePage(workspace);
+
+		await user.click(screen.getByTestId("workspace-options-button"));
+		await user.click(await screen.findByTestId("delete-button"));
+
+		const dialog = await screen.findByTestId("dialog");
+		const textField = within(dialog).getByLabelText("Workspace name");
+		await user.type(textField, `${workspace.name}{Enter}`);
+		expect(deleteWorkspaceMock).not.toHaveBeenCalled();
+
+		await user.clear(textField);
+		await user.type(
+			textField,
+			`${MockUserMember.username}/${workspace.name}{Enter}`,
+		);
+		await waitFor(() => expect(deleteWorkspaceMock).toHaveBeenCalled());
 	});
 
 	it("orphans the workspace on delete if option is selected", async () => {
