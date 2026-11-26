@@ -4090,6 +4090,36 @@ func (mr *MockStoreMockRecorder) GetDERPMeshKey(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDERPMeshKey", reflect.TypeOf((*MockStore)(nil).GetDERPMeshKey), ctx)
 }
 
+// GetDatabaseMigrationAttempts mocks base method.
+func (m *MockStore) GetDatabaseMigrationAttempts(ctx context.Context) ([]database.DatabaseMigrationAttempt, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetDatabaseMigrationAttempts", ctx)
+	ret0, _ := ret[0].([]database.DatabaseMigrationAttempt)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetDatabaseMigrationAttempts indicates an expected call of GetDatabaseMigrationAttempts.
+func (mr *MockStoreMockRecorder) GetDatabaseMigrationAttempts(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDatabaseMigrationAttempts", reflect.TypeOf((*MockStore)(nil).GetDatabaseMigrationAttempts), ctx)
+}
+
+// GetDatabaseMigrationVersions mocks base method.
+func (m *MockStore) GetDatabaseMigrationVersions(ctx context.Context) ([]database.DatabaseMigrationVersion, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetDatabaseMigrationVersions", ctx)
+	ret0, _ := ret[0].([]database.DatabaseMigrationVersion)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetDatabaseMigrationVersions indicates an expected call of GetDatabaseMigrationVersions.
+func (mr *MockStoreMockRecorder) GetDatabaseMigrationVersions(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDatabaseMigrationVersions", reflect.TypeOf((*MockStore)(nil).GetDatabaseMigrationVersions), ctx)
+}
+
 // GetDatabaseNow mocks base method.
 func (m *MockStore) GetDatabaseNow(ctx context.Context) (time.Time, error) {
 	m.ctrl.T.Helper()

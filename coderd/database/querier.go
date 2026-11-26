@@ -649,6 +649,8 @@ type sqlcQuerier interface {
 	GetCryptoKeysByFeature(ctx context.Context, feature CryptoKeyFeature) ([]CryptoKey, error)
 	GetDBCryptKeys(ctx context.Context) ([]DBCryptKey, error)
 	GetDERPMeshKey(ctx context.Context) (string, error)
+	GetDatabaseMigrationAttempts(ctx context.Context) ([]DatabaseMigrationAttempt, error)
+	GetDatabaseMigrationVersions(ctx context.Context) ([]DatabaseMigrationVersion, error)
 	// Returns the current database timestamp. Used so transitions that
 	// record deadlines or heartbeats rely on a clock that is consistent
 	// with the database rather than the caller's local clock.

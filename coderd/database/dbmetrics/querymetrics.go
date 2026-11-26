@@ -2176,6 +2176,22 @@ func (m queryMetricsStore) GetDERPMeshKey(ctx context.Context) (string, error) {
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetDatabaseMigrationAttempts(ctx context.Context) ([]database.DatabaseMigrationAttempt, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetDatabaseMigrationAttempts(ctx)
+	m.queryLatencies.WithLabelValues("GetDatabaseMigrationAttempts").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetDatabaseMigrationAttempts").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetDatabaseMigrationVersions(ctx context.Context) ([]database.DatabaseMigrationVersion, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetDatabaseMigrationVersions(ctx)
+	m.queryLatencies.WithLabelValues("GetDatabaseMigrationVersions").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetDatabaseMigrationVersions").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetDatabaseNow(ctx context.Context) (time.Time, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetDatabaseNow(ctx)
