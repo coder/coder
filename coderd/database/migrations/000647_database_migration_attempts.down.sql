@@ -1,0 +1,2 @@
+DROP TABLE database_migration_versions;
+DROP TABLE database_migration_attempts;

@@ -159,6 +159,7 @@ func WithLogger(logger slog.Logger) Option {
 func Up(db *sql.DB, opts ...Option) (retErr error) {
 	o := newUpOptions(opts...)
 	r := newReporter(db, o)
+	r.record = true
 	_, m, err := setup(db, o.fs, r)
 	if err != nil {
 		r.cancel()

@@ -1,5 +1,5 @@
 [debu]  acquiring database migration lock  phase=setup
-[warn]  database migration progress details unavailable  error="sql: database is closed"
+[warn]  database migration progress details unavailable  error="sql: connection is already closed"
 [info]  still waiting for database migration lock  elapsed_ms=1000  state=unknown
 [info]  still waiting for database migration lock  elapsed_ms=2000  state=unknown
 [debu]  acquired database migration lock  phase=setup  waited_ms=2000

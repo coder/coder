@@ -140,6 +140,7 @@ func (r *reporter) finish(err error) error {
 	})
 
 	r.logOutcome(res, err)
+	r.saveEnd(res)
 
 	if err != nil {
 		if r.failed != nil {
@@ -154,7 +155,7 @@ func (r *reporter) finish(err error) error {
 func (r *reporter) logOutcome(res runResult, err error) {
 	ctx := context.Background()
 	total := slog.F("total_duration_ms", res.now.Sub(r.runStart).Milliseconds())
-	count := slog.F("count", r.applied)
+	count := slog.F("count", len(r.steps))
 	xactStatus := slog.F("transaction_status", res.xactStatus)
 	finalVersion := versionField("final_version", res.finalVersion)
 	failure := []slog.Field{slog.F("status", "failure"), count}

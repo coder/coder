@@ -2741,6 +2741,41 @@ COMMENT ON COLUMN custom_roles.id IS 'Custom roles ID is used purely for auditin
 
 COMMENT ON COLUMN custom_roles.is_system IS 'System roles are managed by Coder and cannot be modified or deleted by users.';
 
+CREATE TABLE database_migration_attempts (
+    id uuid NOT NULL,
+    coder_version text NOT NULL,
+    initial_schema_version bigint NOT NULL,
+    target_schema_version bigint NOT NULL,
+    final_schema_version bigint,
+    started_at timestamp with time zone NOT NULL,
+    finished_at timestamp with time zone,
+    lock_wait_ms bigint DEFAULT 0 NOT NULL,
+    applied integer DEFAULT 0 NOT NULL,
+    failed_version bigint,
+    failed_sqlstate text,
+    transaction_id xid8,
+    transaction_status text
+);
+
+COMMENT ON TABLE database_migration_attempts IS 'One row per Coder start that applied database migrations. Written outside the migration transaction, so failed attempts are kept. An empty finished_at means the instance was stopped during the attempt.';
+
+COMMENT ON COLUMN database_migration_attempts.initial_schema_version IS 'Schema version before the attempt, 0 on an empty database.';
+
+COMMENT ON COLUMN database_migration_attempts.final_schema_version IS 'Schema version saved in PostgreSQL after the attempt. NULL when unknown.';
+
+COMMENT ON COLUMN database_migration_attempts.transaction_id IS 'ID of the migration transaction, used to find out how an interrupted attempt ended.';
+
+COMMENT ON COLUMN database_migration_attempts.transaction_status IS 'pg_xact_status of the migration transaction. NULL until known.';
+
+CREATE TABLE database_migration_versions (
+    attempt_id uuid NOT NULL,
+    version bigint NOT NULL,
+    name text NOT NULL,
+    duration_ms bigint NOT NULL
+);
+
+COMMENT ON TABLE database_migration_versions IS 'Duration of each migration that a committed attempt applied.';
+
 CREATE TABLE dbcrypt_keys (
     number integer NOT NULL,
     active_key_digest text,
@@ -4782,6 +4817,12 @@ ALTER TABLE ONLY crypto_keys
 ALTER TABLE ONLY custom_roles
     ADD CONSTRAINT custom_roles_unique_key UNIQUE (name, organization_id);
 
+ALTER TABLE ONLY database_migration_attempts
+    ADD CONSTRAINT database_migration_attempts_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY database_migration_versions
+    ADD CONSTRAINT database_migration_versions_pkey PRIMARY KEY (attempt_id, version);
+
 ALTER TABLE ONLY dbcrypt_keys
     ADD CONSTRAINT dbcrypt_keys_active_key_digest_key UNIQUE (active_key_digest);
 
@@ -5778,6 +5819,9 @@ ALTER TABLE ONLY connection_logs
 
 ALTER TABLE ONLY crypto_keys
     ADD CONSTRAINT crypto_keys_secret_key_id_fkey FOREIGN KEY (secret_key_id) REFERENCES dbcrypt_keys(active_key_digest);
+
+ALTER TABLE ONLY database_migration_versions
+    ADD CONSTRAINT database_migration_versions_attempt_id_fkey FOREIGN KEY (attempt_id) REFERENCES database_migration_attempts(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY external_auth_links
     ADD CONSTRAINT external_auth_links_oauth_extra_key_id_fkey FOREIGN KEY (oauth_extra_key_id) REFERENCES dbcrypt_keys(active_key_digest);
