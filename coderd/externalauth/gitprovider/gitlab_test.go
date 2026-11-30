@@ -346,10 +346,13 @@ func TestGitLabRateLimit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+
 			clock := quartz.NewMock(t)
+
+			resetTime := clock.Now().Add(time.Hour)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				if tc.resetWithRequestsRemaining {
-					w.Header().Set("RateLimit-Reset", fmt.Sprint(clock.Now().Add(time.Hour).Unix()))
+					w.Header().Set("RateLimit-Reset", fmt.Sprint(resetTime.Unix()))
 					w.Header().Set("RateLimit-Remaining", "4990")
 				}
 				w.WriteHeader(tc.status)
@@ -370,8 +373,10 @@ func TestGitLabRateLimit(t *testing.T) {
 			_, ok := errors.AsType[*gitprovider.RateLimitError](err)
 			assert.False(t, ok, "error should NOT be *RateLimitError")
 			assert.Contains(t, err.Error(), fmt.Sprint(tc.status))
+
 			rejected, ok := errors.AsType[gitprovider.RejectedError](err)
 			require.True(t, ok)
+
 			// RejectedError is returned unwrapped.
 			require.Equal(t, err.Error(), rejected.Error())
 			require.ErrorContains(t, err, "gitlab get merge request:")
