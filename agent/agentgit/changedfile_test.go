@@ -93,7 +93,10 @@ func TestReadChangedFile(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(repoDir, "deleted.txt")))
 	gitCmd(t, repoDir, "mv", "old.txt", "renamed.txt")
 	writeFile(t, repoDir, "large.txt", strings.Repeat("a", int(codersdk.ChatDiffFileMaxSize)+1))
-	gitCmd(t, repoDir, "add", "large.txt")
+	// Checked here rather than through coderd: a 1 MiB body over the test
+	// tailnet occasionally stalls.
+	writeFile(t, repoDir, "max.txt", strings.Repeat("a", int(codersdk.ChatDiffFileMaxSize)))
+	gitCmd(t, repoDir, "add", "large.txt", "max.txt")
 
 	ps := agentgit.NewPathStore()
 	chatID := uuid.New()
@@ -110,6 +113,7 @@ func TestReadChangedFile(t *testing.T) {
 		"no-eol.txt":  "x\ny",
 		"empty.txt":   "",
 		"shrunk.txt":  "small\n",
+		"max.txt":     strings.Repeat("a", int(codersdk.ChatDiffFileMaxSize)),
 		// The old side ends without a newline.
 		"eol-added.txt":   "a\nb\nc\n",
 		"blank-lines.txt": "a\n\nb\n\nC\n",
