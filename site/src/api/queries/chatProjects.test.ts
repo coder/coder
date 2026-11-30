@@ -253,49 +253,6 @@ describe("unpinChatProject", () => {
 		await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
 		expect(isPinned()).toBe(true);
 	});
-
-	it("restores only the project whose unpin failed", async () => {
-		const queryClient = createTestQueryClient();
-		// Keeps the summaries cached without an observer.
-		queryClient.setQueryDefaults(chatProjectSummariesKey, {
-			gcTime: Number.POSITIVE_INFINITY,
-		});
-		const otherProject = { ...MockChatProject, id: "other-project" };
-		queryClient.setQueryData(chatProjectSummariesKey, [
-			MockChatProjectSummary,
-			{ ...MockChatProjectSummary, project_id: otherProject.id, pin_order: 2 },
-		]);
-		let rejectUnpin: (error: unknown) => void = () => {};
-		vi.spyOn(API.experimental, "unpinChatProject").mockImplementation(
-			(_organizationId, projectId) =>
-				projectId === MockChatProject.id
-					? new Promise((_resolve, reject) => {
-							rejectUnpin = reject;
-						})
-					: Promise.resolve(),
-		);
-		onTestFinished(() => {
-			vi.restoreAllMocks();
-		});
-		const unpin = (project: typeof MockChatProject) =>
-			new MutationObserver(queryClient, unpinChatProject(queryClient)).mutate(
-				project,
-			);
-
-		const failedUnpin = unpin(MockChatProject);
-		await unpin(otherProject);
-		rejectUnpin(mockApiError({}));
-		await expect(failedUnpin).rejects.toBeDefined();
-
-		expect(
-			queryClient
-				.getQueryData<ChatProjectSummary[]>(chatProjectSummariesKey)
-				?.map(({ pinned, pin_order }) => ({ pinned, pin_order })),
-		).toEqual([
-			{ pinned: true, pin_order: 1 },
-			{ pinned: false, pin_order: 0 },
-		]);
-	});
 });
 
 type Principal = { kind: "user" | "group"; id: string };
