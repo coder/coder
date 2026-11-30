@@ -5462,7 +5462,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/workspace-file": {
             "get": {
-                "description": "Returns the working tree contents of a file inside a\nrepository in the chat's workspace, so the diff viewer\ncan expand unchanged context. The agent refuses paths\nthat leave the repository root, symlinks included.\nFiles larger than 1 MiB are refused with 413.",
+                "description": "Returns the working tree contents of a file in a\nrepository in the chat's workspace. The diff viewer uses\nit to expand unchanged context. The agent refuses paths\nthat leave the repository root, including through symlinks.\nThe server returns 413 for files larger than 1 MiB.",
                 "produces": [
                     "application/json"
                 ],

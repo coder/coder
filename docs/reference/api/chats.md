@@ -4780,11 +4780,11 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/workspace-file?repo_roo
 
 `GET /api/v2/chats/{chat}/workspace-file`
 
-Returns the working tree contents of a file inside a
-repository in the chat's workspace, so the diff viewer
-can expand unchanged context. The agent refuses paths
-that leave the repository root, symlinks included.
-Files larger than 1 MiB are refused with 413.
+Returns the working tree contents of a file in a
+repository in the chat's workspace. The diff viewer uses
+it to expand unchanged context. The agent refuses paths
+that leave the repository root, including through symlinks.
+The server returns 413 for files larger than 1 MiB.
 
 ### Parameters
 
