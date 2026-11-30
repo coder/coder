@@ -1,10 +1,11 @@
+import type { FileDiffMetadata } from "@pierre/diffs";
 import { useState } from "react";
-import { chatWorkspaceFile } from "#/api/queries/chats";
+import { chatDiffLocalFile } from "#/api/queries/chats";
 import type { WorkspaceAgentRepoChanges } from "#/api/typesGenerated";
 import type { ChatMessageInputRef } from "../AgentChatInput";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
-import { reparseDiffString } from "../DiffViewer/parseDiff";
+import { parseDiffString, reparseDiffString } from "../DiffViewer/parseDiff";
 
 type LocalDiffPanelProps = {
 	chatId: string;
@@ -23,9 +24,12 @@ export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
 }) => {
 	// Each watcher update resends the whole diff. Reusing the files whose
 	// patch did not change keeps their expanded context.
-	const [parsed, setParsed] = useState(() => ({
+	const [parsed, setParsed] = useState<{
+		diff: string | undefined;
+		files: readonly FileDiffMetadata[];
+	}>(() => ({
 		diff: repo.unified_diff,
-		files: reparseDiffString([], repo.unified_diff),
+		files: parseDiffString(repo.unified_diff),
 	}));
 	if (parsed.diff !== repo.unified_diff) {
 		setParsed({
@@ -41,7 +45,7 @@ export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
 			emptyMessage="No file changes."
 			diffStyle={diffStyle}
 			chatInputRef={chatInputRef}
-			getFileQuery={(path) => chatWorkspaceFile(chatId, repo.repo_root, path)}
+			getFileQuery={(path) => chatDiffLocalFile(chatId, repo.repo_root, path)}
 		/>
 	);
 };

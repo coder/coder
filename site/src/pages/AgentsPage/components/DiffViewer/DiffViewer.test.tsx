@@ -2,7 +2,7 @@ import type { FileDiffContentsLoader } from "@pierre/diffs";
 import { HttpResponse, http } from "msw";
 import { QueryClientProvider } from "react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chatWorkspaceFile } from "#/api/queries/chats";
+import { chatDiffLocalFile } from "#/api/queries/chats";
 import { toast } from "#/components/Toaster/toast";
 import {
 	createTestQueryClient,
@@ -72,7 +72,13 @@ describe("DiffViewer", () => {
 	])(
 		"rejects and toasts the reason when $name",
 		async ({ response, message, description }) => {
-			server.use(http.get(`/api/v2/chats/${chatId}/workspace-file`, response));
+			let query: URLSearchParams | undefined;
+			server.use(
+				http.get(`/api/v2/chats/${chatId}/diff/local-file`, ({ request }) => {
+					query = new URL(request.url).searchParams;
+					return response();
+				}),
+			);
 			const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
 
 			renderComponent(
@@ -87,7 +93,7 @@ describe("DiffViewer", () => {
 						onLineSelectionChange={vi.fn()}
 						getLineAnnotations={() => []}
 						getSelectedLines={() => null}
-						getFileQuery={(path) => chatWorkspaceFile(chatId, repoRoot, path)}
+						getFileQuery={(path) => chatDiffLocalFile(chatId, repoRoot, path)}
 					/>
 				</QueryClientProvider>,
 			);
@@ -96,6 +102,8 @@ describe("DiffViewer", () => {
 				codeViewOptions.current?.loadDiffFiles?.(file),
 			).rejects.toThrow();
 			expect(toastError).toHaveBeenCalledWith(message, { description });
+			expect(query?.get("repo_root")).toBe(repoRoot);
+			expect(query?.get("path")).toBe(file.name);
 		},
 	);
 });
