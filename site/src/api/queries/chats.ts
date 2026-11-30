@@ -13,7 +13,7 @@ import {
 } from "#/api/api";
 import { getErrorStatus, isWorkspaceNotFound } from "#/api/errors";
 import type * as TypesGen from "#/api/typesGenerated";
-import { ChatListPRStatuses, ChatListSources } from "#/api/typesGenerated";
+import { ChatListSources } from "#/api/typesGenerated";
 import { authorizationKey } from "./authCheck";
 import { organizationsPermissions } from "./organizations";
 import { workspaceQuotaKey } from "./workspaceQuota";
@@ -119,7 +119,6 @@ type _ChatListPRStatusOrderCovers = _Assert<
 		: false
 >;
 
-const chatListPRStatusSet = new Set(ChatListPRStatuses);
 const chatStatusFilterSet = new Set<TypesGen.ChatStatus>(
 	CHAT_STATUS_FILTER_ORDER,
 );
@@ -128,18 +127,9 @@ type InfiniteChatsCacheData = InfiniteData<TypesGen.Chat[]>;
 
 /** Shared ordering keeps URL serialization stable. */
 export const canonicalizeChatListPRStatuses = (
-	prStatuses: Iterable<unknown>,
+	prStatuses: readonly string[],
 ): readonly TypesGen.ChatListPRStatus[] => {
-	const selected = new Set<TypesGen.ChatListPRStatus>();
-	for (const prStatus of prStatuses) {
-		if (
-			typeof prStatus === "string" &&
-			chatListPRStatusSet.has(prStatus as TypesGen.ChatListPRStatus)
-		) {
-			selected.add(prStatus as TypesGen.ChatListPRStatus);
-		}
-	}
-
+	const selected = new Set(prStatuses);
 	return CHAT_LIST_PR_STATUS_ORDER.filter((status) => selected.has(status));
 };
 
