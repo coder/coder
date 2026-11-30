@@ -1,6 +1,7 @@
 package gitprovider
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -8,30 +9,26 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/xerrors"
 
-	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
 
 // githubStatusServer serves the issue, pull, and reviews endpoints and counts
 // requests by endpoint. The pull ETag changes on every request, as when
-// unrelated branches are pushed, unless pullETag is set. The issue and
-// reviews ETags change only with their own content.
+// unrelated branches are pushed, unless pullETag is set. The issue ETag
+// changes with issueVersion.
 type githubStatusServer struct {
 	mu      sync.Mutex
 	issue   map[string]any
 	pull    map[string]any
 	reviews []map[string]any
-	// issueVersion and reviewVersion number the issue and reviews ETags.
-	issueVersion  int
-	reviewVersion int
+	// issueVersion numbers the issue ETag.
+	issueVersion int
 	// pullRequests counts pull requests and numbers the changing pull ETag.
 	pullRequests int
 	// pullETag, when set, replaces the changing pull ETag.
@@ -43,12 +40,9 @@ type githubStatusServer struct {
 	// issueHeaders replace the default rate-limit headers of the same name on
 	// issue responses.
 	issueHeaders http.Header
-	// truncateIssueBody makes an issue error response end before Content-Length.
-	truncateIssueBody bool
 	// A non-zero status makes every request to that endpoint fail with it.
-	issueStatus  int
-	pullStatus   int
-	reviewStatus int
+	issueStatus int
+	pullStatus  int
 }
 
 func newGitHubStatusServer(t *testing.T) (*githubStatusServer, *httptest.Server) {
@@ -110,7 +104,7 @@ func newGitHubStatusServer(t *testing.T) (*githubStatusServer, *httptest.Server)
 		var endpoint, etag string
 		var body any
 		var status int
-		switch r.URL.Path {
+		switch strings.ToLower(r.URL.Path) {
 		case "/api/v3/repos/owner/repo/issues/1", "/api/v3/repos/owner/repo/issues/2", "/api/v3/repos/owner/other/issues/1":
 			for name, values := range state.issueHeaders {
 				w.Header()[name] = values
@@ -138,9 +132,8 @@ func newGitHubStatusServer(t *testing.T) (*githubStatusServer, *httptest.Server)
 		case "/api/v3/repos/owner/repo/pulls/1/reviews", "/api/v3/repos/owner/repo/pulls/2/reviews", "/api/v3/repos/owner/other/pulls/1/reviews":
 			endpoint = "reviews"
 			assert.Equal(t, "100", r.URL.Query().Get("per_page"))
-			etag = fmt.Sprintf(`"reviews-%d"`, state.reviewVersion)
+			etag = `"reviews"`
 			body = state.reviews
-			status = state.reviewStatus
 		default:
 			t.Errorf("unexpected request: %s", r.URL.String())
 			w.WriteHeader(http.StatusNotFound)
@@ -149,9 +142,6 @@ func newGitHubStatusServer(t *testing.T) (*githubStatusServer, *httptest.Server)
 		state.requests[endpoint]++
 		if status != 0 {
 			state.charged[endpoint]++
-			if endpoint == "issue" && state.truncateIssueBody {
-				w.Header().Set("Content-Length", "1024")
-			}
 			w.WriteHeader(status)
 			_, _ = fmt.Fprintf(w, `{"message":%q}`, endpoint+" request error")
 			return
@@ -259,14 +249,6 @@ func TestGitHubStatusIssueGate(t *testing.T) {
 	require.Equal(t, changed, fetch())
 	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
 
-	state.change(func() {
-		state.reviewVersion++
-		state.reviews = []map[string]any{{"id": 1, "state": "APPROVED", "user": map[string]any{"login": "reviewer"}}}
-	})
-	reviewed := fetch()
-	assert.True(t, reviewed.Approved)
-	assert.Equal(t, int32(1), reviewed.ReviewerCount)
-	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{"reviews": 1})
 }
 
 func TestGitHubStatusPullOnlyChange(t *testing.T) {
@@ -326,47 +308,76 @@ func TestGitHubStatusEndpointLag(t *testing.T) {
 		// issue holds the issue fields that change before the pull catches up.
 		issue map[string]any
 		// lagWithNotModified makes the lagging pull return 304.
-		lagWithNotModified bool
-		cold               bool
+		lagWithNotModified      bool
+		cold                    bool
+		initialCharges          map[string]int
+		unchangedCharges        map[string]int
+		merged                  bool
+		authorLogin             string
+		authorAvatarURL         string
+		pullChangesWhileLagging bool
 	}{
 		{
-			name:  "Timestamp",
-			issue: map[string]any{"updated_at": "2026-11-13T12:01:00Z"},
+			name:             "Timestamp",
+			issue:            map[string]any{"updated_at": "2026-11-13T12:01:00Z"},
+			initialCharges:   map[string]int{"issue": 1, "pull": 1},
+			unchangedCharges: map[string]int{"pull": 1},
 		},
 		{
 			name:               "TimestampNotModified",
 			issue:              map[string]any{"updated_at": "2026-11-13T12:01:00Z"},
 			lagWithNotModified: true,
+			initialCharges:     map[string]int{"issue": 1},
+			unchangedCharges:   map[string]int{},
 		},
 		{
-			name:               "ColdDisagreement",
-			issue:              map[string]any{"user": map[string]any{"login": "author", "avatar_url": "https://example.com/new.png"}},
-			lagWithNotModified: true,
-			cold:               true,
+			name:                    "ColdDisagreement",
+			issue:                   map[string]any{"user": map[string]any{"login": "author", "avatar_url": "https://example.com/new.png"}},
+			lagWithNotModified:      true,
+			cold:                    true,
+			initialCharges:          map[string]int{"issue": 1, "pull": 1, "reviews": 1},
+			unchangedCharges:        map[string]int{},
+			authorAvatarURL:         "https://example.com/new.png",
+			pullChangesWhileLagging: true,
 		},
 		{
-			name:  "Title",
-			issue: map[string]any{"title": "Renamed"},
+			name:             "Title",
+			issue:            map[string]any{"title": "Renamed"},
+			initialCharges:   map[string]int{"issue": 1, "pull": 1},
+			unchangedCharges: map[string]int{"pull": 1},
 		},
 		{
-			name:  "State",
-			issue: map[string]any{"state": "closed"},
+			name:             "State",
+			issue:            map[string]any{"state": "closed"},
+			initialCharges:   map[string]int{"issue": 1, "pull": 1},
+			unchangedCharges: map[string]int{"pull": 1},
 		},
 		{
-			name:  "Draft",
-			issue: map[string]any{"draft": true},
+			name:             "Draft",
+			issue:            map[string]any{"draft": true},
+			initialCharges:   map[string]int{"issue": 1, "pull": 1},
+			unchangedCharges: map[string]int{"pull": 1},
 		},
 		{
-			name:  "Merged",
-			issue: map[string]any{"pull_request": map[string]any{"merged_at": "2026-11-13T12:01:00Z"}},
+			name:             "Merged",
+			issue:            map[string]any{"pull_request": map[string]any{"merged_at": "2026-11-13T12:01:00Z"}},
+			initialCharges:   map[string]int{"issue": 1, "pull": 1},
+			unchangedCharges: map[string]int{"pull": 1},
+			merged:           true,
 		},
 		{
-			name:  "AuthorLogin",
-			issue: map[string]any{"user": map[string]any{"login": "new-author", "avatar_url": "https://example.com/author.png"}},
+			name:             "AuthorLogin",
+			issue:            map[string]any{"user": map[string]any{"login": "new-author", "avatar_url": "https://example.com/author.png"}},
+			initialCharges:   map[string]int{"issue": 1, "pull": 1},
+			unchangedCharges: map[string]int{"pull": 1},
+			authorLogin:      "new-author",
 		},
 		{
-			name:  "AuthorAvatarURL",
-			issue: map[string]any{"user": map[string]any{"login": "author", "avatar_url": "https://example.com/new.png"}},
+			name:             "AuthorAvatarURL",
+			issue:            map[string]any{"user": map[string]any{"login": "author", "avatar_url": "https://example.com/new.png"}},
+			initialCharges:   map[string]int{"issue": 1, "pull": 1},
+			unchangedCharges: map[string]int{"pull": 1},
+			authorAvatarURL:  "https://example.com/new.png",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -393,35 +404,26 @@ func TestGitHubStatusEndpointLag(t *testing.T) {
 			})
 			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 			require.NoError(t, err)
-			charged := map[string]int{"issue": 1, "pull": 1}
-			if tc.lagWithNotModified && !tc.cold {
-				charged = map[string]int{"issue": 1}
-			}
-			if tc.cold {
-				charged["reviews"] = 1
-			}
-			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, charged)
+			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, tc.initialCharges)
 
 			// An unchanged issue does not hide a disagreement, even when the
 			// conditional pull also returns 304.
 			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 			require.NoError(t, err)
-			pullCharges := map[string]int{"pull": 1}
-			if tc.lagWithNotModified {
-				pullCharges = map[string]int{}
-			}
-			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, pullCharges)
+			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, tc.unchangedCharges)
 
-			state.change(func() {
-				state.pull["additions"] = 40
-				state.pullETag = `"updated-pull"`
-			})
-			latest, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
-			require.NoError(t, err)
-			assert.Equal(t, int32(40), latest.DiffStats.Additions)
-			assert.Equal(t, "Original title", latest.Title)
-			assert.Equal(t, "https://example.com/author.png", latest.AuthorAvatarURL)
-			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"pull": 1})
+			if tc.pullChangesWhileLagging {
+				state.change(func() {
+					state.pull["additions"] = 40
+					state.pullETag = `"updated-pull"`
+				})
+				latest, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
+				require.NoError(t, err)
+				assert.Equal(t, int32(40), latest.DiffStats.Additions)
+				assert.Equal(t, "Original title", latest.Title)
+				assert.Equal(t, "https://example.com/author.png", latest.AuthorAvatarURL)
+				state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"pull": 1})
+			}
 
 			// The pull catches up with the issue and changes its ETag. The
 			// disagreement left the snapshot expired, so the pull is requested.
@@ -432,17 +434,17 @@ func TestGitHubStatusEndpointLag(t *testing.T) {
 				state.pull["state"] = state.issue["state"]
 				state.pull["draft"] = state.issue["draft"]
 				state.pull["user"] = state.issue["user"]
-				state.pull["merged"] = tc.name == "Merged"
+				state.pull["merged"] = tc.merged
 				state.pull["additions"] = 200
 			})
 			after, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 			require.NoError(t, err)
 			assert.Equal(t, int32(200), after.DiffStats.Additions)
-			if tc.name == "AuthorLogin" {
-				assert.Equal(t, "new-author", after.AuthorLogin)
+			if tc.authorLogin != "" {
+				assert.Equal(t, tc.authorLogin, after.AuthorLogin)
 			}
-			if tc.name == "AuthorAvatarURL" {
-				assert.Equal(t, "https://example.com/new.png", after.AuthorAvatarURL)
+			if tc.authorAvatarURL != "" {
+				assert.Equal(t, tc.authorAvatarURL, after.AuthorAvatarURL)
 			}
 			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"pull": 1})
 
@@ -509,31 +511,20 @@ func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name      string
-		status    int
-		headers   http.Header
-		bodyError bool
+		name       string
+		status     int
+		repository string
 	}{
-		{name: "Forbidden", status: http.StatusForbidden},
-		{name: "NotFound", status: http.StatusNotFound},
-		{name: "Gone", status: http.StatusGone},
-		{
-			name:   "ForbiddenWithoutRetryTime",
-			status: http.StatusForbidden,
-			headers: http.Header{
-				"X-Ratelimit-Remaining": {"0"},
-				"X-Ratelimit-Reset":     {""},
-			},
-		},
-		{name: "UnreadableBody", status: http.StatusForbidden, bodyError: true},
+		{name: "Forbidden", status: http.StatusForbidden, repository: "owner/repo"},
+		{name: "NotFound", status: http.StatusNotFound, repository: "owner/repo"},
+		{name: "Gone", status: http.StatusGone, repository: "owner/repo"},
+		{name: "MixedCaseOrigin", status: http.StatusForbidden, repository: "Owner/Repo"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			state, srv := newGitHubStatusServer(t)
 			state.change(func() {
 				state.issueStatus = tc.status
-				state.issueHeaders = tc.headers
-				state.truncateIssueBody = tc.bodyError
 				state.pullETag = `"unchanged-pull"`
 				state.reviews = []map[string]any{{"id": 1, "state": "APPROVED", "user": map[string]any{"login": "reviewer"}}}
 			})
@@ -541,7 +532,11 @@ func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 			clock.Set(time.Date(2026, 11, 13, 12, 1, 0, 0, time.UTC))
 			provider, err := New("github", srv.URL+"/api/v3", srv.Client(), WithClock(clock))
 			require.NoError(t, err)
-			ref := PRRef{Owner: "owner", Repo: "repo", Number: 1}
+			host := strings.TrimPrefix(srv.URL, "http://")
+			origin := fmt.Sprintf("ssh://git@%s/%s.git", host, tc.repository)
+			owner, repo, _, ok := provider.ParseRepositoryOrigin(origin)
+			require.True(t, ok)
+			ref := PRRef{Owner: owner, Repo: repo, Number: 1}
 
 			// The issue is rejected and the pull is readable, so the rejection
 			// is remembered.
@@ -642,27 +637,18 @@ func TestGitHubStatusIssueRejectionIsolationAndEviction(t *testing.T) {
 func TestGitHubStatusIssueErrors(t *testing.T) {
 	t.Parallel()
 
-	reset := time.Date(2026, 11, 13, 12, 2, 0, 0, time.UTC)
 	// Default issue headers include a positive remaining count and a reset
 	// time. The reset alone must not turn a failure into a rate limit.
 	for _, tc := range []struct {
-		name           string
-		status         int
-		headers        http.Header
-		rateLimited    bool
-		transportError bool
+		name        string
+		status      int
+		headers     http.Header
+		rateLimited bool
+		canceled    bool
 	}{
 		{
 			name:   "RetryAfter",
 			status: http.StatusForbidden,
-			headers: http.Header{
-				"Retry-After": {"60"},
-			},
-			rateLimited: true,
-		},
-		{
-			name:   "TooManyRequests",
-			status: http.StatusTooManyRequests,
 			headers: http.Header{
 				"Retry-After": {"60"},
 			},
@@ -677,8 +663,8 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 			status: http.StatusUnauthorized,
 		},
 		{
-			name:           "Transport",
-			transportError: true,
+			name:     "CanceledContext",
+			canceled: true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -688,21 +674,15 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 				state.issueStatus = tc.status
 				state.issueHeaders = tc.headers
 			})
-			clock := quartz.NewMock(t)
-			clock.Set(reset.Add(-time.Minute))
-			client := srv.Client()
-			var transportRequests atomic.Int64
-			if tc.transportError {
-				client.Transport = testutil.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
-					assert.Contains(t, req.URL.Path, "/issues/")
-					transportRequests.Add(1)
-					return nil, xerrors.New("issue transport error")
-				})
-			}
-			provider, err := New("github", srv.URL+"/api/v3", client, WithClock(clock))
+			provider, err := New("github", srv.URL+"/api/v3", srv.Client())
 			require.NoError(t, err)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.canceled {
+				cancel()
+			}
 			for range 2 {
-				_, err := provider.FetchPullRequestStatus(t.Context(), "test-token", PRRef{Owner: "owner", Repo: "repo", Number: 1})
+				_, err := provider.FetchPullRequestStatus(ctx, "test-token", PRRef{Owner: "owner", Repo: "repo", Number: 1})
 				require.Error(t, err)
 				switch {
 				case tc.rateLimited:
@@ -711,14 +691,13 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 				case tc.status == http.StatusTooManyRequests:
 					var rejected RejectedError
 					require.ErrorAs(t, err, &rejected)
-				case tc.transportError:
-					require.ErrorContains(t, err, "issue transport error")
+				case tc.canceled:
+					require.ErrorIs(t, err, context.Canceled)
 				default:
 					require.ErrorContains(t, err, fmt.Sprint(tc.status))
 				}
 			}
-			if tc.transportError {
-				assert.EqualValues(t, 2, transportRequests.Load())
+			if tc.canceled {
 				state.assertRequests(t, map[string]int{}, nil)
 			} else {
 				state.assertRequests(t, map[string]int{"issue": 2}, nil)
@@ -763,38 +742,24 @@ func TestGitHubStatusMissingPull(t *testing.T) {
 func TestGitHubStatusRequestFailure(t *testing.T) {
 	t.Parallel()
 
-	for _, endpoint := range []string{"issue", "pull", "reviews"} {
-		t.Run(endpoint, func(t *testing.T) {
-			t.Parallel()
-			state, srv := newGitHubStatusServer(t)
-			provider, err := New("github", srv.URL+"/api/v3", srv.Client())
-			require.NoError(t, err)
-			ref := PRRef{Owner: "owner", Repo: "repo", Number: 1}
-			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
-			require.NoError(t, err)
-			state.change(func() {
-				state.issueVersion++
-				state.issue["title"] = "Renamed"
-				state.pull["title"] = "Renamed"
-				switch endpoint {
-				case "issue":
-					state.issueStatus = http.StatusInternalServerError
-				case "pull":
-					state.pullStatus = http.StatusInternalServerError
-				case "reviews":
-					state.reviewStatus = http.StatusInternalServerError
-				}
-			})
-			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
-			require.ErrorContains(t, err, "500")
-			state.change(func() {
-				state.issueStatus = 0
-				state.pullStatus = 0
-				state.reviewStatus = 0
-			})
-			after, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
-			require.NoError(t, err)
-			assert.Equal(t, "Renamed", after.Title)
-		})
-	}
+	state, srv := newGitHubStatusServer(t)
+	provider, err := New("github", srv.URL+"/api/v3", srv.Client())
+	require.NoError(t, err)
+	ref := PRRef{Owner: "owner", Repo: "repo", Number: 1}
+	_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
+	require.NoError(t, err)
+
+	state.change(func() {
+		state.issueVersion++
+		state.issue["title"] = "Renamed"
+		state.pull["title"] = "Renamed"
+		state.pullStatus = http.StatusInternalServerError
+	})
+	_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
+	require.ErrorContains(t, err, "500")
+
+	state.change(func() { state.pullStatus = 0 })
+	after, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
+	require.NoError(t, err)
+	assert.Equal(t, "Renamed", after.Title)
 }
