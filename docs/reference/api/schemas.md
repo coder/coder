@@ -3284,15 +3284,15 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ### Properties
 
-| Name               | Type   | Required | Restrictions | Description                                                                                                                                                                                         |
-|--------------------|--------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `branch`           | string | false    |              |                                                                                                                                                                                                     |
-| `chat_id`          | string | false    |              |                                                                                                                                                                                                     |
-| `diff`             | string | false    |              |                                                                                                                                                                                                     |
-| `head_sha`         | string | false    |              | Head sha is the head commit the diff was computed at. Pass it as the `sha` query parameter of `GET /api/v2/chats/{chat}/diff/file`. Empty when the provider does not report it, such as for GitLab. |
-| `provider`         | string | false    |              |                                                                                                                                                                                                     |
-| `pull_request_url` | string | false    |              |                                                                                                                                                                                                     |
-| `remote_origin`    | string | false    |              |                                                                                                                                                                                                     |
+| Name               | Type   | Required | Restrictions | Description                                                                                                                                                                              |
+|--------------------|--------|----------|--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `branch`           | string | false    |              |                                                                                                                                                                                          |
+| `chat_id`          | string | false    |              |                                                                                                                                                                                          |
+| `diff`             | string | false    |              |                                                                                                                                                                                          |
+| `head_sha`         | string | false    |              | Head sha is the head commit of the diff. Pass it as the `sha` query parameter of `GET /api/v2/chats/{chat}/diff/file`. It is empty when the provider does not report it, as with GitLab. |
+| `provider`         | string | false    |              |                                                                                                                                                                                          |
+| `pull_request_url` | string | false    |              |                                                                                                                                                                                          |
+| `remote_origin`    | string | false    |              |                                                                                                                                                                                          |
 
 ## codersdk.ChatDiffStatus
 

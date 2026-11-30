@@ -4635,18 +4635,15 @@ func writeGitProviderRateLimited(
 }
 
 const (
-	// chatDiffFileCacheBytes bounds the file contents cached for
-	// expanding remote chat diffs.
 	chatDiffFileCacheBytes = 64 << 20
-	// chatDiffFileCacheTTL bounds how long an entry lives. Entries are
-	// keyed by commit SHA and never go stale, so this only lets
-	// memory drain when the diff viewer is idle.
+	// Entries are keyed by commit SHA and never go stale. The TTL only
+	// frees memory when the diff viewer is idle.
 	chatDiffFileCacheTTL = 24 * time.Hour
 )
 
 // chatDiffFileCacheKey identifies a cached remote file. It includes the
-// chat owner because contents were read with that owner's token, and
-// another owner may not have access to the repository.
+// chat owner because the server read the contents with the owner's token.
+// Another owner may not have access to the repository.
 type chatDiffFileCacheKey struct {
 	ownerID    uuid.UUID
 	repository string
@@ -4660,7 +4657,6 @@ func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, []byte] {
 	}, chatDiffFileCacheBytes)
 }
 
-// commitSHAPattern matches a full SHA-1 or SHA-256 commit SHA.
 var commitSHAPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 // EXPERIMENTAL: this endpoint is experimental and is subject to change.
@@ -4677,16 +4673,16 @@ var commitSHAPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 // @Param path query string true "File path relative to the repository root"
 // @Success 200 {object} codersdk.ChatFileContents
 // @Router /api/v2/chats/{chat}/diff/file [get]
-// @Description Returns the contents of a file at a commit of the
-// @Description repository behind the chat's remote diff, so the diff
-// @Description viewer can expand unchanged context. The origin and
-// @Description branch select a ref the chat tracks, as for the diff
-// @Description endpoint. It returns 403 when the chat owner has no
-// @Description external auth token for the repository, 404 when the
-// @Description chat does not track the ref or the file does not exist
-// @Description at that commit, 413 for files larger than 1 MiB, 422
-// @Description for Git LFS files, providers that cannot read files, or
-// @Description when no git provider is configured, and 429 when the
+// @Description Returns the contents of a file at a commit in the
+// @Description repository of the chat's remote diff. The diff viewer uses
+// @Description it to expand unchanged context. The origin and branch
+// @Description select a ref that the chat tracks, as in the diff endpoint.
+// @Description Returns 403 when the chat owner has no external auth token
+// @Description for the repository. Returns 404 when the chat does not
+// @Description track the ref or the file does not exist at that commit.
+// @Description Returns 413 for files larger than 1 MiB. Returns 422 for
+// @Description Git LFS files, for providers that cannot read files, and
+// @Description when no git provider is configured. Returns 429 when the
 // @Description provider rate limits the request.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
@@ -4788,7 +4784,7 @@ func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 		api.chatDiffFileCache.Set(cacheKey, contents, chatDiffFileCacheTTL)
 	}
 
-	// Contents at a commit never change, so clients may cache freely.
+	// File contents at a commit never change, so clients can cache them.
 	rw.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatFileContents{Contents: string(contents)})
 }
@@ -4796,7 +4792,7 @@ func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 // writeChatDiffFileError maps a gitprovider.FetchFileContents error to
 // a response.
 func writeChatDiffFileError(ctx context.Context, rw http.ResponseWriter, err error) {
-	const message = "Failed to read file from the git provider."
+	const message = "Failed to read the file from the git provider."
 	var rateLimitErr *gitprovider.RateLimitError
 	switch {
 	case errors.As(err, &rateLimitErr):
@@ -5174,26 +5170,24 @@ func (api *API) chatDiffReferenceFromStatus(ctx context.Context, status database
 	return reference
 }
 
-// chatDiffRepository is the repository a chat's remote diff is read
-// from, with the provider that serves it.
+// chatDiffRepository is the repository that holds a chat's remote diff,
+// and the provider that serves it.
 type chatDiffRepository struct {
 	Owner        string
 	Repo         string
 	RemoteOrigin string
 	provider     gitprovider.Provider
-	// pullRequest is the pull request to diff. It is set only when
-	// hasPullRequest is, which requires a pull request URL that the
-	// provider parses.
+	// pullRequest is valid only when hasPullRequest is true, which
+	// requires a pull request URL that the provider can parse.
 	pullRequest    gitprovider.PRRef
 	hasPullRequest bool
 }
 
 // resolveChatDiffRepository returns the repository that serves the
-// diff of reference: the pull request's repository when the reference
-// has a pull request URL, which differs from the reported origin when
-// the branch lives in a fork, else the reported repository. It returns
-// false when the reference has no repository or no git provider
-// serves it.
+// diff of reference. With a pull request URL, it is the pull request's
+// repository, which differs from the reported origin when the branch is
+// in a fork. Otherwise it is the reported repository. It returns false
+// when the reference has no repository or no git provider serves it.
 func (api *API) resolveChatDiffRepository(ctx context.Context, reference chatDiffReference) (chatDiffRepository, bool) {
 	ref := reference.RepositoryRef
 	if ref == nil {

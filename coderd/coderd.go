@@ -2344,8 +2344,8 @@ type API struct {
 	healthCheckCache    atomic.Pointer[healthsdk.HealthcheckReport]
 	healthCheckProgress healthcheck.Progress
 
-	// chatDiffFileCache holds remote file contents read to expand
-	// chat diffs. Entries are keyed by commit SHA and never go stale.
+	// chatDiffFileCache holds remote file contents for expanding chat
+	// diffs.
 	chatDiffFileCache *tlru.Cache[chatDiffFileCacheKey, []byte]
 
 	statsReporter            *workspacestats.Reporter

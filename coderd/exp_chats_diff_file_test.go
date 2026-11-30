@@ -36,10 +36,8 @@ func TestGetChatDiffFile(t *testing.T) {
 		// respond 429.
 		rateLimitedBranch = "feature/limited"
 		rateLimitedPath   = "limited.go"
-		// missingPath and largePath make the fake GitHub respond 404 and
-		// with a file over the size limit.
-		missingPath = "missing.go"
-		largePath   = "large.go"
+		missingPath       = "missing.go"
+		largePath         = "large.go"
 	)
 
 	var (
@@ -120,8 +118,6 @@ func TestGetChatDiffFile(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
-	// newChat creates a chat owned by ownerID that tracks refs. A pull
-	// request URL in pullRequestURLs is recorded for its ref.
 	newChat := func(ownerID uuid.UUID, pullRequestURLs map[codersdk.DiffStatusRef]string, refs ...codersdk.DiffStatusRef) database.Chat {
 		chat := dbgen.Chat(t, db, database.Chat{
 			OrganizationID:    user.OrganizationID,

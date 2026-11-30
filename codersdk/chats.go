@@ -2119,9 +2119,9 @@ type ChatDiffContents struct {
 	Branch         *string   `json:"branch,omitempty"`
 	PullRequestURL *string   `json:"pull_request_url,omitempty"`
 	Diff           string    `json:"diff,omitempty"`
-	// HeadSHA is the head commit the diff was computed at. Pass it as
-	// the `sha` query parameter of `GET /api/v2/chats/{chat}/diff/file`.
-	// Empty when the provider does not report it, such as for GitLab.
+	// HeadSHA is the head commit of the diff. Pass it as the `sha` query
+	// parameter of `GET /api/v2/chats/{chat}/diff/file`. It is empty when
+	// the provider does not report it, as with GitLab.
 	HeadSHA string `json:"head_sha,omitempty"`
 }
 
@@ -3481,12 +3481,10 @@ func (c *Client) GetChatDiffContents(
 	return requestJSON[ChatDiffContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chatID), http.StatusOK, nil, opts...)
 }
 
-// GetChatDiffFile returns the contents of a file at a commit of the
-// chat's remote diff, so the diff viewer can expand unchanged context.
-// sha is ChatDiffContents.HeadSHA and path is relative to the
-// repository root. Pass WithChatDiffStatusRef to select a ref other
-// than the primary one. Files larger than ChatDiffFileMaxSize are
-// refused.
+// GetChatDiffFile returns a file at the head commit of the chat's remote
+// diff. sha is ChatDiffContents.HeadSHA and path is relative to the
+// repository root. Pass WithChatDiffStatusRef to select a ref other than
+// the primary one.
 func (c *Client) GetChatDiffFile(
 	ctx context.Context,
 	chatID uuid.UUID,

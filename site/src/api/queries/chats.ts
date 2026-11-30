@@ -2599,10 +2599,7 @@ export const chatDiffContents = (
 			API.experimental.getChatDiffContents(chatId, ref, signal),
 	});
 
-/**
- * Reads a file at the head commit of a chat's remote diff, so the diff
- * viewer can expand hidden context.
- */
+/** Reads a file at the head commit of a chat's remote diff. */
 export const chatDiffFile = (
 	chatId: string,
 	file: { ref?: TypesGen.DiffStatusRef; sha: string; path: string },

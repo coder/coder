@@ -2665,16 +2665,16 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff/file?sha=string&pa
 
 `GET /api/v2/chats/{chat}/diff/file`
 
-Returns the contents of a file at a commit of the
-repository behind the chat's remote diff, so the diff
-viewer can expand unchanged context. The origin and
-branch select a ref the chat tracks, as for the diff
-endpoint. It returns 403 when the chat owner has no
-external auth token for the repository, 404 when the
-chat does not track the ref or the file does not exist
-at that commit, 413 for files larger than 1 MiB, 422
-for Git LFS files, providers that cannot read files, or
-when no git provider is configured, and 429 when the
+Returns the contents of a file at a commit in the
+repository of the chat's remote diff. The diff viewer uses
+it to expand unchanged context. The origin and branch
+select a ref that the chat tracks, as in the diff endpoint.
+Returns 403 when the chat owner has no external auth token
+for the repository. Returns 404 when the chat does not
+track the ref or the file does not exist at that commit.
+Returns 413 for files larger than 1 MiB. Returns 422 for
+Git LFS files, for providers that cannot read files, and
+when no git provider is configured. Returns 429 when the
 provider rate limits the request.
 
 ### Parameters

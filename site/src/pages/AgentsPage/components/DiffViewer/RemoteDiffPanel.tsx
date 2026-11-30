@@ -52,7 +52,6 @@ const BranchCopyButton: React.FC<{ branch: string }> = ({ branch }) => {
 	);
 };
 
-/** Returns the query that reads a file at the diff's head commit. */
 const remoteDiffFileQuery = (
 	chatId: string,
 	ref: TypesGen.DiffStatusRef | undefined,
@@ -96,8 +95,8 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 	const diffContent = diffContentsQuery.data?.diff;
 
 	const parsedFiles = parseDiffString(diffContent);
-	// Context can be expanded only when the provider pinned the diff to a
-	// head commit to read files at.
+	// Expanding context needs a head commit to read files at. Providers
+	// such as GitLab do not report one.
 	const headSha = diffContentsQuery.data?.head_sha;
 
 	// ---------------------------------------------------------------

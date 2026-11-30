@@ -3681,8 +3681,8 @@ class ExperimentalApiMethods {
 	};
 
 	/**
-	 * Reads a file at a commit of the chat's remote diff. `sha` is the
-	 * diff's `head_sha` and `ref` selects the tracked ref, as for
+	 * Reads a file at the head commit of the chat's remote diff. `sha` is
+	 * the diff's `head_sha`. `ref` selects the tracked ref, as in
 	 * `getChatDiffContents`.
 	 */
 	getChatDiffFile = async (

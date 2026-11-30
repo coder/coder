@@ -24,16 +24,13 @@ const (
 	lfsPointerPrefix = "version https://git-lfs.github.com/spec/v1"
 
 	// maxCommitSHASize bounds the plain SHA response of the commits
-	// endpoint: 64 hex characters plus slack for whitespace.
+	// endpoint. It allows 64 hex characters plus whitespace.
 	maxCommitSHASize = 128
 )
 
 var (
-	// commitSHAPattern matches a full SHA-1 or SHA-256 commit SHA.
 	commitSHAPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
-	// errResponseTooLarge is returned by fetchRaw when the body
-	// exceeds the caller's limit.
 	errResponseTooLarge = xerrors.New("github response exceeds size limit")
 )
 
@@ -366,9 +363,9 @@ func (g *githubProvider) FetchPullRequestDiff(
 		ref.Number,
 	)
 
-	// Read the head SHA before the diff. A push landing in between
-	// makes the diff newer than the SHA, which clients detect when
-	// the file read at the SHA no longer matches the diff.
+	// Read the head SHA before the diff. If a push lands in between,
+	// the diff is newer than the SHA. Clients detect this because the
+	// file at the SHA no longer matches the diff.
 	var pull struct {
 		Head struct {
 			SHA string `json:"sha"`
@@ -412,8 +409,8 @@ func (g *githubProvider) FetchBranchDiff(
 		return Diff{}, xerrors.New("github repository default branch is empty")
 	}
 
-	// Resolve the branch to a commit and compare against that commit,
-	// so the diff and the reported head SHA always agree.
+	// Compare against the resolved commit instead of the branch, so the
+	// diff matches the reported head SHA.
 	shaBody, err := g.fetchRaw(
 		ctx,
 		fmt.Sprintf(
@@ -483,8 +480,8 @@ func (g *githubProvider) FetchFileContents(
 		}
 		return nil, err
 	}
-	// The contents API returns LFS pointers rather than the stored
-	// object, and a pointer never matches the diff's lines.
+	// The contents API returns LFS pointers instead of the stored
+	// object. A pointer never matches the diff's lines.
 	if bytes.HasPrefix(contents, []byte(lfsPointerPrefix)) {
 		return nil, ErrFileStoredInLFS
 	}
@@ -584,10 +581,10 @@ func (g *githubProvider) fetchDiff(
 	return string(buf), nil
 }
 
-// fetchRaw issues a GET with the given media type and returns at most
-// maxSize bytes of the body. Larger bodies return errResponseTooLarge,
-// rate limits a *RateLimitError and other non-200 responses a
-// *githubResponseError.
+// fetchRaw GETs requestURL with the accept media type and returns the
+// body. It returns errResponseTooLarge for bodies over maxSize,
+// *RateLimitError for rate limits, and *githubResponseError for other
+// non-200 responses.
 func (g *githubProvider) fetchRaw(
 	ctx context.Context,
 	requestURL string,

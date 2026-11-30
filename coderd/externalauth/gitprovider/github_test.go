@@ -577,7 +577,7 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 // testHeadSHA is the head commit the fake GitHub servers report.
 const testHeadSHA = "0123456789abcdef0123456789abcdef01234567"
 
-// newGitHubPullDiffServer fakes GET /pulls/{n}, answering JSON requests
+// newGitHubPullDiffServer fakes GET /pulls/{n}. It answers JSON requests
 // with the head SHA and diff requests with diff.
 func newGitHubPullDiffServer(t *testing.T, diff string) *httptest.Server {
 	t.Helper()
@@ -630,7 +630,6 @@ func TestFetchBranchDiff_Ratelimit(t *testing.T) {
 			return
 		}
 		if strings.Contains(r.URL.Path, "/compare/") {
-			// Compare endpoint returns 429.
 			w.Header().Set("Retry-After", "60")
 			w.WriteHeader(http.StatusTooManyRequests)
 			_, _ = w.Write([]byte(`{"message": "rate limit"}`))
@@ -906,7 +905,6 @@ func TestFetchBranchDiff(t *testing.T) {
 				return
 			}
 			if strings.Contains(r.URL.Path, "/compare/") {
-				// The compare is pinned to the resolved head SHA.
 				assert.Equal(t, "/api/v3/repos/org/repo/compare/main..."+testHeadSHA, r.URL.Path)
 				w.Header().Set("Content-Type", "text/plain")
 				_, _ = w.Write([]byte(smallDiff))

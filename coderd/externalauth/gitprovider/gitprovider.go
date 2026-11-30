@@ -81,13 +81,12 @@ type FileRef struct {
 	Path string
 }
 
-// Diff is a unified diff and the head commit it was computed at.
+// Diff is a unified diff and its head commit.
 type Diff struct {
-	// Contents is the raw unified diff.
 	Contents string
-	// HeadSHA is the head commit the diff was computed at, so
-	// callers can read the new side of each file at that commit.
-	// Empty when the provider does not report it.
+	// HeadSHA is the head commit of the diff. Callers read the new side
+	// of each file at this commit. It is empty when the provider does
+	// not report it.
 	HeadSHA string
 }
 
@@ -150,9 +149,8 @@ const MaxDiffSize = 4 << 20 // 4 MiB
 // against over-consumption of request quotas.
 const RateLimitPadding = 5 * time.Minute
 
-// MaxFileSize is the maximum number of bytes read from a file
-// contents response. Files exceeding this limit are rejected with
-// ErrFileTooLarge.
+// MaxFileSize is the largest file, in bytes, that FetchFileContents
+// returns.
 const MaxFileSize = codersdk.ChatDiffFileMaxSize
 
 // ErrDiffTooLarge is returned when a diff exceeds MaxDiffSize.

@@ -4869,7 +4869,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff/file": {
             "get": {
-                "description": "Returns the contents of a file at a commit of the\nrepository behind the chat's remote diff, so the diff\nviewer can expand unchanged context. The origin and\nbranch select a ref the chat tracks, as for the diff\nendpoint. It returns 403 when the chat owner has no\nexternal auth token for the repository, 404 when the\nchat does not track the ref or the file does not exist\nat that commit, 413 for files larger than 1 MiB, 422\nfor Git LFS files, providers that cannot read files, or\nwhen no git provider is configured, and 429 when the\nprovider rate limits the request.",
+                "description": "Returns the contents of a file at a commit in the\nrepository of the chat's remote diff. The diff viewer uses\nit to expand unchanged context. The origin and branch\nselect a ref that the chat tracks, as in the diff endpoint.\nReturns 403 when the chat owner has no external auth token\nfor the repository. Returns 404 when the chat does not\ntrack the ref or the file does not exist at that commit.\nReturns 413 for files larger than 1 MiB. Returns 422 for\nGit LFS files, for providers that cannot read files, and\nwhen no git provider is configured. Returns 429 when the\nprovider rate limits the request.",
                 "produces": [
                     "application/json"
                 ],
@@ -22811,7 +22811,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "head_sha": {
-                    "description": "HeadSHA is the head commit the diff was computed at. Pass it as\nthe ` + "`" + `sha` + "`" + ` query parameter of ` + "`" + `GET /api/v2/chats/{chat}/diff/file` + "`" + `.\nEmpty when the provider does not report it, such as for GitLab.",
+                    "description": "HeadSHA is the head commit of the diff. Pass it as the ` + "`" + `sha` + "`" + ` query\nparameter of ` + "`" + `GET /api/v2/chats/{chat}/diff/file` + "`" + `. It is empty when\nthe provider does not report it, as with GitLab.",
                     "type": "string"
                 },
                 "provider": {
