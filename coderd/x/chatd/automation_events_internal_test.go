@@ -924,54 +924,79 @@ func TestAutomationEvents(t *testing.T) {
 		require.Contains(t, resp.Content, "must connect")
 	})
 
-	// A token endpoint that fails while the token is expired delays the poll
-	// as any error does, since the grant may still work.
+	// A token endpoint that fails while the token is expired, or inside
+	// oauth2's expiry delta, delays the poll as any error does, since the
+	// grant may still work. An expired token that cannot be refreshed needs
+	// the owner to connect again.
 	t.Run("RefreshFailure", func(t *testing.T) {
 		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-		var tokenDown atomic.Bool
-		tokenEndpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			if tokenDown.Load() {
-				w.WriteHeader(http.StatusInternalServerError)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"access_token":"fresh","token_type":"Bearer","expires_in":3600}`))
-		}))
-		t.Cleanup(tokenEndpoint.Close)
-		f := setup(t, func(cfg *database.MCPServerConfig) {
-			cfg.AuthType, cfg.OAuth2ClientID, cfg.OAuth2TokenURL = "oauth2", "coder", tokenEndpoint.URL
-		})
-		f.events.mu.Lock()
-		f.events.token = "fresh"
-		f.events.mu.Unlock()
-		storeToken := func(access string, expiry time.Time) {
-			_, err := f.worker.db.UpsertMCPServerUserToken(ctx, database.UpsertMCPServerUserTokenParams{
-				MCPServerConfigID: f.config.ID, UserID: f.worker.user.ID, AccessToken: access, RefreshToken: "refresh",
-				TokenType: "Bearer", Expiry: sql.NullTime{Time: expiry, Valid: true},
+		for _, tc := range []struct {
+			name         string
+			refreshToken string
+			expiresIn    time.Duration
+			authRequired bool
+		}{
+			{name: "Expired", refreshToken: "refresh", expiresIn: -time.Minute},
+			{name: "InsideExpiryDelta", refreshToken: "refresh", expiresIn: 5 * time.Second},
+			{name: "NoRefreshToken", expiresIn: -time.Minute, authRequired: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
+				var tokenDown atomic.Bool
+				tokenEndpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					if tokenDown.Load() {
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{"access_token":"fresh","token_type":"Bearer","expires_in":3600}`))
+				}))
+				t.Cleanup(tokenEndpoint.Close)
+				f := setup(t, func(cfg *database.MCPServerConfig) {
+					cfg.AuthType, cfg.OAuth2ClientID, cfg.OAuth2TokenURL = "oauth2", "coder", tokenEndpoint.URL
+				})
+				f.events.mu.Lock()
+				f.events.token = "fresh"
+				f.events.mu.Unlock()
+				storeToken := func(access, refresh string, expiry time.Time) {
+					_, err := f.worker.db.UpsertMCPServerUserToken(ctx, database.UpsertMCPServerUserTokenParams{
+						MCPServerConfigID: f.config.ID, UserID: f.worker.user.ID, AccessToken: access, RefreshToken: refresh,
+						TokenType: "Bearer", Expiry: sql.NullTime{Time: expiry, Valid: true},
+					})
+					require.NoError(t, err)
+				}
+				storeToken("fresh", "refresh", time.Now().Add(time.Hour))
+				automation := subscribe(ctx, t, f)
+				storeToken("expired", tc.refreshToken, time.Now().Add(tc.expiresIn))
+				tokenDown.Store(true)
+
+				f.server.tickEventPolls(ctx, time.Now().Add(time.Minute))
+				failed := time.Now()
+				backoff, reason := eventErrorBackoff, ""
+				if tc.authRequired {
+					backoff, reason = eventAuthBackoff, string(runReasonMCPAuthRequired)
+				}
+				sub := subscription(ctx, t, f, automation.ID)
+				require.NotEmpty(t, sub.LastError.String)
+				require.WithinDuration(t, failed.Add(backoff), sub.NextPollAt.Time, eventErrorBackoff/2)
+				automation, err := f.worker.db.GetChatAutomationByID(ctx, automation.ID)
+				require.NoError(t, err)
+				require.Equal(t, reason, automation.LastRunReason.String)
+				if tc.authRequired {
+					return
+				}
+
+				tokenDown.Store(false)
+				f.events.emit("evt_1")
+				due := failed.Add(eventErrorBackoff + time.Second)
+				f.server.tickEventPolls(ctx, due)
+				f.server.tickEventDrains(ctx, due)
+				texts := sent(ctx, t, f, automation.ID)
+				require.Len(t, texts, 1)
+				require.Contains(t, texts[0], `"event_id":"evt_1"`)
 			})
-			require.NoError(t, err)
 		}
-		storeToken("fresh", time.Now().Add(time.Hour))
-		automation := subscribe(ctx, t, f)
-		storeToken("expired", time.Now().Add(-time.Minute))
-		tokenDown.Store(true)
-
-		f.server.tickEventPolls(ctx, time.Now().Add(time.Minute))
-		failed := time.Now()
-		require.NotEmpty(t, subscription(ctx, t, f, automation.ID).LastError.String)
-		automation, err := f.worker.db.GetChatAutomationByID(ctx, automation.ID)
-		require.NoError(t, err)
-		require.Empty(t, automation.LastRunReason.String)
-
-		tokenDown.Store(false)
-		f.events.emit("evt_1")
-		due := failed.Add(eventErrorBackoff + time.Second)
-		f.server.tickEventPolls(ctx, due)
-		f.server.tickEventDrains(ctx, due)
-		texts := sent(ctx, t, f, automation.ID)
-		require.Len(t, texts, 1)
-		require.Contains(t, texts[0], `"event_id":"evt_1"`)
 	})
 
 	// A page that the inbox cannot store whole still moves the subscription

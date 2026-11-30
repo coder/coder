@@ -18,6 +18,7 @@ const (
 	APIKeyScopeAiProviderCreate                    APIKeyScope = "ai_provider:create"
 	APIKeyScopeAiProviderDelete                    APIKeyScope = "ai_provider:delete"
 	APIKeyScopeAiProviderRead                      APIKeyScope = "ai_provider:read"
+	APIKeyScopeAiProviderReadSecret                APIKeyScope = "ai_provider:read_secret"
 	APIKeyScopeAiProviderUpdate                    APIKeyScope = "ai_provider:update"
 	APIKeyScopeAiSeatAll                           APIKeyScope = "ai_seat:*"
 	APIKeyScopeAiSeatCreate                        APIKeyScope = "ai_seat:create"
@@ -280,13 +281,30 @@ const (
 
 // PublicAPIKeyScopes lists all public low-level API key scopes.
 var PublicAPIKeyScopes = []APIKeyScope{
+	APIKeyScopeAiProviderAll,
+	APIKeyScopeAiProviderCreate,
+	APIKeyScopeAiProviderDelete,
+	APIKeyScopeAiProviderRead,
+	APIKeyScopeAiProviderReadSecret,
+	APIKeyScopeAiProviderUpdate,
 	APIKeyScopeApiKeyAll,
 	APIKeyScopeApiKeyCreate,
 	APIKeyScopeApiKeyDelete,
 	APIKeyScopeApiKeyRead,
 	APIKeyScopeApiKeyUpdate,
+	APIKeyScopeAssignRoleRead,
+	APIKeyScopeChatAll,
+	APIKeyScopeChatCreate,
+	APIKeyScopeChatDelete,
+	APIKeyScopeChatRead,
+	APIKeyScopeChatShare,
+	APIKeyScopeChatUpdate,
+	APIKeyScopeChatModelConfigAll,
+	APIKeyScopeChatModelConfigCreate,
+	APIKeyScopeChatModelConfigDelete,
 	APIKeyScopeChatModelConfigRead,
 	APIKeyScopeChatModelConfigShare,
+	APIKeyScopeChatModelConfigUpdate,
 	APIKeyScopeCoderAll,
 	APIKeyScopeCoderApikeysManageSelf,
 	APIKeyScopeCoderApplicationConnect,
@@ -296,15 +314,25 @@ var PublicAPIKeyScopes = []APIKeyScope{
 	APIKeyScopeCoderWorkspacesCreate,
 	APIKeyScopeCoderWorkspacesDelete,
 	APIKeyScopeCoderWorkspacesOperate,
+	APIKeyScopeDeploymentConfigAll,
+	APIKeyScopeDeploymentConfigRead,
+	APIKeyScopeDeploymentConfigUpdate,
 	APIKeyScopeFileAll,
 	APIKeyScopeFileCreate,
 	APIKeyScopeFileRead,
 	APIKeyScopeInboxNotificationRead,
 	APIKeyScopeInboxNotificationUpdate,
+	APIKeyScopeMcpServerConfigAll,
+	APIKeyScopeMcpServerConfigCreate,
+	APIKeyScopeMcpServerConfigDelete,
+	APIKeyScopeMcpServerConfigRead,
+	APIKeyScopeMcpServerConfigShare,
+	APIKeyScopeMcpServerConfigUpdate,
 	APIKeyScopeOrganizationAll,
 	APIKeyScopeOrganizationDelete,
 	APIKeyScopeOrganizationRead,
 	APIKeyScopeOrganizationUpdate,
+	APIKeyScopeOrganizationMemberRead,
 	APIKeyScopeOrganizationSkillAll,
 	APIKeyScopeOrganizationSkillCreate,
 	APIKeyScopeOrganizationSkillDelete,
