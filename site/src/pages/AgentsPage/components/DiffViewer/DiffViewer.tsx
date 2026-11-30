@@ -61,17 +61,23 @@ type DiffViewerProps = {
 	) => React.ReactNode;
 	scrollToFile?: string | null;
 	onScrollToFileComplete?: () => void;
-	/** Setting it lets users expand collapsed context between hunks. */
+	/** Setting it lets users expand hidden context between hunks. */
 	getFileQuery?: GetFileQuery;
 };
 
 /**
  * Returns the query for a file's new side. `path` is the file's
- * repository-relative path from the diff.
+ * repository-relative path from the diff, and `objectId` its new blob ID,
+ * when the diff has one.
  */
 export type GetFileQuery = (
 	path: string,
+	objectId: string | undefined,
 ) => FetchQueryOptions<ChatDiffFileContents>;
+
+// A symlink's contents are its target path, which the file API reads
+// through, so a symlink has no hidden lines to load.
+const SYMLINK_MODE = "120000";
 
 export type DiffStyle = "unified" | "split";
 const DIFF_STYLE_KEY = "agents.diff-view-style";
@@ -434,7 +440,12 @@ const loadDiffFiles = async (
 	isCurrent: (fileDiff: FileDiffMetadata) => boolean,
 ) => {
 	try {
-		const file = await queryClient.fetchQuery(getFileQuery(fileDiff.name));
+		if (fileDiff.mode === SYMLINK_MODE) {
+			throw new Error("Symbolic links have no hidden lines to expand.");
+		}
+		const file = await queryClient.fetchQuery(
+			getFileQuery(fileDiff.name, fileDiff.newObjectId),
+		);
 		return restoreDiffFiles(fileDiff, file.contents);
 	} catch (error) {
 		if (!isCurrent(fileDiff)) {

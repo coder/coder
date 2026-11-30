@@ -2599,12 +2599,23 @@ export const chatDiffContents = (
 			API.experimental.getChatDiffContents(chatId, ref, signal),
 	});
 
+/**
+ * `objectId` is the file's blob ID from the diff. It only keys the query,
+ * so a read made for one version of the file is never reused for another.
+ */
 export const chatDiffLocalFile = (
 	chatId: string,
 	repoRoot: string,
 	path: string,
+	objectId: string | undefined,
 ): FetchQueryOptions<TypesGen.ChatDiffFileContents> => ({
-	queryKey: [...chatEntityKey(chatId), "diff-local-file", repoRoot, path],
+	queryKey: [
+		...chatEntityKey(chatId),
+		"diff-local-file",
+		repoRoot,
+		path,
+		objectId,
+	],
 	queryFn: ({ signal }) =>
 		API.experimental.getChatDiffLocalFile(chatId, repoRoot, path, signal),
 });
