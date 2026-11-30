@@ -174,7 +174,7 @@ var (
 	// ErrUnauthorized is returned when the provider rejects the token.
 	ErrUnauthorized = xerrors.New("provider rejected the token")
 	// ErrFileStoredInLFS is returned when a file is a Git LFS
-	// pointer, whose contents do not match the diff.
+	// pointer. Expanding context in LFS files is not supported.
 	ErrFileStoredInLFS = xerrors.New("file is stored in Git LFS")
 	// ErrFileContentsUnsupported is returned by providers that do
 	// not implement FetchFileContents.
