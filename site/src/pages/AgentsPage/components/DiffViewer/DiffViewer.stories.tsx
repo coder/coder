@@ -174,21 +174,23 @@ export const ExpandContext: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		await waitForDiffBody(canvasElement, "metrics.record");
-		const expandButton = await waitFor(() => {
-			const button = canvasElement
-				.querySelector("diffs-container")
-				?.shadowRoot?.querySelector<HTMLElement>("[data-expand-both]");
-			if (!button) {
-				throw new Error("Expand button has not rendered yet");
-			}
-			return button;
-		});
-
-		await userEvent.click(expandButton);
-
-		// Loading the file and rerendering can take longer than the default
-		// 1 second in CI.
-		await waitForDiffBody(canvasElement, "listed users", 5000);
+		// CodeView can replace the button while it lays out the diff, which
+		// drops a click, so click until the hidden lines appear.
+		await waitFor(
+			async () => {
+				const host = canvasElement.querySelector("diffs-container");
+				if (host?.shadowRoot?.textContent?.includes("listed users")) {
+					return;
+				}
+				const button =
+					host?.shadowRoot?.querySelector<HTMLElement>("[data-expand-both]");
+				if (button) {
+					await userEvent.click(button);
+				}
+				throw new Error("Hidden lines have not rendered yet");
+			},
+			{ timeout: 10000, interval: 500 },
+		);
 	},
 };
 

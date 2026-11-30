@@ -45,7 +45,9 @@ export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
 			emptyMessage="No file changes."
 			diffStyle={diffStyle}
 			chatInputRef={chatInputRef}
-			getFileQuery={(path) => chatDiffLocalFile(chatId, repo.repo_root, path)}
+			getFileQuery={(path, objectId) =>
+				chatDiffLocalFile(chatId, repo.repo_root, path, objectId)
+			}
 		/>
 	);
 };

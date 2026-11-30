@@ -3709,9 +3709,8 @@ class ExperimentalApiMethods {
 	};
 
 	/**
-	 * Reads the new side of a file in the chat's local diff. `path` is
-	 * relative to `repoRoot`, the absolute repository root from the git
-	 * watcher.
+	 * Reads a file from the chat's workspace. `path` is relative to
+	 * `repoRoot`, the absolute repository root from the git watcher.
 	 */
 	getChatDiffLocalFile = async (
 		chatId: string,

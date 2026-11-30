@@ -2758,8 +2758,8 @@ export interface ChatDiffContents {
 
 // From codersdk/chats.go
 /**
- * ChatDiffFileContents is the new side of a file in a chat's diff. The
- * diff viewer uses it to expand unchanged context.
+ * ChatDiffFileContents holds a file's contents. The diff viewer uses it
+ * to expand hidden context.
  */
 export interface ChatDiffFileContents {
 	readonly contents: string;
@@ -2771,13 +2771,6 @@ export interface ChatDiffFileContents {
  * diff file endpoints return.
  */
 export const ChatDiffFileMaxSize = 1048576;
-
-// From codersdk/chats.go
-/**
- * ChatDiffFileTooLargeMessage reports a file larger than
- * ChatDiffFileMaxSize.
- */
-export const ChatDiffFileTooLargeMessage = "File is too large to expand.";
 
 // From codersdk/chats.go
 /**

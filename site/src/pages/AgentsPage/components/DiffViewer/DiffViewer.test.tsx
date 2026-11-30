@@ -93,7 +93,9 @@ describe("DiffViewer", () => {
 						onLineSelectionChange={vi.fn()}
 						getLineAnnotations={() => []}
 						getSelectedLines={() => null}
-						getFileQuery={(path) => chatDiffLocalFile(chatId, repoRoot, path)}
+						getFileQuery={(path, objectId) =>
+							chatDiffLocalFile(chatId, repoRoot, path, objectId)
+						}
 					/>
 				</QueryClientProvider>,
 			);
@@ -127,7 +129,9 @@ describe("DiffViewer", () => {
 					onLineSelectionChange={vi.fn()}
 					getLineAnnotations={() => []}
 					getSelectedLines={() => null}
-					getFileQuery={(path) => chatDiffLocalFile(chatId, repoRoot, path)}
+					getFileQuery={(path, objectId) =>
+						chatDiffLocalFile(chatId, repoRoot, path, objectId)
+					}
 				/>
 			</QueryClientProvider>
 		);
@@ -139,5 +143,81 @@ describe("DiffViewer", () => {
 			codeViewOptions.current?.loadDiffFiles?.(file),
 		).rejects.toThrow();
 		expect(toastError).not.toHaveBeenCalled();
+	});
+
+	it("reads the file again for a newer version of it", async () => {
+		let requests = 0;
+		server.use(
+			http.get(`/api/v2/chats/${chatId}/diff/local-file`, async () => {
+				requests++;
+				await new Promise((resolve) => setTimeout(resolve, 50));
+				return HttpResponse.json({ contents: "not the patched file\n" });
+			}),
+		);
+		vi.spyOn(toast, "error").mockImplementation(() => "");
+		const queryClient = createTestQueryClient();
+		const viewer = (parsedFiles: readonly FileDiffMetadata[]) => (
+			<QueryClientProvider client={queryClient}>
+				<DiffViewer
+					parsedFiles={parsedFiles}
+					version={0}
+					isExpanded={false}
+					diffStyle="unified"
+					onLineNumberClick={vi.fn()}
+					onLineSelected={vi.fn()}
+					onLineSelectionChange={vi.fn()}
+					getLineAnnotations={() => []}
+					getSelectedLines={() => null}
+					getFileQuery={(path, objectId) =>
+						chatDiffLocalFile(chatId, repoRoot, path, objectId)
+					}
+				/>
+			</QueryClientProvider>
+		);
+
+		const { rerender } = renderComponent(viewer([file]));
+		const oldLoad = codeViewOptions.current?.loadDiffFiles?.(file);
+		const newer = { ...file, newObjectId: "3333333" };
+		rerender(viewer([newer]));
+		const newLoad = codeViewOptions.current?.loadDiffFiles?.(newer);
+
+		await expect(oldLoad).rejects.toThrow();
+		await expect(newLoad).rejects.toThrow();
+		expect(requests).toBe(2);
+	});
+
+	it("does not read symbolic links", async () => {
+		let requests = 0;
+		server.use(
+			http.get(`/api/v2/chats/${chatId}/diff/local-file`, () => {
+				requests++;
+				return HttpResponse.json({ contents: "target\n" });
+			}),
+		);
+		vi.spyOn(toast, "error").mockImplementation(() => "");
+		const link = { ...file, mode: "120000" };
+		renderComponent(
+			<QueryClientProvider client={createTestQueryClient()}>
+				<DiffViewer
+					parsedFiles={[link]}
+					version={0}
+					isExpanded={false}
+					diffStyle="unified"
+					onLineNumberClick={vi.fn()}
+					onLineSelected={vi.fn()}
+					onLineSelectionChange={vi.fn()}
+					getLineAnnotations={() => []}
+					getSelectedLines={() => null}
+					getFileQuery={(path, objectId) =>
+						chatDiffLocalFile(chatId, repoRoot, path, objectId)
+					}
+				/>
+			</QueryClientProvider>,
+		);
+
+		await expect(
+			codeViewOptions.current?.loadDiffFiles?.(link),
+		).rejects.toThrow("Symbolic links");
+		expect(requests).toBe(0);
 	});
 });

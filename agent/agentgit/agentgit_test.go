@@ -194,7 +194,7 @@ func TestWithExecerRunsGit(t *testing.T) {
 
 	commands := execer.recorded()
 	require.Contains(t, commands, "git rev-parse --show-toplevel")
-	require.Contains(t, commands, "git -C "+repoDir+" diff HEAD --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/")
+	require.Contains(t, commands, "git -C "+repoDir+" -c diff.suppressBlankEmpty=false diff HEAD --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/")
 	require.Contains(t, commands, "git -C "+repoDir+" ls-files --others --exclude-standard")
 }
 
@@ -1797,9 +1797,14 @@ func TestScanPinsDiffPrefixes(t *testing.T) {
 	gitCmd(t, repoDir, "config", "diff.noprefix", "true")
 	gitCmd(t, repoDir, "config", "diff.mnemonicPrefix", "true")
 	gitCmd(t, repoDir, "config", "color.ui", "always")
+	gitCmd(t, repoDir, "config", "diff.suppressBlankEmpty", "true")
 	if runtime.GOOS != "windows" {
 		gitCmd(t, repoDir, "config", "diff.external", "false")
 	}
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "blank.txt"), []byte("a\n\nb\n"), 0o600))
+	gitCmd(t, repoDir, "add", "blank.txt")
+	gitCmd(t, repoDir, "commit", "-m", "add blank.txt")
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "blank.txt"), []byte("a\n\nc\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# Changed\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "new.txt"), []byte("new\n"), 0o600))
 
@@ -1814,4 +1819,5 @@ func TestScanPinsDiffPrefixes(t *testing.T) {
 	require.Contains(t, diff, "diff --git a/new.txt b/new.txt\n")
 	require.Contains(t, diff, "+++ b/new.txt\n")
 	require.NotContains(t, diff, "\x1b[", "diff must not contain color codes")
+	require.Contains(t, diff, " a\n \n-b\n+c\n", "blank context lines must keep their leading space")
 }

@@ -989,9 +989,9 @@ func TestWriteChatDiffLocalFileReadError(t *testing.T) {
 		},
 		{
 			name:    "FileNotFound",
-			err:     codersdk.NewError(http.StatusNotFound, codersdk.Response{Message: "file does not exist"}),
+			err:     codersdk.NewError(http.StatusNotFound, codersdk.Response{Message: "openat main.go: no such file or directory"}),
 			status:  http.StatusNotFound,
-			message: "file does not exist",
+			message: "File no longer exists in the workspace.",
 		},
 		{
 			name:    "AgentInternalError",

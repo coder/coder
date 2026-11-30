@@ -197,7 +197,7 @@ type CommentableDiffViewerProps = {
 	scrollToFile?: string | null;
 	/** Called after scrollToFile has been processed. */
 	onScrollToFileComplete?: () => void;
-	/** Returns the query that reads a file for expanding hidden context. */
+	/** Setting it lets users expand hidden context between hunks. */
 	getFileQuery?: GetFileQuery;
 };
 

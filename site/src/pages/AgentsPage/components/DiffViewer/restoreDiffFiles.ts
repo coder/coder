@@ -7,7 +7,9 @@ import {
 /** Thrown when a file no longer matches its diff. */
 export class DiffOutOfDateError extends Error {
 	constructor() {
-		super("This diff is out of date. Refresh to load the latest changes.");
+		super(
+			"The file does not match this diff. Refresh to load the latest changes. If that does not help, the repository may use line-ending conversion or filters that keep this view from showing hidden lines.",
+		);
 		this.name = "DiffOutOfDateError";
 	}
 }
