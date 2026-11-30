@@ -13,12 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 
-	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/externalauth"
 	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
 	"github.com/coder/coder/v2/coderd/promoauth"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/testutil"
 )
 
 func TestConfigGitRequestMetrics(t *testing.T) {
@@ -82,7 +82,7 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 			APIBaseURL: srv.URL + "/api/v3",
 		},
 	}
-	configs, err := externalauth.ConvertConfig(t.Context(), slog.Logger{}, factory, entries, accessURL, srv.Client())
+	configs, err := externalauth.ConvertConfig(t.Context(), testutil.Logger(t), factory, entries, accessURL, srv.Client())
 	require.NoError(t, err)
 	require.Len(t, configs, 1)
 
@@ -105,6 +105,9 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 		require.NoError(t, err)
 	}
 
+	_, err = provider.ResolveBranchPullRequest(ctx, "test-token", branch)
+	require.NoError(t, err)
+
 	_, err = provider.FetchPullRequestDiff(ctx, "test-token", ref)
 	require.NoError(t, err)
 
@@ -120,7 +123,7 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 # HELP coderd_oauth2_external_requests_total The total number of api calls made to external oauth2 providers. 'status_code' will be 0 if the request failed with no response.
 # TYPE coderd_oauth2_external_requests_total counter
 coderd_oauth2_external_requests_total{name="github-test",source="GitProviderListPullRequests",status_code="200"} 1
-coderd_oauth2_external_requests_total{name="github-test",source="GitProviderListPullRequests",status_code="304"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderListPullRequests",status_code="304"} 2
 coderd_oauth2_external_requests_total{name="github-test",source="GitProviderPullRequest",status_code="200"} 1
 coderd_oauth2_external_requests_total{name="github-test",source="GitProviderPullRequest",status_code="304"} 2
 coderd_oauth2_external_requests_total{name="github-test",source="GitProviderReviews",status_code="200"} 1
