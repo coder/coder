@@ -38,9 +38,8 @@ type MiddlewareNext = func(*http.Request) (*http.Response, error)
 type Middleware = func(*http.Request, MiddlewareNext) (*http.Response, error)
 
 // NewBridgeMiddleware returns a middleware that dumps each upstream request and
-// response to its own numbered files, so key failover attempts and agentic loop
-// iterations within one interception do not overwrite each other. Callers must
-// build one middleware per interception. If baseDir is empty, it returns nil.
+// response passing through it to its own numbered files, so key failover
+// attempts do not overwrite each other. If baseDir is empty, it returns nil.
 func NewBridgeMiddleware(baseDir string, provider string, model string, interceptionID uuid.UUID, logger slog.Logger, clk quartz.Clock) Middleware {
 	if baseDir == "" {
 		return nil
