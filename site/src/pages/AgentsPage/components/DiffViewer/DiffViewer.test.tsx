@@ -11,7 +11,7 @@ import {
 import { server } from "#/testHelpers/server";
 import { DiffViewer } from "./DiffViewer";
 import { parseDiffString } from "./parseDiff";
-import { DiffOutOfDateError } from "./restoreDiffFiles";
+import { DiffMismatchError } from "./restoreDiffFiles";
 
 // jsdom's stylesheet parser throws on CodeView's shadow-DOM styles, so
 // capture the options DiffViewer hands to it instead.
@@ -53,8 +53,8 @@ describe("DiffViewer", () => {
 		{
 			name: "the file no longer matches the patch",
 			response: () => HttpResponse.json({ contents: "not the patched file\n" }),
-			message: new DiffOutOfDateError().message,
-			description: undefined,
+			message: new DiffMismatchError().message,
+			description: new DiffMismatchError().detail,
 		},
 		{
 			name: "the server cannot read the file",
@@ -186,7 +186,7 @@ describe("DiffViewer", () => {
 		expect(requests).toBe(2);
 	});
 
-	it("does not read symbolic links", async () => {
+	it("takes symbolic links from the diff instead of reading them", async () => {
 		let requests = 0;
 		server.use(
 			http.get(`/api/v2/chats/${chatId}/diff/local-file`, () => {
@@ -194,8 +194,22 @@ describe("DiffViewer", () => {
 				return HttpResponse.json({ contents: "target\n" });
 			}),
 		);
-		vi.spyOn(toast, "error").mockImplementation(() => "");
-		const link = { ...file, mode: "120000" };
+		const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
+		const [link] = parseDiffString(
+			[
+				"diff --git a/link b/link",
+				"index 1111111..2222222 120000",
+				"--- a/link",
+				"+++ b/link",
+				"@@ -1 +1 @@",
+				"-old-target",
+				"\\ No newline at end of file",
+				"+new-target",
+				"\\ No newline at end of file",
+				"",
+			].join("\n"),
+		);
+		expect(link.mode).toBe("120000");
 		renderComponent(
 			<QueryClientProvider client={createTestQueryClient()}>
 				<DiffViewer
@@ -215,9 +229,10 @@ describe("DiffViewer", () => {
 			</QueryClientProvider>,
 		);
 
-		await expect(
-			codeViewOptions.current?.loadDiffFiles?.(link),
-		).rejects.toThrow("Symbolic links");
+		const files = await codeViewOptions.current?.loadDiffFiles?.(link);
+		expect(files?.oldFile?.contents).toBe("old-target");
+		expect(files?.newFile?.contents).toBe("new-target");
 		expect(requests).toBe(0);
+		expect(toastError).not.toHaveBeenCalled();
 	});
 });

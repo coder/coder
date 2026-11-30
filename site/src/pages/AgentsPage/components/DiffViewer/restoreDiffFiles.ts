@@ -4,13 +4,16 @@ import {
 	SPLIT_WITH_NEWLINES,
 } from "@pierre/diffs";
 
-/** Thrown when a file no longer matches its diff. */
-export class DiffOutOfDateError extends Error {
+/**
+ * Thrown when a file does not match its diff, because the file changed
+ * after the diff was produced or because git transformed it.
+ */
+export class DiffMismatchError extends Error {
+	readonly detail =
+		"Refresh to load the latest changes. If that does not help, the repository may use line-ending conversion, clean filters or textconv drivers, which keep this view from showing hidden lines.";
 	constructor() {
-		super(
-			"The file does not match this diff. Refresh to load the latest changes. If that does not help, the repository may use line-ending conversion or filters that keep this view from showing hidden lines.",
-		);
-		this.name = "DiffOutOfDateError";
+		super("The file does not match this diff.");
+		this.name = "DiffMismatchError";
 	}
 }
 
@@ -23,7 +26,7 @@ export class DiffOutOfDateError extends Error {
 /**
  * Returns both sides of a patch-parsed diff from the new file alone. Lines
  * outside the hunks match on both sides, so reversing each hunk in the new
- * file gives the old file. Throws DiffOutOfDateError if the new file does
+ * file gives the old file. Throws DiffMismatchError if the new file does
  * not match the hunks exactly.
  */
 export const restoreDiffFiles = (
@@ -46,7 +49,7 @@ export const restoreDiffFiles = (
 			hunk.deletionCount === 0 ? hunk.deletionStart : hunk.deletionStart - 1;
 		const gap = newStart - newCursor;
 		if (gap < 0 || oldStart - oldCursor !== gap || newStart > newLines.length) {
-			throw new DiffOutOfDateError();
+			throw new DiffMismatchError();
 		}
 		// Spreading a large slice into push can throw a RangeError.
 		for (let i = newCursor; i < newStart; i++) {
@@ -63,7 +66,7 @@ export const restoreDiffFiles = (
 					newLines[newCursor + i] !==
 					fileDiff.additionLines[content.additionLineIndex + i]
 				) {
-					throw new DiffOutOfDateError();
+					throw new DiffMismatchError();
 				}
 			}
 			newCursor += additions;
