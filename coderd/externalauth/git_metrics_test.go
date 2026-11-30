@@ -24,14 +24,23 @@ import (
 func TestConfigGitRequestMetrics(t *testing.T) {
 	t.Parallel()
 
+	const (
+		token = "test-token"
+		// Every response has this ETag, so a repeated JSON request is a
+		// conditional request answered with 304. Diff requests are never
+		// conditional.
+		etag = `"unchanged"`
+	)
 	var failRequests atomic.Bool
+
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "Bearer test-token", r.Header.Get("Authorization"))
+		assert.Equal(t, "Bearer "+token, r.Header.Get("Authorization"))
 
 		var body string
 		switch r.URL.Path {
 		case "/api/v3/repos/owner/repo/pulls/1":
-			if r.Header.Get("Accept") == "application/vnd.github.diff" {
+			isDiffRequest := r.Header.Get("Accept") == "application/vnd.github.diff"
+			if isDiffRequest {
 				if failRequests.Load() {
 					w.WriteHeader(http.StatusInternalServerError)
 					return
@@ -59,7 +68,6 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 			return
 		}
 
-		const etag = `"unchanged"`
 		w.Header().Set("ETag", etag)
 		if r.Header.Get("If-None-Match") == etag {
 			w.WriteHeader(http.StatusNotModified)
@@ -69,10 +77,10 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	reg := prometheus.NewRegistry()
 	accessURL, err := url.Parse("https://coder.example.com")
 	require.NoError(t, err)
 
+	reg := prometheus.NewRegistry()
 	factory := promoauth.NewFactory(reg)
 	entries := []codersdk.ExternalAuthConfig{
 		{
@@ -94,31 +102,39 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 	ctx := context.WithValue(t.Context(), oauth2.HTTPClient, http.DefaultClient)
 	ref := gitprovider.PRRef{Owner: "owner", Repo: "repo", Number: 1}
 	branch := gitprovider.BranchRef{Owner: "owner", Repo: "repo", Branch: "feature"}
+
+	// The first round gets full responses and the second round gets 304
+	// responses for the JSON requests.
 	for range 2 {
-		_, err = provider.FetchPullRequestStatus(ctx, "test-token", ref)
+		_, err = provider.FetchPullRequestStatus(ctx, token, ref)
 		require.NoError(t, err)
 
-		_, err = provider.ResolveBranchPullRequest(ctx, "test-token", branch)
+		_, err = provider.ResolveBranchPullRequest(ctx, token, branch)
 		require.NoError(t, err)
 
-		_, err = provider.FetchBranchDiff(ctx, "test-token", branch)
+		_, err = provider.FetchBranchDiff(ctx, token, branch)
 		require.NoError(t, err)
 	}
 
+	// Extra list requests give every source a different set of counts, so
+	// the comparison fails if two call sites swap their sources.
 	for range 2 {
-		_, err = provider.ResolveBranchPullRequest(ctx, "test-token", branch)
+		_, err = provider.ResolveBranchPullRequest(ctx, token, branch)
 		require.NoError(t, err)
 	}
 
-	_, err = provider.FetchPullRequestDiff(ctx, "test-token", ref)
+	_, err = provider.FetchPullRequestDiff(ctx, token, ref)
 	require.NoError(t, err)
 
+	// From here on, the reviews request returns 429 and the pull request
+	// diff request returns 500.
 	failRequests.Store(true)
-	_, err = provider.FetchPullRequestStatus(ctx, "test-token", ref)
+
+	_, err = provider.FetchPullRequestStatus(ctx, token, ref)
 	var rateLimitErr *gitprovider.RateLimitError
 	require.ErrorAs(t, err, &rateLimitErr)
 
-	_, err = provider.FetchPullRequestDiff(ctx, "test-token", ref)
+	_, err = provider.FetchPullRequestDiff(ctx, token, ref)
 	require.ErrorContains(t, err, "500")
 
 	require.NoError(t, promhelp.Compare(reg, `
