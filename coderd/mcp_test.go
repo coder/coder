@@ -1,17 +1,22 @@
 package coderd_test
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -164,6 +169,50 @@ func newMCPDiscoveryServer(t testing.TB, beforeRegister func(), methods ...coder
 	s.url = mcpServer.URL + "/mcp"
 	s.authURL = authServer.URL
 	return s
+}
+
+// newRecordedMCPDiscoveryServer starts an MCP server, path /mcp, that
+// replays the responses of giantswarm/mcp-oauth v1.22.0 with Client ID
+// Metadata Documents on and dynamic client registration off. The files
+// in testdata/mcp-oauth-cimd hold {{origin}} where the recording had the
+// server's origin.
+func newRecordedMCPDiscoveryServer(t testing.TB) *mcpDiscoveryServer {
+	t.Helper()
+
+	recordings := map[string]string{
+		"/mcp":                                  "mcp-401-challenge.txt",
+		"/.well-known/oauth-protected-resource": "oauth-protected-resource.json",
+		"/.well-known/oauth-protected-resource/mcp": "oauth-protected-resource-mcp.json",
+		"/.well-known/oauth-authorization-server":   "oauth-authorization-server.json",
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name, ok := recordings[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		recorded, err := os.ReadFile(filepath.Join("testdata", "mcp-oauth-cimd", name))
+		if !assert.NoError(t, err) {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		recorded = bytes.ReplaceAll(recorded, []byte("{{origin}}"), []byte("http://"+r.Host))
+		if filepath.Ext(name) == ".txt" {
+			resp, err := http.ReadResponse(bufio.NewReader(bytes.NewReader(recorded)), r)
+			if !assert.NoError(t, err) {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			defer resp.Body.Close()
+			maps.Copy(w.Header(), resp.Header)
+			w.WriteHeader(resp.StatusCode)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(recorded)
+	}))
+	t.Cleanup(srv.Close)
+	return &mcpDiscoveryServer{url: srv.URL + "/mcp", authURL: srv.URL}
 }
 
 func TestMCPServerConfigLegacyRoutesRemoved(t *testing.T) {
@@ -3464,6 +3513,8 @@ func TestMCPServerConfigsOAuth2ClientMetadataDocument(t *testing.T) {
 		name      string
 		accessURL string
 		supports  []codersdk.MCPServerOAuth2ClientRegistration
+		// recorded replays a real authorization server instead of supports.
+		recorded bool
 		// want is the stored method, or "" when the create must fail.
 		want codersdk.MCPServerOAuth2ClientRegistration
 	}{
@@ -3471,6 +3522,7 @@ func TestMCPServerConfigsOAuth2ClientMetadataDocument(t *testing.T) {
 		{name: "PrefersDynamic", accessURL: "https://coder.example.com", supports: []codersdk.MCPServerOAuth2ClientRegistration{dynamic, metadataDocument}, want: dynamic},
 		{name: "MetadataDocumentOnly", accessURL: "https://coder.example.com/", supports: []codersdk.MCPServerOAuth2ClientRegistration{metadataDocument}, want: metadataDocument},
 		{name: "MetadataDocumentNeedsPublicAccessURL", accessURL: "http://coder.example.com", supports: []codersdk.MCPServerOAuth2ClientRegistration{metadataDocument}},
+		{name: "RecordedAuthorizationServer", accessURL: "https://coder.example.com", recorded: true, want: metadataDocument},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -3481,7 +3533,12 @@ func TestMCPServerConfigsOAuth2ClientMetadataDocument(t *testing.T) {
 			require.NoError(t, err)
 			client := coderdtest.New(t, &coderdtest.Options{DeploymentValues: mcpDeploymentValues(t), AccessURL: accessURL})
 			firstUser := coderdtest.CreateFirstUser(t, client)
-			discovery := newMCPDiscoveryServer(t, nil, tc.supports...)
+			var discovery *mcpDiscoveryServer
+			if tc.recorded {
+				discovery = newRecordedMCPDiscoveryServer(t)
+			} else {
+				discovery = newMCPDiscoveryServer(t, nil, tc.supports...)
+			}
 
 			config, err := client.CreateMCPServerConfig(ctx, firstUser.OrganizationID, codersdk.CreateMCPServerConfigRequest{
 				DisplayName: "Metadata Document",

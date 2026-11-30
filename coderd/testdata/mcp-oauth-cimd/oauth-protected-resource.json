@@ -1,0 +1,9 @@
+{
+  "authorization_servers": [
+    "{{origin}}"
+  ],
+  "bearer_methods_supported": [
+    "header"
+  ],
+  "resource": "{{origin}}/mcp"
+}
