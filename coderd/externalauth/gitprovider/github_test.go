@@ -572,6 +572,37 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 		)
 		assert.ErrorIs(t, err, gitprovider.ErrDiffTooLarge)
 	})
+
+	for name, pull := range map[string]string{
+		"MissingHeadSHA": `{}`,
+		"InvalidHeadSHA": `{"head":{"sha":"main"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Accept") == "application/vnd.github.diff" {
+					_, _ = w.Write([]byte(smallDiff))
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(pull))
+			}))
+			t.Cleanup(srv.Close)
+
+			gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
+			require.NoError(t, err)
+
+			diff, err := gp.FetchPullRequestDiff(
+				context.Background(),
+				"test-token",
+				gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
+			)
+			require.NoError(t, err)
+			assert.Equal(t, smallDiff, diff.Contents)
+			assert.Empty(t, diff.HeadSHA)
+		})
+	}
 }
 
 // testHeadSHA is the head commit the fake GitHub servers report.
@@ -597,7 +628,14 @@ func newGitHubPullDiffServer(t *testing.T, diff string) *httptest.Server {
 func TestFetchPullRequestDiff_Ratelimit(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Rate limit only the diff request, after the head SHA request
+		// succeeds.
+		if r.Header.Get("Accept") != "application/vnd.github.diff" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"head":{"sha":"` + testHeadSHA + `"}}`))
+			return
+		}
 		w.Header().Set("Retry-After", "60")
 		w.WriteHeader(http.StatusTooManyRequests)
 		_, _ = w.Write([]byte(`{"message": "rate limit"}`))
@@ -984,6 +1022,30 @@ func TestFetchBranchDiff(t *testing.T) {
 			gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feat"},
 		)
 		assert.ErrorIs(t, err, gitprovider.ErrDiffTooLarge)
+	})
+
+	t.Run("CommitResponseNotSHA", func(t *testing.T) {
+		t.Parallel()
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "/commits/") {
+				_, _ = w.Write([]byte("not-a-sha"))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"default_branch":"main"}`))
+		}))
+		defer srv.Close()
+
+		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
+		require.NoError(t, err)
+
+		_, err = gp.FetchBranchDiff(
+			context.Background(),
+			"test-token",
+			gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feat"},
+		)
+		require.ErrorContains(t, err, "not a SHA")
 	})
 }
 

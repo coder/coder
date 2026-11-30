@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -38,6 +39,7 @@ func TestGetChatDiffFile(t *testing.T) {
 		rateLimitedPath   = "limited.go"
 		missingPath       = "missing.go"
 		largePath         = "large.go"
+		upstreamErrorPath = "upstream-error.go"
 	)
 
 	var (
@@ -72,6 +74,9 @@ func TestGetChatDiffFile(t *testing.T) {
 				return
 			case largePath:
 				_, _ = w.Write(make([]byte, codersdk.ChatDiffFileMaxSize+1))
+				return
+			case upstreamErrorPath:
+				w.WriteHeader(http.StatusInternalServerError)
 				return
 			}
 			mu.Lock()
@@ -229,6 +234,14 @@ func TestGetChatDiffFile(t *testing.T) {
 		requireSDKError(t, err, http.StatusNotFound)
 	})
 
+	t.Run("OriginWithoutBranchIsRejected", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		_, err := client.GetChatDiffFile(ctx, chat.ID, headSHA, "main.go", codersdk.WithQueryParam("origin", origin))
+		requireSDKError(t, err, http.StatusBadRequest)
+	})
+
 	t.Run("InvalidSHAIsRejected", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
@@ -259,6 +272,7 @@ func TestGetChatDiffFile(t *testing.T) {
 		}{
 			{name: "FileMissing", client: client, chatID: chat.ID, path: missingPath, status: http.StatusNotFound},
 			{name: "FileTooLarge", client: client, chatID: chat.ID, path: largePath, status: http.StatusRequestEntityTooLarge},
+			{name: "UpstreamError", client: client, chatID: chat.ID, path: upstreamErrorPath, status: http.StatusBadGateway},
 			{name: "NoExternalAuthToken", client: unlinkedClient, chatID: unlinkedChat.ID, path: "main.go", status: http.StatusForbidden},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -283,6 +297,10 @@ func TestGetChatDiffFile(t *testing.T) {
 		require.NoError(t, err)
 		defer res.Body.Close()
 		require.Equal(t, http.StatusTooManyRequests, res.StatusCode)
-		require.NotEmpty(t, res.Header.Get("Retry-After"))
+		// The fake GitHub asks for 60 seconds. The response must not
+		// include the background polling padding.
+		retryAfter, err := strconv.Atoi(res.Header.Get("Retry-After"))
+		require.NoError(t, err)
+		require.InDelta(t, 60, retryAfter, 5)
 	})
 }

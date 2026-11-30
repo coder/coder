@@ -28,11 +28,7 @@ const (
 	maxCommitSHASize = 128
 )
 
-var (
-	commitSHAPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
-
-	errResponseTooLarge = xerrors.New("github response exceeds size limit")
-)
+var errResponseTooLarge = xerrors.New("github response exceeds size limit")
 
 type githubProvider struct {
 	apiBaseURL string
@@ -364,8 +360,8 @@ func (g *githubProvider) FetchPullRequestDiff(
 	)
 
 	// Read the head SHA before the diff. If a push lands in between,
-	// the diff is newer than the SHA. Clients detect this because the
-	// file at the SHA no longer matches the diff.
+	// the diff is newer than the SHA. Clients detect most such pushes
+	// because the file at the SHA no longer matches the diff's hunks.
 	var pull struct {
 		Head struct {
 			SHA string `json:"sha"`
@@ -379,7 +375,13 @@ func (g *githubProvider) FetchPullRequestDiff(
 	if err != nil {
 		return Diff{}, err
 	}
-	return Diff{Contents: contents, HeadSHA: pull.Head.SHA}, nil
+	headSHA := pull.Head.SHA
+	if !IsCommitSHA(headSHA) {
+		// Clients cannot read files without a SHA, but the diff is
+		// still useful.
+		headSHA = ""
+	}
+	return Diff{Contents: contents, HeadSHA: headSHA}, nil
 }
 
 func (g *githubProvider) FetchBranchDiff(
@@ -411,7 +413,7 @@ func (g *githubProvider) FetchBranchDiff(
 
 	// Compare against the resolved commit instead of the branch, so the
 	// diff matches the reported head SHA.
-	shaBody, err := g.fetchRaw(
+	shaBody, err := g.fetchBody(
 		ctx,
 		fmt.Sprintf(
 			"%s/repos/%s/%s/commits/%s",
@@ -431,7 +433,7 @@ func (g *githubProvider) FetchBranchDiff(
 		return Diff{}, err
 	}
 	headSHA := strings.TrimSpace(string(shaBody))
-	if !commitSHAPattern.MatchString(headSHA) {
+	if !IsCommitSHA(headSHA) {
 		return Diff{}, xerrors.Errorf("github branch commit response is not a SHA: %q", headSHA)
 	}
 
@@ -469,7 +471,7 @@ func (g *githubProvider) FetchFileContents(
 		url.QueryEscape(ref.SHA),
 	)
 
-	contents, err := g.fetchRaw(ctx, requestURL, token, "application/vnd.github.raw", MaxFileSize)
+	contents, err := g.fetchBody(ctx, requestURL, token, "application/vnd.github.raw", MaxFileSize)
 	if err != nil {
 		var respErr *githubResponseError
 		switch {
@@ -571,7 +573,7 @@ func (g *githubProvider) fetchDiff(
 	requestURL string,
 	token string,
 ) (string, error) {
-	buf, err := g.fetchRaw(ctx, requestURL, token, "application/vnd.github.diff", MaxDiffSize)
+	buf, err := g.fetchBody(ctx, requestURL, token, "application/vnd.github.diff", MaxDiffSize)
 	if err != nil {
 		if xerrors.Is(err, errResponseTooLarge) {
 			return "", ErrDiffTooLarge
@@ -581,11 +583,11 @@ func (g *githubProvider) fetchDiff(
 	return string(buf), nil
 }
 
-// fetchRaw GETs requestURL with the accept media type and returns the
+// fetchBody GETs requestURL with the accept media type and returns the
 // body. It returns errResponseTooLarge for bodies over maxSize,
 // *RateLimitError for rate limits, and *githubResponseError for other
 // non-200 responses.
-func (g *githubProvider) fetchRaw(
+func (g *githubProvider) fetchBody(
 	ctx context.Context,
 	requestURL string,
 	token string,

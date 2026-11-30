@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -151,6 +152,14 @@ const RateLimitPadding = 5 * time.Minute
 // MaxFileSize is the largest file, in bytes, that FetchFileContents
 // returns.
 const MaxFileSize = codersdk.ChatDiffFileMaxSize
+
+var commitSHAPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// IsCommitSHA reports whether s is a full lowercase hex SHA-1 or
+// SHA-256 commit SHA.
+func IsCommitSHA(s string) bool {
+	return commitSHAPattern.MatchString(s)
+}
 
 // ErrDiffTooLarge is returned when a diff exceeds MaxDiffSize.
 var ErrDiffTooLarge = xerrors.Errorf("diff exceeds maximum size of %d bytes", MaxDiffSize)

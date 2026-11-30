@@ -3497,16 +3497,7 @@ func (c *Client) GetChatDiffFile(
 		WithQueryParam("sha", sha),
 		WithQueryParam("path", path),
 	}, opts...)
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff/file", chatID), nil, opts...)
-	if err != nil {
-		return ChatFileContents{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatFileContents{}, ReadBodyAsError(res)
-	}
-	var file ChatFileContents
-	return file, ReadBodyAsJSON(res, &file)
+	return requestJSON[ChatFileContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff/file", chatID), http.StatusOK, nil, opts...)
 }
 
 // WithChatDiffStatusRef selects the ref for GetChatDiffContents and
