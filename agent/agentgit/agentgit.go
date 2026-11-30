@@ -1,8 +1,7 @@
 // Package agentgit provides a WebSocket-based service for watching git
 // repository changes on the agent. It is mounted at /api/v0/git/watch
 // and allows clients to subscribe to file paths, triggering scans of
-// the corresponding git repositories. /api/v0/git/file returns the new
-// side of a file in a chat's diff.
+// the corresponding git repositories.
 package agentgit
 
 import (
@@ -25,40 +24,21 @@ import (
 )
 
 // Option configures the git watch service.
-type Option func(*config)
-
-// config holds the settings that Option values change.
-type config struct {
-	clock  quartz.Clock
-	execer agentexec.Execer
-	gitBin string
-}
-
-func newConfig(opts []Option) config {
-	cfg := config{
-		clock:  quartz.NewReal(),
-		execer: agentexec.DefaultExecer,
-		gitBin: "git",
-	}
-	for _, opt := range opts {
-		opt(&cfg)
-	}
-	return cfg
-}
+type Option func(*Handler)
 
 // WithClock sets a controllable clock for testing. Defaults to
 // quartz.NewReal().
 func WithClock(c quartz.Clock) Option {
-	return func(cfg *config) {
-		cfg.clock = c
+	return func(h *Handler) {
+		h.clock = c
 	}
 }
 
 // WithExecer sets the agentexec.Execer used to run git. Defaults to
 // agentexec.DefaultExecer.
 func WithExecer(execer agentexec.Execer) Option {
-	return func(cfg *config) {
-		cfg.execer = execer
+	return func(h *Handler) {
+		h.execer = execer
 	}
 }
 
@@ -102,15 +82,17 @@ type repoSnapshot struct {
 
 // NewHandler creates a new git watch handler.
 func NewHandler(logger slog.Logger, opts ...Option) *Handler {
-	cfg := newConfig(opts)
 	h := &Handler{
 		logger:        logger,
-		clock:         cfg.clock,
-		execer:        cfg.execer,
-		gitBin:        cfg.gitBin,
+		clock:         quartz.NewReal(),
+		execer:        agentexec.DefaultExecer,
+		gitBin:        "git",
 		repoRoots:     make(map[string]struct{}),
 		lastSnapshots: make(map[string]repoSnapshot),
 		scanTrigger:   make(chan struct{}, 1),
+	}
+	for _, opt := range opts {
+		opt(h)
 	}
 
 	// Check if git is available.

@@ -979,22 +979,25 @@ func TestWriteChatDiffLocalFileReadError(t *testing.T) {
 		message string
 	}{
 		{
-			name:    "OutdatedAgent",
-			err:     codersdk.NewError(http.StatusNotFound, codersdk.Response{Message: "Route not found."}),
+			name: "OutdatedAgent",
+			err: codersdk.NewError(http.StatusBadRequest, codersdk.Response{
+				Message:     "Query parameters have invalid values.",
+				Validations: []codersdk.ValidationError{{Field: "root", Detail: "Query param \"root\" is not a valid query param"}},
+			}),
 			status:  http.StatusConflict,
 			message: "Restart the workspace",
 		},
 		{
-			name:    "NotInDiff",
-			err:     codersdk.NewError(http.StatusForbidden, codersdk.Response{Message: "Forbidden."}),
+			name:    "FileNotFound",
+			err:     codersdk.NewError(http.StatusNotFound, codersdk.Response{Message: "file does not exist"}),
 			status:  http.StatusNotFound,
-			message: codersdk.ChatDiffFileNotInDiffMessage,
+			message: "file does not exist",
 		},
 		{
 			name:    "AgentInternalError",
-			err:     codersdk.NewError(http.StatusInternalServerError, codersdk.Response{Message: "git failed"}),
+			err:     codersdk.NewError(http.StatusInternalServerError, codersdk.Response{Message: "read failed"}),
 			status:  http.StatusInternalServerError,
-			message: "git failed",
+			message: "read failed",
 		},
 		{
 			name:    "AgentUnauthorized",

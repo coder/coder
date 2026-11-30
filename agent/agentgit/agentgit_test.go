@@ -1,7 +1,6 @@
 package agentgit_test
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"net/http/httptest"
@@ -1801,8 +1800,8 @@ func TestScanPinsDiffPrefixes(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		gitCmd(t, repoDir, "config", "diff.external", "false")
 	}
-	writeFile(t, repoDir, "README.md", "# Changed\n")
-	writeFile(t, repoDir, "new.txt", "new\n")
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# Changed\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "new.txt"), []byte("new\n"), 0o600))
 
 	h := agentgit.NewHandler(slogtest.Make(t, nil))
 	h.Subscribe([]string{filepath.Join(repoDir, "README.md")})
@@ -1814,5 +1813,5 @@ func TestScanPinsDiffPrefixes(t *testing.T) {
 	require.Contains(t, diff, "+++ b/README.md\n")
 	require.Contains(t, diff, "diff --git a/new.txt b/new.txt\n")
 	require.Contains(t, diff, "+++ b/new.txt\n")
-	require.False(t, bytes.Contains([]byte(diff), []byte("\x1b[")), "diff must not contain color codes")
+	require.NotContains(t, diff, "\x1b[", "diff must not contain color codes")
 }

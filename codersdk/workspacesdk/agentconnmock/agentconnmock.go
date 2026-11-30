@@ -492,21 +492,6 @@ func (mr *MockAgentConnMockRecorder) ReadACPSession(ctx, id, opts any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadACPSession", reflect.TypeOf((*MockAgentConn)(nil).ReadACPSession), ctx, id, opts)
 }
 
-// ReadChangedGitFile mocks base method.
-func (m *MockAgentConn) ReadChangedGitFile(ctx context.Context, chatID uuid.UUID, repoRoot, path string) (codersdk.ChatDiffFileContents, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ReadChangedGitFile", ctx, chatID, repoRoot, path)
-	ret0, _ := ret[0].(codersdk.ChatDiffFileContents)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// ReadChangedGitFile indicates an expected call of ReadChangedGitFile.
-func (mr *MockAgentConnMockRecorder) ReadChangedGitFile(ctx, chatID, repoRoot, path any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadChangedGitFile", reflect.TypeOf((*MockAgentConn)(nil).ReadChangedGitFile), ctx, chatID, repoRoot, path)
-}
-
 // ReadFile mocks base method.
 func (m *MockAgentConn) ReadFile(ctx context.Context, path string, offset, limit int64) (io.ReadCloser, string, error) {
 	m.ctrl.T.Helper()

@@ -2276,7 +2276,6 @@ func (api *API) getChatAttachments(rw http.ResponseWriter, r *http.Request) {
 //
 // The chat row only authorizes the chat owner, so callers also need
 // exec-level access (ApplicationConnect or SSH) to the bound workspace.
-// Endpoints that read or write whole workspace files also require SSH.
 // The chat owner's workspace permissions may have been revoked after
 // the chat was bound; skipping this check enabled CODAGT-184.
 //
@@ -2367,11 +2366,11 @@ func (api *API) dialChatWorkspaceAgent(
 	if !ok {
 		return nil, nil, false
 	}
-	// Like postChatWorkspaceFile, answer callers without SSH as if the
-	// workspace were missing.
+	// The caller already passed the workspace read check, so name the
+	// missing permission.
 	if requireSSH && !api.Authorize(r, policy.ActionSSH, workspace) {
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
-			Message: codersdk.ChatGitWatchWorkspaceNotFoundMessage,
+			Message: "Reading workspace files requires SSH access to the workspace.",
 		})
 		return nil, nil, false
 	}
@@ -2450,16 +2449,15 @@ const chatDiffLocalFileNoWorkspaceMessage = "Chat has no workspace to read files
 // @Failure 404 {object} codersdk.Response
 // @Failure 409 {object} codersdk.Response
 // @Failure 413 {object} codersdk.Response
-// @Failure 422 {object} codersdk.Response
 // @Failure 500 {object} codersdk.Response
 // @Failure 502 {object} codersdk.Response
 // @Router /api/v2/chats/{chat}/diff/local-file [get]
-// @Description Returns the new side of a file in the chat's local git
-// @Description diff. The diff viewer uses it to expand unchanged context.
-// @Description The file must be modified or added in a repository that the
-// @Description chat's git watch reports. Other files return 404. The
-// @Description endpoint returns whole files, more than the context lines
-// @Description of /stream/git, so it requires SSH access to the workspace.
+// @Description Returns a file from the chat's workspace, read from disk
+// @Description under repo_root. The diff viewer uses it to expand unchanged
+// @Description context. Paths that leave repo_root, symlinks included, are
+// @Description refused. The endpoint returns whole files, more than the
+// @Description context lines of /stream/git, so it requires SSH access to
+// @Description the workspace.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
@@ -2479,21 +2477,44 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Whole files expose more than /stream/git does, so this requires SSH
-	// like the upload endpoint.
-	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat, chatDiffLocalFileNoWorkspaceMessage, true)
+	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat, chatDiffLocalFileNoWorkspaceMessage, true /* requireSSH */)
 	if !ok {
 		return
 	}
 	defer release()
 
-	file, err := agentConn.ReadChangedGitFile(ctx, chat.ID, repoRoot, filePath)
+	logger := api.Logger.With(
+		slog.F("chat_id", chat.ID),
+		slog.F("workspace_id", chat.WorkspaceID.UUID),
+		slog.F("repo_root", repoRoot),
+		slog.F("path", filePath),
+	)
+
+	// A stalled read would otherwise leave the expand control waiting
+	// until the client gives up.
+	readCtx, readCancel := context.WithTimeout(ctx, chatDiffLocalFileReadTimeout)
+	defer readCancel()
+
+	// Request one byte past the cap so an oversized file is detected
+	// without streaming all of it.
+	reader, _, err := agentConn.ReadFileInRoot(readCtx, repoRoot, filePath, 0, codersdk.ChatDiffFileMaxSize+1)
 	if err != nil {
-		api.Logger.Warn(ctx, "read chat diff file", slog.F("chat_id", chat.ID), slog.Error(err))
+		logger.Warn(ctx, "read chat diff file", slog.Error(err))
 		writeChatDiffLocalFileReadError(ctx, rw, err)
 		return
 	}
-	if int64(len(file.Contents)) > codersdk.ChatDiffFileMaxSize {
+	defer reader.Close()
+
+	contents, err := io.ReadAll(io.LimitReader(reader, codersdk.ChatDiffFileMaxSize+1))
+	if err != nil {
+		logger.Warn(ctx, "read chat diff file body", slog.Error(err))
+		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
+			Message: "Failed to read workspace file.",
+			Detail:  chatWorkspaceAgentUnreachableDetail,
+		})
+		return
+	}
+	if int64(len(contents)) > codersdk.ChatDiffFileMaxSize {
 		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{
 			Message: codersdk.ChatDiffFileTooLargeMessage,
 			Detail:  codersdk.ChatDiffFileTooLargeDetail(),
@@ -2503,28 +2524,21 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 
 	// The working tree can change at any time, so clients must not cache.
 	rw.Header().Set("Cache-Control", "no-store")
-	httpapi.Write(ctx, rw, http.StatusOK, file)
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
 }
 
 // writeChatDiffLocalFileReadError writes the response for a failed agent
-// read. An agent 404 means the agent predates the route, so it becomes
-// 409. An agent 403 means the file is not in the chat's diff, so it
-// becomes 404. Other agent errors go through writeAgentError, and
+// read. Agents that predate the root query parameter reject it, so that
+// becomes 409. Other agent errors go through writeAgentError, and
 // transport errors become 502.
 func writeChatDiffLocalFileReadError(ctx context.Context, rw http.ResponseWriter, err error) {
-	if agentErr, ok := errors.AsType[*codersdk.Error](err); ok {
-		switch agentErr.StatusCode() {
-		case http.StatusNotFound:
-			httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
-				Message: "The workspace agent does not support expanding diff context. Restart the workspace to update its agent, then retry.",
-			})
-			return
-		case http.StatusForbidden:
-			httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
-				Message: codersdk.ChatDiffFileNotInDiffMessage,
-			})
-			return
-		}
+	if agentErr, ok := errors.AsType[*codersdk.Error](err); ok && slices.ContainsFunc(agentErr.Validations, func(v codersdk.ValidationError) bool {
+		return v.Field == "root"
+	}) {
+		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+			Message: "The workspace agent does not support expanding diff context. Restart the workspace to update its agent, then retry.",
+		})
+		return
 	}
 	if writeAgentError(ctx, rw, err, "Failed to read workspace file.") {
 		return
@@ -2553,7 +2567,7 @@ func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
 		logger = api.Logger.Named("chat_git_watcher").With(slog.F("chat_id", chat.ID))
 	)
 
-	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat, codersdk.ChatGitWatchNoWorkspaceMessage, false)
+	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat, codersdk.ChatGitWatchNoWorkspaceMessage, false /* requireSSH */)
 	if !ok {
 		return
 	}
@@ -7797,6 +7811,7 @@ const (
 	chatWorkspaceUploadUnusableFilenameMessage  = "Filename is unusable."
 	chatWorkspaceUploadNoChatAgentMessage       = "No chat-compatible workspace agent found."
 	chatWorkspaceAgentDialTimeout               = 30 * time.Second
+	chatDiffLocalFileReadTimeout                = 30 * time.Second
 	// Transport errors embed the agent's tailnet URL, so they are logged
 	// rather than returned to the client.
 	chatWorkspaceAgentUnreachableDetail = "The workspace agent could not be reached. Check that the workspace agent is connected and retry."

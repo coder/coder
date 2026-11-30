@@ -1,4 +1,4 @@
-import type { FileDiffContentsLoader } from "@pierre/diffs";
+import type { FileDiffContentsLoader, FileDiffMetadata } from "@pierre/diffs";
 import { HttpResponse, http } from "msw";
 import { QueryClientProvider } from "react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -106,4 +106,38 @@ describe("DiffViewer", () => {
 			expect(query?.get("path")).toBe(file.name);
 		},
 	);
+
+	it("does not toast for a file a newer diff replaced", async () => {
+		server.use(
+			http.get(`/api/v2/chats/${chatId}/diff/local-file`, () =>
+				HttpResponse.json({ contents: "not the patched file\n" }),
+			),
+		);
+		const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
+		const queryClient = createTestQueryClient();
+		const viewer = (parsedFiles: readonly FileDiffMetadata[]) => (
+			<QueryClientProvider client={queryClient}>
+				<DiffViewer
+					parsedFiles={parsedFiles}
+					version={0}
+					isExpanded={false}
+					diffStyle="unified"
+					onLineNumberClick={vi.fn()}
+					onLineSelected={vi.fn()}
+					onLineSelectionChange={vi.fn()}
+					getLineAnnotations={() => []}
+					getSelectedLines={() => null}
+					getFileQuery={(path) => chatDiffLocalFile(chatId, repoRoot, path)}
+				/>
+			</QueryClientProvider>
+		);
+
+		const { rerender } = renderComponent(viewer([file]));
+		rerender(viewer([{ ...file }]));
+
+		await expect(
+			codeViewOptions.current?.loadDiffFiles?.(file),
+		).rejects.toThrow();
+		expect(toastError).not.toHaveBeenCalled();
+	});
 });

@@ -2722,12 +2722,12 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff/local-file?repo_ro
 
 `GET /api/v2/chats/{chat}/diff/local-file`
 
-Returns the new side of a file in the chat's local git
-diff. The diff viewer uses it to expand unchanged context.
-The file must be modified or added in a repository that the
-chat's git watch reports. Other files return 404. The
-endpoint returns whole files, more than the context lines
-of /stream/git, so it requires SSH access to the workspace.
+Returns a file from the chat's workspace, read from disk
+under repo_root. The diff viewer uses it to expand unchanged
+context. Paths that leave repo_root, symlinks included, are
+refused. The endpoint returns whole files, more than the
+context lines of /stream/git, so it requires SSH access to
+the workspace.
 
 ### Parameters
 
@@ -2757,7 +2757,6 @@ of /stream/git, so it requires SSH access to the workspace.
 | 404    | [Not Found](https://tools.ietf.org/html/rfc7231#section-6.5.4)             | Not Found                | [codersdk.Response](schemas.md#codersdkresponse)                         |
 | 409    | [Conflict](https://tools.ietf.org/html/rfc7231#section-6.5.8)              | Conflict                 | [codersdk.Response](schemas.md#codersdkresponse)                         |
 | 413    | [Payload Too Large](https://tools.ietf.org/html/rfc7231#section-6.5.11)    | Request Entity Too Large | [codersdk.Response](schemas.md#codersdkresponse)                         |
-| 422    | [Unprocessable Entity](https://tools.ietf.org/html/rfc2518#section-10.3)   | Unprocessable Entity     | [codersdk.Response](schemas.md#codersdkresponse)                         |
 | 500    | [Internal Server Error](https://tools.ietf.org/html/rfc7231#section-6.6.1) | Internal Server Error    | [codersdk.Response](schemas.md#codersdkresponse)                         |
 | 502    | [Bad Gateway](https://tools.ietf.org/html/rfc7231#section-6.6.3)           | Bad Gateway              | [codersdk.Response](schemas.md#codersdkresponse)                         |
 
