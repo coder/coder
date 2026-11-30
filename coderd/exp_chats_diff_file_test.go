@@ -1,6 +1,7 @@
 package coderd_test
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
@@ -151,7 +152,7 @@ func TestGetChatDiffFile(t *testing.T) {
 	linkGitHub := func(userID uuid.UUID, token string) {
 		linkExternalAuth("github-test", userID, token)
 	}
-	newChat := func(ownerID uuid.UUID, pullRequestURLs map[codersdk.DiffStatusRef]string, refs ...codersdk.DiffStatusRef) database.Chat {
+	newChat := func(t *testing.T, ctx context.Context, ownerID uuid.UUID, pullRequestURLs map[codersdk.DiffStatusRef]string, refs ...codersdk.DiffStatusRef) database.Chat {
 		chat := dbgen.Chat(t, db, database.Chat{
 			OrganizationID:    user.OrganizationID,
 			OwnerID:           ownerID,
@@ -161,7 +162,7 @@ func TestGetChatDiffFile(t *testing.T) {
 		for _, r := range refs {
 			pullRequestURL, hasPullRequest := pullRequestURLs[r]
 			_, err := db.UpsertChatDiffStatusReference(
-				dbauthz.AsSystemRestricted(setupCtx),
+				dbauthz.AsSystemRestricted(ctx),
 				database.UpsertChatDiffStatusReferenceParams{
 					ChatID:          chat.ID,
 					Url:             sql.NullString{String: pullRequestURL, Valid: hasPullRequest},
@@ -181,7 +182,7 @@ func TestGetChatDiffFile(t *testing.T) {
 	// opened against upstream/project.
 	forkRef := codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: "feature/fork"}
 	linkGitHub(user.UserID, ownerToken)
-	chat := newChat(user.UserID, map[codersdk.DiffStatusRef]string{
+	chat := newChat(t, setupCtx, user.UserID, map[codersdk.DiffStatusRef]string{
 		forkRef: "https://" + host + "/upstream/project/pull/7",
 	}, ref, limitedRef, forkRef)
 
@@ -323,7 +324,7 @@ func TestGetChatDiffFile(t *testing.T) {
 
 		// The origin matches the GitHub config but names no repository.
 		ownerOnlyRef := codersdk.DiffStatusRef{RemoteOrigin: "https://" + host + "/acme", GitBranch: "main"}
-		ownerOnlyChat := newChat(user.UserID, nil, ownerOnlyRef)
+		ownerOnlyChat := newChat(t, ctx, user.UserID, nil, ownerOnlyRef)
 		_, err := client.GetChatDiffFile(ctx, ownerOnlyChat.ID, headSHA, "main.go", codersdk.WithChatDiffStatusRef(ownerOnlyRef))
 		sdkErr := requireSDKError(t, err, http.StatusUnprocessableEntity)
 		require.Contains(t, sdkErr.Message, "not one the configured git providers recognize")
