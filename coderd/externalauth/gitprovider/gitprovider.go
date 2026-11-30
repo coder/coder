@@ -44,7 +44,8 @@ func WithLogger(l slog.Logger) Option {
 }
 
 // WithRequestMetrics instruments GitHub API requests using the external auth
-// config's request counters. The provider's HTTP client still handles requests.
+// config's request counters. Its Do method must use the HTTP client stored in
+// the context under oauth2.HTTPClient, as [promoauth.Config.Do] does.
 func WithRequestMetrics(config promoauth.InstrumentedOAuth2Config) Option {
 	return func(o *providerOptions) {
 		o.requestMetrics = config
