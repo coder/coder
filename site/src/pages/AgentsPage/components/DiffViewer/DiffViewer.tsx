@@ -61,10 +61,7 @@ type DiffViewerProps = {
 	) => React.ReactNode;
 	scrollToFile?: string | null;
 	onScrollToFileComplete?: () => void;
-	/**
-	 * Returns the query that reads the new side of a changed file. Setting
-	 * it lets users expand collapsed context between hunks.
-	 */
+	/** Setting it lets users expand collapsed context between hunks. */
 	getFileQuery?: GetFileQuery;
 };
 
@@ -428,15 +425,21 @@ function DiffViewerSkeleton() {
 
 // CodeView only logs a failed load, so tell the user why the context did
 // not expand. Rethrowing keeps the hunk collapsed so a later click retries.
+// A load for a file that a newer diff already replaced fails silently,
+// since CodeView discards its result.
 const loadDiffFiles = async (
 	fileDiff: FileDiffMetadata,
 	queryClient: QueryClient,
 	getFileQuery: GetFileQuery,
+	isCurrent: (fileDiff: FileDiffMetadata) => boolean,
 ) => {
 	try {
 		const file = await queryClient.fetchQuery(getFileQuery(fileDiff.name));
 		return restoreDiffFiles(fileDiff, file.contents);
 	} catch (error) {
+		if (!isCurrent(fileDiff)) {
+			throw error;
+		}
 		toast.error(getErrorMessage(error, "Failed to load the file."), {
 			description: isApiError(error) ? getErrorDetail(error) : undefined,
 		});
@@ -467,6 +470,10 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 	const codeViewRef = useRef<CodeViewHandle<string, undefined>>(null);
 	const isDark = theme.mode === "dark";
 	const [activeFile, setActiveFile] = useState<string | null>(null);
+	const parsedFilesRef = useRef(parsedFiles);
+	useEffect(() => {
+		parsedFilesRef.current = parsedFiles;
+	}, [parsedFiles]);
 
 	// Measure the diff container so the file tree only appears when there is
 	// enough horizontal room, rather than keying off the viewport width.
@@ -504,7 +511,10 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 		enableGutterUtility: true,
 		loadDiffFiles:
 			getFileQuery &&
-			((fileDiff) => loadDiffFiles(fileDiff, queryClient, getFileQuery)),
+			((fileDiff) =>
+				loadDiffFiles(fileDiff, queryClient, getFileQuery, (file) =>
+					parsedFilesRef.current.includes(file),
+				)),
 		onLineNumberClick: (props, item) => {
 			if (item.type === "diff" && props.type === "diff-line") {
 				onLineNumberClick(item.item.id, props);

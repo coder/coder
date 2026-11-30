@@ -60,9 +60,9 @@ export function parseDiffString(
 
 /**
  * Parses diffString like parseDiffString, but returns the file from
- * previous for each file whose patch, git header included, is unchanged. The viewer then keeps
- * that file's expanded context. Returns previous itself when no file
- * changed.
+ * previous for each file whose patch, git header included, is
+ * unchanged. The viewer then keeps that file's expanded context.
+ * Returns previous itself when no file changed.
  */
 export function reparseDiffString(
 	previous: readonly FileDiffMetadata[],
