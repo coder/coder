@@ -206,9 +206,9 @@ export const unpinChatProject = (queryClient: QueryClient) =>
 		// keeps them out of any refetch that lands before the unpin settles.
 		onMutate: async (project: TypesGen.ChatProject) => {
 			await queryClient.cancelQueries({ queryKey: chatProjectSummariesKey });
-			const previousSummaries = queryClient.getQueryData<
-				TypesGen.ChatProjectSummary[]
-			>(chatProjectSummariesKey);
+			const previous = queryClient
+				.getQueryData<TypesGen.ChatProjectSummary[]>(chatProjectSummariesKey)
+				?.find((s) => s.project_id === project.id);
 			queryClient.setQueryData<TypesGen.ChatProjectSummary[]>(
 				chatProjectSummariesKey,
 				(summaries) =>
@@ -218,15 +218,24 @@ export const unpinChatProject = (queryClient: QueryClient) =>
 							: s,
 					),
 			);
-			return { previousSummaries };
+			return { previous };
 		},
-		onError: (_error, _project, context) => {
-			if (context?.previousSummaries && isLastProjectPinChange(queryClient)) {
-				queryClient.setQueryData(
-					chatProjectSummariesKey,
-					context.previousSummaries,
-				);
+		// Restores only this project's pin, so another project's unpin that
+		// succeeded meanwhile stays.
+		onError: (_error, project, context) => {
+			const previous = context?.previous;
+			if (!previous || !isLastProjectPinChange(queryClient)) {
+				return;
 			}
+			queryClient.setQueryData<TypesGen.ChatProjectSummary[]>(
+				chatProjectSummariesKey,
+				(summaries) =>
+					summaries?.map((s) =>
+						s.project_id === project.id
+							? { ...s, pinned: previous.pinned, pin_order: previous.pin_order }
+							: s,
+					),
+			);
 		},
 		// A failed unpin still counts as pending until onSettled returns, so a
 		// refetch now would hide the pin onError just restored.
