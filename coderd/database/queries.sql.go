@@ -8473,24 +8473,23 @@ func (q *sqlQuerier) InsertChatProjectMemory(ctx context.Context, arg InsertChat
 }
 
 const pinChatProject = `-- name: PinChatProject :exec
-INSERT INTO chat_project_pins (user_id, project_id, pin_order, source)
-SELECT $1::uuid, $2::uuid, COALESCE(MAX(pin_order), 0) + 1, $3::chat_project_pin_source
+INSERT INTO chat_project_pins (user_id, project_id, pin_order)
+SELECT $1::uuid, $2::uuid, COALESCE(MAX(pin_order), 0) + 1
 FROM chat_project_pins
 WHERE user_id = $1::uuid
 ON CONFLICT (user_id, project_id) DO NOTHING
 `
 
 type PinChatProjectParams struct {
-	UserID    uuid.UUID            `db:"user_id" json:"user_id"`
-	ProjectID uuid.UUID            `db:"project_id" json:"project_id"`
-	Source    ChatProjectPinSource `db:"source" json:"source"`
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	ProjectID uuid.UUID `db:"project_id" json:"project_id"`
 }
 
 // Pins a project at the end of the user's list. An existing pin keeps its
 // place. Callers must hold the per-user pin lock, or two new pins could
 // take the same position.
 func (q *sqlQuerier) PinChatProject(ctx context.Context, arg PinChatProjectParams) error {
-	_, err := q.db.ExecContext(ctx, pinChatProject, arg.UserID, arg.ProjectID, arg.Source)
+	_, err := q.db.ExecContext(ctx, pinChatProject, arg.UserID, arg.ProjectID)
 	return err
 }
 

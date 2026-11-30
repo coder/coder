@@ -1396,7 +1396,7 @@ func (s *MethodTestSuite) TestChats() {
 	}))
 	s.Run("PinChatProject", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		project := testutil.Fake(s.T(), faker, database.ChatProject{})
-		arg := database.PinChatProjectParams{UserID: uuid.New(), ProjectID: project.ID, Source: database.ChatProjectPinSourceUser}
+		arg := database.PinChatProjectParams{UserID: uuid.New(), ProjectID: project.ID}
 		dbm.EXPECT().GetChatProjectByID(gomock.Any(), project.ID).Return(project, nil).AnyTimes()
 		dbm.EXPECT().PinChatProject(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceUserObject(arg.UserID), policy.ActionUpdatePersonal, project, policy.ActionRead)

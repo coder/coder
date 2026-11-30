@@ -396,12 +396,6 @@ CREATE TYPE chat_plan_mode AS ENUM (
     'plan'
 );
 
-CREATE TYPE chat_project_pin_source AS ENUM (
-    'migration',
-    'default',
-    'user'
-);
-
 CREATE TYPE chat_reasoning_effort AS ENUM (
     'none',
     'minimal',
@@ -2398,7 +2392,6 @@ CREATE TABLE chat_project_pins (
     user_id uuid NOT NULL,
     project_id uuid NOT NULL,
     pin_order integer NOT NULL,
-    source chat_project_pin_source NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT chat_project_pins_pin_order_check CHECK ((pin_order > 0))
 );
