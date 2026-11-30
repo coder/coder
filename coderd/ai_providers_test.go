@@ -593,6 +593,26 @@ func TestAIProvidersCRUD(t *testing.T) {
 		require.NotEmpty(t, sdkErr.Message)
 	})
 
+	t.Run("ListNamesMissingScope", func(t *testing.T) {
+		t.Parallel()
+		ownerClient := coderdtest.New(t, nil)
+		_ = coderdtest.CreateFirstUser(t, ownerClient)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		token, err := ownerClient.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+			Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeAiProviderReadSecret},
+		})
+		require.NoError(t, err)
+		scoped := codersdk.New(ownerClient.URL)
+		scoped.SetSessionToken(token.Key)
+
+		_, err = scoped.AIProviders(ctx, codersdk.AIProvidersFilter{})
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr)
+		require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
+		require.Equal(t, "This request requires the ai_provider:read scope.", sdkErr.Detail)
+	})
+
 	t.Run("BedrockSettingsRequireAnthropic", func(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, nil)
