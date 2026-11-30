@@ -2617,6 +2617,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff \
 
 `GET /api/v2/chats/{chat}/diff`
 
+Returns 429 with a Retry-After header when the git
+provider rate limits the request.
+
 ### Parameters
 
 | Name     | In    | Type         | Required | Description                             |
@@ -2634,6 +2637,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff \
   "branch": "string",
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "diff": "string",
+  "head_sha": "string",
   "provider": "string",
   "pull_request_url": "string",
   "remote_origin": "string"
@@ -2645,6 +2649,59 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff \
 | Status | Meaning                                                 | Description | Schema                                                           |
 |--------|---------------------------------------------------------|-------------|------------------------------------------------------------------|
 | 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatDiffContents](schemas.md#codersdkchatdiffcontents) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Get a file from a chat's remote diff
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff/file?sha=string&path=string \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/chats/{chat}/diff/file`
+
+Returns the contents of a file at a commit of the
+repository behind the chat's remote diff, so the diff
+viewer can expand unchanged context. The origin and
+branch select a ref the chat tracks, as for the diff
+endpoint. It returns 403 when the chat owner has no
+external auth token for the repository, 404 when the
+chat does not track the ref or the file does not exist
+at that commit, 413 for files larger than 1 MiB, 422
+for Git LFS files, providers that cannot read files, or
+when no git provider is configured, and 429 when the
+provider rate limits the request.
+
+### Parameters
+
+| Name     | In    | Type         | Required | Description                               |
+|----------|-------|--------------|----------|-------------------------------------------|
+| `chat`   | path  | string(uuid) | true     | Chat ID                                   |
+| `origin` | query | string       | false    | Remote origin selecting the ref           |
+| `branch` | query | string       | false    | Git branch selecting the ref              |
+| `sha`    | query | string       | true     | Commit SHA from the diff's head_sha       |
+| `path`   | query | string       | true     | File path relative to the repository root |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "contents": "string"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                           |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatFileContents](schemas.md#codersdkchatfilecontents) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 

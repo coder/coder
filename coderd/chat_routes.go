@@ -91,6 +91,7 @@ func (api *API) registerChatAPIRoutes(r chi.Router, apiKeyMiddleware func(http.H
 			r.Post("/tool-results", api.postChatToolResults)
 			r.Post("/title/propose", api.proposeChatTitle)
 			r.Get("/diff", api.getChatDiffContents)
+			r.Get("/diff/file", api.getChatDiffFile)
 			r.Get("/workspace-file", api.getChatWorkspaceFile)
 			r.With(
 				httpmw.RateLimitPerCaller(api.FilesRateLimit, time.Minute),

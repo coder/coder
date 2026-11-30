@@ -517,11 +517,7 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 	t.Run("OK", func(t *testing.T) {
 		t.Parallel()
 
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = w.Write([]byte(smallDiff))
-		}))
-		defer srv.Close()
+		srv := newGitHubPullDiffServer(t, smallDiff)
 
 		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
 		require.NoError(t, err)
@@ -534,18 +530,15 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 			gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
 		)
 		require.NoError(t, err)
-		assert.Equal(t, smallDiff, diff)
+		assert.Equal(t, smallDiff, diff.Contents)
+		assert.Equal(t, testHeadSHA, diff.HeadSHA)
 	})
 
 	t.Run("ExactlyMaxSize", func(t *testing.T) {
 		t.Parallel()
 
 		exactDiff := string(make([]byte, gitprovider.MaxDiffSize))
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = w.Write([]byte(exactDiff))
-		}))
-		defer srv.Close()
+		srv := newGitHubPullDiffServer(t, exactDiff)
 
 		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
 		require.NoError(t, err)
@@ -558,18 +551,14 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 			gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
 		)
 		require.NoError(t, err)
-		assert.Len(t, diff, gitprovider.MaxDiffSize)
+		assert.Len(t, diff.Contents, gitprovider.MaxDiffSize)
 	})
 
 	t.Run("TooLarge", func(t *testing.T) {
 		t.Parallel()
 
 		oversizeDiff := string(make([]byte, gitprovider.MaxDiffSize+1024))
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = w.Write([]byte(oversizeDiff))
-		}))
-		defer srv.Close()
+		srv := newGitHubPullDiffServer(t, oversizeDiff)
 
 		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
 		require.NoError(t, err)
@@ -583,6 +572,26 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 		)
 		assert.ErrorIs(t, err, gitprovider.ErrDiffTooLarge)
 	})
+}
+
+// testHeadSHA is the head commit the fake GitHub servers report.
+const testHeadSHA = "0123456789abcdef0123456789abcdef01234567"
+
+// newGitHubPullDiffServer fakes GET /pulls/{n}, answering JSON requests
+// with the head SHA and diff requests with diff.
+func newGitHubPullDiffServer(t *testing.T, diff string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept") == "application/vnd.github.diff" {
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte(diff))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"head":{"sha":"` + testHeadSHA + `"}}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
 }
 
 func TestFetchPullRequestDiff_Ratelimit(t *testing.T) {
@@ -616,8 +625,12 @@ func TestFetchBranchDiff_Ratelimit(t *testing.T) {
 	t.Parallel()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/commits/") {
+			_, _ = w.Write([]byte(testHeadSHA))
+			return
+		}
 		if strings.Contains(r.URL.Path, "/compare/") {
-			// Second request: compare endpoint returns 429.
+			// Compare endpoint returns 429.
 			w.Header().Set("Retry-After", "60")
 			w.WriteHeader(http.StatusTooManyRequests)
 			_, _ = w.Write([]byte(`{"message": "rate limit"}`))
@@ -886,7 +899,15 @@ func TestFetchBranchDiff(t *testing.T) {
 		t.Parallel()
 
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "/commits/") {
+				assert.Equal(t, "application/vnd.github.sha", r.Header.Get("Accept"))
+				assert.Equal(t, "/api/v3/repos/org/repo/commits/feat", r.URL.Path)
+				_, _ = w.Write([]byte(testHeadSHA))
+				return
+			}
 			if strings.Contains(r.URL.Path, "/compare/") {
+				// The compare is pinned to the resolved head SHA.
+				assert.Equal(t, "/api/v3/repos/org/repo/compare/main..."+testHeadSHA, r.URL.Path)
 				w.Header().Set("Content-Type", "text/plain")
 				_, _ = w.Write([]byte(smallDiff))
 				return
@@ -908,7 +929,8 @@ func TestFetchBranchDiff(t *testing.T) {
 			gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feat"},
 		)
 		require.NoError(t, err)
-		assert.Equal(t, smallDiff, diff)
+		assert.Equal(t, smallDiff, diff.Contents)
+		assert.Equal(t, testHeadSHA, diff.HeadSHA)
 	})
 
 	t.Run("EmptyDefaultBranch", func(t *testing.T) {
@@ -939,6 +961,10 @@ func TestFetchBranchDiff(t *testing.T) {
 
 		oversizeDiff := string(make([]byte, gitprovider.MaxDiffSize+1024))
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "/commits/") {
+				_, _ = w.Write([]byte(testHeadSHA))
+				return
+			}
 			if strings.Contains(r.URL.Path, "/compare/") {
 				w.Header().Set("Content-Type", "text/plain")
 				_, _ = w.Write([]byte(oversizeDiff))
@@ -960,6 +986,70 @@ func TestFetchBranchDiff(t *testing.T) {
 			gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feat"},
 		)
 		assert.ErrorIs(t, err, gitprovider.ErrDiffTooLarge)
+	})
+}
+
+func TestGitHubFetchFileContents(t *testing.T) {
+	t.Parallel()
+
+	newProvider := func(t *testing.T, handler http.HandlerFunc) gitprovider.Provider {
+		t.Helper()
+		srv := httptest.NewServer(handler)
+		t.Cleanup(srv.Close)
+		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
+		require.NoError(t, err)
+		return gp
+	}
+	ref := gitprovider.FileRef{Owner: "org", Repo: "repo", SHA: testHeadSHA, Path: "dir/my file#1.go"}
+
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+
+		gp := newProvider(t, func(w http.ResponseWriter, r *http.Request) {
+			// Each path segment is escaped, so spaces and # survive.
+			assert.Equal(t, "/api/v3/repos/org/repo/contents/dir/my%20file%231.go", r.URL.EscapedPath())
+			assert.Equal(t, testHeadSHA, r.URL.Query().Get("ref"))
+			assert.Equal(t, "application/vnd.github.raw", r.Header.Get("Accept"))
+			assert.Equal(t, "Bearer test-token", r.Header.Get("Authorization"))
+			_, _ = w.Write([]byte("package main\n"))
+		})
+
+		contents, err := gp.FetchFileContents(t.Context(), "test-token", ref)
+		require.NoError(t, err)
+		assert.Equal(t, "package main\n", string(contents))
+	})
+
+	t.Run("NotFound", func(t *testing.T) {
+		t.Parallel()
+
+		gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+		})
+
+		_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
+		require.ErrorIs(t, err, gitprovider.ErrFileNotFound)
+	})
+
+	t.Run("TooLarge", func(t *testing.T) {
+		t.Parallel()
+
+		gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(make([]byte, gitprovider.MaxFileSize+1))
+		})
+
+		_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
+		require.ErrorIs(t, err, gitprovider.ErrFileTooLarge)
+	})
+
+	t.Run("LFSPointer", func(t *testing.T) {
+		t.Parallel()
+
+		gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 12\n"))
+		})
+
+		_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
+		require.ErrorIs(t, err, gitprovider.ErrFileStoredInLFS)
 	})
 }
 

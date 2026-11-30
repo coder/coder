@@ -114,12 +114,13 @@ func TestGitLabFetchBranchDiff(t *testing.T) {
 		gp, err := gitprovider.New("gitlab", srv.URL, srv.Client())
 		require.NoError(t, err)
 
-		diff, err := gp.FetchBranchDiff(
+		result, err := gp.FetchBranchDiff(
 			t.Context(),
 			"token",
 			gitprovider.BranchRef{Owner: "owner", Repo: "repo", Branch: "feat"},
 		)
 		require.NoError(t, err)
+		diff := result.Contents
 		// Must end with newline even though the API response did not.
 		assert.True(t, len(diff) > 0 && diff[len(diff)-1] == '\n')
 		assert.Equal(t, "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n", diff)

@@ -1,6 +1,7 @@
 package gitprovider
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -18,6 +19,22 @@ import (
 
 const (
 	defaultGitHubAPIBaseURL = "https://api.github.com"
+
+	// lfsPointerPrefix starts every Git LFS pointer file.
+	lfsPointerPrefix = "version https://git-lfs.github.com/spec/v1"
+
+	// maxCommitSHASize bounds the plain SHA response of the commits
+	// endpoint: 64 hex characters plus slack for whitespace.
+	maxCommitSHASize = 128
+)
+
+var (
+	// commitSHAPattern matches a full SHA-1 or SHA-256 commit SHA.
+	commitSHAPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+	// errResponseTooLarge is returned by fetchRaw when the body
+	// exceeds the caller's limit.
+	errResponseTooLarge = xerrors.New("github response exceeds size limit")
 )
 
 type githubProvider struct {
@@ -340,7 +357,7 @@ func (g *githubProvider) FetchPullRequestDiff(
 	ctx context.Context,
 	token string,
 	ref PRRef,
-) (string, error) {
+) (Diff, error) {
 	requestURL := fmt.Sprintf(
 		"%s/repos/%s/%s/pulls/%d",
 		g.apiBaseURL,
@@ -348,16 +365,33 @@ func (g *githubProvider) FetchPullRequestDiff(
 		url.PathEscape(ref.Repo),
 		ref.Number,
 	)
-	return g.fetchDiff(ctx, requestURL, token)
+
+	// Read the head SHA before the diff. A push landing in between
+	// makes the diff newer than the SHA, which clients detect when
+	// the file read at the SHA no longer matches the diff.
+	var pull struct {
+		Head struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+	}
+	if err := g.decodeJSON(ctx, requestURL, token, &pull); err != nil {
+		return Diff{}, err
+	}
+
+	contents, err := g.fetchDiff(ctx, requestURL, token)
+	if err != nil {
+		return Diff{}, err
+	}
+	return Diff{Contents: contents, HeadSHA: pull.Head.SHA}, nil
 }
 
 func (g *githubProvider) FetchBranchDiff(
 	ctx context.Context,
 	token string,
 	ref BranchRef,
-) (string, error) {
+) (Diff, error) {
 	if ref.Owner == "" || ref.Repo == "" || ref.Branch == "" {
-		return "", nil
+		return Diff{}, nil
 	}
 
 	var repository struct {
@@ -371,11 +405,37 @@ func (g *githubProvider) FetchBranchDiff(
 		url.PathEscape(ref.Repo),
 	)
 	if err := g.decodeJSON(ctx, repositoryURL, token, &repository); err != nil {
-		return "", err
+		return Diff{}, err
 	}
 	defaultBranch := strings.TrimSpace(repository.DefaultBranch)
 	if defaultBranch == "" {
-		return "", xerrors.New("github repository default branch is empty")
+		return Diff{}, xerrors.New("github repository default branch is empty")
+	}
+
+	// Resolve the branch to a commit and compare against that commit,
+	// so the diff and the reported head SHA always agree.
+	shaBody, err := g.fetchRaw(
+		ctx,
+		fmt.Sprintf(
+			"%s/repos/%s/%s/commits/%s",
+			g.apiBaseURL,
+			url.PathEscape(ref.Owner),
+			url.PathEscape(ref.Repo),
+			url.PathEscape(ref.Branch),
+		),
+		token,
+		"application/vnd.github.sha",
+		maxCommitSHASize,
+	)
+	if err != nil {
+		if xerrors.Is(err, errResponseTooLarge) {
+			return Diff{}, xerrors.New("github branch commit response is not a SHA")
+		}
+		return Diff{}, err
+	}
+	headSHA := strings.TrimSpace(string(shaBody))
+	if !commitSHAPattern.MatchString(headSHA) {
+		return Diff{}, xerrors.Errorf("github branch commit response is not a SHA: %q", headSHA)
 	}
 
 	requestURL := fmt.Sprintf(
@@ -384,10 +444,51 @@ func (g *githubProvider) FetchBranchDiff(
 		url.PathEscape(ref.Owner),
 		url.PathEscape(ref.Repo),
 		url.PathEscape(defaultBranch),
-		url.PathEscape(ref.Branch),
+		headSHA,
 	)
 
-	return g.fetchDiff(ctx, requestURL, token)
+	contents, err := g.fetchDiff(ctx, requestURL, token)
+	if err != nil {
+		return Diff{}, err
+	}
+	return Diff{Contents: contents, HeadSHA: headSHA}, nil
+}
+
+func (g *githubProvider) FetchFileContents(
+	ctx context.Context,
+	token string,
+	ref FileRef,
+) ([]byte, error) {
+	segments := strings.Split(ref.Path, "/")
+	for i, segment := range segments {
+		segments[i] = url.PathEscape(segment)
+	}
+	requestURL := fmt.Sprintf(
+		"%s/repos/%s/%s/contents/%s?ref=%s",
+		g.apiBaseURL,
+		url.PathEscape(ref.Owner),
+		url.PathEscape(ref.Repo),
+		strings.Join(segments, "/"),
+		url.QueryEscape(ref.SHA),
+	)
+
+	contents, err := g.fetchRaw(ctx, requestURL, token, "application/vnd.github.raw", MaxFileSize)
+	if err != nil {
+		var respErr *githubResponseError
+		switch {
+		case xerrors.Is(err, errResponseTooLarge):
+			return nil, ErrFileTooLarge
+		case xerrors.As(err, &respErr) && respErr.statusCode == http.StatusNotFound:
+			return nil, ErrFileNotFound
+		}
+		return nil, err
+	}
+	// The contents API returns LFS pointers rather than the stored
+	// object, and a pointer never matches the diff's lines.
+	if bytes.HasPrefix(contents, []byte(lfsPointerPrefix)) {
+		return nil, ErrFileStoredInLFS
+	}
+	return contents, nil
 }
 
 func (g *githubProvider) decodeJSON(
@@ -473,11 +574,32 @@ func (g *githubProvider) fetchDiff(
 	requestURL string,
 	token string,
 ) (string, error) {
+	buf, err := g.fetchRaw(ctx, requestURL, token, "application/vnd.github.diff", MaxDiffSize)
+	if err != nil {
+		if xerrors.Is(err, errResponseTooLarge) {
+			return "", ErrDiffTooLarge
+		}
+		return "", err
+	}
+	return string(buf), nil
+}
+
+// fetchRaw issues a GET with the given media type and returns at most
+// maxSize bytes of the body. Larger bodies return errResponseTooLarge,
+// rate limits a *RateLimitError and other non-200 responses a
+// *githubResponseError.
+func (g *githubProvider) fetchRaw(
+	ctx context.Context,
+	requestURL string,
+	token string,
+	accept string,
+	maxSize int64,
+) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
-		return "", xerrors.Errorf("create github diff request: %w", err)
+		return nil, xerrors.Errorf("create github request: %w", err)
 	}
-	req.Header.Set("Accept", "application/vnd.github.diff")
+	req.Header.Set("Accept", accept)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "coder-chat-diff")
 	if token != "" {
@@ -486,36 +608,45 @@ func (g *githubProvider) fetchDiff(
 
 	resp, err := g.httpClient.Do(req)
 	if err != nil {
-		return "", xerrors.Errorf("execute github diff request: %w", err)
+		return nil, xerrors.Errorf("execute github request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		if rlErr := checkRateLimitError(resp, g.clock, "X-Ratelimit-Reset"); rlErr != nil {
-			return "", rlErr
+			return nil, rlErr
 		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
-		if readErr != nil {
-			return "", xerrors.Errorf("github diff request failed with status %d", resp.StatusCode)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		return nil, &githubResponseError{
+			statusCode: resp.StatusCode,
+			body:       strings.TrimSpace(string(body)),
 		}
-		return "", xerrors.Errorf(
-			"github diff request failed with status %d: %s",
-			resp.StatusCode,
-			strings.TrimSpace(string(body)),
-		)
 	}
 
-	// Read one extra byte beyond MaxDiffSize so we can detect
-	// whether the diff exceeds the limit. LimitReader stops us
-	// allocating an arbitrarily large buffer by accident.
-	buf, err := io.ReadAll(io.LimitReader(resp.Body, MaxDiffSize+1))
+	// Read one extra byte beyond maxSize so we can detect whether
+	// the body exceeds the limit. LimitReader stops us allocating
+	// an arbitrarily large buffer by accident.
+	buf, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
 	if err != nil {
-		return "", xerrors.Errorf("read github diff response: %w", err)
+		return nil, xerrors.Errorf("read github response: %w", err)
 	}
-	if len(buf) > MaxDiffSize {
-		return "", ErrDiffTooLarge
+	if int64(len(buf)) > maxSize {
+		return nil, errResponseTooLarge
 	}
-	return string(buf), nil
+	return buf, nil
+}
+
+// githubResponseError is a non-200, non-rate-limited GitHub response.
+type githubResponseError struct {
+	statusCode int
+	body       string
+}
+
+func (e *githubResponseError) Error() string {
+	if e.body == "" {
+		return fmt.Sprintf("github request failed with status %d", e.statusCode)
+	}
+	return fmt.Sprintf("github request failed with status %d: %s", e.statusCode, e.body)
 }
 
 // reviewStats holds aggregated review statistics for a PR.

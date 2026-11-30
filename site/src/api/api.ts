@@ -3681,6 +3681,34 @@ class ExperimentalApiMethods {
 	};
 
 	/**
+	 * Reads a file at a commit of the chat's remote diff. `sha` is the
+	 * diff's `head_sha` and `ref` selects the tracked ref, as for
+	 * `getChatDiffContents`.
+	 */
+	getChatDiffFile = async (
+		chatId: string,
+		{
+			ref,
+			sha,
+			path,
+		}: { ref?: TypesGen.DiffStatusRef; sha: string; path: string },
+		signal?: AbortSignal,
+	): Promise<TypesGen.ChatFileContents> => {
+		const response = await this.axios.get<TypesGen.ChatFileContents>(
+			`/api/v2/chats/${chatId}/diff/file`,
+			{
+				params: {
+					...(ref ? { origin: ref.remote_origin, branch: ref.git_branch } : {}),
+					sha,
+					path,
+				},
+				signal,
+			},
+		);
+		return response.data;
+	};
+
+	/**
 	 * Reads a file from a repository in the chat's workspace. `path` is
 	 * relative to `repoRoot`, the absolute root reported by the git watcher.
 	 */

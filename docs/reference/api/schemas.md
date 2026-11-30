@@ -3275,6 +3275,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "branch": "string",
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "diff": "string",
+  "head_sha": "string",
   "provider": "string",
   "pull_request_url": "string",
   "remote_origin": "string"
@@ -3283,14 +3284,15 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ### Properties
 
-| Name               | Type   | Required | Restrictions | Description |
-|--------------------|--------|----------|--------------|-------------|
-| `branch`           | string | false    |              |             |
-| `chat_id`          | string | false    |              |             |
-| `diff`             | string | false    |              |             |
-| `provider`         | string | false    |              |             |
-| `pull_request_url` | string | false    |              |             |
-| `remote_origin`    | string | false    |              |             |
+| Name               | Type   | Required | Restrictions | Description                                                                                                                                                                                         |
+|--------------------|--------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `branch`           | string | false    |              |                                                                                                                                                                                                     |
+| `chat_id`          | string | false    |              |                                                                                                                                                                                                     |
+| `diff`             | string | false    |              |                                                                                                                                                                                                     |
+| `head_sha`         | string | false    |              | Head sha is the head commit the diff was computed at. Pass it as the `sha` query parameter of `GET /api/v2/chats/{chat}/diff/file`. Empty when the provider does not report it, such as for GitLab. |
+| `provider`         | string | false    |              |                                                                                                                                                                                                     |
+| `pull_request_url` | string | false    |              |                                                                                                                                                                                                     |
+| `remote_origin`    | string | false    |              |                                                                                                                                                                                                     |
 
 ## codersdk.ChatDiffStatus
 

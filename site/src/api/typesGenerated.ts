@@ -2748,6 +2748,12 @@ export interface ChatDiffContents {
 	readonly branch?: string;
 	readonly pull_request_url?: string;
 	readonly diff?: string;
+	/**
+	 * HeadSHA is the head commit the diff was computed at. Pass it as
+	 * the `sha` query parameter of `GET /api/v2/chats/{chat}/diff/file`.
+	 * Empty when the provider does not report it, such as for GitLab.
+	 */
+	readonly head_sha?: string;
 }
 
 // From codersdk/chats.go
@@ -2856,7 +2862,7 @@ export const ChatErrorKinds: ChatErrorKind[] = [
 // From codersdk/chats.go
 /**
  * ChatFileContents is the contents of a file read so the diff viewer can
- * expand hidden context.
+ * expand hidden context. Both chat diff file endpoints return it.
  */
 export interface ChatFileContents {
 	readonly contents: string;

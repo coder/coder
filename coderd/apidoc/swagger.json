@@ -4316,6 +4316,7 @@
 		},
 		"/api/v2/chats/{chat}/diff": {
 			"get": {
+				"description": "Returns 429 with a Retry-After header when the git\nprovider rate limits the request.",
 				"produces": ["application/json"],
 				"tags": ["Chats"],
 				"summary": "Get chat diff contents",
@@ -4347,6 +4348,64 @@
 						"description": "OK",
 						"schema": {
 							"$ref": "#/definitions/codersdk.ChatDiffContents"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				]
+			}
+		},
+		"/api/v2/chats/{chat}/diff/file": {
+			"get": {
+				"description": "Returns the contents of a file at a commit of the\nrepository behind the chat's remote diff, so the diff\nviewer can expand unchanged context. The origin and\nbranch select a ref the chat tracks, as for the diff\nendpoint. It returns 403 when the chat owner has no\nexternal auth token for the repository, 404 when the\nchat does not track the ref or the file does not exist\nat that commit, 413 for files larger than 1 MiB, 422\nfor Git LFS files, providers that cannot read files, or\nwhen no git provider is configured, and 429 when the\nprovider rate limits the request.",
+				"produces": ["application/json"],
+				"tags": ["Chats"],
+				"summary": "Get a file from a chat's remote diff",
+				"operationId": "get-a-file-from-a-chats-remote-diff",
+				"parameters": [
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "Chat ID",
+						"name": "chat",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "Remote origin selecting the ref",
+						"name": "origin",
+						"in": "query"
+					},
+					{
+						"type": "string",
+						"description": "Git branch selecting the ref",
+						"name": "branch",
+						"in": "query"
+					},
+					{
+						"type": "string",
+						"description": "Commit SHA from the diff's head_sha",
+						"name": "sha",
+						"in": "query",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "File path relative to the repository root",
+						"name": "path",
+						"in": "query",
+						"required": true
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.ChatFileContents"
 						}
 					}
 				},
@@ -20534,6 +20593,10 @@
 					"format": "uuid"
 				},
 				"diff": {
+					"type": "string"
+				},
+				"head_sha": {
+					"description": "HeadSHA is the head commit the diff was computed at. Pass it as\nthe `sha` query parameter of `GET /api/v2/chats/{chat}/diff/file`.\nEmpty when the provider does not report it, such as for GitLab.",
 					"type": "string"
 				},
 				"provider": {

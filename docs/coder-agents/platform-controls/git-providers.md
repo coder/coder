@@ -82,6 +82,13 @@ The GitLab provider has some semantic differences compared to the GitHub provide
 
 These gaps are tracked internally and might be refined in future releases.
 
+### Diff context expansion
+
+In the diff viewer, you can expand the unchanged lines between hunks of a GitHub or GitHub Enterprise pull request or branch diff.
+Coder reads each file at the diff's head commit with the chat owner's external auth token.
+Files larger than 1&nbsp;MiB and files stored in Git Large File Storage (LFS) can't be expanded.
+GitLab diffs don't support expanding context.
+
 ## Troubleshooting
 
 ### Diffs not appearing on GHE

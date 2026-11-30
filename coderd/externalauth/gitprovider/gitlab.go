@@ -225,7 +225,21 @@ func (g *gitlabProvider) ResolveBranchPullRequest(
 	return &prRef, nil
 }
 
+// FetchPullRequestDiff returns the merge request diff. HeadSHA is not
+// reported yet, so clients cannot expand context for GitLab diffs.
 func (g *gitlabProvider) FetchPullRequestDiff(
+	ctx context.Context,
+	token string,
+	ref PRRef,
+) (Diff, error) {
+	contents, err := g.fetchMergeRequestDiff(ctx, token, ref)
+	if err != nil {
+		return Diff{}, err
+	}
+	return Diff{Contents: contents}, nil
+}
+
+func (g *gitlabProvider) fetchMergeRequestDiff(
 	ctx context.Context,
 	token string,
 	ref PRRef,
@@ -296,7 +310,27 @@ type compareResponse struct {
 	CompareTimeout bool `json:"compare_timeout"`
 }
 
+// FetchBranchDiff returns the branch diff against the default branch.
+// HeadSHA is not reported yet, so clients cannot expand context for
+// GitLab diffs.
 func (g *gitlabProvider) FetchBranchDiff(
+	ctx context.Context,
+	token string,
+	ref BranchRef,
+) (Diff, error) {
+	contents, err := g.compareBranchDiff(ctx, token, ref)
+	if err != nil {
+		return Diff{}, err
+	}
+	return Diff{Contents: contents}, nil
+}
+
+// FetchFileContents is not implemented for GitLab.
+func (*gitlabProvider) FetchFileContents(context.Context, string, FileRef) ([]byte, error) {
+	return nil, ErrFileContentsUnsupported
+}
+
+func (g *gitlabProvider) compareBranchDiff(
 	ctx context.Context,
 	token string,
 	ref BranchRef,

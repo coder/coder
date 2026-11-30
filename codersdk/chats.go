@@ -2119,6 +2119,10 @@ type ChatDiffContents struct {
 	Branch         *string   `json:"branch,omitempty"`
 	PullRequestURL *string   `json:"pull_request_url,omitempty"`
 	Diff           string    `json:"diff,omitempty"`
+	// HeadSHA is the head commit the diff was computed at. Pass it as
+	// the `sha` query parameter of `GET /api/v2/chats/{chat}/diff/file`.
+	// Empty when the provider does not report it, such as for GitLab.
+	HeadSHA string `json:"head_sha,omitempty"`
 }
 
 // ChatDiffFileMaxSize is the largest file, in bytes, that the chat diff
@@ -2127,7 +2131,7 @@ type ChatDiffContents struct {
 const ChatDiffFileMaxSize int64 = 1 << 20
 
 // ChatFileContents is the contents of a file read so the diff viewer can
-// expand hidden context.
+// expand hidden context. Both chat diff file endpoints return it.
 type ChatFileContents struct {
 	Contents string `json:"contents"`
 }
@@ -3479,7 +3483,37 @@ func (c *Client) GetChatDiffContents(
 	return requestJSON[ChatDiffContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chatID), http.StatusOK, nil, opts...)
 }
 
-// WithChatDiffStatusRef selects the ref for GetChatDiffContents.
+// GetChatDiffFile returns the contents of a file at a commit of the
+// chat's remote diff, so the diff viewer can expand unchanged context.
+// sha is ChatDiffContents.HeadSHA and path is relative to the
+// repository root. Pass WithChatDiffStatusRef to select a ref other
+// than the primary one. Files larger than ChatDiffFileMaxSize are
+// refused.
+func (c *Client) GetChatDiffFile(
+	ctx context.Context,
+	chatID uuid.UUID,
+	sha string,
+	path string,
+	opts ...RequestOption,
+) (ChatFileContents, error) {
+	opts = append([]RequestOption{
+		WithQueryParam("sha", sha),
+		WithQueryParam("path", path),
+	}, opts...)
+	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff/file", chatID), nil, opts...)
+	if err != nil {
+		return ChatFileContents{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return ChatFileContents{}, ReadBodyAsError(res)
+	}
+	var file ChatFileContents
+	return file, ReadBodyAsJSON(res, &file)
+}
+
+// WithChatDiffStatusRef selects the ref for GetChatDiffContents and
+// GetChatDiffFile.
 // The ref must match a ref that the chat tracks.
 func WithChatDiffStatusRef(ref DiffStatusRef) RequestOption {
 	return func(r *http.Request) {

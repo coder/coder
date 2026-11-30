@@ -13,6 +13,8 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/quartz"
+
+	"github.com/coder/coder/v2/codersdk"
 )
 
 // providerOptions holds optional configuration for provider
@@ -67,6 +69,26 @@ type BranchRef struct {
 	Owner  string
 	Repo   string
 	Branch string
+}
+
+// FileRef identifies a file at a commit in a repository.
+type FileRef struct {
+	Owner string
+	Repo  string
+	// SHA is the full commit SHA to read the file at.
+	SHA string
+	// Path is the file path relative to the repository root.
+	Path string
+}
+
+// Diff is a unified diff and the head commit it was computed at.
+type Diff struct {
+	// Contents is the raw unified diff.
+	Contents string
+	// HeadSHA is the head commit the diff was computed at, so
+	// callers can read the new side of each file at that commit.
+	// Empty when the provider does not report it.
+	HeadSHA string
 }
 
 // DiffStats summarizes the size of a PR's changes.
@@ -128,8 +150,27 @@ const MaxDiffSize = 4 << 20 // 4 MiB
 // against over-consumption of request quotas.
 const RateLimitPadding = 5 * time.Minute
 
+// MaxFileSize is the maximum number of bytes read from a file
+// contents response. Files exceeding this limit are rejected with
+// ErrFileTooLarge.
+const MaxFileSize = codersdk.ChatDiffFileMaxSize
+
 // ErrDiffTooLarge is returned when a diff exceeds MaxDiffSize.
 var ErrDiffTooLarge = xerrors.Errorf("diff exceeds maximum size of %d bytes", MaxDiffSize)
+
+var (
+	// ErrFileTooLarge is returned when a file exceeds MaxFileSize.
+	ErrFileTooLarge = xerrors.Errorf("file exceeds maximum size of %d bytes", MaxFileSize)
+	// ErrFileNotFound is returned when a file does not exist at the
+	// requested commit.
+	ErrFileNotFound = xerrors.New("file not found")
+	// ErrFileStoredInLFS is returned when a file is a Git LFS
+	// pointer, whose contents do not match the diff.
+	ErrFileStoredInLFS = xerrors.New("file is stored in Git LFS")
+	// ErrFileContentsUnsupported is returned by providers that do
+	// not implement FetchFileContents.
+	ErrFileContentsUnsupported = xerrors.New("provider does not support reading file contents")
+)
 
 // Provider defines the interface that all Git hosting providers
 // implement. Each method is designed to minimize API round-trips
@@ -150,14 +191,21 @@ type Provider interface {
 	// targeting "staging" instead of "main"), so it matches what
 	// the provider shows on the PR's "Files changed" tab.
 	// Returns ErrDiffTooLarge if the diff exceeds MaxDiffSize.
-	FetchPullRequestDiff(ctx context.Context, token string, ref PRRef) (string, error)
+	FetchPullRequestDiff(ctx context.Context, token string, ref PRRef) (Diff, error)
 
 	// FetchBranchDiff returns the diff of a branch compared
 	// against the repository's default branch. This is the
 	// fallback when no pull request exists yet (e.g. the agent
 	// pushed a branch but hasn't opened a PR). Returns
 	// ErrDiffTooLarge if the diff exceeds MaxDiffSize.
-	FetchBranchDiff(ctx context.Context, token string, ref BranchRef) (string, error)
+	FetchBranchDiff(ctx context.Context, token string, ref BranchRef) (Diff, error)
+
+	// FetchFileContents returns the contents of a file at a commit.
+	// Returns ErrFileNotFound if the file does not exist,
+	// ErrFileTooLarge if it exceeds MaxFileSize, ErrFileStoredInLFS
+	// for Git LFS pointers and ErrFileContentsUnsupported if the
+	// provider cannot read files.
+	FetchFileContents(ctx context.Context, token string, ref FileRef) ([]byte, error)
 
 	// ParseRepositoryOrigin parses a remote origin URL (HTTPS
 	// or SSH) into owner and repo components, returning the
