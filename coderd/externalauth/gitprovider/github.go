@@ -488,8 +488,8 @@ func (g *githubProvider) FetchFileContents(
 		}
 		return nil, err
 	}
-	// For a submodule, the contents API ignores the raw media type and
-	// returns JSON metadata.
+	// For a submodule or directory, the contents API ignores the raw
+	// media type and returns JSON metadata.
 	if mediaType, _, _ := mime.ParseMediaType(contentType); mediaType == "application/json" {
 		return nil, ErrNotRegularFile
 	}
@@ -595,9 +595,9 @@ func (g *githubProvider) fetchDiff(
 }
 
 // fetchBody GETs requestURL with the accept media type and returns the
-// body and its Content-Type. It returns errResponseTooLarge for bodies over maxSize,
-// *RateLimitError for rate limits, and *githubResponseError for other
-// non-200 responses.
+// body and its Content-Type. It returns errResponseTooLarge for bodies
+// over maxSize, *RateLimitError for rate limits, and
+// *githubResponseError for other non-200 responses.
 func (g *githubProvider) fetchBody(
 	ctx context.Context,
 	requestURL string,

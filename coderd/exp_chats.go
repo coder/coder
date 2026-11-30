@@ -4690,9 +4690,13 @@ func writeGitProviderRateLimited(
 	resetAt := rateLimitErr.RetryAfter.Add(-gitprovider.RateLimitPadding)
 	retryAfter := int(math.Ceil(time.Until(resetAt).Seconds()))
 	rw.Header().Set("Retry-After", strconv.Itoa(max(retryAfter, 1)))
+	detail := "The git provider rate limits requests until " + resetAt.UTC().Format(time.RFC3339) + "."
+	if rateLimitErr.Estimated {
+		detail = "The git provider sent no retry time. Try again in at least a minute."
+	}
 	httpapi.Write(ctx, rw, http.StatusTooManyRequests, codersdk.Response{
 		Message: message,
-		Detail:  "The git provider rate limits requests until " + resetAt.UTC().Format(time.RFC3339) + ".",
+		Detail:  detail,
 	})
 }
 
@@ -4705,8 +4709,6 @@ const (
 	// provider still gets cached files. Expired entries are evicted on
 	// later Sets.
 	chatDiffFileCacheTTL = 24 * time.Hour
-	// immutableCacheControl lets clients cache a response forever.
-	immutableCacheControl = "private, max-age=31536000, immutable"
 )
 
 // chatDiffFileCacheKey identifies a cached remote file. It includes the
@@ -4741,17 +4743,21 @@ func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, []byte] {
 // @Router /api/v2/chats/{chat}/diff/file [get]
 // @Description Returns the contents of a file at a commit in the
 // @Description repository of the chat's remote diff. The diff viewer uses
-// @Description it to expand unchanged context. The origin and branch
+// @Description it to expand hidden context. The origin and branch
 // @Description select a ref that the chat tracks, as in the diff endpoint.
 // @Description The server reads the file with the caller's external auth
 // @Description token. Returns 403 when the caller has no external auth
-// @Description token for the repository, or the provider rejects it.
+// @Description token for the repository, when the API key's scope cannot
+// @Description read external auth tokens, or when the provider rejects
+// @Description the token.
 // @Description Returns 400 for invalid query parameters. Returns 404 when
 // @Description the chat does not track the ref, or the file does not exist
 // @Description at that commit or the caller's token cannot read it.
 // @Description Returns 413 for files larger than 1 MiB. Returns 422 for
-// @Description Git LFS files, for providers that cannot read files, and
-// @Description when no git provider serves the repository. Returns 429
+// @Description Git LFS files, submodules and directories, for providers
+// @Description that cannot read files, when no git provider serves the
+// @Description repository, and when the repository URL names no owner and
+// @Description repository. Returns 429
 // @Description when the provider rate limits the request. Returns 502 when
 // @Description the provider fails to return the file.
 //
@@ -4842,9 +4848,6 @@ func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 	// reading the cache, so unlinking external auth stops cache hits.
 	callerID := httpmw.APIKey(r).UserID
 	externalAuthName := repository.ExternalAuthConfig.DisplayName
-	if externalAuthName == "" {
-		externalAuthName = repository.ExternalAuthConfig.ID
-	}
 	token, err := api.resolveChatGitAccessTokenForConfig(ctx, repository.ExternalAuthConfig, callerID)
 	switch {
 	case errors.Is(err, gitsync.ErrNoTokenAvailable):
@@ -4855,7 +4858,7 @@ func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	case dbauthz.IsNotAuthorizedError(err):
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
-			Message: "Your API token's scope does not allow reading your external auth tokens, which expanding remote diffs needs.",
+			Message: "Your API token lacks the user:read_personal scope, which reading your external auth token needs.",
 		})
 		return
 	case err != nil:
@@ -4884,8 +4887,10 @@ func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 		api.chatDiffFileCache.Set(cacheKey, contents, chatDiffFileCacheTTL)
 	}
 
-	// File contents at a commit never change, so clients can cache them.
-	rw.Header().Set("Cache-Control", immutableCacheControl)
+	// The browser cache is not keyed by user, so a cached response could
+	// reach a later user of the same browser without a token check. The
+	// per-user server cache above serves repeat reads instead.
+	rw.Header().Set("Cache-Control", "no-store")
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
 }
 
@@ -5514,8 +5519,8 @@ func (api *API) resolveChatGitAccessToken(
 }
 
 // resolveChatGitAccessTokenForConfig returns userID's access token for
-// config, read with ctx's authorization. It refreshes an expired token and returns the
-// stored token if the refresh fails. It returns
+// config, read with ctx's authorization. It refreshes an expired token
+// and returns the stored token if the refresh fails. It returns
 // gitsync.ErrNoTokenAvailable when userID has no link or an empty token.
 func (api *API) resolveChatGitAccessTokenForConfig(ctx context.Context, config *externalauth.Config, userID uuid.UUID) (string, error) {
 	link, err := api.Database.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
@@ -7836,7 +7841,7 @@ func (api *API) chatFileByID(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rw.Header().Set("Cache-Control", immutableCacheControl)
+	rw.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	api.serveChatFile(r.Context(), rw, chatFile)
 }
 

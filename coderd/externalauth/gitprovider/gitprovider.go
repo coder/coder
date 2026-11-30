@@ -179,7 +179,7 @@ var (
 	// pointer. Expanding context in LFS files is not supported.
 	ErrFileStoredInLFS = xerrors.New("file is stored in Git LFS")
 	// ErrNotRegularFile is returned when the path is a submodule or
-	// another entry that has no file contents.
+	// directory.
 	ErrNotRegularFile = xerrors.New("path is not a regular file")
 	// ErrFileContentsUnsupported is returned by providers that do
 	// not implement FetchFileContents.
@@ -218,8 +218,9 @@ type Provider interface {
 	// Returns ErrFileNotFound if the file does not exist or the token
 	// cannot read the repository, ErrUnauthorized if the provider
 	// rejects the token, ErrFileTooLarge if it exceeds MaxFileSize,
-	// ErrFileStoredInLFS for Git LFS pointers and
-	// ErrFileContentsUnsupported if the provider cannot read files.
+	// ErrFileStoredInLFS for Git LFS pointers, ErrNotRegularFile if the
+	// path is a submodule or directory, and ErrFileContentsUnsupported
+	// if the provider cannot read files.
 	FetchFileContents(ctx context.Context, token string, ref FileRef) ([]byte, error)
 
 	// ParseRepositoryOrigin parses a remote origin URL (HTTPS
@@ -297,11 +298,10 @@ func parseRetryAfter(h http.Header, resetHeader string, clk quartz.Clock) time.D
 	return 0
 }
 
-// rateLimitHeaders names a provider's rate limit response headers.
+// rateLimitHeaders names a provider's rate limit headers. The Reset
+// header holds a unix time.
 type rateLimitHeaders struct {
-	// Reset holds the unix time when the limit resets.
-	Reset string
-	// Remaining holds the number of requests left before the reset.
+	Reset     string
 	Remaining string
 }
 
@@ -310,48 +310,51 @@ var (
 	gitlabRateLimitHeaders = rateLimitHeaders{Reset: "RateLimit-Reset", Remaining: "RateLimit-Remaining"}
 )
 
-// secondaryRateLimitWait is how long to wait after a rate limit 403
-// that carries neither Retry-After nor a remaining count of 0. GitHub
+// secondaryRateLimitWait is the wait after a rate limit response that
+// carries neither Retry-After nor a remaining count of 0. GitHub
 // documents waiting at least a minute in that case.
 const secondaryRateLimitWait = time.Minute
 
-// checkRateLimitError returns a *RateLimitError when resp indicates a
-// rate limit (HTTP 403 or 429) with recognizable retry headers;
-// otherwise nil. A nil resp returns nil. Providers send the reset header
-// on every response, so a 403 counts as a rate limit only when it
-// carries Retry-After, a remaining count of 0, or a body that mentions a
-// rate limit; other 403s are permission errors. Reading the body leaves
-// it readable for the caller.
+// maxErrorBodySize bounds how much of an error response body is read.
+const maxErrorBodySize = 8192
+
+// checkRateLimitError returns a *RateLimitError when resp is a rate
+// limit: any 429, or a 403 with Retry-After, a remaining count of 0, or
+// a body that mentions a rate limit. Providers send the reset header on
+// every response, so other 403s are permission errors. The wait follows
+// GitHub's rule: Retry-After, else the reset when no requests remain,
+// else at least secondaryRateLimitWait. resp's body stays readable.
 func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimitHeaders) error {
 	if resp == nil {
 		return nil
 	}
+	hasRetryAfter := resp.Header.Get("Retry-After") != ""
+	exhausted := resp.Header.Get(headers.Remaining) == "0"
 	switch resp.StatusCode {
 	case http.StatusTooManyRequests:
 	case http.StatusForbidden:
-		if resp.Header.Get("Retry-After") == "" && resp.Header.Get(headers.Remaining) != "0" {
-			if !bodyMentionsRateLimit(resp) {
-				return nil
-			}
-			return &RateLimitError{RetryAfter: clk.Now().Add(secondaryRateLimitWait + RateLimitPadding)}
+		if !hasRetryAfter && !exhausted && !bodyMentionsRateLimit(resp) {
+			return nil
 		}
 	default:
 		return nil
 	}
-	retryAfter := parseRetryAfter(resp.Header, headers.Reset, clk)
-	if retryAfter <= 0 {
-		return nil
+	var wait time.Duration
+	if hasRetryAfter || exhausted {
+		wait = parseRetryAfter(resp.Header, headers.Reset, clk)
 	}
-	return &RateLimitError{RetryAfter: clk.Now().Add(retryAfter + RateLimitPadding)}
+	if wait <= 0 {
+		// No usable time, for example a reset already past on this
+		// clock, so wait the documented minimum.
+		return &RateLimitError{RetryAfter: clk.Now().Add(secondaryRateLimitWait + RateLimitPadding), Estimated: true}
+	}
+	return &RateLimitError{RetryAfter: clk.Now().Add(wait + RateLimitPadding)}
 }
 
 // bodyMentionsRateLimit reports whether the start of resp's body
 // mentions a rate limit, and restores the body for later reads.
 func bodyMentionsRateLimit(resp *http.Response) bool {
-	if resp.Body == nil {
-		return false
-	}
-	head, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	head, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
 	resp.Body = struct {
 		io.Reader
 		io.Closer
@@ -387,6 +390,9 @@ func countDiffLines(diff string) (additions, deletions int32) {
 // RateLimitError indicates the git provider's API rate limit was hit.
 type RateLimitError struct {
 	RetryAfter time.Time
+	// Estimated is set when the provider sent no retry time and
+	// RetryAfter is the documented minimum wait.
+	Estimated bool
 }
 
 func (e *RateLimitError) Error() string {

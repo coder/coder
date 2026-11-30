@@ -42,6 +42,7 @@ func TestGetChatDiffFile(t *testing.T) {
 		missingPath       = "missing.go"
 		largePath         = "large.go"
 		upstreamErrorPath = "upstream-error.go"
+		submodulePath     = "vendor/lib"
 		// unauthorizedPath and forbiddenPath make the fake GitHub
 		// reject the token.
 		unauthorizedPath   = "unauthorized.go"
@@ -90,6 +91,10 @@ func TestGetChatDiffFile(t *testing.T) {
 			case upstreamErrorPath:
 				w.WriteHeader(http.StatusInternalServerError)
 				return
+			case submodulePath:
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				_, _ = w.Write([]byte(`{"type": "submodule"}`))
+				return
 			case unauthorizedPath:
 				w.WriteHeader(http.StatusUnauthorized)
 				return
@@ -117,6 +122,7 @@ func TestGetChatDiffFile(t *testing.T) {
 			{
 				ID:           "github-test",
 				Type:         "github",
+				DisplayName:  "GitHub",
 				Regex:        regexp.MustCompile(`^https?://` + regexp.QuoteMeta(host) + `(/.*)?$`),
 				APIBaseURL:   githubServer.URL + "/api/v3",
 				HTTPClient:   githubServer.Client(),
@@ -125,6 +131,7 @@ func TestGetChatDiffFile(t *testing.T) {
 			{
 				ID:           "other-git",
 				Type:         "github",
+				DisplayName:  "Other GitHub",
 				Regex:        regexp.MustCompile(`^https?://other\.example\.com(/.*)?$`),
 				APIBaseURL:   githubServer.URL + "/api/v3",
 				HTTPClient:   githubServer.Client(),
@@ -301,19 +308,19 @@ func TestGetChatDiffFile(t *testing.T) {
 		require.Equal(t, 1, contentRequests[filePath])
 	})
 
-	t.Run("SetsImmutableCacheControl", func(t *testing.T) {
+	t.Run("DisablesBrowserCache", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		res, err := client.Request(ctx, http.MethodGet, "/api/v2/chats/"+chat.ID.String()+"/diff/file", nil,
 			codersdk.WithQueryParam("sha", headSHA),
-			codersdk.WithQueryParam("path", "immutable.go"),
+			codersdk.WithQueryParam("path", "browser-cache.go"),
 			codersdk.WithChatDiffStatusRef(ref),
 		)
 		require.NoError(t, err)
 		defer res.Body.Close()
 		require.Equal(t, http.StatusOK, res.StatusCode)
-		require.Equal(t, "private, max-age=31536000, immutable", res.Header.Get("Cache-Control"))
+		require.Equal(t, "no-store", res.Header.Get("Cache-Control"))
 	})
 
 	t.Run("RepositoryURLWithoutRepo", func(t *testing.T) {
@@ -404,6 +411,7 @@ func TestGetChatDiffFile(t *testing.T) {
 			{name: "UpstreamError", path: upstreamErrorPath, status: http.StatusBadGateway},
 			{name: "TokenUnauthorized", path: unauthorizedPath, status: http.StatusForbidden},
 			{name: "TokenForbidden", path: forbiddenPath, status: http.StatusForbidden},
+			{name: "Submodule", path: submodulePath, status: http.StatusUnprocessableEntity},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()

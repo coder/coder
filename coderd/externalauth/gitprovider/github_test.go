@@ -458,27 +458,62 @@ func TestGitHubRatelimit_403WithZeroRemaining(t *testing.T) {
 	assert.WithinDuration(t, resetTime.Add(gitprovider.RateLimitPadding), rlErr.RetryAfter, 2*time.Second)
 }
 
-// GitHub sends rate limit headers on every response, so a 403 with
-// requests remaining is a rate limit only when GitHub says so.
-func TestGitHubRatelimit_403WithRequestsRemaining(t *testing.T) {
+func TestGitHubRatelimit_Wait(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name      string
+		status    int
+		remaining string
+		reset     time.Duration
 		header    http.Header
 		body      string
 		retryWait time.Duration
+		estimated bool
 	}{
 		{
-			name:      "RetryAfter",
+			name:      "403RetryAfter",
+			status:    http.StatusForbidden,
+			remaining: "4999",
+			reset:     time.Hour,
 			header:    http.Header{"Retry-After": {"60"}},
 			body:      `{"message": "Forbidden"}`,
 			retryWait: 60 * time.Second,
 		},
 		{
-			name:      "SecondaryLimitBody",
+			name:      "403SecondaryLimitBody",
+			status:    http.StatusForbidden,
+			remaining: "4999",
+			reset:     time.Hour,
 			body:      `{"message": "You have exceeded a secondary rate limit."}`,
 			retryWait: time.Minute,
+			estimated: true,
+		},
+		{
+			// Requests remain, so the primary reset does not apply.
+			name:      "429RequestsRemaining",
+			status:    http.StatusTooManyRequests,
+			remaining: "4000",
+			reset:     50 * time.Minute,
+			body:      `{"message": "You have exceeded a secondary rate limit."}`,
+			retryWait: time.Minute,
+			estimated: true,
+		},
+		{
+			name:      "429NoHeaders",
+			status:    http.StatusTooManyRequests,
+			retryWait: time.Minute,
+			estimated: true,
+		},
+		{
+			// A reset at or before this clock still means rate limited.
+			name:      "403ResetPassed",
+			status:    http.StatusForbidden,
+			remaining: "0",
+			reset:     -2 * time.Second,
+			body:      `{"message": "API rate limit exceeded"}`,
+			retryWait: time.Minute,
+			estimated: true,
 		},
 	}
 	for _, tc := range tests {
@@ -490,9 +525,11 @@ func TestGitHubRatelimit_403WithRequestsRemaining(t *testing.T) {
 				for k, v := range tc.header {
 					w.Header()[k] = v
 				}
-				w.Header().Set("X-Ratelimit-Remaining", "4999")
-				w.Header().Set("X-Ratelimit-Reset", fmt.Sprintf("%d", mClock.Now().Add(time.Hour).Unix()))
-				w.WriteHeader(http.StatusForbidden)
+				if tc.remaining != "" {
+					w.Header().Set("X-Ratelimit-Remaining", tc.remaining)
+					w.Header().Set("X-Ratelimit-Reset", fmt.Sprintf("%d", mClock.Now().Add(tc.reset).Unix()))
+				}
+				w.WriteHeader(tc.status)
 				_, _ = w.Write([]byte(tc.body))
 			}))
 			defer srv.Close()
@@ -508,6 +545,7 @@ func TestGitHubRatelimit_403WithRequestsRemaining(t *testing.T) {
 			rlErr, ok := errors.AsType[*gitprovider.RateLimitError](err)
 			require.True(t, ok, "error should be *RateLimitError, got: %v", err)
 			require.Equal(t, mClock.Now().Add(tc.retryWait+gitprovider.RateLimitPadding), rlErr.RetryAfter)
+			require.Equal(t, tc.estimated, rlErr.Estimated)
 		})
 	}
 }
@@ -564,6 +602,8 @@ func TestGitHubRatelimit_403NormalError(t *testing.T) {
 	var rlErr *gitprovider.RateLimitError
 	assert.False(t, errors.As(err, &rlErr), "error should NOT be *RateLimitError")
 	assert.Contains(t, err.Error(), "403")
+	// Checking for a rate limit must leave GitHub's reason readable.
+	assert.Contains(t, err.Error(), "Bad credentials")
 }
 
 func TestGitHubFetchPullRequestDiff(t *testing.T) {
@@ -1128,12 +1168,15 @@ func TestGitHubFetchFileContents(t *testing.T) {
 			assert.Equal(t, testHeadSHA, r.URL.Query().Get("ref"))
 			assert.Equal(t, "application/vnd.github.raw", r.Header.Get("Accept"))
 			assert.Equal(t, "Bearer test-token", r.Header.Get("Authorization"))
-			_, _ = w.Write([]byte("package main\n"))
+			// GitHub serves JSON files with the raw media type, unlike
+			// submodule metadata.
+			w.Header().Set("Content-Type", "application/vnd.github.raw; charset=utf-8")
+			_, _ = w.Write([]byte(`{"name": "pkg"}`))
 		})
 
 		contents, err := gp.FetchFileContents(t.Context(), "test-token", ref)
 		require.NoError(t, err)
-		assert.Equal(t, "package main\n", string(contents))
+		assert.Equal(t, `{"name": "pkg"}`, string(contents))
 	})
 
 	t.Run("NotFound", func(t *testing.T) {
