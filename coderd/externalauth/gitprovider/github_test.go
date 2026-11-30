@@ -437,7 +437,7 @@ func TestGitHubRatelimit_403WithResetHeader(t *testing.T) {
 
 	resetTime := time.Now().Add(60 * time.Second)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("X-RateLimit-Reset", fmt.Sprintf("%d", resetTime.Unix()))
+		w.Header().Set("X-Ratelimit-Reset", fmt.Sprintf("%d", resetTime.Unix()))
 		w.Header().Set("X-RateLimit-Remaining", "0")
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"message": "API rate limit exceeded"}`))
@@ -458,8 +458,6 @@ func TestGitHubRatelimit_403WithResetHeader(t *testing.T) {
 	var rlErr *gitprovider.RateLimitError
 	require.True(t, errors.As(err, &rlErr), "error should be *RateLimitError, got: %T", err)
 	assert.WithinDuration(t, resetTime.Add(gitprovider.RateLimitPadding), rlErr.RetryAfter, 2*time.Second)
-	_, rejected := errors.AsType[gitprovider.RejectedError](err)
-	require.False(t, rejected)
 }
 
 func TestGitHubRatelimit_429WithRetryAfter(t *testing.T) {
@@ -493,12 +491,12 @@ func TestGitHubRatelimit_429WithRetryAfter(t *testing.T) {
 	assert.WithinDuration(t, expected.Add(gitprovider.RateLimitPadding), rlErr.RetryAfter, 5*time.Second)
 }
 
-func TestGitHubRatelimit_403WithoutRetryHeaders(t *testing.T) {
+func TestGitHubRatelimit_403NormalError(t *testing.T) {
 	t.Parallel()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"message": "Resource not accessible by integration"}`))
+		_, _ = w.Write([]byte(`{"message": "Bad credentials"}`))
 	}))
 	defer srv.Close()
 
@@ -508,7 +506,7 @@ func TestGitHubRatelimit_403WithoutRetryHeaders(t *testing.T) {
 
 	_, err = gp.FetchPullRequestStatus(
 		context.Background(),
-		"test-token",
+		"bad-token",
 		gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
 	)
 	require.Error(t, err)
@@ -516,9 +514,6 @@ func TestGitHubRatelimit_403WithoutRetryHeaders(t *testing.T) {
 	var rlErr *gitprovider.RateLimitError
 	assert.False(t, errors.As(err, &rlErr), "error should NOT be *RateLimitError")
 	assert.Contains(t, err.Error(), "403")
-	rejected, ok := errors.AsType[gitprovider.RejectedError](err)
-	require.True(t, ok)
-	require.Equal(t, `github request failed with status 403: {"message": "Resource not accessible by integration"}`, rejected.Error())
 }
 
 func TestGitHubFetchPullRequestDiff(t *testing.T) {

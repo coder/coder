@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -24,6 +25,7 @@ func TestRejectedResponses(t *testing.T) {
 
 	pull := gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1}
 	branch := gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feature"}
+	now := time.Date(2026, 5, 25, 12, 0, 0, 0, time.UTC)
 	for _, endpoint := range []struct {
 		name         string
 		providerType string
@@ -69,12 +71,36 @@ func TestRejectedResponses(t *testing.T) {
 	} {
 		t.Run(endpoint.name, func(t *testing.T) {
 			t.Parallel()
+			headerPrefix := ""
+			if endpoint.providerType == "github" {
+				headerPrefix = "X-"
+			}
+			remainingHeader := headerPrefix + "Ratelimit-Remaining"
+			resetHeader := headerPrefix + "Ratelimit-Reset"
+
 			for _, response := range []struct {
 				name         string
 				status       int
+				headers      http.Header
 				readError    bool
 				wantRejected bool
+				retryDelay   time.Duration
 			}{
+				{
+					name:   "ResetHeader",
+					status: http.StatusForbidden,
+					headers: http.Header{
+						remainingHeader: {"0"},
+						resetHeader:     {fmt.Sprint(now.Add(30 * time.Minute).Unix())},
+					},
+					retryDelay: 30 * time.Minute,
+				},
+				{
+					name:       "RetryAfter",
+					status:     http.StatusTooManyRequests,
+					headers:    http.Header{"Retry-After": {"120"}},
+					retryDelay: 2 * time.Minute,
+				},
 				{
 					name:         "Forbidden",
 					status:       http.StatusForbidden,
@@ -105,11 +131,9 @@ func TestRejectedResponses(t *testing.T) {
 				t.Run(response.name, func(t *testing.T) {
 					t.Parallel()
 					clock := quartz.NewMock(t)
+					clock.Set(now)
 
-					// GitLab needs a project lookup before
-					// comparing branches. This transport
-					// answers it and sends both providers'
-					// headers with requests remaining.
+					// GitLab needs a project lookup before comparing branches.
 					transport := testutil.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
 						if strings.HasSuffix(req.URL.Path, "/projects/org/repo") {
 							return &http.Response{
@@ -125,16 +149,17 @@ func TestRejectedResponses(t *testing.T) {
 							body = iotest.ErrReader(xerrors.New("read failed"))
 						}
 
+						headers := http.Header{
+							remainingHeader: {"4990"},
+							resetHeader:     {fmt.Sprint(now.Add(time.Hour).Unix())},
+						}
+						maps.Copy(headers, response.headers)
+
 						return &http.Response{
 							StatusCode: response.status,
-							Header: http.Header{
-								"X-Ratelimit-Remaining": {"4990"},
-								"X-Ratelimit-Reset":     {fmt.Sprint(clock.Now().Add(time.Hour).Unix())},
-								"Ratelimit-Remaining":   {"4990"},
-								"Ratelimit-Reset":       {fmt.Sprint(clock.Now().Add(time.Hour).Unix())},
-							},
-							Body:    io.NopCloser(body),
-							Request: req,
+							Header:     headers,
+							Body:       io.NopCloser(body),
+							Request:    req,
 						}, nil
 					})
 					client := &http.Client{Transport: transport}
@@ -149,7 +174,13 @@ func TestRejectedResponses(t *testing.T) {
 					err = endpoint.fetch(testutil.Context(t, testutil.WaitShort), provider)
 
 					require.Error(t, err)
-					_, rateLimited := errors.AsType[*gitprovider.RateLimitError](err)
+					rateLimit, rateLimited := errors.AsType[*gitprovider.RateLimitError](err)
+					if response.retryDelay > 0 {
+						require.True(t, rateLimited)
+						require.Equal(t, now.Add(response.retryDelay+gitprovider.RateLimitPadding), rateLimit.RetryAfter)
+						return
+					}
+
 					require.False(t, rateLimited)
 					rejected, isRejected := errors.AsType[gitprovider.RejectedError](err)
 					require.Equal(t, response.wantRejected, isRejected)
