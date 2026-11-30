@@ -725,8 +725,11 @@ func dialGitWatch(t *testing.T, opts ...agentgit.Option) *wsjson.Stream[
 	t.Cleanup(srv.Close)
 
 	wsURL := "ws" + srv.URL[len("http"):] + "/watch"
-	conn, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	conn, connResp, err := websocket.Dial(context.Background(), wsURL, nil)
 	require.NoError(t, err)
+	if connResp != nil && connResp.Body != nil {
+		_ = connResp.Body.Close()
+	}
 	t.Cleanup(func() { _ = conn.Close(websocket.StatusNormalClosure, "") })
 
 	return wsjson.NewStream[
@@ -755,8 +758,11 @@ func dialGitWatchWithPathStore(
 	t.Cleanup(srv.Close)
 
 	wsURL := "ws" + srv.URL[len("http"):] + "/watch?chat_id=" + chatID.String()
-	conn, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	conn, connResp, err := websocket.Dial(context.Background(), wsURL, nil)
 	require.NoError(t, err)
+	if connResp != nil && connResp.Body != nil {
+		_ = connResp.Body.Close()
+	}
 	t.Cleanup(func() { _ = conn.Close(websocket.StatusNormalClosure, "") })
 
 	return wsjson.NewStream[
@@ -1066,12 +1072,18 @@ func TestMultipleConcurrentConnections(t *testing.T) {
 	wsURL := "ws" + srv.URL[len("http"):] + "/watch?chat_id=" + chatID.String()
 
 	// Create two independent connections.
-	conn1, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	conn1, conn1Resp, err := websocket.Dial(context.Background(), wsURL, nil)
 	require.NoError(t, err)
+	if conn1Resp != nil && conn1Resp.Body != nil {
+		_ = conn1Resp.Body.Close()
+	}
 	t.Cleanup(func() { _ = conn1.Close(websocket.StatusNormalClosure, "") })
 
-	conn2, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	conn2, conn2Resp, err := websocket.Dial(context.Background(), wsURL, nil)
 	require.NoError(t, err)
+	if conn2Resp != nil && conn2Resp.Body != nil {
+		_ = conn2Resp.Body.Close()
+	}
 	t.Cleanup(func() { _ = conn2.Close(websocket.StatusNormalClosure, "") })
 
 	stream1 := wsjson.NewStream[
