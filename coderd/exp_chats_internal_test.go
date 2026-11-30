@@ -940,24 +940,88 @@ func TestWriteWorkspaceAgentUploadError(t *testing.T) {
 	t.Run("OutdatedAgent", func(t *testing.T) {
 		t.Parallel()
 
+		res := &http.Response{
+			StatusCode: http.StatusNotFound,
+			Header: http.Header{
+				"Content-Type": []string{"text/plain"},
+			},
+			Body: io.NopCloser(strings.NewReader("404 page not found")),
+		}
+		err := codersdk.ReadBodyAsError(res)
 		rw := httptest.NewRecorder()
 
-		writeChatWorkspaceFileReadError(context.Background(), rw, codersdk.NewError(http.StatusNotFound, codersdk.Response{Message: "Route not found."}))
+		writeWorkspaceAgentUploadError(context.Background(), rw, err)
 
 		require.Equal(t, http.StatusConflict, rw.Code)
 		require.Contains(t, rw.Body.String(), "Restart the workspace")
 	})
 
-	t.Run("AgentInternalError", func(t *testing.T) {
+	t.Run("TransportError", func(t *testing.T) {
 		t.Parallel()
 
 		rw := httptest.NewRecorder()
 
-		writeChatWorkspaceFileReadError(context.Background(), rw, codersdk.NewError(http.StatusInternalServerError, codersdk.Response{Message: "git failed"}))
+		writeWorkspaceAgentUploadError(context.Background(), rw, xerrors.New("dial failed"))
 
 		require.Equal(t, http.StatusBadGateway, rw.Code)
-		require.Contains(t, rw.Body.String(), "git failed")
+		require.Contains(t, rw.Body.String(), "Failed to upload file to workspace agent")
+		require.NotContains(t, rw.Body.String(), "dial failed")
 	})
+}
+
+func TestWriteChatDiffLocalFileReadError(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		err     error
+		status  int
+		message string
+	}{
+		{
+			name:    "OutdatedAgent",
+			err:     codersdk.NewError(http.StatusNotFound, codersdk.Response{Message: "Route not found."}),
+			status:  http.StatusConflict,
+			message: "Restart the workspace",
+		},
+		{
+			name:    "NotInDiff",
+			err:     codersdk.NewError(http.StatusForbidden, codersdk.Response{Message: "Forbidden."}),
+			status:  http.StatusNotFound,
+			message: codersdk.ChatDiffFileNotInDiffMessage,
+		},
+		{
+			name:    "AgentInternalError",
+			err:     codersdk.NewError(http.StatusInternalServerError, codersdk.Response{Message: "git failed"}),
+			status:  http.StatusInternalServerError,
+			message: "git failed",
+		},
+		{
+			name:    "AgentUnauthorized",
+			err:     codersdk.NewError(http.StatusUnauthorized, codersdk.Response{Message: "agent says unauthorized"}),
+			status:  http.StatusBadGateway,
+			message: "Failed to read workspace file.",
+		},
+		{
+			name:    "TransportError",
+			err:     xerrors.New("dial failed"),
+			status:  http.StatusBadGateway,
+			message: "Failed to read workspace file.",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			rw := httptest.NewRecorder()
+
+			writeChatDiffLocalFileReadError(context.Background(), rw, tc.err)
+
+			require.Equal(t, tc.status, rw.Code)
+			require.Contains(t, rw.Body.String(), tc.message)
+			require.NotContains(t, rw.Body.String(), "dial failed")
+		})
+	}
 }
 
 func TestChatWorkspaceUploadAgent(t *testing.T) {

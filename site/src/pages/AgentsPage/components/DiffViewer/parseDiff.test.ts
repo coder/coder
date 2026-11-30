@@ -247,6 +247,25 @@ describe("reparseDiffString", () => {
 		expect(next[1].additionLines).toEqual(["after\n"]);
 	});
 
+	it("replaces a file whose hunks are unchanged but whose blob changed", () => {
+		const withIndex = (newObjectId: string) =>
+			[
+				"diff --git a/kept.ts b/kept.ts",
+				`index 1111111..${newObjectId} 100644`,
+				"--- a/kept.ts",
+				"+++ b/kept.ts",
+				"@@ -1,1 +1,1 @@",
+				"-old",
+				"+same",
+			].join("\n");
+		const previous = parseDiffString(withIndex("2222222"));
+
+		const next = reparseDiffString(previous, withIndex("3333333"));
+
+		expect(next[0]).not.toBe(previous[0]);
+		expect(next[0].newObjectId).toBe("3333333");
+	});
+
 	it("returns the previous array when no file changed", () => {
 		const diff = filePatch("kept.ts", "same");
 		const previous = parseDiffString(diff);

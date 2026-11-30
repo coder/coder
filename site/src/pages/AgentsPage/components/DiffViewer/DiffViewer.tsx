@@ -68,7 +68,10 @@ type DiffViewerProps = {
 	getFileQuery?: GetFileQuery;
 };
 
-/** Maps a file path to the query that reads its contents. */
+/**
+ * Returns the query for a file's new side. `path` is the file's
+ * repository-relative path from the diff.
+ */
 export type GetFileQuery = (
 	path: string,
 ) => FetchQueryOptions<ChatDiffFileContents>;

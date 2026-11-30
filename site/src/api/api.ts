@@ -3709,17 +3709,18 @@ class ExperimentalApiMethods {
 	};
 
 	/**
-	 * Reads a file from the chat's workspace. `path` is relative to
-	 * `repoRoot`, the absolute repository root from the git watcher.
+	 * Reads the new side of a file in the chat's local diff. `path` is
+	 * relative to `repoRoot`, the absolute repository root from the git
+	 * watcher.
 	 */
-	getChatWorkspaceFile = async (
+	getChatDiffLocalFile = async (
 		chatId: string,
 		repoRoot: string,
 		path: string,
 		signal?: AbortSignal,
 	): Promise<TypesGen.ChatDiffFileContents> => {
 		const response = await this.axios.get<TypesGen.ChatDiffFileContents>(
-			`/api/v2/chats/${chatId}/workspace-file`,
+			`/api/v2/chats/${chatId}/diff/local-file`,
 			{ params: { repo_root: repoRoot, path }, signal },
 		);
 		return response.data;

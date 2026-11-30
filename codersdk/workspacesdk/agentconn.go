@@ -1280,6 +1280,11 @@ func (c *agentConn) readFileRequest(ctx context.Context, root, path string, offs
 	return res.Body, mimeType, nil
 }
 
+// changedGitFileResponseMaxBytes bounds the changed file response. JSON
+// escaping can grow each byte of the contents to six, and the slack
+// covers the JSON envelope and an error response's message and detail.
+const changedGitFileResponseMaxBytes = 6*codersdk.ChatDiffFileMaxSize + 64<<10
+
 // ReadChangedGitFile returns the new side of path, relative to repoRoot,
 // from the chat's git diff. The agent refuses files outside the diff the
 // git watch reports for chatID with 403. Agents that predate this
@@ -1293,8 +1298,7 @@ func (c *agentConn) ReadChangedGitFile(ctx context.Context, chatID uuid.UUID, re
 		"repo_root": []string{repoRoot},
 		"path":      []string{path},
 	}), nil, agentRequestOptions{
-		// JSON escaping can grow each byte to six.
-		maxResponseBytes: 6*codersdk.ChatDiffFileMaxSize + 64<<10,
+		maxResponseBytes: changedGitFileResponseMaxBytes,
 	})
 	if err != nil {
 		return codersdk.ChatDiffFileContents{}, xerrors.Errorf("do request: %w", err)

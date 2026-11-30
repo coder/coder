@@ -27,8 +27,20 @@ export function dedupeFilesByName(
 }
 
 // The viewer mutates files when it loads hidden context, cacheKey
-// included, so reparseDiffString compares the keys from parse time.
-const parsedCacheKeys = new WeakMap<FileDiffMetadata, string>();
+// included, so reparseDiffString compares the keys from parse time. The
+// key covers the git header too: a file whose hunks are unchanged can
+// still have new blob contents outside them.
+const parsedPatchKeys = new WeakMap<FileDiffMetadata, string>();
+
+const patchKey = (file: FileDiffMetadata, cacheKey: string): string =>
+	JSON.stringify([
+		cacheKey,
+		file.type,
+		file.prevObjectId,
+		file.newObjectId,
+		file.prevMode,
+		file.mode,
+	]);
 
 /**
  * Parses a unified or git diff string into per-file metadata; empty input
@@ -41,14 +53,14 @@ export function parseDiffString(
 	if (!diffString) return [];
 	const files = parsePatchFiles(diffString).flatMap((p) => p.files);
 	for (const file of files) {
-		parsedCacheKeys.set(file, stampCacheKey(file));
+		parsedPatchKeys.set(file, patchKey(file, stampCacheKey(file)));
 	}
 	return dedupeFilesByName(files);
 }
 
 /**
  * Parses diffString like parseDiffString, but returns the file from
- * previous for each file whose patch is unchanged. The viewer then keeps
+ * previous for each file whose patch, git header included, is unchanged. The viewer then keeps
  * that file's expanded context. Returns previous itself when no file
  * changed.
  */
@@ -61,7 +73,7 @@ export function reparseDiffString(
 		const previousFile = previousByName.get(file.name);
 		if (
 			previousFile &&
-			parsedCacheKeys.get(previousFile) === parsedCacheKeys.get(file)
+			parsedPatchKeys.get(previousFile) === parsedPatchKeys.get(file)
 		) {
 			return previousFile;
 		}
