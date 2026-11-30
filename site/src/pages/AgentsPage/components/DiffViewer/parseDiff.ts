@@ -26,6 +26,10 @@ export function dedupeFilesByName(
 	return unique;
 }
 
+// The viewer mutates files when it loads hidden context, cacheKey
+// included, so reparseDiffString compares the keys from parse time.
+const parsedCacheKeys = new WeakMap<FileDiffMetadata, string>();
+
 /**
  * Parses a unified or git diff string into per-file metadata; empty input
  * yields []. Each file is keyed by a hash of its own render inputs so
@@ -37,17 +41,50 @@ export function parseDiffString(
 	if (!diffString) return [];
 	const files = parsePatchFiles(diffString).flatMap((p) => p.files);
 	for (const file of files) {
-		stampCacheKey(file);
+		parsedCacheKeys.set(file, stampCacheKey(file));
 	}
 	return dedupeFilesByName(files);
 }
 
 /**
- * Stamps `file.cacheKey` with a hash of the inputs the worker reads when
- * highlighting; callers that mutate a parsed file must restamp it.
+ * Parses diffString like parseDiffString, but returns the file from
+ * previous for each file whose patch is unchanged. The viewer then keeps
+ * that file's expanded context. Returns previous itself when no file
+ * changed.
  */
-export function stampCacheKey(file: FileDiffMetadata): void {
-	file.cacheKey = getContentCacheKey(serializeRenderInputs(file));
+export function reparseDiffString(
+	previous: readonly FileDiffMetadata[],
+	diffString: string | undefined,
+): readonly FileDiffMetadata[] {
+	const previousByName = new Map(previous.map((file) => [file.name, file]));
+	const files = parseDiffString(diffString).map((file) => {
+		const previousFile = previousByName.get(file.name);
+		if (
+			previousFile &&
+			parsedCacheKeys.get(previousFile) === parsedCacheKeys.get(file)
+		) {
+			return previousFile;
+		}
+		return file;
+	});
+	if (
+		files.length === previous.length &&
+		files.every((file, i) => file === previous[i])
+	) {
+		return previous;
+	}
+	return files;
+}
+
+/**
+ * Stamps `file.cacheKey` with a hash of the inputs the worker reads when
+ * highlighting, and returns it. Callers that mutate a parsed file must
+ * restamp it.
+ */
+export function stampCacheKey(file: FileDiffMetadata): string {
+	const key = getContentCacheKey(serializeRenderInputs(file));
+	file.cacheKey = key;
+	return key;
 }
 
 // Everything the renderer walks when building the highlighted AST: equal

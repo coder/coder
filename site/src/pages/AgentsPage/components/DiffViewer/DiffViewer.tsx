@@ -18,7 +18,7 @@ import {
 	useQueryClient,
 } from "react-query";
 import { getErrorDetail, getErrorMessage, isApiError } from "#/api/errors";
-import type { ChatFileContents } from "#/api/typesGenerated";
+import type { ChatDiffFileContents } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import {
@@ -71,7 +71,7 @@ type DiffViewerProps = {
 /** Maps a file path to the query that reads its contents. */
 export type GetFileQuery = (
 	path: string,
-) => FetchQueryOptions<ChatFileContents>;
+) => FetchQueryOptions<ChatDiffFileContents>;
 
 export type DiffStyle = "unified" | "split";
 const DIFF_STYLE_KEY = "agents.diff-view-style";

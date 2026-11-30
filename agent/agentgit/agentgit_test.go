@@ -1,12 +1,14 @@
 package agentgit_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -193,7 +195,7 @@ func TestWithExecerRunsGit(t *testing.T) {
 
 	commands := execer.recorded()
 	require.Contains(t, commands, "git rev-parse --show-toplevel")
-	require.Contains(t, commands, "git -C "+repoDir+" diff HEAD")
+	require.Contains(t, commands, "git -C "+repoDir+" diff HEAD --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/")
 	require.Contains(t, commands, "git -C "+repoDir+" ls-files --others --exclude-standard")
 }
 
@@ -1774,4 +1776,31 @@ func TestFallbackPollSkipsWhenRecentlyScanned(t *testing.T) {
 
 	msg3 := recvMsg(ctx, t, ch)
 	require.Equal(t, codersdk.WorkspaceAgentGitServerMessageTypeChanges, msg3.Type)
+}
+
+// User config must not change the file names in the watched diff.
+func TestScanPinsDiffPrefixes(t *testing.T) {
+	t.Parallel()
+
+	repoDir := initTestRepo(t)
+	gitCmd(t, repoDir, "config", "diff.noprefix", "true")
+	gitCmd(t, repoDir, "config", "diff.mnemonicPrefix", "true")
+	gitCmd(t, repoDir, "config", "color.ui", "always")
+	if runtime.GOOS != "windows" {
+		gitCmd(t, repoDir, "config", "diff.external", "false")
+	}
+	writeFile(t, repoDir, "README.md", "# Changed\n")
+	writeFile(t, repoDir, "new.txt", "new\n")
+
+	h := agentgit.NewHandler(slogtest.Make(t, nil))
+	h.Subscribe([]string{filepath.Join(repoDir, "README.md")})
+	msg := h.Scan(testutil.Context(t, testutil.WaitLong))
+	require.NotNil(t, msg)
+	require.Len(t, msg.Repositories, 1)
+	diff := msg.Repositories[0].UnifiedDiff
+	require.Contains(t, diff, "diff --git a/README.md b/README.md\n")
+	require.Contains(t, diff, "+++ b/README.md\n")
+	require.Contains(t, diff, "diff --git a/new.txt b/new.txt\n")
+	require.Contains(t, diff, "+++ b/new.txt\n")
+	require.False(t, bytes.Contains([]byte(diff), []byte("\x1b[")), "diff must not contain color codes")
 }

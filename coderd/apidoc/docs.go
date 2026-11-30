@@ -5525,7 +5525,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/workspace-file": {
             "get": {
-                "description": "Returns the working tree contents of a file in the chat's\nworkspace. The diff viewer uses it to expand unchanged\ncontext. ` + "`" + `repo_root` + "`" + ` can be any absolute directory in the\nworkspace. The agent refuses paths and symlinks that leave it.",
+                "description": "Returns the new side of a file in the chat's git diff. The\ndiff viewer uses it to expand unchanged context. The file\nmust be modified, added, or untracked in a repository that\nthe chat's git watch reports. Other files return 404.",
                 "produces": [
                     "application/json"
                 ],
@@ -5545,7 +5545,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Absolute path of a directory in the workspace, usually the repository root",
+                        "description": "Absolute repository root from the chat's git watch",
                         "name": "repo_root",
                         "in": "query",
                         "required": true
@@ -5562,7 +5562,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/codersdk.ChatFileContents"
+                            "$ref": "#/definitions/codersdk.ChatDiffFileContents"
                         }
                     },
                     "400": {
@@ -5585,6 +5585,12 @@ const docTemplate = `{
                     },
                     "413": {
                         "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Response"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
                         "schema": {
                             "$ref": "#/definitions/codersdk.Response"
                         }
@@ -22855,6 +22861,14 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.ChatDiffFileContents": {
+            "type": "object",
+            "properties": {
+                "contents": {
+                    "type": "string"
+                }
+            }
+        },
         "codersdk.ChatDiffStatus": {
             "type": "object",
             "properties": {
@@ -22991,14 +23005,6 @@ const docTemplate = `{
                 "ChatErrorKindHookDispatchFailed",
                 "ChatErrorKindHookDenied"
             ]
-        },
-        "codersdk.ChatFileContents": {
-            "type": "object",
-            "properties": {
-                "contents": {
-                    "type": "string"
-                }
-            }
         },
         "codersdk.ChatFileDownloadURLResponse": {
             "type": "object",

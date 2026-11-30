@@ -2,6 +2,7 @@ package agentgit
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -9,6 +10,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/agent/agentchat"
+	"github.com/coder/coder/v2/agent/agentexec"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/wsjson"
@@ -22,15 +24,23 @@ type API struct {
 	opts      []Option
 	pathStore *PathStore
 	wsWatcher *httpapi.WSWatcher
+	execer    agentexec.Execer
+	gitBin    string
 }
 
 // NewAPI creates a new git watch API.
 func NewAPI(logger slog.Logger, pathStore *PathStore, opts ...Option) *API {
+	cfg := &Handler{execer: agentexec.DefaultExecer, gitBin: "git"}
+	for _, opt := range opts {
+		opt(cfg)
+	}
 	return &API{
 		logger:    logger,
 		pathStore: pathStore,
 		opts:      opts,
 		wsWatcher: httpapi.NewWSWatcher(quartz.NewReal(), nil),
+		execer:    cfg.execer,
+		gitBin:    cfg.gitBin,
 	}
 }
 
@@ -38,7 +48,42 @@ func NewAPI(logger slog.Logger, pathStore *PathStore, opts ...Option) *API {
 func (a *API) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Get("/watch", a.handleWatch)
+	r.Get("/file", a.handleReadChangedFile)
 	return r
+}
+
+// handleReadChangedFile returns the new side of a file in the chat's
+// diff. It never responds 404 because coderd reads a 404 as an agent
+// without this route.
+func (a *API) handleReadChangedFile(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	query := r.URL.Query()
+	parser := httpapi.NewQueryParamParser().RequiredNotEmpty("chat_id", "repo_root", "path")
+	chatID := parser.UUID(query, uuid.Nil, "chat_id")
+	repoRoot := parser.String(query, "", "repo_root")
+	path := parser.String(query, "", "path")
+	if len(parser.Errors) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Query parameters have invalid values.",
+			Validations: parser.Errors,
+		})
+		return
+	}
+
+	contents, err := a.readChangedFile(ctx, chatID, repoRoot, path)
+	if err != nil {
+		var fileErr *changedFileError
+		if errors.As(err, &fileErr) {
+			httpapi.Write(ctx, rw, fileErr.status, fileErr.response)
+			return
+		}
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Failed to read the changed file.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: contents})
 }
 
 func (a *API) handleWatch(rw http.ResponseWriter, r *http.Request) {

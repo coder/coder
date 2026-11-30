@@ -3717,8 +3717,8 @@ class ExperimentalApiMethods {
 		repoRoot: string,
 		path: string,
 		signal?: AbortSignal,
-	): Promise<TypesGen.ChatFileContents> => {
-		const response = await this.axios.get<TypesGen.ChatFileContents>(
+	): Promise<TypesGen.ChatDiffFileContents> => {
+		const response = await this.axios.get<TypesGen.ChatDiffFileContents>(
 			`/api/v2/chats/${chatId}/workspace-file`,
 			{ params: { repo_root: repoRoot, path }, signal },
 		);

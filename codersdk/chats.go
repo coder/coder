@@ -2129,8 +2129,9 @@ type ChatDiffContents struct {
 // diff file endpoints return.
 const ChatDiffFileMaxSize int64 = 1 << 20
 
-// ChatFileContents is a file's contents for expanding diff context.
-type ChatFileContents struct {
+// ChatDiffFileContents is the new side of a file in a chat's diff. The
+// diff viewer uses it to expand unchanged context.
+type ChatDiffFileContents struct {
 	Contents string `json:"contents"`
 }
 
@@ -3512,8 +3513,8 @@ func WithChatDiffStatusRef(ref DiffStatusRef) RequestOption {
 
 // GetChatWorkspaceFile returns a file from the chat's workspace. path is
 // relative to repoRoot, the absolute repository root from the git watcher.
-func (c *Client) GetChatWorkspaceFile(ctx context.Context, chatID uuid.UUID, repoRoot, path string) (ChatFileContents, error) {
-	return requestJSON[ChatFileContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/workspace-file", chatID), http.StatusOK, nil,
+func (c *Client) GetChatWorkspaceFile(ctx context.Context, chatID uuid.UUID, repoRoot, path string) (ChatDiffFileContents, error) {
+	return requestJSON[ChatDiffFileContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/workspace-file", chatID), http.StatusOK, nil,
 		WithQueryParam("repo_root", repoRoot),
 		WithQueryParam("path", path),
 	)

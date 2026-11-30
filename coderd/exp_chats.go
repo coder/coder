@@ -2430,19 +2430,20 @@ const chatWorkspaceFileNoWorkspaceMessage = "Chat has no workspace to read files
 // @Tags Chats
 // @Produce json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Param repo_root query string true "Absolute path of a directory in the workspace, usually the repository root"
+// @Param repo_root query string true "Absolute repository root from the chat's git watch"
 // @Param path query string true "File path relative to repo_root"
-// @Success 200 {object} codersdk.ChatFileContents
+// @Success 200 {object} codersdk.ChatDiffFileContents
 // @Failure 400 {object} codersdk.Response
 // @Failure 404 {object} codersdk.Response
 // @Failure 409 {object} codersdk.Response
 // @Failure 413 {object} codersdk.Response
+// @Failure 422 {object} codersdk.Response
 // @Failure 502 {object} codersdk.Response
 // @Router /api/v2/chats/{chat}/workspace-file [get]
-// @Description Returns the working tree contents of a file in the chat's
-// @Description workspace. The diff viewer uses it to expand unchanged
-// @Description context. `repo_root` can be any absolute directory in the
-// @Description workspace. The agent refuses paths and symlinks that leave it.
+// @Description Returns the new side of a file in the chat's git diff. The
+// @Description diff viewer uses it to expand unchanged context. The file
+// @Description must be modified, added, or untracked in a repository that
+// @Description the chat's git watch reports. Other files return 404.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) getChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
@@ -2468,26 +2469,13 @@ func (api *API) getChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 
-	// Request one byte past the cap so an oversized file is detected
-	// without streaming all of it.
-	reader, _, err := agentConn.ReadFileInRoot(ctx, repoRoot, filePath, 0, codersdk.ChatDiffFileMaxSize+1)
+	file, err := agentConn.ReadChangedGitFile(ctx, chat.ID, repoRoot, filePath)
 	if err != nil {
-		api.Logger.Warn(ctx, "read chat workspace file", slog.F("chat_id", chat.ID), slog.Error(err))
+		api.Logger.Warn(ctx, "read chat diff file", slog.F("chat_id", chat.ID), slog.Error(err))
 		writeChatWorkspaceFileReadError(ctx, rw, err)
 		return
 	}
-	defer reader.Close()
-
-	contents, err := io.ReadAll(io.LimitReader(reader, codersdk.ChatDiffFileMaxSize+1))
-	if err != nil {
-		api.Logger.Warn(ctx, "read chat workspace file body", slog.F("chat_id", chat.ID), slog.Error(err))
-		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
-			Message: "Failed to read workspace file.",
-			Detail:  chatWorkspaceUploadAgentUnreachableDetail,
-		})
-		return
-	}
-	if int64(len(contents)) > codersdk.ChatDiffFileMaxSize {
+	if int64(len(file.Contents)) > codersdk.ChatDiffFileMaxSize {
 		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{
 			Message: "File is too large to expand.",
 			Detail:  "Files larger than 1 MiB cannot load hidden context lines.",
@@ -2497,24 +2485,31 @@ func (api *API) getChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
 
 	// The working tree can change at any time, so clients must not cache.
 	rw.Header().Set("Cache-Control", "no-store")
-	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatFileContents{Contents: string(contents)})
+	httpapi.Write(ctx, rw, http.StatusOK, file)
 }
 
 // writeChatWorkspaceFileReadError writes the response for a failed
-// workspace agent file read.
+// changed file read from the workspace agent.
 func writeChatWorkspaceFileReadError(ctx context.Context, rw http.ResponseWriter, err error) {
-	// Agents without the root query parameter reject it as an excess
-	// parameter.
 	var agentErr *codersdk.Error
-	if errors.As(err, &agentErr) && slices.ContainsFunc(agentErr.Validations, func(v codersdk.ValidationError) bool {
-		return v.Field == "root"
-	}) {
-		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
-			Message: "The workspace agent does not support expanding diff context. Restart the workspace to update its agent, then retry.",
-		})
-		return
-	}
-	if writeAgentError(ctx, rw, err, "Failed to read workspace file.") {
+	if errors.As(err, &agentErr) {
+		switch agentErr.StatusCode() {
+		case http.StatusNotFound:
+			// Agents without the route answer 404.
+			httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+				Message: "The workspace agent does not support expanding diff context. Restart the workspace to update its agent, then retry.",
+			})
+			return
+		case http.StatusForbidden:
+			httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
+				Message: "File is not part of the chat's diff.",
+			})
+			return
+		case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+			httpapi.Write(ctx, rw, agentErr.StatusCode(), agentErr.Response)
+			return
+		}
+		writeAgentErrorAsBadGateway(ctx, rw, agentErr, "Failed to read workspace file.")
 		return
 	}
 	httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{

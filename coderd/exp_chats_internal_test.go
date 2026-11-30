@@ -940,61 +940,23 @@ func TestWriteWorkspaceAgentUploadError(t *testing.T) {
 	t.Run("OutdatedAgent", func(t *testing.T) {
 		t.Parallel()
 
-		res := &http.Response{
-			StatusCode: http.StatusNotFound,
-			Header: http.Header{
-				"Content-Type": []string{"text/plain"},
-			},
-			Body: io.NopCloser(strings.NewReader("404 page not found")),
-		}
-		err := codersdk.ReadBodyAsError(res)
 		rw := httptest.NewRecorder()
 
-		writeWorkspaceAgentUploadError(context.Background(), rw, err)
+		writeChatWorkspaceFileReadError(context.Background(), rw, codersdk.NewError(http.StatusNotFound, codersdk.Response{Message: "Route not found."}))
 
 		require.Equal(t, http.StatusConflict, rw.Code)
 		require.Contains(t, rw.Body.String(), "Restart the workspace")
 	})
 
-	t.Run("TransportError", func(t *testing.T) {
+	t.Run("AgentInternalError", func(t *testing.T) {
 		t.Parallel()
 
 		rw := httptest.NewRecorder()
 
-		writeWorkspaceAgentUploadError(context.Background(), rw, xerrors.New("dial failed"))
+		writeChatWorkspaceFileReadError(context.Background(), rw, codersdk.NewError(http.StatusInternalServerError, codersdk.Response{Message: "git failed"}))
 
 		require.Equal(t, http.StatusBadGateway, rw.Code)
-		require.Contains(t, rw.Body.String(), "Failed to upload file to workspace agent")
-		require.NotContains(t, rw.Body.String(), "dial failed")
-	})
-}
-
-func TestWriteChatWorkspaceFileReadError(t *testing.T) {
-	t.Parallel()
-
-	t.Run("AgentUnauthorized", func(t *testing.T) {
-		t.Parallel()
-
-		rw := httptest.NewRecorder()
-
-		writeChatWorkspaceFileReadError(context.Background(), rw, codersdk.NewError(http.StatusUnauthorized, codersdk.Response{Message: "agent says unauthorized"}))
-
-		require.Equal(t, http.StatusBadGateway, rw.Code)
-		require.Contains(t, rw.Body.String(), "Failed to read workspace file")
-	})
-
-	t.Run("OutdatedAgent", func(t *testing.T) {
-		t.Parallel()
-
-		rw := httptest.NewRecorder()
-
-		writeChatWorkspaceFileReadError(context.Background(), rw, codersdk.NewError(http.StatusBadRequest, codersdk.Response{
-			Message:     "Query parameters have invalid values.",
-			Validations: []codersdk.ValidationError{{Field: "root", Detail: "Query param \"root\" is not a valid query param"}},
-		}))
-
-		require.Equal(t, http.StatusConflict, rw.Code)
-		require.Contains(t, rw.Body.String(), "Restart the workspace")
+		require.Contains(t, rw.Body.String(), "git failed")
 	})
 }
 
