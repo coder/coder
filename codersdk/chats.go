@@ -2125,17 +2125,8 @@ type ChatDiffContents struct {
 // diff file endpoints return.
 const ChatDiffFileMaxSize int64 = 1 << 20
 
-// ChatDiffFileTooLargeMessage reports a file larger than
-// ChatDiffFileMaxSize.
-const ChatDiffFileTooLargeMessage = "File is too large to expand."
-
-// ChatDiffFileTooLargeDetail explains ChatDiffFileTooLargeMessage.
-func ChatDiffFileTooLargeDetail() string {
-	return fmt.Sprintf("Files larger than %d MiB cannot load hidden context lines.", ChatDiffFileMaxSize>>20)
-}
-
-// ChatDiffFileContents is the new side of a file in a chat's diff. The
-// diff viewer uses it to expand unchanged context.
+// ChatDiffFileContents holds a file's contents. The diff viewer uses it
+// to expand hidden context.
 type ChatDiffFileContents struct {
 	Contents string `json:"contents"`
 }

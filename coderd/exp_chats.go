@@ -2299,7 +2299,7 @@ func (api *API) authorizeChatWorkspaceExec(
 // authorizeChatWorkspaceExecWithStatus is authorizeChatWorkspaceExec
 // with caller-chosen statuses and messages for the no-workspace and
 // workspace-not-found failures. The workspace upload endpoint reports
-// these as 409 conflicts while the stream endpoints use 400.
+// these as 409 conflicts while the stream and diff endpoints use 400.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) authorizeChatWorkspaceExecWithStatus(
@@ -2418,7 +2418,12 @@ func (api *API) dialChatWorkspaceAgent(
 
 	agentConn, release, err = api.agentProvider.AgentConn(dialCtx, agent.ID)
 	if err != nil {
-		api.Logger.Error(ctx, "dial chat workspace agent", slog.F("chat_id", chat.ID), slog.Error(err))
+		api.Logger.Error(ctx, "dial chat workspace agent",
+			slog.F("chat_id", chat.ID),
+			slog.F("workspace_id", chat.WorkspaceID.UUID),
+			slog.F("agent_id", agent.ID),
+			slog.Error(err),
+		)
 		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
 			Message: "Failed to dial workspace agent.",
 			Detail:  chatWorkspaceAgentUnreachableDetail,
@@ -2430,10 +2435,19 @@ func (api *API) dialChatWorkspaceAgent(
 
 const chatDiffLocalFileNoWorkspaceMessage = "Chat has no workspace to read files from."
 
+// chatDiffFileTooLargeMessage reports a file larger than
+// codersdk.ChatDiffFileMaxSize.
+const chatDiffFileTooLargeMessage = "File is too large to expand."
+
+// chatDiffFileTooLargeDetail explains chatDiffFileTooLargeMessage.
+func chatDiffFileTooLargeDetail() string {
+	return fmt.Sprintf("Files larger than %d MiB cannot load hidden context lines.", codersdk.ChatDiffFileMaxSize>>20)
+}
+
 // EXPERIMENTAL: this endpoint is experimental and is subject to change.
 //
-// @Summary Get a changed file from a chat's workspace
-// @ID get-a-changed-file-from-a-chats-workspace
+// @Summary Get a file from a chat's workspace
+// @ID get-a-file-from-a-chats-workspace
 // @Security CoderSessionToken
 // @Tags Chats
 // @Produce json
@@ -2450,11 +2464,12 @@ const chatDiffLocalFileNoWorkspaceMessage = "Chat has no workspace to read files
 // @Failure 502 {object} codersdk.Response
 // @Router /api/v2/chats/{chat}/diff/local-file [get]
 // @Description Returns a file from the chat's workspace, read from disk
-// @Description under repo_root. The diff viewer uses it to expand unchanged
+// @Description under repo_root. The diff viewer uses it to expand hidden
 // @Description context. Paths that leave repo_root, symlinks included, are
-// @Description refused. The endpoint returns whole files, more than the
-// @Description context lines of /stream/git, so it requires SSH access to
-// @Description the workspace.
+// @Description refused, but repo_root is the caller's choice, so SSH access
+// @Description is the only limit on what can be read. The endpoint returns
+// @Description whole files, more than the context lines of /stream/git, so
+// @Description it requires SSH access to the workspace.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
@@ -2505,16 +2520,20 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 	contents, err := io.ReadAll(io.LimitReader(reader, codersdk.ChatDiffFileMaxSize+1))
 	if err != nil {
 		logger.Warn(ctx, "read chat diff file body", slog.Error(err))
+		detail := chatWorkspaceAgentUnreachableDetail
+		if errors.Is(readCtx.Err(), context.DeadlineExceeded) {
+			detail = fmt.Sprintf("The workspace agent did not send the file within %s.", chatDiffLocalFileReadTimeout)
+		}
 		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
 			Message: "Failed to read workspace file.",
-			Detail:  chatWorkspaceAgentUnreachableDetail,
+			Detail:  detail,
 		})
 		return
 	}
 	if int64(len(contents)) > codersdk.ChatDiffFileMaxSize {
 		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{
-			Message: codersdk.ChatDiffFileTooLargeMessage,
-			Detail:  codersdk.ChatDiffFileTooLargeDetail(),
+			Message: chatDiffFileTooLargeMessage,
+			Detail:  chatDiffFileTooLargeDetail(),
 		})
 		return
 	}
@@ -2526,16 +2545,27 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 
 // writeChatDiffLocalFileReadError writes the response for a failed agent
 // read. Agents that predate the root query parameter reject it, so that
-// becomes 409. Other agent errors go through writeAgentError, and
+// becomes 409. An agent 404 means the file was deleted after the client
+// loaded the diff. Other agent errors go through writeAgentError, and
 // transport errors become 502.
 func writeChatDiffLocalFileReadError(ctx context.Context, rw http.ResponseWriter, err error) {
-	if agentErr, ok := errors.AsType[*codersdk.Error](err); ok && slices.ContainsFunc(agentErr.Validations, func(v codersdk.ValidationError) bool {
-		return v.Field == "root"
-	}) {
-		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
-			Message: "The workspace agent does not support expanding diff context. Restart the workspace to update its agent, then retry.",
-		})
-		return
+	if agentErr, ok := errors.AsType[*codersdk.Error](err); ok {
+		if slices.ContainsFunc(agentErr.Validations, func(v codersdk.ValidationError) bool {
+			return v.Field == "root"
+		}) {
+			httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+				Message: "The workspace agent does not support expanding diff context. Restart the workspace to update its agent, then retry.",
+			})
+			return
+		}
+		// The agent's message is a raw syscall error.
+		if agentErr.StatusCode() == http.StatusNotFound {
+			httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
+				Message: "File no longer exists in the workspace.",
+				Detail:  "Refresh to load the latest changes.",
+			})
+			return
+		}
 	}
 	if writeAgentError(ctx, rw, err, "Failed to read workspace file.") {
 		return

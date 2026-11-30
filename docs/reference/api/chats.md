@@ -2648,7 +2648,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff \
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
-## Get a changed file from a chat's workspace
+## Get a file from a chat's workspace
 
 ### Code samples
 
@@ -2662,11 +2662,12 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff/local-file?repo_ro
 `GET /api/v2/chats/{chat}/diff/local-file`
 
 Returns a file from the chat's workspace, read from disk
-under repo_root. The diff viewer uses it to expand unchanged
+under repo_root. The diff viewer uses it to expand hidden
 context. Paths that leave repo_root, symlinks included, are
-refused. The endpoint returns whole files, more than the
-context lines of /stream/git, so it requires SSH access to
-the workspace.
+refused, but repo_root is the caller's choice, so SSH access
+is the only limit on what can be read. The endpoint returns
+whole files, more than the context lines of /stream/git, so
+it requires SSH access to the workspace.
 
 ### Parameters
 

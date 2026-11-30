@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,6 +16,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/websocket"
 )
 
 func TestGetChatDiffLocalFile(t *testing.T) {
@@ -51,7 +53,8 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		_, err := client.GetChatDiffLocalFile(ctx, chat.ID, repoRoot, "missing.txt")
-		requireSDKError(t, err, http.StatusNotFound)
+		sdkErr := requireSDKError(t, err, http.StatusNotFound)
+		require.Equal(t, "File no longer exists in the workspace.", sdkErr.Message)
 	})
 
 	t.Run("PathEscapesRoot", func(t *testing.T) {
@@ -139,5 +142,16 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		_, err := scopedClient.GetChatDiffLocalFile(ctx, chat.ID, repoRoot, "src/main.go")
 		sdkErr := requireSDKError(t, err, http.StatusForbidden)
 		require.Contains(t, sdkErr.Message, "requires SSH access")
+
+		// /stream/git sends only context lines, so it does not need SSH.
+		wsURL := strings.Replace(client.URL.String(), "http", "ws", 1) + "/api/v2/chats/" + chat.ID.String() + "/stream/git"
+		conn, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+			HTTPHeader: http.Header{codersdk.SessionTokenHeader: {token}},
+		})
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		require.NoError(t, err)
+		_ = conn.Close(websocket.StatusNormalClosure, "")
 	})
 }

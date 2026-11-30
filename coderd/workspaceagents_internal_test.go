@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -1143,4 +1144,117 @@ func TestWriteAgentError(t *testing.T) {
 			require.Empty(t, got.Validations)
 		})
 	}
+}
+
+// newChatAgentTestServer serves /stream/git and /diff/local-file for one
+// chat whose workspace has a connected agent, with dialAgent standing in
+// for the tailnet dial.
+func newChatAgentTestServer(
+	t *testing.T,
+	dialAgent func(ctx context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error),
+) (srvURL string, chatID uuid.UUID) {
+	t.Helper()
+
+	var (
+		ctx          = testutil.Context(t, testutil.WaitLong)
+		logger       = slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug).Named("coderd")
+		mCtrl        = gomock.NewController(t)
+		mDB          = dbmock.NewMockStore(mCtrl)
+		mCoordinator = tailnettest.NewMockCoordinator(mCtrl)
+		workspaceID  = uuid.New()
+		agentID      = uuid.New()
+		r            = chi.NewMux()
+		api          = API{
+			ctx: ctx,
+			Options: &Options{
+				AgentInactiveDisconnectTimeout: testutil.WaitShort,
+				Database:                       mDB,
+				Logger:                         logger,
+				DeploymentValues:               &codersdk.DeploymentValues{},
+				TailnetCoordinator:             tailnettest.NewFakeCoordinator(),
+			},
+			HTTPAuth: &HTTPAuthorizer{
+				Authorizer: &mockAuthorizer{},
+				Logger:     logger,
+			},
+			wsWatcher: httpapi.NewWSWatcher(quartz.NewReal(), nil),
+		}
+	)
+	chatID = uuid.New()
+	var tailnetCoordinator tailnet.Coordinator = mCoordinator
+	api.TailnetCoordinator.Store(&tailnetCoordinator)
+	api.agentProvider = fakeAgentProvider{agentConn: dialAgent}
+
+	mDB.EXPECT().GetChatByID(gomock.Any(), chatID).Return(database.Chat{
+		ID:          chatID,
+		OwnerID:     uuid.New(),
+		WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
+	}, nil)
+	mDB.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(database.Workspace{ID: workspaceID}, nil)
+	mDB.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
+		Return([]database.WorkspaceAgent{{
+			ID:               agentID,
+			ResourceID:       uuid.New(),
+			LifecycleState:   database.WorkspaceAgentLifecycleStateReady,
+			FirstConnectedAt: sql.NullTime{Valid: true, Time: dbtime.Now()},
+			LastConnectedAt:  sql.NullTime{Valid: true, Time: dbtime.Now()},
+		}}, nil)
+	mCoordinator.EXPECT().Node(gomock.Any()).Return(nil)
+
+	r.With(injectSystemActor, httpmw.ExtractChatParam(mDB)).Route("/chats/{chat}", func(r chi.Router) {
+		r.Get("/stream/git", api.watchChatGit)
+		r.Get("/diff/local-file", api.getChatDiffLocalFile)
+	})
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+	return srv.URL, chatID
+}
+
+func TestChatWorkspaceAgentFailures(t *testing.T) {
+	t.Parallel()
+
+	// The dial error names the agent's tailnet address, which must not
+	// reach the client.
+	t.Run("DialFailureHidesError", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		srvURL, chatID := newChatAgentTestServer(t, func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+			return nil, nil, xerrors.New("dial tcp [fd7a:115c:a1e0::1]:4")
+		})
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/chats/%s/stream/git", srvURL, chatID), nil)
+		require.NoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+
+		require.Equal(t, http.StatusBadGateway, resp.StatusCode)
+		require.NotContains(t, string(body), "fd7a")
+	})
+
+	t.Run("LocalFileBodyReadFails", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		mAgentConn := agentconnmock.NewMockAgentConn(gomock.NewController(t))
+		mAgentConn.EXPECT().ReadFileInRoot(gomock.Any(), "/repo", "main.go", int64(0), codersdk.ChatDiffFileMaxSize+1).
+			Return(io.NopCloser(iotest.ErrReader(xerrors.New("stream reset"))), "text/plain", nil)
+		srvURL, chatID := newChatAgentTestServer(t, func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+			return mAgentConn, func() {}, nil
+		})
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+			fmt.Sprintf("%s/chats/%s/diff/local-file?repo_root=/repo&path=main.go", srvURL, chatID), nil)
+		require.NoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		var sdkResp codersdk.Response
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&sdkResp))
+
+		require.Equal(t, http.StatusBadGateway, resp.StatusCode)
+		require.Equal(t, chatWorkspaceAgentUnreachableDetail, sdkResp.Detail)
+		require.NotContains(t, sdkResp.Message+sdkResp.Detail, "stream reset")
+	})
 }

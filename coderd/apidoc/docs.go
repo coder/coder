@@ -4868,15 +4868,15 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff/local-file": {
             "get": {
-                "description": "Returns a file from the chat's workspace, read from disk\nunder repo_root. The diff viewer uses it to expand unchanged\ncontext. Paths that leave repo_root, symlinks included, are\nrefused. The endpoint returns whole files, more than the\ncontext lines of /stream/git, so it requires SSH access to\nthe workspace.",
+                "description": "Returns a file from the chat's workspace, read from disk\nunder repo_root. The diff viewer uses it to expand hidden\ncontext. Paths that leave repo_root, symlinks included, are\nrefused, but repo_root is the caller's choice, so SSH access\nis the only limit on what can be read. The endpoint returns\nwhole files, more than the context lines of /stream/git, so\nit requires SSH access to the workspace.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Chats"
                 ],
-                "summary": "Get a changed file from a chat's workspace",
-                "operationId": "get-a-changed-file-from-a-chats-workspace",
+                "summary": "Get a file from a chat's workspace",
+                "operationId": "get-a-file-from-a-chats-workspace",
                 "parameters": [
                     {
                         "type": "string",
