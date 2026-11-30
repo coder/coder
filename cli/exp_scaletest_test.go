@@ -203,6 +203,13 @@ func TestScaleTestAIGateway_LegacyBridgeAliases(t *testing.T) {
 	require.Contains(t, helpOut.String(), "ai-gateway")
 	require.NotContains(t, helpOut.String(), "bridge")
 
+	cmdHelpInv, _ := clitest.New(t, "exp", "scaletest", "ai-gateway", "--help")
+	cmdHelpOut := new(bytes.Buffer)
+	cmdHelpInv.Stdout = cmdHelpOut
+	require.NoError(t, cmdHelpInv.WithContext(ctx).Run())
+	require.Contains(t, cmdHelpOut.String(), "ai-gateway|direct")
+	require.NotContains(t, cmdHelpOut.String(), "enum[")
+
 	inv, root := clitest.New(t, "exp", "scaletest", "bridge",
 		"--mode", "bridge",
 		"--provider", "completions",

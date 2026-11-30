@@ -33,6 +33,12 @@ func (v aiGatewayModeValue) Set(s string) error {
 	return v.Enum.Set(s)
 }
 
+// Type lists the choices like *serpent.Enum does in help, which this wrapper
+// would otherwise bypass.
+func (v aiGatewayModeValue) Type() string {
+	return strings.Join(v.Choices, "|")
+}
+
 // scaletestBridge keeps the legacy "bridge" command name working for existing
 // scale-test automation without showing it in help.
 func (r *RootCmd) scaletestBridge() *serpent.Command {
