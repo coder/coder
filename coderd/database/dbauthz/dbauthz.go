@@ -200,6 +200,19 @@ func (q *querier) authorizePrebuiltWorkspace(ctx context.Context, action policy.
 	return xerrors.Errorf("authorize context: %w", workspaceErr)
 }
 
+// authorizeAIProviderMetadata also passes on read_secret, which covers the
+// rows that hold every metadata field.
+func (q *querier) authorizeAIProviderMetadata(ctx context.Context) error {
+	err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAIProvider)
+	if err == nil {
+		return nil
+	}
+	if q.authorizeContext(ctx, policy.ActionReadSecret, rbac.ResourceAIProvider) == nil {
+		return nil
+	}
+	return err
+}
+
 func workspaceTransitionAction(transition database.WorkspaceTransition) (policy.Action, error) {
 	switch transition {
 	case database.WorkspaceTransitionStart:
@@ -3122,7 +3135,7 @@ func (q *querier) GetAIProviderKeyByID(ctx context.Context, id uuid.UUID) (datab
 }
 
 func (q *querier) GetAIProviderKeyPresence(ctx context.Context, arg []uuid.UUID) ([]uuid.UUID, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAIProvider); err != nil {
+	if err := q.authorizeAIProviderMetadata(ctx); err != nil {
 		return nil, err
 	}
 	return q.db.GetAIProviderKeyPresence(ctx, arg)
@@ -3154,7 +3167,7 @@ func (q *querier) GetAIProviderKeysByProviderIDs(ctx context.Context, providerID
 }
 
 func (q *querier) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]database.GetAIProviderSummariesRow, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAIProvider); err != nil {
+	if err := q.authorizeAIProviderMetadata(ctx); err != nil {
 		return nil, err
 	}
 	return q.db.GetAIProviderSummaries(ctx, includeDeleted)
