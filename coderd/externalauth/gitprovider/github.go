@@ -613,7 +613,10 @@ func (g *githubProvider) fetchRaw(
 		if rlErr := checkRateLimitError(resp, g.clock, "X-Ratelimit-Reset"); rlErr != nil {
 			return nil, rlErr
 		}
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		if readErr != nil {
+			return nil, &githubResponseError{statusCode: resp.StatusCode}
+		}
 		return nil, &githubResponseError{
 			statusCode: resp.StatusCode,
 			body:       strings.TrimSpace(string(body)),
