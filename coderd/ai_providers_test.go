@@ -593,11 +593,20 @@ func TestAIProvidersCRUD(t *testing.T) {
 		require.NotEmpty(t, sdkErr.Message)
 	})
 
-	t.Run("ListNamesMissingScope", func(t *testing.T) {
+	t.Run("ListWithReadSecretScope", func(t *testing.T) {
 		t.Parallel()
 		ownerClient := coderdtest.New(t, nil)
 		_ = coderdtest.CreateFirstUser(t, ownerClient)
 		ctx := testutil.Context(t, testutil.WaitLong)
+
+		//nolint:gocritic // Owner role is the audience for this endpoint.
+		created, err := ownerClient.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+			Type:    codersdk.AIProviderTypeOpenAI,
+			Name:    "list-read-secret",
+			Enabled: true,
+			BaseURL: "https://api.openai.com/v1",
+		})
+		require.NoError(t, err)
 
 		token, err := ownerClient.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
 			Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeAiProviderReadSecret},
@@ -606,11 +615,10 @@ func TestAIProvidersCRUD(t *testing.T) {
 		scoped := codersdk.New(ownerClient.URL)
 		scoped.SetSessionToken(token.Key)
 
-		_, err = scoped.AIProviders(ctx, codersdk.AIProvidersFilter{})
-		var sdkErr *codersdk.Error
-		require.ErrorAs(t, err, &sdkErr)
-		require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
-		require.Equal(t, "This request requires the ai_provider:read scope.", sdkErr.Detail)
+		list, err := scoped.AIProviders(ctx, codersdk.AIProvidersFilter{})
+		require.NoError(t, err)
+		require.Len(t, list, 1)
+		require.Equal(t, created.BaseURL, list[0].BaseURL)
 	})
 
 	t.Run("BedrockSettingsRequireAnthropic", func(t *testing.T) {

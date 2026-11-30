@@ -69,10 +69,7 @@ func (api *API) aiProvidersList(rw http.ResponseWriter, r *http.Request) {
 
 	summaries, err := api.Database.GetAIProviderSummaries(ctx, includeDeleted)
 	if dbauthz.IsNotAuthorizedError(err) {
-		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
-			Message: "Forbidden.",
-			Detail:  fmt.Sprintf("This request requires the %s scope.", codersdk.APIKeyScopeAiProviderRead),
-		})
+		httpapi.Forbidden(rw)
 		return
 	}
 	if err != nil {
