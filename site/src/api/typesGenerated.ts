@@ -2758,9 +2758,8 @@ export interface ChatDiffContents {
 
 // From codersdk/chats.go
 /**
- * ChatDiffFileMaxSize is the largest file, in bytes, that the chat diff
- * file endpoints return so the diff viewer can expand hidden context.
- * Larger files are refused with 413 Request Entity Too Large.
+ * ChatDiffFileMaxSize is the largest file size, in bytes, that the chat
+ * diff file endpoints return.
  */
 export const ChatDiffFileMaxSize = 1048576;
 
@@ -2861,8 +2860,7 @@ export const ChatErrorKinds: ChatErrorKind[] = [
 
 // From codersdk/chats.go
 /**
- * ChatFileContents is the contents of a file read so the diff viewer can
- * expand hidden context. Both chat diff file endpoints return it.
+ * ChatFileContents is a file's contents for expanding diff context.
  */
 export interface ChatFileContents {
 	readonly contents: string;

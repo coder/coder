@@ -2349,10 +2349,9 @@ func (api *API) authorizeChatWorkspaceExecWithStatus(
 	return workspace, true
 }
 
-// dialChatWorkspaceAgent authorizes workspace exec on the chat's
-// workspace, selects the chat agent from the latest build, requires it
-// to be connected and dials it. On failure it writes the response and
-// returns ok=false. Callers must call release when done with the conn.
+// dialChatWorkspaceAgent authorizes exec on the chat's workspace and
+// dials its connected chat agent. On failure it writes the response and
+// returns ok=false. Callers must call release.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) dialChatWorkspaceAgent(
@@ -2436,11 +2435,11 @@ const chatWorkspaceFileNoWorkspaceMessage = "Chat has no workspace to read files
 // @Param path query string true "File path relative to the repository root"
 // @Success 200 {object} codersdk.ChatFileContents
 // @Router /api/v2/chats/{chat}/workspace-file [get]
-// @Description Returns the working tree contents of a file inside a
-// @Description repository in the chat's workspace, so the diff viewer
-// @Description can expand unchanged context. The agent refuses paths
-// @Description that leave the repository root, symlinks included.
-// @Description Files larger than 1 MiB are refused with 413.
+// @Description Returns the working tree contents of a file in a
+// @Description repository in the chat's workspace. The diff viewer uses
+// @Description it to expand unchanged context. The agent refuses paths
+// @Description that leave the repository root, including through symlinks.
+// @Description The server returns 413 for files larger than 1 MiB.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) getChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
@@ -2459,8 +2458,8 @@ func (api *API) getChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	// The agent enforces the root boundary, symlinks included; this
-	// only rejects requests that can never succeed before dialing.
+	// The agent enforces the root boundary, including symlinks. This
+	// check rejects requests that can never succeed before dialing.
 	if !filepath.IsLocal(filePath) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "File path must be relative to the repository root.",
@@ -2514,7 +2513,7 @@ func (api *API) getChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The working tree changes underneath the client, so never cache.
+	// The working tree can change at any time, so clients must not cache.
 	rw.Header().Set("Cache-Control", "no-store")
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatFileContents{Contents: string(contents)})
 }

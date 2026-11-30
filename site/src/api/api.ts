@@ -3709,8 +3709,8 @@ class ExperimentalApiMethods {
 	};
 
 	/**
-	 * Reads a file from a repository in the chat's workspace. `path` is
-	 * relative to `repoRoot`, the absolute root reported by the git watcher.
+	 * Reads a file from the chat's workspace. `path` is relative to
+	 * `repoRoot`, the absolute repository root from the git watcher.
 	 */
 	getChatWorkspaceFile = async (
 		chatId: string,

@@ -6,7 +6,6 @@ import { DiffOutOfDateError, restoreDiffFiles } from "./restoreDiffFiles";
 const numberedLines = (count: number, eol = "\n") =>
 	Array.from({ length: count }, (_, i) => `line ${i + 1}${eol}`).join("");
 
-/** Parses a git patch for `name` that turns `oldContents` into `newContents`. */
 const parseChange = (
 	name: string,
 	oldContents: string,

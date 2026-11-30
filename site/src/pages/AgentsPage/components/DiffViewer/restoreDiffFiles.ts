@@ -4,10 +4,7 @@ import {
 	SPLIT_WITH_NEWLINES,
 } from "@pierre/diffs";
 
-/**
- * Thrown when a file no longer matches its patch, for example because the
- * working tree or branch moved after the diff was produced.
- */
+/** Thrown when a file no longer matches its diff. */
 export class DiffOutOfDateError extends Error {
 	constructor() {
 		super("This diff is out of date. Refresh to load the latest changes.");
@@ -15,27 +12,26 @@ export class DiffOutOfDateError extends Error {
 	}
 }
 
-// jsdiff's applyPatch is not used here: when a hunk does not fit at its
-// header position it searches nearby lines, so a file that moved since the
-// diff was produced still applies. Pinning hunks to their positions needs
-// a custom compareLine plus converting FileDiffMetadata to jsdiff's patch
-// format, which parsePatchFiles does not keep, and that is more code than
-// walking the hunks directly.
+// This does not use jsdiff's applyPatch. When a hunk does not fit at its
+// header position, applyPatch searches nearby lines, so it accepts a file
+// that changed after the diff was produced. Pinning hunks to their
+// positions needs a custom compareLine and a conversion to jsdiff's patch
+// format, which parsePatchFiles does not keep. Walking the hunks directly
+// is less code.
 /**
- * Returns both sides of a patch-parsed diff given only the new file. Lines
- * outside the hunks are the same on both sides, so the old file is the new
- * file with each hunk reversed. Throws DiffOutOfDateError if the new file
- * does not match the hunks exactly.
+ * Returns both sides of a patch-parsed diff from the new file alone. Lines
+ * outside the hunks match on both sides, so reversing each hunk in the new
+ * file gives the old file. Throws DiffOutOfDateError if the new file does
+ * not match the hunks exactly.
  */
 export const restoreDiffFiles = (
 	fileDiff: FileDiffMetadata,
 	newContents: string,
 ): FileDiffLoadedFiles => {
-	// Keeps line terminators, as the patch parser does, so CRLF endings and
+	// Keep line terminators like the patch parser does, so CRLF endings and
 	// a missing final newline compare exactly.
 	const newLines = newContents.split(SPLIT_WITH_NEWLINES);
 	const oldLines: string[] = [];
-	// Lines consumed from the new file, and lines written to the old file.
 	let newCursor = 0;
 	let oldCursor = 0;
 

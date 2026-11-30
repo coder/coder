@@ -1001,7 +1001,7 @@ func TestGetChatWorkspaceFile(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
-		// The handler rejects lexical escapes before dialing; the agent
+		// The handler rejects lexical escapes before dialing. The agent
 		// rejects a symlink that leaves the root.
 		paths := []string{"../large.txt", repoRoot + "/large.txt"}
 		if runtime.GOOS != "windows" {

@@ -29,8 +29,8 @@ import { DiffViewer } from "../DiffViewer/DiffViewer";
  * lines are matched against addition line numbers (using
  * `hunk.additionStart`); for "deletions" against deletion line
  * numbers (using `hunk.deletionStart`). Context lines that fall
- * in range are included as well. A file whose hidden context was
- * loaded holds every line, so the range is read directly.
+ * in range are included as well. A file with loaded context holds
+ * every line, so the range is sliced directly.
  */
 export function extractDiffContent(
 	parsedFiles: readonly FileDiffMetadata[],
@@ -194,7 +194,7 @@ type CommentableDiffViewerProps = {
 	scrollToFile?: string | null;
 	/** Called after scrollToFile has been processed. */
 	onScrollToFileComplete?: () => void;
-	/** Returns the query that reads a file so hidden context can be expanded. */
+	/** Returns the query that reads a file for expanding hidden context. */
 	getFileQuery?: GetFileQuery;
 };
 

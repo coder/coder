@@ -62,8 +62,8 @@ type DiffViewerProps = {
 	scrollToFile?: string | null;
 	onScrollToFileComplete?: () => void;
 	/**
-	 * Returns the query that reads the new side of a changed file. When
-	 * set, collapsed context between hunks can be expanded.
+	 * Returns the query that reads the new side of a changed file. Setting
+	 * it lets users expand collapsed context between hunks.
 	 */
 	getFileQuery?: GetFileQuery;
 };

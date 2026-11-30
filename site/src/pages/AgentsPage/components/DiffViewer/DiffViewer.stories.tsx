@@ -134,8 +134,8 @@ export const WithMidFileSeparator: Story = {
 	},
 };
 
-// The working tree file behind multiHunkDiff. Like the diff string, it has
-// no trailing newline.
+// New side of multiHunkDiff. It has no trailing newline because the diff
+// string has none.
 const multiHunkNewContents = [
 	'import express from "express";',
 	'import { port } from "./config";',
