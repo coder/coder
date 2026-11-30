@@ -313,6 +313,7 @@ CREATE TYPE api_key_scope AS ENUM (
     'workspace_secret:read',
     'workspace_secret:read_secret',
     'workspace_secret:update',
+    'ai_provider:read_secret',
     'chat_automation:*',
     'chat_automation:create',
     'chat_automation:read',
