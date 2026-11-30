@@ -230,8 +230,8 @@ describe("DiffViewer", () => {
 		);
 
 		const files = await codeViewOptions.current?.loadDiffFiles?.(link);
-		expect(files?.oldFile.contents).toBe("old-target");
-		expect(files?.newFile.contents).toBe("new-target");
+		expect(files?.oldFile?.contents).toBe("old-target");
+		expect(files?.newFile?.contents).toBe("new-target");
 		expect(requests).toBe(0);
 		expect(toastError).not.toHaveBeenCalled();
 	});
