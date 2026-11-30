@@ -202,7 +202,8 @@ func (r *Refresher) Refresh(
 	var wg sync.WaitGroup
 
 	for _, grp := range resolved {
-		// Each owner/origin group tracks its in-batch skip independently.
+		// Track in-batch skips per owner/origin group so rate limits or
+		// rejected requests do not skip requests in other groups.
 		var skipErr atomic.Pointer[error]
 
 		for _, idx := range grp.indices {
