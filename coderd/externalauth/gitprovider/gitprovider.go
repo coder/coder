@@ -168,8 +168,11 @@ var (
 	// ErrFileTooLarge is returned when a file exceeds MaxFileSize.
 	ErrFileTooLarge = xerrors.Errorf("file exceeds maximum size of %d bytes", MaxFileSize)
 	// ErrFileNotFound is returned when a file does not exist at the
-	// requested commit.
+	// requested commit. Providers also report not found when the
+	// token cannot read the repository.
 	ErrFileNotFound = xerrors.New("file not found")
+	// ErrUnauthorized is returned when the provider rejects the token.
+	ErrUnauthorized = xerrors.New("provider rejected the token")
 	// ErrFileStoredInLFS is returned when a file is a Git LFS
 	// pointer, whose contents do not match the diff.
 	ErrFileStoredInLFS = xerrors.New("file is stored in Git LFS")
@@ -207,10 +210,11 @@ type Provider interface {
 	FetchBranchDiff(ctx context.Context, token string, ref BranchRef) (Diff, error)
 
 	// FetchFileContents returns the contents of a file at a commit.
-	// Returns ErrFileNotFound if the file does not exist,
-	// ErrFileTooLarge if it exceeds MaxFileSize, ErrFileStoredInLFS
-	// for Git LFS pointers and ErrFileContentsUnsupported if the
-	// provider cannot read files.
+	// Returns ErrFileNotFound if the file does not exist or the token
+	// cannot read the repository, ErrUnauthorized if the provider
+	// rejects the token, ErrFileTooLarge if it exceeds MaxFileSize,
+	// ErrFileStoredInLFS for Git LFS pointers and
+	// ErrFileContentsUnsupported if the provider cannot read files.
 	FetchFileContents(ctx context.Context, token string, ref FileRef) ([]byte, error)
 
 	// ParseRepositoryOrigin parses a remote origin URL (HTTPS

@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
+	"github.com/coder/coder/v2/testutil"
 )
 
 func TestGitHubParseRepositoryOrigin(t *testing.T) {
@@ -594,7 +595,7 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 			require.NoError(t, err)
 
 			diff, err := gp.FetchPullRequestDiff(
-				context.Background(),
+				testutil.Context(t, testutil.WaitShort),
 				"test-token",
 				gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
 			)
@@ -1041,7 +1042,7 @@ func TestFetchBranchDiff(t *testing.T) {
 		require.NoError(t, err)
 
 		_, err = gp.FetchBranchDiff(
-			context.Background(),
+			testutil.Context(t, testutil.WaitShort),
 			"test-token",
 			gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feat"},
 		)
@@ -1089,6 +1090,19 @@ func TestGitHubFetchFileContents(t *testing.T) {
 		_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
 		require.ErrorIs(t, err, gitprovider.ErrFileNotFound)
 	})
+
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+
+			gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+			})
+
+			_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
+			require.ErrorIs(t, err, gitprovider.ErrUnauthorized)
+		})
+	}
 
 	t.Run("TooLarge", func(t *testing.T) {
 		t.Parallel()

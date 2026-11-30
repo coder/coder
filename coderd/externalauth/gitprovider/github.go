@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -473,12 +474,16 @@ func (g *githubProvider) FetchFileContents(
 
 	contents, err := g.fetchBody(ctx, requestURL, token, "application/vnd.github.raw", MaxFileSize)
 	if err != nil {
-		var respErr *githubResponseError
-		switch {
-		case xerrors.Is(err, errResponseTooLarge):
+		if xerrors.Is(err, errResponseTooLarge) {
 			return nil, ErrFileTooLarge
-		case xerrors.As(err, &respErr) && respErr.statusCode == http.StatusNotFound:
-			return nil, ErrFileNotFound
+		}
+		if respErr, ok := errors.AsType[*githubResponseError](err); ok {
+			switch respErr.statusCode {
+			case http.StatusNotFound:
+				return nil, ErrFileNotFound
+			case http.StatusUnauthorized, http.StatusForbidden:
+				return nil, xerrors.Errorf("%s: %w", respErr.Error(), ErrUnauthorized)
+			}
 		}
 		return nil, err
 	}

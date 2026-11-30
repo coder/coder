@@ -2671,13 +2671,15 @@ it to expand unchanged context. The origin and branch
 select a ref that the chat tracks, as in the diff endpoint.
 The server reads the file with the caller's external auth
 token. Returns 403 when the caller has no external auth
-token for the repository. Returns 404 when the chat does not
-track the ref, or the file does not exist at that commit or
-the caller's token cannot read it.
+token for the repository, or the provider rejects it.
+Returns 400 for invalid query parameters. Returns 404 when
+the chat does not track the ref, or the file does not exist
+at that commit or the caller's token cannot read it.
 Returns 413 for files larger than 1 MiB. Returns 422 for
 Git LFS files, for providers that cannot read files, and
-when no git provider is configured. Returns 429 when the
-provider rate limits the request.
+when no git provider serves the repository. Returns 429
+when the provider rate limits the request. Returns 502 when
+the provider fails to return the file.
 
 ### Parameters
 
