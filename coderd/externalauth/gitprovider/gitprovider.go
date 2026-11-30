@@ -1,8 +1,10 @@
 package gitprovider
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"regexp"
@@ -176,6 +178,9 @@ var (
 	// ErrFileStoredInLFS is returned when a file is a Git LFS
 	// pointer. Expanding context in LFS files is not supported.
 	ErrFileStoredInLFS = xerrors.New("file is stored in Git LFS")
+	// ErrNotRegularFile is returned when the path is a submodule or
+	// another entry that has no file contents.
+	ErrNotRegularFile = xerrors.New("path is not a regular file")
 	// ErrFileContentsUnsupported is returned by providers that do
 	// not implement FetchFileContents.
 	ErrFileContentsUnsupported = xerrors.New("provider does not support reading file contents")
@@ -292,33 +297,66 @@ func parseRetryAfter(h http.Header, resetHeader string, clk quartz.Clock) time.D
 	return 0
 }
 
+// rateLimitHeaders names a provider's rate limit response headers.
+type rateLimitHeaders struct {
+	// Reset holds the unix time when the limit resets.
+	Reset string
+	// Remaining holds the number of requests left before the reset.
+	Remaining string
+}
+
+var (
+	githubRateLimitHeaders = rateLimitHeaders{Reset: "X-Ratelimit-Reset", Remaining: "X-Ratelimit-Remaining"}
+	gitlabRateLimitHeaders = rateLimitHeaders{Reset: "RateLimit-Reset", Remaining: "RateLimit-Remaining"}
+)
+
+// secondaryRateLimitWait is how long to wait after a rate limit 403
+// that carries neither Retry-After nor a remaining count of 0. GitHub
+// documents waiting at least a minute in that case.
+const secondaryRateLimitWait = time.Minute
+
 // checkRateLimitError returns a *RateLimitError when resp indicates a
 // rate limit (HTTP 403 or 429) with recognizable retry headers;
 // otherwise nil. A nil resp returns nil. Providers send the reset header
-// on every response, so a 403 counts as a rate limit only when it also
-// carries Retry-After or a remaining count of 0; other 403s are
-// permission errors.
-func checkRateLimitError(resp *http.Response, clk quartz.Clock, resetHeader string) error {
+// on every response, so a 403 counts as a rate limit only when it
+// carries Retry-After, a remaining count of 0, or a body that mentions a
+// rate limit; other 403s are permission errors. Reading the body leaves
+// it readable for the caller.
+func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimitHeaders) error {
 	if resp == nil {
 		return nil
 	}
 	switch resp.StatusCode {
 	case http.StatusTooManyRequests:
 	case http.StatusForbidden:
-		// X-Ratelimit-Reset pairs with X-Ratelimit-Remaining, and
-		// RateLimit-Reset with RateLimit-Remaining.
-		remainingHeader := strings.TrimSuffix(resetHeader, "Reset") + "Remaining"
-		if resp.Header.Get("Retry-After") == "" && resp.Header.Get(remainingHeader) != "0" {
-			return nil
+		if resp.Header.Get("Retry-After") == "" && resp.Header.Get(headers.Remaining) != "0" {
+			if !bodyMentionsRateLimit(resp) {
+				return nil
+			}
+			return &RateLimitError{RetryAfter: clk.Now().Add(secondaryRateLimitWait + RateLimitPadding)}
 		}
 	default:
 		return nil
 	}
-	retryAfter := parseRetryAfter(resp.Header, resetHeader, clk)
+	retryAfter := parseRetryAfter(resp.Header, headers.Reset, clk)
 	if retryAfter <= 0 {
 		return nil
 	}
 	return &RateLimitError{RetryAfter: clk.Now().Add(retryAfter + RateLimitPadding)}
+}
+
+// bodyMentionsRateLimit reports whether the start of resp's body
+// mentions a rate limit, and restores the body for later reads.
+func bodyMentionsRateLimit(resp *http.Response) bool {
+	if resp.Body == nil {
+		return false
+	}
+	head, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
+	return bytes.Contains(bytes.ToLower(head), []byte("rate limit"))
 }
 
 // clampToInt32 saturates n to the int32 range used by the

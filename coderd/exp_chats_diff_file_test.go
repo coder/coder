@@ -316,7 +316,7 @@ func TestGetChatDiffFile(t *testing.T) {
 		require.Equal(t, "private, max-age=31536000, immutable", res.Header.Get("Cache-Control"))
 	})
 
-	t.Run("UnrecognizedRepositoryURL", func(t *testing.T) {
+	t.Run("RepositoryURLWithoutRepo", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
@@ -326,6 +326,23 @@ func TestGetChatDiffFile(t *testing.T) {
 		_, err := client.GetChatDiffFile(ctx, ownerOnlyChat.ID, headSHA, "main.go", codersdk.WithChatDiffStatusRef(ownerOnlyRef))
 		sdkErr := requireSDKError(t, err, http.StatusUnprocessableEntity)
 		require.Contains(t, sdkErr.Message, "does not name an owner and repository")
+		require.Equal(t, ownerOnlyRef.RemoteOrigin, sdkErr.Detail)
+	})
+
+	t.Run("ChatReadScopedToken", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// chat:* cannot be requested through the token API, so insert
+		// the scoped key directly.
+		_, token := dbgen.APIKey(t, db, database.APIKey{
+			UserID: user.UserID,
+			Scopes: database.APIKeyScopes{database.ApiKeyScopeChatRead},
+		})
+		scopedClient := codersdk.NewExperimentalClient(codersdk.New(client.URL, codersdk.WithSessionToken(token)))
+		_, err := scopedClient.GetChatDiffFile(ctx, chat.ID, headSHA, "main.go", codersdk.WithChatDiffStatusRef(ref))
+		sdkErr := requireSDKError(t, err, http.StatusForbidden)
+		require.Contains(t, sdkErr.Message, "scope")
 	})
 
 	t.Run("ReadsPullRequestRepository", func(t *testing.T) {

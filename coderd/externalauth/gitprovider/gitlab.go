@@ -267,7 +267,7 @@ func (g *gitlabProvider) fetchMergeRequestDiff(
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		if rlErr := checkRateLimitError(resp, g.clock, "RateLimit-Reset"); rlErr != nil {
+		if rlErr := checkRateLimitError(resp, g.clock, gitlabRateLimitHeaders); rlErr != nil {
 			return "", rlErr
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
@@ -376,7 +376,7 @@ func (g *gitlabProvider) compareBranchDiff(
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		if rlErr := checkRateLimitError(resp, g.clock, "RateLimit-Reset"); rlErr != nil {
+		if rlErr := checkRateLimitError(resp, g.clock, gitlabRateLimitHeaders); rlErr != nil {
 			return "", rlErr
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
@@ -620,7 +620,7 @@ func (g *gitlabProvider) BuildPullRequestURL(ref PRRef) string {
 // wrapError converts library errors to our domain errors (e.g. rate limits).
 func (g *gitlabProvider) wrapError(err error, action string) error {
 	if errResp, ok := errors.AsType[*gitlab.ErrorResponse](err); ok {
-		if rlErr := checkRateLimitError(errResp.Response, g.clock, "RateLimit-Reset"); rlErr != nil {
+		if rlErr := checkRateLimitError(errResp.Response, g.clock, gitlabRateLimitHeaders); rlErr != nil {
 			return rlErr
 		}
 	}

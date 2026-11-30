@@ -307,7 +307,7 @@ func TestGitLabRateLimit(t *testing.T) {
 		assert.True(t, rlErr.RetryAfter.Equal(expected), "expected %v, got %v", expected, rlErr.RetryAfter)
 	})
 
-	t.Run("403WithRateLimitReset", func(t *testing.T) {
+	t.Run("403WithZeroRemaining", func(t *testing.T) {
 		t.Parallel()
 
 		mClock := quartz.NewMock(t)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
 	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/quartz"
 )
 
 func TestGitHubParseRepositoryOrigin(t *testing.T) {
@@ -429,7 +430,7 @@ func TestNewUnsupportedProvider(t *testing.T) {
 	assert.Nil(t, gp, "unsupported provider type should return nil")
 }
 
-func TestGitHubRatelimit_403WithResetHeader(t *testing.T) {
+func TestGitHubRatelimit_403WithZeroRemaining(t *testing.T) {
 	t.Parallel()
 
 	resetTime := time.Now().Add(60 * time.Second)
@@ -455,6 +456,60 @@ func TestGitHubRatelimit_403WithResetHeader(t *testing.T) {
 	var rlErr *gitprovider.RateLimitError
 	require.True(t, errors.As(err, &rlErr), "error should be *RateLimitError, got: %T", err)
 	assert.WithinDuration(t, resetTime.Add(gitprovider.RateLimitPadding), rlErr.RetryAfter, 2*time.Second)
+}
+
+// GitHub sends rate limit headers on every response, so a 403 with
+// requests remaining is a rate limit only when GitHub says so.
+func TestGitHubRatelimit_403WithRequestsRemaining(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		header    http.Header
+		body      string
+		retryWait time.Duration
+	}{
+		{
+			name:      "RetryAfter",
+			header:    http.Header{"Retry-After": {"60"}},
+			body:      `{"message": "Forbidden"}`,
+			retryWait: 60 * time.Second,
+		},
+		{
+			name:      "SecondaryLimitBody",
+			body:      `{"message": "You have exceeded a secondary rate limit."}`,
+			retryWait: time.Minute,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			mClock := quartz.NewMock(t)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				for k, v := range tc.header {
+					w.Header()[k] = v
+				}
+				w.Header().Set("X-Ratelimit-Remaining", "4999")
+				w.Header().Set("X-Ratelimit-Reset", fmt.Sprintf("%d", mClock.Now().Add(time.Hour).Unix()))
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+
+			gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client(), gitprovider.WithClock(mClock))
+			require.NoError(t, err)
+
+			_, err = gp.FetchPullRequestStatus(
+				t.Context(),
+				"test-token",
+				gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
+			)
+			rlErr, ok := errors.AsType[*gitprovider.RateLimitError](err)
+			require.True(t, ok, "error should be *RateLimitError, got: %v", err)
+			require.Equal(t, mClock.Now().Add(tc.retryWait+gitprovider.RateLimitPadding), rlErr.RetryAfter)
+		})
+	}
 }
 
 func TestGitHubRatelimit_429WithRetryAfter(t *testing.T) {
@@ -1107,6 +1162,18 @@ func TestGitHubFetchFileContents(t *testing.T) {
 			require.ErrorIs(t, err, gitprovider.ErrUnauthorized)
 		})
 	}
+
+	t.Run("Submodule", func(t *testing.T) {
+		t.Parallel()
+
+		gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_, _ = w.Write([]byte(`{"type": "submodule", "submodule_git_url": "https://github.com/org/lib.git"}`))
+		})
+
+		_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
+		require.ErrorIs(t, err, gitprovider.ErrNotRegularFile)
+	})
 
 	t.Run("TooLarge", func(t *testing.T) {
 		t.Parallel()

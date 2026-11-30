@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -414,7 +415,7 @@ func (g *githubProvider) FetchBranchDiff(
 
 	// Compare against the resolved commit instead of the branch, so the
 	// diff matches the reported head SHA.
-	shaBody, err := g.fetchBody(
+	shaBody, _, err := g.fetchBody(
 		ctx,
 		fmt.Sprintf(
 			"%s/repos/%s/%s/commits/%s",
@@ -472,7 +473,7 @@ func (g *githubProvider) FetchFileContents(
 		url.QueryEscape(ref.SHA),
 	)
 
-	contents, err := g.fetchBody(ctx, requestURL, token, "application/vnd.github.raw", MaxFileSize)
+	contents, contentType, err := g.fetchBody(ctx, requestURL, token, "application/vnd.github.raw", MaxFileSize)
 	if err != nil {
 		if xerrors.Is(err, errResponseTooLarge) {
 			return nil, ErrFileTooLarge
@@ -486,6 +487,11 @@ func (g *githubProvider) FetchFileContents(
 			}
 		}
 		return nil, err
+	}
+	// For a submodule, the contents API ignores the raw media type and
+	// returns JSON metadata.
+	if mediaType, _, _ := mime.ParseMediaType(contentType); mediaType == "application/json" {
+		return nil, ErrNotRegularFile
 	}
 	// The contents API returns LFS pointers instead of the stored
 	// object. Expanding context in LFS files is not supported.
@@ -541,7 +547,7 @@ func (g *githubProvider) decodeJSON(
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		if rlErr := checkRateLimitError(resp, g.clock, "X-Ratelimit-Reset"); rlErr != nil {
+		if rlErr := checkRateLimitError(resp, g.clock, githubRateLimitHeaders); rlErr != nil {
 			return rlErr
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
@@ -578,7 +584,7 @@ func (g *githubProvider) fetchDiff(
 	requestURL string,
 	token string,
 ) (string, error) {
-	buf, err := g.fetchBody(ctx, requestURL, token, "application/vnd.github.diff", MaxDiffSize)
+	buf, _, err := g.fetchBody(ctx, requestURL, token, "application/vnd.github.diff", MaxDiffSize)
 	if err != nil {
 		if xerrors.Is(err, errResponseTooLarge) {
 			return "", ErrDiffTooLarge
@@ -589,7 +595,7 @@ func (g *githubProvider) fetchDiff(
 }
 
 // fetchBody GETs requestURL with the accept media type and returns the
-// body. It returns errResponseTooLarge for bodies over maxSize,
+// body and its Content-Type. It returns errResponseTooLarge for bodies over maxSize,
 // *RateLimitError for rate limits, and *githubResponseError for other
 // non-200 responses.
 func (g *githubProvider) fetchBody(
@@ -598,10 +604,10 @@ func (g *githubProvider) fetchBody(
 	token string,
 	accept string,
 	maxSize int64,
-) ([]byte, error) {
+) ([]byte, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
-		return nil, xerrors.Errorf("create github request: %w", err)
+		return nil, "", xerrors.Errorf("create github request: %w", err)
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
@@ -612,19 +618,19 @@ func (g *githubProvider) fetchBody(
 
 	resp, err := g.httpClient.Do(req)
 	if err != nil {
-		return nil, xerrors.Errorf("execute github request: %w", err)
+		return nil, "", xerrors.Errorf("execute github request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		if rlErr := checkRateLimitError(resp, g.clock, "X-Ratelimit-Reset"); rlErr != nil {
-			return nil, rlErr
+		if rlErr := checkRateLimitError(resp, g.clock, githubRateLimitHeaders); rlErr != nil {
+			return nil, "", rlErr
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
 		if readErr != nil {
-			return nil, &githubResponseError{statusCode: resp.StatusCode}
+			return nil, "", &githubResponseError{statusCode: resp.StatusCode}
 		}
-		return nil, &githubResponseError{
+		return nil, "", &githubResponseError{
 			statusCode: resp.StatusCode,
 			body:       strings.TrimSpace(string(body)),
 		}
@@ -635,12 +641,12 @@ func (g *githubProvider) fetchBody(
 	// an arbitrarily large buffer by accident.
 	buf, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
 	if err != nil {
-		return nil, xerrors.Errorf("read github response: %w", err)
+		return nil, "", xerrors.Errorf("read github response: %w", err)
 	}
 	if int64(len(buf)) > maxSize {
-		return nil, errResponseTooLarge
+		return nil, "", errResponseTooLarge
 	}
-	return buf, nil
+	return buf, resp.Header.Get("Content-Type"), nil
 }
 
 // githubResponseError is a non-200, non-rate-limited GitHub response.
