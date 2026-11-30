@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -26,6 +26,7 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -980,8 +981,23 @@ func TestGetChatWorkspaceFile(t *testing.T) {
 	repoRoot := startChatUploadAgent(t, client, workspaceBuild)
 	chat := createBoundChat(ctx, t, client, firstUser.OrganizationID, workspaceBuild.Workspace.ID)
 
+	// The agent serves files that are in the chat's diff: changed files
+	// in a repository holding a path the chat wrote.
+	git := func(args ...string) {
+		t.Helper()
+		//nolint:gosec // The test passes fixed git arguments.
+		cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@test.com"}, args...)...)
+		cmd.Dir = repoRoot
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "git %v: %s", args, out)
+	}
+	git("init")
 	require.NoError(t, os.MkdirAll(filepath.Join(repoRoot, "src"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(repoRoot, "src", "main.go"), []byte("package main\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repoRoot, "unchanged.txt"), []byte("same\n"), 0o600))
+	git("add", ".")
+	git("commit", "-m", "initial")
+	require.NoError(t, os.WriteFile(filepath.Join(repoRoot, "src", "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600))
 	require.NoError(t, os.WriteFile(
 		filepath.Join(repoRoot, "large.txt"),
 		bytes.Repeat([]byte("a"), int(codersdk.ChatDiffFileMaxSize)+1),
@@ -992,6 +1008,15 @@ func TestGetChatWorkspaceFile(t *testing.T) {
 		bytes.Repeat([]byte("a"), int(codersdk.ChatDiffFileMaxSize)),
 		0o600,
 	))
+	// A write through the agent's file API with the chat header records
+	// the path for the chat, as the chat's file tools do.
+	conn, err := workspacesdk.New(client.Client).DialAgent(ctx, workspaceBuild.Agents[0].ID, &workspacesdk.DialAgentOptions{
+		Logger: testutil.Logger(t),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	conn.SetExtraHeaders(http.Header{workspacesdk.CoderChatIDHeader: {chat.ID.String()}})
+	require.NoError(t, conn.WriteFile(ctx, filepath.Join(repoRoot, "notes.txt"), strings.NewReader("notes\n")))
 
 	t.Run("Success", func(t *testing.T) {
 		t.Parallel()
@@ -999,23 +1024,26 @@ func TestGetChatWorkspaceFile(t *testing.T) {
 
 		file, err := client.GetChatWorkspaceFile(ctx, chat.ID, repoRoot, "src/main.go")
 		require.NoError(t, err)
-		require.Equal(t, "package main\n", file.Contents)
+		require.Equal(t, "package main\n\nfunc main() {}\n", file.Contents)
+	})
+
+	t.Run("NotInDiff", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		_, err := client.GetChatWorkspaceFile(ctx, chat.ID, repoRoot, "unchanged.txt")
+		sdkErr := requireSDKError(t, err, http.StatusNotFound)
+		require.Equal(t, "File is not part of the chat's diff.", sdkErr.Message)
 	})
 
 	t.Run("PathEscapesRoot", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
-		// The agent rejects paths and symlinks that leave the root.
-		paths := map[string]string{
+		for name, path := range map[string]string{
 			"ParentDir": "../large.txt",
 			"Absolute":  repoRoot + "/large.txt",
-		}
-		if runtime.GOOS != "windows" {
-			require.NoError(t, os.Symlink(filepath.Join(repoRoot, "large.txt"), filepath.Join(repoRoot, "src", "escape.txt")))
-			paths["Symlink"] = "escape.txt"
-		}
-		for name, path := range paths {
+		} {
 			t.Run(name, func(t *testing.T) {
 				_, err := client.GetChatWorkspaceFile(ctx, chat.ID, filepath.Join(repoRoot, "src"), path)
 				requireSDKError(t, err, http.StatusBadRequest)

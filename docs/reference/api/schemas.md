@@ -3292,6 +3292,20 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `pull_request_url` | string | false    |              |             |
 | `remote_origin`    | string | false    |              |             |
 
+## codersdk.ChatDiffFileContents
+
+```json
+{
+  "contents": "string"
+}
+```
+
+### Properties
+
+| Name       | Type   | Required | Restrictions | Description |
+|------------|--------|----------|--------------|-------------|
+| `contents` | string | false    |              |             |
+
 ## codersdk.ChatDiffStatus
 
 ```json
@@ -3383,20 +3397,6 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | Value(s)                                                                                                                                                                                                 |
 |----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `auth`, `config`, `content_filter`, `generic`, `hook_denied`, `hook_dispatch_failed`, `missing_key`, `overloaded`, `provider_disabled`, `rate_limit`, `stream_silence_timeout`, `timeout`, `usage_limit` |
-
-## codersdk.ChatFileContents
-
-```json
-{
-  "contents": "string"
-}
-```
-
-### Properties
-
-| Name       | Type   | Required | Restrictions | Description |
-|------------|--------|----------|--------------|-------------|
-| `contents` | string | false    |              |             |
 
 ## codersdk.ChatFileDownloadURLResponse
 

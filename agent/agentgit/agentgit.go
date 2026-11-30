@@ -1,7 +1,8 @@
 // Package agentgit provides a WebSocket-based service for watching git
 // repository changes on the agent. It is mounted at /api/v0/git/watch
 // and allows clients to subscribe to file paths, triggering scans of
-// the corresponding git repositories.
+// the corresponding git repositories. /api/v0/git/file returns the new
+// side of a file in a chat's diff.
 package agentgit
 
 import (

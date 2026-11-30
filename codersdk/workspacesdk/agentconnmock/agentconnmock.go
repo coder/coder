@@ -17,19 +17,18 @@ import (
 	reflect "reflect"
 	time "time"
 
-	uuid "github.com/google/uuid"
-	gomock "go.uber.org/mock/gomock"
-	ssh "golang.org/x/crypto/ssh"
-	gonet "gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
-	ipnstate "tailscale.com/ipn/ipnstate"
-	speedtest "tailscale.com/net/speedtest"
-
 	slog "cdr.dev/slog/v3"
 	codersdk "github.com/coder/coder/v2/codersdk"
 	healthsdk "github.com/coder/coder/v2/codersdk/healthsdk"
 	workspacesdk "github.com/coder/coder/v2/codersdk/workspacesdk"
 	wsjson "github.com/coder/coder/v2/codersdk/wsjson"
 	tailnet "github.com/coder/coder/v2/tailnet"
+	uuid "github.com/google/uuid"
+	gomock "go.uber.org/mock/gomock"
+	ssh "golang.org/x/crypto/ssh"
+	gonet "gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
+	ipnstate "tailscale.com/ipn/ipnstate"
+	speedtest "tailscale.com/net/speedtest"
 )
 
 // MockAgentConn is a mock of AgentConn interface.
@@ -490,6 +489,21 @@ func (m *MockAgentConn) ReadACPSession(ctx context.Context, id workspacesdk.ACPS
 func (mr *MockAgentConnMockRecorder) ReadACPSession(ctx, id, opts any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadACPSession", reflect.TypeOf((*MockAgentConn)(nil).ReadACPSession), ctx, id, opts)
+}
+
+// ReadChangedGitFile mocks base method.
+func (m *MockAgentConn) ReadChangedGitFile(ctx context.Context, chatID uuid.UUID, repoRoot, path string) (codersdk.ChatDiffFileContents, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadChangedGitFile", ctx, chatID, repoRoot, path)
+	ret0, _ := ret[0].(codersdk.ChatDiffFileContents)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadChangedGitFile indicates an expected call of ReadChangedGitFile.
+func (mr *MockAgentConnMockRecorder) ReadChangedGitFile(ctx, chatID, repoRoot, path any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadChangedGitFile", reflect.TypeOf((*MockAgentConn)(nil).ReadChangedGitFile), ctx, chatID, repoRoot, path)
 }
 
 // ReadFile mocks base method.

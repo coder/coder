@@ -2603,7 +2603,7 @@ export const chatWorkspaceFile = (
 	chatId: string,
 	repoRoot: string,
 	path: string,
-): FetchQueryOptions<TypesGen.ChatFileContents> => ({
+): FetchQueryOptions<TypesGen.ChatDiffFileContents> => ({
 	queryKey: [...chatEntityKey(chatId), "workspace-file", repoRoot, path],
 	queryFn: ({ signal }) =>
 		API.experimental.getChatWorkspaceFile(chatId, repoRoot, path, signal),
