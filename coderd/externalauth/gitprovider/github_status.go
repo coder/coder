@@ -84,9 +84,7 @@ type githubPullRequestLookup struct {
 	// snapshotKey is the issue endpoint's cache key. Its entry holds the
 	// githubPullRequestSnapshot.
 	snapshotKey string
-	// rejectionKey is the key of the repository's rejection marker. The
-	// repository endpoint is lowercased because GitHub matches owner and
-	// repository names case-insensitively.
+	// rejectionKey is the key of the repository's rejection marker.
 	rejectionKey string
 }
 
@@ -103,7 +101,12 @@ type githubIssueResult struct {
 // Embedded repository fields can change the pull ETag without changing the
 // issue. An unchanged issue reuses the snapshot until its maximum age. When
 // the token cannot read issues, the pull is requested on every lookup.
-func (g *githubProvider) fetchPullRequest(ctx context.Context, token string, ref PRRef, pullEndpoint string) (githubPullRequest, error) {
+func (g *githubProvider) fetchPullRequest(
+	ctx context.Context,
+	token string,
+	ref PRRef,
+	pullEndpoint string,
+) (githubPullRequest, error) {
 	lookup := g.pullRequestLookup(token, ref, pullEndpoint)
 
 	entry, haveCached := g.cache.loadEntry(lookup.snapshotKey)
@@ -135,6 +138,9 @@ func (g *githubProvider) pullRequestLookup(token string, ref PRRef, pullEndpoint
 	repo := url.PathEscape(ref.Repo)
 	repositoryEndpoint := fmt.Sprintf("%s/repos/%s/%s", g.apiBaseURL, owner, repo)
 	issueEndpoint := fmt.Sprintf("%s/issues/%d", repositoryEndpoint, ref.Number)
+
+	// GitHub matches owner and repository names case-insensitively, so refs
+	// that differ only in case share one rejection marker.
 	normalizedRepository := strings.ToLower(repositoryEndpoint)
 
 	return githubPullRequestLookup{
