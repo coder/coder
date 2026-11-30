@@ -32,7 +32,8 @@ The exact configuration method varies by client, some use environment variables,
 
 Replace `coder.example.com` with your actual Coder deployment URL.
 
-The `openai` and `anthropic` path segments are provider names, which your administrator chooses.
+These examples assume providers named `openai` and `anthropic`.
+The path segment after `ai-gateway` is the provider's `name`, which your administrator chooses (for example, an Anthropic-compatible client uses `https://coder.example.com/api/v2/ai-gateway/anthropic-corp` for a provider named `anthropic-corp`).
 To find the names on your deployment, [list the AI providers](../../../reference/api/aiproviders.md#list-ai-providers).
 The list includes disabled providers, which reject requests.
 
