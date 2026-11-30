@@ -1,3 +1,4 @@
+import { AxiosError, AxiosHeaders } from "axios";
 import range from "lodash/range";
 import {
 	type DeploymentConfig,
@@ -40,6 +41,24 @@ export const MockOrganization2: TypesGen.Organization = {
 	is_default: false,
 	default_org_member_roles: ["organization-workspace-access"],
 };
+
+export const MockAIBridgeSessionOrganization: TypesGen.AIBridgeSessionOrganization =
+	{
+		id: MockOrganization.id,
+		name: MockOrganization.name,
+		display_name: MockOrganization.display_name,
+		icon: MockOrganization.icon,
+		sources: ["workspace"],
+	};
+
+export const MockAIBridgeSessionOrganization2: TypesGen.AIBridgeSessionOrganization =
+	{
+		id: MockOrganization2.id,
+		name: MockOrganization2.name,
+		display_name: MockOrganization2.display_name,
+		icon: MockOrganization2.icon,
+		sources: ["effective_group"],
+	};
 
 export const MockOrganization3: TypesGen.Organization = {
 	id: "my-organization-3-id",
@@ -2817,6 +2836,28 @@ export const mockApiError = ({
 	},
 });
 
+/**
+ * Builds a real `AxiosError` with an API error body, for code that needs the
+ * HTTP status or an `Error` instance.
+ */
+export const mockAxiosError = ({
+	status,
+	...input
+}: MockAPIInput & { status: number }): AxiosError => {
+	const data = mockApiError(input).response.data;
+	return new AxiosError(data.message, undefined, undefined, null, {
+		status,
+		statusText: "",
+		data,
+		headers: {},
+		config: { headers: new AxiosHeaders() },
+	});
+};
+
+/** Like `mockApiError`, but an `Error`, as `useQuery` returns. */
+export const mockApiQueryError = (input: MockAPIInput = {}): Error =>
+	Object.assign(new Error(input.message), mockApiError(input));
+
 export const MockAgentRuntimeHoursFeature: TypesGen.Feature = {
 	enabled: true,
 	entitlement: "entitled",
@@ -3554,7 +3595,7 @@ export const MockPermissions: Permissions = {
 	deleteAnyMCPServerConfig: true,
 	viewAnyMembers: true,
 	viewAnyAIBridgeInterception: true,
-	viewAnyAIProvider: true,
+	viewAnyAIProviderConfig: true,
 	viewAIGatewayKeys: true,
 	createOAuth2App: true,
 	editOAuth2App: true,
@@ -3602,7 +3643,7 @@ export const MockNoPermissions: Permissions = {
 	deleteAnyMCPServerConfig: false,
 	viewAnyMembers: false,
 	viewAnyAIBridgeInterception: false,
-	viewAnyAIProvider: false,
+	viewAnyAIProviderConfig: false,
 	viewAIGatewayKeys: false,
 	createOAuth2App: false,
 	editOAuth2App: false,
@@ -5733,6 +5774,7 @@ export const MockAIProviderOpenAI: TypesGen.AIProvider = {
 	icon: "",
 	base_url: "https://api.openai.com",
 	enabled: false,
+	deleted: false,
 	api_keys: [
 		{
 			id: "6d7c1f3a-1f0b-4a12-a1b5-0fb1f8e72e01",
@@ -5753,6 +5795,7 @@ export const MockAIProviderAnthropic: TypesGen.AIProvider = {
 	icon: "",
 	base_url: "https://api.anthropic.com",
 	enabled: false,
+	deleted: false,
 	api_keys: [],
 	settings: null as unknown as TypesGen.AIProviderSettings,
 	created_at: "2026-05-14T10:00:00Z",
@@ -5773,6 +5816,7 @@ export const MockAIProviderBedrock: TypesGen.AIProvider = {
 	icon: "",
 	base_url: "https://bedrock-runtime.us-east-2.amazonaws.com",
 	enabled: true,
+	deleted: false,
 	api_keys: [],
 	settings: {
 		_type: "bedrock",
@@ -5799,6 +5843,7 @@ export const MockAIProviderClaudePlatformAWS: TypesGen.AIProvider = {
 	icon: "",
 	base_url: "https://aws-external-anthropic.us-east-1.api.aws",
 	enabled: true,
+	deleted: false,
 	api_keys: [],
 	settings: {
 		_type: "claude_platform_aws",
@@ -5833,6 +5878,7 @@ export const MockAIProviderCopilot: TypesGen.AIProvider = {
 	icon: "",
 	base_url: "https://api.business.githubcopilot.com",
 	enabled: true,
+	deleted: false,
 	api_keys: [],
 	settings: null as unknown as TypesGen.AIProviderSettings,
 	created_at: "2026-05-14T10:00:00Z",
@@ -5881,7 +5927,6 @@ export const MockOrganizationAISpendReport: TypesGen.OrganizationAISpendReport =
 	{
 		period_start: "2026-02-10T00:00:00Z",
 		period_end: "2026-03-12T00:00:00Z",
-		retention_start: "2026-01-11T15:30:00Z",
 		count: 2,
 		totals: { cost_micros: 3_500_000, has_unpriced_usage: false },
 		users: [
@@ -5919,6 +5964,199 @@ export const MockOrganizationAISpendReport: TypesGen.OrganizationAISpendReport =
 				],
 			},
 		],
+	};
+
+const MockOrganizationAISpendOverviewUser: TypesGen.OrganizationAISpendOverviewUser =
+	{
+		user_id: MockUserOwner.id,
+		username: MockUserOwner.username,
+		name: "Test User",
+		avatar_url: "https://avatars.githubusercontent.com/u/95932066?s=200&v=4",
+		spend_micros: 2_500_000,
+		groups: [
+			{
+				group_id: MockGroup.id,
+				group_name: MockGroup.name,
+				group_display_name: MockGroup.display_name,
+				spend_micros: 2_500_000,
+			},
+		],
+	};
+
+export const MockOrganizationAISpendOverview: TypesGen.OrganizationAISpendOverview =
+	{
+		period_start: "2026-03-06T00:00:00Z",
+		period_end: "2026-03-13T00:00:00Z",
+		count: 2,
+		totals: { spend_micros: 3_500_000, median_spend_micros: 1_750_000 },
+		intervals: [
+			{
+				start_time: "2026-03-06T00:00:00Z",
+				end_time: "2026-03-07T00:00:00Z",
+				spend_micros: 400_000,
+			},
+			{
+				start_time: "2026-03-07T00:00:00Z",
+				end_time: "2026-03-08T00:00:00Z",
+				spend_micros: 0,
+			},
+			{
+				start_time: "2026-03-08T00:00:00Z",
+				end_time: "2026-03-09T00:00:00Z",
+				spend_micros: 650_000,
+			},
+			{
+				start_time: "2026-03-09T00:00:00Z",
+				end_time: "2026-03-10T00:00:00Z",
+				spend_micros: 900_000,
+			},
+			{
+				start_time: "2026-03-10T00:00:00Z",
+				end_time: "2026-03-11T00:00:00Z",
+				spend_micros: 300_000,
+			},
+			{
+				start_time: "2026-03-11T00:00:00Z",
+				end_time: "2026-03-12T00:00:00Z",
+				spend_micros: 1_000_000,
+			},
+			{
+				start_time: "2026-03-12T00:00:00Z",
+				end_time: "2026-03-13T00:00:00Z",
+				spend_micros: 250_000,
+			},
+		],
+		users: [
+			MockOrganizationAISpendOverviewUser,
+			{
+				...MockOrganizationAISpendOverviewUser,
+				user_id: "5e1a2b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b",
+				username: "alice",
+				name: "Alice Liddell",
+				avatar_url: "",
+				spend_micros: 1_000_000,
+				groups: [],
+			},
+		],
+	};
+
+export const MockUnpricedAIModel: TypesGen.UnpricedAIModel = {
+	provider_name: MockAIProviderAnthropic.name,
+	provider_display_name: MockAIProviderAnthropic.display_name,
+	provider_icon: MockAIProviderAnthropic.icon,
+	provider_type: MockAIProviderAnthropic.type,
+	model: "claude-opus-4-8",
+	token_count: 1_200_000,
+};
+
+export const MockUnpricedAIModels: TypesGen.UnpricedAIModels = {
+	period_start: "2026-03-06T00:00:00Z",
+	period_end: "2026-03-13T00:00:00Z",
+	count: 2,
+	models: [
+		MockUnpricedAIModel,
+		{
+			provider_name: MockAIProviderOpenAI.name,
+			provider_display_name: MockAIProviderOpenAI.display_name,
+			provider_icon: MockAIProviderOpenAI.icon,
+			provider_type: MockAIProviderOpenAI.type,
+			model: "gpt-4-turbo",
+			token_count: 300_000,
+		},
+	],
+};
+
+const toMinimalOrganization = (
+	org: TypesGen.Organization,
+): TypesGen.MinimalOrganization => ({
+	id: org.id,
+	name: org.name,
+	display_name: org.display_name,
+	icon: org.icon,
+});
+
+/** A user's spend in MockOrganization, below the warning threshold. */
+export const MockUserOrganizationAISpend: TypesGen.UserOrganizationAISpend = {
+	organization: toMinimalOrganization(MockOrganization),
+	effective_group_id: "grp-789",
+	effective_budget: {
+		spend_limit_micros: 1_200_000_000,
+		limit_source: "group",
+	},
+	current_spend_micros: 819_000_000,
+};
+
+const mockUserOrganization2AISpend: TypesGen.UserOrganizationAISpend = {
+	organization: toMinimalOrganization(MockOrganization2),
+	effective_group_id: "grp-790",
+	effective_budget: {
+		spend_limit_micros: 1_200_000_000,
+		limit_source: "group",
+	},
+	current_spend_micros: 1_250_000_000,
+};
+
+const mockUserOrganization3AISpend: TypesGen.UserOrganizationAISpend = {
+	organization: { ...toMinimalOrganization(MockOrganization3), icon: "" },
+	effective_group_id: "grp-791",
+	effective_budget: {
+		spend_limit_micros: 500_000_000,
+		limit_source: "group",
+	},
+	current_spend_micros: 450_000_000,
+};
+
+/** A single-organization user whose spend is below the warning threshold. */
+export const MockUserAISpendStatus: TypesGen.UserAISpendStatus = {
+	user_id: MockUserOwner.id,
+	effective_group_id: MockUserOrganizationAISpend.effective_group_id,
+	effective_budget: MockUserOrganizationAISpend.effective_budget,
+	current_spend_micros: MockUserOrganizationAISpend.current_spend_micros,
+	period_start: "2026-06-01T00:00:00Z",
+	period_end: "2026-07-01T00:00:00Z",
+};
+
+/** The per-organization spend of the single-organization user above. */
+export const MockUserOrganizationsAISpendStatus: TypesGen.UserOrganizationsAISpendStatus =
+	{
+		period_start: MockUserAISpendStatus.period_start,
+		period_end: MockUserAISpendStatus.period_end,
+		organization_id: MockOrganization.id,
+		organizations: [MockUserOrganizationAISpend],
+	};
+
+/**
+ * A user in three organizations: normal spend in the first, which the
+ * site-wide effective group resolves to, exceeded in the second and warning
+ * in the third. Pairs with MockUserAISpendStatus.
+ */
+export const MockMultiOrgUserOrganizationsAISpendStatus: TypesGen.UserOrganizationsAISpendStatus =
+	{
+		...MockUserOrganizationsAISpendStatus,
+		organizations: [
+			MockUserOrganizationAISpend,
+			mockUserOrganization2AISpend,
+			mockUserOrganization3AISpend,
+		],
+	};
+
+/**
+ * The site-wide spend of the same user when their effective group resolves
+ * to the second organization, where spend exceeds the budget.
+ */
+export const MockMultiOrgExceededUserAISpendStatus: TypesGen.UserAISpendStatus =
+	{
+		...MockUserAISpendStatus,
+		effective_group_id: mockUserOrganization2AISpend.effective_group_id,
+		effective_budget: mockUserOrganization2AISpend.effective_budget,
+		current_spend_micros: mockUserOrganization2AISpend.current_spend_micros,
+	};
+
+/** The per-organization spend matching MockMultiOrgExceededUserAISpendStatus. */
+export const MockMultiOrgExceededUserOrganizationsAISpendStatus: TypesGen.UserOrganizationsAISpendStatus =
+	{
+		...MockMultiOrgUserOrganizationsAISpendStatus,
+		organization_id: MockOrganization2.id,
 	};
 
 export const MockAIProviders: TypesGen.AIProvider[] = [
