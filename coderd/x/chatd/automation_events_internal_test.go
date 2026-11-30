@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,6 +61,8 @@ type fakeEventsServer struct {
 	failCode     int64
 	failMessage  string
 	unauthorized bool
+	// token, when set, is the only bearer token that the server accepts.
+	token string
 	// dropConn closes each connection without an answer.
 	dropConn   bool
 	cursor     string
@@ -158,7 +161,7 @@ func newFakeEventsServer(t *testing.T) (*fakeEventsServer, string) {
 	withoutEvents := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return plain }, &mcp.StreamableHTTPOptions{Stateless: true})
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fake.mu.Lock()
-		unauthorized, dropConn, jsonResponse, ssePad, noEvents, onRequest := fake.unauthorized, fake.dropConn, fake.jsonResponse, fake.ssePad, fake.noEvents, fake.onRequest
+		unauthorized, dropConn, jsonResponse, ssePad, noEvents, onRequest, token := fake.unauthorized, fake.dropConn, fake.jsonResponse, fake.ssePad, fake.noEvents, fake.onRequest, fake.token
 		fake.onRequest = nil
 		fake.mu.Unlock()
 		if onRequest != nil {
@@ -167,7 +170,7 @@ func newFakeEventsServer(t *testing.T) (*fakeEventsServer, string) {
 		switch {
 		case noEvents:
 			withoutEvents.ServeHTTP(w, r)
-		case unauthorized:
+		case unauthorized, token != "" && r.Header.Get("Authorization") != "Bearer "+token:
 			w.WriteHeader(http.StatusUnauthorized)
 		case dropConn:
 			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
@@ -287,15 +290,20 @@ func TestAutomationEvents(t *testing.T) {
 		return server
 	}
 	// setupWith serves the event type in delivery to a deployment at
-	// accessURL.
-	setupWith := func(t *testing.T, accessURL string, delivery ...mcpclient.DeliveryMode) fixture {
+	// accessURL, and applies each edit to the MCP server config before it is
+	// stored.
+	setupWith := func(t *testing.T, accessURL string, delivery []mcpclient.DeliveryMode, edits ...func(*database.MCPServerConfig)) fixture {
 		db, ps := dbtestutil.NewDB(t)
 		user, org, model := seedInternalChatDeps(t, db)
 		f := fixture{worker: &workerTestFixture{db: db, pubsub: newRecordingPubsub(ps), user: user, org: org}}
 		var serverURL string
 		f.events, serverURL = newFakeEventsServer(t)
 		f.events.delivery = delivery
-		f.config = dbgen.MCPServerConfig(t, db, database.MCPServerConfig{OrganizationID: org.ID, Slug: "events", Url: serverURL + "?token=secret", CreatedBy: uuid.NullUUID{UUID: user.ID, Valid: true}})
+		cfg := database.MCPServerConfig{OrganizationID: org.ID, Slug: "events", Url: serverURL + "?token=secret", CreatedBy: uuid.NullUUID{UUID: user.ID, Valid: true}}
+		for _, edit := range edits {
+			edit(&cfg)
+		}
+		f.config = dbgen.MCPServerConfig(t, db, cfg)
 		f.chat = dbgen.Chat(t, db, database.Chat{OrganizationID: org.ID, OwnerID: user.ID, LastModelConfigID: model.ID, MCPServerIDs: []uuid.UUID{f.config.ID}})
 		f.accessURL, _ = url.Parse(accessURL)
 		f.server = newServer(t, f)
@@ -308,8 +316,8 @@ func TestAutomationEvents(t *testing.T) {
 		}
 		return f
 	}
-	setup := func(t *testing.T) fixture {
-		return setupWith(t, "", mcpclient.DeliveryPoll)
+	setup := func(t *testing.T, edits ...func(*database.MCPServerConfig)) fixture {
+		return setupWith(t, "", []mcpclient.DeliveryMode{mcpclient.DeliveryPoll}, edits...)
 	}
 	call := func(ctx context.Context, t *testing.T, f fixture, chat database.Chat, input string) fantasy.ToolResponse {
 		resp, err := f.server.manageAutomationsTool(chat).Run(ctx, fantasy.ToolCall{ID: "call", Name: chatautomation.ToolName, Input: input})
@@ -472,7 +480,7 @@ func TestAutomationEvents(t *testing.T) {
 	t.Run("Webhook", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		f := setupWith(t, "https://coder.example.com", mcpclient.DeliveryWebhook, mcpclient.DeliveryPoll)
+		f := setupWith(t, "https://coder.example.com", []mcpclient.DeliveryMode{mcpclient.DeliveryWebhook, mcpclient.DeliveryPoll})
 		// The server's verification during subscribe passed with the
 		// pending secret.
 		automation := subscribe(ctx, t, f)
@@ -639,7 +647,7 @@ func TestAutomationEvents(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				ctx := testutil.Context(t, testutil.WaitLong)
-				f := setupWith(t, "https://coder.example.com", mcpclient.DeliveryWebhook)
+				f := setupWith(t, "https://coder.example.com", []mcpclient.DeliveryMode{mcpclient.DeliveryWebhook})
 				automation := subscribe(ctx, t, f)
 				require.NoError(t, tc.revoke(ctx, f, automation.ID))
 				require.Equal(t, tc.status, deliver(ctx, f, automation.ID, webhookEvent, nil))
@@ -650,7 +658,7 @@ func TestAutomationEvents(t *testing.T) {
 	t.Run("WebhookTerminated", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		f := setupWith(t, "https://coder.example.com", mcpclient.DeliveryWebhook)
+		f := setupWith(t, "https://coder.example.com", []mcpclient.DeliveryMode{mcpclient.DeliveryWebhook})
 		automation := subscribe(ctx, t, f)
 		require.Equal(t, http.StatusOK, deliver(ctx, f, automation.ID, `{"type":"terminated","error":{"code":-32024,"message":"Forbidden"}}`, nil))
 		require.Equal(t, database.ChatAutomationSubscriptionStateTerminated, subscription(ctx, t, f, automation.ID).State)
@@ -673,7 +681,7 @@ func TestAutomationEvents(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				ctx := testutil.Context(t, testutil.WaitLong)
-				f := setupWith(t, tc.accessURL, mcpclient.DeliveryWebhook, mcpclient.DeliveryPoll)
+				f := setupWith(t, tc.accessURL, []mcpclient.DeliveryMode{mcpclient.DeliveryWebhook, mcpclient.DeliveryPoll})
 				f.events.subscribeCode = tc.subscribeCode
 				automation := subscribe(ctx, t, f)
 				require.Equal(t, database.ChatAutomationEventDeliveryPoll, subscription(ctx, t, f, automation.ID).Delivery)
@@ -687,7 +695,7 @@ func TestAutomationEvents(t *testing.T) {
 	t.Run("DisabledDuringSubscribe", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		f := setupWith(t, "https://coder.example.com", mcpclient.DeliveryWebhook, mcpclient.DeliveryPoll)
+		f := setupWith(t, "https://coder.example.com", []mcpclient.DeliveryMode{mcpclient.DeliveryWebhook, mcpclient.DeliveryPoll})
 		// The owner disables the pending automation, which fails its
 		// verification; the disable stands and no poll replaces it.
 		receive := f.events.receive
@@ -914,6 +922,56 @@ func TestAutomationEvents(t *testing.T) {
 		resp := call(ctx, t, f, f.chat, subscribeInput)
 		require.True(t, resp.IsError)
 		require.Contains(t, resp.Content, "must connect")
+	})
+
+	// A token endpoint that fails while the token is expired delays the poll
+	// as any error does, since the grant may still work.
+	t.Run("RefreshFailure", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		var tokenDown atomic.Bool
+		tokenEndpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if tokenDown.Load() {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"access_token":"fresh","token_type":"Bearer","expires_in":3600}`))
+		}))
+		t.Cleanup(tokenEndpoint.Close)
+		f := setup(t, func(cfg *database.MCPServerConfig) {
+			cfg.AuthType, cfg.OAuth2ClientID, cfg.OAuth2TokenURL = "oauth2", "coder", tokenEndpoint.URL
+		})
+		f.events.mu.Lock()
+		f.events.token = "fresh"
+		f.events.mu.Unlock()
+		storeToken := func(access string, expiry time.Time) {
+			_, err := f.worker.db.UpsertMCPServerUserToken(ctx, database.UpsertMCPServerUserTokenParams{
+				MCPServerConfigID: f.config.ID, UserID: f.worker.user.ID, AccessToken: access, RefreshToken: "refresh",
+				TokenType: "Bearer", Expiry: sql.NullTime{Time: expiry, Valid: true},
+			})
+			require.NoError(t, err)
+		}
+		storeToken("fresh", time.Now().Add(time.Hour))
+		automation := subscribe(ctx, t, f)
+		storeToken("expired", time.Now().Add(-time.Minute))
+		tokenDown.Store(true)
+
+		f.server.tickEventPolls(ctx, time.Now().Add(time.Minute))
+		failed := time.Now()
+		require.NotEmpty(t, subscription(ctx, t, f, automation.ID).LastError.String)
+		automation, err := f.worker.db.GetChatAutomationByID(ctx, automation.ID)
+		require.NoError(t, err)
+		require.Empty(t, automation.LastRunReason.String)
+
+		tokenDown.Store(false)
+		f.events.emit("evt_1")
+		due := failed.Add(eventErrorBackoff + time.Second)
+		f.server.tickEventPolls(ctx, due)
+		f.server.tickEventDrains(ctx, due)
+		texts := sent(ctx, t, f, automation.ID)
+		require.Len(t, texts, 1)
+		require.Contains(t, texts[0], `"event_id":"evt_1"`)
 	})
 
 	// A page that the inbox cannot store whole still moves the subscription
