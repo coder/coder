@@ -8,12 +8,8 @@ import (
 )
 
 // ErrorCodeBudgetExceeded is the code written in the response body when the
-// user's AI budget is exceeded. Paired with HTTP 403.
+// user's AI budget is exceeded.
 const ErrorCodeBudgetExceeded = "budget_exceeded"
-
-// errorTypePermission is the error type both Anthropic and OpenAI use for
-// HTTP 403 responses.
-const errorTypePermission = "permission_error"
 
 type providerErrorObject struct {
 	Type    string `json:"type"`
@@ -33,19 +29,32 @@ type openAIErrorBody struct {
 	Error providerErrorObject `json:"error"`
 }
 
-// WriteForbiddenError writes a 403 JSON error with a stable code in the
-// format of the provider API that r targets, so AI clients parse it as a
-// provider error instead of an authentication failure. Requests to the
-// Anthropic Messages API, whatever the provider, get the Anthropic format.
-// Every other request gets the OpenAI format.
-func WriteForbiddenError(w http.ResponseWriter, r *http.Request, code, message string) {
-	obj := providerErrorObject{Type: errorTypePermission, Message: message, Code: code}
-
-	var body any = openAIErrorBody{Error: obj}
+// WriteBudgetExceededError writes a budget exceeded error in the format of the
+// provider API that r targets, so AI clients report it as a spending limit
+// instead of an authentication failure or a retryable error. Requests to the
+// Anthropic Messages API, whatever the provider, get the Anthropic billing
+// error: 402 with type billing_error. Every other request gets the OpenAI
+// quota error: 429 with type insufficient_quota. Both carry the code
+// [ErrorCodeBudgetExceeded] and tell SDKs not to retry.
+func WriteBudgetExceededError(w http.ResponseWriter, r *http.Request, message string) {
+	status := http.StatusTooManyRequests
+	var body any = openAIErrorBody{Error: providerErrorObject{
+		Type:    "insufficient_quota",
+		Message: message,
+		Code:    ErrorCodeBudgetExceeded,
+	}}
 	if strings.Contains(r.URL.Path, "/v1/messages") {
-		body = anthropicErrorBody{Type: "error", Error: obj}
+		status = http.StatusPaymentRequired
+		body = anthropicErrorBody{Type: "error", Error: providerErrorObject{
+			Type:    "billing_error",
+			Message: message,
+			Code:    ErrorCodeBudgetExceeded,
+		}}
 	}
 
+	// The Anthropic and OpenAI SDKs retry 429 responses unless this header
+	// says not to. Retrying cannot succeed until the budget changes.
+	w.Header().Set("X-Should-Retry", "false")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	httpapi.Write(r.Context(), w, http.StatusForbidden, body)
+	httpapi.Write(r.Context(), w, status, body)
 }

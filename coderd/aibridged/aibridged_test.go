@@ -339,8 +339,10 @@ func TestServeHTTP_FailureModes(t *testing.T) {
 				}, nil)
 			},
 			// The error carries the stable code, not only the message.
-			expectedErr:    xerrors.New(routing.ErrorCodeBudgetExceeded),
-			expectedStatus: http.StatusForbidden,
+			expectedErr: xerrors.New(routing.ErrorCodeBudgetExceeded),
+			// The request path is OpenAI chat completions, which gets the
+			// OpenAI quota status.
+			expectedStatus: http.StatusTooManyRequests,
 		},
 		{
 			name: "budget check failed",

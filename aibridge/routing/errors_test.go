@@ -11,7 +11,7 @@ import (
 	"github.com/coder/coder/v2/aibridge/routing"
 )
 
-func TestWriteForbiddenError(t *testing.T) {
+func TestWriteBudgetExceededError(t *testing.T) {
 	t.Parallel()
 
 	type errorObject struct {
@@ -23,19 +23,25 @@ func TestWriteForbiddenError(t *testing.T) {
 		Type  string      `json:"type"`
 		Error errorObject `json:"error"`
 	}
-	want := errorObject{Type: "permission_error", Message: "budget gone", Code: routing.ErrorCodeBudgetExceeded}
+
+	anthropic := errorBody{
+		Type:  "error",
+		Error: errorObject{Type: "billing_error", Message: "budget gone", Code: routing.ErrorCodeBudgetExceeded},
+	}
+	openAI := errorBody{
+		Error: errorObject{Type: "insufficient_quota", Message: "budget gone", Code: routing.ErrorCodeBudgetExceeded},
+	}
 
 	cases := []struct {
-		name string
-		path string
-		// wantType is the top-level type field, which only the Anthropic
-		// format has.
-		wantType string
+		name       string
+		path       string
+		wantStatus int
+		wantBody   errorBody
 	}{
-		{name: "AnthropicMessages", path: "/anthropic/v1/messages", wantType: "error"},
-		{name: "CopilotMessages", path: "/copilot/v1/messages", wantType: "error"},
-		{name: "OpenAIChatCompletions", path: "/openai/v1/chat/completions"},
-		{name: "OpenAIResponses", path: "/openai/v1/responses"},
+		{name: "AnthropicMessages", path: "/anthropic/v1/messages", wantStatus: http.StatusPaymentRequired, wantBody: anthropic},
+		{name: "CopilotMessages", path: "/copilot/v1/messages", wantStatus: http.StatusPaymentRequired, wantBody: anthropic},
+		{name: "OpenAIChatCompletions", path: "/openai/v1/chat/completions", wantStatus: http.StatusTooManyRequests, wantBody: openAI},
+		{name: "OpenAIResponses", path: "/openai/v1/responses", wantStatus: http.StatusTooManyRequests, wantBody: openAI},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -43,14 +49,14 @@ func TestWriteForbiddenError(t *testing.T) {
 
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodPost, tc.path, nil)
-			routing.WriteForbiddenError(rec, req, routing.ErrorCodeBudgetExceeded, "budget gone")
+			routing.WriteBudgetExceededError(rec, req, "budget gone")
 
-			require.Equal(t, http.StatusForbidden, rec.Code)
+			require.Equal(t, tc.wantStatus, rec.Code)
 			require.Equal(t, "application/json; charset=utf-8", rec.Header().Get("Content-Type"))
+			require.Equal(t, "false", rec.Header().Get("X-Should-Retry"))
 			var got errorBody
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
-			require.Equal(t, tc.wantType, got.Type)
-			require.Equal(t, want, got.Error)
+			require.Equal(t, tc.wantBody, got)
 		})
 	}
 }

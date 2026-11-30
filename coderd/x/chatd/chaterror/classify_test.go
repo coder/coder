@@ -164,15 +164,15 @@ func TestClassify(t *testing.T) {
 		},
 		{
 			// The SDK message reduces to a bare status line, so the
-			// budget_exceeded code in the JSON body is the only usage-limit
+			// budget_exceeded code in the JSON body is the only budget
 			// signal.
-			name: "AIBudget403JSONBodyClassifiesAsUsageLimit",
+			name: "AIBudget402JSONBodyClassifiesAsUsageLimit",
 			err: testProviderError(
-				`POST "http://coder-aibridge/v1/messages": 403 Forbidden`,
-				403,
+				`POST "http://coder-aibridge/v1/messages": 402 Payment Required`,
+				402,
 				nil,
-				[]byte("HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\n\r\n"+
-					`{"type":"error","error":{"type":"permission_error","message":"AI budget of US$10.00 exceeded. Please contact an administrator for more details.","code":"budget_exceeded"}}`),
+				[]byte("HTTP/1.1 402 Payment Required\r\nContent-Type: application/json\r\n\r\n"+
+					`{"type":"error","error":{"type":"billing_error","message":"AI budget of US$10.00 exceeded. Please contact an administrator for more details.","code":"budget_exceeded"}}`),
 			),
 			want: chaterror.ClassifiedError{
 				Message:    "The AI usage limit has been exceeded. Contact an administrator or check the applicable budget and quota settings.",
@@ -180,7 +180,7 @@ func TestClassify(t *testing.T) {
 				Kind:       codersdk.ChatErrorKindUsageLimit,
 				Provider:   "",
 				Retryable:  false,
-				StatusCode: 403,
+				StatusCode: 402,
 			},
 		},
 		{
@@ -1504,13 +1504,14 @@ func TestClassify_OpenAIBudgetExceededCode(t *testing.T) {
 	t.Parallel()
 
 	// Classify must detect the budget error from the code alone, whatever
-	// the message says, in the OpenAI format too.
+	// the message says. The OpenAI format uses 429, which must not become a
+	// retryable rate limit.
 	classified := chaterror.Classify(testProviderError(
-		`POST "https://api.example.com/v1/chat/completions": 403 Forbidden`,
-		403,
+		`POST "https://api.example.com/v1/chat/completions": 429 Too Many Requests`,
+		429,
 		nil,
-		[]byte("HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\n\r\n"+
-			`{"error":{"type":"permission_error","message":"Spending cap reached.","code":"budget_exceeded"}}`),
+		[]byte("HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\n\r\n"+
+			`{"error":{"type":"insufficient_quota","message":"Spending cap reached.","code":"budget_exceeded"}}`),
 	))
 
 	require.Equal(t, codersdk.ChatErrorKindUsageLimit, classified.Kind)

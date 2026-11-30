@@ -197,7 +197,7 @@ func (s *Server) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if budgetResp.GetExceeded() {
-		routing.WriteForbiddenError(rw, r, routing.ErrorCodeBudgetExceeded, fmt.Sprintf(
+		routing.WriteBudgetExceededError(rw, r, fmt.Sprintf(
 			"AI budget of US$%.2f exceeded. Please contact an administrator for more details.",
 			float64(budgetResp.GetSpendLimitMicros())/1_000_000,
 		))
