@@ -35,8 +35,8 @@ type cachedResponse struct {
 	key  string
 	etag string
 	body []byte
-	// expiresAt is optional and set through storeEntry. load and loadEntry
-	// ignore it, so an expired response can still validate a conditional
+	// expiresAt is optional and set through storeEntry. load and loadEntry do
+	// not filter on it, so an expired response can still validate a conditional
 	// request. An entry stored only for its expiry has no etag or body.
 	expiresAt time.Time
 }

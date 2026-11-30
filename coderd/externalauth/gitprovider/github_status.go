@@ -15,10 +15,8 @@ import (
 	"github.com/coder/coder/v2/coderd/promoauth"
 )
 
-// githubPullRequestMaxAge bounds reuse of a snapshot that matches the issue.
-// One hour matches the freshness limit for merged pull requests. Issue changes
-// still fetch the pull immediately; the hourly check covers fields absent from
-// the issue response, such as the head SHA, diff stats, and commit count.
+// githubPullRequestMaxAge limits unseen pull-only changes to one hour while
+// the issue is unchanged. Issue changes still trigger immediate pull fetches.
 const githubPullRequestMaxAge = time.Hour
 
 // githubIssueRejectionTTL bounds how long rejected issue access is remembered
