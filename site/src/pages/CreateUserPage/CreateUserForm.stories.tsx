@@ -148,6 +148,8 @@ export const FormError: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("textbox", { name: /username/i }));
 		await userEvent.tab();
+		await expect(await canvas.findByText("Username taken")).toBeVisible();
+		await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
 	},
 };
 
