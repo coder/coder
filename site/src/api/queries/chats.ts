@@ -13,7 +13,7 @@ import {
 } from "#/api/api";
 import { getErrorStatus, isWorkspaceNotFound } from "#/api/errors";
 import type * as TypesGen from "#/api/typesGenerated";
-import { ChatListSources } from "#/api/typesGenerated";
+import { ChatListPRStatuses, ChatListSources } from "#/api/typesGenerated";
 import { authorizationKey } from "./authCheck";
 import { organizationsPermissions } from "./organizations";
 import { workspaceQuotaKey } from "./workspaceQuota";
@@ -51,12 +51,6 @@ const chatAnalyticsKey = ["chats", "analytics"] as const;
 
 const chatConfigKey = ["chats", "config"] as const;
 
-export type ChatListPRStatusFilter =
-	| "draft"
-	| "open"
-	| "merged"
-	| "closed"
-	| "none";
 type ChatListStatusFilter = "read" | "unread";
 // Interrupting is a brief stop-in-progress state, so it is not its own
 // filter. Selecting Working includes it.
@@ -92,7 +86,7 @@ type _ChatStatusGroupCovers = _Assert<
 
 type ChatListParams = Readonly<{
 	archived: boolean;
-	prStatuses: readonly ChatListPRStatusFilter[];
+	prStatuses: readonly TypesGen.ChatListPRStatus[];
 	status: ChatListStatusFilter | "all";
 	statuses: readonly TypesGen.ChatStatus[];
 	sources: readonly TypesGen.ChatListSource[];
@@ -100,7 +94,7 @@ type ChatListParams = Readonly<{
 
 export type ChatListInput = Readonly<{
 	archived?: boolean;
-	prStatuses?: readonly ChatListPRStatusFilter[];
+	prStatuses?: readonly TypesGen.ChatListPRStatus[];
 	chatStatus?: ChatListStatusFilter;
 	statuses?: readonly TypesGen.ChatStatus[];
 	sources?: readonly TypesGen.ChatListSource[];
@@ -117,11 +111,15 @@ export const CHAT_LIST_PR_STATUS_ORDER = [
 	"merged",
 	"closed",
 	"none",
-] as const satisfies readonly ChatListPRStatusFilter[];
+] as const satisfies readonly TypesGen.ChatListPRStatus[];
 
-const chatListPRStatusSet = new Set<ChatListPRStatusFilter>(
-	CHAT_LIST_PR_STATUS_ORDER,
-);
+type _ChatListPRStatusOrderCovers = _Assert<
+	TypesGen.ChatListPRStatus extends (typeof CHAT_LIST_PR_STATUS_ORDER)[number]
+		? true
+		: false
+>;
+
+const chatListPRStatusSet = new Set(ChatListPRStatuses);
 const chatStatusFilterSet = new Set<TypesGen.ChatStatus>(
 	CHAT_STATUS_FILTER_ORDER,
 );
@@ -131,14 +129,14 @@ type InfiniteChatsCacheData = InfiniteData<TypesGen.Chat[]>;
 /** Shared ordering keeps URL serialization stable. */
 export const canonicalizeChatListPRStatuses = (
 	prStatuses: Iterable<unknown>,
-): readonly ChatListPRStatusFilter[] => {
-	const selected = new Set<ChatListPRStatusFilter>();
+): readonly TypesGen.ChatListPRStatus[] => {
+	const selected = new Set<TypesGen.ChatListPRStatus>();
 	for (const prStatus of prStatuses) {
 		if (
 			typeof prStatus === "string" &&
-			chatListPRStatusSet.has(prStatus as ChatListPRStatusFilter)
+			chatListPRStatusSet.has(prStatus as TypesGen.ChatListPRStatus)
 		) {
-			selected.add(prStatus as ChatListPRStatusFilter);
+			selected.add(prStatus as TypesGen.ChatListPRStatus);
 		}
 	}
 

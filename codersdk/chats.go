@@ -2498,6 +2498,18 @@ type UpdateChatACL struct {
 	GroupRoles map[string]ChatRole `json:"group_roles,omitempty"`
 }
 
+// ChatListPRStatus filters chats by the status of their pull request.
+type ChatListPRStatus string
+
+const (
+	ChatListPRStatusClosed ChatListPRStatus = "closed"
+	ChatListPRStatusDraft  ChatListPRStatus = "draft"
+	ChatListPRStatusMerged ChatListPRStatus = "merged"
+	// ChatListPRStatusNone matches chats without a pull request.
+	ChatListPRStatusNone ChatListPRStatus = "none"
+	ChatListPRStatusOpen ChatListPRStatus = "open"
+)
+
 // ChatListSource controls which chats ListChats returns by ownership.
 type ChatListSource string
 

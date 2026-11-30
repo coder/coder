@@ -611,10 +611,10 @@ func Chats(query string) (database.GetChatsParams, []codersdk.ValidationError) {
 		return string(status), nil
 	})
 	filter.PullRequestStatuses = httpapi.ParseCustomList(parser, values, nil, "pr_status", func(v string) (string, error) {
-		normalizedPRStatus := strings.ToLower(strings.TrimSpace(v))
-		switch normalizedPRStatus {
-		case "draft", "open", "merged", "closed", "none":
-			return normalizedPRStatus, nil
+		status := codersdk.ChatListPRStatus(strings.ToLower(strings.TrimSpace(v)))
+		switch status {
+		case codersdk.ChatListPRStatusDraft, codersdk.ChatListPRStatusOpen, codersdk.ChatListPRStatusMerged, codersdk.ChatListPRStatusClosed, codersdk.ChatListPRStatusNone:
+			return string(status), nil
 		default:
 			return "", xerrors.Errorf("%q is not a valid value", v)
 		}

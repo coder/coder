@@ -3031,6 +3031,17 @@ export const ChatInputPartTypes: ChatInputPartType[] = [
 ];
 
 // From codersdk/chats.go
+export type ChatListPRStatus = "closed" | "draft" | "merged" | "none" | "open";
+
+export const ChatListPRStatuses: ChatListPRStatus[] = [
+	"closed",
+	"draft",
+	"merged",
+	"none",
+	"open",
+];
+
+// From codersdk/chats.go
 export type ChatListSource = "created_by_me" | "shared_with_me";
 
 export const ChatListSources: ChatListSource[] = [
