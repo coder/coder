@@ -343,7 +343,7 @@ const buildQueries = (
 			data: mockWorkspace,
 		},
 		{
-			key: workspacesKey({ q: "owner:me", limit: 0 }),
+			key: workspacesKey({ q: "user:me", limit: 0 }),
 			data: {
 				workspaces: [mockWorkspace],
 				count: 1,

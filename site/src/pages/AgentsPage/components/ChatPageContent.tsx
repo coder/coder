@@ -420,11 +420,10 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 	const planModeEnabled = chat.plan_mode === "plan";
 	const selectedWorkspaceId = chat.workspace_id ?? null;
 	const workspaceSkills = workspaceSkillsFromChat(chat);
-	const workspacesQuery = useQuery(workspaces({ q: "owner:me", limit: 0 }));
+	const workspacesQuery = useQuery(workspaces({ q: "user:me", limit: 0 }));
 	const workspaceOptions = getWorkspaceOptionsWithLinkedWorkspace(
 		workspacesQuery.data?.workspaces ?? [],
 		workspace,
-		currentUser.id,
 	);
 	const thresholdsQuery = useQuery(userCompactionThresholds());
 	const modelOverridesQuery = useQuery(

@@ -679,14 +679,8 @@ const AgentCreateFormContent: React.FC<AgentCreateFormProps> = ({
 		setUserSelectedModel(value);
 	};
 
-	// Filter workspaces by the selected organization. We use
-	// client-side filtering of the full "owner:me" fetch rather
-	// than re-querying with an org filter because it avoids
-	// extra loading/error states on org change. The full list is
-	// already small (user's own workspaces) and limit: 0
-	// guarantees completeness. If workspace counts grow large
-	// enough to warrant pagination, this should switch to a
-	// server-side organization:<name> query filter.
+	// Filter the complete owned and shared workspace list locally to avoid
+	// extra loading/error states when switching organizations.
 	const filteredWorkspaces = showOrganizations
 		? effectiveOrg
 			? workspaceOptions.filter((ws) => ws.organization_id === effectiveOrg.id)

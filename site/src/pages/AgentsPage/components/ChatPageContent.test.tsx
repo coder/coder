@@ -14,6 +14,7 @@ import {
 import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockUserChatCompactionThresholds,
+	MockUserMember,
 	MockUserPreferenceSettings,
 	MockWorkspace,
 	MockWorkspaceAgent,
@@ -216,6 +217,39 @@ beforeEach(() => {
 afterEach(() => {
 	vi.restoreAllMocks();
 	Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+});
+
+describe("ChatPageInput workspace picker", () => {
+	it("attaches a shared workspace to an existing chat", async () => {
+		const mockSharedWorkspace = {
+			...MockWorkspace,
+			id: "shared-workspace",
+			name: "team-project",
+			owner_id: MockUserMember.id,
+			owner_name: MockUserMember.username,
+		};
+		vi.spyOn(API, "getWorkspaces").mockImplementation(async ({ q }) => {
+			const workspaces = q?.includes("owner:me")
+				? [MockWorkspace]
+				: [MockWorkspace, mockSharedWorkspace];
+			return { workspaces, count: workspaces.length };
+		});
+		const onWorkspaceChange = vi.fn();
+		const user = userEvent.setup();
+		renderChatPageInput(createChatStore(), { onWorkspaceChange });
+
+		await user.click(
+			await screen.findByRole("button", { name: "More options" }),
+		);
+		await user.click(
+			await screen.findByRole("button", { name: "Attach workspace" }),
+		);
+		await user.click(
+			await screen.findByRole("option", { name: mockSharedWorkspace.name }),
+		);
+
+		expect(onWorkspaceChange).toHaveBeenCalledWith(mockSharedWorkspace.id);
+	});
 });
 
 describe("ChatPageTimeline", () => {

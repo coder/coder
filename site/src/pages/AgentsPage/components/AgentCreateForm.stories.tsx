@@ -39,6 +39,8 @@ import {
 	MockDefaultOrganization,
 	MockFailedWorkspace,
 	MockOrganization2,
+	MockUserMember,
+	MockUserOwner,
 	MockUserPreferenceSettings,
 	MockWorkspace,
 	MockWorkspaceBuildLogs,
@@ -990,6 +992,40 @@ export const SearchWorkspaces: Story = {
 			"Search workspaces...",
 		);
 		await userEvent.type(searchInput, "backend");
+	},
+};
+
+const mockSharedWorkspace: TypesGen.Workspace = {
+	...MockWorkspace,
+	id: "shared-workspace",
+	name: "team-project",
+	owner_id: MockUserMember.id,
+	owner_name: MockUserMember.username,
+	shared_with: [
+		{
+			id: MockUserOwner.id,
+			actor_type: "user",
+			name: MockUserOwner.username,
+			avatar_url: "",
+			roles: ["use"],
+		},
+	],
+};
+
+export const SharedWorkspacePicker: Story = {
+	args: {
+		workspaceOptions: [MockWorkspace, mockSharedWorkspace],
+		workspaceCount: 2,
+	},
+	beforeEach: () => {
+		localStorage.clear();
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "More options" }));
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Attach workspace" }),
+		);
 	},
 };
 

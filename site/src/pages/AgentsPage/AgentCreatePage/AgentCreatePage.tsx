@@ -134,7 +134,7 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 			? projectQuery.error
 			: undefined;
 	const aiGatewayDisabled = !useAIGatewayEnabled();
-	const workspacesQuery = useQuery(workspaces({ q: "owner:me", limit: 0 }));
+	const workspacesQuery = useQuery(workspaces({ q: "user:me", limit: 0 }));
 	const createMutation = useMutation(createChat(queryClient));
 	const sendFirstMessageMutation = useMutation(
 		createChatMessageByChatId(queryClient),
