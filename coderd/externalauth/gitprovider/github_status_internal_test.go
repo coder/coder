@@ -248,7 +248,6 @@ func TestGitHubStatusIssueGate(t *testing.T) {
 
 	require.Equal(t, changed, fetch())
 	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
-
 }
 
 func TestGitHubStatusPullOnlyChange(t *testing.T) {

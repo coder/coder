@@ -345,7 +345,7 @@ CODER_EXTERNAL_AUTH_0_SCOPES="repo:read repo:write write:gpg_key"
    | Members       | Read-only            | Grants access to organization members and teams.       |
    | Issues        | Read-only (optional) | Grants access to issues.                               |
 
-   With **Issues** read access, Coder Agents uses fewer primary rate-limit requests for unchanged pull requests.
+   With **Issues** read access, Coder Agents can reduce primary rate-limit usage for unchanged pull requests.
    When GitHub rejects issue access, Coder Agents fetches the pull request each time it refreshes the pull request's status.
 
 1. Install the App for your organization.
