@@ -294,12 +294,24 @@ func parseRetryAfter(h http.Header, resetHeader string, clk quartz.Clock) time.D
 
 // checkRateLimitError returns a *RateLimitError when resp indicates a
 // rate limit (HTTP 403 or 429) with recognizable retry headers;
-// otherwise nil. A nil resp returns nil.
+// otherwise nil. A nil resp returns nil. Providers send the reset header
+// on every response, so a 403 counts as a rate limit only when it also
+// carries Retry-After or a remaining count of 0; other 403s are
+// permission errors.
 func checkRateLimitError(resp *http.Response, clk quartz.Clock, resetHeader string) error {
 	if resp == nil {
 		return nil
 	}
-	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
+	switch resp.StatusCode {
+	case http.StatusTooManyRequests:
+	case http.StatusForbidden:
+		// X-Ratelimit-Reset pairs with X-Ratelimit-Remaining, and
+		// RateLimit-Reset with RateLimit-Remaining.
+		remainingHeader := strings.TrimSuffix(resetHeader, "Reset") + "Remaining"
+		if resp.Header.Get("Retry-After") == "" && resp.Header.Get(remainingHeader) != "0" {
+			return nil
+		}
+	default:
 		return nil
 	}
 	retryAfter := parseRetryAfter(resp.Header, resetHeader, clk)

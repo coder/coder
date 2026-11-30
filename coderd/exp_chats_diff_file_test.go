@@ -44,10 +44,8 @@ func TestGetChatDiffFile(t *testing.T) {
 		upstreamErrorPath = "upstream-error.go"
 		// unauthorizedPath and forbiddenPath make the fake GitHub
 		// reject the token.
-		unauthorizedPath = "unauthorized.go"
-		forbiddenPath    = "forbidden.go"
-		// otherProviderToken belongs to an external auth config that
-		// does not match the chat's repository.
+		unauthorizedPath   = "unauthorized.go"
+		forbiddenPath      = "forbidden.go"
 		otherProviderToken = "other-provider-token"
 	)
 
@@ -59,6 +57,9 @@ func TestGetChatDiffFile(t *testing.T) {
 		githubServer  *httptest.Server
 	)
 	githubServer = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// GitHub sends rate limit headers on every response.
+		w.Header().Set("X-Ratelimit-Remaining", "4999")
+		w.Header().Set("X-Ratelimit-Reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
 		rateLimit := func() {
 			w.Header().Set("Retry-After", "60")
 			w.WriteHeader(http.StatusTooManyRequests)
@@ -193,21 +194,18 @@ func TestGetChatDiffFile(t *testing.T) {
 	linkGitHub(sharee.ID, shareeToken)
 	unlinkedRawClient, unlinkedUser := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
 	unlinkedClient := codersdk.NewExperimentalClient(unlinkedRawClient)
-	// otherProviderUser linked only the config that does not match the
-	// chat's repository.
 	otherProviderRawClient, otherProviderUser := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
 	otherProviderClient := codersdk.NewExperimentalClient(otherProviderRawClient)
 	linkExternalAuth("other-git", otherProviderUser.ID, otherProviderToken)
-	// relinkUser unlinks GitHub during a test.
-	relinkRawClient, relinkUser := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
-	relinkClient := codersdk.NewExperimentalClient(relinkRawClient)
-	linkGitHub(relinkUser.ID, "relink-git-token")
+	unlinkingRawClient, unlinkingUser := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
+	unlinkingClient := codersdk.NewExperimentalClient(unlinkingRawClient)
+	linkGitHub(unlinkingUser.ID, "unlinking-git-token")
 	require.NoError(t, client.UpdateChatACL(setupCtx, chat.ID, codersdk.UpdateChatACL{
 		UserRoles: map[string]codersdk.ChatRole{
 			sharee.ID.String():            codersdk.ChatRoleRead,
 			unlinkedUser.ID.String():      codersdk.ChatRoleRead,
 			otherProviderUser.ID.String(): codersdk.ChatRoleRead,
-			relinkUser.ID.String():        codersdk.ChatRoleRead,
+			unlinkingUser.ID.String():     codersdk.ChatRoleRead,
 		},
 	}))
 
@@ -289,14 +287,14 @@ func TestGetChatDiffFile(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		const filePath = "unlinked.go"
-		_, err := relinkClient.GetChatDiffFile(ctx, chat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
+		_, err := unlinkingClient.GetChatDiffFile(ctx, chat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
 		require.NoError(t, err)
 		err = db.DeleteExternalAuthLink(dbauthz.AsSystemRestricted(ctx), database.DeleteExternalAuthLinkParams{
 			ProviderID: "github-test",
-			UserID:     relinkUser.ID,
+			UserID:     unlinkingUser.ID,
 		})
 		require.NoError(t, err)
-		_, err = relinkClient.GetChatDiffFile(ctx, chat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
+		_, err = unlinkingClient.GetChatDiffFile(ctx, chat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
 		requireSDKError(t, err, http.StatusForbidden)
 		mu.Lock()
 		defer mu.Unlock()
@@ -327,7 +325,7 @@ func TestGetChatDiffFile(t *testing.T) {
 		ownerOnlyChat := newChat(t, ctx, user.UserID, nil, ownerOnlyRef)
 		_, err := client.GetChatDiffFile(ctx, ownerOnlyChat.ID, headSHA, "main.go", codersdk.WithChatDiffStatusRef(ownerOnlyRef))
 		sdkErr := requireSDKError(t, err, http.StatusUnprocessableEntity)
-		require.Contains(t, sdkErr.Message, "not one the configured git providers recognize")
+		require.Contains(t, sdkErr.Message, "does not name an owner and repository")
 	})
 
 	t.Run("ReadsPullRequestRepository", func(t *testing.T) {

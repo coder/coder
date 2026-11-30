@@ -434,6 +434,7 @@ func TestGitHubRatelimit_403WithResetHeader(t *testing.T) {
 
 	resetTime := time.Now().Add(60 * time.Second)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Ratelimit-Remaining", "0")
 		w.Header().Set("X-Ratelimit-Reset", fmt.Sprintf("%d", resetTime.Unix()))
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"message": "API rate limit exceeded"}`))
@@ -1096,6 +1097,9 @@ func TestGitHubFetchFileContents(t *testing.T) {
 			t.Parallel()
 
 			gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+				// GitHub sends rate limit headers on every response.
+				w.Header().Set("X-Ratelimit-Remaining", "4999")
+				w.Header().Set("X-Ratelimit-Reset", fmt.Sprintf("%d", time.Now().Add(time.Hour).Unix()))
 				w.WriteHeader(status)
 			})
 
