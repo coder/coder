@@ -550,7 +550,7 @@ func (g *githubProvider) decodeJSON(
 		if rlErr := checkRateLimitError(resp, g.clock, githubRateLimitHeaders); rlErr != nil {
 			return rlErr
 		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
 		if readErr != nil {
 			return xerrors.Errorf(
 				"github request failed with status %d",
@@ -626,7 +626,7 @@ func (g *githubProvider) fetchBody(
 		if rlErr := checkRateLimitError(resp, g.clock, githubRateLimitHeaders); rlErr != nil {
 			return nil, "", rlErr
 		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
 		if readErr != nil {
 			return nil, "", &githubResponseError{statusCode: resp.StatusCode}
 		}

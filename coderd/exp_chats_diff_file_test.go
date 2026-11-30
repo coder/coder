@@ -3,6 +3,7 @@ package coderd_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -39,6 +40,9 @@ func TestGetChatDiffFile(t *testing.T) {
 		// respond 429.
 		rateLimitedBranch = "feature/limited"
 		rateLimitedPath   = "limited.go"
+		// noRetryTimePath makes the fake GitHub rate limit without a
+		// retry time.
+		noRetryTimePath   = "no-retry-time.go"
 		missingPath       = "missing.go"
 		largePath         = "large.go"
 		upstreamErrorPath = "upstream-error.go"
@@ -81,6 +85,9 @@ func TestGetChatDiffFile(t *testing.T) {
 			switch filePath {
 			case rateLimitedPath:
 				rateLimit()
+				return
+			case noRetryTimePath:
+				w.WriteHeader(http.StatusTooManyRequests)
 				return
 			case missingPath:
 				w.WriteHeader(http.StatusNotFound)
@@ -440,5 +447,25 @@ func TestGetChatDiffFile(t *testing.T) {
 		retryAfter, err := strconv.Atoi(res.Header.Get("Retry-After"))
 		require.NoError(t, err)
 		require.InDelta(t, 60, retryAfter, 5)
+	})
+
+	t.Run("RateLimitedWithoutRetryTime", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		res, err := client.Request(ctx, http.MethodGet, "/api/v2/chats/"+chat.ID.String()+"/diff/file", nil,
+			codersdk.WithQueryParam("sha", headSHA),
+			codersdk.WithQueryParam("path", noRetryTimePath),
+			codersdk.WithChatDiffStatusRef(ref),
+		)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, http.StatusTooManyRequests, res.StatusCode)
+		retryAfter, err := strconv.Atoi(res.Header.Get("Retry-After"))
+		require.NoError(t, err)
+		require.InDelta(t, 60, retryAfter, 5)
+		var sdkResp codersdk.Response
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&sdkResp))
+		require.Contains(t, sdkResp.Detail, "no usable retry time")
 	})
 }

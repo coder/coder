@@ -310,10 +310,9 @@ var (
 	gitlabRateLimitHeaders = rateLimitHeaders{Reset: "RateLimit-Reset", Remaining: "RateLimit-Remaining"}
 )
 
-// secondaryRateLimitWait is the wait after a rate limit response that
-// carries neither Retry-After nor a remaining count of 0. GitHub
-// documents waiting at least a minute in that case.
-const secondaryRateLimitWait = time.Minute
+// minRateLimitWait is the wait when a rate limit response has no usable
+// retry time. GitHub documents waiting at least a minute.
+const minRateLimitWait = time.Minute
 
 // maxErrorBodySize bounds how much of an error response body is read.
 const maxErrorBodySize = 8192
@@ -323,7 +322,7 @@ const maxErrorBodySize = 8192
 // a body that mentions a rate limit. Providers send the reset header on
 // every response, so other 403s are permission errors. The wait follows
 // GitHub's rule: Retry-After, else the reset when no requests remain,
-// else at least secondaryRateLimitWait. resp's body stays readable.
+// else at least minRateLimitWait. resp's body stays readable.
 func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimitHeaders) error {
 	if resp == nil {
 		return nil
@@ -339,14 +338,17 @@ func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimi
 	default:
 		return nil
 	}
-	var wait time.Duration
-	if hasRetryAfter || exhausted {
-		wait = parseRetryAfter(resp.Header, headers.Reset, clk)
+	// The primary reset applies only when no requests remain; otherwise
+	// an unparseable Retry-After would select a reset up to an hour out.
+	resetHeader := ""
+	if exhausted {
+		resetHeader = headers.Reset
 	}
+	wait := parseRetryAfter(resp.Header, resetHeader, clk)
 	if wait <= 0 {
 		// No usable time, for example a reset already past on this
 		// clock, so wait the documented minimum.
-		return &RateLimitError{RetryAfter: clk.Now().Add(secondaryRateLimitWait + RateLimitPadding), Estimated: true}
+		return &RateLimitError{RetryAfter: clk.Now().Add(minRateLimitWait + RateLimitPadding), Estimated: true}
 	}
 	return &RateLimitError{RetryAfter: clk.Now().Add(wait + RateLimitPadding)}
 }
@@ -390,7 +392,7 @@ func countDiffLines(diff string) (additions, deletions int32) {
 // RateLimitError indicates the git provider's API rate limit was hit.
 type RateLimitError struct {
 	RetryAfter time.Time
-	// Estimated is set when the provider sent no retry time and
+	// Estimated is set when the provider sent no usable retry time and
 	// RetryAfter is the documented minimum wait.
 	Estimated bool
 }

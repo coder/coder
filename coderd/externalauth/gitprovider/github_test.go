@@ -500,6 +500,17 @@ func TestGitHubRatelimit_Wait(t *testing.T) {
 			estimated: true,
 		},
 		{
+			// Only integer seconds are understood, and requests remain,
+			// so neither Retry-After nor the reset applies.
+			name:      "429RetryAfterDate",
+			status:    http.StatusTooManyRequests,
+			remaining: "4000",
+			reset:     50 * time.Minute,
+			header:    http.Header{"Retry-After": {"Wed, 21 Oct 2026 07:28:00 GMT"}},
+			retryWait: time.Minute,
+			estimated: true,
+		},
+		{
 			name:      "429NoHeaders",
 			status:    http.StatusTooManyRequests,
 			retryWait: time.Minute,

@@ -270,7 +270,7 @@ func (g *gitlabProvider) fetchMergeRequestDiff(
 		if rlErr := checkRateLimitError(resp, g.clock, gitlabRateLimitHeaders); rlErr != nil {
 			return "", rlErr
 		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
 		if readErr != nil {
 			return "", g.wrapError(
 				xerrors.Errorf("unexpected status %d", resp.StatusCode),
@@ -379,7 +379,7 @@ func (g *gitlabProvider) compareBranchDiff(
 		if rlErr := checkRateLimitError(resp, g.clock, gitlabRateLimitHeaders); rlErr != nil {
 			return "", rlErr
 		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
 		if readErr != nil {
 			return "", g.wrapError(
 				xerrors.Errorf("unexpected status %d", resp.StatusCode),

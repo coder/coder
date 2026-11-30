@@ -4706,7 +4706,7 @@ func writeGitProviderRateLimited(
 	rw.Header().Set("Retry-After", strconv.Itoa(max(retryAfter, 1)))
 	detail := "The git provider rate limits requests until " + resetAt.UTC().Format(time.RFC3339) + "."
 	if rateLimitErr.Estimated {
-		detail = "The git provider sent no retry time. Try again in at least a minute."
+		detail = "The git provider sent no usable retry time. Try again in at least a minute."
 	}
 	httpapi.Write(ctx, rw, http.StatusTooManyRequests, codersdk.Response{
 		Message: message,
@@ -4761,19 +4761,18 @@ func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, []byte] {
 // @Description select a ref that the chat tracks, as in the diff endpoint.
 // @Description The server reads the file with the caller's external auth
 // @Description token. Returns 403 when the caller has no external auth
-// @Description token for the repository, when the API key's scope cannot
-// @Description read external auth tokens, or when the provider rejects
-// @Description the token.
-// @Description Returns 400 for invalid query parameters. Returns 404 when
-// @Description the chat does not track the ref, or the file does not exist
-// @Description at that commit or the caller's token cannot read it.
-// @Description Returns 413 for files larger than 1 MiB. Returns 422 for
-// @Description Git LFS files, submodules and directories, for providers
-// @Description that cannot read files, when no git provider serves the
-// @Description repository, and when the repository URL names no owner and
-// @Description repository. Returns 429
-// @Description when the provider rate limits the request. Returns 502 when
-// @Description the provider fails to return the file.
+// @Description token for the repository, when the API key's scopes or
+// @Description allow list do not permit reading external auth tokens, or
+// @Description when the provider rejects the token. Returns 400 for
+// @Description invalid query parameters. Returns 404 when the chat does
+// @Description not track the ref, or the file does not exist at that
+// @Description commit or the caller's token cannot read it. Returns 413
+// @Description for files larger than 1 MiB. Returns 422 for Git LFS files,
+// @Description submodules and directories, for providers that cannot read
+// @Description files, when no git provider serves the repository, and when
+// @Description the repository URL names no owner and repository. Returns
+// @Description 429 when the provider rate limits the request. Returns 502
+// @Description when the provider fails to return the file.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
@@ -4872,7 +4871,7 @@ func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	case dbauthz.IsNotAuthorizedError(err):
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
-			Message: "Your API token lacks the user:read_personal scope, which reading your external auth token needs.",
+			Message: "Your API token's scopes or allow list do not permit reading your external auth token. Use a token with the user:read_personal scope and an allow list that includes your user.",
 		})
 		return
 	case err != nil:
