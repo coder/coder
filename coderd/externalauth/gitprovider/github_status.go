@@ -16,8 +16,8 @@ import (
 )
 
 // githubPullRequestMaxAge is how long a snapshot that agrees with the issue is
-// reused without requesting the pull. The issue ETag does not cover pull
-// fields such as the head SHA, diff stats, and commit count.
+// reused without requesting the pull. The issue response does not include
+// pull fields such as the head SHA, diff stats, and commit count.
 const githubPullRequestMaxAge = time.Hour
 
 // githubIssueRejectionTTL is how long a rejected issue request disables the
@@ -87,31 +87,13 @@ type githubPullRequestLookup struct {
 	rejectionKey string
 }
 
-// githubIssueAccess says whether a lookup could use the issue endpoint.
-type githubIssueAccess int
-
-const (
-	// githubIssueReadable means the issue request returned 200 or 304.
-	githubIssueReadable githubIssueAccess = iota
-	// githubIssueRejected means the issue request was rejected and no
-	// rejection marker exists yet.
-	githubIssueRejected
-	// githubIssueRejectedByMarker means an active rejection marker skipped
-	// the issue request.
-	githubIssueRejectedByMarker
-)
-
 // githubIssueResult is the outcome of the issue step of a lookup.
 type githubIssueResult struct {
-	access githubIssueAccess
-	// state and etag are zero unless access is githubIssueReadable.
-	state githubIssueState
-	etag  string
+	state    githubIssueState
+	etag     string
+	rejected bool
 	// unchanged means the issue request returned 304.
 	unchanged bool
-	// rejectionExpiresAt is when a new rejection marker expires. It is set
-	// only when access is githubIssueRejected.
-	rejectionExpiresAt time.Time
 }
 
 // fetchPullRequest returns the pull request's fields, using the issue
@@ -132,7 +114,7 @@ func (g *githubProvider) fetchPullRequest(ctx context.Context, token string, ref
 	}
 
 	if g.cache.active(lookup.rejectionKey, g.clock.Now()) {
-		issue := githubIssueResult{access: githubIssueRejectedByMarker}
+		issue := githubIssueResult{}
 		return g.fetchAndStorePull(ctx, lookup, snapshot, issue)
 	}
 
@@ -171,29 +153,23 @@ func (g *githubProvider) checkIssue(
 	etag string,
 	previous githubIssueState,
 ) (githubIssueResult, error) {
-	resp, err := g.requestJSON(ctx, githubJSONRequest{
-		requestURL: lookup.issueEndpoint,
-		token:      lookup.token,
-		etag:       etag,
-		source:     promoauth.SourceGitProviderIssue,
-	})
+	resp, err := g.requestJSON(
+		ctx,
+		lookup.issueEndpoint,
+		lookup.token,
+		etag,
+		promoauth.SourceGitProviderIssue,
+	)
 	if err != nil {
 		if isIssueRejection(resp, err) {
-			return githubIssueResult{
-				access:             githubIssueRejected,
-				rejectionExpiresAt: g.clock.Now().Add(githubIssueRejectionTTL),
-			}, nil
+			return githubIssueResult{rejected: true}, nil
 		}
 		return githubIssueResult{}, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusNotModified {
-		if etag == "" {
-			return githubIssueResult{}, xerrors.New("github issue returned 304 without a cached issue validator")
-		}
 		return githubIssueResult{
-			access:    githubIssueReadable,
 			state:     previous,
 			etag:      etag,
 			unchanged: true,
@@ -205,9 +181,8 @@ func (g *githubProvider) checkIssue(
 		return githubIssueResult{}, xerrors.Errorf("decode github issue: %w", err)
 	}
 	return githubIssueResult{
-		access: githubIssueReadable,
-		state:  state,
-		etag:   resp.Header.Get("ETag"),
+		state: state,
+		etag:  resp.Header.Get("ETag"),
 	}, nil
 }
 
@@ -250,7 +225,7 @@ func (g *githubProvider) fetchAndStorePull(
 	// A snapshot that disagrees with the issue keeps a zero expiry, so the
 	// next lookup requests the pull even when the issue returns 304.
 	var expiresAt time.Time
-	if issue.access == githubIssueReadable && pullMatchesIssue(pull, issue.state) {
+	if pullMatchesIssue(pull, issue.state) {
 		expiresAt = checkedAt.Add(githubPullRequestMaxAge)
 	}
 
@@ -260,10 +235,10 @@ func (g *githubProvider) fetchAndStorePull(
 	}
 
 	// Only a readable pull confirms that the rejection is specific to issues.
-	if issue.access == githubIssueRejected {
+	if issue.rejected {
 		g.cache.storeEntry(cachedResponse{
 			key:       lookup.rejectionKey,
-			expiresAt: issue.rejectionExpiresAt,
+			expiresAt: checkedAt.Add(githubIssueRejectionTTL),
 		})
 	}
 	g.cache.storeEntry(cachedResponse{
@@ -282,12 +257,13 @@ func (g *githubProvider) requestPull(
 	lookup githubPullRequestLookup,
 	cached githubPullRequestSnapshot,
 ) (githubPullRequest, string, error) {
-	resp, err := g.requestJSON(ctx, githubJSONRequest{
-		requestURL: lookup.pullEndpoint,
-		token:      lookup.token,
-		etag:       cached.PullETag,
-		source:     promoauth.SourceGitProviderPullRequest,
-	})
+	resp, err := g.requestJSON(
+		ctx,
+		lookup.pullEndpoint,
+		lookup.token,
+		cached.PullETag,
+		promoauth.SourceGitProviderPullRequest,
+	)
 	if err != nil {
 		return githubPullRequest{}, "", err
 	}
