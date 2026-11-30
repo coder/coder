@@ -144,12 +144,15 @@ func (a *API) runDiffCapped(ctx context.Context, repoRoot string, args ...string
 		return nil, xerrors.Errorf("start git diff: %w", err)
 	}
 	out, readErr := io.ReadAll(io.LimitReader(stdout, changedFileMaxDiffBytes+1))
-	if int64(len(out)) > changedFileMaxDiffBytes {
+	tooLarge := int64(len(out)) > changedFileMaxDiffBytes
+	if tooLarge {
+		// Stop git instead of waiting for the rest of its output.
 		cancel()
-		_ = cmd.Wait()
-		return nil, fileTooLargeError()
 	}
 	waitErr := cmd.Wait()
+	if tooLarge {
+		return nil, fileTooLargeError()
+	}
 	if readErr != nil {
 		return nil, xerrors.Errorf("read git diff: %w", readErr)
 	}
