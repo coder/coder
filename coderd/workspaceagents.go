@@ -1196,21 +1196,15 @@ func writeAgentError(ctx context.Context, rw http.ResponseWriter, err error, mes
 		httpapi.Write(ctx, rw, status, agentErr.Response)
 		return true
 	}
-	writeAgentErrorAsBadGateway(ctx, rw, agentErr, message)
-	return true
-}
-
-// writeAgentErrorAsBadGateway writes a 502 that carries the agent's
-// status and error detail.
-func writeAgentErrorAsBadGateway(ctx context.Context, rw http.ResponseWriter, agentErr *codersdk.Error, message string) {
 	detail := agentErr.Message
 	if agentErr.Detail != "" {
 		detail = strings.TrimSuffix(detail, ".") + ": " + agentErr.Detail
 	}
 	httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
 		Message: message,
-		Detail:  fmt.Sprintf("The workspace agent responded with status %d: %s", agentErr.StatusCode(), stringutil.Truncate(detail, 512, stringutil.TruncateWithEllipsis)),
+		Detail:  fmt.Sprintf("The workspace agent responded with status %d: %s", status, stringutil.Truncate(detail, 512, stringutil.TruncateWithEllipsis)),
 	})
+	return true
 }
 
 // @Summary Get connection info for workspace agent

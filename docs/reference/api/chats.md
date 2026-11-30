@@ -2648,6 +2648,60 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff \
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
+## Get a changed file from a chat's workspace
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff/local-file?repo_root=string&path=string \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/chats/{chat}/diff/local-file`
+
+Returns the new side of a file in the chat's local git
+diff. The diff viewer uses it to expand unchanged context.
+The file must be modified or added in a repository that the
+chat's git watch reports. Other files return 404. The
+endpoint returns whole files, more than the context lines
+of /stream/git, so it requires SSH access to the workspace.
+
+### Parameters
+
+| Name        | In    | Type         | Required | Description                                        |
+|-------------|-------|--------------|----------|----------------------------------------------------|
+| `chat`      | path  | string(uuid) | true     | Chat ID                                            |
+| `repo_root` | query | string       | true     | Absolute repository root from the chat's git watch |
+| `path`      | query | string       | true     | File path relative to repo_root                    |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "contents": "string"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                                    | Description              | Schema                                                                   |
+|--------|----------------------------------------------------------------------------|--------------------------|--------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)                    | OK                       | [codersdk.ChatDiffFileContents](schemas.md#codersdkchatdifffilecontents) |
+| 400    | [Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1)           | Bad Request              | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 403    | [Forbidden](https://tools.ietf.org/html/rfc7231#section-6.5.3)             | Forbidden                | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 404    | [Not Found](https://tools.ietf.org/html/rfc7231#section-6.5.4)             | Not Found                | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 409    | [Conflict](https://tools.ietf.org/html/rfc7231#section-6.5.8)              | Conflict                 | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 413    | [Payload Too Large](https://tools.ietf.org/html/rfc7231#section-6.5.11)    | Request Entity Too Large | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 422    | [Unprocessable Entity](https://tools.ietf.org/html/rfc2518#section-10.3)   | Unprocessable Entity     | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 500    | [Internal Server Error](https://tools.ietf.org/html/rfc7231#section-6.6.1) | Internal Server Error    | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 502    | [Bad Gateway](https://tools.ietf.org/html/rfc7231#section-6.6.3)           | Bad Gateway              | [codersdk.Response](schemas.md#codersdkresponse)                         |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
 ## Interrupt chat
 
 ### Code samples
@@ -4764,56 +4818,6 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/tool-results \
 | Status | Meaning                                                         | Description | Schema |
 |--------|-----------------------------------------------------------------|-------------|--------|
 | 204    | [No Content](https://tools.ietf.org/html/rfc7231#section-6.3.5) | No Content  |        |
-
-To perform this operation, you must be authenticated. [Learn more](authentication.md).
-
-## Get a file from a chat's workspace
-
-### Code samples
-
-```sh
-# Example request using curl
-curl -X GET http://coder-server:8080/api/v2/chats/{chat}/workspace-file?repo_root=string&path=string \
-  -H 'Accept: application/json' \
-  -H 'Coder-Session-Token: API_KEY'
-```
-
-`GET /api/v2/chats/{chat}/workspace-file`
-
-Returns the new side of a file in the chat's git diff. The
-diff viewer uses it to expand unchanged context. The file
-must be modified, added, or untracked in a repository that
-the chat's git watch reports. Other files return 404.
-
-### Parameters
-
-| Name        | In    | Type         | Required | Description                                        |
-|-------------|-------|--------------|----------|----------------------------------------------------|
-| `chat`      | path  | string(uuid) | true     | Chat ID                                            |
-| `repo_root` | query | string       | true     | Absolute repository root from the chat's git watch |
-| `path`      | query | string       | true     | File path relative to repo_root                    |
-
-### Example responses
-
-> 200 Response
-
-```json
-{
-  "contents": "string"
-}
-```
-
-### Responses
-
-| Status | Meaning                                                                  | Description              | Schema                                                                   |
-|--------|--------------------------------------------------------------------------|--------------------------|--------------------------------------------------------------------------|
-| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)                  | OK                       | [codersdk.ChatDiffFileContents](schemas.md#codersdkchatdifffilecontents) |
-| 400    | [Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1)         | Bad Request              | [codersdk.Response](schemas.md#codersdkresponse)                         |
-| 404    | [Not Found](https://tools.ietf.org/html/rfc7231#section-6.5.4)           | Not Found                | [codersdk.Response](schemas.md#codersdkresponse)                         |
-| 409    | [Conflict](https://tools.ietf.org/html/rfc7231#section-6.5.8)            | Conflict                 | [codersdk.Response](schemas.md#codersdkresponse)                         |
-| 413    | [Payload Too Large](https://tools.ietf.org/html/rfc7231#section-6.5.11)  | Request Entity Too Large | [codersdk.Response](schemas.md#codersdkresponse)                         |
-| 422    | [Unprocessable Entity](https://tools.ietf.org/html/rfc2518#section-10.3) | Unprocessable Entity     | [codersdk.Response](schemas.md#codersdkresponse)                         |
-| 502    | [Bad Gateway](https://tools.ietf.org/html/rfc7231#section-6.6.3)         | Bad Gateway              | [codersdk.Response](schemas.md#codersdkresponse)                         |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 

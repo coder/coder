@@ -4357,6 +4357,100 @@
 				]
 			}
 		},
+		"/api/v2/chats/{chat}/diff/local-file": {
+			"get": {
+				"description": "Returns the new side of a file in the chat's local git\ndiff. The diff viewer uses it to expand unchanged context.\nThe file must be modified or added in a repository that the\nchat's git watch reports. Other files return 404. The\nendpoint returns whole files, more than the context lines\nof /stream/git, so it requires SSH access to the workspace.",
+				"produces": ["application/json"],
+				"tags": ["Chats"],
+				"summary": "Get a changed file from a chat's workspace",
+				"operationId": "get-a-changed-file-from-a-chats-workspace",
+				"parameters": [
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "Chat ID",
+						"name": "chat",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "Absolute repository root from the chat's git watch",
+						"name": "repo_root",
+						"in": "query",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "File path relative to repo_root",
+						"name": "path",
+						"in": "query",
+						"required": true
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.ChatDiffFileContents"
+						}
+					},
+					"400": {
+						"description": "Bad Request",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"403": {
+						"description": "Forbidden",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"404": {
+						"description": "Not Found",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"409": {
+						"description": "Conflict",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"413": {
+						"description": "Request Entity Too Large",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"422": {
+						"description": "Unprocessable Entity",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"500": {
+						"description": "Internal Server Error",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"502": {
+						"description": "Bad Gateway",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				]
+			}
+		},
 		"/api/v2/chats/{chat}/interrupt": {
 			"post": {
 				"description": "Interrupts the active turn of a chat.\nIf the chat has nothing to interrupt, for example because its turn already ended, the endpoint returns the chat unchanged.",
@@ -4884,88 +4978,6 @@
 				"responses": {
 					"204": {
 						"description": "No Content"
-					}
-				},
-				"security": [
-					{
-						"CoderSessionToken": []
-					}
-				]
-			}
-		},
-		"/api/v2/chats/{chat}/workspace-file": {
-			"get": {
-				"description": "Returns the new side of a file in the chat's git diff. The\ndiff viewer uses it to expand unchanged context. The file\nmust be modified, added, or untracked in a repository that\nthe chat's git watch reports. Other files return 404.",
-				"produces": ["application/json"],
-				"tags": ["Chats"],
-				"summary": "Get a file from a chat's workspace",
-				"operationId": "get-a-file-from-a-chats-workspace",
-				"parameters": [
-					{
-						"type": "string",
-						"format": "uuid",
-						"description": "Chat ID",
-						"name": "chat",
-						"in": "path",
-						"required": true
-					},
-					{
-						"type": "string",
-						"description": "Absolute repository root from the chat's git watch",
-						"name": "repo_root",
-						"in": "query",
-						"required": true
-					},
-					{
-						"type": "string",
-						"description": "File path relative to repo_root",
-						"name": "path",
-						"in": "query",
-						"required": true
-					}
-				],
-				"responses": {
-					"200": {
-						"description": "OK",
-						"schema": {
-							"$ref": "#/definitions/codersdk.ChatDiffFileContents"
-						}
-					},
-					"400": {
-						"description": "Bad Request",
-						"schema": {
-							"$ref": "#/definitions/codersdk.Response"
-						}
-					},
-					"404": {
-						"description": "Not Found",
-						"schema": {
-							"$ref": "#/definitions/codersdk.Response"
-						}
-					},
-					"409": {
-						"description": "Conflict",
-						"schema": {
-							"$ref": "#/definitions/codersdk.Response"
-						}
-					},
-					"413": {
-						"description": "Request Entity Too Large",
-						"schema": {
-							"$ref": "#/definitions/codersdk.Response"
-						}
-					},
-					"422": {
-						"description": "Unprocessable Entity",
-						"schema": {
-							"$ref": "#/definitions/codersdk.Response"
-						}
-					},
-					"502": {
-						"description": "Bad Gateway",
-						"schema": {
-							"$ref": "#/definitions/codersdk.Response"
-						}
 					}
 				},
 				"security": [

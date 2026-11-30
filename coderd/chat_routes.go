@@ -90,8 +90,10 @@ func (api *API) registerChatAPIRoutes(r chi.Router, apiKeyMiddleware func(http.H
 			r.Post("/reconcile-invalid", api.reconcileInvalidChatState)
 			r.Post("/tool-results", api.postChatToolResults)
 			r.Post("/title/propose", api.proposeChatTitle)
-			r.Get("/diff", api.getChatDiffContents)
-			r.Get("/workspace-file", api.getChatWorkspaceFile)
+			r.Route("/diff", func(r chi.Router) {
+				r.Get("/", api.getChatDiffContents)
+				r.Get("/local-file", api.getChatDiffLocalFile)
+			})
 			r.With(
 				httpmw.RateLimitPerCaller(api.FilesRateLimit, time.Minute),
 				api.chatWorkspaceUploadMiddleware,

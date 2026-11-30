@@ -3510,11 +3510,11 @@ func WithChatDiffStatusRef(ref DiffStatusRef) RequestOption {
 	}
 }
 
-// GetChatWorkspaceFile returns the new side of a file in the chat's diff.
+// GetChatDiffLocalFile returns the new side of a file in the chat's diff.
 // path is relative to repoRoot, the absolute repository root from the git
 // watcher. Files outside the diff return 404.
-func (c *Client) GetChatWorkspaceFile(ctx context.Context, chatID uuid.UUID, repoRoot, path string) (ChatDiffFileContents, error) {
-	return requestJSON[ChatDiffFileContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/workspace-file", chatID), http.StatusOK, nil,
+func (c *Client) GetChatDiffLocalFile(ctx context.Context, chatID uuid.UUID, repoRoot, path string) (ChatDiffFileContents, error) {
+	return requestJSON[ChatDiffFileContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff/local-file", chatID), http.StatusOK, nil,
 		WithQueryParam("repo_root", repoRoot),
 		WithQueryParam("path", path),
 	)

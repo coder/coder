@@ -2599,14 +2599,14 @@ export const chatDiffContents = (
 			API.experimental.getChatDiffContents(chatId, ref, signal),
 	});
 
-export const chatWorkspaceFile = (
+export const chatDiffLocalFile = (
 	chatId: string,
 	repoRoot: string,
 	path: string,
 ): FetchQueryOptions<TypesGen.ChatDiffFileContents> => ({
-	queryKey: [...chatEntityKey(chatId), "workspace-file", repoRoot, path],
+	queryKey: [...chatEntityKey(chatId), "diff-local-file", repoRoot, path],
 	queryFn: ({ signal }) =>
-		API.experimental.getChatWorkspaceFile(chatId, repoRoot, path, signal),
+		API.experimental.getChatDiffLocalFile(chatId, repoRoot, path, signal),
 });
 
 const chatSystemPromptKey = [...chatConfigKey, "system-prompt"] as const;
