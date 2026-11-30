@@ -4651,10 +4651,10 @@ const (
 )
 
 // chatDiffFileCacheKey identifies a cached remote file. It includes the
-// chat owner because the server read the contents with the owner's token.
-// Another owner may not have access to the repository.
+// caller because the server read the contents with the caller's token.
+// Another user may not have access to the repository.
 type chatDiffFileCacheKey struct {
-	ownerID       uuid.UUID
+	userID        uuid.UUID
 	repositoryURL string
 	sha           string
 	path          string
@@ -4684,9 +4684,11 @@ func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, []byte] {
 // @Description repository of the chat's remote diff. The diff viewer uses
 // @Description it to expand unchanged context. The origin and branch
 // @Description select a ref that the chat tracks, as in the diff endpoint.
-// @Description Returns 403 when the chat owner has no external auth token
-// @Description for the repository. Returns 404 when the chat does not
-// @Description track the ref or the file does not exist at that commit.
+// @Description The server reads the file with the caller's external auth
+// @Description token. Returns 403 when the caller has no external auth
+// @Description token for the repository. Returns 404 when the chat does not
+// @Description track the ref, or the file does not exist at that commit or
+// @Description the caller's token cannot read it.
 // @Description Returns 413 for files larger than 1 MiB. Returns 422 for
 // @Description Git LFS files, for providers that cannot read files, and
 // @Description when no git provider is configured. Returns 429 when the
@@ -4766,12 +4768,16 @@ func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Resolve the token before reading the cache, so unlinking the
-	// owner's external auth stops cache hits.
-	token, err := api.resolveChatGitAccessToken(ctx, chat.OwnerID, reference.RepositoryRef.RemoteOrigin)
+	// Read the file with the caller's token, not the chat owner's, so
+	// the provider applies the caller's permissions and audit trail.
+	// Chat read access (ExtractChatParam) and the tracked ref above
+	// limit reads to the chat's repository. Resolve the token before
+	// reading the cache, so unlinking external auth stops cache hits.
+	callerID := httpmw.APIKey(r).UserID
+	token, err := api.resolveChatGitAccessToken(ctx, callerID, reference.RepositoryRef.RemoteOrigin)
 	if errors.Is(err, gitsync.ErrNoTokenAvailable) || (err == nil && token == nil) {
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
-			Message: "No external auth token for the chat's repository. Link it under Account settings, External authentication.",
+			Message: "You have no external auth token for the chat's repository. Link it under Account settings, External authentication.",
 			Detail:  repository.RepositoryURL,
 		})
 		return
@@ -4781,7 +4787,7 @@ func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	cacheKey := chatDiffFileCacheKey{
-		ownerID:       chat.OwnerID,
+		userID:        callerID,
 		repositoryURL: repository.RepositoryURL,
 		sha:           sha,
 		path:          filePath,
@@ -4816,7 +4822,7 @@ func writeChatDiffFileError(ctx context.Context, rw http.ResponseWriter, err err
 	switch {
 	case errors.Is(err, gitprovider.ErrFileNotFound):
 		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
-			Message: "The file was not found at that commit, or the chat owner's token cannot read it.",
+			Message: "The file was not found at that commit, or your token cannot read it.",
 		})
 	case errors.Is(err, gitprovider.ErrFileTooLarge):
 		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{

@@ -2669,9 +2669,11 @@ Returns the contents of a file at a commit in the
 repository of the chat's remote diff. The diff viewer uses
 it to expand unchanged context. The origin and branch
 select a ref that the chat tracks, as in the diff endpoint.
-Returns 403 when the chat owner has no external auth token
-for the repository. Returns 404 when the chat does not
-track the ref or the file does not exist at that commit.
+The server reads the file with the caller's external auth
+token. Returns 403 when the caller has no external auth
+token for the repository. Returns 404 when the chat does not
+track the ref, or the file does not exist at that commit or
+the caller's token cannot read it.
 Returns 413 for files larger than 1 MiB. Returns 422 for
 Git LFS files, for providers that cannot read files, and
 when no git provider is configured. Returns 429 when the

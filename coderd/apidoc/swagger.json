@@ -4360,7 +4360,7 @@
 		},
 		"/api/v2/chats/{chat}/diff/file": {
 			"get": {
-				"description": "Returns the contents of a file at a commit in the\nrepository of the chat's remote diff. The diff viewer uses\nit to expand unchanged context. The origin and branch\nselect a ref that the chat tracks, as in the diff endpoint.\nReturns 403 when the chat owner has no external auth token\nfor the repository. Returns 404 when the chat does not\ntrack the ref or the file does not exist at that commit.\nReturns 413 for files larger than 1 MiB. Returns 422 for\nGit LFS files, for providers that cannot read files, and\nwhen no git provider is configured. Returns 429 when the\nprovider rate limits the request.",
+				"description": "Returns the contents of a file at a commit in the\nrepository of the chat's remote diff. The diff viewer uses\nit to expand unchanged context. The origin and branch\nselect a ref that the chat tracks, as in the diff endpoint.\nThe server reads the file with the caller's external auth\ntoken. Returns 403 when the caller has no external auth\ntoken for the repository. Returns 404 when the chat does not\ntrack the ref, or the file does not exist at that commit or\nthe caller's token cannot read it.\nReturns 413 for files larger than 1 MiB. Returns 422 for\nGit LFS files, for providers that cannot read files, and\nwhen no git provider is configured. Returns 429 when the\nprovider rate limits the request.",
 				"produces": ["application/json"],
 				"tags": ["Chats"],
 				"summary": "Get a file from a chat's remote diff",
