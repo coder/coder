@@ -433,15 +433,10 @@ type githubJSONRequest struct {
 	// etag, when set, makes the request conditional.
 	etag   string
 	source promoauth.Oauth2Source
-	// isRateLimited selects the failed responses that are checked for a
-	// retry time. When nil, every failed response is checked.
-	isRateLimited func(*http.Response) bool
 }
 
-// requestJSON returns the response for a 200 or a 304; the caller closes its
-// body. For any other response it returns a *RateLimitError when the response
-// is checked and has a usable retry time. Otherwise it returns a
-// *githubRequestError, or a plain error when the body cannot be read.
+// requestJSON returns the response and any error. Its body is open on 200 or
+// 304 and closed on other statuses.
 func (g *githubProvider) requestJSON(ctx context.Context, request githubJSONRequest) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, request.requestURL, nil)
 	if err != nil {
@@ -466,42 +461,20 @@ func (g *githubProvider) requestJSON(ctx context.Context, request githubJSONRequ
 	}
 	defer resp.Body.Close()
 
-	rateLimited := request.isRateLimited != nil && request.isRateLimited(resp)
-	checkRetryTime := request.isRateLimited == nil || rateLimited
-	if checkRetryTime {
-		if rlErr := checkRateLimitError(resp, g.clock, "X-Ratelimit-Reset"); rlErr != nil {
-			return nil, rlErr
-		}
+	if rlErr := checkRateLimitError(resp, g.clock, "X-Ratelimit-Reset", "X-Ratelimit-Remaining"); rlErr != nil {
+		return resp, rlErr
 	}
 
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
 	if readErr != nil {
-		return nil, xerrors.Errorf("github request failed with status %d", resp.StatusCode)
+		return resp, rejectedOrOriginal(resp, xerrors.Errorf("github request failed with status %d", resp.StatusCode))
 	}
-	message := fmt.Sprintf(
+	requestErr := xerrors.Errorf(
 		"github request failed with status %d: %s",
 		resp.StatusCode,
 		strings.TrimSpace(string(body)),
 	)
-	return nil, &githubRequestError{
-		statusCode:  resp.StatusCode,
-		message:     message,
-		rateLimited: rateLimited,
-	}
-}
-
-// githubRequestError is a failed GitHub API response without a usable retry
-// time.
-type githubRequestError struct {
-	statusCode int
-	message    string
-	// rateLimited is true when the request's isRateLimited predicate matched
-	// the response. It is false for requests without a predicate.
-	rateLimited bool
-}
-
-func (e *githubRequestError) Error() string {
-	return e.message
+	return resp, rejectedOrOriginal(resp, requestErr)
 }
 
 func (g *githubProvider) do(ctx context.Context, req *http.Request, source promoauth.Oauth2Source) (*http.Response, error) {

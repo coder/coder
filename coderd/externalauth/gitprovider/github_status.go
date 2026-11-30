@@ -172,14 +172,13 @@ func (g *githubProvider) checkIssue(
 	previous githubIssueState,
 ) (githubIssueResult, error) {
 	resp, err := g.requestJSON(ctx, githubJSONRequest{
-		requestURL:    lookup.issueEndpoint,
-		token:         lookup.token,
-		etag:          etag,
-		source:        promoauth.SourceGitProviderIssue,
-		isRateLimited: issueRateLimited,
+		requestURL: lookup.issueEndpoint,
+		token:      lookup.token,
+		etag:       etag,
+		source:     promoauth.SourceGitProviderIssue,
 	})
 	if err != nil {
-		if isIssueRejection(err) {
+		if isIssueRejection(resp, err) {
 			return githubIssueResult{
 				access:             githubIssueRejected,
 				rejectionExpiresAt: g.clock.Now().Add(githubIssueRejectionTTL),
@@ -212,15 +211,17 @@ func (g *githubProvider) checkIssue(
 	}, nil
 }
 
-// isIssueRejection reports whether err is a 403, 404, or 410 response from
-// the issue endpoint that issueRateLimited did not match.
-func isIssueRejection(err error) bool {
-	requestErr, ok := errors.AsType[*githubRequestError](err)
-	if !ok || requestErr.rateLimited {
+// isIssueRejection reports whether resp is a 403, 404, or 410 without a
+// usable retry time.
+func isIssueRejection(resp *http.Response, err error) bool {
+	if resp == nil {
+		return false
+	}
+	if _, rateLimited := errors.AsType[*RateLimitError](err); rateLimited {
 		return false
 	}
 
-	switch requestErr.statusCode {
+	switch resp.StatusCode {
 	case http.StatusForbidden, http.StatusNotFound, http.StatusGone:
 		return true
 	default:
@@ -318,20 +319,4 @@ func pullMatchesIssue(pull githubPullRequest, issue githubIssueState) bool {
 		pull.Draft == issue.Draft &&
 		pull.Merged == (issue.PullRequest.MergedAt != nil) &&
 		pull.User == issue.User
-}
-
-// issueRateLimited reports whether a failed issue response is a rate limit.
-// Every 429 is. A 403 is only with Retry-After or X-RateLimit-Remaining: 0,
-// because permission 403s also carry X-RateLimit-Reset and a positive
-// remaining count.
-func issueRateLimited(resp *http.Response) bool {
-	if resp.StatusCode == http.StatusTooManyRequests {
-		return true
-	}
-	if resp.StatusCode != http.StatusForbidden {
-		return false
-	}
-	retryAfter := resp.Header.Get("Retry-After")
-	remaining := resp.Header.Get("X-RateLimit-Remaining")
-	return retryAfter != "" || remaining == "0"
 }

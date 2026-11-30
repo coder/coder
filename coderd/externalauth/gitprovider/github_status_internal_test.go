@@ -3,7 +3,6 @@ package gitprovider
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +10,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -45,6 +43,8 @@ type githubStatusServer struct {
 	// issueHeaders replace the default rate-limit headers of the same name on
 	// issue responses.
 	issueHeaders http.Header
+	// truncateIssueBody makes an issue error response end before Content-Length.
+	truncateIssueBody bool
 	// A non-zero status makes every request to that endpoint fail with it.
 	issueStatus  int
 	pullStatus   int
@@ -149,6 +149,9 @@ func newGitHubStatusServer(t *testing.T) (*githubStatusServer, *httptest.Server)
 		state.requests[endpoint]++
 		if status != 0 {
 			state.charged[endpoint]++
+			if endpoint == "issue" && state.truncateIssueBody {
+				w.Header().Set("Content-Length", "1024")
+			}
 			w.WriteHeader(status)
 			_, _ = fmt.Fprintf(w, `{"message":%q}`, endpoint+" request error")
 			return
@@ -589,12 +592,32 @@ func TestGitHubStatusUnchangedRequestCounts(t *testing.T) {
 func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 	t.Parallel()
 
-	for _, statusCode := range []int{http.StatusForbidden, http.StatusNotFound, http.StatusGone} {
-		t.Run(fmt.Sprint(statusCode), func(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    int
+		headers   http.Header
+		bodyError bool
+	}{
+		{name: "Forbidden", status: http.StatusForbidden},
+		{name: "NotFound", status: http.StatusNotFound},
+		{name: "Gone", status: http.StatusGone},
+		{
+			name:   "ForbiddenWithoutRetryTime",
+			status: http.StatusForbidden,
+			headers: http.Header{
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {""},
+			},
+		},
+		{name: "UnreadableBody", status: http.StatusForbidden, bodyError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			state, srv := newGitHubStatusServer(t)
 			state.change(func() {
-				state.issueStatus = statusCode
+				state.issueStatus = tc.status
+				state.issueHeaders = tc.headers
+				state.truncateIssueBody = tc.bodyError
 				state.pullETag = `"unchanged-pull"`
 				state.reviews = []map[string]any{{"id": 1, "state": "APPROVED", "user": map[string]any{"login": "reviewer"}}}
 			})
@@ -676,7 +699,7 @@ func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 			state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
 
 			// A new rejection is remembered again.
-			state.change(func() { state.issueStatus = statusCode })
+			state.change(func() { state.issueStatus = tc.status })
 			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 			require.NoError(t, err)
 			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1})
@@ -746,7 +769,6 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 		headers        http.Header
 		rateLimited    bool
 		transportError bool
-		bodyError      bool
 	}{
 		{
 			name:   "RetryAfter",
@@ -774,25 +796,8 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 			rateLimited: true,
 		},
 		{
-			name:        "TooManyRequestsWithReset",
-			status:      http.StatusTooManyRequests,
-			rateLimited: true,
-		},
-		{
-			name:   "ExhaustedWithoutRetryTime",
-			status: http.StatusForbidden,
-			headers: http.Header{
-				"X-Ratelimit-Remaining": {"0"},
-				"X-Ratelimit-Reset":     {""},
-			},
-		},
-		{
-			name:   "InvalidRetryWithoutReset",
-			status: http.StatusForbidden,
-			headers: http.Header{
-				"Retry-After":       {"invalid"},
-				"X-Ratelimit-Reset": {""},
-			},
+			name:   "TooManyRequestsWithoutRetryTime",
+			status: http.StatusTooManyRequests,
 		},
 		{
 			name:   "Unauthorized",
@@ -801,11 +806,6 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 		{
 			name:           "Transport",
 			transportError: true,
-		},
-		{
-			name:      "ReadError",
-			status:    http.StatusForbidden,
-			bodyError: true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -819,26 +819,11 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 			clock.Set(reset.Add(-time.Minute))
 			client := srv.Client()
 			var transportRequests atomic.Int64
-			if tc.transportError || tc.bodyError {
-				transport := client.Transport
-				if transport == nil {
-					transport = http.DefaultTransport
-				}
+			if tc.transportError {
 				client.Transport = testutil.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
-					if strings.Contains(req.URL.Path, "/issues/") {
-						transportRequests.Add(1)
-						if tc.transportError {
-							return nil, xerrors.New("issue transport error")
-						}
-						readErr := xerrors.New("issue body error")
-						body := iotest.ErrReader(readErr)
-						return &http.Response{
-							StatusCode: tc.status,
-							Header:     make(http.Header),
-							Body:       io.NopCloser(body),
-						}, nil
-					}
-					return transport.RoundTrip(req)
+					assert.Contains(t, req.URL.Path, "/issues/")
+					transportRequests.Add(1)
+					return nil, xerrors.New("issue transport error")
 				})
 			}
 			provider, err := New("github", srv.URL+"/api/v3", client, WithClock(clock))
@@ -850,51 +835,21 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 				case tc.rateLimited:
 					var limit *RateLimitError
 					require.ErrorAs(t, err, &limit)
+				case tc.status == http.StatusTooManyRequests:
+					var rejected RejectedError
+					require.ErrorAs(t, err, &rejected)
 				case tc.transportError:
 					require.ErrorContains(t, err, "issue transport error")
 				default:
 					require.ErrorContains(t, err, fmt.Sprint(tc.status))
 				}
 			}
-			if tc.transportError || tc.bodyError {
+			if tc.transportError {
 				assert.EqualValues(t, 2, transportRequests.Load())
 				state.assertRequests(t, map[string]int{}, nil)
 			} else {
 				state.assertRequests(t, map[string]int{"issue": 2}, nil)
 			}
-		})
-	}
-}
-
-func TestGitHubStatusOtherRequestsKeepRateClassification(t *testing.T) {
-	t.Parallel()
-
-	for _, endpoint := range []string{"pull", "reviews"} {
-		t.Run(endpoint, func(t *testing.T) {
-			t.Parallel()
-
-			state, srv := newGitHubStatusServer(t)
-			// With the server's default future reset header, the shared
-			// classifier treats a 403 as a rate limit.
-			state.change(func() {
-				if endpoint == "pull" {
-					state.pullStatus = http.StatusForbidden
-				} else {
-					state.reviewStatus = http.StatusForbidden
-				}
-			})
-			provider, err := New("github", srv.URL+"/api/v3", srv.Client())
-			require.NoError(t, err)
-			ref := PRRef{Owner: "owner", Repo: "repo", Number: 1}
-			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
-			var limit *RateLimitError
-			require.ErrorAs(t, err, &limit)
-
-			requests := map[string]int{"issue": 1, "pull": 1}
-			if endpoint == "reviews" {
-				requests["reviews"] = 1
-			}
-			state.assertRequests(t, requests, nil)
 		})
 	}
 }
