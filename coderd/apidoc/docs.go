@@ -64,6 +64,34 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/ai-gateway/retention": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "AI Gateway"
+                ],
+                "summary": "Get AI Gateway data retention",
+                "operationId": "get-ai-gateway-data-retention",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AIGatewayRetention"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/ai/model-prices": {
             "get": {
                 "produces": [
@@ -359,7 +387,7 @@ const docTemplate = `{
         },
         "/api/experimental/organizations/{organization}/ai/model-prices/unpriced": {
             "get": {
-                "description": "Returns, for each provider, the requested models with token usage recorded without a price in the organization over the period, most unpriced tokens first. Only models without a price now are returned. A model has a price when it has a site-wide price for the provider's type or an organization price for the provider. Usage is attributed to the organization through its effective group.\nThe optional period_start and period_end query parameters bound the period and are interpreted as UTC. They must be provided together and span at most 31 days. When both are omitted, the current budget period is used.\nUnknown query parameters are rejected.",
+                "description": "Returns one page of the requested models, for each provider, with token usage recorded without a price in the organization over the period, most unpriced tokens first. Only models without a price now are returned. A model has a price when it has a site-wide price for the provider's type or an organization price for the provider. Usage is attributed to the organization through its effective group.\nThe optional period_start and period_end query parameters bound the period and are interpreted as UTC. They must be provided together and span at most 31 days. When both are omitted, the current budget period is used.\nThe response carries the number of models over every page.\nUnknown query parameters are rejected.",
                 "produces": [
                     "application/json"
                 ],
@@ -389,6 +417,18 @@ const docTemplate = `{
                         "format": "date-time",
                         "description": "Exclusive upper bound (RFC3339)",
                         "name": "period_end",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 10, maximum 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page offset",
+                        "name": "offset",
                         "in": "query"
                     }
                 ],
@@ -2682,34 +2722,6 @@ const docTemplate = `{
                 ]
             }
         },
-        "/api/v2/ai-gateway/providers": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "AI Gateway"
-                ],
-                "summary": "List AI Gateway providers",
-                "operationId": "list-ai-gateway-providers",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/codersdk.AIBridgeProvider"
-                            }
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
-            }
-        },
         "/api/v2/ai-gateway/serve": {
             "get": {
                 "tags": [
@@ -2836,6 +2848,7 @@ const docTemplate = `{
         },
         "/api/v2/ai/providers": {
             "get": {
+                "description": "Lists AI providers, including disabled ones. The ` + "`" + `base_url` + "`" + `, ` + "`" + `api_keys` + "`" + `, ` + "`" + `settings` + "`" + `, and ` + "`" + `status` + "`" + ` fields are empty when the caller can't read AI provider configuration.",
                 "produces": [
                     "application/json"
                 ],
@@ -2844,6 +2857,14 @@ const docTemplate = `{
                 ],
                 "summary": "List AI providers",
                 "operationId": "list-ai-providers",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Include deleted providers, which are returned without configuration. Each name appears once: its live provider if one exists, otherwise the most recently updated deleted one.",
+                        "name": "include_deleted",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -8350,7 +8371,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/ai/spend/export": {
             "get": {
-                "description": "Returns per-user, per-group, per-model, per-provider aggregated AI spend for the organization as CSV, built from raw AI Gateway token usage.\nThe optional period_start and period_end query parameters bound the period and are interpreted as UTC. They must be provided together and span at most 31 days. When both are omitted, the current UTC monthly period is used.\nAn explicit period_start must fall within the configured AI Gateway data retention window, since older token usage is purged. The default period is narrowed to that window instead, and every row echoes the applied bounds.\nUnknown query parameters are rejected.\nRequires organization-level administrator permissions.",
+                "description": "Returns per-user, per-group, per-model, per-provider, per-client aggregated AI spend for the organization as CSV, built from raw AI Gateway token usage. Usage without a recorded client is reported as Unknown. New columns are only added at the end.\nThe optional period_start and period_end query parameters bound the period and are interpreted as UTC. They must be provided together and span at most 31 days. When both are omitted, the current UTC monthly period is used.\nAn explicit period_start must fall within the configured AI Gateway data retention window, since older token usage is purged. The default period is narrowed to that window instead, and every row echoes the applied bounds.\nUnknown query parameters are rejected.\nRequires organization-level administrator permissions.",
                 "produces": [
                     "text/csv"
                 ],
@@ -8406,6 +8427,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Model name",
                         "name": "model",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Client name, or Unknown for usage without a recorded client",
+                        "name": "client",
                         "in": "query"
                     }
                 ],
@@ -10007,6 +10034,47 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/organizations/{organization}/members/{user}/ai/spend": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "Get organization member AI spend",
+                "operationId": "get-organization-member-ai-spend",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID, username, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.OrganizationMemberAISpendStatus"
+                        }
                     }
                 },
                 "security": [
@@ -11735,7 +11803,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Provisioner Key",
+                        "description": "Provisioner key placeholder (ignored; the key is read from the Coder-Provisioner-Daemon-Key header)",
                         "name": "provisionerkey",
                         "in": "path",
                         "required": true
@@ -14417,6 +14485,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/ai/spend": {
             "get": {
+                "description": "Returns the user's site-wide effective AI budget and spend in the current budget period.\nThe effective group is resolved across all of the user's organizations, the same way AI Gateway resolves a budget for a request that is not scoped to an organization.\nThe response does not depend on which organizations the caller can read.\nTo see spend per organization, use GET /users/{user}/ai/spend/organizations.",
                 "produces": [
                     "application/json"
                 ],
@@ -14439,6 +14508,41 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/codersdk.UserAISpendStatus"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/users/{user}/ai/spend/organizations": {
+            "get": {
+                "description": "Returns the user's effective AI budget and current-period spend in each organization that the user is a current member of and that the caller can read.\nOrganizations the caller cannot read are omitted, so the response for a given user can differ between callers.\nEach organization's effective group is resolved the same way AI Gateway resolves a budget for a request in that organization, falling back to the organization's Everyone group.\norganization_id is the organization of the user's site-wide effective group, as reported by GET /users/{user}/ai/spend, and is null when that organization is not in organizations.\nAccess requires permission to read the user, as for GET /users/{user}/ai/spend.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "Get user AI spend by organization",
+                "operationId": "get-user-ai-spend-by-organization",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, username, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UserOrganizationsAISpendStatus"
                         }
                     }
                 },
@@ -20043,23 +20147,6 @@ const docTemplate = `{
                 }
             }
         },
-        "codersdk.AIBridgeProvider": {
-            "type": "object",
-            "properties": {
-                "display_name": {
-                    "type": "string"
-                },
-                "icon": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "type": {
-                    "$ref": "#/definitions/codersdk.AIProviderType"
-                }
-            }
-        },
         "codersdk.AIBridgeProxyConfig": {
             "type": "object",
             "properties": {
@@ -20532,6 +20619,15 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.AIGatewayRetention": {
+            "type": "object",
+            "properties": {
+                "retention_ms": {
+                    "description": "RetentionMillis is the retention duration in milliseconds. Zero means\ndata is never purged.",
+                    "type": "integer"
+                }
+            }
+        },
         "codersdk.AIModelPrice": {
             "type": "object",
             "properties": {
@@ -20615,6 +20711,9 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string",
                     "format": "date-time"
+                },
+                "deleted": {
+                    "type": "boolean"
                 },
                 "display_name": {
                     "type": "string"
@@ -20851,6 +20950,7 @@ const docTemplate = `{
                 "ai_provider:create",
                 "ai_provider:delete",
                 "ai_provider:read",
+                "ai_provider:read_secret",
                 "ai_provider:update",
                 "ai_seat:*",
                 "ai_seat:create",
@@ -21119,6 +21219,7 @@ const docTemplate = `{
                 "APIKeyScopeAiProviderCreate",
                 "APIKeyScopeAiProviderDelete",
                 "APIKeyScopeAiProviderRead",
+                "APIKeyScopeAiProviderReadSecret",
                 "APIKeyScopeAiProviderUpdate",
                 "APIKeyScopeAiSeatAll",
                 "APIKeyScopeAiSeatCreate",
@@ -21843,6 +21944,10 @@ const docTemplate = `{
                 },
                 "password": {
                     "$ref": "#/definitions/codersdk.AuthMethod"
+                },
+                "setup_token_required": {
+                    "description": "SetupTokenRequired is true when the first user can only be\ncreated with a setup token.",
+                    "type": "boolean"
                 },
                 "terms_of_service_url": {
                     "type": "string"
@@ -25168,6 +25273,10 @@ const docTemplate = `{
                 "password": {
                     "type": "string"
                 },
+                "setup_token": {
+                    "description": "SetupToken is required when AuthMethods.SetupTokenRequired is\ntrue. The server prints it at startup.",
+                    "type": "string"
+                },
                 "trial": {
                     "type": "boolean"
                 },
@@ -26523,6 +26632,9 @@ const docTemplate = `{
                 },
                 "session_lifetime": {
                     "$ref": "#/definitions/codersdk.SessionLifetime"
+                },
+                "setup_token": {
+                    "type": "string"
                 },
                 "ssh_keygen_algorithm": {
                     "type": "string"
@@ -29580,11 +29692,6 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
-                "retention_start": {
-                    "description": "RetentionStart is the oldest instant for which token usage is still\nretained. An explicit period must not start before it. Omitted when the\ndeployment does not purge AI Gateway data.",
-                    "type": "string",
-                    "format": "date-time"
-                },
                 "totals": {
                     "$ref": "#/definitions/codersdk.OrganizationAISpendTotals"
                 },
@@ -29744,6 +29851,46 @@ const docTemplate = `{
                     }
                 },
                 "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "user_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "codersdk.OrganizationMemberAISpendStatus": {
+            "type": "object",
+            "properties": {
+                "current_spend_micros": {
+                    "description": "CurrentSpendMicros is the user's spend on their effective group over\nthe current budget period.",
+                    "type": "integer"
+                },
+                "effective_budget": {
+                    "description": "EffectiveBudget is the spend limit that applies to the user in this\norganization. Null when no budget applies, leaving the user's spend\nunlimited.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIBudgetLimit"
+                        }
+                    ]
+                },
+                "effective_group_id": {
+                    "description": "EffectiveGroupID is the group inside this organization that the spend\nis attributed to, falling back to the organization's Everyone group\nwhen no budget applies.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organization_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "period_end": {
+                    "description": "PeriodEnd is the exclusive upper bound of the applied period.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "period_start": {
+                    "description": "PeriodStart is the inclusive lower bound of the applied period.",
                     "type": "string",
                     "format": "date-time"
                 },
@@ -33361,11 +33508,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "count": {
-                    "description": "Count is the number of models listed.",
+                    "description": "Count is the number of models over every page.",
                     "type": "integer"
                 },
                 "models": {
-                    "description": "Models are ordered by unpriced token count, highest first.",
+                    "description": "Models are one page of the models, ordered by unpriced token count,\nhighest first.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.UnpricedAIModel"
@@ -34868,6 +35015,58 @@ const docTemplate = `{
             "properties": {
                 "login_type": {
                     "$ref": "#/definitions/codersdk.LoginType"
+                }
+            }
+        },
+        "codersdk.UserOrganizationAISpend": {
+            "type": "object",
+            "properties": {
+                "current_spend_micros": {
+                    "description": "CurrentSpendMicros is the spend on EffectiveGroupID over the current\nbudget period, the same value the budget check compares.",
+                    "type": "integer"
+                },
+                "effective_budget": {
+                    "description": "EffectiveBudget is null when no budget applies in Organization.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIBudgetLimit"
+                        }
+                    ]
+                },
+                "effective_group_id": {
+                    "description": "EffectiveGroupID is the user's effective group inside Organization,\nfalling back to its Everyone group.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organization": {
+                    "$ref": "#/definitions/codersdk.MinimalOrganization"
+                }
+            }
+        },
+        "codersdk.UserOrganizationsAISpendStatus": {
+            "type": "object",
+            "properties": {
+                "organization_id": {
+                    "description": "OrganizationID is the organization of the user's site-wide effective\ngroup, as reported by UserAISpendStatus. Null when no group resolves or\nwhen that organization is not in Organizations.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organizations": {
+                    "description": "Organizations is the spend per organization the user is a current\nmember of and the caller can read, ordered by organization name.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.UserOrganizationAISpend"
+                    }
+                },
+                "period_end": {
+                    "description": "PeriodEnd is the exclusive upper bound of the applied period.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "period_start": {
+                    "description": "PeriodStart is the inclusive lower bound of the applied period.",
+                    "type": "string",
+                    "format": "date-time"
                 }
             }
         },

@@ -220,6 +220,9 @@ func (p *Server) buildTurnEnvironment(
 	if err != nil {
 		return turnEnvironment{}, err
 	}
+	if input.RecordStageModel != nil {
+		input.RecordStageModel(resolved.stageModel())
+	}
 	modelConfig := resolved.dbConfig
 
 	var computerUseProvider codersdk.ChatComputerUseProvider
@@ -2576,7 +2579,7 @@ func (p *Server) appendRootChatTools(
 		}),
 		chattool.StartWorkspace(p.db, opts.chat.ID, chattool.StartWorkspaceOptions{
 			OwnerID:       opts.chat.OwnerID,
-			StartFn:       p.startWorkspaceFn,
+			BuildFn:       p.buildWorkspaceFn,
 			AgentConnFn:   chattool.AgentConnFunc(p.agentConnFn),
 			WorkspaceMu:   opts.workspaceMu,
 			OnChatUpdated: onChatUpdated,
@@ -2584,7 +2587,7 @@ func (p *Server) appendRootChatTools(
 		}),
 		chattool.StopWorkspace(p.db, opts.chat.ID, chattool.StopWorkspaceOptions{
 			OwnerID:       opts.chat.OwnerID,
-			StopFn:        p.stopWorkspaceFn,
+			BuildFn:       p.buildWorkspaceFn,
 			WorkspaceMu:   opts.workspaceMu,
 			OnChatUpdated: onChatUpdated,
 			Logger:        p.logger,

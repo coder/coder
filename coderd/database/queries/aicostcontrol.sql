@@ -291,6 +291,20 @@ WHERE user_id = @user_id
 	AND effective_group_id = @effective_group_id
 	AND day >= ((@period_start::timestamptz) AT TIME ZONE 'UTC')::date;
 
+-- name: GetUserAISpendByEffectiveGroupsSince :many
+-- Total spend for user_id per effective group in @effective_group_ids on or
+-- after period_start until NOW. Groups with no spend return 0. The
+-- period_start parameter is normalized to its UTC calendar day.
+SELECT
+	g.id::uuid AS effective_group_id,
+	COALESCE(SUM(s.spend_micros), 0)::BIGINT AS spend_micros
+FROM UNNEST(@effective_group_ids::uuid[]) AS g(id)
+LEFT JOIN ai_user_daily_spend s
+	ON s.effective_group_id = g.id
+	AND s.user_id = @user_id
+	AND s.day >= ((@period_start::timestamptz) AT TIME ZONE 'UTC')::date
+GROUP BY g.id;
+
 -- name: GetOrganizationGroupsAISpend :many
 -- Returns AI spend limits and aggregate spend for groups in @group_ids that
 -- belong to @organization_id, on or after period_start until NOW.
@@ -563,10 +577,11 @@ GROUP BY effective_group_id
 ORDER BY effective_group_id;
 
 -- name: ExportOrganizationAISpend :many
--- Returns per-user, per-group, per-model, per-provider aggregated AI spend for
--- @organization_id over the [period_start, period_end) window. Spend is
--- attributed through the token usage's effective group, and rows are bucketed
--- by the token usage created_at, matching how ai_user_daily_spend is derived.
+-- Returns per-user, per-group, per-model, per-provider, per-client aggregated
+-- AI spend for @organization_id over the [period_start, period_end) window.
+-- Spend is attributed through the token usage's effective group, and rows are
+-- bucketed by the token usage created_at, matching how ai_user_daily_spend is
+-- derived. Usage without a recorded client is reported as Unknown.
 SELECT
 	ai.initiator_id AS user_id,
 	users.username AS username,
@@ -577,6 +592,7 @@ SELECT
 	ai.model AS model,
 	ai.provider AS provider,
 	ai.provider_name AS provider_name,
+	COALESCE(ai.client, 'Unknown')::text AS client,
 	COALESCE(SUM(tu.input_tokens), 0)::BIGINT AS input_tokens,
 	COALESCE(SUM(tu.output_tokens), 0)::BIGINT AS output_tokens,
 	COALESCE(SUM(tu.cache_read_input_tokens), 0)::BIGINT AS cache_read_tokens,
@@ -595,6 +611,7 @@ WHERE groups.organization_id = @organization_id
 	AND (@group_id::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR tu.effective_group_id = @group_id)
 	AND (@provider_name::text = '' OR ai.provider_name = @provider_name)
 	AND (@model::text = '' OR ai.model = @model)
+	AND (@client::text = '' OR COALESCE(ai.client, 'Unknown') = @client::text)
 GROUP BY
 	ai.initiator_id,
 	users.username,
@@ -604,8 +621,9 @@ GROUP BY
 	organizations.name,
 	ai.model,
 	ai.provider,
-	ai.provider_name
-ORDER BY ai.initiator_id, tu.effective_group_id, ai.provider, ai.provider_name, ai.model
+	ai.provider_name,
+	COALESCE(ai.client, 'Unknown')
+ORDER BY ai.initiator_id, tu.effective_group_id, ai.provider, ai.provider_name, ai.model, COALESCE(ai.client, 'Unknown')
 OFFSET @offset_opt
 LIMIT NULLIF(@limit_opt::int, 0);
 
@@ -843,7 +861,8 @@ ORDER BY
 -- reported by the provider, or whose cost could not be computed from a found
 -- price, is not reported as unpriced. openai-compat providers cannot be priced,
 -- so they are excluded. @organization_id limits the usage to one organization,
--- and null includes all.
+-- and null includes all. count is the number of models before the limit, and a
+-- @limit_opt of zero returns every model.
 WITH unpriced_usage AS (
 	SELECT
 		groups.organization_id,
@@ -876,7 +895,8 @@ SELECT
 	providers.icon AS provider_icon,
 	providers.type::text AS provider_type,
 	unpriced_usage.model,
-	SUM(unpriced_usage.token_count)::bigint AS token_count
+	SUM(unpriced_usage.token_count)::bigint AS token_count,
+	COUNT(*) OVER ()::BIGINT AS count
 FROM unpriced_usage
 JOIN ai_providers AS providers
 	ON providers.name = unpriced_usage.provider_name
@@ -907,4 +927,6 @@ ORDER BY
 	token_count DESC,
 	provider_name ASC,
 	LOWER(unpriced_usage.model) ASC,
-	unpriced_usage.model ASC;
+	unpriced_usage.model ASC
+LIMIT NULLIF(@limit_opt::int, 0)
+OFFSET @offset_opt::int;
