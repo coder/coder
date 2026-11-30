@@ -42,7 +42,12 @@ import { Link } from "#/components/Link/Link";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
-	Table,
+	SelectableTable,
+	SelectableTableCheckbox,
+	SelectableTableRow,
+	SelectableTableSelectAll,
+} from "#/components/Table/SelectableTable";
+import {
 	TableBody,
 	TableCell,
 	TableHead,
@@ -114,11 +119,20 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 	const isLoading = !workspaces;
 	const isEmpty = workspaces && workspaces.length === 0;
 	const hideHeaders = isLoading || isEmpty;
-	const checkableWorkspaces =
-		workspaces?.filter((workspace) => !cantBeChecked(workspace)) ?? [];
-
 	return (
-		<Table>
+		<SelectableTable
+			aria-label="Workspaces"
+			rows={(workspaces ?? []).map((workspace) => ({
+				id: workspace.id,
+				disabled: cantBeChecked(workspace),
+			}))}
+			selectedIds={new Set(checkedWorkspaces.map((workspace) => workspace.id))}
+			onSelectionChange={(ids) => {
+				onCheckChange(
+					(workspaces ?? []).filter((workspace) => ids.has(workspace.id)),
+				);
+			}}
+		>
 			<TableHeader>
 				<TableRow>
 					{/* A td, not a th: the select-all control does not label the column. */}
@@ -127,24 +141,7 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 							<Tooltip>
 								<TooltipTrigger asChild>
 									<div className="flex">
-										<Checkbox
-											disabled={
-												checkableWorkspaces.length === 0 &&
-												checkedWorkspaces.length === 0
-											}
-											checked={
-												checkedWorkspaces.length > 0 &&
-												checkableWorkspaces.every((workspace) =>
-													checkedWorkspaces.some((w) => w.id === workspace.id),
-												)
-											}
-											onCheckedChange={(checked) => {
-												if (!checked) {
-													onCheckChange([]);
-												} else {
-													onCheckChange(checkableWorkspaces);
-												}
-											}}
+										<SelectableTableSelectAll
 											aria-label="Select all workspaces"
 											className="my-0"
 										/>
@@ -184,7 +181,6 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 					</TableRow>
 				)}
 				{workspaces?.map((workspace) => {
-					const checked = checkedWorkspaces.some((w) => w.id === workspace.id);
 					const activeOrg = dashboard.organizations.find(
 						(o) => o.id === workspace.organization_id,
 					);
@@ -195,28 +191,11 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 							workspace={workspace}
 							workspacePageLink={workspacePageLink}
 							key={workspace.id}
-							checked={checked}
 						>
 							<TableCell>
 								<div className="flex">
-									<Checkbox
+									<SelectableTableCheckbox
 										data-testid={`checkbox-${workspace.id}`}
-										disabled={cantBeChecked(workspace)}
-										checked={checked}
-										onClick={(e) => {
-											e.stopPropagation();
-										}}
-										onCheckedChange={(checked) => {
-											if (checked) {
-												onCheckChange([...checkedWorkspaces, workspace]);
-											} else {
-												onCheckChange(
-													checkedWorkspaces.filter(
-														(w) => w.id !== workspace.id,
-													),
-												);
-											}
-										}}
 										aria-label={`Select workspace ${workspace.name}`}
 									/>
 								</div>
@@ -321,7 +300,7 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 					);
 				})}
 			</TableBody>
-		</Table>
+		</SelectableTable>
 	);
 };
 
@@ -329,14 +308,12 @@ type WorkspacesRowProps = {
 	workspace: Workspace;
 	workspacePageLink: string;
 	children?: React.ReactNode;
-	checked: boolean;
 };
 
 const WorkspacesRow: React.FC<WorkspacesRowProps> = ({
 	workspace,
 	workspacePageLink,
 	children,
-	checked,
 }) => {
 	const navigate = useNavigate();
 
@@ -361,17 +338,15 @@ const WorkspacesRow: React.FC<WorkspacesRowProps> = ({
 	});
 
 	return (
-		<TableRow
+		<SelectableTableRow
+			rowId={workspace.id}
 			onClick={onClick}
 			onAuxClick={onAuxClick}
 			data-testid={`workspace-${workspace.id}`}
-			className={cn([
-				checked ? "bg-surface-secondary hover:bg-surface-secondary" : undefined,
-				className,
-			])}
+			className={className}
 		>
 			{children}
-		</TableRow>
+		</SelectableTableRow>
 	);
 };
 
@@ -511,6 +486,12 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 	const [isStopConfirmOpen, setIsStopConfirmOpen] = useState(false);
 	const [isRestartConfirmOpen, setIsRestartConfirmOpen] = useState(false);
 	const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
+	const [confirmReturnFocusElement, setConfirmReturnFocusElement] =
+		useState<HTMLElement | null>(null);
+	const returnFocusFromConfirm = (event: Event) => {
+		event.preventDefault();
+		confirmReturnFocusElement?.focus();
+	};
 
 	const isRetrying =
 		startWorkspaceMutation.isPending ||
@@ -610,7 +591,10 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 
 				{abilities.canCancel && (
 					<PrimaryAction
-						onClick={() => setIsCancelConfirmOpen(true)}
+						onClick={(event) => {
+							setConfirmReturnFocusElement(event.currentTarget);
+							setIsCancelConfirmOpen(true);
+						}}
 						isLoading={cancelBuildMutation.isPending}
 						label="Cancel build"
 					>
@@ -633,13 +617,19 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 					disabled={!abilities.canAcceptJobs}
 					onStop={
 						abilities.actions.includes("stop")
-							? () => setIsStopConfirmOpen(true)
+							? (returnFocusElement) => {
+									setConfirmReturnFocusElement(returnFocusElement);
+									setIsStopConfirmOpen(true);
+								}
 							: undefined
 					}
 					isStopping={stopWorkspaceMutation.isPending}
 					onRestart={
 						abilities.actions.includes("restart")
-							? () => setIsRestartConfirmOpen(true)
+							? (returnFocusElement) => {
+									setConfirmReturnFocusElement(returnFocusElement);
+									setIsRestartConfirmOpen(true);
+								}
 							: undefined
 					}
 					isRestarting={restartWorkspaceMutation.isPending}
@@ -653,6 +643,7 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 				description={`Are you sure you want to stop the workspace "${workspace.name}"? This will terminate all running processes and disconnect any active sessions.`}
 				confirmText="Stop"
 				onClose={() => setIsStopConfirmOpen(false)}
+				onCloseAutoFocus={returnFocusFromConfirm}
 				onConfirm={() => {
 					stopWorkspaceMutation.mutate({});
 					setIsStopConfirmOpen(false);
@@ -667,6 +658,7 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 				description={`Are you sure you want to restart the workspace "${workspace.name}"? This will stop all running processes and delete non-persistent data.`}
 				confirmText="Restart"
 				onClose={() => setIsRestartConfirmOpen(false)}
+				onCloseAutoFocus={returnFocusFromConfirm}
 				onConfirm={() => {
 					restartWorkspaceMutation.mutate({ workspace });
 					setIsRestartConfirmOpen(false);
@@ -677,6 +669,7 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 			<WorkspaceBuildCancelDialog
 				open={isCancelConfirmOpen}
 				onClose={() => setIsCancelConfirmOpen(false)}
+				onCloseAutoFocus={returnFocusFromConfirm}
 				onConfirm={() => {
 					cancelBuildMutation.mutate();
 					setIsCancelConfirmOpen(false);
@@ -690,7 +683,7 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 type PrimaryActionProps = React.PropsWithChildren<{
 	label: string;
 	isLoading?: boolean;
-	onClick: () => void;
+	onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }>;
 
 const PrimaryAction: React.FC<PrimaryActionProps> = ({
