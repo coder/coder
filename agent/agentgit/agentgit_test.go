@@ -194,7 +194,7 @@ func TestWithExecerRunsGit(t *testing.T) {
 
 	commands := execer.recorded()
 	require.Contains(t, commands, "git rev-parse --show-toplevel")
-	require.Contains(t, commands, "git -C "+repoDir+" diff HEAD --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/")
+	require.Contains(t, commands, "git -C "+repoDir+" -c diff.suppressBlankEmpty=false diff HEAD --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/")
 	require.Contains(t, commands, "git -C "+repoDir+" ls-files --others --exclude-standard")
 }
 
