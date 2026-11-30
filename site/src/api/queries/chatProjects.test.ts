@@ -1,4 +1,4 @@
-import { MutationObserver } from "react-query";
+import { MutationObserver, QueryObserver } from "react-query";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { API } from "#/api/api";
 import type { ChatProjectRole, ChatProjectSummary } from "#/api/typesGenerated";
@@ -12,6 +12,7 @@ import {
 	chatProject,
 	chatProjectACLKey,
 	chatProjectInstructionsKey,
+	chatProjectSummaries,
 	chatProjectSummariesKey,
 	chatProjectsKey,
 	createChatProject,
@@ -216,13 +217,18 @@ describe("joinChatProjectSummaries", () => {
 });
 
 describe("unpinChatProject", () => {
-	it("unpins the project in the cached summaries at once and restores it when the unpin fails", async () => {
+	it("unpins the project in the cached summaries at once, through refetches, and restores it when the unpin fails", async () => {
 		const queryClient = createTestQueryClient();
-		// Keeps the summaries cached without an observer.
-		queryClient.setQueryDefaults(chatProjectSummariesKey, {
-			gcTime: Number.POSITIVE_INFINITY,
-		});
 		queryClient.setQueryData(chatProjectSummariesKey, [MockChatProjectSummary]);
+		// The server keeps the pin until the unpin commits.
+		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([
+			MockChatProjectSummary,
+		]);
+		// An active observer, like the sidebar, so invalidations refetch.
+		const unsubscribe = new QueryObserver(queryClient, {
+			...chatProjectSummaries(),
+			staleTime: Number.POSITIVE_INFINITY,
+		}).subscribe(() => {});
 		const isPinned = () =>
 			queryClient.getQueryData<ChatProjectSummary[]>(
 				chatProjectSummariesKey,
@@ -234,6 +240,7 @@ describe("unpinChatProject", () => {
 			}),
 		);
 		onTestFinished(() => {
+			unsubscribe();
 			vi.restoreAllMocks();
 		});
 
@@ -243,8 +250,12 @@ describe("unpinChatProject", () => {
 		).mutate(MockChatProject);
 		await vi.waitFor(() => expect(isPinned()).toBe(false));
 
+		await queryClient.refetchQueries({ queryKey: chatProjectSummariesKey });
+		expect(isPinned()).toBe(false);
+
 		rejectUnpin(mockApiError({}));
 		await expect(unpin).rejects.toBeDefined();
+		await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
 		expect(isPinned()).toBe(true);
 	});
 });
