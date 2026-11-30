@@ -193,7 +193,8 @@ func isIssueRejection(resp *http.Response, err error) bool {
 	if resp == nil {
 		return false
 	}
-	if _, rateLimited := errors.AsType[*RateLimitError](err); rateLimited {
+	var rateLimitErr *RateLimitError
+	if errors.As(err, &rateLimitErr) {
 		return false
 	}
 
