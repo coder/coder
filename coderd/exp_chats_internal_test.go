@@ -38,12 +38,15 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/dynamicparameters"
 	"github.com/coder/coder/v2/coderd/externalauth"
+	"github.com/coder/coder/v2/coderd/files"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/promoauth"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/codersdk"
+	provisionerdproto "github.com/coder/coder/v2/provisionerd/proto"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
@@ -703,17 +706,39 @@ func TestChatRenderTemplateParameters(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	api := &API{Options: &Options{Database: dbauthzTestStore(t, db)}}
+	api := &API{
+		Options:   &Options{Database: dbauthzTestStore(t, db)},
+		FileCache: files.New(prometheus.NewRegistry(), rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())),
+	}
+	ctx := testutil.Context(t, testutil.WaitShort)
 	org := dbgen.Organization(t, db, database.Organization{})
 	owner := dbgen.User(t, db, database.User{})
 	dbgen.OrganizationMember(t, db, database.OrganizationMember{
 		OrganizationID: org.ID,
 		UserID:         owner.ID,
 	})
+	// The parameter is declared only in the template files, and the terraform
+	// values row names a provisioner new enough for the dynamic renderer, so
+	// the render has to read the files through the file cache.
+	templateFiles := dbgen.File(t, db, database.File{
+		CreatedBy: owner.ID,
+		Data: testutil.CreateTar(t, map[string]string{
+			"main.tf": `data "coder_parameter" "region" {
+  name = "region"
+}`,
+		}),
+	})
 	ready := dbfake.TemplateVersion(t, db).Seed(database.TemplateVersion{
 		OrganizationID: org.ID,
 		CreatedBy:      owner.ID,
-	}).Params(database.TemplateVersionParameter{Name: "region"}).Do()
+	}).FileID(templateFiles.ID).Do()
+	err := db.InsertTemplateVersionTerraformValuesByJobID(ctx, database.InsertTemplateVersionTerraformValuesByJobIDParams{
+		JobID:               ready.TemplateVersion.JobID,
+		CachedPlan:          []byte("{}"),
+		UpdatedAt:           dbtime.Now(),
+		ProvisionerdVersion: provisionerdproto.CurrentVersion.String(),
+	})
+	require.NoError(t, err)
 	pendingJob := dbgen.ProvisionerJob(t, db, ps, database.ProvisionerJob{
 		Type:           database.ProvisionerJobTypeTemplateVersionImport,
 		OrganizationID: org.ID,
@@ -725,12 +750,12 @@ func TestChatRenderTemplateParameters(t *testing.T) {
 		CreatedBy:      owner.ID,
 		JobID:          pendingJob.ID,
 	})
-	ctx := testutil.Context(t, testutil.WaitShort)
 
 	params, _, err := api.chatRenderTemplateParameters(ctx, owner.ID, ready.TemplateVersion.ID)
 	require.NoError(t, err)
 	require.Len(t, params, 1)
 	require.Equal(t, "region", params[0].Name)
+	require.Zero(t, api.FileCache.Count(), "the render must release the template files")
 
 	_, _, err = api.chatRenderTemplateParameters(ctx, owner.ID, pending.ID)
 	require.ErrorIs(t, err, dynamicparameters.ErrTemplateVersionNotReady)
