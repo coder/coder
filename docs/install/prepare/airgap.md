@@ -2,7 +2,7 @@
 title: Air-gapped Deployments
 ---
 
-Coder runs in a network with no internet access.
+Coder can run in a network with no internet access.
 Features that call a service outside your network, such as a hosted AI provider, work only if your network can reach that service.
 The table compares public and air-gapped deployments, component by component.
 This page also covers what templates and workspaces download, how to provide those downloads offline, and firewall exceptions.
