@@ -2135,9 +2135,9 @@ type ChatFileContents struct {
 }
 
 // Chat git watch error messages. These are the user-visible messages
-// the server returns in 400 responses from
-// /api/v2/chats/{id}/stream/git when the chat cannot be
-// observed through a workspace agent.
+// the server returns in 400 responses from the chat endpoints that
+// reach the workspace agent (/stream/git, /stream/desktop, and
+// /workspace-file) when the chat cannot reach a workspace agent.
 const (
 	ChatGitWatchNoWorkspaceMessage       = "Chat has no workspace to watch."
 	ChatGitWatchWorkspaceNotFoundMessage = "Chat workspace not found."
@@ -2148,8 +2148,9 @@ const (
 )
 
 // ChatGitWatchAgentStateMessage is the user-visible error message
-// returned from /api/v2/chats/{id}/stream/git when the
-// chat workspace's agent is not in the connected state.
+// returned from /api/v2/chats/{id}/stream/git and
+// /api/v2/chats/{id}/workspace-file when the chat workspace's agent is
+// not in the connected state.
 func ChatGitWatchAgentStateMessage(actual WorkspaceAgentStatus) string {
 	return fmt.Sprintf("%s%q, it must be in the %q state.", ChatGitWatchAgentStatePrefix, actual, WorkspaceAgentConnected)
 }
@@ -3521,19 +3522,10 @@ func WithChatDiffStatusRef(ref DiffStatusRef) RequestOption {
 // GetChatWorkspaceFile returns a file from the chat's workspace. path is
 // relative to repoRoot, the absolute repository root from the git watcher.
 func (c *Client) GetChatWorkspaceFile(ctx context.Context, chatID uuid.UUID, repoRoot, path string) (ChatFileContents, error) {
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/workspace-file", chatID), nil,
+	return requestJSON[ChatFileContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/workspace-file", chatID), http.StatusOK, nil,
 		WithQueryParam("repo_root", repoRoot),
 		WithQueryParam("path", path),
 	)
-	if err != nil {
-		return ChatFileContents{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ChatFileContents{}, ReadBodyAsError(res)
-	}
-	var file ChatFileContents
-	return file, ReadBodyAsJSON(res, &file)
 }
 
 // UploadChatFile uploads a file for use in chat messages.

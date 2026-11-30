@@ -186,7 +186,9 @@ export const ExpandContext: Story = {
 
 		await userEvent.click(expandButton);
 
-		await waitForDiffBody(canvasElement, "listed users");
+		// Loading the file and rerendering can take longer than the default
+		// 1 second in CI.
+		await waitForDiffBody(canvasElement, "listed users", 5000);
 	},
 };
 
@@ -532,15 +534,22 @@ const ReparseSamePath: React.FC = () => {
  * Resolve once a given diff body has rendered inside the shadow root that
  * Pixel's DOM-idle check cannot observe.
  */
-const waitForDiffBody = (canvasElement: HTMLElement, text: string) =>
-	waitFor(() => {
-		const rendered = Array.from(
-			canvasElement.querySelectorAll("diffs-container"),
-		).some((host) => host.shadowRoot?.textContent?.includes(text));
-		if (!rendered) {
-			throw new Error(`Diff body has not rendered yet: ${text}`);
-		}
-	});
+const waitForDiffBody = (
+	canvasElement: HTMLElement,
+	text: string,
+	timeout?: number,
+) =>
+	waitFor(
+		() => {
+			const rendered = Array.from(
+				canvasElement.querySelectorAll("diffs-container"),
+			).some((host) => host.shadowRoot?.textContent?.includes(text));
+			if (!rendered) {
+				throw new Error(`Diff body has not rendered yet: ${text}`);
+			}
+		},
+		{ timeout },
+	);
 
 export const ReparseSamePathAfterEdit: StoryObj = {
 	render: () => <ReparseSamePath />,

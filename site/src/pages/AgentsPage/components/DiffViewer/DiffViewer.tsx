@@ -17,7 +17,7 @@ import {
 	type QueryClient,
 	useQueryClient,
 } from "react-query";
-import { getErrorMessage } from "#/api/errors";
+import { getErrorDetail, getErrorMessage, isApiError } from "#/api/errors";
 import type { ChatFileContents } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
@@ -434,7 +434,9 @@ const loadDiffFiles = async (
 		const file = await queryClient.fetchQuery(getFileQuery(fileDiff.name));
 		return restoreDiffFiles(fileDiff, file.contents);
 	} catch (error) {
-		toast.error(getErrorMessage(error, "Failed to load the file."));
+		toast.error(getErrorMessage(error, "Failed to load the file."), {
+			description: isApiError(error) ? getErrorDetail(error) : undefined,
+		});
 		throw error;
 	}
 };

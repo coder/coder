@@ -54,19 +54,24 @@ describe("DiffViewer", () => {
 			name: "the file no longer matches the patch",
 			response: () => HttpResponse.json({ contents: "not the patched file\n" }),
 			message: new DiffOutOfDateError().message,
+			description: undefined,
 		},
 		{
 			name: "the server cannot read the file",
 			response: () =>
 				HttpResponse.json(
-					{ message: "File is larger than the 1048576 byte limit." },
+					{
+						message: "File is too large to expand.",
+						detail: "Files larger than 1 MiB cannot load hidden context lines.",
+					},
 					{ status: 413 },
 				),
-			message: "File is larger than the 1048576 byte limit.",
+			message: "File is too large to expand.",
+			description: "Files larger than 1 MiB cannot load hidden context lines.",
 		},
 	])(
 		"rejects and toasts the reason when $name",
-		async ({ response, message }) => {
+		async ({ response, message, description }) => {
 			server.use(http.get(`/api/v2/chats/${chatId}/workspace-file`, response));
 			const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
 
@@ -90,7 +95,7 @@ describe("DiffViewer", () => {
 			await expect(
 				codeViewOptions.current?.loadDiffFiles?.(file),
 			).rejects.toThrow();
-			expect(toastError).toHaveBeenCalledWith(message);
+			expect(toastError).toHaveBeenCalledWith(message, { description });
 		},
 	);
 });

@@ -4954,7 +4954,7 @@
 		},
 		"/api/v2/chats/{chat}/workspace-file": {
 			"get": {
-				"description": "Returns the working tree contents of a file in a\nrepository in the chat's workspace. The diff viewer uses\nit to expand unchanged context. The agent refuses paths\nthat leave the repository root, including through symlinks.\nThe server returns 413 for files larger than 1 MiB.",
+				"description": "Returns the working tree contents of a file in the chat's\nworkspace. The diff viewer uses it to expand unchanged\ncontext. `repo_root` can be any absolute directory in the\nworkspace. The agent refuses paths and symlinks that leave it.",
 				"produces": ["application/json"],
 				"tags": ["Chats"],
 				"summary": "Get a file from a chat's workspace",
@@ -4970,14 +4970,14 @@
 					},
 					{
 						"type": "string",
-						"description": "Absolute path of the repository root in the workspace",
+						"description": "Absolute path of a directory in the workspace, usually the repository root",
 						"name": "repo_root",
 						"in": "query",
 						"required": true
 					},
 					{
 						"type": "string",
-						"description": "File path relative to the repository root",
+						"description": "File path relative to repo_root",
 						"name": "path",
 						"in": "query",
 						"required": true
@@ -4988,6 +4988,36 @@
 						"description": "OK",
 						"schema": {
 							"$ref": "#/definitions/codersdk.ChatFileContents"
+						}
+					},
+					"400": {
+						"description": "Bad Request",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"404": {
+						"description": "Not Found",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"409": {
+						"description": "Conflict",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"413": {
+						"description": "Request Entity Too Large",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"502": {
+						"description": "Bad Gateway",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
 						}
 					}
 				},

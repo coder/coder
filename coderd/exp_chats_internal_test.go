@@ -969,6 +969,35 @@ func TestWriteWorkspaceAgentUploadError(t *testing.T) {
 	})
 }
 
+func TestWriteChatWorkspaceFileReadError(t *testing.T) {
+	t.Parallel()
+
+	t.Run("AgentUnauthorized", func(t *testing.T) {
+		t.Parallel()
+
+		rw := httptest.NewRecorder()
+
+		writeChatWorkspaceFileReadError(context.Background(), rw, codersdk.NewError(http.StatusUnauthorized, codersdk.Response{Message: "agent says unauthorized"}))
+
+		require.Equal(t, http.StatusBadGateway, rw.Code)
+		require.Contains(t, rw.Body.String(), "Failed to read workspace file")
+	})
+
+	t.Run("OutdatedAgent", func(t *testing.T) {
+		t.Parallel()
+
+		rw := httptest.NewRecorder()
+
+		writeChatWorkspaceFileReadError(context.Background(), rw, codersdk.NewError(http.StatusBadRequest, codersdk.Response{
+			Message:     "Query parameters have invalid values.",
+			Validations: []codersdk.ValidationError{{Field: "root", Detail: "Query param \"root\" is not a valid query param"}},
+		}))
+
+		require.Equal(t, http.StatusConflict, rw.Code)
+		require.Contains(t, rw.Body.String(), "Restart the workspace")
+	})
+}
+
 func TestChatWorkspaceUploadAgent(t *testing.T) {
 	t.Parallel()
 
