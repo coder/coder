@@ -699,6 +699,7 @@ func TestRefresher_RejectedInBatchSkipScope(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+
 			ctx := testutil.Context(t, testutil.WaitShort)
 			ownerID := uuid.New()
 
@@ -727,6 +728,9 @@ func TestRefresher_RejectedInBatchSkipScope(t *testing.T) {
 				}
 			}
 
+			// With concurrency one, a rejected request skips the
+			// rest of its group, so only the first row of each
+			// group calls the provider.
 			wantCalls := len(requests)
 			if tc.wantRejected {
 				wantCalls = len(groups)
@@ -763,13 +767,17 @@ func TestRefresher_RejectedInBatchSkipScope(t *testing.T) {
 				require.Len(t, results, len(requests))
 				for _, result := range results {
 					require.ErrorIs(t, result.Error, tc.providerErr)
+
 					_, isRateLimit := errors.AsType[*gitprovider.RateLimitError](result.Error)
 					require.False(t, isRateLimit)
 					require.NotErrorIs(t, result.Error, gitsync.ErrRateLimitSkipped)
+
 					_, isRejected := errors.AsType[gitprovider.RejectedError](result.Error)
 					require.Equal(t, tc.wantRejected, isRejected)
 				}
-				require.Equal(t, run*wantCalls, int(calls.Load()))
+
+				wantTotalCalls := run * wantCalls
+				require.Equal(t, wantTotalCalls, int(calls.Load()))
 			}
 		})
 	}

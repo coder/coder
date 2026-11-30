@@ -71,6 +71,7 @@ func TestRejectedResponses(t *testing.T) {
 	} {
 		t.Run(endpoint.name, func(t *testing.T) {
 			t.Parallel()
+
 			headerPrefix := ""
 			if endpoint.providerType == "github" {
 				headerPrefix = "X-"
@@ -130,6 +131,7 @@ func TestRejectedResponses(t *testing.T) {
 			} {
 				t.Run(response.name, func(t *testing.T) {
 					t.Parallel()
+
 					clock := quartz.NewMock(t)
 					clock.Set(now)
 
@@ -149,6 +151,8 @@ func TestRejectedResponses(t *testing.T) {
 							body = iotest.ErrReader(xerrors.New("read failed"))
 						}
 
+						// Every response reports requests remaining and a
+						// future reset, which is not a rate limit on its own.
 						headers := http.Header{
 							remainingHeader: {"4990"},
 							resetHeader:     {fmt.Sprint(now.Add(time.Hour).Unix())},
@@ -177,7 +181,9 @@ func TestRejectedResponses(t *testing.T) {
 					rateLimit, rateLimited := errors.AsType[*gitprovider.RateLimitError](err)
 					if response.retryDelay > 0 {
 						require.True(t, rateLimited)
-						require.Equal(t, now.Add(response.retryDelay+gitprovider.RateLimitPadding), rateLimit.RetryAfter)
+
+						wantRetryAfter := now.Add(response.retryDelay + gitprovider.RateLimitPadding)
+						require.Equal(t, wantRetryAfter, rateLimit.RetryAfter)
 						return
 					}
 
