@@ -142,7 +142,6 @@ type AgentConn interface {
 	Speedtest(ctx context.Context, direction speedtest.Direction, duration time.Duration) ([]speedtest.Result, error)
 	WatchContainers(ctx context.Context, logger slog.Logger) (<-chan codersdk.WorkspaceAgentListContainersResponse, io.Closer, error)
 	WatchGit(ctx context.Context, logger slog.Logger, chatID uuid.UUID) (*wsjson.Stream[codersdk.WorkspaceAgentGitServerMessage, codersdk.WorkspaceAgentGitClientMessage], error)
-	ReadChangedGitFile(ctx context.Context, chatID uuid.UUID, repoRoot, path string) (codersdk.ChatDiffFileContents, error)
 	ConnectDesktopVNC(ctx context.Context) (net.Conn, error)
 	ExecuteDesktopAction(ctx context.Context, action DesktopAction) (DesktopActionResponse, error)
 	StartDesktopRecording(ctx context.Context, req StartDesktopRecordingRequest) error
@@ -1278,41 +1277,6 @@ func (c *agentConn) readFileRequest(ctx context.Context, root, path string, offs
 	}
 
 	return res.Body, mimeType, nil
-}
-
-// changedGitFileResponseMaxBytes bounds the changed file response. JSON
-// escaping can grow each byte of the contents to six, and the slack
-// covers the JSON envelope and an error response's message and detail.
-const changedGitFileResponseMaxBytes = 6*codersdk.ChatDiffFileMaxSize + 64<<10
-
-// ReadChangedGitFile returns the new side of path, relative to repoRoot,
-// from the chat's git diff. The agent refuses files outside the diff the
-// git watch reports for chatID with 403. Agents that predate this
-// endpoint respond 404.
-func (c *agentConn) ReadChangedGitFile(ctx context.Context, chatID uuid.UUID, repoRoot, path string) (codersdk.ChatDiffFileContents, error) {
-	ctx, span := tracing.StartSpan(ctx)
-	defer span.End()
-
-	res, err := c.apiRequestWithOptions(ctx, http.MethodGet, agentAPIPath("/api/v0/git/file", neturl.Values{
-		"chat_id":   []string{chatID.String()},
-		"repo_root": []string{repoRoot},
-		"path":      []string{path},
-	}), nil, agentRequestOptions{
-		maxResponseBytes: changedGitFileResponseMaxBytes,
-	})
-	if err != nil {
-		return codersdk.ChatDiffFileContents{}, xerrors.Errorf("do request: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return codersdk.ChatDiffFileContents{}, readAgentError(res)
-	}
-
-	var contents codersdk.ChatDiffFileContents
-	if err := decodeAgentJSON(res, &contents); err != nil {
-		return codersdk.ChatDiffFileContents{}, xerrors.Errorf("decode response body: %w", err)
-	}
-	return contents, nil
 }
 
 // WriteFile writes to a file in the workspace.

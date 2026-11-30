@@ -2125,16 +2125,9 @@ type ChatDiffContents struct {
 // diff file endpoints return.
 const ChatDiffFileMaxSize int64 = 1 << 20
 
-// Chat diff file error messages, shared by the agent and coderd.
-const (
-	// ChatDiffFileNotInDiffMessage reports a file that is not in the
-	// chat's diff, usually because it changed after the client loaded the
-	// diff.
-	ChatDiffFileNotInDiffMessage = "File is no longer part of the chat's diff. Refresh to load the latest changes."
-	// ChatDiffFileTooLargeMessage reports a file larger than
-	// ChatDiffFileMaxSize.
-	ChatDiffFileTooLargeMessage = "File is too large to expand."
-)
+// ChatDiffFileTooLargeMessage reports a file larger than
+// ChatDiffFileMaxSize.
+const ChatDiffFileTooLargeMessage = "File is too large to expand."
 
 // ChatDiffFileTooLargeDetail explains ChatDiffFileTooLargeMessage.
 func ChatDiffFileTooLargeDetail() string {
@@ -2147,19 +2140,19 @@ type ChatDiffFileContents struct {
 	Contents string `json:"contents"`
 }
 
-// Chat workspace error messages. The server returns them in 400
-// responses when a chat cannot reach a workspace agent.
+// Chat workspace error messages. The server returns them when a chat
+// cannot reach a workspace agent.
 const (
 	// ChatGitWatchNoWorkspaceMessage is returned by /stream/git when the
 	// chat has no workspace.
 	ChatGitWatchNoWorkspaceMessage = "Chat has no workspace to watch."
 	// ChatGitWatchWorkspaceNotFoundMessage is returned by /stream/git,
-	// /stream/desktop, and /workspace-file when the chat's workspace no
+	// /stream/desktop, and /diff/local-file when the chat's workspace no
 	// longer exists.
 	ChatGitWatchWorkspaceNotFoundMessage = "Chat workspace not found."
 	// ChatGitWatchNoEligibleAgentMessage is returned by /stream/git,
-	// /stream/desktop, and /workspace-file when the workspace has no agent
-	// the chat can use.
+	// /stream/desktop, and /diff/local-file when the workspace has no
+	// agent the chat can use.
 	ChatGitWatchNoEligibleAgentMessage = "No eligible agent found for chat workspace."
 	// ChatGitWatchAgentStatePrefix is the common prefix of the
 	// message produced by ChatGitWatchAgentStateMessage.
@@ -2168,7 +2161,7 @@ const (
 
 // ChatGitWatchAgentStateMessage is the user-visible error message
 // returned from /api/v2/chats/{id}/stream/git and
-// /api/v2/chats/{id}/workspace-file when the chat workspace's agent is
+// /api/v2/chats/{id}/diff/local-file when the chat workspace's agent is
 // not in the connected state.
 func ChatGitWatchAgentStateMessage(actual WorkspaceAgentStatus) string {
 	return fmt.Sprintf("%s%q, it must be in the %q state.", ChatGitWatchAgentStatePrefix, actual, WorkspaceAgentConnected)
@@ -3510,9 +3503,9 @@ func WithChatDiffStatusRef(ref DiffStatusRef) RequestOption {
 	}
 }
 
-// GetChatDiffLocalFile returns the new side of a file in the chat's diff.
-// path is relative to repoRoot, the absolute repository root from the git
-// watcher. Files outside the diff return 404.
+// GetChatDiffLocalFile returns a file from the chat's workspace. path is
+// relative to repoRoot, the absolute repository root from the git
+// watcher. Paths that leave repoRoot are refused.
 func (c *Client) GetChatDiffLocalFile(ctx context.Context, chatID uuid.UUID, repoRoot, path string) (ChatDiffFileContents, error) {
 	return requestJSON[ChatDiffFileContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff/local-file", chatID), http.StatusOK, nil,
 		WithQueryParam("repo_root", repoRoot),

@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -16,7 +14,6 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/codersdk"
-	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -35,38 +32,10 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 	repoRoot := startChatUploadAgent(t, client, workspaceBuild)
 	chat := createBoundChat(ctx, t, client, firstUser.OrganizationID, workspaceBuild.Workspace.ID)
 
-	// The agent serves files that are in the chat's diff: changed files
-	// in a repository holding a path the chat wrote.
-	git := func(args ...string) {
-		t.Helper()
-		//nolint:gosec // The test passes fixed git arguments.
-		cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@test.com"}, args...)...)
-		cmd.Dir = repoRoot
-		out, err := cmd.CombinedOutput()
-		require.NoError(t, err, "git %v: %s", args, out)
-	}
-	git("init")
 	require.NoError(t, os.MkdirAll(filepath.Join(repoRoot, "src"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(repoRoot, "src", "main.go"), []byte("package main\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(repoRoot, "unchanged.txt"), []byte("same\n"), 0o600))
-	git("add", ".")
-	git("commit", "-m", "initial")
 	require.NoError(t, os.WriteFile(filepath.Join(repoRoot, "src", "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600))
-	require.NoError(t, os.WriteFile(
-		filepath.Join(repoRoot, "large.txt"),
-		bytes.Repeat([]byte("a"), int(codersdk.ChatDiffFileMaxSize)+1),
-		0o600,
-	))
-	git("add", "large.txt")
-	// A write through the agent's file API with the chat header records
-	// the path for the chat, as the chat's file tools do.
-	conn, err := workspacesdk.New(client.Client).DialAgent(ctx, workspaceBuild.Agents[0].ID, &workspacesdk.DialAgentOptions{
-		Logger: testutil.Logger(t),
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
-	conn.SetExtraHeaders(http.Header{workspacesdk.CoderChatIDHeader: {chat.ID.String()}})
-	require.NoError(t, conn.WriteFile(ctx, filepath.Join(repoRoot, "notes.txt"), strings.NewReader("notes\n")))
+	require.NoError(t, os.WriteFile(filepath.Join(repoRoot, "max.txt"), bytes.Repeat([]byte("a"), int(codersdk.ChatDiffFileMaxSize)), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repoRoot, "large.txt"), bytes.Repeat([]byte("a"), int(codersdk.ChatDiffFileMaxSize)+1), 0o600))
 
 	t.Run("Success", func(t *testing.T) {
 		t.Parallel()
@@ -77,13 +46,12 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		require.Equal(t, "package main\n\nfunc main() {}\n", file.Contents)
 	})
 
-	t.Run("NotInDiff", func(t *testing.T) {
+	t.Run("NotFound", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
-		_, err := client.GetChatDiffLocalFile(ctx, chat.ID, repoRoot, "unchanged.txt")
-		sdkErr := requireSDKError(t, err, http.StatusNotFound)
-		require.Equal(t, codersdk.ChatDiffFileNotInDiffMessage, sdkErr.Message)
+		_, err := client.GetChatDiffLocalFile(ctx, chat.ID, repoRoot, "missing.txt")
+		requireSDKError(t, err, http.StatusNotFound)
 	})
 
 	t.Run("PathEscapesRoot", func(t *testing.T) {
@@ -126,6 +94,15 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		require.Equal(t, "Chat has no workspace to read files from.", sdkErr.Message)
 	})
 
+	t.Run("MaxSize", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		file, err := client.GetChatDiffLocalFile(ctx, chat.ID, repoRoot, "max.txt")
+		require.NoError(t, err)
+		require.Len(t, file.Contents, int(codersdk.ChatDiffFileMaxSize))
+	})
+
 	t.Run("TooLarge", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
@@ -161,6 +138,6 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 
 		_, err := scopedClient.GetChatDiffLocalFile(ctx, chat.ID, repoRoot, "src/main.go")
 		sdkErr := requireSDKError(t, err, http.StatusForbidden)
-		require.Equal(t, codersdk.ChatGitWatchWorkspaceNotFoundMessage, sdkErr.Message)
+		require.Contains(t, sdkErr.Message, "requires SSH access")
 	})
 }
