@@ -44,8 +44,8 @@ var ErrNoTokenAvailable = xerrors.New("no token available")
 // previous branch and the current branch has none.
 var ErrStalePullRequest = xerrors.New("stale pull request")
 
-// ErrRateLimitSkipped indicates an in-batch skip after
-// an earlier request in the same group hit a rate limit.
+// ErrRateLimitSkipped indicates that a row was skipped because
+// a prior request in the same group hit a rate limit.
 var ErrRateLimitSkipped = xerrors.New("skipped due to rate limit")
 
 // TokenResolver obtains the user's git access token for a given
@@ -202,6 +202,7 @@ func (r *Refresher) Refresh(
 	var wg sync.WaitGroup
 
 	for _, grp := range resolved {
+		// Each owner/origin group tracks its in-batch skip independently.
 		var skipErr atomic.Pointer[error]
 
 		for _, idx := range grp.indices {

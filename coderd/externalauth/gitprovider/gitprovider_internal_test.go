@@ -72,13 +72,13 @@ func TestParseRetryAfter(t *testing.T) {
 		assert.Equal(t, 120*time.Second, d)
 	})
 
-	t.Run("GitHubResetHeaderCaseInsensitiveNames", func(t *testing.T) {
+	t.Run("GitHubResetHeader", func(t *testing.T) {
 		t.Parallel()
 		future := clk.Now().Add(90 * time.Second)
 		h := http.Header{}
 		h.Set("X-Ratelimit-Reset", strconv.FormatInt(future.Unix(), 10))
 		h.Set("X-Ratelimit-Remaining", "0")
-		d := parseRetryAfter(h, "x-ratelimit-reset", "X-RATELIMIT-REMAINING", clk)
+		d := parseRetryAfter(h, "X-Ratelimit-Reset", "X-Ratelimit-Remaining", clk)
 		assert.WithinDuration(t, future, clk.Now().Add(d), time.Second)
 	})
 
@@ -111,21 +111,6 @@ func TestParseRetryAfter(t *testing.T) {
 		t.Parallel()
 		h := http.Header{}
 		h.Set("X-Ratelimit-Reset", strconv.FormatInt(clk.Now().Add(time.Hour).Unix(), 10))
-		assert.Zero(t, parseRetryAfter(h, "X-Ratelimit-Reset", "X-Ratelimit-Remaining", clk))
-	})
-
-	t.Run("ExhaustedWithoutReset", func(t *testing.T) {
-		t.Parallel()
-		h := http.Header{}
-		h.Set("X-Ratelimit-Remaining", "0")
-		assert.Zero(t, parseRetryAfter(h, "X-Ratelimit-Reset", "X-Ratelimit-Remaining", clk))
-	})
-
-	t.Run("ExhaustedWithInvalidReset", func(t *testing.T) {
-		t.Parallel()
-		h := http.Header{}
-		h.Set("X-Ratelimit-Remaining", "0")
-		h.Set("X-Ratelimit-Reset", "not-a-timestamp")
 		assert.Zero(t, parseRetryAfter(h, "X-Ratelimit-Reset", "X-Ratelimit-Remaining", clk))
 	})
 

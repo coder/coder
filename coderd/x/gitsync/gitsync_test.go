@@ -585,7 +585,7 @@ func TestRefresher_StaleAtByPRState(t *testing.T) {
 	}
 }
 
-func TestRefresher_RateLimitInBatchSkip(t *testing.T) {
+func TestRefresher_RateLimitSkipsRemainingInGroup(t *testing.T) {
 	t.Parallel()
 
 	var callCount atomic.Int32
@@ -595,6 +595,10 @@ func TestRefresher_RateLimitInBatchSkip(t *testing.T) {
 			return gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1}, raw != ""
 		},
 		fetchPullRequestStatus: func(_ context.Context, _ string, _ gitprovider.PRRef) (*gitprovider.PRStatus, error) {
+			// Every call returns a rate limit error. With
+			// concurrency=1 the first goroutine to acquire the
+			// semaphore makes the only real call; remaining
+			// goroutines see the flag and skip.
 			callCount.Add(1)
 			return nil, &gitprovider.RateLimitError{
 				RetryAfter: time.Now().Add(60 * time.Second),
@@ -607,7 +611,8 @@ func TestRefresher_RateLimitInBatchSkip(t *testing.T) {
 		return new("test-token"), nil
 	}
 
-	// Concurrency one makes the in-batch skip visible to later rows.
+	// Concurrency=1 ensures sequential semaphore acquisition so
+	// the rate-limit flag is always visible to later goroutines.
 	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), quartz.NewReal(), gitsync.WithConcurrency(1))
 
 	ownerID := uuid.New()
@@ -647,8 +652,12 @@ func TestRefresher_RateLimitInBatchSkip(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, results, 3)
 
-	// Goroutine order is nondeterministic, so check direct errors and
-	// in-batch skips by count rather than by row.
+	// With concurrency=1, the first goroutine to acquire the
+	// semaphore makes the only API call (which rate-limits).
+	// The remaining goroutines see the rate-limit flag and
+	// skip. Goroutine scheduling order is non-deterministic,
+	// so we verify aggregate counts rather than per-index
+	// results.
 	var directCount, skippedCount int
 	for _, res := range results {
 		require.Error(t, res.Error)
