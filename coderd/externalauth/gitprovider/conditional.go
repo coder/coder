@@ -35,10 +35,9 @@ type cachedResponse struct {
 	key  string
 	etag string
 	body []byte
-	// expiresAt is optional metadata for the caller. An entry stored only
-	// for its expiry has no etag or body. loadEntry ignores expiresAt, so
-	// an expired response can still validate a conditional request; active
-	// deletes an expired entry.
+	// expiresAt is optional and set through storeEntry. load and loadEntry
+	// ignore it, so an expired response can still validate a conditional
+	// request. An entry stored only for its expiry has no etag or body.
 	expiresAt time.Time
 }
 
@@ -109,6 +108,7 @@ func (c *responseCache) storeEntry(entry cachedResponse) {
 		return
 	}
 	entry.body = bytes.Clone(entry.body)
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -142,7 +142,9 @@ func (c *responseCache) active(key string, now time.Time) bool {
 	if !found {
 		return false
 	}
-	if !now.Before(cachedEntry(elem).expiresAt) {
+
+	expired := !now.Before(cachedEntry(elem).expiresAt)
+	if expired {
 		c.ll.Remove(elem)
 		delete(c.entries, key)
 		return false

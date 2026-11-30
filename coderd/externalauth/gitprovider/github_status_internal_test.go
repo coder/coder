@@ -101,6 +101,7 @@ func newGitHubStatusServer(t *testing.T) (*githubStatusServer, *httptest.Server)
 		w.Header().Set("X-Ratelimit-Reset", resetTimestamp)
 
 		assert.Contains(t, []string{"Bearer test-token", "Bearer token-a", "Bearer token-b"}, r.Header.Get("Authorization"))
+
 		var endpoint, etag string
 		var body any
 		var status int
@@ -139,6 +140,7 @@ func newGitHubStatusServer(t *testing.T) (*githubStatusServer, *httptest.Server)
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+
 		state.requests[endpoint]++
 		if status != 0 {
 			state.charged[endpoint]++
@@ -146,6 +148,7 @@ func newGitHubStatusServer(t *testing.T) (*githubStatusServer, *httptest.Server)
 			_, _ = fmt.Fprintf(w, `{"message":%q}`, endpoint+" request error")
 			return
 		}
+
 		w.Header().Set("ETag", etag)
 		if r.Header.Get("If-None-Match") == etag {
 			w.WriteHeader(http.StatusNotModified)
@@ -178,10 +181,12 @@ func (s *githubStatusServer) assertRequests(t *testing.T, requests, charged map[
 	t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	assert.Equal(t, requests, s.requests, "requests by endpoint")
 	if charged != nil {
 		assert.Equal(t, charged, s.charged, "charged requests by endpoint")
 	}
+
 	clear(s.requests)
 	clear(s.charged)
 }
@@ -293,6 +298,7 @@ func TestGitHubStatusPullOnlyChange(t *testing.T) {
 	_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 	require.NoError(t, err)
 	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{})
+
 	clock.Advance(59 * time.Minute)
 	_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 	require.NoError(t, err)
@@ -465,7 +471,8 @@ func TestGitHubStatusTokenIsolationAndEviction(t *testing.T) {
 		state.issue["body"] = strings.Repeat("description", 5_000)
 		state.pull["body"] = state.issue["body"]
 		state.pull["head"] = map[string]any{
-			"sha": "abc123", "ref": "feature",
+			"sha":  "abc123",
+			"ref":  "feature",
 			"repo": map[string]any{"description": state.issue["body"]},
 		}
 	})
@@ -491,7 +498,9 @@ func TestGitHubStatusTokenIsolationAndEviction(t *testing.T) {
 	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
 
 	// token-b gets its own pull response, not token-a's snapshot.
-	state.change(func() { state.pull["head"] = map[string]any{"sha": "private-sha", "ref": "private-branch"} })
+	state.change(func() {
+		state.pull["head"] = map[string]any{"sha": "private-sha", "ref": "private-branch"}
+	})
 	second, err := provider.FetchPullRequestStatus(t.Context(), "token-b", ref)
 	require.NoError(t, err)
 	assert.NotEqual(t, first.HeadSHA, second.HeadSHA)
@@ -499,7 +508,9 @@ func TestGitHubStatusTokenIsolationAndEviction(t *testing.T) {
 	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
 
 	// token-b's lookup evicted token-a's entries, so every request is charged.
-	state.change(func() { state.pull["head"] = map[string]any{"sha": "abc123", "ref": "feature"} })
+	state.change(func() {
+		state.pull["head"] = map[string]any{"sha": "abc123", "ref": "feature"}
+	})
 	third, err := provider.FetchPullRequestStatus(t.Context(), "token-a", ref)
 	require.NoError(t, err)
 	assert.Equal(t, first.HeadSHA, third.HeadSHA)
@@ -525,7 +536,11 @@ func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 			state.change(func() {
 				state.issueStatus = tc.status
 				state.pullETag = `"unchanged-pull"`
-				state.reviews = []map[string]any{{"id": 1, "state": "APPROVED", "user": map[string]any{"login": "reviewer"}}}
+				state.reviews = []map[string]any{{
+					"id":    1,
+					"state": "APPROVED",
+					"user":  map[string]any{"login": "reviewer"},
+				}}
 			})
 			clock := quartz.NewMock(t)
 			clock.Set(time.Date(2026, 11, 13, 12, 1, 0, 0, time.UTC))
@@ -571,7 +586,8 @@ func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 			state.assertRequests(t, map[string]int{"pull": 1, "reviews": 1}, map[string]int{"pull": 1})
 
 			// The rejection applies to the repository, not only this PR.
-			otherPR, err := provider.FetchPullRequestStatus(t.Context(), "test-token", PRRef{Owner: "owner", Repo: "repo", Number: 2})
+			otherRef := PRRef{Owner: "owner", Repo: "repo", Number: 2}
+			otherPR, err := provider.FetchPullRequestStatus(t.Context(), "test-token", otherRef)
 			require.NoError(t, err)
 			assert.Equal(t, 2, otherPR.PRNumber)
 			state.assertRequests(t, map[string]int{"pull": 1, "reviews": 1}, map[string]int{"pull": 1, "reviews": 1})
@@ -583,6 +599,7 @@ func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 			require.NoError(t, err)
 			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1})
+
 			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 			require.NoError(t, err)
 			state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
@@ -625,9 +642,11 @@ func TestGitHubStatusIssueRejectionIsolationAndEviction(t *testing.T) {
 	// token-a's entries, including its marker, so its issue is requested again.
 	_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 	require.NoError(t, err)
-	_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", PRRef{Owner: "owner", Repo: "other", Number: 1})
+	otherRepoRef := PRRef{Owner: "owner", Repo: "other", Number: 1}
+	_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", otherRepoRef)
 	require.NoError(t, err)
 	state.assertRequests(t, map[string]int{"issue": 2, "pull": 2, "reviews": 2}, map[string]int{"issue": 2, "pull": 2, "reviews": 2})
+
 	_, err = provider.FetchPullRequestStatus(t.Context(), "token-a", ref)
 	require.NoError(t, err)
 	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
@@ -680,8 +699,10 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 			if tc.canceled {
 				cancel()
 			}
+
+			ref := PRRef{Owner: "owner", Repo: "repo", Number: 1}
 			for range 2 {
-				_, err := provider.FetchPullRequestStatus(ctx, "test-token", PRRef{Owner: "owner", Repo: "repo", Number: 1})
+				_, err := provider.FetchPullRequestStatus(ctx, "test-token", ref)
 				require.Error(t, err)
 				switch {
 				case tc.rateLimited:
@@ -696,6 +717,7 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 					require.ErrorContains(t, err, fmt.Sprint(tc.status))
 				}
 			}
+
 			if tc.canceled {
 				state.assertRequests(t, map[string]int{}, nil)
 			} else {

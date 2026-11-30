@@ -387,6 +387,7 @@ func (g *githubProvider) decodeJSON(
 	// against the primary REST rate limit.
 	cacheKey := responseCacheKey(requestURL, token)
 	etag, cachedBody, haveCached := g.cache.load(cacheKey)
+
 	resp, err := g.requestJSON(ctx, requestURL, token, etag, source)
 	if err != nil {
 		return err
@@ -394,15 +395,14 @@ func (g *githubProvider) decodeJSON(
 	defer resp.Body.Close()
 
 	// Nothing changed since the cached response: reuse the stored body.
-	if resp.StatusCode == http.StatusNotModified && haveCached {
+	if resp.StatusCode == http.StatusNotModified {
+		if !haveCached {
+			return xerrors.New("github response returned 304 without a cached response")
+		}
 		if err := json.Unmarshal(cachedBody, dest); err != nil {
 			return xerrors.Errorf("decode cached github response: %w", err)
 		}
 		return nil
-	}
-
-	if resp.StatusCode == http.StatusNotModified {
-		return xerrors.New("github response returned 304 without a cached response")
 	}
 
 	body, err := io.ReadAll(resp.Body)
@@ -420,8 +420,10 @@ func (g *githubProvider) decodeJSON(
 	return nil
 }
 
-// requestJSON returns the response and any error. Its body is open on 200 or
-// 304 and closed on other statuses.
+// requestJSON sends a GET request for a JSON resource, conditional on etag
+// when it is not empty. On 200 or 304 it returns the response with its body
+// open. On other statuses it closes the body and returns the response with an
+// error. The response is nil when sending the request fails.
 func (g *githubProvider) requestJSON(
 	ctx context.Context,
 	requestURL string,
@@ -450,6 +452,7 @@ func (g *githubProvider) requestJSON(
 	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotModified {
 		return resp, nil
 	}
+
 	defer resp.Body.Close()
 
 	if rlErr := checkRateLimitError(resp, g.clock, "X-Ratelimit-Reset", "X-Ratelimit-Remaining"); rlErr != nil {
@@ -458,9 +461,10 @@ func (g *githubProvider) requestJSON(
 
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
 	if readErr != nil {
-		err := xerrors.Errorf("github request failed with status %d", resp.StatusCode)
-		return resp, rejectedOrOriginal(resp, err)
+		requestErr := xerrors.Errorf("github request failed with status %d", resp.StatusCode)
+		return resp, rejectedOrOriginal(resp, requestErr)
 	}
+
 	requestErr := xerrors.Errorf(
 		"github request failed with status %d: %s",
 		resp.StatusCode,
