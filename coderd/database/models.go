@@ -612,6 +612,7 @@ const (
 	ApiKeyScopeWorkspaceSecretRead                 APIKeyScope = "workspace_secret:read"
 	ApiKeyScopeWorkspaceSecretReadSecret           APIKeyScope = "workspace_secret:read_secret"
 	ApiKeyScopeWorkspaceSecretUpdate               APIKeyScope = "workspace_secret:update"
+	ApiKeyScopeAIProviderReadSecret                APIKeyScope = "ai_provider:read_secret"
 	ApiKeyScopeChatAutomation                      APIKeyScope = "chat_automation:*"
 	ApiKeyScopeChatAutomationCreate                APIKeyScope = "chat_automation:create"
 	ApiKeyScopeChatAutomationRead                  APIKeyScope = "chat_automation:read"
@@ -920,6 +921,7 @@ func (e APIKeyScope) Valid() bool {
 		ApiKeyScopeWorkspaceSecretRead,
 		ApiKeyScopeWorkspaceSecretReadSecret,
 		ApiKeyScopeWorkspaceSecretUpdate,
+		ApiKeyScopeAIProviderReadSecret,
 		ApiKeyScopeChatAutomation,
 		ApiKeyScopeChatAutomationCreate,
 		ApiKeyScopeChatAutomationRead,
@@ -1196,6 +1198,7 @@ func AllAPIKeyScopeValues() []APIKeyScope {
 		ApiKeyScopeWorkspaceSecretRead,
 		ApiKeyScopeWorkspaceSecretReadSecret,
 		ApiKeyScopeWorkspaceSecretUpdate,
+		ApiKeyScopeAIProviderReadSecret,
 		ApiKeyScopeChatAutomation,
 		ApiKeyScopeChatAutomationCreate,
 		ApiKeyScopeChatAutomationRead,
