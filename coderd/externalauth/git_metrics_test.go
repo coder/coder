@@ -105,8 +105,10 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	_, err = provider.ResolveBranchPullRequest(ctx, "test-token", branch)
-	require.NoError(t, err)
+	for range 2 {
+		_, err = provider.ResolveBranchPullRequest(ctx, "test-token", branch)
+		require.NoError(t, err)
+	}
 
 	_, err = provider.FetchPullRequestDiff(ctx, "test-token", ref)
 	require.NoError(t, err)
@@ -123,7 +125,7 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 # HELP coderd_oauth2_external_requests_total The total number of api calls made to external oauth2 providers. 'status_code' will be 0 if the request failed with no response.
 # TYPE coderd_oauth2_external_requests_total counter
 coderd_oauth2_external_requests_total{name="github-test",source="GitProviderListPullRequests",status_code="200"} 1
-coderd_oauth2_external_requests_total{name="github-test",source="GitProviderListPullRequests",status_code="304"} 2
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderListPullRequests",status_code="304"} 3
 coderd_oauth2_external_requests_total{name="github-test",source="GitProviderPullRequest",status_code="200"} 1
 coderd_oauth2_external_requests_total{name="github-test",source="GitProviderPullRequest",status_code="304"} 2
 coderd_oauth2_external_requests_total{name="github-test",source="GitProviderReviews",status_code="200"} 1
