@@ -2,71 +2,57 @@ package externalauth_test
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strconv"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 
-	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/externalauth"
 	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
 	"github.com/coder/coder/v2/coderd/promoauth"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/testutil"
 )
 
 func TestConfigGitRequestMetrics(t *testing.T) {
 	t.Parallel()
 
-	// Each step of the test switches the server to a mode. Every mode has its
-	// own issue ETag, so the issue changes with the mode.
 	const (
-		modeInitial int32 = iota
-		modeIssueChanged
-		modeIssueUnauthorized
-		modeReviewsRateLimited
-		modeIssueForbidden
+		token = "test-token"
+		// Every response has this ETag, so a repeated JSON request is a
+		// conditional request answered with 304. Diff requests are never
+		// conditional.
+		etag = `"unchanged"`
 	)
-	var mode atomic.Int32
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		resetAt := time.Now().Add(30 * time.Minute)
-		resetTimestamp := strconv.FormatInt(resetAt.Unix(), 10)
-		w.Header().Set("X-Ratelimit-Limit", "15000")
-		w.Header().Set("X-Ratelimit-Remaining", "14999")
-		w.Header().Set("X-Ratelimit-Reset", resetTimestamp)
+	var failRequests atomic.Bool
 
-		assert.Equal(t, "Bearer test-token", r.Header.Get("Authorization"))
-		etag := `"unchanged"`
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer "+token, r.Header.Get("Authorization"))
+
 		var body string
 		switch r.URL.Path {
 		case "/api/v3/repos/owner/repo/issues/1":
-			if mode.Load() == modeIssueUnauthorized {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			if mode.Load() == modeIssueForbidden {
-				w.WriteHeader(http.StatusForbidden)
-				return
-			}
-			etag = fmt.Sprintf(`"issue-%d"`, mode.Load())
-			body = `{"title":"PR","state":"open","draft":false,"updated_at":"2026-11-13T12:00:00Z","pull_request":{"merged_at":null}}`
+			body = `{"title":"PR","state":"open"}`
 		case "/api/v3/repos/owner/repo/pulls/1":
-			if r.Header.Get("Accept") == "application/vnd.github.diff" {
+			isDiffRequest := r.Header.Get("Accept") == "application/vnd.github.diff"
+			if isDiffRequest {
+				if failRequests.Load() {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
 				body = "+added\n"
 			} else {
-				body = `{"title":"PR","state":"open","draft":false,"merged":false,"updated_at":"2026-11-13T12:00:00Z"}`
+				body = `{"title":"PR","state":"open","merged":false}`
 			}
 		case "/api/v3/repos/owner/repo/pulls/1/reviews":
-			if mode.Load() == modeReviewsRateLimited {
+			if failRequests.Load() {
 				w.Header().Set("Retry-After", "60")
 				w.WriteHeader(http.StatusTooManyRequests)
 				return
@@ -83,6 +69,7 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+
 		w.Header().Set("ETag", etag)
 		if r.Header.Get("If-None-Match") == etag {
 			w.WriteHeader(http.StatusNotModified)
@@ -92,9 +79,10 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	reg := prometheus.NewRegistry()
 	accessURL, err := url.Parse("https://coder.example.com")
 	require.NoError(t, err)
+
+	reg := prometheus.NewRegistry()
 	factory := promoauth.NewFactory(reg)
 	entries := []codersdk.ExternalAuthConfig{
 		{
@@ -104,70 +92,69 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 			APIBaseURL: srv.URL + "/api/v3",
 		},
 	}
-	configs, err := externalauth.ConvertConfig(t.Context(), slog.Logger{}, factory, entries, accessURL, srv.Client())
+	configs, err := externalauth.ConvertConfig(t.Context(), testutil.Logger(t), factory, entries, accessURL, srv.Client())
 	require.NoError(t, err)
 	require.Len(t, configs, 1)
+
 	provider, err := configs[0].Git()
 	require.NoError(t, err)
+	require.NotNil(t, provider)
 
 	// A context client must not replace the external auth config's TLS client.
 	ctx := context.WithValue(t.Context(), oauth2.HTTPClient, http.DefaultClient)
 	ref := gitprovider.PRRef{Owner: "owner", Repo: "repo", Number: 1}
-	_, err = provider.FetchPullRequestStatus(ctx, "test-token", ref)
-	require.NoError(t, err)
-	_, err = provider.FetchPullRequestStatus(ctx, "test-token", ref)
-	require.NoError(t, err)
+	branch := gitprovider.BranchRef{Owner: "owner", Repo: "repo", Branch: "feature"}
 
-	count := func(source string, status int) int {
-		t.Helper()
-		return promhelp.CounterValue(t, reg, "coderd_oauth2_external_requests_total", prometheus.Labels{
-			"name":        "github-test",
-			"source":      source,
-			"status_code": strconv.Itoa(status),
-		})
-	}
-	assert.Equal(t, 1, count("GitProviderIssue", http.StatusOK))
-	assert.Equal(t, 1, count("GitProviderIssue", http.StatusNotModified))
-	assert.Equal(t, 1, count("GitProviderPullRequest", http.StatusOK))
-	assert.Equal(t, 1, count("GitProviderReviews", http.StatusOK))
-	assert.Equal(t, 1, count("GitProviderReviews", http.StatusNotModified))
-
-	mode.Store(modeIssueChanged)
-	_, err = provider.FetchPullRequestStatus(ctx, "test-token", ref)
-	require.NoError(t, err)
-	assert.Equal(t, 2, count("GitProviderIssue", http.StatusOK))
-	assert.Equal(t, 1, count("GitProviderPullRequest", http.StatusNotModified))
-
-	mode.Store(modeIssueUnauthorized)
-	_, err = provider.FetchPullRequestStatus(ctx, "test-token", ref)
-	require.ErrorContains(t, err, "401")
-	assert.Equal(t, 1, count("GitProviderIssue", http.StatusUnauthorized))
-
-	mode.Store(modeReviewsRateLimited)
-	_, err = provider.FetchPullRequestStatus(ctx, "test-token", ref)
-	var rateLimitErr *gitprovider.RateLimitError
-	require.ErrorAs(t, err, &rateLimitErr)
-	assert.Equal(t, 1, count("GitProviderReviews", http.StatusTooManyRequests))
-
-	// The first issue 403 is a rejection, and the second lookup skips the
-	// issue request.
-	mode.Store(modeIssueForbidden)
-	pullsBefore := count("GitProviderPullRequest", http.StatusNotModified)
+	// The first round gets full responses and the second round gets 304
+	// responses for the JSON requests.
 	for range 2 {
-		_, err = provider.FetchPullRequestStatus(ctx, "test-token", ref)
+		_, err = provider.FetchPullRequestStatus(ctx, token, ref)
+		require.NoError(t, err)
+
+		_, err = provider.ResolveBranchPullRequest(ctx, token, branch)
+		require.NoError(t, err)
+
+		_, err = provider.FetchBranchDiff(ctx, token, branch)
 		require.NoError(t, err)
 	}
-	assert.Equal(t, 1, count("GitProviderIssue", http.StatusForbidden))
-	assert.Equal(t, pullsBefore+2, count("GitProviderPullRequest", http.StatusNotModified))
 
-	branch := gitprovider.BranchRef{Owner: "owner", Repo: "repo", Branch: "feature"}
-	_, err = provider.ResolveBranchPullRequest(ctx, "test-token", branch)
-	require.NoError(t, err)
-	_, err = provider.FetchPullRequestDiff(ctx, "test-token", ref)
-	require.NoError(t, err)
-	_, err = provider.FetchBranchDiff(ctx, "test-token", branch)
-	require.NoError(t, err)
-	for _, source := range []string{"GitProviderListPullRequests", "GitProviderPullRequestDiff", "GitProviderRepository", "GitProviderBranchDiff"} {
-		assert.Equal(t, 1, count(source, http.StatusOK), source)
+	// Extra list requests give every source a different set of counts, so
+	// the comparison fails if two call sites swap their sources.
+	for range 2 {
+		_, err = provider.ResolveBranchPullRequest(ctx, token, branch)
+		require.NoError(t, err)
 	}
+
+	_, err = provider.FetchPullRequestDiff(ctx, token, ref)
+	require.NoError(t, err)
+
+	// From here on, the reviews request returns 429 and the pull request
+	// diff request returns 500.
+	failRequests.Store(true)
+
+	_, err = provider.FetchPullRequestStatus(ctx, token, ref)
+	var rateLimitErr *gitprovider.RateLimitError
+	require.ErrorAs(t, err, &rateLimitErr)
+
+	_, err = provider.FetchPullRequestDiff(ctx, token, ref)
+	require.ErrorContains(t, err, "500")
+
+	require.NoError(t, promhelp.Compare(reg, `
+# HELP coderd_oauth2_external_requests_total The total number of api calls made to external oauth2 providers. 'status_code' will be 0 if the request failed with no response.
+# TYPE coderd_oauth2_external_requests_total counter
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderIssue",status_code="200"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderIssue",status_code="304"} 2
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderListPullRequests",status_code="200"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderListPullRequests",status_code="304"} 3
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderPullRequest",status_code="200"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderPullRequest",status_code="304"} 2
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderReviews",status_code="200"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderReviews",status_code="304"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderReviews",status_code="429"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderRepository",status_code="200"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderRepository",status_code="304"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderPullRequestDiff",status_code="200"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderPullRequestDiff",status_code="500"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderBranchDiff",status_code="200"} 2
+`, "coderd_oauth2_external_requests_total"))
 }

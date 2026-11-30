@@ -15,13 +15,16 @@ import (
 	"github.com/coder/coder/v2/coderd/promoauth"
 )
 
-// githubPullRequestMaxAge is how long a snapshot that agrees with the issue is
-// reused without requesting the pull. The issue response does not include
-// pull fields such as the head SHA, diff stats, and commit count.
+// githubPullRequestMaxAge bounds reuse of a snapshot that matches the issue.
+// One hour matches the freshness limit for merged pull requests. Issue changes
+// still fetch the pull immediately; the hourly check covers fields absent from
+// the issue response, such as the head SHA, diff stats, and commit count.
 const githubPullRequestMaxAge = time.Hour
 
-// githubIssueRejectionTTL is how long a rejected issue request disables the
-// issue gate for a token and repository. LRU eviction can end it earlier.
+// githubIssueRejectionTTL bounds how long rejected issue access is remembered
+// for a token and repository. Pulls are still fetched on every lookup, so one
+// hour avoids repeated issue failures without delaying pull status changes.
+// Evicting the marker permits an earlier issue request.
 const githubIssueRejectionTTL = time.Hour
 
 type githubPullRequest struct {
@@ -96,12 +99,10 @@ type githubIssueResult struct {
 	unchanged bool
 }
 
-// fetchPullRequest returns the pull request's fields, using the issue
-// endpoint as a gate. A push to any branch of the repository changes the pull
-// ETag through the embedded repositories, without changing the pull request.
-// Those pushes do not change the issue ETag. While the issue returns 304 and
-// the snapshot has not expired, the cached pull is reused. When the token
-// cannot read the issue, the pull is requested every time.
+// fetchPullRequest returns pull fields, using the issue endpoint as a gate.
+// Embedded repository fields can change the pull ETag without changing the
+// issue. An unchanged issue reuses the snapshot until its maximum age. When
+// the token cannot read issues, the pull is requested on every lookup.
 func (g *githubProvider) fetchPullRequest(ctx context.Context, token string, ref PRRef, pullEndpoint string) (githubPullRequest, error) {
 	lookup := g.pullRequestLookup(token, ref, pullEndpoint)
 
