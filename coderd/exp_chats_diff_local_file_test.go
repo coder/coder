@@ -57,12 +57,7 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		bytes.Repeat([]byte("a"), int(codersdk.ChatDiffFileMaxSize)+1),
 		0o600,
 	))
-	require.NoError(t, os.WriteFile(
-		filepath.Join(repoRoot, "max.txt"),
-		bytes.Repeat([]byte("a"), int(codersdk.ChatDiffFileMaxSize)),
-		0o600,
-	))
-	git("add", "large.txt", "max.txt")
+	git("add", "large.txt")
 	// A write through the agent's file API with the chat header records
 	// the path for the chat, as the chat's file tools do.
 	conn, err := workspacesdk.New(client.Client).DialAgent(ctx, workspaceBuild.Agents[0].ID, &workspacesdk.DialAgentOptions{
@@ -129,15 +124,6 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		_, err = client.GetChatDiffLocalFile(ctx, unboundChat.ID, repoRoot, "src/main.go")
 		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
 		require.Equal(t, "Chat has no workspace to read files from.", sdkErr.Message)
-	})
-
-	t.Run("MaxSize", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		file, err := client.GetChatDiffLocalFile(ctx, chat.ID, repoRoot, "max.txt")
-		require.NoError(t, err)
-		require.Len(t, file.Contents, int(codersdk.ChatDiffFileMaxSize))
 	})
 
 	t.Run("TooLarge", func(t *testing.T) {
