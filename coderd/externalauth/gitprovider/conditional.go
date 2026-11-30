@@ -9,16 +9,19 @@ import (
 )
 
 const (
-	// defaultResponseCacheEntries bounds entry count, map and LRU list overhead.
-	// It is about 24 times the 2,731 keys derived from the 2026-11-07
-	// dogfood snapshot (CODAGT-1543).
+	// defaultResponseCacheEntries is set high because an evicted entry turns
+	// the next conditional request for it into a charged one. The map, list
+	// and entry overhead that sizeBytes does not count stays under 200 bytes
+	// per entry, under 13 MiB at this limit.
 	defaultResponseCacheEntries = 65536
 
-	// defaultResponseCacheBytes limits the sum of cachedResponse.sizeBytes.
-	// It is not an RSS limit.
+	// defaultResponseCacheBytes limits the sum of cachedResponse.sizeBytes,
+	// not RSS. It binds before the entry limit only when entries average
+	// more than 2 KiB.
 	defaultResponseCacheBytes = 128 << 20
 
-	// maxCachedBodyBytes is the largest encoded JSON projection retained.
+	// maxCachedBodyBytes is the largest encoded JSON projection retained, so
+	// one oversized projection cannot evict many small ones.
 	maxCachedBodyBytes = 1 << 20 // 1 MiB
 )
 
