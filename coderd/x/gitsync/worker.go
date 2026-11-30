@@ -242,11 +242,8 @@ func (w *Worker) tick(ctx context.Context) {
 			var backoff time.Duration
 			switch {
 			case errors.Is(res.Error, ErrNoTokenAvailable):
-				// The owner must link an account.
 				backoff = NoTokenBackoff
 			case isRateLimited:
-				// Direct limits and in-batch skips carry
-				// the same RateLimitError.
 				backoff = min(rateLimit.RetryAfter.Sub(now), maxRateLimitRetryDelay)
 				//nolint:gosec // Jitter does not need cryptographic randomness.
 				backoff += rand.N(maxRateLimitJitter)
