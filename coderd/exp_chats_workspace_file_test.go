@@ -987,6 +987,11 @@ func TestGetChatWorkspaceFile(t *testing.T) {
 		bytes.Repeat([]byte("a"), int(codersdk.ChatDiffFileMaxSize)+1),
 		0o600,
 	))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(repoRoot, "max.txt"),
+		bytes.Repeat([]byte("a"), int(codersdk.ChatDiffFileMaxSize)),
+		0o600,
+	))
 
 	t.Run("Success", func(t *testing.T) {
 		t.Parallel()
@@ -1001,19 +1006,55 @@ func TestGetChatWorkspaceFile(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
-		// The handler rejects lexical escapes before dialing. The agent
-		// rejects a symlink that leaves the root.
-		paths := []string{"../large.txt", repoRoot + "/large.txt"}
+		// The agent rejects paths and symlinks that leave the root.
+		paths := map[string]string{
+			"ParentDir": "../large.txt",
+			"Absolute":  repoRoot + "/large.txt",
+		}
 		if runtime.GOOS != "windows" {
 			require.NoError(t, os.Symlink(filepath.Join(repoRoot, "large.txt"), filepath.Join(repoRoot, "src", "escape.txt")))
-			paths = append(paths, "escape.txt")
+			paths["Symlink"] = "escape.txt"
 		}
-		for _, path := range paths {
-			_, err := client.GetChatWorkspaceFile(ctx, chat.ID, filepath.Join(repoRoot, "src"), path)
-			var sdkErr *codersdk.Error
-			require.ErrorAs(t, err, &sdkErr, "path %q", path)
-			require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode(), "path %q", path)
+		for name, path := range paths {
+			t.Run(name, func(t *testing.T) {
+				_, err := client.GetChatWorkspaceFile(ctx, chat.ID, filepath.Join(repoRoot, "src"), path)
+				requireSDKError(t, err, http.StatusBadRequest)
+			})
 		}
+	})
+
+	t.Run("MissingPath", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		_, err := client.GetChatWorkspaceFile(ctx, chat.ID, repoRoot, "")
+		requireSDKError(t, err, http.StatusBadRequest)
+	})
+
+	t.Run("NoWorkspace", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		unboundChat, err := client.CreateChat(ctx, codersdk.CreateChatRequest{
+			OrganizationID: firstUser.OrganizationID,
+			Content: []codersdk.ChatInputPart{
+				{Type: codersdk.ChatInputPartTypeText, Text: "no workspace"},
+			},
+		})
+		require.NoError(t, err)
+
+		_, err = client.GetChatWorkspaceFile(ctx, unboundChat.ID, repoRoot, "src/main.go")
+		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+		require.Equal(t, "Chat has no workspace to read files from.", sdkErr.Message)
+	})
+
+	t.Run("MaxSize", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		file, err := client.GetChatWorkspaceFile(ctx, chat.ID, repoRoot, "max.txt")
+		require.NoError(t, err)
+		require.Len(t, file.Contents, int(codersdk.ChatDiffFileMaxSize))
 	})
 
 	t.Run("TooLarge", func(t *testing.T) {
@@ -1021,9 +1062,7 @@ func TestGetChatWorkspaceFile(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		_, err := client.GetChatWorkspaceFile(ctx, chat.ID, repoRoot, "large.txt")
-		var sdkErr *codersdk.Error
-		require.ErrorAs(t, err, &sdkErr)
-		require.Equal(t, http.StatusRequestEntityTooLarge, sdkErr.StatusCode())
+		requireSDKError(t, err, http.StatusRequestEntityTooLarge)
 	})
 
 	t.Run("OtherUser", func(t *testing.T) {
@@ -1032,8 +1071,6 @@ func TestGetChatWorkspaceFile(t *testing.T) {
 
 		otherClient, _ := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
 		_, err := codersdk.NewExperimentalClient(otherClient).GetChatWorkspaceFile(ctx, chat.ID, repoRoot, "src/main.go")
-		var sdkErr *codersdk.Error
-		require.ErrorAs(t, err, &sdkErr)
-		require.Equal(t, http.StatusNotFound, sdkErr.StatusCode())
+		requireSDKError(t, err, http.StatusNotFound)
 	})
 }

@@ -46,7 +46,10 @@ export const restoreDiffFiles = (
 		if (gap < 0 || oldStart - oldCursor !== gap || newStart > newLines.length) {
 			throw new DiffOutOfDateError();
 		}
-		oldLines.push(...newLines.slice(newCursor, newStart));
+		// Spreading a large slice into push can throw a RangeError.
+		for (let i = newCursor; i < newStart; i++) {
+			oldLines.push(newLines[i]);
+		}
 		newCursor = newStart;
 		oldCursor = oldStart;
 
@@ -64,16 +67,15 @@ export const restoreDiffFiles = (
 			newCursor += additions;
 			const deletions =
 				content.type === "context" ? content.lines : content.deletions;
-			oldLines.push(
-				...fileDiff.deletionLines.slice(
-					content.deletionLineIndex,
-					content.deletionLineIndex + deletions,
-				),
-			);
+			for (let i = 0; i < deletions; i++) {
+				oldLines.push(fileDiff.deletionLines[content.deletionLineIndex + i]);
+			}
 			oldCursor += deletions;
 		}
 	}
-	oldLines.push(...newLines.slice(newCursor));
+	for (let i = newCursor; i < newLines.length; i++) {
+		oldLines.push(newLines[i]);
+	}
 
 	return {
 		oldFile: {

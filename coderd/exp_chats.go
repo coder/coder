@@ -15,7 +15,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -2269,8 +2268,8 @@ func (api *API) getChatAttachments(rw http.ResponseWriter, r *http.Request) {
 }
 
 // authorizeChatWorkspaceExec enforces the workspace-level permissions
-// shared by the chat stream endpoints that proxy a live websocket into
-// the workspace agent (currently /stream/git and /stream/desktop).
+// shared by the chat endpoints that reach the workspace agent
+// (/stream/git, /stream/desktop, and GET /workspace-file).
 //
 // The chat row only authorizes the chat owner, so callers also need
 // exec-level access (ApplicationConnect or SSH) to the bound workspace.
@@ -2408,9 +2407,10 @@ func (api *API) dialChatWorkspaceAgent(
 
 	agentConn, release, err = api.agentProvider.AgentConn(dialCtx, agent.ID)
 	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Internal error dialing workspace agent.",
-			Detail:  err.Error(),
+		api.Logger.Error(ctx, "dial chat workspace agent", slog.F("chat_id", chat.ID), slog.Error(err))
+		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
+			Message: "Failed to dial workspace agent.",
+			Detail:  chatWorkspaceUploadAgentUnreachableDetail,
 		})
 		return nil, nil, false
 	}
@@ -2427,15 +2427,19 @@ const chatWorkspaceFileNoWorkspaceMessage = "Chat has no workspace to read files
 // @Tags Chats
 // @Produce json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Param repo_root query string true "Absolute path of the repository root in the workspace"
-// @Param path query string true "File path relative to the repository root"
+// @Param repo_root query string true "Absolute path of a directory in the workspace, usually the repository root"
+// @Param path query string true "File path relative to repo_root"
 // @Success 200 {object} codersdk.ChatFileContents
+// @Failure 400 {object} codersdk.Response
+// @Failure 404 {object} codersdk.Response
+// @Failure 409 {object} codersdk.Response
+// @Failure 413 {object} codersdk.Response
+// @Failure 502 {object} codersdk.Response
 // @Router /api/v2/chats/{chat}/workspace-file [get]
-// @Description Returns the working tree contents of a file in a
-// @Description repository in the chat's workspace. The diff viewer uses
-// @Description it to expand unchanged context. The agent refuses paths
-// @Description that leave the repository root, including through symlinks.
-// @Description The server returns 413 for files larger than 1 MiB.
+// @Description Returns the working tree contents of a file in the chat's
+// @Description workspace. The diff viewer uses it to expand unchanged
+// @Description context. `repo_root` can be any absolute directory in the
+// @Description workspace. The agent refuses paths and symlinks that leave it.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) getChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
@@ -2454,17 +2458,6 @@ func (api *API) getChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	// The agent enforces the root boundary, including symlinks. This
-	// check rejects requests that can never succeed before dialing.
-	if !filepath.IsLocal(filePath) {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: "File path must be relative to the repository root.",
-			Validations: []codersdk.ValidationError{
-				{Field: "path", Detail: "must be a relative path that stays inside repo_root"},
-			},
-		})
-		return
-	}
 
 	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat, chatWorkspaceFileNoWorkspaceMessage)
 	if !ok {
@@ -2476,19 +2469,8 @@ func (api *API) getChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
 	// without streaming all of it.
 	reader, _, err := agentConn.ReadFileInRoot(ctx, repoRoot, filePath, 0, codersdk.ChatDiffFileMaxSize+1)
 	if err != nil {
-		var sdkErr *codersdk.Error
-		if errors.As(err, &sdkErr) && sdkErr.StatusCode() < http.StatusInternalServerError {
-			httpapi.Write(ctx, rw, sdkErr.StatusCode(), codersdk.Response{
-				Message: "Failed to read workspace file.",
-				Detail:  sdkErr.Message,
-			})
-			return
-		}
 		api.Logger.Warn(ctx, "read chat workspace file", slog.F("chat_id", chat.ID), slog.Error(err))
-		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
-			Message: "Failed to read workspace file.",
-			Detail:  chatWorkspaceUploadAgentUnreachableDetail,
-		})
+		writeChatWorkspaceFileReadError(ctx, rw, err)
 		return
 	}
 	defer reader.Close()
@@ -2504,7 +2486,8 @@ func (api *API) getChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
 	}
 	if int64(len(contents)) > codersdk.ChatDiffFileMaxSize {
 		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{
-			Message: fmt.Sprintf("File is larger than the %d byte limit.", codersdk.ChatDiffFileMaxSize),
+			Message: "File is too large to expand.",
+			Detail:  "Files larger than 1 MiB cannot load hidden context lines.",
 		})
 		return
 	}
@@ -2512,6 +2495,29 @@ func (api *API) getChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
 	// The working tree can change at any time, so clients must not cache.
 	rw.Header().Set("Cache-Control", "no-store")
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatFileContents{Contents: string(contents)})
+}
+
+// writeChatWorkspaceFileReadError writes the response for a failed
+// workspace agent file read.
+func writeChatWorkspaceFileReadError(ctx context.Context, rw http.ResponseWriter, err error) {
+	// Agents without the root query parameter reject it as an excess
+	// parameter.
+	var agentErr *codersdk.Error
+	if errors.As(err, &agentErr) && slices.ContainsFunc(agentErr.Validations, func(v codersdk.ValidationError) bool {
+		return v.Field == "root"
+	}) {
+		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+			Message: "The workspace agent does not support expanding diff context. Restart the workspace to update its agent, then retry.",
+		})
+		return
+	}
+	if writeAgentError(ctx, rw, err, "Failed to read workspace file.") {
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
+		Message: "Failed to read workspace file.",
+		Detail:  chatWorkspaceUploadAgentUnreachableDetail,
+	})
 }
 
 // @Summary Watch chat workspace git state via WebSockets

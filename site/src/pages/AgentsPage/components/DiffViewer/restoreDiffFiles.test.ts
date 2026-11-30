@@ -125,4 +125,19 @@ describe("restoreDiffFiles", () => {
 			DiffOutOfDateError,
 		);
 	});
+
+	it("rejects a file that ends before a zero-count hunk side", () => {
+		// The hunk is `@@ -9,2 +8,0 @@` and has no lines to compare on the
+		// new side.
+		const file = parseChange(
+			"src/app.ts",
+			numberedLines(10),
+			numberedLines(8),
+			0,
+		);
+
+		expect(() => restoreDiffFiles(file, numberedLines(5))).toThrow(
+			DiffOutOfDateError,
+		);
+	});
 });
