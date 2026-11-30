@@ -1,0 +1,320 @@
+{
+	"hero": {
+		"title": "Coder documentation",
+		"primary": {
+			"title": "Start the Quickstart",
+			"href": "/get-started"
+		},
+		"secondary": {
+			"title": "Install Coder",
+			"href": "/install"
+		}
+	},
+	"install": {
+		"title": "Install Coder on Linux or macOS",
+		"steps": [
+			{
+				"comment": "Install the coder CLI",
+				"command": "curl -fsSL https://coder.com/install.sh | sh"
+			},
+			{
+				"comment": "Start Coder",
+				"command": "coder server"
+			}
+		],
+		"windows": "winget install Coder.Coder",
+		"link": {
+			"title": "Follow the Quickstart",
+			"href": "/get-started"
+		}
+	},
+	"popular": [
+		{
+			"title": "Connect over SSH",
+			"href": "/workspaces/workspace-access#ssh"
+		},
+		{
+			"title": "Docker in workspaces",
+			"href": "/templates/extending-templates/docker-in-workspaces"
+		},
+		{
+			"title": "Reset a password",
+			"href": "/admin/users/password-auth"
+		},
+		{
+			"title": "OIDC sign-in",
+			"href": "/admin/users/oidc-auth"
+		},
+		{
+			"title": "TLS and reverse proxies",
+			"href": "/admin/setup#tls--reverse-proxy"
+		}
+	],
+	"audiences": [
+		{
+			"id": "platform",
+			"label": "Platform teams",
+			"title": "Install and run Coder",
+			"description": "Deploy the control plane on your infrastructure, then secure, scale, and upgrade it.",
+			"icon": "HardDrives",
+			"href": "/install",
+			"links": [
+				"/install/server/requirements",
+				"/install/production-deployment",
+				{
+					"title": "Install on Kubernetes",
+					"href": "/install/server/kubernetes"
+				},
+				"/install/prepare/airgap",
+				{
+					"title": "Configure the control plane",
+					"href": "/admin/setup"
+				},
+				{
+					"title": "Upgrade Coder",
+					"href": "/install/operate/upgrade"
+				}
+			]
+		},
+		{
+			"id": "templates",
+			"label": "Template authors",
+			"title": "Build templates",
+			"description": "Define workspace infrastructure in Terraform, then publish and maintain it.",
+			"icon": "Stack",
+			"href": "/templates",
+			"links": [
+				{
+					"title": "Create a template",
+					"href": "/templates/creating-templates"
+				},
+				{
+					"title": "Extend templates",
+					"href": "/templates/extending-templates"
+				},
+				"/templates/extending-templates/parameters",
+				"/templates/extending-templates/prebuilt-workspaces",
+				"/templates/extending-templates/devcontainers",
+				{
+					"title": "Manage templates",
+					"href": "/templates/managing-templates"
+				}
+			]
+		},
+		{
+			"id": "developers",
+			"label": "Developers",
+			"title": "Work in a workspace",
+			"description": "Open a workspace from your IDE, the terminal, or the browser.",
+			"icon": "TerminalWindow",
+			"href": "/workspaces",
+			"links": [
+				{
+					"title": "Connect to a workspace",
+					"href": "/workspaces/workspace-access"
+				},
+				{
+					"title": "VS Code",
+					"href": "/workspaces/workspace-access/vscode"
+				},
+				{
+					"title": "JetBrains IDEs",
+					"href": "/workspaces/workspace-access/jetbrains"
+				},
+				"/workspaces/workspace-access/port-forwarding",
+				"/workspaces/workspace-access/web-terminal",
+				"/workspaces/workspace-access/code-server"
+			]
+		},
+		{
+			"id": "ai",
+			"label": "AI and agent teams",
+			"title": "Run AI agents",
+			"description": "Delegate work to coding agents and control how AI is used across your deployment.",
+			"icon": "Robot",
+			"href": "/coder-agents",
+			"links": [
+				"/coder-agents",
+				"/ai-governance",
+				"/ai-governance/agent-firewall",
+				{
+					"title": "AI Gateway clients",
+					"href": "/ai-governance/ai-gateway/clients"
+				},
+				"/agent-relay",
+				"/mcp-server"
+			]
+		}
+	],
+	"integrations": [
+		{
+			"label": "Connect from",
+			"items": [
+				{
+					"name": "VS Code",
+					"href": "/workspaces/workspace-access/vscode",
+					"logo": "vscode"
+				},
+				{
+					"name": "JetBrains",
+					"href": "/workspaces/workspace-access/jetbrains",
+					"logo": "jetbrains"
+				},
+				{
+					"name": "Cursor",
+					"href": "/workspaces/workspace-access/cursor",
+					"logo": "cursor"
+				},
+				{
+					"name": "Zed",
+					"href": "/workspaces/workspace-access/zed",
+					"logo": "zed"
+				},
+				{
+					"name": "Web terminal",
+					"href": "/workspaces/workspace-access/web-terminal",
+					"icon": "TerminalWindow"
+				},
+				{
+					"name": "SSH",
+					"href": "/workspaces/workspace-access#ssh",
+					"icon": "Key"
+				}
+			]
+		},
+		{
+			"label": "Run on",
+			"items": [
+				{
+					"name": "Kubernetes",
+					"href": "/install/server/kubernetes",
+					"logo": "kubernetes"
+				},
+				{
+					"name": "Docker",
+					"href": "/install/server/docker",
+					"logo": "docker"
+				},
+				{
+					"name": "AWS",
+					"href": "/install/server/cloud/aws-marketplace",
+					"logo": "aws"
+				},
+				{
+					"name": "Azure",
+					"href": "/install/server/cloud/azure-vm",
+					"logo": "azure"
+				},
+				{
+					"name": "Google Cloud",
+					"href": "/install/server/cloud/compute-engine",
+					"logo": "gcp"
+				},
+				{
+					"name": "Air-gapped networks",
+					"href": "/install/prepare/airgap",
+					"icon": "WifiSlash"
+				}
+			]
+		},
+		{
+			"label": "Sign in with",
+			"items": [
+				{
+					"name": "GitHub",
+					"href": "/admin/users/github-auth",
+					"logo": "github"
+				},
+				{
+					"name": "Okta",
+					"href": "/admin/users/oidc-auth/configuring-okta",
+					"logo": "okta"
+				},
+				{
+					"name": "Microsoft",
+					"href": "/admin/users/oidc-auth/microsoft",
+					"logo": "microsoft"
+				},
+				{
+					"name": "Google",
+					"href": "/admin/users/oidc-auth/google",
+					"logo": "google"
+				},
+				{
+					"name": "Any OIDC provider",
+					"href": "/admin/users/oidc-auth",
+					"icon": "IdentificationBadge"
+				},
+				{
+					"name": "Passwords",
+					"href": "/admin/users/password-auth",
+					"icon": "Password"
+				}
+			]
+		},
+		{
+			"label": "Bring your agent",
+			"items": [
+				{
+					"name": "Claude Code",
+					"href": "/ai-governance/ai-gateway/clients/claude-code",
+					"logo": "claude"
+				},
+				{
+					"name": "Codex",
+					"href": "/ai-governance/ai-gateway/clients/codex",
+					"logo": "codex"
+				},
+				{
+					"name": "GitHub Copilot",
+					"href": "/ai-governance/ai-gateway/clients/copilot",
+					"logo": "copilot"
+				},
+				{
+					"name": "Junie",
+					"href": "/ai-governance/ai-gateway/clients/junie",
+					"logo": "junie"
+				},
+				{
+					"name": "OpenCode",
+					"href": "/ai-governance/ai-gateway/clients/opencode",
+					"logo": "opencode"
+				},
+				{
+					"name": "Cursor agents",
+					"href": "/agent-relay/cursor",
+					"logo": "cursor"
+				}
+			]
+		}
+	],
+	"sections": {
+		"exclude": ["/support"],
+		"icons": {
+			"/get-started": "RocketLaunch",
+			"/install": "DownloadSimple",
+			"/templates": "Stack",
+			"/workspaces": "Laptop",
+			"/coder-agents": "ChatsCircle",
+			"/ai-governance": "ShieldCheck",
+			"/agent-relay": "ArrowsLeftRight",
+			"/mcp-server": "Plugs",
+			"/admin": "GearSix",
+			"/reference": "BookOpenText"
+		}
+	},
+	"help": {
+		"title": "Can't find what you need?",
+		"text": "Ask the community on Discord, open a GitHub issue, or contact support.",
+		"links": [
+			{
+				"title": "Get support",
+				"href": "/support"
+			},
+			{
+				"title": "Join Discord",
+				"href": "https://discord.gg/coder"
+			}
+		]
+	}
+}
