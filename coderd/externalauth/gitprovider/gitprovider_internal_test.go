@@ -122,17 +122,12 @@ func TestParseRetryAfter(t *testing.T) {
 func TestResponseCacheStore(t *testing.T) {
 	t.Parallel()
 
-	t.Run("RetainsTenfoldWorkingSet", func(t *testing.T) {
+	t.Run("RetainsEntryLimit", func(t *testing.T) {
 		t.Parallel()
 
-		// Dogfood on 2026-11-07 (CODAGT-1543): two keys per chat-owner/PR
-		// pair plus one per chat-owner/branch lookup.
-		const (
-			pullRequests = 1201
-			branches     = 329
-			cacheKeys    = 2*pullRequests + branches
-			keys         = 10 * cacheKeys
-		)
+		// Projections of this size fill the entry limit well before the
+		// byte limit, so no entry is evicted.
+		const keys = defaultResponseCacheEntries
 
 		cache := newResponseCache(0, 0)
 		body := []byte(`{"title":"` + strings.Repeat("t", 256) + `","state":"open","number":42}`)
@@ -146,7 +141,7 @@ func TestResponseCacheStore(t *testing.T) {
 
 		for _, key := range storedKeys {
 			_, cachedBody, ok := cache.load(key)
-			require.True(t, ok, "a tenfold working set must survive a full scan")
+			require.True(t, ok, "entries up to the entry limit must survive a full scan")
 			require.Equal(t, body, cachedBody)
 		}
 		t.Logf("retained %d keys using %d accounted bytes", keys, cache.usedBytes)

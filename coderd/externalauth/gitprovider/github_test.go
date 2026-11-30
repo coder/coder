@@ -1025,14 +1025,14 @@ func TestConditionalRequestReuse(t *testing.T) {
 	t.Run("SecondPassReturnsNotModified", func(t *testing.T) {
 		t.Parallel()
 
-		// Dogfood on 2026-11-07 (CODAGT-1543): two keys per chat-owner/PR
-		// pair plus one per chat-owner/branch lookup.
+		// Two cache entries per pull request (pull request and reviews) and
+		// one per branch lookup.
 		const (
-			pullRequests = 1201
-			branches     = 329
+			pullRequests = 1200
+			branches     = 300
 			cacheKeys    = 2*pullRequests + branches
 		)
-		// Padding approximates the snapshot's full-response sizes.
+		// Padding stands in for response fields the JSON projection drops.
 		// Projections omit it; TestGitHubCachedProjection fails if raw
 		// bodies are cached.
 		const (
