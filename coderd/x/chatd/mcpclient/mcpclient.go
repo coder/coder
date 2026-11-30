@@ -241,7 +241,7 @@ func ConnectAll(
 	coderHeaders map[string]string,
 	httpClient *http.Client,
 ) ([]fantasy.AgentTool, []ConnectSummary, func()) {
-	return connectAllWithHooks(
+	return connectWithOptions(
 		ctx, logger, servers, tokens, userID, oidcSrc, coderHeaders,
 		connectOptions{
 			httpClient: httpClient,
@@ -267,7 +267,7 @@ func ConnectInline(
 	coderHeaders map[string]string,
 	httpClient *http.Client,
 ) ([]fantasy.AgentTool, []ConnectSummary, func()) {
-	return connectAllWithHooks(
+	return connectWithOptions(
 		ctx, logger, servers, nil, uuid.Nil, nil, coderHeaders,
 		connectOptions{
 			httpClient: inlineHTTPClient(httpClient),
@@ -290,7 +290,7 @@ func ConnectInProcess(
 		converted = append(converted, Server{ID: srv.ID, Slug: srv.Slug})
 		inProcessServers[srv.ID] = srv.Server
 	}
-	return connectAllWithHooks(
+	return connectWithOptions(
 		ctx, logger, converted, nil, uuid.Nil, nil, nil,
 		connectOptions{
 			timeout:          connectTimeout,
@@ -320,7 +320,7 @@ type connectOptions struct {
 	inProcessServers map[uuid.UUID]*mcp.Server
 }
 
-func connectAllWithHooks(
+func connectWithOptions(
 	ctx context.Context,
 	logger slog.Logger,
 	servers []Server,

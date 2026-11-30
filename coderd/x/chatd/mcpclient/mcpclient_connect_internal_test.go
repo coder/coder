@@ -92,7 +92,7 @@ func TestConnectAll_BlackHoledServerBudget(t *testing.T) {
 	timeout := 1 * time.Second
 
 	start := time.Now()
-	tools, summaries, cleanup := connectAllWithHooks(
+	tools, summaries, cleanup := connectWithOptions(
 		ctx, logger,
 		[]Server{
 			{ID: uuid.New(), Slug: "blackhole", URL: bh.url(), Transport: TransportStreamableHTTP},
