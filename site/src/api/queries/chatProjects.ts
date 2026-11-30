@@ -41,6 +41,8 @@ export const chatProjectSummariesKey = [
 	"summaries",
 ] as const;
 
+const unpinChatProjectMutationKey = [...chatProjectsKey, "unpin"] as const;
+
 /**
  * The user's pin and counts over the user's own chats for each project in
  * chatProjects(), by project ID. Pins send no watch events, so other tabs
@@ -49,7 +51,27 @@ export const chatProjectSummariesKey = [
 export const chatProjectSummaries = () =>
 	queryOptions({
 		queryKey: chatProjectSummariesKey,
-		queryFn: () => API.experimental.getChatProjectSummaries(),
+		queryFn: async ({ client }) => {
+			const summaries = await API.experimental.getChatProjectSummaries();
+			// A response can predate an unpin still in flight; keep that
+			// project unpinned so the optimistic update holds until it settles.
+			const unpinning = new Set(
+				client
+					.getMutationCache()
+					.findAll({
+						mutationKey: unpinChatProjectMutationKey,
+						status: "pending",
+					})
+					.map(
+						(mutation) => (mutation.state.variables as TypesGen.ChatProject).id,
+					),
+			);
+			return summaries.map((summary) =>
+				unpinning.has(summary.project_id)
+					? { ...summary, pinned: false, pin_order: 0 }
+					: summary,
+			);
+		},
 		refetchOnWindowFocus: true,
 	});
 
@@ -88,10 +110,11 @@ export const getPinnedProjectSummaries = <
 /** Unpins a project, which also takes its chats out of the sidebar. */
 export const unpinChatProject = (queryClient: QueryClient) =>
 	mutationOptions({
+		mutationKey: unpinChatProjectMutationKey,
 		mutationFn: (project: TypesGen.ChatProject) =>
 			API.experimental.unpinChatProject(project.organization_id, project.id),
-		// The folder and its chats leave the sidebar at once, and a summaries
-		// fetch already in flight cannot bring them back.
+		// The folder and its chats leave the sidebar at once. chatProjectSummaries
+		// keeps them out of any refetch that lands before the unpin settles.
 		onMutate: async (project: TypesGen.ChatProject) => {
 			await queryClient.cancelQueries({ queryKey: chatProjectSummariesKey });
 			const previousSummaries = queryClient.getQueryData<
@@ -116,8 +139,13 @@ export const unpinChatProject = (queryClient: QueryClient) =>
 				);
 			}
 		},
-		onSettled: () =>
-			queryClient.invalidateQueries({ queryKey: chatProjectSummariesKey }),
+		onSettled: (_data, error) =>
+			queryClient.invalidateQueries({
+				queryKey: chatProjectSummariesKey,
+				// A failed unpin still counts as pending until onSettled returns,
+				// so a refetch now would hide the pin onError just restored.
+				refetchType: error ? "none" : "active",
+			}),
 	});
 
 export const createChatProject = (queryClient: QueryClient) =>
