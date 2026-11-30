@@ -1,7 +1,6 @@
 package gitprovider
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -14,7 +13,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
 
@@ -655,14 +656,16 @@ func TestGitHubStatusIssueRejectionIsolationAndEviction(t *testing.T) {
 func TestGitHubStatusIssueErrors(t *testing.T) {
 	t.Parallel()
 
+	transportErr := xerrors.New("issue transport error")
+
 	// Default issue headers include a positive remaining count and a reset
 	// time. The reset alone must not turn a failure into a rate limit.
 	for _, tc := range []struct {
-		name        string
-		status      int
-		headers     http.Header
-		rateLimited bool
-		canceled    bool
+		name           string
+		status         int
+		headers        http.Header
+		rateLimited    bool
+		transportError bool
 	}{
 		{
 			name:   "RetryAfter",
@@ -681,8 +684,8 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 			status: http.StatusUnauthorized,
 		},
 		{
-			name:     "CanceledContext",
-			canceled: true,
+			name:           "Transport",
+			transportError: true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -692,17 +695,22 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 				state.issueStatus = tc.status
 				state.issueHeaders = tc.headers
 			})
-			provider, err := New("github", srv.URL+"/api/v3", srv.Client())
-			require.NoError(t, err)
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			if tc.canceled {
-				cancel()
+			client := srv.Client()
+			if tc.transportError {
+				transport := client.Transport
+				client.Transport = testutil.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					if strings.Contains(req.URL.Path, "/issues/") {
+						return nil, transportErr
+					}
+					return transport.RoundTrip(req)
+				})
 			}
+			provider, err := New("github", srv.URL+"/api/v3", client)
+			require.NoError(t, err)
 
 			ref := PRRef{Owner: "owner", Repo: "repo", Number: 1}
 			for range 2 {
-				_, err := provider.FetchPullRequestStatus(ctx, "test-token", ref)
+				_, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 				require.Error(t, err)
 				switch {
 				case tc.rateLimited:
@@ -711,14 +719,14 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 				case tc.status == http.StatusTooManyRequests:
 					var rejected RejectedError
 					require.ErrorAs(t, err, &rejected)
-				case tc.canceled:
-					require.ErrorIs(t, err, context.Canceled)
+				case tc.transportError:
+					require.ErrorIs(t, err, transportErr)
 				default:
 					require.ErrorContains(t, err, fmt.Sprint(tc.status))
 				}
 			}
 
-			if tc.canceled {
+			if tc.transportError {
 				state.assertRequests(t, map[string]int{}, nil)
 			} else {
 				state.assertRequests(t, map[string]int{"issue": 2}, nil)
