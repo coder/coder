@@ -88,22 +88,22 @@ jobs:
             issues: write
             vulnerability_alerts: read
 
-      - name: Label Dependabot security updates for backport
+      - name: Check Dependabot PR for backport
+        id: match
         if: ${{ !contains(github.event.pull_request.labels.*.name, 'backport') }}
         env:
           GH_TOKEN: ${{ steps.alert-token.outputs.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
+        # The script comes from the checked-out base branch, never from the PR.
+        run: bash .github/scripts/dependabot-alert-match.sh
 
-          # The script comes from the checked-out base branch, never from the PR.
-          bash .github/scripts/dependabot-alert-match.sh | tee /tmp/match.out
-          if grep -q '^matched=true' /tmp/match.out; then
-            echo "Adding backport label to Dependabot security update PR #${PR_NUMBER}"
-            gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" -f 'labels[]=backport'
-          else
-            echo "PR #${PR_NUMBER} fixes no Dependabot alert; not backporting."
-          fi
+      - name: Label Dependabot PR for backport
+        if: ${{ steps.match.outputs.matched == 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.alert-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        # Output is discarded because logs are public. To see the matched alerts, run dependabot-alert-match.sh locally (read-only).
+        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" -f 'labels[]=backport' >/dev/null
 
       - name: Find target release branches
         id: find

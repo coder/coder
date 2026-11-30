@@ -19,12 +19,27 @@
 #   GH_TOKEN   token that can read pull requests and Dependabot alerts
 #
 # Writes matched=true|false and alerts=<comma-separated alert numbers> to
-# GITHUB_OUTPUT when it is set. Tests: dependabot-alert-match.test.sh.
+# GITHUB_OUTPUT when it is set. Outside Actions it also prints the matched
+# alerts. Tests: dependabot-alert-match.test.sh.
+#
+# To see which alerts a PR matched, run it locally. The Actions log is public
+# and intentionally doesn't say. You need a gh token that can read Dependabot
+# alerts:
+#   PR_NUMBER=<n> REPO=coder/coder bash .github/scripts/dependabot-alert-match.sh
 
 set -euo pipefail
 
 : "${PR_NUMBER:?PR_NUMBER is required}"
 REPO="${REPO:-${GITHUB_REPOSITORY:?REPO or GITHUB_REPOSITORY is required}}"
+
+# log_local_only MESSAGE: prints only outside Actions. Actions logs are public,
+# and these lines say which bump fixed which alert before release branches are
+# patched, so in Actions the result goes to GITHUB_OUTPUT alone.
+log_local_only() {
+	if [[ -z "${GITHUB_ACTIONS:-}" ]]; then
+		echo "$1"
+	fi
+}
 
 # version_le A B: succeeds when version A <= version B. A leading "v" is
 # ignored, because Go alerts and Dependabot commit messages disagree on it.
@@ -97,7 +112,7 @@ while IFS=$'\t' read -r name version; do
 		if [[ -n "${old}" ]] && ! version_lt "${old}" "${patched}"; then
 			continue
 		fi
-		echo "Alert #${number}: ${name} ${old:-?} to ${version} fixes ${manifest} (patched in ${patched})."
+		log_local_only "Alert #${number}: ${name} ${old:-?} to ${version} fixes ${manifest} (patched in ${patched})."
 		matched+=("${number}")
 	done <<<"${alert_rows}"
 done <<<"${deps}"
@@ -110,7 +125,7 @@ alerts=$(
 	IFS=,
 	echo "${matched[*]:-}"
 )
-echo "matched=${result} alerts=${alerts}"
+log_local_only "matched=${result} alerts=${alerts}"
 
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
 	{

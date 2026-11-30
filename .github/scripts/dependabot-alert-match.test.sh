@@ -90,7 +90,7 @@ commit() {
 run() {
 	: >"${WORK}/output"
 	FIXTURES="${WORK}/fixtures" PATH="${WORK}/bin:${PATH}" \
-		PR_NUMBER=1 REPO=coder/coder GITHUB_OUTPUT="${WORK}/output" \
+		PR_NUMBER=1 REPO=coder/coder GITHUB_OUTPUT="${WORK}/output" GITHUB_ACTIONS="${IN_ACTIONS:-}" \
 		bash "${SCRIPT}" >"${WORK}/stdout" 2>"${WORK}/stderr" || {
 		echo "FAIL: ${case_name}: script exited non-zero"
 		sed 's/^/    stderr: /' "${WORK}/stderr"
@@ -105,7 +105,7 @@ run() {
 run_fails() {
 	: >"${WORK}/output"
 	if FIXTURES="${WORK}/fixtures" PATH="${WORK}/bin:${PATH}" \
-		PR_NUMBER=1 REPO=coder/coder GITHUB_OUTPUT="${WORK}/output" \
+		PR_NUMBER=1 REPO=coder/coder GITHUB_OUTPUT="${WORK}/output" GITHUB_ACTIONS="${IN_ACTIONS:-}" \
 		bash "${SCRIPT}" >"${WORK}/stdout" 2>"${WORK}/stderr"; then
 		failures=$((failures + 1))
 		echo "FAIL: ${case_name}: script exited zero"
@@ -216,6 +216,30 @@ echo "site/package.json" >"${WORK}/fixtures/files"
 printf '705\tsite/package.json\t3.4.17\n706\tsite/package.json\t3.4.16\n' >"${WORK}/fixtures/alerts.dompurify"
 run
 expect true 705,706
+
+begin "in Actions: result only in GITHUB_OUTPUT, nothing about alerts in the log"
+commit dompurify 3.4.14 3.4.17
+echo "site/package.json" >"${WORK}/fixtures/files"
+printf '705\tsite/package.json\t3.4.17\n' >"${WORK}/fixtures/alerts.dompurify"
+IN_ACTIONS=true run
+unset IN_ACTIONS
+expect true 705
+if [[ -s "${WORK}/stdout" ]] || grep -qiE 'alert|matched|dompurify|3\.4\.17' "${WORK}/stderr"; then
+	failures=$((failures + 1))
+	echo "FAIL: ${case_name}: the log mentions the alert"
+	sed 's/^/    stdout: /' "${WORK}/stdout"
+	sed 's/^/    stderr: /' "${WORK}/stderr"
+fi
+
+begin "locally: matched alerts are printed"
+commit dompurify 3.4.14 3.4.17
+echo "site/package.json" >"${WORK}/fixtures/files"
+printf '705\tsite/package.json\t3.4.17\n' >"${WORK}/fixtures/alerts.dompurify"
+run
+grep -q 'Alert #705' "${WORK}/stdout" || {
+	failures=$((failures + 1))
+	echo "FAIL: ${case_name}: no alert line on stdout"
+}
 
 begin "alerts API call fails"
 commit dompurify 3.4.14 3.4.17
