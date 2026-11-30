@@ -25,7 +25,7 @@ You need an EKS cluster that meets the [Kubernetes requirements](../kubernetes/i
 
    To run workspaces as pods in the same cluster, start from the Kubernetes starter template.
 
-If the cluster has no internet access, also follow [Air-gapped deployments](../../prepare/airgap.md).
+If the cluster should have no internet access, also follow [Air-gapped deployments](../../prepare/airgap.md).
 
 ## Launch Coder Community Edition from the AWS Marketplace
 
