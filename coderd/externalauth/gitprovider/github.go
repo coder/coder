@@ -387,12 +387,7 @@ func (g *githubProvider) decodeJSON(
 	// against the primary REST rate limit.
 	cacheKey := responseCacheKey(requestURL, token)
 	etag, cachedBody, haveCached := g.cache.load(cacheKey)
-	resp, err := g.requestJSON(ctx, githubJSONRequest{
-		requestURL: requestURL,
-		token:      token,
-		etag:       etag,
-		source:     source,
-	})
+	resp, err := g.requestJSON(ctx, requestURL, token, etag, source)
 	if err != nil {
 		return err
 	}
@@ -425,34 +420,30 @@ func (g *githubProvider) decodeJSON(
 	return nil
 }
 
-// githubJSONRequest is a GET request for a JSON resource of the GitHub REST
-// API.
-type githubJSONRequest struct {
-	requestURL string
-	token      string
-	// etag, when set, makes the request conditional.
-	etag   string
-	source promoauth.Oauth2Source
-}
-
 // requestJSON returns the response and any error. Its body is open on 200 or
 // 304 and closed on other statuses.
-func (g *githubProvider) requestJSON(ctx context.Context, request githubJSONRequest) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, request.requestURL, nil)
+func (g *githubProvider) requestJSON(
+	ctx context.Context,
+	requestURL string,
+	token string,
+	etag string,
+	source promoauth.Oauth2Source,
+) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
 		return nil, xerrors.Errorf("create github request: %w", err)
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "coder-chat-diff-status")
-	if request.token != "" {
-		req.Header.Set("Authorization", "Bearer "+request.token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	if request.etag != "" {
-		req.Header.Set("If-None-Match", request.etag)
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
 	}
 
-	resp, err := g.do(ctx, req, request.source)
+	resp, err := g.do(ctx, req, source)
 	if err != nil {
 		return nil, xerrors.Errorf("execute github request: %w", err)
 	}
@@ -467,7 +458,8 @@ func (g *githubProvider) requestJSON(ctx context.Context, request githubJSONRequ
 
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
 	if readErr != nil {
-		return resp, rejectedOrOriginal(resp, xerrors.Errorf("github request failed with status %d", resp.StatusCode))
+		err := xerrors.Errorf("github request failed with status %d", resp.StatusCode)
+		return resp, rejectedOrOriginal(resp, err)
 	}
 	requestErr := xerrors.Errorf(
 		"github request failed with status %d: %s",
