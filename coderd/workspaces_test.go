@@ -6837,7 +6837,8 @@ func TestWorkspaceSecrets(t *testing.T) {
 		workspace := coderdtest.CreateWorkspace(t, client, template.ID, func(req *codersdk.CreateWorkspaceRequest) {
 			req.Secrets = []codersdk.WorkspaceSecretInput{
 				{Name: "old-env", Value: new("a"), EnvName: "TOKEN"},
-				{Name: "old-file", Value: new("b"), FilePath: "/home/coder/.token"},
+				{Name: "old-file", Value: new("b"), FilePath: "/home//coder/.token"},
+				{Name: "a-old-file", Value: new("g"), FilePath: "~/.token"},
 				{Name: "kept", Value: new("c"), EnvName: "KEPT"},
 				{Name: "both", Value: new("e"), EnvName: "BOTH", FilePath: "/home/coder/.both"},
 			}
@@ -6853,6 +6854,7 @@ func TestWorkspaceSecrets(t *testing.T) {
 			Secrets: []codersdk.WorkspaceSecretInput{
 				{Name: "new-env", Value: new(""), EnvName: "TOKEN"},
 				{Name: "new-file", Value: new("d"), FilePath: "/home/coder/.token"},
+				{Name: "new-file-2", Value: new("h"), FilePath: "~//.token"},
 				{Name: "new-both", Value: new("f"), EnvName: "BOTH"},
 			},
 		})
@@ -6860,14 +6862,16 @@ func TestWorkspaceSecrets(t *testing.T) {
 		coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, build2.ID)
 
 		secrets := listSecrets(ctx, t, build2.ID)
-		require.Len(t, secrets, 4)
+		require.Len(t, secrets, 5)
 		require.Contains(t, secrets, "kept")
 		require.NotContains(t, secrets, "old-env")
 		require.NotContains(t, secrets, "old-file")
+		require.NotContains(t, secrets, "a-old-file")
 		require.NotContains(t, secrets, "both", "a partial takeover drops the whole secret")
 		require.True(t, secrets["new-env"].Value.Valid)
 		require.Empty(t, secrets["new-env"].Value.String)
 		require.Equal(t, "d", secrets["new-file"].Value.String)
+		require.Equal(t, "h", secrets["new-file-2"].Value.String)
 	})
 
 	t.Run("BuildSecrets", func(t *testing.T) {
@@ -6991,6 +6995,14 @@ func TestWorkspaceSecrets(t *testing.T) {
 				secrets: []codersdk.WorkspaceSecretInput{
 					{Name: "a", Value: new("v"), FilePath: "/home/coder/.shared"},
 					{Name: "b", Value: new("v"), FilePath: "/home/coder/.shared"},
+				},
+				field: "secrets[1].file_path",
+			},
+			{
+				name: "AliasedFilePath",
+				secrets: []codersdk.WorkspaceSecretInput{
+					{Name: "a", Value: new("v"), FilePath: "~/.shared"},
+					{Name: "b", Value: new("v"), FilePath: "~//.shared"},
 				},
 				field: "secrets[1].file_path",
 			},

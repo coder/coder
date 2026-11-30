@@ -3,6 +3,7 @@ package coderd
 import (
 	"fmt"
 	"net/http"
+	"path"
 
 	"github.com/google/uuid"
 
@@ -54,13 +55,15 @@ func (api *API) validateWorkspaceSecretInputs(secrets []codersdk.WorkspaceSecret
 				})
 			}
 			seenEnvNames[secret.EnvName] = struct{}{}
-			if _, dup := seenFilePaths[secret.FilePath]; dup && secret.FilePath != "" {
+			if _, dup := seenFilePaths[path.Clean(secret.FilePath)]; dup && secret.FilePath != "" {
 				fieldErrs = append(fieldErrs, codersdk.ValidationError{
 					Field:  codersdk.UserSecretFilePathField,
 					Detail: fmt.Sprintf("file_path %q is used by more than one secret in this request.", secret.FilePath),
 				})
 			}
-			seenFilePaths[secret.FilePath] = struct{}{}
+			if secret.FilePath != "" {
+				seenFilePaths[path.Clean(secret.FilePath)] = struct{}{}
+			}
 		}
 		validations = append(validations, prefixUserSecretValidationErrors(i, fieldErrs)...)
 	}

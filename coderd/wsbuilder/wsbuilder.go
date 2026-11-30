@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path"
 	"slices"
 	"time"
 
@@ -646,7 +647,7 @@ func (b *Builder) persistSecrets(store database.Store, workspaceBuildID uuid.UUI
 			claimedEnvNames[secret.EnvName] = struct{}{}
 		}
 		if secret.FilePath != "" {
-			claimedFilePaths[secret.FilePath] = struct{}{}
+			claimedFilePaths[path.Clean(secret.FilePath)] = struct{}{}
 		}
 	}
 
@@ -686,7 +687,7 @@ func (b *Builder) persistSecrets(store database.Store, workspaceBuildID uuid.UUI
 		if _, claimed := claimedEnvNames[prev.EnvName]; claimed && prev.EnvName != "" {
 			continue
 		}
-		if _, claimed := claimedFilePaths[prev.FilePath]; claimed && prev.FilePath != "" {
+		if _, claimed := claimedFilePaths[path.Clean(prev.FilePath)]; claimed && prev.FilePath != "" {
 			continue
 		}
 		if err := b.insertSecret(managerCtx, store, workspaceBuildID, codersdk.WorkspaceSecretInput{
