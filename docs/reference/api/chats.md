@@ -2701,9 +2701,9 @@ provider rate limits the request.
 
 ### Responses
 
-| Status | Meaning                                                 | Description | Schema                                                           |
-|--------|---------------------------------------------------------|-------------|------------------------------------------------------------------|
-| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatFileContents](schemas.md#codersdkchatfilecontents) |
+| Status | Meaning                                                 | Description | Schema                                                                   |
+|--------|---------------------------------------------------------|-------------|--------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatDiffFileContents](schemas.md#codersdkchatdifffilecontents) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 

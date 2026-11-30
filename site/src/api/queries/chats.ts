@@ -2603,7 +2603,7 @@ export const chatDiffContents = (
 export const chatDiffFile = (
 	chatId: string,
 	file: { ref?: TypesGen.DiffStatusRef; sha: string; path: string },
-): FetchQueryOptions<TypesGen.ChatFileContents> => ({
+): FetchQueryOptions<TypesGen.ChatDiffFileContents> => ({
 	queryKey: [
 		...chatDiffContentsKey(chatId, file.ref),
 		"file",

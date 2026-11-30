@@ -483,7 +483,7 @@ func (g *githubProvider) FetchFileContents(
 		return nil, err
 	}
 	// The contents API returns LFS pointers instead of the stored
-	// object. A pointer never matches the diff's lines.
+	// object. Expanding context in LFS files is not supported.
 	if bytes.HasPrefix(contents, []byte(lfsPointerPrefix)) {
 		return nil, ErrFileStoredInLFS
 	}

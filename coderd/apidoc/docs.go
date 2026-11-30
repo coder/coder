@@ -4918,7 +4918,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/codersdk.ChatFileContents"
+                            "$ref": "#/definitions/codersdk.ChatDiffFileContents"
                         }
                     }
                 },

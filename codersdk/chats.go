@@ -3493,12 +3493,12 @@ func (c *Client) GetChatDiffFile(
 	sha string,
 	path string,
 	opts ...RequestOption,
-) (ChatFileContents, error) {
+) (ChatDiffFileContents, error) {
 	opts = append([]RequestOption{
 		WithQueryParam("sha", sha),
 		WithQueryParam("path", path),
 	}, opts...)
-	return requestJSON[ChatFileContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff/file", chatID), http.StatusOK, nil, opts...)
+	return requestJSON[ChatDiffFileContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff/file", chatID), http.StatusOK, nil, opts...)
 }
 
 // WithChatDiffStatusRef selects the ref for GetChatDiffContents and

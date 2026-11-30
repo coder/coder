@@ -3693,8 +3693,8 @@ class ExperimentalApiMethods {
 			path,
 		}: { ref?: TypesGen.DiffStatusRef; sha: string; path: string },
 		signal?: AbortSignal,
-	): Promise<TypesGen.ChatFileContents> => {
-		const response = await this.axios.get<TypesGen.ChatFileContents>(
+	): Promise<TypesGen.ChatDiffFileContents> => {
+		const response = await this.axios.get<TypesGen.ChatDiffFileContents>(
 			`/api/v2/chats/${chatId}/diff/file`,
 			{
 				params: {

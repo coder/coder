@@ -4673,7 +4673,7 @@ func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, []byte] {
 // @Param branch query string false "Git branch selecting the ref"
 // @Param sha query string true "Commit SHA from the diff's head_sha"
 // @Param path query string true "File path relative to the repository root"
-// @Success 200 {object} codersdk.ChatFileContents
+// @Success 200 {object} codersdk.ChatDiffFileContents
 // @Router /api/v2/chats/{chat}/diff/file [get]
 // @Description Returns the contents of a file at a commit in the
 // @Description repository of the chat's remote diff. The diff viewer uses
@@ -4804,7 +4804,7 @@ func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 
 	// File contents at a commit never change, so clients can cache them.
 	rw.Header().Set("Cache-Control", immutableCacheControl)
-	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatFileContents{Contents: string(contents)})
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
 }
 
 // writeChatDiffFileError maps a gitprovider.FetchFileContents error to
