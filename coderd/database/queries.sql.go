@@ -660,45 +660,58 @@ func (q *sqlQuerier) GetAIProviderByName(ctx context.Context, name string) (AIPr
 	return i, err
 }
 
-const getAIProviderFilterOptions = `-- name: GetAIProviderFilterOptions :many
+const getAIProviderSummaries = `-- name: GetAIProviderSummaries :many
 SELECT DISTINCT ON (name)
-    name,
+    id,
     type,
+    name,
     display_name,
-    icon
+    icon,
+    enabled,
+    deleted,
+    created_at,
+    updated_at
 FROM
     ai_providers
+WHERE
+    $1::boolean OR NOT deleted
 ORDER BY
     name ASC,
     deleted ASC,
     updated_at DESC
 `
 
-type GetAIProviderFilterOptionsRow struct {
-	Name        string         `db:"name" json:"name"`
+type GetAIProviderSummariesRow struct {
+	ID          uuid.UUID      `db:"id" json:"id"`
 	Type        AIProviderType `db:"type" json:"type"`
+	Name        string         `db:"name" json:"name"`
 	DisplayName sql.NullString `db:"display_name" json:"display_name"`
 	Icon        string         `db:"icon" json:"icon"`
+	Enabled     bool           `db:"enabled" json:"enabled"`
+	Deleted     bool           `db:"deleted" json:"deleted"`
+	CreatedAt   time.Time      `db:"created_at" json:"created_at"`
+	UpdatedAt   time.Time      `db:"updated_at" json:"updated_at"`
 }
 
-// Returns the display metadata AI Gateway session viewers need to filter
-// interceptions by provider_name. Soft-deleted and disabled rows are
-// included because interceptions keep referencing them. When a name has
-// been reused, the live row wins so current metadata is shown.
-func (q *sqlQuerier) GetAIProviderFilterOptions(ctx context.Context) ([]GetAIProviderFilterOptionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, getAIProviderFilterOptions)
+func (q *sqlQuerier) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]GetAIProviderSummariesRow, error) {
+	rows, err := q.db.QueryContext(ctx, getAIProviderSummaries, includeDeleted)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []GetAIProviderFilterOptionsRow
+	var items []GetAIProviderSummariesRow
 	for rows.Next() {
-		var i GetAIProviderFilterOptionsRow
+		var i GetAIProviderSummariesRow
 		if err := rows.Scan(
-			&i.Name,
+			&i.ID,
 			&i.Type,
+			&i.Name,
 			&i.DisplayName,
 			&i.Icon,
+			&i.Enabled,
+			&i.Deleted,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
