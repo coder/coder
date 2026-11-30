@@ -14,6 +14,7 @@ trap 'rm -rf "${WORK}"' EXIT
 #   commit-message          the first commit's message
 #   files                   the PR's changed files, one per line
 #   alerts.<package>        number<TAB>manifest<TAB>first patched version
+#   alerts-fail             when present, the alerts call fails like a 403
 mkdir -p "${WORK}/bin"
 cat >"${WORK}/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -23,6 +24,10 @@ case "${args}" in
 */commits*) cat "${FIXTURES}/commit-message" ;;
 */files*) cat "${FIXTURES}/files" ;;
 */dependabot/alerts*)
+	[[ -f "${FIXTURES}/alerts-fail" ]] && {
+		echo "gh: HTTP 403" >&2
+		exit 1
+	}
 	pkg=""
 	while (($#)); do
 		if [[ "$1" == "-f" && "$2" == package=* ]]; then
@@ -93,6 +98,21 @@ run() {
 		return
 	}
 	OUT=$(<"${WORK}/output")
+}
+
+# run_fails: runs the script and expects a non-zero exit and no output file
+# content, so the job fails visibly instead of reporting matched=false.
+run_fails() {
+	: >"${WORK}/output"
+	if FIXTURES="${WORK}/fixtures" PATH="${WORK}/bin:${PATH}" \
+		PR_NUMBER=1 REPO=coder/coder GITHUB_OUTPUT="${WORK}/output" \
+		bash "${SCRIPT}" >"${WORK}/stdout" 2>"${WORK}/stderr"; then
+		failures=$((failures + 1))
+		echo "FAIL: ${case_name}: script exited zero"
+	elif [[ -s "${WORK}/output" ]]; then
+		failures=$((failures + 1))
+		echo "FAIL: ${case_name}: wrote output despite the failure: $(<"${WORK}/output")"
+	fi
 }
 
 # expect <matched> <alerts>
@@ -197,11 +217,27 @@ printf '705\tsite/package.json\t3.4.17\n706\tsite/package.json\t3.4.16\n' >"${WO
 run
 expect true 705,706
 
+begin "alerts API call fails"
+commit dompurify 3.4.14 3.4.17
+echo "site/package.json" >"${WORK}/fixtures/files"
+printf '705\tsite/package.json\t3.4.17\n' >"${WORK}/fixtures/alerts.dompurify"
+touch "${WORK}/fixtures/alerts-fail"
+run_fails
+
 begin "commit without Dependabot metadata"
 echo "chore: manual change" >"${WORK}/fixtures/commit-message"
 echo "go.mod" >"${WORK}/fixtures/files"
-run
-expect false ""
+run_fails
+
+begin "empty commit message"
+: >"${WORK}/fixtures/commit-message"
+echo "go.mod" >"${WORK}/fixtures/files"
+run_fails
+
+begin "no changed files"
+commit dompurify 3.4.14 3.4.17
+printf '705\tsite/package.json\t3.4.17\n' >"${WORK}/fixtures/alerts.dompurify"
+run_fails
 
 if ((failures > 0)); then
 	echo "${failures} failure(s)"

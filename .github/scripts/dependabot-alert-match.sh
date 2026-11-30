@@ -62,11 +62,19 @@ olds=$(awk '
 	}
 ' <<<"${message}")
 
+# An empty result below means the input was incomplete, not that nothing
+# matched. Fail so the job is visibly red instead of reporting matched=false
+# and skipping a backport.
 if [[ -z "${deps}" ]]; then
-	echo "No updated-dependencies metadata in PR #${PR_NUMBER}."
+	echo "::error::No updated-dependencies metadata in the first commit of PR #${PR_NUMBER}."
+	exit 1
 fi
 
 files=$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/files" --jq '.[].filename')
+if [[ -z "${files}" ]]; then
+	echo "::error::PR #${PR_NUMBER} lists no changed files."
+	exit 1
+fi
 
 matched=()
 while IFS=$'\t' read -r name version; do
@@ -75,6 +83,13 @@ while IFS=$'\t' read -r name version; do
 	if [[ -z "${old}" ]]; then
 		echo "::warning::No old version for ${name} in PR #${PR_NUMBER}; matching on the new version only."
 	fi
+	# Assigned first, not read through < <(...): set -e ignores a failure in a
+	# process substitution, and a 403 or rate limit would look like no alerts.
+	alert_rows=$(
+		gh api --paginate -X GET "repos/${REPO}/dependabot/alerts" \
+			-f state=open,fixed -f package="${name}" -f per_page=100 \
+			--jq '.[] | [.number, .dependency.manifest_path, (.security_vulnerability.first_patched_version.identifier // "")] | @tsv'
+	)
 	while IFS=$'\t' read -r number manifest patched; do
 		[[ -z "${number}" || -z "${patched}" ]] && continue
 		grep -qxF -- "${manifest}" <<<"${files}" || continue
@@ -84,11 +99,7 @@ while IFS=$'\t' read -r name version; do
 		fi
 		echo "Alert #${number}: ${name} ${old:-?} to ${version} fixes ${manifest} (patched in ${patched})."
 		matched+=("${number}")
-	done < <(
-		gh api --paginate -X GET "repos/${REPO}/dependabot/alerts" \
-			-f state=open,fixed -f package="${name}" -f per_page=100 \
-			--jq '.[] | [.number, .dependency.manifest_path, (.security_vulnerability.first_patched_version.identifier // "")] | @tsv'
-	)
+	done <<<"${alert_rows}"
 done <<<"${deps}"
 
 result=false
