@@ -1,0 +1,96 @@
+import type { FileDiffContentsLoader } from "@pierre/diffs";
+import { HttpResponse, http } from "msw";
+import { QueryClientProvider } from "react-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { chatWorkspaceFile } from "#/api/queries/chats";
+import { toast } from "#/components/Toaster/toast";
+import {
+	createTestQueryClient,
+	renderComponent,
+} from "#/testHelpers/renderHelpers";
+import { server } from "#/testHelpers/server";
+import { DiffViewer } from "./DiffViewer";
+import { parseDiffString } from "./parseDiff";
+import { DiffOutOfDateError } from "./restoreDiffFiles";
+
+// jsdom's stylesheet parser throws on CodeView's shadow-DOM styles, so
+// capture the options DiffViewer hands to it instead.
+type CapturedOptions = { loadDiffFiles?: FileDiffContentsLoader };
+const codeViewOptions = vi.hoisted(() => ({
+	current: undefined as CapturedOptions | undefined,
+}));
+vi.mock("@pierre/diffs/react", () => ({
+	CodeView: ({ options }: { options: CapturedOptions }) => {
+		codeViewOptions.current = options;
+		return null;
+	},
+}));
+
+const [file] = parseDiffString(
+	[
+		"diff --git a/a.ts b/a.ts",
+		"index 1111111..2222222 100644",
+		"--- a/a.ts",
+		"+++ b/a.ts",
+		"@@ -20,3 +20,3 @@",
+		" line 20",
+		"-old",
+		"+new",
+		" line 22",
+		"",
+	].join("\n"),
+);
+
+const chatId = "chat-1";
+const repoRoot = "/home/coder/project";
+
+describe("DiffViewer", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it.each([
+		{
+			name: "the file no longer matches the patch",
+			response: () => HttpResponse.json({ contents: "not the patched file\n" }),
+			message: new DiffOutOfDateError().message,
+		},
+		{
+			name: "the server cannot read the file",
+			response: () =>
+				HttpResponse.json(
+					{ message: "File is larger than the 1048576 byte limit." },
+					{ status: 413 },
+				),
+			message: "File is larger than the 1048576 byte limit.",
+		},
+	])(
+		"rejects and toasts the reason when $name",
+		async ({ response, message }) => {
+			server.use(http.get(`/api/v2/chats/${chatId}/workspace-file`, response));
+			const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
+
+			renderComponent(
+				<QueryClientProvider client={createTestQueryClient()}>
+					<DiffViewer
+						parsedFiles={[file]}
+						version={0}
+						isExpanded={false}
+						diffStyle="unified"
+						onLineNumberClick={vi.fn()}
+						onLineSelected={vi.fn()}
+						onLineSelectionChange={vi.fn()}
+						getLineAnnotations={() => []}
+						getSelectedLines={() => null}
+						getFileQuery={(path) => chatWorkspaceFile(chatId, repoRoot, path)}
+					/>
+				</QueryClientProvider>,
+			);
+
+			await expect(
+				codeViewOptions.current?.loadDiffFiles?.(file),
+			).rejects.toThrow();
+			expect(toastError).toHaveBeenCalledWith(message);
+		},
+	);
+});

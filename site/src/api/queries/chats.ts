@@ -1,4 +1,5 @@
 import {
+	type FetchQueryOptions,
 	type InfiniteData,
 	infiniteQueryOptions,
 	type QueryClient,
@@ -2597,6 +2598,16 @@ export const chatDiffContents = (
 		queryFn: ({ signal }) =>
 			API.experimental.getChatDiffContents(chatId, ref, signal),
 	});
+
+export const chatWorkspaceFile = (
+	chatId: string,
+	repoRoot: string,
+	path: string,
+): FetchQueryOptions<TypesGen.ChatFileContents> => ({
+	queryKey: [...chatEntityKey(chatId), "workspace-file", repoRoot, path],
+	queryFn: ({ signal }) =>
+		API.experimental.getChatWorkspaceFile(chatId, repoRoot, path, signal),
+});
 
 const chatSystemPromptKey = [...chatConfigKey, "system-prompt"] as const;
 

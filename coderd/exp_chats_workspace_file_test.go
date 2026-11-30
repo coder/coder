@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -961,5 +962,78 @@ func TestPostChatWorkspaceFile(t *testing.T) {
 
 		_, err = secondClient.UploadChatWorkspaceFile(ctx, chat.ID, "application/zip", "data.zip", bytes.NewReader([]byte("PK")))
 		requireSDKError(t, err, http.StatusForbidden)
+	})
+}
+
+func TestGetChatWorkspaceFile(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	client, db := newChatClientWithDatabase(t)
+	firstUser := coderdtest.CreateFirstUser(t, client.Client)
+	_ = createChatModel(t, client)
+
+	workspaceBuild := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OrganizationID: firstUser.OrganizationID,
+		OwnerID:        firstUser.UserID,
+	}).WithAgent().Do()
+	repoRoot := startChatUploadAgent(t, client, workspaceBuild)
+	chat := createBoundChat(ctx, t, client, firstUser.OrganizationID, workspaceBuild.Workspace.ID)
+
+	require.NoError(t, os.MkdirAll(filepath.Join(repoRoot, "src"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(repoRoot, "src", "main.go"), []byte("package main\n"), 0o600))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(repoRoot, "large.txt"),
+		bytes.Repeat([]byte("a"), int(codersdk.ChatDiffFileMaxSize)+1),
+		0o600,
+	))
+
+	t.Run("Success", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		file, err := client.GetChatWorkspaceFile(ctx, chat.ID, repoRoot, "src/main.go")
+		require.NoError(t, err)
+		require.Equal(t, "package main\n", file.Contents)
+	})
+
+	t.Run("PathEscapesRoot", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// The handler rejects lexical escapes before dialing; the agent
+		// rejects a symlink that leaves the root.
+		paths := []string{"../large.txt", repoRoot + "/large.txt"}
+		if runtime.GOOS != "windows" {
+			require.NoError(t, os.Symlink(filepath.Join(repoRoot, "large.txt"), filepath.Join(repoRoot, "src", "escape.txt")))
+			paths = append(paths, "escape.txt")
+		}
+		for _, path := range paths {
+			_, err := client.GetChatWorkspaceFile(ctx, chat.ID, filepath.Join(repoRoot, "src"), path)
+			var sdkErr *codersdk.Error
+			require.ErrorAs(t, err, &sdkErr, "path %q", path)
+			require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode(), "path %q", path)
+		}
+	})
+
+	t.Run("TooLarge", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		_, err := client.GetChatWorkspaceFile(ctx, chat.ID, repoRoot, "large.txt")
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr)
+		require.Equal(t, http.StatusRequestEntityTooLarge, sdkErr.StatusCode())
+	})
+
+	t.Run("OtherUser", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		otherClient, _ := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
+		_, err := codersdk.NewExperimentalClient(otherClient).GetChatWorkspaceFile(ctx, chat.ID, repoRoot, "src/main.go")
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr)
+		require.Equal(t, http.StatusNotFound, sdkErr.StatusCode())
 	})
 }

@@ -4767,6 +4767,51 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/tool-results \
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
+## Get a file from a chat's workspace
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/chats/{chat}/workspace-file?repo_root=string&path=string \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/chats/{chat}/workspace-file`
+
+Returns the working tree contents of a file inside a
+repository in the chat's workspace, so the diff viewer
+can expand unchanged context. The agent refuses paths
+that leave the repository root, symlinks included.
+Files larger than 1 MiB are refused with 413.
+
+### Parameters
+
+| Name        | In    | Type         | Required | Description                                           |
+|-------------|-------|--------------|----------|-------------------------------------------------------|
+| `chat`      | path  | string(uuid) | true     | Chat ID                                               |
+| `repo_root` | query | string       | true     | Absolute path of the repository root in the workspace |
+| `path`      | query | string       | true     | File path relative to the repository root             |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "contents": "string"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                           |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatFileContents](schemas.md#codersdkchatfilecontents) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
 ## Upload a file to a chat's workspace
 
 ### Code samples

@@ -12,17 +12,26 @@ import type { FileTreeSortComparator, GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { cn } from "cn";
 import { Fragment, useEffect, useRef, useState } from "react";
+import {
+	type FetchQueryOptions,
+	type QueryClient,
+	useQueryClient,
+} from "react-query";
+import { getErrorMessage } from "#/api/errors";
+import type { ChatFileContents } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import {
 	DIFFS_GIT_COLOR_CSS,
 	DIFFS_GIT_COLOR_STYLE,
 } from "#/components/SyntaxHighlighter/diffsGitColors";
+import { toast } from "#/components/Toaster/toast";
 import { useTheme } from "#/theme/context";
 import { countChangedLines } from "../../utils/countChangedLines";
 import { changeColor, changeLabel } from "../../utils/diffColors";
 import { SEPARATOR_CSS } from "../ChatElements/tools/utils";
 import { DiffStatsText } from "./DiffStats";
+import { restoreDiffFiles } from "./restoreDiffFiles";
 import { useActiveFileTracking } from "./useActiveFileTracking";
 
 type DiffViewerProps = {
@@ -52,7 +61,17 @@ type DiffViewerProps = {
 	) => React.ReactNode;
 	scrollToFile?: string | null;
 	onScrollToFileComplete?: () => void;
+	/**
+	 * Returns the query that reads the new side of a changed file. When
+	 * set, collapsed context between hunks can be expanded.
+	 */
+	getFileQuery?: GetFileQuery;
 };
+
+/** Maps a file path to the query that reads its contents. */
+export type GetFileQuery = (
+	path: string,
+) => FetchQueryOptions<ChatFileContents>;
 
 export type DiffStyle = "unified" | "split";
 const DIFF_STYLE_KEY = "agents.diff-view-style";
@@ -404,6 +423,22 @@ function DiffViewerSkeleton() {
 	);
 }
 
+// CodeView only logs a failed load, so tell the user why the context did
+// not expand. Rethrowing keeps the hunk collapsed so a later click retries.
+const loadDiffFiles = async (
+	fileDiff: FileDiffMetadata,
+	queryClient: QueryClient,
+	getFileQuery: GetFileQuery,
+) => {
+	try {
+		const file = await queryClient.fetchQuery(getFileQuery(fileDiff.name));
+		return restoreDiffFiles(fileDiff, file.contents);
+	} catch (error) {
+		toast.error(getErrorMessage(error, "Failed to load the file."));
+		throw error;
+	}
+};
+
 export const DiffViewer: React.FC<DiffViewerProps> = ({
 	parsedFiles,
 	version,
@@ -420,7 +455,9 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 	renderAnnotation,
 	scrollToFile,
 	onScrollToFileComplete,
+	getFileQuery,
 }) => {
+	const queryClient = useQueryClient();
 	const theme = useTheme();
 	const codeViewRef = useRef<CodeViewHandle<string, undefined>>(null);
 	const isDark = theme.mode === "dark";
@@ -460,6 +497,9 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 		theme: isDark ? "github-dark-high-contrast" : "github-light",
 		enableLineSelection: true,
 		enableGutterUtility: true,
+		loadDiffFiles:
+			getFileQuery &&
+			((fileDiff) => loadDiffFiles(fileDiff, queryClient, getFileQuery)),
 		onLineNumberClick: (props, item) => {
 			if (item.type === "diff" && props.type === "diff-line") {
 				onLineNumberClick(item.item.id, props);

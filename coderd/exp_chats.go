@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -2344,6 +2345,176 @@ func (api *API) authorizeChatWorkspaceExecWithStatus(
 	return workspace, true
 }
 
+// dialChatWorkspaceAgent authorizes workspace exec on the chat's
+// workspace, selects the chat agent from the latest build, requires it
+// to be connected and dials it. On failure it writes the response and
+// returns ok=false. Callers must call release when done with the conn.
+//
+//nolint:revive // HTTP handler writes to ResponseWriter.
+func (api *API) dialChatWorkspaceAgent(
+	rw http.ResponseWriter,
+	r *http.Request,
+	chat database.Chat,
+	noWorkspaceMessage string,
+) (agentConn workspacesdk.AgentConn, release func(), ok bool) {
+	ctx := r.Context()
+
+	if _, ok := api.authorizeChatWorkspaceExec(rw, r, chat, noWorkspaceMessage); !ok {
+		return nil, nil, false
+	}
+
+	agents, err := api.Database.GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx, chat.WorkspaceID.UUID)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error fetching workspace agents.",
+			Detail:  err.Error(),
+		})
+		return nil, nil, false
+	}
+	agent, err := agentselect.FindChatAgent(agents)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: codersdk.ChatGitWatchNoEligibleAgentMessage,
+			Detail:  err.Error(),
+		})
+		return nil, nil, false
+	}
+
+	apiAgent, err := db2sdk.WorkspaceAgent(
+		api.DERPMap(),
+		*api.TailnetCoordinator.Load(),
+		agent,
+		nil,
+		nil,
+		nil,
+		api.AgentInactiveDisconnectTimeout,
+		api.DeploymentValues.AgentFallbackTroubleshootingURL.String(),
+	)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error reading workspace agent.",
+			Detail:  err.Error(),
+		})
+		return nil, nil, false
+	}
+	if apiAgent.Status != codersdk.WorkspaceAgentConnected {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: codersdk.ChatGitWatchAgentStateMessage(apiAgent.Status),
+		})
+		return nil, nil, false
+	}
+
+	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
+	defer dialCancel()
+
+	agentConn, release, err = api.agentProvider.AgentConn(dialCtx, agent.ID)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error dialing workspace agent.",
+			Detail:  err.Error(),
+		})
+		return nil, nil, false
+	}
+	return agentConn, release, true
+}
+
+const chatWorkspaceFileNoWorkspaceMessage = "Chat has no workspace to read files from."
+
+// EXPERIMENTAL: this endpoint is experimental and is subject to change.
+//
+// @Summary Get a file from a chat's workspace
+// @ID get-a-file-from-a-chats-workspace
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce json
+// @Param chat path string true "Chat ID" format(uuid)
+// @Param repo_root query string true "Absolute path of the repository root in the workspace"
+// @Param path query string true "File path relative to the repository root"
+// @Success 200 {object} codersdk.ChatFileContents
+// @Router /api/v2/chats/{chat}/workspace-file [get]
+// @Description Returns the working tree contents of a file inside a
+// @Description repository in the chat's workspace, so the diff viewer
+// @Description can expand unchanged context. The agent refuses paths
+// @Description that leave the repository root, symlinks included.
+// @Description Files larger than 1 MiB are refused with 413.
+//
+//nolint:revive // HTTP handler writes to ResponseWriter.
+func (api *API) getChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	chat := httpmw.ChatParam(r)
+
+	query := r.URL.Query()
+	parser := httpapi.NewQueryParamParser().RequiredNotEmpty("repo_root", "path")
+	repoRoot := parser.String(query, "", "repo_root")
+	filePath := parser.String(query, "", "path")
+	parser.ErrorExcessParams(query)
+	if len(parser.Errors) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Query parameters have invalid values.",
+			Validations: parser.Errors,
+		})
+		return
+	}
+	// The agent enforces the root boundary, symlinks included; this
+	// only rejects requests that can never succeed before dialing.
+	if !filepath.IsLocal(filePath) {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "File path must be relative to the repository root.",
+			Validations: []codersdk.ValidationError{
+				{Field: "path", Detail: "must be a relative path that stays inside repo_root"},
+			},
+		})
+		return
+	}
+
+	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat, chatWorkspaceFileNoWorkspaceMessage)
+	if !ok {
+		return
+	}
+	defer release()
+
+	// Request one byte past the cap so an oversized file is detected
+	// without streaming all of it.
+	reader, _, err := agentConn.ReadFileInRoot(ctx, repoRoot, filePath, 0, codersdk.ChatDiffFileMaxSize+1)
+	if err != nil {
+		var sdkErr *codersdk.Error
+		if errors.As(err, &sdkErr) && sdkErr.StatusCode() < http.StatusInternalServerError {
+			httpapi.Write(ctx, rw, sdkErr.StatusCode(), codersdk.Response{
+				Message: "Failed to read workspace file.",
+				Detail:  sdkErr.Message,
+			})
+			return
+		}
+		api.Logger.Warn(ctx, "read chat workspace file", slog.F("chat_id", chat.ID), slog.Error(err))
+		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
+			Message: "Failed to read workspace file.",
+			Detail:  chatWorkspaceUploadAgentUnreachableDetail,
+		})
+		return
+	}
+	defer reader.Close()
+
+	contents, err := io.ReadAll(io.LimitReader(reader, codersdk.ChatDiffFileMaxSize+1))
+	if err != nil {
+		api.Logger.Warn(ctx, "read chat workspace file body", slog.F("chat_id", chat.ID), slog.Error(err))
+		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
+			Message: "Failed to read workspace file.",
+			Detail:  chatWorkspaceUploadAgentUnreachableDetail,
+		})
+		return
+	}
+	if int64(len(contents)) > codersdk.ChatDiffFileMaxSize {
+		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{
+			Message: fmt.Sprintf("File is larger than the %d byte limit.", codersdk.ChatDiffFileMaxSize),
+		})
+		return
+	}
+
+	// The working tree changes underneath the client, so never cache.
+	rw.Header().Set("Cache-Control", "no-store")
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatFileContents{Contents: string(contents)})
+}
+
 // @Summary Watch chat workspace git state via WebSockets
 // @Description Upgrades to a WebSocket. Each server message is either a `changes` message with a delta of repository changes after the previous message or an `error` message, and you can send `{"type": "refresh"}` to request an immediate re-scan.
 // @ID watch-chat-workspace-git-state-via-websockets
@@ -2362,60 +2533,8 @@ func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
 		logger = api.Logger.Named("chat_git_watcher").With(slog.F("chat_id", chat.ID))
 	)
 
-	if _, ok := api.authorizeChatWorkspaceExec(rw, r, chat, codersdk.ChatGitWatchNoWorkspaceMessage); !ok {
-		return
-	}
-
-	agents, err := api.Database.GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx, chat.WorkspaceID.UUID)
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Internal error fetching workspace agents.",
-			Detail:  err.Error(),
-		})
-		return
-	}
-	agent, err := agentselect.FindChatAgent(agents)
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: codersdk.ChatGitWatchNoEligibleAgentMessage,
-			Detail:  err.Error(),
-		})
-		return
-	}
-
-	apiAgent, err := db2sdk.WorkspaceAgent(
-		api.DERPMap(),
-		*api.TailnetCoordinator.Load(),
-		agent,
-		nil,
-		nil,
-		nil,
-		api.AgentInactiveDisconnectTimeout,
-		api.DeploymentValues.AgentFallbackTroubleshootingURL.String(),
-	)
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Internal error reading workspace agent.",
-			Detail:  err.Error(),
-		})
-		return
-	}
-	if apiAgent.Status != codersdk.WorkspaceAgentConnected {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: codersdk.ChatGitWatchAgentStateMessage(apiAgent.Status),
-		})
-		return
-	}
-
-	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
-	defer dialCancel()
-
-	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agent.ID)
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Internal error dialing workspace agent.",
-			Detail:  err.Error(),
-		})
+	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat, codersdk.ChatGitWatchNoWorkspaceMessage)
+	if !ok {
 		return
 	}
 	defer release()

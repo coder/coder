@@ -2121,6 +2121,17 @@ type ChatDiffContents struct {
 	Diff           string    `json:"diff,omitempty"`
 }
 
+// ChatDiffFileMaxSize is the largest file, in bytes, that the chat diff
+// file endpoints return so the diff viewer can expand hidden context.
+// Larger files are refused with 413 Request Entity Too Large.
+const ChatDiffFileMaxSize int64 = 1 << 20
+
+// ChatFileContents is the contents of a file read so the diff viewer can
+// expand hidden context.
+type ChatFileContents struct {
+	Contents string `json:"contents"`
+}
+
 // Chat git watch error messages. These are the user-visible messages
 // the server returns in 400 responses from
 // /api/v2/chats/{id}/stream/git when the chat cannot be
@@ -3475,6 +3486,26 @@ func WithChatDiffStatusRef(ref DiffStatusRef) RequestOption {
 		WithQueryParam("origin", ref.RemoteOrigin)(r)
 		WithQueryParam("branch", ref.GitBranch)(r)
 	}
+}
+
+// GetChatWorkspaceFile returns the contents of a file in the chat's
+// workspace. repoRoot is the absolute repository root reported by the
+// git watcher and path is relative to it. Files larger than
+// ChatDiffFileMaxSize are refused.
+func (c *Client) GetChatWorkspaceFile(ctx context.Context, chatID uuid.UUID, repoRoot, path string) (ChatFileContents, error) {
+	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/workspace-file", chatID), nil,
+		WithQueryParam("repo_root", repoRoot),
+		WithQueryParam("path", path),
+	)
+	if err != nil {
+		return ChatFileContents{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return ChatFileContents{}, ReadBodyAsError(res)
+	}
+	var file ChatFileContents
+	return file, ReadBodyAsJSON(res, &file)
 }
 
 // UploadChatFile uploads a file for use in chat messages.

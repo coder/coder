@@ -134,6 +134,62 @@ export const WithMidFileSeparator: Story = {
 	},
 };
 
+// The working tree file behind multiHunkDiff. Like the diff string, it has
+// no trailing newline.
+const multiHunkNewContents = [
+	'import express from "express";',
+	'import { port } from "./config";',
+	'import { db } from "./db";',
+	'import { logger } from "./logger";',
+	'import { metrics } from "./metrics";',
+	"",
+	"const app = express();",
+	"",
+	"app.use(express.json());",
+	'app.get("/health", (_req, res) => {',
+	'  res.send("ok");',
+	"});",
+	"",
+	'app.get("/users", async (_req, res) => {',
+	"  const users = await db.users.list();",
+	'  logger.info("listed users");',
+	"  res.json(users);",
+	"});",
+	"",
+	"// Start serving requests.",
+	"app.listen(port, () => {",
+	'  console.log("Listening on port " + port);',
+	'  metrics.record("server.start");',
+	"});",
+].join("\n");
+
+/** Clicking the separator between the hunks loads the file and shows the hidden lines. */
+export const ExpandContext: Story = {
+	args: {
+		parsedFiles: parseDiffString(multiHunkDiff),
+		getFileQuery: (path) => ({
+			queryKey: ["expand-context-story", path],
+			queryFn: () => ({ contents: multiHunkNewContents }),
+		}),
+	},
+	play: async ({ canvasElement }) => {
+		await waitForDiffBody(canvasElement, "metrics.record");
+		const expandButton = await waitFor(() => {
+			const button = canvasElement
+				.querySelector("diffs-container")
+				?.shadowRoot?.querySelector<HTMLElement>("[data-expand-both]");
+			if (!button) {
+				throw new Error("Expand button has not rendered yet");
+			}
+			return button;
+		});
+
+		await userEvent.click(expandButton);
+
+		await waitForDiffBody(canvasElement, "listed users");
+	},
+};
+
 export const WithAnnotation: Story = {
 	args: {
 		getSelectedLines: (fileName: string): SelectedLineRange | null => {

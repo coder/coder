@@ -516,6 +516,7 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 					/>
 				) : (
 					<LocalRepoContent
+						chatId={chatId}
 						repoRoot={effectiveView.repoRoot}
 						repo={repositories.get(effectiveView.repoRoot)}
 						diffStats={
@@ -735,6 +736,7 @@ const RemoteContent: React.FC<{
 // ---------------------------------------------------------------
 
 const LocalRepoContent: React.FC<{
+	chatId: string;
 	repoRoot: string;
 	repo: WorkspaceAgentRepoChanges | undefined;
 	diffStats: DiffStats;
@@ -743,6 +745,7 @@ const LocalRepoContent: React.FC<{
 	diffStyle: DiffStyle;
 	chatInputRef: React.RefObject<ChatMessageInputRef | null>;
 }> = ({
+	chatId,
 	repoRoot,
 	repo,
 	diffStats,
@@ -764,6 +767,7 @@ const LocalRepoContent: React.FC<{
 				onCommit={() => onCommit(repoRoot)}
 			/>
 			<LocalDiffPanel
+				chatId={chatId}
 				repo={repo}
 				isExpanded={isExpanded}
 				diffStyle={diffStyle}

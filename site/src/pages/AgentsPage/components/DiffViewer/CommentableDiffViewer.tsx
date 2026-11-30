@@ -16,7 +16,7 @@ import {
 	selectedLinesForBox,
 } from "../../utils/diffCommentSelection";
 import type { ChatMessageInputRef } from "../AgentChatInput";
-import type { DiffStyle } from "../DiffViewer/DiffViewer";
+import type { DiffStyle, GetFileQuery } from "../DiffViewer/DiffViewer";
 import { DiffViewer } from "../DiffViewer/DiffViewer";
 
 // -------------------------------------------------------------------
@@ -29,7 +29,8 @@ import { DiffViewer } from "../DiffViewer/DiffViewer";
  * lines are matched against addition line numbers (using
  * `hunk.additionStart`); for "deletions" against deletion line
  * numbers (using `hunk.deletionStart`). Context lines that fall
- * in range are included as well.
+ * in range are included as well. A file whose hidden context was
+ * loaded holds every line, so the range is read directly.
  */
 export function extractDiffContent(
 	parsedFiles: readonly FileDiffMetadata[],
@@ -42,6 +43,9 @@ export function extractDiffContent(
 	if (!file) return "";
 
 	const lines = side === "additions" ? file.additionLines : file.deletionLines;
+	if (!file.isPartial) {
+		return lines.slice(startLine - 1, endLine).join("\n");
+	}
 	const collected: string[] = [];
 	for (const hunk of file.hunks) {
 		let addLine = hunk.additionStart;
@@ -190,6 +194,8 @@ type CommentableDiffViewerProps = {
 	scrollToFile?: string | null;
 	/** Called after scrollToFile has been processed. */
 	onScrollToFileComplete?: () => void;
+	/** Returns the query that reads a file so hidden context can be expanded. */
+	getFileQuery?: GetFileQuery;
 };
 
 /**

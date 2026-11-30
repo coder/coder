@@ -5460,6 +5460,56 @@ const docTemplate = `{
                 ]
             }
         },
+        "/api/v2/chats/{chat}/workspace-file": {
+            "get": {
+                "description": "Returns the working tree contents of a file inside a\nrepository in the chat's workspace, so the diff viewer\ncan expand unchanged context. The agent refuses paths\nthat leave the repository root, symlinks included.\nFiles larger than 1 MiB are refused with 413.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Get a file from a chat's workspace",
+                "operationId": "get-a-file-from-a-chats-workspace",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat ID",
+                        "name": "chat",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Absolute path of the repository root in the workspace",
+                        "name": "repo_root",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "File path relative to the repository root",
+                        "name": "path",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ChatFileContents"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/v2/chats/{chat}/workspace-files": {
             "post": {
                 "description": "Streams the request body into the chat workspace's\nupload directory. The request Content-Type header is\nrecorded as the file's media type. There is no\nserver-imposed size cap; client cancellation aborts the\nstream and the agent leaves no partial target file behind.",
@@ -22844,6 +22894,14 @@ const docTemplate = `{
                 "ChatErrorKindHookDispatchFailed",
                 "ChatErrorKindHookDenied"
             ]
+        },
+        "codersdk.ChatFileContents": {
+            "type": "object",
+            "properties": {
+                "contents": {
+                    "type": "string"
+                }
+            }
         },
         "codersdk.ChatFileDownloadURLResponse": {
             "type": "object",
