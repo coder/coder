@@ -30,10 +30,7 @@ type API struct {
 
 // NewAPI creates a new git watch API.
 func NewAPI(logger slog.Logger, pathStore *PathStore, opts ...Option) *API {
-	cfg := &Handler{execer: agentexec.DefaultExecer, gitBin: "git"}
-	for _, opt := range opts {
-		opt(cfg)
-	}
+	cfg := newConfig(opts)
 	return &API{
 		logger:    logger,
 		pathStore: pathStore,
@@ -72,11 +69,16 @@ func (a *API) handleReadChangedFile(rw http.ResponseWriter, r *http.Request) {
 
 	contents, err := a.readChangedFile(ctx, chatID, repoRoot, path)
 	if err != nil {
-		var fileErr *changedFileError
-		if errors.As(err, &fileErr) {
+		if fileErr, ok := errors.AsType[*changedFileError](err); ok {
 			httpapi.Write(ctx, rw, fileErr.status, fileErr.response)
 			return
 		}
+		a.logger.Warn(ctx, "read changed file",
+			slog.F("chat_id", chatID),
+			slog.F("repo_root", repoRoot),
+			slog.F("path", path),
+			slog.Error(err),
+		)
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Failed to read the changed file.",
 			Detail:  err.Error(),

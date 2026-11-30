@@ -25,21 +25,40 @@ import (
 )
 
 // Option configures the git watch service.
-type Option func(*Handler)
+type Option func(*config)
+
+// config holds the settings that Option values change.
+type config struct {
+	clock  quartz.Clock
+	execer agentexec.Execer
+	gitBin string
+}
+
+func newConfig(opts []Option) config {
+	cfg := config{
+		clock:  quartz.NewReal(),
+		execer: agentexec.DefaultExecer,
+		gitBin: "git",
+	}
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+	return cfg
+}
 
 // WithClock sets a controllable clock for testing. Defaults to
 // quartz.NewReal().
 func WithClock(c quartz.Clock) Option {
-	return func(h *Handler) {
-		h.clock = c
+	return func(cfg *config) {
+		cfg.clock = c
 	}
 }
 
 // WithExecer sets the agentexec.Execer used to run git. Defaults to
 // agentexec.DefaultExecer.
 func WithExecer(execer agentexec.Execer) Option {
-	return func(h *Handler) {
-		h.execer = execer
+	return func(cfg *config) {
+		cfg.execer = execer
 	}
 }
 
@@ -83,17 +102,15 @@ type repoSnapshot struct {
 
 // NewHandler creates a new git watch handler.
 func NewHandler(logger slog.Logger, opts ...Option) *Handler {
+	cfg := newConfig(opts)
 	h := &Handler{
 		logger:        logger,
-		clock:         quartz.NewReal(),
-		execer:        agentexec.DefaultExecer,
-		gitBin:        "git",
+		clock:         cfg.clock,
+		execer:        cfg.execer,
+		gitBin:        cfg.gitBin,
 		repoRoots:     make(map[string]struct{}),
 		lastSnapshots: make(map[string]repoSnapshot),
 		scanTrigger:   make(chan struct{}, 1),
-	}
-	for _, opt := range opts {
-		opt(h)
 	}
 
 	// Check if git is available.
