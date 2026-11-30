@@ -37,6 +37,7 @@ const (
 
 	SourceGitProviderListPullRequests Oauth2Source = "GitProviderListPullRequests"
 	SourceGitProviderPullRequest      Oauth2Source = "GitProviderPullRequest"
+	SourceGitProviderIssue            Oauth2Source = "GitProviderIssue"
 	SourceGitProviderReviews          Oauth2Source = "GitProviderReviews"
 	SourceGitProviderRepository       Oauth2Source = "GitProviderRepository"
 	SourceGitProviderPullRequestDiff  Oauth2Source = "GitProviderPullRequestDiff"

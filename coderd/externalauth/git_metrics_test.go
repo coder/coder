@@ -38,6 +38,10 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 
 		var body string
 		switch r.URL.Path {
+		case "/api/v3/repos/owner/repo/issues/1":
+			// Omit a validator so issue calls have counts distinct from pulls.
+			_, _ = w.Write([]byte(`{"title":"PR","state":"open"}`))
+			return
 		case "/api/v3/repos/owner/repo/pulls/1":
 			isDiffRequest := r.Header.Get("Accept") == "application/vnd.github.diff"
 			if isDiffRequest {
@@ -140,6 +144,7 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 	require.NoError(t, promhelp.Compare(reg, `
 # HELP coderd_oauth2_external_requests_total The total number of api calls made to external oauth2 providers. 'status_code' will be 0 if the request failed with no response.
 # TYPE coderd_oauth2_external_requests_total counter
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderIssue",status_code="200"} 3
 coderd_oauth2_external_requests_total{name="github-test",source="GitProviderListPullRequests",status_code="200"} 1
 coderd_oauth2_external_requests_total{name="github-test",source="GitProviderListPullRequests",status_code="304"} 3
 coderd_oauth2_external_requests_total{name="github-test",source="GitProviderPullRequest",status_code="200"} 1

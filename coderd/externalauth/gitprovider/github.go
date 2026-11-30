@@ -264,29 +264,8 @@ func (g *githubProvider) FetchPullRequestStatus(
 		ref.Number,
 	)
 
-	var pull struct {
-		Title        string `json:"title"`
-		State        string `json:"state"`
-		Merged       bool   `json:"merged"`
-		Draft        bool   `json:"draft"`
-		Additions    int32  `json:"additions"`
-		Deletions    int32  `json:"deletions"`
-		ChangedFiles int32  `json:"changed_files"`
-		Number       int    `json:"number"`
-		Commits      int32  `json:"commits"`
-		Head         struct {
-			SHA string `json:"sha"`
-			Ref string `json:"ref"`
-		} `json:"head"`
-		User struct {
-			Login     string `json:"login"`
-			AvatarURL string `json:"avatar_url"`
-		} `json:"user"`
-		Base struct {
-			Ref string `json:"ref"`
-		} `json:"base"`
-	}
-	if err := g.decodeJSON(ctx, pullEndpoint, token, &pull, promoauth.SourceGitProviderPullRequest); err != nil {
+	pull, err := g.fetchPullRequest(ctx, token, ref, pullEndpoint)
+	if err != nil {
 		return nil, err
 	}
 
@@ -402,63 +381,28 @@ func (g *githubProvider) decodeJSON(
 	dest any,
 	source promoauth.Oauth2Source,
 ) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
-	if err != nil {
-		return xerrors.Errorf("create github request: %w", err)
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("User-Agent", "coder-chat-diff-status")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-
 	// Issue a conditional request when we have a cached ETag for this
 	// URL + auth scope. GitHub replies 304 Not Modified when nothing
 	// changed, which is cheaper than a full body and does not count
 	// against the primary REST rate limit.
 	cacheKey := responseCacheKey(requestURL, token)
-	var (
-		cachedBody []byte
-		haveCached bool
-	)
-	if etag, body, ok := g.cache.load(cacheKey); ok {
-		req.Header.Set("If-None-Match", etag)
-		cachedBody, haveCached = body, true
-	}
+	etag, cachedBody, haveCached := g.cache.load(cacheKey)
 
-	resp, err := g.do(ctx, req, source)
+	resp, err := g.requestJSON(ctx, requestURL, token, etag, source)
 	if err != nil {
-		return xerrors.Errorf("execute github request: %w", err)
+		return err
 	}
 	defer resp.Body.Close()
 
 	// Nothing changed since the cached response: reuse the stored body.
-	if resp.StatusCode == http.StatusNotModified && haveCached {
+	if resp.StatusCode == http.StatusNotModified {
+		if !haveCached {
+			return xerrors.New("github response returned 304 without a cached response")
+		}
 		if err := json.Unmarshal(cachedBody, dest); err != nil {
 			return xerrors.Errorf("decode cached github response: %w", err)
 		}
 		return nil
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		if rlErr := checkRateLimitError(resp, g.clock, "X-Ratelimit-Reset", "X-Ratelimit-Remaining"); rlErr != nil {
-			return rlErr
-		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
-		if readErr != nil {
-			err := xerrors.Errorf(
-				"github request failed with status %d",
-				resp.StatusCode,
-			)
-			return rejectedOrOriginal(resp, err)
-		}
-		err := xerrors.Errorf(
-			"github request failed with status %d: %s",
-			resp.StatusCode,
-			strings.TrimSpace(string(body)),
-		)
-		return rejectedOrOriginal(resp, err)
 	}
 
 	body, err := io.ReadAll(resp.Body)
@@ -474,6 +418,59 @@ func (g *githubProvider) decodeJSON(
 	// response does not poison the cache.
 	g.cache.store(cacheKey, resp.Header.Get("ETag"), body)
 	return nil
+}
+
+// requestJSON sends a GET request for a JSON resource, conditional on etag
+// when it is not empty. On 200 or 304 it returns the response with its body
+// open. On other statuses it closes the body and returns the response with an
+// error. The response is nil when sending the request fails.
+func (g *githubProvider) requestJSON(
+	ctx context.Context,
+	requestURL string,
+	token string,
+	etag string,
+	source promoauth.Oauth2Source,
+) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
+	if err != nil {
+		return nil, xerrors.Errorf("create github request: %w", err)
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "coder-chat-diff-status")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+
+	resp, err := g.do(ctx, req, source)
+	if err != nil {
+		return nil, xerrors.Errorf("execute github request: %w", err)
+	}
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotModified {
+		return resp, nil
+	}
+
+	defer resp.Body.Close()
+
+	if rlErr := checkRateLimitError(resp, g.clock, "X-Ratelimit-Reset", "X-Ratelimit-Remaining"); rlErr != nil {
+		return resp, rlErr
+	}
+
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	if readErr != nil {
+		requestErr := xerrors.Errorf("github request failed with status %d", resp.StatusCode)
+		return resp, rejectedOrOriginal(resp, requestErr)
+	}
+
+	requestErr := xerrors.Errorf(
+		"github request failed with status %d: %s",
+		resp.StatusCode,
+		strings.TrimSpace(string(body)),
+	)
+	return resp, rejectedOrOriginal(resp, requestErr)
 }
 
 func (g *githubProvider) do(ctx context.Context, req *http.Request, source promoauth.Oauth2Source) (*http.Response, error) {
