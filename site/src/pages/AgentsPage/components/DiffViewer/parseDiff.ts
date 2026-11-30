@@ -38,8 +38,43 @@ export function parseDiffString(
 	const files = parsePatchFiles(diffString).flatMap((p) => p.files);
 	for (const file of files) {
 		stampCacheKey(file);
+		parsedCacheKeys.set(file, file.cacheKey);
 	}
 	return dedupeFilesByName(files);
+}
+
+// The viewer mutates files when it loads hidden context, cacheKey
+// included, so file reuse compares the keys from parse time.
+const parsedCacheKeys = new WeakMap<FileDiffMetadata, string | undefined>();
+
+/**
+ * Parses diffString like parseDiffString, but returns the file from
+ * previous for each file whose patch is unchanged. The viewer then keeps
+ * that file's expanded context. Returns previous itself when no file
+ * changed.
+ */
+export function reparseDiffString(
+	previous: readonly FileDiffMetadata[],
+	diffString: string | undefined | null,
+): readonly FileDiffMetadata[] {
+	const previousByName = new Map(previous.map((file) => [file.name, file]));
+	const files = parseDiffString(diffString).map((file) => {
+		const previousFile = previousByName.get(file.name);
+		if (
+			previousFile &&
+			parsedCacheKeys.get(previousFile) === parsedCacheKeys.get(file)
+		) {
+			return previousFile;
+		}
+		return file;
+	});
+	if (
+		files.length === previous.length &&
+		files.every((file, i) => file === previous[i])
+	) {
+		return previous;
+	}
+	return files;
 }
 
 /**

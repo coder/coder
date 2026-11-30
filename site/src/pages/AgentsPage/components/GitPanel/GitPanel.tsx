@@ -516,6 +516,9 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 					/>
 				) : (
 					<LocalRepoContent
+						// A remount per repository keeps files and expanded
+						// context from one repository out of another's diff.
+						key={effectiveView.repoRoot}
 						chatId={chatId}
 						repoRoot={effectiveView.repoRoot}
 						repo={repositories.get(effectiveView.repoRoot)}

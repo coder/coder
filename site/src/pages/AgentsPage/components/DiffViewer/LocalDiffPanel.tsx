@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { chatWorkspaceFile } from "#/api/queries/chats";
 import type { WorkspaceAgentRepoChanges } from "#/api/typesGenerated";
 import type { ChatMessageInputRef } from "../AgentChatInput";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
-import { parseDiffString } from "../DiffViewer/parseDiff";
+import { reparseDiffString } from "../DiffViewer/parseDiff";
 
 type LocalDiffPanelProps = {
 	chatId: string;
@@ -20,11 +21,22 @@ export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
 	diffStyle,
 	chatInputRef,
 }) => {
-	const parsedFiles = parseDiffString(repo.unified_diff);
+	// Each watcher update resends the whole diff. Reusing the files whose
+	// patch did not change keeps their expanded context.
+	const [parsed, setParsed] = useState(() => ({
+		diff: repo.unified_diff,
+		files: reparseDiffString([], repo.unified_diff),
+	}));
+	if (parsed.diff !== repo.unified_diff) {
+		setParsed({
+			diff: repo.unified_diff,
+			files: reparseDiffString(parsed.files, repo.unified_diff),
+		});
+	}
 
 	return (
 		<CommentableDiffViewer
-			parsedFiles={parsedFiles}
+			parsedFiles={parsed.files}
 			isExpanded={isExpanded}
 			emptyMessage="No file changes."
 			diffStyle={diffStyle}

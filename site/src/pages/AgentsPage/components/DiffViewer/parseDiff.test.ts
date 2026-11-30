@@ -1,6 +1,11 @@
 import { parsePatchFiles } from "@pierre/diffs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dedupeFilesByName, parseDiffString, stampCacheKey } from "./parseDiff";
+import {
+	dedupeFilesByName,
+	parseDiffString,
+	reparseDiffString,
+	stampCacheKey,
+} from "./parseDiff";
 
 // Two `diff --git` sections for the same post-image path. `parsePatchFiles`
 // emits one FileDiffMetadata per section, so this is the exact shape that made
@@ -198,5 +203,54 @@ describe("stampCacheKey", () => {
 		stampCacheKey(langSet[0]);
 
 		expect(plain[0].cacheKey).not.toBe(langSet[0].cacheKey);
+	});
+});
+
+describe("reparseDiffString", () => {
+	const filePatch = (name: string, line: string) =>
+		[
+			`diff --git a/${name} b/${name}`,
+			`--- a/${name}`,
+			`+++ b/${name}`,
+			"@@ -1,1 +1,1 @@",
+			"-old",
+			`+${line}`,
+		].join("\n");
+
+	it("keeps unchanged files and replaces changed, added, and removed ones", () => {
+		const previous = parseDiffString(
+			[
+				filePatch("kept.ts", "same"),
+				filePatch("changed.ts", "before"),
+				filePatch("removed.ts", "gone"),
+			].join("\n"),
+		);
+		// Loading hidden context mutates the file, cacheKey included.
+		previous[0].cacheKey = "hydrated";
+
+		const next = reparseDiffString(
+			previous,
+			[
+				filePatch("kept.ts", "same"),
+				filePatch("changed.ts", "after"),
+				filePatch("added.ts", "new"),
+			].join("\n"),
+		);
+
+		expect(next.map((file) => file.name)).toEqual([
+			"kept.ts",
+			"changed.ts",
+			"added.ts",
+		]);
+		expect(next[0]).toBe(previous[0]);
+		expect(next[1]).not.toBe(previous[1]);
+		expect(next[1].additionLines).toEqual(["after\n"]);
+	});
+
+	it("returns the previous array when no file changed", () => {
+		const diff = filePatch("kept.ts", "same");
+		const previous = parseDiffString(diff);
+
+		expect(reparseDiffString(previous, diff)).toBe(previous);
 	});
 });
