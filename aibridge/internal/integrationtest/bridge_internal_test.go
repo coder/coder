@@ -25,6 +25,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream/eventstreamapi"
 	v4signer "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/google/uuid"
+	"github.com/klauspost/compress/zstd"
 	"github.com/openai/openai-go/v3"
 	oaissestream "github.com/openai/openai-go/v3/packages/ssestream"
 	"github.com/stretchr/testify/assert"
@@ -45,6 +46,7 @@ import (
 	"github.com/coder/coder/v2/aibridge/mcp"
 	"github.com/coder/coder/v2/aibridge/provider"
 	"github.com/coder/coder/v2/aibridge/recorder"
+	"github.com/coder/coder/v2/aibridge/sse"
 )
 
 func TestMain(m *testing.M) {
@@ -60,6 +62,7 @@ func TestAnthropicMessages(t *testing.T) {
 		cases := []struct {
 			name                          string
 			streaming                     bool
+			proxy                         bool
 			expectedInputTokens           int
 			expectedOutputTokens          int
 			expectedCacheReadInputTokens  int
@@ -84,6 +87,15 @@ func TestAnthropicMessages(t *testing.T) {
 				expectedCacheWriteInputTokens: 0,
 				expectedToolCallID:            "toolu_01AusGgY5aKFhzWrFBv9JfHq",
 			},
+			{
+				name:                          "non-streaming/proxy",
+				proxy:                         true,
+				expectedInputTokens:           5,
+				expectedOutputTokens:          84,
+				expectedCacheReadInputTokens:  23490,
+				expectedCacheWriteInputTokens: 0,
+				expectedToolCallID:            "toolu_01AusGgY5aKFhzWrFBv9JfHq",
+			},
 		}
 
 		for _, tc := range cases {
@@ -96,7 +108,7 @@ func TestAnthropicMessages(t *testing.T) {
 				fix := fixtures.Parse(t, fixtures.AntSingleBuiltinTool)
 				upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 
-				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(tc.proxy))
 
 				// Make API call to aibridge for Anthropic /v1/messages
 				reqBody, err := sjson.SetBytes(fix.Request(), "stream", tc.streaming)
@@ -108,13 +120,17 @@ func TestAnthropicMessages(t *testing.T) {
 
 				// Response-specific checks.
 				if tc.streaming {
-					sp := aibridge.NewSSEParser()
+					sp := sse.NewParser()
 					require.NoError(t, sp.Parse(resp.Body))
 
 					// Ensure the message starts and completes, at a minimum.
 					assert.Contains(t, sp.AllEvents(), "message_start")
 					assert.Contains(t, sp.AllEvents(), "message_stop")
+				} else {
+					_, err = io.ReadAll(resp.Body)
+					require.NoError(t, err)
 				}
+				bridgeServer.awaitRecordings(t)
 
 				expectedTokenRecordings := 1
 				if tc.streaming {
@@ -386,6 +402,7 @@ func TestAnthropicMessagesModelThoughts(t *testing.T) {
 	cases := []struct {
 		name             string
 		streaming        bool
+		proxy            bool
 		fixture          []byte
 		expectedThoughts []recorder.ModelThoughtRecord // nil means no model thoughts expected
 	}{
@@ -449,6 +466,39 @@ func TestAnthropicMessagesModelThoughts(t *testing.T) {
 			fixture:          fixtures.AntSingleInjectedTool,
 			expectedThoughts: nil,
 		},
+		{
+			name:             "single thinking block/blocking/proxy",
+			proxy:            true,
+			fixture:          fixtures.AntSingleBuiltinTool,
+			expectedThoughts: []recorder.ModelThoughtRecord{newModelThought("The user wants me to read", recorder.ThoughtSourceThinking)},
+		},
+		{
+			name:    "multiple thinking blocks/blocking/proxy",
+			proxy:   true,
+			fixture: fixtures.AntMultiThinkingBuiltinTool,
+			expectedThoughts: []recorder.ModelThoughtRecord{
+				newModelThought("The user wants me to read", recorder.ThoughtSourceThinking),
+				newModelThought("I should use the Read tool", recorder.ThoughtSourceThinking),
+			},
+		},
+		{
+			name:             "parallel tool calls/blocking/proxy",
+			proxy:            true,
+			fixture:          fixtures.AntSingleBuiltinToolParallel,
+			expectedThoughts: []recorder.ModelThoughtRecord{newModelThought("The user wants me to read two files", recorder.ThoughtSourceThinking)},
+		},
+		{
+			name:             "thoughts without tool calls/blocking/proxy",
+			proxy:            true,
+			fixture:          fixtures.AntSimple,
+			expectedThoughts: []recorder.ModelThoughtRecord{newModelThought("This is a classic philosophical question about medieval scholasticism", recorder.ThoughtSourceThinking)},
+		},
+		{
+			name:             "no thoughts captured/proxy",
+			proxy:            true,
+			fixture:          fixtures.AntSingleInjectedTool,
+			expectedThoughts: nil,
+		},
 	}
 
 	for _, tc := range cases {
@@ -461,7 +511,7 @@ func TestAnthropicMessagesModelThoughts(t *testing.T) {
 			fix := fixtures.Parse(t, tc.fixture)
 			upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 
-			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(tc.proxy))
 
 			reqBody, err := sjson.SetBytes(fix.Request(), "stream", tc.streaming)
 			require.NoError(t, err)
@@ -471,11 +521,15 @@ func TestAnthropicMessagesModelThoughts(t *testing.T) {
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 
 			if tc.streaming {
-				sp := aibridge.NewSSEParser()
+				sp := sse.NewParser()
 				require.NoError(t, sp.Parse(resp.Body))
 				assert.Contains(t, sp.AllEvents(), "message_start")
 				assert.Contains(t, sp.AllEvents(), "message_stop")
+			} else {
+				_, err = io.ReadAll(resp.Body)
+				require.NoError(t, err)
 			}
+			bridgeServer.awaitRecordings(t)
 
 			bridgeServer.Recorder.VerifyModelThoughtsRecorded(t, tc.expectedThoughts)
 			bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
@@ -816,7 +870,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 
 		// The re-emitted client SSE proves the binary frames were decoded.
-		sp := aibridge.NewSSEParser()
+		sp := sse.NewParser()
 		require.NoError(t, sp.Parse(resp.Body))
 		assert.Contains(t, sp.AllEvents(), "message_start")
 		assert.Contains(t, sp.AllEvents(), "message_stop")
@@ -1319,7 +1373,7 @@ func TestOpenAIChatCompletions(t *testing.T) {
 
 				// Response-specific checks.
 				if tc.streaming {
-					sp := aibridge.NewSSEParser()
+					sp := sse.NewParser()
 					require.NoError(t, sp.Parse(resp.Body))
 
 					// OpenAI sends all events under the same type.
@@ -1366,7 +1420,7 @@ func TestOpenAIChatCompletions(t *testing.T) {
 		)
 		defer resp.Body.Close()
 
-		sp := aibridge.NewSSEParser()
+		sp := sse.NewParser()
 		require.NoError(t, sp.Parse(resp.Body))
 
 		var finalUsage gjson.Result
@@ -1587,6 +1641,7 @@ func TestSimple(t *testing.T) {
 		expectedMsgID     string
 		userAgent         string
 		expectedClient    aibclient.Type
+		proxy             bool
 	}{
 		{
 			name:              config.ProviderAnthropic,
@@ -1654,6 +1709,40 @@ func TestSimple(t *testing.T) {
 			userAgent:         "Zed/0.219.4+stable.119.abc123 (macos; aarch64)",
 			expectedClient:    aibclient.Zed,
 		},
+		{
+			name:              config.ProviderAnthropic + "/proxy",
+			proxy:             true,
+			fixture:           fixtures.AntSimple,
+			expectedPath:      "/v1/messages",
+			getResponseIDFunc: getAnthropicResponseID,
+			path:              pathAnthropicMessages,
+			expectedMsgID:     "msg_01Pvyf26bY17RcjmWfJsXGBn",
+			userAgent:         "claude-cli/2.0.67 (external, cli)",
+			expectedClient:    aibclient.ClaudeCode,
+		},
+		{
+			name:              config.ProviderAnthropic + "_haiku_prompt_capture/proxy",
+			proxy:             true,
+			fixture:           fixtures.AntHaikuSimple,
+			expectedPath:      "/v1/messages",
+			getResponseIDFunc: getAnthropicResponseID,
+			path:              pathAnthropicMessages,
+			expectedMsgID:     "msg_01Pvyf26bY17RcjmWfJsXGBn",
+			userAgent:         "claude-cli/2.0.67 (external, cli)",
+			expectedClient:    aibclient.ClaudeCode,
+		},
+		{
+			name:              config.ProviderAnthropic + "_baseURL_path/proxy",
+			proxy:             true,
+			fixture:           fixtures.AntSimple,
+			basePath:          "/api",
+			expectedPath:      "/api/v1/messages",
+			getResponseIDFunc: getAnthropicResponseID,
+			path:              pathAnthropicMessages,
+			expectedMsgID:     "msg_01Pvyf26bY17RcjmWfJsXGBn",
+			userAgent:         "GitHubCopilotChat/0.37.2026011603",
+			expectedClient:    aibclient.CopilotVSC,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -1662,6 +1751,10 @@ func TestSimple(t *testing.T) {
 
 			for _, streaming := range []bool{true, false} {
 				t.Run(fmt.Sprintf("streaming=%v", streaming), func(t *testing.T) {
+					if tc.proxy && streaming {
+						// TODO: record streamed responses in proxy mode. https://linear.app/codercom/issue/AIGOV-616
+						t.Skip("AIGOV-616: proxy mode does not record streamed responses yet")
+					}
 					t.Parallel()
 
 					ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
@@ -1670,7 +1763,7 @@ func TestSimple(t *testing.T) {
 					fix := fixtures.Parse(t, tc.fixture)
 					upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 
-					bridgeServer := newBridgeTestServer(ctx, t, upstream.URL+tc.basePath)
+					bridgeServer := newBridgeTestServer(ctx, t, upstream.URL+tc.basePath, withProxyMode(tc.proxy))
 
 					// When: calling the "API server" with the fixture's request body.
 					reqBody, err := sjson.SetBytes(fix.Request(), "stream", streaming)
@@ -1689,6 +1782,7 @@ func TestSimple(t *testing.T) {
 					bodyBytes, err := io.ReadAll(resp.Body)
 					require.NoError(t, err)
 					assert.NotEmpty(t, bodyBytes, "should have received response body")
+					bridgeServer.awaitRecordings(t)
 
 					// Reset the body after being read.
 					resp.Body = io.NopCloser(bytes.NewReader(bodyBytes))
@@ -1698,12 +1792,17 @@ func TestSimple(t *testing.T) {
 					require.NotEmpty(t, promptUsages, "no prompts tracked")
 					assert.Contains(t, promptUsages[0].Prompt, "how many angels can dance on the head of a pin")
 
-					// Validate that responses have their IDs overridden with a interception ID rather than the original ID from the upstream provider.
-					// The reason for this is that Bridge may make multiple upstream requests (i.e. to invoke injected tools), and clients will not be expecting
-					// multiple messages in response to a single request.
 					id, err := tc.getResponseIDFunc(streaming, resp)
 					require.NoError(t, err, "failed to retrieve response ID")
-					require.Nilf(t, uuid.Validate(id), "%s is not a valid UUID", id)
+					if tc.proxy {
+						// Proxy mode forwards the upstream response unchanged.
+						require.Equal(t, tc.expectedMsgID, id)
+					} else {
+						// Validate that responses have their IDs overridden with a interception ID rather than the original ID from the upstream provider.
+						// The reason for this is that Bridge may make multiple upstream requests (i.e. to invoke injected tools), and clients will not be expecting
+						// multiple messages in response to a single request.
+						require.Nilf(t, uuid.Validate(id), "%s is not a valid UUID", id)
+					}
 
 					tokenUsages := bridgeServer.Recorder.RecordedTokenUsages()
 					require.GreaterOrEqual(t, len(tokenUsages), 1)
@@ -1712,7 +1811,9 @@ func TestSimple(t *testing.T) {
 					// Validate user agent and client have been recorded.
 					interceptions := bridgeServer.Recorder.RecordedInterceptions()
 					require.Len(t, interceptions, 1, "expected exactly one interception, got: %v", interceptions)
-					assert.Equal(t, id, interceptions[0].ID)
+					if !tc.proxy {
+						assert.Equal(t, id, interceptions[0].ID)
+					}
 					assert.Equal(t, tc.userAgent, interceptions[0].UserAgent)
 					assert.Equal(t, string(tc.expectedClient), interceptions[0].Client)
 
@@ -1728,6 +1829,7 @@ func TestSessionIDTracking(t *testing.T) {
 
 	testCases := []struct {
 		name              string
+		proxyMode         bool
 		fixture           []byte
 		header            http.Header
 		metadataSessionID string
@@ -1748,6 +1850,18 @@ func TestSessionIDTracking(t *testing.T) {
 		// Session in body.
 		{
 			name:            "claude_code",
+			fixture:         fixtures.AntSimple,
+			expectedClient:  aibclient.ClaudeCode,
+			expectSessionID: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+			header: http.Header{
+				"User-Agent": []string{"claude-cli/2.0.67 (external, cli)"},
+			},
+			metadataSessionID: "user_abc123_account_456_session_f47ac10b-58cc-4372-a567-0e02b2c3d479",
+		},
+		// Session in body, proxy mode.
+		{
+			name:            "claude_code_proxy",
+			proxyMode:       true,
 			fixture:         fixtures.AntSimple,
 			expectedClient:  aibclient.ClaudeCode,
 			expectSessionID: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
@@ -1786,7 +1900,7 @@ func TestSessionIDTracking(t *testing.T) {
 
 			fix := fixtures.Parse(t, tc.fixture)
 			upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
-			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProvider(config.ProviderAnthropic))
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProvider(config.ProviderAnthropic), withProxyMode(tc.proxyMode))
 
 			reqBody := fix.Request()
 			if tc.metadataSessionID != "" {
@@ -1803,6 +1917,7 @@ func TestSessionIDTracking(t *testing.T) {
 			// Drain the body to let the stream complete.
 			_, err = io.ReadAll(resp.Body)
 			require.NoError(t, err)
+			bridgeServer.awaitRecordings(t)
 
 			interceptions := bridgeServer.Recorder.RecordedInterceptions()
 			require.Len(t, interceptions, 1, "expected exactly one interception")
@@ -2281,24 +2396,39 @@ func TestErrorHandling(t *testing.T) {
 	t.Run("non-stream error", func(t *testing.T) {
 		t.Parallel()
 
+		anthropicResponseHandler := func(resp *http.Response) {
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Equal(t, "error", gjson.GetBytes(body, "type").Str)
+			require.Equal(t, "invalid_request_error", gjson.GetBytes(body, "error.type").Str)
+			require.Contains(t, gjson.GetBytes(body, "error.message").Str, "prompt is too long")
+		}
+
 		cases := []struct {
-			name              string
-			fixture           []byte
-			path              string
-			responseHandlerFn func(resp *http.Response)
+			name                 string
+			fixture              []byte
+			path                 string
+			responseHandlerFn    func(resp *http.Response)
+			proxy                bool
+			expectedErrorType    recorder.ErrorType
+			expectedErrorMessage string
 		}{
 			{
-				name:    config.ProviderAnthropic,
-				fixture: fixtures.AntNonStreamError,
-				path:    pathAnthropicMessages,
-				responseHandlerFn: func(resp *http.Response) {
-					require.Equal(t, http.StatusBadRequest, resp.StatusCode)
-					body, err := io.ReadAll(resp.Body)
-					require.NoError(t, err)
-					require.Equal(t, "error", gjson.GetBytes(body, "type").Str)
-					require.Equal(t, "invalid_request_error", gjson.GetBytes(body, "error.type").Str)
-					require.Contains(t, gjson.GetBytes(body, "error.message").Str, "prompt is too long")
-				},
+				name:              config.ProviderAnthropic,
+				fixture:           fixtures.AntNonStreamError,
+				path:              pathAnthropicMessages,
+				responseHandlerFn: anthropicResponseHandler,
+			},
+			{
+				name:              config.ProviderAnthropic + "/proxy",
+				proxy:             true,
+				fixture:           fixtures.AntNonStreamError,
+				path:              pathAnthropicMessages,
+				responseHandlerFn: anthropicResponseHandler,
+				// The decoded error message, not the whole envelope.
+				expectedErrorType:    recorder.ErrorTypeBadRequest,
+				expectedErrorMessage: "prompt is too long: 205429 tokens > 200000 maximum",
 			},
 			{
 				name:    config.ProviderOpenAI,
@@ -2331,7 +2461,7 @@ func TestErrorHandling(t *testing.T) {
 						fix := fixtures.Parse(t, tc.fixture)
 						upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 
-						bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+						bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(tc.proxy))
 
 						// Add the stream param to the request.
 						reqBody, err := sjson.SetBytes(fix.Request(), "stream", streaming)
@@ -2342,7 +2472,15 @@ func TestErrorHandling(t *testing.T) {
 						defer resp.Body.Close()
 
 						tc.responseHandlerFn(resp)
+						bridgeServer.awaitRecordings(t)
 						bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+						if tc.proxy {
+							intcs := bridgeServer.Recorder.RecordedInterceptions()
+							require.Len(t, intcs, 1)
+							ended := bridgeServer.Recorder.RecordedInterceptionEnd(intcs[0].ID)
+							require.Equal(t, tc.expectedErrorType, ended.ErrorType)
+							require.Equal(t, tc.expectedErrorMessage, ended.ErrorMessage)
+						}
 					})
 				}
 			})
@@ -2365,7 +2503,7 @@ func TestErrorHandling(t *testing.T) {
 					// Server responds first with 200 OK then starts streaming.
 					require.Equal(t, http.StatusOK, resp.StatusCode)
 
-					sp := aibridge.NewSSEParser()
+					sp := sse.NewParser()
 					require.NoError(t, sp.Parse(resp.Body))
 					require.Len(t, sp.EventsByType("error"), 1)
 					require.Contains(t, sp.EventsByType("error")[0].Data, "Overloaded")
@@ -2379,7 +2517,7 @@ func TestErrorHandling(t *testing.T) {
 					// Server responds first with 200 OK then starts streaming.
 					require.Equal(t, http.StatusOK, resp.StatusCode)
 
-					sp := aibridge.NewSSEParser()
+					sp := sse.NewParser()
 					require.NoError(t, sp.Parse(resp.Body))
 					// OpenAI sends all events under the same type.
 					messageEvents := sp.MessageEvents()
@@ -3017,6 +3155,121 @@ func TestEnvironmentDoNotLeak(t *testing.T) {
 			received := upstream.ReceivedRequests()
 			require.Len(t, received, 1)
 			require.Empty(t, received[0].Header.Get(tc.headerName))
+		})
+	}
+}
+
+func TestCompressedRequestBody(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		fixture []byte
+		path    string
+	}{
+		{
+			name:    "copilot_messages",
+			fixture: fixtures.AntSimple,
+			path:    "/copilot/v1/messages",
+		},
+		{
+			name:    "copilot_responses",
+			fixture: fixtures.OaiResponsesBlockingSimple,
+			path:    pathCopilotResponses,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+			t.Cleanup(cancel)
+
+			fix := fixtures.Parse(t, tc.fixture)
+			upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
+				withCustomProvider(provider.NewCopilot(config.Copilot{BaseURL: upstream.URL})),
+			)
+
+			enc, err := zstd.NewWriter(nil)
+			require.NoError(t, err)
+			defer enc.Close()
+			compressed := enc.EncodeAll(fix.Request(), nil)
+
+			resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, compressed, http.Header{
+				"Content-Encoding": {"zstd"},
+				"Authorization":    {"Bearer test-copilot-token"},
+			})
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			received := upstream.ReceivedRequests()
+			require.Len(t, received, 1)
+			require.Empty(t, received[0].Header.Get("Content-Encoding"))
+			require.True(t, json.Valid(received[0].Body))
+			require.Len(t, bridgeServer.Recorder.RecordedInterceptions(), 1)
+		})
+	}
+}
+
+func TestCompressedRequestBodyRejected(t *testing.T) {
+	t.Parallel()
+
+	enc, err := zstd.NewWriter(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = enc.Close() })
+
+	cases := []struct {
+		name       string
+		encoding   string
+		body       []byte
+		wantStatus int
+	}{
+		{
+			name:       "unsupported_encoding",
+			encoding:   "compress",
+			body:       []byte("anything"),
+			wantStatus: http.StatusUnsupportedMediaType,
+		},
+		{
+			name:       "corrupt_zstd",
+			encoding:   "zstd",
+			body:       []byte("definitely not zstd"),
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "decoded_too_large",
+			encoding:   "zstd",
+			body:       enc.EncodeAll(bytes.Repeat([]byte("A"), 33<<20), nil),
+			wantStatus: http.StatusRequestEntityTooLarge,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+			t.Cleanup(cancel)
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				t.Error("rejected requests must not reach upstream")
+				w.WriteHeader(http.StatusInternalServerError)
+			}))
+			t.Cleanup(upstream.Close)
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
+				withCustomProvider(provider.NewCopilot(config.Copilot{BaseURL: upstream.URL})),
+			)
+
+			resp, err := bridgeServer.makeRequest(t, http.MethodPost, "/copilot/v1/messages", tc.body, http.Header{
+				"Content-Encoding": {tc.encoding},
+				"Authorization":    {"Bearer test-copilot-token"},
+			})
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, tc.wantStatus, resp.StatusCode)
 		})
 	}
 }
