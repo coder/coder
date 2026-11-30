@@ -11,8 +11,10 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/oauth2"
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/coderd/promoauth"
 	"github.com/coder/quartz"
 )
 
@@ -21,10 +23,11 @@ const (
 )
 
 type githubProvider struct {
-	apiBaseURL string
-	webBaseURL string
-	httpClient *http.Client
-	clock      quartz.Clock
+	apiBaseURL     string
+	webBaseURL     string
+	httpClient     *http.Client
+	clock          quartz.Clock
+	requestMetrics promoauth.InstrumentedOAuth2Config
 
 	// cache stores ETags and response bodies so JSON reads can be
 	// issued as conditional requests, letting unchanged pull
@@ -37,7 +40,7 @@ type githubProvider struct {
 	repositorySSHPathPattern *regexp.Regexp
 }
 
-func newGitHub(apiBaseURL string, httpClient *http.Client, clock quartz.Clock) (Provider, error) {
+func newGitHub(apiBaseURL string, httpClient *http.Client, clock quartz.Clock, requestMetrics promoauth.InstrumentedOAuth2Config) (Provider, error) {
 	if apiBaseURL == "" {
 		apiBaseURL = defaultGitHubAPIBaseURL
 	}
@@ -58,11 +61,12 @@ func newGitHub(apiBaseURL string, httpClient *http.Client, clock quartz.Clock) (
 	escapedHost := regexp.QuoteMeta(host)
 
 	return &githubProvider{
-		apiBaseURL: apiBaseURL,
-		webBaseURL: webBaseURL,
-		httpClient: httpClient,
-		clock:      clock,
-		cache:      newResponseCache(defaultResponseCacheEntries),
+		apiBaseURL:     apiBaseURL,
+		webBaseURL:     webBaseURL,
+		httpClient:     httpClient,
+		clock:          clock,
+		requestMetrics: requestMetrics,
+		cache:          newResponseCache(defaultResponseCacheEntries),
 		pullRequestPathPattern: regexp.MustCompile(
 			`^https://` + escapedHost + `/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/([0-9]+)(?:[/?#].*)?$`,
 		),
@@ -233,7 +237,7 @@ func (g *githubProvider) ResolveBranchPullRequest(
 		Number  int    `json:"number"`
 	}
 
-	if err := g.decodeJSON(ctx, requestURL, token, &pulls); err != nil {
+	if err := g.decodeJSON(ctx, requestURL, token, &pulls, promoauth.SourceGitProviderListPullRequests); err != nil {
 		return nil, err
 	}
 	if len(pulls) == 0 {
@@ -282,7 +286,7 @@ func (g *githubProvider) FetchPullRequestStatus(
 			Ref string `json:"ref"`
 		} `json:"base"`
 	}
-	if err := g.decodeJSON(ctx, pullEndpoint, token, &pull); err != nil {
+	if err := g.decodeJSON(ctx, pullEndpoint, token, &pull, promoauth.SourceGitProviderPullRequest); err != nil {
 		return nil, err
 	}
 
@@ -302,6 +306,7 @@ func (g *githubProvider) FetchPullRequestStatus(
 		pullEndpoint+"/reviews?per_page=100",
 		token,
 		&reviews,
+		promoauth.SourceGitProviderReviews,
 	); err != nil {
 		return nil, err
 	}
@@ -348,7 +353,7 @@ func (g *githubProvider) FetchPullRequestDiff(
 		url.PathEscape(ref.Repo),
 		ref.Number,
 	)
-	return g.fetchDiff(ctx, requestURL, token)
+	return g.fetchDiff(ctx, requestURL, token, promoauth.SourceGitProviderPullRequestDiff)
 }
 
 func (g *githubProvider) FetchBranchDiff(
@@ -370,7 +375,7 @@ func (g *githubProvider) FetchBranchDiff(
 		url.PathEscape(ref.Owner),
 		url.PathEscape(ref.Repo),
 	)
-	if err := g.decodeJSON(ctx, repositoryURL, token, &repository); err != nil {
+	if err := g.decodeJSON(ctx, repositoryURL, token, &repository, promoauth.SourceGitProviderRepository); err != nil {
 		return "", err
 	}
 	defaultBranch := strings.TrimSpace(repository.DefaultBranch)
@@ -387,7 +392,7 @@ func (g *githubProvider) FetchBranchDiff(
 		url.PathEscape(ref.Branch),
 	)
 
-	return g.fetchDiff(ctx, requestURL, token)
+	return g.fetchDiff(ctx, requestURL, token, promoauth.SourceGitProviderBranchDiff)
 }
 
 func (g *githubProvider) decodeJSON(
@@ -395,6 +400,7 @@ func (g *githubProvider) decodeJSON(
 	requestURL string,
 	token string,
 	dest any,
+	source promoauth.Oauth2Source,
 ) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
@@ -421,7 +427,7 @@ func (g *githubProvider) decodeJSON(
 		cachedBody, haveCached = body, true
 	}
 
-	resp, err := g.httpClient.Do(req)
+	resp, err := g.do(ctx, req, source)
 	if err != nil {
 		return xerrors.Errorf("execute github request: %w", err)
 	}
@@ -468,10 +474,21 @@ func (g *githubProvider) decodeJSON(
 	return nil
 }
 
+func (g *githubProvider) do(ctx context.Context, req *http.Request, source promoauth.Oauth2Source) (*http.Response, error) {
+	if g.requestMetrics == nil {
+		return g.httpClient.Do(req)
+	}
+	// promoauth.Config.Do instruments the client stored under
+	// oauth2.HTTPClient in ctx, and a default client when there is none.
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, g.httpClient)
+	return g.requestMetrics.Do(ctx, source, req)
+}
+
 func (g *githubProvider) fetchDiff(
 	ctx context.Context,
 	requestURL string,
 	token string,
+	source promoauth.Oauth2Source,
 ) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
@@ -484,7 +501,7 @@ func (g *githubProvider) fetchDiff(
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
-	resp, err := g.httpClient.Do(req)
+	resp, err := g.do(ctx, req, source)
 	if err != nil {
 		return "", xerrors.Errorf("execute github diff request: %w", err)
 	}

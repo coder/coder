@@ -1,0 +1,135 @@
+package externalauth_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"sync/atomic"
+	"testing"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/oauth2"
+
+	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
+	"github.com/coder/coder/v2/coderd/externalauth"
+	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
+	"github.com/coder/coder/v2/coderd/promoauth"
+	"github.com/coder/coder/v2/codersdk"
+)
+
+func TestConfigGitRequestMetrics(t *testing.T) {
+	t.Parallel()
+
+	var failRequests atomic.Bool
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer test-token", r.Header.Get("Authorization"))
+
+		var body string
+		switch r.URL.Path {
+		case "/api/v3/repos/owner/repo/pulls/1":
+			if r.Header.Get("Accept") == "application/vnd.github.diff" {
+				if failRequests.Load() {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				body = "+added\n"
+			} else {
+				body = `{"title":"PR","state":"open","merged":false}`
+			}
+		case "/api/v3/repos/owner/repo/pulls/1/reviews":
+			if failRequests.Load() {
+				w.Header().Set("Retry-After", "60")
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			body = `[]`
+		case "/api/v3/repos/owner/repo/pulls":
+			body = `[]`
+		case "/api/v3/repos/owner/repo":
+			body = `{"default_branch":"main"}`
+		case "/api/v3/repos/owner/repo/compare/main...feature":
+			body = "+added\n"
+		default:
+			t.Errorf("unexpected request: %s", r.URL)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+
+		const etag = `"unchanged"`
+		w.Header().Set("ETag", etag)
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+
+	reg := prometheus.NewRegistry()
+	accessURL, err := url.Parse("https://coder.example.com")
+	require.NoError(t, err)
+
+	factory := promoauth.NewFactory(reg)
+	entries := []codersdk.ExternalAuthConfig{
+		{
+			ID:         "github-test",
+			Type:       "github",
+			ClientID:   "test-client",
+			APIBaseURL: srv.URL + "/api/v3",
+		},
+	}
+	configs, err := externalauth.ConvertConfig(t.Context(), slog.Logger{}, factory, entries, accessURL, srv.Client())
+	require.NoError(t, err)
+	require.Len(t, configs, 1)
+
+	provider, err := configs[0].Git()
+	require.NoError(t, err)
+	require.NotNil(t, provider)
+
+	// A context client must not replace the external auth config's TLS client.
+	ctx := context.WithValue(t.Context(), oauth2.HTTPClient, http.DefaultClient)
+	ref := gitprovider.PRRef{Owner: "owner", Repo: "repo", Number: 1}
+	branch := gitprovider.BranchRef{Owner: "owner", Repo: "repo", Branch: "feature"}
+	for range 2 {
+		_, err = provider.FetchPullRequestStatus(ctx, "test-token", ref)
+		require.NoError(t, err)
+
+		_, err = provider.ResolveBranchPullRequest(ctx, "test-token", branch)
+		require.NoError(t, err)
+
+		_, err = provider.FetchBranchDiff(ctx, "test-token", branch)
+		require.NoError(t, err)
+	}
+
+	_, err = provider.FetchPullRequestDiff(ctx, "test-token", ref)
+	require.NoError(t, err)
+
+	failRequests.Store(true)
+	_, err = provider.FetchPullRequestStatus(ctx, "test-token", ref)
+	var rateLimitErr *gitprovider.RateLimitError
+	require.ErrorAs(t, err, &rateLimitErr)
+
+	_, err = provider.FetchPullRequestDiff(ctx, "test-token", ref)
+	require.ErrorContains(t, err, "500")
+
+	require.NoError(t, promhelp.Compare(reg, `
+# HELP coderd_oauth2_external_requests_total The total number of api calls made to external oauth2 providers. 'status_code' will be 0 if the request failed with no response.
+# TYPE coderd_oauth2_external_requests_total counter
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderListPullRequests",status_code="200"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderListPullRequests",status_code="304"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderPullRequest",status_code="200"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderPullRequest",status_code="304"} 2
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderReviews",status_code="200"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderReviews",status_code="304"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderReviews",status_code="429"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderRepository",status_code="200"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderRepository",status_code="304"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderPullRequestDiff",status_code="200"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderPullRequestDiff",status_code="500"} 1
+coderd_oauth2_external_requests_total{name="github-test",source="GitProviderBranchDiff",status_code="200"} 2
+`, "coderd_oauth2_external_requests_total"))
+}
