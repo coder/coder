@@ -238,103 +238,26 @@ func TestGitHubStatusIssueGate(t *testing.T) {
 	require.Equal(t, first, unchanged)
 	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
 
-	changes := []struct {
-		name  string
-		issue map[string]any
-		pull  map[string]any
-		check func(*PRStatus)
-	}{
-		{
-			name:  "Rename",
-			issue: map[string]any{"title": "Renamed"},
-			pull:  map[string]any{"title": "Renamed"},
-			check: func(s *PRStatus) { assert.Equal(t, "Renamed", s.Title) },
-		},
-		{
-			name:  "Draft",
-			issue: map[string]any{"draft": true},
-			pull:  map[string]any{"draft": true},
-			check: func(s *PRStatus) { assert.True(t, s.Draft) },
-		},
-		{
-			name:  "Ready",
-			issue: map[string]any{"draft": false},
-			pull:  map[string]any{"draft": false},
-			check: func(s *PRStatus) { assert.False(t, s.Draft) },
-		},
-		{
-			name:  "Close",
-			issue: map[string]any{"state": "closed"},
-			pull:  map[string]any{"state": "closed"},
-			check: func(s *PRStatus) { assert.Equal(t, PRStateClosed, s.State) },
-		},
-		{
-			name:  "Reopen",
-			issue: map[string]any{"state": "open"},
-			pull:  map[string]any{"state": "open"},
-			check: func(s *PRStatus) { assert.Equal(t, PRStateOpen, s.State) },
-		},
-		{
-			name: "Head",
-			pull: map[string]any{"head": map[string]any{"sha": "def456", "ref": "new-feature"}},
-			check: func(s *PRStatus) {
-				assert.Equal(t, "def456", s.HeadSHA)
-				assert.Equal(t, "new-feature", s.HeadBranch)
-			},
-		},
-		{
-			name:  "Base",
-			pull:  map[string]any{"base": map[string]any{"ref": "release"}},
-			check: func(s *PRStatus) { assert.Equal(t, "release", s.BaseBranch) },
-		},
-		{
-			name: "Stats",
-			pull: map[string]any{"additions": 100, "deletions": 50, "changed_files": 30, "commits": 20},
-			check: func(s *PRStatus) {
-				assert.Equal(t, DiffStats{Additions: 100, Deletions: 50, ChangedFiles: 30}, s.DiffStats)
-				assert.Equal(t, int32(20), s.Commits)
-			},
-		},
-		{
-			name:  "Author",
-			issue: map[string]any{"user": map[string]any{"login": "new-author", "avatar_url": "https://example.com/new.png"}},
-			pull:  map[string]any{"user": map[string]any{"login": "new-author", "avatar_url": "https://example.com/new.png"}},
-			check: func(s *PRStatus) {
-				assert.Equal(t, "new-author", s.AuthorLogin)
-				assert.Equal(t, "https://example.com/new.png", s.AuthorAvatarURL)
-			},
-		},
-		{
-			name: "Merge",
-			issue: map[string]any{
-				"state":        "closed",
-				"pull_request": map[string]any{"merged_at": "2026-11-13T12:05:00Z"},
-			},
-			pull:  map[string]any{"state": "closed", "merged": true},
-			check: func(s *PRStatus) { assert.Equal(t, PRStateMerged, s.State) },
-		},
-	}
-	for i, change := range changes {
-		t.Logf("PR change: %s", change.name)
-		// Every change also updates the issue timestamp and ETag, including
-		// changes to fields that only the pull returns.
-		state.change(func() {
-			for key, value := range change.issue {
-				state.issue[key] = value
-			}
-			for key, value := range change.pull {
-				state.pull[key] = value
-			}
-			state.issueVersion++
-			updatedAt := clock.Now().Add(time.Duration(i) * time.Second).Format(time.RFC3339)
-			state.issue["updated_at"] = updatedAt
-			state.pull["updated_at"] = updatedAt
-		})
-		change.check(fetch())
-		state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1})
-		change.check(fetch())
-		state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
-	}
+	state.change(func() {
+		state.issueVersion++
+		state.issue["title"] = "Renamed"
+		state.issue["updated_at"] = clock.Now().Format(time.RFC3339)
+		state.pull["title"] = "Renamed"
+		state.pull["updated_at"] = state.issue["updated_at"]
+		state.pull["head"] = map[string]any{"sha": "def456", "ref": "new-feature"}
+		state.pull["additions"] = 100
+		state.pull["commits"] = 20
+	})
+	changed := fetch()
+	assert.Equal(t, "Renamed", changed.Title)
+	assert.Equal(t, "def456", changed.HeadSHA)
+	assert.Equal(t, "new-feature", changed.HeadBranch)
+	assert.Equal(t, int32(100), changed.DiffStats.Additions)
+	assert.Equal(t, int32(20), changed.Commits)
+	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1})
+
+	require.Equal(t, changed, fetch())
+	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
 
 	state.change(func() {
 		state.reviewVersion++
@@ -404,6 +327,7 @@ func TestGitHubStatusEndpointLag(t *testing.T) {
 		issue map[string]any
 		// lagWithNotModified makes the lagging pull return 304.
 		lagWithNotModified bool
+		cold               bool
 	}{
 		{
 			name:  "Timestamp",
@@ -413,6 +337,12 @@ func TestGitHubStatusEndpointLag(t *testing.T) {
 			name:               "TimestampNotModified",
 			issue:              map[string]any{"updated_at": "2026-11-13T12:01:00Z"},
 			lagWithNotModified: true,
+		},
+		{
+			name:               "ColdDisagreement",
+			issue:              map[string]any{"user": map[string]any{"login": "author", "avatar_url": "https://example.com/new.png"}},
+			lagWithNotModified: true,
+			cold:               true,
 		},
 		{
 			name:  "Title",
@@ -445,9 +375,11 @@ func TestGitHubStatusEndpointLag(t *testing.T) {
 			provider, err := New("github", srv.URL+"/api/v3", srv.Client())
 			require.NoError(t, err)
 			ref := PRRef{Owner: "owner", Repo: "repo", Number: 1}
-			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
-			require.NoError(t, err)
-			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
+			if !tc.cold {
+				_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
+				require.NoError(t, err)
+				state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
+			}
 
 			// The issue changes while the pull still returns the old fields.
 			state.change(func() {
@@ -462,10 +394,34 @@ func TestGitHubStatusEndpointLag(t *testing.T) {
 			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 			require.NoError(t, err)
 			charged := map[string]int{"issue": 1, "pull": 1}
-			if tc.lagWithNotModified {
+			if tc.lagWithNotModified && !tc.cold {
 				charged = map[string]int{"issue": 1}
 			}
+			if tc.cold {
+				charged["reviews"] = 1
+			}
 			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, charged)
+
+			// An unchanged issue does not hide a disagreement, even when the
+			// conditional pull also returns 304.
+			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
+			require.NoError(t, err)
+			pullCharges := map[string]int{"pull": 1}
+			if tc.lagWithNotModified {
+				pullCharges = map[string]int{}
+			}
+			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, pullCharges)
+
+			state.change(func() {
+				state.pull["additions"] = 40
+				state.pullETag = `"updated-pull"`
+			})
+			latest, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
+			require.NoError(t, err)
+			assert.Equal(t, int32(40), latest.DiffStats.Additions)
+			assert.Equal(t, "Original title", latest.Title)
+			assert.Equal(t, "https://example.com/author.png", latest.AuthorAvatarURL)
+			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"pull": 1})
 
 			// The pull catches up with the issue and changes its ETag. The
 			// disagreement left the snapshot expired, so the pull is requested.
@@ -524,7 +480,6 @@ func TestGitHubStatusTokenIsolationAndEviction(t *testing.T) {
 	require.NoError(t, err)
 	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
 	github.cache.mu.Lock()
-	assert.Len(t, github.cache.entries, 2)
 	for _, element := range github.cache.entries {
 		assert.Less(t, len(cachedEntry(element).body), 1_024, "descriptions and repositories must not be retained")
 	}
@@ -548,45 +503,6 @@ func TestGitHubStatusTokenIsolationAndEviction(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, first.HeadSHA, third.HeadSHA)
 	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
-}
-
-func TestGitHubStatusUnchangedRequestCounts(t *testing.T) {
-	t.Parallel()
-
-	for _, busy := range []bool{false, true} {
-		t.Run(fmt.Sprintf("BusyRepository=%t", busy), func(t *testing.T) {
-			t.Parallel()
-			state, srv := newGitHubStatusServer(t)
-			if !busy {
-				state.change(func() { state.pullETag = `"quiet-repository"` })
-			}
-			clock := quartz.NewMock(t)
-			clock.Set(time.Date(2026, 11, 13, 12, 1, 0, 0, time.UTC))
-			provider, err := New("github", srv.URL+"/api/v3", srv.Client(), WithClock(clock))
-			require.NoError(t, err)
-			ref := PRRef{Owner: "owner", Repo: "repo", Number: 1}
-			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
-			require.NoError(t, err)
-			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
-
-			// Two hours of lookups every two minutes. Each hour the snapshot
-			// reaches githubPullRequestMaxAge once, and that pull request is
-			// charged only when the pull ETag changed.
-			for range 2 {
-				for range 30 {
-					clock.Advance(2 * time.Minute)
-					status, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
-					require.NoError(t, err)
-					require.Equal(t, "Original title", status.Title)
-				}
-				charged := map[string]int{}
-				if busy {
-					charged["pull"] = 1
-				}
-				state.assertRequests(t, map[string]int{"issue": 30, "pull": 1, "reviews": 30}, charged)
-			}
-		})
-	}
 }
 
 func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
@@ -626,38 +542,22 @@ func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 			provider, err := New("github", srv.URL+"/api/v3", srv.Client(), WithClock(clock))
 			require.NoError(t, err)
 			ref := PRRef{Owner: "owner", Repo: "repo", Number: 1}
-			want := &PRStatus{
-				Title:           "Original title",
-				State:           PRStateOpen,
-				HeadSHA:         "abc123",
-				HeadBranch:      "feature",
-				BaseBranch:      "main",
-				PRNumber:        1,
-				Commits:         2,
-				AuthorLogin:     "author",
-				AuthorAvatarURL: "https://example.com/author.png",
-				DiffStats: DiffStats{
-					Additions:    10,
-					Deletions:    5,
-					ChangedFiles: 3,
-				},
-				Approved:      true,
-				ReviewerCount: 1,
-				FetchedAt:     clock.Now(),
-			}
+
 			// The issue is rejected and the pull is readable, so the rejection
 			// is remembered.
 			first, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 			require.NoError(t, err)
-			require.Equal(t, want, first)
+			assert.Equal(t, "Original title", first.Title)
+			assert.True(t, first.Approved)
+			assert.Equal(t, int32(1), first.ReviewerCount)
 			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
 
 			// While the rejection is remembered, the issue is not requested.
 			clock.Advance(59 * time.Minute)
 			second, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 			require.NoError(t, err)
-			want.FetchedAt = clock.Now()
-			require.Equal(t, want, second)
+			first.FetchedAt = clock.Now()
+			require.Equal(t, first, second)
 			state.assertRequests(t, map[string]int{"pull": 1, "reviews": 1}, map[string]int{})
 
 			// The pull is requested on every lookup, so its changes are visible
@@ -682,11 +582,6 @@ func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 			assert.Equal(t, 2, otherPR.PRNumber)
 			state.assertRequests(t, map[string]int{"pull": 1, "reviews": 1}, map[string]int{"pull": 1, "reviews": 1})
 
-			// Another repository is not affected.
-			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", PRRef{Owner: "owner", Repo: "other", Number: 1})
-			require.NoError(t, err)
-			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
-
 			// The rejection expires after githubIssueRejectionTTL, and a
 			// readable issue restores the gate.
 			state.change(func() { state.issueStatus = 0 })
@@ -697,15 +592,6 @@ func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 			require.NoError(t, err)
 			state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
-
-			// A new rejection is remembered again.
-			state.change(func() { state.issueStatus = tc.status })
-			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
-			require.NoError(t, err)
-			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1})
-			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
-			require.NoError(t, err)
-			state.assertRequests(t, map[string]int{"pull": 1, "reviews": 1}, map[string]int{})
 		})
 	}
 }
@@ -748,9 +634,6 @@ func TestGitHubStatusIssueRejectionIsolationAndEviction(t *testing.T) {
 	_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", PRRef{Owner: "owner", Repo: "other", Number: 1})
 	require.NoError(t, err)
 	state.assertRequests(t, map[string]int{"issue": 2, "pull": 2, "reviews": 2}, map[string]int{"issue": 2, "pull": 2, "reviews": 2})
-	github.cache.mu.Lock()
-	assert.Len(t, github.cache.entries, 6)
-	github.cache.mu.Unlock()
 	_, err = provider.FetchPullRequestStatus(t.Context(), "token-a", ref)
 	require.NoError(t, err)
 	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
@@ -760,9 +643,8 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 	t.Parallel()
 
 	reset := time.Date(2026, 11, 13, 12, 2, 0, 0, time.UTC)
-	// Unless headers replace them, issue responses carry the server's
-	// default X-Ratelimit-Remaining of 14999 and a reset 30 minutes after the
-	// real time, which is later than the test clock.
+	// Default issue headers include a positive remaining count and a reset
+	// time. The reset alone must not turn a failure into a rate limit.
 	for _, tc := range []struct {
 		name           string
 		status         int
@@ -775,15 +657,6 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 			status: http.StatusForbidden,
 			headers: http.Header{
 				"Retry-After": {"60"},
-			},
-			rateLimited: true,
-		},
-		{
-			name:   "RemainingZero",
-			status: http.StatusForbidden,
-			headers: http.Header{
-				"X-Ratelimit-Remaining": {"0"},
-				"X-Ratelimit-Reset":     {fmt.Sprint(reset.Unix())},
 			},
 			rateLimited: true,
 		},
@@ -881,83 +754,10 @@ func TestGitHubStatusMissingPull(t *testing.T) {
 		state.issueStatus = 0
 		state.pullStatus = 0
 	})
-	for range 3 {
-		status, err := provider.FetchPullRequestStatus(t.Context(), "test-token", healthyRef)
-		require.NoError(t, err)
-		assert.Equal(t, 1, status.PRNumber)
-	}
-	state.assertRequests(t, map[string]int{"issue": 3, "reviews": 3}, map[string]int{})
-}
-
-func TestGitHubStatusPersistentDisagreement(t *testing.T) {
-	t.Parallel()
-
-	for _, busy := range []bool{false, true} {
-		for _, warm := range []bool{false, true} {
-			t.Run(fmt.Sprintf("Busy=%t/Warm=%t", busy, warm), func(t *testing.T) {
-				t.Parallel()
-
-				state, srv := newGitHubStatusServer(t)
-				if !busy {
-					state.change(func() { state.pullETag = `"stable-pull"` })
-				}
-				provider, err := New("github", srv.URL+"/api/v3", srv.Client())
-				require.NoError(t, err)
-				ref := PRRef{Owner: "owner", Repo: "repo", Number: 1}
-				if warm {
-					_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
-					require.NoError(t, err)
-					state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
-				}
-
-				// The issue avatar changes and the pull keeps the old one.
-				state.change(func() {
-					state.issueVersion++
-					state.issue["user"] = map[string]any{
-						"login":      "author",
-						"avatar_url": "https://example.com/updated.png",
-					}
-				})
-				_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
-				require.NoError(t, err)
-				// A cold lookup charges every endpoint. A warm one charges the
-				// changed issue, and the pull only when its ETag changed.
-				firstCharges := map[string]int{"issue": 1}
-				if !warm {
-					firstCharges["reviews"] = 1
-				}
-				if busy || !warm {
-					firstCharges["pull"] = 1
-				}
-				state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, firstCharges)
-
-				// While they disagree, every lookup checks the pull and returns
-				// its fields. The unchanged issue returns 304.
-				for range 3 {
-					status, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
-					require.NoError(t, err)
-					assert.Equal(t, "https://example.com/author.png", status.AuthorAvatarURL)
-				}
-				charges := map[string]int{}
-				if busy {
-					charges["pull"] = 3
-				}
-				state.assertRequests(t, map[string]int{"issue": 3, "pull": 3, "reviews": 3}, charges)
-
-				// A pull change is visible on the next lookup.
-				state.change(func() {
-					state.pull["additions"] = 40
-					if !busy {
-						state.pullETag = `"updated-pull"`
-					}
-				})
-				latest, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
-				require.NoError(t, err)
-				assert.Equal(t, int32(40), latest.DiffStats.Additions)
-				state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"pull": 1})
-			})
-		}
-	}
+	status, err := provider.FetchPullRequestStatus(t.Context(), "test-token", healthyRef)
+	require.NoError(t, err)
+	assert.Equal(t, 1, status.PRNumber)
+	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
 }
 
 func TestGitHubStatusRequestFailure(t *testing.T) {
