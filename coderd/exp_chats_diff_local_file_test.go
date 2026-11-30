@@ -143,7 +143,7 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		sdkErr := requireSDKError(t, err, http.StatusForbidden)
 		require.Contains(t, sdkErr.Message, "requires SSH access")
 
-		// /stream/git sends only context lines, so it does not need SSH.
+		// /stream/git sends diffs, not whole files, so it does not need SSH.
 		wsURL := strings.Replace(client.URL.String(), "http", "ws", 1) + "/api/v2/chats/" + chat.ID.String() + "/stream/git"
 		conn, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
 			HTTPHeader: http.Header{codersdk.SessionTokenHeader: {token}},

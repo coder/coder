@@ -1,7 +1,7 @@
 import { createTwoFilesPatch } from "diff";
 import { describe, expect, it } from "vitest";
 import { parseDiffString } from "./parseDiff";
-import { DiffOutOfDateError, restoreDiffFiles } from "./restoreDiffFiles";
+import { DiffMismatchError, restoreDiffFiles } from "./restoreDiffFiles";
 
 const numberedLines = (count: number, eol = "\n") =>
 	Array.from({ length: count }, (_, i) => `line ${i + 1}${eol}`).join("");
@@ -122,7 +122,7 @@ describe("restoreDiffFiles", () => {
 		const file = parseChange("src/app.ts", oldContents, newContents);
 
 		expect(() => restoreDiffFiles(file, mutate(newContents))).toThrow(
-			DiffOutOfDateError,
+			DiffMismatchError,
 		);
 	});
 
@@ -137,7 +137,7 @@ describe("restoreDiffFiles", () => {
 		);
 
 		expect(() => restoreDiffFiles(file, numberedLines(5))).toThrow(
-			DiffOutOfDateError,
+			DiffMismatchError,
 		);
 	});
 });

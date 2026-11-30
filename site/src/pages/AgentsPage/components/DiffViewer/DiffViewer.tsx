@@ -11,7 +11,7 @@ import { CodeView } from "@pierre/diffs/react";
 import type { FileTreeSortComparator, GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { cn } from "cn";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
 	type FetchQueryOptions,
 	type QueryClient,
@@ -31,7 +31,7 @@ import { countChangedLines } from "../../utils/countChangedLines";
 import { changeColor, changeLabel } from "../../utils/diffColors";
 import { SEPARATOR_CSS } from "../ChatElements/tools/utils";
 import { DiffStatsText } from "./DiffStats";
-import { restoreDiffFiles } from "./restoreDiffFiles";
+import { DiffMismatchError, restoreDiffFiles } from "./restoreDiffFiles";
 import { useActiveFileTracking } from "./useActiveFileTracking";
 
 type DiffViewerProps = {
@@ -75,9 +75,10 @@ export type GetFileQuery = (
 	objectId: string | undefined,
 ) => FetchQueryOptions<ChatDiffFileContents>;
 
-// A symlink's contents are its target path, which the file API reads
-// through, so a symlink has no hidden lines to load.
-const SYMLINK_MODE = "120000";
+// Symlinks and submodules diff as a single line that the hunk already
+// holds, and the file API would read through a symlink or fail on a
+// submodule, so their contents come from the diff.
+const SINGLE_LINE_MODES = new Set(["120000", "160000"]);
 
 export type DiffStyle = "unified" | "split";
 const DIFF_STYLE_KEY = "agents.diff-view-style";
@@ -440,8 +441,8 @@ const loadDiffFiles = async (
 	isCurrent: (fileDiff: FileDiffMetadata) => boolean,
 ) => {
 	try {
-		if (fileDiff.mode === SYMLINK_MODE) {
-			throw new Error("Symbolic links have no hidden lines to expand.");
+		if (fileDiff.mode && SINGLE_LINE_MODES.has(fileDiff.mode)) {
+			return restoreDiffFiles(fileDiff, fileDiff.additionLines.join(""));
 		}
 		const file = await queryClient.fetchQuery(
 			getFileQuery(fileDiff.name, fileDiff.newObjectId),
@@ -452,7 +453,11 @@ const loadDiffFiles = async (
 			throw error;
 		}
 		toast.error(getErrorMessage(error, "Failed to load the file."), {
-			description: isApiError(error) ? getErrorDetail(error) : undefined,
+			description: isApiError(error)
+				? getErrorDetail(error)
+				: error instanceof DiffMismatchError
+					? error.detail
+					: undefined,
 		});
 		throw error;
 	}
@@ -482,7 +487,9 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 	const isDark = theme.mode === "dark";
 	const [activeFile, setActiveFile] = useState<string | null>(null);
 	const parsedFilesRef = useRef(parsedFiles);
-	useEffect(() => {
+	// CodeView switches files in a layout effect, so update the ref in one
+	// too, before a superseded load can settle.
+	useLayoutEffect(() => {
 		parsedFilesRef.current = parsedFiles;
 	}, [parsedFiles]);
 
