@@ -578,9 +578,10 @@ func (p *Server) openEvents(ctx context.Context, cfg database.MCPServerConfig, o
 			return nil, chatautomation.ErrMCPAuthRequired
 		}
 		// After a transient refresh failure RefreshUserToken returns the
-		// expired token. The server's 401 for it would read as a lost grant,
-		// so the caller retries as after any other error.
-		if row.RefreshToken != "" && row.Expiry.Valid && !row.Expiry.Time.After(p.clock.Now("chatd", "automation-events")) {
+		// token it could not refresh, expired or about to be. The server's 401
+		// for it would read as a lost grant, so the caller retries as after
+		// any other error.
+		if row.RefreshToken != "" && mcpclient.UserTokenExpired(row) {
 			return nil, xerrors.New("the MCP server's OAuth2 token expired and its refresh failed")
 		}
 		tok = &row
