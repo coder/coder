@@ -118,8 +118,9 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	// Extra list requests give every source a different set of counts, so
-	// the comparison fails if two call sites swap their sources.
+	// Extra list requests give the list source counts that no other source
+	// has, so the comparison fails if the list call site swaps its source
+	// with another call site.
 	for range 2 {
 		_, err = provider.ResolveBranchPullRequest(ctx, token, branch)
 		require.NoError(t, err)
