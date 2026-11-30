@@ -129,7 +129,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 	// With an unset option the selector stays usable even when no model
 	// options exist, so a saved override can still be switched back.
 	const isDisabled = disabled || (options.length === 0 && !unsetLabel);
-	const listboxId = useId();
+	const contentId = useId();
 	const query = search.trim().toLowerCase();
 	const optionsByProvider = (() => {
 		const grouped = new Map<string, ModelSelectorOption[]>();
@@ -162,8 +162,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 							: triggerLabel
 					}
 					aria-expanded={open}
-					aria-haspopup="listbox"
-					aria-controls={open ? listboxId : undefined}
+					aria-controls={open ? contentId : undefined}
 					disabled={isDisabled}
 					role="combobox"
 					type="button"
@@ -193,6 +192,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent
+				id={contentId}
 				side={dropdownSide}
 				align={dropdownAlign}
 				className={cn(
@@ -221,10 +221,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 						value={search}
 						onValueChange={setSearch}
 						placeholder="Search..."
-						className="h-auto py-0 text-xs font-normal leading-4.5 text-content-primary placeholder:text-content-disabled"
+						className="h-auto py-0 text-xs font-normal leading-4.5 text-content-primary placeholder:text-content-secondary"
 					/>
 					<CommandList
-						id={listboxId}
 						role="listbox"
 						className={cn(
 							"max-h-80 border-t-0",
@@ -240,6 +239,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 								<CommandGroup className="p-1">
 									<CommandItem
 										value="__unset__"
+										aria-selected={!value}
 										onSelect={() => {
 											onValueChange("");
 											handleOpenChange(false);
@@ -411,6 +411,7 @@ const ModelOptionItem: React.FC<ModelOptionItemProps> = ({
 	return (
 		<CommandItem
 			value={option.id}
+			aria-selected={isSelected}
 			onSelect={onSelect}
 			className={cn(
 				"gap-2 px-2 py-1 font-medium text-content-secondary data-[selected=true]:bg-surface-tertiary",

@@ -171,14 +171,20 @@ overrides:
   qs: 6.16.1
   brace-expansion@<2: 1.1.21
   minimatch@>=10: 11.0.1
+  postcss-selector-parser@<6.1.5: 6.1.5
+
+packageExtensionsChecksum: sha256-KJ5S0mcdz92ou1yEBoRPMk7tFYXOsL0VDXlqdmR0uXs=
+
+patchedDependencies:
+  cmdk@1.1.1: 10218bf6c9d4cc4753c6fbda3b6dc3467b38bea7eea63da713e45b745ae2f484
 
 importers:
 
   .:
     dependencies:
       '@coder/frimousse':
-        specifier: 0.4.1
-        version: 0.4.1(react@19.3.1)(typescript@6.0.2)
+        specifier: 0.4.2
+        version: 0.4.2(react@19.3.1)(typescript@6.0.2)
       '@dnd-kit/abstract':
         specifier: 0.5.1
         version: 0.5.1
@@ -256,7 +262,7 @@ importers:
         version: 0.7.1
       cmdk:
         specifier: 1.1.1
-        version: 1.1.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 1.1.1(patch_hash=10218bf6c9d4cc4753c6fbda3b6dc3467b38bea7eea63da713e45b745ae2f484)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       cn:
         specifier: 0.3.2
         version: 0.3.2
@@ -525,6 +531,9 @@ importers:
       emojibase:
         specifier: 17.0.0
         version: 17.0.0
+      eslint-plugin-react-you-might-not-need-an-effect:
+        specifier: 1.2.0
+        version: 1.2.0
       express:
         specifier: 4.22.3
         version: 4.22.3(supports-color@7.2.0)
@@ -773,8 +782,8 @@ packages:
   '@chevrotain/types@11.1.2':
     resolution: {integrity: sha512-U+HFai5+zmJCkK86QsaJtoITlboZHBqrVketcO2ROv865xfCMSFpELQoz1GkX5GzME8pTa+3kbKrZHQtI0gdbw==, tarball: https://registry.npmjs.org/@chevrotain/types/-/types-11.1.2.tgz}
 
-  '@coder/frimousse@0.4.1':
-    resolution: {integrity: sha512-rjkXblZmqCa5rdfhd1ho11j/DautYGo2hBAzCnolKUTl4KNZB5mu8NdXjtJvF6AboqMzZ2HjZTcXlHZus5F2mg==, tarball: https://registry.npmjs.org/@coder/frimousse/-/frimousse-0.4.1.tgz}
+  '@coder/frimousse@0.4.2':
+    resolution: {integrity: sha512-CR21D9YieqEbLgL+m1gwwDURcoly/6DZrBFcCJXAFhexHXPUdM7vFmCXl/MTCfPgaiRf9aIHEl7XX04Y4pZqeA==, tarball: https://registry.npmjs.org/@coder/frimousse/-/frimousse-0.4.2.tgz}
     peerDependencies:
       react: ^18 || ^19
       typescript: '>=5.1.0'
@@ -4499,6 +4508,15 @@ packages:
     resolution: {integrity: sha512-/veY75JbMK4j1yjvuUxuVsiS/hr/4iHs9FTT6cgTexxdE0Ly/glccBAkloH/DofkjRbZU3bnoj38mOmhkZ0lHw==, tarball: https://registry.npmjs.org/escape-string-regexp/-/escape-string-regexp-5.0.0.tgz}
     engines: {node: '>=12'}
 
+  eslint-plugin-react-you-might-not-need-an-effect@1.2.0:
+    resolution: {integrity: sha512-ieSAjWnVO92c2kyDPYgGJplcX1Fs4dhCmbEVgM9PMJ3Kg0mE9BBacT7HQRyKqrhaxVyneiIlA8BsY7vzF+bQ4A==, tarball: https://registry.npmjs.org/eslint-plugin-react-you-might-not-need-an-effect/-/eslint-plugin-react-you-might-not-need-an-effect-1.2.0.tgz}
+    engines: {node: '>=14.0.0'}
+    peerDependencies:
+      eslint: '>=8.40.0'
+    peerDependenciesMeta:
+      eslint:
+        optional: true
+
   esm-env@1.2.2:
     resolution: {integrity: sha512-Epxrv+Nr/CaL4ZcFGPJIYLWFom+YeV1DqMLHJoEd9SYRxNbaFruBwfEX/kkHUJf55j2+TUbmDcmuilbP1TmXHA==, tarball: https://registry.npmjs.org/esm-env/-/esm-env-1.2.2.tgz}
 
@@ -5805,8 +5823,8 @@ packages:
     resolution: {integrity: sha512-d7Uw+eZoloe0EHDIYoe+bQ5WXnGMOpmiZFTuMWCwpjzzkL2nTjcKiAk4hh8TjnGye2TwWOk3UXucZ+3rbmBa8Q==, tarball: https://registry.npmjs.org/possible-typed-array-names/-/possible-typed-array-names-1.0.0.tgz}
     engines: {node: '>= 0.4'}
 
-  postcss-selector-parser@6.0.10:
-    resolution: {integrity: sha512-IQ7TZdoaqbT+LCpShg46jnZVlhWD2w6iQYAcYXfHARZ7X1t/UGhhceQDs5X0cGqKvYlHNOuv7Oa1xmb0oQuA3w==, tarball: https://registry.npmjs.org/postcss-selector-parser/-/postcss-selector-parser-6.0.10.tgz}
+  postcss-selector-parser@6.1.5:
+    resolution: {integrity: sha512-TEHFzb5KRDKaOgJ4TYE+0jyJtFbjLvkdVOu0fZ2b6MTWzoqZd4Le+61aEppWkvTlYePgOX4ATL1wsAIPMLTw6Q==, tarball: https://registry.npmjs.org/postcss-selector-parser/-/postcss-selector-parser-6.1.5.tgz}
     engines: {node: '>=4'}
 
   postcss@8.5.32:
@@ -7256,7 +7274,7 @@ snapshots:
 
   '@chevrotain/types@11.1.2': {}
 
-  '@coder/frimousse@0.4.1(react@19.3.1)(typescript@6.0.2)':
+  '@coder/frimousse@0.4.2(react@19.3.1)(typescript@6.0.2)':
     dependencies:
       react: 19.3.1
     optionalDependencies:
@@ -9428,7 +9446,7 @@ snapshots:
 
   '@tailwindcss/typography@0.5.20(tailwindcss@4.3.3)':
     dependencies:
-      postcss-selector-parser: 6.0.10
+      postcss-selector-parser: 6.1.5
       tailwindcss: 4.3.3
 
   '@tailwindcss/vite@4.3.3(vite@8.3.5(@types/node@20.19.41)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.8.3))':
@@ -10246,7 +10264,7 @@ snapshots:
 
   clsx@2.1.1: {}
 
-  cmdk@1.1.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  cmdk@1.1.1(patch_hash=10218bf6c9d4cc4753c6fbda3b6dc3467b38bea7eea63da713e45b745ae2f484)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       '@radix-ui/react-compose-refs': 1.1.2(@types/react@19.3.0)(react@19.3.1)
       '@radix-ui/react-dialog': 1.1.15(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -10779,6 +10797,8 @@ snapshots:
   escape-html@1.0.3: {}
 
   escape-string-regexp@5.0.0: {}
+
+  eslint-plugin-react-you-might-not-need-an-effect@1.2.0: {}
 
   esm-env@1.2.2: {}
 
@@ -12421,7 +12441,7 @@ snapshots:
 
   possible-typed-array-names@1.0.0: {}
 
-  postcss-selector-parser@6.0.10:
+  postcss-selector-parser@6.1.5:
     dependencies:
       cssesc: 3.0.0
       util-deprecate: 1.0.2

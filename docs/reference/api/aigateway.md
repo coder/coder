@@ -82,60 +82,6 @@ Alias: also available at /api/v2/aibridge/models for backward compatibility.
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
-## List AI Gateway providers
-
-### Code samples
-
-```sh
-# Example request using curl
-curl -X GET http://coder-server:8080/api/v2/ai-gateway/providers \
-  -H 'Accept: application/json' \
-  -H 'Coder-Session-Token: API_KEY'
-```
-
-`GET /api/v2/ai-gateway/providers`
-
-### Example responses
-
-> 200 Response
-
-```json
-[
-  {
-    "display_name": "string",
-    "icon": "string",
-    "name": "string",
-    "type": "openai"
-  }
-]
-```
-
-### Responses
-
-| Status | Meaning                                                 | Description | Schema                                                                    |
-|--------|---------------------------------------------------------|-------------|---------------------------------------------------------------------------|
-| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | array of [codersdk.AIBridgeProvider](schemas.md#codersdkaibridgeprovider) |
-
-<h3 id="list-ai-gateway-providers-responseschema">Response Schema</h3>
-
-Status Code **200**
-
-| Name             | Type                                                         | Required | Restrictions | Description |
-|------------------|--------------------------------------------------------------|----------|--------------|-------------|
-| `[array item]`   | array                                                        | false    |              |             |
-| `» display_name` | string                                                       | false    |              |             |
-| `» icon`         | string                                                       | false    |              |             |
-| `» name`         | string                                                       | false    |              |             |
-| `» type`         | [codersdk.AIProviderType](schemas.md#codersdkaiprovidertype) | false    |              |             |
-
-#### Enumerated Values
-
-| Property | Value(s)                                                                                                |
-|----------|---------------------------------------------------------------------------------------------------------|
-| `type`   | `anthropic`, `azure`, `bedrock`, `copilot`, `google`, `openai`, `openai-compat`, `openrouter`, `vercel` |
-
-To perform this operation, you must be authenticated. [Learn more](authentication.md).
-
 ## List AI Gateway sessions
 
 ### Code samples
@@ -153,12 +99,12 @@ Alias: also available at /api/v2/aibridge/sessions for backward compatibility.
 
 ### Parameters
 
-| Name               | In    | Type    | Required | Description                                                                                                                                               |
-|--------------------|-------|---------|----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `q`                | query | string  | false    | Search query in the format `key:value`. Available keys are: initiator, provider, provider_name, model, client, session_id, started_after, started_before. |
-| `limit`            | query | integer | false    | Page limit                                                                                                                                                |
-| `after_session_id` | query | string  | false    | Cursor pagination after session ID (cannot be used with offset)                                                                                           |
-| `offset`           | query | integer | false    | Offset pagination (cannot be used with after_session_id)                                                                                                  |
+| Name               | In    | Type    | Required | Description                                                                                                                                                             |
+|--------------------|-------|---------|----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `q`                | query | string  | false    | Search query in the format `key:value`. Available keys are: initiator, provider, provider_name, model, client, session_id, organization, started_after, started_before. |
+| `limit`            | query | integer | false    | Page limit                                                                                                                                                              |
+| `after_session_id` | query | string  | false    | Cursor pagination after session ID (cannot be used with offset)                                                                                                         |
+| `offset`           | query | integer | false    | Offset pagination (cannot be used with after_session_id)                                                                                                                |
 
 ### Example responses
 
@@ -191,6 +137,17 @@ Alias: also available at /api/v2/aibridge/sessions for backward compatibility.
         "blocked": 0,
         "total": 0
       },
+      "organizations": [
+        {
+          "display_name": "string",
+          "icon": "string",
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "name": "string",
+          "sources": [
+            "workspace"
+          ]
+        }
+      ],
       "providers": [
         "string"
       ],
@@ -286,6 +243,17 @@ Alias: also available at /api/v2/aibridge/sessions/{session_id} for backward com
       "domain": "string"
     }
   ],
+  "organizations": [
+    {
+      "display_name": "string",
+      "icon": "string",
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "name": "string",
+      "sources": [
+        "workspace"
+      ]
+    }
+  ],
   "page_ended_at": "2019-08-24T14:15:22Z",
   "page_started_at": "2019-08-24T14:15:22Z",
   "providers": [
@@ -304,6 +272,13 @@ Alias: also available at /api/v2/aibridge/sessions/{session_id} for backward com
           },
           "interception_id": "34d9b688-63ad-46f4-88b5-665c1e7f7824",
           "model": "string",
+          "organization": {
+            "display_name": "string",
+            "icon": "string",
+            "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+            "name": "string",
+            "source": "workspace"
+          },
           "priced_model": {
             "cache_read_price": 0,
             "cache_write_price": 0,
@@ -357,6 +332,13 @@ Alias: also available at /api/v2/aibridge/sessions/{session_id} for backward com
       "error_type": "string",
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
       "model": "string",
+      "organization": {
+        "display_name": "string",
+        "icon": "string",
+        "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+        "name": "string",
+        "source": "workspace"
+      },
       "priced_model": {
         "cache_read_price": 0,
         "cache_write_price": 0,

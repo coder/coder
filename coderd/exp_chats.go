@@ -54,7 +54,6 @@ import (
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
 	"github.com/coder/coder/v2/coderd/workspacestats"
-	"github.com/coder/coder/v2/coderd/wsbuilder"
 	"github.com/coder/coder/v2/coderd/x/agenthooks/dispatch"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/agentselect"
@@ -285,11 +284,12 @@ func publishChatConfigEvent(logger slog.Logger, ps dbpubsub.Pubsub, kind pubsub.
 }
 
 // @Summary Watch chat events for a user via WebSockets
+// @Description Upgrades to a WebSocket and sends one event per message. The server closes the connection if you send a message.
 // @ID watch-chat-events-for-a-user-via-websockets
 // @Security CoderSessionToken
 // @Tags Chats
 // @Produce json
-// @Success 200 {object} codersdk.ChatWatchEvent
+// @Success 101 {object} codersdk.ChatWatchEvent
 // @Router /api/v2/chats/watch [get]
 func (api *API) watchChats(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -2345,12 +2345,13 @@ func (api *API) authorizeChatWorkspaceExecWithStatus(
 }
 
 // @Summary Watch chat workspace git state via WebSockets
+// @Description Upgrades to a WebSocket. Each server message is either a `changes` message with a delta of repository changes after the previous message or an `error` message, and you can send `{"type": "refresh"}` to request an immediate re-scan.
 // @ID watch-chat-workspace-git-state-via-websockets
 // @Security CoderSessionToken
 // @Tags Chats
 // @Produce json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Success 200 {object} codersdk.WorkspaceAgentGitServerMessage
+// @Success 101 {object} codersdk.WorkspaceAgentGitServerMessage
 // @Router /api/v2/chats/{chat}/stream/git [get]
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
@@ -3941,6 +3942,7 @@ func (api *API) clearChatReadCursor(ctx context.Context, chatID uuid.UUID) error
 }
 
 // @Summary Stream chat events via WebSockets
+// @Description Upgrades to a WebSocket and sends each message as a JSON array holding a batch of one or more events. The server closes the connection if you send a message.
 // @ID stream-chat-events-via-websockets
 // @Security CoderSessionToken
 // @Tags Chats
@@ -3948,7 +3950,7 @@ func (api *API) clearChatReadCursor(ctx context.Context, chatID uuid.UUID) error
 // @Param chat path string true "Chat ID" format(uuid)
 // @Param after_id query int false "Skip snapshot messages with id at or before this cursor. Ignored when snapshot_version is set"
 // @Param snapshot_version query int false "Send what changed at this snapshot version or later"
-// @Success 200 {array} codersdk.ChatStreamEvent
+// @Success 101 {array} codersdk.ChatStreamEvent
 // @Router /api/v2/chats/{chat}/stream [get]
 // @Description
 // @Description Each WebSocket message is a JSON array of events.
@@ -4607,15 +4609,8 @@ func (api *API) chatCreateWorkspace(
 	return workspace, chat, nil
 }
 
-// chatStartWorkspace starts a stopped workspace by creating a new
-// build with the "start" transition. It mirrors chatCreateWorkspace
-// but for the start path.
-//
-// Aliased as ChatStartWorkspace in coderd/export_test.go so external
-// tests in the coderd_test package can drive the auto-update path
-// end-to-end. The proper fix is to extract the request building into
-// a pure function; tracked in CODAGT-292.
-func (api *API) chatStartWorkspace(
+// chatBuildWorkspace creates a workspace build as the workspace owner.
+func (api *API) chatBuildWorkspace(
 	ctx context.Context,
 	ownerID uuid.UUID,
 	workspaceID uuid.UUID,
@@ -4632,32 +4627,13 @@ func (api *API) chatStartWorkspace(
 		return codersdk.WorkspaceBuild{}, xerrors.Errorf("get workspace: %w", err)
 	}
 
-	updatedToActiveVersion := false
-	if req.Transition == codersdk.WorkspaceTransitionStart {
-		template, err := api.Database.GetTemplateByID(ctx, workspace.TemplateID)
-		if err != nil {
-			return codersdk.WorkspaceBuild{}, xerrors.Errorf("get template: %w", err)
-		}
-
-		templateAccessControl := (*(api.AccessControlStore.Load())).GetTemplateAccessControl(template)
-		if templateAccessControl.RequireActiveVersion {
-			latestBuild, err := api.Database.GetLatestWorkspaceBuildByWorkspaceID(ctx, workspace.ID)
-			if err != nil {
-				return codersdk.WorkspaceBuild{}, xerrors.Errorf("get latest workspace build: %w", err)
-			}
-
-			updatedToActiveVersion = latestBuild.TemplateVersionID != template.ActiveVersionID
-			req.TemplateVersionID = template.ActiveVersionID
-		}
-	}
-
 	// Build a synthetic API key so postWorkspaceBuildsInternal can
 	// record the correct initiator.
 	syntheticKey := database.APIKey{
 		UserID: ownerID,
 	}
 
-	apiBuild, err := api.postWorkspaceBuildsInternal(
+	return api.postWorkspaceBuildsInternal(
 		ctx,
 		syntheticKey,
 		workspace,
@@ -4669,94 +4645,6 @@ func (api *API) chatStartWorkspace(
 		},
 		audit.WorkspaceBuildBaggage{},
 	)
-	if err != nil {
-		if updatedToActiveVersion && isChatStartWorkspaceManualUpdateRequiredError(err) {
-			const retryInstructions = "The workspace needs the template's active version before it can start. Use read_template with this workspace's template_id to inspect the active version's required parameters, then retry start_workspace with a parameters object that supplies any missing or changed values. If the correct value for a parameter is not obvious from its description or defaults, ask the user rather than guessing."
-			if responder, ok := httperror.IsResponder(err); ok {
-				status, resp := responder.Response()
-				resp = rewriteChatStartWorkspaceManualUpdateResponse(resp, err.Error(), retryInstructions)
-				return codersdk.WorkspaceBuild{}, httperror.NewResponseError(status, resp)
-			}
-			return codersdk.WorkspaceBuild{}, httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
-				Message: retryInstructions,
-				Detail:  err.Error(),
-			})
-		}
-		return codersdk.WorkspaceBuild{}, xerrors.Errorf("create workspace build: %w", err)
-	}
-
-	return apiBuild, nil
-}
-
-// chatStopWorkspace stops a workspace by creating a new build with the
-// "stop" transition. It mirrors chatStartWorkspace, without start-only
-// active-version behavior.
-func (api *API) chatStopWorkspace(
-	ctx context.Context,
-	ownerID uuid.UUID,
-	workspaceID uuid.UUID,
-	req codersdk.CreateWorkspaceBuildRequest,
-) (codersdk.WorkspaceBuild, error) {
-	actor, _, err := httpmw.UserRBACSubject(ctx, api.Database, ownerID, rbac.ScopeAll)
-	if err != nil {
-		return codersdk.WorkspaceBuild{}, xerrors.Errorf("load user authorization: %w", err)
-	}
-	ctx = dbauthz.As(ctx, actor)
-
-	workspace, err := api.Database.GetWorkspaceByID(ctx, workspaceID)
-	if err != nil {
-		return codersdk.WorkspaceBuild{}, xerrors.Errorf("get workspace: %w", err)
-	}
-
-	req.Transition = codersdk.WorkspaceTransitionStop
-
-	// Build a synthetic API key so postWorkspaceBuildsInternal can
-	// record the correct initiator.
-	syntheticKey := database.APIKey{
-		UserID: ownerID,
-	}
-
-	apiBuild, err := api.postWorkspaceBuildsInternal(
-		ctx,
-		syntheticKey,
-		workspace,
-		req,
-		func(action policy.Action, object rbac.Objecter) bool {
-			// Authorization is handled by dbauthz on the context.
-			authErr := api.HTTPAuth.Authorizer.Authorize(ctx, actor, action, object.RBACObject())
-			return authErr == nil
-		},
-		audit.WorkspaceBuildBaggage{},
-	)
-	if err != nil {
-		return codersdk.WorkspaceBuild{}, xerrors.Errorf("create workspace build: %w", err)
-	}
-
-	return apiBuild, nil
-}
-
-func rewriteChatStartWorkspaceManualUpdateResponse(resp codersdk.Response, fallbackDetail string, retryInstructions string) codersdk.Response {
-	originalMessage := resp.Message
-	resp.Message = retryInstructions
-	if len(resp.Validations) == 0 && originalMessage != "" {
-		if resp.Detail == "" {
-			resp.Detail = originalMessage
-		} else {
-			resp.Detail = originalMessage + ": " + resp.Detail
-		}
-	} else if resp.Detail == "" {
-		resp.Detail = fallbackDetail
-	}
-	return resp
-}
-
-func isChatStartWorkspaceManualUpdateRequiredError(err error) bool {
-	var diagnosticErr *dynamicparameters.DiagnosticError
-	if errors.As(err, &diagnosticErr) {
-		return true
-	}
-
-	return errors.Is(err, wsbuilder.ErrParameterValidation)
 }
 
 func chatWorkspaceAuditStatus(err error) int {
@@ -8199,7 +8087,7 @@ func parseUserAIProviderID(r *http.Request) (uuid.UUID, error) {
 	return uuid.Parse(chi.URLParam(r, "aiProvider"))
 }
 
-func convertAIProviderSummary(provider database.AIProvider) codersdk.AIProviderSummary {
+func convertAIProviderSummary(provider database.GetAIProviderSummariesRow) codersdk.AIProviderSummary {
 	displayName := provider.Name
 	if provider.DisplayName.Valid && provider.DisplayName.String != "" {
 		displayName = provider.DisplayName.String
@@ -8228,7 +8116,7 @@ func (api *API) listUserAIProviderKeyConfigs(rw http.ResponseWriter, r *http.Req
 	targetUser := httpmw.UserParam(r)
 	//nolint:gocritic // Users can list limited provider metadata to manage their own AI provider keys.
 	metadataCtx := dbauthz.AsAIProviderMetadataReader(ctx)
-	providers, err := api.Database.GetAIProviders(metadataCtx, database.GetAIProvidersParams{IncludeDisabled: true})
+	providers, err := api.Database.GetAIProviderSummaries(metadataCtx, false)
 	if err != nil {
 		api.Logger.Error(ctx, "failed to list user AI provider configs", slog.Error(err), slog.F("user_id", targetUser.ID))
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{Message: "Failed to list AI providers."})
@@ -8246,7 +8134,7 @@ func (api *API) listUserAIProviderKeyConfigs(rw http.ResponseWriter, r *http.Req
 		keysByProviderID[key.AIProviderID] = struct{}{}
 	}
 
-	visibleProviders := make([]database.AIProvider, 0, len(providers))
+	visibleProviders := make([]database.GetAIProviderSummariesRow, 0, len(providers))
 	visibleProviderIDs := make([]uuid.UUID, 0, len(providers))
 	for _, provider := range providers {
 		_, hasUserKey := keysByProviderID[provider.ID]
@@ -8310,14 +8198,17 @@ func (api *API) upsertUserAIProviderKey(rw http.ResponseWriter, r *http.Request)
 	}
 	//nolint:gocritic // Users can attach their own key to an enabled provider without AI provider admin permissions.
 	metadataCtx := dbauthz.AsAIProviderMetadataReader(ctx)
-	provider, err := api.Database.GetAIProviderByID(metadataCtx, providerID)
+	providers, err := api.Database.GetAIProviderSummaries(metadataCtx, false)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{Message: "AI provider not found."})
-			return
-		}
 		api.Logger.Error(ctx, "failed to get AI provider", slog.Error(err), slog.F("ai_provider_id", providerID))
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{Message: "Failed to get AI provider."})
+		return
+	}
+	provider, ok := slice.Find(providers, func(p database.GetAIProviderSummariesRow) bool {
+		return p.ID == providerID
+	})
+	if !ok {
+		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{Message: "AI provider not found."})
 		return
 	}
 	if !provider.Enabled {
@@ -8548,8 +8439,11 @@ func (api *API) readableChatModelsInOrganization(
 }
 
 func chatModelConfigReadScope(scopes database.APIKeyScopes) bool {
-	return scopes.Has(database.ApiKeyScopeCoderAll) ||
-		scopes.Has(database.ApiKeyScopeChatModelConfigRead)
+	covered, err := rbac.ScopesCover(
+		slice.List(scopes, database.APIKeyScope.ToRBAC),
+		rbac.ScopeName(database.ApiKeyScopeChatModelConfigRead),
+	)
+	return err == nil && covered
 }
 
 // chatModelProviderDescriptors assembles the redacted provider descriptors
@@ -9802,12 +9696,13 @@ func (api *API) getChatDebugRun(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Stream chat parts via WebSockets
+// @Description Upgrades to a WebSocket. The server sends no events until you send a control message with `history_version` and `generation_attempt`, and then each message is a JSON array holding a batch of one or more events.
 // @ID stream-chat-parts-via-websockets
 // @Security CoderSessionToken
 // @Tags Chats
 // @Produce json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Success 200 {array} codersdk.ChatStreamEvent
+// @Success 101 {array} codersdk.ChatStreamEvent
 // @Router /api/v2/chats/{chat}/stream/parts [get]
 // @x-apidocgen {"skip": true}
 func (api *API) streamChatParts(rw http.ResponseWriter, r *http.Request) {

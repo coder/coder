@@ -1,7 +1,15 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { MonitorDotIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import {
+	expect,
+	fn,
+	screen,
+	spyOn,
+	userEvent,
+	waitFor,
+	within,
+} from "storybook/test";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import {
@@ -24,10 +32,10 @@ import {
 import {
 	AgentChatInput,
 	type AgentContextUsage,
-	type AttachedWorkspaceInfo,
 	type UploadState,
 } from "./AgentChatInput";
 import type { ChatMessageInputRef } from "./ChatMessageInput/ChatMessageInput";
+import type { AttachedWorkspaceInfo } from "./ChatToolBadges";
 
 const defaultModelID = "model-config-1";
 
@@ -39,6 +47,11 @@ const defaultModelOptions = [
 		displayName: "GPT-4o",
 	},
 ] as const;
+
+const mockModifierEnterPreferenceSettings: TypesGen.UserPreferenceSettings = {
+	...MockUserPreferenceSettings,
+	agent_chat_send_shortcut: "modifier_enter",
+};
 
 const meta: Meta<typeof AgentChatInput> = {
 	title: "pages/AgentsPage/AgentChatInput",
@@ -82,6 +95,14 @@ const getEditor = (canvasElement: HTMLElement) =>
 	within(canvasElement).getByTestId("chat-message-input");
 
 export const Default: Story = {};
+
+export const ComposerFocusedWithKeyboard: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "More options" }).focus();
+		await userEvent.tab({ shift: true });
+	},
+};
 
 export const PromptHistoryCycling: Story = {
 	args: {
@@ -147,6 +168,30 @@ export const EditingQueuedMessage: Story = {
 	},
 };
 
+export const QueuedMessageSendShortcut: Story = {
+	args: {
+		queuedMessages: [MockChatQueuedMessage],
+		onPromoteQueuedMessage: fn(),
+	},
+};
+
+export const QueuedMessageModifierSendShortcut: Story = {
+	...QueuedMessageSendShortcut,
+	parameters: {
+		queries: [
+			{
+				key: preferenceSettingsKey,
+				data: mockModifierEnterPreferenceSettings,
+			},
+		],
+	},
+};
+
+export const QueuedMessageCoarsePointerSendShortcut: Story = {
+	...QueuedMessageSendShortcut,
+	beforeEach: () => setupMatchMedia({ "(pointer: coarse)": true }).restore,
+};
+
 export const DisablesSendUntilInput: Story = {};
 
 export const SendsAndClearsInput: Story = {
@@ -196,11 +241,6 @@ export const EnterSendsByDefault: Story = {
 			expect(args.onSend).toHaveBeenCalledWith("Run focused tests", undefined);
 		});
 	},
-};
-
-const mockModifierEnterPreferenceSettings: TypesGen.UserPreferenceSettings = {
-	...MockUserPreferenceSettings,
-	agent_chat_send_shortcut: "modifier_enter",
 };
 
 export const ModifierEnterSendsWhenRequired: Story = {
@@ -345,6 +385,24 @@ export const StreamingSendMenuOpen: Story = {
 			target: await canvas.findByRole("button", { name: "Send during turn" }),
 		});
 		await screen.findByRole("menu");
+	},
+};
+
+export const StreamingSendMenuOpenMac: Story = {
+	...StreamingSendMenuOpen,
+	parameters: {
+		queries: [
+			{
+				key: preferenceSettingsKey,
+				data: mockModifierEnterPreferenceSettings,
+			},
+		],
+	},
+	beforeEach: () => {
+		const platform = spyOn(navigator, "platform", "get").mockReturnValue(
+			"MacIntel",
+		);
+		return () => platform.mockRestore();
 	},
 };
 
@@ -771,17 +829,6 @@ export const MCPOverlappingTransparentIcons: Story = {
 	},
 };
 
-export const ReadOnlyNotice: Story = {
-	args: {
-		...mcpDefaults,
-		mcpServers: [linearMCP, githubMCPConnected],
-		selectedMCPServerIds: [linearMCP.id, githubMCPConnected.id],
-		isDisabled: true,
-		isReadOnly: true,
-		readOnlyNotice: "This chat is owned by Tyler. It is read-only.",
-	},
-};
-
 export const MCPGroupPopoverOpen: Story = {
 	args: {
 		...WithMCPServers.args,
@@ -805,15 +852,6 @@ export const MCPGroupDisabled: Story = {
 	args: {
 		...WithMCPServers.args,
 		isDisabled: true,
-	},
-	play: MCPGroupPopoverOpen.play,
-};
-
-export const MCPGroupReadOnly: Story = {
-	args: {
-		...ReadOnlyNotice.args,
-		mcpServers: [sentryMCP, linearMCP, githubMCPConnected],
-		selectedMCPServerIds: [sentryMCP.id, linearMCP.id, githubMCPConnected.id],
 	},
 	play: MCPGroupPopoverOpen.play,
 };
@@ -1400,7 +1438,7 @@ export const LongWorkspaceNameMobile: Story = {
 		// The menu fades in from opacity 0; retry instead of racing the
 		// entrance animation.
 		const menuItem = await within(document.body).findByRole("menuitem", {
-			name: /View Workspace/,
+			name: /View workspace/,
 		});
 		await waitFor(() => {
 			expect(menuItem).toBeVisible();
