@@ -24,7 +24,13 @@ const projectSummary = (
 
 const mockYourProjects: ChatProjectWithSummary[] = [
 	projectSummary(
-		{ id: "launch", name: "Launch", description: "Chats for the launch work." },
+		{
+			id: "launch",
+			name: "Launch",
+			description: "Chats for the launch work.",
+			member_count: 3,
+			group_count: 1,
+		},
 		{
 			pinned: true,
 			pin_order: 1,
@@ -54,6 +60,9 @@ const mockYourProjects: ChatProjectWithSummary[] = [
 			name: "Billing",
 			description:
 				"Invoices, usage metering, refunds, and the payment provider integration, including the webhooks that reconcile failed charges every night.",
+			member_count: 2,
+			group_count: 2,
+			shared_with_everyone: true,
 		},
 		{
 			own_chat_count: 3,
@@ -67,6 +76,7 @@ const mockYourProjects: ChatProjectWithSummary[] = [
 			name: "Design reviews",
 			description: "Feedback rounds on new screens.",
 			icon: "/emojis/1f3a8.png",
+			member_count: 2,
 		},
 		{
 			own_chat_count: 3,
@@ -84,6 +94,8 @@ const mockSharedProjects: ChatProjectWithSummary[] = [
 			description: "Incident follow-ups for the platform team.",
 			owner_id: MockUserMember.id,
 			permissions: { update: false, delete: false, share: false },
+			member_count: 4,
+			group_count: 1,
 		},
 		{
 			own_chat_count: 1,
@@ -91,15 +103,6 @@ const mockSharedProjects: ChatProjectWithSummary[] = [
 		},
 	),
 ];
-
-const mockMemberCounts = new Map([
-	["launch", 4],
-	["docs", 1],
-	["billing", 1234],
-	["design", 2],
-	["empty", 1],
-	["oncall", 12],
-]);
 
 const meta: Meta<typeof ProjectsPageView> = {
 	title: "pages/AgentsPage/ProjectsPage/ProjectsPageView",
@@ -115,7 +118,6 @@ const meta: Meta<typeof ProjectsPageView> = {
 		tab: "yours",
 		onTabChange: fn(),
 		projects: { yours: mockYourProjects, shared: mockSharedProjects },
-		memberCounts: mockMemberCounts,
 		onRetry: fn(),
 		projectLinkSearch: "",
 		onCreateProject: fn(),
@@ -136,21 +138,10 @@ export const SharedWithYou: Story = { args: { tab: "shared" } };
 
 export const Loading: Story = { args: { projects: undefined } };
 
-/** Cards show before the member counts load, without who can use them. */
-export const MemberCountsLoading: Story = { args: { memberCounts: new Map() } };
-
 export const LoadError: Story = {
 	args: {
 		projects: undefined,
 		error: mockApiError({ message: "Failed to load projects." }),
-	},
-};
-
-/** A failed member counts request leaves the cards in place. */
-export const MemberCountsLoadError: Story = {
-	args: {
-		memberCounts: new Map(),
-		error: mockApiError({ message: "Failed to load member counts." }),
 	},
 };
 
