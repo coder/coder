@@ -76,7 +76,7 @@ const AgentSettingsMCPConnectionsPage: React.FC = () => {
 		onFlowSuccess: (server) => {
 			toast.success(`Connected ${server.display_name}.`);
 		},
-		onFlowError: (server, error) => {
+		onStartError: (server, error) => {
 			toast.error(
 				getErrorMessage(error, `Failed to connect ${server.display_name}.`),
 			);

@@ -1,9 +1,10 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement } from "react";
-import { QueryClient, QueryClientProvider } from "react-query";
+import { QueryClientProvider } from "react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
 import { MockMCPServerConfig } from "#/testHelpers/chatEntities";
+import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import { useMCPOAuthFlow } from "./useMCPOAuthFlow";
 
 const dispatchComplete = (
@@ -47,8 +48,8 @@ const mockConnect = () =>
 const renderFlow = () => {
 	const onAuthComplete = vi.fn();
 	const onFlowSuccess = vi.fn();
-	const onFlowError = vi.fn();
-	const queryClient = new QueryClient();
+	const onStartError = vi.fn();
+	const queryClient = createTestQueryClient();
 	const hook = renderHook(
 		() =>
 			useMCPOAuthFlow({
@@ -56,14 +57,14 @@ const renderFlow = () => {
 				userId: "user-1",
 				onAuthComplete,
 				onFlowSuccess,
-				onFlowError,
+				onStartError,
 			}),
 		{
 			wrapper: ({ children }: React.PropsWithChildren) =>
 				createElement(QueryClientProvider, { client: queryClient }, children),
 		},
 	);
-	return { ...hook, onAuthComplete, onFlowSuccess, onFlowError };
+	return { ...hook, onAuthComplete, onFlowSuccess, onStartError };
 };
 
 describe("useMCPOAuthFlow", () => {
@@ -73,11 +74,16 @@ describe("useMCPOAuthFlow", () => {
 
 	it("sends the popup to the user's sign-in and reports the initiating popup's completion", async () => {
 		const { popup } = createPopup();
-		vi.spyOn(window, "open").mockReturnValue(popup);
+		const open = vi.spyOn(window, "open").mockReturnValue(popup);
 		const connect = mockConnect();
 		const { result, onAuthComplete, onFlowSuccess } = renderFlow();
 
 		act(() => result.current.connect(MockMCPServerConfig));
+		expect(open).toHaveBeenCalledWith(
+			"about:blank",
+			"_blank",
+			"width=900,height=600",
+		);
 		expect(result.current.connectingServerId).toBe(MockMCPServerConfig.id);
 		await waitFor(() => expect(popup.location.href).toBe(authorizationURL));
 		expect(connect).toHaveBeenCalledWith("org-1", MockMCPServerConfig.id, {
@@ -108,11 +114,11 @@ describe("useMCPOAuthFlow", () => {
 		vi.spyOn(API.experimental, "connectMCPServerOAuth2").mockRejectedValue(
 			error,
 		);
-		const { result, onFlowError } = renderFlow();
+		const { result, onStartError } = renderFlow();
 
 		act(() => result.current.connect(MockMCPServerConfig));
 		await waitFor(() =>
-			expect(onFlowError).toHaveBeenCalledWith(MockMCPServerConfig, error),
+			expect(onStartError).toHaveBeenCalledWith(MockMCPServerConfig, error),
 		);
 		expect(close).toHaveBeenCalledTimes(1);
 		expect(result.current.connectingServerId).toBeNull();
