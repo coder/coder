@@ -28,11 +28,6 @@
 			"trusted": true
 		},
 		{
-			"name": "NewWindow",
-			"url": "vscode://coder.coder-remote/open?url=https://coder.example.com&token=$SESSION_TOKEN&windowId=_blank",
-			"trusted": true
-		},
-		{
 			"name": "JetBrainsToolboxDocumentedPath",
 			"url": "jetbrains://gateway/com.coder.toolbox?url=https://coder.example.com&token=$SESSION_TOKEN",
 			"trusted": true

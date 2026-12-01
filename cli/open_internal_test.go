@@ -204,30 +204,6 @@ func Test_sessionTokenDestinationTrusted(t *testing.T) {
 	}
 }
 
-func Test_withNewVSCodeWindow(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		in   string
-		want string
-	}{
-		{"vscode://coder.coder-remote/open?owner=a&token=t", "vscode://coder.coder-remote/open?owner=a&token=t&windowId=_blank"},
-		{"antigravity-ide://coder.coder-remote/openDevContainer?owner=a", "antigravity-ide://coder.coder-remote/openDevContainer?owner=a&windowId=_blank"},
-		{"vscode://coder.coder-remote/open?windowId=1&owner=a#x", "vscode://coder.coder-remote/open?owner=a&windowId=_blank#x"},
-		{"cursor://coder.coder-remote/open?owner=a&windowId=_blank", "cursor://coder.coder-remote/open?owner=a&windowId=_blank"},
-		{"jetbrains://gateway/coder?url=https://coder.example.com", "jetbrains://gateway/coder?url=https://coder.example.com"},
-		{"jetbrains-gateway://connect#type=coder&url=https://coder.example.com", "jetbrains-gateway://connect#type=coder&url=https://coder.example.com"},
-		{"vscode://coder.coder-remote/oauth/callback?code=c", "vscode://coder.coder-remote/oauth/callback?code=c"},
-		{"vscode://other.extension/open?owner=a", "vscode://other.extension/open?owner=a"},
-		{"https://example.com/open?owner=a", "https://example.com/open?owner=a"},
-	} {
-		t.Run(tc.in, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, withNewVSCodeWindow(tc.in))
-		})
-	}
-}
-
 func Test_urlOrigin(t *testing.T) {
 	t.Parallel()
 

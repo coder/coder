@@ -420,7 +420,6 @@ func (r *RootCmd) openApp() *serpent.Command {
 				}
 				appURL = strings.ReplaceAll(appURL, externalSessionTokenPlaceholder, client.SessionToken())
 			}
-			appURL = withNewVSCodeWindow(appURL)
 
 			// Check if we're inside a workspace.  Generally, we know
 			// that if we're inside a workspace, `open` can't be used.
@@ -481,7 +480,7 @@ func buildVSCodeWorkspaceLink(
 	if token != "" {
 		qp.Add("token", token)
 	}
-	qp.Set(vscodeWindowIDParam, vscodeNewWindow)
+	qp.Add("windowId", "_blank")
 
 	return &url.URL{
 		Scheme:   "vscode",
@@ -520,7 +519,7 @@ func buildVSCodeWorkspaceDevContainerLink(
 	if token != "" {
 		qp.Add("token", token)
 	}
-	qp.Set(vscodeWindowIDParam, vscodeNewWindow)
+	qp.Add("windowId", "_blank")
 
 	return &url.URL{
 		Scheme:   "vscode",
@@ -733,53 +732,6 @@ var sessionTokenHandlers = func() []sessionTokenHandler {
 	)
 }()
 
-// findSessionTokenHandler returns the known handler that link starts with.
-func findSessionTokenHandler(link string) (sessionTokenHandler, bool) {
-	idx := slices.IndexFunc(sessionTokenHandlers, func(h sessionTokenHandler) bool {
-		return len(link) >= len(h.base) &&
-			asciiLower(link[:len(h.base)]) == h.base &&
-			strings.HasPrefix(link[len(h.base):], h.path)
-	})
-	if idx == -1 {
-		return sessionTokenHandler{}, false
-	}
-	return sessionTokenHandlers[idx], true
-}
-
-// vscodeWindowIDParam set to vscodeNewWindow makes VS Code open a Coder Remote
-// link in a fresh window and, on cold start, skip restoring the previous
-// session, whose remote windows can block and drop the link. VS Code strips
-// the param before the extension sees it.
-const (
-	vscodeWindowIDParam = "windowId"
-	vscodeNewWindow     = "_blank"
-)
-
-// withNewVSCodeWindow sets vscodeWindowIDParam on Coder Remote `/open` and
-// `/openDevContainer` links, keeping the other params as written. It mirrors
-// withNewVSCodeWindow in site/src/modules/apps/apps.ts. Other links are
-// returned unchanged.
-func withNewVSCodeWindow(link string) string {
-	handler, ok := findSessionTokenHandler(link)
-	if !ok || !strings.HasSuffix(handler.base, "://coder.coder-remote") {
-		return link
-	}
-	queryStart := len(handler.base) + strings.Index(handler.path, "?") + 1
-	query, fragment, hasFragment := strings.Cut(link[queryStart:], "#")
-	var entries []string
-	for _, entry := range strings.Split(query, "&") {
-		if name, _, _ := strings.Cut(entry, "="); entry != "" && name != vscodeWindowIDParam {
-			entries = append(entries, entry)
-		}
-	}
-	entries = append(entries, vscodeWindowIDParam+"="+vscodeNewWindow)
-	link = link[:queryStart] + strings.Join(entries, "&")
-	if hasFragment {
-		link += "#" + fragment
-	}
-	return link
-}
-
 // sessionTokenOrigins returns the origins that external app links may send
 // the session token to: the URL the CLI is logged in to and, when the server
 // reports one, the deployment's dashboard URL.
@@ -810,10 +762,15 @@ func sessionTokenDestinationTrusted(appURL string, origins []string) bool {
 		strings.Count(appURL, externalSessionTokenPlaceholder) != 1 {
 		return false
 	}
-	handler, ok := findSessionTokenHandler(appURL)
-	if !ok {
+	handlerIdx := slices.IndexFunc(sessionTokenHandlers, func(h sessionTokenHandler) bool {
+		return len(appURL) >= len(h.base) &&
+			asciiLower(appURL[:len(h.base)]) == h.base &&
+			strings.HasPrefix(appURL[len(h.base):], h.path)
+	})
+	if handlerIdx == -1 {
 		return false
 	}
+	handler := sessionTokenHandlers[handlerIdx]
 	params := appURL[len(handler.base)+strings.IndexAny(handler.path, "?#")+1:]
 	// A later `#` would hide params from IDEs that read only the query.
 	if strings.Contains(params, "#") {

@@ -63,6 +63,7 @@ export const getVSCodeHref = (
 		url: location.origin,
 		token,
 		openRecent: "true",
+		windowId: "_blank",
 	});
 	if (agent) {
 		query.set("agent", agent);
@@ -73,30 +74,7 @@ export const getVSCodeHref = (
 	if (chatId) {
 		query.set("chatId", chatId);
 	}
-	return withNewVSCodeWindow(`${app}://coder.coder-remote/open?${query}`);
-};
-
-/**
- * Sets `windowId=_blank` on Coder Remote `/open` and `/openDevContainer` links
- * so VS Code opens them in a fresh window and, on cold start, skips restoring
- * the previous session, whose remote windows can block and drop the link. VS
- * Code strips the param before the extension sees it. Other params are kept as
- * written, and other links are returned unchanged.
- */
-export const withNewVSCodeWindow = (href: string): string => {
-	const handler = getHandler(href);
-	if (!handler?.base.endsWith("://coder.coder-remote")) {
-		return href;
-	}
-	const queryStart = handler.base.length + handler.path.indexOf("?") + 1;
-	const rest = href.slice(queryStart);
-	const hashIndex = rest.indexOf("#");
-	const query = hashIndex === -1 ? rest : rest.slice(0, hashIndex);
-	const fragment = hashIndex === -1 ? "" : rest.slice(hashIndex);
-	const entries = query
-		.split("&")
-		.filter((entry) => entry !== "" && entry.split("=")[0] !== "windowId");
-	return `${href.slice(0, queryStart)}${[...entries, "windowId=_blank"].join("&")}${fragment}`;
+	return `${app}://coder.coder-remote/open?${query}`;
 };
 
 type GetTerminalHrefParams = {
@@ -158,14 +136,12 @@ export const getAppHref = (
 ): string => {
 	if (isExternalApp(app)) {
 		// Sub-agent apps never get a token; `coder open app` refuses them too.
-		return withNewVSCodeWindow(
-			needsSessionToken(app) && !isSessionTokenLinkBlocked(app, accessUrl)
-				? app.url.replaceAll(
-						SESSION_TOKEN_PLACEHOLDER,
-						agent.parent_id ? "" : (token ?? ""),
-					)
-				: app.url,
-		);
+		return needsSessionToken(app) && !isSessionTokenLinkBlocked(app, accessUrl)
+			? app.url.replaceAll(
+					SESSION_TOKEN_PLACEHOLDER,
+					agent.parent_id ? "" : (token ?? ""),
+				)
+			: app.url;
 	}
 
 	if (app.command) {
