@@ -2347,26 +2347,12 @@ func (api *API) authorizeChatWorkspaceExecWithStatus(
 	return workspace, true
 }
 
-//nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) dialChatWorkspaceAgent(
 	rw http.ResponseWriter,
 	r *http.Request,
 	chat database.Chat,
-	noWorkspaceMessage string,
-	requireSSH bool,
 ) (agentConn workspacesdk.AgentConn, release func(), ok bool) {
 	ctx := r.Context()
-
-	workspace, ok := api.authorizeChatWorkspaceExec(rw, r, chat, noWorkspaceMessage)
-	if !ok {
-		return nil, nil, false
-	}
-	if requireSSH && !api.Authorize(r, policy.ActionSSH, workspace) {
-		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
-			Message: "Reading workspace files requires SSH access to the workspace.",
-		})
-		return nil, nil, false
-	}
 
 	agents, err := api.Database.GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx, chat.WorkspaceID.UUID)
 	if err != nil {
@@ -2485,7 +2471,18 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat, chatDiffLocalFileNoWorkspaceMessage, true)
+	workspace, ok := api.authorizeChatWorkspaceExec(rw, r, chat, chatDiffLocalFileNoWorkspaceMessage)
+	if !ok {
+		return
+	}
+	if !api.Authorize(r, policy.ActionSSH, workspace) {
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "Reading workspace files requires SSH access to the workspace.",
+		})
+		return
+	}
+
+	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat)
 	if !ok {
 		return
 	}
@@ -2593,7 +2590,10 @@ func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
 		logger = api.Logger.Named("chat_git_watcher").With(slog.F("chat_id", chat.ID))
 	)
 
-	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat, codersdk.ChatGitWatchNoWorkspaceMessage, false)
+	if _, ok := api.authorizeChatWorkspaceExec(rw, r, chat, codersdk.ChatGitWatchNoWorkspaceMessage); !ok {
+		return
+	}
+	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat)
 	if !ok {
 		return
 	}
