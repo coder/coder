@@ -619,6 +619,28 @@ Actions: `create`, `write`, `delete`
 </tbody>
 </table>
 
+### MCPServerUserToken
+
+Actions: `create`, `write`, `delete`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>access_token</code></td><td>Yes</td></tr>
+<tr><td><code>access_token_key_id</code></td><td>No</td></tr>
+<tr><td><code>created_at</code></td><td>No</td></tr>
+<tr><td><code>expiry</code></td><td>No</td></tr>
+<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>mcp_server_config_id</code></td><td>Yes</td></tr>
+<tr><td><code>oauth_refresh_failure_reason</code></td><td>No</td></tr>
+<tr><td><code>refresh_token</code></td><td>Yes</td></tr>
+<tr><td><code>refresh_token_key_id</code></td><td>No</td></tr>
+<tr><td><code>token_type</code></td><td>Yes</td></tr>
+<tr><td><code>updated_at</code></td><td>No</td></tr>
+<tr><td><code>user_id</code></td><td>Yes</td></tr>
+</tbody>
+</table>
+
 ### NotificationTemplate
 
 <table width="100%">
