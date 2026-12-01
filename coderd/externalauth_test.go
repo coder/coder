@@ -2,6 +2,7 @@ package coderd_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -516,7 +517,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 	}
 
 	mAudit := audit.NewMock()
-	ownerClient := coderdtest.New(t, &coderdtest.Options{
+	ownerClient, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
 		Auditor: mAudit,
 		ExternalAuthConfigs: []*externalauth.Config{
 			browserConfig(browserID),
@@ -755,19 +756,29 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 				require.NoError(t, err)
 				return state
 			}, http.StatusForbidden},
+			{"AccountDeleted", func(ctx context.Context, t *testing.T, f *flow) string {
+				state := postStart(ctx, t, f.browser, browserID, f.account.ID)
+				require.NoError(t, ownerClient.DeleteUser(ctx, f.account.ID))
+				return state
+			}, http.StatusBadRequest},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 
 				ctx := testutil.Context(t, testutil.WaitLong)
 				starterClient, starter := coderdtest.CreateAnotherUser(t, ownerClient, orgID, rbac.RoleUserAdmin())
-				accountClient, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
+				_, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
 				f := &flow{starter: starter, account: account, browser: newBrowser(t, starterClient)}
 				state := tc.start(ctx, t, f)
 
 				status, _ := callback(ctx, t, f.browser, browserID, state)
 				require.Equal(t, tc.status, status)
-				require.False(t, connected(ctx, t, accountClient, browserID))
+				//nolint:gocritic // A deleted user cannot read their own link.
+				_, err := db.GetExternalAuthLink(dbauthz.AsSystemRestricted(ctx), database.GetExternalAuthLinkParams{
+					ProviderID: browserID,
+					UserID:     account.ID,
+				})
+				require.ErrorIs(t, err, sql.ErrNoRows)
 				require.False(t, connected(ctx, t, f.browser, browserID), "a refused flow must not fall back to the caller")
 				for _, cookie := range f.browser.HTTPClient.Jar.Cookies(f.browser.URL) {
 					require.NotEqual(t, codersdk.ExternalAuthConnectCookie, cookie.Name, "a refused flow must delete its cookie")
