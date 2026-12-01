@@ -1,5 +1,5 @@
 import { useFormik } from "formik";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
 	useInfiniteQuery,
 	useMutation,
@@ -16,15 +16,14 @@ import { createChatAutomation } from "#/api/queries/chatAutomations";
 import { chatProjects } from "#/api/queries/chatProjects";
 import { chatModels, infiniteChats } from "#/api/queries/chats";
 import type {
+	ChatAutomation,
 	CreateChatAutomationRequest,
-	CreateChatAutomationResponse,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { ExperimentalBadge } from "#/components/Badge/PresetBadges";
+import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
-import { Checkbox } from "#/components/Checkbox/Checkbox";
-import { CodeExample } from "#/components/CodeExample/CodeExample";
 import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
+import { RetryButton } from "#/components/RetryButton/RetryButton";
 import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
@@ -35,7 +34,6 @@ import {
 import { pageTitle } from "#/utils/page";
 import { timeZones } from "#/utils/timeZones";
 import { AgentPageHeader } from "../components/AgentPageHeader";
-import { RetryButton } from "../components/RetryButton";
 import { SectionHeader } from "../components/SectionHeader";
 import { resolveModelSelector } from "../utils/modelOptions";
 import {
@@ -58,6 +56,10 @@ const validate = (values: CreateAutomationFormValues) => {
 	}
 	if (!values.prompt.trim()) {
 		errors.prompt = "Enter a prompt.";
+	} else if (new TextEncoder().encode(values.prompt).length > 131_072) {
+		errors.prompt = "Use a prompt of 131,072 bytes or fewer.";
+	} else if (values.prompt.includes("\0")) {
+		errors.prompt = "The prompt cannot contain null characters.";
 	}
 	if (values.target_mode === "new_chat") {
 		if (!values.new_chat_model_config_id) {
@@ -66,82 +68,13 @@ const validate = (values: CreateAutomationFormValues) => {
 	} else if (!values.target_chat_id) {
 		errors.target_chat_id = "Select a chat.";
 	}
-	if (values.kind === "schedule") {
-		const cron = values.schedule_cron.trim();
-		if (cron.split(/\s+/).length !== 5) {
-			errors.schedule_cron = "Enter a five-field cron expression.";
-		} else if (new TextEncoder().encode(cron).length > 256) {
-			errors.schedule_cron = "Use a cron expression of 256 bytes or fewer.";
-		}
-		if (!timeZones.includes(values.schedule_time_zone)) {
-			errors.schedule_time_zone = "Select a time zone.";
-		}
-	} else if (
-		values.webhook_auth === "standard_webhooks" &&
-		!values.webhook_secret
-	) {
-		errors.webhook_secret = "Enter your Standard Webhooks signing secret.";
+	if (values.schedule_cron.trim().split(/\s+/).length !== 5) {
+		errors.schedule_cron = "Enter a five-field cron expression.";
+	}
+	if (!timeZones.includes(values.schedule_time_zone)) {
+		errors.schedule_time_zone = "Select a time zone.";
 	}
 	return errors;
-};
-
-type AutomationCreatedProps = {
-	response: CreateChatAutomationResponse;
-	secretSaved: boolean;
-	onSecretSavedChange: (saved: boolean) => void;
-	ref: React.Ref<HTMLElement>;
-};
-
-const AutomationCreated: React.FC<AutomationCreatedProps> = ({
-	response,
-	secretSaved,
-	onSecretSavedChange,
-	ref,
-}) => {
-	const secretSavedId = useId();
-	return (
-		<section
-			ref={ref}
-			tabIndex={-1}
-			aria-label="Automation created"
-			className="mx-auto flex w-full max-w-2xl flex-col gap-6"
-		>
-			<SectionHeader
-				label="Automation created"
-				description={`${response.automation.name} has been saved.`}
-			/>
-			{response.webhook_secret && (
-				<div className="flex flex-col gap-4">
-					<p className="m-0 text-sm text-content-secondary">
-						Save this webhook secret now. It is shown only once and cannot be
-						retrieved from the automations list.
-					</p>
-					<CodeExample
-						code={response.webhook_secret}
-						secret={false}
-						redactPattern={/.+/g}
-						showRevealButton
-					/>
-					<label
-						htmlFor={secretSavedId}
-						className="flex items-start gap-2 text-sm"
-					>
-						<Checkbox
-							id={secretSavedId}
-							checked={secretSaved}
-							onCheckedChange={(checked) =>
-								onSecretSavedChange(checked === true)
-							}
-						/>
-						I have saved this secret
-					</label>
-				</div>
-			)}
-			<Button asChild className="self-start">
-				<Link to="/agents/automations">View automations</Link>
-			</Button>
-		</section>
-	);
 };
 
 const AgentCreateAutomationPage: React.FC = () => {
@@ -153,8 +86,7 @@ const AgentCreateAutomationPage: React.FC = () => {
 	const createMutation = useMutation(createChatAutomation(queryClient));
 	const submissionInFlight = useRef(false);
 	const [submitError, setSubmitError] = useState<ApiErrorResponse>();
-	const [created, setCreated] = useState<CreateChatAutomationResponse>();
-	const [secretSaved, setSecretSaved] = useState(false);
+	const [created, setCreated] = useState<ChatAutomation>();
 	const successRef = useRef<HTMLElement>(null);
 	const leaveTriggerRef = useRef<HTMLElement | null>(null);
 	const form = useFormik<CreateAutomationFormValues>({
@@ -163,18 +95,13 @@ const AgentCreateAutomationPage: React.FC = () => {
 				getDefaultOrganizationId(organizations) ?? organizations[0]?.id ?? "",
 			name: "",
 			prompt: "",
-			kind: "schedule",
 			target_mode: "new_chat",
 			enabled: true,
 			schedule_cron: "0 9 * * 1-5",
 			schedule_time_zone: "UTC",
-			when_busy: "skip",
-			webhook_auth: "bearer",
-			webhook_secret: "",
 			target_chat_id: "",
 			new_chat_model_config_id: "",
 			project_id: "",
-			reasoning_effort: "",
 		},
 		validate,
 		onSubmit: (values, helpers) => {
@@ -187,24 +114,19 @@ const AgentCreateAutomationPage: React.FC = () => {
 				errors.organization_id = "Select an accessible organization.";
 			}
 			if (values.target_mode === "new_chat") {
-				const model = modelOptions.find(
-					(option) => option.id === values.new_chat_model_config_id,
-				);
-				if (!model) {
+				if (
+					!modelOptions.some(
+						(option) => option.id === values.new_chat_model_config_id,
+					)
+				) {
 					errors.new_chat_model_config_id =
 						"Select an available model in this organization.";
-				}
-				if (
-					values.reasoning_effort &&
-					!model?.reasoningEfforts?.includes(values.reasoning_effort)
-				) {
-					errors.reasoning_effort = "Select an effort supported by this model.";
 				}
 				if (
 					values.project_id &&
 					!projects.some((project) => project.id === values.project_id)
 				) {
-					errors.project_id = "Select an available project or None.";
+					errors.project_id = "Select an available project or none.";
 				}
 			} else if (!chats.some((chat) => chat.id === values.target_chat_id)) {
 				errors.target_chat_id =
@@ -220,30 +142,16 @@ const AgentCreateAutomationPage: React.FC = () => {
 				name: values.name.trim(),
 				prompt: values.prompt,
 				enabled: values.enabled,
-				kind: values.kind,
 				target_mode: values.target_mode,
-				...(values.kind === "schedule"
-					? {
-							schedule_cron: values.schedule_cron.trim(),
-							schedule_time_zone: values.schedule_time_zone,
-						}
-					: {
-							webhook_auth: values.webhook_auth,
-							...(values.webhook_auth === "standard_webhooks" && {
-								webhook_secret: values.webhook_secret,
-							}),
-						}),
+				schedule_cron: values.schedule_cron.trim(),
+				schedule_time_zone: values.schedule_time_zone,
 				...(values.target_mode === "new_chat"
 					? {
 							new_chat_model_config_id: values.new_chat_model_config_id,
 							...(values.project_id && { project_id: values.project_id }),
-							...(values.reasoning_effort && {
-								reasoning_effort: values.reasoning_effort,
-							}),
 						}
 					: {
 							target_chat_id: values.target_chat_id,
-							when_busy: values.when_busy,
 						}),
 			};
 			submissionInFlight.current = true;
@@ -256,7 +164,6 @@ const AgentCreateAutomationPage: React.FC = () => {
 						helpers.resetForm();
 					},
 					onError: (error) => {
-						// Axios errors retain the request, including a supplied signing secret.
 						if (isApiError(error)) {
 							helpers.setErrors(mapApiErrorToFieldErrors(error.response.data));
 							setSubmitError({
@@ -313,10 +220,7 @@ const AgentCreateAutomationPage: React.FC = () => {
 	);
 	const isPending = createMutation.isPending || form.isSubmitting;
 	const leavePrompt = useUnsavedChangesPrompt(
-		enabled &&
-			(isPending ||
-				(!created && form.dirty) ||
-				(Boolean(created?.webhook_secret) && !secretSaved)),
+		enabled && (isPending || (!created && form.dirty)),
 	);
 
 	useEffect(() => {
@@ -327,18 +231,6 @@ const AgentCreateAutomationPage: React.FC = () => {
 
 	if (!enabled) {
 		return <Navigate to="/agents" replace />;
-	}
-
-	let leaveTitle = "Leave this page?";
-	let leaveDescription = "Your automation has not been saved. Leave anyway?";
-	if (isPending) {
-		leaveTitle = "Creating automation";
-		leaveDescription =
-			"Wait for creation to finish before leaving so you do not lose a one-time webhook secret.";
-	} else if (created?.webhook_secret) {
-		leaveTitle = "Leave without saving the secret?";
-		leaveDescription =
-			"The webhook secret cannot be retrieved again. Save it before leaving this page.";
 	}
 
 	const resourceQueries = selectingNewChat
@@ -356,22 +248,30 @@ const AgentCreateAutomationPage: React.FC = () => {
 			/>
 			<div className="p-4 pt-8 pb-12">
 				{created ? (
-					<AutomationCreated
+					<section
 						ref={successRef}
-						response={created}
-						secretSaved={secretSaved}
-						onSecretSavedChange={setSecretSaved}
-					/>
+						tabIndex={-1}
+						aria-label="Automation created"
+						className="mx-auto flex w-full max-w-2xl flex-col gap-6"
+					>
+						<SectionHeader
+							label="Automation created"
+							description={`${created.name} has been saved.`}
+						/>
+						<Button asChild className="self-start">
+							<Link to="/agents/automations">View automations</Link>
+						</Button>
+					</section>
 				) : (
 					<section className="mx-auto flex w-full max-w-2xl flex-col gap-8">
 						<SectionHeader
 							label="Create automation"
-							description="Configure a scheduled prompt or webhook for an agent."
-							badge={<ExperimentalBadge />}
+							description="Configure a scheduled prompt for an agent."
+							badge={<Badge variant="purple">Experimental</Badge>}
 						/>
 						<p className="m-0 text-sm text-content-secondary">
 							This preview saves automation configurations. Scheduled execution
-							and webhook delivery are not available yet.
+							is not available yet.
 						</p>
 						{organizations.length === 0 ? (
 							<div className="flex flex-col items-start gap-4">
@@ -425,8 +325,12 @@ const AgentCreateAutomationPage: React.FC = () => {
 			</div>
 			<ConfirmDialog
 				open={leavePrompt.isOpen}
-				title={leaveTitle}
-				description={leaveDescription}
+				title={isPending ? "Creating automation" : "Leave this page?"}
+				description={
+					isPending
+						? "Wait for creation to finish before leaving so you can confirm whether the automation was saved."
+						: "Your automation has not been saved. Leave anyway?"
+				}
 				hideCancel={false}
 				cancelText="Stay"
 				confirmText="Leave"

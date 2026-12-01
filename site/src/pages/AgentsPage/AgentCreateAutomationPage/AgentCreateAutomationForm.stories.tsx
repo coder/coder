@@ -51,18 +51,13 @@ const AutomationFormStory: React.FC<AutomationFormStoryProps> = ({
 			name: "Daily review",
 			prompt:
 				"Summarize the open pull requests and highlight anything blocked.",
-			kind: "schedule",
 			target_mode: "new_chat",
 			enabled: true,
 			schedule_cron: "0 9 * * 1-5",
 			schedule_time_zone: "UTC",
-			when_busy: "skip",
-			webhook_auth: "bearer",
-			webhook_secret: "",
 			target_chat_id: "",
 			new_chat_model_config_id: MockPersonalReasoningChatModel.id,
 			project_id: MockChatProject.id,
-			reasoning_effort: "medium",
 			...initialValues,
 		},
 		initialErrors,
@@ -105,32 +100,13 @@ type Story = StoryObj<typeof meta>;
 
 export const ScheduleNewChat: Story = {};
 
-export const ExistingChatBusy: Story = {
+export const ScheduleExistingChat: Story = {
 	args: {
 		initialValues: {
 			target_mode: "existing_chat",
 			target_chat_id: mockOwnedChat.id,
-			when_busy: "queue",
 		},
 		hasMoreChats: true,
-	},
-};
-
-export const WebhookBearer: Story = {
-	args: { initialValues: { kind: "webhook" } },
-};
-
-export const WebhookGitHub: Story = {
-	args: { initialValues: { kind: "webhook", webhook_auth: "github" } },
-};
-
-export const WebhookStandardWebhooks: Story = {
-	args: {
-		initialValues: {
-			kind: "webhook",
-			webhook_auth: "standard_webhooks",
-			webhook_secret: "",
-		},
 	},
 };
 
@@ -155,7 +131,7 @@ export const TimeZonePickerOpen: Story = {
 };
 
 export const ChatPickerOpen: Story = {
-	args: ExistingChatBusy.args,
+	args: ScheduleExistingChat.args,
 	play: async ({ canvasElement }) => {
 		await userEvent.click(
 			within(canvasElement).getByRole("button", { name: "Existing chat" }),

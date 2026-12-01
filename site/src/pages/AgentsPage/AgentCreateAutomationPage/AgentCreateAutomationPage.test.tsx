@@ -8,14 +8,13 @@ import { organizationChatModelsKey } from "#/api/queries/chats";
 import type {
 	Chat,
 	CreateChatAutomationRequest,
-	CreateChatAutomationResponse,
 	OrganizationChatModelsResponse,
 } from "#/api/typesGenerated";
 import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
 import {
 	MockChat,
 	MockChatAutomation,
-	MockWebhookChatAutomation,
+	MockNewChatAutomation,
 } from "#/testHelpers/chatEntities";
 import {
 	MockChatModelProviderDescriptor,
@@ -66,9 +65,6 @@ const mockModelCatalog: OrganizationChatModelsResponse = {
 	models: [MockReasoningModel, MockDefaultChatModel],
 	providers: [MockChatModelProviderDescriptor],
 	unsupported_providers: [],
-};
-const mockScheduleResponse: CreateChatAutomationResponse = {
-	automation: MockChatAutomation,
 };
 
 const renderPage = (enabled = true) =>
@@ -161,7 +157,7 @@ it("creates a fully configured schedule and invalidates only its organization's 
 					organizationId: params.organizationId,
 					req: await request.json(),
 				});
-				return HttpResponse.json(mockScheduleResponse, { status: 201 });
+				return HttpResponse.json(MockNewChatAutomation, { status: 201 });
 			},
 		),
 	);
@@ -183,7 +179,6 @@ it("creates a fully configured schedule and invalidates only its organization's 
 	await select(user, "Time zone", "America/New_York");
 	await chooseModel(user);
 	await select(user, "Project", MockChatProject.name);
-	await select(user, "Reasoning effort", "High");
 	await submit(user);
 	await waitFor(() =>
 		expect(requests).toEqual([
@@ -193,13 +188,11 @@ it("creates a fully configured schedule and invalidates only its organization's 
 					name,
 					prompt: "  Preserve prompt spacing.\n",
 					enabled: false,
-					kind: "schedule",
 					target_mode: "new_chat",
 					schedule_cron: "30 8 * * 1",
 					schedule_time_zone: "America/New_York",
 					new_chat_model_config_id: MockReasoningModel.id,
 					project_id: MockChatProject.id,
-					reasoning_effort: "high",
 				},
 			},
 		]),
@@ -214,36 +207,20 @@ it("creates a fully configured schedule and invalidates only its organization's 
 		queryClient.getQueryState(chatAutomationsKey(MockOrganization2.id))
 			?.isInvalidated,
 	).toBe(false);
-	await user.click(
-		await screen.findByRole("link", { name: "View automations" }),
+	await waitFor(() =>
+		expect(
+			screen.getByRole("region", { name: "Automation created" }),
+		).toHaveFocus(),
 	);
+	await user.click(screen.getByRole("link", { name: "View automations" }));
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/agents/automations"),
 	);
 }, 10_000);
 
-it.each([
-	{
-		auth: "bearer",
-		label: "Bearer token",
-		target: "existing_chat",
-		busy: "queue",
-	},
-	{
-		auth: "github",
-		label: "GitHub signature",
-		target: "existing_chat",
-		busy: "skip",
-	},
-	{
-		auth: "standard_webhooks",
-		label: "Standard Webhooks",
-		target: "new_chat",
-		busy: "queue",
-	},
-] as const)(
-	"sends only applicable fields for $auth webhooks",
-	async ({ auth, label, target, busy }) => {
+it.each(["existing_chat", "new_chat"] as const)(
+	"sends only applicable fields after switching to %s",
+	async (target) => {
 		const user = userEvent.setup();
 		const requests: CreateChatAutomationRequest[] = [];
 		server.use(
@@ -252,7 +229,7 @@ it.each([
 				async ({ request }) => {
 					requests.push(await request.json());
 					return HttpResponse.json(
-						{ automation: MockWebhookChatAutomation },
+						target === "new_chat" ? MockNewChatAutomation : MockChatAutomation,
 						{ status: 201 },
 					);
 				},
@@ -262,29 +239,11 @@ it.each([
 		await fillDetails(user);
 		await chooseModel(user);
 		await select(user, "Project", MockChatProject.name);
-		await select(user, "Reasoning effort", "High");
 		await select(user, "Target mode", "Use an existing chat");
 		await select(user, "Existing chat", MockOwnedChat.title);
-		await select(user, "Trigger type", "Webhook");
-		await select(user, "Webhook authentication", "Standard Webhooks");
-		await user.click(screen.getByLabelText("Webhook secret"));
-		await user.paste("discarded-secret");
-		if (auth === "standard_webhooks") {
-			await select(user, "Webhook authentication", "GitHub signature");
-		}
-		await select(user, "Webhook authentication", label);
 		if (target === "new_chat") {
 			await select(user, "Target mode", "Start a new chat");
 			await select(user, "Project", "None");
-			await select(user, "Reasoning effort", "Model default");
-			await submit(user);
-			await waitFor(() =>
-				expect(screen.getByLabelText("Webhook secret")).toHaveFocus(),
-			);
-			expect(requests).toEqual([]);
-			await user.paste("whsec_c3Rvcnktc2VjcmV0");
-		} else if (busy === "skip") {
-			await select(user, "When the chat is busy", "Skip");
 		}
 		await submit(user);
 		await waitFor(() =>
@@ -293,15 +252,12 @@ it.each([
 					name: "Daily report",
 					prompt: "Summarize changes.",
 					enabled: true,
-					kind: "webhook",
-					webhook_auth: auth,
 					target_mode: target,
+					schedule_cron: "0 9 * * 1-5",
+					schedule_time_zone: "UTC",
 					...(target === "new_chat"
-						? {
-								new_chat_model_config_id: MockReasoningModel.id,
-								webhook_secret: "whsec_c3Rvcnktc2VjcmV0",
-							}
-						: { target_chat_id: MockOwnedChat.id, when_busy: busy }),
+						? { new_chat_model_config_id: MockReasoningModel.id }
+						: { target_chat_id: MockOwnedChat.id }),
 				},
 			]),
 		);
@@ -323,14 +279,13 @@ it("clears organization-scoped selections without discarding the automation draf
 					organizationId: params.organizationId,
 					req: await request.json(),
 				});
-				return HttpResponse.json(mockScheduleResponse, { status: 201 });
+				return HttpResponse.json(MockNewChatAutomation, { status: 201 });
 			},
 		),
 	);
 	renderPage();
 	await fillDetails(user);
 	await chooseModel(user);
-	await select(user, "Reasoning effort", "High");
 	await select(user, "Project", MockChatProject.name);
 	await select(user, "Target mode", "Use an existing chat");
 	await select(user, "Existing chat", MockOwnedChat.title);
@@ -361,7 +316,6 @@ it("clears organization-scoped selections without discarding the automation draf
 					name: "Daily report",
 					prompt: "Summarize changes.",
 					enabled: true,
-					kind: "schedule",
 					target_mode: "new_chat",
 					schedule_cron: "0 9 * * 1-5",
 					schedule_time_zone: "UTC",
@@ -387,7 +341,7 @@ it("retries a failed catalog and preserves edits through a background refetch", 
 			endpoint,
 			async ({ request }) => {
 				requests.push(await request.json());
-				return HttpResponse.json(mockScheduleResponse, { status: 201 });
+				return HttpResponse.json(MockNewChatAutomation, { status: 201 });
 			},
 		),
 	);
@@ -404,7 +358,6 @@ it("retries a failed catalog and preserves edits through a background refetch", 
 		).toBe("success"),
 	);
 	await chooseModel(user);
-	await select(user, "Reasoning effort", "High");
 	await select(user, "Model", "gpt-5 (OpenAI)");
 	await act(() =>
 		queryClient.invalidateQueries({
@@ -418,7 +371,6 @@ it("retries a failed catalog and preserves edits through a background refetch", 
 				name: "Daily report",
 				prompt: "Summarize changes.",
 				enabled: true,
-				kind: "schedule",
 				target_mode: "new_chat",
 				schedule_cron: "0 9 * * 1-5",
 				schedule_time_zone: "UTC",
@@ -428,6 +380,49 @@ it("retries a failed catalog and preserves edits through a background refetch", 
 	);
 	expect(modelRequests).toBe(3);
 });
+
+it.each([
+	{
+		invalidInput: "more than 131,072 UTF-8 bytes",
+		prompt: `${"🙂".repeat(32_768)}a`,
+		correctedPrompt: "🙂".repeat(32_768),
+	},
+	{
+		invalidInput: "null characters",
+		prompt: "Review\0updates.",
+		correctedPrompt: "Review updates.",
+	},
+])(
+	"rejects prompts with $invalidInput and submits the corrected prompt",
+	async ({ prompt, correctedPrompt }) => {
+		const user = userEvent.setup();
+		const requests: CreateChatAutomationRequest[] = [];
+		server.use(
+			http.post<{ organizationId: string }, CreateChatAutomationRequest>(
+				endpoint,
+				async ({ request }) => {
+					requests.push(await request.json());
+					return HttpResponse.json(MockNewChatAutomation, { status: 201 });
+				},
+			),
+		);
+		renderPage();
+		await fillDetails(user);
+		await user.clear(screen.getByRole("textbox", { name: "Prompt" }));
+		await user.paste(prompt);
+		await chooseModel(user);
+		await submit(user);
+		await waitFor(() =>
+			expect(screen.getByRole("textbox", { name: "Prompt" })).toHaveFocus(),
+		);
+		expect(requests).toEqual([]);
+		await user.clear(screen.getByRole("textbox", { name: "Prompt" }));
+		await user.paste(correctedPrompt);
+		await submit(user);
+		await waitFor(() => expect(requests).toHaveLength(1));
+		expect(requests[0].prompt).toBe(correctedPrompt);
+	},
+);
 
 it("focuses backend field errors and retries with the corrected draft", async () => {
 	const user = userEvent.setup();
@@ -444,19 +439,21 @@ it("focuses backend field errors and retries with the corrected draft", async ()
 								validations: [
 									{
 										field: "schedule_cron",
-										detail: "Runs must be at least one hour apart.",
+										detail: "Runs must be at least five minutes apart.",
 									},
 								],
 							},
 							{ status: 400 },
 						)
-					: HttpResponse.json(mockScheduleResponse, { status: 201 });
+					: HttpResponse.json(MockNewChatAutomation, { status: 201 });
 			},
 		),
 	);
 	renderPage();
 	await fillDetails(user);
 	await chooseModel(user);
+	await user.clear(screen.getByRole("textbox", { name: "Cron schedule" }));
+	await user.paste("* * * * *");
 	await submit(user);
 	await waitFor(() =>
 		expect(
@@ -464,10 +461,10 @@ it("focuses backend field errors and retries with the corrected draft", async ()
 		).toHaveFocus(),
 	);
 	await user.clear(screen.getByRole("textbox", { name: "Cron schedule" }));
-	await user.paste("0 * * * *");
+	await user.paste("*/5 * * * *");
 	await submit(user);
 	await waitFor(() => expect(requests).toHaveLength(2));
-	expect(requests[1]).toEqual({ ...requests[0], schedule_cron: "0 * * * *" });
+	expect(requests[1]).toEqual({ ...requests[0], schedule_cron: "*/5 * * * *" });
 });
 
 it("prevents duplicate creation and navigation while a request is pending", async () => {
@@ -480,7 +477,7 @@ it("prevents duplicate creation and navigation while a request is pending", asyn
 			async ({ request }) => {
 				requests.push(await request.json());
 				await response.promise;
-				return HttpResponse.json(mockScheduleResponse, { status: 201 });
+				return HttpResponse.json(MockNewChatAutomation, { status: 201 });
 			},
 		),
 	);
@@ -537,56 +534,6 @@ it("warns before discarding a draft and restores focus when staying", async () =
 	);
 });
 
-it("copies the one-time secret without retaining it in query caches and warns before leaving", async () => {
-	const user = userEvent.setup();
-	const copy = vi.spyOn(navigator.clipboard, "writeText");
-	const secret = "test-only-one-time-webhook-secret";
-	server.use(
-		http.post(endpoint, () =>
-			HttpResponse.json<CreateChatAutomationResponse>(
-				{
-					automation: MockWebhookChatAutomation,
-					webhook_secret: secret,
-				},
-				{ status: 201 },
-			),
-		),
-	);
-	const { router, queryClient } = renderPage();
-	await fillDetails(user);
-	await chooseModel(user);
-	await select(user, "Trigger type", "Webhook");
-	await submit(user);
-	await user.click(await screen.findByRole("button", { name: "Copy code" }));
-	expect(copy).toHaveBeenCalledWith(secret);
-	await waitFor(() =>
-		expect(queryClient.getMutationCache().getAll()).toEqual([]),
-	);
-	expect(
-		JSON.stringify(
-			queryClient
-				.getQueryCache()
-				.getAll()
-				.map((query) => query.state.data),
-		),
-	).not.toContain(secret);
-	await user.click(screen.getByRole("link", { name: "View automations" }));
-	await user.click(await screen.findByRole("button", { name: "Stay" }));
-	expect(router.state.location.pathname).toBe("/agents/automations/new");
-	await waitFor(() =>
-		expect(
-			screen.getByRole("link", { name: "View automations" }),
-		).toHaveFocus(),
-	);
-	await user.click(
-		screen.getByRole("checkbox", { name: "I have saved this secret" }),
-	);
-	await user.click(screen.getByRole("link", { name: "View automations" }));
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe("/agents/automations"),
-	);
-});
-
 it("loads later chat pages and selects only an owned active root chat in the selected organization", async () => {
 	const user = userEvent.setup();
 	const chatRequests: URLSearchParams[] = [];
@@ -614,7 +561,7 @@ it("loads later chat pages and selects only an owned active root chat in the sel
 			endpoint,
 			async ({ request }) => {
 				requests.push(await request.json());
-				return HttpResponse.json(mockScheduleResponse, { status: 201 });
+				return HttpResponse.json(MockNewChatAutomation, { status: 201 });
 			},
 		),
 	);
@@ -636,12 +583,10 @@ it("loads later chat pages and selects only an owned active root chat in the sel
 				name: "Daily report",
 				prompt: "Summarize changes.",
 				enabled: true,
-				kind: "schedule",
 				target_mode: "existing_chat",
 				schedule_cron: "0 9 * * 1-5",
 				schedule_time_zone: "UTC",
 				target_chat_id: MockOwnedChat.id,
-				when_busy: "skip",
 			},
 		]),
 	);
