@@ -167,7 +167,6 @@ func (api *API) postChatProject(rw http.ResponseWriter, r *http.Request) {
 		return tx.PinChatProject(ctx, database.PinChatProjectParams{
 			UserID:    apiKey.UserID,
 			ProjectID: project.ID,
-			Source:    database.ChatProjectPinSourceDefault,
 		})
 	}, nil)
 	if errors.Is(err, errChatProjectLimit) {

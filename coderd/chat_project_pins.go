@@ -97,7 +97,6 @@ func (api *API) putChatProjectPin(rw http.ResponseWriter, r *http.Request) {
 		return tx.PinChatProject(ctx, database.PinChatProjectParams{
 			UserID:    apiKey.UserID,
 			ProjectID: project.ID,
-			Source:    database.ChatProjectPinSourceUser,
 		})
 	}, nil)
 	if err != nil {

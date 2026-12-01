@@ -2,8 +2,8 @@
 -- Pins a project at the end of the user's list. An existing pin keeps its
 -- place. Callers must hold the per-user pin lock, or two new pins could
 -- take the same position.
-INSERT INTO chat_project_pins (user_id, project_id, pin_order, source)
-SELECT @user_id::uuid, @project_id::uuid, COALESCE(MAX(pin_order), 0) + 1, @source::chat_project_pin_source
+INSERT INTO chat_project_pins (user_id, project_id, pin_order)
+SELECT @user_id::uuid, @project_id::uuid, COALESCE(MAX(pin_order), 0) + 1
 FROM chat_project_pins
 WHERE user_id = @user_id::uuid
 ON CONFLICT (user_id, project_id) DO NOTHING;
