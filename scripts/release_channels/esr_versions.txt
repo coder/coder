@@ -8,5 +8,4 @@
 #
 # Update this list when a new ESR version is designated or an old one reaches
 # end of life.
-2.29
 2.34
