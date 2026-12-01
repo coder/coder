@@ -291,12 +291,8 @@ export type SendChatMessageOptions = {
 // the bound workspace into already-uploaded entries.
 const getPreservedWorkspaceUploads = (
 	blocks: readonly TypesGen.ChatMessagePart[],
-	workspaceId: string | null,
+	workspaceId: string,
 ): readonly WorkspaceFileUpload[] => {
-	if (workspaceId === null) {
-		return [];
-	}
-
 	return blocks
 		.filter(isWorkspaceFileReferencePart)
 		.filter((part) => part.workspace_file_workspace_id === workspaceId)
@@ -514,11 +510,9 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		chatId,
 		selectedWorkspaceId ?? undefined,
 	);
-	// Preserved references the user removed, for the edited blocks and
-	// workspace binding they were removed from.
+	// Preserved references the user removed for the current edit.
 	const [removedPreservedUploads, setRemovedPreservedUploads] = useState<{
 		blocks: readonly TypesGen.ChatMessagePart[];
-		workspaceId: string | null;
 		ids: readonly string[];
 	} | null>(null);
 	const editAttachments = useFileAttachments(organizationId, {
@@ -610,19 +604,18 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 	// removed. Only references uploaded to the chat's bound workspace
 	// qualify, because other paths are unreadable for the agent and the
 	// server rejects them.
-	const removedAppliesToCurrentEdit =
-		removedPreservedUploads?.blocks === editingFileBlocks &&
-		removedPreservedUploads.workspaceId === selectedWorkspaceId;
-	const removedPreservedIds = removedAppliesToCurrentEdit
-		? removedPreservedUploads.ids
-		: [];
+	let removedPreservedIds: readonly string[] = [];
+	if (removedPreservedUploads?.blocks === editingFileBlocks) {
+		removedPreservedIds = removedPreservedUploads.ids;
+	}
 
-	const allPreservedUploads = isEditing
-		? getPreservedWorkspaceUploads(editingFileBlocks, selectedWorkspaceId)
-		: [];
-	const preservedWorkspaceUploads = allPreservedUploads.filter(
-		(upload) => !removedPreservedIds.includes(upload.id),
-	);
+	let preservedWorkspaceUploads: readonly WorkspaceFileUpload[] = [];
+	if (isEditing && selectedWorkspaceId !== null) {
+		preservedWorkspaceUploads = getPreservedWorkspaceUploads(
+			editingFileBlocks,
+			selectedWorkspaceId,
+		).filter((upload) => !removedPreservedIds.includes(upload.id));
+	}
 
 	// Uploads added while editing one message are dropped when another
 	// message is edited. A failed edit restores the same blocks, so its
@@ -700,7 +693,6 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		) {
 			setRemovedPreservedUploads({
 				blocks: editingFileBlocks,
-				workspaceId: selectedWorkspaceId,
 				ids: [...removedPreservedIds, id],
 			});
 			return;
