@@ -2,7 +2,7 @@
  * This component is based on multiple-selector
  * @see {@link https://shadcnui-expansions.typeart.cc/docs/multiple-selector}
  */
-import { Command as CommandPrimitive, useCommandState } from "cmdk";
+import { Command as CommandPrimitive } from "cmdk";
 import { cn } from "cn";
 import { InfoIcon, XIcon } from "lucide-react";
 import {
@@ -18,6 +18,7 @@ import { Avatar } from "#/components/Avatar/Avatar";
 import { Badge } from "#/components/Badge/Badge";
 import {
 	Command,
+	CommandEmpty,
 	CommandGroup,
 	CommandItem,
 	CommandList,
@@ -152,29 +153,6 @@ function isOptionsExist(groupOption: GroupOption, targetOption: Option[]) {
 		value.some((option) => targetOption.some((o) => o.value === option.value)),
 	);
 }
-
-/**
- * The `CommandEmpty` of shadcn/ui will cause the cmdk-empty to not render correctly.
- * Here a new CommandEmpty is created using the `Empty` implementation from `cmdk`.
- *
- * @reference: https://github.com/hsuanyi-chou/shadcn-ui-expansions/issues/34#issuecomment-1949561607
- **/
-const CommandEmpty: React.FC<
-	React.ComponentProps<typeof CommandPrimitive.Empty>
-> = ({ className, ...props }) => {
-	const render = useCommandState((state) => state.filtered.count === 0);
-
-	if (!render) return null;
-
-	return (
-		<div
-			className={cn("py-6 text-center text-sm", className)}
-			cmdk-empty=""
-			role="presentation"
-			{...props}
-		/>
-	);
-};
 
 export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 	value,
@@ -506,12 +484,13 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 									</div>
 									<button
 										type="button"
-										data-testid="clear-option-button"
+										aria-label={`Remove ${option.label}`}
 										className={cn(
 											"ml-1 pr-0 rounded-sm bg-transparent border-none outline-hidden",
 											"focus-visible:ring-2 focus-visible:ring-content-link focus-visible:ml-2.5 focus-visible:pl-0 cursor-pointer",
 											(disabled || option.fixed) && "hidden",
 										)}
+										// cmdk prevents the default of Enter, so Enter never fires a native click.
 										onKeyDown={(e) => {
 											if (e.key === "Enter") {
 												handleUnselect(option);
@@ -570,11 +549,12 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 					<div className="flex items-center justify-between">
 						<button
 							type="button"
-							data-testid="clear-all-button"
+							aria-label="Clear all"
 							onClick={() => {
 								setSelected(fixedOptions);
 								onChange?.(fixedOptions);
 							}}
+							// cmdk prevents the default of Enter, so Enter never fires a native click.
 							onKeyDown={(e) => {
 								if (e.key === "Enter") {
 									setSelected(fixedOptions);

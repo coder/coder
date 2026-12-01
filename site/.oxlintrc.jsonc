@@ -33,6 +33,8 @@
 		"media-has-caption": "error",
 		"click-events-have-key-events": "error",
 		"no-noninteractive-tabindex": "error",
+		"interactive-supports-focus": "error",
+		"iframe-has-title": "error",
 
 		// --- complexity ---
 		"no-regex-spaces": "error",
@@ -112,8 +114,10 @@
 		"no-unused-expressions": "error",
 		"static-components": "error",
 		"no-conditional-tests": "error",
+		"vitest/require-to-throw-message": "error",
 		"no-useless-fallback-in-spread": "error",
 		"no-noninteractive-element-interactions": "error",
+		"no-autofocus": "error",
 		"control-has-associated-label": "error",
 		"preserve-manual-memoization": "error",
 		"no-useless-spread": "error",
@@ -225,10 +229,6 @@
 		// Effort = approximate work before enabling:
 		// small < medium < large < xl.
 		// ==========================================================
-		"no-autofocus": "off", // a11y/noAutofocus (large)
-		"interactive-supports-focus": "off", // a11y/useFocusableInteractive (small)
-		"iframe-has-title": "off", // a11y/useIframeTitle (small)
-
 		// Correctness category rules with existing violations.
 		"require-mock-type-parameters": "off", // (xl)
 		"prefer-tag-over-role": "off", // (large)
@@ -238,7 +238,6 @@
 		"vitest/valid-title": "off", // (medium)
 		"no-thenable": "off", // (medium)
 		"no-new-array": "off", // (medium)
-		"vitest/require-to-throw-message": "off", // (small)
 		"globals": "off", // (small)
 		"no-static-element-interactions": "off", // (small)
 		"immutability": "off", // (small)
