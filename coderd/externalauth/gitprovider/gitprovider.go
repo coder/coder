@@ -341,13 +341,21 @@ func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimi
 }
 
 func bodyMentionsRateLimit(resp *http.Response) bool {
-	head, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize)) //nolint:errcheck // io.ReadAll returns the bytes read before an error, so a partial body is still checked.
+	head, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
+	var rest io.Reader = resp.Body
+	if err != nil {
+		rest = errorReader{err: err}
+	}
 	resp.Body = struct {
 		io.Reader
 		io.Closer
-	}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
+	}{io.MultiReader(bytes.NewReader(head), rest), resp.Body}
 	return bytes.Contains(bytes.ToLower(head), []byte("rate limit"))
 }
+
+type errorReader struct{ err error }
+
+func (r errorReader) Read([]byte) (int, error) { return 0, r.err }
 
 // clampToInt32 saturates n to the int32 range used by the
 // database count columns.
