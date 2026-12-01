@@ -325,7 +325,14 @@ const ParameterField: React.FC<ParameterFieldProps> = ({
 			return (
 				<Select
 					value={value}
-					onValueChange={(newValue) => onChange(newValue ?? "")}
+					onValueChange={(newValue) => {
+						// Options can't have an empty value, so an empty value never
+						// comes from the user. Radix Select emits one when it mounts
+						// inside a form with a value that isn't one of its options.
+						if (newValue) {
+							onChange(newValue);
+						}
+					}}
 					disabled={disabled}
 				>
 					<SelectTrigger>
@@ -689,6 +696,29 @@ export const getInitialParameterValues = (
 			value: useAutofill ? autofillParam.value : validValue(parameter.value),
 		};
 	});
+};
+
+/**
+ * Finds the form field for a parameter by name. A parameter that a response has
+ * just added has no form value until the form syncs with that response, so its
+ * value is undefined (and the field shows the parameter's evaluated value), and
+ * a change to it is appended to the form values.
+ */
+export const getParameterField = (
+	formValues: readonly WorkspaceBuildParameter[],
+	name: string,
+): { field: string; value: string | undefined } => {
+	const index = formValues.findIndex((p) => p.name === name);
+	if (index === -1) {
+		return {
+			field: `rich_parameter_values.${formValues.length}`,
+			value: undefined,
+		};
+	}
+	return {
+		field: `rich_parameter_values.${index}`,
+		value: formValues[index].value,
+	};
 };
 
 const validValue = (value: NullHCLString) => {

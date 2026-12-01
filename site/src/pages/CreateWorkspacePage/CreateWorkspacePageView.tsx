@@ -36,6 +36,7 @@ import {
 	Diagnostics,
 	DynamicParameter,
 	getInitialParameterValues,
+	getParameterField,
 	useValidationSchemaForDynamicParameters,
 } from "#/modules/workspaces/DynamicParameter/DynamicParameter";
 import { generateWorkspaceName } from "#/modules/workspaces/generateWorkspaceName";
@@ -780,23 +781,12 @@ export const CreateWorkspacePageView: React.FC<
 							)}
 
 							<div className="flex flex-col gap-9">
-								{parameters.map((parameter, index) => {
-									const currentParameterValueIndex =
-										form.values.rich_parameter_values?.findIndex(
-											(p) => p.name === parameter.name,
+								{parameters.map((parameter) => {
+									const { field: parameterField, value: formValue } =
+										getParameterField(
+											form.values.rich_parameter_values ?? [],
+											parameter.name,
 										);
-									const parameterFieldIndex =
-										currentParameterValueIndex !== undefined
-											? currentParameterValueIndex
-											: index;
-									// Get the form value by parameter name to ensure correct value mapping
-									const formValue =
-										currentParameterValueIndex !== undefined
-											? form.values?.rich_parameter_values?.[
-													currentParameterValueIndex
-												]?.value || ""
-											: "";
-									const parameterField = `rich_parameter_values.${parameterFieldIndex}`;
 									const isPresetParameter = presetParameterNames.includes(
 										parameter.name,
 									);

@@ -16,6 +16,7 @@ import { useSyncFormParameters } from "#/modules/hooks/useSyncFormParameters";
 import {
 	DynamicParameter,
 	getInitialParameterValues,
+	getParameterField,
 	useValidationSchemaForDynamicParameters,
 } from "#/modules/workspaces/DynamicParameter/DynamicParameter";
 import { docs } from "#/utils/docs";
@@ -116,6 +117,13 @@ export const WorkspaceParametersPageView: React.FC<
 		parameterField: string,
 		value: string,
 	) => {
+		const currentFormValue = form.values.rich_parameter_values?.find(
+			(p) => p.name === parameter.name,
+		)?.value;
+		if (currentFormValue === value) {
+			return;
+		}
+
 		// Mark the parameter as edited before updating its value. Otherwise a
 		// response arriving in between is synced over the user's new value.
 		editedParameterNames.current.add(parameter.name);
@@ -249,24 +257,12 @@ export const WorkspaceParametersPageView: React.FC<
 								</Link>
 							</p>
 						</hgroup>
-						{parameters.map((parameter, index) => {
-							const currentParameterValueIndex =
-								form.values.rich_parameter_values?.findIndex(
-									(p) => p.name === parameter.name,
+						{parameters.map((parameter) => {
+							const { field: parameterField, value: formValue } =
+								getParameterField(
+									form.values.rich_parameter_values ?? [],
+									parameter.name,
 								);
-							const parameterFieldIndex =
-								currentParameterValueIndex !== undefined
-									? currentParameterValueIndex
-									: index;
-							// Get the form value by parameter name to ensure correct value mapping
-							const formValue =
-								currentParameterValueIndex !== undefined
-									? form.values?.rich_parameter_values?.[
-											currentParameterValueIndex
-										]?.value || ""
-									: "";
-
-							const parameterField = `rich_parameter_values.${parameterFieldIndex}`;
 							const isDisabled =
 								disabled ||
 								parameter.styling?.disabled ||
