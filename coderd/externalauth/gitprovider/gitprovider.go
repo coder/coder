@@ -339,7 +339,7 @@ func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimi
 		return nil
 	}
 	// The primary reset applies only when no requests remain; otherwise
-	// an unparseable Retry-After would select a reset up to an hour out.
+	// an unparsable Retry-After would select a reset up to an hour out.
 	resetHeader := ""
 	if exhausted {
 		resetHeader = headers.Reset
