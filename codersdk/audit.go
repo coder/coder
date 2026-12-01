@@ -59,7 +59,7 @@ const (
 	ResourceTypeChatProjectMemory    ResourceType = "chat_project_memory"
 	ResourceTypeMCPServerConfig      ResourceType = "mcp_server_config"
 	ResourceTypeChatModelConfig      ResourceType = "chat_model_config"
-	// nolint:gosec // This is not a secret.
+	//nolint:gosec // This is not a secret.
 	ResourceTypeMCPServerUserToken ResourceType = "mcp_server_user_token"
 	// ResourceTypeChatAutomation is retained for audit logs recorded before
 	// the chat automations experiment was removed.
