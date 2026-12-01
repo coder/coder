@@ -702,7 +702,7 @@ describe("AgentsPageLayout archive and delete", () => {
 		},
 	);
 
-	it("redirects a remounted layout when a prior deletion completes", async () => {
+	it("does not redirect a remounted layout when a prior deletion completes", async () => {
 		const user = userEvent.setup();
 		const pendingDelete = createDeferred<WorkspaceBuild>();
 		vi.mocked(API.deleteWorkspace).mockReturnValue(pendingDelete.promise);
@@ -723,7 +723,7 @@ describe("AgentsPageLayout archive and delete", () => {
 			await act(async () => router.navigate(`/agents/${chat.id}`));
 			await act(async () => pendingDelete.resolve(MockWorkspaceBuildDelete));
 			await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-			expect(router.state.location.pathname).toBe("/agents");
+			expect(router.state.location.pathname).toBe(`/agents/${chat.id}`);
 		} finally {
 			await act(async () => pendingDelete.resolve(MockWorkspaceBuildDelete));
 			await waitFor(() => expect(queryClient.isMutating()).toBe(0));

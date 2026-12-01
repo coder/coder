@@ -173,6 +173,7 @@ type ChatActionsMenuProps = Omit<
 	readonly align?: "start" | "end";
 	readonly contentClassName?: string;
 	readonly disabled?: boolean;
+	readonly onArchived?: (chatId: string) => void;
 };
 
 /** Owns chat menu actions and keeps confirmation alive after the menu closes. */
@@ -182,6 +183,7 @@ export const ChatActionsMenu: React.FC<ChatActionsMenuProps> = ({
 	align = "end",
 	contentClassName,
 	disabled,
+	onArchived,
 	...items
 }) => {
 	const { chat } = items;
@@ -206,6 +208,7 @@ export const ChatActionsMenu: React.FC<ChatActionsMenuProps> = ({
 					result.deleteBuild,
 				);
 			}
+			onArchived?.(variables.chatId);
 		},
 		onError: (error, variables) => {
 			notifyArchiveAndDeleteFailed(

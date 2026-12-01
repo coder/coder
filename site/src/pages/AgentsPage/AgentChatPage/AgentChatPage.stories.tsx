@@ -82,6 +82,7 @@ const AgentChatPageLayout: React.FC = () => {
 							chatErrorReasons: {},
 							setChatErrorReason: () => {},
 							clearChatErrorReason: () => {},
+							navigateAfterArchive: () => {},
 							onOpenRenameDialog: () => {},
 							activeChatChildren: undefined,
 							isSidebarCollapsed: false,

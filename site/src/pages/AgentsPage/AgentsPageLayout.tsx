@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
 	useInfiniteQuery,
 	useMutation,
@@ -24,7 +24,6 @@ import {
 	cancelLoadedChatEntityRefetch,
 	chatEntityKey,
 	findChatInListCaches,
-	getArchiveAndDeleteChatId,
 	infiniteChats,
 	invalidateChatCostTree,
 	invalidateChatDiffContents,
@@ -83,6 +82,7 @@ export type AgentsPageOutletContext = {
 	chatErrorReasons: Record<string, ChatDetailError>;
 	setChatErrorReason: (chatId: string, reason: ChatDetailError) => void;
 	clearChatErrorReason: (chatId: string) => void;
+	navigateAfterArchive: (chatId: string) => void;
 	/**
 	 * The active chat's children from the chat list cache, which watch
 	 * events keep fresh. The entity cache's embedded children are only a
@@ -247,33 +247,39 @@ const AgentsPageLayout: React.FC = () => {
 	const activeChatIdForWatch = useEffectEvent(() => agentId);
 	const sidebarFiltersForWatch = useEffectEvent(() => sidebarFilters);
 
-	// Navigate away if the active chat (or its root) finishes archiving and deleting.
+	const latestRouteRef = useRef<{
+		agentId: string | undefined;
+		search: string;
+	} | null>(null);
+
 	useEffect(() => {
-		return queryClient.getMutationCache().subscribe((event) => {
-			if (event.type !== "updated" || event.action.type !== "success") {
-				return;
-			}
+		latestRouteRef.current = { agentId, search: location.search };
+		return () => {
+			latestRouteRef.current = null;
+		};
+	}, [agentId, location.search]);
 
-			const archivedChatId = getArchiveAndDeleteChatId(event.mutation);
-			if (!archivedChatId) {
-				return;
-			}
+	// Completion must outlive the initiating row, but not this layout.
+	const navigateAfterArchive = (chatId: string) => {
+		const route = latestRouteRef.current;
+		if (!route) {
+			return;
+		}
 
-			const activeChat = agentId
-				? queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(agentId))
-				: undefined;
+		const activeChat = route.agentId
+			? queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(route.agentId))
+			: undefined;
 
-			if (
-				shouldNavigateAfterArchive(
-					agentId,
-					archivedChatId,
-					activeChat?.root_chat_id,
-				)
-			) {
-				void navigate({ pathname: "/agents", search: location.search });
-			}
-		});
-	}, [agentId, location.search, navigate, queryClient]);
+		if (
+			shouldNavigateAfterArchive(
+				route.agentId,
+				chatId,
+				activeChat?.root_chat_id,
+			)
+		) {
+			void navigate({ pathname: "/agents", search: route.search });
+		}
+	};
 	const requestProposeTitle = async (chatId: string): Promise<string> => {
 		const result = await proposeTitleMutation.mutateAsync(chatId);
 		return result.title;
@@ -516,6 +522,7 @@ const AgentsPageLayout: React.FC = () => {
 		chatErrorReasons,
 		setChatErrorReason,
 		clearChatErrorReason,
+		navigateAfterArchive,
 		activeChatChildren: chatList.find((c) => c.id === agentId)?.children,
 		onOpenRenameDialog: setChatPendingRename,
 		isSidebarCollapsed,
@@ -550,6 +557,7 @@ const AgentsPageLayout: React.FC = () => {
 					modelConfigs={organizationModels.models}
 					isLoadingModelConfigs={organizationModels.isLoading}
 					onArchiveSuccess={clearChatErrorReason}
+					navigateAfterArchive={navigateAfterArchive}
 					onRenameTitle={requestRenameTitle}
 					onProposeTitle={requestProposeTitle}
 					chatPendingRename={chatPendingRename}

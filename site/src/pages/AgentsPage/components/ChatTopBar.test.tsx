@@ -22,9 +22,10 @@ import {
 import { ChatTopBar } from "./ChatTopBar";
 
 const chat = { ...MockChat, workspace_id: "workspace-1" };
+const navigateAfterArchive = vi.fn();
 
 const renderTopBar = (currentChat = chat, liveChatStatus?: Chat["status"]) =>
-	renderWithAuth(<Outlet context={{}} />, {
+	renderWithAuth(<Outlet context={{ navigateAfterArchive }} />, {
 		route: `/agents/${chat.id}`,
 		path: "/agents",
 		children: [
@@ -69,6 +70,7 @@ const clickArchiveAndDelete = async (
 afterEach(() => {
 	vi.restoreAllMocks();
 	localStorage.clear();
+	navigateAfterArchive.mockClear();
 });
 
 describe("ChatTopBar pin state", () => {
@@ -267,11 +269,14 @@ describe("ChatTopBar archive state", () => {
 				/>
 			);
 		};
-		const { router, queryClient } = renderWithAuth(<Outlet context={{}} />, {
-			route: "/agents/chat-alpha",
-			path: "/agents",
-			children: [{ path: ":agentId", element: <ChatRoute /> }],
-		});
+		const { router, queryClient } = renderWithAuth(
+			<Outlet context={{ navigateAfterArchive }} />,
+			{
+				route: "/agents/chat-alpha",
+				path: "/agents",
+				children: [{ path: ":agentId", element: <ChatRoute /> }],
+			},
+		);
 
 		try {
 			for (const id of ["chat-alpha", "chat-beta"]) {
@@ -306,11 +311,11 @@ describe("ChatTopBar archive state", () => {
 });
 
 describe("ChatTopBar archive and delete", () => {
-	it("archives the chat and deletes its workspace", async () => {
+	it("archives the chat and notifies the layout after deleting its workspace", async () => {
 		const user = userEvent.setup();
 		mockArchiveAndDeleteApi(chat.created_at);
 
-		const { queryClient } = renderTopBar();
+		renderTopBar();
 		await clickArchiveAndDelete(user);
 
 		await waitFor(() => {
@@ -320,7 +325,7 @@ describe("ChatTopBar archive and delete", () => {
 			archived: true,
 		});
 		await waitFor(() => {
-			expect(queryClient.isMutating()).toBe(0);
+			expect(navigateAfterArchive).toHaveBeenCalledWith(chat.id);
 		});
 	});
 
@@ -369,11 +374,14 @@ describe("ChatTopBar archive and delete", () => {
 				</>
 			);
 		};
-		const { queryClient } = renderWithAuth(<Outlet context={{}} />, {
-			route: `/agents/${chat.id}`,
-			path: "/agents",
-			children: [{ path: ":agentId", element: <SwitchingTopBar /> }],
-		});
+		const { queryClient } = renderWithAuth(
+			<Outlet context={{ navigateAfterArchive }} />,
+			{
+				route: `/agents/${chat.id}`,
+				path: "/agents",
+				children: [{ path: ":agentId", element: <SwitchingTopBar /> }],
+			},
+		);
 		await clickArchiveAndDelete(user);
 		await user.click(screen.getByRole("button", { name: "Switch chat" }));
 		try {

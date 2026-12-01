@@ -151,6 +151,7 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 		isSidebarCollapsed,
 		onToggleSidebarCollapsed,
 		clearChatErrorReason,
+		navigateAfterArchive,
 		onOpenRenameDialog,
 		activeChatChildren,
 	} = useOutletContext<AgentsPageOutletContext | undefined>() ?? {};
@@ -295,6 +296,7 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 						key={chat.id}
 						align="start"
 						contentClassName="mobile-full-width-dropdown mobile-full-width-dropdown-top **:[[role=menuitem]]:text-[13px]"
+						onArchived={navigateAfterArchive}
 						chat={chat}
 						canManage={canManage}
 						hasWorkspace={hasWorkspace}

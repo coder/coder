@@ -65,6 +65,7 @@ const RightPanelWithSidebarHarness: React.FC<SidebarHarnessProps> = ({
 		chatErrorReasons: {},
 		setChatErrorReason: () => {},
 		clearChatErrorReason: () => {},
+		navigateAfterArchive: () => {},
 		activeChatChildren: undefined,
 		isSidebarCollapsed,
 		onToggleSidebarCollapsed: () => setIsSidebarCollapsed(!isSidebarCollapsed),

@@ -252,8 +252,8 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 		listRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
 	}, [open]);
 
-	const CreatableItem = () => {
-		if (!creatable) {
+	const renderCreatableItem = () => {
+		if (!creatable || inputValue.length === 0) {
 			return undefined;
 		}
 		if (
@@ -263,7 +263,7 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 			return undefined;
 		}
 
-		const Item = (
+		return (
 			<CommandItem
 				value={inputValue}
 				aria-selected={false}
@@ -286,19 +286,7 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 				Create "{inputValue}"
 			</CommandItem>
 		);
-
-		if (inputValue.length > 0) {
-			return Item;
-		}
-
-		return undefined;
 	};
-
-	const EmptyItem = useCallback(() => {
-		if (!emptyIndicator) return undefined;
-
-		return <CommandEmpty>{emptyIndicator}</CommandEmpty>;
-	}, [emptyIndicator]);
 
 	const selectables = removePickedOption(options, selected);
 
@@ -491,8 +479,8 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 							inputRef?.current?.focus();
 						}}
 					>
-						{EmptyItem()}
-						{CreatableItem()}
+						{emptyIndicator && <CommandEmpty>{emptyIndicator}</CommandEmpty>}
+						{renderCreatableItem()}
 						{!selectFirstItem && <CommandItem value="-" className="hidden" />}
 						{Object.entries(selectables).map(([key, dropdowns]) => (
 							<CommandGroup
