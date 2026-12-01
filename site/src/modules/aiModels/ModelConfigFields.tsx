@@ -46,7 +46,6 @@ import {
 	isFieldConflictDisabled,
 	isVisibleWhenSatisfied,
 	type ModelConfigFormBuildResult,
-	type ModelFormValues,
 } from "./modelConfigFormLogic";
 
 const booleanFieldOptions = [
@@ -145,8 +144,17 @@ function placeholderForField(field: FieldSchema): string {
 
 // ── Generic field renderers ────────────────────────────────────
 
+/**
+ * The Formik members the config fields use. Fields address values by string
+ * path, so any form whose values hold a config at the field's path fits.
+ */
+type ModelConfigForm = Pick<
+	FormikContextType<unknown>,
+	"values" | "touched" | "getFieldProps" | "setFieldValue"
+>;
+
 type FieldRenderContext = {
-	form: FormikContextType<ModelFormValues>;
+	form: ModelConfigForm;
 	fieldErrors: ModelConfigFormBuildResult["fieldErrors"];
 	disabled: boolean;
 };
@@ -549,9 +557,14 @@ const colSpanClass: Record<1 | 3, string | undefined> = {
 
 type ModelConfigFieldsProps = {
 	provider: string;
-	form: FormikContextType<ModelFormValues>;
+	form: ModelConfigForm;
 	fieldErrors: ModelConfigFormBuildResult["fieldErrors"];
 	disabled: boolean;
+	/**
+	 * Path to the object that holds `config`, ending in a dot, such as
+	 * `configurations[0].`. Empty when `config` is at the top of the form.
+	 */
+	namePrefix?: string;
 	children?: React.ReactNode;
 };
 
@@ -567,6 +580,7 @@ export const ModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	form,
 	fieldErrors,
 	disabled,
+	namePrefix = "",
 	children,
 }) => {
 	const normalized = normalizeProvider(provider);
@@ -578,7 +592,10 @@ export const ModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	}
 
 	const fieldValueByName = (jsonName: string): unknown =>
-		getIn(form.values, `config.${toFormFieldKey(resolved, jsonName)}`);
+		getIn(
+			form.values,
+			`${namePrefix}config.${toFormFieldKey(resolved, jsonName)}`,
+		);
 
 	const isFieldVisible = (field: FieldSchema): boolean =>
 		isVisibleWhenSatisfied(field, fieldValueByName);
@@ -592,7 +609,7 @@ export const ModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	return (
 		<div className="grid min-w-0 gap-3 sm:grid-cols-3">
 			{sorted.map((field) => {
-				const fieldKey = `config.${toFormFieldKey(resolved, field.json_name)}`;
+				const fieldKey = `${namePrefix}config.${toFormFieldKey(resolved, field.json_name)}`;
 				const errorKey = toFormFieldKey(resolved, field.json_name);
 				return (
 					<Fragment key={fieldKey}>
@@ -624,6 +641,7 @@ export const ReasoningEffortConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	form,
 	fieldErrors,
 	disabled,
+	namePrefix = "",
 }) => {
 	const ctx: FieldRenderContext = { form, fieldErrors, disabled };
 	const fields = getVisibleGeneralFields(provider)
@@ -637,7 +655,7 @@ export const ReasoningEffortConfigFields: React.FC<ModelConfigFieldsProps> = ({
 					.split(".")
 					.map(snakeToCamel)
 					.join(".");
-				const fieldKey = `config.${camelName}`;
+				const fieldKey = `${namePrefix}config.${camelName}`;
 
 				return (
 					<SelectField
@@ -662,6 +680,7 @@ export const GeneralModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	form,
 	fieldErrors,
 	disabled,
+	namePrefix = "",
 }) => {
 	const ctx: FieldRenderContext = { form, fieldErrors, disabled };
 	const fields = getVisibleGeneralFields(provider).filter(
@@ -675,7 +694,7 @@ export const GeneralModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 					.split(".")
 					.map(snakeToCamel)
 					.join(".");
-				const fieldKey = `config.${camelName}`;
+				const fieldKey = `${namePrefix}config.${camelName}`;
 
 				// The tri-state switch cannot shrink below its three labels, so in
 				// the two-column phone layout adjacent switches collide; give each

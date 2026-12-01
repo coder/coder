@@ -20,8 +20,25 @@ import { deepGet, deepSet, type ModelFormValues } from "./modelConfigFormLogic";
 
 type ModelFormMode = "add" | "edit" | "duplicate";
 
+type ModelIdentifierForm = Pick<
+	FormikContextType<{ model: string }>,
+	"values" | "setFieldValue" | "setFieldTouched"
+>;
+
+type KnownModelDefaultsForm = Pick<
+	FormikContextType<ModelFormValues>,
+	"values" | "initialValues" | "setValues"
+>;
+
 type ModelIdentifierFieldProps = {
-	form: FormikContextType<ModelFormValues>;
+	form: ModelIdentifierForm;
+	/**
+	 * Receives the known model's defaults, such as display name and context
+	 * limit, when the admin picks a known model. Without it, picking a known
+	 * model sets only the identifier. Read on mount, so pass it from the
+	 * first render.
+	 */
+	knownModelDefaultsForm?: KnownModelDefaultsForm;
 	modelField: FormHelpers;
 	mode: ModelFormMode;
 	selectedProvider: string | null;
@@ -55,13 +72,16 @@ const knownModelToOption = (knownModel: KnownModel): ModelIdentifierOption => ({
 
 export const ModelIdentifierField = ({
 	form,
+	knownModelDefaultsForm,
 	modelField,
 	mode,
 	selectedProvider,
 	disabled,
 	controlClassName,
 }: ModelIdentifierFieldProps) => {
-	const [initialFormValues] = useState(() => form.initialValues);
+	const [initialFormValues] = useState(
+		() => knownModelDefaultsForm?.initialValues,
+	);
 	const [open, setOpen] = useState(false);
 	const [searchValue, setSearchValue] = useState("");
 	const [feedback, setFeedback] = useState<string | null>(null);
@@ -71,6 +91,8 @@ export const ModelIdentifierField = ({
 	const searchDirtyRef = useRef(false);
 	const justSelectedRef = useRef(false);
 	const closeIntentRef = useRef<"escape" | null>(null);
+	// Selecting and blurring can both observe the same canonical model. This
+	// ref skips the repeat apply so feedback does not flicker or duplicate.
 	const lastAppliedProviderModelRef = useRef<AppliedModel | null>(null);
 	const previouslyAppliedRef = useRef<PreviouslyAppliedDefaults | null>(null);
 
@@ -149,9 +171,19 @@ export const ModelIdentifierField = ({
 		if (knownModel.provider !== normalizedProvider) {
 			return;
 		}
+		const appliedModel: AppliedModel = {
+			provider: normalizedProvider,
+			modelIdentifier: knownModel.modelIdentifier,
+		};
+		if (!knownModelDefaultsForm || !initialFormValues) {
+			void form.setFieldValue("model", knownModel.modelIdentifier);
+			lastAppliedProviderModelRef.current = appliedModel;
+			setFeedback(null);
+			return;
+		}
 
 		const nextValuesForHelper = {
-			...form.values,
+			...knownModelDefaultsForm.values,
 			model: knownModel.modelIdentifier,
 		};
 		let effectiveInitialValues = initialFormValues;
@@ -203,13 +235,8 @@ export const ModelIdentifierField = ({
 		for (const field of result.appliedFields) {
 			previouslyAppliedFields[field] = deepGet(result.values, field.split("."));
 		}
-		void form.setValues(result.values);
-		// Selecting and blurring can both observe the same canonical model. This
-		// ref skips the repeat apply so feedback does not flicker or duplicate.
-		lastAppliedProviderModelRef.current = {
-			provider: normalizedProvider,
-			modelIdentifier: knownModel.modelIdentifier,
-		};
+		void knownModelDefaultsForm.setValues(result.values);
+		lastAppliedProviderModelRef.current = appliedModel;
 		previouslyAppliedRef.current = {
 			provider: normalizedProvider,
 			fields: previouslyAppliedFields,
