@@ -2504,11 +2504,16 @@ func TestMCPServerConfigsOAuth2Disconnect(t *testing.T) {
 			require.ErrorAs(t, err, &sdkErr)
 			require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
 		}
-		err := ownerClient.MCPServerOAuth2Disconnect(ctx, config.ID, codersdk.WithQueryParam("user", "not-a-uuid"))
-		require.ErrorAs(t, err, &sdkErr)
-		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
+		// An empty value must not fall back to the caller.
+		for _, query := range []string{"user=not-a-uuid", "user="} {
+			err := ownerClient.MCPServerOAuth2Disconnect(ctx, config.ID, func(r *http.Request) {
+				r.URL.RawQuery = query
+			})
+			require.ErrorAs(t, err, &sdkErr)
+			require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
+		}
 
-		err = ownerClient.MCPServerOAuth2Disconnect(ctx, config.ID, codersdk.WithQueryParam("user", member.ID.String()))
+		err := ownerClient.MCPServerOAuth2Disconnect(ctx, config.ID, codersdk.WithQueryParam("user", member.ID.String()))
 		require.NoError(t, err)
 		requireTokenDeleted(t, db, config.ID, member.ID)
 		//nolint:gocritic // Verifying persisted state requires system access.
@@ -3856,7 +3861,6 @@ func TestMCPServerOAuth2PKCE(t *testing.T) {
 			}
 		}
 
-		// Verify the flow cookie is cleared in the response.
 		clearedCookies := mcpOAuth2Cookies(res)
 		require.Len(t, clearedCookies, 1)
 		cleared := clearedCookies[0]
@@ -3884,7 +3888,7 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 	t.Cleanup(tokenServer.Close)
 
 	mAudit := audit.NewMock()
-	ownerClient := coderdtest.New(t, &coderdtest.Options{
+	ownerClient, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
 		DeploymentValues: mcpDeploymentValues(t),
 		Auditor:          mAudit,
 	})
@@ -3922,7 +3926,7 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 	}
 	// callback sends the provider's redirect for state as client, with the
 	// code "code-<state>".
-	callback := func(ctx context.Context, t *testing.T, client *codersdk.Client, config codersdk.MCPServerConfig, state string, flowCookie *http.Cookie) int {
+	callback := func(ctx context.Context, t *testing.T, client *codersdk.Client, config codersdk.MCPServerConfig, state string, flowCookie *http.Cookie) (int, []*http.Cookie) {
 		t.Helper()
 		res, err := client.Request(ctx, http.MethodGet, "/api/experimental/mcp/servers/"+config.ID.String()+"/oauth2/callback", nil,
 			codersdk.WithQueryParam("code", "code-"+state),
@@ -3935,7 +3939,7 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 		)
 		require.NoError(t, err)
 		defer res.Body.Close()
-		return res.StatusCode
+		return res.StatusCode, mcpOAuth2Cookies(res)
 	}
 	connected := func(ctx context.Context, t *testing.T, client *codersdk.Client, config codersdk.MCPServerConfig) bool {
 		t.Helper()
@@ -3970,13 +3974,36 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 				require.NoError(t, err)
 				authURL, err := url.Parse(resp.URL)
 				require.NoError(t, err)
-				require.Equal(t, http.StatusOK, callback(ctx, t, browser, config, authURL.Query().Get("state"), nil))
+				status, _ := callback(ctx, t, browser, config, authURL.Query().Get("state"), nil)
+				require.Equal(t, http.StatusOK, status)
 
 				require.True(t, connected(ctx, t, tc.accountClient, config))
 				require.Equal(t, tc.starter == tc.accountClient, connected(ctx, t, tc.starter, config),
 					"the user who starts a flow for another user must not get the token")
 			})
 		}
+	})
+
+	t.Run("StartReplacesAbandonedFlow", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		config := createConfig(ctx, t, ownerClient, orgID, "replaces-abandoned-flow")
+		jar, err := cookiejar.New(nil)
+		require.NoError(t, err)
+		browser := codersdk.New(ownerClient.URL, codersdk.WithSessionToken(ownerClient.SessionToken()))
+		browser.HTTPClient.Jar = jar
+		_, err = browser.MCPServerOAuth2Connect(ctx, orgID, config.ID, codersdk.MCPServerOAuth2ConnectRequest{UserID: account.ID})
+		require.NoError(t, err)
+		resp, err := browser.MCPServerOAuth2Connect(ctx, orgID, config.ID, codersdk.MCPServerOAuth2ConnectRequest{UserID: owner.UserID})
+		require.NoError(t, err)
+		authURL, err := url.Parse(resp.URL)
+		require.NoError(t, err)
+		status, _ := callback(ctx, t, browser, config, authURL.Query().Get("state"), nil)
+		require.Equal(t, http.StatusOK, status)
+
+		require.True(t, connected(ctx, t, ownerClient, config))
+		require.False(t, connected(ctx, t, accountClient, config))
 	})
 
 	t.Run("GetIgnoresUserInRequest", func(t *testing.T) {
@@ -3996,7 +4023,8 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 		flowCookies := mcpOAuth2Cookies(res)
 		require.Len(t, flowCookies, 1)
 
-		require.Equal(t, http.StatusOK, callback(ctx, t, ownerClient, config, authURL.Query().Get("state"), flowCookies[0]))
+		status, _ := callback(ctx, t, ownerClient, config, authURL.Query().Get("state"), flowCookies[0])
+		require.Equal(t, http.StatusOK, status)
 		require.True(t, connected(ctx, t, ownerClient, config))
 		require.False(t, connected(ctx, t, accountClient, config))
 	})
@@ -4066,6 +4094,7 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 		type flow struct {
 			starter codersdk.User
 			client  *codersdk.Client
+			account codersdk.User
 			config  codersdk.MCPServerConfig
 			state   string
 			cookie  *http.Cookie
@@ -4085,7 +4114,7 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 			}, http.StatusBadRequest},
 			{"CookieOfAnotherServer", func(ctx context.Context, t *testing.T, f *flow) {
 				other := createConfig(ctx, t, ownerClient, orgID, "rejected-other-server")
-				authURL, cookie := coderdtest.StartMCPServerOAuth2Connect(t, f.client, orgID, other.ID, account.ID)
+				authURL, cookie := coderdtest.StartMCPServerOAuth2Connect(t, f.client, orgID, other.ID, f.account.ID)
 				f.state, f.cookie = authURL.Query().Get("state"), cookie
 			}, http.StatusBadRequest},
 			{"StateOfAbandonedFlow", func(_ context.Context, t *testing.T, f *flow) {
@@ -4098,19 +4127,32 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 				_, err := ownerClient.UpdateUserRoles(ctx, f.starter.ID.String(), codersdk.UpdateRoles{Roles: []string{}})
 				require.NoError(t, err)
 			}, http.StatusForbidden},
+			{"AccountDeleted", func(ctx context.Context, t *testing.T, f *flow) {
+				require.NoError(t, ownerClient.DeleteUser(ctx, f.account.ID))
+			}, http.StatusBadRequest},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 
 				ctx := testutil.Context(t, testutil.WaitLong)
 				starterClient, starter := coderdtest.CreateAnotherUser(t, ownerClient, orgID, rbac.RoleUserAdmin())
+				_, flowAccount := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
 				config := createConfig(ctx, t, ownerClient, orgID, "rejected-"+strings.ToLower(tc.name))
-				authURL, flowCookie := coderdtest.StartMCPServerOAuth2Connect(t, starterClient, orgID, config.ID, account.ID)
-				f := &flow{starter: starter, client: starterClient, config: config, state: authURL.Query().Get("state"), cookie: flowCookie}
+				authURL, flowCookie := coderdtest.StartMCPServerOAuth2Connect(t, starterClient, orgID, config.ID, flowAccount.ID)
+				f := &flow{starter: starter, client: starterClient, account: flowAccount, config: config, state: authURL.Query().Get("state"), cookie: flowCookie}
 				tc.change(ctx, t, f)
 
-				require.Equal(t, tc.status, callback(ctx, t, f.client, config, f.state, f.cookie))
-				require.False(t, connected(ctx, t, accountClient, config))
+				status, setCookies := callback(ctx, t, f.client, config, f.state, f.cookie)
+				require.Equal(t, tc.status, status)
+				if f.cookie != flowCookie {
+					require.Empty(t, setCookies, "a callback without the cookie of its flow must not clear the cookie in the browser")
+				}
+				//nolint:gocritic // Verifying persisted state requires system access.
+				_, err := db.GetMCPServerUserToken(dbauthz.AsSystemRestricted(ctx), database.GetMCPServerUserTokenParams{
+					MCPServerConfigID: config.ID,
+					UserID:            flowAccount.ID,
+				})
+				require.ErrorIs(t, err, sql.ErrNoRows)
 				require.False(t, connected(ctx, t, f.client, config))
 				_, redeemed := redeemedCodes.Load("code-" + f.state)
 				require.False(t, redeemed, "a rejected callback must not redeem the code")
@@ -4134,7 +4176,8 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 		// Token validation allows one minute of leeway after the expiry.
 		clock.Advance(cryptokeys.MCPOAuth2ConnectTokenDuration + 2*time.Minute)
 		state := authURL.Query().Get("state")
-		require.Equal(t, http.StatusBadRequest, callback(ctx, t, client, config, state, flowCookie))
+		status, _ := callback(ctx, t, client, config, state, flowCookie)
+		require.Equal(t, http.StatusBadRequest, status)
 		require.False(t, connected(ctx, t, client, config))
 		_, redeemed := redeemedCodes.Load("code-" + state)
 		require.False(t, redeemed)
@@ -4150,7 +4193,8 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 
 		for range 2 {
 			authURL, flowCookie := coderdtest.StartMCPServerOAuth2Connect(t, ownerClient, orgID, config.ID, audited.ID)
-			require.Equal(t, http.StatusOK, callback(ctx, t, ownerClient, config, authURL.Query().Get("state"), flowCookie))
+			status, _ := callback(ctx, t, ownerClient, config, authURL.Query().Get("state"), flowCookie)
+			require.Equal(t, http.StatusOK, status)
 		}
 		require.NoError(t, ownerClient.MCPServerOAuth2Disconnect(ctx, config.ID, forAudited))
 		// No token is left, so this disconnect changes nothing.

@@ -1345,7 +1345,6 @@ const mcpOAuth2FlowCookie = "mcp_oauth2_flow"
 type mcpOAuth2FlowClaims struct {
 	jwtutils.RegisteredClaims
 
-	// AccountID is the user the token is stored for.
 	AccountID         uuid.UUID `json:"account_id"`
 	StartedBy         uuid.UUID `json:"started_by"`
 	MCPServerConfigID uuid.UUID `json:"mcp_server_config_id"`
@@ -1480,8 +1479,7 @@ func (api *API) mcpServerOAuth2Callback(rw http.ResponseWriter, r *http.Request)
 
 	// Authorization codes are one-time credentials. Do not consume one when
 	// the resulting token cannot be persisted.
-	if !api.Authorize(r, policy.ActionUpdatePersonal, rbac.ResourceUserObject(flow.AccountID)) {
-		httpapi.Forbidden(rw)
+	if !api.authorizeConnectionAccount(rw, r, flow.AccountID) {
 		return
 	}
 
@@ -1655,8 +1653,13 @@ func (api *API) mcpServerOAuth2Disconnect(rw http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	query := r.URL.Query()
 	parser := httpapi.NewQueryParamParser()
-	accountID := parser.UUID(r.URL.Query(), httpmw.APIKey(r).UserID, "user")
+	// An empty value must not fall back to the caller.
+	if query.Has("user") {
+		parser.RequiredNotEmpty("user")
+	}
+	accountID := parser.UUID(query, httpmw.APIKey(r).UserID, "user")
 	if len(parser.Errors) > 0 {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message:     "Query parameters have invalid values.",
