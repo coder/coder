@@ -45,7 +45,7 @@ export type AccessChangeCallbacks = {
  * Who a project is shared with, as its ACL lists them. A `ChatProject` carries
  * the same counts in `member_count`, `group_count` and `shared_with_everyone`.
  */
-export type ProjectAccessCounts = {
+type ProjectAccessCounts = {
 	/** The owner plus the users the project is shared with directly. */
 	readonly memberCount: number;
 	/** Includes the Everyone group. */
