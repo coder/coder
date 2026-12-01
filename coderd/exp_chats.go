@@ -8417,7 +8417,7 @@ func (api *API) listChatModelConfigsByOrganization(rw http.ResponseWriter, r *ht
 		providerTypes[provider.ID] = database.AIProviderType(provider.Type)
 	}
 	for _, config := range configs {
-		resp.Models = append(resp.Models, ConvertChatModelConfig(config, providerTypes[config.AIProviderID.UUID]))
+		resp.Models = append(resp.Models, convertChatModelConfig(config, providerTypes[config.AIProviderID.UUID]))
 	}
 
 	httpapi.Write(ctx, rw, http.StatusOK, resp)
@@ -8551,7 +8551,7 @@ func (api *API) getChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		httpapi.ResourceNotFound(rw)
 		return
 	}
-	httpapi.Write(ctx, rw, http.StatusOK, ConvertChatModelConfig(config, api.chatModelConfigProviderType(ctx, config)))
+	httpapi.Write(ctx, rw, http.StatusOK, convertChatModelConfig(config, api.chatModelConfigProviderType(ctx, config)))
 }
 
 // chatModelConfigProviderType returns the type of the model's AI provider, or
@@ -8599,7 +8599,7 @@ func validateChatModelConfigProviderModel(aiProvider database.AIProvider, model 
 	return nil
 }
 
-// InChatModelConfigWriteTx runs fn in a transaction that holds the advisory
+// inChatModelConfigWriteTx runs fn in a transaction that holds the advisory
 // lock serializing chat model config writes for one organization. All writes
 // to the table must go through this helper so concurrent writers cannot act
 // on stale reads, e.g. two creates on an empty organization both
@@ -8609,7 +8609,7 @@ func validateChatModelConfigProviderModel(aiProvider database.AIProvider, model 
 // The transaction must run at ReadCommitted. A snapshot isolation level takes
 // the snapshot at the lock statement, so a re-read inside fn would observe
 // pre-lock state and reintroduce the lost update this helper prevents.
-func (api *API) InChatModelConfigWriteTx(
+func (api *API) inChatModelConfigWriteTx(
 	ctx context.Context,
 	organizationID uuid.UUID,
 	fn func(tx database.Store) error,
@@ -8710,7 +8710,7 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	var created CreatedChatModelConfig
-	err := api.InChatModelConfigWriteTx(ctx, insertParams.OrganizationID, func(tx database.Store) error {
+	err := api.inChatModelConfigWriteTx(ctx, insertParams.OrganizationID, func(tx database.Store) error {
 		var err error
 		created, err = CreateChatModelConfigInTx(ctx, tx, insertParams, req.ModelConfig)
 		return err
@@ -8724,7 +8724,7 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 	api.auditChatModelConfigTransitions(ctx, r, apiKey.UserID, http.StatusCreated, created.defaultTransitions)
 	publishChatConfigEvent(api.Logger, api.Pubsub, pubsub.ChatConfigEventModelConfig, created.Config.ID)
 
-	httpapi.Write(ctx, rw, http.StatusCreated, ConvertChatModelConfig(created.Config, created.ProviderType))
+	httpapi.Write(ctx, rw, http.StatusCreated, convertChatModelConfig(created.Config, created.ProviderType))
 }
 
 // ChatModelConfigFieldError is a problem with one field of a chat model config
@@ -8834,7 +8834,7 @@ type CreatedChatModelConfig struct {
 }
 
 // CreateChatModelConfigInTx inserts a chat model config and keeps the
-// organization's single default. tx must come from InChatModelConfigWriteTx.
+// organization's single default. tx must come from WithChatModelConfigWriteLock.
 // modelConfig is the request's call config, used to validate it against the
 // provider type.
 func CreateChatModelConfigInTx(
@@ -8845,49 +8845,27 @@ func CreateChatModelConfigInTx(
 ) (CreatedChatModelConfig, error) {
 	var created CreatedChatModelConfig
 
-	currentDefault, err := tx.GetDefaultChatModelConfig(ctx, insertParams.OrganizationID)
-	defaultExists := err == nil
-	if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
-		return created, xerrors.Errorf("get default model config: %w", err)
+	insertAsDefault, demotion, err := demoteDefaultChatModelConfigForInsert(ctx, tx, insertParams)
+	if err != nil {
+		return created, err
 	}
-	insertAsDefault := insertParams.IsDefault || !defaultExists
-
-	if insertAsDefault && defaultExists {
-		if err := tx.UnsetDefaultChatModelConfigs(ctx, insertParams.OrganizationID); err != nil {
-			return created, xerrors.Errorf("unset default model configs: %w", err)
-		}
-		//nolint:gocritic // The create write owns authorization for this transition.
-		demoted, err := tx.GetChatModelConfigByID(dbauthz.AsSystemRestricted(ctx), currentDefault.ID)
-		if err != nil {
-			return created, xerrors.Errorf("refresh demoted default chat model config: %w", err)
-		}
-		created.defaultTransitions = append(created.defaultTransitions, chatModelConfigAuditTransition{Old: currentDefault, New: demoted})
+	if demotion != nil {
+		created.defaultTransitions = append(created.defaultTransitions, *demotion)
 	}
 	insertParams.IsDefault = insertAsDefault
 
 	inserted, err := tx.InsertChatModelConfig(ctx, insertParams)
+	if database.IsForeignKeyViolation(err, database.ForeignKeyChatModelConfigsAIProviderID) {
+		return created, errChatProviderMissing
+	}
 	if err != nil {
-		if database.IsForeignKeyViolation(err, database.ForeignKeyChatModelConfigsAIProviderID) {
-			return created, errChatProviderMissing
-		}
 		return created, err
 	}
 
-	//nolint:gocritic // The provider fetch only reads the redacted descriptor fields.
-	lockedAIProvider, err := tx.GetAIProviderByIDForReferenceLock(dbauthz.AsChatd(ctx), insertParams.AIProviderID.UUID)
+	created.ProviderType, err = lockChatModelConfigProvider(ctx, tx, insertParams.AIProviderID.UUID, insertParams.Model, modelConfig)
 	if err != nil {
-		if xerrors.Is(err, sql.ErrNoRows) {
-			return created, errChatProviderMissing
-		}
-		return created, xerrors.Errorf("get AI provider for create: %w", err)
-	}
-	if !lockedAIProvider.Enabled {
-		return created, errChatProviderDisabled
-	}
-	if err := validateChatModelConfigProviderModel(lockedAIProvider, insertParams.Model, modelConfig); err != nil {
 		return created, err
 	}
-	created.ProviderType = lockedAIProvider.Type
 
 	transition, err := ensureDefaultChatModelConfig(ctx, tx, insertParams.OrganizationID)
 	if err != nil {
@@ -8902,6 +8880,76 @@ func CreateChatModelConfigInTx(
 		return created, xerrors.Errorf("refresh inserted chat model config: %w", err)
 	}
 	return created, nil
+}
+
+// demoteDefaultChatModelConfigForInsert decides whether the config in
+// insertParams becomes the organization's default. It does when insertParams
+// asks for it or when the organization has no default yet. A current default that loses the flag
+// is unset and returned as an audit transition.
+func demoteDefaultChatModelConfigForInsert(
+	ctx context.Context,
+	tx database.Store,
+	insertParams database.InsertChatModelConfigParams,
+) (bool, *chatModelConfigAuditTransition, error) {
+	organizationID := insertParams.OrganizationID
+	currentDefault, err := tx.GetDefaultChatModelConfig(ctx, organizationID)
+	if xerrors.Is(err, sql.ErrNoRows) {
+		return true, nil, nil
+	}
+	if err != nil {
+		return false, nil, xerrors.Errorf("get default model config: %w", err)
+	}
+	if !insertParams.IsDefault {
+		return false, nil, nil
+	}
+
+	if err := tx.UnsetDefaultChatModelConfigs(ctx, organizationID); err != nil {
+		return false, nil, xerrors.Errorf("unset default model configs: %w", err)
+	}
+	//nolint:gocritic // The create write owns authorization for this transition.
+	demoted, err := tx.GetChatModelConfigByID(dbauthz.AsSystemRestricted(ctx), currentDefault.ID)
+	if err != nil {
+		return false, nil, xerrors.Errorf("refresh demoted default chat model config: %w", err)
+	}
+	return true, &chatModelConfigAuditTransition{Old: currentDefault, New: demoted}, nil
+}
+
+// lockChatModelConfigProvider locks the provider a new config references,
+// so it can't be deleted or disabled before the write commits, and checks
+// that the model and call config suit it. It returns the provider type.
+func lockChatModelConfigProvider(
+	ctx context.Context,
+	tx database.Store,
+	providerID uuid.UUID,
+	model string,
+	modelConfig *codersdk.ChatModelCallConfig,
+) (database.AIProviderType, error) {
+	//nolint:gocritic // The provider fetch only reads the redacted descriptor fields.
+	provider, err := tx.GetAIProviderByIDForReferenceLock(dbauthz.AsChatd(ctx), providerID)
+	if xerrors.Is(err, sql.ErrNoRows) {
+		return "", errChatProviderMissing
+	}
+	if err != nil {
+		return "", xerrors.Errorf("get AI provider for create: %w", err)
+	}
+	if !provider.Enabled {
+		return "", errChatProviderDisabled
+	}
+	if err := validateChatModelConfigProviderModel(provider, model, modelConfig); err != nil {
+		return "", err
+	}
+	return provider.Type, nil
+}
+
+// WithChatModelConfigWriteLock runs fn in a transaction that holds the
+// organization's chat model config write lock. See inChatModelConfigWriteTx.
+func (api *API) WithChatModelConfigWriteLock(ctx context.Context, organizationID uuid.UUID, fn func(tx database.Store) error) error {
+	return api.inChatModelConfigWriteTx(ctx, organizationID, fn)
+}
+
+// ChatModelConfigToSDK converts a chat model config to its API form.
+func ChatModelConfigToSDK(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {
+	return convertChatModelConfig(config, providerType)
 }
 
 // AfterChatModelConfigCreated records audit entries for a chat model config
@@ -9011,7 +9059,7 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		updated          database.ChatModelConfig
 		auditTransitions []chatModelConfigAuditTransition
 	)
-	err := api.InChatModelConfigWriteTx(ctx, existing.OrganizationID, func(tx database.Store) error {
+	err := api.inChatModelConfigWriteTx(ctx, existing.OrganizationID, func(tx database.Store) error {
 		// The middleware lookup above only rejects unknown IDs; a concurrent
 		// writer can change or delete the row between the two reads, so merge
 		// against this copy.
@@ -9152,7 +9200,7 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 	api.auditChatModelConfigTransitions(ctx, r, apiKey.UserID, http.StatusOK, auditTransitions)
 	publishChatConfigEvent(api.Logger, api.Pubsub, pubsub.ChatConfigEventModelConfig, updated.ID)
 
-	httpapi.Write(ctx, rw, http.StatusOK, ConvertChatModelConfig(updated, api.chatModelConfigProviderType(ctx, updated)))
+	httpapi.Write(ctx, rw, http.StatusOK, convertChatModelConfig(updated, api.chatModelConfigProviderType(ctx, updated)))
 }
 
 // @Summary Delete an AI model
@@ -9184,7 +9232,7 @@ func (api *API) deleteChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 	aReq.Old = existing
 
 	var auditTransitions []chatModelConfigAuditTransition
-	if err := api.InChatModelConfigWriteTx(ctx, existing.OrganizationID, func(tx database.Store) error {
+	if err := api.inChatModelConfigWriteTx(ctx, existing.OrganizationID, func(tx database.Store) error {
 		//nolint:gocritic // The delete write below reauthorizes the locked row.
 		current, err := tx.GetChatModelConfigByID(dbauthz.AsSystemRestricted(ctx), existing.ID)
 		if err != nil {
@@ -9332,8 +9380,7 @@ func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID,
 	return modelConfigID, true
 }
 
-// ConvertChatModelConfig converts a chat model config to its API form.
-func ConvertChatModelConfig(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {
+func convertChatModelConfig(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {
 	modelConfig := unmarshalChatModelCallConfig(config.Options)
 	var reasoningEffortConfig *codersdk.ChatModelReasoningEffortConfig
 	if modelConfig != nil {

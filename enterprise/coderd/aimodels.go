@@ -126,89 +126,109 @@ func (api *API) createOrganizationAIModel(rw http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	var (
-		provider database.AIProvider
-		aiModel  database.AIModelConfig
-		created  = make([]agplcoderd.CreatedChatModelConfig, 0, len(configParams))
-	)
+	var result aiModelCreateResult
 	// The chat model config write lock serializes this save with every other
 	// model config write in the organization, which the Coder Agents
 	// configurations need and the AI Governance insert relies on.
-	err := api.AGPL.InChatModelConfigWriteTx(ctx, org.ID, func(tx database.Store) error {
+	err := api.AGPL.WithChatModelConfigWriteLock(ctx, org.ID, func(tx database.Store) error {
 		var err error
-		// Lock the provider so it can't be deleted or disabled before the
-		// save commits.
-		//nolint:gocritic // The provider fetch only reads the redacted descriptor fields.
-		provider, err = tx.GetAIProviderByIDForReferenceLock(dbauthz.AsChatd(ctx), req.ProviderID)
-		if xerrors.Is(err, sql.ErrNoRows) {
-			return &aiModelFieldError{
-				status:  http.StatusBadRequest,
-				message: "Invalid AI model.",
-				validation: codersdk.ValidationError{
-					Field:  "provider_id",
-					Detail: "Provider does not exist or has been deleted.",
-				},
-			}
-		}
-		if err != nil {
-			return xerrors.Errorf("lock AI provider: %w", err)
-		}
-		// An AI Governance model may use a disabled provider. Coder Agents
-		// configurations may not, as when they are created on their own.
-		if len(configParams) > 0 && !provider.Enabled {
-			return &aiModelFieldError{
-				status:  http.StatusBadRequest,
-				message: "Invalid AI model.",
-				validation: codersdk.ValidationError{
-					Field:  "provider_id",
-					Detail: "Provider is disabled. Enable it, or remove the Coder Agents configurations.",
-				},
-			}
-		}
-
-		aiModel, err = insertOrganizationAIModelConfig(ctx, tx, insertOrganizationAIModelConfigParams{
-			OrganizationID:  org.ID,
-			ProviderID:      req.ProviderID,
-			Model:           req.Model,
-			DisplayName:     req.DisplayName,
-			InputPrice:      aiModelNullPrice(req.Price, func(p codersdk.AIModelTokenPrices) *int64 { return p.InputPrice }),
-			OutputPrice:     aiModelNullPrice(req.Price, func(p codersdk.AIModelTokenPrices) *int64 { return p.OutputPrice }),
-			CacheReadPrice:  aiModelNullPrice(req.Price, func(p codersdk.AIModelTokenPrices) *int64 { return p.CacheReadPrice }),
-			CacheWritePrice: aiModelNullPrice(req.Price, func(p codersdk.AIModelTokenPrices) *int64 { return p.CacheWritePrice }),
-		})
-		if err != nil {
-			return err
-		}
-
-		for i, params := range configParams {
-			config, err := agplcoderd.CreateChatModelConfigInTx(ctx, tx, params, req.CoderAgentsConfigurations[i].ModelConfig)
-			if err != nil {
-				return &aiModelConfigurationError{index: i, err: err}
-			}
-			created = append(created, config)
-		}
-		return nil
+		result, err = createAIModelInTx(ctx, tx, org.ID, req, configParams)
+		return err
 	})
 	if err != nil {
 		writeCreateAIModelError(ctx, rw, logger, org, req, err)
 		return
 	}
 
-	configs := make([]codersdk.ChatModel, 0, len(created))
-	for _, config := range created {
+	configs := make([]codersdk.ChatModel, 0, len(result.configs))
+	for _, config := range result.configs {
 		api.AGPL.AfterChatModelConfigCreated(ctx, r, apiKey.UserID, config)
-		configs = append(configs, agplcoderd.ConvertChatModelConfig(config.Config, config.ProviderType))
+		configs = append(configs, agplcoderd.ChatModelConfigToSDK(config.Config, config.ProviderType))
 	}
 
 	// TODO(AIGOV-771): drop once the audit entry above exists. Until then,
 	// this is the only record of who created the model.
 	logger.Info(ctx, "ai model created",
-		slog.F("ai_model_id", aiModel.ID),
-		slog.F("priced", aiModelHasPrice(aiModel)),
-		slog.F("coder_agents_configurations", len(created)),
+		slog.F("ai_model_id", result.model.ID),
+		slog.F("priced", aiModelHasPrice(result.model)),
+		slog.F("coder_agents_configurations", len(result.configs)),
 	)
 
-	httpapi.Write(ctx, rw, http.StatusCreated, convertAIModel(aiModel, req.DisplayName, configs))
+	httpapi.Write(ctx, rw, http.StatusCreated, convertAIModel(result.model, req.DisplayName, configs))
+}
+
+// aiModelCreateResult is what createAIModelInTx wrote.
+type aiModelCreateResult struct {
+	model   database.AIModelConfig
+	configs []agplcoderd.CreatedChatModelConfig
+}
+
+// createAIModelInTx writes the AI Governance model and its Coder Agents
+// configurations. tx must hold the organization's chat model config write
+// lock. configParams[i] belongs to req.CoderAgentsConfigurations[i].
+func createAIModelInTx(
+	ctx context.Context,
+	tx database.Store,
+	organizationID uuid.UUID,
+	req codersdk.CreateAIModelRequest,
+	configParams []database.InsertChatModelConfigParams,
+) (aiModelCreateResult, error) {
+	var result aiModelCreateResult
+	provider, err := lockAIModelProvider(ctx, tx, req.ProviderID)
+	if err != nil {
+		return result, err
+	}
+	// An AI Governance model may use a disabled provider. Coder Agents
+	// configurations may not, as when they are created on their own.
+	if len(configParams) > 0 && !provider.Enabled {
+		return result, newAIModelProviderError("Provider is disabled. Enable it, or remove the Coder Agents configurations.")
+	}
+
+	result.model, err = insertOrganizationAIModelConfig(ctx, tx, insertOrganizationAIModelConfigParams{
+		OrganizationID:  organizationID,
+		ProviderID:      req.ProviderID,
+		Model:           req.Model,
+		DisplayName:     req.DisplayName,
+		InputPrice:      aiModelNullPrice(req.Price, func(p codersdk.AIModelTokenPrices) *int64 { return p.InputPrice }),
+		OutputPrice:     aiModelNullPrice(req.Price, func(p codersdk.AIModelTokenPrices) *int64 { return p.OutputPrice }),
+		CacheReadPrice:  aiModelNullPrice(req.Price, func(p codersdk.AIModelTokenPrices) *int64 { return p.CacheReadPrice }),
+		CacheWritePrice: aiModelNullPrice(req.Price, func(p codersdk.AIModelTokenPrices) *int64 { return p.CacheWritePrice }),
+	})
+	if err != nil {
+		return result, err
+	}
+
+	result.configs = make([]agplcoderd.CreatedChatModelConfig, 0, len(configParams))
+	for i, params := range configParams {
+		config, err := agplcoderd.CreateChatModelConfigInTx(ctx, tx, params, req.CoderAgentsConfigurations[i].ModelConfig)
+		if err != nil {
+			return result, &aiModelConfigurationError{index: i, err: err}
+		}
+		result.configs = append(result.configs, config)
+	}
+	return result, nil
+}
+
+// lockAIModelProvider locks the provider so it can't be deleted or disabled
+// before the save commits.
+func lockAIModelProvider(ctx context.Context, tx database.Store, providerID uuid.UUID) (database.AIProvider, error) {
+	//nolint:gocritic // The provider fetch only reads the redacted descriptor fields.
+	provider, err := tx.GetAIProviderByIDForReferenceLock(dbauthz.AsChatd(ctx), providerID)
+	if xerrors.Is(err, sql.ErrNoRows) {
+		return provider, newAIModelProviderError("Provider does not exist or has been deleted.")
+	}
+	if err != nil {
+		return provider, xerrors.Errorf("lock AI provider: %w", err)
+	}
+	return provider, nil
+}
+
+func newAIModelProviderError(detail string) *aiModelFieldError {
+	return &aiModelFieldError{
+		status:     http.StatusBadRequest,
+		message:    "Invalid AI model.",
+		validation: codersdk.ValidationError{Field: "provider_id", Detail: detail},
+	}
 }
 
 // validateCreateAIModel reports every problem with req and builds the insert
@@ -232,24 +252,7 @@ func validateCreateAIModel(
 			Detail: "Model identifier is required.",
 		})
 	}
-	if req.Price != nil {
-		for _, p := range []struct {
-			name  string
-			value *int64
-		}{
-			{"input_price", req.Price.InputPrice},
-			{"output_price", req.Price.OutputPrice},
-			{"cache_read_price", req.Price.CacheReadPrice},
-			{"cache_write_price", req.Price.CacheWritePrice},
-		} {
-			if p.value != nil && *p.value < 0 {
-				validations = append(validations, codersdk.ValidationError{
-					Field:  "price." + p.name,
-					Detail: "Price must not be negative.",
-				})
-			}
-		}
-	}
+	validations = append(validations, validateAIModelPrice(req.Price)...)
 
 	// Every configuration inherits the model identifier, so an empty one
 	// would fail each configuration the same way. Its error above is enough;
@@ -257,6 +260,44 @@ func validateCreateAIModel(
 	if req.Model == "" {
 		return nil, validations
 	}
+	configParams, configValidations := prepareAIModelConfigurations(organizationID, userID, req)
+	return configParams, append(validations, configValidations...)
+}
+
+// validateAIModelPrice reports negative prices. A nil price is not set.
+func validateAIModelPrice(price *codersdk.AIModelTokenPrices) []codersdk.ValidationError {
+	if price == nil {
+		return nil
+	}
+	var validations []codersdk.ValidationError
+	for _, p := range []struct {
+		name  string
+		value *int64
+	}{
+		{"input_price", price.InputPrice},
+		{"output_price", price.OutputPrice},
+		{"cache_read_price", price.CacheReadPrice},
+		{"cache_write_price", price.CacheWritePrice},
+	} {
+		if p.value != nil && *p.value < 0 {
+			validations = append(validations, codersdk.ValidationError{
+				Field:  "price." + p.name,
+				Detail: "Price must not be negative.",
+			})
+		}
+	}
+	return validations
+}
+
+// prepareAIModelConfigurations builds the insert parameters for each Coder
+// Agents configuration, which take the provider, model and fallback display
+// name from the AI Governance model.
+func prepareAIModelConfigurations(
+	organizationID uuid.UUID,
+	userID uuid.UUID,
+	req codersdk.CreateAIModelRequest,
+) ([]database.InsertChatModelConfigParams, []codersdk.ValidationError) {
+	var validations []codersdk.ValidationError
 	configParams := make([]database.InsertChatModelConfigParams, 0, len(req.CoderAgentsConfigurations))
 	for i, config := range req.CoderAgentsConfigurations {
 		params, invalid := agplcoderd.PrepareChatModelConfigInsert(organizationID, userID, codersdk.CreateChatModelRequest{
@@ -431,7 +472,7 @@ func (api *API) linkedCoderAgentsConfigurations(ctx context.Context, row databas
 			}
 			providerType = provider.Type
 		}
-		out = append(out, agplcoderd.ConvertChatModelConfig(config, providerType))
+		out = append(out, agplcoderd.ChatModelConfigToSDK(config, providerType))
 	}
 	return out, nil
 }
