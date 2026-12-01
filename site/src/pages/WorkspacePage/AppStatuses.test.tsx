@@ -58,7 +58,7 @@ describe("AppStatuses", () => {
 
 		await waitFor(() =>
 			expect(navigate).toHaveBeenCalledWith(
-				mockTokenApp.url.replace(SESSION_TOKEN_PLACEHOLDER, "minted-key"),
+				`${mockTokenApp.url.replace(SESSION_TOKEN_PLACEHOLDER, "minted-key")}&windowId=_blank`,
 			),
 		);
 	});
