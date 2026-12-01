@@ -14,6 +14,7 @@ import (
 	"github.com/sqlc-dev/pqtype"
 	"golang.org/x/oauth2"
 	"golang.org/x/sync/errgroup"
+	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/audit"
@@ -382,7 +383,10 @@ func (api *API) externalAuthCallbackAccount(rw http.ResponseWriter, r *http.Requ
 			Time:   api.Clock.Now(),
 		}))
 	}
-	if err != nil || claims.State != state || claims.ProviderID != providerID {
+	if err == nil && (claims.State != state || claims.ProviderID != providerID) {
+		err = xerrors.New("cookie is for another state or provider")
+	}
+	if err != nil {
 		api.Logger.Debug(ctx, "external auth connect cookie does not match the callback", slog.Error(err))
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "This external auth flow is missing or expired. Start it again.",
