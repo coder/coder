@@ -35,7 +35,7 @@ describe("useAppLink", () => {
 			{},
 		);
 		expect(result.current.href).toBe(
-			`vscode://coder.coder-remote/open?url=${location.origin}&token=&windowId=_blank`,
+			`vscode://coder.coder-remote/open?url=${location.origin}&token=`,
 		);
 	});
 });

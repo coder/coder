@@ -745,7 +745,7 @@ func TestOpenApp(t *testing.T) {
 		w := clitest.StartWithWaiter(t, inv)
 		w.RequireError()
 		w.RequireContains("test.open-error")
-		w.RequireContains(userClient.SessionToken() + "&windowId=_blank")
+		w.RequireContains(userClient.SessionToken())
 	})
 
 	t.Run("ExternalAppOnTopLevelAgentWithUntrustedLinkPrintsURLAndDoesNotOpen", func(t *testing.T) {
