@@ -725,9 +725,10 @@ describe("invalidateChatListQueries", () => {
 					name === "unfiltered" ||
 					name === "all" ||
 					matchingFilters.includes(name);
-				expect(readInfiniteChats(queryClient, input), name).toEqual(
-					matches ? [chat] : [],
-				);
+				expect(
+					readInfiniteChats(queryClient, input),
+					`list cache for the ${name} filter`,
+				).toEqual(matches ? [chat] : []);
 			}
 		},
 	);
