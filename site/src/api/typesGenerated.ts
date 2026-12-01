@@ -824,6 +824,11 @@ export type APIKeyScope =
 	| "ai_gateway_key:delete"
 	| "ai_gateway_key:read"
 	| "ai_gateway_key:update"
+	| "ai_model_config:*"
+	| "ai_model_config:create"
+	| "ai_model_config:delete"
+	| "ai_model_config:read"
+	| "ai_model_config:update"
 	| "ai_model_price:*"
 	| "ai_model_price:read"
 	| "ai_model_price:update"
@@ -1099,6 +1104,11 @@ export const APIKeyScopes: APIKeyScope[] = [
 	"ai_gateway_key:delete",
 	"ai_gateway_key:read",
 	"ai_gateway_key:update",
+	"ai_model_config:*",
+	"ai_model_config:create",
+	"ai_model_config:delete",
+	"ai_model_config:read",
+	"ai_model_config:update",
 	"ai_model_price:*",
 	"ai_model_price:read",
 	"ai_model_price:update",
@@ -9942,6 +9952,7 @@ export const RBACActions: RBACAction[] = [
 // From codersdk/rbacresources_gen.go
 export type RBACResource =
 	| "ai_gateway_key"
+	| "ai_model_config"
 	| "ai_provider"
 	| "ai_model_price"
 	| "ai_seat"
@@ -10001,6 +10012,7 @@ export type RBACResource =
 
 export const RBACResources: RBACResource[] = [
 	"ai_gateway_key",
+	"ai_model_config",
 	"ai_provider",
 	"ai_model_price",
 	"ai_seat",
