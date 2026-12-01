@@ -346,6 +346,19 @@ export const SEPARATOR_CSS = [
 	"  height: 1px !important;",
 	"  background: hsl(var(--border-default)) !important;",
 	"}",
+
+	// In split view each column draws its separator from the gutter, where
+	// the library sizes it to the gutter and lays it out differently per
+	// side. Span the column and center it so both sides line up.
+	"[data-diff-type='split'] [data-gutter] [data-separator='line-info'] [data-separator-wrapper] {",
+	"  display: flex !important;",
+	"  align-items: center !important;",
+	"  width: 100cqi !important;",
+	"  padding-inline: 0 !important;",
+	"}",
+	"[data-diff-type='split'] [data-gutter] [data-separator='line-info'] [data-separator-content] {",
+	"  flex: 1 !important;",
+	"}",
 ].join(" ");
 
 export const diffViewerCSS = [

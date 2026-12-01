@@ -109,6 +109,28 @@ describe("restoreDiffFiles", () => {
 		expect(files.oldFile?.contents).toBe(oldContents);
 	});
 
+	it("matches a CRLF file to a diff that git converted to LF", () => {
+		// With core.autocrlf, git diffs the LF form of a CRLF checkout.
+		const oldContents = numberedLines(12);
+		const newContents = oldContents.replace("line 9\n", "LINE 9\n");
+		const file = parseChange("win.txt", oldContents, newContents);
+
+		expect(
+			restoreDiffFiles(file, newContents.replaceAll("\n", "\r\n")),
+		).toEqual({
+			oldFile: { name: "win.txt", contents: oldContents },
+			newFile: { name: "win.txt", contents: newContents },
+		});
+		expect(() =>
+			restoreDiffFiles(
+				file,
+				newContents
+					.replace("line 7\n", "line seven\n")
+					.replaceAll("\n", "\r\n"),
+			),
+		).toThrow(DiffMismatchError);
+	});
+
 	it.each([
 		["a changed line", (s: string) => s.replace("LINE 2\n", "line 2\n")],
 		["a shifted hunk", (s: string) => `inserted\n${s}`],
