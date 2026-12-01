@@ -356,6 +356,9 @@ func (g *githubProvider) FetchPullRequestDiff(
 		ref.Number,
 	)
 
+	// Read the head SHA before the diff. If a push lands in between,
+	// the diff is newer than the SHA. Clients detect most such pushes
+	// because the file at the SHA no longer matches the diff's hunks.
 	var pull struct {
 		Head struct {
 			SHA string `json:"sha"`
@@ -403,6 +406,8 @@ func (g *githubProvider) FetchBranchDiff(
 		return Diff{}, xerrors.New("github repository default branch is empty")
 	}
 
+	// Compare against the resolved commit instead of the branch, so the
+	// diff matches the reported head SHA.
 	shaBody, _, err := g.fetchBody(
 		ctx,
 		fmt.Sprintf(
