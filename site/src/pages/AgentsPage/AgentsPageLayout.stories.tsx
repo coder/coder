@@ -29,7 +29,7 @@ import {
 	MockChat,
 	MockChatAutomation,
 	MockMCPServerConfig,
-	MockWebhookChatAutomation,
+	MockNewChatAutomation,
 } from "#/testHelpers/chatEntities";
 import { MockUnsetUserChatPersonalModelOverrides } from "#/testHelpers/chatModels";
 import {
@@ -409,7 +409,7 @@ export const Automations: Story = {
 		queries: [
 			{
 				key: chatAutomationsKey(MockDefaultOrganization.id),
-				data: [MockChatAutomation, MockWebhookChatAutomation],
+				data: [MockChatAutomation, MockNewChatAutomation],
 			},
 		],
 		reactRouter: reactRouterParameters({
