@@ -791,7 +791,7 @@ gen/docs-manifest: fmt/docs-manifest site/node_modules/.installed | _gen
 # GitHub Actions linters are run in a separate CI job (lint-actions) that only
 # triggers when workflow files change, so we skip them here when CI=true.
 LINT_ACTIONS_TARGETS := $(if $(CI),,lint/actions/actionlint)
-lint: lint/shellcheck lint/go lint/go/new-code lint/ts lint/examples lint/helm lint/site-icons lint/markdown lint/docs-html lint/docs-manifest lint/docs-redirects lint/style-claims lint/check-scopes lint/check-experiment-keys lint/migrations lint/bootstrap lint/architecture lint/emdash lint/agents lint/mise-versions lint/docs-gen-filter $(LINT_ACTIONS_TARGETS)
+lint: lint/shellcheck lint/go lint/go/new-code lint/ts lint/examples lint/helm lint/site-icons lint/markdown lint/docs-html lint/docs-manifest lint/docs-redirects lint/style-claims lint/check-scopes lint/check-experiment-keys lint/migrations lint/bootstrap lint/githooks lint/architecture lint/emdash lint/agents lint/mise-versions lint/docs-gen-filter $(LINT_ACTIONS_TARGETS)
 .PHONY: lint
 
 # Fast lint subset for lightweight hooks. Some targets use mise-managed tools.
@@ -846,6 +846,10 @@ lint/shellcheck: $(SHELL_SRC_FILES)
 lint/bootstrap:
 	bash scripts/check_bootstrap_quotes.sh
 .PHONY: lint/bootstrap
+
+lint/githooks:
+	bash scripts/githooks/test_hooks.sh
+.PHONY: lint/githooks
 
 lint/emdash:
 	bash scripts/check_emdash.sh
@@ -997,12 +1001,9 @@ lint/prose: docs/.style/.vale-synced
 	@echo "    Coverage: docs/.style/style-guide/README.md#what-the-tooling-checks-and-what-it-doesnt"
 .PHONY: lint/prose
 
-# pre-commit and pre-push mirror CI checks locally.
-#
-# pre-commit runs checks that don't need external services (Docker,
-# Playwright). This is the git pre-commit hook default since Docker
-# and browser issues in the local environment would otherwise block
-# all commits.
+# These are the exhaustive local checks. Git hooks run scoped checks by
+# default; use CODER_HOOK_RUN_ALL=1 to run these targets from a hook.
+# CI runs the exhaustive lint, generation, formatting, and test jobs.
 #
 # pre-push adds heavier checks: Go tests, JS tests, and site build.
 # Storybook tests are deliberately excluded: the vitest browser run
@@ -1010,7 +1011,7 @@ lint/prose: docs/.style/.vale-synced
 # and PR #24703's serialization did not fix it. Storybook stays
 # covered by the storybook job in CI (storybook:build plus Pixel
 # snapshots) on every PR.
-# The pre-push hook is allowlisted, see scripts/githooks/pre-push.
+# The pre-push hook is opt-in; see scripts/githooks/pre-push.
 #
 # pre-commit uses two phases: gen+fmt first, then lint+build. This
 # avoids races where gen creates temporary .go files that lint's

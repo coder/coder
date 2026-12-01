@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 #
-# Pre-commit hook that runs CI-equivalent checks locally.
-# Classifies staged files by type and only runs relevant make
-# targets. Falls back to the full `make pre-commit` when the
-# Makefile changed or CODER_HOOK_RUN_ALL=1 is set.
+# Pre-commit hook that formats staged files and checks their syntax.
+# Full generation, lint, and builds run in CI or on demand with
+# CODER_HOOK_RUN_ALL=1.
 #
 # Opt in/out without modifying this file:
 #
@@ -72,16 +71,48 @@ if [[ ${CODER_HOOK_RUN_ALL:-} == 1 ]]; then
 	exec make pre-commit
 fi
 
-staged=$(git diff --cached --name-only --diff-filter=d)
-if [[ -z $staged ]]; then
+mapfile -d '' -t staged < <(git diff --cached --name-only --diff-filter=ACMR -z)
+if [[ ${#staged[@]} -eq 0 ]]; then
 	echo "pre-commit: no staged changes, skipping"
 	exit 0
 fi
 
-# If Go, TS, or build-system files changed, run the full
-# pre-commit. Otherwise run the lightweight target that
-# covers everything except gen, Go/TS fmt+lint, and binary build.
-if echo "$staged" | grep -qE '\.(go|ts|tsx|sql|proto)$|^go\.(mod|sum)$|^site/|^Makefile$'; then
-	exec make pre-commit
+go_files=()
+generate=false
+for file in "${staged[@]}"; do
+	case "$file" in
+	*.go)
+		if [[ -f $file ]] && ! grep -q '^// Code generated .* DO NOT EDIT\.$' "$file"; then
+			go_files+=("$file")
+		fi
+		;;
+	site/*.ts | site/*.tsx | site/*.js | site/*.jsx)
+		(cd site && pnpm exec biome format --write "../$file")
+		;;
+	*.sh | scripts/githooks/*)
+		shfmt -w "$file"
+		shellcheck --external-sources "$file"
+		;;
+	*.tf | *.tfvars)
+		terraform fmt "$file"
+		;;
+	*.sql | *.proto)
+		generate=true
+		;;
+	*.md)
+		pnpm exec markdown-table-formatter "$file"
+		;;
+	esac
+done
+if [[ ${#go_files[@]} -gt 0 ]]; then
+	./scripts/format_go_file.sh "${go_files[@]}"
 fi
-exec make pre-commit-light
+if $generate; then
+	make gen
+fi
+
+make lint/emdash
+git diff --cached --check
+./scripts/check_unstaged.sh
+
+echo "pre-commit: fast checks passed (run make pre-commit for the full local check)"
