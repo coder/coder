@@ -58,7 +58,7 @@ describe("TemplateSettingsPage", () => {
 				"The quick brown fox jumps over the lazy dog repeatedly, enjoying the weather of the bright, summer day in the lush, scenic park.",
 		};
 		const validate = () => validationSchema.validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("disallows a description of 128 + 1 chars", () => {
