@@ -194,6 +194,14 @@ export const ExpandContext: Story = {
 	},
 };
 
+/** Split view keeps the separator aligned with both columns. */
+export const ExpandContextSplit: Story = {
+	args: {
+		...ExpandContext.args,
+		diffStyle: "split",
+	},
+};
+
 export const WithAnnotation: Story = {
 	args: {
 		getSelectedLines: (fileName: string): SelectedLineRange | null => {
