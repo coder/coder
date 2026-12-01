@@ -573,7 +573,7 @@ const AgentsPageLayout: React.FC = () => {
 			<div
 				data-testid="agents-main-panel"
 				className={cn(
-					"min-h-0 min-w-0 flex-1 flex-col bg-surface-primary sm:relative",
+					"relative min-h-0 min-w-0 flex-1 flex-col bg-surface-primary",
 					isSettingsIndex ? "hidden sm:flex" : "flex",
 					!agentId &&
 						!isProjectPage &&

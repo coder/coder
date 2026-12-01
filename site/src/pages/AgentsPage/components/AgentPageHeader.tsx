@@ -39,7 +39,7 @@ type AgentPageHeaderProps = {
 	 *  row the chat top bar's mobile padding, so both back links sit in the
 	 *  same place. */
 	mobileBack?: { to: To; label: string; alignWithChatTopBar?: boolean };
-	/** On desktop, overlays the page instead of taking its own row. */
+	/** Overlays the page instead of taking its own row. */
 	floating?: boolean;
 	chimeEnabled?: boolean;
 	onToggleChime?: () => void;
@@ -125,8 +125,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 					? "px-4 py-1.5"
 					: "pl-4 pr-2 pt-3 pb-0.5",
 				// The row spans the page width, so only its buttons take clicks.
-				floating &&
-					"sm:pointer-events-none sm:absolute sm:inset-x-0 sm:top-0 sm:z-10",
+				floating && "pointer-events-none absolute inset-x-0 top-0 z-10",
 			)}
 		>
 			{mobileBack ? (
@@ -135,14 +134,14 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 					variant="subtle"
 					size="icon"
 					aria-label={mobileBack.label}
-					className="size-7 shrink-0 sm:hidden"
+					className="pointer-events-auto size-7 shrink-0 sm:hidden"
 				>
 					<Link to={mobileBack.to}>
 						<ArrowLeftIcon />
 					</Link>
 				</Button>
 			) : (
-				<div className="inline-flex shrink-0 items-center gap-2 sm:hidden">
+				<div className="pointer-events-auto inline-flex shrink-0 items-center gap-2 sm:hidden">
 					<NavLink to="/workspaces" className="inline-flex">
 						<ProductLogo className="size-6" />
 					</NavLink>
@@ -173,7 +172,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 							variant="subtle"
 							size="icon"
 							aria-label="More options"
-							className="size-7 text-content-secondary hover:text-content-primary sm:hidden"
+							className="pointer-events-auto size-7 text-content-secondary hover:text-content-primary sm:hidden"
 						>
 							<EllipsisIcon />
 						</Button>

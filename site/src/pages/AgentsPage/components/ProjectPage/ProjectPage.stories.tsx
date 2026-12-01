@@ -91,6 +91,22 @@ type Story = StoryObj<typeof ProjectPage>;
 
 export const Desktop: Story = {};
 
+export const WithoutDescription: Story = {
+	args: {
+		project: { ...MockChatProject, description: "" },
+	},
+};
+
+export const LongNameAndDescription: Story = {
+	args: {
+		project: {
+			...MockChatProject,
+			name: "N".repeat(64),
+			description: "d".repeat(1024),
+		},
+	},
+};
+
 /** Enough chats to overflow a phone screen, so the page scrolls. */
 export const Mobile: Story = {
 	parameters: {

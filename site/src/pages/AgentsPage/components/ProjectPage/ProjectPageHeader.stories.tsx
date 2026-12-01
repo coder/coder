@@ -31,18 +31,8 @@ type Story = StoryObj<typeof ProjectPageHeader>;
 
 export const Default: Story = {};
 
-export const WithoutDescription: Story = {
+export const LongName: Story = {
 	args: {
-		project: { ...MockChatProject, description: "" },
-	},
-};
-
-export const LongNameAndDescription: Story = {
-	args: {
-		project: {
-			...MockChatProject,
-			name: "N".repeat(64),
-			description: "d".repeat(1024),
-		},
+		project: { ...MockChatProject, name: "N".repeat(64) },
 	},
 };
