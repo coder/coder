@@ -2430,6 +2430,7 @@ const (
 	chatDiffLocalFileNoWorkspaceMessage = "Chat has no workspace to read files from."
 	chatDiffFileTooLargeMessage         = "File is too large to expand."
 	chatDiffLocalFileReadTimeout        = 30 * time.Second
+	chatDiffLocalFileReadLimit          = codersdk.ChatDiffFileMaxSize + 1
 )
 
 func chatDiffFileTooLargeDetail() string {
@@ -2497,7 +2498,7 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 	readCtx, readCancel := context.WithTimeout(ctx, chatDiffLocalFileReadTimeout)
 	defer readCancel()
 
-	reader, _, err := agentConn.ReadFileInRoot(readCtx, repoRoot, filePath, 0, codersdk.ChatDiffFileMaxSize+1)
+	reader, _, err := agentConn.ReadFileInRoot(readCtx, repoRoot, filePath, 0, chatDiffLocalFileReadLimit)
 	if err != nil {
 		logger.Warn(ctx, "read chat diff file", slog.Error(err))
 		if errors.Is(readCtx.Err(), context.DeadlineExceeded) {
@@ -2509,7 +2510,7 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 	}
 	defer reader.Close()
 
-	contents, err := io.ReadAll(io.LimitReader(reader, codersdk.ChatDiffFileMaxSize+1))
+	contents, err := io.ReadAll(io.LimitReader(reader, chatDiffLocalFileReadLimit))
 	if err != nil {
 		logger.Warn(ctx, "read chat diff file body", slog.Error(err))
 		if errors.Is(readCtx.Err(), context.DeadlineExceeded) {
