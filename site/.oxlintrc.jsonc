@@ -57,6 +57,7 @@
 		"no-this-alias": "error",
 		"prefer-arrow-callback": "error",
 		"prefer-date-now": "error",
+		"prefer-array-flat": "error",
 		"prefer-array-flat-map": "error",
 		"prefer-array-index-of": "error",
 		"prefer-numeric-literals": "error",
@@ -91,11 +92,11 @@
 		"no-unused-vars": [
 			"error",
 			{
-				// Match Biome's noUnusedVariables/noUnusedImports behavior.
 				// oxlint only applies its built-in "^_" var/arg defaults when the
 				// rule is configured with no options object; supplying options
 				// (needed for ignoreRestSiblings) resets them, so re-specify.
 				"ignoreRestSiblings": true,
+				"args": "all",
 				"argsIgnorePattern": "^_",
 				"varsIgnorePattern": "^_",
 				"caughtErrorsIgnorePattern": "^_"
@@ -215,21 +216,10 @@
 		// --- react-you-might-not-need-an-effect ---
 		"react-you-might-not-need-an-effect/no-pass-live-state-to-parent": "error",
 		"react-you-might-not-need-an-effect/no-reset-all-state-on-prop-change": "error",
+		"react-you-might-not-need-an-effect/no-external-store-subscription": "error",
 
-		// ==========================================================
-		// Migration backlog (temporary; shrinks as we go).
-		// Each rule maps to a Biome rule, but oxlint's implementation
-		// is stricter, so it is disabled to keep oxlint to "nothing
-		// more" than Biome. Biome still enforces these on JS/TS, so
-		// nothing is lost. To chip away: fix the code (or migrate the
-		// Biome suppression comment), flip the rule to "error", confirm
-		// oxlint stays green, then drop it from Biome. When this list
-		// is empty, oxlint can become the sole JS/TS linter.
-		// Format: "oxlint-rule": "off" // biomeRule (effort)
-		// Effort = approximate work before enabling:
-		// small < medium < large < xl.
-		// ==========================================================
-		// Correctness category rules with existing violations.
+		// Optional correctness rules with existing violations.
+		// Effort labels estimate the work required before enabling each rule.
 		"require-mock-type-parameters": "off", // (xl)
 		"prefer-tag-over-role": "off", // (large)
 		"vitest/no-conditional-expect": "off", // (large)
@@ -251,18 +241,41 @@
 		"react-you-might-not-need-an-effect/no-initialize-state": "off", // (medium)
 		"react-you-might-not-need-an-effect/no-chain-state-updates": "off", // (medium)
 		"react-you-might-not-need-an-effect/no-derived-state": "off", // (medium)
-		"react-you-might-not-need-an-effect/no-external-store-subscription": "off", // (small)
 
+		// Keep shared restrictions in sync with the src/components override.
 		"no-restricted-imports": [
 			"error",
 			{
 				"paths": [
 					{
+						"name": "react",
+						"importNames": ["forwardRef"],
+						"message": "React 19 accepts ref as a prop. Use it in place of forwardRef."
+					},
+					{
+						"name": "@pierre/diffs",
+						"importNames": [
+							"parsePatchFiles",
+							"processPatch",
+							"processFile",
+							"parseDiffFromFile"
+						],
+						"message": "Parse diffs through parseDiffString so every rendered file carries a content-derived cache key (pierrecomputer/pierre#1052)."
+					},
+					{
+						"name": "sonner",
+						"importNames": ["toast"],
+						"message": "Import toast from #/components/Toaster/toast."
+					},
+					{
+						"name": "lodash",
+						"message": "Use lodash/<name> instead."
+					},
+					{
 						"name": "#/contexts/auth/AuthProvider",
 						"importNames": ["AuthContext"],
 						"message": "Use the useAuthContext() or useAuthenticated() hooks instead of the raw AuthContext."
 					},
-					// Keep in sync with the src/components override below.
 					{
 						"name": "react",
 						"importNames": [
@@ -441,13 +454,6 @@
 	],
 	"overrides": [
 		{
-			"files": [
-				"**/DiffViewer/parseDiff.ts",
-				"**/DiffViewer/parseDiff.test.ts"
-			],
-			"rules": { "no-restricted-imports": "off" }
-		},
-		{
 			// Ambient declarations (global and module augmentation) must stay
 			// interfaces; type aliases cannot merge with the upstream declaration.
 			"files": ["src/@types/*.d.ts"],
@@ -464,9 +470,33 @@
 				"no-restricted-imports": [
 					"error",
 					{
+						// Oxlint replaces the rule options in overrides, so keep
+						// shared import restrictions in sync with the base rule.
 						"paths": [
-							// Overrides replace the rule's options rather than merging
-							// them, so the React event types entry is repeated here.
+							{
+								"name": "react",
+								"importNames": ["forwardRef"],
+								"message": "React 19 accepts ref as a prop. Use it in place of forwardRef."
+							},
+							{
+								"name": "@pierre/diffs",
+								"importNames": [
+									"parsePatchFiles",
+									"processPatch",
+									"processFile",
+									"parseDiffFromFile"
+								],
+								"message": "Parse diffs through parseDiffString so every rendered file carries a content-derived cache key (pierrecomputer/pierre#1052)."
+							},
+							{
+								"name": "sonner",
+								"importNames": ["toast"],
+								"message": "Import toast from #/components/Toaster/toast."
+							},
+							{
+								"name": "lodash",
+								"message": "Use lodash/<name> instead."
+							},
 							{
 								"name": "react",
 								"importNames": [
