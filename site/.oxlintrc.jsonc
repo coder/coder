@@ -116,6 +116,7 @@
 		"static-components": "error",
 		"no-conditional-tests": "error",
 		"vitest/require-to-throw-message": "error",
+		"vitest/valid-expect": "error",
 		"no-useless-fallback-in-spread": "error",
 		"no-noninteractive-element-interactions": "error",
 		"no-autofocus": "error",
@@ -232,7 +233,6 @@
 		"globals": "off", // (small)
 		"no-static-element-interactions": "off", // (small)
 		"immutability": "off", // (small)
-		"vitest/valid-expect": "off", // (small)
 		"purity": "off", // (small)
 
 		// react-you-might-not-need-an-effect rules with existing violations.
