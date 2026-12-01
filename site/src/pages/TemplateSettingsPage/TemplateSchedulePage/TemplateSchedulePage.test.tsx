@@ -444,7 +444,12 @@ describe("TemplateSchedulePage", () => {
 			autostop_requirement_weeks: 0,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).toThrowError();
+		expect(validate).toThrow(
+			expect.objectContaining({
+				path: "autostop_requirement_weeks",
+				type: "min",
+			}),
+		);
 	});
 
 	it("disallows a autostop requirement weeks of 17", () => {
@@ -453,6 +458,11 @@ describe("TemplateSchedulePage", () => {
 			autostop_requirement_weeks: 17,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).toThrowError();
+		expect(validate).toThrow(
+			expect.objectContaining({
+				path: "autostop_requirement_weeks",
+				type: "max",
+			}),
+		);
 	});
 });
