@@ -143,15 +143,10 @@ var mediaByRoute = map[mediaRoute]routeMedia{
 	{provider: database.AIProviderTypeOpenai, transport: fantasyopenai.Name}: {
 		images: commonImageTypes, pdf: true, audio: true,
 	},
-	// Azure takes the Responses API only when a model config forces it, and
-	// its PDF support there is not verified.
-	{provider: database.AIProviderTypeAzure, transport: fantasyopenai.Name, responses: true}: {
-		images: commonImageTypes,
-	},
 	// Azure Chat Completions rejects file content parts with HTTP 400, and
 	// Gemini's OpenAI-compatible endpoint does not process them, so neither
 	// route takes PDFs.
-	{provider: database.AIProviderTypeAzure, transport: fantasyopenai.Name}: {
+	{provider: database.AIProviderTypeAzure, transport: fantasyopenaicompat.Name}: {
 		images: commonImageTypes, audio: true,
 	},
 	{provider: database.AIProviderTypeGoogle, transport: fantasyopenaicompat.Name}: {
@@ -563,7 +558,7 @@ func bedrockIsAnthropicModel(model string) bool {
 // ClientProvider returns the fantasy provider whose client chatd builds for a
 // model on an AI provider of the given type. Bedrock serves Claude models in
 // the Anthropic Messages format and other models through the OpenAI Responses
-// API. Azure OpenAI serves the OpenAI API, so it shares the OpenAI client.
+// API.
 func ClientProvider(providerType database.AIProviderType, model string) string {
 	switch providerType {
 	case database.AIProviderTypeAnthropic:
@@ -575,7 +570,7 @@ func ClientProvider(providerType database.AIProviderType, model string) string {
 			return fantasyanthropic.Name
 		}
 		return fantasyopenai.Name
-	case database.AIProviderTypeOpenai, database.AIProviderTypeAzure:
+	case database.AIProviderTypeOpenai:
 		return fantasyopenai.Name
 	default:
 		return fantasyopenaicompat.Name
@@ -776,9 +771,6 @@ func effectiveOpenAIConfig(callConfig *codersdk.ChatModelCallConfig) *codersdk.C
 // HTTP headers on every request. httpClient, when non-nil, is used for
 // all provider HTTP requests. callConfig carries the model's client-scoped
 // OpenAI settings applied here: the transport override and reasoning mode.
-// Callers must validate the reasoning mode against the configured AI provider
-// type with chatopenai.ValidateReasoningMode, because providerHint names the
-// client, and Azure and Bedrock share the OpenAI client.
 func ModelFromConfig(
 	providerHint string,
 	modelName string,
@@ -793,6 +785,9 @@ func ModelFromConfig(
 		return Model{}, err
 	}
 
+	if err := chatopenai.ValidateReasoningMode(provider, callConfig); err != nil {
+		return Model{}, err
+	}
 	openAIConfig := effectiveOpenAIConfig(callConfig)
 
 	apiKey := providerKeys.APIKey(provider)
@@ -861,6 +856,12 @@ func ModelFromConfig(
 		}
 		if httpClient != nil {
 			options = append(options, fantasyopenaicompat.WithHTTPClient(httpClient))
+		}
+		if openAIConfig != nil && openAIConfig.ReasoningModel != nil {
+			reasoningModel := *openAIConfig.ReasoningModel
+			options = append(options, fantasyopenaicompat.WithLanguageModelOptions(
+				fantasyopenai.WithLanguageModelReasoningModelFunc(func(string) bool { return reasoningModel }),
+			))
 		}
 		providerClient, err = fantasyopenaicompat.New(options...)
 	default:

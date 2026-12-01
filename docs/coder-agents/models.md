@@ -23,7 +23,7 @@ Coder supports the following provider types:
 | Anthropic         | Claude models via Anthropic API          |
 | OpenAI            | GPT and o-series models via OpenAI API   |
 | Google            | Gemini models via Google AI API          |
-| Azure OpenAI      | GPT-4o and newer OpenAI models on Azure  |
+| Azure OpenAI      | OpenAI models hosted on Azure            |
 | AWS Bedrock       | Models via AWS Bedrock                   |
 | OpenAI Compatible | Any endpoint implementing the OpenAI API |
 | OpenRouter        | Multi-model routing via OpenRouter       |
@@ -31,9 +31,6 @@ Coder supports the following provider types:
 
 The **OpenAI Compatible** type is a catch-all for any service that exposes an OpenAI-compatible chat completions endpoint.
 Use it to connect to self-hosted models, internal gateways, or third-party proxies like LiteLLM.
-
-Use the **Azure OpenAI** type for GPT-4o and newer OpenAI models.
-For other models that your Azure resource serves, such as GPT-4 Turbo, DeepSeek, or Kimi, add an **OpenAI Compatible** provider with the same endpoint/base URL and API key.
 
 Coder Agents route model requests through AI Gateway automatically by using the provider configuration stored in Coder's database.
 
@@ -269,6 +266,13 @@ These fields appear dynamically in the admin UI when you select a provider.
 | Parallel Tool Calls   | Whether the model can call multiple tools at once.                                                                                                                                                                                                                                                                                                   |
 | Reasoning Mode        | Set to `pro` to use OpenAI's Pro reasoning mode. Supported from the GPT-5.6 Sol generation; requests fail on models that do not support it. Pro increases model work, latency, and token usage. It requires the Responses API and a reasoning model, so it is rejected when the **Use Responses API** or **Reasoning Model** override is set to Off. |
 
+#### Azure OpenAI
+
+Coder detects a reasoning model from the model identifier.
+For Azure OpenAI, the identifier is the Azure deployment name, so Coder can't detect a reasoning model that you deployed under a name such as `my-prod`.
+For that model, expand **Advanced** in the model form and set **Reasoning Model** to **On**.
+Otherwise, requests to the model might fail with `'max_tokens' is not supported with this model`.
+
 #### Google
 
 | Option           | Description                                         |
@@ -290,7 +294,6 @@ These fields appear dynamically in the admin UI when you select a provider.
 
 > [!NOTE]
 > Azure OpenAI uses the same options as OpenAI except Reasoning Mode.
-> Azure OpenAI models use the Chat Completions API unless you set **Use Responses API** to **On**, because an Azure deployment name doesn't identify the model.
 > AWS Bedrock uses the same model configuration options as Anthropic (thinking budget).
 
 ### Prompt caching

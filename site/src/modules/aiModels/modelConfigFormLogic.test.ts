@@ -1306,7 +1306,7 @@ describe("provider-scoped general fields", () => {
 		openaiConfig: { useResponsesApi: "true", reasoningModel: "true" },
 	});
 
-	it.each(["openai", "azure", "bedrock"])(
+	it.each(["openai", "bedrock", "azure"])(
 		"serializes reasoning overrides for %s",
 		(provider) => {
 			for (const value of ["true", "false"]) {
@@ -1317,7 +1317,7 @@ describe("provider-scoped general fields", () => {
 					}),
 				);
 				expect(result.modelConfig?.openai_config).toEqual({
-					...(provider === "bedrock" ? {} : { use_responses_api: true }),
+					...(provider === "openai" ? { use_responses_api: true } : {}),
 					reasoning_model: value === "true",
 				});
 			}
