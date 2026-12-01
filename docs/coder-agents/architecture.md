@@ -146,15 +146,15 @@ They do not require a workspace connection.
 Platform and orchestration tools are only available to root chats.
 Sub-agents spawned by `spawn_agent` do not have access to them and cannot create workspaces or spawn further sub-agents.
 
-| Tool                | What it does                                                                                      |
-|---------------------|---------------------------------------------------------------------------------------------------|
-| `list_templates`    | Browses available workspace templates, sorted by popularity.                                      |
-| `read_template`     | Gets template details and configurable parameters.                                                |
-| `create_workspace`  | Creates a workspace from a template and waits for it to be ready.                                 |
-| `start_workspace`   | Starts the chat's workspace if it is currently stopped. Idempotent if already running.            |
-| `stop_workspace`    | Stops the chat's workspace and waits for the stop build to finish. Idempotent if already stopped. |
-| `propose_plan`      | Presents a Markdown plan file from the workspace for user review before implementation.           |
-| `ask_user_question` | Asks the user structured clarification questions during plan mode.                                |
+| Tool                | What it does                                                                                                                                                                                               |
+|---------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `list_templates`    | Browses workspace templates, ordered by your recent use and organization-wide popularity. With a query, returns only matching templates, ranked by match first. For details, refer to [Tools](./tools.md). |
+| `read_template`     | Gets template details and configurable parameters.                                                                                                                                                         |
+| `create_workspace`  | Creates a workspace from a template and waits for it to be ready.                                                                                                                                          |
+| `start_workspace`   | Starts the chat's workspace if it is currently stopped. Idempotent if already running.                                                                                                                     |
+| `stop_workspace`    | Stops the chat's workspace and waits for the stop build to finish. Idempotent if already stopped.                                                                                                          |
+| `propose_plan`      | Presents a Markdown plan file from the workspace for user review before implementation.                                                                                                                    |
+| `ask_user_question` | Asks the user structured clarification questions during plan mode.                                                                                                                                         |
 
 `propose_plan` and `ask_user_question` are only exposed while plan mode is active.
 In that mode, `write_file` and `edit_files` are restricted to the chat-specific plan file, while `execute` and `process_output` remain available for exploration such as cloning repositories, searching code, and running inspection commands.
@@ -189,10 +189,10 @@ They are conditionally available based on the model configuration set by an admi
 
 These tools are conditionally available based on the workspace contents.
 
-| Tool              | What it does                                                                                                                   |
-|-------------------|--------------------------------------------------------------------------------------------------------------------------------|
-| `read_skill`      | Reads the instructions for a workspace skill by name. Available when the workspace has skills discovered in `.agents/skills/`. |
-| `read_skill_file` | Reads a supporting file from a skill's directory.                                                                              |
+| Tool              | What it does                                                                                                           |
+|-------------------|------------------------------------------------------------------------------------------------------------------------|
+| `read_skill`      | Reads the instructions for a skill by name. Available when personal, organization, project, or workspace skills exist. |
+| `read_skill_file` | Reads a supporting file from a skill's directory. Available when the workspace has skills.                             |
 
 ### MCP tool search
 
@@ -297,6 +297,20 @@ It cannot read files, execute commands, or connect to workspaces belonging to ot
 Template visibility follows the same rule.
 When the agent lists available templates, it sees only the templates the user is authorized to access.
 The agent cannot provision a workspace from a template the user does not have permission to use.
+
+## Chats that share a workspace are not isolated
+
+Chats attached to the same workspace share its files, including the home directory, `/tmp`, git checkouts, and credentials.
+No chat knows the others exist, and Coder can't isolate them without restricting shell commands.
+If two chats write to the same path, one overwrites the other's file, and the agent might still report success.
+
+> [!WARNING]
+> Do not share a workspace between chats that work in repositories with different visibility.
+> Content from a private repository can end up in commits, pushes, or pull requests in another repository, including a public one.
+
+Use a separate workspace for each unrelated chat.
+If chats must share a workspace, give each chat its own git worktree.
+In your personal instructions or [`AGENTS.md`](./getting-started.md#add-workspace-context-with-agentsmd), tell the agent to create temporary files with `mktemp` instead of fixed paths.
 
 ## Scaling and resource impact
 

@@ -1788,7 +1788,7 @@ func TestRecoverStaleRequiresActionChat(t *testing.T) {
 	})
 	require.NoError(t, err)
 	machine := chatstate.NewChatMachine(db, ps, created.Chat.ID)
-	require.NoError(t, machine.Update(ctx, func(tx *chatstate.Tx, store database.Store) error {
+	_, err = machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
 		_, err := tx.CommitStep(chatstate.CommitStepInput{
 			Messages: []chatstate.Message{
 				{
@@ -1801,11 +1801,13 @@ func TestRecoverStaleRequiresActionChat(t *testing.T) {
 			},
 		})
 		return err
-	}))
-	require.NoError(t, machine.Update(ctx, func(tx *chatstate.Tx, store database.Store) error {
+	})
+	require.NoError(t, err)
+	_, err = machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
 		_, err := tx.EnterRequiresAction(chatstate.EnterRequiresActionInput{})
 		return err
-	}))
+	})
+	require.NoError(t, err)
 	_, err = rawDB.ExecContext(ctx,
 		"UPDATE chats SET requires_action_deadline_at = $1 WHERE id = $2",
 		time.Now().Add(-time.Hour), created.Chat.ID)
@@ -1872,10 +1874,11 @@ func TestNewReplicaRecoversStaleChatFromDeadReplica(t *testing.T) {
 	deadWorkerID := uuid.New()
 	deadRunnerID := uuid.New()
 	machine := chatstate.NewChatMachine(db, ps, created.Chat.ID)
-	require.NoError(t, machine.Update(ctx, func(tx *chatstate.Tx, store database.Store) error {
+	_, err = machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
 		_, err := tx.Acquire(chatstate.AcquireInput{WorkerID: deadWorkerID, RunnerID: deadRunnerID})
 		return err
-	}))
+	})
+	require.NoError(t, err)
 	// Simulate a chat left running by a dead replica with a stale
 	// heartbeat (well beyond the stale threshold).
 	_, err = rawDB.ExecContext(ctx,
@@ -2025,7 +2028,7 @@ func TestSubscribeSnapshotIncludesStatusEvent(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	snapshot, _, cancel, ok := replica.Subscribe(ctx, chat.ID, nil, 0)
+	snapshot, _, cancel, ok := replica.Subscribe(ctx, chat.ID, nil, 0, 0)
 	require.True(t, ok)
 	t.Cleanup(cancel)
 
@@ -3806,7 +3809,7 @@ func TestSubscribeNoDuplicateMessageParts(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	snapshot, events, cancel, ok := replica.Subscribe(ctx, chat.ID, nil, 0)
+	snapshot, events, cancel, ok := replica.Subscribe(ctx, chat.ID, nil, 0, 0)
 	require.True(t, ok)
 	t.Cleanup(cancel)
 
@@ -3889,7 +3892,7 @@ func TestSubscribeAfterMessageID(t *testing.T) {
 	})
 
 	// Control: Subscribe with afterMessageID=0 returns ALL messages.
-	allSnapshot, _, cancelAll, ok := replica.Subscribe(ctx, chat.ID, nil, 0)
+	allSnapshot, _, cancelAll, ok := replica.Subscribe(ctx, chat.ID, nil, 0, 0)
 	require.True(t, ok)
 	cancelAll()
 
@@ -3898,7 +3901,7 @@ func TestSubscribeAfterMessageID(t *testing.T) {
 
 	// Subscribe with afterMessageID set to the second message's ID.
 	// Only the third message (inserted after msg2) should appear.
-	partialSnapshot, _, cancelPartial, ok := replica.Subscribe(ctx, chat.ID, nil, msg2.ID)
+	partialSnapshot, _, cancelPartial, ok := replica.Subscribe(ctx, chat.ID, nil, msg2.ID, 0)
 	require.True(t, ok)
 	cancelPartial()
 
@@ -3912,7 +3915,7 @@ func TestSubscribeAfterMessageID(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	resetSnapshot, _, cancelReset, ok := replica.Subscribe(ctx, chat.ID, nil, msg2.ID)
+	resetSnapshot, _, cancelReset, ok := replica.Subscribe(ctx, chat.ID, nil, msg2.ID, 0)
 	require.True(t, ok)
 	cancelReset()
 
@@ -3982,7 +3985,7 @@ func TestSubscribeAfterMessageIDWithEdit(t *testing.T) {
 
 	// A client that loaded after the edit gets neither a reset nor the
 	// messages it holds.
-	snapshot, _, cancel, ok := replica.Subscribe(ctx, chat.ID, nil, newest.ID)
+	snapshot, _, cancel, ok := replica.Subscribe(ctx, chat.ID, nil, newest.ID, 0)
 	require.True(t, ok)
 	cancel()
 	require.False(t, slices.ContainsFunc(snapshot, isHistoryReset))
@@ -3990,7 +3993,7 @@ func TestSubscribeAfterMessageIDWithEdit(t *testing.T) {
 
 	// A client that loaded before the edit holds deleted messages, so it
 	// gets a reset with the live history.
-	snapshot, _, cancel, ok = replica.Subscribe(ctx, chat.ID, nil, secondReply.ID)
+	snapshot, _, cancel, ok = replica.Subscribe(ctx, chat.ID, nil, secondReply.ID, 0)
 	require.True(t, ok)
 	cancel()
 	require.True(t, slices.ContainsFunc(snapshot, isHistoryReset))
@@ -4268,6 +4271,69 @@ func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 	require.True(t, foundToolResultInSecondCall, "expected second streamed model call to include create_workspace tool output")
 }
 
+type failChatBindStore struct{ database.Store }
+
+func (s failChatBindStore) InTx(f func(database.Store) error, opts *database.TxOptions) error {
+	return s.Store.InTx(func(tx database.Store) error { return f(failChatBindStore{tx}) }, opts)
+}
+
+func (failChatBindStore) UpdateChatWorkspaceBinding(context.Context, database.UpdateChatWorkspaceBindingParams) (database.Chat, error) {
+	return database.Chat{}, xerrors.New("bind fails")
+}
+
+func TestCreateWorkspaceTool_BindFailureCreatesNoWorkspace(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, ps := dbtestutil.NewDB(t)
+	client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+		Database:                 failChatBindStore{db},
+		Pubsub:                   ps,
+		IncludeProvisionerDaemon: true,
+	})
+	aibridgedtest.StartTestAIBridgeDaemon(t.Context(), t, api, nil)
+	user := coderdtest.CreateFirstUser(t, client)
+	expClient := codersdk.NewExperimentalClient(client)
+	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+
+	var streamedCallCount atomic.Int32
+	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+		if !req.Stream {
+			return chattest.OpenAINonStreamingResponse("Bind failure test")
+		}
+		if streamedCallCount.Add(1) == 1 {
+			return chattest.OpenAIStreamingResponse(chattest.OpenAIToolCallChunk(
+				"create_workspace",
+				fmt.Sprintf(`{"template_id":%q,"name":"chat-bind-fails"}`, template.ID),
+			))
+		}
+		return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("Workspace creation failed.")...)
+	})
+	coderdtest.CreateOpenAICompatChatModel(t, expClient, openAIURL)
+
+	chat, err := expClient.CreateChat(ctx, codersdk.CreateChatRequest{
+		OrganizationID: user.OrganizationID,
+		Content: []codersdk.ChatInputPart{{
+			Type: codersdk.ChatInputPartTypeText,
+			Text: "Create a workspace.",
+		}},
+	})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		got, getErr := expClient.GetChat(ctx, chat.ID)
+		return getErr == nil && got.Status == codersdk.ChatStatusWaiting
+	}, testutil.WaitLong, testutil.IntervalFast)
+
+	result := requireToolResultPart(t, chatToolParts(ctx, t, db, chat.ID), "create_workspace")
+	require.Contains(t, string(result.Result), "bind chat to workspace")
+
+	workspaces, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{Owner: codersdk.Me})
+	require.NoError(t, err)
+	require.Empty(t, workspaces.Workspaces)
+}
+
 func TestStartWorkspaceTool_EndToEnd(t *testing.T) {
 	t.Parallel()
 
@@ -4287,6 +4353,13 @@ func TestStartWorkspaceTool_EndToEnd(t *testing.T) {
 	})
 	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 	template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+	owner, err := client.User(ctx, codersdk.Me)
+	require.NoError(t, err)
+	err = api.Database.UpdateTemplateAccessControlByID(dbauthz.As(ctx, coderdtest.AuthzUserSubject(owner)), database.UpdateTemplateAccessControlByIDParams{
+		ID:                   template.ID,
+		RequireActiveVersion: true,
+	})
+	require.NoError(t, err)
 
 	// Create a workspace, then stop it so start_workspace has
 	// something to start. We intentionally skip starting a test
@@ -4300,9 +4373,26 @@ func TestStartWorkspaceTool_EndToEnd(t *testing.T) {
 		codersdk.WorkspaceTransitionStart, codersdk.WorkspaceTransitionStop,
 	)
 
+	activeVersion := coderdtest.UpdateTemplateVersion(t, client, user.OrganizationID, &echo.Responses{
+		Parse: echo.ParseComplete,
+		ProvisionGraph: []*proto.Response{{
+			Type: &proto.Response_Graph{
+				Graph: &proto.GraphComplete{
+					Parameters: []*proto.RichParameter{{
+						Name:     "region",
+						Type:     "string",
+						Required: true,
+					}},
+				},
+			},
+		}},
+	}, template.ID)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, activeVersion.ID)
+	coderdtest.UpdateActiveTemplateVersion(t, client, template.ID, activeVersion.ID)
+
 	var streamedCallCount atomic.Int32
 	var streamedCallsMu sync.Mutex
-	streamedCalls := make([][]chattest.OpenAIMessage, 0, 2)
+	streamedCalls := make([][]chattest.OpenAIMessage, 0, 3)
 
 	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
 		if !req.Stream {
@@ -4313,14 +4403,20 @@ func TestStartWorkspaceTool_EndToEnd(t *testing.T) {
 		streamedCalls = append(streamedCalls, append([]chattest.OpenAIMessage(nil), req.Messages...))
 		streamedCallsMu.Unlock()
 
-		if streamedCallCount.Add(1) == 1 {
+		switch streamedCallCount.Add(1) {
+		case 1:
 			return chattest.OpenAIStreamingResponse(
 				chattest.OpenAIToolCallChunk("start_workspace", "{}"),
 			)
+		case 2:
+			return chattest.OpenAIStreamingResponse(
+				chattest.OpenAIToolCallChunk("start_workspace", `{"parameters":{"region":"us"}}`),
+			)
+		default:
+			return chattest.OpenAIStreamingResponse(
+				chattest.OpenAITextChunks("Workspace started and ready.")...,
+			)
 		}
-		return chattest.OpenAIStreamingResponse(
-			chattest.OpenAITextChunks("Workspace started and ready.")...,
-		)
 	})
 
 	coderdtest.CreateOpenAICompatChatModel(t, expClient, openAIURL)
@@ -4361,12 +4457,14 @@ func TestStartWorkspaceTool_EndToEnd(t *testing.T) {
 	updatedWorkspace, err := client.Workspace(ctx, workspace.ID)
 	require.NoError(t, err)
 	require.Equal(t, codersdk.WorkspaceTransitionStart, updatedWorkspace.LatestBuild.Transition)
+	require.Equal(t, activeVersion.ID, updatedWorkspace.LatestBuild.TemplateVersionID, "build must be on the active version")
 
 	chatMsgs, err := expClient.GetChatMessages(ctx, chat.ID, nil)
 	require.NoError(t, err)
 
-	// Verify start_workspace tool result exists in the chat messages.
-	var foundStartWorkspaceResult bool
+	// The active version needs a parameter the first call did not
+	// supply, so the first result tells the model how to retry.
+	var startResults []map[string]any
 	for _, message := range chatMsgs.Messages {
 		if message.Role != codersdk.ChatMessageRoleTool {
 			continue
@@ -4377,23 +4475,26 @@ func TestStartWorkspaceTool_EndToEnd(t *testing.T) {
 			}
 			var result map[string]any
 			require.NoError(t, json.Unmarshal(part.Result, &result))
-			started, ok := result["started"].(bool)
-			require.True(t, ok)
-			require.True(t, started)
-			foundStartWorkspaceResult = true
+			startResults = append(startResults, result)
 		}
 	}
-	require.True(t, foundStartWorkspaceResult, "expected start_workspace tool result message")
+	require.Len(t, startResults, 2)
+	// Messages are returned newest first.
+	started, rejected := startResults[0], startResults[1]
+	require.Contains(t, rejected["error"], "retry start_workspace")
+	require.Equal(t, template.ID.String(), rejected["template_id"])
+	require.Equal(t, true, started["started"])
+	require.Equal(t, true, started["updated_to_active_version"])
 
-	// Verify the LLM received the tool result in its second call.
-	require.GreaterOrEqual(t, streamedCallCount.Load(), int32(2))
+	// Verify the LLM received the tool result in its third call.
+	require.GreaterOrEqual(t, streamedCallCount.Load(), int32(3))
 	streamedCallsMu.Lock()
 	recordedStreamCalls := append([][]chattest.OpenAIMessage(nil), streamedCalls...)
 	streamedCallsMu.Unlock()
-	require.GreaterOrEqual(t, len(recordedStreamCalls), 2)
+	require.GreaterOrEqual(t, len(recordedStreamCalls), 3)
 
-	var foundToolResultInSecondCall bool
-	for _, message := range recordedStreamCalls[1] {
+	var foundToolResultInThirdCall bool
+	for _, message := range recordedStreamCalls[2] {
 		if message.Role != "tool" {
 			continue
 		}
@@ -4406,11 +4507,11 @@ func TestStartWorkspaceTool_EndToEnd(t *testing.T) {
 		}
 		started, ok := result["started"].(bool)
 		if ok && started {
-			foundToolResultInSecondCall = true
+			foundToolResultInThirdCall = true
 			break
 		}
 	}
-	require.True(t, foundToolResultInSecondCall, "expected second streamed model call to include start_workspace tool output")
+	require.True(t, foundToolResultInThirdCall, "expected third streamed model call to include start_workspace tool output")
 }
 
 func TestStoppedWorkspaceWithPersistedAgentBindingDoesNotBlockChat(t *testing.T) {
@@ -5424,7 +5525,7 @@ func TestActiveServer_ManualCompaction(t *testing.T) {
 		chat = waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
 
 		machine := chatstate.NewChatMachine(db, ps, chat.ID)
-		require.NoError(t, machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store) error {
+		_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
 			_, err := tx.FinishError(chatstate.FinishErrorInput{
 				LastError: mustChatLastErrorRawMessage(t, codersdk.ChatError{
 					Message: "input length exceeds the maximum allowed input length",
@@ -5432,8 +5533,9 @@ func TestActiveServer_ManualCompaction(t *testing.T) {
 				}),
 			})
 			return err
-		}))
-		chat, err := db.GetChatByID(ctx, chat.ID)
+		})
+		require.NoError(t, err)
+		chat, err = db.GetChatByID(ctx, chat.ID)
 		require.NoError(t, err)
 		require.Equal(t, database.ChatStatusError, chat.Status)
 		require.True(t, chat.LastError.Valid)
@@ -5664,7 +5766,7 @@ func TestActiveServer_ManualClear(t *testing.T) {
 		chat = waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
 
 		machine := chatstate.NewChatMachine(db, ps, chat.ID)
-		require.NoError(t, machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store) error {
+		_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
 			_, err := tx.FinishError(chatstate.FinishErrorInput{
 				LastError: mustChatLastErrorRawMessage(t, codersdk.ChatError{
 					Message: "input length exceeds the maximum allowed input length",
@@ -5672,8 +5774,9 @@ func TestActiveServer_ManualClear(t *testing.T) {
 				}),
 			})
 			return err
-		}))
-		chat, err := db.GetChatByID(ctx, chat.ID)
+		})
+		require.NoError(t, err)
+		chat, err = db.GetChatByID(ctx, chat.ID)
 		require.NoError(t, err)
 		require.Equal(t, database.ChatStatusError, chat.Status)
 		require.True(t, chat.LastError.Valid)
@@ -9466,7 +9569,7 @@ func TestInterruptUnownedChatClearsLastTurnSummary(t *testing.T) {
 				// A worker acquires the chat, sees it interrupted, and
 				// abandons it before its runner starts.
 				machine := chatstate.NewChatMachine(db, ps, chat.ID)
-				require.NoError(t, machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store) error {
+				_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
 					if _, err := tx.Acquire(chatstate.AcquireInput{WorkerID: uuid.New(), RunnerID: uuid.New()}); err != nil {
 						return err
 					}
@@ -9475,7 +9578,8 @@ func TestInterruptUnownedChatClearsLastTurnSummary(t *testing.T) {
 					}
 					_, err := tx.Abandon(chatstate.AbandonInput{})
 					return err
-				}))
+				})
+				require.NoError(t, err)
 			}
 			chat, err = db.GetChatByID(ctx, chat.ID)
 			require.NoError(t, err)
@@ -10793,7 +10897,7 @@ func TestProcessChat_RoutingUsesDelegatedAPIKey(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	_, events, cancel, ok := creator.Subscribe(ctx, chat.ID, nil, 0)
+	_, events, cancel, ok := creator.Subscribe(ctx, chat.ID, nil, 0, 0)
 	require.True(t, ok)
 	t.Cleanup(cancel)
 
@@ -11359,7 +11463,7 @@ func TestMCPToolSearchGenerationFlows(t *testing.T) {
 		})
 		// A pre_tool_use dispatch failure errors admission before the
 		// step commits, so the call never reaches executeLocalTools.
-		consumer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
 			var request agenthooks.Request
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
 			if request.Type != agenthooks.EventPreToolUse {
@@ -11368,8 +11472,7 @@ func TestMCPToolSearchGenerationFlows(t *testing.T) {
 				return
 			}
 			w.WriteHeader(http.StatusInternalServerError)
-		}))
-		t.Cleanup(consumer.Close)
+		})
 		user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
 		mcpConfig := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{
 			OrganizationID: org.ID,
@@ -13614,9 +13717,14 @@ func TestQueuedCompletionResolvesOrganizationModel(t *testing.T) {
 			cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
 		})
 		user, org, localDefault := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
+		chatModel := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+			AIProviderID:   localDefault.AIProviderID,
+			OrganizationID: org.ID,
+		})
 		foreignModel := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{})
-		chat := createChatThroughServer(ctx, t, db, server, org.ID, user.ID, localDefault.ID, "first")
+		chat := createChatThroughServer(ctx, t, db, server, org.ID, user.ID, chatModel.ID, "first")
 		testutil.TryReceive(ctx, t, firstRunStarted)
+		disableChatModelConfig(t, db, chatModel)
 		insertQueuedMessage(ctx, t, db, chat.ID, user.ID, foreignModel.ID, "queued")
 		close(allowFirstRunFinish)
 		waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
@@ -13667,9 +13775,14 @@ func TestQueuedCompletionResolvesOrganizationModel(t *testing.T) {
 			cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
 		})
 		user, org, localDefault := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
+		chatModel := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+			AIProviderID:   localDefault.AIProviderID,
+			OrganizationID: org.ID,
+		})
 		foreignModel := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{})
-		chat := createChatThroughServer(ctx, t, db, server, org.ID, user.ID, localDefault.ID, "first")
+		chat := createChatThroughServer(ctx, t, db, server, org.ID, user.ID, chatModel.ID, "first")
 		testutil.TryReceive(ctx, t, streamStarted)
+		disableChatModelConfig(t, db, chatModel)
 		insertQueuedMessage(ctx, t, db, chat.ID, user.ID, foreignModel.ID, "queued")
 		current, err := db.GetChatByID(ctx, chat.ID)
 		require.NoError(t, err)
@@ -13708,7 +13821,7 @@ func TestQueuedPromotionResolvesOrganizationModel(t *testing.T) {
 		chat := dbgen.Chat(t, db, database.Chat{
 			OrganizationID:    org.ID,
 			OwnerID:           user.ID,
-			LastModelConfigID: localDefault.ID,
+			LastModelConfigID: foreignModel.ID,
 			Title:             "resolve explicit queued promotion",
 			Status:            database.ChatStatusError,
 		})
@@ -13734,7 +13847,7 @@ func TestQueuedPromotionResolvesOrganizationModel(t *testing.T) {
 		chat := dbgen.Chat(t, db, database.Chat{
 			OrganizationID:    org.ID,
 			OwnerID:           user.ID,
-			LastModelConfigID: localDefault.ID,
+			LastModelConfigID: foreignModel.ID,
 			Title:             "resolve error send promotion",
 			Status:            database.ChatStatusError,
 		})
@@ -13783,6 +13896,22 @@ func TestQueuedPromotionResolvesOrganizationModel(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, messages)
 	})
+}
+
+func disableChatModelConfig(t *testing.T, db database.Store, model database.ChatModelConfig) {
+	t.Helper()
+	_, err := db.UpdateChatModelConfig(context.Background(), database.UpdateChatModelConfigParams{
+		ID:                   model.ID,
+		DisplayName:          model.DisplayName,
+		Model:                model.Model,
+		Enabled:              false,
+		IsDefault:            model.IsDefault,
+		ContextLimit:         model.ContextLimit,
+		CompressionThreshold: model.CompressionThreshold,
+		Options:              model.Options,
+		AIProviderID:         model.AIProviderID,
+	})
+	require.NoError(t, err)
 }
 
 func insertQueuedMessage(
@@ -14005,7 +14134,7 @@ func TestAdvisorHappyPath_RootChat(t *testing.T) {
 	require.NoError(t, err)
 
 	// Advisor deltas are transient; a late subscriber misses them.
-	_, liveEvents, cancelLive, ok := server.Subscribe(ctx, chat.ID, nil, 0)
+	_, liveEvents, cancelLive, ok := server.Subscribe(ctx, chat.ID, nil, 0, 0)
 	require.True(t, ok)
 	liveCollectorDone := make(chan struct{})
 	go func() {
@@ -14537,6 +14666,16 @@ func newRecordingTracerProvider(t *testing.T) (*sdktrace.TracerProvider, *tracet
 	return provider, recorder
 }
 
+func spanAttr(t *testing.T, span sdktrace.ReadOnlySpan, key string) string {
+	t.Helper()
+	for _, attr := range span.Attributes() {
+		if string(attr.Key) == key {
+			return attr.Value.Emit()
+		}
+	}
+	return ""
+}
+
 func requireCompactionSpan(t *testing.T, recorder *tracetest.SpanRecorder, model string, source chatloop.CompactionSource) {
 	t.Helper()
 	var compactions []sdktrace.ReadOnlySpan
@@ -14546,8 +14685,8 @@ func requireCompactionSpan(t *testing.T, recorder *tracetest.SpanRecorder, model
 		}
 	}
 	require.Len(t, compactions, 1)
-	require.Equal(t, model, chatd.SpanAttr(t, compactions[0], chatloop.AttrModel))
-	require.Equal(t, string(source), chatd.SpanAttr(t, compactions[0], chatloop.AttrCompactionSource))
+	require.Equal(t, model, spanAttr(t, compactions[0], chatloop.AttrModel))
+	require.Equal(t, string(source), spanAttr(t, compactions[0], chatloop.AttrCompactionSource))
 }
 
 func TestActiveServer_TracesChatTurn(t *testing.T) {
@@ -14559,7 +14698,6 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		db       database.Store
 		server   *chatd.Server
 		recorder *tracetest.SpanRecorder
-		registry *prometheus.Registry
 		user     database.User
 		org      database.Organization
 		model    database.ChatModelConfig
@@ -14568,15 +14706,13 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		t.Helper()
 		db, ps := dbtestutil.NewDB(t)
 		provider, recorder := newRecordingTracerProvider(t)
-		registry := prometheus.NewRegistry()
 		openAIURL := chattest.NewOpenAI(t, respond)
 		user, org, model := seedChatDependenciesWithProvider(t, db, "openai", openAIURL)
 		server := newActiveTestServer(t, db, ps, append([]func(*chatd.Config){func(cfg *chatd.Config) {
 			cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
 			cfg.TracerProvider = provider
-			cfg.PrometheusRegistry = registry
 		}}, overrides...)...)
-		return harness{db: db, server: server, recorder: recorder, registry: registry, user: user, org: org, model: model}
+		return harness{db: db, server: server, recorder: recorder, user: user, org: org, model: model}
 	}
 	// A turn span can end after the chat status is visible.
 	waitForTurns := func(ctx context.Context, t *testing.T, recorder *tracetest.SpanRecorder, n int) spanIndex {
@@ -14585,7 +14721,8 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		testutil.Eventually(ctx, t, func(context.Context) bool {
 			index = spanIndex{}
 			for _, span := range recorder.Ended() {
-				index[span.Name()] = append(index[span.Name()], span)
+				stage := spanAttr(t, span, chatloop.AttrStage)
+				index[stage] = append(index[stage], span)
 			}
 			return len(index[string(chatloop.StageChatTurn)]) >= n
 		}, testutil.IntervalFast)
@@ -14648,7 +14785,7 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 	stepByAction := func(t *testing.T, steps []sdktrace.ReadOnlySpan, action string) sdktrace.ReadOnlySpan {
 		t.Helper()
 		for _, step := range steps {
-			if chatd.SpanAttr(t, step, chatloop.AttrGenerationAction) == action {
+			if spanAttr(t, step, chatloop.AttrGenerationAction) == action {
 				return step
 			}
 		}
@@ -14678,12 +14815,12 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		queueWait := single(t, index, chatloop.StageQueueWait)
 		require.False(t, queueWait.Parent().IsValid(), "queue_wait is a trace root")
 		require.Equal(t, queuedAt.UTC(), queueWait.StartTime().UTC())
-		require.Equal(t, string(chatloop.ScopeTurn), chatd.SpanAttr(t, queueWait, chatloop.AttrScope))
-		require.Equal(t, string(chatloop.ChatKindRoot), chatd.SpanAttr(t, queueWait, chatloop.AttrChatKind))
+		require.Equal(t, string(chatloop.ScopeTurn), spanAttr(t, queueWait, chatloop.AttrScope))
+		require.Equal(t, string(chatloop.ChatKindRoot), spanAttr(t, queueWait, chatloop.AttrChatKind))
 	}
 	requireInterrupted := func(t *testing.T, turn sdktrace.ReadOnlySpan) {
 		t.Helper()
-		require.Equal(t, string(chatloop.TurnOutcomeInterrupted), chatd.SpanAttr(t, turn, chatloop.AttrTurnOutcome))
+		require.Equal(t, string(chatloop.TurnOutcomeInterrupted), spanAttr(t, turn, chatloop.AttrTurnOutcome))
 		require.Equal(t, codes.Unset, turn.Status().Code)
 	}
 
@@ -14698,10 +14835,15 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 
 		turn := single(t, index, chatloop.StageChatTurn)
 		require.Equal(t, codes.Unset, turn.Status().Code)
-		require.Equal(t, string(chatloop.TurnOutcomeCompleted), chatd.SpanAttr(t, turn, chatloop.AttrTurnOutcome))
-		require.Equal(t, string(chatloop.ChatKindRoot), chatd.SpanAttr(t, turn, chatloop.AttrChatKind))
-		require.Equal(t, chatID.String(), chatd.SpanAttr(t, turn, chatloop.AttrChatID))
+		require.Equal(t, string(chatloop.TurnOutcomeCompleted), spanAttr(t, turn, chatloop.AttrTurnOutcome))
+		require.Equal(t, string(chatloop.ChatKindRoot), spanAttr(t, turn, chatloop.AttrChatKind))
+		require.Equal(t, chatID.String(), spanAttr(t, turn, chatloop.AttrChatID))
 		require.False(t, turn.Parent().IsValid(), "chat_turn is a trace root")
+		require.Equal(t, "invoke_agent coder", turn.Name())
+		require.Equal(t, "invoke_agent", spanAttr(t, turn, "gen_ai.operation.name"))
+		require.Equal(t, chatID.String(), spanAttr(t, turn, "gen_ai.conversation.id"))
+		require.Equal(t, h.user.ID.String(), spanAttr(t, turn, "user.id"))
+		require.Equal(t, h.org.ID.String(), spanAttr(t, turn, chatloop.AttrOrganizationID))
 
 		requireChild(t, single(t, index, chatloop.StageAcquisition), turn)
 		steps := index[string(chatloop.StageGenerationStep)]
@@ -14717,11 +14859,31 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		requireChild(t, stream, generate)
 		requireChild(t, single(t, index, chatloop.StageTimeToFirstToken), stream)
 		requireChild(t, single(t, index, chatloop.StageCommit), generate)
-		require.NotEmpty(t, chatd.SpanAttr(t, generate, chatloop.AttrProvider))
-		require.Equal(t, chatd.SpanAttr(t, stream, chatloop.AttrProvider), chatd.SpanAttr(t, generate, chatloop.AttrProvider))
+		require.NotEmpty(t, spanAttr(t, generate, chatloop.AttrProvider))
+		require.Equal(t, spanAttr(t, stream, chatloop.AttrProvider), spanAttr(t, generate, chatloop.AttrProvider))
+		require.Equal(t, "chat "+h.model.Model, stream.Name())
+		require.Equal(t, spanAttr(t, stream, "gen_ai.provider.name"), spanAttr(t, turn, "gen_ai.provider.name"))
+		// Title generation is a non-streaming model call that runs outside
+		// the turn, so it must still be attributed to the chat owner.
+		ctx := testutil.Context(t, testutil.WaitLong)
+		var modelCall sdktrace.ReadOnlySpan
+		testutil.Eventually(ctx, t, func(context.Context) bool {
+			for _, span := range h.recorder.Ended() {
+				if spanAttr(t, span, chatloop.AttrStage) == string(chatloop.StageModelCall) {
+					modelCall = span
+					return true
+				}
+			}
+			return false
+		}, testutil.IntervalFast)
+		require.Equal(t, "chat "+h.model.Model, modelCall.Name())
+		require.Equal(t, h.user.ID.String(), spanAttr(t, modelCall, "user.id"))
+		require.Equal(t, chatID.String(), spanAttr(t, modelCall, "gen_ai.conversation.id"))
+		require.Equal(t, chatID.String(), spanAttr(t, stream, "gen_ai.conversation.id"))
+		require.Equal(t, h.user.ID.String(), spanAttr(t, stream, "user.id"))
+		require.Equal(t, h.model.Model, spanAttr(t, stream, "gen_ai.request.model"))
 		require.Empty(t, index[string(chatloop.StageQueueWait)])
 		require.Empty(t, index[string(chatloop.StageRetryBackoff)])
-		require.Zero(t, chatd.StageAnomalyCount(t, h.registry, chatloop.StageAnomalyStaleAnchor))
 	})
 
 	t.Run("ProviderError", func(t *testing.T) {
@@ -14736,10 +14898,10 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 
 		turn := single(t, index, chatloop.StageChatTurn)
 		require.Equal(t, codes.Error, turn.Status().Code)
-		require.Equal(t, string(chatloop.TurnOutcomeError), chatd.SpanAttr(t, turn, chatloop.AttrTurnOutcome))
+		require.Equal(t, string(chatloop.TurnOutcomeError), spanAttr(t, turn, chatloop.AttrTurnOutcome))
 		step := single(t, index, chatloop.StageGenerationStep)
 		requireChild(t, step, turn)
-		require.Equal(t, "generate_assistant", chatd.SpanAttr(t, step, chatloop.AttrGenerationAction))
+		require.Equal(t, "generate_assistant", spanAttr(t, step, chatloop.AttrGenerationAction))
 		stream := single(t, index, chatloop.StageStream)
 		requireChild(t, stream, step)
 		require.Equal(t, codes.Error, stream.Status().Code)
@@ -14764,10 +14926,10 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		requireChild(t, execute, turn)
 		toolCall := single(t, index, chatloop.StageToolCall)
 		requireChild(t, toolCall, execute)
-		require.Equal(t, "list_templates", chatd.SpanAttr(t, toolCall, chatloop.AttrToolName))
-		require.NotEmpty(t, chatd.SpanAttr(t, toolCall, chatloop.AttrProvider))
-		require.Equal(t, chatd.SpanAttr(t, execute, chatloop.AttrProvider), chatd.SpanAttr(t, toolCall, chatloop.AttrProvider))
-		require.Equal(t, chatd.SpanAttr(t, execute, chatloop.AttrModel), chatd.SpanAttr(t, toolCall, chatloop.AttrModel))
+		require.Equal(t, "list_templates", spanAttr(t, toolCall, chatloop.AttrToolName))
+		require.NotEmpty(t, spanAttr(t, toolCall, chatloop.AttrProvider))
+		require.Equal(t, spanAttr(t, execute, chatloop.AttrProvider), spanAttr(t, toolCall, chatloop.AttrProvider))
+		require.Equal(t, spanAttr(t, execute, chatloop.AttrModel), spanAttr(t, toolCall, chatloop.AttrModel))
 	})
 
 	t.Run("ProviderRetryKeepsTurnOpen", func(t *testing.T) {
@@ -14794,7 +14956,7 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		index := waitForTurns(ctx, t, h.recorder, 1)
 
 		turn := single(t, index, chatloop.StageChatTurn)
-		require.Equal(t, string(chatloop.TurnOutcomeCompleted), chatd.SpanAttr(t, turn, chatloop.AttrTurnOutcome))
+		require.Equal(t, string(chatloop.TurnOutcomeCompleted), spanAttr(t, turn, chatloop.AttrTurnOutcome))
 		steps := index[string(chatloop.StageGenerationStep)]
 		for _, step := range steps {
 			requireChild(t, step, turn)
@@ -14828,7 +14990,7 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		chat := createChatThroughServer(ctx, t, h.db, h.server, h.org.ID, h.user.ID, h.model.ID, "hello")
 		// Holding the backoff timer lets the task timeout fire first.
 		retryTimer := retryTrap.MustWait(ctx)
-		advanceMockClockBy(ctx, t, clock, chatd.DefaultTaskTimeout)
+		advanceMockClockBy(ctx, t, clock, 15*time.Minute)
 		retryTimer.MustRelease(ctx)
 		taskRetry := taskRetryTrap.MustWait(ctx)
 		taskRetry.MustRelease(ctx)
@@ -14839,16 +15001,15 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		testutil.Eventually(ctx, t, func(context.Context) bool {
 			turns = nil
 			for _, span := range h.recorder.Ended() {
-				if span.Name() == string(chatloop.StageChatTurn) {
+				if spanAttr(t, span, chatloop.AttrStage) == string(chatloop.StageChatTurn) {
 					turns = append(turns, span)
 				}
 			}
 			return slices.ContainsFunc(turns, func(turn sdktrace.ReadOnlySpan) bool {
-				return chatd.SpanAttr(t, turn, chatloop.AttrTurnOutcome) == string(chatloop.TurnOutcomeCompleted)
+				return spanAttr(t, turn, chatloop.AttrTurnOutcome) == string(chatloop.TurnOutcomeCompleted)
 			})
 		}, testutil.IntervalFast)
 		require.Len(t, turns, 1)
-		require.Zero(t, chatd.StageAnomalyCount(t, h.registry, chatloop.StageAnomalyStaleAnchor))
 		steps := 0
 		for _, span := range h.recorder.Ended() {
 			if span.Name() == string(chatloop.StageGenerationStep) {
@@ -14862,15 +15023,14 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 	t.Run("PostToolUseHookFailureFailsTurn", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		consumer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
 			var request agenthooks.Request
 			if err := json.NewDecoder(r.Body).Decode(&request); err == nil && request.Type == agenthooks.EventPostToolUse {
 				w.WriteHeader(http.StatusInternalServerError)
 				return
 			}
 			_, _ = w.Write([]byte(`{}`))
-		}))
-		t.Cleanup(consumer.Close)
+		})
 		var calls atomic.Int32
 		h := newHarness(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
 			if !req.Stream {
@@ -14887,7 +15047,7 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 
 		// The tool result commit also fails the turn.
 		turn := single(t, index, chatloop.StageChatTurn)
-		require.Equal(t, string(chatloop.TurnOutcomeError), chatd.SpanAttr(t, turn, chatloop.AttrTurnOutcome))
+		require.Equal(t, string(chatloop.TurnOutcomeError), spanAttr(t, turn, chatloop.AttrTurnOutcome))
 		require.Equal(t, codes.Error, turn.Status().Code)
 		require.Contains(t, turn.Status().Description, "HTTP status 500")
 		requireChild(t, stepByAction(t, index[string(chatloop.StageGenerationStep)], "execute_local_tools"), turn)
@@ -14933,13 +15093,13 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		for _, connect := range connects {
 			require.Equal(t, codes.Error, connect.Status().Code)
 			require.Contains(t, connect.Status().Description, "broken-mcp")
-			require.Equal(t, "0", chatd.SpanAttr(t, connect, chatloop.AttrMCPServersConnected))
-			require.Equal(t, "1", chatd.SpanAttr(t, connect, chatloop.AttrMCPServersFailed))
+			require.Equal(t, "0", spanAttr(t, connect, chatloop.AttrMCPServersConnected))
+			require.Equal(t, "1", spanAttr(t, connect, chatloop.AttrMCPServersFailed))
 			require.True(t, slices.ContainsFunc(prepares, func(prepare sdktrace.ReadOnlySpan) bool {
 				return prepare.SpanContext().SpanID() == connect.Parent().SpanID()
 			}), "mcp_connect runs inside prepare")
 		}
-		require.Equal(t, string(chatloop.TurnOutcomeCompleted), chatd.SpanAttr(t, single(t, index, chatloop.StageChatTurn), chatloop.AttrTurnOutcome))
+		require.Equal(t, string(chatloop.TurnOutcomeCompleted), spanAttr(t, single(t, index, chatloop.StageChatTurn), chatloop.AttrTurnOutcome))
 	})
 
 	t.Run("QueuedMessagePromotedByFinishTurn", func(t *testing.T) {
@@ -14984,10 +15144,9 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 				require.Equal(t, lastUserMessage(ctx, t, h.db, chat.ID).CreatedAt.UTC(), turns[1].StartTime().UTC())
 				require.NotEqual(t, turns[0].SpanContext().TraceID(), turns[1].SpanContext().TraceID())
 				for _, turn := range turns {
-					require.Equal(t, string(chatloop.TurnOutcomeCompleted), chatd.SpanAttr(t, turn, chatloop.AttrTurnOutcome))
+					require.Equal(t, string(chatloop.TurnOutcomeCompleted), spanAttr(t, turn, chatloop.AttrTurnOutcome))
 					requireChild(t, childOf(t, index, chatloop.StageAcquisition, turn), turn)
 				}
-				require.Zero(t, chatd.StageAnomalyCount(t, h.registry, chatloop.StageAnomalyStaleAnchor))
 			})
 		}
 	})
@@ -15016,7 +15175,7 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		turns := index[string(chatloop.StageChatTurn)]
 		requireStandaloneQueueWait(t, index, sent.QueuedMessage.CreatedAt)
 		requireInterrupted(t, turns[0])
-		require.Equal(t, string(chatloop.TurnOutcomeCompleted), chatd.SpanAttr(t, turns[1], chatloop.AttrTurnOutcome))
+		require.Equal(t, string(chatloop.TurnOutcomeCompleted), spanAttr(t, turns[1], chatloop.AttrTurnOutcome))
 		require.Equal(t, lastUserMessage(ctx, t, h.db, chat.ID).CreatedAt.UTC(), turns[1].StartTime().UTC())
 	})
 
@@ -15042,7 +15201,7 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 
 		turns := index[string(chatloop.StageChatTurn)]
 		requireStandaloneQueueWait(t, index, sent.QueuedMessage.CreatedAt)
-		require.Equal(t, string(chatloop.TurnOutcomeCompleted), chatd.SpanAttr(t, turns[1], chatloop.AttrTurnOutcome))
+		require.Equal(t, string(chatloop.TurnOutcomeCompleted), spanAttr(t, turns[1], chatloop.AttrTurnOutcome))
 		require.Equal(t, lastUserMessage(ctx, t, h.db, chat.ID).CreatedAt.UTC(), turns[1].StartTime().UTC())
 	})
 
@@ -15075,7 +15234,7 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		turns := index[string(chatloop.StageChatTurn)]
 		requireStandaloneQueueWait(t, index, sent.QueuedMessage.CreatedAt)
 		for _, turn := range turns {
-			require.Equal(t, string(chatloop.TurnOutcomeCompleted), chatd.SpanAttr(t, turn, chatloop.AttrTurnOutcome))
+			require.Equal(t, string(chatloop.TurnOutcomeCompleted), spanAttr(t, turn, chatloop.AttrTurnOutcome))
 		}
 	})
 
@@ -15098,9 +15257,9 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		index := waitForTurns(ctx, t, h.recorder, 2)
 
 		turns := index[string(chatloop.StageChatTurn)]
-		require.Equal(t, string(chatloop.TurnOutcomeAbandoned), chatd.SpanAttr(t, turns[0], chatloop.AttrTurnOutcome))
+		require.Equal(t, string(chatloop.TurnOutcomeAbandoned), spanAttr(t, turns[0], chatloop.AttrTurnOutcome))
 		require.Equal(t, codes.Unset, turns[0].Status().Code)
-		require.Equal(t, string(chatloop.TurnOutcomeCompleted), chatd.SpanAttr(t, turns[1], chatloop.AttrTurnOutcome))
+		require.Equal(t, string(chatloop.TurnOutcomeCompleted), spanAttr(t, turns[1], chatloop.AttrTurnOutcome))
 		require.Equal(t, lastUserMessage(ctx, t, h.db, chat.ID).CreatedAt.UTC(), turns[1].StartTime().UTC())
 	})
 
@@ -15116,7 +15275,7 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		index := waitForTurns(ctx, t, h.recorder, 1)
 
 		turn := single(t, index, chatloop.StageChatTurn)
-		require.Equal(t, string(chatloop.TurnOutcomeAbandoned), chatd.SpanAttr(t, turn, chatloop.AttrTurnOutcome))
+		require.Equal(t, string(chatloop.TurnOutcomeAbandoned), spanAttr(t, turn, chatloop.AttrTurnOutcome))
 		require.Equal(t, codes.Unset, turn.Status().Code)
 	})
 
@@ -15242,10 +15401,9 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		require.Equal(t, submittedAt.UTC(), turns[1].StartTime().UTC())
 		stepByAction(t, childrenOf(index, chatloop.StageGenerationStep, turns[0]), "enter_requires_action")
 		for _, turn := range turns {
-			require.Equal(t, string(chatloop.TurnOutcomeCompleted), chatd.SpanAttr(t, turn, chatloop.AttrTurnOutcome))
+			require.Equal(t, string(chatloop.TurnOutcomeCompleted), spanAttr(t, turn, chatloop.AttrTurnOutcome))
 			acquisition := childOf(t, index, chatloop.StageAcquisition, turn)
 			require.Equal(t, turn.StartTime(), acquisition.StartTime())
 		}
-		require.Zero(t, chatd.StageAnomalyCount(t, h.registry, chatloop.StageAnomalyStaleAnchor))
 	})
 }

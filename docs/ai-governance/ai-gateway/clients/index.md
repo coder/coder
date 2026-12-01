@@ -32,6 +32,11 @@ The exact configuration method varies by client, some use environment variables,
 
 Replace `coder.example.com` with your actual Coder deployment URL.
 
+These examples assume providers named `openai` and `anthropic`.
+The path segment after `ai-gateway` is the provider's `name`, which your administrator chooses (for example, an Anthropic-compatible client uses `https://coder.example.com/api/v2/ai-gateway/anthropic-corp` for a provider named `anthropic-corp`).
+To find the names on your deployment, [list the AI providers](../../../reference/api/aiproviders.md#list-ai-providers).
+The list includes disabled providers, which reject requests.
+
 If you run a [standalone AI gateway](../standalone.md), point clients at the gateway endpoint and drop the `/api/v2/ai-gateway` path prefix (for example, `https://ai-gateway.example.com/openai/v1` or `https://ai-gateway.example.com/anthropic`).
 
 ## Authentication
@@ -52,7 +57,7 @@ The table below shows tested AI clients and their compatibility with AI Gateway.
 | [Cline](./cline.md)               | ✅      | ✅         | ✅                         |                                                                                                                                                        |
 | [Kilo Code](./kilo-code.md)       | ✅      | ✅         | ❌                         |                                                                                                                                                        |
 | [VS Code](./vscode.md)            | ✅      | ✅         | ❌                         | VS Code 1.122+ via Custom Endpoint provider. GitHub sign-in not required. Inline suggestions still require GitHub Copilot.                             |
-| [JetBrains IDEs](./jetbrains.md)  | ✅      | ❌         | ❌                         | Works in Chat mode via [third-party model configuration](https://www.jetbrains.com/help/ai-assistant/use-custom-models.html#provide-your-own-api-key). |
+| [JetBrains IDEs](./jetbrains.md)  | ✅      | ✅         | ❌                         | Claude Agent and Codex in JetBrains IDEs 2026.3+.                                                                                                      |
 | [Junie](./junie.md)               | ✅      | ✅         | ✅                         | Junie CLI via custom model profiles.                                                                                                                   |
 | [Zed](./zed.md)                   | ✅      | ✅         | ❌                         |                                                                                                                                                        |
 | [GitHub Copilot](./copilot.md)    | ⚙️     | -         | -                         | Requires [AI Gateway Proxy](../ai-gateway-proxy/index.md). Uses per-user GitHub tokens.                                                                |

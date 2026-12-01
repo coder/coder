@@ -9,15 +9,21 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/iotest"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
+	"golang.org/x/oauth2"
+	"golang.org/x/sync/singleflight"
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
@@ -25,15 +31,201 @@ import (
 	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/database/dbfake"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
+	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/dynamicparameters"
+	"github.com/coder/coder/v2/coderd/externalauth"
+	"github.com/coder/coder/v2/coderd/files"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/promoauth"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/codersdk"
+	provisionerdproto "github.com/coder/coder/v2/provisionerd/proto"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
+
+func TestResolveChatGitAccessToken(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+
+	for _, lookup := range []struct {
+		name   string
+		origin string
+	}{
+		{name: "MatchingOrigin", origin: "https://git.example.com/owner/repo.git"},
+		{name: "Fallback", origin: ""},
+	} {
+		t.Run(lookup.name, func(t *testing.T) {
+			t.Parallel()
+
+			// OAuthToken().Valid() treats tokens within 10 seconds of expiry as expired.
+			// A token with no expiry counts as valid if its access token is non-empty.
+			for _, tc := range []struct {
+				name             string
+				expiresIn        time.Duration
+				wantTokenRefresh bool
+			}{
+				{name: "Unexpired", expiresIn: time.Hour},
+				{name: "NoExpiry"},
+				{name: "Expired", expiresIn: -time.Hour, wantTokenRefresh: true},
+				{name: "NearExpiry", expiresIn: 5 * time.Second, wantTokenRefresh: true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+
+					ctx := testutil.Context(t, testutil.WaitLong)
+					fixture := newChatGitAuthFixture(ctx, t, db, tc.expiresIn)
+
+					token, err := fixture.api.resolveChatGitAccessToken(ctx, fixture.link.UserID, lookup.origin)
+					require.NoError(t, err)
+					require.NotNil(t, token)
+
+					if !tc.wantTokenRefresh {
+						assert.Equal(t, fixture.link.OAuthAccessToken, *token)
+						assert.Zero(t, fixture.tokenRefreshRequests.Load())
+						assert.Zero(t, fixture.providerValidationRequests.Load())
+						return
+					}
+
+					assert.Equal(t, "refreshed-access-token", *token)
+					assert.EqualValues(t, 1, fixture.tokenRefreshRequests.Load())
+
+					stored, err := db.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
+						ProviderID: fixture.link.ProviderID,
+						UserID:     fixture.link.UserID,
+					})
+					require.NoError(t, err)
+					assert.Equal(t, "refreshed-access-token", stored.OAuthAccessToken)
+					assert.Equal(t, "refreshed-refresh-token", stored.OAuthRefreshToken)
+				})
+			}
+
+			t.Run("ExpiredTokenRefreshFails", func(t *testing.T) {
+				t.Parallel()
+
+				ctx := testutil.Context(t, testutil.WaitLong)
+				fixture := newChatGitAuthFixture(ctx, t, db, -time.Hour)
+				fixture.rejectTokenRefresh.Store(true)
+
+				token, err := fixture.api.resolveChatGitAccessToken(ctx, fixture.link.UserID, lookup.origin)
+				require.NoError(t, err)
+				require.NotNil(t, token)
+				assert.Equal(t, fixture.link.OAuthAccessToken, *token)
+				assert.EqualValues(t, 1, fixture.tokenRefreshRequests.Load())
+				assert.Zero(t, fixture.providerValidationRequests.Load())
+
+				stored, err := db.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
+					ProviderID: fixture.link.ProviderID,
+					UserID:     fixture.link.UserID,
+				})
+				require.NoError(t, err)
+				assert.Equal(t, fixture.link.OAuthAccessToken, stored.OAuthAccessToken)
+				assert.True(t, fixture.link.OAuthExpiry.Equal(stored.OAuthExpiry))
+			})
+		})
+	}
+}
+
+type chatGitAuthFixture struct {
+	api                        *API
+	link                       database.ExternalAuthLink
+	rejectTokenRefresh         atomic.Bool
+	tokenRefreshRequests       atomic.Int64
+	providerValidationRequests atomic.Int64
+}
+
+func newChatGitAuthFixture(
+	ctx context.Context,
+	t *testing.T,
+	db database.Store,
+	expiresIn time.Duration,
+) *chatGitAuthFixture {
+	t.Helper()
+
+	fixture := new(chatGitAuthFixture)
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/token":
+			fixture.tokenRefreshRequests.Add(1)
+			assert.Equal(t, http.MethodPost, r.Method)
+			assert.NoError(t, r.ParseForm())
+			assert.Equal(t, "refresh_token", r.Form.Get("grant_type"))
+			assert.Equal(t, "stored-refresh-token", r.Form.Get("refresh_token"))
+			if fixture.rejectTokenRefresh.Load() {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
+				return
+			}
+
+			_, _ = io.WriteString(w, `{
+				"access_token": "refreshed-access-token",
+				"refresh_token": "refreshed-refresh-token",
+				"token_type": "Bearer",
+				"expires_in": 3600
+			}`)
+		case "/validate":
+			fixture.providerValidationRequests.Add(1)
+			_, _ = io.WriteString(w, `{}`)
+		default:
+			t.Errorf("unexpected provider request: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(idp.Close)
+
+	oauthConfig := &oauth2.Config{
+		ClientID: "test-client",
+		Endpoint: oauth2.Endpoint{
+			AuthURL:   idp.URL + "/auth",
+			TokenURL:  idp.URL + "/token",
+			AuthStyle: oauth2.AuthStyleInParams,
+		},
+	}
+
+	factory := promoauth.NewFactory(prometheus.NewRegistry())
+	config := &externalauth.Config{
+		ID:                       "git-test",
+		Type:                     "github",
+		InstrumentedOAuth2Config: factory.New("git-test", oauthConfig),
+		Regex:                    regexp.MustCompile(`^https://git\.example\.com/`),
+		ValidateURL:              idp.URL + "/validate",
+		RefreshGroup:             new(singleflight.Group),
+	}
+
+	user := dbgen.User(t, db, database.User{})
+	now := dbtime.Now()
+	var expiry time.Time
+	if expiresIn != 0 {
+		expiry = now.Add(expiresIn)
+	}
+	link, err := db.InsertExternalAuthLink(ctx, database.InsertExternalAuthLinkParams{
+		ProviderID:        config.ID,
+		UserID:            user.ID,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+		OAuthAccessToken:  "stored-access-token",
+		OAuthRefreshToken: "stored-refresh-token",
+		OAuthExpiry:       expiry,
+	})
+	require.NoError(t, err)
+
+	fixture.link = link
+	fixture.api = &API{Options: &Options{
+		Database:            db,
+		ExternalAuthConfigs: []*externalauth.Config{config},
+		Logger:              testutil.Logger(t),
+	}}
+	return fixture
+}
 
 func TestAuditedChatOperationalSettingWriteNoOpTransactionFailure(t *testing.T) {
 	t.Parallel()
@@ -510,71 +702,63 @@ func TestWriteChatFileErrorUnavailable(t *testing.T) {
 	require.Equal(t, "An attachment is no longer available. Upload it again and retry.", response.Detail)
 }
 
-func TestRewriteChatStartWorkspaceManualUpdateResponse(t *testing.T) {
+func TestChatRenderTemplateParameters(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name           string
-		resp           codersdk.Response
-		fallbackDetail string
-		wantDetail     string
-	}{
-		{
-			name: "NoValidationsAndEmptyDetail",
-			resp: codersdk.Response{
-				Message: "missing required parameter",
-			},
-			fallbackDetail: "wrapped missing required parameter",
-			wantDetail:     "missing required parameter",
-		},
-		{
-			name: "NoValidationsAndExistingDetail",
-			resp: codersdk.Response{
-				Message: "missing required parameter",
-				Detail:  "region must be set before the workspace can start",
-			},
-			fallbackDetail: "wrapped missing required parameter",
-			wantDetail:     "missing required parameter: region must be set before the workspace can start",
-		},
-		{
-			name: "ValidationsAndEmptyDetail",
-			resp: codersdk.Response{
-				Message: "missing required parameter",
-				Validations: []codersdk.ValidationError{{
-					Field:  "region",
-					Detail: "region must be set before the workspace can start",
-				}},
-			},
-			fallbackDetail: "wrapped missing required parameter",
-			wantDetail:     "wrapped missing required parameter",
-		},
-		{
-			name: "ValidationsAndExistingDetail",
-			resp: codersdk.Response{
-				Message: "missing required parameter",
-				Detail:  "region must be set before the workspace can start",
-				Validations: []codersdk.ValidationError{{
-					Field:  "region",
-					Detail: "region must be set before the workspace can start",
-				}},
-			},
-			fallbackDetail: "wrapped missing required parameter",
-			wantDetail:     "region must be set before the workspace can start",
-		},
+	db, ps := dbtestutil.NewDB(t)
+	api := &API{
+		Options:   &Options{Database: dbauthzTestStore(t, db)},
+		FileCache: files.New(prometheus.NewRegistry(), rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())),
 	}
+	ctx := testutil.Context(t, testutil.WaitShort)
+	org := dbgen.Organization(t, db, database.Organization{})
+	owner := dbgen.User(t, db, database.User{})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{
+		OrganizationID: org.ID,
+		UserID:         owner.ID,
+	})
+	// The parameter is declared only in the template files, and the terraform
+	// values row names a provisioner new enough for the dynamic renderer, so
+	// the render has to read the files through the file cache.
+	templateFiles := dbgen.File(t, db, database.File{
+		CreatedBy: owner.ID,
+		Data: testutil.CreateTar(t, map[string]string{
+			"main.tf": `data "coder_parameter" "region" {
+  name = "region"
+}`,
+		}),
+	})
+	ready := dbfake.TemplateVersion(t, db).Seed(database.TemplateVersion{
+		OrganizationID: org.ID,
+		CreatedBy:      owner.ID,
+	}).FileID(templateFiles.ID).Do()
+	err := db.InsertTemplateVersionTerraformValuesByJobID(ctx, database.InsertTemplateVersionTerraformValuesByJobIDParams{
+		JobID:               ready.TemplateVersion.JobID,
+		CachedPlan:          []byte("{}"),
+		UpdatedAt:           dbtime.Now(),
+		ProvisionerdVersion: provisionerdproto.CurrentVersion.String(),
+	})
+	require.NoError(t, err)
+	pendingJob := dbgen.ProvisionerJob(t, db, ps, database.ProvisionerJob{
+		Type:           database.ProvisionerJobTypeTemplateVersionImport,
+		OrganizationID: org.ID,
+		InitiatorID:    owner.ID,
+	})
+	pending := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+		TemplateID:     uuid.NullUUID{UUID: ready.Template.ID, Valid: true},
+		OrganizationID: org.ID,
+		CreatedBy:      owner.ID,
+		JobID:          pendingJob.ID,
+	})
 
-	const retryInstructions = "Use read_template before retrying start_workspace."
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	params, _, err := api.chatRenderTemplateParameters(ctx, owner.ID, ready.TemplateVersion.ID)
+	require.NoError(t, err)
+	require.Len(t, params, 1)
+	require.Equal(t, "region", params[0].Name)
+	require.Zero(t, api.FileCache.Count(), "the render must release the template files")
 
-			got := rewriteChatStartWorkspaceManualUpdateResponse(tt.resp, tt.fallbackDetail, retryInstructions)
-			require.Equal(t, retryInstructions, got.Message)
-			require.Equal(t, tt.wantDetail, got.Detail)
-			require.Equal(t, tt.resp.Validations, got.Validations)
-		})
-	}
+	_, _, err = api.chatRenderTemplateParameters(ctx, owner.ID, pending.ID)
+	require.ErrorIs(t, err, dynamicparameters.ErrTemplateVersionNotReady)
 }
 
 // Every ChatModelCallConfig field must classify a config as non-zero when set,
@@ -850,4 +1034,105 @@ func TestWorkspaceUsageReader(t *testing.T) {
 	require.Zero(t, n)
 	require.ErrorIs(t, err, io.EOF)
 	require.Equal(t, 2, reports, "empty reads must not count as usage")
+}
+
+func TestNormalizeWorkspaceFileReference(t *testing.T) {
+	t.Parallel()
+
+	chatID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	otherChatID := uuid.MustParse("00000000-0000-0000-0000-000000000002")
+	tests := []struct {
+		name     string
+		chatID   uuid.UUID
+		path     string
+		fileName string
+		want     string
+	}{
+		{
+			name:     "LinuxPath",
+			chatID:   chatID,
+			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+			fileName: "data.csv",
+			want:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+		},
+		{
+			name:     "WindowsPath",
+			chatID:   chatID,
+			path:     `C:\Users\coder\.coder\chats\00000000-0000-0000-0000-000000000001\files\data.csv`,
+			fileName: "data.csv",
+			want:     `C:\Users\coder\.coder\chats\00000000-0000-0000-0000-000000000001\files\data.csv`,
+		},
+		{
+			name:     "NilChatID",
+			chatID:   uuid.Nil,
+			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+			fileName: "data.csv",
+		},
+		{
+			name:     "Traversal",
+			chatID:   chatID,
+			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/../data.csv",
+			fileName: "data.csv",
+		},
+		{
+			name:     "MismatchedChatID",
+			chatID:   otherChatID,
+			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+			fileName: "data.csv",
+		},
+		{
+			name:     "NULInPath",
+			chatID:   chatID,
+			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data\x00.csv",
+			fileName: "data\x00.csv",
+		},
+		{
+			name:     "NameWithSeparator",
+			chatID:   chatID,
+			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+			fileName: "nested/data.csv",
+		},
+		{
+			name:     "UncleanPrefixIsCleaned",
+			chatID:   chatID,
+			path:     " /home/coder/./tmp/../.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv ",
+			fileName: "data.csv",
+			want:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+		},
+		{
+			name:     "WindowsUncleanPrefixIsCleaned",
+			chatID:   chatID,
+			path:     `C:\Users\coder\tmp\..\.coder\chats\00000000-0000-0000-0000-000000000001\files\data.csv`,
+			fileName: "data.csv",
+			want:     `C:\Users\coder\.coder\chats\00000000-0000-0000-0000-000000000001\files\data.csv`,
+		},
+		{
+			name:     "NewlineInPrefix",
+			chatID:   chatID,
+			path:     "/home/co\nder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+			fileName: "data.csv",
+		},
+		{
+			name:     "PathTooLong",
+			chatID:   chatID,
+			path:     "/" + strings.Repeat("a", 4096) + "/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+			fileName: "data.csv",
+		},
+		{
+			name:     "ArbitraryAbsolutePath",
+			chatID:   chatID,
+			path:     "/etc/passwd",
+			fileName: "passwd",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := normalizeWorkspaceFileReference(tt.chatID, tt.path, tt.fileName)
+			require.Equal(t, tt.want != "", ok)
+			require.Equal(t, tt.want, got)
+		})
+	}
 }

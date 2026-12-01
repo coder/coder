@@ -64,6 +64,10 @@
     "destination": "install/plan/sizing/3k-users"
   },
   {
+    "source": "install/plan/migrate-from-ona",
+    "destination": "install/plan/migrate/ona"
+  },
+  {
     "source": "install/database",
     "destination": "install/server/external-database"
   },
@@ -1498,5 +1502,21 @@
   {
     "source": "user-guides/*",
     "destination": "workspaces/*"
+  },
+  {
+    "source": "get-started/customize-your-template",
+    "destination": "get-started"
+  },
+  {
+    "source": "get-started/customize-your-template/add-a-language",
+    "destination": "get-started"
+  },
+  {
+    "source": "get-started/customize-your-template/install-command-line-tools",
+    "destination": "get-started"
+  },
+  {
+    "source": "get-started/customize-your-template/authenticate-to-github",
+    "destination": "get-started"
   }
 ]

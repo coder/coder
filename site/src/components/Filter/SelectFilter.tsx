@@ -5,6 +5,7 @@ import {
 	ComboboxContent,
 	ComboboxEmpty,
 	ComboboxItem,
+	ComboboxItemLabel,
 	ComboboxList,
 	ComboboxTrigger,
 } from "#/components/Combobox/Combobox";
@@ -21,7 +22,7 @@ export type SelectFilterOption = {
 type SelectFilterProps = {
 	options: SelectFilterOption[] | undefined;
 	selectedOption?: SelectFilterOption;
-	// Used to add a accessibility label to the select
+	// Accessible name for the trigger and its dropdown
 	label: string;
 	// Used when there is no option selected
 	placeholder: string;
@@ -31,6 +32,8 @@ type SelectFilterProps = {
 	width?: number;
 	// SelectFilterSearch element
 	selectFilterSearch?: React.ReactNode;
+	// Accessible name for selectFilterSearch
+	searchLabel?: string;
 };
 
 export const SelectFilter: React.FC<SelectFilterProps> = ({
@@ -42,6 +45,7 @@ export const SelectFilter: React.FC<SelectFilterProps> = ({
 	emptyText = "No options found",
 	width = BASE_WIDTH,
 	selectFilterSearch,
+	searchLabel,
 }) => {
 	return (
 		<Combobox
@@ -70,6 +74,8 @@ export const SelectFilter: React.FC<SelectFilterProps> = ({
 					minWidth: width,
 				}}
 				align="end"
+				aria-label={label}
+				label={searchLabel}
 				// We want the backend to handle the filtering, not the client.
 				shouldFilter={false}
 			>
@@ -84,7 +90,7 @@ export const SelectFilter: React.FC<SelectFilterProps> = ({
 								keywords={[option.label]}
 							>
 								{option.startIcon}
-								<span className="flex-1 truncate">{option.label}</span>
+								<ComboboxItemLabel>{option.label}</ComboboxItemLabel>
 							</ComboboxItem>
 						))
 					) : (

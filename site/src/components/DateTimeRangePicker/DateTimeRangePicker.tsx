@@ -42,7 +42,12 @@ type DateTimeRangePickerProps = {
 	now?: Date;
 	presets?: QuickPreset[];
 	size?: ButtonProps["size"];
+	/** Accessible name of the picker. Defaults to "Time range". */
 	label?: string;
+	/** Visible text before the value, e.g. `Active:`. */
+	valuePrefix?: string;
+	/** Which trigger edge the menu lines up with. Defaults to `end`. */
+	align?: "start" | "end";
 	/**
 	 * Earliest allowed start. Earlier days cannot be picked, an earlier start
 	 * time cannot be applied, and presets that would start before it are
@@ -119,7 +124,9 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 	now,
 	presets,
 	size = "sm",
-	label,
+	label = "Time range",
+	valuePrefix,
+	align = "end",
 	minDate,
 	maxDays,
 }) => {
@@ -143,6 +150,7 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 	const fromTimeId = useId();
 	const toTimeId = useId();
 	const errorId = useId();
+	const contentId = useId();
 
 	const handleOpenChange = (next: boolean) => {
 		if (next) {
@@ -174,6 +182,13 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 		const { start, end } = preset.range(currentTime);
 		onChange({ start, end, preset: preset.id });
 		setOpen(false);
+	};
+
+	const handleTriggerKeyDown = (event: React.KeyboardEvent) => {
+		if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+			event.preventDefault();
+			handleOpenChange(true);
+		}
 	};
 
 	// Roving focus for the quick-pick radiogroup.
@@ -273,11 +288,12 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 					variant="outline"
 					size={size}
 					className="group gap-2 pr-1.5"
-					aria-label={
-						label === undefined || label === triggerLabel
-							? undefined
-							: `${label}: ${triggerLabel}`
-					}
+					// The visible text is the combobox value, not its name.
+					role="combobox"
+					aria-label={label}
+					aria-expanded={open}
+					aria-controls={open ? contentId : undefined}
+					onKeyDown={handleTriggerKeyDown}
 				>
 					<span
 						className={cn(
@@ -288,6 +304,7 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 						<CalendarIcon strokeWidth={1.75} className="size-full p-0" />
 					</span>
 					<span className={cn(isPlaceholder && "text-content-secondary")}>
+						{valuePrefix && `${valuePrefix} `}
 						{triggerLabel}
 					</span>
 					<ChevronDownIcon
@@ -300,18 +317,21 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 			</PopoverTrigger>
 			<PopoverContent
 				className="w-auto p-0 overflow-x-hidden overflow-y-auto"
-				align="end"
+				align={align}
+				id={contentId}
+				aria-label={label}
 			>
 				<div className="flex">
 					{/* Quick picks. This list is the entire dropdown until the
 					    user expands the custom range panel. */}
+					{/* oxlint-disable-next-line jsx-a11y/interactive-supports-focus -- tabIndex must be omitted here; focus order should jump directly from the popover trigger to the role="radio" children, matching the behavior of a <select> element */}
 					<div
 						role="radiogroup"
-						aria-label="Time range"
+						aria-label="Quick ranges"
 						onKeyDown={handleQuickPickKeyDown}
 						className={cn(
 							"flex flex-col gap-0.5 p-2 text-sm",
-							customExpanded && "border-r border-border",
+							customExpanded && "border-r",
 						)}
 					>
 						{quickPresets.map((preset, index) => (
@@ -353,7 +373,7 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 									<div
 										id={errorId}
 										role="alert"
-										className="pointer-events-none absolute inset-x-3 bottom-3 rounded-md border border-solid border-border-destructive bg-surface-primary px-3 py-2 text-sm text-content-destructive shadow-md"
+										className="pointer-events-none absolute inset-x-3 bottom-3 rounded-md border border-border-destructive bg-surface-primary px-3 py-2 text-sm text-content-destructive shadow-md"
 									>
 										{visibleError}
 									</div>
@@ -361,7 +381,7 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 							</div>
 
 							{/* From/To time fields */}
-							<div className="flex flex-col gap-2 border-t border-border px-3 py-3">
+							<div className="flex flex-col gap-2 border-t px-3 py-3">
 								<TimeRow
 									id={fromTimeId}
 									label="From"
@@ -416,7 +436,7 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 							</div>
 
 							{/* Apply footer */}
-							<div className="flex items-center justify-end gap-2 border-t border-border px-3 py-2">
+							<div className="flex items-center justify-end gap-2 border-t px-3 py-2">
 								<Button
 									variant="subtle"
 									size="sm"

@@ -277,7 +277,7 @@ const ActiveUsersPanel: React.FC<ActiveUsersPanelProps> = ({
 		<Panel {...panelProps}>
 			<PanelHeader>
 				<PanelTitle className="flex items-center gap-2">
-					{interval === "day" ? "Daily" : "Weekly"} Active Users
+					{interval === "day" ? "Daily" : "Weekly"} active users
 					<InfoTooltip size="small">
 						<TooltipTitle>How do we calculate active users?</TooltipTitle>
 						<TooltipMessage>
@@ -423,7 +423,7 @@ const TemplateUsagePanel: React.FC<TemplateUsagePanelProps> = ({
 		<Panel {...panelProps} className={cn("overflow-y-auto", className)}>
 			<PanelHeader>
 				<PanelTitle className="flex items-center gap-2">
-					App & IDE Usage
+					App & IDE usage
 					<InfoTooltip size="small">
 						<TooltipTitle>How is app usage calculated?</TooltipTitle>
 						<TooltipMessage>
@@ -530,7 +530,7 @@ const TemplateParametersUsagePanel: React.FC<
 					return (
 						<div
 							key={parameter.name}
-							className="flex items-start gap-6 border-0 border-t border-solid border-surface-quaternary p-6 -mx-6 first:border-t-0"
+							className="flex items-start gap-6 border-t border-surface-quaternary p-6 -mx-6 first:border-t-0"
 						>
 							<div className="flex-1">
 								<div className="font-medium">{label}</div>
@@ -684,7 +684,7 @@ const Panel: React.FC<PanelProps> = ({ children, className, ...attrs }) => {
 		<div
 			{...attrs}
 			className={cn(
-				"flex flex-col rounded-lg bg-surface-secondary border border-solid border-surface-quaternary",
+				"flex flex-col rounded-lg bg-surface-secondary border border-surface-quaternary",
 				className,
 			)}
 		>

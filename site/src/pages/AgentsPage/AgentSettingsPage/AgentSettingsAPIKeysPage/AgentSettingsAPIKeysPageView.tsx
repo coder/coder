@@ -176,10 +176,7 @@ const ProviderKeyPanel: React.FC<ProviderKeyPanelProps> = ({
 	}
 
 	return (
-		<article
-			className="rounded-lg border border-solid border-border p-6"
-			aria-labelledby={headingId}
-		>
+		<article className="rounded-lg border p-6" aria-labelledby={headingId}>
 			<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 				<div className="space-y-2">
 					<h5
@@ -202,7 +199,7 @@ const ProviderKeyPanel: React.FC<ProviderKeyPanelProps> = ({
 					<div className="min-w-0 lg:flex-1">
 						<FormField
 							field={getFieldHelpers("apiKey")}
-							label="API Key"
+							label="API key"
 							type="password"
 							placeholder="sk-..."
 							disabled={inputDisabled}

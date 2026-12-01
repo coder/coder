@@ -129,7 +129,7 @@ export const WorkspacePill: React.FC<WorkspacePillProps> = ({
 			}}
 		>
 			{/* Sizing (floor, growth, natural-width cap) is owned by the
-			 * wrapper in AgentChatInput; this span just fills it. */}
+			 * wrapper in ChatToolBadges; this span just fills it. */}
 			<span className="inline-flex w-full min-w-0 items-center overflow-hidden rounded-full bg-surface-secondary text-xs text-content-secondary">
 				<Tooltip
 					open={!inOverflowPopover && tooltipOpen}
@@ -141,7 +141,7 @@ export const WorkspacePill: React.FC<WorkspacePillProps> = ({
 								type="button"
 								aria-label={`${workspace.name} workspace menu`}
 								className={cn(
-									"inline-flex min-w-0 cursor-pointer items-center justify-start gap-1 rounded-full border-0 bg-transparent p-0 text-xs font-medium text-content-secondary transition-colors hover:bg-surface-tertiary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link",
+									"inline-flex min-w-0 cursor-pointer items-center justify-start gap-1 rounded-full bg-transparent p-0 text-xs font-medium text-content-secondary transition-colors hover:bg-surface-tertiary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link",
 									// Heights match the model selector trigger.
 									"h-7 w-full px-2 py-0.5 md:h-auto",
 								)}
@@ -259,7 +259,7 @@ export const WorkspacePill: React.FC<WorkspacePillProps> = ({
 							<DropdownMenuItem asChild>
 								<Link to={route} target="_blank" rel="noreferrer">
 									<MonitorIcon className="size-3.5" />
-									View Workspace
+									View workspace
 								</Link>
 							</DropdownMenuItem>
 							{onRemoveWorkspace && (
@@ -380,7 +380,7 @@ const CopySSHMenuItem: React.FC<{
 			}}
 		>
 			<CopyIcon className="size-3.5" />
-			Copy SSH Command
+			Copy SSH command
 		</DropdownMenuItem>
 	);
 };

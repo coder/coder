@@ -118,7 +118,7 @@ For defaults, precedence, and privacy considerations, refer to [Actor header for
 ## Data Retention
 
 AI Gateway records prompts, token usage, tool invocations, and model reasoning for auditing and monitoring purposes.
-By default, this data is retained for **60 days**.
+By default, this data is retained for **60&nbsp;days**.
 
 Configure retention using `--ai-gateway-retention` or `CODER_AI_GATEWAY_RETENTION`:
 
@@ -134,6 +134,8 @@ ai_gateway:
 ```
 
 Set to `0` to retain data indefinitely.
+
+Shorter retention also limits the days the [**Spend** page](./cost-controls.md#spend-page) can show.
 
 For duration formats, how retention works, and best practices, see the [Data Retention](../../admin/setup/data-retention.md) documentation.
 

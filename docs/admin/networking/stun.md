@@ -7,7 +7,7 @@ title: STUN and NAT
 [Network Address Translation (NAT)](https://en.wikipedia.org/wiki/Network_address_translation) is commonly used in private networks to allow multiple devices to share a single public IP address.
 The vast majority of home and corporate internet connections use at least one level of NAT.
 
-## Overview
+## How STUN works in Coder
 
 In order for one application to connect to another across a network, the connecting application needs to know the IP address and port under which the target application is reachable.
 If both applications reside on the same network, then they can most likely connect directly to each other.
@@ -22,8 +22,8 @@ In order for the Coder client and agent to establish a direct connection with ea
 Once communication succeeds in one direction, we can inspect the source address of the received packet to determine the return address.
 
 > [!TIP]
-> The below glosses over a lot of the complexity of traversing NATs.
-> For a more in-depth technical explanation, see [How NAT traversal works (tailscale.com)](https://tailscale.com/blog/how-nat-traversal-works).
+> The following description simplifies NAT traversal.
+> For a more in-depth technical explanation, refer to [How NAT traversal works (tailscale.com)](https://tailscale.com/blog/how-nat-traversal-works).
 
 At a high level, STUN works like this:
 
@@ -82,7 +82,7 @@ To correctly route the traffic backwards, the corporate router must correctly ro
 
 This behavior is known as "hairpinning", and might not be supported in all network configurations.
 
-If hairpinning is not supported, deploying an internal STUN server can aid establishing direct connections between client and agent.
+If hairpinning is not supported, [deploying an internal STUN server](./self-hosted-stun.md) can aid establishing direct connections between client and agent.
 When the agent and client query this internal STUN server, they will be able to determine the addresses on the corporate network from which their traffic appears to originate.
 Using these internal addresses is much more likely to result in a successful direct connection.
 

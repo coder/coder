@@ -64,7 +64,8 @@ export const AgentDevcontainerCard: React.FC<AgentDevcontainerCardProps> = ({
 	template,
 	wildcardHostname,
 }) => {
-	const { browser_only } = useFeatureVisibility();
+	const browser_only =
+		useFeatureVisibility().browser_only || template.browser_only;
 	const { proxy } = useProxy();
 	const queryClient = useQueryClient();
 
@@ -173,7 +174,7 @@ export const AgentDevcontainerCard: React.FC<AgentDevcontainerCardProps> = ({
 		<div
 			key={devcontainer.id}
 			className={cn(
-				"flex flex-col max-w-full relative py-4 border border-dashed border-border rounded",
+				"flex flex-col max-w-full relative py-4 border border-dashed rounded",
 				devcontainer.error && "border-content-destructive border-solid",
 			)}
 		>

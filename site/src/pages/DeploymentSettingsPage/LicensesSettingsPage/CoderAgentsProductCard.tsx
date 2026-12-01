@@ -52,7 +52,7 @@ const MetricLabel: React.FC<{ label: string; tooltip: string }> = ({
 				<button
 					type="button"
 					aria-label={`${label} information`}
-					className="m-0 inline-flex appearance-none border-0 bg-transparent p-0 text-content-secondary"
+					className="m-0 inline-flex appearance-none bg-transparent p-0 text-content-secondary"
 				>
 					<InfoIcon className="size-3" />
 				</button>
@@ -124,7 +124,7 @@ export const CoderAgentsProductCard: React.FC<CoderAgentsProductCardProps> = ({
 					{actual !== undefined && (
 						<div>
 							<div className="flex items-center gap-1 font-medium text-content-secondary">
-								<span>Agent hours used</span>
+								<span>Agent Hours used</span>
 							</div>
 							<div className="mt-0.5 text-sm text-content-primary">
 								{formatHoursUsed(actual)}
@@ -151,14 +151,13 @@ export const CoderAgentsProductCard: React.FC<CoderAgentsProductCardProps> = ({
 
 	return (
 		<CardContainer
-			className={cn(
-				"border-solid",
+			className={
 				isOverage
 					? "border-border-destructive"
 					: isSoftLimitReached
 						? "border-border-warning"
-						: "border-border",
-			)}
+						: ""
+			}
 			headerEnd={
 				isHardLimitExceeded ? (
 					<Badge variant="destructive" size="sm" role="status">
@@ -177,7 +176,7 @@ export const CoderAgentsProductCard: React.FC<CoderAgentsProductCardProps> = ({
 			<div className="mt-3 flex flex-wrap gap-x-12 gap-y-3 text-xs">
 				<div>
 					<MetricLabel
-						label="Total Agent hours"
+						label="Total Agent Hours"
 						tooltip={totalAgentHoursTooltip}
 					/>
 					<div className="mt-0.5 text-sm text-content-primary">
