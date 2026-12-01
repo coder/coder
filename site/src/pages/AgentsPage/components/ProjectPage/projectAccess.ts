@@ -1,4 +1,5 @@
 import type {
+	ChatProject,
 	ChatProjectACL,
 	ChatProjectRole,
 	MinimalUser,
@@ -42,44 +43,24 @@ export type AccessChangeCallbacks = {
 };
 
 /**
- * Who a project is shared with, as its ACL lists them. A `ChatProject` carries
- * the same counts in `member_count`, `group_count` and `shared_with_everyone`.
- */
-type ProjectAccessCounts = {
-	/** The owner plus the users the project is shared with directly. */
-	readonly memberCount: number;
-	/** Includes the Everyone group. */
-	readonly groupCount: number;
-	readonly sharedWithEveryone: boolean;
-};
-
-/** Counts the entries `buildAccessEntries` returns. */
-export const countAccessEntries = (
-	entries: readonly ProjectAccessEntry[],
-): ProjectAccessCounts => {
-	const groups = entries.filter((entry) => entry.kind === "group");
-	return {
-		memberCount: entries.length - groups.length,
-		groupCount: groups.length,
-		sharedWithEveryone: groups.some((group) => group.isEveryone),
-	};
-};
-
-/**
- * Describes who a project is shared with, such as "2 members, 1 group". The
- * Everyone group is named first instead of counted, because it reaches the
- * whole organization.
+ * Describes who a project is shared with, such as "2 members, 1 group", from
+ * the counts its ACL entries give: members include the owner, and groups
+ * include the Everyone group. The Everyone group is named first instead of
+ * counted, because it reaches the whole organization.
  */
 export const formatProjectMembers = ({
-	memberCount,
-	groupCount,
-	sharedWithEveryone,
-}: ProjectAccessCounts): string => {
-	const parts = [memberCount === 1 ? "1 member" : `${memberCount} members`];
-	if (sharedWithEveryone) {
+	member_count,
+	group_count,
+	shared_with_everyone,
+}: Pick<
+	ChatProject,
+	"member_count" | "group_count" | "shared_with_everyone"
+>): string => {
+	const parts = [member_count === 1 ? "1 member" : `${member_count} members`];
+	if (shared_with_everyone) {
 		parts.unshift("Everyone");
 	}
-	const otherGroups = sharedWithEveryone ? groupCount - 1 : groupCount;
+	const otherGroups = shared_with_everyone ? group_count - 1 : group_count;
 	if (otherGroups > 0) {
 		parts.push(otherGroups === 1 ? "1 group" : `${otherGroups} groups`);
 	}
