@@ -126,9 +126,9 @@ ESRs:
 ESR versions will be updated with critical bug fixes and security patches that are available to paying customers.
 This extended support model provides predictable, long-term maintenance for organizations that require enhanced stability.
 Because ESR forgoes new features in favor of maintenance and stability, it is best suited for teams with strict upgrade constraints.
-The latest ESR version is [Coder 2.34](https://github.com/coder/coder/releases/tag/v2.34.21).
+The latest ESR version is [Coder 2.40](https://github.com/coder/coder/releases/tag/v2.40.0).
 
-For more information, visit the [Coder ESR announcement](https://coder.com/blog/esr) or the [2.29 to 2.34 ESR Upgrade Guide](../install/operate/upgrade/esr-2.29-2.34-upgrade.md).
+For more information, visit the [Coder ESR announcement](https://coder.com/blog/esr) or the [2.34 to 2.40 ESR Upgrade Guide](../install/operate/upgrade/esr-2.34-2.40-upgrade.md).
 
 ### Release Candidates
 
