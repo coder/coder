@@ -600,6 +600,39 @@
 		},
 		{
 			"provider": "google",
+			"modelIdentifier": "gemini-4-neon",
+			"displayName": "Gemini 4 Neon",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 65536,
+			"inputCost": 3,
+			"outputCost": 15,
+			"cacheReadCost": 0.15
+		},
+		{
+			"provider": "google",
+			"modelIdentifier": "gemini-4-hydrogen",
+			"displayName": "Gemini 4 Hydrogen",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 65536,
+			"inputCost": 1.5,
+			"outputCost": 7.5,
+			"cacheReadCost": 0.075
+		},
+		{
+			"provider": "google",
+			"modelIdentifier": "gemini-4-carbon",
+			"displayName": "Gemini 4 Carbon",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 65536,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1
+		},
+		{
+			"provider": "google",
 			"modelIdentifier": "gemini-4-argon",
 			"displayName": "Gemini 4 Argon",
 			"aliases": [],
@@ -1150,6 +1183,42 @@
 		},
 		{
 			"provider": "openrouter",
+			"modelIdentifier": "google/gemini-4-neon",
+			"displayName": "Gemini 4 Neon",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 65536,
+			"inputCost": 3,
+			"outputCost": 15,
+			"cacheReadCost": 0.15,
+			"cacheWriteCost": 0.083333
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "google/gemini-4-hydrogen",
+			"displayName": "Gemini 4 Hydrogen",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 65536,
+			"inputCost": 1.5,
+			"outputCost": 7.5,
+			"cacheReadCost": 0.075,
+			"cacheWriteCost": 0.083333
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "google/gemini-4-carbon",
+			"displayName": "Gemini 4 Carbon",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 65536,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 0.1875
+		},
+		{
+			"provider": "openrouter",
 			"modelIdentifier": "google/gemini-4-argon",
 			"displayName": "Gemini 4 Argon",
 			"aliases": [],
@@ -1612,6 +1681,39 @@
 			"outputCost": 5,
 			"cacheReadCost": 0.1,
 			"cacheWriteCost": 1.25
+		},
+		{
+			"provider": "vercel",
+			"modelIdentifier": "google/gemini-4-neon",
+			"displayName": "Gemini 4 Neon",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 65536,
+			"inputCost": 3,
+			"outputCost": 15,
+			"cacheReadCost": 0.15
+		},
+		{
+			"provider": "vercel",
+			"modelIdentifier": "google/gemini-4-hydrogen",
+			"displayName": "Gemini 4 Hydrogen",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 65536,
+			"inputCost": 1.5,
+			"outputCost": 7.5,
+			"cacheReadCost": 0.075
+		},
+		{
+			"provider": "vercel",
+			"modelIdentifier": "google/gemini-4-carbon",
+			"displayName": "Gemini 4 Carbon",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 65536,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1
 		},
 		{
 			"provider": "vercel",
