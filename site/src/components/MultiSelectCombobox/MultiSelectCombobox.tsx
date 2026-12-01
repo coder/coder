@@ -252,41 +252,22 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 		listRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
 	}, [open]);
 
-	const renderCreatableItem = () => {
-		if (!creatable || inputValue.length === 0) {
-			return undefined;
+	const handleCreateOption = (value: string) => {
+		if (selected.length >= maxSelected) {
+			onMaxSelected?.(selected.length);
+			return;
 		}
-		if (
-			isOptionsExist(options, [{ value: inputValue, label: inputValue }]) ||
-			selected.find((s) => s.value === inputValue)
-		) {
-			return undefined;
-		}
-
-		return (
-			<CommandItem
-				value={inputValue}
-				aria-selected={false}
-				className="cursor-pointer"
-				onMouseDown={(e) => {
-					e.preventDefault();
-					e.stopPropagation();
-				}}
-				onSelect={(value: string) => {
-					if (selected.length >= maxSelected) {
-						onMaxSelected?.(selected.length);
-						return;
-					}
-					setInputValue("");
-					const newOptions = [...selected, { value, label: value }];
-					setSelected(newOptions);
-					onChange?.(newOptions);
-				}}
-			>
-				Create "{inputValue}"
-			</CommandItem>
-		);
+		setInputValue("");
+		const newOptions = [...selected, { value, label: value }];
+		setSelected(newOptions);
+		onChange?.(newOptions);
 	};
+
+	const canCreateOption =
+		creatable &&
+		inputValue.length > 0 &&
+		!isOptionsExist(options, [{ value: inputValue, label: inputValue }]) &&
+		!selected.some((s) => s.value === inputValue);
 
 	const selectables = removePickedOption(options, selected);
 
@@ -480,7 +461,20 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 						}}
 					>
 						{emptyIndicator && <CommandEmpty>{emptyIndicator}</CommandEmpty>}
-						{renderCreatableItem()}
+						{canCreateOption && (
+							<CommandItem
+								value={inputValue}
+								aria-selected={false}
+								className="cursor-pointer"
+								onMouseDown={(e) => {
+									e.preventDefault();
+									e.stopPropagation();
+								}}
+								onSelect={handleCreateOption}
+							>
+								Create "{inputValue}"
+							</CommandItem>
+						)}
 						{!selectFirstItem && <CommandItem value="-" className="hidden" />}
 						{Object.entries(selectables).map(([key, dropdowns]) => (
 							<CommandGroup
