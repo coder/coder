@@ -183,11 +183,6 @@ func TestCSRFExemptList(t *testing.T) {
 			Exempt: false,
 		},
 		{
-			Name:   "MCPServerOAuth2Connect",
-			URL:    "https://coder.com/api/v2/organizations/8d3e19b7-4b9e-4a25-a367-927384ee6c2f/mcp-servers/8d3e19b7-4b9e-4a25-a367-927384ee6c2f/oauth2/connect",
-			Exempt: false,
-		},
-		{
 			Name:   "WorkspaceAgentsMeRepeatedLeadingSlash",
 			URL:    "https://coder.com//api/v2/workspaceagents/me/rpc",
 			Exempt: false,

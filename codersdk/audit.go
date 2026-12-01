@@ -58,8 +58,9 @@ const (
 	ResourceTypeChatProject          ResourceType = "chat_project"
 	ResourceTypeChatProjectMemory    ResourceType = "chat_project_memory"
 	ResourceTypeMCPServerConfig      ResourceType = "mcp_server_config"
-	ResourceTypeMCPServerUserToken   ResourceType = "mcp_server_user_token"
 	ResourceTypeChatModelConfig      ResourceType = "chat_model_config"
+	// nolint:gosec // This is not a secret.
+	ResourceTypeMCPServerUserToken ResourceType = "mcp_server_user_token"
 	// ResourceTypeChatAutomation is an automation that sends a saved prompt
 	// to a chat as its owner.
 	ResourceTypeChatAutomation               ResourceType = "chat_automation"
