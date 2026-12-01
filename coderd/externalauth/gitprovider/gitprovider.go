@@ -18,8 +18,10 @@ import (
 // providerOptions holds optional configuration for provider
 // construction.
 type providerOptions struct {
-	clock  quartz.Clock
-	logger slog.Logger
+	clock      quartz.Clock
+	logger     slog.Logger
+	metrics    *Metrics
+	providerID string
 }
 
 // Option configures optional behavior for a Provider.
@@ -38,6 +40,16 @@ func WithClock(c quartz.Clock) Option {
 func WithLogger(l slog.Logger) Option {
 	return func(o *providerOptions) {
 		o.logger = l
+	}
+}
+
+// WithMetrics records response cache metrics to m, labeled with
+// providerID. Only providers with a response cache (GitHub) record
+// metrics. Defaults to recording nothing.
+func WithMetrics(m *Metrics, providerID string) Option {
+	return func(o *providerOptions) {
+		o.metrics = m
+		o.providerID = providerID
 	}
 }
 
@@ -203,7 +215,7 @@ func New(providerType string, apiBaseURL string, httpClient *http.Client, opts .
 
 	switch providerType {
 	case "github":
-		return newGitHub(apiBaseURL, httpClient, o.clock)
+		return newGitHub(apiBaseURL, httpClient, o.clock, o.logger, o.metrics, o.providerID)
 	case "gitlab":
 		return newGitLab(apiBaseURL, httpClient, o.clock, o.logger)
 	default:

@@ -33,6 +33,7 @@ import (
 	"cdr.dev/slog/v3/sloggers/slogjson"
 	"github.com/coder/coder/v2/coderd"
 	"github.com/coder/coder/v2/coderd/coderdtest/oidctest"
+	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
@@ -67,10 +68,13 @@ func TestConfigGitMemoizesProvider(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	reg := prometheus.NewRegistry()
 	cfg := &externalauth.Config{
-		Type:       string(codersdk.EnhancedExternalAuthProviderGitHub),
-		APIBaseURL: srv.URL + "/api/v3",
-		HTTPClient: srv.Client(),
+		ID:                 "github-memo",
+		Type:               string(codersdk.EnhancedExternalAuthProviderGitHub),
+		APIBaseURL:         srv.URL + "/api/v3",
+		HTTPClient:         srv.Client(),
+		GitProviderMetrics: gitprovider.NewMetrics(reg),
 	}
 
 	gp1, err := cfg.Git()
@@ -93,6 +97,8 @@ func TestConfigGitMemoizesProvider(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, int64(1), conditionalRequests.Load(), "second poll should have revalidated with If-None-Match using the cache from the first poll")
+	assert.Equal(t, 1, promhelp.CounterValue(t, reg, "coderd_gitprovider_response_cache_not_modified_total",
+		prometheus.Labels{"provider_id": "github-memo"}), "Git must record cache metrics labeled with the config ID")
 }
 
 func TestConfigGitRetriesOnConstructorError(t *testing.T) {

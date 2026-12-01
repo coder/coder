@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
 )
 
@@ -1003,9 +1005,19 @@ func TestConditionalRequestReuse(t *testing.T) {
 		defer srv.Close()
 		srvURL = srv.URL
 
-		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
+		reg := prometheus.NewRegistry()
+		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client(),
+			gitprovider.WithMetrics(gitprovider.NewMetrics(reg), "github-test"))
 		require.NoError(t, err)
 		require.NotNil(t, gp)
+
+		const (
+			lookups     = "coderd_gitprovider_response_cache_lookups_total"
+			notModified = "coderd_gitprovider_response_cache_not_modified_total"
+		)
+		miss := prometheus.Labels{"provider_id": "github-test", "result": "miss"}
+		hit := prometheus.Labels{"provider_id": "github-test", "result": "hit"}
+		providerOnly := prometheus.Labels{"provider_id": "github-test"}
 
 		branch := gitprovider.BranchRef{Owner: "owner", Repo: "repo", Branch: "feat"}
 
@@ -1014,6 +1026,9 @@ func TestConditionalRequestReuse(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, first)
 		assert.Equal(t, 42, first.Number)
+		assert.Equal(t, 1, promhelp.CounterValue(t, reg, lookups, miss))
+		assert.Nil(t, promhelp.MetricValue(t, reg, lookups, hit))
+		assert.Nil(t, promhelp.MetricValue(t, reg, notModified, providerOnly))
 
 		// Warm fetch: server returns 304, provider reuses the cached
 		// body and yields the same result.
@@ -1025,6 +1040,9 @@ func TestConditionalRequestReuse(t *testing.T) {
 		assert.Equal(t, first.Repo, second.Repo)
 
 		assert.Equal(t, 2, requests, "expected exactly two upstream requests")
+		assert.Equal(t, 1, promhelp.CounterValue(t, reg, lookups, miss))
+		assert.Equal(t, 1, promhelp.CounterValue(t, reg, lookups, hit))
+		assert.Equal(t, 1, promhelp.CounterValue(t, reg, notModified, providerOnly))
 	})
 
 	t.Run("DifferentTokenDoesNotShareCache", func(t *testing.T) {
