@@ -11,6 +11,10 @@ const (
 	ScopeAiGatewayKeyDelete                  ScopeName = "ai_gateway_key:delete"
 	ScopeAiGatewayKeyRead                    ScopeName = "ai_gateway_key:read"
 	ScopeAiGatewayKeyUpdate                  ScopeName = "ai_gateway_key:update"
+	ScopeAiModelConfigCreate                 ScopeName = "ai_model_config:create"
+	ScopeAiModelConfigDelete                 ScopeName = "ai_model_config:delete"
+	ScopeAiModelConfigRead                   ScopeName = "ai_model_config:read"
+	ScopeAiModelConfigUpdate                 ScopeName = "ai_model_config:update"
 	ScopeAiModelPriceRead                    ScopeName = "ai_model_price:read"
 	ScopeAiModelPriceUpdate                  ScopeName = "ai_model_price:update"
 	ScopeAiProviderCreate                    ScopeName = "ai_provider:create"
@@ -223,6 +227,10 @@ func (e ScopeName) Valid() bool {
 		ScopeAiGatewayKeyDelete,
 		ScopeAiGatewayKeyRead,
 		ScopeAiGatewayKeyUpdate,
+		ScopeAiModelConfigCreate,
+		ScopeAiModelConfigDelete,
+		ScopeAiModelConfigRead,
+		ScopeAiModelConfigUpdate,
 		ScopeAiModelPriceRead,
 		ScopeAiModelPriceUpdate,
 		ScopeAiProviderCreate,
@@ -436,6 +444,10 @@ func AllScopeNameValues() []ScopeName {
 		ScopeAiGatewayKeyDelete,
 		ScopeAiGatewayKeyRead,
 		ScopeAiGatewayKeyUpdate,
+		ScopeAiModelConfigCreate,
+		ScopeAiModelConfigDelete,
+		ScopeAiModelConfigRead,
+		ScopeAiModelConfigUpdate,
 		ScopeAiModelPriceRead,
 		ScopeAiModelPriceUpdate,
 		ScopeAiProviderCreate,

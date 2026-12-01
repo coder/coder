@@ -1456,6 +1456,24 @@ func TestRolePermissions(t *testing.T) {
 			},
 		},
 		{
+			Name:     "AIModelConfigReadInOrg",
+			Actions:  []policy.Action{policy.ActionRead},
+			Resource: rbac.ResourceAIModelConfig.InOrg(orgID),
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true:  {owner, orgAdmin, orgAuditor, auditor},
+				false: {setOtherOrg, orgUserAdmin, orgTemplateAdmin, memberMe, templateAdmin, userAdmin, orgWorkspaceAccessUser},
+			},
+		},
+		{
+			Name:     "AIModelConfigManageInOrg",
+			Actions:  []policy.Action{policy.ActionCreate, policy.ActionUpdate, policy.ActionDelete},
+			Resource: rbac.ResourceAIModelConfig.InOrg(orgID),
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true:  {owner, orgAdmin},
+				false: {setOtherOrg, orgAuditor, auditor, orgUserAdmin, orgTemplateAdmin, memberMe, templateAdmin, userAdmin, orgWorkspaceAccessUser},
+			},
+		},
+		{
 			// Both allowed subjects use currentUser as their ID, matching the
 			// resource owner.
 			Name:     "BoundaryLogCreate",

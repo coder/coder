@@ -734,6 +734,7 @@ var (
 					rbac.ResourceApiKey.Type:               {policy.ActionRead}, // Validate API keys.
 					rbac.ResourceAibridgeInterception.Type: {policy.ActionCreate, policy.ActionRead, policy.ActionUpdate, policy.ActionDelete},
 					rbac.ResourceAiModelPrice.Type:         {policy.ActionRead, policy.ActionUpdate},     // Read: per-interception cost lookup. Update: startup price seeder.
+					rbac.ResourceAIModelConfig.Type:        {policy.ActionRead},                          // Required to look up organization prices per interception.
 					rbac.ResourceAiSeat.Type:               {policy.ActionCreate},                        // Required for UpsertAISeatState.
 					rbac.ResourceAIProvider.Type:           {policy.ActionRead, policy.ActionReadSecret}, // Required to load the provider snapshot (and per-provider keys) at startup.
 					rbac.ResourceGroup.Type:                {policy.ActionRead},                          // Required to read the effective group.
@@ -2669,12 +2670,8 @@ func (q *querier) DeleteOldWorkspaceBuildOrchestrations(ctx context.Context, arg
 	return q.db.DeleteOldWorkspaceBuildOrchestrations(ctx, arg)
 }
 
-// TODO: ai_model_configs holds AI Governance configuration for a model, not
-// only its prices. Authorize it, and the other organization model config
-// queries, against a resource that represents that configuration instead of
-// ResourceAiModelPrice.
 func (q *querier) DeleteOrganizationAIProviderModelConfig(ctx context.Context, arg database.DeleteOrganizationAIProviderModelConfigParams) (int64, error) {
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceAiModelPrice.InOrg(arg.OrganizationID)); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
 		return 0, err
 	}
 	return q.db.DeleteOrganizationAIProviderModelConfig(ctx, arg)
@@ -3091,7 +3088,7 @@ func (q *querier) GetAIGatewayKeyByHashedSecret(ctx context.Context, hashedSecre
 func (q *querier) GetAIModelPriceForProvider(ctx context.Context, arg database.GetAIModelPriceForProviderParams) (database.GetAIModelPriceForProviderRow, error) {
 	object := rbac.ResourceAiModelPrice
 	if arg.OrganizationID.Valid {
-		object = object.InOrg(arg.OrganizationID.UUID)
+		object = rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID.UUID)
 	}
 	if err := q.authorizeContext(ctx, policy.ActionRead, object); err != nil {
 		return database.GetAIModelPriceForProviderRow{}, err
@@ -4718,7 +4715,7 @@ func (q *querier) GetOldUnlinkedChatFileIDs(ctx context.Context, arg database.Ge
 }
 
 func (q *querier) GetOrganizationAIProviderModelConfig(ctx context.Context, arg database.GetOrganizationAIProviderModelConfigParams) (database.AIModelConfig, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAiModelPrice.InOrg(arg.OrganizationID)); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
 		return database.AIModelConfig{}, err
 	}
 	return q.db.GetOrganizationAIProviderModelConfig(ctx, arg)
@@ -5511,7 +5508,7 @@ func (q *querier) GetUnexpiredLicenses(ctx context.Context) ([]database.License,
 func (q *querier) GetUnpricedAIModels(ctx context.Context, arg database.GetUnpricedAIModelsParams) ([]database.GetUnpricedAIModelsRow, error) {
 	object := rbac.ResourceAiModelPrice
 	if arg.OrganizationID.Valid {
-		object = object.InOrg(arg.OrganizationID.UUID)
+		object = rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID.UUID)
 	}
 	if err := q.authorizeContext(ctx, policy.ActionRead, object); err != nil {
 		return nil, err
@@ -9840,7 +9837,7 @@ func (q *querier) UpsertOAuth2GithubDefaultEligible(ctx context.Context, eligibl
 }
 
 func (q *querier) UpsertOrganizationAIProviderModelConfig(ctx context.Context, arg database.UpsertOrganizationAIProviderModelConfigParams) error {
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceAiModelPrice.InOrg(arg.OrganizationID)); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
 		return err
 	}
 	return q.db.UpsertOrganizationAIProviderModelConfig(ctx, arg)

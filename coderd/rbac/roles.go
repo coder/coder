@@ -495,6 +495,7 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 			ResourceDeploymentStats.Type:   {policy.ActionRead},
 			ResourceDeploymentConfig.Type:  {policy.ActionRead},
 			ResourceChatModelConfig.Type:   {policy.ActionRead},
+			ResourceAIModelConfig.Type:     {policy.ActionRead},
 			ResourceOrganizationSkill.Type: {policy.ActionRead},
 			// Allow auditors to query AI Bridge interceptions.
 			ResourceAibridgeInterception.Type: {policy.ActionRead},
@@ -633,6 +634,7 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 							ResourceOrganization.Type:       {policy.ActionRead},
 							ResourceOrganizationMember.Type: {policy.ActionRead},
 							ResourceChatModelConfig.Type:    {policy.ActionRead},
+							ResourceAIModelConfig.Type:      {policy.ActionRead},
 							ResourceOrganizationSkill.Type:  {policy.ActionRead},
 						}),
 						Member: []Permission{},

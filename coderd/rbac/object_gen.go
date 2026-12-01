@@ -25,6 +25,16 @@ var (
 		Type: "ai_gateway_key",
 	}
 
+	// ResourceAIModelConfig
+	// Valid Actions
+	//  - "ActionCreate" :: create an AI Governance model
+	//  - "ActionDelete" :: delete an AI Governance model
+	//  - "ActionRead" :: read AI Governance models and their configuration
+	//  - "ActionUpdate" :: update an AI Governance model and its configuration
+	ResourceAIModelConfig = Object{
+		Type: "ai_model_config",
+	}
+
 	// ResourceAiModelPrice
 	// Valid Actions
 	//  - "ActionRead" :: read AI model prices
@@ -555,6 +565,7 @@ func AllResources() []Objecter {
 	return []Objecter{
 		ResourceWildcard,
 		ResourceAIGatewayKey,
+		ResourceAIModelConfig,
 		ResourceAiModelPrice,
 		ResourceAIProvider,
 		ResourceAiSeat,
