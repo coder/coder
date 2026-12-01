@@ -277,23 +277,21 @@ func New(providerType string, apiBaseURL string, httpClient *http.Client, opts .
 	}
 }
 
-// parseRetryAfter extracts a retry duration from rate-limit response
-// headers. It checks Retry-After (seconds) first, then the named
-// resetHeader (unix timestamp). Returns zero if no recognizable header
-// is present.
-func parseRetryAfter(h http.Header, resetHeader string, clk quartz.Clock) time.Duration {
-	// Retry-After header: seconds until retry.
-	if ra := h.Get("Retry-After"); ra != "" {
-		if secs, err := strconv.Atoi(ra); err == nil {
-			return time.Duration(secs) * time.Second
-		}
+// parseRetryAfter returns the Retry-After header as a duration. It
+// returns zero when the header is missing or not integer seconds.
+func parseRetryAfter(h http.Header) time.Duration {
+	if secs, err := strconv.Atoi(h.Get("Retry-After")); err == nil {
+		return time.Duration(secs) * time.Second
 	}
-	// Reset header: unix timestamp. We compute the duration from now
-	// according to the caller's clock.
-	if reset := h.Get(resetHeader); reset != "" {
-		if ts, err := strconv.ParseInt(reset, 10, 64); err == nil {
-			return time.Unix(ts, 0).Sub(clk.Now())
-		}
+	return 0
+}
+
+// parseRateLimitReset returns the time until the unix timestamp in the
+// resetHeader header, measured on clk. It returns zero when the header
+// is missing or invalid, and a negative duration for a past reset.
+func parseRateLimitReset(h http.Header, resetHeader string, clk quartz.Clock) time.Duration {
+	if ts, err := strconv.ParseInt(h.Get(resetHeader), 10, 64); err == nil {
+		return time.Unix(ts, 0).Sub(clk.Now())
 	}
 	return 0
 }
@@ -338,16 +336,15 @@ func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimi
 	default:
 		return nil
 	}
-	// The primary reset applies only when no requests remain; otherwise
-	// an unparsable Retry-After would select a reset up to an hour out.
-	resetHeader := ""
-	if exhausted {
-		resetHeader = headers.Reset
+	wait := parseRetryAfter(resp.Header)
+	// While requests remain, a missing or non-integer Retry-After must
+	// not select the reset, which can be an hour out.
+	if wait <= 0 && exhausted {
+		wait = parseRateLimitReset(resp.Header, headers.Reset, clk)
 	}
-	wait := parseRetryAfter(resp.Header, resetHeader, clk)
 	if wait <= 0 {
-		// No usable time, for example a reset already past on this
-		// clock, so wait the documented minimum.
+		// Also reached when the reset sent with remaining 0 is already
+		// past.
 		return &RateLimitError{RetryAfter: clk.Now().Add(minRateLimitWait + RateLimitPadding), Estimated: true}
 	}
 	return &RateLimitError{RetryAfter: clk.Now().Add(wait + RateLimitPadding)}
@@ -356,12 +353,13 @@ func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimi
 // bodyMentionsRateLimit reports whether the start of resp's body
 // mentions a rate limit, and restores the body for later reads.
 func bodyMentionsRateLimit(resp *http.Response) bool {
-	head, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
+	head, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
 	resp.Body = struct {
 		io.Reader
 		io.Closer
 	}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
-	return bytes.Contains(bytes.ToLower(head), []byte("rate limit"))
+	// An unreadable body counts as a permission error.
+	return err == nil && bytes.Contains(bytes.ToLower(head), []byte("rate limit"))
 }
 
 // clampToInt32 saturates n to the int32 range used by the

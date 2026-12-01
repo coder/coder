@@ -490,7 +490,7 @@ func (g *githubProvider) FetchFileContents(
 	}
 	// For a submodule or directory, the contents API ignores the raw
 	// media type and returns JSON metadata.
-	if mediaType, _, _ := mime.ParseMediaType(contentType); mediaType == "application/json" {
+	if mediaType, _, err := mime.ParseMediaType(contentType); err == nil && mediaType == "application/json" {
 		return nil, ErrNotRegularFile
 	}
 	// The contents API returns LFS pointers instead of the stored

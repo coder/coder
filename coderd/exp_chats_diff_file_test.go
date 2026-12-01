@@ -40,8 +40,6 @@ func TestGetChatDiffFile(t *testing.T) {
 		// respond 429.
 		rateLimitedBranch = "feature/limited"
 		rateLimitedPath   = "limited.go"
-		// noRetryTimePath makes the fake GitHub rate limit without a
-		// retry time.
 		noRetryTimePath   = "no-retry-time.go"
 		missingPath       = "missing.go"
 		largePath         = "large.go"
@@ -347,16 +345,14 @@ func TestGetChatDiffFile(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
-		// chat:* cannot be requested through the token API, so insert
-		// the scoped key directly.
-		_, token := dbgen.APIKey(t, db, database.APIKey{
-			UserID: user.UserID,
-			Scopes: database.APIKeyScopes{database.ApiKeyScopeChatRead},
+		token, err := client.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+			Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeChatRead},
 		})
-		scopedClient := codersdk.NewExperimentalClient(codersdk.New(client.URL, codersdk.WithSessionToken(token)))
-		_, err := scopedClient.GetChatDiffFile(ctx, chat.ID, headSHA, "main.go", codersdk.WithChatDiffStatusRef(ref))
+		require.NoError(t, err)
+		scopedClient := codersdk.NewExperimentalClient(codersdk.New(client.URL, codersdk.WithSessionToken(token.Key)))
+		_, err = scopedClient.GetChatDiffFile(ctx, chat.ID, headSHA, "main.go", codersdk.WithChatDiffStatusRef(ref))
 		sdkErr := requireSDKError(t, err, http.StatusForbidden)
-		require.Contains(t, sdkErr.Message, "scope")
+		require.Contains(t, sdkErr.Message, "allow list")
 	})
 
 	t.Run("ReadsPullRequestRepository", func(t *testing.T) {
