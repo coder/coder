@@ -19,12 +19,6 @@ export class DiffMismatchError extends DetailedError {
 	}
 }
 
-// This does not use jsdiff's applyPatch. When a hunk does not fit at its
-// header position, applyPatch searches nearby lines, so it accepts a file
-// that changed after the diff was produced. Pinning hunks to their
-// positions needs a custom compareLine and a conversion to jsdiff's patch
-// format, which parsePatchFiles does not keep. Walking the hunks directly
-// is less code.
 /**
  * Returns both sides of a patch-parsed diff from the new file alone. Lines
  * outside the hunks match on both sides, so reversing each hunk in the new
@@ -57,8 +51,6 @@ const restoreExact = (
 	fileDiff: FileDiffMetadata,
 	newContents: string,
 ): FileDiffLoadedFiles => {
-	// Keep line terminators like the patch parser does, so CRLF endings and
-	// a missing final newline compare exactly.
 	const newLines = newContents.split(SPLIT_WITH_NEWLINES);
 	const oldLines: string[] = [];
 	let newCursor = 0;

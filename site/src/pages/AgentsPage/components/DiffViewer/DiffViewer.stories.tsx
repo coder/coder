@@ -135,8 +135,6 @@ export const WithMidFileSeparator: Story = {
 	},
 };
 
-// New side of multiHunkDiff. It has no trailing newline because the diff
-// string has none.
 const multiHunkNewContents = [
 	'import express from "express";',
 	'import { port } from "./config";',
@@ -164,7 +162,6 @@ const multiHunkNewContents = [
 	"});",
 ].join("\n");
 
-/** Clicking the separator between the hunks loads the file and shows the hidden lines. */
 export const ExpandContext: Story = {
 	args: {
 		parsedFiles: parseDiffString(multiHunkDiff),
@@ -195,7 +192,6 @@ export const ExpandContext: Story = {
 	},
 };
 
-/** Split view keeps the separator aligned with both columns. */
 export const ExpandContextSplit: Story = {
 	args: {
 		...ExpandContext.args,
@@ -215,7 +211,6 @@ const longGapDiff = createTwoFilesPatch(
 	`${longGapNew.join("\n")}\n`,
 );
 
-/** Split view keeps the stacked expand buttons of a long gap. */
 export const ExpandContextSplitLongGap: Story = {
 	args: {
 		parsedFiles: parseDiffString(

@@ -403,12 +403,8 @@ func getRepoChanges(ctx context.Context, logger slog.Logger, execer agentexec.Ex
 	return result, nil
 }
 
-// gitDiffArgs returns the git argv for `git -C repoRoot diff
-// diffArgs...`, overriding user config that changes the diff format the
-// clients parse: diff.suppressBlankEmpty, diff.noprefix,
-// diff.mnemonicPrefix, diff.external, diff.submodule, and
-// color.ui=always. No diff flag overrides diff.suppressBlankEmpty, so it
-// is set with -c before the subcommand.
+// No diff flag overrides diff.suppressBlankEmpty, so it is set with -c
+// before the subcommand.
 func gitDiffArgs(repoRoot string, diffArgs ...string) []string {
 	args := []string{
 		"-C", repoRoot, "-c", "diff.suppressBlankEmpty=false", "diff",

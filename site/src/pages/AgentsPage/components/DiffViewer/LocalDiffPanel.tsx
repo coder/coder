@@ -22,8 +22,6 @@ export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
 	diffStyle,
 	chatInputRef,
 }) => {
-	// Each watcher update resends the whole diff. Reusing the files whose
-	// patch did not change keeps their expanded context.
 	const [parsed, setParsed] = useState<{
 		diff: string | undefined;
 		files: readonly FileDiffMetadata[];

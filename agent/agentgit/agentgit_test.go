@@ -1789,7 +1789,6 @@ func TestFallbackPollSkipsWhenRecentlyScanned(t *testing.T) {
 	require.Equal(t, codersdk.WorkspaceAgentGitServerMessageTypeChanges, msg3.Type)
 }
 
-// User config must not change the file names in the watched diff.
 func TestScanPinsDiffPrefixes(t *testing.T) {
 	t.Parallel()
 

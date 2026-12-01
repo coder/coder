@@ -170,7 +170,6 @@ describe("extractDiffContent", () => {
 
 	it("reads lines outside the hunks once expanding context loaded the file", () => {
 		const [file] = parse(multiHunkDiff);
-		// The diff string has no trailing newline, so neither does the file.
 		const newContents = [
 			"aaa;",
 			"BBB;",

@@ -61,7 +61,6 @@ type DiffViewerProps = {
 	) => React.ReactNode;
 	scrollToFile?: string | null;
 	onScrollToFileComplete?: () => void;
-	/** Setting it lets users expand hidden context between hunks. */
 	getFileQuery?: GetFileQuery;
 };
 
