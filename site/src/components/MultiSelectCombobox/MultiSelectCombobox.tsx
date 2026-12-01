@@ -616,8 +616,6 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 										heading={key}
 										className="h-full overflow-auto"
 									>
-										{/* biome-ignore lint/complexity/noUselessFragments: A parent element is
-											    needed for multiple dropdown items */}
 										<>
 											{dropdowns.map((option) => {
 												return (
