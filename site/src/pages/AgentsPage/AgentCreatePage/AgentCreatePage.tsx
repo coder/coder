@@ -452,6 +452,17 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 	return (
 		<>
 			<AgentPageHeader
+				// The layout hides the chat list on project routes on mobile, so
+				// the loading, error and not-found states need the way back too.
+				mobileBack={
+					projectId !== undefined
+						? {
+								to: { pathname: "/agents", search: forwardedSearch },
+								label: "Back",
+								alignWithChatTopBar: true,
+							}
+						: undefined
+				}
 				floating={project !== undefined}
 				chimeEnabled={chimeEnabled}
 				onToggleChime={handleChimeToggle}

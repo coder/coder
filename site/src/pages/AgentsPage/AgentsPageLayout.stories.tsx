@@ -1155,6 +1155,17 @@ export const ProjectLoaded: Story = {
 	},
 };
 
+/** On a phone the project page replaces the chat list. */
+export const ProjectLoadedOnMobile: Story = {
+	parameters: {
+		...projectPageParameters,
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+	beforeEach: ProjectLoaded.beforeEach,
+	play: ProjectLoaded.play,
+};
+
 export const ProjectNotFound: Story = {
 	parameters: projectPageParameters,
 	beforeEach: () => {
