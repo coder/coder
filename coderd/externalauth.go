@@ -30,7 +30,6 @@ import (
 	"github.com/coder/coder/v2/cryptorand"
 )
 
-// externalAuthConnectStatePrefix marks the state of a flow for a named user.
 const externalAuthConnectStatePrefix = "account-"
 
 type externalAuthConnectClaims struct {
