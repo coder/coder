@@ -111,6 +111,21 @@ func TestReadExternalAuthProvidersFromEnv(t *testing.T) {
 		assert.Equal(t, "/icon/google.svg", providers[1].DisplayIcon)
 	})
 
+	// Regression test: deployment options that share the prefix but are
+	// not indexed providers must not fail parsing.
+	t.Run("IgnoresNonIndexedOptions", func(t *testing.T) {
+		t.Parallel()
+		providers, err := cli.ReadExternalAuthProvidersFromEnv([]string{
+			"CODER_EXTERNAL_AUTH_GITHUB_DEFAULT_PROVIDER_ENABLE=false",
+			"CODER_EXTERNAL_AUTH_0_ID=1",
+			"CODER_EXTERNAL_AUTH_0_TYPE=github",
+		})
+		require.NoError(t, err)
+		require.Len(t, providers, 1)
+		assert.Equal(t, "1", providers[0].ID)
+		assert.Equal(t, "github", providers[0].Type)
+	})
+
 	// Regression test: when more than 10 providers are configured the
 	// previous lexicographic sort placed PROVIDER_10 between PROVIDER_1
 	// and PROVIDER_2 and the parser failed with "provider num skipped".
