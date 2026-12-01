@@ -93,7 +93,7 @@ func (api *API) registerChatAPIRoutes(r chi.Router, apiKeyMiddleware func(http.H
 			r.Route("/diff", func(r chi.Router) {
 				r.Get("/", api.getChatDiffContents)
 				r.Get("/file", api.getChatDiffFile)
-				r.Get("/local-file", api.getChatDiffLocalFile)
+				r.Get("/local-file", api.serveChatDiffLocalFile)
 			})
 			r.With(
 				httpmw.RateLimitPerCaller(api.FilesRateLimit, time.Minute),

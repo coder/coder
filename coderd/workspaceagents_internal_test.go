@@ -1200,7 +1200,7 @@ func newChatAgentTestServer(
 
 	r.With(injectSystemActor, httpmw.ExtractChatParam(mDB)).Route("/chats/{chat}", func(r chi.Router) {
 		r.Get("/stream/git", api.watchChatGit)
-		r.Get("/diff/local-file", api.getChatDiffLocalFile)
+		r.Get("/diff/local-file", api.serveChatDiffLocalFile)
 	})
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)

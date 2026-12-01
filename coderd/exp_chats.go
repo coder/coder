@@ -2452,9 +2452,7 @@ func chatDiffFileTooLargeDetail() string {
 // @Description is the only limit on what can be read. The endpoint returns
 // @Description whole files, more than the context lines of /stream/git, so
 // @Description it requires SSH access to the workspace.
-//
-//nolint:revive // HTTP handler writes to ResponseWriter.
-func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
+func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	chat := httpmw.ChatParam(r)
 
@@ -2581,8 +2579,6 @@ func writeChatDiffLocalFileReadError(ctx context.Context, rw http.ResponseWriter
 // @Param chat path string true "Chat ID" format(uuid)
 // @Success 101 {object} codersdk.WorkspaceAgentGitServerMessage
 // @Router /api/v2/chats/{chat}/stream/git [get]
-//
-//nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
 	var (
 		ctx    = r.Context()
