@@ -189,8 +189,13 @@ const renderChatPageInput = (
 
 	return {
 		...result,
-		update: (next: Partial<React.ComponentProps<typeof ChatPageInput>>) =>
-			act(() => setOverrides((current) => ({ ...current, ...next }))),
+		update: async (
+			next: Partial<React.ComponentProps<typeof ChatPageInput>>,
+		) => {
+			await act(async () => {
+				setOverrides((current) => ({ ...current, ...next }));
+			});
+		},
 	};
 };
 
@@ -636,7 +641,7 @@ describe("ChatPageInput", () => {
 			);
 			await screen.findByRole("button", { name: "Remove archive.tar" });
 
-			update({
+			await update({
 				editingTarget: { kind: "history", id: 2 },
 				editingFileBlocks: [],
 			});
@@ -872,8 +877,8 @@ describe("ChatPageInput", () => {
 			await screen.findByRole("button", { name: "Remove first.csv" }),
 		);
 
-		update({ editingTarget: null });
-		update({
+		await update({ editingTarget: null });
+		await update({
 			editingTarget: editing,
 			editingFileBlocks: [...editingFileBlocks],
 		});
