@@ -53,6 +53,7 @@ describe("DiffViewer", () => {
 		{
 			name: "the file no longer matches the patch",
 			response: () => HttpResponse.json({ contents: "not the patched file\n" }),
+			thrown: DiffMismatchError,
 			message: new DiffMismatchError().message,
 			description: new DiffMismatchError().detail,
 		},
@@ -66,12 +67,13 @@ describe("DiffViewer", () => {
 					},
 					{ status: 413 },
 				),
+			thrown: "status code 413",
 			message: "File is too large to expand.",
 			description: "Files larger than 1 MiB cannot load hidden context lines.",
 		},
 	])(
 		"rejects and toasts the reason when $name",
-		async ({ response, message, description }) => {
+		async ({ response, thrown, message, description }) => {
 			let query: URLSearchParams | undefined;
 			server.use(
 				http.get(`/api/v2/chats/${chatId}/diff/local-file`, ({ request }) => {
@@ -102,7 +104,7 @@ describe("DiffViewer", () => {
 
 			await expect(
 				codeViewOptions.current?.loadDiffFiles?.(file),
-			).rejects.toThrow();
+			).rejects.toThrow(thrown);
 			expect(toastError).toHaveBeenCalledWith(message, { description });
 			expect(query?.get("repo_root")).toBe(repoRoot);
 			expect(query?.get("path")).toBe(file.name);
@@ -141,7 +143,7 @@ describe("DiffViewer", () => {
 
 		await expect(
 			codeViewOptions.current?.loadDiffFiles?.(file),
-		).rejects.toThrow();
+		).rejects.toThrow(DiffMismatchError);
 		expect(toastError).not.toHaveBeenCalled();
 	});
 
@@ -181,8 +183,8 @@ describe("DiffViewer", () => {
 		rerender(viewer([newer]));
 		const newLoad = codeViewOptions.current?.loadDiffFiles?.(newer);
 
-		await expect(oldLoad).rejects.toThrow();
-		await expect(newLoad).rejects.toThrow();
+		await expect(oldLoad).rejects.toThrow(DiffMismatchError);
+		await expect(newLoad).rejects.toThrow(DiffMismatchError);
 		expect(requests).toBe(2);
 	});
 
