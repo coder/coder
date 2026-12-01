@@ -57,6 +57,7 @@
 		"no-this-alias": "error",
 		"prefer-arrow-callback": "error",
 		"prefer-date-now": "error",
+		"prefer-array-flat": "error",
 		"prefer-array-flat-map": "error",
 		"prefer-array-index-of": "error",
 		"prefer-numeric-literals": "error",
@@ -91,11 +92,11 @@
 		"no-unused-vars": [
 			"error",
 			{
-				// Match Biome's noUnusedVariables/noUnusedImports behavior.
 				// oxlint only applies its built-in "^_" var/arg defaults when the
 				// rule is configured with no options object; supplying options
 				// (needed for ignoreRestSiblings) resets them, so re-specify.
 				"ignoreRestSiblings": true,
+				"args": "all",
 				"argsIgnorePattern": "^_",
 				"varsIgnorePattern": "^_",
 				"caughtErrorsIgnorePattern": "^_"
@@ -216,20 +217,8 @@
 		"react-you-might-not-need-an-effect/no-pass-live-state-to-parent": "error",
 		"react-you-might-not-need-an-effect/no-reset-all-state-on-prop-change": "error",
 
-		// ==========================================================
-		// Migration backlog (temporary; shrinks as we go).
-		// Each rule maps to a Biome rule, but oxlint's implementation
-		// is stricter, so it is disabled to keep oxlint to "nothing
-		// more" than Biome. Biome still enforces these on JS/TS, so
-		// nothing is lost. To chip away: fix the code (or migrate the
-		// Biome suppression comment), flip the rule to "error", confirm
-		// oxlint stays green, then drop it from Biome. When this list
-		// is empty, oxlint can become the sole JS/TS linter.
-		// Format: "oxlint-rule": "off" // biomeRule (effort)
-		// Effort = approximate work before enabling:
-		// small < medium < large < xl.
-		// ==========================================================
-		// Correctness category rules with existing violations.
+		// Optional correctness rules that report existing code.
+		// Effort labels estimate the work required before enabling each rule.
 		"require-mock-type-parameters": "off", // (xl)
 		"prefer-tag-over-role": "off", // (large)
 		"vitest/no-conditional-expect": "off", // (large)
