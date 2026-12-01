@@ -27,9 +27,12 @@ export const Sidebar: React.FC = () => {
 				)}
 				{showSchedulePage && (
 					<SettingsSidebarNavItem href="schedule">
-						Schedule
+						Quiet hours
 					</SettingsSidebarNavItem>
 				)}
+				<SettingsSidebarNavItem href="workspace-schedule">
+					Workspace schedule
+				</SettingsSidebarNavItem>
 				<SettingsSidebarNavItem href="security">
 					Security
 				</SettingsSidebarNavItem>
