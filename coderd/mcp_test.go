@@ -4232,7 +4232,7 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 			{"OrgAdminForAnotherUser", orgAdminClient, account.ID, http.StatusForbidden},
 			{"MemberForMissingUser", memberClient, uuid.New(), http.StatusForbidden},
 			{"MemberForDeletedUser", memberClient, deleted.ID, http.StatusForbidden},
-			{"OwnerWithoutUser", ownerClient, uuid.Nil, http.StatusBadRequest},
+			{"MemberWithoutUser", memberClient, uuid.Nil, http.StatusBadRequest},
 			{"OwnerForMissingUser", ownerClient, uuid.New(), http.StatusBadRequest},
 			{"OwnerForDeletedUser", ownerClient, deleted.ID, http.StatusBadRequest},
 		} {
