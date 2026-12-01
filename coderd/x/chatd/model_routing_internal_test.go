@@ -795,6 +795,89 @@ func TestAIGatewayModelChatCompletionsTokenLimitField(t *testing.T) {
 	}
 }
 
+func TestAIGatewayModelGeminiThinkingConfigFollowsUpstream(t *testing.T) {
+	t.Parallel()
+
+	// The provider type and model match in both cases, so only the AI
+	// provider's base URL decides whether the Gemini patches apply.
+	tests := []struct {
+		name          string
+		baseURL       string
+		wantRewritten bool
+	}{
+		{
+			name:          "Google",
+			baseURL:       "https://generativelanguage.googleapis.com/v1beta/openai/",
+			wantRewritten: true,
+		},
+		{
+			name:    "OpenRouter",
+			baseURL: "https://openrouter.ai/api/v1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			bodies := make(chan []byte, 1)
+			factory := &aibridgeTestFactory{rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				bodyBytes, err := io.ReadAll(req.Body)
+				if err != nil {
+					return nil, err
+				}
+				bodies <- bodyBytes
+				body := `{"id":"chatcmpl_test","object":"chat.completion","created":0,"model":"test","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(body)),
+					Request:    req,
+				}, nil
+			})}
+			server := &Server{aibridgeTransportFactory: aibridgeTestFactoryPointer(factory)}
+			provider := aibridgeTestAIProvider(uuid.New(), "primary", database.AIProviderTypeOpenaiCompat)
+			provider.BaseUrl = tt.baseURL
+			req := aibridgeTestRequest(database.Chat{ID: uuid.New(), OwnerID: uuid.New()}, "google/gemini-4-neon")
+			req.CallConfig = codersdk.ChatModelCallConfig{
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
+					Default: new(codersdk.ChatModelReasoningEffortHigh),
+					Max:     new(codersdk.ChatModelReasoningEffortHigh),
+				},
+			}
+			model, err := server.newModel(t.Context(), req, aibridgeTestRoute(provider), modelBuildOptions{ActiveAPIKeyID: uuid.NewString()})
+			require.NoError(t, err)
+			_, err = model.LanguageModel().Generate(t.Context(), fantasy.Call{
+				ProviderOptions: chatprovider.ProviderOptionsForCall(model, req.CallConfig, nil),
+				Prompt: []fantasy.Message{{
+					Role:    fantasy.MessageRoleUser,
+					Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}},
+				}},
+			})
+			require.NoError(t, err)
+
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(<-bodies, &body))
+			if !tt.wantRewritten {
+				// AI Gateway forwards extra_body only to Google, so the
+				// effort must stay in reasoning_effort.
+				require.Equal(t, "high", body["reasoning_effort"])
+				require.NotContains(t, body, "extra_body")
+				return
+			}
+			require.NotContains(t, body, "reasoning_effort")
+			require.Equal(t, map[string]any{
+				"google": map[string]any{
+					"thinking_config": map[string]any{
+						"include_thoughts": true,
+						"thinking_level":   "high",
+					},
+				},
+			}, body["extra_body"])
+		})
+	}
+}
+
 func TestAIBridgeRoutingFailClosed(t *testing.T) {
 	t.Parallel()
 
