@@ -270,9 +270,8 @@ describe("AgentCreatePage project assignment", () => {
 	it("refreshes the project's skills when creating a chat fails", async () => {
 		serveProjects(MockChatProject);
 		const { createChat } = mockPageQueries();
-		createChat.mockRejectedValue(
-			new Error("Skill project/triage is not available."),
-		);
+		const createError = new Error("Skill project/triage is not available.");
+		createChat.mockRejectedValue(createError);
 		const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
 
 		renderAgentsRoutes();
@@ -283,7 +282,7 @@ describe("AgentCreatePage project assignment", () => {
 				organizationId: MockChatProject.organization_id,
 				projectId: MockChatProject.id,
 			}),
-		).rejects.toThrow();
+		).rejects.toBe(createError);
 
 		expect(invalidate).toHaveBeenCalledWith({
 			queryKey: chatProjectSkillsKey(MockChatProject.id),

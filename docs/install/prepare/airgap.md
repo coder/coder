@@ -2,9 +2,11 @@
 title: Air-gapped Deployments
 ---
 
-All Coder features are supported in air-gapped / behind firewalls / disconnected / offline.
-This is a general comparison.
-Keep reading for a full tutorial running Coder air-gapped with Kubernetes or Docker.
+Coder can run in a network with no internet access.
+Features that call a service outside your network, such as a hosted AI provider, work only if your network can reach that service.
+The table compares public and air-gapped deployments, component by component.
+This page also covers what templates and workspaces download, how to provide those downloads offline, and firewall exceptions.
+For a tutorial that installs Coder on a single-node K3s cluster, refer to [Install Coder on K3s in an air-gapped environment](../server/kubernetes/k3s-air-gapped.md).
 
 | Component                                                          | Public deployments                                                                                                                                                                                                                                                 | Air-gapped deployments                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 |--------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
