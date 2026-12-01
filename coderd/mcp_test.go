@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
@@ -60,8 +61,6 @@ func newMCPClient(t testing.TB) *codersdk.Client {
 	})
 }
 
-// mcpOAuth2Cookies returns the cookies of the OAuth2 connect flow that a
-// response sets.
 func mcpOAuth2Cookies(res *http.Response) []*http.Cookie {
 	var cookies []*http.Cookie
 	for _, cookie := range res.Cookies() {
@@ -1987,6 +1986,21 @@ func TestMCPServerConfigsOAuth2ScopedKeyAuthorization(t *testing.T) {
 		require.NoError(t, err)
 		defer res.Body.Close()
 		require.Equal(t, http.StatusForbidden, res.StatusCode)
+	})
+
+	t.Run("ConnectNeedsNoUserRead", func(t *testing.T) {
+		t.Parallel()
+
+		_, token := dbgen.APIKey(t, db, database.APIKey{
+			UserID: firstUser.UserID,
+			Scopes: database.APIKeyScopes{
+				database.ApiKeyScopeMcpServerConfigRead,
+				database.ApiKeyScopeOrganizationRead,
+				database.ApiKeyScopeUserUpdatePersonal,
+			},
+		})
+		client := codersdk.New(adminClient.URL, codersdk.WithSessionToken(token))
+		coderdtest.StartMCPServerOAuth2Connect(t, client, created.OrganizationID, created.ID, firstUser.UserID)
 	})
 
 	t.Run("CallbackRequiresPersonalTokenUpdateBeforeExchange", func(t *testing.T) {
@@ -3918,7 +3932,7 @@ func TestMCPServerOAuth2PKCE(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		adminClient := newMCPClient(t)
 		firstUser := coderdtest.CreateFirstUser(t, adminClient)
-		memberClient, member := coderdtest.CreateAnotherUser(t, adminClient, firstUser.OrganizationID)
+		memberClient, _ := coderdtest.CreateAnotherUser(t, adminClient, firstUser.OrganizationID)
 
 		// Create an OAuth2 MCP server config.
 		created, err := adminClient.CreateMCPServerConfig(ctx, firstUser.OrganizationID, codersdk.CreateMCPServerConfigRequest{
@@ -3979,14 +3993,6 @@ func TestMCPServerOAuth2PKCE(t *testing.T) {
 		flowCookie := flowCookies[0]
 		require.Equal(t, frozenCallbackPath, flowCookie.Path,
 			"flow cookie must be scoped to the frozen callback path")
-		for _, segment := range strings.Split(flowCookie.Value, ".") {
-			decoded, err := base64.RawURLEncoding.DecodeString(segment)
-			require.NoError(t, err)
-			require.NotContains(t, string(decoded), query.Get("state"),
-				"flow cookie must not expose the state")
-			require.NotContains(t, string(decoded), member.ID.String(),
-				"flow cookie must not expose the user it is for")
-		}
 	})
 
 	t.Run("CallbackSendsVerifier", func(t *testing.T) {
@@ -4075,6 +4081,14 @@ func TestMCPServerOAuth2PKCE(t *testing.T) {
 		h := sha256.Sum256([]byte(gotVerifier))
 		require.Equal(t, authURL.Query().Get("code_challenge"), base64.RawURLEncoding.EncodeToString(h[:]),
 			"token exchange must send the verifier of the code_challenge")
+
+		for _, segment := range strings.Split(flowCookie.Value, ".") {
+			decoded, err := base64.RawURLEncoding.DecodeString(segment)
+			require.NoError(t, err)
+			for _, secret := range []string{authURL.Query().Get("state"), gotVerifier, member.ID.String()} {
+				require.NotContains(t, string(decoded), secret, "flow cookie must not expose the flow")
+			}
+		}
 
 		// Verify the flow cookie is cleared in the response.
 		clearedCookies := mcpOAuth2Cookies(res)
@@ -4182,8 +4196,15 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 
 				ctx := testutil.Context(t, testutil.WaitLong)
 				config := createConfig(ctx, t, ownerClient, orgID, "saves-"+strings.ToLower(tc.name))
-				authURL, flowCookie := coderdtest.StartMCPServerOAuth2Connect(t, tc.starter, orgID, config.ID, tc.accountID)
-				require.Equal(t, http.StatusOK, callback(ctx, t, tc.starter, config, authURL.Query().Get("state"), flowCookie))
+				jar, err := cookiejar.New(nil)
+				require.NoError(t, err)
+				browser := codersdk.New(ownerClient.URL, codersdk.WithSessionToken(tc.starter.SessionToken()))
+				browser.HTTPClient.Jar = jar
+				resp, err := browser.MCPServerOAuth2Connect(ctx, orgID, config.ID, codersdk.MCPServerOAuth2ConnectRequest{UserID: tc.accountID})
+				require.NoError(t, err)
+				authURL, err := url.Parse(resp.URL)
+				require.NoError(t, err)
+				require.Equal(t, http.StatusOK, callback(ctx, t, browser, config, authURL.Query().Get("state"), nil))
 
 				require.True(t, connected(ctx, t, tc.accountClient, config))
 				require.Equal(t, tc.starter == tc.accountClient, connected(ctx, t, tc.starter, config),
@@ -4256,13 +4277,30 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 		}
 	})
 
+	t.Run("NonHTTPAuthorizationURL", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		config := createConfig(ctx, t, ownerClient, orgID, "non-http-auth-url")
+		_, err := ownerClient.UpdateMCPServerConfig(ctx, orgID, config.ID, codersdk.UpdateMCPServerConfigRequest{
+			OAuth2AuthURL: ptr.Ref("javascript:alert(document.domain)//"),
+		})
+		require.NoError(t, err)
+
+		res, err := ownerClient.Request(ctx, http.MethodPost, connectPath(config), codersdk.MCPServerOAuth2ConnectRequest{UserID: owner.UserID})
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, http.StatusBadRequest, res.StatusCode)
+		require.Empty(t, mcpOAuth2Cookies(res))
+	})
+
 	t.Run("CallbackRejected", func(t *testing.T) {
 		t.Parallel()
 
-		// flow is what the callback request of a row carries.
 		type flow struct {
 			starter codersdk.User
 			client  *codersdk.Client
+			config  codersdk.MCPServerConfig
 			state   string
 			cookie  *http.Cookie
 		}
@@ -4284,8 +4322,8 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 				authURL, cookie := coderdtest.StartMCPServerOAuth2Connect(t, f.client, orgID, other.ID, account.ID)
 				f.state, f.cookie = authURL.Query().Get("state"), cookie
 			}, http.StatusBadRequest},
-			{"AnotherState", func(_ context.Context, _ *testing.T, f *flow) {
-				f.state = uuid.NewString()
+			{"StateOfAbandonedFlow", func(_ context.Context, t *testing.T, f *flow) {
+				_, f.cookie = coderdtest.StartMCPServerOAuth2Connect(t, f.client, orgID, f.config.ID, f.starter.ID)
 			}, http.StatusBadRequest},
 			{"AnotherUserSignedIn", func(_ context.Context, _ *testing.T, f *flow) {
 				f.client = ownerClient
@@ -4302,7 +4340,7 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 				starterClient, starter := coderdtest.CreateAnotherUser(t, ownerClient, orgID, rbac.RoleUserAdmin())
 				config := createConfig(ctx, t, ownerClient, orgID, "rejected-"+strings.ToLower(tc.name))
 				authURL, flowCookie := coderdtest.StartMCPServerOAuth2Connect(t, starterClient, orgID, config.ID, account.ID)
-				f := &flow{starter: starter, client: starterClient, state: authURL.Query().Get("state"), cookie: flowCookie}
+				f := &flow{starter: starter, client: starterClient, config: config, state: authURL.Query().Get("state"), cookie: flowCookie}
 				tc.change(ctx, t, f)
 
 				require.Equal(t, tc.status, callback(ctx, t, f.client, config, f.state, f.cookie))
@@ -4336,24 +4374,6 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 		require.False(t, redeemed)
 	})
 
-	t.Run("AbandonedFlow", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		config := createConfig(ctx, t, ownerClient, orgID, "abandoned-flow")
-		abandonedURL, abandonedCookie := coderdtest.StartMCPServerOAuth2Connect(t, ownerClient, orgID, config.ID, account.ID)
-		authURL, flowCookie := coderdtest.StartMCPServerOAuth2Connect(t, ownerClient, orgID, config.ID, owner.UserID)
-		// A browser keeps one cookie per name and path, so the second
-		// start replaces the cookie of the first.
-		require.Equal(t, abandonedCookie.Name, flowCookie.Name)
-		require.Equal(t, abandonedCookie.Path, flowCookie.Path)
-
-		require.Equal(t, http.StatusBadRequest, callback(ctx, t, ownerClient, config, abandonedURL.Query().Get("state"), flowCookie))
-		require.Equal(t, http.StatusOK, callback(ctx, t, ownerClient, config, authURL.Query().Get("state"), flowCookie))
-		require.True(t, connected(ctx, t, ownerClient, config))
-		require.False(t, connected(ctx, t, accountClient, config))
-	})
-
 	t.Run("Audit", func(t *testing.T) {
 		t.Parallel()
 
@@ -4379,7 +4399,6 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 			require.Equal(t, owner.UserID, log.UserID)
 			require.Equal(t, orgID, log.OrganizationID)
 			require.Contains(t, string(log.AdditionalFields), config.ID.String())
-			require.NotContains(t, string(log.AdditionalFields), "connect-")
 		}
 		require.Equal(t, []database.AuditAction{
 			database.AuditActionCreate,

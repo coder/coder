@@ -1227,6 +1227,8 @@ func (api *API) deleteMCPServerConfig(rw http.ResponseWriter, r *http.Request) {
 // @Router /api/v2/organizations/{organization}/mcp-servers/{mcpserverconfig}/oauth2/connect [get]
 // @Deprecated Use the POST method of this route.
 // @x-apidocgen {"skip": true}
+//
+//nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) mcpServerOAuth2Connect(rw http.ResponseWriter, r *http.Request) {
 	authURL, ok := api.startMCPServerOAuth2Connect(rw, r, httpmw.APIKey(r).UserID)
 	if !ok {
@@ -1289,6 +1291,15 @@ func (api *API) startMCPServerOAuth2Connect(rw http.ResponseWriter, r *http.Requ
 	if config.OAuth2AuthURL == "" {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "MCP server OAuth2 authorization URL is not configured.",
+		})
+		return "", false
+	}
+
+	// The dashboard navigates a window of its own origin to this URL, so a
+	// javascript: URL would run as the dashboard.
+	if authURL, err := url.Parse(config.OAuth2AuthURL); err != nil || (authURL.Scheme != "http" && authURL.Scheme != "https") {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "MCP server OAuth2 authorization URL must use http or https.",
 		})
 		return "", false
 	}
@@ -1357,8 +1368,6 @@ func (api *API) startMCPServerOAuth2Connect(rw http.ResponseWriter, r *http.Requ
 	return oauth2Config.AuthCodeURL(state, authOpts...), true
 }
 
-// mcpOAuth2FlowCookie carries the encrypted mcpOAuth2FlowClaims of a connect
-// flow to the callback.
 const mcpOAuth2FlowCookie = "mcp_oauth2_flow"
 
 type mcpOAuth2FlowClaims struct {
@@ -1377,9 +1386,6 @@ func (c *mcpOAuth2FlowClaims) Validate(e jwt.Expected) error {
 	return c.RegisteredClaims.Validate(e)
 }
 
-// mcpOAuth2CallbackFlow returns the connect flow that a callback request
-// completes. A cookie that is missing, expired, altered, or issued for
-// another server or state is not a flow.
 func (api *API) mcpOAuth2CallbackFlow(r *http.Request, configID uuid.UUID) (mcpOAuth2FlowClaims, bool) {
 	ctx := r.Context()
 	cookie, err := r.Cookie(mcpOAuth2FlowCookie)
@@ -1483,7 +1489,6 @@ func (api *API) mcpServerOAuth2Callback(rw http.ResponseWriter, r *http.Request)
 		})
 		return
 	}
-	// Clear the flow cookie.
 	callbackPath := mcpServerOAuth2CallbackPath(config.ID)
 	http.SetCookie(rw, api.DeploymentValues.HTTPCookies.Apply(&http.Cookie{
 		Name:     mcpOAuth2FlowCookie,
@@ -1643,15 +1648,11 @@ func writeMCPConfigSupersededDuringAuth(ctx context.Context, rw http.ResponseWri
 	})
 }
 
-// mcpServerUserTokenAuditFields names the MCP server of a token's audit
-// entry. The entry's target is the token's user.
 type mcpServerUserTokenAuditFields struct {
 	MCPServerConfigID   uuid.UUID `json:"mcp_server_config_id"`
 	MCPServerConfigSlug string    `json:"mcp_server_config_slug"`
 }
 
-// auditMCPServerUserToken audits a change to a user's token for config. The
-// returned function commits the entry.
 func (api *API) auditMCPServerUserToken(rw http.ResponseWriter, r *http.Request, action database.AuditAction, config database.MCPServerConfig) (*audit.Request[database.MCPServerUserToken], func()) {
 	return audit.InitRequest[database.MCPServerUserToken](rw, &audit.RequestParams{
 		Audit:          *api.Auditor.Load(),
