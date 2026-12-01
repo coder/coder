@@ -3347,12 +3347,11 @@ class ExperimentalApiMethods {
 	createChatAutomation = async (
 		organizationId: string,
 		req: TypesGen.CreateChatAutomationRequest,
-	): Promise<TypesGen.CreateChatAutomationResponse> => {
-		const response =
-			await this.axios.post<TypesGen.CreateChatAutomationResponse>(
-				`/api/experimental/organizations/${encodeURIComponent(organizationId)}/chats/automations`,
-				req,
-			);
+	): Promise<TypesGen.ChatAutomation> => {
+		const response = await this.axios.post<TypesGen.ChatAutomation>(
+			`/api/experimental/organizations/${encodeURIComponent(organizationId)}/chats/automations`,
+			req,
+		);
 		return response.data;
 	};
 

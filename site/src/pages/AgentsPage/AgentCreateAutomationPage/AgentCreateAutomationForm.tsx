@@ -27,7 +27,6 @@ import {
 import { Spinner } from "#/components/Spinner/Spinner";
 import { Switch } from "#/components/Switch/Switch";
 import { Textarea } from "#/components/Textarea/Textarea";
-import { formatReasoningEffort } from "#/modules/aiModels/helpers";
 import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
 import { getFormHelpers } from "#/utils/formUtils";
 import { timeZones } from "#/utils/timeZones";
@@ -135,7 +134,6 @@ export const AgentCreateAutomationForm: React.FC<
 										organization_id: org.id,
 										new_chat_model_config_id: "",
 										project_id: "",
-										reasoning_effort: "",
 										target_chat_id: "",
 									});
 								}}
@@ -183,7 +181,7 @@ export const AgentCreateAutomationForm: React.FC<
 				</FormFields>
 			</FormSection>
 
-			<TriggerSection form={form} getField={getField} isPending={isPending} />
+			<ScheduleSection form={form} getField={getField} isPending={isPending} />
 
 			<TargetSection
 				form={form}
@@ -224,7 +222,7 @@ type SectionProps = Pick<
 	getField: ReturnType<typeof getFormHelpers<CreateAutomationFormValues>>;
 };
 
-const TriggerSection: React.FC<SectionProps> = ({
+const ScheduleSection: React.FC<SectionProps> = ({
 	form,
 	getField,
 	isPending,
@@ -237,109 +235,30 @@ const TriggerSection: React.FC<SectionProps> = ({
 	}
 
 	return (
-		<FormSection title="Trigger" description="Choose when the automation runs.">
+		<FormSection
+			title="Schedule"
+			description="Choose when the automation runs."
+		>
 			<FormFields>
 				<FormField
-					field={getField("kind")}
-					label="Trigger type"
-					control={(control) => (
-						<Select
-							value={form.values.kind}
-							onValueChange={(kind: CreateAutomationFormValues["kind"]) => {
-								void form.setValues({
-									...form.values,
-									kind,
-									when_busy: kind === "schedule" ? "skip" : "queue",
-									webhook_secret:
-										kind === "webhook" ? form.values.webhook_secret : "",
-								});
-							}}
-							disabled={isPending}
-						>
-							<SelectTrigger {...control}>
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value="schedule">Schedule</SelectItem>
-								<SelectItem value="webhook">Webhook</SelectItem>
-							</SelectContent>
-						</Select>
-					)}
+					field={getField("schedule_cron", { helperText: cronHint })}
+					label="Cron schedule"
+					placeholder="0 9 * * 1-5"
+					description="Five fields: minute, hour, day of month, month, day of week. Runs must be at least five minutes apart."
+					disabled={isPending}
 				/>
-				{form.values.kind === "schedule" ? (
-					<>
-						<FormField
-							field={getField("schedule_cron", { helperText: cronHint })}
-							label="Cron schedule"
-							placeholder="0 9 * * 1-5"
-							description="Five fields: minute, hour, day of month, month, day of week."
-							disabled={isPending}
-						/>
-						<AutomationSearchField
-							field={getField("schedule_time_zone")}
-							label="Time zone"
-							value={form.values.schedule_time_zone}
-							onChange={(value) => {
-								void form.setFieldValue("schedule_time_zone", value);
-							}}
-							options={timeZones.map((zone) => ({ value: zone, label: zone }))}
-							placeholder="Select time zone"
-							emptyMessage="No time zones found."
-							disabled={isPending}
-						/>
-					</>
-				) : (
-					<>
-						<FormField
-							field={getField("webhook_auth")}
-							label="Webhook authentication"
-							control={(control) => (
-								<Select
-									value={form.values.webhook_auth}
-									onValueChange={(
-										webhook_auth: CreateAutomationFormValues["webhook_auth"],
-									) => {
-										void form.setValues({
-											...form.values,
-											webhook_auth,
-											webhook_secret: "",
-										});
-									}}
-									disabled={isPending}
-								>
-									<SelectTrigger {...control}>
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="bearer">Bearer token</SelectItem>
-										<SelectItem value="github">GitHub signature</SelectItem>
-										<SelectItem value="standard_webhooks">
-											Standard Webhooks
-										</SelectItem>
-									</SelectContent>
-								</Select>
-							)}
-						/>
-						{form.values.webhook_auth === "standard_webhooks" ? (
-							<FormField
-								field={getField("webhook_secret", {
-									helperText: "Enter the sender's whsec_ secret.",
-								})}
-								label="Webhook secret"
-								type="password"
-								autoComplete="off"
-								ignorePasswordManagers
-								disabled={isPending}
-							/>
-						) : (
-							<p className="text-sm text-content-secondary">
-								Coder generates a webhook secret when you create this
-								automation. Copy it from the confirmation; it is returned only
-								once.
-							</p>
-						)}
-					</>
-				)}
+				<AutomationSearchField
+					field={getField("schedule_time_zone")}
+					label="Time zone"
+					value={form.values.schedule_time_zone}
+					onChange={(value) => {
+						void form.setFieldValue("schedule_time_zone", value);
+					}}
+					options={timeZones.map((zone) => ({ value: zone, label: zone }))}
+					placeholder="Select time zone"
+					emptyMessage="No time zones found."
+					disabled={isPending}
+				/>
 			</FormFields>
 		</FormSection>
 	);
@@ -373,11 +292,6 @@ const TargetSection: React.FC<TargetSectionProps> = ({
 	onLoadMoreChats,
 	isPending,
 }) => {
-	const selectedModel = modelOptions.find(
-		(option) => option.id === form.values.new_chat_model_config_id,
-	);
-	const reasoningEfforts = selectedModel?.reasoningEfforts ?? [];
-
 	return (
 		<FormSection
 			title="Target"
@@ -416,11 +330,7 @@ const TargetSection: React.FC<TargetSectionProps> = ({
 							label="Model"
 							value={form.values.new_chat_model_config_id}
 							onChange={(value) => {
-								void form.setValues({
-									...form.values,
-									new_chat_model_config_id: value,
-									reasoning_effort: "",
-								});
+								void form.setFieldValue("new_chat_model_config_id", value);
 							}}
 							options={modelOptions.map((model) => ({
 								value: model.id,
@@ -448,38 +358,6 @@ const TargetSection: React.FC<TargetSectionProps> = ({
 							disabled={isPending}
 							loading={loadingProjects}
 						/>
-						{reasoningEfforts.length > 0 && (
-							<FormField
-								field={getField("reasoning_effort")}
-								label="Reasoning effort"
-								control={(control) => (
-									<Select
-										value={form.values.reasoning_effort || "model_default"}
-										onValueChange={(value) => {
-											void form.setFieldValue(
-												"reasoning_effort",
-												value === "model_default" ? "" : value,
-											);
-										}}
-										disabled={isPending}
-									>
-										<SelectTrigger {...control}>
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="model_default">
-												Model default
-											</SelectItem>
-											{reasoningEfforts.map((effort) => (
-												<SelectItem key={effort} value={effort}>
-													{formatReasoningEffort(effort)}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-								)}
-							/>
-						)}
 					</>
 				) : (
 					<>
@@ -506,29 +384,6 @@ const TargetSection: React.FC<TargetSectionProps> = ({
 							Choose one of your active root chats. It keeps its model and
 							project.
 						</p>
-						<FormField
-							field={getField("when_busy")}
-							label="When the chat is busy"
-							control={(control) => (
-								<Select
-									value={form.values.when_busy}
-									onValueChange={(
-										value: CreateAutomationFormValues["when_busy"],
-									) => {
-										void form.setFieldValue("when_busy", value);
-									}}
-									disabled={isPending}
-								>
-									<SelectTrigger {...control}>
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="queue">Queue</SelectItem>
-										<SelectItem value="skip">Skip</SelectItem>
-									</SelectContent>
-								</Select>
-							)}
-						/>
 					</>
 				)}
 			</FormFields>

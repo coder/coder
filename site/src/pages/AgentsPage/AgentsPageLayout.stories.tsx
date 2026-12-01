@@ -485,49 +485,12 @@ export const CreateAutomationResourceError: Story = {
 	},
 };
 
-export const CreateAutomationGeneratedSecret: Story = {
-	...CreateAutomationDefault,
-	beforeEach: () => {
-		spyOn(API.experimental, "createChatAutomation").mockResolvedValue({
-			automation: {
-				...MockWebhookChatAutomation,
-				name: "Daily PR review",
-			},
-			webhook_secret: "story-only-generated-token",
-		});
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.type(
-			await canvas.findByRole("textbox", { name: "Name" }),
-			"Daily PR review",
-		);
-		await userEvent.type(
-			canvas.getByRole("textbox", { name: "Prompt" }),
-			"Summarize the open pull requests.",
-		);
-		await userEvent.click(
-			canvas.getByRole("combobox", { name: "Trigger type" }),
-		);
-		await userEvent.click(
-			await screen.findByRole("option", { name: "Webhook" }),
-		);
-		await userEvent.click(await canvas.findByRole("button", { name: "Model" }));
-		await userEvent.click(
-			await screen.findByRole("option", { name: /gpt-5/i }),
-		);
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Create automation" }),
-		);
-		await canvas.findByRole("region", { name: "Automation created" });
-	},
-};
-
 export const CreateAutomationSaved: Story = {
 	...CreateAutomationDefault,
 	beforeEach: () => {
 		spyOn(API.experimental, "createChatAutomation").mockResolvedValue({
-			automation: { ...MockChatAutomation, name: "Daily review" },
+			...MockNewChatAutomation,
+			name: "Daily review",
 		});
 	},
 	play: async ({ canvasElement }) => {
@@ -588,18 +551,6 @@ export const CreateAutomationUnsavedDraft: Story = {
 			"Daily review",
 		);
 		await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
-	},
-};
-
-export const CreateAutomationUnsavedSecret: Story = {
-	...CreateAutomationGeneratedSecret,
-	play: async (context) => {
-		await CreateAutomationGeneratedSecret.play?.(context);
-		await userEvent.click(
-			within(context.canvasElement).getByRole("link", {
-				name: "View automations",
-			}),
-		);
 	},
 };
 

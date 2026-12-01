@@ -17,7 +17,7 @@ export const chatAutomations = (organizationId: string) =>
 			API.experimental.getChatAutomations(organizationId, signal),
 	});
 
-/** Creates an automation without retaining its one-time secret after unmount. */
+/** Invalidates only the owning organization's list after successful creation. */
 export const createChatAutomation = (queryClient: QueryClient) =>
 	mutationOptions({
 		gcTime: 0,
