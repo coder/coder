@@ -22,9 +22,7 @@ type ProjectActionsMenuItemsProps = {
 	/** Adds a "New chat" item linking here. Omit on the project page itself. */
 	readonly projectPath?: To;
 	readonly onNewChatInPlace?: () => void;
-	/** Adds a "Pin" item. */
 	readonly onPin?: () => void;
-	/** Adds an "Unpin" item. */
 	readonly onUnpin?: () => void;
 	readonly permissions: ChatProjectPermissions;
 	readonly onEdit: () => void;

@@ -68,8 +68,13 @@ export const chatProjectSummaries = () =>
 						mutationKey: unpinChatProjectMutationKey,
 						status: "pending",
 					})
-					.map(
-						(mutation) => (mutation.state.variables as TypesGen.ChatProject).id,
+					.flatMap(({ state: { variables } }) =>
+						typeof variables === "object" &&
+						variables !== null &&
+						"id" in variables &&
+						typeof variables.id === "string"
+							? [variables.id]
+							: [],
 					),
 			);
 			return summaries.map((summary) =>
