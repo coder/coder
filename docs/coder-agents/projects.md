@@ -12,7 +12,8 @@ Select **Projects** below **New chat** in the **Agents** page sidebar to see you
 The **Your projects** tab lists the projects you own.
 The **Shared with you** tab lists projects that other users own and you can use.
 Each card shows whether one of your chats in the project needs attention or is running, or else how many of your chats are unread or read.
-It also shows how many users can use the project, counting its owner, and when your chats in it last changed.
+It also shows who the project is shared with, such as **2 members, 1 group**, counting the owner as a member, and starts with **Everyone** when the project is shared with the whole organization.
+Last, it shows when your chats in the project last changed.
 [Pinned projects](#pin-a-project) also appear in the sidebar.
 
 ## What a project provides
