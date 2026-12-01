@@ -2,10 +2,10 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useMutation } from "react-query";
 import { connectMCPServerOAuth2 } from "#/api/queries/chats";
 import type { MCPServerConfig } from "#/api/typesGenerated";
+import { parseURL } from "#/utils/uri";
 
 type UseMCPOAuthFlowOptions = {
 	organizationId?: string;
-	// The user the sign-in is saved for.
 	userId: string;
 	// Called for every same-origin completion message, regardless of
 	// which flow (if any) produced it, so callers can refresh server
@@ -112,18 +112,30 @@ export const useMCPOAuthFlow = ({
 		}
 		flowRef.current = { popup, server };
 		setConnectingServerId(server.id);
+		const failStart = (error: unknown) => {
+			popup.close();
+			flowRef.current = null;
+			setConnectingServerId(null);
+			onStartError(server, error);
+		};
 		connectMutation.mutate(
 			{ organizationId, serverId: server.id, userId },
 			{
 				onSuccess: ({ url }) => {
-					popup.location.href = url;
+					// The popup has the dashboard's origin until it leaves
+					// about:blank, so a javascript: URL would run as the dashboard.
+					const protocol = parseURL(url)?.protocol;
+					if (protocol === "http:" || protocol === "https:") {
+						popup.location.href = url;
+					} else {
+						failStart(
+							new Error(
+								"MCP server OAuth2 authorization URL must use http or https.",
+							),
+						);
+					}
 				},
-				onError: (error) => {
-					popup.close();
-					flowRef.current = null;
-					setConnectingServerId(null);
-					onStartError(server, error);
-				},
+				onError: failStart,
 			},
 		);
 	};

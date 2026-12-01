@@ -22,10 +22,16 @@ const dispatchComplete = (
 	});
 };
 
+// jsdom navigates a window only to a fragment of its current URL, so the
+// popup starts on the provider's page.
+const providerURL = "https://auth.example.com/authorize";
+const authorizationURL = `${providerURL}#flow`;
+
 // An iframe's window stands in for the popup so the hook sees a real
 // Window. jsdom does not implement Window.closed, so closing defines it.
 const createPopup = () => {
 	const iframe = document.createElement("iframe");
+	iframe.src = providerURL;
 	document.body.appendChild(iframe);
 	const popup = iframe.contentWindow;
 	if (!popup) {
@@ -36,9 +42,6 @@ const createPopup = () => {
 		closePopup: () => Object.defineProperty(popup, "closed", { value: true }),
 	};
 };
-
-// jsdom navigates a window only to a fragment of its current URL.
-const authorizationURL = "about:blank#authorize";
 
 const mockConnect = () =>
 	vi
@@ -122,6 +125,32 @@ describe("useMCPOAuthFlow", () => {
 		);
 		expect(close).toHaveBeenCalledTimes(1);
 		expect(result.current.connectingServerId).toBeNull();
+	});
+
+	it("does not send the popup to a URL that is not http or https", async () => {
+		const { popup } = createPopup();
+		// jsdom runs a javascript: URL that a window is sent to, unless the
+		// window closes first. With close as a no-op, alert tells whether
+		// the hook sent the popup to the URL.
+		const close = vi.spyOn(popup, "close").mockImplementation(() => {});
+		const alert = vi.spyOn(popup, "alert").mockImplementation(() => {});
+		vi.spyOn(window, "open").mockReturnValue(popup);
+		vi.spyOn(API.experimental, "connectMCPServerOAuth2").mockResolvedValue({
+			// oxlint-disable-next-line eslint/no-script-url -- Deliberately unsafe input exercises URL rejection.
+			url: "javascript:alert(document.domain)",
+		});
+		const { result, onStartError } = renderFlow();
+
+		act(() => result.current.connect(MockMCPServerConfig));
+		await waitFor(() =>
+			expect(onStartError).toHaveBeenCalledWith(
+				MockMCPServerConfig,
+				expect.any(Error),
+			),
+		);
+		expect(close).toHaveBeenCalledTimes(1);
+		expect(result.current.connectingServerId).toBeNull();
+		expect(alert).not.toHaveBeenCalled();
 	});
 
 	it("refreshes but does not report success for an unsolicited completion", () => {
