@@ -4,11 +4,11 @@ title: Upgrade from ESR 2.34 to 2.40
 
 ## Guide overview
 
-Coder provides Extended Support Releases (ESR) biannually. This guide walks through upgrading from Coder 2.34 ESR to Coder 2.40 ESR.
+Coder provides Extended Support Releases (ESR) twice a year. This guide walks through upgrading from Coder 2.34 ESR to Coder 2.40 ESR.
 
 Read more about the [ESR release process](../../../reference/releases.md#extended-support-release) and how Coder supports it.
 
-You can upgrade directly from 2.34 to 2.40. We recommend that you first upgrade to the latest 2.34 patch release, which this guide assumes. If you run an older patch, also read "Changes already in 2.34 patch releases". If you run 2.29, upgrade to 2.34 first with the [2.29 to 2.34 guide](./esr-2.29-2.34-upgrade.md).
+You can upgrade directly from 2.34 to 2.40. We recommend that you first upgrade to the latest 2.34 patch release, which this guide assumes. If you run an older patch, also read [Changes already in 2.34 patch releases](#changes-already-in-234-patch-releases). If you run 2.29, upgrade to 2.34 first with the [2.29 to 2.34 guide](./esr-2.29-2.34-upgrade.md).
 
 For what changed between 2.34 and 2.40, read the release notes for [2.35](https://github.com/coder/coder/releases/tag/v2.35.1), [2.36](https://github.com/coder/coder/releases/tag/v2.36.0), [2.37](https://github.com/coder/coder/releases/tag/v2.37.0), [2.38](https://github.com/coder/coder/releases/tag/v2.38.0), [2.39](https://github.com/coder/coder/releases/tag/v2.39.0), and [2.40](https://github.com/coder/coder/releases/tag/v2.40.0).
 
@@ -16,7 +16,7 @@ In this guide, `coderd` is the process that runs the Coder control plane.
 
 ## Before you upgrade
 
-This upgrade applies 137 database migrations in one transaction when `coderd` starts. A few rewrite or backfill long-lived tables and hold locks while they run. Total time ranges from under a minute to several minutes, scaling with the size of the tables in "Database migrations to watch".
+This upgrade applies 137 database migrations in one transaction when `coderd` starts. A few rewrite or backfill long-lived tables and hold locks while they run. Total time ranges from under a minute to several minutes, scaling with the size of the tables in [Database migrations to watch](#database-migrations-to-watch).
 
 Complete these steps while you are still on 2.34.
 
@@ -26,10 +26,19 @@ Complete these steps while you are still on 2.34.
 2. **Rehearse the upgrade in a staging environment that mirrors production data volume.**
 3. **Start pruning connection logs, if you keep more history than you need.**
 
-   Pruning takes time, so start it first. Refer to "The connection logs table is rewritten".
+   Pruning takes time, so start it first. Refer to [The connection logs table is rewritten](#the-connection-logs-table-is-rewritten).
 4. **Plan downtime.**
 
-   Stop every 2.34 replica before you start 2.40. A 2.34 replica that is still running while the migrations run can deadlock with them, and the upgrade fails. On Kubernetes, scale the deployment to zero with `kubectl scale deployment coder -n <namespace> --replicas=0` and wait for the pods to stop. Then run the upgrade with `coder.replicaCount` set to `1` in the Helm chart. After the `committed database migrations` line appears in the log, scale back to your usual number of replicas. Refer to [upgrade best practices](./best-practices.md) for liveness probes.
+   Stop every 2.34 replica before you start 2.40. A 2.34 replica that is still running while the migrations run can deadlock with them, and the upgrade fails.
+
+   On Kubernetes:
+
+   1. Scale the deployment to zero with `kubectl scale deployment coder -n <namespace> --replicas=0` and wait for the pods to stop.
+   1. Run the upgrade with `coder.replicaCount` set to `1` in the Helm chart.
+   1. Wait for the `committed database migrations` line to appear in the log.
+   1. Scale back to your usual number of replicas.
+
+   Refer to [upgrade best practices](./best-practices.md) for liveness probes.
 5. **Close other database sessions.**
 
    A backup job or a long reporting query that holds a lock makes the migrations wait until that session ends. This query lists long-running transactions:
@@ -43,15 +52,15 @@ Complete these steps while you are still on 2.34.
    If you run this query during the upgrade, it also lists the migration itself, with an application name that starts with `coder-migrate`. Do not end that session.
 6. **Remove server options that 2.40 does not accept.**
 
-   A flag or YAML key that 2.40 does not accept stops `coderd` from starting. An environment variable that 2.40 does not accept is ignored. The options are listed under "AI providers are no longer configured through server options" and "Coder Tasks is removed".
+   A flag or YAML key that 2.40 does not accept stops `coderd` from starting. An environment variable that 2.40 does not accept is ignored. The options are listed under [AI providers are no longer configured through server options](#ai-providers-are-no-longer-configured-through-server-options) and [Coder Tasks is removed](#coder-tasks-is-removed). Both entries are also part of the changes marked "Act: before you upgrade".
 7. **Check the SSH hostname prefix.**
 
    `coderd` does not start if `CODER_SSH_HOSTNAME_PREFIX` contains `*` or `?`.
 8. **Complete each change marked "Act: before you upgrade".**
 
-   These are the first five entries under "Changes that require action": AI providers, Coder Tasks, NATS, Git authentication, and connection logs.
-9. **If you use Coder Agents, complete "Do before you upgrade".**
-10. **If you run an older 2.34 patch, read "Changes already in 2.34 patch releases".**
+   These are under [Changes that require action](#changes-that-require-action): AI providers, Coder Tasks, NATS, Git authentication, and connection logs.
+9. **If you use Coder Agents, complete [Do before you upgrade](#do-before-you-upgrade).**
+10. **If you run an older 2.34 patch, read [Changes already in 2.34 patch releases](#changes-already-in-234-patch-releases).**
 
 ### Database migrations to watch
 
@@ -81,8 +90,8 @@ If the "Affects" line does not describe your deployment, skip the entry.
 
 In 2.40, you manage providers in the Coder dashboard and the API only. Providers that you defined through server options on 2.34 are already stored in the database, so they keep working after the upgrade.
 
-- **Check:** search your server configuration for provider settings that start with `CODER_AIBRIDGE_` or `CODER_AI_GATEWAY_`, the matching `--aibridge-*` and `--ai-gateway-*` flags, and the `aibridge` and `ai_gateway` YAML sections.
-- **Action:** remove the flags and YAML keys, or `coderd` does not start. Remove the environment variables too, because a key that you change there has no effect. After you upgrade, add providers and rotate keys in the dashboard or the API.
+- **Check:** Search your server configuration for provider settings that start with `CODER_AIBRIDGE_` or `CODER_AI_GATEWAY_`, the matching `--aibridge-*` and `--ai-gateway-*` flags, and the `aibridge` and `ai_gateway` YAML sections.
+- **Action:** Remove the flags and YAML keys, or `coderd` does not start. Remove the environment variables too, because a key that you change there has no effect. After you upgrade, add providers and rotate keys in the dashboard or the API.
 
 ### Coder Tasks is removed
 
@@ -90,17 +99,17 @@ In 2.40, you manage providers in the Coder dashboard and the API only. Providers
 
 The Tasks pages, the `coder task` commands, the `/api/v2/tasks` API, and the task tools in the Coder MCP server are removed, and no option turns them back on. The migrations drop the task tables, delete task notifications, and delete API tokens whose only scopes are task scopes. Workspaces that backed tasks remain as ordinary workspaces.
 
-- **Check:** run these queries. The first counts tasks. The second lists the API tokens that the migrations delete. The `api_keys` table stores API tokens.
+- **Check:** Run these queries. The first counts tasks. The second lists the API tokens that the migrations delete. The `api_keys` table stores API tokens.
 
-```sql
-SELECT count(*) FROM tasks;
+  ```sql
+  SELECT count(*) FROM tasks;
 
-SELECT id, user_id, token_name FROM api_keys
-WHERE NOT EXISTS (SELECT 1 FROM unnest(scopes) s WHERE s::text NOT LIKE 'task:%')
-   OR NOT EXISTS (SELECT 1 FROM unnest(allow_list) e WHERE e::text NOT LIKE 'task:%');
-```
+  SELECT id, user_id, token_name FROM api_keys
+  WHERE NOT EXISTS (SELECT 1 FROM unnest(scopes) s WHERE s::text NOT LIKE 'task:%')
+     OR NOT EXISTS (SELECT 1 FROM unnest(allow_list) e WHERE e::text NOT LIKE 'task:%');
+  ```
 
-- **Action:** move users and integrations to Coder Agents with [Migrating from the Tasks API to the Chats API](../../../coder-agents/tasks-to-chats-migration.md), export any task prompts or logs you need, and reissue the listed API tokens. Remove `--hide-ai-tasks`, `CODER_HIDE_AI_TASKS`, and the `hideAITasks` YAML key.
+- **Action:** Move users and integrations to Coder Agents with [Migrating from the Tasks API to the Chats API](../../../coder-agents/tasks-to-chats-migration.md), export any task prompts or logs you need, and reissue the listed API tokens. Remove `--hide-ai-tasks`, `CODER_HIDE_AI_TASKS`, and the `hideAITasks` YAML key.
 
 ### Replicas exchange events over NATS on TCP port 6222
 
@@ -108,9 +117,9 @@ WHERE NOT EXISTS (SELECT 1 FROM unnest(scopes) s WHERE s::text NOT LIKE 'task:%'
 
 Replicas pass events to each other over an embedded NATS cluster, not PostgreSQL. If port 6222 is blocked between replicas, Coder does not fall back to PostgreSQL. Events published on one replica, such as workspace updates, do not reach clients connected to another.
 
-- **Action:** if a firewall or Kubernetes NetworkPolicy sits between replicas, allow TCP port 6222 between them.
+- **Action:** If a firewall or Kubernetes NetworkPolicy sits between replicas, allow TCP port 6222 between them.
 - **Action:** Set `CODER_CLUSTER_HOST` on each replica to its routable address. If you use the Coder Helm chart, it automatically sets this to the pod IP, so no action is required.
-- **Action:** To keep using PostgreSQL, add `no_nats_pubsub` to `CODER_EXPERIMENTS`. Refer to [high availability](../../../admin/networking/high-availability.md).
+- **Alternative:** To keep using PostgreSQL, add `no_nats_pubsub` to `CODER_EXPERIMENTS`. Refer to [high availability](../../../admin/networking/high-availability.md).
 
 ### Git authentication follows the provider the template declares
 
@@ -120,8 +129,8 @@ When Git asks for credentials in a workspace, Coder picks the external auth prov
 
 Coder returns no token, and Git falls back to its own credential prompt, when the template declares two or more providers that match the same host, or declares a provider that the server configuration does not contain.
 
-- **Check:** review templates that declare `coder_external_auth`. Look for two declared providers whose `CODER_EXTERNAL_AUTH_<N>_REGEX` values match the same host, and for declared IDs that were renamed or removed from the server configuration.
-- **Action:** give overlapping providers regex values that do not overlap, or fetch the token by ID with `coder external-auth access-token <id>`. Restore a missing provider, or update the template to declare one that is configured.
+- **Check:** Review templates that declare `coder_external_auth`. Look for two declared providers whose `CODER_EXTERNAL_AUTH_<N>_REGEX` values match the same host, and for declared IDs that were renamed or removed from the server configuration.
+- **Action:** Give overlapping providers regex values that do not overlap, or fetch the token by ID with `coder external-auth access-token <id>`. Restore a missing provider, or update the template to declare one that is configured.
 
 ### The connection logs table is rewritten
 
@@ -129,13 +138,13 @@ Coder returns no token, and Git falls back to its own credential prompt, when th
 
 The migrations rewrite the whole table under a lock and rename two columns. `type` becomes `connection_method`, and `slug_or_port` becomes `app_name_or_port`. The API still returns `type`.
 
-- **Check:** count the rows in the table.
+- **Check:** Count the rows in the table.
 
-```sql
-SELECT count(*) FROM connection_logs;
-```
+  ```sql
+  SELECT count(*) FROM connection_logs;
+  ```
 
-- **Action:** the rewrite takes longer the more rows the table holds. If you keep more connection log history than you need, set `CODER_CONNECTION_LOGS_RETENTION` on 2.34 so that Coder prunes old rows before you upgrade. Pruning runs in the background, and each replica removes up to 1.4 million rows a day, so start well ahead of the upgrade. Update any SQL that reads the table directly.
+- **Action:** The rewrite takes longer the more rows the table holds. If you keep more connection log history than you need, set `CODER_CONNECTION_LOGS_RETENTION` on 2.34 so that Coder prunes old rows before you upgrade. Pruning runs in the background, and each replica removes up to 1.4 million rows a day, so start well ahead of the upgrade. Update any SQL that reads the table directly.
 
 ### Users with login type none are converted to password login
 
@@ -143,14 +152,14 @@ SELECT count(*) FROM connection_logs;
 
 The migrations convert existing `none` users to password users with no password set. Their API tokens keep working. They cannot log in with a password until an administrator sets one. Service accounts are not changed.
 
-- **Check:** before you upgrade, run this query. It lists the users that the migrations convert.
+- **Check:** Before you upgrade, run this query. It lists the users that the migrations convert.
 
-```sql
-SELECT id, username, email FROM users
-WHERE login_type = 'none' AND NOT is_service_account AND NOT is_system AND NOT deleted;
-```
+  ```sql
+  SELECT id, username, email FROM users
+  WHERE login_type = 'none' AND NOT is_service_account AND NOT is_system AND NOT deleted;
+  ```
 
-- **Action:** after you upgrade, set a password for each converted user who must log in with one. Update scripts that create users. `--disable-login` and `login_type=none` fail in 2.40, so use `--service-account` (Premium). In `POST /api/v2/users`, send `organization_ids` in place of the old `organization_id` field.
+- **Action:** After you upgrade, set a password for each converted user who must log in with one. Update scripts that create users. `--disable-login` and `login_type=none` fail in 2.40, so use `--service-account` (Premium). In `POST /api/v2/users`, send `organization_ids` in place of the old `organization_id` field.
 
 ### Prometheus metrics are renamed
 
@@ -158,7 +167,7 @@ WHERE login_type = 'none' AND NOT is_service_account AND NOT is_system AND NOT d
 
 Three groups of metrics change their names or labels.
 
-- **Check:** search your monitoring dashboards and alert rules for `coder_aibridged_`, `coder_aibridgeproxyd_`, `application_name`, and `coder_pubsub_`.
+- **Check:** Search your monitoring dashboards and alert rules for `coder_aibridged_`, `coder_aibridgeproxyd_`, `application_name`, and `coder_pubsub_`.
 - **Action:**
   - Rename `coder_aibridged_*` to `coder_ai_gateway_*` and `coder_aibridgeproxyd_*` to `coder_ai_gateway_proxy_*`. 2.40 does not emit the old names.
   - On `coderd_insights_applications_usage_seconds`, use the label `display_name` in place of `application_name`. Built-in apps are reported per app.
@@ -170,8 +179,8 @@ Three groups of metrics change their names or labels.
 
 In 2.40, the CLI fails when the Coder URL redirects. `coder update` on a running workspace and `coder users edit-roles --roles` ask for confirmation.
 
-- **Check:** find out whether the URL that users or CI jobs pass to `coder login` redirects, for example from `http://` to `https://` or from an old hostname. Search your scripts for `coder update` on running workspaces and for `coder users edit-roles --roles`.
-- **Action:** run `coder login` against the final URL, or set `CODER_ALLOW_REDIRECTS=true`. Add `-y` to `coder update` and `coder users edit-roles`. The 2.34 CLI does not accept `-y` on `coder update`, so change the script at the same time as the CLI.
+- **Check:** Find out whether the URL that users or CI jobs pass to `coder login` redirects, for example from `http://` to `https://` or from an old hostname. Search your scripts for `coder update` on running workspaces and for `coder users edit-roles --roles`.
+- **Action:** Run `coder login` against the final URL, or set `CODER_ALLOW_REDIRECTS=true`. Add `-y` to `coder update` and `coder users edit-roles`. The 2.34 CLI does not accept `-y` on `coder update`, so change the script at the same time as the CLI.
 
 ## If you use Coder Agents
 
@@ -227,7 +236,7 @@ If you write JSON logs with `CODER_LOGGING_JSON`, filter on the logger name: `jq
 5. Test a workspace build from your main templates.
 6. In a deployment with more than one replica, confirm that a change made through one replica appears for a user connected to another. Replicas now exchange events over NATS.
 7. Restart workspaces so that they run the 2.40 workspace agent. If you use Coder Agents, do this first, because chats cannot edit files until the workspace restarts.
-8. Complete each change marked "Act: after you upgrade", and "Do after you upgrade" if you use Coder Agents.
+8. Complete each change marked "Act: after you upgrade", and [Do after you upgrade](#do-after-you-upgrade) if you use Coder Agents.
 
 ## Other notable changes
 
