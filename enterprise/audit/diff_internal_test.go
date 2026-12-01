@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -665,6 +666,27 @@ func Test_diff(t *testing.T) {
 				"user_id":              audit.OldNew{Old: "", New: uuid.UUID{3}.String()},
 				"access_token":         audit.OldNew{Old: "", New: "", Secret: true},
 				"refresh_token":        audit.OldNew{Old: "", New: "", Secret: true},
+			},
+		},
+	})
+
+	runDiffTests(t, []diffTest{
+		{
+			name: "Create",
+			left: audit.Empty[database.ExternalAuthLink](),
+			right: database.ExternalAuthLink{
+				ProviderID:        "github",
+				UserID:            uuid.UUID{1},
+				OAuthAccessToken:  "plaintext-access-token",
+				OAuthRefreshToken: "plaintext-refresh-token",
+				OAuthExtra:        pqtype.NullRawMessage{RawMessage: []byte(`{"token":"plaintext"}`), Valid: true},
+			},
+			exp: audit.Map{
+				"provider_id":         audit.OldNew{Old: "", New: "github"},
+				"user_id":             audit.OldNew{Old: "", New: uuid.UUID{1}.String()},
+				"oauth_access_token":  audit.OldNew{Old: "", New: "", Secret: true},
+				"oauth_refresh_token": audit.OldNew{Old: "", New: "", Secret: true},
+				"oauth_extra":         audit.OldNew{Old: pqtype.NullRawMessage{}, New: pqtype.NullRawMessage{}, Secret: true},
 			},
 		},
 	})
