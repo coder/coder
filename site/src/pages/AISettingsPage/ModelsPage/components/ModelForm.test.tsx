@@ -1,6 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps } from "react";
 import { createMemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -20,7 +19,7 @@ import { ModelForm } from "./ModelForm";
 
 const renderModelForm = (
 	path: string,
-	props: ComponentProps<typeof ModelForm>,
+	props: React.ComponentProps<typeof ModelForm>,
 ) =>
 	renderWithRouter(
 		createMemoryRouter(
