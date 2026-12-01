@@ -153,19 +153,6 @@ export interface AIBridgePricedModel {
 	readonly cache_write_price: number | null;
 }
 
-// From codersdk/aibridge.go
-/**
- * AIBridgeProvider is the display metadata for a configured AI provider,
- * used to filter AI Gateway sessions by provider_name. It carries no
- * configuration so it can be served to anyone who can read sessions.
- */
-export interface AIBridgeProvider {
-	readonly name: string;
-	readonly type: AIProviderType;
-	readonly display_name: string;
-	readonly icon: string;
-}
-
 // From codersdk/deployment.go
 export interface AIBridgeProxyConfig {
 	readonly enabled: boolean;
@@ -522,6 +509,7 @@ export interface AIProvider {
 	readonly display_name: string;
 	readonly icon: string;
 	readonly enabled: boolean;
+	readonly deleted: boolean;
 	readonly base_url: string;
 	readonly api_keys: readonly AIProviderKey[];
 	readonly settings: AIProviderSettings;
@@ -754,6 +742,11 @@ export const AIProviderTypes: AIProviderType[] = [
 	"vercel",
 ];
 
+// From codersdk/aiproviders.go
+export interface AIProvidersFilter {
+	readonly include_deleted?: boolean;
+}
+
 // From codersdk/aibridge.go
 /**
  * AISpendPeriodWindow is the [Start, End) window over which AI spend is
@@ -823,6 +816,7 @@ export type APIKeyScope =
 	| "ai_provider:create"
 	| "ai_provider:delete"
 	| "ai_provider:read"
+	| "ai_provider:read_secret"
 	| "ai_provider:update"
 	| "ai_seat:*"
 	| "ai_seat:create"
@@ -1091,6 +1085,7 @@ export const APIKeyScopes: APIKeyScope[] = [
 	"ai_provider:create",
 	"ai_provider:delete",
 	"ai_provider:read",
+	"ai_provider:read_secret",
 	"ai_provider:update",
 	"ai_seat:*",
 	"ai_seat:create",
@@ -3677,6 +3672,23 @@ export interface ChatProject {
 	 * cannot access it.
 	 */
 	readonly default_template?: ChatProjectDefaultTemplate;
+	/**
+	 * MemberCount is the owner plus the users the project is shared with
+	 * directly, as ChatProjectACL lists them. Members of shared groups are
+	 * not counted. It is 1 while chat sharing is unavailable.
+	 */
+	readonly member_count: number;
+	/**
+	 * GroupCount is how many groups the project is shared with, as
+	 * ChatProjectACL lists them, including the Everyone group. It is 0 while
+	 * chat sharing is unavailable.
+	 */
+	readonly group_count: number;
+	/**
+	 * SharedWithEveryone reports whether one of those groups is the Everyone
+	 * group of the project's organization.
+	 */
+	readonly shared_with_everyone: boolean;
 	readonly created_at: string;
 	readonly updated_at: string;
 	readonly permissions: ChatProjectPermissions;
@@ -3739,20 +3751,6 @@ export interface ChatProjectInstructions {
 	 */
 	readonly updated_by: MinimalUser | null;
 	readonly updated_at: string | null;
-}
-
-// From codersdk/chats.go
-/**
- * ChatProjectMemberCount is how many users can use a project.
- */
-export interface ChatProjectMemberCount {
-	readonly project_id: string;
-	/**
-	 * MemberCount counts users who can use the project, including the owner.
-	 * Suspended users are not counted. It is 1 when chat sharing is
-	 * unavailable.
-	 */
-	readonly member_count: number;
 }
 
 // From codersdk/chats.go

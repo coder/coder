@@ -13,7 +13,11 @@ import {
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { DATE_FORMAT, formatDateTime } from "#/utils/time";
-import { formatMembersHeading, type ProjectAccessEntry } from "./projectAccess";
+import {
+	countAccessEntries,
+	formatProjectMembers,
+	type ProjectAccessEntry,
+} from "./projectAccess";
 
 /** The most avatar tiles the members row shows, including the "+K" tile. */
 const MAX_MEMBER_TILES = 8;
@@ -266,11 +270,9 @@ const MembersSection: React.FC<MembersSectionProps> = ({
 		observer.observe(section);
 		return () => observer.disconnect();
 	};
-	let heading = "Members";
-	if (entries) {
-		const groupCount = entries.filter((entry) => entry.kind === "group").length;
-		heading = formatMembersHeading(entries.length - groupCount, groupCount);
-	}
+	const heading = entries
+		? formatProjectMembers(countAccessEntries(entries))
+		: "Members";
 	const maxTiles = rowWidth
 		? Math.min(MAX_MEMBER_TILES, Math.max(1, Math.floor((rowWidth + 4) / 28)))
 		: MAX_MEMBER_TILES;

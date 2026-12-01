@@ -312,7 +312,8 @@ CREATE TYPE api_key_scope AS ENUM (
     'workspace_secret:create',
     'workspace_secret:read',
     'workspace_secret:read_secret',
-    'workspace_secret:update'
+    'workspace_secret:update',
+    'ai_provider:read_secret'
 );
 
 CREATE TYPE app_sharing_level AS ENUM (
@@ -394,12 +395,6 @@ CREATE TYPE chat_mode AS ENUM (
 
 CREATE TYPE chat_plan_mode AS ENUM (
     'plan'
-);
-
-CREATE TYPE chat_project_pin_source AS ENUM (
-    'migration',
-    'default',
-    'user'
 );
 
 CREATE TYPE chat_reasoning_effort AS ENUM (
@@ -2398,7 +2393,6 @@ CREATE TABLE chat_project_pins (
     user_id uuid NOT NULL,
     project_id uuid NOT NULL,
     pin_order integer NOT NULL,
-    source chat_project_pin_source NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT chat_project_pins_pin_order_check CHECK ((pin_order > 0))
 );
