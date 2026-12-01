@@ -157,16 +157,17 @@ developer opts in via git config or is allowlisted in the hook:
   run in CI or on demand with `make pre-commit`. Allowlisted in
   `scripts/githooks/pre-commit`. Runs only for developers who opt in with
   `git config coder.pre-commit true`.
-- **pre-push**: Compiles and vets Go packages changed by the push. Changes
-  to `go.mod` or `go.sum`, or an unknown diff base, run the full
-  `make pre-push` instead. Full Go and JavaScript tests and the site build
-  run in CI or on demand with `make pre-push`. Allowlisted in
-  `scripts/githooks/pre-push`. Runs only for developers who opt in with
-  `git config coder.pre-push true`.
+- **pre-push**: Runs the Go tests and vet checks for packages changed by the
+  push. Set `CODER_HOOK_SKIP_PACKAGE_TESTS=1` to compile and vet those packages
+  without running their tests. Changes to `go.mod` or `go.sum`, or an unknown
+  diff base, run the full `make pre-push` instead. Full Go and JavaScript
+  suites and the site build run in CI or on demand with `make pre-push`.
+  Allowlisted in `scripts/githooks/pre-push`. Runs only for developers who
+  opt in with `git config coder.pre-push true`.
 
 Both hooks support `CODER_HOOK_RUN_ALL=1` to run the exhaustive local
-check. A full run can take many minutes; the default hooks give fast
-feedback before CI.
+check, even if `CODER_HOOK_SKIP_PACKAGE_TESTS=1` is set. A full run can take
+many minutes; the default hooks give scoped feedback before CI.
 
 Configure `core.hooksPath` as `scripts/githooks` when installing the
 repository hooks. Never change it to bypass or disable those hooks.

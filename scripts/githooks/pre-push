@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
-# Pre-push hook that compiles and vets Go packages changed by this push.
-# CI runs the full Go and JavaScript suites and builds the site. Run
-# make pre-push, or set CODER_HOOK_RUN_ALL=1, for the full local check.
+# Pre-push hook that tests and vets Go packages changed by this push.
+# Set CODER_HOOK_SKIP_PACKAGE_TESTS=1 to compile and vet without running
+# package tests. CI always runs the full Go and JavaScript suites.
+# Set CODER_HOOK_RUN_ALL=1 to run make pre-push regardless of the skip flag.
 #
 # Opt in/out without modifying this file:
 #
@@ -96,7 +97,7 @@ if $run; then
 				fallback=true
 				break
 			fi
-			mapfile -d '' -t files < <(git diff --name-only --diff-filter=ACMR -z "$base" "$local_oid")
+			mapfile -d '' -t files < <(git diff --name-only --diff-filter=ACMRD -z "$base" "$local_oid")
 			for file in "${files[@]}"; do
 				case "$file" in
 				go.mod | go.sum)
@@ -107,7 +108,11 @@ if $run; then
 					if [[ $file == */testdata/* || $file == testdata/* ]]; then
 						continue
 					fi
-					pkg="./$(dirname "$file")"
+					pkg_dir=$(dirname "$file")
+					if [[ ! -d $pkg_dir ]] || ! compgen -G "$pkg_dir/*.go" >/dev/null; then
+						continue
+					fi
+					pkg="./$pkg_dir"
 					if [[ -z ${seen_packages[$pkg]+x} ]]; then
 						seen_packages[$pkg]=1
 						packages+=("$pkg")
@@ -123,8 +128,13 @@ if $run; then
 			echo "pre-push: shared dependencies or unknown diff; running the full check"
 			make pre-push || rc=$?
 		elif [[ ${#packages[@]} -gt 0 ]]; then
-			echo "pre-push: compiling and vetting ${packages[*]} (full tests run in CI)"
-			go test -tags=testsmallbatch -run '^$' "${packages[@]}" || rc=$?
+			if [[ ${CODER_HOOK_SKIP_PACKAGE_TESTS:-} == 1 ]]; then
+				echo "pre-push: compiling and vetting ${packages[*]} (package tests skipped)"
+				go test -tags=testsmallbatch -run '^$' "${packages[@]}" || rc=$?
+			else
+				echo "pre-push: testing and vetting ${packages[*]}"
+				go test -tags=testsmallbatch -timeout "${TEST_TIMEOUT:-25m}" -p "${TEST_NUM_PARALLEL_PACKAGES:-8}" -parallel="${TEST_NUM_PARALLEL_TESTS:-8}" "${packages[@]}" || rc=$?
+			fi
 			if [[ $rc -eq 0 ]]; then
 				go vet -tags=testsmallbatch "${packages[@]}" || rc=$?
 			fi

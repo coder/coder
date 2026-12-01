@@ -90,22 +90,38 @@ commit_fixture
 
 base=$(git -C "$repo" rev-parse HEAD)
 printf 'package coderd\n// changed\n' >"$repo/coderd/example.go"
+printf 'package coderd\n' >"$repo/coderd/other.go"
 printf 'export const value = 2;\n' >"$repo/site/src/example.ts"
-git -C "$repo" add coderd/example.go site/src/example.ts
+git -C "$repo" add coderd/example.go coderd/other.go site/src/example.ts
 commit_fixture
 head=$(git -C "$repo" rev-parse HEAD)
 : >"$CHECK_LOG"
 run_push_hook "$base" "$head"
+printf 'go:test -tags=testsmallbatch -timeout 25m -p 8 -parallel=8 ./coderd\ngo:vet -tags=testsmallbatch ./coderd\n' >"$tmp/expected"
+assert_calls
+
+: >"$CHECK_LOG"
+CODER_HOOK_SKIP_PACKAGE_TESTS=1 run_push_hook "$base" "$head"
 printf 'go:test -tags=testsmallbatch -run ^$ ./coderd\ngo:vet -tags=testsmallbatch ./coderd\n' >"$tmp/expected"
 assert_calls
 
 : >"$CHECK_LOG"
 run_push_hook 0000000000000000000000000000000000000000 "$head"
+printf 'go:test -tags=testsmallbatch -timeout 25m -p 8 -parallel=8 ./coderd\ngo:vet -tags=testsmallbatch ./coderd\n' >"$tmp/expected"
 assert_calls
 
 : >"$CHECK_LOG"
-CODER_HOOK_RUN_ALL=1 run_push_hook "$base" "$head"
+CODER_HOOK_RUN_ALL=1 CODER_HOOK_SKIP_PACKAGE_TESTS=1 run_push_hook "$base" "$head"
 printf 'make:pre-push\n' >"$tmp/expected"
+assert_calls
+
+base=$head
+git -C "$repo" rm -q coderd/example.go
+commit_fixture
+head=$(git -C "$repo" rev-parse HEAD)
+: >"$CHECK_LOG"
+run_push_hook "$base" "$head"
+printf 'go:test -tags=testsmallbatch -timeout 25m -p 8 -parallel=8 ./coderd\ngo:vet -tags=testsmallbatch ./coderd\n' >"$tmp/expected"
 assert_calls
 
 base=$head
