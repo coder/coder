@@ -660,45 +660,58 @@ func (q *sqlQuerier) GetAIProviderByName(ctx context.Context, name string) (AIPr
 	return i, err
 }
 
-const getAIProviderFilterOptions = `-- name: GetAIProviderFilterOptions :many
+const getAIProviderSummaries = `-- name: GetAIProviderSummaries :many
 SELECT DISTINCT ON (name)
-    name,
+    id,
     type,
+    name,
     display_name,
-    icon
+    icon,
+    enabled,
+    deleted,
+    created_at,
+    updated_at
 FROM
     ai_providers
+WHERE
+    $1::boolean OR NOT deleted
 ORDER BY
     name ASC,
     deleted ASC,
     updated_at DESC
 `
 
-type GetAIProviderFilterOptionsRow struct {
-	Name        string         `db:"name" json:"name"`
+type GetAIProviderSummariesRow struct {
+	ID          uuid.UUID      `db:"id" json:"id"`
 	Type        AIProviderType `db:"type" json:"type"`
+	Name        string         `db:"name" json:"name"`
 	DisplayName sql.NullString `db:"display_name" json:"display_name"`
 	Icon        string         `db:"icon" json:"icon"`
+	Enabled     bool           `db:"enabled" json:"enabled"`
+	Deleted     bool           `db:"deleted" json:"deleted"`
+	CreatedAt   time.Time      `db:"created_at" json:"created_at"`
+	UpdatedAt   time.Time      `db:"updated_at" json:"updated_at"`
 }
 
-// Returns the display metadata AI Gateway session viewers need to filter
-// interceptions by provider_name. Soft-deleted and disabled rows are
-// included because interceptions keep referencing them. When a name has
-// been reused, the live row wins so current metadata is shown.
-func (q *sqlQuerier) GetAIProviderFilterOptions(ctx context.Context) ([]GetAIProviderFilterOptionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, getAIProviderFilterOptions)
+func (q *sqlQuerier) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]GetAIProviderSummariesRow, error) {
+	rows, err := q.db.QueryContext(ctx, getAIProviderSummaries, includeDeleted)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []GetAIProviderFilterOptionsRow
+	var items []GetAIProviderSummariesRow
 	for rows.Next() {
-		var i GetAIProviderFilterOptionsRow
+		var i GetAIProviderSummariesRow
 		if err := rows.Scan(
-			&i.Name,
+			&i.ID,
 			&i.Type,
+			&i.Name,
 			&i.DisplayName,
 			&i.Icon,
+			&i.Enabled,
+			&i.Deleted,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -8990,6 +9003,10 @@ WITH acquired AS (
                 AND cds.git_remote_origin != ''
                 AND cds.git_branch != ''
                 AND c.archived = FALSE
+                -- Match Chat.IsSubChat when a deleted parent leaves
+                -- only root_chat_id set.
+                AND c.parent_chat_id IS NULL
+                AND c.root_chat_id IS NULL
             ORDER BY
                 cds.stale_at ASC
             FOR UPDATE OF cds
@@ -11865,10 +11882,9 @@ WHERE
         WHEN $9::jsonb IS NOT NULL THEN chats_expanded.labels @> $9::jsonb
         ELSE true
     END
-    -- Match chats whose linked diff URL (e.g. a pull request URL)
-    -- equals the given value, case-insensitively. The URL may live on
-    -- a delegated sub-agent's diff status, so we surface the root chat
-    -- when any descendant matches.
+    -- Match linked diff URLs (e.g. pull request URLs) case-insensitively.
+    -- Include rows on a chat's subagent chats because the schema does not
+    -- enforce root-only diff-status ownership.
     AND CASE
         WHEN $10::text IS NOT NULL THEN EXISTS (
             SELECT 1
@@ -11906,11 +11922,7 @@ WHERE
             chats_expanded.status::text = ANY($13::text[])
         ELSE true
     END
-    -- Filter by pull request status. Unlike the diff_url filter above,
-    -- this intentionally checks only the root chat's own diff status.
-    -- Child chats share the same workspace and git branch as their
-    -- parent, so gitsync populates identical PR state on both; traversing
-    -- descendants would be redundant.
+    -- Filter by pull request status stored on the root chat.
     -- "none" matches chats with no pull request: no diff-status row, or a
     -- row whose pull_request_state is null or empty.
     AND CASE
