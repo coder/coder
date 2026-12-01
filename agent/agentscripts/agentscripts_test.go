@@ -2,6 +2,7 @@ package agentscripts_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -48,48 +49,97 @@ func TestExecuteBasic(t *testing.T) {
 	require.Equal(t, "hello", log.Output)
 }
 
-func TestExecuteCreatesMissingLogDir(t *testing.T) {
+func TestExecuteLogFile(t *testing.T) {
 	t.Parallel()
-	ctx := testutil.Context(t, testutil.WaitShort)
 
-	fs := afero.NewOsFs()
-	logger := testutil.Logger(t)
-	s, err := agentssh.NewServer(context.Background(), logger, prometheus.NewRegistry(), fs, agentexec.DefaultExecer, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_ = s.Close()
+	newRunner := func(t *testing.T) (*agentscripts.Runner, *fakeScriptLogger) {
+		t.Helper()
+		fs := afero.NewOsFs()
+		logger := testutil.Logger(t)
+		s, err := agentssh.NewServer(context.Background(), logger, prometheus.NewRegistry(), fs, agentexec.DefaultExecer, nil)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_ = s.Close()
+		})
+
+		fLogger := newFakeScriptLogger()
+		runner := agentscripts.New(agentscripts.Options{
+			LogDir:      t.TempDir(),
+			DataDirBase: t.TempDir(),
+			Logger:      logger,
+			SSHServer:   s,
+			Filesystem:  fs,
+			GetScriptLogger: func(uuid.UUID) agentscripts.ScriptLogger {
+				return fLogger
+			},
+		})
+		t.Cleanup(func() {
+			_ = runner.Close()
+		})
+		return runner, fLogger
+	}
+
+	t.Run("CreatesMissingDir", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		runner, fLogger := newRunner(t)
+
+		logPath := filepath.Join(t.TempDir(), "does", "not", "exist", "install.log")
+
+		aAPI := agenttest.NewFakeAgentAPI(t, testutil.Logger(t), nil, nil)
+		err := runner.Init([]codersdk.WorkspaceAgentScript{{
+			LogSourceID: uuid.New(),
+			LogPath:     logPath,
+			Script:      "echo hello",
+		}}, aAPI.ScriptCompleted)
+		require.NoError(t, err)
+		require.NoError(t, runner.Execute(ctx, agentscripts.ExecuteAllScripts))
+
+		log := testutil.TryReceive(ctx, t, fLogger.logs)
+		require.Equal(t, "hello", log.Output)
+
+		exists, err := afero.Exists(afero.NewOsFs(), logPath)
+		require.NoError(t, err)
+		require.True(t, exists, "expected log file to be created at %s", logPath)
 	})
 
-	fLogger := newFakeScriptLogger()
-	runner := agentscripts.New(agentscripts.Options{
-		LogDir:      t.TempDir(),
-		DataDirBase: t.TempDir(),
-		Logger:      logger,
-		SSHServer:   s,
-		Filesystem:  fs,
-		GetScriptLogger: func(uuid.UUID) agentscripts.ScriptLogger {
-			return fLogger
-		},
+	// A log file that cannot be set up fails before the script output is
+	// connected to its log source, so the runner must send the reason itself.
+	t.Run("SetupFailureIsLoggedAndReported", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		runner, fLogger := newRunner(t)
+
+		// A regular file in the parent path makes the log directory
+		// impossible to create.
+		blocker := filepath.Join(t.TempDir(), "blocker")
+		require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+		logPath := filepath.Join(blocker, "sub", "install.log")
+
+		aAPI := agenttest.NewFakeAgentAPI(t, testutil.Logger(t), nil, nil)
+		err := runner.Init([]codersdk.WorkspaceAgentScript{{
+			LogSourceID: uuid.New(),
+			LogPath:     logPath,
+			Script:      "echo hello",
+			RunOnStart:  true,
+		}}, aAPI.ScriptCompleted)
+		require.NoError(t, err)
+		require.Error(t, runner.Execute(ctx, agentscripts.ExecuteStartScripts))
+
+		log := testutil.TryReceive(ctx, t, fLogger.logs)
+		require.Equal(t, codersdk.LogLevelError, log.Level)
+		require.Contains(t, log.Output, "Failed to set up the script log file")
+		require.Contains(t, log.Output, filepath.Dir(logPath))
+		require.Contains(t, log.Output, "Check the agent logs for details.")
+
+		// Close waits for the goroutine that reports the timing.
+		require.NoError(t, runner.Close())
+		timings := aAPI.GetTimings()
+		require.Len(t, timings, 1)
+		require.Equal(t, proto.Timing_START, timings[0].Stage)
+		require.Equal(t, proto.Timing_EXIT_FAILURE, timings[0].Status)
+		require.Equal(t, int32(255), timings[0].ExitCode)
 	})
-	defer runner.Close()
-
-	logPath := filepath.Join(t.TempDir(), "does", "not", "exist", "install.log")
-
-	aAPI := agenttest.NewFakeAgentAPI(t, logger, nil, nil)
-	err = runner.Init([]codersdk.WorkspaceAgentScript{{
-		LogSourceID: uuid.New(),
-		LogPath:     logPath,
-		Script:      "echo hello",
-	}}, aAPI.ScriptCompleted)
-	require.NoError(t, err)
-	require.NoError(t, runner.Execute(ctx, agentscripts.ExecuteAllScripts))
-
-	log := testutil.TryReceive(ctx, t, fLogger.logs)
-	require.Equal(t, "hello", log.Output)
-
-	exists, err := afero.Exists(fs, logPath)
-	require.NoError(t, err)
-	require.True(t, exists, "expected log file to be created at %s", logPath)
 }
 
 func TestEnv(t *testing.T) {
