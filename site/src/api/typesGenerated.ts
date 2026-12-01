@@ -5374,6 +5374,7 @@ export interface CryptoKey {
 // From codersdk/deployment.go
 export type CryptoKeyFeature =
 	| "chat_files_token"
+	| "external_auth_connect"
 	| "mcp_oauth2_connect"
 	| "nats_ca"
 	| "oidc_convert"
@@ -5383,6 +5384,7 @@ export type CryptoKeyFeature =
 
 export const CryptoKeyFeatures: CryptoKeyFeature[] = [
 	"chat_files_token",
+	"external_auth_connect",
 	"mcp_oauth2_connect",
 	"nats_ca",
 	"oidc_convert",
@@ -6259,6 +6261,35 @@ export interface ExternalAuthConfig {
 	readonly code_challenge_methods_supported: readonly string[];
 }
 
+// From codersdk/client.go
+/**
+ * ExternalAuthConnectCookie is the name of the cookie that stores the signed
+ * claims of an external auth flow started for a named user.
+ */
+export const ExternalAuthConnectCookie = "coder_external_auth_connect_jwt";
+
+// From codersdk/externalauth.go
+/**
+ * ExternalAuthConnectRequest names the user an external auth provider is
+ * connected for.
+ */
+export interface ExternalAuthConnectRequest {
+	readonly user_id: string;
+	/**
+	 * Redirect is the dashboard path the callback redirects to, "/" by default.
+	 */
+	readonly redirect?: string;
+}
+
+// From codersdk/externalauth.go
+export interface ExternalAuthConnectResponse {
+	/**
+	 * URL is the provider's authorization URL. The browser that visits it
+	 * must hold the cookies set by this response.
+	 */
+	readonly url: string;
+}
+
 // From codersdk/externalauth.go
 /**
  * ExternalAuthDevice is the response from the device authorization endpoint.
@@ -6275,6 +6306,10 @@ export interface ExternalAuthDevice {
 // From codersdk/externalauth.go
 export interface ExternalAuthDeviceExchange {
 	readonly device_code: string;
+	/**
+	 * UserID defaults to the authenticated user.
+	 */
+	readonly user_id?: string;
 }
 
 // From codersdk/externalauth.go
@@ -9912,6 +9947,7 @@ export type ResourceType =
 	| "convert_login"
 	| "custom_role"
 	| "experiment_rule"
+	| "external_auth_link"
 	| "git_ssh_key"
 	| "group"
 	| "group_ai_budget"
@@ -9963,6 +9999,7 @@ export const ResourceTypes: ResourceType[] = [
 	"convert_login",
 	"custom_role",
 	"experiment_rule",
+	"external_auth_link",
 	"git_ssh_key",
 	"group",
 	"group_ai_budget",

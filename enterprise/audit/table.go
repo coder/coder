@@ -41,6 +41,7 @@ var AuditActionMap = map[string][]codersdk.AuditAction{
 	"ChatModelConfig":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"MCPServerConfig":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"MCPServerUserToken":               {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"ExternalAuthLink":                 {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"UserSecret":                       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"Skill":                            {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"AuditableOrganizationSkill":       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
@@ -624,6 +625,21 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"created_at":                   ActionIgnore,
 		"updated_at":                   ActionIgnore,
 		"oauth_refresh_failure_reason": ActionIgnore, // Provider error text, never returned through the API.
+	},
+	&database.ExternalAuthLink{}: {
+		"provider_id":                  ActionTrack,
+		"user_id":                      ActionTrack,
+		"created_at":                   ActionIgnore,
+		"updated_at":                   ActionIgnore,
+		"oauth_access_token":           ActionSecret,
+		"oauth_refresh_token":          ActionSecret,
+		"oauth_expiry":                 ActionIgnore,
+		"oauth_access_token_key_id":    ActionIgnore, // dbcrypt bookkeeping.
+		"oauth_refresh_token_key_id":   ActionIgnore, // dbcrypt bookkeeping.
+		"oauth_extra":                  ActionSecret,
+		"oauth_refresh_failure_reason": ActionIgnore, // Provider error text.
+		"refresh_lease_expires_at":     ActionIgnore,
+		"oauth_extra_key_id":           ActionIgnore, // dbcrypt bookkeeping.
 	},
 	&database.Skill{}: {
 		"id":              ActionTrack,

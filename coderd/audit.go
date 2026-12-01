@@ -344,6 +344,17 @@ func auditLogDescription(alog database.GetAuditLogsOffsetRow) string {
 		_, _ = b.WriteString(codersdk.ResourceType(alog.AuditLog.ResourceType).FriendlyString())
 	}
 
+	// The target is the user of the link, so the description has to name
+	// the provider.
+	if alog.AuditLog.ResourceType == database.ResourceTypeExternalAuthLink {
+		var fields externalAuthLinkAuditFields
+		if err := json.Unmarshal(alog.AuditLog.AdditionalFields, &fields); err == nil {
+			_, _ = b.WriteString(" for provider ")
+			_, _ = b.WriteString(fields.ProviderID)
+			_, _ = b.WriteString(", user")
+		}
+	}
+
 	if alog.AuditLog.ResourceType == database.ResourceTypeConvertLogin {
 		_, _ = b.WriteString(" to")
 	}

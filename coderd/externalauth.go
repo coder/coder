@@ -1,23 +1,46 @@
 package coderd
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
+	"time"
 
+	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
+	"golang.org/x/oauth2"
 	"golang.org/x/sync/errgroup"
 
+	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/coderd/audit"
+	"github.com/coder/coder/v2/coderd/cryptokeys"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/db2sdk"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/externalauth"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/cryptorand"
 )
+
+// externalAuthConnectStatePrefix marks the state of a flow for a named user.
+const externalAuthConnectStatePrefix = "account-"
+
+type externalAuthConnectClaims struct {
+	jwtutils.RegisteredClaims
+
+	AccountID  uuid.UUID `json:"account_id"`
+	StartedBy  uuid.UUID `json:"started_by"`
+	ProviderID string    `json:"provider_id"`
+	State      string    `json:"state"`
+}
 
 // @Summary Get external auth by ID
 // @ID get-external-auth-by-id
@@ -79,6 +102,81 @@ func (api *API) externalAuthByID(w http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, w, http.StatusOK, res)
 }
 
+// @Summary Start external auth connect by ID
+// @ID start-external-auth-connect-by-id
+// @Security CoderSessionToken
+// @Accept json
+// @Produce json
+// @Tags Git
+// @Param externalauth path string true "Git Provider ID" format(string)
+// @Param request body codersdk.ExternalAuthConnectRequest true "Connect request"
+// @Success 200 {object} codersdk.ExternalAuthConnectResponse
+// @Router /api/v2/external-auth/{externalauth} [post]
+func (api *API) postExternalAuthByID(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	config := httpmw.ExternalAuthParam(r)
+
+	var req codersdk.ExternalAuthConnectRequest
+	if !httpapi.Read(ctx, rw, r, &req) {
+		return
+	}
+
+	if config.DeviceAuth != nil {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Git auth provider uses the device flow.",
+		})
+		return
+	}
+
+	if !api.authorizeConnectionAccount(rw, r, req.UserID) {
+		return
+	}
+
+	state, err := cryptorand.String(32)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error generating state string.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	state = externalAuthConnectStatePrefix + state
+
+	now := api.Clock.Now()
+	token, err := jwtutils.Sign(ctx, api.ExternalAuthConnectKeyCache, &externalAuthConnectClaims{
+		RegisteredClaims: jwtutils.RegisteredClaims{
+			Issuer:    api.DeploymentID,
+			Expiry:    jwt.NewNumericDate(now.Add(cryptokeys.ExternalAuthConnectTokenDuration)),
+			NotBefore: jwt.NewNumericDate(now.Add(-time.Second)),
+			IssuedAt:  jwt.NewNumericDate(now),
+			ID:        uuid.NewString(),
+		},
+		AccountID:  req.UserID,
+		StartedBy:  httpmw.APIKey(r).UserID,
+		ProviderID: config.ID,
+		State:      state,
+	})
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error signing state jwt.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+
+	redirect := httpapi.SafeRedirectPath(req.Redirect)
+	authURL := httpmw.StartOAuth2(rw, config, api.DeploymentValues.HTTPCookies, config.CodeChallengeMethodsSupported, state, redirect)
+	http.SetCookie(rw, api.DeploymentValues.HTTPCookies.Apply(&http.Cookie{
+		Name:     codersdk.ExternalAuthConnectCookie,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   int(cryptokeys.ExternalAuthConnectTokenDuration.Seconds()),
+		HttpOnly: true,
+	}))
+
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ExternalAuthConnectResponse{URL: authURL})
+}
+
 // deleteExternalAuthByID only deletes the link on the Coder side, does not revoke the token on the provider side.
 //
 // @Summary Delete external auth user link by ID
@@ -87,16 +185,21 @@ func (api *API) externalAuthByID(w http.ResponseWriter, r *http.Request) {
 // @Tags Git
 // @Produce json
 // @Param externalauth path string true "Git Provider ID" format(string)
+// @Param user query string false "ID of the user whose link is deleted. Defaults to the authenticated user." format(uuid)
 // @Success 200 {object} codersdk.DeleteExternalAuthByIDResponse
 // @Router /api/v2/external-auth/{externalauth} [delete]
 func (api *API) deleteExternalAuthByID(w http.ResponseWriter, r *http.Request) {
 	config := httpmw.ExternalAuthParam(r)
-	apiKey := httpmw.APIKey(r)
 	ctx := r.Context()
+
+	accountID, ok := api.authorizeDisconnectionAccount(w, r)
+	if !ok {
+		return
+	}
 
 	link, err := api.Database.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
 		ProviderID: config.ID,
-		UserID:     apiKey.UserID,
+		UserID:     accountID,
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -112,7 +215,7 @@ func (api *API) deleteExternalAuthByID(w http.ResponseWriter, r *http.Request) {
 
 	err = api.Database.DeleteExternalAuthLink(ctx, database.DeleteExternalAuthLinkParams{
 		ProviderID: config.ID,
-		UserID:     apiKey.UserID,
+		UserID:     accountID,
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -125,9 +228,11 @@ func (api *API) deleteExternalAuthByID(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	commitAudit := api.auditExternalAuthLink(w, r, database.AuditActionDelete, link, database.ExternalAuthLink{})
+	defer commitAudit()
 
-	ok, err := config.RevokeToken(ctx, link)
-	resp := codersdk.DeleteExternalAuthByIDResponse{TokenRevoked: ok}
+	revoked, err := config.RevokeToken(ctx, link)
+	resp := codersdk.DeleteExternalAuthByIDResponse{TokenRevoked: revoked}
 
 	if err != nil {
 		resp.TokenRevocationError = err.Error()
@@ -138,8 +243,10 @@ func (api *API) deleteExternalAuthByID(w http.ResponseWriter, r *http.Request) {
 // @Summary Post external auth device by ID
 // @ID post-external-auth-device-by-id
 // @Security CoderSessionToken
+// @Accept json
 // @Tags Git
 // @Param externalauth path string true "External Provider ID" format(string)
+// @Param request body codersdk.ExternalAuthDeviceExchange true "Device exchange request"
 // @Success 204
 // @Router /api/v2/external-auth/{externalauth}/device [post]
 func (api *API) postExternalAuthDeviceByID(rw http.ResponseWriter, r *http.Request) {
@@ -159,6 +266,12 @@ func (api *API) postExternalAuthDeviceByID(rw http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// A refused request must not spend the device code.
+	accountID := cmp.Or(req.UserID, apiKey.UserID)
+	if !api.authorizeConnectionAccount(rw, r, accountID) {
+		return
+	}
+
 	token, err := config.DeviceAuth.ExchangeDeviceCode(ctx, req.DeviceCode)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
@@ -168,63 +281,12 @@ func (api *API) postExternalAuthDeviceByID(rw http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	_, err = api.Database.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
-		ProviderID: config.ID,
-		UserID:     apiKey.UserID,
-	})
-	if err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
-			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-				Message: "Failed to get external auth link.",
-				Detail:  err.Error(),
-			})
-			return
-		}
-
-		_, err = api.Database.InsertExternalAuthLink(ctx, database.InsertExternalAuthLinkParams{
-			ProviderID:             config.ID,
-			UserID:                 apiKey.UserID,
-			CreatedAt:              dbtime.Now(),
-			UpdatedAt:              dbtime.Now(),
-			OAuthAccessToken:       token.AccessToken,
-			OAuthAccessTokenKeyID:  sql.NullString{}, // dbcrypt will set as required
-			OAuthRefreshToken:      token.RefreshToken,
-			OAuthRefreshTokenKeyID: sql.NullString{}, // dbcrypt will set as required
-			OAuthExpiry:            token.Expiry,
-			// No extra data from device auth!
-			OAuthExtra:      pqtype.NullRawMessage{},
-			OAuthExtraKeyID: sql.NullString{}, // dbcrypt will set as required
-		})
-		if err != nil {
-			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-				Message: "Failed to insert external auth link.",
-				Detail:  err.Error(),
-			})
-			return
-		}
-	} else {
-		_, err = api.Database.UpdateExternalAuthLink(ctx, database.UpdateExternalAuthLinkParams{
-			ProviderID:                config.ID,
-			UserID:                    apiKey.UserID,
-			UpdatedAt:                 dbtime.Now(),
-			OAuthAccessToken:          token.AccessToken,
-			OAuthAccessTokenKeyID:     sql.NullString{}, // dbcrypt will update as required
-			OAuthRefreshToken:         token.RefreshToken,
-			OAuthRefreshTokenKeyID:    sql.NullString{}, // dbcrypt will update as required
-			OAuthExpiry:               token.Expiry,
-			OAuthExtra:                pqtype.NullRawMessage{},
-			OAuthExtraKeyID:           sql.NullString{}, // dbcrypt will update as required
-			OauthRefreshFailureReason: "",
-			RefreshLeaseExpiresAt:     sql.NullTime{},
-		})
-		if err != nil {
-			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-				Message: "Failed to update external auth link.",
-				Detail:  err.Error(),
-			})
-			return
-		}
+	// No extra data from device auth!
+	commitAudit, ok := api.saveExternalAuthLink(rw, r, config.ID, accountID, token, pqtype.NullRawMessage{})
+	if !ok {
+		return
 	}
+	defer commitAudit()
 	rw.WriteHeader(http.StatusNoContent)
 }
 
@@ -262,10 +324,14 @@ func (*API) externalAuthDeviceByID(rw http.ResponseWriter, r *http.Request) {
 func (api *API) externalAuthCallback(externalAuthConfig *externalauth.Config) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
 		var (
-			ctx    = r.Context()
-			state  = httpmw.OAuth2(r)
-			apiKey = httpmw.APIKey(r)
+			ctx   = r.Context()
+			state = httpmw.OAuth2(r)
 		)
+
+		accountID, ok := api.externalAuthCallbackAccount(rw, r, externalAuthConfig.ID, state.StateString)
+		if !ok {
+			return
+		}
 
 		extra, err := externalAuthConfig.GenerateTokenExtra(state.Token)
 		if err != nil {
@@ -275,62 +341,11 @@ func (api *API) externalAuthCallback(externalAuthConfig *externalauth.Config) ht
 			})
 			return
 		}
-		_, err = api.Database.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
-			ProviderID: externalAuthConfig.ID,
-			UserID:     apiKey.UserID,
-		})
-		if err != nil {
-			if !errors.Is(err, sql.ErrNoRows) {
-				httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-					Message: "Failed to get external auth link.",
-					Detail:  err.Error(),
-				})
-				return
-			}
-
-			_, err = api.Database.InsertExternalAuthLink(ctx, database.InsertExternalAuthLinkParams{
-				ProviderID:             externalAuthConfig.ID,
-				UserID:                 apiKey.UserID,
-				CreatedAt:              dbtime.Now(),
-				UpdatedAt:              dbtime.Now(),
-				OAuthAccessToken:       state.Token.AccessToken,
-				OAuthAccessTokenKeyID:  sql.NullString{}, // dbcrypt will set as required
-				OAuthRefreshToken:      state.Token.RefreshToken,
-				OAuthRefreshTokenKeyID: sql.NullString{}, // dbcrypt will set as required
-				OAuthExpiry:            state.Token.Expiry,
-				OAuthExtra:             extra,
-				OAuthExtraKeyID:        sql.NullString{}, // dbcrypt will set as required
-			})
-			if err != nil {
-				httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-					Message: "Failed to insert external auth link.",
-					Detail:  err.Error(),
-				})
-				return
-			}
-		} else {
-			_, err = api.Database.UpdateExternalAuthLink(ctx, database.UpdateExternalAuthLinkParams{
-				ProviderID:                externalAuthConfig.ID,
-				UserID:                    apiKey.UserID,
-				UpdatedAt:                 dbtime.Now(),
-				OAuthAccessToken:          state.Token.AccessToken,
-				OAuthAccessTokenKeyID:     sql.NullString{}, // dbcrypt will update as required
-				OAuthRefreshToken:         state.Token.RefreshToken,
-				OAuthRefreshTokenKeyID:    sql.NullString{}, // dbcrypt will update as required
-				OAuthExpiry:               state.Token.Expiry,
-				OAuthExtra:                extra,
-				OAuthExtraKeyID:           sql.NullString{}, // dbcrypt will update as required
-				OauthRefreshFailureReason: "",
-				RefreshLeaseExpiresAt:     sql.NullTime{},
-			})
-			if err != nil {
-				httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-					Message: "Failed to update external auth link.",
-					Detail:  err.Error(),
-				})
-				return
-			}
+		commitAudit, ok := api.saveExternalAuthLink(rw, r, externalAuthConfig.ID, accountID, state.Token, extra)
+		if !ok {
+			return
 		}
+		defer commitAudit()
 
 		redirect := state.Redirect
 		if redirect == "" {
@@ -341,6 +356,131 @@ func (api *API) externalAuthCallback(externalAuthConfig *externalauth.Config) ht
 		redirect = httpapi.SafeRedirectPath(redirect)
 		http.Redirect(rw, r, redirect, http.StatusTemporaryRedirect)
 	}
+}
+
+// externalAuthCallbackAccount returns the user the callback saves the link
+// for. It writes the response when it returns false.
+func (api *API) externalAuthCallbackAccount(rw http.ResponseWriter, r *http.Request, providerID, state string) (uuid.UUID, bool) {
+	ctx := r.Context()
+	// Only a state with the prefix may name another user, and only through
+	// the signed cookie of the POST that started the flow. A cookie left by
+	// an abandoned flow must not redirect a flow without the prefix.
+	if !strings.HasPrefix(state, externalAuthConnectStatePrefix) {
+		return httpmw.APIKey(r).UserID, true
+	}
+
+	cookie, err := r.Cookie(codersdk.ExternalAuthConnectCookie)
+	http.SetCookie(rw, api.DeploymentValues.HTTPCookies.Apply(&http.Cookie{
+		Name:     codersdk.ExternalAuthConnectCookie,
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+	}))
+	var claims externalAuthConnectClaims
+	if err == nil {
+		err = jwtutils.Verify(ctx, api.ExternalAuthConnectKeyCache, cookie.Value, &claims, jwtutils.WithVerifyExpected(jwt.Expected{
+			Issuer: api.DeploymentID,
+			Time:   api.Clock.Now(),
+		}))
+	}
+	if err != nil || claims.State != state || claims.ProviderID != providerID {
+		api.Logger.Debug(ctx, "external auth connect cookie does not match the callback", slog.Error(err))
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "This external auth flow is missing or expired. Start it again.",
+		})
+		return uuid.Nil, false
+	}
+	if !api.authorizeConnectionCallback(rw, r, claims.StartedBy, claims.AccountID) {
+		return uuid.Nil, false
+	}
+	return claims.AccountID, true
+}
+
+// saveExternalAuthLink saves the token as the link of the user, and returns
+// the function that commits the audit entry. It writes the response when it
+// returns false.
+func (api *API) saveExternalAuthLink(rw http.ResponseWriter, r *http.Request, providerID string, userID uuid.UUID, token *oauth2.Token, extra pqtype.NullRawMessage) (func(), bool) {
+	ctx := r.Context()
+	action := database.AuditActionWrite
+	oldLink, err := api.Database.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
+		ProviderID: providerID,
+		UserID:     userID,
+	})
+	var newLink database.ExternalAuthLink
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+				Message: "Failed to get external auth link.",
+				Detail:  err.Error(),
+			})
+			return nil, false
+		}
+
+		action = database.AuditActionCreate
+		newLink, err = api.Database.InsertExternalAuthLink(ctx, database.InsertExternalAuthLinkParams{
+			ProviderID:             providerID,
+			UserID:                 userID,
+			CreatedAt:              dbtime.Now(),
+			UpdatedAt:              dbtime.Now(),
+			OAuthAccessToken:       token.AccessToken,
+			OAuthAccessTokenKeyID:  sql.NullString{}, // dbcrypt will set as required
+			OAuthRefreshToken:      token.RefreshToken,
+			OAuthRefreshTokenKeyID: sql.NullString{}, // dbcrypt will set as required
+			OAuthExpiry:            token.Expiry,
+			OAuthExtra:             extra,
+			OAuthExtraKeyID:        sql.NullString{}, // dbcrypt will set as required
+		})
+		if err != nil {
+			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+				Message: "Failed to insert external auth link.",
+				Detail:  err.Error(),
+			})
+			return nil, false
+		}
+	} else {
+		newLink, err = api.Database.UpdateExternalAuthLink(ctx, database.UpdateExternalAuthLinkParams{
+			ProviderID:                providerID,
+			UserID:                    userID,
+			UpdatedAt:                 dbtime.Now(),
+			OAuthAccessToken:          token.AccessToken,
+			OAuthAccessTokenKeyID:     sql.NullString{}, // dbcrypt will update as required
+			OAuthRefreshToken:         token.RefreshToken,
+			OAuthRefreshTokenKeyID:    sql.NullString{}, // dbcrypt will update as required
+			OAuthExpiry:               token.Expiry,
+			OAuthExtra:                extra,
+			OAuthExtraKeyID:           sql.NullString{}, // dbcrypt will update as required
+			OauthRefreshFailureReason: "",
+			RefreshLeaseExpiresAt:     sql.NullTime{},
+		})
+		if err != nil {
+			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+				Message: "Failed to update external auth link.",
+				Detail:  err.Error(),
+			})
+			return nil, false
+		}
+	}
+	return api.auditExternalAuthLink(rw, r, action, oldLink, newLink), true
+}
+
+type externalAuthLinkAuditFields struct {
+	ProviderID string `json:"provider_id"`
+}
+
+func (api *API) auditExternalAuthLink(rw http.ResponseWriter, r *http.Request, action database.AuditAction, oldLink, newLink database.ExternalAuthLink) func() {
+	aReq, commit := audit.InitRequest[database.ExternalAuthLink](rw, &audit.RequestParams{
+		Audit:   *api.Auditor.Load(),
+		Log:     api.Logger,
+		Request: r,
+		Action:  action,
+		// A replaced link has no provider in its diff.
+		AdditionalFields: externalAuthLinkAuditFields{
+			ProviderID: cmp.Or(newLink.ProviderID, oldLink.ProviderID),
+		},
+	})
+	aReq.Old = oldLink
+	aReq.New = newLink
+	return commit
 }
 
 // listUserExternalAuths lists all external auths available to a user and

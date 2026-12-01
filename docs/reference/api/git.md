@@ -104,6 +104,54 @@ curl -X GET http://coder-server:8080/api/v2/external-auth/{externalauth} \
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
+## Start external auth connect by ID
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X POST http://coder-server:8080/api/v2/external-auth/{externalauth} \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`POST /api/v2/external-auth/{externalauth}`
+
+> Body parameter
+
+```json
+{
+  "redirect": "string",
+  "user_id": "a169451c-8525-4352-b8ca-070dd449a1a5"
+}
+```
+
+### Parameters
+
+| Name           | In   | Type                                                                                 | Required | Description     |
+|----------------|------|--------------------------------------------------------------------------------------|----------|-----------------|
+| `externalauth` | path | string(string)                                                                       | true     | Git Provider ID |
+| `body`         | body | [codersdk.ExternalAuthConnectRequest](schemas.md#codersdkexternalauthconnectrequest) | true     | Connect request |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "url": "string"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                                 |
+|--------|---------------------------------------------------------|-------------|----------------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ExternalAuthConnectResponse](schemas.md#codersdkexternalauthconnectresponse) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
 ## Delete external auth user link by ID
 
 ### Code samples
@@ -119,9 +167,10 @@ curl -X DELETE http://coder-server:8080/api/v2/external-auth/{externalauth} \
 
 ### Parameters
 
-| Name           | In   | Type           | Required | Description     |
-|----------------|------|----------------|----------|-----------------|
-| `externalauth` | path | string(string) | true     | Git Provider ID |
+| Name           | In    | Type           | Required | Description                                                               |
+|----------------|-------|----------------|----------|---------------------------------------------------------------------------|
+| `externalauth` | path  | string(string) | true     | Git Provider ID                                                           |
+| `user`         | query | string(uuid)   | false    | ID of the user whose link is deleted. Defaults to the authenticated user. |
 
 ### Example responses
 
@@ -190,16 +239,27 @@ To perform this operation, you must be authenticated. [Learn more](authenticatio
 ```sh
 # Example request using curl
 curl -X POST http://coder-server:8080/api/v2/external-auth/{externalauth}/device \
+  -H 'Content-Type: application/json' \
   -H 'Coder-Session-Token: API_KEY'
 ```
 
 `POST /api/v2/external-auth/{externalauth}/device`
 
+> Body parameter
+
+```json
+{
+  "device_code": "string",
+  "user_id": "a169451c-8525-4352-b8ca-070dd449a1a5"
+}
+```
+
 ### Parameters
 
-| Name           | In   | Type           | Required | Description          |
-|----------------|------|----------------|----------|----------------------|
-| `externalauth` | path | string(string) | true     | External Provider ID |
+| Name           | In   | Type                                                                                 | Required | Description             |
+|----------------|------|--------------------------------------------------------------------------------------|----------|-------------------------|
+| `externalauth` | path | string(string)                                                                       | true     | External Provider ID    |
+| `body`         | body | [codersdk.ExternalAuthDeviceExchange](schemas.md#codersdkexternalauthdeviceexchange) | true     | Device exchange request |
 
 ### Responses
 

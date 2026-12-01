@@ -114,6 +114,18 @@ func TestAuditLogDescription(t *testing.T) {
 			want: "{user} deleted the git ssh key",
 		},
 		{
+			name: "external_auth_link",
+			alog: database.GetAuditLogsOffsetRow{
+				AuditLog: database.AuditLog{
+					Action:           database.AuditActionCreate,
+					StatusCode:       200,
+					ResourceType:     database.ResourceTypeExternalAuthLink,
+					AdditionalFields: json.RawMessage(`{"provider_id":"github"}`),
+				},
+			},
+			want: "{user} created external auth link for provider github, user {target}",
+		},
+		{
 			name: "chat_archived",
 			alog: chatAuditLogRow(t, codersdk.AuditDiff{
 				"archived": {Old: false, New: true},
