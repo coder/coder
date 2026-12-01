@@ -344,30 +344,27 @@ func auditLogDescription(alog database.GetAuditLogsOffsetRow) string {
 		_, _ = b.WriteString(codersdk.ResourceType(alog.AuditLog.ResourceType).FriendlyString())
 	}
 
-	// The target is the user of the link, so the description has to name
-	// the provider.
-	if alog.AuditLog.ResourceType == database.ResourceTypeExternalAuthLink {
-		var fields externalAuthLinkAuditFields
-		if err := json.Unmarshal(alog.AuditLog.AdditionalFields, &fields); err == nil && fields.ProviderID != "" {
-			_, _ = b.WriteString(" for provider ")
-			_, _ = b.WriteString(fields.ProviderID)
-			_, _ = b.WriteString(", user")
-		}
-	}
-
 	if alog.AuditLog.ResourceType == database.ResourceTypeConvertLogin {
 		_, _ = b.WriteString(" to")
 	}
 
-	// The target is the user the token belongs to, so the description has
-	// to name the server.
-	if alog.AuditLog.ResourceType == database.ResourceTypeMCPServerUserToken {
-		var fields mcpServerUserTokenAuditFields
-		if err := json.Unmarshal(alog.AuditLog.AdditionalFields, &fields); err == nil && fields.MCPServerConfigSlug != "" {
-			_, _ = b.WriteString(" for server ")
-			_, _ = b.WriteString(fields.MCPServerConfigSlug)
-			_, _ = b.WriteString(", user")
+	// The target of these resources is a user, so the description names
+	// what the user is connected to, and {target} stays last.
+	var kind, name string
+	switch alog.AuditLog.ResourceType {
+	case database.ResourceTypeExternalAuthLink:
+		var fields externalAuthLinkAuditFields
+		if err := json.Unmarshal(alog.AuditLog.AdditionalFields, &fields); err == nil {
+			kind, name = "provider", fields.ProviderID
 		}
+	case database.ResourceTypeMCPServerUserToken:
+		var fields mcpServerUserTokenAuditFields
+		if err := json.Unmarshal(alog.AuditLog.AdditionalFields, &fields); err == nil {
+			kind, name = "server", fields.MCPServerConfigSlug
+		}
+	}
+	if name != "" {
+		_, _ = b.WriteString(" for " + kind + " " + name + ", user")
 	}
 
 	_, _ = b.WriteString(" {target}")
