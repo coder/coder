@@ -17,7 +17,7 @@ import {
 	type QueryClient,
 	useQueryClient,
 } from "react-query";
-import { getErrorDetail, getErrorMessage, isApiError } from "#/api/errors";
+import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import type { ChatDiffFileContents } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
@@ -31,7 +31,7 @@ import { countChangedLines } from "../../utils/countChangedLines";
 import { changeColor, changeLabel } from "../../utils/diffColors";
 import { SEPARATOR_CSS } from "../ChatElements/tools/utils";
 import { DiffStatsText } from "./DiffStats";
-import { DiffMismatchError, restoreDiffFiles } from "./restoreDiffFiles";
+import { restoreDiffFiles } from "./restoreDiffFiles";
 import { useActiveFileTracking } from "./useActiveFileTracking";
 
 type DiffViewerProps = {
@@ -453,11 +453,7 @@ const loadDiffFiles = async (
 			throw error;
 		}
 		toast.error(getErrorMessage(error, "Failed to load the file."), {
-			description: isApiError(error)
-				? getErrorDetail(error)
-				: error instanceof DiffMismatchError
-					? error.detail
-					: undefined,
+			description: getErrorDetail(error),
 		});
 		throw error;
 	}
