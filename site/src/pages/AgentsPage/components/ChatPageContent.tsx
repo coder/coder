@@ -599,11 +599,8 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		setEditUploadStates,
 	]);
 
-	// Workspace file references from the edited message, already
-	// uploaded, so editing only re-references them unless their chip is
-	// removed. Only references uploaded to the chat's bound workspace
-	// qualify, because other paths are unreadable for the agent and the
-	// server rejects them.
+	// Keep file references from the edited message that belong to the bound
+	// workspace, excluding any the user removed during this edit.
 	let removedPreservedIds: readonly string[] = [];
 	if (removedPreservedUploads?.blocks === editingFileBlocks) {
 		removedPreservedIds = removedPreservedUploads.ids;
