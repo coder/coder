@@ -313,7 +313,12 @@ CREATE TYPE api_key_scope AS ENUM (
     'workspace_secret:read',
     'workspace_secret:read_secret',
     'workspace_secret:update',
-    'ai_provider:read_secret'
+    'ai_provider:read_secret',
+    'ai_model_config:*',
+    'ai_model_config:create',
+    'ai_model_config:read',
+    'ai_model_config:update',
+    'ai_model_config:delete'
 );
 
 CREATE TYPE app_sharing_level AS ENUM (

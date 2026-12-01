@@ -613,6 +613,11 @@ const (
 	ApiKeyScopeWorkspaceSecretReadSecret           APIKeyScope = "workspace_secret:read_secret"
 	ApiKeyScopeWorkspaceSecretUpdate               APIKeyScope = "workspace_secret:update"
 	ApiKeyScopeAIProviderReadSecret                APIKeyScope = "ai_provider:read_secret"
+	ApiKeyScopeAIModelConfig                       APIKeyScope = "ai_model_config:*"
+	ApiKeyScopeAIModelConfigCreate                 APIKeyScope = "ai_model_config:create"
+	ApiKeyScopeAIModelConfigRead                   APIKeyScope = "ai_model_config:read"
+	ApiKeyScopeAIModelConfigUpdate                 APIKeyScope = "ai_model_config:update"
+	ApiKeyScopeAIModelConfigDelete                 APIKeyScope = "ai_model_config:delete"
 )
 
 func (e *APIKeyScope) Scan(src interface{}) error {
@@ -916,7 +921,12 @@ func (e APIKeyScope) Valid() bool {
 		ApiKeyScopeWorkspaceSecretRead,
 		ApiKeyScopeWorkspaceSecretReadSecret,
 		ApiKeyScopeWorkspaceSecretUpdate,
-		ApiKeyScopeAIProviderReadSecret:
+		ApiKeyScopeAIProviderReadSecret,
+		ApiKeyScopeAIModelConfig,
+		ApiKeyScopeAIModelConfigCreate,
+		ApiKeyScopeAIModelConfigRead,
+		ApiKeyScopeAIModelConfigUpdate,
+		ApiKeyScopeAIModelConfigDelete:
 		return true
 	}
 	return false
@@ -1189,6 +1199,11 @@ func AllAPIKeyScopeValues() []APIKeyScope {
 		ApiKeyScopeWorkspaceSecretReadSecret,
 		ApiKeyScopeWorkspaceSecretUpdate,
 		ApiKeyScopeAIProviderReadSecret,
+		ApiKeyScopeAIModelConfig,
+		ApiKeyScopeAIModelConfigCreate,
+		ApiKeyScopeAIModelConfigRead,
+		ApiKeyScopeAIModelConfigUpdate,
+		ApiKeyScopeAIModelConfigDelete,
 	}
 }
 

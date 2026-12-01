@@ -467,6 +467,15 @@ var RBACPermissions = map[string]PermissionDefinition{
 			ActionUpdate: "update AI model prices",
 		},
 	},
+	"ai_model_config": {
+		Name: "AIModelConfig",
+		Actions: map[Action]ActionDefinition{
+			ActionCreate: "create an AI Governance model",
+			ActionRead:   "read AI Governance models and their configuration",
+			ActionUpdate: "update an AI Governance model and its configuration",
+			ActionDelete: "delete an AI Governance model",
+		},
+	},
 	"ai_provider": {
 		Name: "AIProvider",
 		Actions: map[Action]ActionDefinition{

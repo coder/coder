@@ -62,6 +62,12 @@ var externalLowLevel = map[ScopeName]struct{}{
 	"ai_provider:read_secret": {},
 	"ai_provider:*":           {},
 
+	"ai_model_config:read":   {},
+	"ai_model_config:create": {},
+	"ai_model_config:update": {},
+	"ai_model_config:delete": {},
+	"ai_model_config:*":      {},
+
 	// MCP server configs
 	"mcp_server_config:read":   {},
 	"mcp_server_config:create": {},
