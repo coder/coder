@@ -348,7 +348,7 @@ func auditLogDescription(alog database.GetAuditLogsOffsetRow) string {
 	// the provider.
 	if alog.AuditLog.ResourceType == database.ResourceTypeExternalAuthLink {
 		var fields externalAuthLinkAuditFields
-		if err := json.Unmarshal(alog.AuditLog.AdditionalFields, &fields); err == nil {
+		if err := json.Unmarshal(alog.AuditLog.AdditionalFields, &fields); err == nil && fields.ProviderID != "" {
 			_, _ = b.WriteString(" for provider ")
 			_, _ = b.WriteString(fields.ProviderID)
 			_, _ = b.WriteString(", user")
