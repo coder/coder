@@ -3397,6 +3397,23 @@ export const updateMCPServerConfigACL = (queryClient: QueryClient) => ({
 	},
 });
 
+type ConnectMCPServerOAuth2Variables = {
+	organizationId: string;
+	serverId: string;
+	userId: string;
+};
+
+export const connectMCPServerOAuth2 = () => ({
+	mutationFn: ({
+		organizationId,
+		serverId,
+		userId,
+	}: ConnectMCPServerOAuth2Variables) =>
+		API.experimental.connectMCPServerOAuth2(organizationId, serverId, {
+			user_id: userId,
+		}),
+});
+
 export const disconnectMCPServerOAuth2 = (queryClient: QueryClient) => ({
 	mutationFn: (id: string) => API.experimental.disconnectMCPServerOAuth2(id),
 	onSuccess: async () => {
