@@ -233,18 +233,6 @@ func (r GetChatProjectSummariesByUserIDRow) RBACObject() rbac.Object {
 	}.RBACObject()
 }
 
-// RBACObject authorizes a member count through its project, like
-// GetChatProjectSummariesByUserIDRow.
-func (r GetChatProjectMemberCountsByUserIDRow) RBACObject() rbac.Object {
-	return ChatProject{
-		ID:             r.ProjectID,
-		OrganizationID: r.OrganizationID,
-		OwnerID:        r.OwnerID,
-		UserACL:        r.UserACL,
-		GroupACL:       r.GroupACL,
-	}.RBACObject()
-}
-
 // RBACObject authorizes an attachment through its project. Access to the
 // attached template is a separate check, because an attachment never grants
 // access to its template.
