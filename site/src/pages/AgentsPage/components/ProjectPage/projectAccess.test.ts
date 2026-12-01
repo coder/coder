@@ -2,20 +2,49 @@ import { describe, expect, it } from "vitest";
 import type { ChatProjectACL } from "#/api/typesGenerated";
 import {
 	MockChatProjectACL,
+	MockEveryoneGroup,
 	MockGroup,
 	MockUserMember,
 	MockUserOwner,
 } from "#/testHelpers/entities";
-import { buildAccessEntries, formatMembersHeading } from "./projectAccess";
+import {
+	buildAccessEntries,
+	countAccessEntries,
+	formatProjectMembers,
+} from "./projectAccess";
 
-describe("formatMembersHeading", () => {
+describe("formatProjectMembers", () => {
 	it.each([
-		[1, 0, "1 member"],
-		[3, 0, "3 members"],
-		[1, 1, "1 member, 1 group"],
-		[2, 3, "2 members, 3 groups"],
-	])("formats %i members and %i groups as %s", (members, groups, expected) => {
-		expect(formatMembersHeading(members, groups)).toBe(expected);
+		[1, 0, false, "1 member"],
+		[3, 0, false, "3 members"],
+		[1, 1, false, "1 member, 1 group"],
+		[2, 3, false, "2 members, 3 groups"],
+		[1, 1, true, "Everyone, 1 member"],
+		[2, 3, true, "Everyone, 2 members, 2 groups"],
+	])(
+		"formats %i members, %i groups and Everyone %s as %s",
+		(memberCount, groupCount, sharedWithEveryone, expected) => {
+			expect(
+				formatProjectMembers({ memberCount, groupCount, sharedWithEveryone }),
+			).toBe(expected);
+		},
+	);
+});
+
+describe("countAccessEntries", () => {
+	it("counts the owner as a member and finds the Everyone group", () => {
+		const entries = buildAccessEntries({
+			...MockChatProjectACL,
+			groups: [
+				...MockChatProjectACL.groups,
+				{ ...MockEveryoneGroup, role: "use" },
+			],
+		});
+		expect(countAccessEntries(entries)).toEqual({
+			memberCount: MockChatProjectACL.users.length + 1,
+			groupCount: MockChatProjectACL.groups.length + 1,
+			sharedWithEveryone: true,
+		});
 	});
 });
 

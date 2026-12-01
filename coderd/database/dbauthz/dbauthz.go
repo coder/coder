@@ -3856,12 +3856,6 @@ func (q *querier) GetChatProjectInstructionsByProjectID(ctx context.Context, pro
 	return q.db.GetChatProjectInstructionsByProjectID(ctx, projectID)
 }
 
-// GetChatProjectMemberCountsByUserID authorizes each count through its
-// project.
-func (q *querier) GetChatProjectMemberCountsByUserID(ctx context.Context, arg database.GetChatProjectMemberCountsByUserIDParams) ([]database.GetChatProjectMemberCountsByUserIDRow, error) {
-	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetChatProjectMemberCountsByUserID)(ctx, arg)
-}
-
 func (q *querier) GetChatProjectMemoriesByProjectID(ctx context.Context, projectID uuid.UUID) ([]database.GetChatProjectMemoriesByProjectIDRow, error) {
 	if _, err := q.authorizeChatProjectMemories(ctx, policy.ActionRead, projectID); err != nil {
 		return nil, err

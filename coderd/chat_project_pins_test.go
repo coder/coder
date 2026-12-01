@@ -215,12 +215,7 @@ func TestChatProjectSummaries(t *testing.T) {
 	orgID, me := firstUser.OrganizationID, firstUser.UserID
 	model := createChatModel(t, client)
 	aliceClient, alice := newChatProjectMember(t, client, orgID)
-	_, bob := newChatProjectMember(t, client, orgID)
 	_, carol := newChatProjectMember(t, client, orgID)
-	group := dbgen.Group(t, api.Database, database.Group{OrganizationID: orgID})
-	for _, user := range []codersdk.User{alice, bob} {
-		dbgen.GroupMember(t, api.Database, database.GroupMemberTable{GroupID: group.ID, UserID: user.ID})
-	}
 	newChat := func(project codersdk.ChatProject, owner uuid.UUID, status database.ChatStatus, reply bool, parent uuid.NullUUID) database.Chat {
 		chat := dbgen.Chat(t, api.Database, database.Chat{
 			OrganizationID: orgID, OwnerID: owner, ProjectID: uuid.NullUUID{UUID: project.ID, Valid: true},
@@ -231,72 +226,37 @@ func TestChatProjectSummaries(t *testing.T) {
 		}
 		return chat
 	}
-	share := func(name string, users, groups []uuid.UUID) codersdk.ChatProject {
+	share := func(name string, users ...uuid.UUID) codersdk.ChatProject {
 		project := createChatProject(t, client, orgID, name)
-		acl := codersdk.UpdateChatProjectACL{UserRoles: map[string]codersdk.ChatProjectRole{}, GroupRoles: map[string]codersdk.ChatProjectRole{}}
+		acl := codersdk.UpdateChatProjectACL{UserRoles: map[string]codersdk.ChatProjectRole{}}
 		for _, id := range users {
 			acl.UserRoles[id.String()] = codersdk.ChatProjectRoleUse
-		}
-		for _, id := range groups {
-			acl.GroupRoles[id.String()] = codersdk.ChatProjectRoleUse
 		}
 		require.NoError(t, client.UpdateChatProjectACL(ctx, orgID, project.ID, acl))
 		return project
 	}
 	none := uuid.NullUUID{}
 
-	busy := share("Summary Busy", []uuid.UUID{alice.ID}, []uuid.UUID{group.ID})
-	// The ACL API keeps groups from other organizations it finds stored, but
-	// they reach only members of the project's organization, so dave is not
-	// counted.
-	otherOrg := dbgen.Organization(t, db, database.Organization{})
-	dave := dbgen.User(t, db, database.User{})
-	dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: dave.ID, OrganizationID: otherOrg.ID})
-	foreignGroup := dbgen.Group(t, db, database.Group{OrganizationID: otherOrg.ID})
-	dbgen.GroupMember(t, db, database.GroupMemberTable{GroupID: foreignGroup.ID, UserID: dave.ID})
-	stored, err := db.GetChatProjectByID(ctx, busy.ID)
-	require.NoError(t, err)
-	stored.GroupACL[foreignGroup.ID.String()] = database.ChatACLEntry{Permissions: []policy.Action{policy.ActionRead}}
-	require.NoError(t, db.UpdateChatProjectACLByID(ctx, database.UpdateChatProjectACLByIDParams{ID: busy.ID, UserACL: stored.UserACL, GroupACL: stored.GroupACL}))
+	busy := share("Summary Busy", alice.ID)
 	unread := newChat(busy, me, database.ChatStatusWaiting, true, none)
 	running := newChat(busy, me, database.ChatStatusRunning, false, none)
 	paused := newChat(busy, me, database.ChatStatusPaused, false, none)
 	// Child chats, archived chats and other users' chats are not counted.
-	quiet := share("Summary Quiet", []uuid.UUID{carol.ID}, nil)
+	quiet := share("Summary Quiet", carol.ID)
 	read := newChat(quiet, me, database.ChatStatusWaiting, false, none)
 	newChat(quiet, me, database.ChatStatusError, false, uuid.NullUUID{UUID: read.ID, Valid: true})
 	archived := newChat(quiet, me, database.ChatStatusError, true, none)
 	require.NoError(t, client.UpdateChat(ctx, archived.ID, codersdk.UpdateChatRequest{Archived: ptr.Ref(true)}))
 	newChat(quiet, carol.ID, database.ChatStatusRunning, true, none)
-	require.NoError(t, client.DeleteOrganizationMember(ctx, orgID, carol.Username))
-	// A chat that is being stopped still counts as running. A grant without
-	// read does not make alice a member.
-	stopping := share("Summary Stopping", nil, nil)
-	require.NoError(t, db.UpdateChatProjectACLByID(ctx, database.UpdateChatProjectACLByIDParams{
-		ID:       stopping.ID,
-		UserACL:  database.ChatACL{alice.ID.String(): {Permissions: []policy.Action{policy.ActionShare}}},
-		GroupACL: database.ChatACL{},
-	}))
+	// A chat that is being stopped still counts as running.
+	stopping := share("Summary Stopping")
 	interrupting := newChat(stopping, me, database.ChatStatusInterrupting, false, none)
-	// The Everyone group's ID is the organization ID.
-	everyone := share("Summary Everyone", nil, []uuid.UUID{orgID})
-	// Its members are counted per organization, so an owner outside the
-	// organization must be added once.
-	outsider := dbgen.ChatProject(t, db, database.ChatProject{OrganizationID: orgID, OwnerID: dave.ID})
-	require.NoError(t, db.UpdateChatProjectACLByID(ctx, database.UpdateChatProjectACLByIDParams{
-		ID:       outsider.ID,
-		UserACL:  database.ChatACL{},
-		GroupACL: database.ChatACL{orgID.String(): {Permissions: []policy.Action{policy.ActionRead}}},
-	}))
-	dbgen.ChatProjectPin(t, db, database.ChatProjectPin{UserID: me, ProjectID: outsider.ID})
-	// Suspended users cannot use any project.
-	_, err = client.UpdateUserStatus(ctx, bob.Username, codersdk.UserStatusSuspended)
-	require.NoError(t, err)
+	idle := share("Summary Idle")
 
 	type summary struct {
-		chats, unread, members int64
-		running, attention     bool
-		lastActivity           time.Time
+		chats, unread      int64
+		running, attention bool
+		lastActivity       time.Time
 	}
 	latestUpdate := func(chats ...database.Chat) time.Time {
 		var latest time.Time
@@ -310,35 +270,19 @@ func TestChatProjectSummaries(t *testing.T) {
 		return latest
 	}
 	summaries := chatProjectSummariesByID(ctx, t, client)
-	memberCounts := chatProjectMemberCountsByID(ctx, t, client)
 	for project, want := range map[uuid.UUID]summary{
-		// The owner plus alice, who is granted directly and through the group.
-		busy.ID: {3, 1, 2, true, true, latestUpdate(unread, running, paused)},
-		// Carol left the organization.
-		quiet.ID:    {1, 0, 1, false, false, latestUpdate(read)},
-		stopping.ID: {1, 0, 1, true, false, latestUpdate(interrupting)},
-		// Organization members, without system users, carol or bob.
-		everyone.ID: {0, 0, 2, false, false, time.Time{}},
-		outsider.ID: {0, 0, 3, false, false, time.Time{}},
+		busy.ID:     {3, 1, true, true, latestUpdate(unread, running, paused)},
+		quiet.ID:    {1, 0, false, false, latestUpdate(read)},
+		stopping.ID: {1, 0, true, false, latestUpdate(interrupting)},
+		idle.ID:     {0, 0, false, false, time.Time{}},
 	} {
 		got := summaries[project]
 		require.True(t, got.Pinned)
 		lastActivity := ptr.NilToDefault(got.LastActivityAt, time.Time{}).UTC()
-		gotSummary := summary{got.OwnChatCount, got.OwnUnreadCount, memberCounts[project], got.OwnRunning, got.OwnNeedsAttention, lastActivity}
+		gotSummary := summary{got.OwnChatCount, got.OwnUnreadCount, got.OwnRunning, got.OwnNeedsAttention, lastActivity}
 		require.Equal(t, want, gotSummary, project)
 	}
 	requireSummariesMatchList(ctx, t, aliceClient)
-
-	// Without project sharing, as with its experiment off in a release
-	// build, grants still decide which projects are visible, as in the
-	// project list, but only owners are counted.
-	rows, err := db.GetChatProjectMemberCountsByUserID(ctx, database.GetChatProjectMemberCountsByUserIDParams{UserID: alice.ID})
-	require.NoError(t, err)
-	ownerOnly := make(map[uuid.UUID]int64, len(rows))
-	for _, row := range rows {
-		ownerOnly[row.ProjectID] = row.MemberCount
-	}
-	require.EqualValues(t, 1, ownerOnly[busy.ID])
 }
 
 //nolint:paralleltest // Disabling chat sharing flips a process-wide RBAC switch.
@@ -366,8 +310,11 @@ func TestChatProjectsSharingDisabled(t *testing.T) {
 		UserACL:  database.ChatACL{},
 		GroupACL: database.ChatACL{orgID.String(): {Permissions: []policy.Action{policy.ActionRead}}},
 	}))
-
-	require.EqualValues(t, 1, chatProjectMemberCountsByID(ctx, t, client)[project.ID])
+	listed, err := client.GetChatProject(ctx, orgID, project.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, listed.MemberCount)
+	require.Zero(t, listed.GroupCount)
+	require.False(t, listed.SharedWithEveryone)
 
 	// The member cannot open the project, so no project list reaches their
 	// chat in it and the main list keeps it.
@@ -396,14 +343,6 @@ func TestChatProjectsSharingDisabled(t *testing.T) {
 	// as the project list does.
 	require.Contains(t, chatProjectSummariesByID(ctx, t, client), memberProject.ID)
 	requireSummariesMatchList(ctx, t, client)
-
-	// A suspended owner cannot use their project, and the grant cannot be
-	// used, so nobody is counted.
-	_, err = client.UpdateUserStatus(ctx, memberUser.Username, codersdk.UserStatusSuspended)
-	require.NoError(t, err)
-	counts := chatProjectMemberCountsByID(ctx, t, client)
-	require.Contains(t, counts, memberProject.ID)
-	require.Zero(t, counts[memberProject.ID])
 }
 
 func TestListChatsExcludeOwnProjectChats(t *testing.T) {
@@ -547,26 +486,14 @@ func chatProjectSummariesByID(ctx context.Context, t testing.TB, client *codersd
 	return byID
 }
 
-func chatProjectMemberCountsByID(ctx context.Context, t testing.TB, client *codersdk.ExperimentalClient) map[uuid.UUID]int64 {
-	t.Helper()
-	counts, err := client.ListChatProjectMemberCounts(ctx)
-	require.NoError(t, err)
-	byID := make(map[uuid.UUID]int64, len(counts))
-	for _, count := range counts {
-		byID[count.ProjectID] = count.MemberCount
-	}
-	return byID
-}
-
-// requireSummariesMatchList checks that the summaries and the member counts,
-// which clients join to the project list by ID, cover exactly its projects.
+// requireSummariesMatchList checks that the summaries, which clients join to
+// the project list by ID, cover exactly its projects.
 func requireSummariesMatchList(ctx context.Context, t testing.TB, client *codersdk.ExperimentalClient) {
 	t.Helper()
 	projects, err := client.ListChatProjects(ctx)
 	require.NoError(t, err)
 	projectIDs := slice.List(projects, func(project codersdk.ChatProject) uuid.UUID { return project.ID })
 	require.ElementsMatch(t, projectIDs, slices.Collect(maps.Keys(chatProjectSummariesByID(ctx, t, client))))
-	require.ElementsMatch(t, projectIDs, slices.Collect(maps.Keys(chatProjectMemberCountsByID(ctx, t, client))))
 }
 
 // requirePinnedProjects checks which projects the summaries report as

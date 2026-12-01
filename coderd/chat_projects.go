@@ -372,7 +372,7 @@ func (api *API) writeChatProject(rw http.ResponseWriter, r *http.Request, status
 	converted, err := api.convertChatProjects(r, []database.ChatProject{project})
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Failed to load chat project templates.",
+			Message: "Failed to load chat project.",
 			Detail:  err.Error(),
 		})
 		return
@@ -381,10 +381,15 @@ func (api *API) writeChatProject(rw http.ResponseWriter, r *http.Request, status
 }
 
 // convertChatProjects converts projects with the caller's permissions on
-// them and the attached templates the caller can access.
+// them, the attached templates the caller can access and how many users and
+// groups they are shared with.
 func (api *API) convertChatProjects(r *http.Request, projects []database.ChatProject) ([]codersdk.ChatProject, error) {
 	ctx := r.Context()
 	templates, err := chattool.LoadProjectsTemplates(ctx, api.Database, projects)
+	if err != nil {
+		return nil, err
+	}
+	shareCounts, err := api.chatProjectsShareCounts(ctx, projects)
 	if err != nil {
 		return nil, err
 	}
@@ -396,11 +401,17 @@ func (api *API) convertChatProjects(r *http.Request, projects []database.ChatPro
 		can := func(action policy.Action) bool {
 			return api.HTTPAuth.Authorizer.Authorize(ctx, subject, action, obj) == nil
 		}
-		return db2sdk.ChatProject(project, codersdk.ChatProjectPermissions{
+		converted := db2sdk.ChatProject(project, codersdk.ChatProjectPermissions{
 			Update: can(policy.ActionUpdate),
 			Delete: can(policy.ActionDelete),
 			Share:  can(policy.ActionShare),
 		}, templates[project.ID])
+		counts := shareCounts[project.ID]
+		// The owner is always a member.
+		converted.MemberCount = 1 + counts.users
+		converted.GroupCount = counts.groups
+		converted.SharedWithEveryone = counts.everyone
+		return converted
 	}), nil
 }
 

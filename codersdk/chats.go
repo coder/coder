@@ -249,9 +249,20 @@ type ChatProject struct {
 	// DefaultTemplate is omitted when the project has none or the caller
 	// cannot access it.
 	DefaultTemplate *ChatProjectDefaultTemplate `json:"default_template,omitempty"`
-	CreatedAt       time.Time                   `json:"created_at" format:"date-time"`
-	UpdatedAt       time.Time                   `json:"updated_at" format:"date-time"`
-	Permissions     ChatProjectPermissions      `json:"permissions"`
+	// MemberCount is the owner plus the users the project is shared with
+	// directly, as ChatProjectACL lists them. Members of shared groups are
+	// not counted. It is 1 while chat sharing is unavailable.
+	MemberCount int `json:"member_count"`
+	// GroupCount is how many groups the project is shared with, as
+	// ChatProjectACL lists them, including the Everyone group. It is 0 while
+	// chat sharing is unavailable.
+	GroupCount int `json:"group_count"`
+	// SharedWithEveryone reports whether one of those groups is the Everyone
+	// group of the project's organization.
+	SharedWithEveryone bool                   `json:"shared_with_everyone"`
+	CreatedAt          time.Time              `json:"created_at" format:"date-time"`
+	UpdatedAt          time.Time              `json:"updated_at" format:"date-time"`
+	Permissions        ChatProjectPermissions `json:"permissions"`
 }
 
 // ChatProjectPermissions are the actions the caller may take on a project.
@@ -300,15 +311,6 @@ type ChatProjectSummary struct {
 	OwnNeedsAttention bool `json:"own_needs_attention"`
 	// LastActivityAt is the latest update to one of the caller's chats.
 	LastActivityAt *time.Time `json:"last_activity_at,omitempty" format:"date-time"`
-}
-
-// ChatProjectMemberCount is how many users can use a project.
-type ChatProjectMemberCount struct {
-	ProjectID uuid.UUID `json:"project_id" format:"uuid"`
-	// MemberCount counts users who can use the project, including the owner.
-	// Suspended users are not counted. When chat sharing is unavailable,
-	// only the owner is counted.
-	MemberCount int64 `json:"member_count"`
 }
 
 // ReorderChatProjectPinsRequest sets the order of the caller's pinned chat
@@ -2723,12 +2725,6 @@ func (c *ExperimentalClient) DeleteChatProject(ctx context.Context, organization
 // each project from ListChatProjects.
 func (c *ExperimentalClient) ListChatProjectSummaries(ctx context.Context) ([]ChatProjectSummary, error) {
 	return requestJSON[[]ChatProjectSummary](ctx, c.Client, http.MethodGet, "/api/experimental/chats/projects/summaries", http.StatusOK, nil)
-}
-
-// ListChatProjectMemberCounts lists how many users can use each project
-// from ListChatProjects.
-func (c *ExperimentalClient) ListChatProjectMemberCounts(ctx context.Context) ([]ChatProjectMemberCount, error) {
-	return requestJSON[[]ChatProjectMemberCount](ctx, c.Client, http.MethodGet, "/api/experimental/chats/projects/member-counts", http.StatusOK, nil)
 }
 
 // PinChatProject pins a chat project at the end of the caller's pins. A

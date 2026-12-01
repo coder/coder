@@ -5177,10 +5177,12 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
     "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc"
   },
   "description": "string",
+  "group_count": 0,
   "hidden_template_count": 0,
   "icon": "string",
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "limit_templates": true,
+  "member_count": 0,
   "name": "string",
   "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
   "owner_id": "8826ee2e-7933-4665-aef2-2393f84a0d05",
@@ -5189,6 +5191,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
     "share": true,
     "update": true
   },
+  "shared_with_everyone": true,
   "templates": [
     {
       "display_name": "string",
@@ -5203,21 +5206,24 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ### Properties
 
-| Name                    | Type                                                                       | Required | Restrictions | Description                                                                                                                                                                      |
-|-------------------------|----------------------------------------------------------------------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `created_at`            | string                                                                     | false    |              |                                                                                                                                                                                  |
-| `default_template`      | [codersdk.ChatProjectDefaultTemplate](#codersdkchatprojectdefaulttemplate) | false    |              | Default template is omitted when the project has none or the caller cannot access it.                                                                                            |
-| `description`           | string                                                                     | false    |              |                                                                                                                                                                                  |
-| `hidden_template_count` | integer                                                                    | false    |              | Hidden template count is the number of attached templates the caller cannot access. Nothing else about them is returned.                                                         |
-| `icon`                  | string                                                                     | false    |              | Icon is a URL, typically an emoji image under /emojis, or empty for the default folder glyph.                                                                                    |
-| `id`                    | string                                                                     | false    |              |                                                                                                                                                                                  |
-| `limit_templates`       | boolean                                                                    | false    |              | Limit templates restricts the project's chats to its attached templates, and to none when nothing is attached. When false, the chats can use every template their owner can use. |
-| `name`                  | string                                                                     | false    |              | Name is a display label and is not unique; ID identifies the project.                                                                                                            |
-| `organization_id`       | string                                                                     | false    |              |                                                                                                                                                                                  |
-| `owner_id`              | string                                                                     | false    |              |                                                                                                                                                                                  |
-| `permissions`           | [codersdk.ChatProjectPermissions](#codersdkchatprojectpermissions)         | false    |              |                                                                                                                                                                                  |
-| `templates`             | array of [codersdk.ChatProjectTemplate](#codersdkchatprojecttemplate)      | false    |              | Templates are the attached templates the caller can access. Deprecated templates and templates that do not allow agents are left out.                                            |
-| `updated_at`            | string                                                                     | false    |              |                                                                                                                                                                                  |
+| Name                    | Type                                                                       | Required | Restrictions | Description                                                                                                                                                                                      |
+|-------------------------|----------------------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `created_at`            | string                                                                     | false    |              |                                                                                                                                                                                                  |
+| `default_template`      | [codersdk.ChatProjectDefaultTemplate](#codersdkchatprojectdefaulttemplate) | false    |              | Default template is omitted when the project has none or the caller cannot access it.                                                                                                            |
+| `description`           | string                                                                     | false    |              |                                                                                                                                                                                                  |
+| `group_count`           | integer                                                                    | false    |              | Group count is how many groups the project is shared with, as ChatProjectACL lists them, including the Everyone group. It is 0 while chat sharing is unavailable.                                |
+| `hidden_template_count` | integer                                                                    | false    |              | Hidden template count is the number of attached templates the caller cannot access. Nothing else about them is returned.                                                                         |
+| `icon`                  | string                                                                     | false    |              | Icon is a URL, typically an emoji image under /emojis, or empty for the default folder glyph.                                                                                                    |
+| `id`                    | string                                                                     | false    |              |                                                                                                                                                                                                  |
+| `limit_templates`       | boolean                                                                    | false    |              | Limit templates restricts the project's chats to its attached templates, and to none when nothing is attached. When false, the chats can use every template their owner can use.                 |
+| `member_count`          | integer                                                                    | false    |              | Member count is the owner plus the users the project is shared with directly, as ChatProjectACL lists them. Members of shared groups are not counted. It is 1 while chat sharing is unavailable. |
+| `name`                  | string                                                                     | false    |              | Name is a display label and is not unique; ID identifies the project.                                                                                                                            |
+| `organization_id`       | string                                                                     | false    |              |                                                                                                                                                                                                  |
+| `owner_id`              | string                                                                     | false    |              |                                                                                                                                                                                                  |
+| `permissions`           | [codersdk.ChatProjectPermissions](#codersdkchatprojectpermissions)         | false    |              |                                                                                                                                                                                                  |
+| `shared_with_everyone`  | boolean                                                                    | false    |              | Shared with everyone reports whether one of those groups is the Everyone group of the project's organization.                                                                                    |
+| `templates`             | array of [codersdk.ChatProjectTemplate](#codersdkchatprojecttemplate)      | false    |              | Templates are the attached templates the caller can access. Deprecated templates and templates that do not allow agents are left out.                                                            |
+| `updated_at`            | string                                                                     | false    |              |                                                                                                                                                                                                  |
 
 ## codersdk.ChatProjectACL
 
@@ -5383,22 +5389,6 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `project_id`   | string                                       | false    |              |                                                                                                                              |
 | `updated_at`   | string                                       | false    |              |                                                                                                                              |
 | `updated_by`   | [codersdk.MinimalUser](#codersdkminimaluser) | false    |              | Updated by is the user who last changed the instructions. It is nil when the instructions are unset or the user was deleted. |
-
-## codersdk.ChatProjectMemberCount
-
-```json
-{
-  "member_count": 0,
-  "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9"
-}
-```
-
-### Properties
-
-| Name           | Type    | Required | Restrictions | Description                                                                                                                                                           |
-|----------------|---------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `member_count` | integer | false    |              | Member count counts users who can use the project, including the owner. Suspended users are not counted. When chat sharing is unavailable, only the owner is counted. |
-| `project_id`   | string  | false    |              |                                                                                                                                                                       |
 
 ## codersdk.ChatProjectMemory
 

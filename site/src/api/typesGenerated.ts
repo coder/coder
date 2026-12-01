@@ -3672,6 +3672,23 @@ export interface ChatProject {
 	 * cannot access it.
 	 */
 	readonly default_template?: ChatProjectDefaultTemplate;
+	/**
+	 * MemberCount is the owner plus the users the project is shared with
+	 * directly, as ChatProjectACL lists them. Members of shared groups are
+	 * not counted. It is 1 while chat sharing is unavailable.
+	 */
+	readonly member_count: number;
+	/**
+	 * GroupCount is how many groups the project is shared with, as
+	 * ChatProjectACL lists them, including the Everyone group. It is 0 while
+	 * chat sharing is unavailable.
+	 */
+	readonly group_count: number;
+	/**
+	 * SharedWithEveryone reports whether one of those groups is the Everyone
+	 * group of the project's organization.
+	 */
+	readonly shared_with_everyone: boolean;
 	readonly created_at: string;
 	readonly updated_at: string;
 	readonly permissions: ChatProjectPermissions;
@@ -3734,20 +3751,6 @@ export interface ChatProjectInstructions {
 	 */
 	readonly updated_by: MinimalUser | null;
 	readonly updated_at: string | null;
-}
-
-// From codersdk/chats.go
-/**
- * ChatProjectMemberCount is how many users can use a project.
- */
-export interface ChatProjectMemberCount {
-	readonly project_id: string;
-	/**
-	 * MemberCount counts users who can use the project, including the owner.
-	 * Suspended users are not counted. When chat sharing is unavailable,
-	 * only the owner is counted.
-	 */
-	readonly member_count: number;
 }
 
 // From codersdk/chats.go

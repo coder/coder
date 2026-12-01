@@ -2169,14 +2169,6 @@ func ChatProjectSummary(row database.GetChatProjectSummariesByUserIDRow) codersd
 	}
 }
 
-// ChatProjectMemberCount converts a project member count row.
-func ChatProjectMemberCount(row database.GetChatProjectMemberCountsByUserIDRow) codersdk.ChatProjectMemberCount {
-	return codersdk.ChatProjectMemberCount{
-		ProjectID:   row.ProjectID,
-		MemberCount: row.MemberCount,
-	}
-}
-
 // ChatProjectInstructions converts a project's stored instructions.
 func ChatProjectInstructions(row database.GetChatProjectInstructionsByProjectIDRow) codersdk.ChatProjectInstructions {
 	updatedAt := row.ChatProjectInstruction.UpdatedAt

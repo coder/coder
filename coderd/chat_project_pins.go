@@ -6,7 +6,6 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
-	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/db2sdk"
 	"github.com/coder/coder/v2/coderd/httpapi"
@@ -46,31 +45,6 @@ func (api *API) listChatProjectSummaries(rw http.ResponseWriter, r *http.Request
 		return
 	}
 	httpapi.Write(ctx, rw, http.StatusOK, slice.List(rows, db2sdk.ChatProjectSummary))
-}
-
-// @Summary List chat project member counts
-// @ID list-chat-project-member-counts
-// @Security CoderSessionToken
-// @Tags Chats
-// @Produce json
-// @Success 200 {array} codersdk.ChatProjectMemberCount
-// @Router /api/experimental/chats/projects/member-counts [get]
-// @x-apidocgen {"skip": true}
-func (api *API) listChatProjectMemberCounts(rw http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-
-	rows, err := api.Database.GetChatProjectMemberCountsByUserID(ctx, database.GetChatProjectMemberCountsByUserIDParams{
-		UserID:             httpmw.APIKey(r).UserID,
-		CountSharedMembers: api.chatProjectSharingAvailable(),
-	})
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Failed to list chat project member counts.",
-			Detail:  err.Error(),
-		})
-		return
-	}
-	httpapi.Write(ctx, rw, http.StatusOK, slice.List(rows, db2sdk.ChatProjectMemberCount))
 }
 
 // @Summary Pin chat project
@@ -185,14 +159,6 @@ func (api *API) deleteChatProjectPin(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rw.WriteHeader(http.StatusNoContent)
-}
-
-// chatProjectSharingAvailable reports whether member counts include the
-// users a project is shared with. It matches the gate on the project ACL
-// routes. Which projects are listed does not depend on it: as in GET
-// /chats/projects, grant keys select candidates and RBAC decides.
-func (api *API) chatProjectSharingAvailable() bool {
-	return !api.chatSharingDisabled() && (buildinfo.IsDev() || api.Experiments.Enabled(codersdk.ExperimentChatProjectSharing))
 }
 
 // authorizeChatProjectPin writes a 404 and returns false unless the caller

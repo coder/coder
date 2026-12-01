@@ -1904,14 +1904,6 @@ func (m queryMetricsStore) GetChatProjectInstructionsByProjectID(ctx context.Con
 	return r0, r1
 }
 
-func (m queryMetricsStore) GetChatProjectMemberCountsByUserID(ctx context.Context, arg database.GetChatProjectMemberCountsByUserIDParams) ([]database.GetChatProjectMemberCountsByUserIDRow, error) {
-	start := time.Now()
-	r0, r1 := m.s.GetChatProjectMemberCountsByUserID(ctx, arg)
-	m.queryLatencies.WithLabelValues("GetChatProjectMemberCountsByUserID").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatProjectMemberCountsByUserID").Inc()
-	return r0, r1
-}
-
 func (m queryMetricsStore) GetChatProjectMemoriesByProjectID(ctx context.Context, projectID uuid.UUID) ([]database.GetChatProjectMemoriesByProjectIDRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetChatProjectMemoriesByProjectID(ctx, projectID)

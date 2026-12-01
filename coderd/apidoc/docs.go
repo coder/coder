@@ -213,37 +213,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/api/experimental/chats/projects/member-counts": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Chats"
-                ],
-                "summary": "List chat project member counts",
-                "operationId": "list-chat-project-member-counts",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/codersdk.ChatProjectMemberCount"
-                            }
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ],
-                "x-apidocgen": {
-                    "skip": true
-                }
-            }
-        },
         "/api/experimental/chats/projects/pins/order": {
             "put": {
                 "consumes": [
@@ -24217,6 +24186,10 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "group_count": {
+                    "description": "GroupCount is how many groups the project is shared with, as\nChatProjectACL lists them, including the Everyone group. It is 0 while\nchat sharing is unavailable.",
+                    "type": "integer"
+                },
                 "hidden_template_count": {
                     "description": "HiddenTemplateCount is the number of attached templates the caller\ncannot access. Nothing else about them is returned.",
                     "type": "integer"
@@ -24233,6 +24206,10 @@ const docTemplate = `{
                     "description": "LimitTemplates restricts the project's chats to its attached\ntemplates, and to none when nothing is attached. When false, the chats\ncan use every template their owner can use.",
                     "type": "boolean"
                 },
+                "member_count": {
+                    "description": "MemberCount is the owner plus the users the project is shared with\ndirectly, as ChatProjectACL lists them. Members of shared groups are\nnot counted. It is 1 while chat sharing is unavailable.",
+                    "type": "integer"
+                },
                 "name": {
                     "description": "Name is a display label and is not unique; ID identifies the project.",
                     "type": "string"
@@ -24247,6 +24224,10 @@ const docTemplate = `{
                 },
                 "permissions": {
                     "$ref": "#/definitions/codersdk.ChatProjectPermissions"
+                },
+                "shared_with_everyone": {
+                    "description": "SharedWithEveryone reports whether one of those groups is the Everyone\ngroup of the project's organization.",
+                    "type": "boolean"
                 },
                 "templates": {
                     "description": "Templates are the attached templates the caller can access. Deprecated\ntemplates and templates that do not allow agents are left out.",
@@ -24384,19 +24365,6 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.MinimalUser"
                         }
                     ]
-                }
-            }
-        },
-        "codersdk.ChatProjectMemberCount": {
-            "type": "object",
-            "properties": {
-                "member_count": {
-                    "description": "MemberCount counts users who can use the project, including the owner.\nSuspended users are not counted. When chat sharing is unavailable,\nonly the owner is counted.",
-                    "type": "integer"
-                },
-                "project_id": {
-                    "type": "string",
-                    "format": "uuid"
                 }
             }
         },
