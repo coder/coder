@@ -770,7 +770,6 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 
 				status, _ := callback(ctx, t, f.browser, browserID, state)
 				require.Equal(t, tc.status, status)
-				//nolint:gocritic // A deleted user cannot read their own link.
 				_, err := db.GetExternalAuthLink(dbauthz.AsSystemRestricted(ctx), database.GetExternalAuthLinkParams{
 					ProviderID: browserID,
 					UserID:     account.ID,
@@ -873,7 +872,6 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 
 		// A read of a link and a refresh of its token must write no entry.
 		require.True(t, connected(ctx, t, accountClient, browserID))
-		//nolint:gocritic // The list request refreshes a token that is expired.
 		_, err = db.UpdateExternalAuthLink(dbauthz.AsSystemRestricted(ctx), database.UpdateExternalAuthLinkParams{
 			ProviderID:        browserID,
 			UserID:            account.ID,
