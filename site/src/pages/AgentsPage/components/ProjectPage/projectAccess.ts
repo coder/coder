@@ -3,7 +3,7 @@ import type {
 	ChatProjectRole,
 	MinimalUser,
 } from "#/api/typesGenerated";
-import { getGroupSubtitle } from "#/modules/groups";
+import { getGroupSubtitle, isEveryoneGroup } from "#/modules/groups";
 
 type ProjectAccessEntryBase = {
 	readonly id: string;
@@ -19,8 +19,14 @@ type ProjectAccessEntryBase = {
 export type ProjectAccessEntry =
 	| (ProjectAccessEntryBase & { readonly kind: "owner" })
 	| (ProjectAccessEntryBase & {
-			readonly kind: "user" | "group";
+			readonly kind: "user";
 			readonly role: ChatProjectRole;
+	  })
+	| (ProjectAccessEntryBase & {
+			readonly kind: "group";
+			readonly role: ChatProjectRole;
+			/** The organization's Everyone group, which reaches every member. */
+			readonly isEveryone: boolean;
 	  });
 
 /** A user or group that can be granted a project role. */
@@ -35,16 +41,49 @@ export type AccessChangeCallbacks = {
 	readonly onSettled?: () => void;
 };
 
-/** `memberCount` includes the owner; groups are counted separately. */
-export const formatMembersHeading = (
-	memberCount: number,
-	groupCount: number,
-): string => {
-	const members = memberCount === 1 ? "1 member" : `${memberCount} members`;
-	if (groupCount === 0) {
-		return members;
+/**
+ * Who a project is shared with, as its ACL lists them. A `ChatProject` carries
+ * the same counts in `member_count`, `group_count` and `shared_with_everyone`.
+ */
+export type ProjectAccessCounts = {
+	/** The owner plus the users the project is shared with directly. */
+	readonly memberCount: number;
+	/** Includes the Everyone group. */
+	readonly groupCount: number;
+	readonly sharedWithEveryone: boolean;
+};
+
+/** Counts the entries `buildAccessEntries` returns. */
+export const countAccessEntries = (
+	entries: readonly ProjectAccessEntry[],
+): ProjectAccessCounts => {
+	const groups = entries.filter((entry) => entry.kind === "group");
+	return {
+		memberCount: entries.length - groups.length,
+		groupCount: groups.length,
+		sharedWithEveryone: groups.some((group) => group.isEveryone),
+	};
+};
+
+/**
+ * Describes who a project is shared with, such as "2 members, 1 group". The
+ * Everyone group is named first instead of counted, because it reaches the
+ * whole organization.
+ */
+export const formatProjectMembers = ({
+	memberCount,
+	groupCount,
+	sharedWithEveryone,
+}: ProjectAccessCounts): string => {
+	const parts = [memberCount === 1 ? "1 member" : `${memberCount} members`];
+	if (sharedWithEveryone) {
+		parts.unshift("Everyone");
 	}
-	return `${members}, ${groupCount === 1 ? "1 group" : `${groupCount} groups`}`;
+	const otherGroups = sharedWithEveryone ? groupCount - 1 : groupCount;
+	if (otherGroups > 0) {
+		parts.push(otherGroups === 1 ? "1 group" : `${otherGroups} groups`);
+	}
+	return parts.join(", ");
 };
 
 const userSubtitle = (user: MinimalUser) =>
@@ -93,6 +132,7 @@ export const buildAccessEntries = (
 				subtitle: getGroupSubtitle(group),
 				avatarUrl: group.avatar_url,
 				role: group.role,
+				isEveryone: isEveryoneGroup(group),
 			}),
 		)
 		.sort(compareEntries),

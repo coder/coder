@@ -612,6 +612,7 @@ const (
 	ApiKeyScopeWorkspaceSecretRead                 APIKeyScope = "workspace_secret:read"
 	ApiKeyScopeWorkspaceSecretReadSecret           APIKeyScope = "workspace_secret:read_secret"
 	ApiKeyScopeWorkspaceSecretUpdate               APIKeyScope = "workspace_secret:update"
+	ApiKeyScopeAIProviderReadSecret                APIKeyScope = "ai_provider:read_secret"
 )
 
 func (e *APIKeyScope) Scan(src interface{}) error {
@@ -914,7 +915,8 @@ func (e APIKeyScope) Valid() bool {
 		ApiKeyScopeWorkspaceSecretCreate,
 		ApiKeyScopeWorkspaceSecretRead,
 		ApiKeyScopeWorkspaceSecretReadSecret,
-		ApiKeyScopeWorkspaceSecretUpdate:
+		ApiKeyScopeWorkspaceSecretUpdate,
+		ApiKeyScopeAIProviderReadSecret:
 		return true
 	}
 	return false
@@ -1186,6 +1188,7 @@ func AllAPIKeyScopeValues() []APIKeyScope {
 		ApiKeyScopeWorkspaceSecretRead,
 		ApiKeyScopeWorkspaceSecretReadSecret,
 		ApiKeyScopeWorkspaceSecretUpdate,
+		ApiKeyScopeAIProviderReadSecret,
 	}
 }
 
@@ -1955,67 +1958,6 @@ func (e ChatPlanMode) Valid() bool {
 func AllChatPlanModeValues() []ChatPlanMode {
 	return []ChatPlanMode{
 		ChatPlanModePlan,
-	}
-}
-
-type ChatProjectPinSource string
-
-const (
-	ChatProjectPinSourceMigration ChatProjectPinSource = "migration"
-	ChatProjectPinSourceDefault   ChatProjectPinSource = "default"
-	ChatProjectPinSourceUser      ChatProjectPinSource = "user"
-)
-
-func (e *ChatProjectPinSource) Scan(src interface{}) error {
-	switch s := src.(type) {
-	case []byte:
-		*e = ChatProjectPinSource(s)
-	case string:
-		*e = ChatProjectPinSource(s)
-	default:
-		return fmt.Errorf("unsupported scan type for ChatProjectPinSource: %T", src)
-	}
-	return nil
-}
-
-type NullChatProjectPinSource struct {
-	ChatProjectPinSource ChatProjectPinSource `json:"chat_project_pin_source"`
-	Valid                bool                 `json:"valid"` // Valid is true if ChatProjectPinSource is not NULL
-}
-
-// Scan implements the Scanner interface.
-func (ns *NullChatProjectPinSource) Scan(value interface{}) error {
-	if value == nil {
-		ns.ChatProjectPinSource, ns.Valid = "", false
-		return nil
-	}
-	ns.Valid = true
-	return ns.ChatProjectPinSource.Scan(value)
-}
-
-// Value implements the driver Valuer interface.
-func (ns NullChatProjectPinSource) Value() (driver.Value, error) {
-	if !ns.Valid {
-		return nil, nil
-	}
-	return string(ns.ChatProjectPinSource), nil
-}
-
-func (e ChatProjectPinSource) Valid() bool {
-	switch e {
-	case ChatProjectPinSourceMigration,
-		ChatProjectPinSourceDefault,
-		ChatProjectPinSourceUser:
-		return true
-	}
-	return false
-}
-
-func AllChatProjectPinSourceValues() []ChatProjectPinSource {
-	return []ChatProjectPinSource{
-		ChatProjectPinSourceMigration,
-		ChatProjectPinSourceDefault,
-		ChatProjectPinSourceUser,
 	}
 }
 
@@ -5742,11 +5684,10 @@ type ChatProjectMemory struct {
 
 // Per-user pinned chat projects. Pins can outlive project access, so readers must check access.
 type ChatProjectPin struct {
-	UserID    uuid.UUID            `db:"user_id" json:"user_id"`
-	ProjectID uuid.UUID            `db:"project_id" json:"project_id"`
-	PinOrder  int32                `db:"pin_order" json:"pin_order"`
-	Source    ChatProjectPinSource `db:"source" json:"source"`
-	CreatedAt time.Time            `db:"created_at" json:"created_at"`
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	ProjectID uuid.UUID `db:"project_id" json:"project_id"`
+	PinOrder  int32     `db:"pin_order" json:"pin_order"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
 }
 
 type ChatProjectReadGrantMember struct {
