@@ -30,7 +30,7 @@ export class DiffMismatchError extends DetailedError {
  * outside the hunks match on both sides, so reversing each hunk in the new
  * file gives the old file. Throws DiffMismatchError if the new file
  * matches the hunks neither as read nor with CRLF endings read as LF. In
- * the second case, both returned files have LF endings.
+ * the second case, the returned new file has LF endings.
  *
  * The CRLF retry exists because git diffs a file after its line-ending
  * conversion (core.autocrlf or an eol attribute), so a file checked out
