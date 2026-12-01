@@ -102,7 +102,7 @@ const select = async (
 	label: string,
 	option: string,
 ) => {
-	await user.click(screen.getByLabelText(label));
+	await user.click(screen.getByLabelText(new RegExp(`^${label}\\b`)));
 	if (label === "Time zone") {
 		await user.click(
 			screen.getByRole("combobox", { name: "Search time zone" }),
@@ -112,9 +112,9 @@ const select = async (
 	await user.click(await screen.findByRole("option", { name: option }));
 };
 const fillDetails = async (user: ReturnType<typeof userEvent.setup>) => {
-	await user.click(await screen.findByRole("textbox", { name: "Name" }));
+	await user.click(await screen.findByRole("textbox", { name: /^Name\b/ }));
 	await user.paste("Daily report");
-	await user.click(screen.getByRole("textbox", { name: "Prompt" }));
+	await user.click(screen.getByRole("textbox", { name: /^Prompt\b/ }));
 	await user.paste("Summarize changes.");
 };
 const chooseModel = (user: ReturnType<typeof userEvent.setup>) =>
@@ -169,12 +169,12 @@ it("creates a fully configured schedule and invalidates only its organization's 
 		queryClient.setQueryData(chatAutomationsKey(organization.id), []);
 	}
 	const name = "🛠".repeat(128);
-	await user.click(await screen.findByRole("textbox", { name: "Name" }));
+	await user.click(await screen.findByRole("textbox", { name: /^Name\b/ }));
 	await user.paste(` ${name} `);
-	await user.click(screen.getByRole("textbox", { name: "Prompt" }));
+	await user.click(screen.getByRole("textbox", { name: /^Prompt\b/ }));
 	await user.paste("  Preserve prompt spacing.\n");
 	await user.click(screen.getByRole("switch", { name: "Enabled" }));
-	await user.clear(screen.getByRole("textbox", { name: "Cron schedule" }));
+	await user.clear(screen.getByRole("textbox", { name: /^Cron schedule\b/ }));
 	await user.paste("30 8 * * 1");
 	await select(user, "Time zone", "America/New_York");
 	await chooseModel(user);
@@ -297,13 +297,15 @@ it("clears organization-scoped selections without discarding the automation draf
 	);
 	await submit(user);
 	await waitFor(() =>
-		expect(screen.getByRole("button", { name: "Existing chat" })).toHaveFocus(),
+		expect(
+			screen.getByRole("button", { name: /^Existing chat\b/ }),
+		).toHaveFocus(),
 	);
 	expect(requests).toEqual([]);
 	await select(user, "Target mode", "Start a new chat");
 	await submit(user);
 	await waitFor(() =>
-		expect(screen.getByRole("button", { name: "Model" })).toHaveFocus(),
+		expect(screen.getByRole("button", { name: /^Model\b/ })).toHaveFocus(),
 	);
 	expect(requests).toEqual([]);
 	await select(user, "Model", "Second organization model (OpenAI)");
@@ -408,15 +410,15 @@ it.each([
 		);
 		renderPage();
 		await fillDetails(user);
-		await user.clear(screen.getByRole("textbox", { name: "Prompt" }));
+		await user.clear(screen.getByRole("textbox", { name: /^Prompt\b/ }));
 		await user.paste(prompt);
 		await chooseModel(user);
 		await submit(user);
 		await waitFor(() =>
-			expect(screen.getByRole("textbox", { name: "Prompt" })).toHaveFocus(),
+			expect(screen.getByRole("textbox", { name: /^Prompt\b/ })).toHaveFocus(),
 		);
 		expect(requests).toEqual([]);
-		await user.clear(screen.getByRole("textbox", { name: "Prompt" }));
+		await user.clear(screen.getByRole("textbox", { name: /^Prompt\b/ }));
 		await user.paste(correctedPrompt);
 		await submit(user);
 		await waitFor(() => expect(requests).toHaveLength(1));
@@ -424,7 +426,7 @@ it.each([
 	},
 );
 
-it("focuses backend field errors and retries with the corrected draft", async () => {
+it("focuses validation errors and retries with the corrected draft", async () => {
 	const user = userEvent.setup();
 	const requests: CreateChatAutomationRequest[] = [];
 	server.use(
@@ -450,17 +452,25 @@ it("focuses backend field errors and retries with the corrected draft", async ()
 		),
 	);
 	renderPage();
+	await user.click(await screen.findByRole("textbox", { name: /^Name\b/ }));
+	await user.paste(" ");
+	await submit(user);
+	await waitFor(() =>
+		expect(screen.getByRole("textbox", { name: /^Name\b/ })).toHaveFocus(),
+	);
+	expect(requests).toEqual([]);
+	await user.clear(screen.getByRole("textbox", { name: /^Name\b/ }));
 	await fillDetails(user);
 	await chooseModel(user);
-	await user.clear(screen.getByRole("textbox", { name: "Cron schedule" }));
+	await user.clear(screen.getByRole("textbox", { name: /^Cron schedule\b/ }));
 	await user.paste("* * * * *");
 	await submit(user);
 	await waitFor(() =>
 		expect(
-			screen.getByRole("textbox", { name: "Cron schedule" }),
+			screen.getByRole("textbox", { name: /^Cron schedule\b/ }),
 		).toHaveFocus(),
 	);
-	await user.clear(screen.getByRole("textbox", { name: "Cron schedule" }));
+	await user.clear(screen.getByRole("textbox", { name: /^Cron schedule\b/ }));
 	await user.paste("*/5 * * * *");
 	await submit(user);
 	await waitFor(() => expect(requests).toHaveLength(2));
@@ -569,7 +579,7 @@ it("loads later chat pages and selects only an owned active root chat in the sel
 	await fillDetails(user);
 	await select(user, "Target mode", "Use an existing chat");
 	await waitFor(() => expect(chatRequests).toHaveLength(1));
-	await user.click(screen.getByRole("button", { name: "Existing chat" }));
+	await user.click(screen.getByRole("button", { name: /^Existing chat\b/ }));
 	await user.tab();
 	expect(screen.getByRole("button", { name: "Load more chats" })).toHaveFocus();
 	await user.keyboard("{Enter}");

@@ -22,6 +22,7 @@ type AutomationSearchFieldProps = {
 	placeholder: string;
 	emptyMessage: string;
 	disabled: boolean;
+	required?: boolean;
 	loading?: boolean;
 	noneLabel?: string;
 	hasMore?: boolean;
@@ -39,6 +40,7 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 	placeholder,
 	emptyMessage,
 	disabled,
+	required,
 	loading,
 	noneLabel,
 	hasMore,
@@ -54,6 +56,7 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 		<FormField
 			field={field}
 			label={label}
+			required={required}
 			control={({
 				id: controlId,
 				"aria-invalid": invalid,

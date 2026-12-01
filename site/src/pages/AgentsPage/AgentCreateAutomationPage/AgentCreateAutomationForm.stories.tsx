@@ -113,7 +113,7 @@ export const ScheduleExistingChat: Story = {
 export const ModelPickerOpen: Story = {
 	play: async ({ canvasElement }) => {
 		await userEvent.click(
-			within(canvasElement).getByRole("button", { name: "Model" }),
+			within(canvasElement).getByRole("button", { name: /^Model\b/ }),
 		);
 	},
 };
@@ -121,7 +121,7 @@ export const ModelPickerOpen: Story = {
 export const TimeZonePickerOpen: Story = {
 	play: async ({ canvasElement }) => {
 		await userEvent.click(
-			within(canvasElement).getByRole("button", { name: "Time zone" }),
+			within(canvasElement).getByRole("button", { name: /^Time zone\b/ }),
 		);
 		await userEvent.type(
 			screen.getByRole("combobox", { name: "Search time zone" }),
@@ -134,7 +134,7 @@ export const ChatPickerOpen: Story = {
 	args: ScheduleExistingChat.args,
 	play: async ({ canvasElement }) => {
 		await userEvent.click(
-			within(canvasElement).getByRole("button", { name: "Existing chat" }),
+			within(canvasElement).getByRole("button", { name: /^Existing chat\b/ }),
 		);
 	},
 };
@@ -155,7 +155,7 @@ export const EmptyResources: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		await userEvent.click(
-			within(canvasElement).getByRole("button", { name: "Model" }),
+			within(canvasElement).getByRole("button", { name: /^Model\b/ }),
 		);
 	},
 };
@@ -179,7 +179,7 @@ export const EmptyChats: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		await userEvent.click(
-			within(canvasElement).getByRole("button", { name: "Existing chat" }),
+			within(canvasElement).getByRole("button", { name: /^Existing chat\b/ }),
 		);
 	},
 };

@@ -496,14 +496,14 @@ export const CreateAutomationSaved: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.type(
-			await canvas.findByRole("textbox", { name: "Name" }),
+			await canvas.findByRole("textbox", { name: /^Name\b/ }),
 			"Daily review",
 		);
 		await userEvent.type(
-			canvas.getByRole("textbox", { name: "Prompt" }),
+			canvas.getByRole("textbox", { name: /^Prompt\b/ }),
 			"Summarize the open pull requests.",
 		);
-		await userEvent.click(canvas.getByRole("button", { name: "Model" }));
+		await userEvent.click(canvas.getByRole("button", { name: /^Model\b/ }));
 		await userEvent.click(
 			await screen.findByRole("option", { name: /gpt-5/i }),
 		);
@@ -524,14 +524,14 @@ export const CreateAutomationPendingNavigation: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.type(
-			await canvas.findByRole("textbox", { name: "Name" }),
+			await canvas.findByRole("textbox", { name: /^Name\b/ }),
 			"Daily review",
 		);
 		await userEvent.type(
-			canvas.getByRole("textbox", { name: "Prompt" }),
+			canvas.getByRole("textbox", { name: /^Prompt\b/ }),
 			"Summarize the open pull requests.",
 		);
-		await userEvent.click(canvas.getByRole("button", { name: "Model" }));
+		await userEvent.click(canvas.getByRole("button", { name: /^Model\b/ }));
 		await userEvent.click(
 			await screen.findByRole("option", { name: /gpt-5/i }),
 		);
@@ -547,7 +547,7 @@ export const CreateAutomationUnsavedDraft: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.type(
-			await canvas.findByRole("textbox", { name: "Name" }),
+			await canvas.findByRole("textbox", { name: /^Name\b/ }),
 			"Daily review",
 		);
 		await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
