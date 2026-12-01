@@ -335,7 +335,7 @@ describe.each(secureContextValues)("useClipboard - secure: %j", (isSecure) => {
 				act(async () => {
 					await result.current.readFromClipboard();
 				}),
-			).rejects.toThrow();
+			).rejects.toThrow("Failed to read from clipboard");
 		} else {
 			// Insecure contexts cannot read the system clipboard, so paste falls
 			// back to the last value copied within Coder.

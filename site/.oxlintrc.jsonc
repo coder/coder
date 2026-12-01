@@ -114,6 +114,7 @@
 		"no-unused-expressions": "error",
 		"static-components": "error",
 		"no-conditional-tests": "error",
+		"vitest/require-to-throw-message": "error",
 		"no-useless-fallback-in-spread": "error",
 		"no-noninteractive-element-interactions": "error",
 		"no-autofocus": "error",
@@ -236,7 +237,6 @@
 		"vitest/valid-title": "off", // (medium)
 		"no-thenable": "off", // (medium)
 		"no-new-array": "off", // (medium)
-		"vitest/require-to-throw-message": "off", // (small)
 		"globals": "off", // (small)
 		"no-static-element-interactions": "off", // (small)
 		"immutability": "off", // (small)
