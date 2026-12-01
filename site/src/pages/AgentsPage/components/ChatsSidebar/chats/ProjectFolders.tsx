@@ -81,8 +81,6 @@ type ProjectFoldersProps = {
 
 const POINTER_PREFETCH_DELAY_MS = 150;
 
-// Focuses the folder after the unpinned one, else the one before it, else
-// the fallback.
 const focusNextFolder = (
 	pinnedProjects: readonly ChatProjectWithSummary[],
 	projectId: string,
