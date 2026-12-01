@@ -3,16 +3,18 @@ import {
 	type FileDiffMetadata,
 	SPLIT_WITH_NEWLINES,
 } from "@pierre/diffs";
+import { DetailedError } from "#/api/errors";
 
 /**
  * Thrown when a file does not match its diff, because the file changed
  * after the diff was produced or because git transformed it.
  */
-export class DiffMismatchError extends Error {
-	readonly detail =
-		"Refresh to load the latest changes. If that does not help, the repository may use line-ending conversion, clean filters or textconv drivers, which keep this view from showing hidden lines.";
+export class DiffMismatchError extends DetailedError {
 	constructor() {
-		super("The file does not match this diff.");
+		super(
+			"The file does not match this diff.",
+			"Refresh to load the latest changes. If that does not help, the repository may use line-ending conversion, clean filters or textconv drivers, which keep this view from showing hidden lines.",
+		);
 		this.name = "DiffMismatchError";
 	}
 }

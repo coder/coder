@@ -2548,12 +2548,13 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 }
 
 // writeChatDiffLocalFileReadTimeout writes the response for an agent
-// read that did not finish within chatDiffLocalFileReadTimeout. The
-// agent was reachable, so the detail does not say otherwise.
+// read that did not finish in time. Its detail differs from
+// chatWorkspaceAgentUnreachableDetail because the dial already confirmed
+// the agent was reachable.
 func writeChatDiffLocalFileReadTimeout(ctx context.Context, rw http.ResponseWriter) {
 	httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
 		Message: "Failed to read workspace file.",
-		Detail:  fmt.Sprintf("The workspace agent did not send the file within %s.", chatDiffLocalFileReadTimeout),
+		Detail:  fmt.Sprintf("The workspace agent did not send the file within %s. Retry.", chatDiffLocalFileReadTimeout),
 	})
 }
 
