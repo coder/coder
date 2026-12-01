@@ -176,7 +176,7 @@ var (
 	// ErrUnauthorized is returned when the provider rejects the token.
 	ErrUnauthorized = xerrors.New("provider rejected the token")
 	// ErrFileStoredInLFS is returned when a file is a Git LFS
-	// pointer. Expanding context in LFS files is not supported.
+	// pointer.
 	ErrFileStoredInLFS = xerrors.New("file is stored in Git LFS")
 	// ErrNotRegularFile is returned when the path is a submodule or
 	// directory.
@@ -277,8 +277,6 @@ func New(providerType string, apiBaseURL string, httpClient *http.Client, opts .
 	}
 }
 
-// parseRetryAfter returns the Retry-After header as a duration. It
-// returns zero when the header is missing or not integer seconds.
 func parseRetryAfter(h http.Header) time.Duration {
 	if secs, err := strconv.Atoi(h.Get("Retry-After")); err == nil {
 		return time.Duration(secs) * time.Second
@@ -286,9 +284,6 @@ func parseRetryAfter(h http.Header) time.Duration {
 	return 0
 }
 
-// parseRateLimitReset returns the time until the unix timestamp in the
-// resetHeader header, measured on clk. It returns zero when the header
-// is missing or invalid, and a negative duration for a past reset.
 func parseRateLimitReset(h http.Header, resetHeader string, clk quartz.Clock) time.Duration {
 	if ts, err := strconv.ParseInt(h.Get(resetHeader), 10, 64); err == nil {
 		return time.Unix(ts, 0).Sub(clk.Now())
@@ -296,8 +291,6 @@ func parseRateLimitReset(h http.Header, resetHeader string, clk quartz.Clock) ti
 	return 0
 }
 
-// rateLimitHeaders names a provider's rate limit headers. The Reset
-// header holds a unix time.
 type rateLimitHeaders struct {
 	Reset     string
 	Remaining string
@@ -312,7 +305,6 @@ var (
 // retry time. GitHub documents waiting at least a minute.
 const minRateLimitWait = time.Minute
 
-// maxErrorBodySize bounds how much of an error response body is read.
 const maxErrorBodySize = 8192
 
 // checkRateLimitError returns a *RateLimitError when resp is a rate
@@ -343,15 +335,11 @@ func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimi
 		wait = parseRateLimitReset(resp.Header, headers.Reset, clk)
 	}
 	if wait <= 0 {
-		// Also reached when the reset sent with remaining 0 is already
-		// past.
 		return &RateLimitError{RetryAfter: clk.Now().Add(minRateLimitWait + RateLimitPadding), Estimated: true}
 	}
 	return &RateLimitError{RetryAfter: clk.Now().Add(wait + RateLimitPadding)}
 }
 
-// bodyMentionsRateLimit reports whether the start of resp's body
-// mentions a rate limit, and restores the body for later reads.
 func bodyMentionsRateLimit(resp *http.Response) bool {
 	head, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize)) //nolint:errcheck // io.ReadAll returns the bytes read before an error, so a partial body is still checked.
 	resp.Body = struct {

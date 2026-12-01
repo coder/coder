@@ -33,20 +33,16 @@ func TestGetChatDiffFile(t *testing.T) {
 	t.Parallel()
 
 	const (
-		ownerToken  = "owner-git-token"
-		shareeToken = "sharee-git-token"
-		headSHA     = "0123456789abcdef0123456789abcdef01234567"
-		// rateLimitedBranch and rateLimitedPath make the fake GitHub
-		// respond 429.
-		rateLimitedBranch = "feature/limited"
-		rateLimitedPath   = "limited.go"
-		noRetryTimePath   = "no-retry-time.go"
-		missingPath       = "missing.go"
-		largePath         = "large.go"
-		upstreamErrorPath = "upstream-error.go"
-		submodulePath     = "vendor/lib"
-		// unauthorizedPath and forbiddenPath make the fake GitHub
-		// reject the token.
+		ownerToken         = "owner-git-token"
+		shareeToken        = "sharee-git-token"
+		headSHA            = "0123456789abcdef0123456789abcdef01234567"
+		rateLimitedBranch  = "feature/limited"
+		rateLimitedPath    = "limited.go"
+		noRetryTimePath    = "no-retry-time.go"
+		missingPath        = "missing.go"
+		largePath          = "large.go"
+		upstreamErrorPath  = "upstream-error.go"
+		submodulePath      = "vendor/lib"
 		unauthorizedPath   = "unauthorized.go"
 		forbiddenPath      = "forbidden.go"
 		otherProviderToken = "other-provider-token"
@@ -55,9 +51,8 @@ func TestGetChatDiffFile(t *testing.T) {
 	var (
 		mu              sync.Mutex
 		contentRequests = map[string]int{}
-		// contentTokens records the token of each read, by file path.
-		contentTokens = map[string][]string{}
-		githubServer  *httptest.Server
+		contentTokens   = map[string][]string{}
+		githubServer    *httptest.Server
 	)
 	githubServer = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// GitHub sends rate limit headers on every response.
@@ -191,16 +186,12 @@ func TestGetChatDiffFile(t *testing.T) {
 
 	ref := codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: "feature/expand"}
 	limitedRef := codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: rateLimitedBranch}
-	// forkRef tracks a branch of acme/project with a pull request
-	// opened against upstream/project.
 	forkRef := codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: "feature/fork"}
 	linkGitHub(user.UserID, ownerToken)
 	chat := newChat(t, setupCtx, user.UserID, map[codersdk.DiffStatusRef]string{
 		forkRef: "https://" + host + "/upstream/project/pull/7",
 	}, ref, limitedRef, forkRef)
 
-	// The chat is shared with two users. One has linked GitHub with
-	// their own token and the other has not linked it.
 	shareeRawClient, sharee := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
 	shareeClient := codersdk.NewExperimentalClient(shareeRawClient)
 	linkGitHub(sharee.ID, shareeToken)
@@ -258,8 +249,6 @@ func TestGetChatDiffFile(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
-		// The owner reads first, so a cache keyed only by file would
-		// serve the sharee the owner's read.
 		const filePath = "shared.go"
 		_, err := client.GetChatDiffFile(ctx, chat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
 		require.NoError(t, err)
@@ -332,7 +321,6 @@ func TestGetChatDiffFile(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
-		// The origin matches the GitHub config but names no repository.
 		ownerOnlyRef := codersdk.DiffStatusRef{RemoteOrigin: "https://" + host + "/acme", GitBranch: "main"}
 		ownerOnlyChat := newChat(t, ctx, user.UserID, nil, ownerOnlyRef)
 		_, err := client.GetChatDiffFile(ctx, ownerOnlyChat.ID, headSHA, "main.go", codersdk.WithChatDiffStatusRef(ownerOnlyRef))
@@ -438,8 +426,6 @@ func TestGetChatDiffFile(t *testing.T) {
 		require.NoError(t, err)
 		defer res.Body.Close()
 		require.Equal(t, http.StatusTooManyRequests, res.StatusCode)
-		// The fake GitHub asks for 60 seconds. The response must not
-		// include the background polling padding.
 		retryAfter, err := strconv.Atoi(res.Header.Get("Retry-After"))
 		require.NoError(t, err)
 		require.InDelta(t, 60, retryAfter, 5)

@@ -4692,15 +4692,12 @@ func (api *API) getChatDiffContents(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusOK, diff)
 }
 
-// writeGitProviderRateLimited responds 429 with a Retry-After header
-// derived from the git provider's rate limit.
 func writeGitProviderRateLimited(
 	ctx context.Context,
 	rw http.ResponseWriter,
 	rateLimitErr *gitprovider.RateLimitError,
 	message string,
 ) {
-	// A user can retry once the provider's limit resets.
 	resetAt := rateLimitErr.RetryAfter.Add(-gitprovider.RateLimitPadding)
 	retryAfter := int(math.Ceil(time.Until(resetAt).Seconds()))
 	rw.Header().Set("Retry-After", strconv.Itoa(max(retryAfter, 1)))
@@ -4715,19 +4712,10 @@ func writeGitProviderRateLimited(
 }
 
 const (
-	// chatDiffFileCacheBytes caps the cache across all chats on the
-	// replica.
 	chatDiffFileCacheBytes = 64 << 20
-	// chatDiffFileCacheTTL is the only bound on how long a caller who
-	// keeps external auth linked but loses repository access on the git
-	// provider still gets cached files. Expired entries are evicted on
-	// later Sets.
-	chatDiffFileCacheTTL = 24 * time.Hour
+	chatDiffFileCacheTTL   = 24 * time.Hour
 )
 
-// chatDiffFileCacheKey identifies a cached remote file. It includes the
-// caller because the server read the contents with the caller's token.
-// Another user may not have access to the repository.
 type chatDiffFileCacheKey struct {
 	userID        uuid.UUID
 	repositoryURL string
@@ -4854,11 +4842,6 @@ func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Read the file with the caller's token, not the chat owner's, so
-	// the provider applies the caller's permissions and audit trail.
-	// Chat read access (ExtractChatParam) and the tracked ref above
-	// limit reads to the chat's repository. Resolve the token before
-	// reading the cache, so unlinking external auth stops cache hits.
 	callerID := httpmw.APIKey(r).UserID
 	externalAuthName := repository.ExternalAuthConfig.DisplayName
 	token, err := api.resolveChatGitAccessTokenForConfig(ctx, repository.ExternalAuthConfig, callerID)
@@ -4907,8 +4890,6 @@ func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
 }
 
-// writeChatDiffFileError maps a gitprovider.FetchFileContents error to
-// a response. externalAuthName names the config whose token was used.
 func writeChatDiffFileError(ctx context.Context, rw http.ResponseWriter, err error, externalAuthName string) {
 	if rateLimitErr, ok := errors.AsType[*gitprovider.RateLimitError](err); ok {
 		writeGitProviderRateLimited(ctx, rw, rateLimitErr, "The git provider rate limited the request. Try again later.")
@@ -5266,8 +5247,6 @@ func (api *API) resolveChatDiffReference(
 	return reference, nil
 }
 
-// chatDiffReferenceFromStatus builds the diff reference stored in
-// status, without discovering a newer pull request.
 func (api *API) chatDiffReferenceFromStatus(ctx context.Context, status database.ChatDiffStatus) chatDiffReference {
 	reference := chatDiffReference{
 		PullRequestURL: strings.TrimSpace(status.Url.String),
@@ -5298,27 +5277,15 @@ func (api *API) chatDiffReferenceFromStatus(ctx context.Context, status database
 	return reference
 }
 
-// chatDiffRepository is the repository that holds a chat's remote diff,
-// and the provider that serves it.
 type chatDiffRepository struct {
-	Owner         string
-	Repo          string
-	RepositoryURL string
-	Provider      gitprovider.Provider
-	// ExternalAuthConfig is the config Provider came from. /diff/file
-	// reads the caller's token only from it.
+	Owner              string
+	Repo               string
+	RepositoryURL      string
+	Provider           gitprovider.Provider
 	ExternalAuthConfig *externalauth.Config
-	// PullRequest is nil unless the reference has a pull request URL
-	// that the provider can parse.
-	PullRequest *gitprovider.PRRef
+	PullRequest        *gitprovider.PRRef
 }
 
-// resolveChatDiffRepository returns the repository that serves the
-// diff of reference. With a pull request URL, it is the pull request's
-// repository, which differs from the reported origin when the branch is
-// in a fork. Otherwise it is the reported repository. It returns false
-// when the reference has no repository, the owner or repository name is
-// unknown, or no git provider serves it.
 func (api *API) resolveChatDiffRepository(ctx context.Context, reference chatDiffReference) (chatDiffRepository, bool) {
 	ref := reference.RepositoryRef
 	if ref == nil {
@@ -5412,9 +5379,6 @@ func (api *API) resolveExternalAuth(ctx context.Context, origin string) (provide
 	return strings.ToLower(strings.TrimSpace(config.Type)), gp
 }
 
-// resolveExternalAuthConfig returns the first external auth config that
-// matches origin and has a git provider, with that provider. It returns
-// nil, nil when no config matches.
 func (api *API) resolveExternalAuthConfig(ctx context.Context, origin string) (*externalauth.Config, gitprovider.Provider) {
 	origin = strings.TrimSpace(origin)
 	if origin == "" {
@@ -5531,10 +5495,6 @@ func (api *API) resolveChatGitAccessToken(
 	return nil, gitsync.ErrNoTokenAvailable
 }
 
-// resolveChatGitAccessTokenForConfig returns userID's access token for
-// config, read with ctx's authorization. It refreshes an expired token
-// and returns the stored token if the refresh fails. It returns
-// gitsync.ErrNoTokenAvailable when userID has no link or an empty token.
 func (api *API) resolveChatGitAccessTokenForConfig(ctx context.Context, config *externalauth.Config, userID uuid.UUID) (string, error) {
 	link, err := api.Database.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
 		ProviderID: config.ID,

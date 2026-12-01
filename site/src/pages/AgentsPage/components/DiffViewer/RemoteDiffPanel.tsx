@@ -95,8 +95,6 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 	const diffContent = diffContentsQuery.data?.diff;
 
 	const parsedFiles = parseDiffString(diffContent);
-	// Expanding context needs a head commit to read files at. Providers
-	// such as GitLab do not report one.
 	const headSha = diffContentsQuery.data?.head_sha;
 
 	// ---------------------------------------------------------------

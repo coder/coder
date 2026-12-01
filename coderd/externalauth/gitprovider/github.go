@@ -21,13 +21,8 @@ import (
 
 const (
 	defaultGitHubAPIBaseURL = "https://api.github.com"
-
-	// lfsPointerPrefix starts every Git LFS pointer file.
-	lfsPointerPrefix = "version https://git-lfs.github.com/spec/v1"
-
-	// maxCommitSHASize bounds the plain SHA response of the commits
-	// endpoint. It allows 64 hex characters plus whitespace.
-	maxCommitSHASize = 128
+	lfsPointerPrefix        = "version https://git-lfs.github.com/spec/v1"
+	maxCommitSHASize        = 128
 )
 
 var errResponseTooLarge = xerrors.New("github response exceeds size limit")
@@ -361,9 +356,6 @@ func (g *githubProvider) FetchPullRequestDiff(
 		ref.Number,
 	)
 
-	// Read the head SHA before the diff. If a push lands in between,
-	// the diff is newer than the SHA. Clients detect most such pushes
-	// because the file at the SHA no longer matches the diff's hunks.
 	var pull struct {
 		Head struct {
 			SHA string `json:"sha"`
@@ -379,8 +371,6 @@ func (g *githubProvider) FetchPullRequestDiff(
 	}
 	headSHA := pull.Head.SHA
 	if !IsCommitSHA(headSHA) {
-		// Clients cannot read files without a SHA, but the diff is
-		// still useful.
 		headSHA = ""
 	}
 	return Diff{Contents: contents, HeadSHA: headSHA}, nil
@@ -413,8 +403,6 @@ func (g *githubProvider) FetchBranchDiff(
 		return Diff{}, xerrors.New("github repository default branch is empty")
 	}
 
-	// Compare against the resolved commit instead of the branch, so the
-	// diff matches the reported head SHA.
 	shaBody, _, err := g.fetchBody(
 		ctx,
 		fmt.Sprintf(
@@ -594,10 +582,6 @@ func (g *githubProvider) fetchDiff(
 	return string(buf), nil
 }
 
-// fetchBody GETs requestURL with the accept media type and returns the
-// body and its Content-Type. It returns errResponseTooLarge for bodies
-// over maxSize, *RateLimitError for rate limits, and
-// *githubResponseError for other non-200 responses.
 func (g *githubProvider) fetchBody(
 	ctx context.Context,
 	requestURL string,
@@ -649,7 +633,6 @@ func (g *githubProvider) fetchBody(
 	return buf, resp.Header.Get("Content-Type"), nil
 }
 
-// githubResponseError is a non-200, non-rate-limited GitHub response.
 type githubResponseError struct {
 	statusCode int
 	body       string

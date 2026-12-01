@@ -489,7 +489,6 @@ func TestGitHubRatelimit_Wait(t *testing.T) {
 			retryWait: 60 * time.Second,
 		},
 		{
-			// Retry-After: 0 counts as missing.
 			name:      "403RetryAfterZeroExhausted",
 			status:    http.StatusForbidden,
 			remaining: "0",
@@ -507,7 +506,6 @@ func TestGitHubRatelimit_Wait(t *testing.T) {
 			estimated: true,
 		},
 		{
-			// Requests remain, so the primary reset does not apply.
 			name:      "429RequestsRemaining",
 			status:    http.StatusTooManyRequests,
 			remaining: "4000",
@@ -517,8 +515,6 @@ func TestGitHubRatelimit_Wait(t *testing.T) {
 			estimated: true,
 		},
 		{
-			// Only integer seconds are understood, and requests remain,
-			// so neither Retry-After nor the reset applies.
 			name:      "429RetryAfterDate",
 			status:    http.StatusTooManyRequests,
 			remaining: "4000",
@@ -534,7 +530,6 @@ func TestGitHubRatelimit_Wait(t *testing.T) {
 			estimated: true,
 		},
 		{
-			// A reset at or before this clock still means rate limited.
 			name:      "403ResetPassed",
 			status:    http.StatusForbidden,
 			remaining: "0",
@@ -582,8 +577,6 @@ func TestGitHubRatelimit_TruncatedBody(t *testing.T) {
 	t.Parallel()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		// Promise more bytes than are sent, so reading the body fails
-		// after the rate limit text.
 		w.Header().Set("Content-Length", "1000")
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"message":"API rate limit exceeded`))
@@ -654,7 +647,6 @@ func TestGitHubRatelimit_403NormalError(t *testing.T) {
 	var rlErr *gitprovider.RateLimitError
 	assert.False(t, errors.As(err, &rlErr), "error should NOT be *RateLimitError")
 	assert.Contains(t, err.Error(), "403")
-	// Checking for a rate limit must leave GitHub's reason readable.
 	assert.Contains(t, err.Error(), "Bad credentials")
 }
 
@@ -754,11 +746,8 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 	}
 }
 
-// testHeadSHA is the head commit the fake GitHub servers report.
 const testHeadSHA = "0123456789abcdef0123456789abcdef01234567"
 
-// newGitHubPullDiffServer fakes GET /pulls/{n}. It answers JSON requests
-// with the head SHA and diff requests with diff.
 func newGitHubPullDiffServer(t *testing.T, diff string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -778,8 +767,6 @@ func TestFetchPullRequestDiff_Ratelimit(t *testing.T) {
 	t.Parallel()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Rate limit only the diff request, after the head SHA request
-		// succeeds.
 		if r.Header.Get("Accept") != "application/vnd.github.diff" {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"head":{"sha":"` + testHeadSHA + `"}}`))
@@ -1215,7 +1202,6 @@ func TestGitHubFetchFileContents(t *testing.T) {
 		t.Parallel()
 
 		gp := newProvider(t, func(w http.ResponseWriter, r *http.Request) {
-			// Each path segment is escaped, so spaces and # survive.
 			assert.Equal(t, "/api/v3/repos/org/repo/contents/dir/my%20file%231.go", r.URL.EscapedPath())
 			assert.Equal(t, testHeadSHA, r.URL.Query().Get("ref"))
 			assert.Equal(t, "application/vnd.github.raw", r.Header.Get("Accept"))
