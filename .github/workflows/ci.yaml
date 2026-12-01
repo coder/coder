@@ -1286,12 +1286,15 @@ jobs:
           make -j build
 
   build:
-    # This builds and publishes ghcr.io/coder/coder-preview:main for each commit
-    # to main branch.
+    # Builds coder-preview for each push to this release branch and hands it to
+    # coder/ghcr-publisher, which publishes it to ghcr.io/coder/coder-preview.
     needs:
       - changes
     if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) && needs.changes.outputs.docs-only == 'false' && !github.event.pull_request.head.repo.fork
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-22.04' }}
+    # Gates access to the release signing identity: the GCP workload identity
+    # provider for release-signer only exchanges tokens for this workflow on a
+    # push to main or release/* with this environment claim.
     environment: ci-signing
     permissions:
       # Necessary to push docker images to ghcr.io.
@@ -1341,25 +1344,41 @@ jobs:
         run: ./.github/scripts/retry.sh -- mise install --locked go:github.com/tc-hib/go-winres go:github.com/goreleaser/nfpm/v2/cmd/nfpm
 
       - name: Install rcodesign
-        run: |
-          set -euo pipefail
-          ./.github/scripts/retry.sh -- wget -O /tmp/rcodesign.tar.gz https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.22.0/apple-codesign-0.22.0-x86_64-unknown-linux-musl.tar.gz
-          sudo tar -xzf /tmp/rcodesign.tar.gz \
-            -C /usr/bin \
-            --strip-components=1 \
-            apple-codesign-0.22.0-x86_64-unknown-linux-musl/rcodesign
-          rm /tmp/rcodesign.tar.gz
+        uses: ./.github/actions/install-rcodesign
 
       - name: Setup Apple Developer certificate
         run: |
           set -euo pipefail
-          touch /tmp/{apple_cert.p12,apple_cert_password.txt}
-          chmod 600 /tmp/{apple_cert.p12,apple_cert_password.txt}
-          echo "$AC_CERTIFICATE_P12_BASE64" | base64 -d > /tmp/apple_cert.p12
-          echo "$AC_CERTIFICATE_PASSWORD" > /tmp/apple_cert_password.txt
+          touch /tmp/apple_cert.pem
+          chmod 600 /tmp/apple_cert.pem
+          echo "$AC_CERTIFICATE_PEM" > /tmp/apple_cert.pem
         env:
-          AC_CERTIFICATE_P12_BASE64: ${{ secrets.AC_CERTIFICATE_P12_BASE64 }}
-          AC_CERTIFICATE_PASSWORD: ${{ secrets.AC_CERTIFICATE_PASSWORD }}
+          AC_CERTIFICATE_PEM: ${{ secrets.AC_CERTIFICATE_PEM }}
+
+      # The Apple Developer certificate's private key lives in Google Cloud
+      # KMS. rcodesign accesses it through the Cloud KMS PKCS#11 library,
+      # authenticated via the Google Cloud credentials set up below.
+      - name: Setup Google Cloud KMS PKCS11 library
+        run: |
+          set -euo pipefail
+          ./.github/scripts/retry.sh -- wget -O /tmp/libkmsp11.tar.gz https://github.com/GoogleCloudPlatform/kms-integrations/releases/download/pkcs11-v1.9/libkmsp11-1.9-linux-amd64.tar.gz
+          echo "5397f965073cd5d1e2c43e5148f102f31a7c835902f97eb41c7c9c0f1b876a40 /tmp/libkmsp11.tar.gz" | sha256sum -c
+          sudo tar -xzf /tmp/libkmsp11.tar.gz \
+            -C /usr/local/lib \
+            --strip-components=1 \
+            libkmsp11-1.9-linux-amd64/libkmsp11.so
+          rm /tmp/libkmsp11.tar.gz
+
+          # The library requires the config file to be owner-writable only.
+          touch /tmp/kmsp11_config.yaml
+          chmod 600 /tmp/kmsp11_config.yaml
+          cat > /tmp/kmsp11_config.yaml <<EOF
+          ---
+          tokens:
+            - key_ring: "$AC_KMS_KEY_RING"
+          EOF
+        env:
+          AC_KMS_KEY_RING: ${{ secrets.AC_KMS_KEY_RING }}
 
       # Necessary for signing Windows binaries.
       - name: Setup Java
@@ -1381,7 +1400,8 @@ jobs:
         env:
           EV_SIGNING_CERT: ${{ secrets.EV_SIGNING_CERT }}
 
-      # Setup GCloud for signing Windows binaries.
+      # Setup GCloud for signing Windows binaries (jsign uses the access
+      # token).
       - name: Authenticate to Google Cloud
         id: gcloud_auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -1390,8 +1410,53 @@ jobs:
           service_account: ${{ vars.GCP_CODE_SIGNING_SERVICE_ACCOUNT }}
           token_format: "access_token"
 
+      # Secrets can't be used in step conditions. The identity provider only
+      # accepts push events, so create and workflow_dispatch runs skip KMS signing.
+      - name: Check for GPG KMS signing key
+        id: gpg_kms
+        run: |
+          enabled=false
+          if [[ -n "$GPG_KMS_KEY" && "$GITHUB_EVENT_NAME" == "push" ]]; then
+            enabled=true
+          fi
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+        env:
+          GPG_KMS_KEY: ${{ secrets.GPG_KMS_KEY }}
+
+      # release-signer@ for the KMS GPG key and the darwin signing key. Not
+      # exported, so the job's default credentials stay on the EV code signing
+      # account; GPG steps and the darwin PKCS11 library receive this
+      # credentials file explicitly. Unconditional because darwin signing
+      # always needs it, even when the optional KMS GPG signing is disabled.
+      - name: Authenticate to Google Cloud (release signing)
+        id: gcloud_auth_gpg
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.GPG_KMS_WORKLOAD_ID_PROVIDER }}
+          service_account: ${{ secrets.GPG_KMS_SERVICE_ACCOUNT }}
+          export_environment_variables: false
+
       - name: Setup GCloud SDK
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      # The KMS key's OpenPGP form can only be made by CI. Publish it from main
+      # builds so its fingerprint can be checked and added to release.key.
+      - name: Print GPG KMS public key
+        if: github.ref == 'refs/heads/main' && steps.gpg_kms.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          go run ./scripts/gpgkms public-key -key "$GPG_KMS_KEY" > /tmp/gpg-kms-public.key
+          gpg --show-keys --with-fingerprint /tmp/gpg-kms-public.key
+          {
+            echo "### Cloud KMS release signing key"
+            echo '```'
+            gpg --show-keys --with-fingerprint /tmp/gpg-kms-public.key
+            cat /tmp/gpg-kms-public.key
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GPG_KMS_KEY: ${{ secrets.GPG_KMS_KEY }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.gcloud_auth_gpg.outputs.credentials_file_path }}
 
       - name: Build
         run: |
@@ -1414,9 +1479,16 @@ jobs:
           CODER_WINDOWS_RESOURCES: "1"
           CODER_SIGN_GPG: "1"
           CODER_GPG_RELEASE_KEY_BASE64: ${{ secrets.GPG_RELEASE_KEY_BASE64 }}
+          CODER_GPG_KMS_KEY: ${{ secrets.GPG_KMS_KEY }}
+          CODER_GPG_KMS_CREDENTIALS_FILE: ${{ steps.gcloud_auth_gpg.outputs.credentials_file_path }}
           CODER_SIGN_DARWIN: "1"
-          AC_CERTIFICATE_FILE: /tmp/apple_cert.p12
-          AC_CERTIFICATE_PASSWORD_FILE: /tmp/apple_cert_password.txt
+          AC_CERTIFICATE_FILE: /tmp/apple_cert.pem
+          AC_PKCS11_LIBRARY: /usr/local/lib/libkmsp11.so
+          AC_PKCS11_KEY_LABEL: ${{ secrets.AC_KMS_KEY }}
+          KMS_PKCS11_CONFIG: /tmp/kmsp11_config.yaml
+          # Credentials for the Cloud KMS PKCS11 library (darwin signing)
+          # only; jsign uses the ambient coder-ci credentials.
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.gcloud_auth_gpg.outputs.credentials_file_path }}
           EV_KEY: ${{ secrets.EV_KEY }}
           EV_KEYSTORE: ${{ secrets.EV_KEYSTORE }}
           EV_TSA_URL: ${{ secrets.EV_TSA_URL }}
@@ -1444,13 +1516,23 @@ jobs:
           # artifacts and were only built as make prerequisites.
           rm -f ./build/*.apk ./build/*.rpm
 
+      # Builds go to ghcr.io/coder/coder-preview-staging. coder/ghcr-publisher,
+      # the only repository that can write ghcr.io/coder/coder-preview, copies
+      # a build after verifying its preview attestation (below), and derives
+      # every public tag from the verified commit: the version and
+      # release-X.Y.
+      #
+      # Anyone who can write the staging package can move its tags, so every
+      # digest here comes from the registry's response to our own push, and
+      # the multi-arch index is built from those digests. No staging tag is
+      # ever read back.
       - name: Build Linux Docker images
         id: build-docker
         env:
-          CODER_IMAGE_BASE: ghcr.io/coder/coder-preview
+          CODER_IMAGE_BASE: ghcr.io/coder/coder-preview-staging
           DOCKER_CLI_EXPERIMENTAL: "enabled"
           # Skip building .deb/.rpm/.apk/.tar.gz as prerequisites for
-          # the Docker image targets — they were already built above.
+          # the Docker image targets; they were already built above.
           DOCKER_IMAGE_NO_PREREQUISITES: "true"
         run: |
           set -euxo pipefail
@@ -1464,138 +1546,120 @@ jobs:
           # note: omitting the -j argument to avoid race conditions when pushing
           make build/coder_"$version"_linux_{amd64,arm64,armv7}.tag
 
-          # only push if we are on main branch or release branch
-          if [[ "${GITHUB_REF}" == "refs/heads/main" || "${GITHUB_REF}" == refs/heads/release/* ]]; then
-            # build and push multi-arch manifest, this depends on the other images
-            # being pushed so will automatically push them
-            # note: omitting the -j argument to avoid race conditions when pushing
-            make push/build/coder_"$version"_linux_{amd64,arm64,armv7}.tag
-
-            # Define specific tags
-            tags=("$tag")
-            if [ "${GITHUB_REF}" == "refs/heads/main" ]; then
-              tags+=("main" "latest")
-            elif [[ "${GITHUB_REF}" == refs/heads/release/* ]]; then
-              tags+=("release-${GITHUB_REF#refs/heads/release/}")
+          refs=()
+          for arch in amd64 arm64 armv7; do
+            image_tag="$(cat "build/coder_${version}_linux_${arch}.tag")"
+            push_output="$(docker push "$image_tag")"
+            echo "$push_output"
+            digest="$(sed -nE 's/^.*: digest: (sha256:[0-9a-f]{64}) size: [0-9]+$/\1/p' <<<"$push_output" | tail -n1)"
+            if [[ -z "$digest" ]]; then
+              echo "::error::docker push printed no digest for ${image_tag}"
+              exit 1
             fi
-
-            # Create and push a multi-arch manifest for each tag
-            # we are adding `latest` tag and keeping `main` for backward
-            # compatibality
-            for t in "${tags[@]}"; do
-              echo "Pushing multi-arch manifest for tag: $t"
-              # shellcheck disable=SC2046
-              ./scripts/build_docker_multiarch.sh \
-                  --push \
-                  --target "ghcr.io/coder/coder-preview:$t" \
-                  --version "$version" \
-                  $(cat build/coder_"$version"_linux_{amd64,arm64,armv7}.tag)
-            done
-          fi
-
-      - name: SBOM Generation and Attestation
-        if: github.ref == 'refs/heads/main'
-        continue-on-error: true
-        env:
-          COSIGN_EXPERIMENTAL: 1
-          BUILD_TAG: ${{ steps.build-docker.outputs.tag }}
-        run: |
-          set -euxo pipefail
-
-          # Define image base and tags
-          IMAGE_BASE="ghcr.io/coder/coder-preview"
-          TAGS=("${BUILD_TAG}" "main" "latest")
-
-          # Generate and attest SBOM for each tag
-          for tag in "${TAGS[@]}"; do
-            IMAGE="${IMAGE_BASE}:${tag}"
-            SBOM_FILE="coder_sbom_${tag//[:\/]/_}.spdx.json"
-
-            echo "Generating SBOM for image: ${IMAGE}"
-            syft "${IMAGE}" -o spdx-json > "${SBOM_FILE}"
-
-            echo "Attesting SBOM to image: ${IMAGE}"
-            cosign clean --force=true "${IMAGE}"
-            cosign attest --type spdxjson \
-              --predicate "${SBOM_FILE}" \
-              --yes \
-              "${IMAGE}"
+            refs+=("${CODER_IMAGE_BASE}@${digest}")
           done
 
-      - name: Resolve Docker image digests for attestation
-        id: docker_digests
-        if: github.ref == 'refs/heads/main'
-        continue-on-error: true
+          index="${CODER_IMAGE_BASE}:${tag}"
+          docker manifest create --amend "$index" "${refs[@]}"
+          push_output="$(docker manifest push "$index")"
+          echo "$push_output"
+          digest="$(grep -oE '^sha256:[0-9a-f]{64}$' <<<"$push_output" | tail -n1)"
+          if [[ -z "$digest" ]]; then
+            echo "::error::docker manifest push printed no digest for ${index}"
+            exit 1
+          fi
+          {
+            echo "digest=${digest}"
+            echo "ref=${CODER_IMAGE_BASE}@${digest}"
+          } >> "$GITHUB_OUTPUT"
+
+      # coder/ghcr-publisher promotes a build only with this attestation: this
+      # workflow, on this branch, at this commit, for coder-preview. It must
+      # succeed.
+      - name: Preview attestation predicate
+        id: preview_predicate
         env:
-          IMAGE_BASE: ghcr.io/coder/coder-preview
-          BUILD_TAG: ${{ steps.build-docker.outputs.tag }}
+          VERSION_TAG: ${{ steps.build-docker.outputs.tag }}
         run: |
-          set -euxo pipefail
-          main_digest=$(docker buildx imagetools inspect --raw "${IMAGE_BASE}:main" | sha256sum | awk '{print "sha256:"$1}')
-          echo "main_digest=${main_digest}" >> "$GITHUB_OUTPUT"
-          latest_digest=$(docker buildx imagetools inspect --raw "${IMAGE_BASE}:latest" | sha256sum | awk '{print "sha256:"$1}')
-          echo "latest_digest=${latest_digest}" >> "$GITHUB_OUTPUT"
-          version_digest=$(docker buildx imagetools inspect --raw "${IMAGE_BASE}:${BUILD_TAG}" | sha256sum | awk '{print "sha256:"$1}')
-          echo "version_digest=${version_digest}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          if [[ "$commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::checked out ${commit}, but this run is for ${GITHUB_SHA}"
+            exit 1
+          fi
+          predicate="$(jq -nc --arg c "$commit" --arg v "$VERSION_TAG" \
+            '{commit: $c, version_tag: $v, target: "ghcr.io/coder/coder-preview"}')"
+          echo "predicate=${predicate}" >> "$GITHUB_OUTPUT"
 
-      - name: GitHub Attestation for Docker image
-        id: attest_main
-        if: github.ref == 'refs/heads/main' && steps.docker_digests.outputs.main_digest != ''
-        continue-on-error: true
+      - name: Preview attestation for Docker image
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-name: ghcr.io/coder/coder-preview
-          subject-digest: ${{ steps.docker_digests.outputs.main_digest }}
-          push-to-registry: true
+          subject-name: ghcr.io/coder/coder-preview-staging
+          subject-digest: ${{ steps.build-docker.outputs.digest }}
+          predicate-type: https://coder.com/attestations/preview/v1
+          predicate: ${{ steps.preview_predicate.outputs.predicate }}
 
-      - name: GitHub Attestation for Docker image (latest tag)
-        id: attest_latest
-        if: github.ref == 'refs/heads/main' && steps.docker_digests.outputs.latest_digest != ''
-        continue-on-error: true
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      # coder-ghcr-dispatch has only contents: write, on coder/ghcr-publisher
+      # only: enough for a repository_dispatch and nothing else. The token is
+      # revoked right after.
+      - name: Generate coder-ghcr-dispatch token
+        id: dispatch_token
+        uses: coder/github-app-token-action@00eaec58ee1bfea9c8b48655b7ab7470b07739e5 # main 2026-11-17
         with:
-          subject-name: ghcr.io/coder/coder-preview
-          subject-digest: ${{ steps.docker_digests.outputs.latest_digest }}
-          push-to-registry: true
+          client-id: ${{ secrets.CODER_GHCR_DISPATCH_APP_ID }}
+          kms-key: ${{ secrets.CODER_GHCR_DISPATCH_APP_KMS_KEY }}
+          workload-identity-provider: ${{ secrets.APP_KEYS_WORKLOAD_ID_PROVIDER }}
+          owner: coder
+          repositories: ghcr-publisher
+          permissions: |
+            contents: write
+          skip-token-revoke: true
 
-      - name: GitHub Attestation for version-specific Docker image
-        id: attest_version
-        if: github.ref == 'refs/heads/main' && steps.docker_digests.outputs.version_digest != ''
-        continue-on-error: true
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-name: ghcr.io/coder/coder-preview
-          subject-digest: ${{ steps.docker_digests.outputs.version_digest }}
-          push-to-registry: true
+      - name: Promote to ghcr.io/coder/coder-preview
+        env:
+          GH_TOKEN: ${{ steps.dispatch_token.outputs.token }}
+          DIGEST: ${{ steps.build-docker.outputs.digest }}
+          VERSION_TAG: ${{ steps.build-docker.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh api repos/coder/ghcr-publisher/dispatches \
+            -f event_type=promote-preview \
+            -f "client_payload[digest]=${DIGEST}"
+          gh api -X DELETE installation/token || echo "::warning::could not revoke the dispatch token; it expires within an hour"
+          unset GH_TOKEN
 
-      # Report attestation failures but don't fail the workflow
-      - name: Check attestation status
-        if: github.ref == 'refs/heads/main'
-        run: | # zizmor: ignore[template-injection] We're just reading steps.attest_x.outcome here, no risk of injection
-          if [[ "${{ steps.attest_main.outcome }}" == "failure" ]]; then
-            echo "::warning::GitHub attestation for main tag failed"
+          # Wait until the version tag, which never moves, shows this build
+          # (or an earlier build of this commit, which the publisher keeps).
+          # Anonymous reads: the package is public.
+          remote_digest() {
+            local repo="coder/coder-preview" token
+            token="$(curl -fsS "https://ghcr.io/token?scope=repository:${repo}:pull" | jq -r .token)"
+            curl -fsS -o /dev/null -D - -I \
+              -H "Authorization: Bearer ${token}" \
+              -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json" \
+              "https://ghcr.io/v2/${repo}/manifests/$1" |
+              tr -d '\r' | awk -F': ' 'tolower($1) == "docker-content-digest" {print $2}'
+          }
+          deadline=$((SECONDS + 1200))
+          until got="$(remote_digest "$VERSION_TAG" 2>/dev/null)" && [[ -n "$got" ]]; do
+            if ((SECONDS > deadline)); then
+              echo "::error::ghcr.io/coder/coder-preview:${VERSION_TAG} did not appear in 20 minutes; check https://github.com/coder/ghcr-publisher/actions/workflows/promote-preview.yaml"
+              exit 1
+            fi
+            sleep 15
+          done
+          if [[ "$got" != "$DIGEST" ]]; then
+            echo "::notice::ghcr.io/coder/coder-preview:${VERSION_TAG} is ${got}, an earlier build of this commit"
           fi
-          if [[ "${{ steps.attest_latest.outcome }}" == "failure" ]]; then
-            echo "::warning::GitHub attestation for latest tag failed"
-          fi
-          if [[ "${{ steps.attest_version.outcome }}" == "failure" ]]; then
-            echo "::warning::GitHub attestation for version-specific tag failed"
-          fi
+          echo "ghcr.io/coder/coder-preview:${VERSION_TAG} -> ${got}"
 
-      - name: Prune old images
-        if: github.ref == 'refs/heads/main'
-        uses: vlaurin/action-ghcr-prune@0cf7d39f88546edd31965acba78cdcb0be14d641 # v0.6.0
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          organization: coder
-          container: coder-preview
-          keep-younger-than: 7 # days
-          keep-tags: latest
-          keep-tags-regexes: ^pr
-          prune-tags-regexes: |
-            ^main-
-            ^v
-          prune-untagged: true
+      # "Promote" revokes the token right after the dispatch. On release branches
+      # a newer push cancels this run, so if it stops in between, revoke it here.
+      - name: Revoke the dispatch token
+        if: ${{ always() && steps.dispatch_token.outputs.token != '' }}
+        env:
+          GH_TOKEN: ${{ steps.dispatch_token.outputs.token }}
+        run: gh api -X DELETE installation/token > /dev/null 2>&1 || true
 
       - name: Upload build artifact (coder-linux-amd64.tar.gz)
         if: github.ref == 'refs/heads/main'
