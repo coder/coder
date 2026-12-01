@@ -261,9 +261,10 @@ describe("theme CSS variables", () => {
 			const base = extractEffectiveBlock(css, `.${baseModeFor(name)}`) ?? "";
 			for (const role of ["success", "error", "warning"]) {
 				for (const variable of [`--chart-${role}`, `--chart-${role}-border`]) {
-					expect(extractVariable(variant, variable), variable).not.toBe(
-						extractVariable(base, variable),
-					);
+					expect(
+						extractVariable(variant, variable),
+						`${name} should adapt ${variable} for colorblind users`,
+					).not.toBe(extractVariable(base, variable));
 				}
 			}
 		},
