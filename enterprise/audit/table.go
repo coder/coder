@@ -619,7 +619,7 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"access_token_key_id":          ActionIgnore, // dbcrypt bookkeeping.
 		"refresh_token":                ActionSecret,
 		"refresh_token_key_id":         ActionIgnore, // dbcrypt bookkeeping.
-		"token_type":                   ActionTrack,
+		"token_type":                   ActionIgnore, // Text chosen by the provider's token endpoint.
 		"expiry":                       ActionIgnore,
 		"created_at":                   ActionIgnore,
 		"updated_at":                   ActionIgnore,

@@ -599,7 +599,7 @@ Actions: `create`, `write`, `delete`
 <tr><td><code>oauth_refresh_failure_reason</code></td><td>No</td></tr>
 <tr><td><code>refresh_token</code></td><td>Yes</td></tr>
 <tr><td><code>refresh_token_key_id</code></td><td>No</td></tr>
-<tr><td><code>token_type</code></td><td>Yes</td></tr>
+<tr><td><code>token_type</code></td><td>No</td></tr>
 <tr><td><code>updated_at</code></td><td>No</td></tr>
 <tr><td><code>user_id</code></td><td>Yes</td></tr>
 </tbody>
