@@ -10,8 +10,8 @@ import {
 	canAccessAnyChatModelConfig,
 	canViewDeploymentSettings,
 } from "#/modules/permissions";
+import { canViewAISpend } from "#/pages/AISettingsPage/AISpendPage/spendAccess";
 import { useCanShareOrganizationMCPServers } from "#/pages/AISettingsPage/MCPServersPage/organizationSharing";
-import { canViewAISpend } from "#/pages/AISettingsPage/SpendPage/spendAccess";
 import { useFeatureVisibility } from "../useFeatureVisibility";
 import { NavbarView } from "./NavbarView";
 
@@ -39,7 +39,7 @@ export const Navbar: React.FC = () => {
 	const canViewAIBridge =
 		featureVisibility.aibridge && permissions.viewAnyAIBridgeInterception;
 	const canViewSiteWideAISettings =
-		permissions.viewAnyAIProvider ||
+		permissions.viewAnyAIProviderConfig ||
 		permissions.viewAIGatewayKeys ||
 		permissions.editDeploymentConfig ||
 		permissions.viewAnyMCPServerConfigs ||
@@ -54,7 +54,7 @@ export const Navbar: React.FC = () => {
 		{ enabled: !canViewSiteWideAISettings },
 	);
 	const spendOrganizationsQuery = useQuery({
-		...aiSpendOrganizations(),
+		...aiSpendOrganizations(organizations),
 		enabled:
 			entitlements.features.aibridge.enabled && !canViewSiteWideAISettings,
 	});
