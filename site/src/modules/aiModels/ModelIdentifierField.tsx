@@ -7,7 +7,7 @@ import { Input } from "#/components/Input/Input";
 import { Label } from "#/components/Label/Label";
 import { normalizeProvider } from "#/modules/aiModels/helpers";
 import type { FormHelpers } from "#/utils/formUtils";
-import { applyKnownModelDefaults } from "./knownModels/applyKnownModelDefaults";
+import { reapplyKnownModelDefaults } from "./knownModels/applyKnownModelDefaults";
 import {
 	findKnownModelByCanonicalId,
 	findKnownModelByExactAlias,
@@ -16,7 +16,7 @@ import {
 	searchKnownModels,
 } from "./knownModels/catalog";
 import type { KnownModel } from "./knownModels/types";
-import { deepGet, deepSet, type ModelFormValues } from "./modelConfigFormLogic";
+import type { ModelFormValues } from "./modelConfigFormLogic";
 
 type ModelFormMode = "add" | "edit" | "duplicate";
 
@@ -53,16 +53,6 @@ type ModelIdentifierOption = {
 	knownModel?: KnownModel;
 };
 
-type AppliedModel = {
-	provider: string;
-	modelIdentifier: string;
-};
-
-type PreviouslyAppliedDefaults = {
-	provider: string;
-	fields: Record<string, unknown>;
-};
-
 const knownModelToOption = (knownModel: KnownModel): ModelIdentifierOption => ({
 	model: knownModel.modelIdentifier,
 	displayName: knownModel.displayName,
@@ -70,7 +60,22 @@ const knownModelToOption = (knownModel: KnownModel): ModelIdentifierOption => ({
 	knownModel,
 });
 
-export const ModelIdentifierField = ({
+/**
+ * The model identifier input. When adding a model, it also offers a
+ * searchable list of the selected provider's known models.
+ */
+export const ModelIdentifierField: React.FC<ModelIdentifierFieldProps> = (
+	props,
+) => (
+	// Search, feedback and applied defaults belong to one provider's catalog,
+	// so changing the provider starts the field over.
+	<ProviderModelIdentifierField
+		key={normalizeProvider(props.selectedProvider ?? "")}
+		{...props}
+	/>
+);
+
+const ProviderModelIdentifierField: React.FC<ModelIdentifierFieldProps> = ({
 	form,
 	knownModelDefaultsForm,
 	modelField,
@@ -78,7 +83,7 @@ export const ModelIdentifierField = ({
 	selectedProvider,
 	disabled,
 	controlClassName,
-}: ModelIdentifierFieldProps) => {
+}) => {
 	const [initialFormValues] = useState(
 		() => knownModelDefaultsForm?.initialValues,
 	);
@@ -93,8 +98,8 @@ export const ModelIdentifierField = ({
 	const closeIntentRef = useRef<"escape" | null>(null);
 	// Selecting and blurring can both observe the same canonical model. This
 	// ref skips the repeat apply so feedback does not flicker or duplicate.
-	const lastAppliedProviderModelRef = useRef<AppliedModel | null>(null);
-	const previouslyAppliedRef = useRef<PreviouslyAppliedDefaults | null>(null);
+	const lastAppliedModelRef = useRef<string | null>(null);
+	const appliedDefaultsRef = useRef<Record<string, unknown>>({});
 
 	const normalizedProvider = normalizeProvider(selectedProvider ?? "");
 	const providerKnownModels = getKnownModelsForProvider(normalizedProvider);
@@ -119,21 +124,12 @@ export const ModelIdentifierField = ({
 	const errorId = hasError ? `${modelField.id}-error` : undefined;
 
 	useEffect(() => {
-		setFeedback(null);
-		lastAppliedProviderModelRef.current = null;
-		justSelectedRef.current = false;
-		closeIntentRef.current = null;
-		setSearchValue("");
-		searchValueRef.current = "";
-		searchDirtyRef.current = false;
-		previouslyAppliedRef.current = null;
-	}, [normalizedProvider]);
-
-	useEffect(() => {
 		if (!usesKnownModelCatalog || !open) {
 			return;
 		}
 
+		// Radix closes the popover from a document capture listener, before
+		// React's handlers run, so the Escape intent is recorded on window.
 		const markEscapeCloseIntent = (event: globalThis.KeyboardEvent) => {
 			if (event.key === "Escape") {
 				closeIntentRef.current = "escape";
@@ -141,10 +137,8 @@ export const ModelIdentifierField = ({
 		};
 
 		window.addEventListener("keydown", markEscapeCloseIntent, true);
-		document.addEventListener("keydown", markEscapeCloseIntent, true);
 		return () => {
 			window.removeEventListener("keydown", markEscapeCloseIntent, true);
-			document.removeEventListener("keydown", markEscapeCloseIntent, true);
 		};
 	}, [open, usesKnownModelCatalog]);
 
@@ -164,83 +158,32 @@ export const ModelIdentifierField = ({
 
 	const clearAppliedModelFeedback = () => {
 		setFeedback(null);
-		lastAppliedProviderModelRef.current = null;
+		lastAppliedModelRef.current = null;
 	};
 
 	const applyDefaultsForKnownModel = (knownModel: KnownModel) => {
 		if (knownModel.provider !== normalizedProvider) {
 			return;
 		}
-		const appliedModel: AppliedModel = {
-			provider: normalizedProvider,
-			modelIdentifier: knownModel.modelIdentifier,
-		};
+		lastAppliedModelRef.current = knownModel.modelIdentifier;
 		if (!knownModelDefaultsForm || !initialFormValues) {
 			void form.setFieldValue("model", knownModel.modelIdentifier);
-			lastAppliedProviderModelRef.current = appliedModel;
 			setFeedback(null);
 			return;
 		}
 
-		const nextValuesForHelper = {
-			...knownModelDefaultsForm.values,
-			model: knownModel.modelIdentifier,
-		};
-		let effectiveInitialValues = initialFormValues;
-		const previouslyApplied = previouslyAppliedRef.current;
-		const previouslyAppliedFields: Record<string, unknown> =
-			previouslyApplied?.provider === normalizedProvider
-				? { ...previouslyApplied.fields }
-				: {};
-		if (previouslyApplied?.provider === normalizedProvider) {
-			effectiveInitialValues = structuredClone(initialFormValues);
-			// This map persists for the form session and stores the last value
-			// written by Known Model defaulting for each path. A path is safe
-			// to overwrite only when the current value still matches either
-			// the original initial value or this stored Known Model value.
-			for (const [field, value] of Object.entries(previouslyApplied.fields)) {
-				const segments = field.split(".");
-				if (deepGet(nextValuesForHelper, segments) !== value) {
-					continue;
-				}
-				deepSet(
-					effectiveInitialValues as Record<string, unknown>,
-					segments,
-					value,
-				);
-			}
-		}
-
-		const result = applyKnownModelDefaults({
-			values: nextValuesForHelper,
-			initialValues: effectiveInitialValues,
+		const result = reapplyKnownModelDefaults({
+			values: {
+				...knownModelDefaultsForm.values,
+				model: knownModel.modelIdentifier,
+			},
+			initialValues: initialFormValues,
 			provider: normalizedProvider,
 			knownModel,
+			appliedDefaults: appliedDefaultsRef.current,
 		});
-		const appliedFields = new Set(result.appliedFields);
-		for (const [field, value] of Object.entries(previouslyAppliedFields)) {
-			if (appliedFields.has(field)) {
-				continue;
-			}
-
-			const segments = field.split(".");
-			if (deepGet(result.values, segments) !== value) {
-				continue;
-			}
-
-			const initialValue = deepGet(initialFormValues, segments);
-			deepSet(result.values as Record<string, unknown>, segments, initialValue);
-			previouslyAppliedFields[field] = initialValue;
-		}
-		for (const field of result.appliedFields) {
-			previouslyAppliedFields[field] = deepGet(result.values, field.split("."));
-		}
 		void knownModelDefaultsForm.setValues(result.values);
-		lastAppliedProviderModelRef.current = appliedModel;
-		previouslyAppliedRef.current = {
-			provider: normalizedProvider,
-			fields: previouslyAppliedFields,
-		};
+		appliedDefaultsRef.current = result.appliedDefaults;
 		setFeedback(
 			result.appliedFields.length > 0
 				? `Defaults applied from ${knownModel.displayName}. Review and adjust before saving.`
@@ -250,15 +193,7 @@ export const ModelIdentifierField = ({
 
 	const applyDefaultsOnExactCanonicalModel = () => {
 		const found = findKnownModelByCanonicalId(normalizedProvider, currentModel);
-		if (!found) {
-			return;
-		}
-
-		const lastApplied = lastAppliedProviderModelRef.current;
-		if (
-			lastApplied?.provider === normalizedProvider &&
-			lastApplied.modelIdentifier === found.modelIdentifier
-		) {
+		if (!found || lastAppliedModelRef.current === found.modelIdentifier) {
 			return;
 		}
 
@@ -335,11 +270,7 @@ export const ModelIdentifierField = ({
 			typed,
 		);
 		if (exactKnownModel) {
-			const lastApplied = lastAppliedProviderModelRef.current;
-			const alreadyApplied =
-				lastApplied?.provider === normalizedProvider &&
-				lastApplied.modelIdentifier === exactKnownModel.modelIdentifier;
-			if (!alreadyApplied) {
+			if (lastAppliedModelRef.current !== exactKnownModel.modelIdentifier) {
 				applyDefaultsForKnownModel(exactKnownModel);
 			}
 			clearSearchSnapshot();
