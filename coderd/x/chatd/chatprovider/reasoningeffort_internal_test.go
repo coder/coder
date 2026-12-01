@@ -233,6 +233,10 @@ func TestGoogleCompatReasoningEffort(t *testing.T) {
 		{modelID: "gemini-2.5-flash", effort: "xhigh", want: "high", wantOK: true},
 		{modelID: "gemini-2.5-pro", effort: "none", want: "low", wantOK: true},
 		{modelID: "gemini-2.5-pro", effort: "high", want: "high", wantOK: true},
+		// Gemini 4 Neon adds XHIGH, which both xhigh and max reach.
+		{modelID: "gemini-4-neon", effort: "high", want: "high", wantOK: true},
+		{modelID: "gemini-4-neon", effort: "xhigh", want: "xhigh", wantOK: true},
+		{modelID: "google/gemini-4-neon", effort: "max", want: "xhigh", wantOK: true},
 		// Model ID prefixes used by gateways and the Google API.
 		{modelID: "models/gemini-3.1-pro-preview", effort: "xhigh", want: "high", wantOK: true},
 		{modelID: "google/gemini-3.1-pro-preview", effort: "xhigh", want: "high", wantOK: true},
@@ -277,8 +281,8 @@ func TestGoogleSupportedThinkingLevels(t *testing.T) {
 		{modelID: "gemini-3.1-pro-preview", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-4-argon", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-4-carbon", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: "gemini-4-neon", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: "gemini-4-hydrogen", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
+		{modelID: "gemini-4-neon", want: []fantasygoogle.ThinkingLevel{low, medium, high, googleThinkingLevelXHigh}},
+		{modelID: "gemini-4-hydrogen", want: []fantasygoogle.ThinkingLevel{low, medium, high, googleThinkingLevelXHigh}},
 		{modelID: "gemini-10.5-pro", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-pro-latest", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-3-pro-image-preview", want: []fantasygoogle.ThinkingLevel{high}},
@@ -325,6 +329,7 @@ func TestClampGoogleThinkingLevel(t *testing.T) {
 		{name: "LowRoundsUpToHighOnProImage", desired: fantasygoogle.ThinkingLevelLow, supported: proImage, want: fantasygoogle.ThinkingLevelHigh},
 		{name: "MediumExactOnFlash", desired: fantasygoogle.ThinkingLevelMedium, supported: flash, want: fantasygoogle.ThinkingLevelMedium},
 		{name: "MinimalExactOnFlash", desired: fantasygoogle.ThinkingLevelMinimal, supported: flash, want: fantasygoogle.ThinkingLevelMinimal},
+		{name: "XHighClampsToHighOnFlash", desired: googleThinkingLevelXHigh, supported: flash, want: fantasygoogle.ThinkingLevelHigh},
 	}
 
 	for _, tt := range tests {
@@ -344,8 +349,8 @@ func TestGoogleThinkingLevel(t *testing.T) {
 		codersdk.ChatModelReasoningEffortLow:     fantasygoogle.ThinkingLevelLow,
 		codersdk.ChatModelReasoningEffortMedium:  fantasygoogle.ThinkingLevelMedium,
 		codersdk.ChatModelReasoningEffortHigh:    fantasygoogle.ThinkingLevelHigh,
-		codersdk.ChatModelReasoningEffortXHigh:   fantasygoogle.ThinkingLevelHigh,
-		codersdk.ChatModelReasoningEffortMax:     fantasygoogle.ThinkingLevelHigh,
+		codersdk.ChatModelReasoningEffortXHigh:   googleThinkingLevelXHigh,
+		codersdk.ChatModelReasoningEffortMax:     googleThinkingLevelXHigh,
 	}
 	for _, effort := range codersdk.ChatModelReasoningEffortValues() {
 		require.Contains(t, want, effort, "effort %q missing an expected Google thinking level", effort)
