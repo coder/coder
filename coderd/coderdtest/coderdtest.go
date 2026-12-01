@@ -1635,8 +1635,13 @@ func StartMCPServerOAuth2Connect(t testing.TB, client *codersdk.Client, organiza
 	require.NoError(t, json.NewDecoder(res.Body).Decode(&resp))
 	authURL, err := url.Parse(resp.URL)
 	require.NoError(t, err)
-	require.Len(t, res.Cookies(), 1)
-	return authURL, res.Cookies()[0]
+	for _, cookie := range res.Cookies() {
+		if cookie.Name == "mcp_oauth2_flow" {
+			return authURL, cookie
+		}
+	}
+	require.FailNow(t, "response set no flow cookie")
+	return nil, nil
 }
 
 // NewGoogleInstanceIdentity returns a metadata client and ID token validator for faking
