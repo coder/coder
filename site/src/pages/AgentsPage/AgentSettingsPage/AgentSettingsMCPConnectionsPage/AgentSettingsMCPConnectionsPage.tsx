@@ -67,6 +67,7 @@ const AgentSettingsMCPConnectionsPage: React.FC = () => {
 
 	const { connectingServerId, connect } = useMCPOAuthFlow({
 		organizationId,
+		userId: user.id,
 		// A sign-in can finish after the picker leaves its organization,
 		// so every organization's list refreshes.
 		onAuthComplete: () => {
@@ -74,6 +75,11 @@ const AgentSettingsMCPConnectionsPage: React.FC = () => {
 		},
 		onFlowSuccess: (server) => {
 			toast.success(`Connected ${server.display_name}.`);
+		},
+		onFlowError: (server, error) => {
+			toast.error(
+				getErrorMessage(error, `Failed to connect ${server.display_name}.`),
+			);
 		},
 	});
 

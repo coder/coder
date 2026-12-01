@@ -1,5 +1,8 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement } from "react";
+import { QueryClient, QueryClientProvider } from "react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { API } from "#/api/api";
 import { MockMCPServerConfig } from "#/testHelpers/chatEntities";
 import { useMCPOAuthFlow } from "./useMCPOAuthFlow";
 
@@ -33,13 +36,34 @@ const createPopup = () => {
 	};
 };
 
+// jsdom navigates a window only to a fragment of its current URL.
+const authorizationURL = "about:blank#authorize";
+
+const mockConnect = () =>
+	vi
+		.spyOn(API.experimental, "connectMCPServerOAuth2")
+		.mockResolvedValue({ url: authorizationURL });
+
 const renderFlow = () => {
 	const onAuthComplete = vi.fn();
 	const onFlowSuccess = vi.fn();
-	const hook = renderHook(() =>
-		useMCPOAuthFlow({ organizationId: "org-1", onAuthComplete, onFlowSuccess }),
+	const onFlowError = vi.fn();
+	const queryClient = new QueryClient();
+	const hook = renderHook(
+		() =>
+			useMCPOAuthFlow({
+				organizationId: "org-1",
+				userId: "user-1",
+				onAuthComplete,
+				onFlowSuccess,
+				onFlowError,
+			}),
+		{
+			wrapper: ({ children }: React.PropsWithChildren) =>
+				createElement(QueryClientProvider, { client: queryClient }, children),
+		},
 	);
-	return { ...hook, onAuthComplete, onFlowSuccess };
+	return { ...hook, onAuthComplete, onFlowSuccess, onFlowError };
 };
 
 describe("useMCPOAuthFlow", () => {
@@ -47,18 +71,18 @@ describe("useMCPOAuthFlow", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("opens the organization's connect path and reports the initiating popup's completion", () => {
+	it("sends the popup to the user's sign-in and reports the initiating popup's completion", async () => {
 		const { popup } = createPopup();
-		const open = vi.spyOn(window, "open").mockReturnValue(popup);
+		vi.spyOn(window, "open").mockReturnValue(popup);
+		const connect = mockConnect();
 		const { result, onAuthComplete, onFlowSuccess } = renderFlow();
 
 		act(() => result.current.connect(MockMCPServerConfig));
-		expect(open).toHaveBeenCalledWith(
-			`/api/v2/organizations/org-1/mcp-servers/${MockMCPServerConfig.id}/oauth2/connect`,
-			"_blank",
-			"width=900,height=600",
-		);
 		expect(result.current.connectingServerId).toBe(MockMCPServerConfig.id);
+		await waitFor(() => expect(popup.location.href).toBe(authorizationURL));
+		expect(connect).toHaveBeenCalledWith("org-1", MockMCPServerConfig.id, {
+			user_id: "user-1",
+		});
 
 		dispatchComplete(MockMCPServerConfig.id, popup);
 		expect(onAuthComplete).toHaveBeenCalledWith(MockMCPServerConfig.id);
@@ -66,11 +90,31 @@ describe("useMCPOAuthFlow", () => {
 		expect(result.current.connectingServerId).toBeNull();
 	});
 
-	it("does not enter the connecting state when the popup is blocked", () => {
+	it("does not start a sign-in when the popup is blocked", async () => {
 		vi.spyOn(window, "open").mockReturnValue(null);
+		const connect = mockConnect();
 		const { result } = renderFlow();
 
+		await act(async () => result.current.connect(MockMCPServerConfig));
+		expect(result.current.connectingServerId).toBeNull();
+		expect(connect).not.toHaveBeenCalled();
+	});
+
+	it("closes the popup and reports the error when the sign-in cannot start", async () => {
+		const { popup } = createPopup();
+		const close = vi.spyOn(popup, "close");
+		vi.spyOn(window, "open").mockReturnValue(popup);
+		const error = new Error("connect failed");
+		vi.spyOn(API.experimental, "connectMCPServerOAuth2").mockRejectedValue(
+			error,
+		);
+		const { result, onFlowError } = renderFlow();
+
 		act(() => result.current.connect(MockMCPServerConfig));
+		await waitFor(() =>
+			expect(onFlowError).toHaveBeenCalledWith(MockMCPServerConfig, error),
+		);
+		expect(close).toHaveBeenCalledTimes(1);
 		expect(result.current.connectingServerId).toBeNull();
 	});
 
@@ -85,6 +129,7 @@ describe("useMCPOAuthFlow", () => {
 	it("does not report success for a completion about another server", () => {
 		const { popup } = createPopup();
 		vi.spyOn(window, "open").mockReturnValue(popup);
+		mockConnect();
 		const { result, onAuthComplete, onFlowSuccess } = renderFlow();
 
 		act(() => result.current.connect(MockMCPServerConfig));
@@ -96,6 +141,7 @@ describe("useMCPOAuthFlow", () => {
 	it("reports success when the popup closes before its completion message arrives", async () => {
 		const { popup, closePopup } = createPopup();
 		vi.spyOn(window, "open").mockReturnValue(popup);
+		mockConnect();
 		const { result, onFlowSuccess } = renderFlow();
 
 		act(() => result.current.connect(MockMCPServerConfig));
