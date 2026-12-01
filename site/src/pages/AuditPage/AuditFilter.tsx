@@ -77,6 +77,7 @@ const actionOptions: FilterOption[] = AuditActions.filter(
 const resourceTypeLabels: Partial<Record<ResourceType, string>> = {
 	api_key: "API key",
 	git_ssh_key: "Git SSH key",
+	mcp_server_user_token: "MCP server user token",
 	template_version: "Template version",
 	workspace_build: "Workspace build",
 	chat_instruction_settings: "Chat instruction settings",

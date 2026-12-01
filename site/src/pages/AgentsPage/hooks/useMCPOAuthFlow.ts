@@ -14,8 +14,7 @@ type UseMCPOAuthFlowOptions = {
 	// Called only for a completion posted by the initiating popup for
 	// the initiating server.
 	onFlowSuccess: (server: MCPServerConfig) => void;
-	// Called when the sign-in could not start.
-	onFlowError: (server: MCPServerConfig, error: unknown) => void;
+	onStartError: (server: MCPServerConfig, error: unknown) => void;
 };
 
 type MCPOAuthFlow = {
@@ -34,7 +33,7 @@ export const useMCPOAuthFlow = ({
 	userId,
 	onAuthComplete,
 	onFlowSuccess,
-	onFlowError,
+	onStartError,
 }: UseMCPOAuthFlowOptions): MCPOAuthFlow => {
 	const connectMutation = useMutation(connectMCPServerOAuth2());
 	const [connectingServerId, setConnectingServerId] = useState<string | null>(
@@ -101,16 +100,18 @@ export const useMCPOAuthFlow = ({
 		if (!organizationId) {
 			return;
 		}
-		// The popup opens before the request: a popup opened after the
-		// response is outside the click and browsers block it.
+		// The popup opens inside the click: after the request, the click's
+		// activation may have expired and the browser blocks the popup.
 		const popup = window.open("about:blank", "_blank", "width=900,height=600");
 		// A blocked popup (window.open returns null) must not enter the
 		// connecting state; nothing would ever clear it.
-		flowRef.current = popup ? { popup, server } : null;
-		setConnectingServerId(popup ? server.id : null);
 		if (!popup) {
+			flowRef.current = null;
+			setConnectingServerId(null);
 			return;
 		}
+		flowRef.current = { popup, server };
+		setConnectingServerId(server.id);
 		connectMutation.mutate(
 			{ organizationId, serverId: server.id, userId },
 			{
@@ -121,7 +122,7 @@ export const useMCPOAuthFlow = ({
 					popup.close();
 					flowRef.current = null;
 					setConnectingServerId(null);
-					onFlowError(server, error);
+					onStartError(server, error);
 				},
 			},
 		);
