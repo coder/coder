@@ -100,6 +100,7 @@ export const AgentCreateAutomationForm: React.FC<
 		<Form
 			ref={formRef}
 			direction="vertical"
+			noValidate
 			onSubmit={form.handleSubmit}
 			className="gap-10"
 		>
@@ -147,17 +148,20 @@ export const AgentCreateAutomationForm: React.FC<
 							measureLength: (value) => Array.from(value.trim()).length,
 						})}
 						label="Name"
+						required
 						placeholder="Weekly update"
 						disabled={isPending}
 					/>
 					<FormField
 						field={getField("prompt")}
 						label="Prompt"
+						required
 						control={(control) => (
 							<Textarea
 								{...form.getFieldProps("prompt")}
 								{...control}
 								rows={5}
+								required
 								placeholder="What should the agent do?"
 								disabled={isPending}
 							/>
@@ -243,6 +247,7 @@ const ScheduleSection: React.FC<SectionProps> = ({
 				<FormField
 					field={getField("schedule_cron", { helperText: cronHint })}
 					label="Cron schedule"
+					required
 					placeholder="0 9 * * 1-5"
 					description="Five fields: minute, hour, day of month, month, day of week. Runs must be at least five minutes apart."
 					disabled={isPending}
@@ -250,6 +255,7 @@ const ScheduleSection: React.FC<SectionProps> = ({
 				<AutomationSearchField
 					field={getField("schedule_time_zone")}
 					label="Time zone"
+					required
 					value={form.values.schedule_time_zone}
 					onChange={(value) => {
 						void form.setFieldValue("schedule_time_zone", value);
@@ -328,6 +334,7 @@ const TargetSection: React.FC<TargetSectionProps> = ({
 						<AutomationSearchField
 							field={getField("new_chat_model_config_id")}
 							label="Model"
+							required
 							value={form.values.new_chat_model_config_id}
 							onChange={(value) => {
 								void form.setFieldValue("new_chat_model_config_id", value);
@@ -364,6 +371,7 @@ const TargetSection: React.FC<TargetSectionProps> = ({
 						<AutomationSearchField
 							field={getField("target_chat_id")}
 							label="Existing chat"
+							required
 							value={form.values.target_chat_id}
 							onChange={(value) => {
 								void form.setFieldValue("target_chat_id", value);
