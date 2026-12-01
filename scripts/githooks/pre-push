@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
 # Pre-push hook that tests and vets Go packages changed by this push.
-# Set CODER_HOOK_SKIP_PACKAGE_TESTS=1 to compile and vet without running
+# Set CODERDEV_HOOK_SKIP_PACKAGE_TESTS=1 to compile and vet without running
 # package tests. CI always runs the full Go and JavaScript suites.
-# Set CODER_HOOK_RUN_ALL=1 to run make pre-push regardless of the skip flag.
+# Set CODERDEV_HOOK_RUN_ALL=1 to run make pre-push regardless of the skip flag.
 #
 # Opt in/out without modifying this file:
 #
@@ -72,7 +72,7 @@ fi
 
 rc=0
 if $run; then
-	if [[ ${CODER_HOOK_RUN_ALL:-} == 1 ]]; then
+	if [[ ${CODERDEV_HOOK_RUN_ALL:-} == 1 || ${CODER_HOOK_RUN_ALL:-} == 1 ]]; then
 		make pre-push || rc=$?
 	else
 		zero="0000000000000000000000000000000000000000"
@@ -128,7 +128,7 @@ if $run; then
 			echo "pre-push: shared dependencies or unknown diff; running the full check"
 			make pre-push || rc=$?
 		elif [[ ${#packages[@]} -gt 0 ]]; then
-			if [[ ${CODER_HOOK_SKIP_PACKAGE_TESTS:-} == 1 ]]; then
+			if [[ ${CODERDEV_HOOK_SKIP_PACKAGE_TESTS:-} == 1 ]]; then
 				echo "pre-push: compiling and vetting ${packages[*]} (package tests skipped)"
 				go test -tags=testsmallbatch -run '^$' "${packages[@]}" || rc=$?
 			else

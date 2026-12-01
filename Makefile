@@ -1002,7 +1002,7 @@ lint/prose: docs/.style/.vale-synced
 .PHONY: lint/prose
 
 # These are the exhaustive local checks. Git hooks run scoped checks by
-# default; use CODER_HOOK_RUN_ALL=1 to run these targets from a hook.
+# default; use CODERDEV_HOOK_RUN_ALL=1 to run these targets from a hook.
 # CI runs the exhaustive lint, generation, formatting, and test jobs.
 #
 # pre-push adds heavier checks: Go tests, JS tests, and site build.

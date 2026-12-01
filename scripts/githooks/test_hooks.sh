@@ -83,8 +83,11 @@ commit_fixture
 printf '# changed\n' >"$repo/README.md"
 git -C "$repo" add README.md
 : >"$CHECK_LOG"
-(cd "$repo" && CODER_HOOK_RUN_ALL=1 bash scripts/githooks/pre-commit)
+(cd "$repo" && CODERDEV_HOOK_RUN_ALL=1 bash scripts/githooks/pre-commit)
 printf 'make:pre-commit\n' >"$tmp/expected"
+assert_calls
+: >"$CHECK_LOG"
+(cd "$repo" && CODER_HOOK_RUN_ALL=1 bash scripts/githooks/pre-commit)
 assert_calls
 commit_fixture
 
@@ -101,7 +104,7 @@ printf 'go:test -tags=testsmallbatch -timeout 25m -p 8 -parallel=8 ./coderd\ngo:
 assert_calls
 
 : >"$CHECK_LOG"
-CODER_HOOK_SKIP_PACKAGE_TESTS=1 run_push_hook "$base" "$head"
+CODERDEV_HOOK_SKIP_PACKAGE_TESTS=1 run_push_hook "$base" "$head"
 printf 'go:test -tags=testsmallbatch -run ^$ ./coderd\ngo:vet -tags=testsmallbatch ./coderd\n' >"$tmp/expected"
 assert_calls
 
@@ -111,8 +114,11 @@ printf 'go:test -tags=testsmallbatch -timeout 25m -p 8 -parallel=8 ./coderd\ngo:
 assert_calls
 
 : >"$CHECK_LOG"
-CODER_HOOK_RUN_ALL=1 CODER_HOOK_SKIP_PACKAGE_TESTS=1 run_push_hook "$base" "$head"
+CODERDEV_HOOK_RUN_ALL=1 CODERDEV_HOOK_SKIP_PACKAGE_TESTS=1 run_push_hook "$base" "$head"
 printf 'make:pre-push\n' >"$tmp/expected"
+assert_calls
+: >"$CHECK_LOG"
+CODER_HOOK_RUN_ALL=1 CODERDEV_HOOK_SKIP_PACKAGE_TESTS=1 run_push_hook "$base" "$head"
 assert_calls
 
 base=$head

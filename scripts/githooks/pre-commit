@@ -2,7 +2,7 @@
 #
 # Pre-commit hook that formats staged files and checks their syntax.
 # Full generation, lint, and builds run in CI or on demand with
-# CODER_HOOK_RUN_ALL=1.
+# CODERDEV_HOOK_RUN_ALL=1.
 #
 # Opt in/out without modifying this file:
 #
@@ -67,7 +67,7 @@ if ! $run; then
 	exit 0
 fi
 
-if [[ ${CODER_HOOK_RUN_ALL:-} == 1 ]]; then
+if [[ ${CODERDEV_HOOK_RUN_ALL:-} == 1 || ${CODER_HOOK_RUN_ALL:-} == 1 ]]; then
 	exec make pre-commit
 fi
 
