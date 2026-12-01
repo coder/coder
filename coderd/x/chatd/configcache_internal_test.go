@@ -14,9 +14,6 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
-	"github.com/coder/coder/v2/coderd/database/dbtestutil"
-	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
@@ -24,21 +21,11 @@ import (
 type stubChatConfigStore struct {
 	database.Store
 
-	getAIProviders          func(context.Context) ([]database.AIProvider, error)
 	getUserChatCustomPrompt func(context.Context, uuid.UUID) (string, error)
 	getChatAdvisorConfig    func(context.Context) (string, error)
 
-	enabledProvidersCalls atomic.Int32
-	userPromptCalls       atomic.Int32
-	advisorConfigCalls    atomic.Int32
-}
-
-func (s *stubChatConfigStore) GetAIProviders(ctx context.Context, _ database.GetAIProvidersParams) ([]database.AIProvider, error) {
-	s.enabledProvidersCalls.Add(1)
-	if s.getAIProviders == nil {
-		panic("unexpected GetAIProviders call")
-	}
-	return s.getAIProviders(ctx)
+	userPromptCalls    atomic.Int32
+	advisorConfigCalls atomic.Int32
 }
 
 func (s *stubChatConfigStore) GetUserChatCustomPrompt(ctx context.Context, userID uuid.UUID) (string, error) {
@@ -55,73 +42,6 @@ func (s *stubChatConfigStore) GetChatAdvisorConfig(ctx context.Context) (string,
 		panic("unexpected GetChatAdvisorConfig call")
 	}
 	return s.getChatAdvisorConfig(ctx)
-}
-
-func TestConfigCache_EnabledProviders_CacheHit(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitShort)
-	clock := quartz.NewMock(t)
-	providers := []database.AIProvider{testAIProvider("provider-a")}
-	store := &stubChatConfigStore{
-		getAIProviders: func(context.Context) ([]database.AIProvider, error) {
-			return providers, nil
-		},
-	}
-	cache := newChatConfigCache(ctx, store, clock)
-
-	first, err := cache.EnabledProviders(ctx)
-	require.NoError(t, err)
-	second, err := cache.EnabledProviders(ctx)
-	require.NoError(t, err)
-
-	require.Equal(t, providers, first)
-	require.Equal(t, providers, second)
-	require.Equal(t, int32(1), store.enabledProvidersCalls.Load())
-}
-
-func TestConfigCache_EnabledProviders_TTLExpiry(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitShort)
-	clock := quartz.NewMock(t)
-	store := &stubChatConfigStore{}
-	store.getAIProviders = func(context.Context) ([]database.AIProvider, error) {
-		call := store.enabledProvidersCalls.Load()
-		return []database.AIProvider{testAIProvider(fmt.Sprintf("provider-%d", call))}, nil
-	}
-	cache := newChatConfigCache(ctx, store, clock)
-
-	first, err := cache.EnabledProviders(ctx)
-	require.NoError(t, err)
-	clock.Advance(chatConfigProvidersTTL).MustWait(ctx)
-	second, err := cache.EnabledProviders(ctx)
-	require.NoError(t, err)
-
-	require.NotEqual(t, first, second)
-	require.Equal(t, int32(2), store.enabledProvidersCalls.Load())
-}
-
-func TestConfigCache_EnabledProviders_Invalidation(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitShort)
-	clock := quartz.NewMock(t)
-	store := &stubChatConfigStore{}
-	store.getAIProviders = func(context.Context) ([]database.AIProvider, error) {
-		call := store.enabledProvidersCalls.Load()
-		return []database.AIProvider{testAIProvider(fmt.Sprintf("provider-%d", call))}, nil
-	}
-	cache := newChatConfigCache(ctx, store, clock)
-
-	first, err := cache.EnabledProviders(ctx)
-	require.NoError(t, err)
-	cache.InvalidateProviders()
-	second, err := cache.EnabledProviders(ctx)
-	require.NoError(t, err)
-
-	require.NotEqual(t, first, second)
-	require.Equal(t, int32(2), store.enabledProvidersCalls.Load())
 }
 
 func TestConfigCache_UserPrompt_NegativeCaching(t *testing.T) {
@@ -268,27 +188,28 @@ func TestConfigCache_Singleflight(t *testing.T) {
 
 	ctx := testutil.Context(t, testutil.WaitMedium)
 	clock := quartz.NewMock(t)
-	providers := []database.AIProvider{testAIProvider("provider-a")}
+	userID := uuid.New()
+	const prompt = "custom prompt"
 	fetchStarted := make(chan struct{})
 	releaseFetch := make(chan struct{})
 	var startedOnce sync.Once
 	store := &stubChatConfigStore{}
-	store.getAIProviders = func(context.Context) ([]database.AIProvider, error) {
+	store.getUserChatCustomPrompt = func(context.Context, uuid.UUID) (string, error) {
 		startedOnce.Do(func() { close(fetchStarted) })
 		<-releaseFetch
-		return providers, nil
+		return prompt, nil
 	}
 	cache := newChatConfigCache(ctx, store, clock)
 
 	const callers = 8
-	results := make([][]database.AIProvider, callers)
+	results := make([]string, callers)
 	errs := make([]error, callers)
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	for i := 0; i < callers; i++ {
 		wg.Go(func() {
 			<-start
-			results[i], errs[i] = cache.EnabledProviders(ctx)
+			results[i], errs[i] = cache.UserPrompt(ctx, userID)
 		})
 	}
 
@@ -299,141 +220,9 @@ func TestConfigCache_Singleflight(t *testing.T) {
 
 	for i := 0; i < callers; i++ {
 		require.NoError(t, errs[i])
-		require.Equal(t, providers, results[i])
+		require.Equal(t, prompt, results[i])
 	}
-	require.Equal(t, int32(1), store.enabledProvidersCalls.Load())
-}
-
-func TestConfigCache_GenerationPreventsStaleWrite(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitMedium)
-	clock := quartz.NewMock(t)
-	firstProviders := []database.AIProvider{testAIProvider("provider-a")}
-	secondProviders := []database.AIProvider{testAIProvider("provider-b")}
-	fetchStarted := make(chan struct{})
-	releaseFetch := make(chan struct{})
-	var startedOnce sync.Once
-	store := &stubChatConfigStore{}
-	store.getAIProviders = func(context.Context) ([]database.AIProvider, error) {
-		call := store.enabledProvidersCalls.Load()
-		if call == 1 {
-			startedOnce.Do(func() { close(fetchStarted) })
-			<-releaseFetch
-			return firstProviders, nil
-		}
-		return secondProviders, nil
-	}
-	cache := newChatConfigCache(ctx, store, clock)
-
-	resultCh := make(chan []database.AIProvider, 1)
-	errCh := make(chan error, 1)
-	go func() {
-		providers, err := cache.EnabledProviders(ctx)
-		if err != nil {
-			errCh <- err
-			return
-		}
-		resultCh <- providers
-	}()
-
-	waitForSignal(t, fetchStarted)
-	cache.InvalidateProviders()
-	close(releaseFetch)
-
-	select {
-	case err := <-errCh:
-		require.NoError(t, err)
-	case providers := <-resultCh:
-		require.Equal(t, firstProviders, providers)
-	case <-time.After(testutil.WaitShort):
-		t.Fatal("timed out waiting for in-flight fetch")
-	}
-
-	require.Nil(t, cache.providers)
-	second, err := cache.EnabledProviders(ctx)
-	require.NoError(t, err)
-	require.Equal(t, secondProviders, second)
-	require.Equal(t, int32(2), store.enabledProvidersCalls.Load())
-}
-
-func TestConfigCache_InvalidateProviders_BlocksStaleInFlightProviders(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitMedium)
-	clock := quartz.NewMock(t)
-	staleProviders := []database.AIProvider{testAIProvider("provider-stale")}
-	freshProviders := []database.AIProvider{testAIProvider("provider-fresh")}
-	firstStarted := make(chan struct{})
-	secondStarted := make(chan struct{})
-	releaseFirst := make(chan struct{})
-	releaseSecond := make(chan struct{})
-	store := &stubChatConfigStore{}
-	store.getAIProviders = func(context.Context) ([]database.AIProvider, error) {
-		switch call := store.enabledProvidersCalls.Load(); call {
-		case 1:
-			close(firstStarted)
-			<-releaseFirst
-			return staleProviders, nil
-		case 2:
-			close(secondStarted)
-			<-releaseSecond
-			return freshProviders, nil
-		default:
-			return nil, xerrors.Errorf("unexpected provider call %d", call)
-		}
-	}
-	cache := newChatConfigCache(ctx, store, clock)
-
-	type result struct {
-		providers []database.AIProvider
-		err       error
-	}
-
-	firstResult := make(chan result, 1)
-	go func() {
-		providers, err := cache.EnabledProviders(ctx)
-		firstResult <- result{providers: providers, err: err}
-	}()
-
-	waitForSignal(t, firstStarted)
-	cache.InvalidateProviders()
-
-	secondResult := make(chan result, 1)
-	go func() {
-		providers, err := cache.EnabledProviders(ctx)
-		secondResult <- result{providers: providers, err: err}
-	}()
-
-	waitForSignal(t, secondStarted)
-	close(releaseFirst)
-	first := <-firstResult
-	require.NoError(t, first.err)
-	require.Equal(t, staleProviders, first.providers)
-	require.Nil(t, cache.providers)
-
-	close(releaseSecond)
-	second := <-secondResult
-	require.NoError(t, second.err)
-	require.Equal(t, freshProviders, second.providers)
-	require.Equal(t, int32(2), store.enabledProvidersCalls.Load())
-
-	third, err := cache.EnabledProviders(ctx)
-	require.NoError(t, err)
-	require.Equal(t, freshProviders, third)
-	require.Equal(t, int32(2), store.enabledProvidersCalls.Load())
-}
-
-func testAIProvider(name string) database.AIProvider {
-	return database.AIProvider{
-		ID:          uuid.New(),
-		Type:        database.AIProviderType(name),
-		Name:        name,
-		DisplayName: sql.NullString{String: name, Valid: true},
-		Enabled:     true,
-		CreatedAt:   time.Unix(0, 0).UTC(),
-		UpdatedAt:   time.Unix(0, 0).UTC(),
-	}
+	require.Equal(t, int32(1), store.userPromptCalls.Load())
 }
 
 func waitForSignal(t *testing.T, ch <-chan struct{}) {
@@ -472,36 +261,6 @@ func TestConfigCache_CallerCancellation(t *testing.T) {
 	userID := uuid.New()
 
 	methods := []cacheMethod{
-		{
-			name: "EnabledProviders",
-			setupBlocked: func(store *stubChatConfigStore, started, release chan struct{}) {
-				var once sync.Once
-				store.getAIProviders = func(ctx context.Context) ([]database.AIProvider, error) {
-					once.Do(func() { close(started) })
-					select {
-					case <-ctx.Done():
-						return nil, ctx.Err()
-					case <-release:
-						return []database.AIProvider{testAIProvider("p")}, nil
-					}
-				}
-			},
-			setupCtxSensitive: func(store *stubChatConfigStore, started chan struct{}) {
-				var once sync.Once
-				store.getAIProviders = func(ctx context.Context) ([]database.AIProvider, error) {
-					once.Do(func() { close(started) })
-					<-ctx.Done()
-					return nil, ctx.Err()
-				}
-			},
-			call: func(ctx context.Context, cache *chatConfigCache) error {
-				_, err := cache.EnabledProviders(ctx)
-				return err
-			},
-			storeCalls: func(store *stubChatConfigStore) int32 {
-				return store.enabledProvidersCalls.Load()
-			},
-		},
 		{
 			name: "UserPrompt",
 			setupBlocked: func(store *stubChatConfigStore, started, release chan struct{}) {
@@ -877,20 +636,4 @@ func TestConfigCache_InvalidateAdvisorConfig_BlocksStaleInFlight(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 2, third.MaxUsesPerRun)
 	require.Equal(t, int32(2), store.advisorConfigCalls.Load())
-}
-
-func TestConfigCache_InvalidatesProvidersOnAIProvidersChangedEvent(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
-
-	// The generation counter only advances through InvalidateProviders,
-	// so this cannot false-pass via TTL expiry.
-	gen := server.configCache.providersGeneration()
-	require.NoError(t, ps.Publish(coderdpubsub.AIProvidersChangedChannel, nil))
-
-	require.Eventually(t, func() bool {
-		return server.configCache.providersGeneration() > gen
-	}, testutil.WaitShort, testutil.IntervalFast)
 }

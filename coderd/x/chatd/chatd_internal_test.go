@@ -35,7 +35,6 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/agentselect"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
@@ -413,7 +412,7 @@ func TestGenerateAndStoreChatSummary_UsesTitleGenerationModel(t *testing.T) {
 	require.NoError(t, err)
 
 	server := newInternalTestServer(
-		t, db, ps, chatprovider.ProviderAPIKeys{},
+		t, db, ps,
 		withInternalTestServerTransportFactory(chattest.NewMockAIBridgeTransport(t, openAIURL)),
 	)
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
@@ -956,126 +955,6 @@ func TestRenameChatTitle(t *testing.T) {
 			})
 		}
 	}
-}
-
-func TestResolveUserProviderAPIKeys_StripsDisabledFallbackKeys(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitShort)
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	ownerID := uuid.New()
-
-	server := &Server{
-		db: db,
-		configCache: newChatConfigCache(
-			context.Background(),
-			db,
-			quartz.NewReal(),
-		),
-		providerAPIKeys: chatprovider.ProviderAPIKeys{
-			OpenAI:    "openai-deployment-key",
-			Anthropic: "anthropic-deployment-key",
-			ByProvider: map[string]string{
-				"openai":    "openai-deployment-key",
-				"anthropic": "anthropic-deployment-key",
-			},
-			BaseURLByProvider: map[string]string{
-				"openai":    "https://openai.example.com",
-				"anthropic": "https://anthropic.example.com",
-			},
-		},
-	}
-
-	providerID := uuid.New()
-	db.EXPECT().GetAIProviders(gomock.Any(), gomock.Any()).Return([]database.AIProvider{{
-		ID:      providerID,
-		Type:    database.AIProviderTypeAnthropic,
-		Enabled: true,
-	}}, nil)
-	db.EXPECT().GetAIProviderKeysByProviderIDs(gomock.Any(), []uuid.UUID{providerID}).Return(nil, nil)
-
-	keys, err := server.resolveUserProviderAPIKeys(ctx, ownerID, uuid.Nil)
-	require.NoError(t, err)
-	require.Empty(t, keys.OpenAI)
-	require.Empty(t, keys.APIKey("openai"))
-	require.Empty(t, keys.BaseURL("openai"))
-	require.Equal(t, "anthropic-deployment-key", keys.Anthropic)
-	require.Equal(t, "anthropic-deployment-key", keys.APIKey("anthropic"))
-	require.Equal(t, "https://anthropic.example.com", keys.BaseURL("anthropic"))
-	require.Equal(t, map[string]string{"anthropic": "anthropic-deployment-key"}, keys.ByProvider)
-	require.Equal(t, map[string]string{"anthropic": "https://anthropic.example.com"}, keys.BaseURLByProvider)
-}
-
-func TestResolveUserProviderAPIKeys_SelectedAIProviderDoesNotUseDeploymentFallback(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitShort)
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	ownerID := uuid.New()
-	providerID := uuid.New()
-
-	server := &Server{
-		db: db,
-		providerAPIKeys: chatprovider.ProviderAPIKeys{
-			OpenAI: "openai-deployment-key",
-			ByProvider: map[string]string{
-				"openai": "openai-deployment-key",
-			},
-		},
-	}
-
-	db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(database.AIProvider{
-		ID:      providerID,
-		Type:    database.AIProviderTypeOpenai,
-		Name:    "agents-openai",
-		Enabled: true,
-	}, nil)
-	db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return(nil, nil)
-
-	keys, err := server.resolveUserProviderAPIKeys(ctx, ownerID, providerID)
-	require.NoError(t, err)
-	require.Empty(t, keys.OpenAI)
-	require.Empty(t, keys.APIKey("openai"))
-	require.False(t, keys.HasProvider("openai"))
-}
-
-func TestResolveUserProviderAPIKeys_SkipsUserKeyLookupWhenNoProviderAllowsUserKeys(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitShort)
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	ownerID := uuid.New()
-
-	server := &Server{
-		db: db,
-		configCache: newChatConfigCache(
-			context.Background(),
-			db,
-			quartz.NewReal(),
-		),
-		providerAPIKeys: chatprovider.ProviderAPIKeys{
-			OpenAI: "openai-deployment-key",
-			ByProvider: map[string]string{
-				"openai": "openai-deployment-key",
-			},
-		},
-	}
-
-	providerID := uuid.New()
-	db.EXPECT().GetAIProviders(gomock.Any(), gomock.Any()).Return([]database.AIProvider{{
-		ID:      providerID,
-		Type:    database.AIProviderTypeOpenai,
-		Enabled: true,
-	}}, nil)
-	db.EXPECT().GetAIProviderKeysByProviderIDs(gomock.Any(), []uuid.UUID{providerID}).Return(nil, nil)
-
-	keys, err := server.resolveUserProviderAPIKeys(ctx, ownerID, uuid.Nil)
-	require.NoError(t, err)
-	require.Equal(t, "openai-deployment-key", keys.OpenAI)
-	require.Equal(t, "openai-deployment-key", keys.APIKey("openai"))
 }
 
 func TestRefreshChatWorkspaceSnapshot_NoReloadWhenWorkspacePresent(t *testing.T) {
@@ -4098,7 +3977,7 @@ func TestResolveFallbackModelConfigID(t *testing.T) {
 		owner := dbgen.User(t, db, database.User{})
 		disabledProvider := newProvider(t, db, false)
 		model := newModelConfig(t, db, newModelConfigOrg(t, db), disabledProvider.ID, false)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 
 		_, err := server.CreateChat(ctx, CreateOptions{
 			OrganizationID: uuid.New(),
