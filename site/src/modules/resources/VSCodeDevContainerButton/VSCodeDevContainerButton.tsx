@@ -9,6 +9,7 @@ import {
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
 import { ExternalImage } from "#/components/ExternalImage/ExternalImage";
+import { withNewVSCodeWindow } from "#/modules/apps/apps";
 import { AgentButton } from "../AgentButton";
 import { DisplayAppNameMap } from "../AppLink/AppLink";
 
@@ -147,7 +148,9 @@ const VSCodeButton: React.FC<VSCodeDevContainerButtonProps> = ({
 							query.set("agent", agentName);
 						}
 
-						location.href = `vscode://coder.coder-remote/openDevContainer?${query.toString()}`;
+						location.href = withNewVSCodeWindow(
+							`vscode://coder.coder-remote/openDevContainer?${query.toString()}`,
+						);
 					})
 					.catch((ex) => {
 						console.error(ex);
@@ -195,7 +198,9 @@ const VSCodeInsidersButton: React.FC<VSCodeDevContainerButtonProps> = ({
 							query.set("agent", agentName);
 						}
 
-						location.href = `vscode-insiders://coder.coder-remote/openDevContainer?${query.toString()}`;
+						location.href = withNewVSCodeWindow(
+							`vscode-insiders://coder.coder-remote/openDevContainer?${query.toString()}`,
+						);
 					})
 					.catch((ex) => {
 						console.error(ex);

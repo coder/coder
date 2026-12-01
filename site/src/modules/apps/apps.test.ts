@@ -15,6 +15,7 @@ import {
 	isWorkspaceAppEmbeddable,
 	openAppInNewWindow,
 	SESSION_TOKEN_PLACEHOLDER,
+	withNewVSCodeWindow,
 } from "./apps";
 import sessionTokenDestinationCases from "./sessionTokenDestinationCases.json";
 
@@ -46,6 +47,7 @@ describe("getVSCodeHref", () => {
 			agent: MockWorkspaceAgent.name,
 			folder,
 			chatId: "chat-123",
+			windowId: "_blank",
 		});
 
 		expect(href).toBe(`vscode://coder.coder-remote/open?${query}`);
@@ -63,9 +65,43 @@ describe("getVSCodeHref", () => {
 			url: location.origin,
 			token: "user-session-token",
 			openRecent: "true",
+			windowId: "_blank",
 		});
 
 		expect(href).toBe(`cursor://coder.coder-remote/open?${query}`);
+	});
+});
+
+describe("withNewVSCodeWindow", () => {
+	it.each([
+		[
+			"vscode://coder.coder-remote/open?owner=a&token=t",
+			"vscode://coder.coder-remote/open?owner=a&token=t&windowId=_blank",
+		],
+		[
+			"antigravity-ide://coder.coder-remote/openDevContainer?owner=a",
+			"antigravity-ide://coder.coder-remote/openDevContainer?owner=a&windowId=_blank",
+		],
+		[
+			"vscode://coder.coder-remote/open?windowId=1&owner=a#x",
+			"vscode://coder.coder-remote/open?owner=a&windowId=_blank#x",
+		],
+		[
+			"cursor://coder.coder-remote/open?owner=a&windowId=_blank",
+			"cursor://coder.coder-remote/open?owner=a&windowId=_blank",
+		],
+	])("sets windowId on %s", (href, expected) => {
+		expect(withNewVSCodeWindow(href)).toBe(expected);
+	});
+
+	it.each([
+		"jetbrains://gateway/coder?url=https://coder.example.com",
+		"jetbrains-gateway://connect#type=coder&url=https://coder.example.com",
+		"vscode://coder.coder-remote/oauth/callback?code=c",
+		"vscode://other.extension/open?owner=a",
+		"https://example.com/open?owner=a",
+	])("leaves %s unchanged", (href) => {
+		expect(withNewVSCodeWindow(href)).toBe(href);
 	});
 });
 
@@ -99,7 +135,7 @@ describe("getAppHref", () => {
 			token: "user-session-token",
 		});
 		expect(href).toBe(
-			`vscode://coder.coder-remote/open?url=${location.origin}&token=user-session-token`,
+			`vscode://coder.coder-remote/open?url=${location.origin}&token=user-session-token&windowId=_blank`,
 		);
 	});
 
@@ -116,7 +152,7 @@ describe("getAppHref", () => {
 			workspace: MockWorkspace,
 			token: "user-session-token",
 		});
-		expect(href).toBe(externalApp.url);
+		expect(href).toBe(`${externalApp.url}&windowId=_blank`);
 	});
 
 	it("strips the session token for sub-agent apps", () => {
@@ -133,7 +169,7 @@ describe("getAppHref", () => {
 			token: "user-session-token",
 		});
 		expect(href).toBe(
-			`vscode://coder.coder-remote/open?url=${location.origin}&token=`,
+			`vscode://coder.coder-remote/open?url=${location.origin}&token=&windowId=_blank`,
 		);
 	});
 
@@ -151,7 +187,7 @@ describe("getAppHref", () => {
 			token: "user-session-token",
 		});
 		expect(href).toBe(
-			`antigravity-ide://coder.coder-remote/open?url=${location.origin}&token=user-session-token`,
+			`antigravity-ide://coder.coder-remote/open?url=${location.origin}&token=user-session-token&windowId=_blank`,
 		);
 	});
 
