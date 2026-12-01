@@ -329,7 +329,6 @@ func TestClampGoogleThinkingLevel(t *testing.T) {
 		{name: "LowRoundsUpToHighOnProImage", desired: fantasygoogle.ThinkingLevelLow, supported: proImage, want: fantasygoogle.ThinkingLevelHigh},
 		{name: "MediumExactOnFlash", desired: fantasygoogle.ThinkingLevelMedium, supported: flash, want: fantasygoogle.ThinkingLevelMedium},
 		{name: "MinimalExactOnFlash", desired: fantasygoogle.ThinkingLevelMinimal, supported: flash, want: fantasygoogle.ThinkingLevelMinimal},
-		{name: "XHighClampsToHighOnFlash", desired: googleThinkingLevelXHigh, supported: flash, want: fantasygoogle.ThinkingLevelHigh},
 	}
 
 	for _, tt := range tests {

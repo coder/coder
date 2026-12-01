@@ -377,8 +377,10 @@ func googleThinkingLevel(effort string) fantasygoogle.ThinkingLevel {
 		return fantasygoogle.ThinkingLevelMedium
 	case codersdk.ChatModelReasoningEffortHigh:
 		return fantasygoogle.ThinkingLevelHigh
-	default:
+	case codersdk.ChatModelReasoningEffortXHigh, codersdk.ChatModelReasoningEffortMax:
 		return googleThinkingLevelXHigh
+	default:
+		return fantasygoogle.ThinkingLevelHigh
 	}
 }
 
