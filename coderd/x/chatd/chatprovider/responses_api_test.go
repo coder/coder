@@ -26,7 +26,7 @@ func TestModelFromConfig_ReasoningModeOnly(t *testing.T) {
 				return chattest.OpenAINonStreamingResponse("ok")
 			})
 			config := &codersdk.ChatModelCallConfig{ProviderOptions: &codersdk.ChatModelProviderOptions{OpenAI: &codersdk.ChatModelOpenAIProviderOptions{ReasoningMode: new("pro")}}}
-			model, err := chatprovider.ModelFromConfig("openai", modelID, chatprovider.ProviderAPIKeys{ByProvider: map[string]string{"openai": "test-key"}, BaseURLByProvider: map[string]string{"openai": serverURL}}, chatprovider.UserAgent(), nil, nil, config)
+			model, err := chatprovider.ModelFromConfig("openai", modelID, chatprovider.ProviderAPIKeys{ByProvider: map[string]string{"openai": "test-key"}, BaseURLByProvider: map[string]string{"openai": serverURL}}, chatprovider.UserAgent(), nil, nil, config, "")
 			require.NoError(t, err)
 			require.True(t, model.Transport().UsesResponses())
 			*config.ProviderOptions.OpenAI.ReasoningMode = "standard"
@@ -91,6 +91,7 @@ func TestModelFromConfig_OpenAIResponsesAPIOverride(t *testing.T) {
 				nil,
 				nil,
 				&codersdk.ChatModelCallConfig{OpenAIConfig: &codersdk.ChatModelOpenAIConfig{UseResponsesAPI: tc.override}},
+				"",
 			)
 			require.NoError(t, err)
 
@@ -179,6 +180,7 @@ func TestModelTransportConsumersAgree(t *testing.T) {
 				nil,
 				nil,
 				&codersdk.ChatModelCallConfig{OpenAIConfig: &codersdk.ChatModelOpenAIConfig{UseResponsesAPI: tc.override}},
+				"",
 			)
 			require.NoError(t, err)
 
@@ -238,7 +240,7 @@ func TestModelFromConfig_ReasoningModeImpliesResponsesReasoningModel(t *testing.
 			ByProvider:        map[string]string{fantasyopenai.Name: "test-key"},
 			BaseURLByProvider: map[string]string{fantasyopenai.Name: serverURL},
 		},
-		chatprovider.UserAgent(), nil, nil, &config,
+		chatprovider.UserAgent(), nil, nil, &config, "",
 	)
 	require.NoError(t, err)
 	require.True(t, model.Transport().UsesResponses())
@@ -283,6 +285,7 @@ func TestModelFromConfig_OpenAIReasoningModelOverride(t *testing.T) {
 				},
 				chatprovider.UserAgent(), nil, nil,
 				&codersdk.ChatModelCallConfig{OpenAIConfig: &codersdk.ChatModelOpenAIConfig{UseResponsesAPI: new(true), ReasoningModel: tc.override}},
+				"",
 			)
 			require.NoError(t, err)
 			// Client construction must snapshot the override, not retain its pointer.
@@ -382,6 +385,7 @@ func TestProviderOptionsForCall_OpenAIResponsesEncryptedReasoning(t *testing.T) 
 				},
 				chatprovider.UserAgent(), nil, nil,
 				&codersdk.ChatModelCallConfig{OpenAIConfig: &codersdk.ChatModelOpenAIConfig{UseResponsesAPI: &tc.useResponses}},
+				"",
 			)
 			require.NoError(t, err)
 
