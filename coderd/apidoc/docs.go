@@ -213,37 +213,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/api/experimental/chats/projects/member-counts": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Chats"
-                ],
-                "summary": "List chat project member counts",
-                "operationId": "list-chat-project-member-counts",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/codersdk.ChatProjectMemberCount"
-                            }
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ],
-                "x-apidocgen": {
-                    "skip": true
-                }
-            }
-        },
         "/api/experimental/chats/projects/pins/order": {
             "put": {
                 "consumes": [
@@ -2898,34 +2867,6 @@ const docTemplate = `{
                 ]
             }
         },
-        "/api/v2/ai-gateway/providers": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "AI Gateway"
-                ],
-                "summary": "List AI Gateway providers",
-                "operationId": "list-ai-gateway-providers",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/codersdk.AIBridgeProvider"
-                            }
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
-            }
-        },
         "/api/v2/ai-gateway/serve": {
             "get": {
                 "tags": [
@@ -3052,6 +2993,7 @@ const docTemplate = `{
         },
         "/api/v2/ai/providers": {
             "get": {
+                "description": "Lists AI providers, including disabled ones. The ` + "`" + `base_url` + "`" + `, ` + "`" + `api_keys` + "`" + `, ` + "`" + `settings` + "`" + `, and ` + "`" + `status` + "`" + ` fields are empty when the caller can't read AI provider configuration.",
                 "produces": [
                     "application/json"
                 ],
@@ -3060,6 +3002,14 @@ const docTemplate = `{
                 ],
                 "summary": "List AI providers",
                 "operationId": "list-ai-providers",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Include deleted providers, which are returned without configuration. Each name appears once: its live provider if one exists, otherwise the most recently updated deleted one.",
+                        "name": "include_deleted",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -20348,23 +20298,6 @@ const docTemplate = `{
                 }
             }
         },
-        "codersdk.AIBridgeProvider": {
-            "type": "object",
-            "properties": {
-                "display_name": {
-                    "type": "string"
-                },
-                "icon": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "type": {
-                    "$ref": "#/definitions/codersdk.AIProviderType"
-                }
-            }
-        },
         "codersdk.AIBridgeProxyConfig": {
             "type": "object",
             "properties": {
@@ -20930,6 +20863,9 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "deleted": {
+                    "type": "boolean"
+                },
                 "display_name": {
                     "type": "string"
                 },
@@ -21165,6 +21101,7 @@ const docTemplate = `{
                 "ai_provider:create",
                 "ai_provider:delete",
                 "ai_provider:read",
+                "ai_provider:read_secret",
                 "ai_provider:update",
                 "ai_seat:*",
                 "ai_seat:create",
@@ -21433,6 +21370,7 @@ const docTemplate = `{
                 "APIKeyScopeAiProviderCreate",
                 "APIKeyScopeAiProviderDelete",
                 "APIKeyScopeAiProviderRead",
+                "APIKeyScopeAiProviderReadSecret",
                 "APIKeyScopeAiProviderUpdate",
                 "APIKeyScopeAiSeatAll",
                 "APIKeyScopeAiSeatCreate",
@@ -24248,6 +24186,10 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "group_count": {
+                    "description": "GroupCount is how many groups the project is shared with, as\nChatProjectACL lists them, including the Everyone group. It is 0 while\nchat sharing is unavailable.",
+                    "type": "integer"
+                },
                 "hidden_template_count": {
                     "description": "HiddenTemplateCount is the number of attached templates the caller\ncannot access. Nothing else about them is returned.",
                     "type": "integer"
@@ -24264,6 +24206,10 @@ const docTemplate = `{
                     "description": "LimitTemplates restricts the project's chats to its attached\ntemplates, and to none when nothing is attached. When false, the chats\ncan use every template their owner can use.",
                     "type": "boolean"
                 },
+                "member_count": {
+                    "description": "MemberCount is the owner plus the users the project is shared with\ndirectly, as ChatProjectACL lists them. Members of shared groups are\nnot counted. It is 1 while chat sharing is unavailable.",
+                    "type": "integer"
+                },
                 "name": {
                     "description": "Name is a display label and is not unique; ID identifies the project.",
                     "type": "string"
@@ -24278,6 +24224,10 @@ const docTemplate = `{
                 },
                 "permissions": {
                     "$ref": "#/definitions/codersdk.ChatProjectPermissions"
+                },
+                "shared_with_everyone": {
+                    "description": "SharedWithEveryone reports whether one of those groups is the Everyone\ngroup of the project's organization.",
+                    "type": "boolean"
                 },
                 "templates": {
                     "description": "Templates are the attached templates the caller can access. Deprecated\ntemplates and templates that do not allow agents are left out.",
@@ -24415,19 +24365,6 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.MinimalUser"
                         }
                     ]
-                }
-            }
-        },
-        "codersdk.ChatProjectMemberCount": {
-            "type": "object",
-            "properties": {
-                "member_count": {
-                    "description": "MemberCount counts users who can use the project, including the owner.\nSuspended users are not counted. It is 1 when chat sharing is\nunavailable.",
-                    "type": "integer"
-                },
-                "project_id": {
-                    "type": "string",
-                    "format": "uuid"
                 }
             }
         },

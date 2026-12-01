@@ -101,15 +101,13 @@ func ChatProject(t testing.TB, db database.Store, seed database.ChatProject) dat
 	return project
 }
 
-// ChatProjectPin pins a project for a user at the end of their list. The
-// source defaults to "default", as project creation records it.
+// ChatProjectPin pins a project for a user at the end of their list.
 func ChatProjectPin(t testing.TB, db database.Store, seed database.ChatProjectPin) {
 	t.Helper()
 
 	err := db.PinChatProject(genCtx, database.PinChatProjectParams{
 		UserID:    seed.UserID,
 		ProjectID: seed.ProjectID,
-		Source:    takeFirst(seed.Source, database.ChatProjectPinSourceDefault),
 	})
 	require.NoError(t, err, "pin chat project")
 }
