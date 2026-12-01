@@ -337,8 +337,8 @@ func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimi
 		return nil
 	}
 	wait := parseRetryAfter(resp.Header)
-	// While requests remain, a missing or non-integer Retry-After must
-	// not select the reset, which can be an hour out.
+	// The reset is for the primary quota, which is the limit only when
+	// no requests remain.
 	if wait <= 0 && exhausted {
 		wait = parseRateLimitReset(resp.Header, headers.Reset, clk)
 	}
@@ -358,8 +358,10 @@ func bodyMentionsRateLimit(resp *http.Response) bool {
 		io.Reader
 		io.Closer
 	}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
-	// An unreadable body counts as a permission error.
-	return err == nil && bytes.Contains(bytes.ToLower(head), []byte("rate limit"))
+	// A read error keeps the bytes read so far, so check those. A body
+	// that cannot be read at all counts as a permission error.
+	_ = err
+	return bytes.Contains(bytes.ToLower(head), []byte("rate limit"))
 }
 
 // clampToInt32 saturates n to the int32 range used by the

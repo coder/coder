@@ -481,6 +481,24 @@ func TestGitHubRatelimit_Wait(t *testing.T) {
 			retryWait: 60 * time.Second,
 		},
 		{
+			// Retry-After wins over the reset when no requests remain.
+			name:      "403RetryAfterExhausted",
+			status:    http.StatusForbidden,
+			remaining: "0",
+			reset:     time.Hour,
+			header:    http.Header{"Retry-After": {"60"}},
+			retryWait: 60 * time.Second,
+		},
+		{
+			// A zero Retry-After gives no wait, so the reset applies.
+			name:      "403RetryAfterZeroExhausted",
+			status:    http.StatusForbidden,
+			remaining: "0",
+			reset:     time.Hour,
+			header:    http.Header{"Retry-After": {"0"}},
+			retryWait: time.Hour,
+		},
+		{
 			name:      "403SecondaryLimitBody",
 			status:    http.StatusForbidden,
 			remaining: "4999",
