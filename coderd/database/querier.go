@@ -376,11 +376,6 @@ type sqlcQuerier interface {
 	// between validation and writing the model config reference.
 	GetAIProviderByIDForReferenceLock(ctx context.Context, id uuid.UUID) (AIProvider, error)
 	GetAIProviderByName(ctx context.Context, name string) (AIProvider, error)
-	// Returns the display metadata AI Gateway session viewers need to filter
-	// interceptions by provider_name. Soft-deleted and disabled rows are
-	// included because interceptions keep referencing them. When a name has
-	// been reused, the live row wins so current metadata is shown.
-	GetAIProviderFilterOptions(ctx context.Context) ([]GetAIProviderFilterOptionsRow, error)
 	GetAIProviderKeyByID(ctx context.Context, id uuid.UUID) (AIProviderKey, error)
 	// Returns the provider IDs that have at least one provider-scoped key.
 	GetAIProviderKeyPresence(ctx context.Context, providerIds []uuid.UUID) ([]uuid.UUID, error)
@@ -398,6 +393,7 @@ type sqlcQuerier interface {
 	// Returns all keys for the requested providers, ordered by provider then created_at ASC
 	// so callers can select the oldest non-empty key per provider without issuing N queries.
 	GetAIProviderKeysByProviderIDs(ctx context.Context, providerIds []uuid.UUID) ([]AIProviderKey, error)
+	GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]GetAIProviderSummariesRow, error)
 	// Returns AI provider rows. Soft-deleted and disabled rows are excluded
 	// unless include_deleted or include_disabled is set.
 	GetAIProviders(ctx context.Context, arg GetAIProvidersParams) ([]AIProvider, error)
@@ -564,18 +560,6 @@ type sqlcQuerier interface {
 	// Users are soft deleted, so ON DELETE SET NULL never clears updated_by.
 	// Excluding deleted users here reports their edits as anonymous.
 	GetChatProjectInstructionsByProjectID(ctx context.Context, projectID uuid.UUID) (GetChatProjectInstructionsByProjectIDRow, error)
-	// Returns how many users can use each project from
-	// GetChatProjectsOwnedOrSharedWithUserID: the owner and the users its read
-	// grants reach (chat_project_read_grant_members). Grants are counted only
-	// while project sharing is available; otherwise every project counts its
-	// owner alone. Suspended users cannot sign in, so they are not counted. The
-	// project columns only serve authorization: callers must authorize each
-	// row.
-	// A read grant to the Everyone group of the project's organization reaches
-	// every member, and the other grants reach only members, so such a project
-	// counts its organization's members once per organization instead of
-	// expanding the group into a row per member for every project.
-	GetChatProjectMemberCountsByUserID(ctx context.Context, arg GetChatProjectMemberCountsByUserIDParams) ([]GetChatProjectMemberCountsByUserIDRow, error)
 	GetChatProjectMemoriesByProjectID(ctx context.Context, projectID uuid.UUID) ([]GetChatProjectMemoriesByProjectIDRow, error)
 	GetChatProjectMemoryByID(ctx context.Context, id uuid.UUID) (GetChatProjectMemoryByIDRow, error)
 	GetChatProjectMemoryByName(ctx context.Context, arg GetChatProjectMemoryByNameParams) (GetChatProjectMemoryByNameRow, error)
