@@ -13,8 +13,7 @@ import (
 const MCPEndpoint = "/api/experimental/mcp/http"
 
 // MCPServerOAuth2ConnectURL returns the URL the user should visit to
-// start the OAuth2 flow for an MCP server. The frontend opens this
-// in a new window/popup.
+// start the OAuth2 flow for an MCP server.
 //
 // Deprecated: Use MCPServerOAuth2Connect.
 func (c *Client) MCPServerOAuth2ConnectURL(organizationID, id uuid.UUID) string {
@@ -34,7 +33,8 @@ type MCPServerOAuth2ConnectResponse struct {
 }
 
 // MCPServerOAuth2Connect starts the OAuth2 flow that connects an MCP
-// server for the user in the request.
+// server for the user in the request. The callback needs the cookie that
+// the response sets, so the HTTP client must have a cookie jar.
 func (c *Client) MCPServerOAuth2Connect(ctx context.Context, organizationID, id uuid.UUID, req MCPServerOAuth2ConnectRequest) (MCPServerOAuth2ConnectResponse, error) {
 	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/organizations/%s/mcp-servers/%s/oauth2/connect", organizationID, id), req)
 	if err != nil {
