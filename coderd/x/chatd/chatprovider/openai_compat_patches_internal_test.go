@@ -27,7 +27,7 @@ func TestPatchOpenAICompatChatCompletionsBody_Guards(t *testing.T) {
 			},
 		}
 
-		patched := patchOpenAICompatChatCompletionsBody(mustJSON(t, payload), false)
+		patched := (&openAICompatRequestPatchTransport{}).patchChatCompletionsBody(mustJSON(t, payload))
 		body := decodeJSONMap(t, patched)
 		toolChoice, ok := body["tool_choice"].(map[string]any)
 		require.True(t, ok)
@@ -44,7 +44,7 @@ func TestPatchOpenAICompatChatCompletionsBody_Guards(t *testing.T) {
 			"tool_choice": "auto",
 		}
 
-		patched := patchOpenAICompatChatCompletionsBody(mustJSON(t, payload), false)
+		patched := (&openAICompatRequestPatchTransport{}).patchChatCompletionsBody(mustJSON(t, payload))
 		body := decodeJSONMap(t, patched)
 		require.Equal(t, "auto", body["tool_choice"])
 	})
@@ -63,7 +63,7 @@ func TestPatchOpenAICompatChatCompletionsBody_Guards(t *testing.T) {
 			},
 		}
 
-		patched := patchOpenAICompatChatCompletionsBody(mustJSON(t, payload), true)
+		patched := (&openAICompatRequestPatchTransport{GoogleUpstream: true}).patchChatCompletionsBody(mustJSON(t, payload))
 		body := decodeJSONMap(t, patched)
 		messages := body["messages"].([]any)
 		require.Empty(t, googleThoughtSignature(t, messages[0], 0))
@@ -96,7 +96,7 @@ func TestPatchOpenAICompatChatCompletionsBody_Guards(t *testing.T) {
 			},
 		}
 
-		patched := patchOpenAICompatChatCompletionsBody(mustJSON(t, payload), true)
+		patched := (&openAICompatRequestPatchTransport{GoogleUpstream: true}).patchChatCompletionsBody(mustJSON(t, payload))
 		body := decodeJSONMap(t, patched)
 		messages := body["messages"].([]any)
 		require.Equal(t, "real-signature", googleThoughtSignature(t, messages[1], 0))

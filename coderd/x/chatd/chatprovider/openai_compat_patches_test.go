@@ -237,17 +237,6 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 		}, google["thinking_config"])
 	})
 
-	// AI Gateway forwards extra_body only to Google, so moving the effort
-	// there would drop it on every other upstream.
-	t.Run("AI Gateway route to OpenRouter keeps reasoning_effort", func(t *testing.T) {
-		t.Parallel()
-
-		body := generateOpenAICompatRequest(t, aiGatewayBaseURL, "https://openrouter.ai/api/v1", "google/gemini-4-neon", effortOptions)
-
-		require.Equal(t, "medium", body["reasoning_effort"])
-		require.NotContains(t, body, "extra_body")
-	})
-
 	t.Run("Vercel OpenAI-compatible Gemini route is unchanged", func(t *testing.T) {
 		t.Parallel()
 

@@ -798,25 +798,21 @@ func TestAIGatewayModelChatCompletionsTokenLimitField(t *testing.T) {
 func TestAIGatewayModelGeminiThinkingConfigFollowsUpstream(t *testing.T) {
 	t.Parallel()
 
+	// The provider type and model match in both cases, so only the AI
+	// provider's base URL decides whether the Gemini patches apply.
 	tests := []struct {
 		name          string
-		providerType  database.AIProviderType
 		baseURL       string
-		model         string
 		wantRewritten bool
 	}{
 		{
 			name:          "Google",
-			providerType:  database.AIProviderTypeGoogle,
 			baseURL:       "https://generativelanguage.googleapis.com/v1beta/openai/",
-			model:         "gemini-4-neon",
 			wantRewritten: true,
 		},
 		{
-			name:         "OpenRouter",
-			providerType: database.AIProviderTypeOpenrouter,
-			baseURL:      "https://openrouter.ai/api/v1",
-			model:        "google/gemini-4-neon",
+			name:    "OpenRouter",
+			baseURL: "https://openrouter.ai/api/v1",
 		},
 	}
 
@@ -840,9 +836,9 @@ func TestAIGatewayModelGeminiThinkingConfigFollowsUpstream(t *testing.T) {
 				}, nil
 			})}
 			server := &Server{aibridgeTransportFactory: aibridgeTestFactoryPointer(factory)}
-			provider := aibridgeTestAIProvider(uuid.New(), "primary", tt.providerType)
+			provider := aibridgeTestAIProvider(uuid.New(), "primary", database.AIProviderTypeOpenaiCompat)
 			provider.BaseUrl = tt.baseURL
-			req := aibridgeTestRequest(database.Chat{ID: uuid.New(), OwnerID: uuid.New()}, tt.model)
+			req := aibridgeTestRequest(database.Chat{ID: uuid.New(), OwnerID: uuid.New()}, "google/gemini-4-neon")
 			req.CallConfig = codersdk.ChatModelCallConfig{
 				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
 					Default: new(codersdk.ChatModelReasoningEffortHigh),

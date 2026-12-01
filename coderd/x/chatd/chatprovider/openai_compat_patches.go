@@ -54,7 +54,7 @@ func (t *openAICompatRequestPatchTransport) RoundTrip(req *http.Request) (*http.
 		return nil, closeErr
 	}
 
-	patched := patchOpenAICompatChatCompletionsBody(body, t.GoogleUpstream)
+	patched := t.patchChatCompletionsBody(body)
 	patchedReq := req.Clone(req.Context())
 	patchedReq.Body = io.NopCloser(bytes.NewReader(patched))
 	patchedReq.ContentLength = int64(len(patched))
@@ -83,14 +83,14 @@ func shouldPatchOpenAICompatRequest(req *http.Request) bool {
 		strings.HasSuffix(req.URL.Path, "/chat/completions")
 }
 
-func patchOpenAICompatChatCompletionsBody(body []byte, googleUpstream bool) []byte {
+func (t *openAICompatRequestPatchTransport) patchChatCompletionsBody(body []byte) []byte {
 	var payload map[string]any
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return body
 	}
 
 	changed := rewriteOpenAICompatSingleToolChoice(payload)
-	if googleUpstream {
+	if t.GoogleUpstream {
 		changed = googleopenai.AddThoughtSignaturesToLatestTurn(payload) || changed
 		changed = rewriteGoogleCompatThinkingConfig(payload) || changed
 	}
