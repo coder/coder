@@ -513,6 +513,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 			InstrumentedOAuth2Config:      &testutil.OAuth2Config{},
 			ID:                            id,
 			CodeChallengeMethodsSupported: []promoauth.Oauth2PKCEChallengeMethod{promoauth.PKCEChallengeMethodSha256},
+			RefreshGroup:                  new(singleflight.Group),
 		}
 	}
 
@@ -522,7 +523,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		ExternalAuthConfigs: []*externalauth.Config{
 			browserConfig(browserID),
 			browserConfig(otherID),
-			{ID: deviceID, DeviceAuth: &externalauth.DeviceAuth{ClientID: "test", TokenURL: deviceServer.URL}},
+			{ID: deviceID, DeviceAuth: &externalauth.DeviceAuth{ClientID: "test", TokenURL: deviceServer.URL}, RefreshGroup: new(singleflight.Group)},
 		},
 	})
 	owner := coderdtest.CreateFirstUser(t, ownerClient)
@@ -864,7 +865,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		_, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
+		accountClient, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
 		forAccount := codersdk.WithQueryParam("user", account.ID.String())
 
 		connectBrowser(ctx, t, ownerClient, account.ID)
@@ -872,28 +873,38 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		connectDevice(ctx, t, ownerClient, account.ID)
 		_, err := ownerClient.UnlinkExternalAuthByID(ctx, browserID, forAccount)
 		require.NoError(t, err)
+		accountBrowser := newBrowser(t, accountClient)
+		status, _ := callback(ctx, t, accountBrowser, browserID, getStart(ctx, t, accountBrowser))
+		require.Equal(t, http.StatusTemporaryRedirect, status)
+
+		// A read or a refresh of a link must write no entry.
+		require.True(t, connected(ctx, t, accountClient, browserID))
+		listed, err := accountClient.ListExternalAuths(ctx)
+		require.NoError(t, err)
+		require.Len(t, listed.Links, 2)
 
 		type entry struct {
 			action   database.AuditAction
 			provider string
+			actor    uuid.UUID
 		}
 		var entries []entry
 		for _, log := range mAudit.AuditLogs() {
 			if log.ResourceType != database.ResourceTypeExternalAuthLink || log.ResourceTarget != account.ID.String() {
 				continue
 			}
-			require.Equal(t, owner.UserID, log.UserID)
 			var fields struct {
 				ProviderID string `json:"provider_id"`
 			}
 			require.NoError(t, json.Unmarshal(log.AdditionalFields, &fields))
-			entries = append(entries, entry{log.Action, fields.ProviderID})
+			entries = append(entries, entry{log.Action, fields.ProviderID, log.UserID})
 		}
 		require.Equal(t, []entry{
-			{database.AuditActionCreate, browserID},
-			{database.AuditActionWrite, browserID},
-			{database.AuditActionCreate, deviceID},
-			{database.AuditActionDelete, browserID},
+			{database.AuditActionCreate, browserID, owner.UserID},
+			{database.AuditActionWrite, browserID, owner.UserID},
+			{database.AuditActionCreate, deviceID, owner.UserID},
+			{database.AuditActionDelete, browserID, owner.UserID},
+			{database.AuditActionCreate, browserID, account.ID},
 		}, entries)
 	})
 }
