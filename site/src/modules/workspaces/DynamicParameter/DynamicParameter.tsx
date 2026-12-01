@@ -698,29 +698,6 @@ export const getInitialParameterValues = (
 	});
 };
 
-/**
- * Finds the form field for a parameter by name. A parameter that a response has
- * just added has no form value until the form syncs with that response, so its
- * value is undefined (and the field shows the parameter's evaluated value), and
- * a change to it is appended to the form values.
- */
-export const getParameterField = (
-	formValues: readonly WorkspaceBuildParameter[],
-	name: string,
-): { field: string; value: string | undefined } => {
-	const index = formValues.findIndex((p) => p.name === name);
-	if (index === -1) {
-		return {
-			field: `rich_parameter_values.${formValues.length}`,
-			value: undefined,
-		};
-	}
-	return {
-		field: `rich_parameter_values.${index}`,
-		value: formValues[index].value,
-	};
-};
-
 const validValue = (value: NullHCLString) => {
 	return value.valid ? value.value : "";
 };

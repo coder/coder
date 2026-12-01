@@ -1,6 +1,18 @@
-import { type FormikContextType, useFormik } from "formik";
+import {
+	type FormikContextType,
+	type FormikErrors,
+	useFormik,
+	yupToFormErrors,
+} from "formik";
 import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useId,
+	useReducer,
+	useRef,
+	useState,
+} from "react";
 import { Link as RouterLink } from "react-router";
 import * as Yup from "yup";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -31,14 +43,17 @@ import { Switch } from "#/components/Switch/Switch";
 import { TooltipMessage } from "#/components/Tooltip/Tooltip";
 import { useDebouncedFunction } from "#/hooks/debounce";
 import type { ExternalAuthPollingState } from "#/hooks/useExternalAuth";
-import { useSyncFormParameters } from "#/modules/hooks/useSyncFormParameters";
 import {
 	Diagnostics,
 	DynamicParameter,
 	getInitialParameterValues,
-	getParameterField,
 	useValidationSchemaForDynamicParameters,
 } from "#/modules/workspaces/DynamicParameter/DynamicParameter";
+import {
+	initParameterValues,
+	parameterValuesReducer,
+	toBuildParameters,
+} from "#/modules/workspaces/DynamicParameter/parameterValues";
 import { generateWorkspaceName } from "#/modules/workspaces/generateWorkspaceName";
 import { docs } from "#/utils/docs";
 import { nameValidator } from "#/utils/formUtils";
@@ -131,23 +146,29 @@ export const CreateWorkspacePageView: React.FC<
 		autofillParameters.map((param) => [param.name, param]),
 	);
 
-	// Names of the parameters whose values were set by the user, autofill or a
-	// preset. Only these are sent to the websocket, and the sync from websocket
-	// responses leaves them alone. Formik's `touched` can't be used for this:
-	// it treats dots and brackets in names as paths, and it is replaced on every
-	// submit attempt.
-	const editedParameterNames = useRef(
-		new Set(
-			parameters.filter((p) => autofillByName[p.name]).map((p) => p.name),
-		),
+	// The working values of the parameters, which are submitted when creating
+	// the workspace. Only edited parameters (set by the user, autofill or a
+	// preset) are sent to the websocket, and syncing with a response keeps their
+	// values while the rest take the evaluated values.
+	const [parameterValues, dispatchParameterValues] = useReducer(
+		parameterValuesReducer,
+		{
+			parameters,
+			initialValues: getInitialParameterValues(parameters, autofillParameters),
+			edited: parameters
+				.filter((p) => autofillByName[p.name])
+				.map((p) => p.name),
+		},
+		initParameterValues,
 	);
-	const isParameterEdited = useCallback(
-		(name: string) => editedParameterNames.current.has(name),
-		[],
-	);
-	const markParameterEdited = useCallback((name: string) => {
-		editedParameterNames.current.add(name);
-	}, []);
+	// Sync with a new response during render rather than in an effect, so a
+	// parameter the response adds is never rendered without a value.
+	if (parameterValues.parameters !== parameters) {
+		dispatchParameterValues({ type: "sync", parameters });
+	}
+	const parameterValidationSchema = Yup.object({
+		rich_parameter_values: useValidationSchemaForDynamicParameters(parameters),
+	});
 
 	const initialTouched: Record<string, boolean> = {};
 	if (defaultName) {
@@ -162,28 +183,31 @@ export const CreateWorkspacePageView: React.FC<
 	const isParameterUpdatePending =
 		hasPendingParameterInput || isEvaluatingParameters;
 
-	// The form parameters values hold the working state of the parameters that will be submitted when creating a workspace
-	// 1. The form parameter values are initialized from the websocket response when the form is mounted
-	// 2. Only edited parameters are sent to the websocket, a parameter is edited if changed by the user or set by autofill or a preset
-	// 3. The websocket response may add or remove parameters, these are added or removed from the form values in the useSyncFormParameters hook
-	// 4. All existing form parameters are updated to match the websocket response
-	//    in the useSyncFormParameters hook, unless they have been edited.
 	const form: FormikContextType<TypesGen.CreateWorkspaceRequest> =
 		useFormik<TypesGen.CreateWorkspaceRequest>({
 			initialValues: {
 				name: defaultName ?? "",
 				template_id: template.id,
-				rich_parameter_values: getInitialParameterValues(
-					parameters,
-					autofillParameters,
-				),
 			},
 			initialTouched,
 			validationSchema: Yup.object({
 				name: nameValidator("Workspace name"),
-				rich_parameter_values:
-					useValidationSchemaForDynamicParameters(parameters),
 			}),
+			// Parameter values live outside of Formik, so validate them here.
+			validate: () => {
+				try {
+					parameterValidationSchema.validateSync(
+						{ rich_parameter_values: toBuildParameters(parameterValues) },
+						{ abortEarly: false },
+					);
+					return {};
+				} catch (error) {
+					const errors: FormikErrors<{
+						rich_parameter_values: TypesGen.WorkspaceBuildParameter[];
+					}> = yupToFormErrors(error);
+					return { rich_parameter_values: errors.rich_parameter_values };
+				}
+			},
 			enableReinitialize: false,
 			validateOnChange: true,
 			validateOnBlur: true,
@@ -192,7 +216,13 @@ export const CreateWorkspacePageView: React.FC<
 					return;
 				}
 
-				onSubmit(request, owner);
+				onSubmit(
+					{
+						...request,
+						rich_parameter_values: toBuildParameters(parameterValues),
+					},
+					owner,
+				);
 			},
 		});
 	// Formik keeps this stable across renders, unlike `form` itself.
@@ -262,21 +292,20 @@ export const CreateWorkspacePageView: React.FC<
 		) => {
 			setHasPendingParameterInput(false);
 			const formInputs: Record<string, string> = {};
-			const formParameters = form.values.rich_parameter_values ?? [];
 
 			for (const { parameter, value } of parameters) {
 				formInputs[parameter.name] = value;
 			}
 
-			for (const name of editedParameterNames.current) {
+			for (const name of parameterValues.edited) {
 				if (parameters.some((p) => p.parameter.name === name)) {
 					continue;
 				}
-				const param = formParameters.find((p) => p.name === name);
+				const value = parameterValues.values.get(name);
 				// Empty values are sent too, so that a cleared field is evaluated
 				// as empty instead of falling back to its default.
-				if (param !== undefined) {
-					formInputs[name] = param.value;
+				if (value !== undefined) {
+					formInputs[name] = value;
 				}
 			}
 
@@ -324,61 +353,29 @@ export const CreateWorkspacePageView: React.FC<
 
 		setPresetParameterNames(selectedPreset.Parameters.map((p) => p.Name));
 
-		const currentValues = form.values.rich_parameter_values ?? [];
-
-		const updates: Array<{
-			field: string;
-			fieldValue: TypesGen.WorkspaceBuildParameter;
-			parameter: PreviewParameter;
-			presetValue: string;
-		}> = [];
-
+		const updates: Array<{ parameter: PreviewParameter; value: string }> = [];
 		for (const presetParameter of selectedPreset.Parameters) {
-			const parameterIndex = parameters.findIndex(
-				(p) => p.name === presetParameter.Name,
-			);
-			if (parameterIndex === -1) continue;
-
-			const parameterField = `rich_parameter_values.${parameterIndex}`;
-			const parameter = parameters[parameterIndex];
-			const currentValue = currentValues.find(
-				(p) => p.name === presetParameter.Name,
-			)?.value;
-
-			if (currentValue !== presetParameter.Value) {
-				updates.push({
-					field: parameterField,
-					fieldValue: {
-						name: presetParameter.Name,
-						value: presetParameter.Value,
-					},
-					parameter,
-					presetValue: presetParameter.Value,
-				});
+			const parameter = parameters.find((p) => p.name === presetParameter.Name);
+			if (
+				parameter &&
+				parameterValues.values.get(parameter.name) !== presetParameter.Value
+			) {
+				updates.push({ parameter, value: presetParameter.Value });
 			}
 		}
 
 		if (updates.length > 0) {
-			for (const update of updates) {
-				setFieldValue(update.field, update.fieldValue);
-				markParameterEdited(update.parameter.name);
+			for (const { parameter, value } of updates) {
+				dispatchParameterValues({ type: "edit", name: parameter.name, value });
 			}
-
-			sendDynamicParamsRequest(
-				updates.map((update) => ({
-					parameter: update.parameter,
-					value: update.presetValue,
-				})),
-			);
+			sendDynamicParamsRequest(updates);
 		}
 	}, [
 		presetOptions,
 		selectedPresetIndex,
 		presets,
-		setFieldValue,
-		markParameterEdited,
 		parameters,
-		form.values.rich_parameter_values,
+		parameterValues.values,
 		sendDynamicParamsRequest,
 	]);
 
@@ -387,39 +384,13 @@ export const CreateWorkspacePageView: React.FC<
 		sendDynamicParamsRequest([], user.id);
 	};
 
-	const handleChange = async (
-		parameter: PreviewParameter,
-		parameterField: string,
-		value: string,
-	) => {
-		const currentFormValue = form.values.rich_parameter_values?.find(
-			(p) => p.name === parameter.name,
-		)?.value;
-		const isChanged = currentFormValue !== value;
-
-		// Mark the parameter as edited before updating its value. Otherwise a
-		// response arriving in between is synced over the user's new value.
-		if (isChanged) {
-			markParameterEdited(parameter.name);
+	const handleChange = (parameter: PreviewParameter, value: string) => {
+		if (parameterValues.values.get(parameter.name) === value) {
+			return;
 		}
-
-		await form.setFieldValue(parameterField, {
-			name: parameter.name,
-			value,
-		});
-
-		// Only send the request if the value has changed from the form value
-		if (isChanged) {
-			sendDynamicParamsRequest([{ parameter, value }]);
-		}
+		dispatchParameterValues({ type: "edit", name: parameter.name, value });
+		sendDynamicParamsRequest([{ parameter, value }]);
 	};
-
-	useSyncFormParameters({
-		parameters,
-		formValues: form.values.rich_parameter_values ?? [],
-		isParameterEdited,
-		setFieldValue: form.setFieldValue,
-	});
 
 	const disabled =
 		creatingWorkspace ||
@@ -782,11 +753,6 @@ export const CreateWorkspacePageView: React.FC<
 
 							<div className="flex flex-col gap-9">
 								{parameters.map((parameter) => {
-									const { field: parameterField, value: formValue } =
-										getParameterField(
-											form.values.rich_parameter_values ?? [],
-											parameter.name,
-										);
 									const isPresetParameter = presetParameterNames.includes(
 										parameter.name,
 									);
@@ -811,16 +777,14 @@ export const CreateWorkspacePageView: React.FC<
 										<DynamicParameter
 											key={parameter.name}
 											parameter={parameter}
-											onChange={(value) =>
-												handleChange(parameter, parameterField, value)
-											}
+											onChange={(value) => handleChange(parameter, value)}
 											disabled={isDisabled}
 											isPreset={isPresetParameter}
 											autofill={
 												!isPresetParameter &&
 												autofillByName[parameter.name] !== undefined
 											}
-											value={formValue}
+											value={parameterValues.values.get(parameter.name)}
 										/>
 									);
 								})}

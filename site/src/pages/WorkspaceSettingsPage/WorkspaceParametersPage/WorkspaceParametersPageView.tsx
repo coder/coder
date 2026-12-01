@@ -1,6 +1,5 @@
 import { cn } from "cn";
-import { useFormik } from "formik";
-import { useCallback, useRef } from "react";
+import { useReducer } from "react";
 import type {
 	PreviewParameter,
 	Workspace,
@@ -12,13 +11,15 @@ import { Label } from "#/components/Label/Label";
 import { Link } from "#/components/Link/Link";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { useDebouncedFunction } from "#/hooks/debounce";
-import { useSyncFormParameters } from "#/modules/hooks/useSyncFormParameters";
 import {
 	DynamicParameter,
 	getInitialParameterValues,
-	getParameterField,
-	useValidationSchemaForDynamicParameters,
 } from "#/modules/workspaces/DynamicParameter/DynamicParameter";
+import {
+	initParameterValues,
+	parameterValuesReducer,
+	toBuildParameters,
+} from "#/modules/workspaces/DynamicParameter/parameterValues";
 import { docs } from "#/utils/docs";
 import type { AutofillBuildParameter } from "#/utils/richParameters";
 
@@ -53,19 +54,20 @@ export const WorkspaceParametersPageView: React.FC<
 	onCancel,
 	templateVersionId,
 }) => {
-	const form = useFormik({
-		onSubmit,
-		initialValues: {
-			rich_parameter_values: getInitialParameterValues(
-				parameters,
-				autofillParameters,
-			),
+	const [parameterValues, dispatchParameterValues] = useReducer(
+		parameterValuesReducer,
+		{
+			parameters,
+			initialValues: getInitialParameterValues(parameters, autofillParameters),
+			edited: autofillParameters.map((p) => p.name),
 		},
-		validationSchema: useValidationSchemaForDynamicParameters(parameters),
-		enableReinitialize: false,
-		validateOnChange: true,
-		validateOnBlur: true,
-	});
+		initParameterValues,
+	);
+	// Sync with a new response during render rather than in an effect, so a
+	// parameter the response adds is never rendered without a value.
+	if (parameterValues.parameters !== parameters) {
+		dispatchParameterValues({ type: "sync", parameters });
+	}
 
 	// Users who must stay on the active version can still edit parameters
 	// when the form targets the active version, since submitting it is the
@@ -80,13 +82,7 @@ export const WorkspaceParametersPageView: React.FC<
 	// the form while the user is still typing.
 	const { debounced: sendDynamicParamsRequest } = useDebouncedFunction(
 		(parameter: PreviewParameter, value: string) => {
-			const formInputs: Record<string, string> = {};
-			const formParameters = form.values.rich_parameter_values ?? [];
-			for (const param of formParameters) {
-				if (param?.name && param?.value !== undefined) {
-					formInputs[param.name] = param.value;
-				}
-			}
+			const formInputs = Object.fromEntries(parameterValues.values);
 			formInputs[parameter.name] = value;
 			sendMessage(formInputs);
 		},
@@ -100,61 +96,20 @@ export const WorkspaceParametersPageView: React.FC<
 		},
 	);
 
-	// Names of the parameters whose values were set by the user or autofill.
-	// The sync from websocket responses leaves them alone. Formik's `touched`
-	// can't be used for this: it treats dots and brackets in names as paths, and
-	// it is replaced on every submit attempt.
-	const editedParameterNames = useRef(
-		new Set(autofillParameters.map((p) => p.name)),
-	);
-	const isParameterEdited = useCallback(
-		(name: string) => editedParameterNames.current.has(name),
-		[],
-	);
-
-	const handleChange = async (
-		parameter: PreviewParameter,
-		parameterField: string,
-		value: string,
-	) => {
-		const currentFormValue = form.values.rich_parameter_values?.find(
-			(p) => p.name === parameter.name,
-		)?.value;
-		if (currentFormValue === value) {
+	const handleChange = (parameter: PreviewParameter, value: string) => {
+		if (parameterValues.values.get(parameter.name) === value) {
 			return;
 		}
-
-		// Mark the parameter as edited before updating its value. Otherwise a
-		// response arriving in between is synced over the user's new value.
-		editedParameterNames.current.add(parameter.name);
-		await form.setFieldValue(parameterField, {
-			name: parameter.name,
-			value,
-		});
+		dispatchParameterValues({ type: "edit", name: parameter.name, value });
 		sendDynamicParamsRequest(parameter, value);
 	};
 
-	useSyncFormParameters({
-		parameters,
-		formValues: form.values.rich_parameter_values ?? [],
-		isParameterEdited,
-		setFieldValue: form.setFieldValue,
-	});
-
 	// True when the form holds values the backend hasn't evaluated
 	// yet (debounce pending or WS round-trip in flight).
-	const hasUnsyncedParameters = (form.values.rich_parameter_values ?? []).some(
-		(formParam) => {
-			const responseParam = parameters.find((p) => p.name === formParam.name);
-			if (!responseParam) {
-				return true;
-			}
-			const responseValue = responseParam.value.valid
-				? responseParam.value.value
-				: "";
-			return formParam.value !== responseValue;
-		},
-	);
+	const hasUnsyncedParameters = parameters.some((parameter) => {
+		const responseValue = parameter.value.valid ? parameter.value.value : "";
+		return parameterValues.values.get(parameter.name) !== responseValue;
+	});
 
 	const hasIncompatibleParameters = parameters.some((parameter) => {
 		if (!parameter.mutable && parameter.diagnostics.length > 0) {
@@ -237,7 +192,12 @@ export const WorkspaceParametersPageView: React.FC<
 			)}
 
 			<form
-				onSubmit={form.handleSubmit}
+				onSubmit={(event) => {
+					event.preventDefault();
+					onSubmit({
+						rich_parameter_values: toBuildParameters(parameterValues),
+					});
+				}}
 				className="flex flex-col gap-8"
 				data-testid="form"
 			>
@@ -258,11 +218,6 @@ export const WorkspaceParametersPageView: React.FC<
 							</p>
 						</hgroup>
 						{parameters.map((parameter) => {
-							const { field: parameterField, value: formValue } =
-								getParameterField(
-									form.values.rich_parameter_values ?? [],
-									parameter.name,
-								);
 							const isDisabled =
 								disabled ||
 								parameter.styling?.disabled ||
@@ -273,12 +228,10 @@ export const WorkspaceParametersPageView: React.FC<
 								<DynamicParameter
 									key={parameter.name}
 									parameter={parameter}
-									onChange={(value) =>
-										handleChange(parameter, parameterField, value)
-									}
+									onChange={(value) => handleChange(parameter, value)}
 									autofill={false}
 									disabled={isDisabled}
-									value={formValue}
+									value={parameterValues.values.get(parameter.name)}
 								/>
 							);
 						})}
