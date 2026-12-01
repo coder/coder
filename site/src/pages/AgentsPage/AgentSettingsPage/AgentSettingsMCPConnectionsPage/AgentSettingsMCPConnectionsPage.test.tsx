@@ -58,9 +58,15 @@ const stubSignInPopup = () => {
 	const iframe = document.createElement("iframe");
 	document.body.appendChild(iframe);
 	const popup = iframe.contentWindow;
-	const open = vi.spyOn(window, "open").mockReturnValue(popup);
-	return { popup, open, removePopup: () => iframe.remove() };
+	vi.spyOn(window, "open").mockReturnValue(popup);
+	return { popup, removePopup: () => iframe.remove() };
 };
+
+// jsdom navigates a window only to a fragment of its current URL.
+const mockConnect = () =>
+	vi
+		.spyOn(API.experimental, "connectMCPServerOAuth2")
+		.mockResolvedValue({ url: "about:blank#authorize" });
 
 const completeSignIn = (popup: Window | null, serverID: string) => {
 	act(() => {
@@ -135,19 +141,22 @@ describe("AgentSettingsMCPConnectionsPage", () => {
 		expect(available).toHaveFocus();
 	});
 
-	it("connects through the organization's popup and refreshes the list when sign-in completes", async () => {
+	it("connects the signed-in user in the organization and refreshes the list when sign-in completes", async () => {
 		const user = userEvent.setup();
 		const getServers = setup(() => [mockGitHubMCP]);
-		const { popup, open, removePopup } = stubSignInPopup();
+		const { popup, removePopup } = stubSignInPopup();
+		const connect = mockConnect();
 		renderPage();
 
 		await user.click(
 			await screen.findByRole("button", { name: "Connect GitHub" }),
 		);
-		expect(open).toHaveBeenCalledWith(
-			`/api/v2/organizations/${MockDefaultOrganization.id}/mcp-servers/${mockGitHubMCP.id}/oauth2/connect`,
-			"_blank",
-			"width=900,height=600",
+		await waitFor(() =>
+			expect(connect).toHaveBeenCalledWith(
+				MockDefaultOrganization.id,
+				mockGitHubMCP.id,
+				{ user_id: MockUserMember.id },
+			),
 		);
 
 		getServers.mockResolvedValue([{ ...mockGitHubMCP, auth_connected: true }]);
@@ -164,6 +173,7 @@ describe("AgentSettingsMCPConnectionsPage", () => {
 				: [mockNotionMCP],
 		);
 		const { popup, removePopup } = stubSignInPopup();
+		mockConnect();
 		const toastSuccess = vi.spyOn(toast, "success");
 		renderPage();
 
@@ -186,6 +196,23 @@ describe("AgentSettingsMCPConnectionsPage", () => {
 		await waitFor(() =>
 			expect(toastSuccess).toHaveBeenCalledWith("Connected GitHub."),
 		);
+		removePopup();
+	});
+
+	it("reports a sign-in that could not start", async () => {
+		const user = userEvent.setup();
+		setup(() => [mockGitHubMCP]);
+		const { removePopup } = stubSignInPopup();
+		vi.spyOn(API.experimental, "connectMCPServerOAuth2").mockRejectedValue(
+			new Error("connect failed"),
+		);
+		const toastError = vi.spyOn(toast, "error");
+		renderPage();
+
+		await user.click(
+			await screen.findByRole("button", { name: "Connect GitHub" }),
+		);
+		await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
 		removePopup();
 	});
 
