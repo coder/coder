@@ -4739,9 +4739,7 @@ func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, []byte] {
 // @Description the repository URL names no owner and repository. Returns
 // @Description 429 when the provider rate limits the request. Returns 502
 // @Description when the provider fails to return the file.
-//
-//nolint:revive // HTTP handler writes to ResponseWriter.
-func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
+func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	chat := httpmw.ChatParam(r)
 
@@ -5485,9 +5483,7 @@ func (api *API) resolveChatGitAccessTokenForConfig(ctx context.Context, config *
 		return "", xerrors.Errorf("get external auth link: %w", err)
 	}
 	if !link.OAuthToken().Valid() {
-		//nolint:gocritic // The read above authorized access to the link;
-		// storing the refreshed token needs system access.
-		refreshed, refreshErr := config.RefreshToken(dbauthz.AsSystemRestricted(ctx), api.Database, link)
+		refreshed, refreshErr := config.RefreshToken(ctx, api.Database, link)
 		if refreshErr != nil {
 			api.Logger.Debug(ctx, "failed to refresh external auth token for chat diff",
 				slog.F("provider_id", config.ID),

@@ -92,7 +92,7 @@ func (api *API) registerChatAPIRoutes(r chi.Router, apiKeyMiddleware func(http.H
 			r.Post("/title/propose", api.proposeChatTitle)
 			r.Route("/diff", func(r chi.Router) {
 				r.Get("/", api.getChatDiffContents)
-				r.Get("/file", api.getChatDiffFile)
+				r.Get("/file", api.serveChatDiffFile)
 				r.Get("/local-file", api.serveChatDiffLocalFile)
 			})
 			r.With(

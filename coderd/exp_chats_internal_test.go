@@ -134,6 +134,52 @@ func TestResolveChatGitAccessToken(t *testing.T) {
 	}
 }
 
+func TestResolveChatGitAccessTokenForConfigRefreshesAsCaller(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+
+	for _, tc := range []struct {
+		name        string
+		scope       rbac.ScopeName
+		wantRefresh bool
+	}{
+		{name: "FullAccess", scope: rbac.ScopeAll, wantRefresh: true},
+		// The link can be read but not updated, so the stored token is
+		// returned unchanged.
+		{name: "ReadOnlyScope", scope: rbac.ScopeUserReadPersonal},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			fixture := newChatGitAuthFixture(ctx, t, db, -time.Hour)
+			fixture.api.Database = dbauthzTestStore(t, db)
+			callerCtx := dbauthz.As(ctx, rbac.Subject{
+				ID:    fixture.link.UserID.String(),
+				Roles: rbac.RoleIdentifiers{rbac.RoleMember()},
+				Scope: tc.scope,
+			}.WithCachedASTValue())
+
+			token, err := fixture.api.resolveChatGitAccessTokenForConfig(callerCtx, fixture.api.ExternalAuthConfigs[0], fixture.link.UserID)
+			require.NoError(t, err)
+
+			stored, err := db.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
+				ProviderID: fixture.link.ProviderID,
+				UserID:     fixture.link.UserID,
+			})
+			require.NoError(t, err)
+			if tc.wantRefresh {
+				assert.Equal(t, "refreshed-access-token", token)
+				assert.Equal(t, "refreshed-access-token", stored.OAuthAccessToken)
+				return
+			}
+			assert.Equal(t, fixture.link.OAuthAccessToken, token)
+			assert.Equal(t, fixture.link.OAuthAccessToken, stored.OAuthAccessToken)
+		})
+	}
+}
+
 type chatGitAuthFixture struct {
 	api                        *API
 	link                       database.ExternalAuthLink
