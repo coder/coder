@@ -1,6 +1,7 @@
 import type { DiffLineAnnotation, SelectedLineRange } from "@pierre/diffs";
 import { FileDiff } from "@pierre/diffs/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { createTwoFilesPatch } from "diff";
 import { useState } from "react";
 import { fn, userEvent, waitFor, within } from "storybook/test";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
@@ -199,6 +200,32 @@ export const ExpandContextSplit: Story = {
 	args: {
 		...ExpandContext.args,
 		diffStyle: "split",
+	},
+};
+
+// A gap over 100 lines gets separate expand-up and expand-down buttons.
+const longGapOld = Array.from({ length: 130 }, (_, i) => `line ${i + 1}`);
+const longGapNew = longGapOld.map((line, i) =>
+	i === 1 || i === 127 ? line.toUpperCase() : line,
+);
+const longGapDiff = createTwoFilesPatch(
+	"a/src/long.ts",
+	"b/src/long.ts",
+	`${longGapOld.join("\n")}\n`,
+	`${longGapNew.join("\n")}\n`,
+);
+
+/** Split view keeps the stacked expand buttons of a long gap. */
+export const ExpandContextSplitLongGap: Story = {
+	args: {
+		parsedFiles: parseDiffString(
+			`diff --git a/src/long.ts b/src/long.ts\n${longGapDiff}`,
+		),
+		diffStyle: "split",
+		getFileQuery: (path) => ({
+			queryKey: ["expand-context-long-gap-story", path],
+			queryFn: () => ({ contents: `${longGapNew.join("\n")}\n` }),
+		}),
 	},
 };
 
