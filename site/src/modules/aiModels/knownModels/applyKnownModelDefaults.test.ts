@@ -4,6 +4,7 @@ import {
 	type ApplyKnownModelDefaultsParameters,
 	type ApplyKnownModelDefaultsResult,
 	applyKnownModelDefaults,
+	reapplyKnownModelDefaults,
 } from "./applyKnownModelDefaults";
 import { findKnownModelByCanonicalId } from "./catalog";
 import type { KnownModel } from "./types";
@@ -355,5 +356,40 @@ describe("applyKnownModelDefaults", () => {
 		expect(values).toEqual(valuesBefore);
 		expect(initialValues).toEqual(initialValuesBefore);
 		expect(knownModel).toEqual(knownModelBefore);
+	});
+});
+
+describe("reapplyKnownModelDefaults", () => {
+	it("replaces an earlier pick's defaults and keeps the admin's edits", () => {
+		const initialValues = buildInitialModelFormValues();
+		const first = reapplyKnownModelDefaults({
+			values: initialValues,
+			initialValues,
+			provider: "openai",
+			knownModel: customKnownModel({
+				displayName: "Model A",
+				contextLimit: 1000,
+				maxOutputTokens: 100,
+			}),
+			appliedDefaults: {},
+		});
+		const edited = setPath(first.values, "displayName", "My Model");
+
+		const second = reapplyKnownModelDefaults({
+			values: edited,
+			initialValues,
+			provider: "openai",
+			knownModel: customKnownModel({
+				displayName: "Model B",
+				contextLimit: 2000,
+			}),
+			appliedDefaults: first.appliedDefaults,
+		});
+
+		expect(second.values.displayName).toBe("My Model");
+		expect(second.values.contextLimit).toBe("2000");
+		expect(getPath(second.values, "config.openai.maxCompletionTokens")).toBe(
+			getPath(initialValues, "config.openai.maxCompletionTokens"),
+		);
 	});
 });
