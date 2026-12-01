@@ -138,11 +138,14 @@ export const unpinChatProject = (queryClient: QueryClient) =>
 		},
 		// Restores only this project's pin, so another project's unpin that
 		// succeeded meanwhile stays.
-		onError: (_error, project, context) => {
+		onError: async (_error, project, context) => {
 			const previous = context?.previous;
 			if (!previous) {
 				return;
 			}
+			// A summaries fetch still in flight would see this unpin as pending
+			// and hide the restored pin again.
+			await queryClient.cancelQueries({ queryKey: chatProjectSummariesKey });
 			queryClient.setQueryData<TypesGen.ChatProjectSummary[]>(
 				chatProjectSummariesKey,
 				(summaries) =>

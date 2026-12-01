@@ -1,4 +1,9 @@
-import { MutationObserver, QueryObserver } from "react-query";
+import {
+	MutationCache,
+	MutationObserver,
+	QueryClient,
+	QueryObserver,
+} from "react-query";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { API } from "#/api/api";
 import type { ChatProjectRole, ChatProjectSummary } from "#/api/typesGenerated";
@@ -156,6 +161,58 @@ describe("unpinChatProject", () => {
 		await expect(unpin).rejects.toBeDefined();
 		await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
 		expect(isPinned()).toBe(true);
+	});
+
+	it("keeps the restored pin when a summaries fetch lands while a failed unpin settles", async () => {
+		let landFetch = () => {};
+		const queryClient = new QueryClient({
+			// Runs after the mutation's onError, while it still counts as pending.
+			mutationCache: new MutationCache({
+				onSettled: async () => {
+					landFetch();
+					await new Promise((resolve) => setTimeout(resolve, 0));
+				},
+			}),
+			defaultOptions: { queries: { retry: false, gcTime: 0 } },
+		});
+		queryClient.setQueryData(chatProjectSummariesKey, [MockChatProjectSummary]);
+		const unsubscribe = new QueryObserver(queryClient, {
+			...chatProjectSummaries(),
+			staleTime: Number.POSITIVE_INFINITY,
+		}).subscribe(() => {});
+		let rejectUnpin: (error: unknown) => void = () => {};
+		vi.spyOn(API.experimental, "unpinChatProject").mockReturnValue(
+			new Promise((_resolve, reject) => {
+				rejectUnpin = reject;
+			}),
+		);
+		vi.spyOn(API.experimental, "getChatProjectSummaries").mockReturnValue(
+			new Promise((resolve) => {
+				landFetch = () => resolve([MockChatProjectSummary]);
+			}),
+		);
+		onTestFinished(() => {
+			unsubscribe();
+			vi.restoreAllMocks();
+		});
+
+		const unpin = new MutationObserver(
+			queryClient,
+			unpinChatProject(queryClient),
+		).mutate(MockChatProject);
+		await vi.waitFor(() =>
+			expect(API.experimental.unpinChatProject).toHaveBeenCalled(),
+		);
+		void queryClient.refetchQueries({ queryKey: chatProjectSummariesKey });
+		rejectUnpin(mockApiError({}));
+		await expect(unpin).rejects.toBeDefined();
+		await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
+
+		expect(
+			queryClient.getQueryData<ChatProjectSummary[]>(
+				chatProjectSummariesKey,
+			)?.[0].pinned,
+		).toBe(true);
 	});
 
 	it("restores only the project whose unpin failed", async () => {
