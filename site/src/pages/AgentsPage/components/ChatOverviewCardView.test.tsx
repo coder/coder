@@ -27,6 +27,7 @@ const mockChatOverview: ChatOverview = {
 		{
 			number: "123",
 			status: { ...MockChatDiffStatus, pull_request_title: "Queue jobs" },
+			isSelectable: true,
 		},
 	],
 	subagents: [{ id: "child-1", title: "Find the flake", status: "running" }],

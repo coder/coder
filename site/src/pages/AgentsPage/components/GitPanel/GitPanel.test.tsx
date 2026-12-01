@@ -11,6 +11,7 @@ import { API } from "#/api/api";
 import { chat as chatById, chatDiffContents } from "#/api/queries/chats";
 import type {
 	ChatDiffContents,
+	ChatDiffStatus,
 	WorkspaceAgentRepoChanges,
 } from "#/api/typesGenerated";
 import { TooltipProvider } from "#/components/Tooltip/Tooltip";
@@ -449,11 +450,27 @@ describe("GitPanel view requests", () => {
 		remoteDiffStats: [mockFirstRef, mockPrimaryRef],
 		primaryDiffStatus: mockPrimaryRef,
 	};
-
-	it("switches a mounted panel to the requested ref", () => {
-		vi.spyOn(API.experimental, "getChatDiffContents").mockResolvedValue(
-			mockDiffContents,
+	const spyOnDiff = () =>
+		vi
+			.spyOn(API.experimental, "getChatDiffContents")
+			.mockResolvedValue(mockDiffContents);
+	const expectFetchedRef = (
+		getDiff: ReturnType<typeof spyOnDiff>,
+		ref: ChatDiffStatus,
+	) =>
+		waitFor(() =>
+			expect(getDiff).toHaveBeenLastCalledWith(
+				"test-chat",
+				expect.objectContaining({
+					remote_origin: ref.remote_origin,
+					git_branch: ref.git_branch,
+				}),
+				expect.any(AbortSignal),
+			),
 		);
+
+	it("switches a mounted panel to the requested ref", async () => {
+		const getDiff = spyOnDiff();
 		const { rerenderPanel } = renderPanel(refs);
 
 		rerenderPanel({
@@ -464,6 +481,7 @@ describe("GitPanel view requests", () => {
 			},
 		});
 
+		await expectFetchedRef(getDiff, mockFirstRef);
 		expect(screen.getByRole("link", { name: "View PR" })).toHaveAttribute(
 			"href",
 			mockFirstRef.url,
@@ -490,9 +508,7 @@ describe("GitPanel view requests", () => {
 
 	it("falls back to the primary ref when the requested ref is gone", async () => {
 		const user = userEvent.setup();
-		vi.spyOn(API.experimental, "getChatDiffContents").mockResolvedValue(
-			mockDiffContents,
-		);
+		const getDiff = spyOnDiff();
 		const { rerenderPanel } = renderPanel(refs);
 		await user.click(screen.getByRole("button", { name: "Switch git view" }));
 		await user.click(
@@ -507,6 +523,7 @@ describe("GitPanel view requests", () => {
 			},
 		});
 
+		await expectFetchedRef(getDiff, mockPrimaryRef);
 		expect(screen.getByRole("link", { name: "View PR" })).toHaveAttribute(
 			"href",
 			mockPrimaryRef.url,
@@ -514,9 +531,7 @@ describe("GitPanel view requests", () => {
 	});
 
 	it("does not show an applied request again after a remount", async () => {
-		vi.spyOn(API.experimental, "getChatDiffContents").mockResolvedValue(
-			mockDiffContents,
-		);
+		const getDiff = spyOnDiff();
 		const queryClient = createTestQueryClient();
 		const OverviewHarness: React.FC<{ isMounted: boolean }> = ({
 			isMounted,
@@ -562,6 +577,7 @@ describe("GitPanel view requests", () => {
 		await user.click(
 			screen.getByRole("button", { name: "Open the first ref" }),
 		);
+		await expectFetchedRef(getDiff, mockFirstRef);
 		expect(screen.getByRole("link", { name: "View PR" })).toHaveAttribute(
 			"href",
 			mockFirstRef.url,
@@ -570,6 +586,7 @@ describe("GitPanel view requests", () => {
 		rerender(<OverviewHarness isMounted={false} />);
 		rerender(<OverviewHarness isMounted />);
 
+		await expectFetchedRef(getDiff, mockPrimaryRef);
 		expect(screen.getByRole("link", { name: "View PR" })).toHaveAttribute(
 			"href",
 			mockPrimaryRef.url,

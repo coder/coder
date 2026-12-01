@@ -364,9 +364,9 @@ describe("AgentChatPage", () => {
 			diff_statuses: [mockOtherRef, MockChatDiffStatus],
 		};
 		mockChatPageApi(mockTwoPullRequestsChat);
-		vi.spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
-			chat_id: mockTwoPullRequestsChat.id,
-		});
+		const getDiff = vi
+			.spyOn(API.experimental, "getChatDiffContents")
+			.mockResolvedValue({ chat_id: mockTwoPullRequestsChat.id });
 		const user = userEvent.setup();
 		renderChatPage(mockTwoPullRequestsChat);
 		await waitForLoadedChat();
@@ -376,10 +376,47 @@ describe("AgentChatPage", () => {
 		});
 		await user.click(within(card).getByRole("button", { name: /#23020/ }));
 
+		await waitFor(() =>
+			expect(getDiff).toHaveBeenLastCalledWith(
+				mockTwoPullRequestsChat.id,
+				expect.objectContaining({
+					remote_origin: mockOtherRef.remote_origin,
+					git_branch: mockOtherRef.git_branch,
+				}),
+				expect.any(AbortSignal),
+			),
+		);
 		expect(screen.getByRole("link", { name: "View PR" })).toHaveAttribute(
 			"href",
 			mockOtherRef.url,
 		);
+	});
+
+	it("leaves a pull request row the Git panel cannot select as text", async () => {
+		const mockLegacyRef = {
+			...MockChatDiffStatus,
+			remote_origin: "",
+			git_branch: "",
+			pr_number: 23019,
+			url: "https://github.com/coder/coder/pull/23019",
+		};
+		const mockLegacyRefChat = {
+			...MockChat,
+			diff_status: MockChatDiffStatus,
+			diff_statuses: [mockLegacyRef, MockChatDiffStatus],
+		};
+		mockChatPageApi(mockLegacyRefChat);
+		const user = userEvent.setup();
+		renderChatPage(mockLegacyRefChat);
+		await waitForLoadedChat();
+
+		const card = await screen.findByRole("complementary", {
+			name: "Overview",
+		});
+		await user.click(within(card).getByText(/#23019/));
+
+		expect(screen.getByRole("tab", { name: "Git" })).not.toHaveFocus();
+		screen.getByRole("button", { name: "Toggle panel", expanded: false });
 	});
 
 	it("retries the overview card's earlier attachments after a failure", async () => {

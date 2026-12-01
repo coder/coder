@@ -55,21 +55,12 @@ import {
 	type DiffStats,
 	type GitView,
 	type GitViewRequest,
+	isSelectableRef,
+	primaryRefIdFor,
 	repoBranchLabel,
 	repoLabel,
 	viewIdFor,
 } from "./gitViews";
-
-// A keyless row predates the keyed schema and the API cannot select
-// it: an empty selector means the primary ref. Only a keyless primary
-// can stay selectable; any other keyless row would fetch the primary's
-// diff under its own title.
-const isSelectableRef = (
-	status: ChatDiffStatus,
-	primaryRefId: string,
-): boolean =>
-	viewIdFor(status) === primaryRefId ||
-	Boolean(status.remote_origin || status.git_branch);
 
 // Union of currently-dirty and ever-dirty repos (still known to
 // the watcher), so a clean-revert does not hide the entry.
@@ -286,9 +277,7 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 
 	// Default to the first local repo when nothing has been pushed
 	// upstream yet, so the panel opens on the diff the user just made.
-	const primaryRefId = primaryDiffStatus
-		? viewIdFor(primaryDiffStatus)
-		: "remote";
+	const primaryRefId = primaryRefIdFor(primaryDiffStatus);
 	const [view, setView] = useState<GitView>(() => {
 		if (!showRemoteTab && localRepos.length > 0) {
 			return { type: "local", repoRoot: localRepos[0] };

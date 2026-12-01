@@ -50,6 +50,13 @@ export type OverviewTarget =
 
 type OverviewSubagent = Pick<Chat, "id" | "title" | "status">;
 
+type OverviewPullRequest = {
+	number: string;
+	status: ChatDiffStatus;
+	/** Whether the Git panel can open this pull request's diff. */
+	isSelectable: boolean;
+};
+
 type OverviewRepo = DiffStats & {
 	root: string;
 	/** The row label. `root` stays the row's key, so names may repeat. */
@@ -70,7 +77,7 @@ export type ChatOverview = {
 	/** The cost covers the parent chat and its other subagents too. */
 	isSubagent: boolean;
 	repos: OverviewRepo[];
-	pullRequests: Array<{ number: string; status: ChatDiffStatus }>;
+	pullRequests: OverviewPullRequest[];
 	/** Child chats, with their live status. The card lists the non-idle ones. */
 	subagents: OverviewSubagent[];
 	/** Files in the chat's messages, newest first. */
@@ -92,7 +99,7 @@ type ChatOverviewCardViewProps = {
 
 /**
  * A repository without changes is plain text, because the Git panel has
- * nothing to show for it.
+ * nothing to show for it. So is a pull request the Git panel cannot select.
  */
 export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	id,
@@ -160,7 +167,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 			<OverviewListSection
 				title="Pull requests"
 				items={overview.pullRequests}
-				render={({ number, status }) => {
+				render={({ number, status, isSelectable }) => {
 					const iconConfig = getPRIconConfig(status);
 					return (
 						<OverviewRow
@@ -175,11 +182,14 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 									deletions={status.deletions}
 								/>
 							}
-							onClick={() =>
-								onOpenTarget({
-									tabId: "git",
-									view: { type: "remote", refId: viewIdFor(status) },
-								})
+							onClick={
+								isSelectable
+									? () =>
+											onOpenTarget({
+												tabId: "git",
+												view: { type: "remote", refId: viewIdFor(status) },
+											})
+									: undefined
 							}
 						/>
 					);
