@@ -216,6 +216,7 @@
 		// --- react-you-might-not-need-an-effect ---
 		"react-you-might-not-need-an-effect/no-pass-live-state-to-parent": "error",
 		"react-you-might-not-need-an-effect/no-reset-all-state-on-prop-change": "error",
+		"react-you-might-not-need-an-effect/no-external-store-subscription": "error",
 
 		// Optional correctness rules with existing violations.
 		// Effort labels estimate the work required before enabling each rule.
@@ -240,7 +241,6 @@
 		"react-you-might-not-need-an-effect/no-initialize-state": "off", // (medium)
 		"react-you-might-not-need-an-effect/no-chain-state-updates": "off", // (medium)
 		"react-you-might-not-need-an-effect/no-derived-state": "off", // (medium)
-		"react-you-might-not-need-an-effect/no-external-store-subscription": "off", // (small)
 
 		// Keep shared restrictions in sync with the src/components override.
 		"no-restricted-imports": [
