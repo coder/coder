@@ -13,7 +13,7 @@ export class DiffMismatchError extends DetailedError {
 	constructor() {
 		super(
 			"The file does not match this diff.",
-			"Refresh to load the latest changes. If that does not help, the repository may use line-ending conversion, clean filters or textconv drivers, which keep this view from showing hidden lines.",
+			"Refresh to load the latest changes. If that does not help, the repository may use clean filters or textconv drivers, which keep this view from showing hidden lines.",
 		);
 		this.name = "DiffMismatchError";
 	}
@@ -30,8 +30,30 @@ export class DiffMismatchError extends DetailedError {
  * outside the hunks match on both sides, so reversing each hunk in the new
  * file gives the old file. Throws DiffMismatchError if the new file does
  * not match the hunks exactly.
+ *
+ * Git diffs a file after its line-ending conversion (core.autocrlf or an
+ * eol attribute), so a file checked out with CRLF endings can show LF
+ * endings in the diff. When the file does not match as read, it is
+ * matched again with CRLF endings read as LF.
  */
 export const restoreDiffFiles = (
+	fileDiff: FileDiffMetadata,
+	newContents: string,
+): FileDiffLoadedFiles => {
+	try {
+		return restoreExact(fileDiff, newContents);
+	} catch (error) {
+		if (
+			!(error instanceof DiffMismatchError) ||
+			!newContents.includes("\r\n")
+		) {
+			throw error;
+		}
+		return restoreExact(fileDiff, newContents.replaceAll("\r\n", "\n"));
+	}
+};
+
+const restoreExact = (
 	fileDiff: FileDiffMetadata,
 	newContents: string,
 ): FileDiffLoadedFiles => {
