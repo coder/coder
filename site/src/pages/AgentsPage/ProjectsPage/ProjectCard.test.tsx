@@ -2,7 +2,7 @@ import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import type { ChatProjectSummary } from "#/api/typesGenerated";
+import type { ChatProject, ChatProjectSummary } from "#/api/typesGenerated";
 import {
 	MockChatProject,
 	MockChatProjectSummary,
@@ -12,7 +12,7 @@ import { ProjectCard } from "./ProjectCard";
 
 const renderCard = (
 	overrides: Partial<ChatProjectSummary> = {},
-	memberCount = 1,
+	project: ChatProject = MockChatProject,
 ) => {
 	const callbacks = {
 		onPin: vi.fn(),
@@ -26,9 +26,8 @@ const renderCard = (
 				summary={{
 					...MockChatProjectSummary,
 					...overrides,
-					project: MockChatProject,
+					project,
 				}}
-				memberCount={memberCount}
 				to="/agents/projects/chat-project-1"
 				pinPending={false}
 				{...callbacks}
@@ -39,11 +38,15 @@ const renderCard = (
 };
 
 describe("ProjectCard", () => {
-	it.each<[string, number, RegExp]>([
-		["a private project", 1, /Only you$/],
-		["a shared project", 1234, /1,234 members$/],
-	])("describes %s", (_, memberCount, description) => {
-		renderCard({}, memberCount);
+	it.each<[string, ChatProject, RegExp]>([
+		["a private project", MockChatProject, /Only you$/],
+		[
+			"a shared project",
+			{ ...MockChatProject, member_count: 2, group_count: 1 },
+			/2 members, 1 group$/,
+		],
+	])("describes %s", (_, project, description) => {
+		renderCard({}, project);
 		expect(
 			screen.getByRole("link", { name: MockChatProject.name }),
 		).toHaveAccessibleDescription(description);

@@ -9,7 +9,6 @@ import { useLocation } from "react-router";
 import { getErrorMessage } from "#/api/errors";
 import {
 	type ChatProjectWithSummary,
-	chatProjectMemberCounts,
 	chatProjectSummaries,
 	chatProjects,
 	createChatProject,
@@ -94,7 +93,6 @@ const ProjectsPage: React.FC = () => {
 	const tabState = useSearchParamsKey({ key: tabSearchParam, replace: false });
 	const projectsQuery = useQuery(chatProjects());
 	const summariesQuery = useQuery(chatProjectSummaries());
-	const memberCountsQuery = useQuery(chatProjectMemberCounts());
 
 	const createMutation = useMutation(createChatProject(queryClient));
 	const updateMutation = useMutation(updateChatProject(queryClient));
@@ -177,12 +175,6 @@ const ProjectsPage: React.FC = () => {
 					user.id,
 				)
 			: undefined;
-	const memberCounts = new Map(
-		memberCountsQuery.data?.map((count) => [
-			count.project_id,
-			count.member_count,
-		]),
-	);
 	const projectMutation = projectDialog.project
 		? updateMutation
 		: createMutation;
@@ -227,15 +219,11 @@ const ProjectsPage: React.FC = () => {
 					tab === "shared" ? tabState.setValue(tab) : tabState.deleteValue()
 				}
 				projects={projectsByTab}
-				memberCounts={memberCounts}
-				error={
-					projectsQuery.error ?? summariesQuery.error ?? memberCountsQuery.error
-				}
+				error={projectsQuery.error ?? summariesQuery.error}
 				onRetry={async () => {
 					const results = await Promise.all([
 						projectsQuery.refetch(),
 						summariesQuery.refetch(),
-						memberCountsQuery.refetch(),
 					]);
 					// A successful retry removes Retry, so focus moves to New project.
 					if (results.every(({ isSuccess }) => isSuccess)) {

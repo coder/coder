@@ -28,11 +28,10 @@ import { shortRelativeTime } from "#/utils/time";
 import { ChatProjectIcon } from "../components/ChatProjectIcon";
 import { ProjectActionsMenuItems } from "../components/ChatsSidebar/chats/ProjectActionsMenuItems";
 import { getChatStatusDisplay } from "../components/ChatsSidebar/tree/statusConfig";
+import { formatProjectMembers } from "../components/ProjectPage/projectAccess";
 
 type ProjectCardProps = {
 	readonly summary: ChatProjectWithSummary;
-	/** Undefined until the member counts load. */
-	readonly memberCount: number | undefined;
 	readonly to: To;
 	readonly onPin: () => void;
 	readonly onUnpin: () => void;
@@ -42,10 +41,6 @@ type ProjectCardProps = {
 	readonly onDelete: (returnFocusTo: HTMLElement | null) => void;
 };
 
-const compactNumber = new Intl.NumberFormat("en-US", {
-	notation: "compact",
-	maximumFractionDigits: 1,
-});
 const runningStatus = getChatStatusDisplay("running");
 
 /**
@@ -54,7 +49,6 @@ const runningStatus = getChatStatusDisplay("running");
  */
 export const ProjectCard: React.FC<ProjectCardProps> = ({
 	summary,
-	memberCount,
 	to,
 	onPin,
 	onUnpin,
@@ -93,7 +87,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
 				className="mt-auto flex items-center gap-3 text-xs text-content-secondary"
 			>
 				<ActivityLabel summary={summary} />
-				<ProjectMembers count={memberCount} />
+				<ProjectMembers project={project} />
 				{last_activity_at && (
 					<time
 						dateTime={last_activity_at}
@@ -118,10 +112,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
 	);
 };
 
-type ProjectCardActionsProps = Omit<
-	ProjectCardProps,
-	"summary" | "memberCount" | "to"
-> & {
+type ProjectCardActionsProps = Omit<ProjectCardProps, "summary" | "to"> & {
 	readonly project: ChatProject;
 	readonly pinned: boolean;
 };
@@ -213,28 +204,29 @@ const ProjectCardActions: React.FC<ProjectCardActionsProps> = ({
 };
 
 type ProjectMembersProps = {
-	readonly count: number | undefined;
+	readonly project: ChatProject;
 };
 
-const ProjectMembers: React.FC<ProjectMembersProps> = ({ count }) => {
-	if (count === undefined) {
-		return null;
-	}
-	if (count > 1) {
+/** Describes who a project is shared with, like the project page heading. */
+const ProjectMembers: React.FC<ProjectMembersProps> = ({ project }) => {
+	if (project.member_count === 1 && project.group_count === 0) {
 		return (
-			<span className="flex shrink-0 items-center gap-1">
-				<UsersIcon aria-hidden="true" className="size-3.5" />
-				<span aria-hidden="true" className="tabular-nums">
-					{compactNumber.format(count).toLowerCase()}
-				</span>
-				<span className="sr-only">{count.toLocaleString("en-US")} members</span>
+			<span className="flex shrink-0 items-center">
+				<LockIcon aria-hidden="true" className="size-3.5" />
+				<span className="sr-only">Only you</span>
 			</span>
 		);
 	}
 	return (
-		<span className="flex shrink-0 items-center">
-			<LockIcon aria-hidden="true" className="size-3.5" />
-			<span className="sr-only">Only you</span>
+		<span className="flex min-w-0 items-center gap-1">
+			<UsersIcon aria-hidden="true" className="size-3.5 shrink-0" />
+			<span className="truncate tabular-nums">
+				{formatProjectMembers({
+					memberCount: project.member_count,
+					groupCount: project.group_count,
+					sharedWithEveryone: project.shared_with_everyone,
+				})}
+			</span>
 		</span>
 	);
 };

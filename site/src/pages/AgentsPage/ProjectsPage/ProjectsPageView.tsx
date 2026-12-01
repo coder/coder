@@ -31,8 +31,6 @@ type ProjectsPageViewProps = {
 	readonly onTabChange: (tab: ProjectsTab) => void;
 	/** Undefined until the projects and their summaries first load. */
 	readonly projects: ProjectsByTab | undefined;
-	/** By project ID. A project has no entry until the counts load. */
-	readonly memberCounts: ReadonlyMap<string, number>;
 	readonly error: unknown;
 	readonly onRetry: () => void;
 	/** The query string that project links keep, such as sidebar filters. */
@@ -55,7 +53,6 @@ export const ProjectsPageView: React.FC<ProjectsPageViewProps> = ({
 	tab,
 	onTabChange,
 	projects,
-	memberCounts,
 	error,
 	onRetry,
 	projectLinkSearch,
@@ -76,7 +73,6 @@ export const ProjectsPageView: React.FC<ProjectsPageViewProps> = ({
 					<ProjectCard
 						key={summary.project.id}
 						summary={summary}
-						memberCount={memberCounts.get(summary.project.id)}
 						to={{
 							pathname: buildAgentProjectPath({
 								projectId: summary.project.id,

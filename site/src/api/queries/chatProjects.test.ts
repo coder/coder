@@ -12,7 +12,6 @@ import {
 	chatProject,
 	chatProjectACLKey,
 	chatProjectInstructionsKey,
-	chatProjectMemberCountsKey,
 	chatProjectSummaries,
 	chatProjectSummariesKey,
 	chatProjectsKey,
@@ -267,7 +266,6 @@ describe("setChatProjectRole", () => {
 	const refreshedKeys = [
 		chatProjectsKey,
 		chatProjectACLKey(MockChatProject.id),
-		chatProjectMemberCountsKey,
 	];
 	const otherKeys = [
 		chatProjectInstructionsKey(MockChatProject.id),

@@ -37,9 +37,6 @@ const mockProjectsApi = (summaries: readonly ChatProjectWithSummary[]) => {
 	vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue(
 		summaries.map(({ project }) => project),
 	);
-	vi.spyOn(API.experimental, "getChatProjectMemberCounts").mockResolvedValue(
-		[],
-	);
 	return vi
 		.spyOn(API.experimental, "getChatProjectSummaries")
 		.mockResolvedValue([...summaries]);
@@ -76,19 +73,6 @@ describe("ProjectsPage", () => {
 		]);
 		await user.click(screen.getByRole("tab", { name: "Shared with you" }));
 		await waitFor(() => expect(cardNames()).toEqual(["theirs"]));
-	});
-
-	it("describes a project with its member count once the counts load", async () => {
-		mockProjectsApi([summary("Kilo")]);
-		vi.spyOn(API.experimental, "getChatProjectMemberCounts").mockResolvedValue([
-			{ project_id: "Kilo", member_count: 3 },
-		]);
-		renderWithAuth(<ProjectsPage />);
-		await waitFor(() =>
-			expect(
-				screen.getByRole("link", { name: "Kilo" }),
-			).toHaveAccessibleDescription(/3 members$/),
-		);
 	});
 
 	it("pins at the end and holds back Pin while each project's pin is pending", async () => {
