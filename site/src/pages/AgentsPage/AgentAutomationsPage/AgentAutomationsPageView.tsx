@@ -9,19 +9,13 @@ import {
 	PlusIcon,
 	TrashIcon,
 	UserIcon,
-	WebhookIcon,
-	ZapIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link } from "react-router";
-import type {
-	ChatAutomation,
-	ChatAutomationWebhookAuth,
-	Organization,
-} from "#/api/typesGenerated";
+import type { ChatAutomation, Organization } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Avatar } from "#/components/Avatar/Avatar";
-import { ExperimentalBadge } from "#/components/Badge/PresetBadges";
+import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import {
 	DropdownMenu,
@@ -40,6 +34,7 @@ import type {
 	FilterOption,
 } from "#/components/Filter/FilterCombobox/types";
 import { parseFilterQuery } from "#/components/Filter/filterQuery";
+import { RetryButton } from "#/components/RetryButton/RetryButton";
 import {
 	StatusIndicator,
 	StatusIndicatorDot,
@@ -54,24 +49,13 @@ import {
 } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
-import { RetryButton } from "../components/RetryButton";
 import { SectionHeader } from "../components/SectionHeader";
 
-const webhookAuthLabels: Record<ChatAutomationWebhookAuth, string> = {
-	bearer: "Bearer token",
-	github: "GitHub",
-	standard_webhooks: "Standard Webhooks",
-};
-
 const automationOwnerName = (owner: ChatAutomation["owner"]) =>
-	owner?.name || owner?.username || "Unknown";
+	owner.name || owner.username || "Unknown";
 
-const automationStatus = (automation: ChatAutomation) => {
-	if (!automation.enabled) {
-		return "disabled";
-	}
-	return automation.paused_reasons.length > 0 ? "paused" : "enabled";
-};
+const automationStatus = (automation: ChatAutomation) =>
+	automation.enabled ? "enabled" : "disabled";
 
 const scheduleLabel = (automation: ChatAutomation) =>
 	automation.schedule_cron
@@ -83,7 +67,6 @@ const scheduleLabel = (automation: ChatAutomation) =>
 const automationStatuses = {
 	enabled: { label: "Enabled", variant: "success" },
 	disabled: { label: "Disabled", variant: "inactive" },
-	paused: { label: "Paused", variant: "warning" },
 } as const;
 
 const statusOptions: readonly FilterOption[] = Object.entries(
@@ -93,19 +76,6 @@ const statusOptions: readonly FilterOption[] = Object.entries(
 	value,
 	startIcon: <StatusIndicatorDot variant={variant} size="md" />,
 }));
-
-const triggerOptions: readonly FilterOption[] = [
-	{
-		label: "Webhook",
-		value: "webhook",
-		startIcon: <WebhookIcon />,
-	},
-	{
-		label: "Schedule",
-		value: "schedule",
-		startIcon: <CalendarClockIcon />,
-	},
-];
 
 type AgentAutomationsPageViewProps = {
 	automations: readonly ChatAutomation[];
@@ -135,11 +105,7 @@ export const AgentAutomationsPageView: React.FC<
 }) => {
 	const [filterQuery, setFilterQuery] = useState("");
 	const ownersByUsername = new Map(
-		automations.flatMap((automation) =>
-			automation.owner
-				? [[automation.owner.username, automation.owner] as const]
-				: [],
-		),
+		automations.map(({ owner }) => [owner.username, owner]),
 	);
 	const ownerOptions: readonly FilterOption[] = Array.from(
 		ownersByUsername.values(),
@@ -157,25 +123,19 @@ export const AgentAutomationsPageView: React.FC<
 	const filterCategories: readonly FilterCategory[] = [
 		{
 			key: "owner",
+			optionsKey: `automations.owner.${JSON.stringify([...ownersByUsername.values()])}`,
 			label: "Owner",
+			singleSelect: true,
 			icon: <UserIcon />,
 			getOptions: async (query) => [
 				...filterOptionsByText(ownerOptions, query),
 			],
 		},
 		{
-			key: "trigger",
-			label: "Trigger",
-			icon: <ZapIcon />,
-			inlineOptions: true,
-			inlineOptionsIcons: true,
-			getOptions: async (query) => [
-				...filterOptionsByText(triggerOptions, query),
-			],
-		},
-		{
 			key: "status",
+			optionsKey: "automations.status",
 			label: "Status",
+			singleSelect: true,
 			icon: <CircleDotIcon />,
 			inlineOptions: true,
 			inlineOptionsIcons: true,
@@ -187,34 +147,25 @@ export const AgentAutomationsPageView: React.FC<
 	const filterValues = parseFilterQuery(filterQuery);
 	const normalizedQuery = extractFreeText(filterQuery, [
 		"owner",
-		"trigger",
 		"status",
 	]).toLocaleLowerCase("en-US");
 	const filteredAutomations = automations.filter((automation) => {
-		const ownerName = automationOwnerName(automation.owner);
-		const triggerText =
-			automation.kind === "schedule"
-				? `${scheduleLabel(automation)} ${automation.schedule_time_zone ?? ""}`
-				: `Webhook ${automation.webhook_auth ? webhookAuthLabels[automation.webhook_auth] : ""}`;
 		const matchesSearch = [
 			automation.name,
 			automation.prompt,
-			ownerName,
-			triggerText,
+			automationOwnerName(automation.owner),
+			`${scheduleLabel(automation)} ${automation.schedule_time_zone ?? ""}`,
 		].some((value) =>
 			value.toLocaleLowerCase("en-US").includes(normalizedQuery),
 		);
 		const matchesStatus =
 			filterValues.status === undefined ||
 			automationStatus(automation) === filterValues.status;
-		const matchesTrigger =
-			filterValues.trigger === undefined ||
-			automation.kind === filterValues.trigger;
 		const matchesOwner =
 			filterValues.owner === undefined ||
-			automation.owner?.username === filterValues.owner;
+			automation.owner.username === filterValues.owner;
 
-		return matchesSearch && matchesStatus && matchesTrigger && matchesOwner;
+		return matchesSearch && matchesStatus && matchesOwner;
 	});
 	const hasActiveFilters = filterQuery.trim() !== "";
 
@@ -223,7 +174,7 @@ export const AgentAutomationsPageView: React.FC<
 			<SectionHeader
 				label="Automations"
 				description="Manage automations for your agents."
-				badge={<ExperimentalBadge />}
+				badge={<Badge variant="purple">Experimental</Badge>}
 				action={
 					<Button disabled>
 						<PlusIcon />
@@ -282,7 +233,7 @@ export const AgentAutomationsPageView: React.FC<
 								{organizations.length > 1 && (
 									<TableHead>Organization</TableHead>
 								)}
-								<TableHead>Trigger</TableHead>
+								<TableHead>Schedule</TableHead>
 								<TableHead>
 									<span className="sr-only">Actions</span>
 								</TableHead>
@@ -369,7 +320,7 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 					<Avatar
 						size="sm"
 						fallback={ownerName}
-						src={automation.owner?.avatar_url}
+						src={automation.owner.avatar_url}
 					/>
 					<span className="truncate text-content-primary">{ownerName}</span>
 				</div>
@@ -381,24 +332,12 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 			)}
 			<TableCell className="min-w-48 max-w-64">
 				<div className="flex items-start gap-3">
-					{automation.kind === "schedule" ? (
-						<CalendarClockIcon className="mt-0.5 size-4 shrink-0" />
-					) : (
-						<WebhookIcon className="mt-0.5 size-4 shrink-0" />
-					)}
+					<CalendarClockIcon className="mt-0.5 size-4 shrink-0" />
 					<div className="min-w-0">
 						<div className="text-content-primary">
-							{automation.kind === "schedule"
-								? scheduleLabel(automation)
-								: "Webhook"}
+							{scheduleLabel(automation)}
 						</div>
-						<div>
-							{automation.kind === "schedule"
-								? automation.schedule_time_zone || "Unknown time zone"
-								: automation.webhook_auth
-									? webhookAuthLabels[automation.webhook_auth]
-									: "Authentication unavailable"}
-						</div>
+						<div>{automation.schedule_time_zone || "Unknown time zone"}</div>
 					</div>
 				</div>
 			</TableCell>

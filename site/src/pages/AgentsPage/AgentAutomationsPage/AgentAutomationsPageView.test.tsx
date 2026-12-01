@@ -3,24 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "react-query";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
-import type { ChatAutomation } from "#/api/typesGenerated";
 import { ThemeOverride } from "#/contexts/ThemeProvider";
 import {
 	MockChatAutomation,
-	MockWebhookChatAutomation,
+	MockNewChatAutomation,
 } from "#/testHelpers/chatEntities";
 import { MockDefaultOrganization } from "#/testHelpers/entities";
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import themes, { DEFAULT_THEME } from "#/theme";
 import { AgentAutomationsPageView } from "./AgentAutomationsPageView";
-
-const mockPausedAutomation: ChatAutomation = {
-	...MockChatAutomation,
-	id: "paused-review",
-	name: "Paused review",
-	owner: null,
-	paused_reasons: ["model_unavailable"],
-};
 
 const renderView = (
 	onDeleteAutomation: (automation: typeof MockChatAutomation) => void,
@@ -30,11 +21,7 @@ const renderView = (
 			<ThemeOverride theme={themes[DEFAULT_THEME]}>
 				<MemoryRouter>
 					<AgentAutomationsPageView
-						automations={[
-							MockChatAutomation,
-							MockWebhookChatAutomation,
-							mockPausedAutomation,
-						]}
+						automations={[MockChatAutomation, MockNewChatAutomation]}
 						organizations={[MockDefaultOrganization]}
 						isLoading={false}
 						loadErrors={[]}
@@ -49,9 +36,9 @@ const renderView = (
 
 describe("AgentAutomationsPageView", () => {
 	it.each([
-		["status:paused", mockPausedAutomation],
-		["trigger:webhook", MockWebhookChatAutomation],
-		["Unknown", mockPausedAutomation],
+		["status:disabled", MockNewChatAutomation],
+		["release", MockNewChatAutomation],
+		[`owner:${MockChatAutomation.owner.username}`, MockChatAutomation],
 		["status:enabled", MockChatAutomation],
 	])(
 		"filters %s before invoking the selected row action",

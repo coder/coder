@@ -12,7 +12,7 @@ import { ThemeOverride } from "#/contexts/ThemeProvider";
 import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
 import {
 	MockChatAutomation,
-	MockWebhookChatAutomation,
+	MockNewChatAutomation,
 } from "#/testHelpers/chatEntities";
 import {
 	MockAppearanceConfig,
@@ -32,7 +32,7 @@ vi.mock("../components/AgentPageHeader", () => ({
 
 const organizations = [MockDefaultOrganization, MockOrganization2];
 const mockSecondAutomation: ChatAutomation = {
-	...MockWebhookChatAutomation,
+	...MockNewChatAutomation,
 	organization_id: MockOrganization2.id,
 };
 const endpoint =
