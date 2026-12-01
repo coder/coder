@@ -403,8 +403,8 @@ func getRepoChanges(ctx context.Context, logger slog.Logger, execer agentexec.Ex
 	return result, nil
 }
 
-// gitDiffArgs returns the arguments for `git diff` in repoRoot with
-// diffArgs, overriding user config that changes the diff format the
+// gitDiffArgs returns the git argv for `git -C repoRoot diff
+// diffArgs...`, overriding user config that changes the diff format the
 // clients parse: diff.suppressBlankEmpty, diff.noprefix,
 // diff.mnemonicPrefix, diff.external, diff.submodule, and
 // color.ui=always. No diff flag overrides diff.suppressBlankEmpty, so it
