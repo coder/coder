@@ -453,6 +453,35 @@ export interface AIGatewayRetention {
 	readonly retention_ms: number;
 }
 
+// From codersdk/aimodels.go
+/**
+ * AIModel is an AI Governance model: one model on one configured AI provider
+ * in one organization. It holds the organization's price for the model and
+ * lists the Coder Agents configurations that use the same provider and model.
+ */
+export interface AIModel {
+	readonly id: string;
+	readonly organization_id: string;
+	readonly provider_id: string;
+	readonly model: string;
+	/**
+	 * DisplayName is empty when the model has none.
+	 */
+	readonly display_name: string;
+	/**
+	 * Price is the organization's price. When every price is nil, the
+	 * site-wide price applies.
+	 */
+	readonly price: AIModelTokenPrices;
+	/**
+	 * CoderAgentsConfigurations lists only the configurations the caller can
+	 * read.
+	 */
+	readonly coder_agents_configurations: readonly ChatModel[];
+	readonly created_at: string;
+	readonly updated_at: string;
+}
+
 // From codersdk/aimodelprices.go
 /**
  * AIModelPrice is a per-model token price used by AI Gateway to compute the
@@ -488,6 +517,21 @@ export const AIModelPriceSources: AIModelPriceSource[] = ["custom", "default"];
 export interface AIModelPriceUpsert {
 	readonly provider: string;
 	readonly model: string;
+	readonly input_price: number | null;
+	readonly output_price: number | null;
+	readonly cache_read_price: number | null;
+	readonly cache_write_price: number | null;
+}
+
+// From codersdk/aimodels.go
+/**
+ * AIModelTokenPrices are a model's token prices, in integer micro-units per
+ * million tokens. A nil price is not set. When every price is nil, the
+ * site-wide price applies. When only some are nil, those are unpriced, because
+ * a price is used as a whole and is not filled in from the site-wide price. 0
+ * declares the token type free of charge.
+ */
+export interface AIModelTokenPrices {
 	readonly input_price: number | null;
 	readonly output_price: number | null;
 	readonly cache_read_price: number | null;
@@ -4542,6 +4586,41 @@ export interface CreateAIGatewayKeyResponse {
 	readonly key: string;
 	readonly key_prefix: string;
 	readonly created_at: string;
+}
+
+// From codersdk/aimodels.go
+/**
+ * CreateAIModelCoderAgentsConfiguration is one Coder Agents configuration to
+ * create with an AI Governance model. It takes the provider and model from the
+ * AI Governance model.
+ */
+export interface CreateAIModelCoderAgentsConfiguration {
+	/**
+	 * DisplayName falls back to the AI Governance model's display name.
+	 */
+	readonly display_name?: string;
+	readonly enabled?: boolean;
+	readonly context_limit?: number;
+	readonly compression_threshold?: number;
+	readonly model_config?: ChatModelCallConfig;
+}
+
+// From codersdk/aimodels.go
+/**
+ * CreateAIModelRequest creates an AI Governance model, its organization price
+ * and its Coder Agents configurations in one save. Nothing is saved if any
+ * part fails.
+ */
+export interface CreateAIModelRequest {
+	readonly provider_id: string;
+	readonly model: string;
+	readonly display_name?: string;
+	/**
+	 * Price is optional. Omit it, or leave every price nil, to use the
+	 * site-wide price.
+	 */
+	readonly price?: AIModelTokenPrices;
+	readonly coder_agents_configurations?: readonly CreateAIModelCoderAgentsConfiguration[];
 }
 
 // From codersdk/aiproviders.go

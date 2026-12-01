@@ -124,7 +124,7 @@ func (api *API) updateChatModelConfigACL(rw http.ResponseWriter, r *http.Request
 	}
 
 	var updated database.ChatModelConfig
-	err := api.inChatModelConfigWriteTx(ctx, config.OrganizationID, func(tx database.Store) error {
+	err := api.InChatModelConfigWriteTx(ctx, config.OrganizationID, func(tx database.Store) error {
 		//nolint:gocritic // The ACL write below reauthorizes the locked row for share.
 		current, err := tx.GetChatModelConfigByID(dbauthz.AsSystemRestricted(ctx), config.ID)
 		if err != nil {
