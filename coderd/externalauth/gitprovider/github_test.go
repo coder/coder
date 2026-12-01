@@ -481,7 +481,6 @@ func TestGitHubRatelimit_Wait(t *testing.T) {
 			retryWait: 60 * time.Second,
 		},
 		{
-			// Retry-After wins over the reset when no requests remain.
 			name:      "403RetryAfterExhausted",
 			status:    http.StatusForbidden,
 			remaining: "0",
@@ -490,7 +489,7 @@ func TestGitHubRatelimit_Wait(t *testing.T) {
 			retryWait: 60 * time.Second,
 		},
 		{
-			// A zero Retry-After gives no wait, so the reset applies.
+			// Retry-After: 0 counts as missing.
 			name:      "403RetryAfterZeroExhausted",
 			status:    http.StatusForbidden,
 			remaining: "0",
@@ -577,6 +576,30 @@ func TestGitHubRatelimit_Wait(t *testing.T) {
 			require.Equal(t, tc.estimated, rlErr.Estimated)
 		})
 	}
+}
+
+func TestGitHubRatelimit_TruncatedBody(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// Promise more bytes than are sent, so reading the body fails
+		// after the rate limit text.
+		w.Header().Set("Content-Length", "1000")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"API rate limit exceeded`))
+	}))
+	defer srv.Close()
+
+	gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
+	require.NoError(t, err)
+
+	_, err = gp.FetchPullRequestStatus(
+		t.Context(),
+		"test-token",
+		gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
+	)
+	_, ok := errors.AsType[*gitprovider.RateLimitError](err)
+	require.True(t, ok, "error should be *RateLimitError, got: %v", err)
 }
 
 func TestGitHubRatelimit_429WithRetryAfter(t *testing.T) {

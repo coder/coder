@@ -353,14 +353,11 @@ func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimi
 // bodyMentionsRateLimit reports whether the start of resp's body
 // mentions a rate limit, and restores the body for later reads.
 func bodyMentionsRateLimit(resp *http.Response) bool {
-	head, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
+	head, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize)) //nolint:errcheck // io.ReadAll returns the bytes read before an error, so a partial body is still checked.
 	resp.Body = struct {
 		io.Reader
 		io.Closer
 	}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
-	// A read error keeps the bytes read so far, so check those. A body
-	// that cannot be read at all counts as a permission error.
-	_ = err
 	return bytes.Contains(bytes.ToLower(head), []byte("rate limit"))
 }
 
