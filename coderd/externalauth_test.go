@@ -532,7 +532,6 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 	orgAdminClient, _ := coderdtest.CreateAnotherUser(t, ownerClient, orgID, rbac.ScopedRoleOrgAdmin(orgID))
 	memberClient, _ := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
 
-	// newBrowser returns a client of the same user that keeps cookies.
 	newBrowser := func(t *testing.T, client *codersdk.Client) *codersdk.Client {
 		t.Helper()
 		jar, err := cookiejar.New(nil)
@@ -621,8 +620,6 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		}
 	})
 
-	// The page of the provider shows the link of the caller, so a flow that
-	// may be for another user does not end there.
 	t.Run("StartWithoutRedirect", func(t *testing.T) {
 		t.Parallel()
 
@@ -713,8 +710,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 			return codersdk.WithQueryParam("oidc_merge_state", statePrefix+uuid.NewString())
 		}
 		for _, tc := range []struct {
-			name string
-			// start returns the state that the callback is sent with.
+			name   string
 			start  func(ctx context.Context, t *testing.T, f *flow) string
 			status int
 		}{
@@ -808,8 +804,6 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		require.False(t, connected(ctx, t, client, browserID))
 	})
 
-	// A GET start is always for the caller: no parameter names another
-	// user, and the cookie of an abandoned flow for another user is ignored.
 	t.Run("GetStartSavesForCaller", func(t *testing.T) {
 		t.Parallel()
 
