@@ -500,7 +500,8 @@ CREATE TYPE crypto_key_feature AS ENUM (
     'oidc_convert',
     'tailnet_resume',
     'nats_ca',
-    'chat_files_token'
+    'chat_files_token',
+    'mcp_oauth2_connect'
 );
 
 CREATE TYPE display_app AS ENUM (
@@ -713,7 +714,8 @@ CREATE TYPE resource_type AS ENUM (
     'organization_skill',
     'chat_project_skill',
     'chat_organization_model_override',
-    'chat_user_model_override'
+    'chat_user_model_override',
+    'mcp_server_user_token'
 );
 
 CREATE TYPE shareable_workspace_owners AS ENUM (

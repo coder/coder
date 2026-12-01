@@ -8127,6 +8127,13 @@ const docTemplate = `{
                         "name": "mcpServer",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "ID of the user whose token is removed. Defaults to the authenticated user.",
+                        "name": "user",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -10441,6 +10448,7 @@ const docTemplate = `{
                 ],
                 "summary": "Initiate MCP server OAuth2 connect",
                 "operationId": "initiate-mcp-server-oauth2-connect",
+                "deprecated": true,
                 "parameters": [
                     {
                         "type": "string",
@@ -10461,6 +10469,61 @@ const docTemplate = `{
                 "responses": {
                     "307": {
                         "description": "Temporary Redirect"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MCP"
+                ],
+                "summary": "Start MCP server OAuth2 connect",
+                "operationId": "start-mcp-server-oauth2-connect",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization name or ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "MCP server config ID",
+                        "name": "mcpserverconfig",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Connect request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.MCPServerOAuth2ConnectRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.MCPServerOAuth2ConnectResponse"
+                        }
                     }
                 },
                 "security": [
@@ -27759,6 +27822,7 @@ const docTemplate = `{
                 "workspace_apps_token",
                 "oidc_convert",
                 "chat_files_token",
+                "mcp_oauth2_connect",
                 "tailnet_resume",
                 "nats_ca"
             ],
@@ -27767,6 +27831,7 @@ const docTemplate = `{
                 "CryptoKeyFeatureWorkspaceAppsToken",
                 "CryptoKeyFeatureOIDCConvert",
                 "CryptoKeyFeatureChatFilesToken",
+                "CryptoKeyFeatureMCPOAuth2Connect",
                 "CryptoKeyFeatureTailnetResume",
                 "CryptoKeyFeatureNATSCA"
             ]
@@ -29913,6 +29978,27 @@ const docTemplate = `{
                 "MCPServerOAuth2ClientRegistrationDynamic",
                 "MCPServerOAuth2ClientRegistrationMetadataDocument"
             ]
+        },
+        "codersdk.MCPServerOAuth2ConnectRequest": {
+            "type": "object",
+            "required": [
+                "user_id"
+            ],
+            "properties": {
+                "user_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "codersdk.MCPServerOAuth2ConnectResponse": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "description": "URL is the provider's authorization URL. The browser that visits it\nmust hold the cookie set by this response.",
+                    "type": "string"
+                }
+            }
         },
         "codersdk.MCPServerOAuth2DisconnectResponse": {
             "type": "object",
@@ -33291,6 +33377,7 @@ const docTemplate = `{
                 "chat_project",
                 "chat_project_memory",
                 "mcp_server_config",
+                "mcp_server_user_token",
                 "chat_model_config",
                 "chat_automation",
                 "user_secret",
@@ -33343,6 +33430,7 @@ const docTemplate = `{
                 "ResourceTypeChatProject",
                 "ResourceTypeChatProjectMemory",
                 "ResourceTypeMCPServerConfig",
+                "ResourceTypeMCPServerUserToken",
                 "ResourceTypeChatModelConfig",
                 "ResourceTypeChatAutomation",
                 "ResourceTypeUserSecret",

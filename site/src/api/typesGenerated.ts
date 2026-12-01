@@ -5764,6 +5764,7 @@ export interface CryptoKey {
 // From codersdk/deployment.go
 export type CryptoKeyFeature =
 	| "chat_files_token"
+	| "mcp_oauth2_connect"
 	| "nats_ca"
 	| "oidc_convert"
 	| "tailnet_resume"
@@ -5772,6 +5773,7 @@ export type CryptoKeyFeature =
 
 export const CryptoKeyFeatures: CryptoKeyFeature[] = [
 	"chat_files_token",
+	"mcp_oauth2_connect",
 	"nats_ca",
 	"oidc_convert",
 	"tailnet_resume",
@@ -7622,6 +7624,24 @@ export type MCPServerOAuth2ClientRegistration =
 
 export const MCPServerOAuth2ClientRegistrations: MCPServerOAuth2ClientRegistration[] =
 	["dynamic", "manual", "metadata_document"];
+
+// From codersdk/mcp.go
+/**
+ * MCPServerOAuth2ConnectRequest names the user an MCP server is
+ * connected for.
+ */
+export interface MCPServerOAuth2ConnectRequest {
+	readonly user_id: string;
+}
+
+// From codersdk/mcp.go
+export interface MCPServerOAuth2ConnectResponse {
+	/**
+	 * URL is the provider's authorization URL. The browser that visits it
+	 * must hold the cookie set by this response.
+	 */
+	readonly url: string;
+}
 
 // From codersdk/mcp.go
 /**
@@ -10331,6 +10351,7 @@ export type ResourceType =
 	| "idp_sync_settings_role"
 	| "license"
 	| "mcp_server_config"
+	| "mcp_server_user_token"
 	| "notification_template"
 	| "notifications_settings"
 	| "oauth2_provider_app"
@@ -10383,6 +10404,7 @@ export const ResourceTypes: ResourceType[] = [
 	"idp_sync_settings_role",
 	"license",
 	"mcp_server_config",
+	"mcp_server_user_token",
 	"notification_template",
 	"notifications_settings",
 	"oauth2_provider_app",
