@@ -67,7 +67,7 @@ describe("ModelsPageView", () => {
 		renderModelsPageView("/ai/settings/models?provider=prov-anthropic");
 
 		expect(
-			await screen.findByRole("button", { name: /Claude Sonnet 4.5/i }),
+			await screen.findByRole("button", { name: /Claude Sonnet 4.6/i }),
 		).toBeInTheDocument();
 		expect(
 			screen.queryByRole("button", { name: /GPT-5/i }),
@@ -88,7 +88,7 @@ describe("ModelsPageView", () => {
 		);
 
 		await user.click(
-			await screen.findByRole("button", { name: /Claude Sonnet 4.5/i }),
+			await screen.findByRole("button", { name: /Claude Sonnet 4.6/i }),
 		);
 
 		await waitFor(() =>

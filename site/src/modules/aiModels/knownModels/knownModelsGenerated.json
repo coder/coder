@@ -168,19 +168,6 @@
 			"outputCost": 5,
 			"cacheReadCost": 0.1,
 			"cacheWriteCost": 1.25
-		},
-		{
-			"provider": "anthropic",
-			"modelIdentifier": "claude-sonnet-4-5",
-			"displayName": "Claude Sonnet 4.5",
-			"aliases": ["claude-sonnet-4-5-20250929"],
-			"contextLimit": 200000,
-			"maxOutputTokens": 64000,
-			"thinkingBudgetTokens": 8192,
-			"inputCost": 3,
-			"outputCost": 15,
-			"cacheReadCost": 0.3,
-			"cacheWriteCost": 3.75
 		}
 	],
 	"azure": [
@@ -1004,9 +991,9 @@
 			"aliases": [],
 			"contextLimit": 262144,
 			"maxOutputTokens": 262144,
-			"inputCost": 0.6,
-			"outputCost": 3,
-			"cacheReadCost": 0.12
+			"inputCost": 0.63,
+			"outputCost": 3.5,
+			"cacheReadCost": 0.15
 		},
 		{
 			"provider": "openrouter",
@@ -1026,8 +1013,8 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 131072,
-			"inputCost": 0.15,
-			"outputCost": 0.5,
+			"inputCost": 0.0356,
+			"outputCost": 0.0815,
 			"cacheReadCost": 0.03
 		},
 		{
@@ -1037,9 +1024,9 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 131072,
-			"inputCost": 0.62,
-			"outputCost": 2.42,
-			"cacheReadCost": 0.14
+			"inputCost": 0.007,
+			"outputCost": 5.8,
+			"cacheReadCost": 0.006
 		},
 		{
 			"provider": "openrouter",
@@ -1215,10 +1202,10 @@
 			"displayName": "DeepSeek V4.1 Flash",
 			"aliases": [],
 			"contextLimit": 1048576,
-			"maxOutputTokens": 393216,
-			"inputCost": 0.14,
-			"outputCost": 0.42,
-			"cacheReadCost": 0.0042
+			"maxOutputTokens": 384000,
+			"inputCost": 0.051,
+			"outputCost": 0.567,
+			"cacheReadCost": 0.018
 		},
 		{
 			"provider": "openrouter",
@@ -1238,7 +1225,7 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 393216,
-			"inputCost": 0.888188,
+			"inputCost": 0.87725,
 			"outputCost": 1.5082,
 			"cacheReadCost": 0.2
 		},

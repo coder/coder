@@ -655,7 +655,7 @@ export const CostEstimateFieldsAreImmutable: Story = {
 	parameters: {
 		queries: [
 			{
-				key: aiModelPrices("anthropic", "claude-sonnet-4-5").queryKey,
+				key: aiModelPrices("anthropic", "claude-sonnet-4-6").queryKey,
 				data: [],
 			},
 		],
@@ -699,7 +699,7 @@ export const CostEstimateFieldsAreImmutable: Story = {
 		);
 		await expect(onUpdateModel).toHaveBeenCalledTimes(1);
 		expect(onUpdateModel.mock.calls[0]?.[1]).toStrictEqual({
-			display_name: "Claude Sonnet 4.5 (updated)",
+			display_name: "Claude Sonnet 4.6 (updated)",
 			model_config: {},
 		});
 	},
@@ -892,11 +892,11 @@ export const CostEstimateRowWinsOverCatalog: Story = {
 	parameters: {
 		queries: [
 			{
-				key: aiModelPrices("anthropic", "claude-sonnet-4-5").queryKey,
+				key: aiModelPrices("anthropic", "claude-sonnet-4-6").queryKey,
 				data: [
 					{
 						provider: "anthropic",
-						model: "claude-sonnet-4-5",
+						model: "claude-sonnet-4-6",
 						input_price: 4000000,
 						output_price: null,
 						cache_read_price: null,
