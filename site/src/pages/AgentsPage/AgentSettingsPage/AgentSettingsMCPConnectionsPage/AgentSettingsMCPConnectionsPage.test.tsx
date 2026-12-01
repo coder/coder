@@ -52,21 +52,25 @@ const setup = (
 		.mockImplementation(async (organizationId) => getServers(organizationId));
 };
 
+// jsdom navigates a window only to a fragment of its current URL, so the
+// popup starts on the provider's page.
+const providerURL = "https://auth.example.com/authorize";
+
 // An iframe's window stands in for the sign-in popup that
 // window.open returns.
 const stubSignInPopup = () => {
 	const iframe = document.createElement("iframe");
+	iframe.src = providerURL;
 	document.body.appendChild(iframe);
 	const popup = iframe.contentWindow;
 	vi.spyOn(window, "open").mockReturnValue(popup);
 	return { popup, removePopup: () => iframe.remove() };
 };
 
-// jsdom navigates a window only to a fragment of its current URL.
 const mockConnect = () =>
 	vi
 		.spyOn(API.experimental, "connectMCPServerOAuth2")
-		.mockResolvedValue({ url: "about:blank#authorize" });
+		.mockResolvedValue({ url: `${providerURL}#flow` });
 
 const completeSignIn = (popup: Window | null, serverID: string) => {
 	act(() => {
