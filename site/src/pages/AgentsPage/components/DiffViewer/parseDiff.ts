@@ -1,4 +1,5 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
+// oxlint-disable-next-line eslint/no-restricted-imports -- This wrapper adds a content-based cache key to each diff.
 import { parsePatchFiles } from "@pierre/diffs";
 import { getContentCacheKey } from "./diffCacheKey";
 
