@@ -1113,6 +1113,8 @@ const projectPageParameters = {
 		location: { path: `/agents/projects/${MockChatProject.id}` },
 		routing: [agentsRouting, aiSettingsRouting],
 	}),
+	// On a phone the project page replaces the chat list.
+	pixel: { matrix: { viewports: ["phone", "desktop"] } },
 };
 
 // Each play waits for its state so the Chromatic snapshot captures it.
@@ -1155,17 +1157,6 @@ export const ProjectLoaded: Story = {
 	},
 };
 
-/** On a phone the project page replaces the chat list. */
-export const ProjectLoadedOnMobile: Story = {
-	parameters: {
-		...projectPageParameters,
-		viewport: { defaultViewport: "mobile1" },
-		pixel: { matrix: { viewports: ["phone"] } },
-	},
-	beforeEach: ProjectLoaded.beforeEach,
-	play: ProjectLoaded.play,
-};
-
 export const ProjectNotFound: Story = {
 	parameters: projectPageParameters,
 	beforeEach: () => {
@@ -1175,17 +1166,6 @@ export const ProjectNotFound: Story = {
 		const canvas = within(canvasElement);
 		await canvas.findByText("Project not found");
 	},
-};
-
-/** Without a project there is no top bar, so the back link has its own row. */
-export const ProjectNotFoundOnMobile: Story = {
-	parameters: {
-		...projectPageParameters,
-		viewport: { defaultViewport: "mobile1" },
-		pixel: { matrix: { viewports: ["phone"] } },
-	},
-	beforeEach: ProjectNotFound.beforeEach,
-	play: ProjectNotFound.play,
 };
 
 export const PromptLink: Story = {
