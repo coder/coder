@@ -28,13 +28,13 @@ export class DiffMismatchError extends DetailedError {
 /**
  * Returns both sides of a patch-parsed diff from the new file alone. Lines
  * outside the hunks match on both sides, so reversing each hunk in the new
- * file gives the old file. Throws DiffMismatchError if the new file does
- * not match the hunks exactly.
+ * file gives the old file. Throws DiffMismatchError if the new file
+ * matches the hunks neither as read nor with CRLF endings read as LF. In
+ * the second case, both returned files have LF endings.
  *
- * Git diffs a file after its line-ending conversion (core.autocrlf or an
- * eol attribute), so a file checked out with CRLF endings can show LF
- * endings in the diff. When the file does not match as read, it is
- * matched again with CRLF endings read as LF.
+ * The CRLF retry exists because git diffs a file after its line-ending
+ * conversion (core.autocrlf or an eol attribute), so a file checked out
+ * with CRLF endings can show LF endings in the diff.
  */
 export const restoreDiffFiles = (
 	fileDiff: FileDiffMetadata,
