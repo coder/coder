@@ -58,6 +58,7 @@ const (
 	ResourceTypeChatProject          ResourceType = "chat_project"
 	ResourceTypeChatProjectMemory    ResourceType = "chat_project_memory"
 	ResourceTypeMCPServerConfig      ResourceType = "mcp_server_config"
+	ResourceTypeMCPServerUserToken   ResourceType = "mcp_server_user_token"
 	ResourceTypeChatModelConfig      ResourceType = "chat_model_config"
 	// ResourceTypeChatAutomation is retained for audit logs recorded before
 	// the chat automations experiment was removed.
@@ -151,6 +152,8 @@ func (r ResourceType) FriendlyString() string {
 		return "chat project memory"
 	case ResourceTypeMCPServerConfig:
 		return "mcp server config"
+	case ResourceTypeMCPServerUserToken:
+		return "mcp server user token"
 	case ResourceTypeChatModelConfig:
 		return "chat model config"
 	case ResourceTypeChatAutomation:

@@ -228,7 +228,12 @@ func (c *cache) VerifyingKey(ctx context.Context, id string) (interface{}, error
 }
 
 func isEncryptionKeyFeature(feature codersdk.CryptoKeyFeature) bool {
-	return feature == codersdk.CryptoKeyFeatureWorkspaceAppsAPIKey
+	switch feature {
+	case codersdk.CryptoKeyFeatureWorkspaceAppsAPIKey, codersdk.CryptoKeyFeatureMCPOAuth2Connect:
+		return true
+	default:
+		return false
+	}
 }
 
 func isSigningKeyFeature(feature codersdk.CryptoKeyFeature) bool {

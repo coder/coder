@@ -1618,6 +1618,27 @@ func RequestExternalAuthCallback(t testing.TB, providerID string, client *coders
 	return res
 }
 
+// StartMCPServerOAuth2Connect starts an MCP server OAuth2 connect flow for
+// userID. It returns the provider's authorization URL and the flow cookie
+// that the callback endpoint needs.
+func StartMCPServerOAuth2Connect(t testing.TB, client *codersdk.Client, organizationID, configID, userID uuid.UUID) (*url.URL, *http.Cookie) {
+	t.Helper()
+
+	res, err := client.Request(context.Background(), http.MethodPost,
+		fmt.Sprintf("/api/v2/organizations/%s/mcp-servers/%s/oauth2/connect", organizationID, configID),
+		codersdk.MCPServerOAuth2ConnectRequest{UserID: userID})
+	require.NoError(t, err)
+	defer res.Body.Close()
+	require.Equal(t, http.StatusOK, res.StatusCode)
+
+	var resp codersdk.MCPServerOAuth2ConnectResponse
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&resp))
+	authURL, err := url.Parse(resp.URL)
+	require.NoError(t, err)
+	require.Len(t, res.Cookies(), 1)
+	return authURL, res.Cookies()[0]
+}
+
 // NewGoogleInstanceIdentity returns a metadata client and ID token validator for faking
 // instance authentication for Google Cloud.
 // nolint:revive
