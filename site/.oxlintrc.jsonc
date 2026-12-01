@@ -217,7 +217,7 @@
 		"react-you-might-not-need-an-effect/no-pass-live-state-to-parent": "error",
 		"react-you-might-not-need-an-effect/no-reset-all-state-on-prop-change": "error",
 
-		// Optional correctness rules that report existing code.
+		// Optional correctness rules with existing violations.
 		// Effort labels estimate the work required before enabling each rule.
 		"require-mock-type-parameters": "off", // (xl)
 		"prefer-tag-over-role": "off", // (large)
