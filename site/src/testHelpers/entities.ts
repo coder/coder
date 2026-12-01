@@ -1766,6 +1766,23 @@ export const MockWorkspace: TypesGen.Workspace = {
 	shared_with: [],
 };
 
+export const MockSharedWorkspace: TypesGen.Workspace = {
+	...MockWorkspace,
+	id: "shared-workspace",
+	name: "team-project",
+	owner_id: MockUserMember.id,
+	owner_name: MockUserMember.username,
+	shared_with: [
+		{
+			id: MockUserOwner.id,
+			actor_type: "user",
+			name: MockUserOwner.username,
+			avatar_url: "",
+			roles: ["use"],
+		},
+	],
+};
+
 export const MockPrebuiltWorkspace = {
 	...MockWorkspace,
 	owner_name: "prebuilds",

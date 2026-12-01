@@ -680,7 +680,9 @@ const AgentCreateFormContent: React.FC<AgentCreateFormProps> = ({
 	};
 
 	// Filter the complete owned and shared workspace list locally to avoid
-	// extra loading/error states when switching organizations.
+	// extra loading/error states when switching organizations. limit: 0 keeps
+	// the list complete; switch to a server-side organization filter if
+	// workspace counts grow large enough to need pagination.
 	const filteredWorkspaces = showOrganizations
 		? effectiveOrg
 			? workspaceOptions.filter((ws) => ws.organization_id === effectiveOrg.id)

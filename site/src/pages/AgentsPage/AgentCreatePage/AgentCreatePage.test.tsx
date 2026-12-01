@@ -31,9 +31,9 @@ import {
 	MockDefaultOrganization,
 	MockFailedWorkspaceBuild,
 	MockOrganization2,
+	MockSharedWorkspace,
 	MockUnsetChatProjectInstructions,
 	MockUserMember,
-	MockUserOwner,
 	MockUserPreferenceSettings,
 	MockWorkspace,
 	MockWorkspaceBuildLogs,
@@ -1103,21 +1103,11 @@ describe("AgentCreatePage workspace picker", () => {
 			realForm.enabled = true;
 			const { createChat } = mockPageQueries();
 			const mockSharedWorkspace: TypesGen.Workspace = {
-				...MockWorkspace,
-				id: "shared-workspace",
-				name: "team-project",
-				owner_id: MockUserMember.id,
-				owner_name: MockUserMember.username,
-				organization_id: MockDefaultOrganization.id,
-				shared_with: [
-					{
-						id: MockUserOwner.id,
-						actor_type: "user",
-						name: MockUserOwner.username,
-						avatar_url: "",
-						roles: [role],
-					},
-				],
+				...MockSharedWorkspace,
+				shared_with: MockSharedWorkspace.shared_with?.map((actor) => ({
+					...actor,
+					roles: [role],
+				})),
 			};
 			vi.spyOn(API, "getWorkspaces").mockImplementation(async ({ q }) => {
 				const workspaces = q?.includes("owner:me")

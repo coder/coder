@@ -39,8 +39,7 @@ import {
 	MockDefaultOrganization,
 	MockFailedWorkspace,
 	MockOrganization2,
-	MockUserMember,
-	MockUserOwner,
+	MockSharedWorkspace,
 	MockUserPreferenceSettings,
 	MockWorkspace,
 	MockWorkspaceBuildLogs,
@@ -995,26 +994,9 @@ export const SearchWorkspaces: Story = {
 	},
 };
 
-const mockSharedWorkspace: TypesGen.Workspace = {
-	...MockWorkspace,
-	id: "shared-workspace",
-	name: "team-project",
-	owner_id: MockUserMember.id,
-	owner_name: MockUserMember.username,
-	shared_with: [
-		{
-			id: MockUserOwner.id,
-			actor_type: "user",
-			name: MockUserOwner.username,
-			avatar_url: "",
-			roles: ["use"],
-		},
-	],
-};
-
 export const SharedWorkspacePicker: Story = {
 	args: {
-		workspaceOptions: [MockWorkspace, mockSharedWorkspace],
+		workspaceOptions: [MockWorkspace, MockSharedWorkspace],
 		workspaceCount: 2,
 	},
 	beforeEach: () => {

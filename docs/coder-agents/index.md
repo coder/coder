@@ -85,6 +85,7 @@ This means:
 When a workspace _is_ needed, the agent reads the templates available to that user (including their descriptions and parameters), selects the appropriate one, and creates a workspace automatically.
 Template visibility is scoped to the user's role and permissions, so the agent can only select templates the user is authorized to use.
 Users can also manually choose which workspace is used when starting a new chat.
+The workspace picker lists the workspaces the user owns and the workspaces other users shared with them.
 Before you attach a workspace to more than one chat, refer to [Chats that share a workspace are not isolated](./architecture.md#chats-that-share-a-workspace-are-not-isolated).
 
 Platform teams control template routing by writing clear template descriptions.
@@ -210,9 +211,8 @@ Coder Agents eliminates this by moving the agent loop out of the workspace entir
   If a developer cannot access a template, workspace, or resource through the Coder dashboard, the agent cannot access it either.
   There is no escalation of privileges and no shared service account.
 - **Workspace isolation is preserved.**
-  The agent can only access workspaces owned by the user who submitted the prompt.
-  There is no cross-user workspace access.
-  An agent running on behalf of one developer cannot read files, execute commands, or interact with another developer's workspaces.
+  The agent can only access workspaces the user who submitted the prompt can access, such as workspaces they own or workspaces another user shared with them.
+  The agent does not gain access to workspaces the user cannot access.
 
 > [!TIP]
 > For highly sensitive environments, create a dedicated set of templates for agent workloads with stricter network policies than your standard developer templates.
