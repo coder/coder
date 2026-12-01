@@ -177,11 +177,12 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 	const hasScriptIssues = getAgentScriptIssues(agent).length > 0;
 	const { proxy } = useProxy();
 
-	const defaultShowLogs =
-		(agent.lifecycle_state !== "ready" ||
-			hasConnectivityIssues ||
-			hasScriptIssues) &&
-		hasStartupFeatures;
+	const hasIssues =
+		agent.lifecycle_state !== "ready" ||
+		hasConnectivityIssues ||
+		hasScriptIssues;
+	const defaultShowLogs = hasIssues && hasStartupFeatures;
+
 	// The logs follow the agent's state until the user opens or closes them.
 	const [userShowLogs, setUserShowLogs] = useState<boolean>();
 	const showLogs = userShowLogs ?? defaultShowLogs;

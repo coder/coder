@@ -223,18 +223,16 @@ export const CreateWorkspacePageView: React.FC<
 		})),
 	];
 
-	// Falls back to "None" when the form's preset is unset or not listed.
-	const selectedPresetIndex = Math.max(
-		0,
-		presetOptions.findIndex(
-			(option) => option.value === form.values.template_version_preset_id,
-		),
-	);
-	const selectedPreset = presets.find(
-		(preset) => preset.ID === form.values.template_version_preset_id,
-	);
+	const selectedPresetId = form.values.template_version_preset_id;
+	const selectedPreset = presets.find((p) => p.ID === selectedPresetId);
 	const presetParameterNames =
 		selectedPreset?.Parameters?.map((p) => p.Name) ?? [];
+
+	// Falls back to "None" when the form's preset is unset or not listed.
+	const matchingPresetIndex = presetOptions.findIndex(
+		(option) => option.value === selectedPresetId,
+	);
+	const selectedPresetIndex = Math.max(0, matchingPresetIndex);
 
 	// Apply the URL or default preset whenever the presets or the URL preset
 	// change.
