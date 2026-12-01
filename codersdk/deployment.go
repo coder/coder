@@ -6034,11 +6034,12 @@ type CryptoKeyFeature string
 const (
 	CryptoKeyFeatureWorkspaceAppsAPIKey CryptoKeyFeature = "workspace_apps_api_key"
 	//nolint:gosec // This denotes a type of key, not a literal.
-	CryptoKeyFeatureWorkspaceAppsToken CryptoKeyFeature = "workspace_apps_token"
-	CryptoKeyFeatureOIDCConvert        CryptoKeyFeature = "oidc_convert"
-	CryptoKeyFeatureChatFilesToken     CryptoKeyFeature = "chat_files_token"
-	CryptoKeyFeatureMCPOAuth2Connect   CryptoKeyFeature = "mcp_oauth2_connect"
-	CryptoKeyFeatureTailnetResume      CryptoKeyFeature = "tailnet_resume"
+	CryptoKeyFeatureWorkspaceAppsToken  CryptoKeyFeature = "workspace_apps_token"
+	CryptoKeyFeatureOIDCConvert         CryptoKeyFeature = "oidc_convert"
+	CryptoKeyFeatureChatFilesToken      CryptoKeyFeature = "chat_files_token"
+	CryptoKeyFeatureMCPOAuth2Connect    CryptoKeyFeature = "mcp_oauth2_connect"
+	CryptoKeyFeatureExternalAuthConnect CryptoKeyFeature = "external_auth_connect"
+	CryptoKeyFeatureTailnetResume       CryptoKeyFeature = "tailnet_resume"
 	// CryptoKeyFeatureNATSCA is the CA that signs NATS cluster mTLS leaf
 	// certificates. Its secret is a PEM cert+key bundle (not a hex secret like
 	// the other features) and contains a private key, so it must never be

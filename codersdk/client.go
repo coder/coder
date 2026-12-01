@@ -50,6 +50,9 @@ const (
 	// used for both the authorization request and the token exchange (RFC 6749
 	// section 4.1.3).
 	OAuth2RedirectURICookie = "oauth_redirect_uri"
+	// ExternalAuthConnectCookie is the name of the cookie that stores the signed
+	// claims of an external auth flow started for a named user.
+	ExternalAuthConnectCookie = "coder_external_auth_connect_jwt"
 
 	// PathAppSessionTokenCookie is the name of the cookie that stores an
 	// application-scoped API token on workspace proxy path app domains.

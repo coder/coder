@@ -23,7 +23,7 @@ func TestStripCoderCookies(t *testing.T) {
 		"another_token=wow; coder_session_token=ok",
 		"another_token=wow",
 	}, {
-		"coder_session_token=ok; oauth_state=wow; oauth_redirect=/",
+		"coder_session_token=ok; oauth_state=wow; oauth_redirect=/; coder_external_auth_connect_jwt=ok",
 		"",
 	}, {
 		"coder_path_app_session_token=ok; wow=test",

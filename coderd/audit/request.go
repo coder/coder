@@ -171,6 +171,8 @@ func ResourceTarget[T Auditable](tgt T) string {
 		return cmp.Or(typed.DisplayName, typed.Slug, typed.ID.String())
 	case database.AuditableMCPServerUserToken:
 		return typed.Username
+	case database.ExternalAuthLink:
+		return typed.UserID.String()
 	case database.UserSecret:
 		return typed.Name
 	case database.Skill:
@@ -299,6 +301,8 @@ func ResourceID[T Auditable](tgt T) uuid.UUID {
 		return typed.ID
 	case database.AuditableMCPServerUserToken:
 		return typed.ID
+	case database.ExternalAuthLink:
+		return typed.UserID
 	case database.UserSecret:
 		return typed.ID
 	case database.Skill:
@@ -403,6 +407,8 @@ func ResourceType[T Auditable](tgt T) database.ResourceType {
 		return database.ResourceTypeMCPServerConfig
 	case database.AuditableMCPServerUserToken:
 		return database.ResourceTypeMCPServerUserToken
+	case database.ExternalAuthLink:
+		return database.ResourceTypeExternalAuthLink
 	case database.UserSecret:
 		return database.ResourceTypeUserSecret
 	case database.Skill:
@@ -519,6 +525,8 @@ func ResourceRequiresOrgID[T Auditable]() bool {
 	case database.AuditableMCPServerUserToken:
 		// Entries carry the organization of the token's MCP server config.
 		return true
+	case database.ExternalAuthLink:
+		return false
 	case database.UserSecret:
 		// User secrets are global to the user across organizations.
 		return false

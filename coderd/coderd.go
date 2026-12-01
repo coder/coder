@@ -326,11 +326,12 @@ type Options struct {
 	OneTimePasscodeValidityPeriod time.Duration
 
 	// Keycaches
-	AppSigningKeyCache       cryptokeys.SigningKeycache
-	AppEncryptionKeyCache    cryptokeys.EncryptionKeycache
-	OIDCConvertKeyCache      cryptokeys.SigningKeycache
-	ChatFileTokenKeyCache    cryptokeys.SigningKeycache
-	MCPOAuth2ConnectKeyCache cryptokeys.EncryptionKeycache
+	AppSigningKeyCache          cryptokeys.SigningKeycache
+	AppEncryptionKeyCache       cryptokeys.EncryptionKeycache
+	OIDCConvertKeyCache         cryptokeys.SigningKeycache
+	ChatFileTokenKeyCache       cryptokeys.SigningKeycache
+	MCPOAuth2ConnectKeyCache    cryptokeys.EncryptionKeycache
+	ExternalAuthConnectKeyCache cryptokeys.SigningKeycache
 	// NATSCACache serves the NATS cluster mTLS CA via the generic signing key
 	// cache for the nats_ca feature. SigningKey returns the active CA
 	// (a *NATSCA); VerifyingKey returns a specific CA by sequence. The key
@@ -620,6 +621,17 @@ func New(options *Options) *API {
 		)
 		if err != nil {
 			options.Logger.Fatal(ctx, "failed to properly instantiate mcp oauth2 connect encryption cache", slog.Error(err))
+		}
+	}
+
+	if options.ExternalAuthConnectKeyCache == nil {
+		options.ExternalAuthConnectKeyCache, err = cryptokeys.NewSigningCache(ctx,
+			options.Logger.Named("external_auth_connect_keycache"),
+			fetcher,
+			codersdk.CryptoKeyFeatureExternalAuthConnect,
+		)
+		if err != nil {
+			options.Logger.Fatal(ctx, "failed to properly instantiate external auth connect signing cache", slog.Error(err))
 		}
 	}
 
@@ -1603,6 +1615,7 @@ func New(options *Options) *API {
 				)
 				r.Delete("/", api.deleteExternalAuthByID)
 				r.Get("/", api.externalAuthByID)
+				r.Post("/", api.postExternalAuthByID)
 				r.Post("/device", api.postExternalAuthDeviceByID)
 				r.Get("/device", api.externalAuthDeviceByID)
 			})
@@ -2505,6 +2518,7 @@ func (api *API) Close() error {
 	_ = api.OIDCConvertKeyCache.Close()
 	_ = api.ChatFileTokenKeyCache.Close()
 	_ = api.MCPOAuth2ConnectKeyCache.Close()
+	_ = api.ExternalAuthConnectKeyCache.Close()
 	_ = api.AppSigningKeyCache.Close()
 	_ = api.AppEncryptionKeyCache.Close()
 	if api.NATSCACache != nil {
