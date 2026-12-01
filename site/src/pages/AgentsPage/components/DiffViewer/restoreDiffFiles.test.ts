@@ -76,8 +76,6 @@ describe("restoreDiffFiles", () => {
 	])(
 		"rebuilds the old file across a zero-count hunk side for %s",
 		(_, change) => {
-			// Without context lines, a hunk that only deletes or only inserts
-			// has a zero-count side, as in `@@ -3,2 +2,0 @@`.
 			const oldContents = numberedLines(10);
 			const newContents = change(oldContents);
 			const file = parseChange("src/app.ts", oldContents, newContents, 0);
@@ -110,7 +108,6 @@ describe("restoreDiffFiles", () => {
 	});
 
 	it("matches a CRLF file to a diff that git converted to LF", () => {
-		// With core.autocrlf, git diffs the LF form of a CRLF checkout.
 		const oldContents = numberedLines(12);
 		const newContents = oldContents.replace("line 9\n", "LINE 9\n");
 		const file = parseChange("win.txt", oldContents, newContents);
@@ -149,8 +146,6 @@ describe("restoreDiffFiles", () => {
 	});
 
 	it("rejects a file that ends before a zero-count hunk side", () => {
-		// The hunk is `@@ -9,2 +8,0 @@` and has no lines to compare on the
-		// new side.
 		const file = parseChange(
 			"src/app.ts",
 			numberedLines(10),

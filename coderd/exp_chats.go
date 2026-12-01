@@ -2347,11 +2347,6 @@ func (api *API) authorizeChatWorkspaceExecWithStatus(
 	return workspace, true
 }
 
-// dialChatWorkspaceAgent authorizes exec on the chat's workspace, and
-// SSH when requireSSH is set, then dials its connected chat agent. On
-// failure it writes the response and returns ok=false. Callers must call
-// release.
-//
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) dialChatWorkspaceAgent(
 	rw http.ResponseWriter,
@@ -2366,8 +2361,6 @@ func (api *API) dialChatWorkspaceAgent(
 	if !ok {
 		return nil, nil, false
 	}
-	// The caller already passed the workspace read check, so name the
-	// missing permission.
 	if requireSSH && !api.Authorize(r, policy.ActionSSH, workspace) {
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
 			Message: "Reading workspace files requires SSH access to the workspace.",
@@ -2439,10 +2432,8 @@ func (api *API) dialChatWorkspaceAgent(
 const (
 	chatDiffLocalFileNoWorkspaceMessage = "Chat has no workspace to read files from."
 	chatDiffFileTooLargeMessage         = "File is too large to expand."
-	// chatDiffLocalFileReadTimeout bounds the agent read, so a stalled
-	// read does not leave the expand control waiting until the client
-	// gives up.
-	chatDiffLocalFileReadTimeout = 30 * time.Second
+	chatDiffLocalFileReadTimeout        = 30 * time.Second
+	chatDiffLocalFileReadLimit          = codersdk.ChatDiffFileMaxSize + 1
 )
 
 func chatDiffFileTooLargeDetail() string {
@@ -2494,7 +2485,7 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat, chatDiffLocalFileNoWorkspaceMessage, true /* requireSSH */)
+	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat, chatDiffLocalFileNoWorkspaceMessage, true)
 	if !ok {
 		return
 	}
@@ -2510,9 +2501,7 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 	readCtx, readCancel := context.WithTimeout(ctx, chatDiffLocalFileReadTimeout)
 	defer readCancel()
 
-	// Request one byte past the cap so an oversized file is detected
-	// without streaming all of it.
-	reader, _, err := agentConn.ReadFileInRoot(readCtx, repoRoot, filePath, 0, codersdk.ChatDiffFileMaxSize+1)
+	reader, _, err := agentConn.ReadFileInRoot(readCtx, repoRoot, filePath, 0, chatDiffLocalFileReadLimit)
 	if err != nil {
 		logger.Warn(ctx, "read chat diff file", slog.Error(err))
 		if errors.Is(readCtx.Err(), context.DeadlineExceeded) {
@@ -2524,7 +2513,7 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 	}
 	defer reader.Close()
 
-	contents, err := io.ReadAll(io.LimitReader(reader, codersdk.ChatDiffFileMaxSize+1))
+	contents, err := io.ReadAll(io.LimitReader(reader, chatDiffLocalFileReadLimit))
 	if err != nil {
 		logger.Warn(ctx, "read chat diff file body", slog.Error(err))
 		if errors.Is(readCtx.Err(), context.DeadlineExceeded) {
@@ -2545,14 +2534,10 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The working tree can change at any time, so clients must not cache.
 	rw.Header().Set("Cache-Control", "no-store")
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
 }
 
-// A timeout means the agent took the request but did not send the whole
-// file within chatDiffLocalFileReadTimeout, so the detail names the
-// timeout instead of chatWorkspaceAgentUnreachableDetail.
 func writeChatDiffLocalFileReadTimeout(ctx context.Context, rw http.ResponseWriter) {
 	httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
 		Message: "Failed to read workspace file.",
@@ -2560,11 +2545,8 @@ func writeChatDiffLocalFileReadTimeout(ctx context.Context, rw http.ResponseWrit
 	})
 }
 
-// writeChatDiffLocalFileReadError writes the response for a failed agent
-// read. Agents that predate the root query parameter reject it, so that
-// becomes 409. An agent 404 means the file was deleted after the client
-// loaded the diff. Other agent errors go through writeAgentError, and
-// transport errors become 502.
+// Agents that predate the root query parameter reject it, so that
+// becomes 409.
 func writeChatDiffLocalFileReadError(ctx context.Context, rw http.ResponseWriter, err error) {
 	if agentErr, ok := errors.AsType[*codersdk.Error](err); ok {
 		if slices.ContainsFunc(agentErr.Validations, func(v codersdk.ValidationError) bool {
@@ -2611,7 +2593,7 @@ func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
 		logger = api.Logger.Named("chat_git_watcher").With(slog.F("chat_id", chat.ID))
 	)
 
-	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat, codersdk.ChatGitWatchNoWorkspaceMessage, false /* requireSSH */)
+	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat, codersdk.ChatGitWatchNoWorkspaceMessage, false)
 	if !ok {
 		return
 	}

@@ -57,8 +57,6 @@ const restoreExact = (
 	fileDiff: FileDiffMetadata,
 	newContents: string,
 ): FileDiffLoadedFiles => {
-	// Keep line terminators like the patch parser does, so CRLF endings and
-	// a missing final newline compare exactly.
 	const newLines = newContents.split(SPLIT_WITH_NEWLINES);
 	const oldLines: string[] = [];
 	let newCursor = 0;

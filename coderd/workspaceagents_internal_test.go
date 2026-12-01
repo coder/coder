@@ -1146,9 +1146,6 @@ func TestWriteAgentError(t *testing.T) {
 	}
 }
 
-// newChatAgentTestServer serves /stream/git and /diff/local-file for one
-// chat whose workspace has a connected agent, with dialAgent standing in
-// for the tailnet dial.
 func newChatAgentTestServer(
 	t *testing.T,
 	dialAgent func(ctx context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error),
@@ -1213,8 +1210,6 @@ func newChatAgentTestServer(
 func TestChatWorkspaceAgentFailures(t *testing.T) {
 	t.Parallel()
 
-	// The dial error names the agent's tailnet address, which must not
-	// reach the client.
 	t.Run("DialFailureHidesError", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
