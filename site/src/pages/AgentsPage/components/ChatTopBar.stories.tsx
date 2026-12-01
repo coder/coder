@@ -43,7 +43,6 @@ const chatTopBarOutletContext = {
 	chatErrorReasons: {},
 	setChatErrorReason: () => {},
 	clearChatErrorReason: () => {},
-	navigateOnArchive: fn(),
 	activeChatChildren: undefined,
 	onOpenRenameDialog,
 	isSidebarCollapsed: false,

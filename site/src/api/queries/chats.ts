@@ -1,6 +1,8 @@
 import {
 	type InfiniteData,
 	infiniteQueryOptions,
+	type Mutation,
+	matchMutation,
 	type QueryClient,
 	type QueryKey,
 	queryOptions,
@@ -1606,8 +1608,11 @@ export const chatAttachments = (
 		},
 	});
 
+const chatArchiveMutationPrefix = ["chats", "archive"] as const;
+const deleteWorkspaceMutationSegment = "delete-workspace";
+
 export const chatArchiveMutationKey = (chatId: string) =>
-	["chats", "archive", chatId] as const;
+	[...chatArchiveMutationPrefix, chatId] as const;
 
 export const archiveChat = (queryClient: QueryClient) => ({
 	mutationFn: (chatId: string) =>
@@ -1756,7 +1761,30 @@ type ArchiveAndDeleteChatResult = {
 };
 
 export const archiveAndDeleteChatKey = (chatId: string) =>
-	[...chatArchiveMutationKey(chatId), "delete-workspace"] as const;
+	[...chatArchiveMutationKey(chatId), deleteWorkspaceMutationSegment] as const;
+
+/**
+ * Returns the archived chat ID if `mutation` is an archive-and-delete
+ * mutation, or `undefined` otherwise.
+ */
+export const getArchiveAndDeleteChatId = (
+	mutation: Mutation<unknown, unknown, unknown, unknown>,
+): string | undefined => {
+	const isArchiveAndDelete = matchMutation(
+		{
+			mutationKey: chatArchiveMutationPrefix,
+			predicate: (m) =>
+				m.options.mutationKey?.[3] === deleteWorkspaceMutationSegment,
+		},
+		mutation,
+	);
+	if (!isArchiveAndDelete) {
+		return undefined;
+	}
+
+	const chatId = mutation.options.mutationKey?.[2];
+	return typeof chatId === "string" ? chatId : undefined;
+};
 
 // Archiving rejects active chat families before deletion. Keep the chat archived
 // on delete errors: the delete build may have committed despite a failed response.

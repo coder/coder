@@ -39,7 +39,6 @@ type ChatsSidebarProps = {
 	modelConfigs: readonly ChatModel[];
 	isLoadingModelConfigs?: boolean;
 	onArchiveSuccess?: (chatId: string) => void;
-	navigateOnArchive: (chatId: string) => void;
 	onRenameTitle?: (chatId: string, title: string) => Promise<void>;
 	onProposeTitle?: (chatId: string) => Promise<string>;
 	/**
@@ -81,7 +80,6 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 		modelConfigs,
 		isLoadingModelConfigs = false,
 		onArchiveSuccess,
-		navigateOnArchive,
 		onRenameTitle,
 		onProposeTitle,
 		chatPendingRename: chatPendingRenameProp,
@@ -270,7 +268,6 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 				modelConfigs={modelConfigs}
 				isLoadingModelConfigs={isLoadingModelConfigs}
 				onArchiveSuccess={onArchiveSuccess}
-				navigateOnArchive={navigateOnArchive}
 				onBeforeNewAgent={onBeforeNewAgent}
 				onOpenSearchDialog={() => onSearchDialogOpenChange(true)}
 				onOpenRenameDialog={onRenameTitle ? setChatPendingRename : undefined}
