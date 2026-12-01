@@ -84,7 +84,7 @@ export const ExcludingWorkspaces: Story = {
 		const user = userEvent.setup();
 		await user.click(
 			canvas.getByRole("checkbox", {
-				name: "Also apply to my existing workspaces",
+				name: "Apply to my existing workspaces",
 			}),
 		);
 		await user.click(

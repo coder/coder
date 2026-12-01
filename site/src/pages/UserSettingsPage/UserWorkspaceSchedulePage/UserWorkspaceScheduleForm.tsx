@@ -327,7 +327,7 @@ export const UserWorkspaceScheduleForm: React.FC<
 							/>
 							<div className="flex flex-col gap-1">
 								<Label htmlFor={`${id}-apply`} className="leading-5">
-									Also apply to my existing workspaces
+									Apply to my existing workspaces
 								</Label>
 								<span
 									id={`${id}-apply-description`}
