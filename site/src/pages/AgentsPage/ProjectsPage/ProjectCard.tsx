@@ -207,7 +207,6 @@ type ProjectMembersProps = {
 	readonly project: ChatProject;
 };
 
-/** Describes who a project is shared with, like the project page heading. */
 const ProjectMembers: React.FC<ProjectMembersProps> = ({ project }) => {
 	if (project.member_count === 1 && project.group_count === 0) {
 		return (
@@ -221,11 +220,7 @@ const ProjectMembers: React.FC<ProjectMembersProps> = ({ project }) => {
 		<span className="flex min-w-0 items-center gap-1">
 			<UsersIcon aria-hidden="true" className="size-3.5 shrink-0" />
 			<span className="truncate tabular-nums">
-				{formatProjectMembers({
-					memberCount: project.member_count,
-					groupCount: project.group_count,
-					sharedWithEveryone: project.shared_with_everyone,
-				})}
+				{formatProjectMembers(project)}
 			</span>
 		</span>
 	);
