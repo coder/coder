@@ -664,7 +664,6 @@ func Test_diff(t *testing.T) {
 				"user_id":              audit.OldNew{Old: "", New: uuid.UUID{3}.String()},
 				"access_token":         audit.OldNew{Old: "", New: "", Secret: true},
 				"refresh_token":        audit.OldNew{Old: "", New: "", Secret: true},
-				"token_type":           audit.OldNew{Old: "", New: "Bearer"},
 			},
 		},
 	})
