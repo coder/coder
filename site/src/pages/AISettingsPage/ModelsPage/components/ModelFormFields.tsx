@@ -211,6 +211,7 @@ export const ModelFormFields: React.FC<{
 					<div className="flex flex-col gap-1">
 						<ModelIdentifierField
 							form={form}
+							knownModelDefaultsForm={form}
 							modelField={modelField}
 							mode={mode}
 							selectedProvider={selectedProviderType}
