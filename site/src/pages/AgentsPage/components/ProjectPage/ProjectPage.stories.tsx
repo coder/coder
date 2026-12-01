@@ -98,6 +98,9 @@ export const WithoutDescription: Story = {
 };
 
 export const LongNameAndDescription: Story = {
+	parameters: {
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
+	},
 	args: {
 		project: {
 			...MockChatProject,

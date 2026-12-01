@@ -14,8 +14,9 @@ export const ProjectPageHeader: React.FC<ProjectPageHeaderProps> = ({
 	<header
 		className={cn(
 			"flex min-w-0 items-center gap-3",
-			// On mobile this row is the page's top bar. The left padding leaves
-			// room for the back link that the page header floats over it.
+			// On mobile this row is the page's top bar. AgentPageHeader floats
+			// its back link over it, so the height and left padding follow that
+			// row: py-1.5 around a size-7 link, after px-4 and before gap-2.
 			"max-sm:h-10 max-sm:shrink-0 max-sm:pr-4 max-sm:pl-13",
 		)}
 	>

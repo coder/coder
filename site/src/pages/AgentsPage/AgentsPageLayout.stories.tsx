@@ -1177,6 +1177,17 @@ export const ProjectNotFound: Story = {
 	},
 };
 
+/** Without a project there is no top bar, so the back link has its own row. */
+export const ProjectNotFoundOnMobile: Story = {
+	parameters: {
+		...projectPageParameters,
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+	beforeEach: ProjectNotFound.beforeEach,
+	play: ProjectNotFound.play,
+};
+
 export const PromptLink: Story = {
 	parameters: {
 		reactRouter: reactRouterParameters({
