@@ -153,16 +153,16 @@ func (h *Hosting) ApplyPolicy(header http.Header) {
 // written to the hijacked connection instead, so the proxy applies the
 // policy to it with ApplyPolicy.
 func (h *Hosting) Wrap(rw http.ResponseWriter) http.ResponseWriter {
-	return &responseWriter{ResponseWriter: rw, hosting: h}
+	return &policyWriter{ResponseWriter: rw, hosting: h}
 }
 
-type responseWriter struct {
+type policyWriter struct {
 	http.ResponseWriter
 	hosting     *Hosting
 	wroteHeader bool
 }
 
-func (w *responseWriter) WriteHeader(code int) {
+func (w *policyWriter) WriteHeader(code int) {
 	// A 103 Early Hints response can make the browser preload from other
 	// hosts before the final response's policy exists.
 	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
@@ -175,7 +175,7 @@ func (w *responseWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
-func (w *responseWriter) Write(b []byte) (int, error) {
+func (w *policyWriter) Write(b []byte) (int, error) {
 	if !w.wroteHeader {
 		w.WriteHeader(http.StatusOK)
 	}
@@ -183,7 +183,7 @@ func (w *responseWriter) Write(b []byte) (int, error) {
 }
 
 // Flush applies the policy before a flush can send the header.
-func (w *responseWriter) Flush() {
+func (w *policyWriter) Flush() {
 	if !w.wroteHeader {
 		w.WriteHeader(http.StatusOK)
 	}
@@ -192,11 +192,11 @@ func (w *responseWriter) Flush() {
 
 // Hijack hands over the connection for WebSocket upgrades. A response
 // written to it bypasses WriteHeader, so its writer applies the policy.
-func (w *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+func (w *policyWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return http.NewResponseController(w.ResponseWriter).Hijack()
 }
 
-func (w *responseWriter) Unwrap() http.ResponseWriter {
+func (w *policyWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
 }
 
