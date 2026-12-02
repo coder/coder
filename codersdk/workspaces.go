@@ -557,7 +557,8 @@ func (c *Client) UpdateWorkspaceAutomaticUpdates(ctx context.Context, id uuid.UU
 }
 
 type WorkspaceFilter struct {
-	// Owner can be "me" or a username
+	// Owner can be "me" or a username, or a comma-separated list of them to
+	// match any of
 	Owner string `json:"owner,omitempty" typescript:"-"`
 	// Template is a template name, or a comma-separated list of names to
 	// match any of
