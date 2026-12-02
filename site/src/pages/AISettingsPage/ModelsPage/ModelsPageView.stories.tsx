@@ -83,7 +83,7 @@ export const Default: Story = {
 			canvas.getByRole("searchbox", { name: /search models/i }),
 		).toBeInTheDocument();
 		await expect(
-			canvas.getByRole("combobox", { name: /^Provider:/ }),
+			canvas.getByRole("combobox", { name: "Provider: All" }),
 		).toBeInTheDocument();
 		await expect(canvas.getByText("GPT-5")).toBeInTheDocument();
 		await expect(canvas.getByText("Claude Sonnet 4.5")).toBeInTheDocument();
@@ -163,7 +163,7 @@ export const FilterByProvider: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const providerFilter = canvas.getByRole("combobox", {
-			name: /^Provider:/,
+			name: "Provider: All",
 		});
 		await userEvent.click(providerFilter);
 		const listbox = await within(document.body).findByRole("listbox");

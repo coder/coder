@@ -78,23 +78,9 @@ describe("ModelsPageView", () => {
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole("combobox", {
-				name: `Organization ${MockDefaultOrganization.display_name}`,
+				name: `Organization: ${MockDefaultOrganization.display_name}`,
 			}),
-		).toHaveTextContent(/^Organization:/);
-	});
-
-	it("shows the provider value once one is picked", async () => {
-		const user = userEvent.setup();
-		renderModelsPageView();
-
-		await user.click(
-			await screen.findByRole("combobox", { name: "Provider: All" }),
-		);
-		await user.click(await screen.findByRole("option", { name: "Anthropic" }));
-
-		expect(
-			await screen.findByRole("combobox", { name: "Provider: Anthropic" }),
-		).toHaveTextContent(/^Provider:\s*Anthropic$/);
+		).toBeInTheDocument();
 	});
 
 	it("filters models by the provider in the URL", async () => {
@@ -106,13 +92,16 @@ describe("ModelsPageView", () => {
 		expect(
 			screen.queryByRole("button", { name: /GPT-5/i }),
 		).not.toBeInTheDocument();
+		expect(screen.getByRole("combobox")).toHaveAccessibleName(
+			"Provider: Anthropic",
+		);
 	});
 
 	it("keeps the provider filter in the URL when opening a model", async () => {
 		const user = userEvent.setup();
 		const { router } = renderModelsPageView();
 
-		await user.click(screen.getByRole("combobox", { name: /^Provider:/ }));
+		await user.click(screen.getByRole("combobox", { name: "Provider: All" }));
 		await user.click(await screen.findByRole("option", { name: "Anthropic" }));
 
 		await waitFor(() =>

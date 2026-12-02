@@ -360,7 +360,12 @@ export const OrganizationField: React.FC<OrganizationFieldProps> = ({
 			) : (
 				<OrganizationAutocomplete
 					id={id}
-					ariaLabel={`${label} ${organizationLabel}`}
+					ariaLabel={
+						// Inline mode lets OrganizationAutocomplete name it "Label: value".
+						labelPosition === "inline"
+							? undefined
+							: `${label} ${organizationLabel}`
+					}
 					label={labelPosition === "inline" ? label : undefined}
 					value={organization}
 					onChange={(org) => {

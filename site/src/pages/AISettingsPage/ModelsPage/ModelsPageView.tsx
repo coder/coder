@@ -229,8 +229,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 		paginateItems(filteredModels, MODELS_PAGE_SIZE, page);
 
 	const hasModels = models.length > 0;
-	const hasFilters =
-		searchQuery.trim().length > 0 || providerFilter !== ALL_PROVIDERS_VALUE;
+	const hasFilters = searchQuery.trim().length > 0 || isProviderFiltered;
 
 	const handleSearchChange = (value: string) => {
 		updateSearchParams((params) => {

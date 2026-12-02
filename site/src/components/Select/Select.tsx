@@ -68,10 +68,9 @@ export const LabeledSelectTrigger: React.FC<LabeledSelectTriggerProps> = ({
 }) => {
 	const id = useId();
 
-	// The name always comes from the "Label:" and value spans. While
-	// unfiltered they are visually hidden, and a hidden-from-AT copy shows
-	// just the label. Hiding only the colon would add a space before it in the
-	// name, because a visually hidden element is treated as a block.
+	// Visually hiding only the colon would name this "Label : value", because
+	// sr-only is absolutely positioned, which makes it block-level. So the
+	// unfiltered state hides "Label:" whole and shows an aria-hidden copy.
 	return (
 		<SelectTrigger
 			// Radix's combobox trigger takes no name from its content.
@@ -79,7 +78,7 @@ export const LabeledSelectTrigger: React.FC<LabeledSelectTriggerProps> = ({
 			className={cn("justify-start gap-1", className)}
 			{...props}
 		>
-			<span id={`${id}-label`} className={showValue ? undefined : "sr-only"}>
+			<span id={`${id}-label`} className={showValue ? "shrink-0" : "sr-only"}>
 				{label}:
 			</span>
 			{!showValue && (
