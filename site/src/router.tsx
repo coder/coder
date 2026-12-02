@@ -8,6 +8,7 @@ import {
 	ScrollRestoration,
 	useParams,
 } from "react-router";
+import { encodePathSegment } from "./api/api";
 import { GlobalErrorBoundary } from "./components/ErrorBoundary/GlobalErrorBoundary";
 import { Loader } from "./components/Loader/Loader";
 import { RequireAuth } from "./contexts/auth/RequireAuth";
@@ -572,7 +573,7 @@ const RedirectAIBridgeSession = () => {
 	const { sessionId } = useParams() as { sessionId: string };
 	return (
 		<Navigate
-			to={`/ai-gateway/sessions/${encodeURIComponent(sessionId)}`}
+			to={`/ai-gateway/sessions/${encodePathSegment(sessionId)}`}
 			replace
 		/>
 	);

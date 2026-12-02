@@ -45,8 +45,11 @@ import * as TypesGen from "./typesGenerated";
  */
 export const SessionTokenCookie = "coder_session_token";
 
-/** Browsers resolve `.` and `..` path segments even when percent-encoded. */
-const encodePathSegment = (value: string | number): string => {
+/**
+ * Encodes one URL path segment.
+ * @throws {Error} on `.` and `..`, which browsers resolve even when percent-encoded.
+ */
+export const encodePathSegment = (value: string | number): string => {
 	const segment = String(value);
 	if (segment === "." || segment === "..") {
 		throw new Error(`Invalid URL path segment: ${segment}`);
