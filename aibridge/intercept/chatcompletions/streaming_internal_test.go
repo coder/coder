@@ -265,9 +265,8 @@ func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
 			},
 		},
 		{
-			// PROSE: pins the policy for a stream that ends mid-call: every
-			// accumulated call is recorded, and the cut-off call's unparseable
-			// arguments are recorded as nil.
+			// Mid-call interruption policy: every accumulated call is
+			// recorded, and a call cut off mid-arguments gets nil args.
 			name: "stream interrupted mid-call",
 			chunks: []string{
 				`{"id":"chatcmpl-interrupted","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}}]}}]}`,

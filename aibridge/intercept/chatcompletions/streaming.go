@@ -547,21 +547,18 @@ type streamProcessor struct {
 	hasUsage    bool
 	serviceTier string
 
-	// PROSE: recordingAcc accumulates the index-normalized copy of each chunk
-	// and is used only for recording; acc, injected-tool detection and the
-	// injected loop keep seeing the upstream chunks unchanged.
+	// recordingAcc accumulates the index-normalized copy of each chunk for
+	// tool usage recording. acc, injected-tool detection, and the injected
+	// tool loop see the unmodified upstream chunks.
 	recordingAcc    openai.ChatCompletionAccumulator
 	toolCallIndexer toolCallIndexer
 }
 
-// PROSE: the toolCallIndexer doc below says changes apply to "the copy
-// accumulated by aibridge"; it now feeds only the recording accumulator, and
-// args are tracked only for index-less calls. Update the wording.
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
 // tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
-// one. Changes apply only to the copy accumulated by aibridge; relayed chunks
-// are marshaled from the original raw JSON.
+// one. Indexed copies feed only the recording accumulator; relayed chunks are
+// marshaled from the original raw JSON.
 type toolCallIndexer struct {
 	started bool
 	index   int64
@@ -569,8 +566,9 @@ type toolCallIndexer struct {
 	args    strings.Builder
 }
 
-// PROSE: indexed returns a copy of chunk with indices assigned; the tool call
-// slices are cloned so the caller's chunk is left unmodified.
+// indexed returns a copy of chunk with synthetic indices assigned to index-less
+// tool call deltas. It clones the choice and tool call slices so the caller's
+// chunk stays unmodified.
 func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatCompletionChunk {
 	if len(chunk.Choices) == 0 || len(chunk.Choices[0].Delta.ToolCalls) == 0 {
 		return chunk
@@ -592,9 +590,9 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 }
 
 // nextIndex returns the index for an index-less delta. A delta starts a new
-// call when it carries a different ID from the latest call, or when it carries
-// a name with no ID after the latest call's accumulated arguments are valid
-// JSON; otherwise it continues the latest call.
+// call when it carries a non-empty ID different from the latest call's ID, or
+// when it carries a name with no ID after the latest call's arguments are
+// complete JSON; otherwise it continues the latest call.
 func (x *toolCallIndexer) nextIndex(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) int64 {
 	if !x.started {
 		return 0
@@ -608,8 +606,8 @@ func (x *toolCallIndexer) nextIndex(tc *openai.ChatCompletionChunkChoiceDeltaToo
 	return x.index
 }
 
-// PROSE: arguments are tracked only for index-less calls, because only the
-// index-less name rule reads them.
+// track updates the indexer's latest-call state. It tracks arguments only for
+// index-less calls because only the name-without-ID rule reads them.
 func (x *toolCallIndexer) track(tc *openai.ChatCompletionChunkChoiceDeltaToolCall, indexless bool) {
 	if !x.started || tc.Index != x.index {
 		x.id = ""
@@ -642,8 +640,8 @@ func (s *streamProcessor) process(chunk openai.ChatCompletionChunk) bool {
 		s.logger.Debug(s.ctx, "failed to accumulate chunk", slog.F("chunk", chunk.RawJSON()))
 		// Potentially not fatal, move along in best effort...
 	}
-	// PROSE: the recording accumulator rejects the same chunks as acc (it only
-	// fails on a message id mismatch), which is already logged above.
+	// recordingAcc fails on the same message-ID mismatch as acc, which is
+	// already logged above.
 	_ = s.recordingAcc.AddChunk(s.toolCallIndexer.indexed(chunk))
 
 	if chunk.ServiceTier != "" {
