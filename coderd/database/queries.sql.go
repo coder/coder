@@ -24351,58 +24351,76 @@ WHERE
 			users.rbac_roles && $8 :: text[]
 		ELSE true
 	END
+	-- Filter by organization roles, including organization-wide defaults.
+	AND CASE
+		WHEN cardinality($9 :: text[]) > 0 THEN (
+			(CASE WHEN users.is_service_account THEN 'organization-service-account' ELSE 'organization-member' END)
+				= ANY($9 :: text[])
+			OR organization_members.roles && $9 :: text[]
+			OR EXISTS (
+				SELECT 1
+				FROM organizations
+				WHERE organizations.id = organization_members.organization_id
+					AND organizations.default_org_member_roles && CASE
+						WHEN users.is_service_account THEN array_remove($9 :: text[], 'agents-access')
+						ELSE $9 :: text[]
+					END
+			)
+		)
+		ELSE true
+	END
 	-- Filter by last_seen
 	AND CASE
-		WHEN $9 :: timestamp with time zone != '0001-01-01 00:00:00Z' THEN
-			users.last_seen_at <= $9
+		WHEN $10 :: timestamp with time zone != '0001-01-01 00:00:00Z' THEN
+			users.last_seen_at <= $10
 		ELSE true
 	END
 	AND CASE
-		WHEN $10 :: timestamp with time zone != '0001-01-01 00:00:00Z' THEN
-			users.last_seen_at >= $10
+		WHEN $11 :: timestamp with time zone != '0001-01-01 00:00:00Z' THEN
+			users.last_seen_at >= $11
 		ELSE true
 	END
 	-- Filter by created_at (user creation date, not date added to org)
 	AND CASE
-		WHEN $11 :: timestamp with time zone != '0001-01-01 00:00:00Z' THEN
-			users.created_at <= $11
+		WHEN $12 :: timestamp with time zone != '0001-01-01 00:00:00Z' THEN
+			users.created_at <= $12
 		ELSE true
 	END
 	AND CASE
-		WHEN $12 :: timestamp with time zone != '0001-01-01 00:00:00Z' THEN
-			users.created_at >= $12
+		WHEN $13 :: timestamp with time zone != '0001-01-01 00:00:00Z' THEN
+			users.created_at >= $13
 		ELSE true
 	END
 	 -- Filter by system type
 	AND CASE
-		WHEN $13::bool THEN TRUE
+		WHEN $14::bool THEN TRUE
 		ELSE users.is_system = false
 	END
 	 -- Filter by github.com user ID
 	AND CASE
-		WHEN $14 :: bigint != 0 THEN
-			users.github_com_user_id = $14
+		WHEN $15 :: bigint != 0 THEN
+			users.github_com_user_id = $15
 		ELSE true
 	END
 	-- Filter by login_type
 	AND CASE
-		WHEN cardinality($15 :: login_type[]) > 0 THEN
-			users.login_type = ANY($15 :: login_type[])
+		WHEN cardinality($16 :: login_type[]) > 0 THEN
+			users.login_type = ANY($16 :: login_type[])
 		ELSE true
 	END
 	-- Filter by service account.
 	AND CASE
-		WHEN $16 :: boolean IS NOT NULL THEN
-			users.is_service_account = $16 :: boolean
+		WHEN $17 :: boolean IS NOT NULL THEN
+			users.is_service_account = $17 :: boolean
 		ELSE true
 	END
 	-- End of filters
 ORDER BY
 	-- Deterministic and consistent ordering of all users. This is to ensure consistent pagination.
-	LOWER(users.username) ASC OFFSET $17
+	LOWER(users.username) ASC OFFSET $18
 LIMIT
 	-- A null limit means "no limit", so 0 means return all
-	NULLIF($18 :: int, 0)
+	NULLIF($19 :: int, 0)
 `
 
 type PaginatedOrganizationMembersParams struct {
@@ -24414,6 +24432,7 @@ type PaginatedOrganizationMembersParams struct {
 	ExactEmail       string       `db:"exact_email" json:"exact_email"`
 	Status           []UserStatus `db:"status" json:"status"`
 	RbacRole         []string     `db:"rbac_role" json:"rbac_role"`
+	OrgRole          []string     `db:"org_role" json:"org_role"`
 	LastSeenBefore   time.Time    `db:"last_seen_before" json:"last_seen_before"`
 	LastSeenAfter    time.Time    `db:"last_seen_after" json:"last_seen_after"`
 	CreatedBefore    time.Time    `db:"created_before" json:"created_before"`
@@ -24452,6 +24471,7 @@ func (q *sqlQuerier) PaginatedOrganizationMembers(ctx context.Context, arg Pagin
 		arg.ExactEmail,
 		pq.Array(arg.Status),
 		pq.Array(arg.RbacRole),
+		pq.Array(arg.OrgRole),
 		arg.LastSeenBefore,
 		arg.LastSeenAfter,
 		arg.CreatedBefore,

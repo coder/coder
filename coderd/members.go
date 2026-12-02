@@ -280,7 +280,7 @@ func (api *API) paginatedMembers(rw http.ResponseWriter, r *http.Request) {
 	)
 
 	filterQuery := r.URL.Query().Get("q")
-	userFilterParams, filterErrs := searchquery.Users(filterQuery)
+	userFilterParams, orgRoles, filterErrs := searchquery.OrganizationMemberUsers(filterQuery)
 	if len(filterErrs) > 0 {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message:     "Invalid member search query.",
@@ -305,6 +305,7 @@ func (api *API) paginatedMembers(rw http.ResponseWriter, r *http.Request) {
 		Status:           userFilterParams.Status,
 		IsServiceAccount: userFilterParams.IsServiceAccount,
 		RbacRole:         userFilterParams.RbacRole,
+		OrgRole:          orgRoles,
 		LastSeenBefore:   userFilterParams.LastSeenBefore,
 		LastSeenAfter:    userFilterParams.LastSeenAfter,
 		CreatedAfter:     userFilterParams.CreatedAfter,

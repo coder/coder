@@ -1,9 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
+import { organizationRolesQueryKey } from "#/api/queries/roles";
 import { getDefaultFilterProps } from "#/components/Filter/storyHelpers";
 import { mockSuccessResult } from "#/components/PaginationWidget/PaginationContainer.mocks";
 import type { UsePaginatedQueryResult } from "#/hooks/usePaginatedQuery";
 import {
+	MockOrganizationAdminRole,
 	MockOrganizationMember,
 	MockOrganizationMember2,
 	MockOwnerRole,
@@ -95,6 +97,27 @@ export const FiltersOpen: Story = {
 		await userEvent.click(
 			within(canvasElement).getByRole("button", { name: "Filters" }),
 		);
+	},
+};
+
+export const OrganizationRoleFilterOpen: Story = {
+	parameters: {
+		queries: [
+			{
+				key: organizationRolesQueryKey("friends"),
+				data: [MockOrganizationAdminRole],
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "Filters" }));
+		await userEvent.click(
+			await canvas.findByRole("option", { name: "Organization role" }),
+		);
+		await canvas.findByRole("button", {
+			name: MockOrganizationAdminRole.display_name,
+		});
 	},
 };
 

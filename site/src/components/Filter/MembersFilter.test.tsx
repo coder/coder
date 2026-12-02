@@ -8,8 +8,10 @@ import { MembersFilter } from "./MembersFilter";
 const Harness = ({
 	onChange,
 	onSearchParamsChange,
+	organizationName,
 }: {
 	onChange: (query: string) => void;
+	organizationName?: string;
 	onSearchParamsChange?: (params: URLSearchParams) => void;
 }) => {
 	const [searchParams, setSearchParams] = useSearchParams();
@@ -18,7 +20,7 @@ const Harness = ({
 		onSearchParamsChange: onSearchParamsChange ?? setSearchParams,
 		onUpdate: onChange,
 	});
-	return <MembersFilter filter={filter} />;
+	return <MembersFilter filter={filter} organizationName={organizationName} />;
 };
 
 describe("MembersFilter", () => {
@@ -26,16 +28,51 @@ describe("MembersFilter", () => {
 		const user = userEvent.setup();
 		const onChange = vi.fn();
 		renderWithAuth(<Harness onChange={onChange} />, {
-			route: "/?filter=role:organization-admin",
+			route: "/?filter=name:alice",
 		});
 		await user.click(await screen.findByRole("button", { name: "Filters" }));
 		await user.click(await screen.findByRole("option", { name: "Suspended" }));
 		await waitFor(() =>
-			expect(onChange).toHaveBeenLastCalledWith(
-				"status:suspended role:organization-admin",
-			),
+			expect(onChange).toHaveBeenLastCalledWith("status:suspended name:alice"),
 		);
 	});
+
+	it.each([
+		{
+			organizationName: undefined,
+			category: "Site role",
+			label: "Auditor",
+			token: "role:auditor",
+		},
+		{
+			organizationName: "friends",
+			category: "Organization role",
+			label: "Organization Admin",
+			token: "org_role:organization-admin",
+		},
+	])(
+		"adds a $category while preserving status",
+		async ({ organizationName, category, label, token }) => {
+			const user = userEvent.setup();
+			const onChange = vi.fn();
+			renderWithAuth(
+				<Harness onChange={onChange} organizationName={organizationName} />,
+				{
+					route: "/?filter=status:active",
+				},
+			);
+			await user.click(await screen.findByRole("button", { name: "Filters" }));
+			await screen.findByRole("option", { name: category });
+			await user.type(
+				screen.getByRole("combobox"),
+				token.slice(0, token.indexOf(":") + 1),
+			);
+			await user.click(await screen.findByRole("option", { name: label }));
+			await waitFor(() =>
+				expect(onChange).toHaveBeenLastCalledWith(`status:active ${token}`),
+			);
+		},
+	);
 
 	it.each(["settled", "pending"])(
 		"toggles service accounts while preserving status when navigation is %s",
