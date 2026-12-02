@@ -8026,10 +8026,15 @@ func (s *MethodTestSuite) TestAIBridge() {
 		check.Args(provider.Name).Asserts(rbac.ResourceAIProvider, policy.ActionReadSecret).Returns(provider)
 	}))
 	s.Run("GetAIProviderSummaries", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		summaryA := testutil.Fake(s.T(), faker, database.GetAIProviderSummariesRow{})
-		summaryB := testutil.Fake(s.T(), faker, database.GetAIProviderSummariesRow{})
-		dbm.EXPECT().GetAIProviderSummaries(gomock.Any(), false).Return([]database.GetAIProviderSummariesRow{summaryA, summaryB}, nil).AnyTimes()
-		check.Args(false).Asserts(rbac.ResourceAIProvider, policy.ActionRead).Returns([]database.GetAIProviderSummariesRow{summaryA, summaryB})
+		summaryA := testutil.Fake(s.T(), faker, database.AIProviderSummary{})
+		summaryB := testutil.Fake(s.T(), faker, database.AIProviderSummary{})
+		dbm.EXPECT().GetAIProviderSummaries(gomock.Any(), false).Return([]database.AIProviderSummary{summaryA, summaryB}, nil).AnyTimes()
+		check.Args(false).Asserts(rbac.ResourceAIProvider, policy.ActionRead).Returns([]database.AIProviderSummary{summaryA, summaryB})
+	}))
+	s.Run("GetAIProviderSummaryByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		summary := testutil.Fake(s.T(), faker, database.AIProviderSummary{})
+		dbm.EXPECT().GetAIProviderSummaryByID(gomock.Any(), summary.ID).Return(summary, nil).AnyTimes()
+		check.Args(summary.ID).Asserts(rbac.ResourceAIProvider, policy.ActionRead).Returns(summary)
 	}))
 	s.Run("GetAIProviders", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		providerA := testutil.Fake(s.T(), faker, database.AIProvider{})
@@ -8081,14 +8086,6 @@ func (s *MethodTestSuite) TestAIBridge() {
 		key := testutil.Fake(s.T(), faker, database.AIProviderKey{})
 		dbm.EXPECT().GetAIProviderKeyByID(gomock.Any(), key.ID).Return(key, nil).AnyTimes()
 		check.Args(key.ID).Asserts(rbac.ResourceAIProvider, policy.ActionReadSecret).Returns(key)
-	}))
-	s.Run("GetAIProviderKeyPresence", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		providerA := testutil.Fake(s.T(), faker, database.AIProvider{})
-		providerB := testutil.Fake(s.T(), faker, database.AIProvider{})
-		arg := []uuid.UUID{providerA.ID, providerB.ID}
-		providerIDs := []uuid.UUID{providerA.ID}
-		dbm.EXPECT().GetAIProviderKeyPresence(gomock.Any(), arg).Return(providerIDs, nil).AnyTimes()
-		check.Args(arg).Asserts(rbac.ResourceAIProvider, policy.ActionRead).Returns(providerIDs)
 	}))
 	s.Run("GetAIProviderKeysByProviderID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		provider := testutil.Fake(s.T(), faker, database.AIProvider{})

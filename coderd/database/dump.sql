@@ -1840,6 +1840,24 @@ COMMENT ON COLUMN ai_providers.settings IS 'Encrypted JSON blob holding type-spe
 
 COMMENT ON COLUMN ai_providers.settings_key_id IS 'The ID of the key used to encrypt settings. If this is NULL, settings is not encrypted.';
 
+CREATE VIEW ai_provider_summaries AS
+ SELECT p.id,
+    p.type,
+    p.name,
+    p.display_name,
+    p.icon,
+    p.enabled,
+    p.deleted,
+    p.created_at,
+    p.updated_at,
+    (EXISTS ( SELECT 1
+           FROM ai_provider_keys k
+          WHERE (k.provider_id = p.id))) AS has_key,
+    ((p.type = 'bedrock'::ai_provider_type) OR (p.settings IS NOT NULL)) AS keyless_auth
+   FROM ai_providers p;
+
+COMMENT ON VIEW ai_provider_summaries IS 'What the ai_provider read action may see. Never add the base URL, the settings or a key.';
+
 CREATE TABLE ai_seat_state (
     user_id uuid NOT NULL,
     first_used_at timestamp with time zone NOT NULL,

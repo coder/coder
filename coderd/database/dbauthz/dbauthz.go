@@ -3155,13 +3155,6 @@ func (q *querier) GetAIProviderKeyByID(ctx context.Context, id uuid.UUID) (datab
 	return q.db.GetAIProviderKeyByID(ctx, id)
 }
 
-func (q *querier) GetAIProviderKeyPresence(ctx context.Context, arg []uuid.UUID) ([]uuid.UUID, error) {
-	if err := q.authorizeAIProviderMetadata(ctx); err != nil {
-		return nil, err
-	}
-	return q.db.GetAIProviderKeyPresence(ctx, arg)
-}
-
 func (q *querier) GetAIProviderKeys(ctx context.Context, includeDeleted bool) ([]database.AIProviderKey, error) {
 	// Callers pass include_deleted=TRUE only from the dbcrypt key
 	// rotation utility, which needs to re-encrypt every row that holds
@@ -3187,11 +3180,18 @@ func (q *querier) GetAIProviderKeysByProviderIDs(ctx context.Context, providerID
 	return q.db.GetAIProviderKeysByProviderIDs(ctx, providerIDs)
 }
 
-func (q *querier) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]database.GetAIProviderSummariesRow, error) {
+func (q *querier) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]database.AIProviderSummary, error) {
 	if err := q.authorizeAIProviderMetadata(ctx); err != nil {
 		return nil, err
 	}
 	return q.db.GetAIProviderSummaries(ctx, includeDeleted)
+}
+
+func (q *querier) GetAIProviderSummaryByID(ctx context.Context, id uuid.UUID) (database.AIProviderSummary, error) {
+	if err := q.authorizeAIProviderMetadata(ctx); err != nil {
+		return database.AIProviderSummary{}, err
+	}
+	return q.db.GetAIProviderSummaryByID(ctx, id)
 }
 
 func (q *querier) GetAIProviders(ctx context.Context, arg database.GetAIProvidersParams) ([]database.AIProvider, error) {

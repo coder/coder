@@ -41,23 +41,23 @@ ORDER BY
 
 -- name: GetAIProviderSummaries :many
 SELECT DISTINCT ON (name)
-    id,
-    type,
-    name,
-    display_name,
-    icon,
-    enabled,
-    deleted,
-    created_at,
-    updated_at
+    *
 FROM
-    ai_providers
+    ai_provider_summaries
 WHERE
     @include_deleted::boolean OR NOT deleted
 ORDER BY
     name ASC,
     deleted ASC,
     updated_at DESC;
+
+-- name: GetAIProviderSummaryByID :one
+SELECT
+    *
+FROM
+    ai_provider_summaries
+WHERE
+    id = @id::uuid AND deleted = FALSE;
 
 -- name: InsertAIProvider :one
 INSERT INTO ai_providers (
