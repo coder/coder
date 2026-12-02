@@ -211,9 +211,9 @@
 					"logo": "gcp"
 				},
 				{
-					"name": "Air-gapped networks",
-					"href": "/install/prepare/airgap",
-					"icon": "WifiSlash"
+					"name": "OpenShift",
+					"href": "/install/server/openshift",
+					"logo": "openshift"
 				}
 			]
 		},
