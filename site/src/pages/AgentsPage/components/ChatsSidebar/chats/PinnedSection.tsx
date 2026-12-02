@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { useId, useRef } from "react";
 import type { Chat } from "#/api/typesGenerated";
 import { Separator } from "#/components/Separator/Separator";
+import { onRemovalWhileFocused } from "../../../utils/focus";
 import { ChatTreeNode } from "../tree/ChatTreeNode";
 import { SortableChatTreeNode } from "../tree/SortableChatTreeNode";
 import {
@@ -42,26 +43,14 @@ export const PinnedSection: React.FC<PinnedSectionProps> = ({
 	const projectsLabelId = useId();
 	const pinnedProjectCount = projectFolders?.pinnedProjects.length ?? 0;
 	const showsProjectsLabel = pinnedChats.length > 0 && pinnedProjectCount > 0;
-	// The section goes away when its last pin does, or when a load that showed
-	// it finds no pins. React runs ref cleanups before it removes the node, so
-	// focus has not fallen to the page body yet. A re-render runs the cleanup
-	// too, but leaves the node connected.
-	const sectionRef = (node: HTMLDivElement) => () => {
-		if (!node.contains(document.activeElement)) {
-			return;
-		}
-		queueMicrotask(() => {
-			if (!node.isConnected && document.activeElement === document.body) {
-				focusFallback();
-			}
-		});
-	};
-	const focusAfterLastFolder =
-		pinnedChats.length > 0 ? () => toggleRef.current?.focus() : focusFallback;
+	const hasProjectsContent =
+		pinnedProjectCount > 0 ||
+		Boolean(projectFolders?.isLoading) ||
+		Boolean(projectFolders?.error);
 	return (
-		<div ref={sectionRef} className="not-first:mt-3">
+		<div ref={onRemovalWhileFocused(focusFallback)} className="not-first:mt-3">
 			<PinnedSectionDropArea
-				isExpanded={expanded}
+				expanded={expanded}
 				hasFolders={pinnedProjectCount > 0}
 				onExpand={onExpand}
 			>
@@ -91,7 +80,7 @@ export const PinnedSection: React.FC<PinnedSectionProps> = ({
 							),
 						)}
 					</div>
-					{projectFolders && (
+					{projectFolders && hasProjectsContent && (
 						<div role="group" aria-labelledby={projectsLabelId}>
 							<div
 								className={cn(
@@ -105,7 +94,11 @@ export const PinnedSection: React.FC<PinnedSectionProps> = ({
 							</div>
 							<ProjectFolders
 								{...projectFolders}
-								focusUnpinFallback={focusAfterLastFolder}
+								focusUnpinFallback={
+									pinnedChats.length > 0
+										? () => toggleRef.current?.focus()
+										: focusFallback
+								}
 							/>
 						</div>
 					)}

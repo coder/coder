@@ -12,7 +12,7 @@ import {
 } from "./projectDrag";
 
 type PinnedSectionDropAreaProps = React.PropsWithChildren<{
-	readonly isExpanded: boolean;
+	readonly expanded: boolean;
 	/** Whether the section holds project folders that a drop could reach. */
 	readonly hasFolders: boolean;
 	readonly onExpand: () => void;
@@ -25,7 +25,7 @@ type PinnedSectionDropAreaProps = React.PropsWithChildren<{
  * keeps its target while the folders appear.
  */
 export const PinnedSectionDropArea: React.FC<PinnedSectionDropAreaProps> = ({
-	isExpanded,
+	expanded,
 	hasFolders,
 	onExpand,
 	children,
@@ -35,12 +35,12 @@ export const PinnedSectionDropArea: React.FC<PinnedSectionDropAreaProps> = ({
 	const { ref } = useDroppable({
 		id: "pinned-section",
 		data: { pinnedSection: true } satisfies PinnedSectionData,
-		disabled: !movedChat || !hasFolders || (isExpanded && !isOpenedByDrag),
+		disabled: !movedChat || !hasFolders || (expanded && !isOpenedByDrag),
 		collisionDetector: pointerIntersection,
 	});
 	useDragDropMonitor({
 		onDragOver: ({ operation }) => {
-			if (!isExpanded && isPinnedSection(operation.target)) {
+			if (!expanded && isPinnedSection(operation.target)) {
 				setIsOpenedByDrag(true);
 				onExpand();
 			}

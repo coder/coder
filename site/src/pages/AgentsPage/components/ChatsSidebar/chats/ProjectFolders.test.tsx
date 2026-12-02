@@ -66,6 +66,7 @@ const projectFoldersElement = (
 			isLoading={false}
 			error={error}
 			onRetry={vi.fn()}
+			focusUnpinFallback={vi.fn()}
 		/>
 		{withComposer && <ComposerStandIn />}
 	</MemoryRouter>
@@ -108,6 +109,7 @@ describe("ProjectFolders", () => {
 					isLoading={false}
 					error={new Error("Projects unavailable")}
 					onRetry={onRetry}
+					focusUnpinFallback={vi.fn()}
 				/>
 			</MemoryRouter>,
 			{ wrapper: QueryWrapper },
@@ -209,6 +211,7 @@ describe("ProjectFolders", () => {
 					isLoading={false}
 					error={undefined}
 					onRetry={vi.fn()}
+					focusUnpinFallback={vi.fn()}
 				/>
 			</MemoryRouter>,
 			{ wrapper: QueryWrapper },

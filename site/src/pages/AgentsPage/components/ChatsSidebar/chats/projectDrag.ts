@@ -14,6 +14,7 @@ import {
 	getArchiveBlockedReason,
 } from "../../ChatActionsMenuItems";
 import { getParentChatID } from "../tree/chatTree";
+import { PINNED_SECTION_KEY } from "./ChatSectionHeader";
 
 /** A drop target of a chat drag: a project folder, or Chats. */
 export type DropTarget =
@@ -42,7 +43,7 @@ export type DropTargetData = { readonly dropTarget: DropTarget };
 /** The dnd-kit data of the Pinned section header. */
 export type PinnedSectionData = { readonly pinnedSection: true };
 
-/** A drop on the Pinned section header moves nothing. */
+/** Whether the dnd-kit target is the Pinned section header. */
 export const isPinnedSection = (target: Droppable | null): boolean =>
 	target !== null && "pinnedSection" in target.data;
 
@@ -106,7 +107,7 @@ export const projectIdForDrop = (
 
 const announcedTarget = (target: Droppable | null): string | undefined => {
 	if (isPinnedSection(target)) {
-		return "Pinned";
+		return PINNED_SECTION_KEY;
 	}
 	const dropTarget = dropTargetOf(target);
 	if (!dropTarget) {
@@ -232,8 +233,8 @@ export class SyncDragTargetOnScroll extends Plugin<DragDropManager> {
 
 /**
  * Up and Down take a keyboard row drag to the next drop target that would
- * move the chat, or to the Pinned header, where the keyboard sensor would
- * step 10 pixels. Pin drags keep dnd-kit's sortable steps.
+ * move the chat, or to the Pinned header, instead of the keyboard sensor's
+ * 10-pixel step. Pin drags keep dnd-kit's sortable steps.
  */
 export const moveKeyboardChatDrag = (
 	event: DragMoveEvent,

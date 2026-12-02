@@ -403,6 +403,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 			[sectionKey]: !prev[sectionKey],
 		}));
 	};
+	const expandSection = (sectionKey: string) => {
+		setCollapsedSections((prev) => ({ ...prev, [sectionKey]: false }));
+	};
 
 	const chatTreeCtx: ChatTreeContextValue = {
 		chatTree,
@@ -681,12 +684,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 													onMovePinnedChat={movePinnedChat}
 													expanded={!collapsedSections[PINNED_SECTION_KEY]}
 													onToggle={() => toggleSection(PINNED_SECTION_KEY)}
-													onExpand={() =>
-														setCollapsedSections((prev) => ({
-															...prev,
-															[PINNED_SECTION_KEY]: false,
-														}))
-													}
+													onExpand={() => expandSection(PINNED_SECTION_KEY)}
 													focusFallback={focusSidebarFallback}
 													projectFolders={
 														chatProjectsEnabled

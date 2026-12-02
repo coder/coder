@@ -1733,8 +1733,6 @@ describe("ChatsSidebar project drops", () => {
 		);
 	});
 
-	// A drag over the collapsed Pinned section opens it, so that its folders
-	// can take the drop.
 	describe("with Pinned collapsed", () => {
 		const renderCollapsedPinned = async () => {
 			const user = userEvent.setup();
