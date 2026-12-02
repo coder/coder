@@ -219,19 +219,9 @@ const CreateWorkspacePage: React.FC = () => {
 		setInitId(wsResponseId.current);
 	});
 
-	const [settledSocketKey, setSettledSocketKey] = useState<string>();
-
-	let socketKey: string | undefined;
-	if (realizedVersionId) {
-		socketKey = `${realizedVersionId}:${defaultOwner.id}`;
-	}
-
-	const isConnecting =
-		socketKey !== undefined && settledSocketKey !== socketKey;
-
 	// Initialize the WebSocket connection when there is a valid template version ID
 	useEffect(() => {
-		if (!realizedVersionId || !socketKey) {
+		if (!realizedVersionId) {
 			return;
 		}
 
@@ -241,9 +231,6 @@ const CreateWorkspacePage: React.FC = () => {
 			{
 				// Send initial parameters once the web socket is open.
 				onOpen: () => {
-					if (ws.current === socket) {
-						setSettledSocketKey(socketKey);
-					}
 					sendInitialParameters();
 				},
 				// Record the latest message every time we get one from the web
@@ -256,13 +243,11 @@ const CreateWorkspacePage: React.FC = () => {
 				},
 				onError: (error) => {
 					if (ws.current === socket) {
-						setSettledSocketKey(socketKey);
 						setWsError(error);
 					}
 				},
 				onClose: () => {
 					if (ws.current === socket) {
-						setSettledSocketKey(socketKey);
 						setWsError(
 							new DetailedError(
 								"Websocket connection for dynamic parameters unexpectedly closed.",
@@ -279,7 +264,7 @@ const CreateWorkspacePage: React.FC = () => {
 		return () => {
 			socket.close();
 		};
-	}, [realizedVersionId, defaultOwner.id, socketKey]);
+	}, [realizedVersionId, defaultOwner.id]);
 
 	const organizationId = templateQuery.data?.organization_id;
 
@@ -291,7 +276,6 @@ const CreateWorkspacePage: React.FC = () => {
 	} = useExternalAuth(realizedVersionId, owner.id);
 
 	const isLoadingFormData =
-		isConnecting ||
 		templateQuery.isLoading ||
 		// isPending stays true until the permission data exists, covering the
 		// renders where the query is still disabled or has not started fetching,
@@ -415,10 +399,7 @@ const CreateWorkspacePage: React.FC = () => {
 	}, [parameters]);
 
 	const isInitializing =
-		!latestResponse ||
-		Number.isNaN(initId) ||
-		latestResponse.id < initId ||
-		isConnecting;
+		!latestResponse || Number.isNaN(initId) || latestResponse.id < initId;
 
 	const shouldShowLoader =
 		!templateQuery.data ||
