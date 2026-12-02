@@ -117,6 +117,7 @@
 		"no-conditional-tests": "error",
 		"vitest/require-to-throw-message": "error",
 		"vitest/valid-expect": "error",
+		"vitest/valid-title": "error",
 		"no-useless-fallback-in-spread": "error",
 		"no-noninteractive-element-interactions": "error",
 		"no-autofocus": "error",
@@ -228,7 +229,6 @@
 		"vitest/no-conditional-expect": "off", // (large)
 		"vitest/expect-expect": "off", // (large)
 		"set-state-in-effect": "off", // (medium)
-		"vitest/valid-title": "off", // (medium)
 		"no-thenable": "off", // (medium)
 		"no-new-array": "off", // (medium)
 		"globals": "off", // (small)
