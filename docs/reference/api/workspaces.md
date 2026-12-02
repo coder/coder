@@ -2028,7 +2028,7 @@ curl -X PUT http://coder-server:8080/api/v2/workspaces/{workspace}/autoupdates \
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
-## Make a workspace follow its owner's default schedule
+## Link workspace to default schedule
 
 ### Code samples
 
