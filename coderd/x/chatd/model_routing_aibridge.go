@@ -56,7 +56,6 @@ func newLanguageModel(
 	extraHeaders map[string]string,
 	httpClient *http.Client,
 	callConfig *codersdk.ChatModelCallConfig,
-	upstreamBaseURL string,
 ) (chatprovider.Model, error) {
 	model, err := chatprovider.ModelFromConfig(
 		providerHint,
@@ -66,7 +65,6 @@ func newLanguageModel(
 		extraHeaders,
 		httpClient,
 		callConfig,
-		upstreamBaseURL,
 	)
 	if err != nil {
 		return chatprovider.Model{}, err
@@ -294,7 +292,6 @@ func (p *Server) newModel(
 		extraHeaders,
 		&http.Client{Transport: stageRT},
 		&callConfig,
-		route.Provider.BaseUrl,
 	)
 	if err != nil {
 		return chatprovider.Model{}, err

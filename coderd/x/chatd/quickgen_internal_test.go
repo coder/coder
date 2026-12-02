@@ -1445,7 +1445,6 @@ func openAICompatTestModel(t *testing.T, baseURL string) chatprovider.Model {
 		nil,
 		nil,
 		nil,
-		"",
 	)
 	require.NoError(t, err)
 	return model
