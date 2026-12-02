@@ -1467,6 +1467,8 @@ func TestOpenAIChatCompletions(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
 		t.Cleanup(cancel)
 
+		// PROSE: stale. The withheld client calls are no longer recorded,
+		// because the client never received them.
 		// The first call names an injected tool. Injected-tool handling reads
 		// the unmodified upstream chunks, so the batch is withheld from the
 		// client and no tool is invoked, while the recording accumulator still
@@ -1497,18 +1499,59 @@ func TestOpenAIChatCompletions(t *testing.T) {
 		assert.Equal(t, []string{"[DONE]"}, relayed)
 		assert.Empty(t, mockMCP.getCallsByTool(mockToolName))
 		assert.Len(t, upstream.ReceivedRequests(), 1)
+		assert.Empty(t, bridgeServer.Recorder.RecordedToolUsages())
+
+		bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+	})
+
+	t.Run("streaming indexed batch with injected first call", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+		t.Cleanup(cancel)
+
+		// PROSE: OpenAI-shaped batch whose first call is injected and second is
+		// a client call. As on main, the injected call runs, the client call is
+		// withheld from the client, and only the injected call is recorded.
+		injectedName := "bmcp_coder_" + mockToolName
+		toolCallTurn := strings.Join([]string{
+			`data: {"id":"chatcmpl-mixed","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"` + injectedName + `","arguments":"{}"}}]}}]}`,
+			`data: {"id":"chatcmpl-mixed","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_2","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}}]}}]}`,
+			`data: {"id":"chatcmpl-mixed","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			`data: [DONE]`,
+		}, "\n\n") + "\n\n"
+		answerTurn := strings.Join([]string{
+			`data: {"id":"chatcmpl-answer","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{"role":"assistant","content":"done"}}]}`,
+			`data: {"id":"chatcmpl-answer","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+			`data: [DONE]`,
+		}, "\n\n") + "\n\n"
+
+		fix := fixtures.Parse(t, fixtures.OaiChatStreamingParallelToolCallsNoIndex)
+		upstream := testutil.NewMockUpstream(ctx, t,
+			testutil.UpstreamResponse{Streaming: []byte(toolCallTurn)},
+			testutil.UpstreamResponse{Streaming: []byte(answerTurn)},
+		)
+		mockMCP := setupMCPForTest(t, defaultTracer)
+		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withMCP(mockMCP))
+
+		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIChatCompletions, fix.Request())
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		bridgeServer.awaitRecordings(t)
+
+		assert.NotContains(t, string(body), "call_2")
+		assert.Contains(t, string(body), `"content":"done"`)
+		assert.Len(t, mockMCP.getCallsByTool(mockToolName), 1)
 
 		toolUsages := bridgeServer.Recorder.RecordedToolUsages()
-		require.Len(t, toolUsages, 2)
-		slices.SortFunc(toolUsages, func(a, b *recorder.ToolUsageRecord) int {
-			return strings.Compare(a.ToolCallID, b.ToolCallID)
-		})
-		for i, city := range []string{"Tokyo", "Lima"} {
-			assert.Equal(t, fmt.Sprintf("call_%d", i+2), toolUsages[i].ToolCallID)
-			assert.Equal(t, "get_weather", toolUsages[i].Tool)
-			assert.Equal(t, map[string]any{"city": city}, toolUsages[i].Args)
-			assert.False(t, toolUsages[i].Injected)
-		}
+		require.Len(t, toolUsages, 1)
+		assert.Equal(t, "call_1", toolUsages[0].ToolCallID)
+		assert.Equal(t, mockToolName, toolUsages[0].Tool)
+		assert.True(t, toolUsages[0].Injected)
 
 		bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
 	})

@@ -261,8 +261,6 @@ func (i *StreamingInterception) ProcessRequest(w http.ResponseWriter, r *http.Re
 			}
 		}
 
-		i.recordClientToolCalls(streamCtx, processor)
-
 		if toolCall != nil {
 			// Builtin tools are not intercepted.
 			if i.getInjectedToolByName(toolCall.Name) == nil {
@@ -277,6 +275,8 @@ func (i *StreamingInterception) ProcessRequest(w http.ResponseWriter, r *http.Re
 				events.InitiateStream(w)
 			}
 		}
+
+		i.recordClientToolCalls(streamCtx, processor, toolCall)
 
 		if prompt != nil {
 			_ = i.recorder.RecordPromptUsage(streamCtx, &recorder.PromptUsageRecord{
@@ -431,10 +431,13 @@ func (i *StreamingInterception) getInjectedToolByName(name string) *mcp.Tool {
 	return i.mcpProxy.GetTool(name)
 }
 
+// PROSE: stale doc. It now records only non-injected calls whose chunks were
+// relayed to the client, and warns about injected calls the loop will not
+// invoke (invoked is the call the injected loop runs next, or nil).
 // recordClientToolCalls records every non-injected tool call in the
 // accumulated message. Injected tool calls are recorded when invoked.
-func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor) {
-	for _, tc := range processor.recordedToolCalls() {
+func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor, invoked *openai.FinishedChatCompletionToolCall) {
+	for index, tc := range processor.recordedToolCalls() {
 		// Providers that start tool call indices above zero leave empty leading
 		// slots in the accumulated slice. A call with an empty ID and a name is
 		// still a real call.
@@ -442,6 +445,14 @@ func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, proce
 			continue
 		}
 		if i.getInjectedToolByName(tc.Function.Name) != nil {
+			if invoked == nil || invoked.ID != tc.ID {
+				i.logger.Warn(ctx, "injected tool call not invoked", slog.F("tool", tc.Function.Name), slog.F("tool_call_id", tc.ID))
+			}
+			continue
+		}
+		// PROSE: calls withheld from the client (after an injected call is
+		// detected) are not client tool usage.
+		if !processor.toolCallRelayed(index) {
 			continue
 		}
 
@@ -549,11 +560,18 @@ type streamProcessor struct {
 	hasUsage    bool
 	serviceTier string
 
+	// PROSE: update for CRF-6/CRF-7: recordingAcc now receives only chunks
+	// with tool call deltas, and it exists so injected-tool handling stays as
+	// on main (one normalized accumulator would make index-less injected turns
+	// invoke the tool and send unanswered client tool_call_ids upstream).
+	// relayedToolCalls holds the recordingAcc indices of calls relayed to the
+	// client.
 	// recordingAcc accumulates the index-normalized copy of each chunk for
 	// tool usage recording. acc, injected-tool detection, and the injected
 	// tool loop see the unmodified upstream chunks.
-	recordingAcc    openai.ChatCompletionAccumulator
-	toolCallIndexer toolCallIndexer
+	recordingAcc     openai.ChatCompletionAccumulator
+	toolCallIndexer  toolCallIndexer
+	relayedToolCalls map[int64]bool
 }
 
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
@@ -634,22 +652,45 @@ func newStreamProcessor(ctx context.Context, logger slog.Logger, isToolInjectedF
 		logger: logger,
 
 		getInjectedToolFunc: isToolInjectedFunc,
+		relayedToolCalls:    make(map[int64]bool),
 	}
 }
 
 // process receives a completion chunk and returns a bool indicating whether it should be
 // relayed to the client.
 func (s *streamProcessor) process(chunk openai.ChatCompletionChunk) bool {
+	relay := s.processUpstream(chunk)
+	s.recordToolCallDeltas(chunk, relay)
+	return relay
+}
+
+// PROSE: recordToolCallDeltas feeds tool call chunks, indexed, to recordingAcc
+// and remembers which calls were relayed.
+func (s *streamProcessor) recordToolCallDeltas(chunk openai.ChatCompletionChunk, relayed bool) {
+	if len(chunk.Choices) == 0 || len(chunk.Choices[0].Delta.ToolCalls) == 0 {
+		return
+	}
+
+	indexed := s.toolCallIndexer.indexed(chunk)
+	// PROSE: stale. The failure is logged by processUpstream, not "above".
+	// recordingAcc fails on the same message-ID mismatch as acc, which is
+	// already logged above.
+	_ = s.recordingAcc.AddChunk(indexed)
+	if !relayed {
+		return
+	}
+	for _, tc := range indexed.Choices[0].Delta.ToolCalls {
+		s.relayedToolCalls[max(tc.Index, 0)] = true
+	}
+}
+
+// PROSE: processUpstream is the unchanged relay decision and accumulation for
+// acc; max(index, 0) above mirrors the accumulator's clamp of negative
+// (Bedrock) indices.
+func (s *streamProcessor) processUpstream(chunk openai.ChatCompletionChunk) bool {
 	if !s.acc.AddChunk(chunk) {
 		s.logger.Debug(s.ctx, "failed to accumulate chunk", slog.F("chunk", chunk.RawJSON()))
 		// Potentially not fatal, move along in best effort...
-	}
-	// PROSE: only chunks with tool call deltas reach recordingAcc; it is read
-	// only for tool calls, so text chunks would double content accumulation.
-	if len(chunk.Choices) > 0 && len(chunk.Choices[0].Delta.ToolCalls) > 0 {
-		// recordingAcc fails on the same message-ID mismatch as acc, which is
-		// already logged above.
-		_ = s.recordingAcc.AddChunk(s.toolCallIndexer.indexed(chunk))
 	}
 
 	if chunk.ServiceTier != "" {
@@ -753,6 +794,10 @@ func (s *streamProcessor) recordedToolCalls() []openai.ChatCompletionMessageTool
 	}
 
 	return s.recordingAcc.Choices[0].Message.ToolCalls
+}
+
+func (s *streamProcessor) toolCallRelayed(index int) bool {
+	return s.relayedToolCalls[int64(index)]
 }
 
 func (s *streamProcessor) getLastCompletion() *openai.ChatCompletionMessage {
