@@ -4160,6 +4160,17 @@ func (q *querier) GetDefaultProxyConfig(ctx context.Context) (database.GetDefaul
 	return q.db.GetDefaultProxyConfig(ctx)
 }
 
+func (q *querier) GetDefaultScheduleLinkedWorkspaceIDs(ctx context.Context, ownerID uuid.UUID) ([]uuid.UUID, error) {
+	u, err := q.db.GetUserByID(ctx, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, u); err != nil {
+		return nil, err
+	}
+	return q.db.GetDefaultScheduleLinkedWorkspaceIDs(ctx, ownerID)
+}
+
 func (q *querier) GetDeletedChatMessagesFromLastAssistant(ctx context.Context, arg database.GetDeletedChatMessagesFromLastAssistantParams) ([]database.ChatMessage, error) {
 	// Authorize read on the parent chat.
 	_, err := q.GetChatByID(ctx, arg.ChatID)
@@ -7385,6 +7396,10 @@ func (q *querier) LinkChatFilesAfterLock(ctx context.Context, arg database.LinkC
 	return q.db.LinkChatFilesAfterLock(ctx, arg)
 }
 
+func (q *querier) LinkWorkspaceToDefaultSchedule(ctx context.Context, workspaceID uuid.UUID) error {
+	return update(q.log, q.auth, q.db.GetWorkspaceByID, q.db.LinkWorkspaceToDefaultSchedule)(ctx, workspaceID)
+}
+
 func (q *querier) ListAIBridgeClients(ctx context.Context, arg database.ListAIBridgeClientsParams) ([]string, error) {
 	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceAibridgeInterception.Type)
 	if err != nil {
@@ -7885,6 +7900,10 @@ func (q *querier) UnlinkOIDCUsersByIssuerMismatch(ctx context.Context, expectedP
 		return 0, err
 	}
 	return q.db.UnlinkOIDCUsersByIssuerMismatch(ctx, expectedPrefix)
+}
+
+func (q *querier) UnlinkWorkspaceFromDefaultSchedule(ctx context.Context, workspaceID uuid.UUID) error {
+	return update(q.log, q.auth, q.db.GetWorkspaceByID, q.db.UnlinkWorkspaceFromDefaultSchedule)(ctx, workspaceID)
 }
 
 func (q *querier) UnpinChatByID(ctx context.Context, id uuid.UUID) error {

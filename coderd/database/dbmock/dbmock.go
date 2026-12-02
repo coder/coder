@@ -4150,6 +4150,21 @@ func (mr *MockStoreMockRecorder) GetDefaultProxyConfig(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDefaultProxyConfig", reflect.TypeOf((*MockStore)(nil).GetDefaultProxyConfig), ctx)
 }
 
+// GetDefaultScheduleLinkedWorkspaceIDs mocks base method.
+func (m *MockStore) GetDefaultScheduleLinkedWorkspaceIDs(ctx context.Context, ownerID uuid.UUID) ([]uuid.UUID, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetDefaultScheduleLinkedWorkspaceIDs", ctx, ownerID)
+	ret0, _ := ret[0].([]uuid.UUID)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetDefaultScheduleLinkedWorkspaceIDs indicates an expected call of GetDefaultScheduleLinkedWorkspaceIDs.
+func (mr *MockStoreMockRecorder) GetDefaultScheduleLinkedWorkspaceIDs(ctx, ownerID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDefaultScheduleLinkedWorkspaceIDs", reflect.TypeOf((*MockStore)(nil).GetDefaultScheduleLinkedWorkspaceIDs), ctx, ownerID)
+}
+
 // GetDeletedChatMessagesFromLastAssistant mocks base method.
 func (m *MockStore) GetDeletedChatMessagesFromLastAssistant(ctx context.Context, arg database.GetDeletedChatMessagesFromLastAssistantParams) ([]database.ChatMessage, error) {
 	m.ctrl.T.Helper()
@@ -9697,6 +9712,20 @@ func (mr *MockStoreMockRecorder) LinkChatFilesAfterLock(ctx, arg any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LinkChatFilesAfterLock", reflect.TypeOf((*MockStore)(nil).LinkChatFilesAfterLock), ctx, arg)
 }
 
+// LinkWorkspaceToDefaultSchedule mocks base method.
+func (m *MockStore) LinkWorkspaceToDefaultSchedule(ctx context.Context, workspaceID uuid.UUID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LinkWorkspaceToDefaultSchedule", ctx, workspaceID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// LinkWorkspaceToDefaultSchedule indicates an expected call of LinkWorkspaceToDefaultSchedule.
+func (mr *MockStoreMockRecorder) LinkWorkspaceToDefaultSchedule(ctx, workspaceID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LinkWorkspaceToDefaultSchedule", reflect.TypeOf((*MockStore)(nil).LinkWorkspaceToDefaultSchedule), ctx, workspaceID)
+}
+
 // ListAIBridgeClients mocks base method.
 func (m *MockStore) ListAIBridgeClients(ctx context.Context, arg database.ListAIBridgeClientsParams) ([]string, error) {
 	m.ctrl.T.Helper()
@@ -10658,6 +10687,20 @@ func (m *MockStore) UnlinkOIDCUsersByIssuerMismatch(ctx context.Context, expecte
 func (mr *MockStoreMockRecorder) UnlinkOIDCUsersByIssuerMismatch(ctx, expectedPrefix any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UnlinkOIDCUsersByIssuerMismatch", reflect.TypeOf((*MockStore)(nil).UnlinkOIDCUsersByIssuerMismatch), ctx, expectedPrefix)
+}
+
+// UnlinkWorkspaceFromDefaultSchedule mocks base method.
+func (m *MockStore) UnlinkWorkspaceFromDefaultSchedule(ctx context.Context, workspaceID uuid.UUID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UnlinkWorkspaceFromDefaultSchedule", ctx, workspaceID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UnlinkWorkspaceFromDefaultSchedule indicates an expected call of UnlinkWorkspaceFromDefaultSchedule.
+func (mr *MockStoreMockRecorder) UnlinkWorkspaceFromDefaultSchedule(ctx, workspaceID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UnlinkWorkspaceFromDefaultSchedule", reflect.TypeOf((*MockStore)(nil).UnlinkWorkspaceFromDefaultSchedule), ctx, workspaceID)
 }
 
 // UnpinChatByID mocks base method.

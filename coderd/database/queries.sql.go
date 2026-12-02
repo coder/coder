@@ -42405,6 +42405,70 @@ func (q *sqlQuerier) UpdateWorkspaceBuildProvisionerStateByID(ctx context.Contex
 	return err
 }
 
+const getDefaultScheduleLinkedWorkspaceIDs = `-- name: GetDefaultScheduleLinkedWorkspaceIDs :many
+SELECT
+	l.workspace_id
+FROM
+	workspace_default_schedule_links l
+JOIN
+	workspaces w ON w.id = l.workspace_id
+WHERE
+	w.owner_id = $1
+	AND NOT w.deleted
+ORDER BY
+	l.workspace_id
+`
+
+// Returns the non-deleted workspaces of an owner that follow the owner's
+// default workspace schedule.
+func (q *sqlQuerier) GetDefaultScheduleLinkedWorkspaceIDs(ctx context.Context, ownerID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.QueryContext(ctx, getDefaultScheduleLinkedWorkspaceIDs, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var workspace_id uuid.UUID
+		if err := rows.Scan(&workspace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, workspace_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const linkWorkspaceToDefaultSchedule = `-- name: LinkWorkspaceToDefaultSchedule :exec
+INSERT INTO
+	workspace_default_schedule_links (workspace_id)
+VALUES
+	($1)
+ON CONFLICT (workspace_id) DO NOTHING
+`
+
+func (q *sqlQuerier) LinkWorkspaceToDefaultSchedule(ctx context.Context, workspaceID uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, linkWorkspaceToDefaultSchedule, workspaceID)
+	return err
+}
+
+const unlinkWorkspaceFromDefaultSchedule = `-- name: UnlinkWorkspaceFromDefaultSchedule :exec
+DELETE FROM
+	workspace_default_schedule_links
+WHERE
+	workspace_id = $1
+`
+
+func (q *sqlQuerier) UnlinkWorkspaceFromDefaultSchedule(ctx context.Context, workspaceID uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, unlinkWorkspaceFromDefaultSchedule, workspaceID)
+	return err
+}
+
 const getWorkspaceModulesByJobID = `-- name: GetWorkspaceModulesByJobID :many
 SELECT
 	id, job_id, transition, source, version, key, created_at

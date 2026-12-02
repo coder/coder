@@ -652,6 +652,9 @@ type sqlcQuerier interface {
 	GetDefaultChatModelConfig(ctx context.Context, organizationID uuid.UUID) (ChatModelConfig, error)
 	GetDefaultOrganization(ctx context.Context) (Organization, error)
 	GetDefaultProxyConfig(ctx context.Context) (GetDefaultProxyConfigRow, error)
+	// Returns the non-deleted workspaces of an owner that follow the owner's
+	// default workspace schedule.
+	GetDefaultScheduleLinkedWorkspaceIDs(ctx context.Context, ownerID uuid.UUID) ([]uuid.UUID, error)
 	// Returns the last deleted assistant message and the deleted rows after it.
 	// Every visibility is included: a model-only row can hold a tool call's result.
 	GetDeletedChatMessagesFromLastAssistant(ctx context.Context, arg GetDeletedChatMessagesFromLastAssistantParams) ([]ChatMessage, error)
@@ -1402,6 +1405,7 @@ type sqlcQuerier interface {
 	// chat can lose a file here. The batch is rejected only when the batch itself
 	// exceeds the cap.
 	LinkChatFilesAfterLock(ctx context.Context, arg LinkChatFilesAfterLockParams) (int32, error)
+	LinkWorkspaceToDefaultSchedule(ctx context.Context, workspaceID uuid.UUID) error
 	ListAIBridgeClients(ctx context.Context, arg ListAIBridgeClientsParams) ([]string, error)
 	// Finds all unique AI Bridge interception telemetry summaries combinations
 	// (provider, model, client) in the given timeframe for telemetry reporting.
@@ -1610,6 +1614,7 @@ type sqlcQuerier interface {
 	// and does not begin with the expected issuer prefix. This allows users to
 	// re-authenticate under a new OIDC provider.
 	UnlinkOIDCUsersByIssuerMismatch(ctx context.Context, expectedPrefix string) (int64, error)
+	UnlinkWorkspaceFromDefaultSchedule(ctx context.Context, workspaceID uuid.UUID) error
 	UnpinChatByID(ctx context.Context, id uuid.UUID) error
 	UnsetDefaultChatModelConfigs(ctx context.Context, organizationID uuid.UUID) error
 	UpdateAIBridgeInterceptionEnded(ctx context.Context, arg UpdateAIBridgeInterceptionEndedParams) (AIBridgeInterception, error)

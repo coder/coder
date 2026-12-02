@@ -22482,3 +22482,38 @@ func TestGetWorkspaceBuildParametersByBuildIDsAndNames(t *testing.T) {
 		"agent_relay_cursor_pool_name": "pool",
 	}, got)
 }
+
+func TestDefaultScheduleLinkedWorkspaceIDs(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	org := dbgen.Organization(t, db, database.Organization{})
+	owner := dbgen.User(t, db, database.User{})
+	other := dbgen.User(t, db, database.User{})
+	newWorkspace := func(ownerID uuid.UUID) database.WorkspaceTable {
+		return dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+			OrganizationID: org.ID,
+			OwnerID:        ownerID,
+		}).Do().Workspace
+	}
+	linked := newWorkspace(owner.ID)
+	deleted := newWorkspace(owner.ID)
+	_ = newWorkspace(owner.ID)
+	otherOwners := newWorkspace(other.ID)
+
+	for _, id := range []uuid.UUID{linked.ID, linked.ID, deleted.ID, otherOwners.ID} {
+		require.NoError(t, db.LinkWorkspaceToDefaultSchedule(ctx, id), "linking is idempotent")
+	}
+	require.NoError(t, db.UpdateWorkspaceDeletedByID(ctx, database.UpdateWorkspaceDeletedByIDParams{ID: deleted.ID, Deleted: true}))
+
+	ids, err := db.GetDefaultScheduleLinkedWorkspaceIDs(ctx, owner.ID)
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{linked.ID}, ids, "only the owner's non-deleted linked workspaces")
+
+	require.NoError(t, db.UnlinkWorkspaceFromDefaultSchedule(ctx, linked.ID))
+	ids, err = db.GetDefaultScheduleLinkedWorkspaceIDs(ctx, owner.ID)
+	require.NoError(t, err)
+	require.Empty(t, ids)
+}

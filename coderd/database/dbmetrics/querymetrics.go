@@ -2208,6 +2208,14 @@ func (m queryMetricsStore) GetDefaultProxyConfig(ctx context.Context) (database.
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetDefaultScheduleLinkedWorkspaceIDs(ctx context.Context, ownerID uuid.UUID) ([]uuid.UUID, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetDefaultScheduleLinkedWorkspaceIDs(ctx, ownerID)
+	m.queryLatencies.WithLabelValues("GetDefaultScheduleLinkedWorkspaceIDs").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetDefaultScheduleLinkedWorkspaceIDs").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetDeletedChatMessagesFromLastAssistant(ctx context.Context, arg database.GetDeletedChatMessagesFromLastAssistantParams) ([]database.ChatMessage, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetDeletedChatMessagesFromLastAssistant(ctx, arg)
@@ -5144,6 +5152,14 @@ func (m queryMetricsStore) LinkChatFilesAfterLock(ctx context.Context, arg datab
 	return r0, r1
 }
 
+func (m queryMetricsStore) LinkWorkspaceToDefaultSchedule(ctx context.Context, workspaceID uuid.UUID) error {
+	start := time.Now()
+	r0 := m.s.LinkWorkspaceToDefaultSchedule(ctx, workspaceID)
+	m.queryLatencies.WithLabelValues("LinkWorkspaceToDefaultSchedule").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "LinkWorkspaceToDefaultSchedule").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) ListAIBridgeClients(ctx context.Context, arg database.ListAIBridgeClientsParams) ([]string, error) {
 	start := time.Now()
 	r0, r1 := m.s.ListAIBridgeClients(ctx, arg)
@@ -5614,6 +5630,14 @@ func (m queryMetricsStore) UnlinkOIDCUsersByIssuerMismatch(ctx context.Context, 
 	m.queryLatencies.WithLabelValues("UnlinkOIDCUsersByIssuerMismatch").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UnlinkOIDCUsersByIssuerMismatch").Inc()
 	return r0, r1
+}
+
+func (m queryMetricsStore) UnlinkWorkspaceFromDefaultSchedule(ctx context.Context, workspaceID uuid.UUID) error {
+	start := time.Now()
+	r0 := m.s.UnlinkWorkspaceFromDefaultSchedule(ctx, workspaceID)
+	m.queryLatencies.WithLabelValues("UnlinkWorkspaceFromDefaultSchedule").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UnlinkWorkspaceFromDefaultSchedule").Inc()
+	return r0
 }
 
 func (m queryMetricsStore) UnpinChatByID(ctx context.Context, id uuid.UUID) error {
