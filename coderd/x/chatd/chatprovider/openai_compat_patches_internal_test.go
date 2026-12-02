@@ -27,7 +27,7 @@ func TestPatchOpenAICompatChatCompletionsBody_Guards(t *testing.T) {
 			},
 		}
 
-		patched := (&openAICompatRequestPatchTransport{}).patchChatCompletionsBody(mustJSON(t, payload))
+		patched := patchChatCompletionsBody(mustJSON(t, payload))
 		body := decodeJSONMap(t, patched)
 		toolChoice, ok := body["tool_choice"].(map[string]any)
 		require.True(t, ok)
@@ -44,62 +44,9 @@ func TestPatchOpenAICompatChatCompletionsBody_Guards(t *testing.T) {
 			"tool_choice": "auto",
 		}
 
-		patched := (&openAICompatRequestPatchTransport{}).patchChatCompletionsBody(mustJSON(t, payload))
+		patched := patchChatCompletionsBody(mustJSON(t, payload))
 		body := decodeJSONMap(t, patched)
 		require.Equal(t, "auto", body["tool_choice"])
-	})
-
-	t.Run("leaves Gemini assistant history without a user turn unchanged", func(t *testing.T) {
-		t.Parallel()
-
-		payload := map[string]any{
-			"messages": []any{
-				map[string]any{
-					"role": "assistant",
-					"tool_calls": []any{
-						functionToolCall("call_without_user", "history_tool"),
-					},
-				},
-			},
-		}
-
-		patched := (&openAICompatRequestPatchTransport{GoogleUpstream: true}).patchChatCompletionsBody(mustJSON(t, payload))
-		body := decodeJSONMap(t, patched)
-		messages := body["messages"].([]any)
-		require.Empty(t, googleThoughtSignature(t, messages[0], 0))
-	})
-
-	t.Run("preserves existing Gemini thought signature", func(t *testing.T) {
-		t.Parallel()
-
-		payload := map[string]any{
-			"messages": []any{
-				map[string]any{"role": "user", "content": "current turn"},
-				map[string]any{
-					"role": "assistant",
-					"tool_calls": []any{
-						map[string]any{
-							"id":   "call_with_signature",
-							"type": "function",
-							"function": map[string]any{
-								"name":      "signed_tool",
-								"arguments": `{}`,
-							},
-							"extra_content": map[string]any{
-								"google": map[string]any{
-									"thought_signature": "real-signature",
-								},
-							},
-						},
-					},
-				},
-			},
-		}
-
-		patched := (&openAICompatRequestPatchTransport{GoogleUpstream: true}).patchChatCompletionsBody(mustJSON(t, payload))
-		body := decodeJSONMap(t, patched)
-		messages := body["messages"].([]any)
-		require.Equal(t, "real-signature", googleThoughtSignature(t, messages[1], 0))
 	})
 }
 
@@ -108,17 +55,6 @@ func functionTool(name string) map[string]any {
 		"type": "function",
 		"function": map[string]any{
 			"name": name,
-		},
-	}
-}
-
-func functionToolCall(id string, name string) map[string]any {
-	return map[string]any{
-		"id":   id,
-		"type": "function",
-		"function": map[string]any{
-			"name":      name,
-			"arguments": `{}`,
 		},
 	}
 }
@@ -137,20 +73,4 @@ func decodeJSONMap(t *testing.T, body []byte) map[string]any {
 	var payload map[string]any
 	require.NoError(t, json.Unmarshal(body, &payload))
 	return payload
-}
-
-func googleThoughtSignature(t *testing.T, rawMessage any, toolCallIndex int) string {
-	t.Helper()
-
-	message, ok := rawMessage.(map[string]any)
-	require.True(t, ok)
-	toolCalls, ok := message["tool_calls"].([]any)
-	require.True(t, ok)
-	require.Greater(t, len(toolCalls), toolCallIndex)
-	toolCall, ok := toolCalls[toolCallIndex].(map[string]any)
-	require.True(t, ok)
-	extraContent, _ := toolCall["extra_content"].(map[string]any)
-	google, _ := extraContent["google"].(map[string]any)
-	signature, _ := google["thought_signature"].(string)
-	return signature
 }

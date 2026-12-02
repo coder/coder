@@ -14,53 +14,14 @@ import (
 
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
-	"github.com/coder/coder/v2/coderd/x/googleopenai"
 	"github.com/coder/coder/v2/codersdk"
 )
 
-func TestModelFromConfig_GeminiOpenAICompatThoughtSignatures(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Gemini endpoint receives current turn thought signature", func(t *testing.T) {
-		t.Parallel()
-
-		body := generateOpenAICompatRequest(t, googleOpenAICompatBaseURL, "", "gemini-3.5-flash")
-		messages := body["messages"].([]any)
-
-		require.Empty(t, thoughtSignature(t, messages[1], 0))
-		require.Equal(t, googleopenai.DummyThoughtSignature, thoughtSignature(t, messages[4], 0))
-		require.Equal(t, googleopenai.DummyThoughtSignature, thoughtSignature(t, messages[4], 1))
-		require.Equal(t, googleopenai.DummyThoughtSignature, thoughtSignature(t, messages[6], 0))
-	})
-
-	t.Run("AI Gateway route to Google receives current turn thought signature", func(t *testing.T) {
-		t.Parallel()
-
-		body := generateOpenAICompatRequest(t, aiGatewayBaseURL, googleOpenAICompatBaseURL, "gemini-3.5-flash")
-		messages := body["messages"].([]any)
-
-		require.Equal(t, googleopenai.DummyThoughtSignature, thoughtSignature(t, messages[4], 0))
-	})
-
-	t.Run("Vercel OpenAI-compatible Gemini route is unchanged", func(t *testing.T) {
-		t.Parallel()
-
-		body := generateOpenAICompatRequest(t, "https://gateway.vercel.ai/v1", "", "google/gemini-3.5-flash")
-		messages := body["messages"].([]any)
-
-		require.Empty(t, thoughtSignature(t, messages[4], 0))
-	})
-}
-
-const (
-	aiGatewayBaseURL          = "http://coder-aibridge/v1"
-	googleOpenAICompatBaseURL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-)
+const aiGatewayBaseURL = "http://coder-aibridge/v1"
 
 // generateOpenAICompatRequest returns the chat completions body an
-// openai-compat client sends to baseURL. upstreamBaseURL is passed to
-// ModelFromConfig unchanged.
-func generateOpenAICompatRequest(t *testing.T, baseURL, upstreamBaseURL, modelID string, providerOptions ...fantasy.ProviderOptions) map[string]any {
+// openai-compat client sends to AI Gateway.
+func generateOpenAICompatRequest(t *testing.T, modelID string, providerOptions ...fantasy.ProviderOptions) map[string]any {
 	t.Helper()
 
 	transport := &captureChatCompletionTransport{}
@@ -72,14 +33,13 @@ func generateOpenAICompatRequest(t *testing.T, baseURL, upstreamBaseURL, modelID
 				fantasyopenaicompat.Name: "test-key",
 			},
 			BaseURLByProvider: map[string]string{
-				fantasyopenaicompat.Name: baseURL,
+				fantasyopenaicompat.Name: aiGatewayBaseURL,
 			},
 		},
 		chatprovider.UserAgent(),
 		nil,
 		&http.Client{Transport: transport},
 		nil,
-		upstreamBaseURL,
 	)
 	require.NoError(t, err)
 
@@ -186,21 +146,6 @@ func geminiOpenAICompatToolPrompt() []fantasy.Message {
 	}
 }
 
-func thoughtSignature(t *testing.T, rawMessage any, toolCallIndex int) string {
-	t.Helper()
-	message, ok := rawMessage.(map[string]any)
-	require.True(t, ok)
-	toolCalls, ok := message["tool_calls"].([]any)
-	require.True(t, ok)
-	require.Greater(t, len(toolCalls), toolCallIndex)
-	toolCall, ok := toolCalls[toolCallIndex].(map[string]any)
-	require.True(t, ok)
-	extraContent, _ := toolCall["extra_content"].(map[string]any)
-	google, _ := extraContent["google"].(map[string]any)
-	signature, _ := google["thought_signature"].(string)
-	return signature
-}
-
 func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 	t.Parallel()
 
@@ -209,12 +154,14 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 		fantasyopenaicompat.Name: &fantasyopenaicompat.ProviderOptions{ReasoningEffort: &effort},
 	}
 
-	t.Run("Gemini endpoint swaps reasoning_effort for thinking_config", func(t *testing.T) {
+	// Only AI Gateway knows the upstream, so the effort travels in both
+	// forms: Google needs thinking_config, other upstreams reasoning_effort.
+	t.Run("Gemini 3 states the effort as a thinking level too", func(t *testing.T) {
 		t.Parallel()
 
-		body := generateOpenAICompatRequest(t, googleOpenAICompatBaseURL, "", "gemini-3-flash-preview", effortOptions)
+		body := generateOpenAICompatRequest(t, "google/gemini-3-flash-preview", effortOptions)
 
-		require.NotContains(t, body, "reasoning_effort")
+		require.Equal(t, "medium", body["reasoning_effort"])
 		extraBody := body["extra_body"].(map[string]any)
 		google := extraBody["google"].(map[string]any)
 		require.Equal(t, map[string]any{
@@ -223,27 +170,18 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 		}, google["thinking_config"])
 	})
 
-	t.Run("AI Gateway route to Google swaps reasoning_effort for thinking_config", func(t *testing.T) {
+	t.Run("Gemini 2.5 states the effort as a thinking budget too", func(t *testing.T) {
 		t.Parallel()
 
-		body := generateOpenAICompatRequest(t, aiGatewayBaseURL, googleOpenAICompatBaseURL, "gemini-2.5-flash", effortOptions)
+		body := generateOpenAICompatRequest(t, "gemini-2.5-flash", effortOptions)
 
-		require.NotContains(t, body, "reasoning_effort")
+		require.Equal(t, "medium", body["reasoning_effort"])
 		extraBody := body["extra_body"].(map[string]any)
 		google := extraBody["google"].(map[string]any)
 		require.Equal(t, map[string]any{
 			"include_thoughts": true,
 			"thinking_budget":  float64(8192),
 		}, google["thinking_config"])
-	})
-
-	t.Run("Vercel OpenAI-compatible Gemini route is unchanged", func(t *testing.T) {
-		t.Parallel()
-
-		body := generateOpenAICompatRequest(t, "https://gateway.vercel.ai/v1", "", "google/gemini-3-flash-preview", effortOptions)
-
-		require.Equal(t, "medium", body["reasoning_effort"])
-		require.NotContains(t, body, "extra_body")
 	})
 }
 
@@ -271,14 +209,13 @@ func TestModelFromConfig_GeminiOpenAICompatThoughtStreaming(t *testing.T) {
 				fantasyopenaicompat.Name: "test-key",
 			},
 			BaseURLByProvider: map[string]string{
-				fantasyopenaicompat.Name: "https://generativelanguage.googleapis.com/v1beta/openai/",
+				fantasyopenaicompat.Name: aiGatewayBaseURL,
 			},
 		},
 		chatprovider.UserAgent(),
 		nil,
 		&http.Client{Transport: transport},
 		nil,
-		"",
 	)
 	require.NoError(t, err)
 
@@ -343,7 +280,6 @@ func TestModelFromConfig_GeminiOpenAICompatPinnedThinkingConfig(t *testing.T) {
 		nil,
 		&http.Client{Transport: transport},
 		nil,
-		googleOpenAICompatBaseURL,
 	)
 	require.NoError(t, err)
 
@@ -375,7 +311,7 @@ func TestModelFromConfig_GeminiOpenAICompatPinnedThinkingConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, transport.body)
 
-	require.NotContains(t, transport.body, "reasoning_effort")
+	require.Equal(t, "low", transport.body["reasoning_effort"])
 	extraBody, ok := transport.body["extra_body"].(map[string]any)
 	require.True(t, ok, "pinned Google thinking config must reach the request as extra_body")
 	google := extraBody["google"].(map[string]any)
@@ -390,7 +326,7 @@ func TestProviderOptionsForCall_GoogleThinkingConfigSkipsNonCompatClients(t *tes
 
 	model, err := chatprovider.ModelFromConfig(fantasyopenai.Name, "gemini-3-flash-preview", chatprovider.ProviderAPIKeys{
 		ByProvider: map[string]string{fantasyopenai.Name: "test-key"},
-	}, chatprovider.UserAgent(), nil, nil, nil, "")
+	}, chatprovider.UserAgent(), nil, nil, nil)
 	require.NoError(t, err)
 
 	providerOptions := chatprovider.ProviderOptionsForCall(model, codersdk.ChatModelCallConfig{
