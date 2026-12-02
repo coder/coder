@@ -3751,6 +3751,14 @@ func (q *querier) GetChatModelConfigs(ctx context.Context, organizationID uuid.U
 	return q.db.GetAuthorizedChatModelConfigs(ctx, organizationID, prep)
 }
 
+func (q *querier) GetChatModelConfigsByAIProviderAndModel(ctx context.Context, arg database.GetChatModelConfigsByAIProviderAndModelParams) ([]database.ChatModelConfig, error) {
+	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceChatModelConfig.Type)
+	if err != nil {
+		return nil, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
+	}
+	return q.db.GetAuthorizedChatModelConfigsByAIProviderAndModel(ctx, arg, prep)
+}
+
 func (q *querier) GetChatModelConfigsByOrganization(ctx context.Context, organizationID uuid.UUID) ([]database.ChatModelConfig, error) {
 	// Consumed only by ensureDefaultChatModelConfig's default-election read
 	// inside the write transaction. Every path that reaches the election
@@ -6838,6 +6846,13 @@ func (q *querier) InsertOrganization(ctx context.Context, arg database.InsertOrg
 	return insert(q.log, q.auth, rbac.ResourceOrganization, q.db.InsertOrganization)(ctx, arg)
 }
 
+func (q *querier) InsertOrganizationAIModelConfig(ctx context.Context, arg database.InsertOrganizationAIModelConfigParams) (database.AIModelConfig, error) {
+	if err := q.authorizeContext(ctx, policy.ActionCreate, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
+		return database.AIModelConfig{}, err
+	}
+	return q.db.InsertOrganizationAIModelConfig(ctx, arg)
+}
+
 func (q *querier) InsertOrganizationMember(ctx context.Context, arg database.InsertOrganizationMemberParams) (database.OrganizationMember, error) {
 	orgRoles, err := q.convertToOrganizationRoles(arg.OrganizationID, arg.Roles)
 	if err != nil {
@@ -9836,13 +9851,6 @@ func (q *querier) UpsertOAuth2GithubDefaultEligible(ctx context.Context, eligibl
 	return q.db.UpsertOAuth2GithubDefaultEligible(ctx, eligible)
 }
 
-func (q *querier) UpsertOrganizationAIProviderModelConfig(ctx context.Context, arg database.UpsertOrganizationAIProviderModelConfigParams) error {
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
-		return err
-	}
-	return q.db.UpsertOrganizationAIProviderModelConfig(ctx, arg)
-}
-
 func (q *querier) UpsertOrganizationMemberSkillSettings(ctx context.Context, arg database.UpsertOrganizationMemberSkillSettingsParams) error {
 	if err := q.authorizeContext(ctx, policy.ActionUpdatePersonal, rbac.ResourceUserObject(arg.UserID)); err != nil {
 		return err
@@ -10154,6 +10162,10 @@ func (q *querier) GetAuthorizedChatsByChatFileID(ctx context.Context, fileID uui
 
 func (q *querier) GetAuthorizedChatModelConfigs(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.ChatModelConfig, error) {
 	return q.db.GetAuthorizedChatModelConfigs(ctx, organizationID, prepared)
+}
+
+func (q *querier) GetAuthorizedChatModelConfigsByAIProviderAndModel(ctx context.Context, arg database.GetChatModelConfigsByAIProviderAndModelParams, prepared rbac.PreparedAuthorized) ([]database.ChatModelConfig, error) {
+	return q.db.GetAuthorizedChatModelConfigsByAIProviderAndModel(ctx, arg, prepared)
 }
 
 func (q *querier) GetAuthorizedMCPServerConfigs(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.MCPServerConfig, error) {

@@ -1382,6 +1382,18 @@ func (s *MethodTestSuite) TestChats() {
 		// No asserts here because callers provide the SQL filter.
 		check.Args(orgID, emptyPreparedAuthorized{}).Asserts()
 	}))
+	s.Run("GetChatModelConfigsByAIProviderAndModel", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetChatModelConfigsByAIProviderAndModelParams{OrganizationID: uuid.New(), AIProviderID: uuid.New(), Model: "claude-sonnet-4-5"}
+		dbm.EXPECT().GetAuthorizedChatModelConfigsByAIProviderAndModel(gomock.Any(), arg, gomock.Any()).Return([]database.ChatModelConfig{}, nil).AnyTimes()
+		// No asserts here because SQLFilter.
+		check.Args(arg).Asserts()
+	}))
+	s.Run("GetAuthorizedChatModelConfigsByAIProviderAndModel", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetChatModelConfigsByAIProviderAndModelParams{OrganizationID: uuid.New(), AIProviderID: uuid.New(), Model: "claude-sonnet-4-5"}
+		dbm.EXPECT().GetAuthorizedChatModelConfigsByAIProviderAndModel(gomock.Any(), arg, gomock.Any()).Return([]database.ChatModelConfig{}, nil).AnyTimes()
+		// No asserts here because callers provide the SQL filter.
+		check.Args(arg, emptyPreparedAuthorized{}).Asserts()
+	}))
 	s.Run("CountChatProjectsByOwnerID", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		ownerID := uuid.New()
 		dbm.EXPECT().CountChatProjectsByOwnerID(gomock.Any(), ownerID).Return(int64(3), nil).AnyTimes()
@@ -7693,14 +7705,15 @@ func (s *MethodTestSuite) TestAIBridge() {
 		}).Asserts(rbac.ResourceAIModelConfig.InOrg(orgID), policy.ActionRead).Returns(price)
 	}))
 
-	s.Run("UpsertOrganizationAIProviderModelConfig", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+	s.Run("InsertOrganizationAIModelConfig", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		orgID := uuid.New()
-		db.EXPECT().UpsertOrganizationAIProviderModelConfig(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-		check.Args(database.UpsertOrganizationAIProviderModelConfigParams{
+		config := database.AIModelConfig{OrganizationID: orgID, ProviderID: uuid.New(), Model: "claude-sonnet-4-5"}
+		db.EXPECT().InsertOrganizationAIModelConfig(gomock.Any(), gomock.Any()).Return(config, nil).AnyTimes()
+		check.Args(database.InsertOrganizationAIModelConfigParams{
 			OrganizationID: orgID,
-			ProviderID:     uuid.New(),
-			Model:          "claude-sonnet-4-5",
-		}).Asserts(rbac.ResourceAIModelConfig.InOrg(orgID), policy.ActionUpdate)
+			ProviderID:     config.ProviderID,
+			Model:          config.Model,
+		}).Asserts(rbac.ResourceAIModelConfig.InOrg(orgID), policy.ActionCreate).Returns(config)
 	}))
 
 	s.Run("DeleteOrganizationAIProviderModelConfig", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {

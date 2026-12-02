@@ -3934,6 +3934,7 @@ const (
 	ResourceTypeChatProjectInstructions      ResourceType = "chat_project_instructions"
 	ResourceTypeOrganizationSkill            ResourceType = "organization_skill"
 	ResourceTypeChatProjectSkill             ResourceType = "chat_project_skill"
+	ResourceTypeAIModelConfig                ResourceType = "ai_model_config"
 )
 
 func (e *ResourceType) Scan(src interface{}) error {
@@ -4020,7 +4021,8 @@ func (e ResourceType) Valid() bool {
 		ResourceTypeChatOrganizationSystemPrompt,
 		ResourceTypeChatProjectInstructions,
 		ResourceTypeOrganizationSkill,
-		ResourceTypeChatProjectSkill:
+		ResourceTypeChatProjectSkill,
+		ResourceTypeAIModelConfig:
 		return true
 	}
 	return false
@@ -4076,6 +4078,7 @@ func AllResourceTypeValues() []ResourceType {
 		ResourceTypeChatProjectInstructions,
 		ResourceTypeOrganizationSkill,
 		ResourceTypeChatProjectSkill,
+		ResourceTypeAIModelConfig,
 	}
 }
 
@@ -5237,6 +5240,8 @@ type AIModelConfig struct {
 	UpdatedAt       time.Time     `db:"updated_at" json:"updated_at"`
 	// Soft delete flag. Soft-deleted rows are kept for history and do not block a new live row for the same model.
 	Deleted bool `db:"deleted" json:"deleted"`
+	// Display name of the AI Governance model. Empty when the model has none.
+	DisplayName string `db:"display_name" json:"display_name"`
 }
 
 // Per-model token prices used by AI Bridge to compute interception cost.

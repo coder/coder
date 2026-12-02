@@ -60,22 +60,34 @@ type customQuerier interface {
 
 type chatModelConfigQuerier interface {
 	GetAuthorizedChatModelConfigs(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error)
+	GetAuthorizedChatModelConfigsByAIProviderAndModel(ctx context.Context, arg GetChatModelConfigsByAIProviderAndModelParams, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error)
 }
 
 func (q *sqlQuerier) GetAuthorizedChatModelConfigs(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error) {
+	return q.queryAuthorizedChatModelConfigs(ctx, "GetAuthorizedChatModelConfigs", getChatModelConfigs, prepared, organizationID)
+}
+
+func (q *sqlQuerier) GetAuthorizedChatModelConfigsByAIProviderAndModel(ctx context.Context, arg GetChatModelConfigsByAIProviderAndModelParams, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error) {
+	return q.queryAuthorizedChatModelConfigs(ctx, "GetAuthorizedChatModelConfigsByAIProviderAndModel", getChatModelConfigsByAIProviderAndModel, prepared, arg.OrganizationID, arg.AIProviderID, arg.Model)
+}
+
+// queryAuthorizedChatModelConfigs runs a chat model config query that selects
+// cmc.* and contains the authorize filter marker, with the caller's filter
+// inserted. name labels the query for metrics.
+func (q *sqlQuerier) queryAuthorizedChatModelConfigs(ctx context.Context, name string, baseQuery string, prepared rbac.PreparedAuthorized, args ...any) ([]ChatModelConfig, error) {
 	authorizedFilter, err := prepared.CompileToSQL(ctx, rbac.ConfigChatModelConfigs())
 	if err != nil {
 		return nil, xerrors.Errorf("compile authorized filter: %w", err)
 	}
 
-	filtered, err := insertAuthorizedFilter(getChatModelConfigs, fmt.Sprintf(" AND %s", authorizedFilter))
+	filtered, err := insertAuthorizedFilter(baseQuery, fmt.Sprintf(" AND %s", authorizedFilter))
 	if err != nil {
 		return nil, xerrors.Errorf("insert authorized filter: %w", err)
 	}
 
 	// The name comment is for metric tracking
-	query := fmt.Sprintf("-- name: GetAuthorizedChatModelConfigs :many\n%s", filtered)
-	rows, err := q.db.QueryContext(ctx, query, organizationID)
+	query := fmt.Sprintf("-- name: %s :many\n%s", name, filtered)
+	rows, err := q.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -536,6 +536,9 @@ type sqlcQuerier interface {
 	GetChatMessagesWithFilePartsByChatID(ctx context.Context, arg GetChatMessagesWithFilePartsByChatIDParams) ([]ChatMessage, error)
 	GetChatModelConfigByID(ctx context.Context, id uuid.UUID) (ChatModelConfig, error)
 	GetChatModelConfigs(ctx context.Context, organizationID uuid.UUID) ([]ChatModelConfig, error)
+	// Live configs in one organization for one model on one configured provider:
+	// the Coder Agents configurations of an AI Governance model.
+	GetChatModelConfigsByAIProviderAndModel(ctx context.Context, arg GetChatModelConfigsByAIProviderAndModelParams) ([]ChatModelConfig, error)
 	// All live configs in one organization, unfiltered. Consumed ONLY by
 	// ensureDefaultChatModelConfig's default-election read inside the write
 	// transaction; authorization is the caller's update-in-org check that every
@@ -1329,6 +1332,11 @@ type sqlcQuerier interface {
 	InsertOAuth2ProviderAppSecret(ctx context.Context, arg InsertOAuth2ProviderAppSecretParams) (OAuth2ProviderAppSecret, error)
 	InsertOAuth2ProviderAppToken(ctx context.Context, arg InsertOAuth2ProviderAppTokenParams) (OAuth2ProviderAppToken, error)
 	InsertOrganization(ctx context.Context, arg InsertOrganizationParams) (Organization, error)
+	// Creates the organization's live config for one model on one configured
+	// provider. A NULL price is unknown. Fails on
+	// ai_model_configs_organization_provider_model_unique when the organization
+	// already has a live config for the model. Soft-deleted rows do not block it.
+	InsertOrganizationAIModelConfig(ctx context.Context, arg InsertOrganizationAIModelConfigParams) (AIModelConfig, error)
 	InsertOrganizationMember(ctx context.Context, arg InsertOrganizationMemberParams) (OrganizationMember, error)
 	// Stores nothing unless the skill belongs to the organization.
 	InsertOrganizationMemberDisabledSkill(ctx context.Context, arg InsertOrganizationMemberDisabledSkillParams) error
@@ -1903,11 +1911,6 @@ type sqlcQuerier interface {
 	UpsertNotificationsSettings(ctx context.Context, value string) error
 	UpsertOAuth2DCREnabled(ctx context.Context, enabled bool) error
 	UpsertOAuth2GithubDefaultEligible(ctx context.Context, eligible bool) error
-	// Sets the organization's config for one model on one configured provider. A
-	// NULL price is unknown. An existing live row is only rewritten when a price
-	// differs, so updated_at records when a price last changed. Soft-deleted rows
-	// are left untouched, and a new live row is inserted beside them.
-	UpsertOrganizationAIProviderModelConfig(ctx context.Context, arg UpsertOrganizationAIProviderModelConfigParams) error
 	UpsertOrganizationMemberSkillSettings(ctx context.Context, arg UpsertOrganizationMemberSkillSettingsParams) error
 	UpsertPrebuildsSettings(ctx context.Context, value string) error
 	UpsertProvisionerDaemon(ctx context.Context, arg UpsertProvisionerDaemonParams) (ProvisionerDaemon, error)
