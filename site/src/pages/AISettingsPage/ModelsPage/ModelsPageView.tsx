@@ -305,8 +305,8 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 						organization={organization}
 						organizations={accessibleOrganizations}
 						labelPosition="inline"
-						className="w-full sm:w-60"
-						triggerClassName="w-full sm:w-60"
+						className="w-full sm:w-72"
+						triggerClassName="w-full sm:w-72"
 						optionsTabbable
 						onChange={(nextOrganization) => {
 							void navigate(

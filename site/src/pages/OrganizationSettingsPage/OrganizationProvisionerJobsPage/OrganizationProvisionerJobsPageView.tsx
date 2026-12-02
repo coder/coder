@@ -153,7 +153,7 @@ const OrganizationProvisionerJobsPageView: React.FC<
 							label="Status"
 							placeholder="All"
 							showValue={Boolean(filter.status)}
-							className="w-45"
+							className="w-52"
 						/>
 						<SelectContent>
 							<SelectGroup>
