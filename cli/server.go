@@ -530,6 +530,11 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			if err := sshConfigResponse.Validate(); err != nil {
 				return xerrors.Errorf("invalid ssh config: %w", err)
 			}
+			var droppedSSHOptions []string
+			sshConfigResponse.SSHConfigOptions, droppedSSHOptions = codersdk.FilterSSHConfigOptions(sshConfigResponse.SSHConfigOptions)
+			if len(droppedSSHOptions) > 0 {
+				logger.Warn(ctx, "ignoring ssh config options that clients do not accept", slog.F("options", droppedSSHOptions))
+			}
 
 			httpServers, err := ConfigureHTTPServers(logger, inv, vals)
 			if err != nil {

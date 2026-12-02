@@ -885,6 +885,58 @@ func ValidateWorkspaceHostnamePrefix(prefix string) error {
 	return nil
 }
 
+// allowedSSHConfigOptions are the lowercase SSH options a deployment may write
+// into users' SSH configs.
+var allowedSSHConfigOptions = map[string]bool{
+	"addressfamily":                    true,
+	"batchmode":                        true,
+	"bindaddress":                      true,
+	"bindinterface":                    true,
+	"casignaturealgorithms":            true,
+	"challengeresponseauthentication":  true,
+	"channeltimeout":                   true,
+	"checkhostip":                      true,
+	"ciphers":                          true,
+	"clearallforwardings":              true,
+	"compression":                      true,
+	"connectionattempts":               true,
+	"connecttimeout":                   true,
+	"controlmaster":                    true,
+	"controlpersist":                   true,
+	"escapechar":                       true,
+	"exitonforwardfailure":             true,
+	"fingerprinthash":                  true,
+	"hashknownhosts":                   true,
+	"hostbasedacceptedalgorithms":      true,
+	"hostkeyalgorithms":                true,
+	"identitiesonly":                   true,
+	"ipqos":                            true,
+	"kbdinteractiveauthentication":     true,
+	"kbdinteractivedevices":            true,
+	"kexalgorithms":                    true,
+	"loglevel":                         true,
+	"logverbose":                       true,
+	"macs":                             true,
+	"nohostauthenticationforlocalhost": true,
+	"numberofpasswordprompts":          true,
+	"obscurekeystroketiming":           true,
+	"passwordauthentication":           true,
+	"port":                             true,
+	"preferredauthentications":         true,
+	"pubkeyacceptedalgorithms":         true,
+	"pubkeyacceptedkeytypes":           true,
+	"pubkeyauthentication":             true,
+	"rekeylimit":                       true,
+	"requesttty":                       true,
+	"requiredrsasize":                  true,
+	"serveralivecountmax":              true,
+	"serveraliveinterval":              true,
+	"syslogfacility":                   true,
+	"tcpkeepalive":                     true,
+	"verifyhostkeydns":                 true,
+	"visualhostkey":                    true,
+}
+
 // ValidateSSHConfigOptions validates deployment SSH settings before they are
 // written to users' local SSH configs.
 func ValidateSSHConfigOptions(options map[string]string) error {
@@ -913,30 +965,32 @@ func ValidateSSHConfigOption(key, value string) error {
 	if strings.ContainsAny(key, "=\r\n\x00") || strings.ContainsFunc(key, unicode.IsSpace) {
 		return xerrors.Errorf("ssh config option key %q is invalid", key)
 	}
-	// These options are rejected because, written into a user's SSH config by a
-	// deployment, they can execute code, load shared libraries, or override
-	// Coder's managed SSH settings on the client machine. When extending this
-	// list, classify the directive against these categories; the newline and
-	// whitespace checks above already prevent multi-line injection, so only
-	// single-line dangerous directives belong here.
-	switch strings.ToLower(key) {
-	// Structural directives that escape Coder's managed block.
-	case "host", "match", "include",
-		// Directives that run an attacker-supplied command string.
-		"proxycommand", "localcommand", "permitlocalcommand", "remotecommand", "knownhostscommand",
-		// Directives that dlopen an attacker-controlled shared library.
-		"pkcs11provider", "securitykeyprovider", "smartcarddevice",
-		// Directives that execute a command for X11 authentication.
-		"xauthlocation":
-		return xerrors.Errorf("ssh config option %q is not allowed: it can execute code, load shared libraries, or override Coder's managed SSH settings on client machines", key)
-	// ProxyJump conflicts with Coder's managed ProxyCommand.
-	case "proxyjump":
-		return xerrors.Errorf("ssh config option %q is not allowed: it conflicts with Coder's managed ProxyCommand", key)
-	}
 	if strings.ContainsAny(value, "\r\n\x00") {
 		return xerrors.Errorf("ssh config option %q must not contain carriage return, newline, or NUL characters", key)
 	}
 	return nil
+}
+
+// FilterSSHConfigOptions returns the options a deployment may write into
+// users' SSH configs, and the sorted keys of the ones it drops: those outside
+// the allow list or set more than once in different cases.
+func FilterSSHConfigOptions(options map[string]string) (map[string]string, []string) {
+	spellings := make(map[string]int, len(options))
+	for key := range options {
+		spellings[strings.ToLower(key)]++
+	}
+	allowed := make(map[string]string, len(options))
+	var dropped []string
+	for key, value := range options {
+		lower := strings.ToLower(key)
+		if allowedSSHConfigOptions[lower] && spellings[lower] == 1 {
+			allowed[key] = value
+		} else {
+			dropped = append(dropped, key)
+		}
+	}
+	slices.Sort(dropped)
+	return allowed, dropped
 }
 
 // SessionLifetime refers to "sessions" authenticating into Coderd. Coder has
@@ -3948,13 +4002,11 @@ communicating directly.`,
 		workspaceHostnameSuffix,
 		{
 			Name: "SSH Config Options",
-			Description: "These SSH config options will override the default SSH config options. " +
+			Description: "These SSH config options are added to the SSH config that clients generate. " +
 				"Provide options in \"key=value\" or \"key value\" format separated by commas. " +
 				"Using this incorrectly can break SSH to your deployment, use cautiously. " +
-				"The following options are not allowed: " +
-				"Host, Match, Include, ProxyCommand, ProxyJump, LocalCommand, PermitLocalCommand, " +
-				"RemoteCommand, KnownHostsCommand, PKCS11Provider, SecurityKeyProvider, " +
-				"SmartcardDevice, XAuthLocation. " +
+				"Only connection settings such as timeouts, keepalives, connection sharing, " +
+				"algorithms, authentication methods and logging are sent to clients; others are ignored with a warning. " +
 				"Option values must not contain newline, carriage return, or NUL characters.",
 			Flag:   "ssh-config-options",
 			Env:    "CODER_SSH_CONFIG_OPTIONS",

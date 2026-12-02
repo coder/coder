@@ -461,9 +461,12 @@ func (r *RootCmd) configSSH() *serpent.Command {
 				return xerrors.Errorf("fetch coderd config failed: %w", err)
 			}
 
-			configOptions, err := mergeSSHOptions(sshConfigOpts, coderdConfig, string(root), coderBinary)
+			configOptions, droppedOptions, err := mergeSSHOptions(sshConfigOpts, coderdConfig, string(root), coderBinary)
 			if err != nil {
 				return err
+			}
+			if len(droppedOptions) > 0 {
+				cliui.Warnf(inv.Stderr, "Ignoring SSH options from the deployment that config-ssh does not accept: %s", strings.Join(droppedOptions, ", "))
 			}
 
 			var workspaceResources map[uuid.UUID][]codersdk.WorkspaceResource
@@ -703,11 +706,13 @@ func (r *RootCmd) configSSH() *serpent.Command {
 func mergeSSHOptions(
 	user sshConfigOptions, coderd codersdk.SSHConfigResponse, globalConfigPath, coderBinaryPath string,
 ) (
-	sshConfigOptions, error,
+	sshConfigOptions, []string, error,
 ) {
 	if err := coderd.Validate(); err != nil {
-		return sshConfigOptions{}, xerrors.Errorf("invalid ssh config from coderd: %w", err)
+		return sshConfigOptions{}, nil, xerrors.Errorf("invalid ssh config from coderd: %w", err)
 	}
+	var dropped []string
+	coderd.SSHConfigOptions, dropped = codersdk.FilterSSHConfigOptions(coderd.SSHConfigOptions)
 
 	// Write agent configuration.
 	defaultOptions := []string{
@@ -742,7 +747,7 @@ func mergeSSHOptions(
 	for _, opt := range user.sshOptions {
 		err := configOptions.addOptions(opt)
 		if err != nil {
-			return sshConfigOptions{}, xerrors.Errorf("add flag config option %q: %w", opt, err)
+			return sshConfigOptions{}, nil, xerrors.Errorf("add flag config option %q: %w", opt, err)
 		}
 	}
 
@@ -752,15 +757,15 @@ func mergeSSHOptions(
 		opt := fmt.Sprintf("%s %s", k, v)
 		err := configOptions.addOptions(opt)
 		if err != nil {
-			return sshConfigOptions{}, xerrors.Errorf("add coderd config option %q: %w", opt, err)
+			return sshConfigOptions{}, nil, xerrors.Errorf("add coderd config option %q: %w", opt, err)
 		}
 	}
 
 	// Finally, add the standard options.
 	if err := configOptions.addOptions(defaultOptions...); err != nil {
-		return sshConfigOptions{}, err
+		return sshConfigOptions{}, nil, err
 	}
-	return configOptions, nil
+	return configOptions, dropped, nil
 }
 
 //nolint:revive
