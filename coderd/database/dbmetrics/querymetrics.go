@@ -3680,6 +3680,14 @@ func (m queryMetricsStore) GetUserCount(ctx context.Context, includeSystem bool)
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetUserDefaultWorkspaceSchedule(ctx context.Context, userID uuid.UUID) (string, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetUserDefaultWorkspaceSchedule(ctx, userID)
+	m.queryLatencies.WithLabelValues("GetUserDefaultWorkspaceSchedule").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetUserDefaultWorkspaceSchedule").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetUserEveryoneFallbackGroup(ctx context.Context, userID database.GetUserEveryoneFallbackGroupParams) (uuid.UUID, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetUserEveryoneFallbackGroup(ctx, userID)
@@ -6326,6 +6334,14 @@ func (m queryMetricsStore) UpdateUserCollapseAssistantSteps(ctx context.Context,
 	r0, r1 := m.s.UpdateUserCollapseAssistantSteps(ctx, arg)
 	m.queryLatencies.WithLabelValues("UpdateUserCollapseAssistantSteps").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserCollapseAssistantSteps").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) UpdateUserDefaultWorkspaceSchedule(ctx context.Context, arg database.UpdateUserDefaultWorkspaceScheduleParams) (database.UserConfig, error) {
+	start := time.Now()
+	r0, r1 := m.s.UpdateUserDefaultWorkspaceSchedule(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateUserDefaultWorkspaceSchedule").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserDefaultWorkspaceSchedule").Inc()
 	return r0, r1
 }
 

@@ -35179,6 +35179,23 @@ func (q *sqlQuerier) GetUserCount(ctx context.Context, includeSystem bool) (int6
 	return count, err
 }
 
+const getUserDefaultWorkspaceSchedule = `-- name: GetUserDefaultWorkspaceSchedule :one
+SELECT
+	value AS default_workspace_schedule
+FROM
+	user_configs
+WHERE
+	user_id = $1
+	AND key = 'default_workspace_schedule'
+`
+
+func (q *sqlQuerier) GetUserDefaultWorkspaceSchedule(ctx context.Context, userID uuid.UUID) (string, error) {
+	row := q.db.QueryRowContext(ctx, getUserDefaultWorkspaceSchedule, userID)
+	var default_workspace_schedule string
+	err := row.Scan(&default_workspace_schedule)
+	return default_workspace_schedule, err
+}
+
 const getUserForChatSyntheticAPIKeyByID = `-- name: GetUserForChatSyntheticAPIKeyByID :one
 SELECT id, email, username, hashed_password, created_at, updated_at, status, rbac_roles, login_type, avatar_url, deleted, last_seen_at, quiet_hours_schedule, name, github_com_user_id, hashed_one_time_passcode, one_time_passcode_expires_at, is_system, is_service_account, chat_spend_limit_micros
 FROM users
@@ -35826,6 +35843,33 @@ func (q *sqlQuerier) UpdateUserCollapseAssistantSteps(ctx context.Context, arg U
 	var collapse_assistant_steps bool
 	err := row.Scan(&collapse_assistant_steps)
 	return collapse_assistant_steps, err
+}
+
+const updateUserDefaultWorkspaceSchedule = `-- name: UpdateUserDefaultWorkspaceSchedule :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	($1, 'default_workspace_schedule', $2)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = $2
+WHERE user_configs.user_id = $1
+	AND user_configs.key = 'default_workspace_schedule'
+RETURNING user_id, key, value
+`
+
+type UpdateUserDefaultWorkspaceScheduleParams struct {
+	UserID                   uuid.UUID `db:"user_id" json:"user_id"`
+	DefaultWorkspaceSchedule string    `db:"default_workspace_schedule" json:"default_workspace_schedule"`
+}
+
+func (q *sqlQuerier) UpdateUserDefaultWorkspaceSchedule(ctx context.Context, arg UpdateUserDefaultWorkspaceScheduleParams) (UserConfig, error) {
+	row := q.db.QueryRowContext(ctx, updateUserDefaultWorkspaceSchedule, arg.UserID, arg.DefaultWorkspaceSchedule)
+	var i UserConfig
+	err := row.Scan(&i.UserID, &i.Key, &i.Value)
+	return i, err
 }
 
 const updateUserDeletedByID = `-- name: UpdateUserDeletedByID :exec

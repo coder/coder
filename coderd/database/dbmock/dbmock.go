@@ -6940,6 +6940,21 @@ func (mr *MockStoreMockRecorder) GetUserCount(ctx, includeSystem any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserCount", reflect.TypeOf((*MockStore)(nil).GetUserCount), ctx, includeSystem)
 }
 
+// GetUserDefaultWorkspaceSchedule mocks base method.
+func (m *MockStore) GetUserDefaultWorkspaceSchedule(ctx context.Context, userID uuid.UUID) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserDefaultWorkspaceSchedule", ctx, userID)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserDefaultWorkspaceSchedule indicates an expected call of GetUserDefaultWorkspaceSchedule.
+func (mr *MockStoreMockRecorder) GetUserDefaultWorkspaceSchedule(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserDefaultWorkspaceSchedule", reflect.TypeOf((*MockStore)(nil).GetUserDefaultWorkspaceSchedule), ctx, userID)
+}
+
 // GetUserEveryoneFallbackGroup mocks base method.
 func (m *MockStore) GetUserEveryoneFallbackGroup(ctx context.Context, arg database.GetUserEveryoneFallbackGroupParams) (uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -11958,6 +11973,21 @@ func (m *MockStore) UpdateUserCollapseAssistantSteps(ctx context.Context, arg da
 func (mr *MockStoreMockRecorder) UpdateUserCollapseAssistantSteps(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserCollapseAssistantSteps", reflect.TypeOf((*MockStore)(nil).UpdateUserCollapseAssistantSteps), ctx, arg)
+}
+
+// UpdateUserDefaultWorkspaceSchedule mocks base method.
+func (m *MockStore) UpdateUserDefaultWorkspaceSchedule(ctx context.Context, arg database.UpdateUserDefaultWorkspaceScheduleParams) (database.UserConfig, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateUserDefaultWorkspaceSchedule", ctx, arg)
+	ret0, _ := ret[0].(database.UserConfig)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateUserDefaultWorkspaceSchedule indicates an expected call of UpdateUserDefaultWorkspaceSchedule.
+func (mr *MockStoreMockRecorder) UpdateUserDefaultWorkspaceSchedule(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserDefaultWorkspaceSchedule", reflect.TypeOf((*MockStore)(nil).UpdateUserDefaultWorkspaceSchedule), ctx, arg)
 }
 
 // UpdateUserDeletedByID mocks base method.
