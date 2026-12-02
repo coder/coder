@@ -18571,7 +18571,7 @@ const docTemplate = `{
                 "tags": [
                     "Workspaces"
                 ],
-                "summary": "Make a workspace follow its owner's default schedule",
+                "summary": "Link workspace to default schedule",
                 "operationId": "link-workspace-to-default-schedule",
                 "parameters": [
                     {
