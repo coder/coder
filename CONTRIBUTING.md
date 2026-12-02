@@ -85,11 +85,11 @@ Use the following `make` commands and scripts in development:
 - `make install` installs binaries to `$GOPATH/bin`
 - `make test`
 - `make pre-commit` runs gen, fmt, lint, typos, and builds a slim binary
-- `make pre-commit-light` runs fmt and lint for shell, terraform, markdown,
-  helm, actions, and typos (skips gen, Go/TS lint+fmt, and binary build)
-- `make pre-push` runs heavier CI checks including tests (allowlisted)
+- `make pre-commit-light` is a manual option for a smaller set of formatting
+  and lint checks. It skips generation, Go and TypeScript checks, and the binary build.
+- `make pre-push` runs the Go and JavaScript tests and builds the site
 
-Install the git hooks to run these automatically:
+To install the Git hooks:
 
 ```sh
 git config core.hooksPath scripts/githooks
@@ -99,11 +99,11 @@ Hook checks are opt-in. Enable them with `git config coder.pre-commit true`
 and `git config coder.pre-push true`; developers allowlisted in the hook
 scripts run them by default.
 
-The hooks classify staged/changed files and select the appropriate target.
-Commits that only touch docs, shell, terraform, or other lightweight files
-run `make pre-commit-light` instead of the full `make pre-commit`, and
-`pre-push` is skipped entirely. Changes to Go, TypeScript, SQL, proto, or
-the Makefile trigger the full targets as before.
+By default, pre-commit checks staged files directly. Pre-push tests and vets
+only Go packages with changes in the push. A docs-only push skips Go checks;
+changes to the root `go.mod` or `go.sum`, or an unknown diff base, trigger the
+full pre-push checks. For how to run all checks or skip package tests, see
+[Git hooks](.claude/docs/WORKFLOWS.md#git-hooks).
 
 ### Running Coder on development mode
 

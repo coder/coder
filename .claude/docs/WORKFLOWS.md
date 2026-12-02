@@ -154,16 +154,14 @@ developer opts in via git config or is allowlisted in the hook:
 - **pre-commit**: Formats staged Go, TypeScript, shell, Terraform, and
   Markdown files; checks staged whitespace, shell scripts, and unstaged
   changes. SQL or proto changes also run generation. Full lint and build
-  run in CI or on demand with `make pre-commit`. Allowlisted in
-  `scripts/githooks/pre-commit`. Runs only for developers who opt in with
+  run in CI or on demand with `make pre-commit`. To opt in, run
   `git config coder.pre-commit true`.
 - **pre-push**: Runs the Go tests and vet checks for packages changed by the
   push. Set `CODERDEV_HOOK_SKIP_PACKAGE_TESTS=1` to compile and vet those packages
   without running their tests. Changes to `go.mod` or `go.sum`, or an unknown
   diff base, run the full `make pre-push` instead. Full Go and JavaScript
   suites and the site build run in CI or on demand with `make pre-push`.
-  Allowlisted in `scripts/githooks/pre-push`. Runs only for developers who
-  opt in with `git config coder.pre-push true`.
+  To opt in, run `git config coder.pre-push true`.
 
 Both hooks support `CODERDEV_HOOK_RUN_ALL=1` to run the exhaustive local
 check, even if `CODERDEV_HOOK_SKIP_PACKAGE_TESTS=1` is set. The old
