@@ -3,6 +3,9 @@ package chatd
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"strings"
 
 	"charm.land/fantasy"
 	"github.com/google/jsonschema-go/jsonschema"
@@ -128,9 +131,78 @@ func malformedToolResult(toolCall fantasy.ToolCallContent) fantasy.ToolResultCon
 		ToolCallID: toolCall.ToolCallID,
 		ToolName:   toolCall.ToolName,
 		Result: fantasy.ToolResultOutputContentError{
-			Error: xerrors.New("This tool call was not executed because its input is not valid JSON. Retry with a well-formed JSON object matching the tool schema."),
+			Error: xerrors.New(inspectMalformedToolInput(toolCall.Input).String()),
 		},
 	}
+}
+
+// PROSE: doc comment. Facts about rejected input, taken from the bytes still
+// in memory because the persisted call keeps no arguments and replays as {}.
+type malformedToolInput struct {
+	Bytes int
+	// PROSE: SyntaxError and Offset come from encoding/json; Offset is the
+	// byte count read before the error.
+	SyntaxError string
+	Offset      int64
+	// PROSE: number of complete JSON values sent back to back; zero unless
+	// the input is two or more complete values and nothing else.
+	ConcatenatedValues int
+}
+
+// PROSE: doc comment.
+func inspectMalformedToolInput(input string) malformedToolInput {
+	inspected := malformedToolInput{Bytes: len(input)}
+
+	var value json.RawMessage
+	err := json.Unmarshal([]byte(input), &value)
+	if syntaxErr, ok := errors.AsType[*json.SyntaxError](err); ok {
+		inspected.SyntaxError = syntaxErr.Error()
+		inspected.Offset = syntaxErr.Offset
+	} else if err != nil {
+		inspected.SyntaxError = err.Error()
+	}
+
+	if values := countJSONValues(input); values > 1 {
+		inspected.ConcatenatedValues = values
+	}
+	return inspected
+}
+
+// PROSE: doc comment. Returns how many complete JSON values the input holds
+// back to back, or zero when anything other than whitespace separates or
+// follows them.
+func countJSONValues(input string) int {
+	decoder := json.NewDecoder(strings.NewReader(input))
+	count := 0
+	for {
+		var value json.RawMessage
+		err := decoder.Decode(&value)
+		if errors.Is(err, io.EOF) {
+			return count
+		}
+		if err != nil {
+			return 0
+		}
+		count++
+	}
+}
+
+// PROSE: doc comment for String. Replace the draft text below; it must say:
+// the call was not
+// executed; the byte length received; the parse error and its offset; when
+// ConcatenatedValues > 0, that the input was that many concatenated JSON
+// values (one call per value); that the {} the model will see as this call's
+// input in the history is a placeholder, not what it sent; and to retry with
+// a single well-formed JSON object matching the tool schema.
+func (m malformedToolInput) String() string {
+	var b strings.Builder
+	_, _ = fmt.Fprintf(&b, "DRAFT: tool call not executed. Received %d bytes, not valid JSON: %s (offset %d).",
+		m.Bytes, m.SyntaxError, m.Offset)
+	if m.ConcatenatedValues > 0 {
+		_, _ = fmt.Fprintf(&b, " DRAFT: input was %d concatenated JSON values.", m.ConcatenatedValues)
+	}
+	b.WriteString(" DRAFT: the {} input in history is a placeholder, not what you sent. Retry with one JSON object.")
+	return b.String()
 }
 
 func invalidToolInputResult(toolCall fantasy.ToolCallContent, err error) fantasy.ToolResultContent {

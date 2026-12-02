@@ -3,6 +3,7 @@ package chatd
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"testing"
 
 	"charm.land/fantasy"
@@ -108,6 +109,68 @@ func TestPartitionToolCallsValidatesACPSpawnSchema(t *testing.T) {
 			}
 			require.Empty(t, rejected)
 			require.Len(t, allowed, 1)
+		})
+	}
+}
+
+func TestMalformedToolResultDescribesInput(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name  string
+		input string
+		want  malformedToolInput
+	}{
+		{
+			name:  "ConcatenatedValues",
+			input: `{"path":"a"}{"path":"b"}`,
+			want:  malformedToolInput{Bytes: 24, SyntaxError: "invalid character '{' after top-level value", Offset: 13, ConcatenatedValues: 2},
+		},
+		{
+			name:  "WhitespaceSeparatedValues",
+			input: `{"path":"a"} {"path":"b"} {}`,
+			want:  malformedToolInput{Bytes: 28, SyntaxError: "invalid character '{' after top-level value", Offset: 14, ConcatenatedValues: 3},
+		},
+		{
+			name:  "TrailingGarbage",
+			input: `{"path":"a"}x`,
+			want:  malformedToolInput{Bytes: 13, SyntaxError: "invalid character 'x' after top-level value", Offset: 13},
+		},
+		{
+			name:  "TruncatedObject",
+			input: `{"path":`,
+			want:  malformedToolInput{Bytes: 8, SyntaxError: "unexpected end of JSON input", Offset: 8},
+		},
+		{
+			name:  "Empty",
+			input: ``,
+			want:  malformedToolInput{Bytes: 0, SyntaxError: "unexpected end of JSON input", Offset: 0},
+		},
+		{
+			name:  "NotJSON",
+			input: `read the file`,
+			want:  malformedToolInput{Bytes: 13, SyntaxError: "invalid character 'r' looking for beginning of value", Offset: 1},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			require.Equal(t, tt.want, inspectMalformedToolInput(tt.input))
+
+			call := fantasy.ToolCallContent{ToolCallID: "call_malformed", ToolName: "read_file", Input: tt.input}
+			allowed, _, rejected := partitionInvalidToolCalls(turnEnvironment{}, []fantasy.ToolCallContent{call})
+			require.Empty(t, allowed)
+			require.Len(t, rejected, 1)
+			require.Equal(t, "call_malformed", rejected[0].ToolCallID)
+
+			message := rejected[0].Result.(fantasy.ToolResultOutputContentError).Error.Error()
+			require.Regexp(t, `\b`+strconv.Itoa(tt.want.Bytes)+`\b`, message)
+			require.Contains(t, message, tt.want.SyntaxError)
+			require.Regexp(t, `\b`+strconv.FormatInt(tt.want.Offset, 10)+`\b`, message)
+			require.Contains(t, message, "{}")
+			if tt.want.ConcatenatedValues > 0 {
+				require.Regexp(t, `\b`+strconv.Itoa(tt.want.ConcatenatedValues)+`\b`, message)
+			}
 		})
 	}
 }
