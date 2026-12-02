@@ -236,8 +236,13 @@ const ProjectMembers: React.FC<ProjectMembersProps> = ({ project }) => {
 	);
 };
 
+const UnreadDot: React.FC = () => (
+	<span className="size-2 rounded-full bg-content-link" />
+);
+
 type Activity = {
-	readonly kind: "attention" | "running" | "unread" | "read" | "none";
+	readonly Icon?: React.ComponentType<{ className?: string }>;
+	readonly iconClassName?: string;
 	/** The footer's short label, such as "3 unread". */
 	readonly label: string;
 	/** The label in words for screen readers, such as "3 unread chats". */
@@ -254,29 +259,34 @@ const getActivity = ({
 }: ChatProjectSummary): Activity => {
 	if (own_needs_attention) {
 		return {
-			kind: "attention",
+			Icon: CircleAlertIcon,
+			iconClassName: "text-highlight-orange",
 			label: "Needs attention",
 			description: "Needs attention",
 		};
 	}
 	if (own_running) {
-		return { kind: "running", label: "Thinking", description: "Thinking" };
+		return {
+			Icon: runningStatus.icon,
+			iconClassName: runningStatus.className,
+			label: "Thinking",
+			description: "Thinking",
+		};
 	}
 	if (own_unread_count > 0) {
 		return {
-			kind: "unread",
+			Icon: UnreadDot,
 			label: `${own_unread_count} unread`,
 			description: `${own_unread_count} unread ${chatsNoun(own_unread_count)}`,
 		};
 	}
 	if (own_chat_count > 0) {
 		return {
-			kind: "read",
 			label: `${own_chat_count} read`,
 			description: `${own_chat_count} read ${chatsNoun(own_chat_count)}`,
 		};
 	}
-	return { kind: "none", label: "No chats", description: "No chats" };
+	return { label: "No chats", description: "No chats" };
 };
 
 /**
@@ -303,20 +313,12 @@ type ActivityLabelProps = {
 };
 
 const ActivityLabel: React.FC<ActivityLabelProps> = ({ summary }) => {
-	const { kind, label } = getActivity(summary);
-	let icon: React.ReactNode = null;
-	if (kind === "attention") {
-		icon = <CircleAlertIcon className="text-highlight-orange" />;
-	} else if (kind === "running") {
-		icon = <runningStatus.icon className={runningStatus.className} />;
-	} else if (kind === "unread") {
-		icon = <span className="size-2 rounded-full bg-content-link" />;
-	}
+	const { Icon, iconClassName, label } = getActivity(summary);
 	return (
 		<span className="flex min-w-0 items-center gap-1">
-			{icon && (
+			{Icon && (
 				<span aria-hidden="true" className="flex shrink-0 [&>svg]:size-3.5">
-					{icon}
+					<Icon className={iconClassName} />
 				</span>
 			)}
 			<span className="truncate">{label}</span>
