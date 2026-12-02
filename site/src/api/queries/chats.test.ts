@@ -725,9 +725,10 @@ describe("invalidateChatListQueries", () => {
 					name === "unfiltered" ||
 					name === "all" ||
 					matchingFilters.includes(name);
-				expect(readInfiniteChats(queryClient, input), name).toEqual(
-					matches ? [chat] : [],
-				);
+				expect(
+					readInfiniteChats(queryClient, input),
+					`list cache for the ${name} filter`,
+				).toEqual(matches ? [chat] : []);
 			}
 		},
 	);
@@ -4554,7 +4555,7 @@ describe("semantic cache operations: prefix invalidations", () => {
 		).not.toBe(true);
 	});
 
-	describe(shouldInvalidateChatsByWorkspace.name, () => {
+	describe("shouldInvalidateChatsByWorkspace", () => {
 		const expectedByKind: Record<TypesGen.ChatWatchEventKind, boolean> = {
 			action_required: true,
 			chat_summary_change: false,
@@ -4634,7 +4635,7 @@ describe("semantic cache operations: prefix invalidations", () => {
 		}
 	});
 
-	describe(shouldInvalidateChatSearches.name, () => {
+	describe("shouldInvalidateChatSearches", () => {
 		const expectedByKind: Record<TypesGen.ChatWatchEventKind, boolean> = {
 			action_required: true,
 			chat_summary_change: false,
