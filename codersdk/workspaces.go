@@ -564,7 +564,8 @@ type WorkspaceFilter struct {
 	Template string `json:"template,omitempty" typescript:"-"`
 	// Name will return partial matches
 	Name string `json:"name,omitempty" typescript:"-"`
-	// Status is a workspace status, which is really the status of the latest build
+	// Status is a workspace status, which is really the status of the latest
+	// build, or a comma-separated list of statuses to match any of
 	Status string `json:"status,omitempty" typescript:"-"`
 	// Organization is an organization name or ID
 	Organization string `json:"organization,omitempty" typescript:"-"`

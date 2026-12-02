@@ -2079,51 +2079,34 @@ func TestWorkspaceFilterAllStatus(t *testing.T) {
 	}
 
 	// Now test the filter
+	workspaceIDs := func(ws []codersdk.Workspace) []uuid.UUID {
+		return slice.List(ws, func(w codersdk.Workspace) uuid.UUID { return w.ID })
+	}
+	idsWithStatus := func(statuses ...codersdk.WorkspaceStatus) []uuid.UUID {
+		return workspaceIDs(slice.Filter(workspaces.Workspaces, func(w codersdk.Workspace) bool {
+			return slices.Contains(statuses, w.LatestBuild.Status)
+		}))
+	}
 	for _, status := range statuses {
 		ctx, cancel := context.WithTimeout(ctx, testutil.WaitShort)
-
-		var expectedIDs []uuid.UUID
-		for _, apiWorkspace := range workspaces.Workspaces {
-			if apiWorkspace.LatestBuild.Status == status {
-				expectedIDs = append(expectedIDs, apiWorkspace.ID)
-			}
-		}
 
 		filtered, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{
 			Status: string(status),
 		})
 		require.NoErrorf(t, err, "fetch with status: %s", status)
-		gotIDs := make([]uuid.UUID, 0, len(filtered.Workspaces))
-		for _, workspace := range filtered.Workspaces {
-			gotIDs = append(gotIDs, workspace.ID)
-		}
-		require.ElementsMatchf(t, expectedIDs, gotIDs, "fetch with status: %s", status)
+		require.ElementsMatchf(t, idsWithStatus(status), workspaceIDs(filtered.Workspaces), "fetch with status: %s", status)
 		cancel()
 	}
 
 	// Multiple statuses match any of them.
-	multiStatuses := []codersdk.WorkspaceStatus{
-		codersdk.WorkspaceStatusRunning,
-		codersdk.WorkspaceStatusStopped,
-		codersdk.WorkspaceStatusFailed,
-	}
-	var expectedIDs []uuid.UUID
-	for _, apiWorkspace := range workspaces.Workspaces {
-		if slices.Contains(multiStatuses, apiWorkspace.LatestBuild.Status) {
-			expectedIDs = append(expectedIDs, apiWorkspace.ID)
-		}
-	}
+	expectedIDs := idsWithStatus(codersdk.WorkspaceStatusRunning, codersdk.WorkspaceStatusStopped, codersdk.WorkspaceStatusFailed)
 	require.Len(t, expectedIDs, 4, "running, stopped, and two failed workspaces")
 
 	multiCtx, multiCancel := context.WithTimeout(ctx, testutil.WaitShort)
 	defer multiCancel()
-	res, err := client.Workspaces(multiCtx, codersdk.WorkspaceFilter{FilterQuery: "status:running status:stopped status:failed"})
+	filtered, err := client.Workspaces(multiCtx, codersdk.WorkspaceFilter{FilterQuery: "status:running status:stopped status:failed"})
 	require.NoError(t, err)
-	gotIDs := make([]uuid.UUID, 0, len(res.Workspaces))
-	for _, workspace := range res.Workspaces {
-		gotIDs = append(gotIDs, workspace.ID)
-	}
-	require.ElementsMatch(t, expectedIDs, gotIDs)
+	require.ElementsMatch(t, expectedIDs, workspaceIDs(filtered.Workspaces))
 }
 
 // TestWorkspaceFilterManual runs some specific setups with basic checks.
