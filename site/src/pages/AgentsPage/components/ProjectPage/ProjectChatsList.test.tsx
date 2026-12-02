@@ -69,7 +69,7 @@ const buildOutletContext = (): AgentsPageOutletContext => ({
 	chatErrorReasons: {},
 	setChatErrorReason: vi.fn(),
 	clearChatErrorReason: vi.fn(),
-	navigateOnArchive: vi.fn(),
+	navigateAfterArchive: vi.fn(),
 	activeChatChildren: undefined,
 	isSidebarCollapsed: false,
 	onToggleSidebarCollapsed: vi.fn(),
@@ -333,7 +333,9 @@ describe("ProjectChatsList", () => {
 
 			await waitFor(() => {
 				expect(API.deleteWorkspace).toHaveBeenCalledWith(MockWorkspace.id);
-				expect(outletContext.navigateOnArchive).toHaveBeenCalledWith(chat.id);
+				expect(outletContext.navigateAfterArchive).toHaveBeenCalledWith(
+					chat.id,
+				);
 			});
 			expect(API.experimental.updateChat).toHaveBeenCalledWith(chat.id, {
 				archived: true,
@@ -435,7 +437,7 @@ describe("ProjectChatsList", () => {
 			expect(errorToast).toHaveBeenCalledWith("Archive failed"),
 		);
 		expect(outletContext.clearChatErrorReason).not.toHaveBeenCalled();
-		expect(outletContext.navigateOnArchive).not.toHaveBeenCalled();
+		expect(outletContext.navigateAfterArchive).not.toHaveBeenCalled();
 	});
 
 	it.each(["dropdown", "context", "right-clicked dropdown"])(
@@ -475,7 +477,7 @@ describe("ProjectChatsList", () => {
 					"chat-0",
 				);
 			});
-			expect(outletContext.navigateOnArchive).not.toHaveBeenCalled();
+			expect(outletContext.navigateAfterArchive).not.toHaveBeenCalled();
 		},
 	);
 

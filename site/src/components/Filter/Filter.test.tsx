@@ -1,4 +1,8 @@
-import { screen, waitFor } from "@testing-library/react";
+import {
+	screen,
+	render as testingLibraryRender,
+	waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useSearchParams } from "react-router";
 import { mockApiError } from "#/testHelpers/entities";
@@ -31,7 +35,7 @@ const FilterWithSearchParams: React.FC = () => {
 	);
 };
 
-describe(Filter.name, () => {
+describe("Filter", () => {
 	it("announces that the preset menu docs links open in a new tab", async () => {
 		const user = userEvent.setup();
 		render(
@@ -56,9 +60,19 @@ describe(Filter.name, () => {
 		).toHaveAccessibleName(/^User status\s*\(opens in new tab\)$/);
 	});
 
-	it("describes the search box with the validation error", () => {
+	it("announces a validation error that arrives after a refetch and describes the search box with it", () => {
 		const detail = 'Query param "resource_type" has invalid value';
-		render(
+		const { rerender } = testingLibraryRender(
+			<Filter
+				filter={mockFilter}
+				isLoading={false}
+				optionsSkeleton={null}
+				presets={[]}
+			/>,
+		);
+		const status = screen.getByRole("status");
+
+		rerender(
 			<Filter
 				filter={mockFilter}
 				isLoading={false}
@@ -71,9 +85,12 @@ describe(Filter.name, () => {
 			/>,
 		);
 
-		expect(
-			screen.getByRole("textbox", { name: "Search" }),
-		).toHaveAccessibleDescription(detail);
+		// The live region must be the node that existed before the error.
+		expect(screen.getByRole("status")).toBe(status);
+		expect(status).toHaveTextContent(detail);
+		const searchBox = screen.getByRole("textbox", { name: "Search" });
+		expect(searchBox).toBeInvalid();
+		expect(searchBox).toHaveAccessibleDescription(detail);
 	});
 
 	it("shows a preset picked after clearing the search", async () => {

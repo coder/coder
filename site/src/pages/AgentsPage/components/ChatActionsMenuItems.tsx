@@ -173,8 +173,7 @@ type ChatActionsMenuProps = Omit<
 	readonly align?: "start" | "end";
 	readonly contentClassName?: string;
 	readonly disabled?: boolean;
-	/** Called when the user starts archiving the chat and deleting its workspace. */
-	readonly onArchive?: (chatId: string) => void;
+	readonly onArchived?: (chatId: string) => void;
 };
 
 /** Owns chat menu actions and keeps confirmation alive after the menu closes. */
@@ -184,7 +183,7 @@ export const ChatActionsMenu: React.FC<ChatActionsMenuProps> = ({
 	align = "end",
 	contentClassName,
 	disabled,
-	onArchive,
+	onArchived,
 	...items
 }) => {
 	const { chat } = items;
@@ -209,6 +208,7 @@ export const ChatActionsMenu: React.FC<ChatActionsMenuProps> = ({
 					result.deleteBuild,
 				);
 			}
+			onArchived?.(variables.chatId);
 		},
 		onError: (error, variables) => {
 			notifyArchiveAndDeleteFailed(
@@ -224,10 +224,6 @@ export const ChatActionsMenu: React.FC<ChatActionsMenuProps> = ({
 	});
 
 	const filters = { mutationKey: chatArchiveMutationKey(chat.id) };
-	const archiveAndDelete = (workspaceId: string | undefined) => {
-		mutation.mutate({ chatId: chat.id, workspaceId });
-		onArchive?.(chat.id);
-	};
 	const requestArchiveAndDelete = async () => {
 		const workspaceId = chat.workspace_id;
 		if (chat.archived || !workspaceId || queryClient.isMutating(filters)) {
@@ -256,7 +252,10 @@ export const ChatActionsMenu: React.FC<ChatActionsMenuProps> = ({
 				),
 			);
 		} else {
-			archiveAndDelete(action === "archive-only" ? undefined : workspaceId);
+			mutation.mutate({
+				chatId: chat.id,
+				workspaceId: action === "archive-only" ? undefined : workspaceId,
+			});
 		}
 	};
 
@@ -313,7 +312,7 @@ export const ChatActionsMenu: React.FC<ChatActionsMenuProps> = ({
 				onCancel={() => setConfirmation(undefined)}
 				onConfirm={(workspace) => {
 					if (!queryClient.isMutating(filters)) {
-						archiveAndDelete(workspace.id);
+						mutation.mutate({ chatId: chat.id, workspaceId: workspace.id });
 					}
 					setConfirmation(undefined);
 				}}

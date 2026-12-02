@@ -1,3 +1,4 @@
+// oxlint-disable-next-line eslint/no-restricted-imports -- Use raw parser output to test the helpers independently of parseDiffString.
 import { parsePatchFiles } from "@pierre/diffs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dedupeFilesByName, parseDiffString, stampCacheKey } from "./parseDiff";

@@ -127,13 +127,7 @@ describe("workspaceSkillsFromChat", () => {
 
 const renderChatPageInput = (
 	store: ReturnType<typeof createChatStore>,
-	overrides: Partial<React.ComponentProps<typeof ChatPageInput>> = {},
-) => renderWithAuth(chatPageInput(store, overrides));
-
-// Renders the input with props a test can change while it stays mounted.
-const renderUpdatableChatPageInput = (
-	store: ReturnType<typeof createChatStore>,
-	initialOverrides: Partial<React.ComponentProps<typeof ChatPageInput>>,
+	initialOverrides: Partial<React.ComponentProps<typeof ChatPageInput>> = {},
 ) => {
 	let setOverrides: React.Dispatch<
 		React.SetStateAction<Partial<React.ComponentProps<typeof ChatPageInput>>>
@@ -144,65 +138,66 @@ const renderUpdatableChatPageInput = (
 		const [overrides, setState] = useState(initialOverrides);
 		setOverrides = setState;
 
-		return chatPageInput(store, { inputRef, ...overrides });
+		return (
+			<ChatPageInput
+				chat={{ ...MockChat, id: "", organization_id: "" }}
+				store={store}
+				modelCatalog={undefined}
+				onSend={vi.fn()}
+				onDeleteQueuedMessage={vi.fn()}
+				onPromoteQueuedMessage={vi.fn()}
+				onInterrupt={vi.fn()}
+				isInputDisabled={false}
+				isSendPending={false}
+				isInterruptPending={false}
+				hasModelOptions
+				selectedModel="model-config-1"
+				onModelChange={vi.fn()}
+				modelOptions={[
+					{
+						id: "model-config-1",
+						provider: "openai",
+						model: "gpt-4o",
+						displayName: "GPT-4o",
+					},
+				]}
+				modelSelectorPlaceholder="Select model"
+				canConfigureAgentSetup={false}
+				editingTarget={null}
+				onCancelEdit={vi.fn()}
+				isReadOnly={false}
+				onReasoningEffortChange={vi.fn()}
+				unsupportedProviderNames={[]}
+				onPlanModeToggle={vi.fn()}
+				isModelCatalogLoading={false}
+				inputRef={inputRef}
+				initialValue=""
+				remountKey={0}
+				onContentChange={vi.fn()}
+				editingFileBlocks={[]}
+				mcpServers={[]}
+				selectedMCPServerIds={[]}
+				onMCPSelectionChange={vi.fn()}
+				isWorkspaceLoading={false}
+				queuedMessageUnderEditID={null}
+				{...overrides}
+			/>
+		);
 	};
 
-	renderWithAuth(<Harness />);
+	const result = renderWithAuth(<Harness />);
 
 	return {
-		update: (next: Partial<React.ComponentProps<typeof ChatPageInput>>) =>
-			act(() => setOverrides((current) => ({ ...current, ...next }))),
+		...result,
+		update: async (
+			next: Partial<React.ComponentProps<typeof ChatPageInput>>,
+		) => {
+			await act(async () => {
+				setOverrides((current) => ({ ...current, ...next }));
+			});
+		},
 	};
 };
-
-const chatPageInput = (
-	store: ReturnType<typeof createChatStore>,
-	overrides: Partial<React.ComponentProps<typeof ChatPageInput>>,
-) => (
-	<ChatPageInput
-		chat={{ ...MockChat, id: "", organization_id: "" }}
-		store={store}
-		modelCatalog={undefined}
-		onSend={vi.fn()}
-		onDeleteQueuedMessage={vi.fn()}
-		onPromoteQueuedMessage={vi.fn()}
-		onInterrupt={vi.fn()}
-		isInputDisabled={false}
-		isSendPending={false}
-		isInterruptPending={false}
-		hasModelOptions
-		selectedModel="model-config-1"
-		onModelChange={vi.fn()}
-		modelOptions={[
-			{
-				id: "model-config-1",
-				provider: "openai",
-				model: "gpt-4o",
-				displayName: "GPT-4o",
-			},
-		]}
-		modelSelectorPlaceholder="Select model"
-		canConfigureAgentSetup={false}
-		editingTarget={null}
-		onCancelEdit={vi.fn()}
-		isReadOnly={false}
-		onReasoningEffortChange={vi.fn()}
-		unsupportedProviderNames={[]}
-		onPlanModeToggle={vi.fn()}
-		isModelCatalogLoading={false}
-		inputRef={{ current: null }}
-		initialValue=""
-		remountKey={0}
-		onContentChange={vi.fn()}
-		editingFileBlocks={[]}
-		mcpServers={[]}
-		selectedMCPServerIds={[]}
-		onMCPSelectionChange={vi.fn()}
-		isWorkspaceLoading={false}
-		queuedMessageUnderEditID={null}
-		{...overrides}
-	/>
-);
 
 const workspaceFileReference = (
 	name: string,
@@ -631,7 +626,7 @@ describe("ChatPageInput", () => {
 		it("drops edit uploads when editing a different message", async () => {
 			const user = userEvent.setup();
 			const onSend = vi.fn().mockResolvedValue(undefined);
-			const { update } = renderUpdatableChatPageInput(createChatStore(), {
+			const { update } = renderChatPageInput(createChatStore(), {
 				...draftProps,
 				onSend,
 				editingTarget: { kind: "history", id: 1 },
@@ -646,7 +641,7 @@ describe("ChatPageInput", () => {
 			);
 			await screen.findByRole("button", { name: "Remove archive.tar" });
 
-			update({
+			await update({
 				editingTarget: { kind: "history", id: 2 },
 				editingFileBlocks: [],
 			});
@@ -870,7 +865,7 @@ describe("ChatPageInput", () => {
 			workspaceFileReference("first.csv", "ws-1"),
 			workspaceFileReference("second.csv", "ws-1"),
 		];
-		const { update } = renderUpdatableChatPageInput(createChatStore(), {
+		const { update } = renderChatPageInput(createChatStore(), {
 			chat: { ...MockChat, id: "", organization_id: "", workspace_id: "ws-1" },
 			onSend,
 			editingTarget: editing,
@@ -882,8 +877,8 @@ describe("ChatPageInput", () => {
 			await screen.findByRole("button", { name: "Remove first.csv" }),
 		);
 
-		update({ editingTarget: null });
-		update({
+		await update({ editingTarget: null });
+		await update({
 			editingTarget: editing,
 			editingFileBlocks: [...editingFileBlocks],
 		});

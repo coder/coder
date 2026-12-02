@@ -85,7 +85,7 @@ const meta: Meta<typeof ProjectChatsListView> = {
 		currentUser: MockUserOwner,
 		actions: {
 			clearChatErrorReason: fn(),
-			navigateOnArchive: fn(),
+			navigateAfterArchive: fn(),
 			onOpenRenameDialog: fn(),
 		},
 		showCost: true,

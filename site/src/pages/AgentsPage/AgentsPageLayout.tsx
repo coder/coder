@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
 	useInfiniteQuery,
 	useMutation,
@@ -82,8 +82,7 @@ export type AgentsPageOutletContext = {
 	chatErrorReasons: Record<string, ChatDetailError>;
 	setChatErrorReason: (chatId: string, reason: ChatDetailError) => void;
 	clearChatErrorReason: (chatId: string) => void;
-	/** Leaves the chat when the user archives the one they are viewing. */
-	navigateOnArchive: (chatId: string) => void;
+	navigateAfterArchive: (chatId: string) => void;
 	/**
 	 * The active chat's children from the chat list cache, which watch
 	 * events keep fresh. The entity cache's embedded children are only a
@@ -248,16 +247,39 @@ const AgentsPageLayout: React.FC = () => {
 	const activeChatIdForWatch = useEffectEvent(() => agentId);
 	const sidebarFiltersForWatch = useEffectEvent(() => sidebarFilters);
 
-	const navigateOnArchive = (chatId: string) => {
-		const activeChat = agentId
-			? queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(agentId))
+	const latestRouteRef = useRef<{
+		agentId: string | undefined;
+		search: string;
+	} | null>(null);
+
+	useEffect(() => {
+		latestRouteRef.current = { agentId, search: location.search };
+		return () => {
+			latestRouteRef.current = null;
+		};
+	}, [agentId, location.search]);
+
+	// Completion must outlive the initiating row, but not this layout.
+	const navigateAfterArchive = (chatId: string) => {
+		const route = latestRouteRef.current;
+		if (!route) {
+			return;
+		}
+
+		const activeChat = route.agentId
+			? queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(route.agentId))
 			: undefined;
 
-		if (shouldNavigateAfterArchive(agentId, chatId, activeChat?.root_chat_id)) {
-			void navigate({ pathname: "/agents", search: location.search });
+		if (
+			shouldNavigateAfterArchive(
+				route.agentId,
+				chatId,
+				activeChat?.root_chat_id,
+			)
+		) {
+			void navigate({ pathname: "/agents", search: route.search });
 		}
 	};
-
 	const requestProposeTitle = async (chatId: string): Promise<string> => {
 		const result = await proposeTitleMutation.mutateAsync(chatId);
 		return result.title;
@@ -500,7 +522,7 @@ const AgentsPageLayout: React.FC = () => {
 		chatErrorReasons,
 		setChatErrorReason,
 		clearChatErrorReason,
-		navigateOnArchive,
+		navigateAfterArchive,
 		activeChatChildren: chatList.find((c) => c.id === agentId)?.children,
 		onOpenRenameDialog: setChatPendingRename,
 		isSidebarCollapsed,
@@ -535,7 +557,7 @@ const AgentsPageLayout: React.FC = () => {
 					modelConfigs={organizationModels.models}
 					isLoadingModelConfigs={organizationModels.isLoading}
 					onArchiveSuccess={clearChatErrorReason}
-					navigateOnArchive={navigateOnArchive}
+					navigateAfterArchive={navigateAfterArchive}
 					onRenameTitle={requestRenameTitle}
 					onProposeTitle={requestProposeTitle}
 					chatPendingRename={chatPendingRename}

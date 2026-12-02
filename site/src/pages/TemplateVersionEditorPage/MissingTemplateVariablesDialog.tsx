@@ -77,35 +77,31 @@ const MissingVariablesForm: React.FC<MissingVariablesFormProps> = ({
 }) => {
 	const [editedValues, setEditedValues] = useState<Record<string, string>>({});
 
+	const handleSubmit = (e: React.FormEvent) => {
+		e.preventDefault();
+
+		const values = missingVariables.map((v) => ({
+			name: v.name,
+			value: editedValues[v.name] ?? v.value,
+		}));
+		onSubmit(values);
+	};
+
+	const handleChange = (name: string, value: string) => {
+		setEditedValues((prev) => ({ ...prev, [name]: value }));
+	};
+
 	return (
-		<VerticalForm
-			id="updateVariables"
-			onSubmit={(e) => {
-				e.preventDefault();
-				onSubmit(
-					missingVariables.map((v) => ({
-						name: v.name,
-						value: editedValues[v.name] ?? v.value,
-					})),
-				);
-			}}
-		>
+		<VerticalForm id="updateVariables" onSubmit={handleSubmit}>
 			<FormFields>
-				{missingVariables.map((variable) => {
-					return (
-						<VariableInput
-							defaultValue={variable.value}
-							variable={variable}
-							key={variable.name}
-							onChange={async (value) => {
-								setEditedValues((prev) => ({
-									...prev,
-									[variable.name]: value,
-								}));
-							}}
-						/>
-					);
-				})}
+				{missingVariables.map((variable) => (
+					<VariableInput
+						key={variable.name}
+						variable={variable}
+						defaultValue={variable.value}
+						onChange={(value) => handleChange(variable.name, value)}
+					/>
+				))}
 			</FormFields>
 		</VerticalForm>
 	);
