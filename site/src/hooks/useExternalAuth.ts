@@ -5,24 +5,8 @@ import type { TemplateVersionExternalAuth } from "#/api/typesGenerated";
 
 export type ExternalAuthPollingState = "idle" | "polling" | "abandoned";
 
-export const EXTERNAL_AUTH_POLLING_INTERVAL_MS = 1_000;
 const POLLING_TIMEOUT_MS = 60_000;
-
-export const getExternalAuthPollingState = (
-	pollingStartedAt: number | undefined,
-	authenticated: boolean | undefined,
-	now: number,
-): ExternalAuthPollingState => {
-	if (pollingStartedAt === undefined || authenticated) {
-		return "idle";
-	}
-
-	if (now - pollingStartedAt >= POLLING_TIMEOUT_MS) {
-		return "abandoned";
-	}
-
-	return "polling";
-};
+const POLLING_INTERVAL_MS = 1_000;
 
 const getPollingStates = (
 	pollingStartedAt: Record<string, number>,
@@ -35,10 +19,14 @@ const getPollingStates = (
 
 	const states: Record<string, ExternalAuthPollingState> = {};
 	for (const [id, startedAt] of Object.entries(pollingStartedAt)) {
-		const isAuthenticated = authenticatedIds.has(id);
-		states[id] = getExternalAuthPollingState(startedAt, isAuthenticated, now);
+		if (authenticatedIds.has(id)) {
+			states[id] = "idle";
+		} else if (now - startedAt >= POLLING_TIMEOUT_MS) {
+			states[id] = "abandoned";
+		} else {
+			states[id] = "polling";
+		}
 	}
-
 	return states;
 };
 
@@ -70,7 +58,7 @@ export const useExternalAuth = (
 			);
 			const states = getPollingStates(pollingStartedAt, query.state.data, now);
 			if (Object.values(states).includes("polling")) {
-				return EXTERNAL_AUTH_POLLING_INTERVAL_MS;
+				return POLLING_INTERVAL_MS;
 			}
 			return false;
 		},
