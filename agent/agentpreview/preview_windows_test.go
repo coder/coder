@@ -43,8 +43,9 @@ func TestPreviewRejectsShortNames(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, response.Code)
 }
 
-// os.Root follows a junction, like a symlink, only while it stays inside the
-// published directory. Creating a junction needs no admin privileges.
+// A junction always stores an absolute target, which os.Root refuses as
+// leaving the published directory, so no junction is served, even one that
+// points inside it. Creating a junction needs no admin privileges.
 func TestPreviewJunctions(t *testing.T) {
 	t.Parallel()
 
@@ -62,9 +63,12 @@ func TestPreviewJunctions(t *testing.T) {
 
 	handler := agentpreview.NewAPI().Routes()
 	id := string(publish(t, handler, root).ID)
-	response := serve(t, handler, http.MethodGet, "/"+id+"/static/app.js")
-	require.Equal(t, http.StatusOK, response.Code)
-	require.Equal(t, "app", response.Body.String())
-	response = serve(t, handler, http.MethodGet, "/"+id+"/away/secret.txt")
-	require.Equal(t, http.StatusNotFound, response.Code)
+	for _, path := range []string{"/assets/app.js", "/static/app.js", "/away/secret.txt"} {
+		want := http.StatusNotFound
+		if path == "/assets/app.js" {
+			want = http.StatusOK
+		}
+		response := serve(t, handler, http.MethodGet, "/"+id+path)
+		require.Equal(t, want, response.Code, path)
+	}
 }
