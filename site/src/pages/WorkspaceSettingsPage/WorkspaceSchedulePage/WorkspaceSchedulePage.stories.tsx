@@ -72,6 +72,13 @@ export const NoAccountDefault: Story = {
 			linked_workspace_ids: [],
 		}),
 	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const link = await canvas.findByRole("link", {
+			name: "Save a default in your account settings",
+		});
+		await expect(link).toHaveAttribute("href", "/settings/workspace-schedule");
+	},
 };
 
 export const PrebuiltWorkspace: Story = {

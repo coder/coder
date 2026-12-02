@@ -1,9 +1,11 @@
 import { cn } from "cn";
 import { useId } from "react";
+import { Link as RouterLink } from "react-router";
 import type {
 	UserDefaultWorkspaceSchedule,
 	Workspace,
 } from "#/api/typesGenerated";
+import { Link } from "#/components/Link/Link";
 import { RadioGroup, RadioGroupItem } from "#/components/RadioGroup/RadioGroup";
 import { ScheduleCard } from "#/modules/workspaces/WorkspaceSchedule/WorkspaceScheduleFields";
 
@@ -12,7 +14,7 @@ export type ScheduleSource = "default" | "custom";
 type SourceOptionProps = {
 	value: ScheduleSource;
 	title: string;
-	summary: string;
+	summary: React.ReactNode;
 	selected: boolean;
 	disabled?: boolean;
 };
@@ -92,9 +94,18 @@ export const ScheduleSourceCard: React.FC<ScheduleSourceCardProps> = ({
 					selected={value === "default"}
 					disabled={!accountDefault.set}
 					summary={
-						accountDefault.set
-							? "Follow the schedule saved in your account settings."
-							: "Save a default in your account settings to use it here."
+						accountDefault.set ? (
+							"Follow the schedule saved in your account settings."
+						) : (
+							<>
+								<Link asChild>
+									<RouterLink to="/settings/workspace-schedule">
+										Save a default in your account settings
+									</RouterLink>
+								</Link>{" "}
+								to use it here.
+							</>
+						)
 					}
 				/>
 				<SourceOption
