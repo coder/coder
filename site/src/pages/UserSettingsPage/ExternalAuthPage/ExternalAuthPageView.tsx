@@ -32,10 +32,6 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
-import {
-	EXTERNAL_AUTH_POLLING_INTERVAL_MS,
-	getExternalAuthPollingState,
-} from "#/hooks/useExternalAuth";
 
 type ExternalAuthPageViewProps = {
 	isLoading: boolean;
@@ -118,12 +114,8 @@ const ExternalAuthRow: React.FC<ExternalAuthRowProps> = ({
 	const name = app.display_name || app.id || app.type;
 	const authURL = `/external-auth/${app.id}`;
 
-	const {
-		externalAuth,
-		externalAuthPollingState,
-		refetch,
-		startPollingExternalAuth,
-	} = useExternalAuth(app.id, unlinked);
+	const { externalAuth, isPolling, refetch, startPollingExternalAuth } =
+		useExternalAuth(app.id, unlinked);
 
 	const authenticated = externalAuth
 		? externalAuth.authenticated
@@ -159,13 +151,13 @@ const ExternalAuthRow: React.FC<ExternalAuthRowProps> = ({
 			</TableCell>
 			<TableCell className="text-right">
 				<Button
-					disabled={authenticated || externalAuthPollingState === "polling"}
+					disabled={authenticated || isPolling}
 					onClick={() => {
 						window.open(authURL, "_blank", "width=900,height=600");
 						startPollingExternalAuth();
 					}}
 				>
-					<Spinner loading={externalAuthPollingState === "polling"} />
+					<Spinner loading={isPolling} />
 					{authenticated ? "Authenticated" : "Click to login"}
 				</Button>
 			</TableCell>
@@ -209,6 +201,21 @@ const ExternalAuthRow: React.FC<ExternalAuthRowProps> = ({
 	);
 };
 
+const POLLING_INTERVAL_MS = 1_000;
+const POLLING_TIMEOUT_MS = 60_000;
+
+const isStillPolling = (
+	pollingStartedAt: number | undefined,
+	authenticated: boolean | undefined,
+	now: number,
+): boolean => {
+	if (pollingStartedAt === undefined || authenticated) {
+		return false;
+	}
+
+	return now - pollingStartedAt < POLLING_TIMEOUT_MS;
+};
+
 // useExternalAuth handles the polling of the auth to update the button.
 const useExternalAuth = (providerID: string, unlinked: number) => {
 	const [pollingStartedAt, setPollingStartedAt] = useState<number>();
@@ -229,14 +236,10 @@ const useExternalAuth = (providerID: string, unlinked: number) => {
 				query.state.dataUpdatedAt,
 				query.state.errorUpdatedAt,
 			);
-			const state = getExternalAuthPollingState(
-				pollingStartedAt,
-				query.state.data?.authenticated,
-				now,
-			);
+			const authenticated = query.state.data?.authenticated;
 
-			if (state === "polling") {
-				return EXTERNAL_AUTH_POLLING_INTERVAL_MS;
+			if (isStillPolling(pollingStartedAt, authenticated, now)) {
+				return POLLING_INTERVAL_MS;
 			}
 			return false;
 		},
@@ -248,16 +251,17 @@ const useExternalAuth = (providerID: string, unlinked: number) => {
 		}
 	}, [refetch, unlinked]);
 
-	const externalAuthPollingState = getExternalAuthPollingState(
+	const now = Math.max(dataUpdatedAt, errorUpdatedAt);
+	const isPolling = isStillPolling(
 		pollingStartedAt,
 		externalAuth?.authenticated,
-		Math.max(dataUpdatedAt, errorUpdatedAt),
+		now,
 	);
 
 	return {
 		startPollingExternalAuth,
 		externalAuth,
-		externalAuthPollingState,
+		isPolling,
 		refetch,
 	};
 };
