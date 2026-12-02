@@ -292,7 +292,7 @@ func (api *API) auditWorkspaceScheduleChanges(ctx context.Context, r *http.Reque
 
 var errNoDefaultWorkspaceSchedule = xerrors.New("no default workspace schedule")
 
-// @Summary Make a workspace follow its owner's default schedule
+// @Summary Link workspace to default schedule
 // @ID link-workspace-to-default-schedule
 // @Security CoderSessionToken
 // @Tags Workspaces
