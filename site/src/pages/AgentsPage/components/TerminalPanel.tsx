@@ -180,8 +180,6 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 					/>
 				)}
 			</div>
-			{/* No Restart: the tab keeps its saved reconnection token, so a new
-			    session needs a new terminal tab. */}
 			<WorkspaceTerminalAlerts
 				agent={workspaceAgent}
 				status={connectionStatus}
