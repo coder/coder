@@ -759,12 +759,6 @@ describe("ChatsSidebar projects", () => {
 							project_id: mockOtherProject.id,
 							pin_order: 1,
 						}),
-						buildChat({
-							id: "shared-chat",
-							owner_id: "another-user",
-							project_id: MockChatProject.id,
-							pin_order: 1,
-						}),
 					]}
 				/>
 			</Wrapper>,
@@ -1933,6 +1927,12 @@ describe("ChatsSidebar project drops", () => {
 });
 
 describe("ChatsSidebar pinned reordering", () => {
+	const mockOpsProject = {
+		...MockChatProject,
+		id: "ops",
+		organization_id: MockOrganization2.id,
+	};
+
 	beforeEach(stubDragDom);
 
 	const ROW_HEIGHT = 40;
@@ -2025,11 +2025,6 @@ describe("ChatsSidebar pinned reordering", () => {
 
 	it("reorders pinned projects apart from pinned chats, by their full names", async () => {
 		const user = userEvent.setup();
-		const mockOpsProject = {
-			...MockChatProject,
-			id: "ops",
-			organization_id: MockOrganization2.id,
-		};
 		const launchName = `Launch (${MockDefaultOrganization.display_name})`;
 		const orders: unknown[] = [];
 		server.use(
@@ -2083,11 +2078,6 @@ describe("ChatsSidebar pinned reordering", () => {
 		"$action on a pinned project reorders the projects without dragging",
 		async ({ organization, action }) => {
 			const user = userEvent.setup();
-			const mockOpsProject = {
-				...MockChatProject,
-				id: "ops",
-				organization_id: MockOrganization2.id,
-			};
 			const orders: unknown[] = [];
 			server.use(
 				http.get("/api/experimental/chats/projects", () =>

@@ -63,6 +63,31 @@ type ChatTreeNodeProps = {
 
 const CHILD_INDENT_PX = 26;
 
+type PinnedChatProjectIconProps = {
+	readonly noteId: string;
+	readonly note: string;
+};
+
+const PinnedChatProjectIcon: React.FC<PinnedChatProjectIconProps> = ({
+	noteId,
+	note,
+}) => (
+	<Tooltip>
+		<TooltipTrigger asChild>
+			<span className="my-1 flex h-6 shrink-0 items-center">
+				<FolderIcon
+					aria-hidden="true"
+					className="size-3 text-content-secondary"
+				/>
+				<span id={noteId} hidden>
+					{note}
+				</span>
+			</span>
+		</TooltipTrigger>
+		<TooltipContent side="bottom">{note}</TooltipContent>
+	</Tooltip>
+);
+
 export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	chat,
 	depth = 0,
@@ -378,20 +403,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 						)}
 					</NavLink>
 					{projectNote && (
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<span className="my-1 flex h-6 shrink-0 items-center">
-									<FolderIcon
-										aria-hidden="true"
-										className="size-3 text-content-secondary"
-									/>
-									<span id={projectNoteId} hidden>
-										{projectNote}
-									</span>
-								</span>
-							</TooltipTrigger>
-							<TooltipContent side="bottom">{projectNote}</TooltipContent>
-						</Tooltip>
+						<PinnedChatProjectIcon noteId={projectNoteId} note={projectNote} />
 					)}
 					<div className="relative my-1 flex w-7 shrink-0 flex-col items-end self-stretch">
 						<div className="flex h-6 w-7 shrink-0 items-center justify-end">

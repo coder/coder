@@ -241,8 +241,8 @@ type ProjectFolderProps = {
 	readonly onEdit: () => void;
 	readonly onDelete: () => void;
 	readonly onUnpin: () => void;
-	readonly onMoveUp: (() => void) | undefined;
-	readonly onMoveDown: (() => void) | undefined;
+	readonly onMoveUp?: () => void;
+	readonly onMoveDown?: () => void;
 	readonly emptyMessage: string;
 	/** Moves focus out of the folder, which unpinning removes. */
 	readonly focusAfterUnpin: () => void;

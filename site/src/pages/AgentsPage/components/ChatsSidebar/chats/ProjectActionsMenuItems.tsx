@@ -73,13 +73,13 @@ export const ProjectActionsMenuItems: React.FC<
 			{onUnpin && <Item onSelect={onUnpin}>Unpin</Item>}
 			{onMoveUp && (
 				<Item onSelect={onMoveUp}>
-					<ArrowUpIcon className="size-3.5" />
+					<ArrowUpIcon />
 					Move up
 				</Item>
 			)}
 			{onMoveDown && (
 				<Item onSelect={onMoveDown}>
-					<ArrowDownIcon className="size-3.5" />
+					<ArrowDownIcon />
 					Move down
 				</Item>
 			)}
