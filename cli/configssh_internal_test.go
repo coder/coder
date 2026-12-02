@@ -368,7 +368,7 @@ func Test_mergeSSHOptions_RejectsUnsafeServerConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, _, err := mergeSSHOptions(sshConfigOptions{}, tt.coderd, t.TempDir(), "/tmp/coder")
+			_, err := mergeSSHOptions(sshConfigOptions{}, tt.coderd, t.TempDir(), "/tmp/coder")
 			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}
@@ -383,7 +383,7 @@ func Test_mergeSSHOptions_UserOptionsOverrideServerConfig(t *testing.T) {
 		userHostPrefixExplicit: true,
 		hostnameSuffixExplicit: true,
 	}
-	got, _, err := mergeSSHOptions(user, codersdk.SSHConfigResponse{
+	got, err := mergeSSHOptions(user, codersdk.SSHConfigResponse{
 		HostnamePrefix: "coder.",
 		HostnameSuffix: "coder",
 	}, t.TempDir(), "/tmp/coder")
@@ -440,7 +440,7 @@ func Test_mergeSSHOptions_ExplicitEmptyNotOverridden(t *testing.T) {
 				userHostPrefixExplicit: tt.userHostPrefixSet,
 				hostnameSuffixExplicit: tt.hostnameSuffixSet,
 			}
-			got, _, err := mergeSSHOptions(user, codersdk.SSHConfigResponse{
+			got, err := mergeSSHOptions(user, codersdk.SSHConfigResponse{
 				HostnamePrefix: "coder.",
 				HostnameSuffix: "coder",
 			}, t.TempDir(), "/tmp/coder")
@@ -451,28 +451,25 @@ func Test_mergeSSHOptions_ExplicitEmptyNotOverridden(t *testing.T) {
 	}
 }
 
-func Test_mergeSSHOptions_DropsServerOptionsNotAllowed(t *testing.T) {
+func Test_mergeSSHOptions_AllowsSafeServerConfig(t *testing.T) {
 	t.Parallel()
 
-	got, dropped, err := mergeSSHOptions(sshConfigOptions{}, codersdk.SSHConfigResponse{
+	got, err := mergeSSHOptions(sshConfigOptions{}, codersdk.SSHConfigResponse{
 		HostnamePrefix: "coder.",
 		HostnameSuffix: "coder",
 		SSHConfigOptions: map[string]string{
-			"ServerAliveInterval":   "30",
-			"HostName":              "example.com",
-			"ProxyCommand":          "ssh -W %h:%p bastion",
-			"UserKnownHostsFile":    "/tmp/coder_known_hosts",
-			"StrictHostKeyChecking": "",
+			"HostName":           "example.com",
+			"User":               "coder",
+			"Port":               "22",
+			"SetEnv":             "FOO=bar BAZ=qux",
+			"UserKnownHostsFile": "/tmp/coder_known_hosts",
 		},
 	}, t.TempDir(), "/tmp/coder")
 	require.NoError(t, err)
-	require.Equal(t, []string{"HostName", "ProxyCommand", "StrictHostKeyChecking", "UserKnownHostsFile"}, dropped)
 	require.Equal(t, "coder.", got.userHostPrefix)
 	require.Equal(t, "coder", got.hostnameSuffix)
-	require.Contains(t, got.sshOptions, "ServerAliveInterval 30")
-	require.Contains(t, got.sshOptions, "UserKnownHostsFile=/dev/null")
-	require.Contains(t, got.sshOptions, "StrictHostKeyChecking=no")
-	require.NotContains(t, got.sshOptions, "HostName example.com")
+	require.Contains(t, got.sshOptions, "HostName example.com")
+	require.Contains(t, got.sshOptions, "SetEnv FOO=bar BAZ=qux")
 }
 
 func Test_sshConfigOptions_addOption(t *testing.T) {

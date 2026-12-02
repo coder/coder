@@ -971,23 +971,22 @@ func ValidateSSHConfigOption(key, value string) error {
 	return nil
 }
 
-// FilterSSHConfigOptions returns the options a deployment may write into
-// users' SSH configs, and the sorted keys of the ones it drops: those outside
-// the allow list or set more than once in different cases.
-func FilterSSHConfigOptions(options map[string]string) (map[string]string, []string) {
-	spellings := make(map[string]int, len(options))
+// FilterSSHConfigOptions splits options into the ones a deployment may write
+// into users' SSH configs and the sorted keys of the rest: keys outside the
+// allow list, and keys set more than once in different cases.
+func FilterSSHConfigOptions(options map[string]string) (allowed map[string]string, dropped []string) {
+	count := make(map[string]int, len(options))
 	for key := range options {
-		spellings[strings.ToLower(key)]++
+		count[strings.ToLower(key)]++
 	}
-	allowed := make(map[string]string, len(options))
-	var dropped []string
+	allowed = make(map[string]string, len(options))
 	for key, value := range options {
-		lower := strings.ToLower(key)
-		if allowedSSHConfigOptions[lower] && spellings[lower] == 1 {
-			allowed[key] = value
-		} else {
+		name := strings.ToLower(key)
+		if !allowedSSHConfigOptions[name] || count[name] > 1 {
 			dropped = append(dropped, key)
+			continue
 		}
+		allowed[key] = value
 	}
 	slices.Sort(dropped)
 	return allowed, dropped

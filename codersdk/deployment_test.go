@@ -398,16 +398,17 @@ func TestFilterSSHConfigOptions(t *testing.T) {
 	t.Parallel()
 
 	allowed, dropped := codersdk.FilterSSHConfigOptions(map[string]string{
-		"ServerAliveInterval": "30",
-		"compression":         "yes",
-		"LogLevel":            "ERROR",
-		"loglevel":            "DEBUG",
-		"ProxyCommand":        "ssh -W %h:%p bastion",
-		"HostName":            "example.com",
-		"ForwardAgent":        "yes",
+		"ServerAliveInterval":   "30",
+		"compression":           "yes",
+		"LogLevel":              "ERROR",
+		"loglevel":              "DEBUG",
+		"ProxyCommand":          "ssh -W %h:%p bastion",
+		"HostName":              "example.com",
+		"ForwardAgent":          "yes",
+		"StrictHostKeyChecking": "",
 	})
 	require.Equal(t, map[string]string{"ServerAliveInterval": "30", "compression": "yes"}, allowed)
-	require.Equal(t, []string{"ForwardAgent", "HostName", "LogLevel", "ProxyCommand", "loglevel"}, dropped)
+	require.Equal(t, []string{"ForwardAgent", "HostName", "LogLevel", "ProxyCommand", "StrictHostKeyChecking", "loglevel"}, dropped)
 }
 
 func TestSSHConfigResponse_Validate(t *testing.T) {
