@@ -5,6 +5,7 @@ package agentpreview_test
 import (
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -39,5 +40,31 @@ func TestPreviewRejectsShortNames(t *testing.T) {
 	handler := agentpreview.NewAPI().Routes()
 	id := string(publish(t, handler, root).ID)
 	response := serve(t, handler, http.MethodGet, "/"+id+"/"+short+"/token")
+	require.Equal(t, http.StatusNotFound, response.Code)
+}
+
+// os.Root follows a junction, like a symlink, only while it stays inside the
+// published directory. Creating a junction needs no admin privileges.
+func TestPreviewJunctions(t *testing.T) {
+	t.Parallel()
+
+	parent := testutil.TempDirResolved(t)
+	root := filepath.Join(parent, "public")
+	writeFiles(t, root, map[string]string{"index.html": "index", "assets/app.js": "app"})
+	writeFiles(t, parent, map[string]string{"outside/secret.txt": "secret"})
+	for link, target := range map[string]string{
+		filepath.Join(root, "static"): filepath.Join(root, "assets"),
+		filepath.Join(root, "away"):   filepath.Join(parent, "outside"),
+	} {
+		out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+
+	handler := agentpreview.NewAPI().Routes()
+	id := string(publish(t, handler, root).ID)
+	response := serve(t, handler, http.MethodGet, "/"+id+"/static/app.js")
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, "app", response.Body.String())
+	response = serve(t, handler, http.MethodGet, "/"+id+"/away/secret.txt")
 	require.Equal(t, http.StatusNotFound, response.Code)
 }

@@ -1501,15 +1501,16 @@ type MCPToolContent struct {
 
 // OpenPreviewRequest publishes an absolute path to an .html file, or
 // to a directory that contains index.html. Publishing a path again keeps its
-// preview ID. Hidden paths and symlinks inside a preview are not served.
+// preview ID. Below a published directory, a name that starts with a dot is
+// not served, and neither is a symlink that leads outside the directory.
 type OpenPreviewRequest struct {
 	Path string `json:"path"`
 }
 
 // OpenPreviewResponse describes a published preview. The agent serves it
 // under /api/v0/previews/{id}/ on AgentHTTPAPIServerPort until it restarts.
-// Path is the path it serves, with symlinks in its parent directories
-// resolved. A File preview serves only that file, at the preview's root.
+// Path is the published path, cleaned. A File preview serves only that file,
+// at the preview's root.
 type OpenPreviewResponse struct {
 	ID   appurl.PreviewID `json:"id"`
 	Path string           `json:"path"`
