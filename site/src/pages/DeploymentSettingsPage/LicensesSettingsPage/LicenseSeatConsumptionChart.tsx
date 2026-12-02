@@ -5,6 +5,8 @@ import {
 	Area,
 	AreaChart,
 	CartesianGrid,
+	Dot,
+	type DotProps,
 	ReferenceLine,
 	XAxis,
 	YAxis,
@@ -34,14 +36,20 @@ const chartConfig = {
 	},
 } satisfies ChartConfig;
 
+type SeatDay = {
+	date: string;
+	users: number;
+};
+
+const formatDay = (date: string) =>
+	new Date(date).toLocaleString(undefined, {
+		month: "long",
+		day: "2-digit",
+	});
+
 type LicenseSeatConsumptionChartProps = {
 	limit: number | undefined;
-	data:
-		| {
-				date: string;
-				users: number;
-		  }[]
-		| undefined;
+	data: SeatDay[] | undefined;
 };
 
 export const LicenseSeatConsumptionChart: React.FC<
@@ -79,7 +87,7 @@ export const LicenseSeatConsumptionChart: React.FC<
 					>
 						<p>
 							Licenses are consumed based on the status of user accounts. Only
-							Active user accounts are consuming license seats.
+							active user accounts are consuming license seats.
 						</p>
 						<ul>
 							<li className="flex items-center gap-2">
@@ -98,7 +106,7 @@ export const LicenseSeatConsumptionChart: React.FC<
 									<div className="w-full border-dashed border-content-disabled" />
 								</div>
 								Current license seat limit, or the maximum number of allowed
-								Active accounts.
+								active accounts.
 							</li>
 						</ul>
 						<div>
@@ -106,7 +114,7 @@ export const LicenseSeatConsumptionChart: React.FC<
 							<ul>
 								<li>
 									<Link asChild>
-										<RouterLink to="/audit">Activity Audit</RouterLink>
+										<RouterLink to="/audit">Activity audit</RouterLink>
 									</Link>
 								</li>
 								<li>
@@ -194,13 +202,9 @@ export const LicenseSeatConsumptionChart: React.FC<
 													const item = p[0];
 													return `${item.value} seats`;
 												}}
-												formatter={(_v, _n, item) => {
-													const date = new Date(item.payload.date);
-													return date.toLocaleString(undefined, {
-														month: "long",
-														day: "2-digit",
-													});
-												}}
+												formatter={(_v, _n, item) =>
+													formatDay(item.payload.date)
+												}
 											/>
 										)}
 									/>
@@ -226,6 +230,18 @@ export const LicenseSeatConsumptionChart: React.FC<
 										fillOpacity={0.4}
 										stroke="var(--color-users)"
 										stackId="a"
+										// Screen readers in browse mode reach the highlighted point
+										// directly, so it carries the same text as the tooltip.
+										activeDot={({
+											payload,
+											...props
+										}: DotProps & { payload: SeatDay }) => (
+											<Dot
+												{...props}
+												role="img"
+												aria-label={`${payload.users} seats, ${formatDay(payload.date)}`}
+											/>
+										)}
 									/>
 									{limit && (
 										<ReferenceLine

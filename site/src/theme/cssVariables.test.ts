@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { hsl } from "color-convert";
 import {
 	baseModeFor,
 	CONCRETE_THEMES,
@@ -143,6 +144,23 @@ function extractVariables(block: string): Map<string, string> {
 	return variables;
 }
 
+// Relative luminance and contrast ratio as defined by WCAG 2.x:
+// https://www.w3.org/WAI/GL/wiki/Relative_luminance#Definition_as_Stated_in_WCAG_2.x
+function relativeLuminance(hslValue: string): number {
+	const [h = 0, s = 0, l = 0] = hslValue.split(/[\s,%]+/).map(Number);
+	const [r = 0, g = 0, b = 0] = hsl.rgb([h, s, l]).map((channel) => {
+		const value = channel / 255;
+		return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+	});
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(a: string, b: string): number {
+	const la = relativeLuminance(a);
+	const lb = relativeLuminance(b);
+	return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
 function extractEffectiveBlock(css: string, selector: string): string | null {
 	const block = extractBlock(css, selector);
 	if (block === null) {
@@ -174,21 +192,18 @@ describe("theme CSS variables", () => {
 		});
 	});
 
-	for (const themeName of CONCRETE_THEMES) {
-		const selector = `.${themeName}`;
-		describe(selector, () => {
-			const block = extractBlock(css, selector);
-			const effectiveBlock = extractEffectiveBlock(css, selector);
+	describe.each(CONCRETE_THEMES.map((name) => `.${name}`))("%s", (selector) => {
+		const block = extractBlock(css, selector);
+		const effectiveBlock = extractEffectiveBlock(css, selector);
 
-			it("has a rule block in index.css", () => {
-				expect(block).not.toBeNull();
-			});
-
-			it.each(THEME_VARIABLES)("resolves %s", (variable) => {
-				expect(extractVariable(effectiveBlock ?? "", variable)).not.toBeNull();
-			});
+		it("has a rule block in index.css", () => {
+			expect(block).not.toBeNull();
 		});
-	}
+
+		it.each(THEME_VARIABLES)("resolves %s", (variable) => {
+			expect(extractVariable(effectiveBlock ?? "", variable)).not.toBeNull();
+		});
+	});
 
 	for (const selector of COLORBLIND_THEME_CLASSES) {
 		describe(`${selector} semantic separation`, () => {
@@ -243,13 +258,61 @@ describe("theme CSS variables", () => {
 			const base = extractEffectiveBlock(css, `.${baseModeFor(name)}`) ?? "";
 			for (const role of ["success", "error", "warning"]) {
 				for (const variable of [`--chart-${role}`, `--chart-${role}-border`]) {
-					expect(extractVariable(variant, variable), variable).not.toBe(
-						extractVariable(base, variable),
-					);
+					expect(
+						extractVariable(variant, variable),
+						`${name} should adapt ${variable} for colorblind users`,
+					).not.toBe(extractVariable(base, variable));
 				}
 			}
 		},
 	);
+
+	// Text tokens need 4.5:1 (WCAG 1.4.3) and --border-warning, used for icons
+	// and graphics, needs 3:1 (WCAG 1.4.11), on each surface they render on.
+	describe("semantic color contrast", () => {
+		it.each(
+			CONCRETE_THEMES.flatMap((themeName) => [
+				...[
+					"--surface-primary",
+					"--surface-secondary",
+					"--surface-orange",
+				].flatMap((surface) => [
+					[themeName, "--content-warning", surface, 4.5] as const,
+					[themeName, "--border-warning", surface, 3] as const,
+				]),
+				...[
+					"--surface-primary",
+					"--surface-secondary",
+					"--surface-tertiary",
+					"--surface-red",
+				].map(
+					(surface) =>
+						[themeName, "--content-destructive", surface, 4.5] as const,
+				),
+			]),
+		)("%s keeps %s on %s at %d:1", (themeName, token, surface, minimum) => {
+			const block = extractEffectiveBlock(css, `.${themeName}`) ?? "";
+			const color = extractVariable(block, token);
+			const background = extractVariable(block, surface);
+			expect(color).not.toBeNull();
+			expect(background).not.toBeNull();
+			expect(
+				contrastRatio(color ?? "", background ?? ""),
+			).toBeGreaterThanOrEqual(minimum);
+		});
+	});
+
+	// Consumers compose tokens as `hsl(var(--x) / alpha)`, which only resolves
+	// for space-separated channels.
+	it("does not use comma-separated HSL channels", () => {
+		const commaTokens = Array.from(
+			stripCssComments(css).matchAll(
+				/(--[\w-]+)\s*:\s*[\d.]+,\s*[\d.]+%,\s*[\d.]+%\s*;/g,
+			),
+			(match) => match[1],
+		);
+		expect(commaTokens).toEqual([]);
+	});
 
 	it("gives body the surface that ThemeProvider copies into theme-color", () => {
 		expect(extractBlocks(css, "body").join("\n")).toContain(

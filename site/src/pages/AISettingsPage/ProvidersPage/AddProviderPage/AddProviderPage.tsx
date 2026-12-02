@@ -10,7 +10,7 @@ import AddProviderPageView from "./AddProviderPageView";
 
 const AddProviderPage: React.FC = () => {
 	const { permissions } = useAuthenticated();
-	const hasPermission = permissions.viewAnyAIProvider;
+	const hasPermission = permissions.viewAnyAIProviderConfig;
 	const [searchParams] = useSearchParams();
 	const typeParam = searchParams.get("type");
 
@@ -38,7 +38,7 @@ const AddProviderPage: React.FC = () => {
 	return (
 		<RequirePermission isFeatureVisible={hasPermission}>
 			<title>
-				{pageTitle(`New ${provider.label} Provider`, "AI Providers")}
+				{pageTitle(`New ${provider.label} provider`, "AI providers")}
 			</title>
 
 			<AddProviderPageView provider={provider} />

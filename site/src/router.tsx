@@ -8,6 +8,7 @@ import {
 	ScrollRestoration,
 	useParams,
 } from "react-router";
+import { encodePathSegment } from "./api/api";
 import { GlobalErrorBoundary } from "./components/ErrorBoundary/GlobalErrorBoundary";
 import { Loader } from "./components/Loader/Loader";
 import { RequireAuth } from "./contexts/auth/RequireAuth";
@@ -427,6 +428,7 @@ import {
 	AgentChatPageSkeleton,
 	AgentsPageLayoutSkeleton,
 } from "./pages/AgentsPage/components/AgentsSkeletons";
+import { EmbedContext } from "./pages/AgentsPage/components/EmbedContext";
 
 const CoderCupPage = lazy(() => import("./pages/CoderCupPage/CoderCupPage"));
 const AIBridgeLayout = lazy(
@@ -465,7 +467,7 @@ const AISettingsGatewayKeysPage = lazy(
 	() => import("./pages/AISettingsPage/GatewayKeysPage/GatewayKeysPage"),
 );
 const AISettingsSpendPage = lazy(
-	() => import("./pages/AISettingsPage/SpendPage/SpendPage"),
+	() => import("./pages/AISettingsPage/AISpendPage/AISpendPage"),
 );
 const AISettingsModelsPage = lazy(
 	() => import("./pages/AISettingsPage/ModelsPage/ModelsPage"),
@@ -569,7 +571,12 @@ const groupsRouter = () => {
 /** Redirect /aibridge/sessions/:sessionId to /ai-gateway/sessions/:sessionId. */
 const RedirectAIBridgeSession = () => {
 	const { sessionId } = useParams() as { sessionId: string };
-	return <Navigate to={`/ai-gateway/sessions/${sessionId}`} replace />;
+	return (
+		<Navigate
+			to={`/ai-gateway/sessions/${encodePathSegment(sessionId)}`}
+			replace
+		/>
+	);
 };
 
 openChatListFirst();
@@ -957,9 +964,11 @@ export const router = createBrowserRouter(
 			<Route
 				path="/agents/:agentId/embed"
 				element={
-					<Suspense fallback={<AgentChatPageSkeleton />}>
-						<AgentEmbedPage />
-					</Suspense>
+					<EmbedContext value={{ isEmbedded: true }}>
+						<Suspense fallback={<AgentChatPageSkeleton />}>
+							<AgentEmbedPage />
+						</Suspense>
+					</EmbedContext>
 				}
 			>
 				<Route

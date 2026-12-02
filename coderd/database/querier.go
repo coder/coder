@@ -173,6 +173,10 @@ type sqlcQuerier interface {
 	DeleteChatProjectInstructionsByProjectID(ctx context.Context, projectID uuid.UUID) error
 	DeleteChatProjectMemoryByID(ctx context.Context, id uuid.UUID) error
 	DeleteChatProjectMemoryByName(ctx context.Context, arg DeleteChatProjectMemoryByNameParams) (ChatProjectMemory, error)
+	// Detaches a template from a project. Detaching the default template also
+	// clears the project's defaults, which only apply to an attached template.
+	// Nothing changes when the template is not attached.
+	DeleteChatProjectTemplate(ctx context.Context, arg DeleteChatProjectTemplateParams) (ChatProjectTemplate, error)
 	// Deletes a queued message, scoped to the parent chat. Returns the
 	// number of affected rows so callers can detect missing rows without
 	// a follow-up read.
@@ -293,10 +297,11 @@ type sqlcQuerier interface {
 	// Next, collect api_keys that belong to the prebuilds user but have no token name.
 	// These were most likely created via 'coder login' as the prebuilds user.
 	ExpirePrebuildsAPIKeys(ctx context.Context, now time.Time) error
-	// Returns per-user, per-group, per-model, per-provider aggregated AI spend for
-	// @organization_id over the [period_start, period_end) window. Spend is
-	// attributed through the token usage's effective group, and rows are bucketed
-	// by the token usage created_at, matching how ai_user_daily_spend is derived.
+	// Returns per-user, per-group, per-model, per-provider, per-client aggregated
+	// AI spend for @organization_id over the [period_start, period_end) window.
+	// Spend is attributed through the token usage's effective group, and rows are
+	// bucketed by the token usage created_at, matching how ai_user_daily_spend is
+	// derived. Usage without a recorded client is reported as Unknown.
 	ExportOrganizationAISpend(ctx context.Context, arg ExportOrganizationAISpendParams) ([]ExportOrganizationAISpendRow, error)
 	FavoriteWorkspace(ctx context.Context, id uuid.UUID) error
 	FetchMemoryResourceMonitorsByAgentID(ctx context.Context, agentID uuid.UUID) (WorkspaceAgentMemoryResourceMonitor, error)
@@ -371,11 +376,6 @@ type sqlcQuerier interface {
 	// between validation and writing the model config reference.
 	GetAIProviderByIDForReferenceLock(ctx context.Context, id uuid.UUID) (AIProvider, error)
 	GetAIProviderByName(ctx context.Context, name string) (AIProvider, error)
-	// Returns the display metadata AI Gateway session viewers need to filter
-	// interceptions by provider_name. Soft-deleted and disabled rows are
-	// included because interceptions keep referencing them. When a name has
-	// been reused, the live row wins so current metadata is shown.
-	GetAIProviderFilterOptions(ctx context.Context) ([]GetAIProviderFilterOptionsRow, error)
 	GetAIProviderKeyByID(ctx context.Context, id uuid.UUID) (AIProviderKey, error)
 	// Returns the provider IDs that have at least one provider-scoped key.
 	GetAIProviderKeyPresence(ctx context.Context, providerIds []uuid.UUID) ([]uuid.UUID, error)
@@ -393,6 +393,7 @@ type sqlcQuerier interface {
 	// Returns all keys for the requested providers, ordered by provider then created_at ASC
 	// so callers can select the oldest non-empty key per provider without issuing N queries.
 	GetAIProviderKeysByProviderIDs(ctx context.Context, providerIds []uuid.UUID) ([]AIProviderKey, error)
+	GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]GetAIProviderSummariesRow, error)
 	// Returns AI provider rows. Soft-deleted and disabled rows are excluded
 	// unless include_deleted or include_disabled is set.
 	GetAIProviders(ctx context.Context, arg GetAIProvidersParams) ([]AIProvider, error)
@@ -562,6 +563,22 @@ type sqlcQuerier interface {
 	GetChatProjectMemoriesByProjectID(ctx context.Context, projectID uuid.UUID) ([]GetChatProjectMemoriesByProjectIDRow, error)
 	GetChatProjectMemoryByID(ctx context.Context, id uuid.UUID) (GetChatProjectMemoryByIDRow, error)
 	GetChatProjectMemoryByName(ctx context.Context, arg GetChatProjectMemoryByNameParams) (GetChatProjectMemoryByNameRow, error)
+	// Returns the user's pin and aggregates over the user's own top-level,
+	// non-archived chats for each project from
+	// GetChatProjectsOwnedOrSharedWithUserID. The project columns only serve
+	// authorization: entries match regardless of the actions they grant, so
+	// callers must authorize each row. Pins on projects the user can no longer
+	// see are never returned.
+	// Grant keys select candidates even while chat sharing is disabled, as in
+	// GetChatProjectsOwnedOrSharedWithUserID: a role can still let the caller
+	// read the project.
+	GetChatProjectSummariesByUserID(ctx context.Context, userID uuid.UUID) ([]GetChatProjectSummariesByUserIDRow, error)
+	// Lists the templates attached to the given projects, oldest attachment
+	// first. Deleted, deprecated, and agent-disabled templates are left out
+	// because no chat can use them, whoever asks. The rows are not filtered by
+	// the caller's access to each template, so callers must check that before
+	// exposing a template.
+	GetChatProjectTemplatesByProjectIDs(ctx context.Context, projectIds []uuid.UUID) ([]GetChatProjectTemplatesByProjectIDsRow, error)
 	// Entries match regardless of the actions they grant, so callers must
 	// authorize each row.
 	GetChatProjectsOwnedOrSharedWithUserID(ctx context.Context, userID uuid.UUID) ([]ChatProject, error)
@@ -1013,7 +1030,8 @@ type sqlcQuerier interface {
 	// reported by the provider, or whose cost could not be computed from a found
 	// price, is not reported as unpriced. openai-compat providers cannot be priced,
 	// so they are excluded. @organization_id limits the usage to one organization,
-	// and null includes all.
+	// and null includes all. count is the number of models before the limit, and a
+	// @limit_opt of zero returns every model.
 	GetUnpricedAIModels(ctx context.Context, arg GetUnpricedAIModelsParams) ([]GetUnpricedAIModelsRow, error)
 	// Counts unpublished usage events in the last 60 days:
 	//   pending: created within the last 30 days (still eligible to publish)
@@ -1036,6 +1054,10 @@ type sqlcQuerier interface {
 	// Filters to active, non-deleted, non-system users to match the canonical
 	// seat count query (GetActiveAISeatCount).
 	GetUserAISeatStates(ctx context.Context, userIds []uuid.UUID) ([]uuid.UUID, error)
+	// Total spend for user_id per effective group in @effective_group_ids on or
+	// after period_start until NOW. Groups with no spend return 0. The
+	// period_start parameter is normalized to its UTC calendar day.
+	GetUserAISpendByEffectiveGroupsSince(ctx context.Context, arg GetUserAISpendByEffectiveGroupsSinceParams) ([]GetUserAISpendByEffectiveGroupsSinceRow, error)
 	// Total spend for (user_id, effective_group_id) on or after period_start until NOW.
 	// The period_start parameter is normalized to its UTC calendar day.
 	GetUserAISpendSince(ctx context.Context, arg GetUserAISpendSinceParams) (GetUserAISpendSinceRow, error)
@@ -1284,6 +1306,11 @@ type sqlcQuerier interface {
 	InsertChatModelConfig(ctx context.Context, arg InsertChatModelConfigParams) (ChatModelConfig, error)
 	InsertChatProject(ctx context.Context, arg InsertChatProjectParams) (ChatProject, error)
 	InsertChatProjectMemory(ctx context.Context, arg InsertChatProjectMemoryParams) (ChatProjectMemory, error)
+	// Attaches templates to a project and returns the new attachments. Templates
+	// that are already attached are skipped, so their rows keep their original
+	// created_by. Templates outside the project's organization are skipped too,
+	// so an attachment never crosses organizations.
+	InsertChatProjectTemplates(ctx context.Context, arg InsertChatProjectTemplatesParams) ([]ChatProjectTemplate, error)
 	// Inserts a queued message that carries a position (from the default
 	// sequence) and an explicit created_by reference. Use this when the
 	// queued-message creator differs from the chat owner.
@@ -1453,10 +1480,14 @@ type sqlcQuerier interface {
 	// day. Users match GetOrganizationAISpendTotals.
 	ListOrganizationAISpendPerUser(ctx context.Context, arg ListOrganizationAISpendPerUserParams) ([]ListOrganizationAISpendPerUserRow, error)
 	// Returns one page of per-user AI spend for @organization_id over the
-	// [period_start, period_end) window, most expensive first, together with the
-	// providers, clients, and models each user spent through and the count and
-	// totals over every matching user. It must keep the same joins and predicates as
-	// ExportOrganizationAISpend so both report the same token usage.
+	// [period_start, period_end) window, most expensive first. Each user has one
+	// row per provider, model, and client they spent through, and every row
+	// carries the user's spend and the count and totals over every matching user.
+	// It must count the same token usage as the CSV export for the same filters.
+	// The page, count, and totals apply to users, not to their provider, model,
+	// and client rows.
+	// Provider details include deleted providers, since usage still references
+	// them, and prefer the live provider when a name was reused.
 	ListOrganizationAISpendUsers(ctx context.Context, arg ListOrganizationAISpendUsersParams) ([]ListOrganizationAISpendUsersRow, error)
 	ListOrganizationSkillMetadataByOrganizationID(ctx context.Context, organizationID uuid.UUID) ([]ListOrganizationSkillMetadataByOrganizationIDRow, error)
 	ListProjectSkillMetadataByProjectID(ctx context.Context, projectID uuid.UUID) ([]ListProjectSkillMetadataByProjectIDRow, error)
@@ -1520,6 +1551,10 @@ type sqlcQuerier interface {
 	// pin/unpin/reorder operation's ROW_NUMBER() self-heals the
 	// sequence, so this is acceptable.
 	PinChatByID(ctx context.Context, id uuid.UUID) error
+	// Pins a project at the end of the user's list. An existing pin keeps its
+	// place. Callers must hold the per-user pin lock, or two new pins could
+	// take the same position.
+	PinChatProject(ctx context.Context, arg PinChatProjectParams) error
 	ReduceWorkspaceAgentShareLevelToAuthenticatedByTemplate(ctx context.Context, templateID uuid.UUID) error
 	RegisterWorkspaceProxy(ctx context.Context, arg RegisterWorkspaceProxyParams) (WorkspaceProxy, error)
 	ReindexStaleChatMessagesSearchTsv(ctx context.Context, batchSize int32) (int64, error)
@@ -1534,6 +1569,12 @@ type sqlcQuerier interface {
 	// granted, so a lease that a committed admission counted as stale cannot
 	// be renewed afterwards.
 	RenewChatHeartbeats(ctx context.Context, arg RenewChatHeartbeatsParams) ([]RenewChatHeartbeatsRow, error)
+	// Puts the user's pins on project_ids in that order, followed by the user's
+	// other pins in their current order. IDs the user has not pinned are
+	// ignored. The other pins include those on projects the user can no longer
+	// see, so no caller has to work out which pins are hidden. Callers must hold
+	// the per-user pin lock, or overlapping reorders could deadlock.
+	ReorderChatProjectPins(ctx context.Context, arg ReorderChatProjectPinsParams) error
 	RevokeDBCryptKey(ctx context.Context, activeKeyDigest string) error
 	// Note that this selects from the CTE, not the original table. The CTE is named
 	// the same as the original table to trick sqlc into reusing the existing struct
@@ -1589,6 +1630,10 @@ type sqlcQuerier interface {
 	// re-authenticate under a new OIDC provider.
 	UnlinkOIDCUsersByIssuerMismatch(ctx context.Context, expectedPrefix string) (int64, error)
 	UnpinChatByID(ctx context.Context, id uuid.UUID) error
+	// Deletes a pin. Unpinning a project that is not pinned changes nothing.
+	// The remaining pins keep their order, with a gap in pin_order until the
+	// next reorder.
+	UnpinChatProject(ctx context.Context, arg UnpinChatProjectParams) error
 	UnsetDefaultChatModelConfigs(ctx context.Context, organizationID uuid.UUID) error
 	UpdateAIBridgeInterceptionEnded(ctx context.Context, arg UpdateAIBridgeInterceptionEndedParams) (AIBridgeInterception, error)
 	// Records heartbeat liveness for an active Gateway DRPC session. The database sets the

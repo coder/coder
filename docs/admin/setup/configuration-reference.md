@@ -23,7 +23,7 @@ Coder never writes those options to a YAML configuration file.
 
 Deprecated options are listed at the end of each section.
 
-## General
+## Core server options
 
 ### Cache directory
 
@@ -724,10 +724,10 @@ By default it instructs users to update using 'curl -fsSL https://coder.com/inst
 
 ### SSH config options
 
-These SSH config options will override the default SSH config options.
+These SSH config options are added to the SSH config that clients generate.
 Provide options in "key=value" or "key value" format separated by commas.
 Using this incorrectly can break SSH to your deployment, use cautiously.
-The following options are not allowed: Host, Match, Include, ProxyCommand, ProxyJump, LocalCommand, PermitLocalCommand, RemoteCommand, KnownHostsCommand, PKCS11Provider, SecurityKeyProvider, SmartcardDevice, XAuthLocation.
+Only connection settings such as timeouts, keepalives, connection sharing, algorithms, authentication methods and logging are sent to clients; others are ignored with a warning.
 Option values must not contain newline, carriage return, or NUL characters.
 
 - Type: `string-array`
@@ -1216,6 +1216,18 @@ Controls if the 'Secure' property is set on browser session cookies.
 - CLI flag: [`--secure-auth-cookie`](../../reference/cli/server/index.md#--secure-auth-cookie)
 - YAML key: `networking.secureAuthCookie`
 - Default value: `(computed at runtime)`
+
+### Setup token
+
+The token that must be supplied to create the first user when the deployment is published through a try.coder.app tunnel.
+When empty, the server generates one and prints it at startup.
+It must be at least 24 characters.
+
+- Type: `string`
+- Environment variable: `CODER_SETUP_TOKEN`
+- CLI flag: [`--setup-token`](../../reference/cli/server/index.md#--setup-token)
+- Holds a secret: Coder never writes this option to a YAML configuration file.
+  Set it through the environment variable above.
 
 ### Wildcard access URL
 
