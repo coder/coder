@@ -3672,6 +3672,23 @@ export interface ChatProject {
 	 * cannot access it.
 	 */
 	readonly default_template?: ChatProjectDefaultTemplate;
+	/**
+	 * MemberCount is the owner plus the users the project is shared with
+	 * directly, as ChatProjectACL lists them. Members of shared groups are
+	 * not counted. It is 1 while chat sharing is unavailable.
+	 */
+	readonly member_count: number;
+	/**
+	 * GroupCount is how many groups the project is shared with, as
+	 * ChatProjectACL lists them, including the Everyone group. It is 0 while
+	 * chat sharing is unavailable.
+	 */
+	readonly group_count: number;
+	/**
+	 * SharedWithEveryone reports whether one of those groups is the Everyone
+	 * group of the project's organization.
+	 */
+	readonly shared_with_everyone: boolean;
 	readonly created_at: string;
 	readonly updated_at: string;
 	readonly permissions: ChatProjectPermissions;
@@ -3766,6 +3783,32 @@ export interface ChatProjectPermissions {
 export type ChatProjectRole = "admin" | "" | "use";
 
 export const ChatProjectRoles: ChatProjectRole[] = ["admin", "", "use"];
+
+// From codersdk/chats.go
+/**
+ * ChatProjectSummary is the caller's pin on a project and aggregates over
+ * the caller's own top-level, non-archived chats in it. The project itself
+ * comes from ListChatProjects.
+ */
+export interface ChatProjectSummary {
+	readonly project_id: string;
+	readonly pinned: boolean;
+	/**
+	 * PinOrder sorts pinned projects, lowest first, with gaps. 0 means not pinned.
+	 */
+	readonly pin_order: number;
+	readonly own_chat_count: number;
+	readonly own_unread_count: number;
+	readonly own_running: boolean;
+	/**
+	 * OwnNeedsAttention reports a chat that requires action, failed, or is paused.
+	 */
+	readonly own_needs_attention: boolean;
+	/**
+	 * LastActivityAt is the latest update to one of the caller's chats.
+	 */
+	readonly last_activity_at?: string;
+}
 
 // From codersdk/chats.go
 /**

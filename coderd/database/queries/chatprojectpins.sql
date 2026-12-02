@@ -32,3 +32,52 @@ WHERE p.user_id = @user_id::uuid AND p.project_id = ranked.project_id;
 -- next reorder.
 DELETE FROM chat_project_pins
 WHERE user_id = @user_id::uuid AND project_id = @project_id::uuid;
+
+-- name: GetChatProjectSummariesByUserID :many
+-- Returns the user's pin and aggregates over the user's own top-level,
+-- non-archived chats for each project from
+-- GetChatProjectsOwnedOrSharedWithUserID. The project columns only serve
+-- authorization: entries match regardless of the actions they grant, so
+-- callers must authorize each row. Pins on projects the user can no longer
+-- see are never returned.
+WITH own_chats AS (
+    -- Read through idx_chats_owner.
+    SELECT
+        c.project_id,
+        COUNT(*) AS chat_count,
+        -- Same rule as has_unread in GetChats.
+        COUNT(*) FILTER (WHERE EXISTS (
+            SELECT 1 FROM chat_messages cm
+            WHERE cm.chat_id = c.id AND cm.role = 'assistant' AND cm.deleted = false
+                AND cm.id > COALESCE(c.last_read_message_id, 0)
+        )) AS unread_count,
+        bool_or(c.status IN ('running', 'interrupting')) AS running,
+        bool_or(c.status IN ('requires_action', 'error', 'paused')) AS needs_attention,
+        MAX(c.updated_at)::timestamptz AS last_activity_at
+    FROM chats c
+    WHERE c.owner_id = @user_id::uuid AND c.project_id IS NOT NULL AND c.parent_chat_id IS NULL AND c.archived = false
+    GROUP BY c.project_id
+)
+SELECT
+    chat_projects.id AS project_id,
+    chat_projects.organization_id,
+    chat_projects.owner_id,
+    chat_projects.user_acl,
+    chat_projects.group_acl,
+    (pins.project_id IS NOT NULL)::boolean AS pinned,
+    -- The stored order: it sorts the pins, and its values can have gaps.
+    COALESCE(pins.pin_order, 0)::integer AS pin_order,
+    COALESCE(own_chats.chat_count, 0)::bigint AS own_chat_count,
+    COALESCE(own_chats.unread_count, 0)::bigint AS own_unread_count,
+    COALESCE(own_chats.running, false)::boolean AS own_running,
+    COALESCE(own_chats.needs_attention, false)::boolean AS own_needs_attention,
+    own_chats.last_activity_at
+FROM chat_projects
+LEFT JOIN chat_project_pins pins
+    ON pins.user_id = @user_id::uuid AND pins.project_id = chat_projects.id
+LEFT JOIN own_chats ON own_chats.project_id = chat_projects.id
+-- Grant keys select candidates even while chat sharing is disabled, as in
+-- GetChatProjectsOwnedOrSharedWithUserID: a role can still let the caller
+-- read the project.
+WHERE chat_projects.id IN (SELECT project_id FROM chat_project_ids_for_user(@user_id::uuid, true))
+ORDER BY lower(chat_projects.name), chat_projects.id;

@@ -8485,6 +8485,107 @@ func (q *sqlQuerier) InsertChatProjectMemory(ctx context.Context, arg InsertChat
 	return i, err
 }
 
+const getChatProjectSummariesByUserID = `-- name: GetChatProjectSummariesByUserID :many
+WITH own_chats AS (
+    -- Read through idx_chats_owner.
+    SELECT
+        c.project_id,
+        COUNT(*) AS chat_count,
+        -- Same rule as has_unread in GetChats.
+        COUNT(*) FILTER (WHERE EXISTS (
+            SELECT 1 FROM chat_messages cm
+            WHERE cm.chat_id = c.id AND cm.role = 'assistant' AND cm.deleted = false
+                AND cm.id > COALESCE(c.last_read_message_id, 0)
+        )) AS unread_count,
+        bool_or(c.status IN ('running', 'interrupting')) AS running,
+        bool_or(c.status IN ('requires_action', 'error', 'paused')) AS needs_attention,
+        MAX(c.updated_at)::timestamptz AS last_activity_at
+    FROM chats c
+    WHERE c.owner_id = $1::uuid AND c.project_id IS NOT NULL AND c.parent_chat_id IS NULL AND c.archived = false
+    GROUP BY c.project_id
+)
+SELECT
+    chat_projects.id AS project_id,
+    chat_projects.organization_id,
+    chat_projects.owner_id,
+    chat_projects.user_acl,
+    chat_projects.group_acl,
+    (pins.project_id IS NOT NULL)::boolean AS pinned,
+    -- The stored order: it sorts the pins, and its values can have gaps.
+    COALESCE(pins.pin_order, 0)::integer AS pin_order,
+    COALESCE(own_chats.chat_count, 0)::bigint AS own_chat_count,
+    COALESCE(own_chats.unread_count, 0)::bigint AS own_unread_count,
+    COALESCE(own_chats.running, false)::boolean AS own_running,
+    COALESCE(own_chats.needs_attention, false)::boolean AS own_needs_attention,
+    own_chats.last_activity_at
+FROM chat_projects
+LEFT JOIN chat_project_pins pins
+    ON pins.user_id = $1::uuid AND pins.project_id = chat_projects.id
+LEFT JOIN own_chats ON own_chats.project_id = chat_projects.id
+WHERE chat_projects.id IN (SELECT project_id FROM chat_project_ids_for_user($1::uuid, true))
+ORDER BY lower(chat_projects.name), chat_projects.id
+`
+
+type GetChatProjectSummariesByUserIDRow struct {
+	ProjectID         uuid.UUID    `db:"project_id" json:"project_id"`
+	OrganizationID    uuid.UUID    `db:"organization_id" json:"organization_id"`
+	OwnerID           uuid.UUID    `db:"owner_id" json:"owner_id"`
+	UserACL           ChatACL      `db:"user_acl" json:"user_acl"`
+	GroupACL          ChatACL      `db:"group_acl" json:"group_acl"`
+	Pinned            bool         `db:"pinned" json:"pinned"`
+	PinOrder          int32        `db:"pin_order" json:"pin_order"`
+	OwnChatCount      int64        `db:"own_chat_count" json:"own_chat_count"`
+	OwnUnreadCount    int64        `db:"own_unread_count" json:"own_unread_count"`
+	OwnRunning        bool         `db:"own_running" json:"own_running"`
+	OwnNeedsAttention bool         `db:"own_needs_attention" json:"own_needs_attention"`
+	LastActivityAt    sql.NullTime `db:"last_activity_at" json:"last_activity_at"`
+}
+
+// Returns the user's pin and aggregates over the user's own top-level,
+// non-archived chats for each project from
+// GetChatProjectsOwnedOrSharedWithUserID. The project columns only serve
+// authorization: entries match regardless of the actions they grant, so
+// callers must authorize each row. Pins on projects the user can no longer
+// see are never returned.
+// Grant keys select candidates even while chat sharing is disabled, as in
+// GetChatProjectsOwnedOrSharedWithUserID: a role can still let the caller
+// read the project.
+func (q *sqlQuerier) GetChatProjectSummariesByUserID(ctx context.Context, userID uuid.UUID) ([]GetChatProjectSummariesByUserIDRow, error) {
+	rows, err := q.db.QueryContext(ctx, getChatProjectSummariesByUserID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetChatProjectSummariesByUserIDRow
+	for rows.Next() {
+		var i GetChatProjectSummariesByUserIDRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.OrganizationID,
+			&i.OwnerID,
+			&i.UserACL,
+			&i.GroupACL,
+			&i.Pinned,
+			&i.PinOrder,
+			&i.OwnChatCount,
+			&i.OwnUnreadCount,
+			&i.OwnRunning,
+			&i.OwnNeedsAttention,
+			&i.LastActivityAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pinChatProject = `-- name: PinChatProject :exec
 INSERT INTO chat_project_pins (user_id, project_id, pin_order)
 SELECT $1::uuid, $2::uuid, COALESCE(MAX(pin_order), 0) + 1

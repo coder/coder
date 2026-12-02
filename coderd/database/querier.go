@@ -563,6 +563,16 @@ type sqlcQuerier interface {
 	GetChatProjectMemoriesByProjectID(ctx context.Context, projectID uuid.UUID) ([]GetChatProjectMemoriesByProjectIDRow, error)
 	GetChatProjectMemoryByID(ctx context.Context, id uuid.UUID) (GetChatProjectMemoryByIDRow, error)
 	GetChatProjectMemoryByName(ctx context.Context, arg GetChatProjectMemoryByNameParams) (GetChatProjectMemoryByNameRow, error)
+	// Returns the user's pin and aggregates over the user's own top-level,
+	// non-archived chats for each project from
+	// GetChatProjectsOwnedOrSharedWithUserID. The project columns only serve
+	// authorization: entries match regardless of the actions they grant, so
+	// callers must authorize each row. Pins on projects the user can no longer
+	// see are never returned.
+	// Grant keys select candidates even while chat sharing is disabled, as in
+	// GetChatProjectsOwnedOrSharedWithUserID: a role can still let the caller
+	// read the project.
+	GetChatProjectSummariesByUserID(ctx context.Context, userID uuid.UUID) ([]GetChatProjectSummariesByUserIDRow, error)
 	// Lists the templates attached to the given projects, oldest attachment
 	// first. Deleted, deprecated, and agent-disabled templates are left out
 	// because no chat can use them, whoever asks. The rows are not filtered by
