@@ -190,9 +190,10 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 
 	aReq.dbReq = dbReq // Update audit request.
 
-	// The owner sharing level still lets site owners and users the
-	// workspace is shared with connect, but a preview runs agent-written
-	// code as whoever opens it, so only the workspace owner may.
+	// A preview runs code that the agent wrote. The code runs as the user
+	// who opens the preview. Only the workspace owner can open a preview.
+	// The owner sharing level also admits site owners and users the
+	// workspace is shared with. This check refuses them.
 	if isPreview && apiKey.UserID != dbReq.Workspace.OwnerID {
 		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, "previews open only for the workspace owner")
 		return nil, "", false

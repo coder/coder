@@ -81,17 +81,17 @@ func (h *Hosts) WrapProxy(proxy *httputil.ReverseProxy) {
 	}
 }
 
-// FromOtherPreview reports whether a page on a preview host other than host
-// sent r, where pattern is the server's app wildcard pattern. The browser sets
-// Origin, so a preview page cannot forge it, and it adds the user's cookies
-// for the target, so the request would act as the user. The preview CSP
-// already blocks such requests; refusing them also blocks those whose Origin
-// names another preview host where a browser does not enforce it. Only the
-// server's own pattern tells a preview host from an app host, so previews on
-// other servers, such as workspace proxies, are left to their CSP. The caller
-// checks this for every app request, with or without preview hosts, because
-// a preview page that is already open keeps running after previews are turned
-// off.
+// FromOtherPreview reports whether r's Origin is a preview host of this server
+// other than host. pattern is the server's app wildcard pattern.
+//
+// A browser sets Origin, so a preview page cannot forge it. The browser also
+// adds the user's cookies for the target, so the request would act as the
+// user. The preview CSP already blocks these requests. This check also
+// refuses them where a browser does not enforce the CSP. Only this server's
+// pattern identifies its preview hosts, so previews on other servers, such as
+// workspace proxies, rely on their CSP. Callers check every app request, with
+// or without preview hosts, because an open preview page keeps running after
+// previews are turned off.
 func FromOtherPreview(pattern *regexp.Regexp, r *http.Request, host string) bool {
 	origin, err := url.Parse(r.Header.Get("Origin"))
 	if err != nil || origin.Host == "" || pattern == nil || appurl.HostnamesMatch(origin.Host, host) {

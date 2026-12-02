@@ -539,8 +539,9 @@ func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler)
 				return
 			}
 
-			// This runs before the app's CORS setting, so it also refuses
-			// requests that a passthru template would let through.
+			// This runs before the CORS middleware, so it also refuses
+			// requests that a template with cors_behavior set to passthru
+			// would let through.
 			if previewhost.FromOtherPreview(s.HostnameRegex, r, host) {
 				writeFromOtherPreview(rw, r, s.DashboardURL)
 				return
