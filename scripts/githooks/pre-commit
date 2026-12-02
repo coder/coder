@@ -87,7 +87,7 @@ for file in "${staged[@]}"; do
 		fi
 		;;
 	site/*.ts | site/*.tsx | site/*.js | site/*.jsx)
-		(cd site && pnpm exec biome format --write "../$file")
+		(cd site && pnpm exec biome format --no-errors-on-unmatched --write "../$file")
 		;;
 	*.sh | scripts/githooks/*)
 		shfmt -w "$file"
@@ -113,6 +113,13 @@ fi
 
 make lint/emdash
 git diff --cached --check
-./scripts/check_unstaged.sh
+untracked=$(git ls-files --others --exclude-standard)
+if [[ -n $untracked ]]; then
+	printf 'pre-commit: warning: untracked files will not be committed:\n%s\n' "$untracked" >&2
+fi
+if ! git diff --quiet; then
+	echo 'pre-commit: review unstaged changes with git diff and stage the intended edits before retrying.' >&2
+	exit 1
+fi
 
 echo "pre-commit: fast checks passed (run make pre-commit for the full local check)"

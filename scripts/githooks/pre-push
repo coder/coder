@@ -72,10 +72,17 @@ fi
 
 rc=0
 if $run; then
+	zero="0000000000000000000000000000000000000000"
+	head=$(git rev-parse --verify HEAD 2>/dev/null || true)
+	for entry in "${push_refs[@]}"; do
+		read -r _local_ref local_oid remote_ref _remote_oid <<<"$entry"
+		if [[ $remote_ref == refs/heads/* && $local_oid != "$zero" && $local_oid != "$head" ]]; then
+			printf 'pre-push: warning: the commit being pushed to %s is not checked out; local checks run against the current checkout.\n' "$remote_ref" >&2
+		fi
+	done
 	if [[ ${CODERDEV_HOOK_RUN_ALL:-} == 1 || ${CODER_HOOK_RUN_ALL:-} == 1 ]]; then
 		make pre-push || rc=$?
 	else
-		zero="0000000000000000000000000000000000000000"
 		declare -A seen_packages=()
 		packages=()
 		fallback=false
@@ -97,7 +104,8 @@ if $run; then
 				fallback=true
 				break
 			fi
-			mapfile -d '' -t files < <(git diff --name-only --diff-filter=ACMRD -z "$base" "$local_oid")
+			# Treat a move as deletion plus addition so both packages are checked.
+			mapfile -d '' -t files < <(git diff --no-renames --name-only --diff-filter=ACMD -z "$base" "$local_oid")
 			for file in "${files[@]}"; do
 				case "$file" in
 				go.mod | go.sum)

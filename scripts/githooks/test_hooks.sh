@@ -28,11 +28,7 @@ cat >"$repo/scripts/format_go_file.sh" <<'SH'
 #!/bin/sh
 printf 'format-go:%s\n' "$*" >> "$CHECK_LOG"
 SH
-cat >"$repo/scripts/check_unstaged.sh" <<'SH'
-#!/bin/sh
-printf 'check-unstaged\n' >> "$CHECK_LOG"
-SH
-chmod +x "$repo/scripts/format_go_file.sh" "$repo/scripts/check_unstaged.sh"
+chmod +x "$repo/scripts/format_go_file.sh"
 
 git -C "$repo" init -q
 git -C "$repo" config user.name 'Hook Test'
@@ -67,8 +63,13 @@ assert_calls() {
 printf 'package coderd\n' >"$repo/coderd/example.go"
 git -C "$repo" add coderd/example.go
 : >"$CHECK_LOG"
-run_hook
-printf 'format-go:coderd/example.go\nmake:lint/emdash\ncheck-unstaged\n' >"$tmp/expected"
+touch "$repo/notes.txt"
+run_hook >"$tmp/output" 2>&1 || {
+	cat "$tmp/output"
+	exit 1
+}
+grep -Fq 'notes.txt' "$tmp/output"
+printf 'format-go:coderd/example.go\nmake:lint/emdash\n' >"$tmp/expected"
 assert_calls
 commit_fixture
 
@@ -76,7 +77,7 @@ printf 'SELECT 1;\n' >"$repo/coderd/example.sql"
 git -C "$repo" add coderd/example.sql
 : >"$CHECK_LOG"
 run_hook
-printf 'make:gen\nmake:lint/emdash\ncheck-unstaged\n' >"$tmp/expected"
+printf 'make:gen\nmake:lint/emdash\n' >"$tmp/expected"
 assert_calls
 commit_fixture
 
@@ -84,7 +85,7 @@ printf 'export const value = 1;\n' >"$repo/site/src/example.ts"
 git -C "$repo" add site/src/example.ts
 : >"$CHECK_LOG"
 run_hook
-printf 'pnpm:exec biome format --write ../site/src/example.ts\nmake:lint/emdash\ncheck-unstaged\n' >"$tmp/expected"
+printf 'pnpm:exec biome format --no-errors-on-unmatched --write ../site/src/example.ts\nmake:lint/emdash\n' >"$tmp/expected"
 assert_calls
 commit_fixture
 
@@ -117,7 +118,10 @@ printf 'go:test -tags=testsmallbatch -run ^$ ./coderd\ngo:vet -tags=testsmallbat
 assert_calls
 
 : >"$CHECK_LOG"
-run_push_hook 0000000000000000000000000000000000000000 "$head"
+git -C "$repo" checkout -q --detach "$base"
+run_push_hook 0000000000000000000000000000000000000000 "$head" 2>"$tmp/push-warning"
+grep -Fq 'not checked out' "$tmp/push-warning"
+git -C "$repo" checkout -q --detach "$head"
 printf 'go:test -tags=testsmallbatch -timeout 25m -p 8 -parallel=8 ./coderd\ngo:vet -tags=testsmallbatch ./coderd\n' >"$tmp/expected"
 assert_calls
 
@@ -130,12 +134,13 @@ CODER_HOOK_RUN_ALL=1 CODERDEV_HOOK_SKIP_PACKAGE_TESTS=1 run_push_hook "$base" "$
 assert_calls
 
 base=$head
-git -C "$repo" rm -q coderd/example.go
+mkdir "$repo/moved"
+git -C "$repo" mv coderd/example.go moved/example.go
 commit_fixture
 head=$(git -C "$repo" rev-parse HEAD)
 : >"$CHECK_LOG"
 run_push_hook "$base" "$head"
-printf 'go:test -tags=testsmallbatch -timeout 25m -p 8 -parallel=8 ./coderd\ngo:vet -tags=testsmallbatch ./coderd\n' >"$tmp/expected"
+printf 'go:test -tags=testsmallbatch -timeout 25m -p 8 -parallel=8 ./coderd ./moved\ngo:vet -tags=testsmallbatch ./coderd ./moved\n' >"$tmp/expected"
 assert_calls
 
 base=$head
