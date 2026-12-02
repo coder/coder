@@ -34,6 +34,13 @@ func terminalMessage(classified ClassifiedError) string {
 		))
 
 	case codersdk.ChatErrorKindUsageLimit:
+		if strings.TrimSpace(classified.Provider) != "" {
+			return stringutil.Capitalize(fmt.Sprintf(
+				"%s reported that its billing, credit, or quota limit has been exceeded."+
+					" Check your %s account billing and quota settings, or contact an administrator.",
+				subject, subject,
+			))
+		}
 		return "The AI usage limit has been exceeded." +
 			" Contact an administrator or check the applicable budget and quota settings."
 
