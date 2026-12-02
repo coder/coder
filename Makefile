@@ -703,9 +703,9 @@ else
 	cd site
 # Avoid writing files in CI to reduce file write activity
 ifdef CI
-	pnpm run check --linter-enabled=false
+	pnpm exec biome check --error-on-warnings --linter-enabled=false .
 else
-	pnpm run check:fix
+	pnpm exec biome check --error-on-warnings --fix .
 endif
 endif
 .PHONY: fmt/ts
