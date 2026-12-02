@@ -1335,8 +1335,8 @@ func TestUnsupportedProviders(t *testing.T) {
 
 	t.Run("copilot only", func(t *testing.T) {
 		t.Parallel()
-		got := chatprovider.UnsupportedProviders([]chatprovider.ConfiguredProvider{
-			{Provider: string(codersdk.AIProviderTypeCopilot)},
+		got := chatprovider.UnsupportedProviders([]database.AIProviderType{
+			database.AIProviderTypeCopilot,
 		})
 		require.Equal(t, []codersdk.ChatUnsupportedProvider{
 			{
@@ -1348,19 +1348,19 @@ func TestUnsupportedProviders(t *testing.T) {
 
 	t.Run("supported provider omitted", func(t *testing.T) {
 		t.Parallel()
-		got := chatprovider.UnsupportedProviders([]chatprovider.ConfiguredProvider{
-			{Provider: fantasyanthropic.Name},
-			{Provider: fantasyopenai.Name},
+		got := chatprovider.UnsupportedProviders([]database.AIProviderType{
+			database.AIProviderTypeAnthropic,
+			database.AIProviderTypeOpenai,
 		})
 		require.Empty(t, got)
 	})
 
 	t.Run("dedup by type and skip supported", func(t *testing.T) {
 		t.Parallel()
-		got := chatprovider.UnsupportedProviders([]chatprovider.ConfiguredProvider{
-			{Provider: fantasyanthropic.Name},
-			{Provider: string(codersdk.AIProviderTypeCopilot)},
-			{Provider: "Copilot"},
+		got := chatprovider.UnsupportedProviders([]database.AIProviderType{
+			database.AIProviderTypeAnthropic,
+			database.AIProviderTypeCopilot,
+			database.AIProviderTypeCopilot,
 		})
 		require.Len(t, got, 1)
 		require.Equal(t, "copilot", got[0].Provider)
