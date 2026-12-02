@@ -145,8 +145,13 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    non-reasoning models and recognize chat-latest, so Azure OpenAI
 //    deployments named like gpt-5.1-chat or gpt-chat-latest get
 //    max_completion_tokens.
-// See: https://github.com/coder/fantasy/commits/32e00949096d
-replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261202075049-32e00949096d
+// 21) coder/fantasy#88, on Chat Completions a reasoning marker wins over
+//    gpt-3, gpt-4 and chatgpt-, so Azure OpenAI deployments named like
+//    chatgpt-5 get max_completion_tokens. The oss and computer-use
+//    markers are now gpt-oss and a leading computer-use, so they no
+//    longer match third-party model IDs.
+// See: https://github.com/coder/fantasy/commits/228679140f4d
+replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261202091558-228679140f4d
 
 // coder/coder uses a fork of charmbracelet's fork of the Anthropic Go SDK
 // with performance improvements and Bedrock header cleanup.
