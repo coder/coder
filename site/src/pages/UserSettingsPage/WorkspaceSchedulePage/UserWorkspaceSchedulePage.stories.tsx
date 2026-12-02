@@ -2,9 +2,11 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { spyOn, userEvent, within } from "storybook/test";
 import { API } from "#/api/api";
 import { userDefaultWorkspaceScheduleKey } from "#/api/queries/settings";
+import { workspacesKey } from "#/api/queries/workspaces";
 import {
 	MockUserDefaultWorkspaceSchedule,
 	MockUserOwner,
+	MockWorkspacesResponse,
 	mockApiError,
 } from "#/testHelpers/entities";
 import {
@@ -13,6 +15,11 @@ import {
 } from "#/testHelpers/storybook";
 import UserWorkspaceSchedulePage from "./UserWorkspaceSchedulePage";
 
+const workspacesQuery = {
+	key: workspacesKey({ q: "owner:me" }),
+	data: MockWorkspacesResponse,
+};
+
 const meta = {
 	title: "pages/UserSettingsPage/UserWorkspaceSchedulePage",
 	component: UserWorkspaceSchedulePage,
@@ -20,6 +27,7 @@ const meta = {
 	parameters: {
 		user: MockUserOwner,
 		queries: [
+			workspacesQuery,
 			{
 				key: userDefaultWorkspaceScheduleKey(MockUserOwner.id),
 				data: MockUserDefaultWorkspaceSchedule,
@@ -36,6 +44,7 @@ export const ScheduleSet: Story = {};
 export const NoDefault: Story = {
 	parameters: {
 		queries: [
+			workspacesQuery,
 			{
 				key: userDefaultWorkspaceScheduleKey(MockUserOwner.id),
 				data: { set: false, autostart_schedule: "", linked_workspace_ids: [] },
@@ -47,6 +56,7 @@ export const NoDefault: Story = {
 export const TemplateDefaultAutostop: Story = {
 	parameters: {
 		queries: [
+			workspacesQuery,
 			{
 				key: userDefaultWorkspaceScheduleKey(MockUserOwner.id),
 				data: { ...MockUserDefaultWorkspaceSchedule, ttl_ms: undefined },
@@ -58,6 +68,7 @@ export const TemplateDefaultAutostop: Story = {
 export const AutostopOnly: Story = {
 	parameters: {
 		queries: [
+			workspacesQuery,
 			{
 				key: userDefaultWorkspaceScheduleKey(MockUserOwner.id),
 				data: { ...MockUserDefaultWorkspaceSchedule, autostart_schedule: "" },

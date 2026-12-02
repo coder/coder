@@ -4,6 +4,7 @@ import { useId } from "react";
 import type {
 	UpdateUserDefaultWorkspaceScheduleRequest,
 	UserDefaultWorkspaceSchedule,
+	Workspace,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
@@ -27,14 +28,17 @@ import {
 	validationSchema,
 	type WorkspaceScheduleFormValues,
 } from "#/pages/WorkspaceSettingsPage/WorkspaceSchedulePage/WorkspaceScheduleForm";
+import { ExcludeWorkspacesField } from "./ExcludeWorkspacesField";
 import { scheduleToFormValues } from "./userWorkspaceSchedule";
 
 type FormValues = WorkspaceScheduleFormValues & {
 	applyToExisting: boolean;
+	excludedIds: string[];
 };
 
 type UserWorkspaceScheduleFormProps = {
 	schedule: UserDefaultWorkspaceSchedule;
+	workspaces: readonly Workspace[];
 	isSubmitting: boolean;
 	submitError: unknown;
 	onSubmit: (
@@ -45,12 +49,13 @@ type UserWorkspaceScheduleFormProps = {
 
 export const UserWorkspaceScheduleForm: React.FC<
 	UserWorkspaceScheduleFormProps
-> = ({ schedule, isSubmitting, submitError, onSubmit }) => {
+> = ({ schedule, workspaces, isSubmitting, submitError, onSubmit }) => {
 	const applyId = useId();
 	const form = useFormik<FormValues>({
 		initialValues: {
 			...scheduleToFormValues(schedule),
 			applyToExisting: false,
+			excludedIds: [],
 		},
 		validationSchema,
 		enableReinitialize: true,
@@ -58,13 +63,16 @@ export const UserWorkspaceScheduleForm: React.FC<
 			const request: UpdateUserDefaultWorkspaceScheduleRequest = {
 				autostart_schedule: formValuesToAutostartRequest(values).schedule ?? "",
 				ttl_ms: formValuesToTTLRequest(values).ttl_ms ?? undefined,
-				...(values.applyToExisting && { apply_to_existing_workspaces: true }),
+				...(values.applyToExisting && {
+					apply_to_existing_workspaces: true,
+					excluded_workspace_ids: values.excludedIds,
+				}),
 			};
 			// Applying to existing workspaces happens once per save.
 			onSubmit(request, {
 				onSuccess: () =>
 					resetForm({
-						values: { ...values, applyToExisting: false },
+						values: { ...values, applyToExisting: false, excludedIds: [] },
 					}),
 			});
 		},
@@ -165,6 +173,20 @@ export const UserWorkspaceScheduleForm: React.FC<
 					</div>
 				</div>
 			</ScheduleCard>
+
+			{form.values.applyToExisting && (
+				<ScheduleCard
+					title="Excluded workspaces"
+					description="These workspaces always keep their current schedule."
+				>
+					<ExcludeWorkspacesField
+						workspaces={workspaces}
+						excludedIds={form.values.excludedIds}
+						disabled={isSubmitting}
+						onChange={(ids) => void form.setFieldValue("excludedIds", ids)}
+					/>
+				</ScheduleCard>
+			)}
 
 			<footer className="flex items-center gap-2 pt-2">
 				<Button

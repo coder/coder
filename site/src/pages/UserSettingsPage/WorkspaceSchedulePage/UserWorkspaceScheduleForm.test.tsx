@@ -1,6 +1,9 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MockUserDefaultWorkspaceSchedule } from "#/testHelpers/entities";
+import {
+	MockUserDefaultWorkspaceSchedule,
+	MockWorkspacesResponse,
+} from "#/testHelpers/entities";
 import { renderComponent } from "#/testHelpers/renderHelpers";
 import { UserWorkspaceScheduleForm } from "./UserWorkspaceScheduleForm";
 
@@ -9,6 +12,7 @@ const renderForm = () => {
 	renderComponent(
 		<UserWorkspaceScheduleForm
 			schedule={MockUserDefaultWorkspaceSchedule}
+			workspaces={MockWorkspacesResponse.workspaces.slice(0, 3)}
 			isSubmitting={false}
 			submitError={undefined}
 			onSubmit={onSubmit}
@@ -68,5 +72,29 @@ describe("UserWorkspaceScheduleForm", () => {
 			),
 		);
 		expect(scope).not.toBeChecked();
+	});
+
+	it("sends the excluded workspaces when applying to existing ones", async () => {
+		const { onSubmit, user } = renderForm();
+
+		await user.click(
+			screen.getByRole("checkbox", { name: /Apply this schedule/ }),
+		);
+		await user.click(screen.getByRole("button", { name: "Add workspaces" }));
+		await user.click(
+			await screen.findByRole("option", { name: /test-workspace2/ }),
+		);
+		await user.keyboard("{Escape}");
+		await user.click(screen.getByRole("button", { name: "Save" }));
+
+		await vi.waitFor(() =>
+			expect(onSubmit).toHaveBeenCalledWith(
+				expect.objectContaining({
+					apply_to_existing_workspaces: true,
+					excluded_workspace_ids: ["2"],
+				}),
+				expect.anything(),
+			),
+		);
 	});
 });

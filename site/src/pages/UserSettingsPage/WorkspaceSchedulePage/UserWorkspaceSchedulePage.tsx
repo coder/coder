@@ -3,6 +3,7 @@ import {
 	updateUserDefaultWorkspaceSchedule,
 	userDefaultWorkspaceSchedule,
 } from "#/api/queries/settings";
+import { workspaces } from "#/api/queries/workspaces";
 import { Alert } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
@@ -23,6 +24,8 @@ const UserWorkspaceSchedulePage: React.FC = () => {
 	const { user: me } = useAuthenticated();
 	const queryClient = useQueryClient();
 	const scheduleQuery = useQuery(userDefaultWorkspaceSchedule(me.id));
+	const workspacesQuery = useQuery(workspaces({ q: "owner:me" }));
+	const error = scheduleQuery.error ?? workspacesQuery.error;
 	const updateMutation = useMutation(
 		updateUserDefaultWorkspaceSchedule(me.id, queryClient),
 	);
@@ -44,9 +47,9 @@ const UserWorkspaceSchedulePage: React.FC = () => {
 				</SettingsHeaderDescription>
 			</SettingsHeader>
 
-			{scheduleQuery.error ? (
-				<ErrorAlert error={scheduleQuery.error} />
-			) : !scheduleQuery.data ? (
+			{error ? (
+				<ErrorAlert error={error} />
+			) : !scheduleQuery.data || !workspacesQuery.data ? (
 				<Loader />
 			) : (
 				<div className="flex flex-col gap-4">
@@ -55,6 +58,7 @@ const UserWorkspaceSchedulePage: React.FC = () => {
 					</Alert>
 					<UserWorkspaceScheduleForm
 						schedule={scheduleQuery.data}
+						workspaces={workspacesQuery.data.workspaces}
 						isSubmitting={updateMutation.isPending}
 						submitError={updateMutation.error}
 						onSubmit={(request, { onSuccess }) => {
