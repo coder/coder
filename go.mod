@@ -154,8 +154,8 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    it unless a named delta opens a new call (different name, wire index
 //    not bound to it, or non-blank arguments after complete JSON).
 //    Spec-compliant indexed streams keep their wire indexes.
-// See: https://github.com/coder/fantasy/commits/0a2a90052557
-replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261202171726-0a2a90052557
+// See: https://github.com/coder/fantasy/commits/1757bda46561
+replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261202182307-1757bda46561
 
 // coder/coder uses a fork of charmbracelet's fork of the Anthropic Go SDK
 // with performance improvements and Bedrock header cleanup.
