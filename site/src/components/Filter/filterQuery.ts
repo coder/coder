@@ -37,6 +37,13 @@ export const parseFilterQuery = (filterQuery: string): FilterValues => {
 export const needsQuotes = (value: string): boolean =>
 	value.includes(" ") || value.includes(":");
 
+/**
+ * Trims the quotes around each key in a query, as the backend does, so
+ * `"owner":alice` parses as `owner:alice`.
+ */
+export const unquoteFilterKeys = (query: string): string =>
+	query.replace(/"*([\w-]+)"*:/g, "$1:");
+
 export const stringifyFilter = (filterValue: FilterValues): string => {
 	let result = "";
 

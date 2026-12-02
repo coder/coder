@@ -8,7 +8,6 @@ import type {
 } from "react-query";
 import { API, type DeleteWorkspaceOptions } from "#/api/api";
 import { DetailedError, isApiValidationError } from "#/api/errors";
-import { parseFilterTokens } from "#/components/Filter/filterQuery";
 import type {
 	CreateWorkspaceRequest,
 	ProvisionerLogLevel,
@@ -28,6 +27,10 @@ import type {
 	WorkspacesResponse,
 	WorkspaceTransition,
 } from "#/api/typesGenerated";
+import {
+	parseFilterTokens,
+	unquoteFilterKeys,
+} from "#/components/Filter/filterQuery";
 import type { ConnectionStatus } from "#/modules/terminal/types";
 import {
 	type WorkspacePermissions,
@@ -214,7 +217,7 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 const autoCreateScopeKeys = new Set(["template"]);
 
 const matchWidensScope = (match: string): boolean =>
-	parseFilterTokens(match).some(({ key }) =>
+	parseFilterTokens(unquoteFilterKeys(match)).some(({ key }) =>
 		autoCreateScopeKeys.has(key.toLowerCase()),
 	);
 
