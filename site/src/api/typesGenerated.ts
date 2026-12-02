@@ -4588,6 +4588,41 @@ export interface CreateAIGatewayKeyResponse {
 	readonly created_at: string;
 }
 
+// From codersdk/aimodels.go
+/**
+ * CreateAIModelCoderAgentsConfiguration is one Coder Agents configuration to
+ * create with an AI Governance model. It takes the provider and model from the
+ * AI Governance model.
+ */
+export interface CreateAIModelCoderAgentsConfiguration {
+	/**
+	 * DisplayName falls back to the AI Governance model's display name.
+	 */
+	readonly display_name?: string;
+	readonly enabled?: boolean;
+	readonly context_limit?: number;
+	readonly compression_threshold?: number;
+	readonly model_config?: ChatModelCallConfig;
+}
+
+// From codersdk/aimodels.go
+/**
+ * CreateAIModelRequest creates an AI Governance model, its organization price
+ * and its Coder Agents configurations in one save. Nothing is saved if any
+ * part fails.
+ */
+export interface CreateAIModelRequest {
+	readonly provider_id: string;
+	readonly model: string;
+	readonly display_name?: string;
+	/**
+	 * Price is optional. Omit it, or leave every price nil, to use the
+	 * site-wide price.
+	 */
+	readonly price?: AIModelTokenPrices;
+	readonly coder_agents_configurations?: readonly CreateAIModelCoderAgentsConfiguration[];
+}
+
 // From codersdk/aiproviders.go
 /**
  * CreateAIProviderRequest is the payload for creating a new AI
