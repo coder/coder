@@ -40,13 +40,6 @@ export type ChatDragData = { readonly chat: Chat };
 /** The dnd-kit data of a chat drop target. */
 export type DropTargetData = { readonly dropTarget: DropTarget };
 
-/** The dnd-kit data of the Pinned section header. */
-export type PinnedSectionData = { readonly pinnedSection: true };
-
-/** Whether the dnd-kit target is the Pinned section header. */
-export const isPinnedSection = (target: Droppable | null): boolean =>
-	target !== null && "pinnedSection" in target.data;
-
 export const PROJECT_PIN_DRAG_TYPE = "project-pin";
 
 export type ProjectPinDragData = {
@@ -64,6 +57,13 @@ export const pinnedProjectOf = (
 	source?.type === PROJECT_PIN_DRAG_TYPE && isProjectPinDragData(source.data)
 		? source.data
 		: undefined;
+
+/** The dnd-kit data of the Pinned section header. */
+export type PinnedSectionData = { readonly pinnedSection: true };
+
+/** Whether the dnd-kit target is the Pinned section header. */
+export const isPinnedSection = (target: Droppable | null): boolean =>
+	target !== null && "pinnedSection" in target.data;
 
 const isChatDragData = (data: Record<string, unknown>): data is ChatDragData =>
 	"chat" in data;
