@@ -149,6 +149,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 	// Keep filter state in the URL so it persists across navigation.
 	const providerFilter =
 		searchParams.get(PROVIDER_PARAM) ?? ALL_PROVIDERS_VALUE;
+	const isProviderFiltered = providerFilter !== ALL_PROVIDERS_VALUE;
 	const searchQuery = searchParams.get(SEARCH_PARAM) ?? "";
 	const rawPage = Number.parseInt(searchParams.get(PAGE_PARAM) ?? "1", 10);
 	const page = Number.isNaN(rawPage) || rawPage <= 0 ? 1 : rawPage;
@@ -323,14 +324,27 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 				)}
 				<Select value={providerFilter} onValueChange={handleProviderChange}>
 					<SelectTrigger
-						// Radix's combobox trigger takes no name from its content.
-						aria-labelledby={`${providerFilterId}-label ${providerFilterId}-value`}
+						// Radix's combobox trigger takes no name from its content. With
+						// all providers shown, only the label shows, but the name keeps
+						// the value.
+						aria-label={isProviderFiltered ? undefined : "Provider: All"}
+						aria-labelledby={
+							isProviderFiltered
+								? `${providerFilterId}-label ${providerFilterId}-value`
+								: undefined
+						}
 						className="w-full shadow-none sm:w-60 justify-start gap-1"
 					>
-						<span id={`${providerFilterId}-label`}>Provider:</span>
-						<span id={`${providerFilterId}-value`} className="mr-auto">
-							<SelectValue placeholder="All" />
-						</span>
+						{isProviderFiltered ? (
+							<>
+								<span id={`${providerFilterId}-label`}>Provider:</span>
+								<span id={`${providerFilterId}-value`} className="mr-auto">
+									<SelectValue />
+								</span>
+							</>
+						) : (
+							<span className="mr-auto">Provider</span>
+						)}
 					</SelectTrigger>
 					<SelectContent>
 						<SelectItem value={ALL_PROVIDERS_VALUE}>All</SelectItem>

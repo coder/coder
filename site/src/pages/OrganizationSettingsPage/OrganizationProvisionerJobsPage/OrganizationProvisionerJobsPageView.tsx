@@ -154,14 +154,27 @@ const OrganizationProvisionerJobsPageView: React.FC<
 						}}
 					>
 						<SelectTrigger
-							// Radix's combobox trigger takes no name from its content.
-							aria-labelledby={`${statusFilterId}-label ${statusFilterId}-value`}
+							// Radix's combobox trigger takes no name from its content. With
+							// no status picked, only the label shows, but the name keeps the
+							// value.
+							aria-label={filter.status ? undefined : "Status: All"}
+							aria-labelledby={
+								filter.status
+									? `${statusFilterId}-label ${statusFilterId}-value`
+									: undefined
+							}
 							className="w-45 justify-start gap-1"
 						>
-							<span id={`${statusFilterId}-label`}>Status:</span>
-							<span id={`${statusFilterId}-value`} className="mr-auto">
-								<SelectValue placeholder="All" />
-							</span>
+							{filter.status ? (
+								<>
+									<span id={`${statusFilterId}-label`}>Status:</span>
+									<span id={`${statusFilterId}-value`} className="mr-auto">
+										<SelectValue />
+									</span>
+								</>
+							) : (
+								<span className="mr-auto">Status</span>
+							)}
 						</SelectTrigger>
 						<SelectContent>
 							<SelectGroup>

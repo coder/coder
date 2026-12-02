@@ -75,12 +75,26 @@ describe("ModelsPageView", () => {
 
 		expect(
 			await screen.findByRole("combobox", { name: "Provider: All" }),
-		).toBeInTheDocument();
+		).toHaveTextContent(/^Provider$/);
 		expect(
 			screen.getByRole("combobox", {
 				name: `Organization ${MockDefaultOrganization.display_name}`,
 			}),
 		).toHaveTextContent(/^Organization:/);
+	});
+
+	it("shows the provider value once one is picked", async () => {
+		const user = userEvent.setup();
+		renderModelsPageView();
+
+		await user.click(
+			await screen.findByRole("combobox", { name: "Provider: All" }),
+		);
+		await user.click(await screen.findByRole("option", { name: "Anthropic" }));
+
+		expect(
+			await screen.findByRole("combobox", { name: "Provider: Anthropic" }),
+		).toHaveTextContent(/^Provider:\s*Anthropic$/);
 	});
 
 	it("filters models by the provider in the URL", async () => {
