@@ -13,7 +13,6 @@ import {
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import ProjectsPage from "./ProjectsPage";
 
-// The header reads the agents layout's outlet context.
 vi.mock("../components/AgentPageHeader", () => ({
 	AgentPageHeader: () => null,
 }));
@@ -31,8 +30,6 @@ const summary = (
 	project: { ...MockChatProject, id: name, name, owner_id: ownerId },
 });
 
-// Serves the projects and their summaries from one list. The summaries spy
-// is returned so a test can fail its first request.
 const mockProjectsApi = (summaries: readonly ChatProjectWithSummary[]) => {
 	vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue(
 		summaries.map(({ project }) => project),
@@ -128,6 +125,32 @@ describe("ProjectsPage", () => {
 		await user.click(screen.getByRole("menuitem", { name: "Pin" }));
 		await waitFor(() => expect(pin).toHaveBeenCalled());
 		expect(unpin).toHaveBeenCalledOnce();
+	});
+
+	it("returns focus to the actions button on cancel and to New project after a delete", async () => {
+		const user = userEvent.setup();
+		mockProjectsApi([summary("Kilo")]);
+		vi.spyOn(API.experimental, "deleteChatProject").mockResolvedValue();
+		renderWithAuth(<ProjectsPage />);
+		const actions = await screen.findByRole("button", {
+			name: "Open project actions for Kilo",
+		});
+		const deleteKilo = async () => {
+			await user.click(actions);
+			await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+			await screen.findByRole("dialog");
+		};
+
+		await deleteKilo();
+		await user.keyboard("{Escape}");
+		await waitFor(() => expect(actions).toHaveFocus());
+
+		await deleteKilo();
+		await user.type(screen.getByPlaceholderText("Kilo"), "Kilo");
+		await user.click(screen.getByRole("button", { name: "Delete" }));
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "New project" })).toHaveFocus(),
+		);
 	});
 
 	it("moves focus to New project when Retry loads the projects", async () => {

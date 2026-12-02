@@ -82,8 +82,6 @@ describe("ProjectCard", () => {
 		).toHaveFocus();
 	});
 
-	// In a browser, a dialog that opens before the menu has finished closing
-	// loses focus to the menu.
 	it.each([
 		["Edit", "onEdit"],
 		["Delete", "onDelete"],
@@ -106,7 +104,6 @@ describe("ProjectCard", () => {
 	it("pins from the actions menu with the keyboard", async () => {
 		const user = userEvent.setup();
 		const { onPin } = renderCard({ pinned: false, pin_order: 0 });
-		// The link, then the actions button.
 		await user.tab();
 		await user.tab();
 		await user.keyboard("{Enter}");

@@ -13,10 +13,8 @@ import {
 import { buildAgentProjectPath } from "../utils/navigation";
 import { ProjectCard } from "./ProjectCard";
 
-/** The Projects page tabs: projects the user owns, or others' projects. */
 type ProjectsTab = "yours" | "shared";
 
-/** The project summaries on each tab, in display order. */
 export type ProjectsByTab = Readonly<
 	Record<ProjectsTab, readonly ChatProjectWithSummary[]>
 >;
@@ -29,26 +27,19 @@ type ProjectAction = (
 type ProjectsPageViewProps = {
 	readonly tab: ProjectsTab;
 	readonly onTabChange: (tab: ProjectsTab) => void;
-	/** Undefined until the projects and their summaries first load. */
 	readonly projects: ProjectsByTab | undefined;
 	readonly error: unknown;
 	readonly onRetry: () => void;
-	/** The query string that project links keep, such as sidebar filters. */
 	readonly projectLinkSearch: string;
 	readonly newProjectButtonRef: React.Ref<HTMLButtonElement>;
 	readonly onCreateProject: () => void;
 	readonly onPin: (project: ChatProject) => void;
 	readonly onUnpin: (project: ChatProject) => void;
-	/**
-	 * Projects whose pin is still pending. Their cards show a spinner and leave
-	 * Pin out of the menu until the request settles.
-	 */
 	readonly pendingPinIds: ReadonlySet<string>;
 	readonly onEdit: ProjectAction;
 	readonly onDelete: ProjectAction;
 };
 
-/** Lists the user's projects as cards, in a tab each for owned and shared. */
 export const ProjectsPageView: React.FC<ProjectsPageViewProps> = ({
 	tab,
 	onTabChange,
@@ -138,7 +129,7 @@ export const ProjectsPageView: React.FC<ProjectsPageViewProps> = ({
 				</header>
 				<Tabs
 					value={tab}
-					// Each tab change adds a history entry, so focus alone must not.
+					// Tab changes push history entries, so arrow-key focus must not.
 					activationMode="manual"
 					onValueChange={(value) =>
 						onTabChange(value === "shared" ? "shared" : "yours")
@@ -148,7 +139,7 @@ export const ProjectsPageView: React.FC<ProjectsPageViewProps> = ({
 						<TabsTrigger value="yours">Your projects</TabsTrigger>
 						<TabsTrigger value="shared">Shared with you</TabsTrigger>
 					</TabsList>
-					{/* Only the selected tab's panel mounts, so one serves both tabs. */}
+					{/* One panel serves both tabs; only the selected one mounts. */}
 					<TabsContent value={tab} className="pt-6">
 						{Boolean(error) && (
 							<ErrorAlert
@@ -170,7 +161,6 @@ export const ProjectsPageView: React.FC<ProjectsPageViewProps> = ({
 	);
 };
 
-// Columns follow the page width, which the agents sidebar narrows.
 const ProjectGrid: React.FC<React.ComponentProps<"div">> = (props) => (
 	<div
 		className="grid grid-cols-1 gap-4 @xl:grid-cols-2 @4xl:grid-cols-3"

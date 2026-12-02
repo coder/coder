@@ -41,8 +41,6 @@ const tabSearchParam = "tab";
 
 type DialogState = { readonly project?: ChatProject; readonly open: boolean };
 
-// Pins, unpins and reorders share a mutation key, and only a pin's variables
-// wrap the project.
 const isPinVariables = (
 	variables: unknown,
 ): variables is { readonly project: ChatProject } =>
@@ -53,7 +51,6 @@ const compareNames = (a: ChatProjectWithSummary, b: ChatProjectWithSummary) =>
 		sensitivity: "accent",
 	});
 
-// Projects without chats have no activity and sort as the oldest.
 const activityTime = (summary: ChatProjectWithSummary) =>
 	summary.last_activity_at ? Date.parse(summary.last_activity_at) : 0;
 
@@ -70,10 +67,6 @@ const compareSummaries = (
 	return activityTime(b) - activityTime(a) || compareNames(a, b);
 };
 
-/**
- * Each tab lists pinned projects first in pin order, then the rest by latest
- * activity, then projects without chats, with ties broken by name.
- */
 const getProjectsByTab = (
 	summaries: readonly ChatProjectWithSummary[],
 	userId: string,
@@ -96,8 +89,6 @@ const ProjectsPage: React.FC = () => {
 
 	const createMutation = useMutation(createChatProject(queryClient));
 	const updateMutation = useMutation(updateChatProject(queryClient));
-	// Each dialog keeps its project after closing so the exit animation does
-	// not flash empty. Without a project, the project dialog creates one.
 	const [projectDialog, setProjectDialog] = useState<DialogState>({
 		open: false,
 	});
@@ -106,22 +97,18 @@ const ProjectsPage: React.FC = () => {
 	});
 
 	const newProjectButtonRef = useRef<HTMLButtonElement>(null);
-	// The dialogs have no trigger, so they return focus to their opener.
 	const returnFocusRef = useRef<HTMLElement | null>(null);
 
 	const deleteMutation = useMutation({
 		...deleteChatProject(queryClient),
 		onSuccess: (_data, project) => {
-			// Nothing can open the deleted project's composer again.
 			const draftKeys = draftStorageKeys(project.id);
 			localStorage.removeItem(draftKeys.text);
 			localStorage.removeItem(draftKeys.attachments);
-			// The dialog can be dismissed while the delete runs and reopened for
-			// another project, which must stay open.
+			// The dialog may have been reopened for another project meanwhile.
 			if (deleteDialog.project?.id === project.id) {
+				returnFocusRef.current = newProjectButtonRef.current;
 				setDeleteDialog({ project, open: false });
-				// The project's card is gone, so focus moves to New project.
-				requestAnimationFrame(() => newProjectButtonRef.current?.focus());
 			}
 		},
 		onError: (error) => {
@@ -144,8 +131,6 @@ const ProjectsPage: React.FC = () => {
 			toast.error(getErrorMessage(error, "Failed to unpin project."));
 		},
 	});
-	// A pin shows once its request settles, so a card holds back Pin while its
-	// project's pin is pending, which may be queued behind other pins.
 	const pendingPinIds = new Set(
 		useMutationState({
 			filters: { mutationKey: pinOptions.mutationKey, status: "pending" },
@@ -153,16 +138,15 @@ const ProjectsPage: React.FC = () => {
 				isPinVariables(variables) ? variables.project.id : undefined,
 		}).filter((id) => id !== undefined),
 	);
-	// isPending reaches a render a task late, so a fast double-click on Unpin
-	// would read it as false and unpin twice.
+	// isPending updates a render late, so a fast double-click would unpin twice.
 	const unpinningIdRef = useRef<string | undefined>(undefined);
 
-	const restoreFocus = () => {
-		const target = returnFocusRef.current;
-		requestAnimationFrame(() => target?.focus());
+	// The dialogs have no trigger for Radix to refocus on close.
+	const returnFocus = (event: Event) => {
+		event.preventDefault();
+		returnFocusRef.current?.focus();
 	};
 
-	// Project links keep the sidebar filters but not this page's tab.
 	const linkSearchParams = new URLSearchParams(location.search);
 	linkSearchParams.delete(tabSearchParam);
 	const projectLinkSearch = normalizeLocationSearch(
@@ -190,7 +174,6 @@ const ProjectsPage: React.FC = () => {
 	};
 	const closeProjectDialog = () => {
 		setProjectDialog((current) => ({ ...current, open: false }));
-		restoreFocus();
 	};
 	const handleProjectSubmit = async ({
 		organizationId,
@@ -207,7 +190,6 @@ const ProjectsPage: React.FC = () => {
 
 	const closeDeleteDialog = () => {
 		setDeleteDialog((current) => ({ ...current, open: false }));
-		restoreFocus();
 	};
 	return (
 		<>
@@ -225,9 +207,9 @@ const ProjectsPage: React.FC = () => {
 						projectsQuery.refetch(),
 						summariesQuery.refetch(),
 					]);
-					// A successful retry removes Retry, so focus moves to New project.
+					// Success removes Retry, which would drop focus to the body.
 					if (results.every(({ isSuccess }) => isSuccess)) {
-						requestAnimationFrame(() => newProjectButtonRef.current?.focus());
+						newProjectButtonRef.current?.focus();
 					}
 				}}
 				projectLinkSearch={projectLinkSearch}
@@ -262,6 +244,7 @@ const ProjectsPage: React.FC = () => {
 				onOpenChange={(open) => {
 					if (!open) closeProjectDialog();
 				}}
+				onCloseAutoFocus={returnFocus}
 				isSubmitting={projectMutation.isPending}
 				error={projectMutation.error}
 				onSubmit={handleProjectSubmit}
@@ -272,6 +255,7 @@ const ProjectsPage: React.FC = () => {
 					deleteDialog.project && deleteMutation.mutate(deleteDialog.project)
 				}
 				onCancel={closeDeleteDialog}
+				onCloseAutoFocus={returnFocus}
 				entity="project"
 				name={deleteDialog.project?.name ?? ""}
 				confirmLoading={deleteMutation.isPending}

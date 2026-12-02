@@ -35,7 +35,6 @@ type ProjectCardProps = {
 	readonly to: To;
 	readonly onPin: () => void;
 	readonly onUnpin: () => void;
-	/** A pin request for the project is running, so Pin is held back. */
 	readonly pinPending: boolean;
 	readonly onEdit: (returnFocusTo: HTMLElement | null) => void;
 	readonly onDelete: (returnFocusTo: HTMLElement | null) => void;
@@ -43,10 +42,6 @@ type ProjectCardProps = {
 
 const runningStatus = getChatStatusDisplay("running");
 
-/**
- * A project on the Projects page. The whole card links to the project, and
- * its pin and actions buttons sit above that link.
- */
 export const ProjectCard: React.FC<ProjectCardProps> = ({
 	summary,
 	to,
@@ -68,9 +63,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
 					<Link
 						to={to}
 						aria-describedby={descriptionId}
-						// Shows the full name when it is truncated.
 						title={project.name}
-						// The overlay makes the whole card the link's hit area.
 						className="text-content-primary no-underline outline-hidden after:absolute after:inset-0 after:rounded-lg"
 					>
 						{project.name}
@@ -82,8 +75,6 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
 					</p>
 				)}
 			</div>
-			{/* The footer's parts run together when read aloud, so the link's
-			    description spells them out as sentences. */}
 			<span id={descriptionId} hidden>
 				{describeProject(summary)}
 			</span>
@@ -103,7 +94,6 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
 					</time>
 				)}
 			</div>
-			{/* Follows the link in tab order. */}
 			<ProjectCardActions
 				project={project}
 				pinned={pinned}
@@ -132,8 +122,8 @@ const ProjectCardActions: React.FC<ProjectCardActionsProps> = ({
 	onDelete,
 }) => {
 	const actionsButtonRef = useRef<HTMLButtonElement>(null);
-	// Edit and Delete open a dialog only once the menu has closed, so the
-	// closing menu cannot take focus back from the dialog.
+	// Edit and Delete open their dialog after the menu closes, or the closing
+	// menu takes focus back from the dialog.
 	const openPickedDialogRef = useRef<typeof onEdit>(undefined);
 	return (
 		<div className="absolute top-4 right-4 z-10 flex h-8 items-center">
@@ -147,7 +137,6 @@ const ProjectCardActions: React.FC<ProjectCardActionsProps> = ({
 							className="group/pin size-7 px-0"
 							onClick={() => {
 								onUnpin();
-								// Unpinning removes this button, so focus moves to actions.
 								actionsButtonRef.current?.focus();
 							}}
 						>
@@ -160,8 +149,7 @@ const ProjectCardActions: React.FC<ProjectCardActionsProps> = ({
 					</TooltipContent>
 				</Tooltip>
 			) : (
-				// Holds the pin's place, so a second click there after unpinning
-				// does not land on the card link.
+				// Holds the pin's place so a double-click on Unpin misses the card link.
 				<span className="flex size-7 items-center justify-center">
 					<Spinner loading={pinPending} label={`Pinning ${project.name}`} />
 				</span>
@@ -243,9 +231,7 @@ const UnreadDot: React.FC = () => (
 type Activity = {
 	readonly Icon?: React.ComponentType<{ className?: string }>;
 	readonly iconClassName?: string;
-	/** The footer's short label, such as "3 unread". */
 	readonly label: string;
-	/** The label in words for screen readers, such as "3 unread chats". */
 	readonly description: string;
 };
 
@@ -289,10 +275,6 @@ const getActivity = ({
 	return { label: "No chats", description: "No chats" };
 };
 
-/**
- * Describes a project card's link in sentences, for example "Pinned. 2
- * unread chats. Only you. Last activity 2 hours ago."
- */
 const describeProject = (summary: ChatProjectWithSummary): string => {
 	const { project, pinned, last_activity_at } = summary;
 	const parts = [
