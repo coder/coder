@@ -1,4 +1,5 @@
 import type {
+	AIModel,
 	AIModelPrice,
 	ChatModel,
 	ChatModelProviderDescriptor,
@@ -20,6 +21,34 @@ export const MockChatModel: ChatModel = {
 	is_default: false,
 	context_limit: 200000,
 	compression_threshold: 70,
+	created_at: MOCK_TIMESTAMP,
+	updated_at: MOCK_TIMESTAMP,
+};
+
+/** An unpriced AI Governance model with MockChatModel as its configuration. */
+export const MockAIModel: AIModel = {
+	id: "ai-model-1",
+	organization_id: MockChatModel.organization_id,
+	provider: {
+		id: MockChatModel.ai_provider_id ?? "",
+		name: "openai",
+		display_name: "",
+		type: "openai",
+		deleted: false,
+	},
+	model: MockChatModel.model,
+	display_name: "",
+	state: "active",
+	org_price_id: null,
+	org_price: {
+		input_price: null,
+		output_price: null,
+		cache_read_price: null,
+		cache_write_price: null,
+	},
+	price_source: "none",
+	site_wide_price: null,
+	coder_agents_configurations: [MockChatModel],
 	created_at: MOCK_TIMESTAMP,
 	updated_at: MOCK_TIMESTAMP,
 };
