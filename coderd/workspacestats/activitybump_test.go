@@ -8,12 +8,16 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
+	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/workspacestats"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -236,6 +240,7 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 					maxDeadline = now.Add(*tt.maxDeadlineOffset)
 				}
 				err := db.InsertWorkspaceBuild(ctx, database.InsertWorkspaceBuildParams{
+					DeadlineReason:    database.WorkspaceBuildDeadlineWriterReasonBuild,
 					ID:                buildID,
 					CreatedAt:         dbtime.Now(),
 					UpdatedAt:         dbtime.Now(),
@@ -267,7 +272,8 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 
 				// Bump duration is measured from the time of the bump, so we measure from here.
 				start := dbtime.Now()
-				workspacestats.ActivityBumpWorkspace(ctx, log, db, bld.WorkspaceID, nextAutostart(start), workspacestats.ActivityBumpReasonWorkspaceStats)
+				source := database.WorkspaceBuildDeadlineSource{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "cursor", AgentID: uuid.New()}
+				workspacestats.ActivityBumpWorkspace(ctx, log, db, bld.WorkspaceID, nextAutostart(start), workspacestats.ActivityBumpReasonWorkspaceStats, source)
 				end := dbtime.Now()
 
 				// Validate our state after bump
@@ -278,9 +284,16 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 				if tt.expectedBump == 0 {
 					assert.Equal(t, bld.UpdatedAt.UTC(), updatedBuild.UpdatedAt.UTC(), "should not have bumped updated_at")
 					assert.Equal(t, bld.Deadline.UTC(), updatedBuild.Deadline.UTC(), "should not have bumped deadline")
+					assert.Equal(t, database.WorkspaceBuildDeadlineReasonBuild, updatedBuild.DeadlineReason, "should have kept the build snapshot")
+					assert.Equal(t, bld.DeadlineChangedAt, updatedBuild.DeadlineChangedAt)
+					assert.Equal(t, database.WorkspaceBuildDeadlineSources{}, updatedBuild.DeadlineSources)
 					return
 				}
 				assert.NotEqual(t, bld.UpdatedAt.UTC(), updatedBuild.UpdatedAt.UTC(), "should have bumped updated_at")
+				assert.Equal(t, database.WorkspaceBuildDeadlineReasonActivity, updatedBuild.DeadlineReason)
+				assert.Equal(t, database.WorkspaceBuildDeadlineSources{source}, updatedBuild.DeadlineSources)
+				assert.False(t, updatedBuild.DeadlineChangedBy.Valid)
+				assert.True(t, updatedBuild.DeadlineChangedAt.Valid)
 				if tt.maxDeadlineOffset != nil {
 					assert.Equal(t, bld.MaxDeadline.UTC(), updatedBuild.MaxDeadline.UTC(), "new deadline must equal original max deadline")
 					return
@@ -312,4 +325,46 @@ func insertPrevWorkspaceBuild(t *testing.T, db database.Store, orgID, tvID, work
 		TemplateVersionID: tvID,
 		Transition:        transition,
 	})
+}
+
+// ActivityBumpWorkspace deduplicates sources by identity (ignoring display
+// name) and logs and drops invalid sources while still executing the bump.
+func TestActivityBumpWorkspaceSources(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	db := dbmock.NewMockStore(ctrl)
+	sink := testutil.NewFakeSink(t)
+	workspaceID, agent1, agent2 := uuid.New(), uuid.New(), uuid.New()
+	app1, app2 := uuid.New(), uuid.New()
+
+	cursor := database.WorkspaceBuildDeadlineSource{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "cursor", AgentID: agent1}
+	want := database.WorkspaceBuildDeadlineSources{
+		cursor,
+		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "codium", AgentID: agent1},
+		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "vscodium", AgentID: agent1},
+		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "cursor", AgentID: agent2},
+		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodWorkspaceApp, AppID: app1, AgentID: agent1, DisplayName: "App"},
+		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodWorkspaceApp, AppID: app2, AgentID: agent1, DisplayName: "App"},
+	}
+	duplicateApp := want[5]
+	duplicateApp.DisplayName = "Changed label"
+	tunnel := database.WorkspaceBuildDeadlineSource{
+		Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodTunnel, AppName: "ssh", AgentID: agent1,
+	}
+
+	db.EXPECT().ActivityBumpWorkspace(gomock.Any(), database.ActivityBumpWorkspaceParams{
+		DeadlineReason:  database.WorkspaceBuildDeadlineWriterReasonActivity,
+		DeadlineSources: want,
+		NextAutostart:   time.Time{}.UTC(),
+		WorkspaceID:     workspaceID,
+	}).Return(nil)
+	in := append(database.WorkspaceBuildDeadlineSources{tunnel}, want...)
+	in = append(in, cursor, duplicateApp)
+	workspacestats.ActivityBumpWorkspace(testutil.Context(t, testutil.WaitShort), slog.Make(sink), db, workspaceID, time.Time{},
+		workspacestats.ActivityBumpReasonWorkspaceStats, in...)
+
+	errs := sink.Entries(func(e slog.SinkEntry) bool { return e.Level == slog.LevelError })
+	require.Len(t, errs, 1)
+	require.Equal(t, "dropped invalid deadline source", errs[0].Message)
 }
