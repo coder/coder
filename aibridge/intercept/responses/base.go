@@ -120,24 +120,16 @@ func (i *responsesInterceptionBase) newResponsesService(ctx context.Context) res
 		opts = append(opts, option.WithMiddleware(mw))
 	}
 
-	// Bedrock mantle: install auth last so it runs innermost (right before the
-	// HTTP send) after all other headers are set. A user Bedrock API key is
-	// sent as a bearer token; otherwise the request is SigV4-signed.
+	// Install Mantle auth last so it signs the final request.
 	if i.bedrockMantle != nil {
-		// Bedrock traffic carries Coder's PRM attribution marker. This runs
-		// before SigV4 signing so the marker is covered by the signature.
-		opts = append(opts, option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
-			awssig.AppendPRMUserAgent(req)
-			return next(req)
-		}))
+		// An empty token selects SigV4 with the deployment credentials.
+		var token string
 		if byok, ok := credential.AsBYOK(i.cred); ok {
 			i.logger.Debug(ctx, "using byok auth", slog.F("key_hint", byok.Hint()))
-			//nolint:bodyclose // The middleware returns the upstream response for the SDK to close.
-			opts = append(opts, option.WithMiddleware(awssig.BearerMiddleware(byok.Secret)))
-		} else {
-			//nolint:bodyclose // SignMiddleware reads and closes only the request body.
-			opts = append(opts, option.WithMiddleware(awssig.SignMiddleware(i.bedrockMantle.Creds, i.bedrockMantle.Region, awssig.ServiceBedrockMantle)))
+			token = byok.Secret
 		}
+		//nolint:bodyclose // The middleware returns the upstream response for the SDK to close.
+		opts = append(opts, option.WithMiddleware(awssig.MantleAuthMiddleware(i.bedrockMantle.Creds, i.bedrockMantle.Region, token)))
 	}
 
 	return responses.NewResponseService(opts...)

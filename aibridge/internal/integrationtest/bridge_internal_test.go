@@ -1015,6 +1015,176 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		}
 	})
 
+	// Mantle serves model discovery only from the endpoint root, so the
+	// models passthrough must leave the /anthropic base path while other
+	// passthrough routes keep it. Every route is authenticated like the
+	// bridged routes: SigV4 by default, bearer for a user Bedrock API key.
+	t.Run("mantle passthrough", func(t *testing.T) {
+		t.Parallel()
+
+		const userKey = "user-bedrock-api-key-passthrough"
+		countTokensBody := []byte(`{"model":"anthropic.claude-sonnet-5","max_tokens":1,"messages":[{"role":"user","content":"hi"}]}`)
+
+		cases := []struct {
+			name         string
+			method       string
+			requestPath  string
+			body         []byte
+			clientAuth   http.Header
+			upstreamPath string
+			wantBearer   bool
+		}{
+			{
+				name:         "list models",
+				method:       http.MethodGet,
+				requestPath:  "/bedrock/v1/models",
+				upstreamPath: "/v1/models",
+			},
+			{
+				name:         "get model",
+				method:       http.MethodGet,
+				requestPath:  "/bedrock/v1/models/openai.gpt-5.6-luna",
+				upstreamPath: "/v1/models/openai.gpt-5.6-luna",
+			},
+			{
+				name:         "list models x-api-key",
+				method:       http.MethodGet,
+				requestPath:  "/bedrock/v1/models",
+				clientAuth:   http.Header{"X-Api-Key": {userKey}},
+				upstreamPath: "/v1/models",
+				wantBearer:   true,
+			},
+			{
+				name:         "list models bearer",
+				method:       http.MethodGet,
+				requestPath:  "/bedrock/v1/models",
+				clientAuth:   http.Header{"Authorization": {"Bearer " + userKey}},
+				upstreamPath: "/v1/models",
+				wantBearer:   true,
+			},
+			{
+				// Matches Bedrock.ResolveCredential: only a bearer token is a
+				// user key, so other schemes are replaced by SigV4.
+				name:         "list models non-bearer authorization",
+				method:       http.MethodGet,
+				requestPath:  "/bedrock/v1/models",
+				clientAuth:   http.Header{"Authorization": {"Basic dXNlcjpwYXNz"}},
+				upstreamPath: "/v1/models",
+			},
+			{
+				name:         "count tokens",
+				method:       http.MethodPost,
+				requestPath:  "/bedrock/v1/messages/count_tokens",
+				body:         countTokensBody,
+				upstreamPath: "/anthropic/v1/messages/count_tokens",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+				t.Cleanup(cancel)
+
+				upstream := testutil.NewMockUpstream(ctx, t, testutil.UpstreamResponse{Blocking: []byte(`{"data":[]}`)})
+				bedrockCfg := config.AWSBedrock{
+					Region:          "us-west-2",
+					AccessKey:       "test-access-key",
+					AccessKeySecret: "test-secret-key",
+					BaseURL:         upstream.URL + "/anthropic",
+					Protocol:        config.BedrockProtocolMantle,
+				}
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
+					withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{
+						Name: config.ProviderBedrock,
+					}, bedrockCfg)),
+				)
+
+				resp, err := bridgeServer.makeRequest(t, tc.method, tc.requestPath, tc.body, tc.clientAuth)
+				require.NoError(t, err)
+				defer resp.Body.Close()
+				require.Equal(t, http.StatusOK, resp.StatusCode)
+				_, err = io.Copy(io.Discard, resp.Body)
+				require.NoError(t, err)
+
+				received := upstream.ReceivedRequests()
+				require.Len(t, received, 1)
+				require.Equal(t, tc.upstreamPath, received[0].Path)
+
+				authHeader := received[0].Header.Get("Authorization")
+				if tc.wantBearer {
+					require.Equal(t, "Bearer "+userKey, authHeader)
+					require.Empty(t, received[0].Header.Get("X-Amz-Date"))
+					require.Empty(t, received[0].Header.Get("X-Api-Key"))
+				} else {
+					require.True(t, strings.HasPrefix(authHeader, "AWS4-HMAC-SHA256"), "missing SigV4 auth: %q", authHeader)
+					require.Contains(t, authHeader, "/bedrock-mantle/aws4_request",
+						"signature must be scoped to the bedrock-mantle service")
+				}
+				require.Contains(t, received[0].Header.Get("User-Agent"), awssig.PRMUserAgent)
+			})
+		}
+	})
+
+	// Model discovery trims only the terminal vendor segment of the base URL
+	// and keeps the rest of the path, including its escaping, so a proxy
+	// prefix in front of Mantle survives the rewrite.
+	t.Run("mantle passthrough proxy prefix", func(t *testing.T) {
+		t.Parallel()
+
+		cases := []struct {
+			name         string
+			basePath     string
+			upstreamPath string
+		}{
+			{name: "escaped prefix", basePath: "/tenant%2Fone/anthropic", upstreamPath: "/tenant%2Fone/v1/models"},
+			{name: "vendor-named prefix", basePath: "/openai/anthropic", upstreamPath: "/openai/v1/models"},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+				t.Cleanup(cancel)
+
+				// The mock upstream records the decoded path, which cannot tell
+				// an escaped slash from a path separator.
+				paths := make(chan string, 1)
+				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					paths <- r.URL.EscapedPath()
+					_, _ = w.Write([]byte(`{"data":[]}`))
+				}))
+				t.Cleanup(upstream.Close)
+
+				bedrockCfg := config.AWSBedrock{
+					Region:          "us-west-2",
+					AccessKey:       "test-access-key",
+					AccessKeySecret: "test-secret-key",
+					BaseURL:         upstream.URL + tc.basePath,
+					Protocol:        config.BedrockProtocolMantle,
+				}
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
+					withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{
+						Name: config.ProviderBedrock,
+					}, bedrockCfg)),
+				)
+
+				resp, err := bridgeServer.makeRequest(t, http.MethodGet, "/bedrock/v1/models", nil)
+				require.NoError(t, err)
+				defer resp.Body.Close()
+				require.Equal(t, http.StatusOK, resp.StatusCode)
+				select {
+				case got := <-paths:
+					require.Equal(t, tc.upstreamPath, got)
+				case <-ctx.Done():
+					t.Fatal("upstream received no request")
+				}
+			})
+		}
+	})
+
 	// Tests that Bedrock-incompatible fields are stripped and adaptive thinking
 	// is handled correctly per model. Different Bedrock model names trigger
 	// different behavior for beta flag filtering and field stripping.

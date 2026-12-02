@@ -1634,7 +1634,7 @@ func TestAWSMantleOptionsValidation(t *testing.T) {
 			base := &interceptionBase{
 				bedrock: NewBedrockRuntime(tt.cfg, credentials.NewStaticCredentialsProvider("test-key", "test-secret", "")),
 			}
-			opts, err := base.withBedrockMantleOptions(t.Context())
+			opts, err := base.withBedrockMantleOptions(t.Context(), "")
 			if tt.errorMsg != "" {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), tt.errorMsg)
@@ -1865,7 +1865,7 @@ func TestWithBedrockBYOKOptions(t *testing.T) {
 			BaseURL:  "https://bedrock-mantle.us-east-1.api.aws/anthropic",
 			Protocol: config.BedrockProtocolMantle,
 		}}}
-		opts, err := base.withBedrockMantleBYOKOptions("tok")
+		opts, err := base.withBedrockMantleOptions(t.Context(), "tok")
 		require.NoError(t, err)
 		require.NotEmpty(t, opts)
 	})
@@ -1875,7 +1875,7 @@ func TestWithBedrockBYOKOptions(t *testing.T) {
 		base := &interceptionBase{}
 		_, err := base.withBedrockInvokeModelBYOKOptions("tok")
 		require.ErrorContains(t, err, "nil bedrock runtime")
-		_, err = base.withBedrockMantleBYOKOptions("tok")
+		_, err = base.withBedrockMantleOptions(t.Context(), "tok")
 		require.ErrorContains(t, err, "nil bedrock runtime")
 	})
 

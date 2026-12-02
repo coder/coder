@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/xerrors"
@@ -36,11 +39,18 @@ const (
 	routeBedrockResponses       = "/v1/responses"
 )
 
+// routeBedrockModels is the passthrough route for model discovery. Mantle
+// serves it from the endpoint root, not under a vendor path segment.
+const routeBedrockModels = "/v1/models"
+
 var bedrockOpenErrorResponse = func() []byte {
 	return []byte(`{"type":"error","error":{"type":"api_error","message":"circuit breaker is open","code":"service_unavailable"}}`)
 }
 
-var _ Provider = &Bedrock{}
+var (
+	_ Provider                    = &Bedrock{}
+	_ PassthroughTransportWrapper = &Bedrock{}
+)
 
 // Bedrock implements the Provider interface for AWS Bedrock. It serves the
 // native Anthropic Messages route under both the invoke-model and mantle
@@ -111,8 +121,8 @@ func (*Bedrock) BridgedRoutes() []string {
 
 func (*Bedrock) PassthroughRoutes() []string {
 	return []string{
-		"/v1/models",
-		"/v1/models/", // See https://pkg.go.dev/net/http#hdr-Trailing_slash_redirection-ServeMux.
+		routeBedrockModels,
+		routeBedrockModels + "/", // See https://pkg.go.dev/net/http#hdr-Trailing_slash_redirection-ServeMux.
 		"/v1/messages/count_tokens",
 		"/api/event_logging/",
 	}
@@ -291,6 +301,103 @@ func (p *Bedrock) ResolveCredential(r *http.Request) (credential.Credential, err
 
 func (p *Bedrock) BaseURL() string {
 	return p.cfg.BaseURL
+}
+
+// WrapPassthroughTransport authenticates mantle passthrough routes and sends
+// model discovery to the Mantle endpoint root. Bedrock has no key pool, so
+// without it passthrough requests would reach AWS unsigned. InvokeModel
+// passthrough is left unchanged: bedrock-runtime serves none of the
+// passthrough routes.
+func (p *Bedrock) WrapPassthroughTransport(inner http.RoundTripper) http.RoundTripper {
+	if p.runtime.Cfg.ResolvedProtocol() != config.BedrockProtocolMantle {
+		return inner
+	}
+	signing := &bedrockSigningTransport{
+		inner:             inner,
+		region:            p.runtime.Cfg.Region,
+		creds:             p.runtime.Creds,
+		resolveCredential: p.ResolveCredential,
+	}
+	// The passthrough handlers reject an unparsable base URL before any
+	// request reaches this transport, so a parse failure only skips the
+	// model discovery rewrite.
+	base, err := url.Parse(p.BaseURL())
+	if err != nil {
+		return signing
+	}
+	basePath := strings.TrimSuffix(base.EscapedPath(), "/")
+	// The rewrite runs before signing so the signature covers the final path.
+	return &mantleModelsTransport{
+		inner:            signing,
+		vendorModelsPath: basePath + routeBedrockModels,
+		rootModelsPath:   awssig.TrimMantleSegments(basePath) + routeBedrockModels,
+	}
+}
+
+// bedrockSigningTransport authenticates requests to Bedrock Mantle the same
+// way as the bridged mantle routes: the credential comes from
+// Bedrock.ResolveCredential, a user Bedrock API key is sent as a bearer token,
+// and otherwise the request is SigV4-signed for the bedrock-mantle service.
+// Every request carries Coder's PRM attribution marker.
+//
+// The Anthropic-format InvokeModel route does not use it: the SDK's
+// bedrock.WithConfig couples the InvokeModel wire transform with SigV4
+// signing for the bedrock service.
+type bedrockSigningTransport struct {
+	inner             http.RoundTripper
+	region            string
+	creds             aws.CredentialsProvider
+	resolveCredential func(*http.Request) (credential.Credential, error)
+}
+
+var _ http.RoundTripper = (*bedrockSigningTransport)(nil)
+
+func (t *bedrockSigningTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	//nolint:bodyclose // the response is returned to the caller, which closes it.
+	return awssig.RoundTrip(t.inner, req, func(req *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
+		cred, err := t.resolveCredential(req)
+		if err != nil {
+			return nil, xerrors.Errorf("resolve bedrock credential: %w", err)
+		}
+		var token string
+		if byok, ok := credential.AsBYOK(cred); ok {
+			token = byok.Secret
+		}
+		// Client auth headers are replaced by the bearer token or the signature.
+		req.Header.Del(aibheaders.AuthHeaderXAPIKey)
+		req.Header.Del(aibheaders.AuthHeaderAuthorization)
+
+		return awssig.MantleAuthMiddleware(t.creds, t.region, token)(req, next)
+	})
+}
+
+// mantleModelsTransport moves /v1/models requests from under the provider
+// base URL to the Mantle root, where Mantle lists every model it hosts. It
+// returns 404 for the models route under a vendor segment such as /anthropic
+// or /openai/v1. Other requests pass through unchanged.
+type mantleModelsTransport struct {
+	inner http.RoundTripper
+	// These paths are escaped to preserve any configured proxy prefix.
+	vendorModelsPath string
+	rootModelsPath   string
+}
+
+var _ http.RoundTripper = (*mantleModelsTransport)(nil)
+
+func (t *mantleModelsTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	suffix, ok := strings.CutPrefix(req.URL.EscapedPath(), t.vendorModelsPath)
+	if !ok || (suffix != "" && !strings.HasPrefix(suffix, "/")) {
+		return t.inner.RoundTrip(req)
+	}
+	escaped := t.rootModelsPath + suffix
+	unescaped, err := url.PathUnescape(escaped)
+	if err != nil {
+		return t.inner.RoundTrip(req)
+	}
+	req = req.Clone(req.Context())
+	req.URL.Path, req.URL.RawPath = unescaped, escaped
+	trace.SpanFromContext(req.Context()).SetAttributes(attribute.String(tracing.PassthroughUpstreamURL, req.URL.String()))
+	return t.inner.RoundTrip(req)
 }
 
 func (*Bedrock) AuthHeader() string {
