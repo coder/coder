@@ -149,8 +149,9 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    longer match third-party model IDs.
 // 22) coder/fantasy#90, add ThinkingLevelXHigh ("XHIGH") to
 //    providers/google for Gemini 4 Neon and Hydrogen.
-// See: https://github.com/coder/fantasy/commits/6ea03cea587e
-replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261204091725-6ea03cea587e
+// 23) coder/fantasy#89, PROSE: one line on what it changes
+// See: https://github.com/coder/fantasy/commits/33e0b0c9e5ed
+replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261202134313-33e0b0c9e5ed
 
 // coder/coder uses a fork of charmbracelet's fork of the Anthropic Go SDK
 // with performance improvements and Bedrock header cleanup.
