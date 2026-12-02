@@ -2260,11 +2260,7 @@ func (p *Server) loadPlanModeInstructions(
 		return "", nil
 	}
 
-	// Plan-mode instructions live in deployment config, but chat workers do
-	// not carry a deployment-config actor during background execution.
-	//nolint:gocritic // Required to read deployment config during background chat processing.
-	systemCtx := dbauthz.AsSystemRestricted(ctx)
-	fetched, err := p.db.GetChatPlanModeInstructions(systemCtx)
+	fetched, err := p.db.GetChatPlanModeInstructions(ctx)
 	if err != nil {
 		return "", xerrors.Errorf("get plan mode instructions: %w", err)
 	}
