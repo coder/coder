@@ -190,6 +190,8 @@ func TestPreviewRebuiltDirectory(t *testing.T) {
 	require.Equal(t, "new build", response.Body.String())
 }
 
+// Symlinks inside a published directory are followed, and os.Root refuses
+// any that lead out of it.
 func TestPreviewSymlinks(t *testing.T) {
 	t.Parallel()
 
@@ -199,33 +201,28 @@ func TestPreviewSymlinks(t *testing.T) {
 
 	parent := testutil.TempDirResolved(t)
 	root := filepath.Join(parent, "public")
-	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "index.html"), []byte("index"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(root, ".git", "config"), []byte("secret"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(parent, "outside.txt"), []byte("outside"), 0o600))
-	require.NoError(t, os.Symlink("../outside.txt", filepath.Join(root, "escape.txt")))
+	writeFiles(t, root, map[string]string{"index.html": "index", "assets/app.js": "app"})
+	writeFiles(t, parent, map[string]string{"outside.txt": "outside", "outside/page.html": "outside page"})
 	require.NoError(t, os.Symlink("index.html", filepath.Join(root, "alias.html")))
-	require.NoError(t, os.Symlink(".git", filepath.Join(root, "repo")))
+	require.NoError(t, os.Symlink("assets", filepath.Join(root, "static")))
+	require.NoError(t, os.Symlink("../outside.txt", filepath.Join(root, "escape.txt")))
+	require.NoError(t, os.Symlink(filepath.Join(parent, "outside"), filepath.Join(root, "away")))
 
 	handler := agentpreview.NewAPI().Routes()
 	id := string(publish(t, handler, root).ID)
-	for _, path := range []string{"/escape.txt", "/alias.html", "/repo/config"} {
+	for path, body := range map[string]string{"/alias.html": "index", "/static/app.js": "app"} {
+		response := serve(t, handler, http.MethodGet, "/"+id+path)
+		require.Equal(t, http.StatusOK, response.Code, path)
+		require.Equal(t, body, response.Body.String(), path)
+	}
+	for _, path := range []string{"/escape.txt", "/away/page.html"} {
 		response := serve(t, handler, http.MethodGet, "/"+id+path)
 		require.Equal(t, http.StatusNotFound, response.Code, path)
 	}
-
-	// The published directory itself replaced by a symlink.
-	home := filepath.Join(parent, "home")
-	require.NoError(t, os.Mkdir(home, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(home, "index.html"), []byte("home"), 0o600))
-	require.NoError(t, os.Rename(root, filepath.Join(parent, "old")))
-	require.NoError(t, os.Symlink(home, root))
-	response := serve(t, handler, http.MethodGet, "/"+id+"/")
-	require.Equal(t, http.StatusNotFound, response.Code)
 }
 
-// A path under a symlinked directory publishes and serves from its real
-// location, which later changes to the symlink do not move.
+// A path under a symlinked directory, such as macOS /tmp, publishes as given,
+// so its ID stays the same when the symlink points somewhere else.
 func TestPreviewSymlinkedParent(t *testing.T) {
 	t.Parallel()
 
@@ -241,76 +238,18 @@ func TestPreviewSymlinkedParent(t *testing.T) {
 
 	handler := agentpreview.NewAPI().Routes()
 	page := publish(t, handler, filepath.Join(link, "page.html"))
-	require.Equal(t, filepath.Join(actual, "page.html"), page.Path)
+	require.Equal(t, filepath.Join(link, "page.html"), page.Path)
 	site := publish(t, handler, filepath.Join(link, "site"))
-	require.Equal(t, filepath.Join(actual, "site"), site.Path)
+	require.Equal(t, filepath.Join(link, "site"), site.Path)
 
 	require.NoError(t, os.Remove(link))
 	require.NoError(t, os.Symlink(other, link))
-	for id, body := range map[appurl.PreviewID]string{page.ID: "page", site.ID: "site"} {
+	require.Equal(t, page.ID, publish(t, handler, filepath.Join(link, "page.html")).ID)
+	for id, body := range map[appurl.PreviewID]string{page.ID: "other page", site.ID: "other site"} {
 		response := serve(t, handler, http.MethodGet, "/"+string(id)+"/")
 		require.Equal(t, http.StatusOK, response.Code)
 		require.Equal(t, body, response.Body.String())
 	}
-
-	for _, name := range []string{"page.html", "site"} {
-		require.NoError(t, os.Rename(filepath.Join(actual, name), filepath.Join(actual, "old-"+name)))
-		require.NoError(t, os.Symlink(filepath.Join(other, name), filepath.Join(actual, name)))
-	}
-	for _, id := range []appurl.PreviewID{page.ID, site.ID} {
-		response := serve(t, handler, http.MethodGet, "/"+string(id)+"/")
-		require.Equal(t, http.StatusNotFound, response.Code)
-	}
-}
-
-// Swapping a path element for a symlink while requests run must never serve
-// the symlink's target.
-func TestPreviewSwappedElement(t *testing.T) {
-	t.Parallel()
-
-	if runtime.GOOS == "windows" {
-		t.Skip("symlinks require admin privileges on Windows runners")
-	}
-
-	root := testutil.TempDirResolved(t)
-	writeFiles(t, root, map[string]string{
-		"index.html":    "index",
-		"assets/config": "public",
-		".git/config":   "secret",
-	})
-	assets, spare, link := filepath.Join(root, "assets"), filepath.Join(root, ".assets"), filepath.Join(root, ".link")
-	require.NoError(t, os.Symlink(".git", link))
-
-	handler := agentpreview.NewAPI().Routes()
-	id := string(publish(t, handler, root).ID)
-
-	stop := make(chan struct{})
-	swapped := make(chan error, 1)
-	go func() {
-		for {
-			select {
-			case <-stop:
-				swapped <- nil
-				return
-			default:
-			}
-			for _, move := range [][2]string{{assets, spare}, {link, assets}, {assets, link}, {spare, assets}} {
-				if err := os.Rename(move[0], move[1]); err != nil {
-					swapped <- err
-					return
-				}
-			}
-		}
-	}()
-	var leaks int
-	for range 10000 {
-		if serve(t, handler, http.MethodGet, "/"+id+"/assets/config").Body.String() == "secret" {
-			leaks++
-		}
-	}
-	close(stop)
-	require.NoError(t, <-swapped)
-	require.Zero(t, leaks)
 }
 
 func TestPreviewInvalidPublications(t *testing.T) {
@@ -343,14 +282,10 @@ func TestPreviewInvalidPublications(t *testing.T) {
 	}
 	// Creating symlinks requires admin privileges on Windows runners.
 	if runtime.GOOS != "windows" {
-		linkedIndex, linkedSite := filepath.Join(root, "linked"), filepath.Join(root, "alias")
-		require.NoError(t, os.Mkdir(linkedIndex, 0o700))
-		require.NoError(t, os.Symlink(filepath.Join(root, "site", "index.html"), filepath.Join(linkedIndex, "index.html")))
-		require.NoError(t, os.Symlink(filepath.Join(root, "site"), linkedSite))
-		tests = append(tests,
-			refusal{linkedIndex, "index.html in " + linkedIndex + " is a symlink; previews do not follow symlinks"},
-			refusal{linkedSite, "directory " + linkedSite + " is a symlink; previews do not follow symlinks"},
-		)
+		linked := filepath.Join(root, "linked")
+		require.NoError(t, os.Mkdir(linked, 0o700))
+		require.NoError(t, os.Symlink(filepath.Join(root, "site", "index.html"), filepath.Join(linked, "index.html")))
+		tests = append(tests, refusal{linked, "openat index.html: path escapes from parent"})
 	}
 
 	handler := agentpreview.NewAPI().Routes()

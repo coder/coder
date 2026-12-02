@@ -16,10 +16,6 @@ import (
 type API struct {
 	mu       sync.RWMutex
 	previews map[appurl.PreviewID]preview
-	// beforeOpen runs with the served path up to an element after the
-	// element passes its Lstat checks and before it is opened, so a test can
-	// swap the element in that window.
-	beforeOpen func(prefix string)
 }
 
 // NewAPI creates a preview API handler.
