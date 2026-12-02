@@ -166,8 +166,8 @@ export const InvalidRequestedOrganizationFallsBackToDefault: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		expect(
-			await canvas.findByRole("combobox", {
-				name: new RegExp(MockDefaultOrganization.display_name, "i"),
+			await canvas.findByRole("button", {
+				name: `Remove organization:${MockDefaultOrganization.name}`,
 			}),
 		).toBeVisible();
 	},
@@ -275,6 +275,19 @@ const duplicateNameOrganization = {
 export const DuplicateDisplayNamesAreDisambiguated: Story = {
 	parameters: {
 		organizations: [MockDefaultOrganization, duplicateNameOrganization],
+		reactRouter: reactRouterParameters({
+			location: {
+				path: "/ai/settings/models/add",
+				searchParams: { org: MockDefaultOrganization.name },
+			},
+			routing: [
+				{
+					path: "/ai/settings/models",
+					useStoryElement: true,
+					children: [{ path: "add", element: <AddModelPage /> }],
+				},
+			],
+		}),
 		queries: [
 			{
 				key: chatModels(MockDefaultOrganization.id).queryKey,
