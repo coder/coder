@@ -1,5 +1,7 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { API } from "#/api/api";
+import { DAYS } from "#/modules/workspaces/WorkspaceSchedule/workspaceSchedule";
 import { defaultSchedule } from "#/pages/WorkspaceSettingsPage/WorkspaceSchedulePage/schedule";
 import { MockTemplate } from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
@@ -251,7 +253,6 @@ describe("ttlShutdownAt", () => {
 	});
 });
 
-const autoStartDayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const defaultFormProps: WorkspaceScheduleFormProps = {
 	error: "",
 	initialValues: {
@@ -270,7 +271,7 @@ const defaultFormProps: WorkspaceScheduleFormProps = {
 		allow_user_autostop: true,
 		autostart_requirement: {
 			...MockTemplate.autostart_requirement,
-			days_of_week: autoStartDayLabels,
+			days_of_week: DAYS.map(([day]) => day),
 		},
 	},
 };
@@ -298,13 +299,13 @@ describe("templateInheritance", () => {
 		const timezoneInput = await screen.findByLabelText("Timezone");
 		expect(timezoneInput).toBeDisabled();
 
-		for (const label of autoStartDayLabels) {
-			const checkbox = await screen.findByLabelText(label);
-			expect(checkbox).toBeDisabled();
+		for (const [, , label] of DAYS) {
+			const button = await screen.findByRole("button", { name: label });
+			expect(button).toBeDisabled();
 		}
 	});
 	it("disables the autostart days of the week appropriately", async () => {
-		const enabledDayLabels = ["Sat", "Sun"];
+		const enabledDayLabels = ["Saturday", "Sunday"];
 
 		vi.spyOn(API, "getTemplateByName").mockResolvedValue(MockTemplate);
 		const props = {
@@ -331,16 +332,12 @@ describe("templateInheritance", () => {
 		const timezoneInput = await screen.findByLabelText("Timezone");
 		expect(timezoneInput).toBeEnabled();
 
-		for (const label of enabledDayLabels) {
-			const checkbox = await screen.findByLabelText(label);
-			expect(checkbox).toBeEnabled();
-		}
-
-		for (const label of autoStartDayLabels.filter(
-			(day) => !enabledDayLabels.includes(day),
-		)) {
-			const checkbox = await screen.findByLabelText(label);
-			expect(checkbox).toBeDisabled();
+		for (const [, , label] of DAYS) {
+			const button = await screen.findByRole("button", { name: label });
+			expect(button).toHaveProperty(
+				"disabled",
+				!enabledDayLabels.includes(label),
+			);
 		}
 	});
 	it("disables the entire autostop feature appropriately", async () => {
@@ -382,9 +379,9 @@ describe("templateInheritance", () => {
 		const timezoneInput = await screen.findByLabelText("Timezone");
 		expect(timezoneInput).toBeDisabled();
 
-		for (const label of autoStartDayLabels) {
-			const checkbox = await screen.findByLabelText(label);
-			expect(checkbox).toBeDisabled();
+		for (const [, , label] of DAYS) {
+			const button = await screen.findByRole("button", { name: label });
+			expect(button).toBeDisabled();
 		}
 	});
 	it("disables secondary autostop fields if main feature switch is toggled off", async () => {
@@ -441,4 +438,25 @@ test("form should be disabled when both auto stop and auto start features are di
 		name: /save/i,
 	});
 	expect(submitButton).toBeDisabled();
+});
+
+test("submits the days and start time picked in the form", {
+	timeout: 15_000,
+}, async () => {
+	const user = userEvent.setup();
+	const onSubmit = vi.fn();
+	render(<WorkspaceScheduleForm {...defaultFormProps} onSubmit={onSubmit} />);
+
+	await user.click(await screen.findByRole("button", { name: "Sunday" }));
+	await user.click(screen.getByRole("button", { name: "Monday" }));
+	await user.click(screen.getByLabelText("Start time"));
+	await user.click(screen.getByRole("option", { name: "7:00 AM" }));
+	await user.click(screen.getByRole("button", { name: /save/i }));
+
+	await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+	expect(onSubmit.mock.calls[0][0]).toMatchObject({
+		sunday: true,
+		monday: false,
+		startTime: "07:00",
+	});
 });

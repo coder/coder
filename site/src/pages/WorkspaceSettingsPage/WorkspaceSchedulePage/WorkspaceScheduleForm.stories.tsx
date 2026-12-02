@@ -83,6 +83,18 @@ export const Autostart: Story = {
 	},
 };
 
+export const TemplateLimitedDays: Story = {
+	args: {
+		initialValues: defaultInitialValues,
+		template: {
+			...mockTemplate,
+			autostart_requirement: {
+				days_of_week: ["monday", "tuesday", "wednesday", "thursday", "friday"],
+			},
+		},
+	},
+};
+
 export const WorkspaceWillShutdownInTwoHours: Story = {
 	args: {
 		initialValues: { ...defaultInitialValues, ttl: 2 },

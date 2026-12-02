@@ -4,7 +4,6 @@ import { type FormikTouched, useFormik } from "formik";
 import * as Yup from "yup";
 import type { Template } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
-import { Checkbox } from "#/components/Checkbox/Checkbox";
 import {
 	FormFields,
 	FormFooter,
@@ -13,22 +12,19 @@ import {
 } from "#/components/Form/Form";
 import { Input } from "#/components/Input/Input";
 import { Label } from "#/components/Label/Label";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "#/components/Select/Select";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { Switch } from "#/components/Switch/Switch";
+import {
+	DaysOfWeekToggle,
+	StartTimeSelect,
+	TimezoneSelect,
+} from "#/modules/workspaces/WorkspaceSchedule/WorkspaceScheduleFields";
 import {
 	defaultSchedule,
 	emptySchedule,
 } from "#/pages/WorkspaceSettingsPage/WorkspaceSchedulePage/schedule";
 import { getFormHelpers } from "#/utils/formUtils";
 import { humanDuration } from "#/utils/time";
-import { timeZones } from "#/utils/timeZones";
 
 // Need dayjs.tz functions for timezone validation
 dayjs.extend(timezone);
@@ -172,44 +168,6 @@ export const WorkspaceScheduleForm: React.FC<WorkspaceScheduleFormProps> = ({
 	});
 	const formHelpers = getFormHelpers<WorkspaceScheduleFormValues>(form, error);
 
-	const checkboxes: Array<{ value: boolean; name: string; label: string }> = [
-		{
-			value: form.values.monday,
-			name: "monday",
-			label: "Mon",
-		},
-		{
-			value: form.values.tuesday,
-			name: "tuesday",
-			label: "Tue",
-		},
-		{
-			value: form.values.wednesday,
-			name: "wednesday",
-			label: "Wed",
-		},
-		{
-			value: form.values.thursday,
-			name: "thursday",
-			label: "Thu",
-		},
-		{
-			value: form.values.friday,
-			name: "friday",
-			label: "Fri",
-		},
-		{
-			value: form.values.saturday,
-			name: "saturday",
-			label: "Sat",
-		},
-		{
-			value: form.values.sunday,
-			name: "sunday",
-			label: "Sun",
-		},
-	];
-
 	const startTimeField = formHelpers("startTime");
 	const timezoneField = formHelpers("timezone");
 	const ttlField = formHelpers("ttl", {
@@ -261,89 +219,32 @@ export const WorkspaceScheduleForm: React.FC<WorkspaceScheduleFormProps> = ({
 						</div>
 					</div>
 
-					<div className="flex gap-4">
-						<div className="flex flex-col gap-2 flex-1">
-							<Label htmlFor="startTime">Start time</Label>
-							<Input
-								id="startTime"
-								name="startTime"
-								type="time"
-								disabled={autostartDisabled}
-								value={startTimeField.value ?? ""}
-								onChange={startTimeField.onChange}
-								onBlur={startTimeField.onBlur}
-								aria-invalid={startTimeField.error}
-							/>
-							{startTimeField.error && (
-								<span className="text-xs text-content-destructive">
-									{startTimeField.helperText}
-								</span>
-							)}
-						</div>
-						<div className="flex flex-col gap-2 flex-1">
-							<Label htmlFor="timezone">Timezone</Label>
-							<Select
-								value={form.values.timezone}
-								onValueChange={(value) => {
-									void form.setFieldValue("timezone", value);
-								}}
-								disabled={autostartDisabled}
-							>
-								<SelectTrigger id="timezone">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									{timeZones.map((zone) => (
-										<SelectItem key={zone} value={zone}>
-											{zone}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-							{timezoneField.error && (
-								<span className="text-xs text-content-destructive">
-									{timezoneField.helperText}
-								</span>
-							)}
-						</div>
+					<div className="flex flex-wrap items-start gap-2">
+						<StartTimeSelect
+							value={form.values.startTime}
+							onValueChange={(value) =>
+								void form.setFieldValue("startTime", value)
+							}
+							disabled={autostartDisabled}
+							error={startTimeField.error && startTimeField.helperText}
+						/>
+						<TimezoneSelect
+							value={form.values.timezone}
+							onValueChange={(value) =>
+								void form.setFieldValue("timezone", value)
+							}
+							disabled={autostartDisabled}
+							error={timezoneField.error && timezoneField.helperText}
+						/>
 					</div>
 
-					<fieldset className="p-0 m-0">
-						<legend className="text-xs text-content-secondary mb-1">
-							Days of week
-						</legend>
-
-						<div className="flex flex-wrap gap-x-4 gap-y-2 pt-1">
-							{checkboxes.map((checkbox) => (
-								<div key={checkbox.name} className="flex items-center gap-2">
-									<Checkbox
-										id={checkbox.name}
-										checked={checkbox.value}
-										disabled={
-											isLoading ||
-											!template.allow_user_autostart ||
-											!template.autostart_requirement.days_of_week.includes(
-												checkbox.name,
-											) ||
-											!form.values.autostartEnabled
-										}
-										onCheckedChange={(checked) => {
-											void form.setFieldValue(checkbox.name, Boolean(checked));
-										}}
-									/>
-									<Label htmlFor={checkbox.name} className="cursor-pointer">
-										{checkbox.label}
-									</Label>
-								</div>
-							))}
-						</div>
-
-						{form.errors.monday && (
-							<span className="text-xs text-content-destructive mt-1 block">
-								Must set at least one day of week if autostart is enabled.
-							</span>
-						)}
-					</fieldset>
+					<DaysOfWeekToggle
+						value={form.values}
+						onToggle={(day, pressed) => void form.setFieldValue(day, pressed)}
+						disabled={autostartDisabled}
+						allowedDays={template.autostart_requirement.days_of_week}
+						error={form.errors.monday}
+					/>
 				</FormFields>
 			</FormSection>
 
