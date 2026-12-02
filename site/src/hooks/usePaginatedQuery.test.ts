@@ -28,7 +28,7 @@ function render<
 	});
 }
 
-describe(usePaginatedQuery.name, () => {
+describe("usePaginatedQuery", () => {
 	describe("queryPayload method", () => {
 		const mockQueryFn = vi.fn(() => Promise.resolve({ count: 0 }));
 
