@@ -3,10 +3,9 @@ import {
 	ChevronDownIcon,
 	ChevronRightIcon,
 	EllipsisVerticalIcon,
-	FolderIcon,
 	UsersIcon,
 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { useIsMutating, useMutation, useQueryClient } from "react-query";
 import { NavLink, useLocation } from "react-router";
 import { getErrorMessage } from "#/api/errors";
@@ -26,11 +25,6 @@ import { Button } from "#/components/Button/Button";
 import { preventRowContextMenuProps } from "#/components/ContextMenu/ContextMenu";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { toast } from "#/components/Toaster/toast";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "#/components/Tooltip/Tooltip";
 import { shortRelativeTime } from "#/utils/time";
 import { clearPersistedRightPanelState } from "../../../utils/rightPanelTabStorage";
 import { clearPersistedSidebarTabId } from "../../../utils/sidebarTabStorage";
@@ -45,6 +39,10 @@ import { normalizeLocationSearch } from "../locationSearch";
 import { useChatTree } from "./ChatTreeContext";
 import { getParentChatID } from "./chatTree";
 import { getModelDisplayName } from "./modelDisplayName";
+import {
+	PinnedChatProjectIcon,
+	usePinnedChatProjectNote,
+} from "./PinnedChatProjectIcon";
 import { getChatDisplayConfig } from "./statusConfig";
 
 type ChatTreeNodeProps = {
@@ -63,39 +61,6 @@ type ChatTreeNodeProps = {
 
 const CHILD_INDENT_PX = 26;
 
-type PinnedChatProjectIconProps = {
-	readonly noteId: string;
-	readonly note: string;
-	readonly isChatLinkFocusVisible: boolean;
-};
-
-const PinnedChatProjectIcon: React.FC<PinnedChatProjectIconProps> = ({
-	noteId,
-	note,
-	isChatLinkFocusVisible,
-}) => {
-	const [isHoverOpen, setIsHoverOpen] = useState(false);
-	return (
-		<Tooltip
-			open={isHoverOpen || isChatLinkFocusVisible}
-			onOpenChange={setIsHoverOpen}
-		>
-			<TooltipTrigger asChild>
-				<span className="my-1 flex h-6 shrink-0 items-center">
-					<FolderIcon
-						aria-hidden="true"
-						className="size-3 text-content-secondary"
-					/>
-					<span id={noteId} hidden>
-						{note}
-					</span>
-				</span>
-			</TooltipTrigger>
-			<TooltipContent side="bottom">{note}</TooltipContent>
-		</Tooltip>
-	);
-};
-
 export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	chat,
 	depth = 0,
@@ -104,8 +69,6 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	onMovePinDown,
 }) => {
 	const location = useLocation();
-	const projectNoteId = useId();
-	const [isLinkFocusVisible, setIsLinkFocusVisible] = useState(false);
 	const locationSearch = normalizeLocationSearch(location.search);
 	const {
 		chatTree,
@@ -188,10 +151,10 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 			: undefined;
 	const projectNote =
 		pinnedChatProjectLabel && `In project ${pinnedChatProjectLabel}`;
-	const dragDescribedBy = dragHandleProps?.["aria-describedby"];
-	const linkDescribedBy = projectNote
-		? [projectNoteId, dragDescribedBy].filter(Boolean).join(" ")
-		: dragDescribedBy;
+	const projectNoteLink = usePinnedChatProjectNote(
+		projectNote,
+		dragHandleProps?.["aria-describedby"],
+	);
 	const subtitle =
 		errorReason || streamingSubtitle || displayedTurnSummary || modelName;
 	const {
@@ -309,21 +272,6 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 		prStatuses: prStatuses.filter((status) => status.url),
 	};
 
-	const projectNoteFocusHandlers: React.ComponentProps<"a"> | undefined =
-		projectNote
-			? {
-					onFocus: (event) =>
-						setIsLinkFocusVisible(
-							event.currentTarget.matches(":focus-visible"),
-						),
-					onBlur: () => setIsLinkFocusVisible(false),
-					onKeyDown: (event) => {
-						if (event.key === "Escape") {
-							setIsLinkFocusVisible(false);
-						}
-					},
-				}
-			: undefined;
 	return (
 		<div className="flex min-w-0 flex-col gap-0.5">
 			<ChatActionsMenu
@@ -386,8 +334,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 					</div>
 					<NavLink
 						{...dragHandleProps}
-						aria-describedby={linkDescribedBy}
-						{...projectNoteFocusHandlers}
+						{...projectNoteLink.linkProps}
 						to={{
 							pathname: `/agents/${chat.id}`,
 							search: locationSearch,
@@ -429,9 +376,9 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 					</NavLink>
 					{projectNote && (
 						<PinnedChatProjectIcon
-							noteId={projectNoteId}
+							noteId={projectNoteLink.noteId}
 							note={projectNote}
-							isChatLinkFocusVisible={isLinkFocusVisible}
+							isChatLinkFocusVisible={projectNoteLink.isLinkFocusVisible}
 						/>
 					)}
 					<div className="relative my-1 flex w-7 shrink-0 flex-col items-end self-stretch">
