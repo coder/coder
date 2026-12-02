@@ -43920,13 +43920,17 @@ WHERE
 			END) = ANY($5 :: text[])
 		ELSE true
 	END
-	-- Filter by owner_id or owner_usernames (lowercase), matching any of them
+	-- Filter by owner_id or owner_usernames (lowercase). When both are set, a
+	-- workspace owned by any of them matches.
 	AND CASE
-		WHEN $6 :: uuid != '00000000-0000-0000-0000-000000000000'::uuid
-			OR array_length($7 :: text[], 1) > 0 THEN
+		-- Plain equality keeps the planner's row estimate for owner:me.
+		WHEN array_length($6 :: text[], 1) IS NULL
+			AND $7 :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
+			workspaces.owner_id = $7
+		WHEN array_length($6 :: text[], 1) > 0 THEN
 			workspaces.owner_id = ANY(array_append(
-				ARRAY(SELECT id FROM users WHERE lower(users.username) = ANY($7) AND deleted = false),
-				$6
+				ARRAY(SELECT id FROM users WHERE lower(users.username) = ANY($6) AND deleted = false),
+				$7
 			))
 		ELSE true
 	END
@@ -44250,8 +44254,8 @@ type GetWorkspacesParams struct {
 	ParamValues                           []string     `db:"param_values" json:"param_values"`
 	Deleted                               bool         `db:"deleted" json:"deleted"`
 	Statuses                              []string     `db:"statuses" json:"statuses"`
-	OwnerID                               uuid.UUID    `db:"owner_id" json:"owner_id"`
 	OwnerUsernames                        []string     `db:"owner_usernames" json:"owner_usernames"`
+	OwnerID                               uuid.UUID    `db:"owner_id" json:"owner_id"`
 	OrganizationID                        uuid.UUID    `db:"organization_id" json:"organization_id"`
 	HasParam                              []string     `db:"has_param" json:"has_param"`
 	TemplateNames                         []string     `db:"template_names" json:"template_names"`
@@ -44330,8 +44334,8 @@ func (q *sqlQuerier) GetWorkspaces(ctx context.Context, arg GetWorkspacesParams)
 		pq.Array(arg.ParamValues),
 		arg.Deleted,
 		pq.Array(arg.Statuses),
-		arg.OwnerID,
 		pq.Array(arg.OwnerUsernames),
+		arg.OwnerID,
 		arg.OrganizationID,
 		pq.Array(arg.HasParam),
 		pq.Array(arg.TemplateNames),
