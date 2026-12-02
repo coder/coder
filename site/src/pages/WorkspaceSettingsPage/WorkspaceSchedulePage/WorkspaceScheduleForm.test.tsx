@@ -7,7 +7,6 @@ import { MockTemplate } from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
 import { timeZones } from "#/utils/timeZones";
 import {
-	ttlShutdownAt,
 	validationSchema,
 	WorkspaceScheduleForm,
 	type WorkspaceScheduleFormProps,
@@ -201,58 +200,6 @@ describe("validationSchema", () => {
 	});
 });
 
-describe("ttlShutdownAt", () => {
-	it.each<[string, number, string]>([
-		[
-			"Manual shutdown --> manual helper text",
-			0,
-			"Your workspace will not automatically shut down.",
-		],
-		[
-			"One hour --> helper text shows shutdown after 1 hour",
-			1,
-			"Your workspace will shut down 1 hour after its next start.",
-		],
-		[
-			"Two hours --> helper text shows shutdown after 2 hours",
-			2,
-			"Your workspace will shut down 2 hours after its next start.",
-		],
-		[
-			"24 hours --> helper text shows shutdown after 1 day",
-			24,
-			"Your workspace will shut down 1 day after its next start.",
-		],
-		[
-			"48 hours --> helper text shows shutdown after 2 days",
-			48,
-			"Your workspace will shut down 2 days after its next start.",
-		],
-		[
-			"1.2 hours --> helper text shows shutdown after 1 hour and 12 minutes",
-			1.2,
-			"Your workspace will shut down 1 hour and 12 minutes after its next start.",
-		],
-		[
-			"24.2 hours --> helper text shows shutdown after 1 day and 12 minutes",
-			24.2,
-			"Your workspace will shut down 1 day and 12 minutes after its next start.",
-		],
-		[
-			"0.2 hours --> helper text shows shutdown after 12 minutes",
-			0.2,
-			"Your workspace will shut down 12 minutes after its next start.",
-		],
-		[
-			"48.258 hours --> helper text shows shutdown after 2 days, 15 minutes and 29 seconds",
-			48.258,
-			"Your workspace will shut down 2 days, 15 minutes and 29 seconds after its next start.",
-		],
-	])("%p", (_, ttlHours, expected) => {
-		expect(ttlShutdownAt(ttlHours)).toEqual(expected);
-	});
-});
-
 const defaultFormProps: WorkspaceScheduleFormProps = {
 	error: "",
 	initialValues: {
@@ -356,9 +303,7 @@ describe("templateInheritance", () => {
 		});
 		expect(autoStopToggle).toBeDisabled();
 
-		const ttlInput = await screen.findByLabelText(
-			"Time until shutdown (hours)",
-		);
+		const ttlInput = await screen.findByLabelText("Time until shutdown");
 		expect(ttlInput).toBeDisabled();
 	});
 	it("disables secondary autostart fields if main feature switch is toggled off", async () => {
@@ -396,9 +341,7 @@ describe("templateInheritance", () => {
 			/>,
 		);
 
-		const ttlInput = await screen.findByLabelText(
-			"Time until shutdown (hours)",
-		);
+		const ttlInput = await screen.findByLabelText("Time until shutdown");
 		expect(ttlInput).toBeDisabled();
 	});
 });
@@ -440,7 +383,7 @@ test("form should be disabled when both auto stop and auto start features are di
 	expect(submitButton).toBeDisabled();
 });
 
-test("submits the days and start time picked in the form", {
+test("submits the days, start time and hours picked in the form", {
 	timeout: 15_000,
 }, async () => {
 	const user = userEvent.setup();
@@ -451,6 +394,8 @@ test("submits the days and start time picked in the form", {
 	await user.click(screen.getByRole("button", { name: "Monday" }));
 	await user.click(screen.getByLabelText("Start time"));
 	await user.click(screen.getByRole("option", { name: "7:00 AM" }));
+	await user.click(screen.getByLabelText("Time until shutdown"));
+	await user.click(screen.getByRole("option", { name: "8" }));
 	await user.click(screen.getByRole("button", { name: /save/i }));
 
 	await waitFor(() => expect(onSubmit).toHaveBeenCalled());
@@ -458,5 +403,6 @@ test("submits the days and start time picked in the form", {
 		sunday: true,
 		monday: false,
 		startTime: "07:00",
+		ttl: 8,
 	});
 });

@@ -1,5 +1,11 @@
 import { cn } from "cn";
-import { ClockIcon, GlobeIcon, type LucideIcon } from "lucide-react";
+import {
+	ClockIcon,
+	GlobeIcon,
+	InfoIcon,
+	LockIcon,
+	type LucideIcon,
+} from "lucide-react";
 import { useId } from "react";
 import { Button } from "#/components/Button/Button";
 import { Label } from "#/components/Label/Label";
@@ -10,14 +16,67 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/components/Select/Select";
+import { Switch } from "#/components/Switch/Switch";
 import { timeZones } from "#/utils/timeZones";
 import {
+	allowedDaysPhrase,
+	autostopHoursOptions,
 	DAYS,
 	type Day,
 	formatStartTime,
 	startTimeOptions,
 	timezoneAbbreviation,
 } from "./workspaceSchedule";
+
+type ScheduleCardProps = {
+	title: string;
+	description: string;
+	children: React.ReactNode;
+};
+
+/** Bordered section with a heading, used for each schedule setting. */
+export const ScheduleCard: React.FC<ScheduleCardProps> = ({
+	title,
+	description,
+	children,
+}) => {
+	const id = useId();
+	return (
+		<section
+			aria-labelledby={id}
+			className="flex flex-col gap-6 rounded-lg border border-solid border-border p-6"
+		>
+			<div className="flex flex-col gap-2">
+				<h2 id={id} className="m-0 text-xl font-semibold text-content-primary">
+					{title}
+				</h2>
+				<p className="m-0 text-sm text-content-secondary">{description}</p>
+			</div>
+			{children}
+		</section>
+	);
+};
+
+type ScheduleSwitchProps = {
+	label: string;
+	checked: boolean;
+	disabled: boolean;
+	onCheckedChange: (checked: boolean) => void;
+};
+
+/** Switch that turns a schedule setting on or off, with its visible label. */
+export const ScheduleSwitch: React.FC<ScheduleSwitchProps> = ({
+	label,
+	...switchProps
+}) => {
+	const id = useId();
+	return (
+		<div className="flex items-center gap-3">
+			<Switch id={id} {...switchProps} />
+			<Label htmlFor={id}>{label}</Label>
+		</div>
+	);
+};
 
 type FieldProps<T> = {
 	value: T;
@@ -31,8 +90,9 @@ type ScheduleSelectProps = FieldProps<string> & {
 	options: readonly string[];
 	formatOption?: (option: string) => string;
 	formatValue?: (value: string) => string;
-	icon: LucideIcon;
+	icon?: LucideIcon;
 	className: string;
+	suffix?: React.ReactNode;
 };
 
 const ScheduleSelect: React.FC<ScheduleSelectProps> = ({
@@ -42,36 +102,42 @@ const ScheduleSelect: React.FC<ScheduleSelectProps> = ({
 	formatValue = formatOption,
 	icon: Icon,
 	className,
+	suffix,
 	error,
 	...selectProps
 }) => {
 	const id = useId();
 	const errorId = `${id}-error`;
 	return (
-		<div className="flex flex-col gap-2">
+		<div className="flex max-w-full flex-col gap-2">
 			<Label htmlFor={id}>{label}</Label>
-			<Select {...selectProps}>
-				<SelectTrigger
-					id={id}
-					className={cn("justify-start gap-2", className)}
-					aria-invalid={Boolean(error)}
-					aria-describedby={error ? errorId : undefined}
-				>
-					<Icon className="size-4 shrink-0 text-content-secondary" />
-					<span className="flex-1 text-left">
-						<SelectValue>
-							{selectProps.value && formatValue(selectProps.value)}
-						</SelectValue>
-					</span>
-				</SelectTrigger>
-				<SelectContent>
-					{options.map((option) => (
-						<SelectItem key={option} value={option}>
-							{formatOption(option)}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
+			<div className="flex items-center gap-2">
+				<Select {...selectProps}>
+					<SelectTrigger
+						id={id}
+						className={cn("justify-start gap-2", className)}
+						aria-invalid={Boolean(error)}
+						aria-describedby={error ? errorId : undefined}
+					>
+						{Icon && (
+							<Icon className="size-4 shrink-0 text-content-secondary" />
+						)}
+						<span className="flex-1 text-left">
+							<SelectValue>
+								{selectProps.value && formatValue(selectProps.value)}
+							</SelectValue>
+						</span>
+					</SelectTrigger>
+					<SelectContent>
+						{options.map((option) => (
+							<SelectItem key={option} value={option}>
+								{formatOption(option)}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+				{suffix}
+			</div>
 			{error && (
 				<span id={errorId} className="text-xs text-content-destructive">
 					{error}
@@ -106,7 +172,28 @@ export const TimezoneSelect: React.FC<FieldProps<string>> = (props) => (
 		options={timeZones}
 		formatValue={formatTimezone}
 		icon={GlobeIcon}
-		className="w-75"
+		className="w-75 max-w-full"
+	/>
+);
+
+/** Hours until autostop, followed by an "hours" unit label. */
+export const AutostopHoursSelect: React.FC<FieldProps<number>> = ({
+	value,
+	onValueChange,
+	...props
+}) => (
+	<ScheduleSelect
+		{...props}
+		label="Time until shutdown"
+		value={value > 0 ? String(value) : ""}
+		onValueChange={(hours) => onValueChange(Number(hours))}
+		options={autostopHoursOptions(value).map(String)}
+		className="w-30"
+		suffix={
+			<span className="text-sm text-content-secondary">
+				{value === 1 ? "hour" : "hours"}
+			</span>
+		}
 	/>
 );
 
@@ -116,6 +203,8 @@ type DaysOfWeekToggleProps = {
 	disabled: boolean;
 	/** Days that can be picked. Other days render unselected and disabled. */
 	allowedDays: readonly string[];
+	/** Shown below the toggles, for example an `AllowedDaysNote`. */
+	note?: React.ReactNode;
 	error?: React.ReactNode;
 };
 
@@ -125,6 +214,7 @@ export const DaysOfWeekToggle: React.FC<DaysOfWeekToggleProps> = ({
 	onToggle,
 	disabled,
 	allowedDays,
+	note,
 	error,
 }) => {
 	const errorId = useId();
@@ -157,6 +247,7 @@ export const DaysOfWeekToggle: React.FC<DaysOfWeekToggleProps> = ({
 					);
 				})}
 			</div>
+			{note}
 			{error && (
 				<span id={errorId} className="text-xs text-content-destructive">
 					{error}
@@ -165,3 +256,46 @@ export const DaysOfWeekToggle: React.FC<DaysOfWeekToggleProps> = ({
 		</fieldset>
 	);
 };
+
+type AllowedDaysNoteProps = {
+	templateName: string;
+	allowedDays: readonly string[];
+};
+
+/** Explains which days the template allows. Renders nothing when all are. */
+export const AllowedDaysNote: React.FC<AllowedDaysNoteProps> = ({
+	templateName,
+	allowedDays,
+}) => {
+	if (DAYS.every(([day]) => allowedDays.includes(day))) {
+		return null;
+	}
+	const days = allowedDaysPhrase(allowedDays);
+	return (
+		<p className="m-0 flex items-center gap-1.5 text-xs text-content-secondary">
+			<InfoIcon className="size-3.5 shrink-0" />
+			{days
+				? `The ${templateName} template only allows autostart on ${days}.`
+				: `The ${templateName} template does not allow autostart on any day.`}
+		</p>
+	);
+};
+
+type TemplateScheduleAlertProps = {
+	title: string;
+	children: React.ReactNode;
+};
+
+/** Explains a schedule setting that the template controls. */
+export const TemplateScheduleAlert: React.FC<TemplateScheduleAlertProps> = ({
+	title,
+	children,
+}) => (
+	<div className="flex items-start gap-3 rounded-md border border-solid border-border bg-surface-secondary p-3">
+		<LockIcon className="mt-0.5 size-4 shrink-0 text-highlight-sky" />
+		<div className="flex flex-col gap-1">
+			<p className="m-0 text-sm font-medium">{title}</p>
+			<p className="m-0 text-sm text-content-secondary">{children}</p>
+		</div>
+	</div>
+);

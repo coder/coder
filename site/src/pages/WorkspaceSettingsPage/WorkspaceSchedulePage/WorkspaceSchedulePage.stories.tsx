@@ -67,9 +67,6 @@ export const EnablingAutostopUsesTemplateDefault: Story = {
 		const user = userEvent.setup();
 		const autostopToggle = await canvas.findByLabelText("Enable autostop");
 		await user.click(autostopToggle);
-		await canvas.findByText("Your workspace will shut down 1 day after", {
-			exact: false,
-		});
 	},
 };
 
@@ -136,11 +133,8 @@ export const ChangingAutostopValueShowsRestartDialog: Story = {
 		const canvas = within(canvasElement);
 		const body = within(document.body);
 		const user = userEvent.setup();
-		const ttlInput = await canvas.findByLabelText(
-			"Time until shutdown (hours)",
-		);
-		await user.clear(ttlInput);
-		await user.type(ttlInput, "4");
+		await user.click(await canvas.findByLabelText("Time until shutdown"));
+		await user.click(await body.findByRole("option", { name: "4" }));
 		await user.click(await canvas.findByRole("button", { name: /save/i }));
 		await body.findByText(
 			`Schedule for workspace "${MockWorkspace.name}" updated successfully.`,

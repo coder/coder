@@ -4,19 +4,15 @@ import { type FormikTouched, useFormik } from "formik";
 import * as Yup from "yup";
 import type { Template } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
-import {
-	FormFields,
-	FormFooter,
-	FormSection,
-	HorizontalForm,
-} from "#/components/Form/Form";
-import { Input } from "#/components/Input/Input";
-import { Label } from "#/components/Label/Label";
 import { Spinner } from "#/components/Spinner/Spinner";
-import { Switch } from "#/components/Switch/Switch";
 import {
+	AllowedDaysNote,
+	AutostopHoursSelect,
 	DaysOfWeekToggle,
+	ScheduleCard,
+	ScheduleSwitch,
 	StartTimeSelect,
+	TemplateScheduleAlert,
 	TimezoneSelect,
 } from "#/modules/workspaces/WorkspaceSchedule/WorkspaceScheduleFields";
 import {
@@ -170,11 +166,9 @@ export const WorkspaceScheduleForm: React.FC<WorkspaceScheduleFormProps> = ({
 
 	const startTimeField = formHelpers("startTime");
 	const timezoneField = formHelpers("timezone");
-	const ttlField = formHelpers("ttl", {
-		helperText: ttlShutdownAt(form.values.ttl),
-		backendFieldName: "ttl_ms",
-	});
+	const ttlField = formHelpers("ttl", { backendFieldName: "ttl_ms" });
 
+	const templateName = template.display_name || template.name;
 	const autostartDisabled =
 		isLoading ||
 		!template.allow_user_autostart ||
@@ -184,141 +178,95 @@ export const WorkspaceScheduleForm: React.FC<WorkspaceScheduleFormProps> = ({
 		isLoading || !template.allow_user_autostop || !form.values.autostopEnabled;
 
 	return (
-		<HorizontalForm onSubmit={form.handleSubmit}>
-			<FormSection
+		<form onSubmit={form.handleSubmit} className="flex flex-col gap-4">
+			<ScheduleCard
 				title="Autostart"
-				description="Select the time and days of week on which you want the workspace starting automatically."
+				description="Select the days and time on which this workspace starts automatically."
 			>
-				<FormFields>
-					<div className="flex items-center gap-3">
-						<Switch
-							id="autostartEnabled"
-							disabled={!template.allow_user_autostart}
-							checked={form.values.autostartEnabled}
-							onCheckedChange={(checked) => {
-								void form.setValues({
-									...form.values,
-									autostartEnabled: checked,
-									...(checked ? defaultSchedule() : emptySchedule),
-								});
-							}}
-						/>
-						<div className="flex flex-col">
-							<Label
-								htmlFor="autostartEnabled"
-								className="font-medium cursor-pointer"
-							>
-								Enable autostart
-							</Label>
-							{!template.allow_user_autostart && (
-								<span className="text-xs text-content-secondary mt-0.5">
-									The template for this workspace does not allow modification of
-									autostart.
-								</span>
-							)}
-						</div>
-					</div>
-
-					<div className="flex flex-wrap items-start gap-2">
-						<StartTimeSelect
-							value={form.values.startTime}
-							onValueChange={(value) =>
-								void form.setFieldValue("startTime", value)
-							}
-							disabled={autostartDisabled}
-							error={startTimeField.error && startTimeField.helperText}
-						/>
-						<TimezoneSelect
-							value={form.values.timezone}
-							onValueChange={(value) =>
-								void form.setFieldValue("timezone", value)
-							}
-							disabled={autostartDisabled}
-							error={timezoneField.error && timezoneField.helperText}
-						/>
-					</div>
-
-					<DaysOfWeekToggle
-						value={form.values}
-						onToggle={(day, pressed) => void form.setFieldValue(day, pressed)}
+				{!template.allow_user_autostart && (
+					<TemplateScheduleAlert title="Autostart is set by the template">
+						The {templateName} template does not allow changing autostart. Ask a
+						template admin if you need a different schedule.
+					</TemplateScheduleAlert>
+				)}
+				<ScheduleSwitch
+					label="Enable autostart"
+					disabled={!template.allow_user_autostart}
+					checked={form.values.autostartEnabled}
+					onCheckedChange={(checked) => {
+						void form.setValues({
+							...form.values,
+							autostartEnabled: checked,
+							...(checked ? defaultSchedule() : emptySchedule),
+						});
+					}}
+				/>
+				<div className="flex flex-wrap items-start gap-2">
+					<StartTimeSelect
+						value={form.values.startTime}
+						onValueChange={(value) =>
+							void form.setFieldValue("startTime", value)
+						}
 						disabled={autostartDisabled}
-						allowedDays={template.autostart_requirement.days_of_week}
-						error={form.errors.monday}
+						error={startTimeField.error && startTimeField.helperText}
 					/>
-				</FormFields>
-			</FormSection>
+					<TimezoneSelect
+						value={form.values.timezone}
+						onValueChange={(value) =>
+							void form.setFieldValue("timezone", value)
+						}
+						disabled={autostartDisabled}
+						error={timezoneField.error && timezoneField.helperText}
+					/>
+				</div>
+				<DaysOfWeekToggle
+					value={form.values}
+					onToggle={(day, pressed) => void form.setFieldValue(day, pressed)}
+					disabled={autostartDisabled}
+					allowedDays={template.autostart_requirement.days_of_week}
+					note={
+						<AllowedDaysNote
+							templateName={templateName}
+							allowedDays={template.autostart_requirement.days_of_week}
+						/>
+					}
+					error={form.errors.monday}
+				/>
+			</ScheduleCard>
 
-			<FormSection
+			<ScheduleCard
 				title="Autostop"
-				description={
-					<>
-						Set how many hours should elapse after the workspace started before
-						the workspace automatically shuts down. This will be extended by{" "}
-						{humanDuration(template.activity_bump_ms)} after last activity in
-						the workspace was detected.
-					</>
-				}
+				description="Stop this workspace a set number of hours after it starts. It stays on while you're connected."
 			>
-				<FormFields>
-					<div className="flex items-center gap-3">
-						<Switch
-							id="autostopEnabled"
-							checked={form.values.autostopEnabled}
-							onCheckedChange={(checked) => {
-								void form.setValues({
-									...form.values,
-									autostopEnabled: checked,
-									ttl: checked ? defaultTTL : 0,
-								});
-							}}
-							disabled={!template.allow_user_autostop}
-						/>
-						<div className="flex flex-col">
-							<Label
-								htmlFor="autostopEnabled"
-								className="font-medium cursor-pointer"
-							>
-								Enable autostop
-							</Label>
-							{!template.allow_user_autostop && (
-								<span className="text-xs text-content-secondary mt-0.5">
-									The template for this workspace does not allow modification of
-									autostop.
-								</span>
-							)}
-						</div>
-					</div>
+				{!template.allow_user_autostop && (
+					<TemplateScheduleAlert title="Autostop is set by the template">
+						{template.default_ttl_ms > 0
+							? `The ${templateName} template stops workspaces ${humanDuration(template.default_ttl_ms)} after they start.`
+							: `The ${templateName} template does not stop workspaces automatically.`}{" "}
+						Ask a template admin if you need a different limit.
+					</TemplateScheduleAlert>
+				)}
+				<ScheduleSwitch
+					label="Enable autostop"
+					disabled={!template.allow_user_autostop}
+					checked={form.values.autostopEnabled}
+					onCheckedChange={(checked) => {
+						void form.setValues({
+							...form.values,
+							autostopEnabled: checked,
+							ttl: checked ? defaultTTL : 0,
+						});
+					}}
+				/>
+				<AutostopHoursSelect
+					value={form.values.ttl}
+					onValueChange={(value) => void form.setFieldValue("ttl", value)}
+					disabled={autostopDisabled}
+					error={ttlField.error && ttlField.helperText}
+				/>
+			</ScheduleCard>
 
-					<div className="flex flex-col gap-2">
-						<Label htmlFor="ttl">Time until shutdown (hours)</Label>
-						<Input
-							id="ttl"
-							name="ttl"
-							type="number"
-							disabled={autostopDisabled}
-							min={0}
-							step="any"
-							value={ttlField.value ?? ""}
-							onChange={ttlField.onChange}
-							onBlur={ttlField.onBlur}
-							aria-invalid={ttlField.error}
-						/>
-						{ttlField.helperText && (
-							<span
-								className={
-									ttlField.error
-										? "text-xs text-content-destructive"
-										: "text-xs text-content-secondary"
-								}
-							>
-								{ttlField.helperText}
-							</span>
-						)}
-					</div>
-				</FormFields>
-			</FormSection>
-
-			<FormFooter>
+			<footer className="flex items-center gap-2 pt-2">
 				<Button onClick={onCancel} variant="outline">
 					Cancel
 				</Button>
@@ -333,23 +281,7 @@ export const WorkspaceScheduleForm: React.FC<WorkspaceScheduleFormProps> = ({
 					<Spinner loading={isLoading} />
 					Save
 				</Button>
-			</FormFooter>
-		</HorizontalForm>
+			</footer>
+		</form>
 	);
-};
-
-export const ttlShutdownAt = (formTTL: number): string => {
-	if (formTTL === 0) {
-		// Passing an empty value for TTL in the form results in a number that is not zero but less than 1.
-		return "Your workspace will not automatically shut down.";
-	}
-
-	try {
-		return `Your workspace will shut down ${humanDuration(formTTL * 60 * 60 * 1000)} after its next start.`;
-	} catch (e) {
-		if (e instanceof RangeError) {
-			return "Please enter a limit that is less than or equal to 30 days (720 hours).";
-		}
-		throw e;
-	}
 };

@@ -11,6 +11,8 @@ export const DAYS = [
 
 export type Day = (typeof DAYS)[number][0];
 
+const AUTOSTOP_HOURS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 24];
+
 /** Formats "HH:mm" as a 12-hour time, for example "9:30 AM". */
 export const formatStartTime = (time: string): string => {
 	const [hh, mm] = time.split(":").map(Number);
@@ -35,6 +37,12 @@ export const startTimeOptions = (current: string): string[] => {
 	return options;
 };
 
+/** Autostop hour choices, plus the current value if it is not one of them. */
+export const autostopHoursOptions = (current: number): number[] =>
+	current > 0 && !AUTOSTOP_HOURS.includes(current)
+		? [...AUTOSTOP_HOURS, current].sort((a, b) => a - b)
+		: AUTOSTOP_HOURS;
+
 /** Short timezone name such as "CST", or "" when the zone is unknown. */
 export const timezoneAbbreviation = (timezone: string): string => {
 	try {
@@ -46,4 +54,17 @@ export const timezoneAbbreviation = (timezone: string): string => {
 	} catch {
 		return "";
 	}
+};
+
+/** Names non-empty allowed days, for example "weekdays" or "Monday and Friday". */
+export const allowedDaysPhrase = (allowedDays: readonly string[]): string => {
+	const names = DAYS.filter(([day]) => allowedDays.includes(day)).map(
+		([, , long]) => long,
+	);
+	if (names.length === 5 && names.at(-1) === "Friday") {
+		return "weekdays";
+	}
+	return names.length < 2
+		? names.join("")
+		: `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 };
