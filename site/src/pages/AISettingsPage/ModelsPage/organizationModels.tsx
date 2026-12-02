@@ -43,8 +43,11 @@ export const useAccessibleModelOrganizations = (
 	return {
 		organizations: accessibleOrganizations,
 		permissionsByOrganization: permissionsQuery.data,
+		// Only the first fetch of each organization blocks the layout. A refetch
+		// of a failed one would otherwise swap the page for a loader on every
+		// mount, and the remounted page would refetch it again.
 		isLoading:
-			queries.some((query) => query.isLoading) || permissionsQuery.isLoading,
+			queries.some((query) => !query.isFetched) || permissionsQuery.isLoading,
 		error: hasData ? null : (requestError ?? null),
 		partialError: hasData ? (requestError ?? null) : null,
 	};

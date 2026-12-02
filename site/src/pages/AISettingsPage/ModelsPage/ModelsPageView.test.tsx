@@ -36,6 +36,7 @@ const ModelsPageViewWithFilter: React.FC = () => {
 			showOrganizations
 			isLoading={false}
 			loadError={null}
+			modelsFailed={false}
 			partialError={null}
 			models={[
 				mockClaude,

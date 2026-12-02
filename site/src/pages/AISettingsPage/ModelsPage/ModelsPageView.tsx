@@ -11,7 +11,6 @@ import {
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
 import type { UseFilterResult } from "#/components/Filter/Filter";
-import { extractFreeText } from "#/components/Filter/FilterCombobox/filterQuery";
 import { PaginationWidgetBase } from "#/components/PaginationWidget/PaginationWidgetBase";
 import {
 	SettingsHeader,
@@ -37,11 +36,8 @@ import {
 import { docs } from "#/utils/docs";
 import { paginateItems } from "#/utils/paginateItems";
 import { ModelRow } from "./components/ModelRow";
-import {
-	ModelsFilter,
-	ORGANIZATION_FILTER_KEY,
-	PROVIDER_FILTER_KEY,
-} from "./components/ModelsFilter";
+import { ModelsFilter } from "./components/ModelsFilter";
+import { filterModels, parseModelsFilter } from "./modelsFilter";
 import {
 	organizationAddModelPath,
 	organizationModelPath,
@@ -124,7 +120,9 @@ type ModelsPageViewProps = {
 	showOrganizations: boolean;
 	isLoading: boolean;
 	loadError: unknown;
-	/** Shown above the models that did load. */
+	/** Every selected organization failed to load. The layout reports why. */
+	modelsFailed: boolean;
+	/** An error that does not block the list, shown above the models. */
 	partialError: unknown;
 	models: readonly ChatModel[];
 	providerStates: readonly ProviderState[];
@@ -142,6 +140,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 	showOrganizations,
 	isLoading,
 	loadError,
+	modelsFailed,
 	partialError,
 	models,
 	providerStates,
@@ -154,13 +153,9 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 	const [searchParams] = useSearchParams();
 	const { organization, accessibleOrganizations } = useOrganizationModels();
 
-	const providerFilter = filter.values[PROVIDER_FILTER_KEY];
-	const searchQuery = extractFreeText(filter.query, [
-		ORGANIZATION_FILTER_KEY,
-		PROVIDER_FILTER_KEY,
-	])
-		.trim()
-		.toLowerCase();
+	const { provider: providerFilter, search: searchQuery } = parseModelsFilter(
+		filter.query,
+	);
 	const rawPage = Number.parseInt(
 		searchParams.get(MODELS_PAGE_PARAM) ?? "1",
 		10,
@@ -205,33 +200,12 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 		return map;
 	}, [providerStates]);
 
-	const filteredModels = useMemo(() => {
-		return models.filter((model) => {
-			if (
-				providerFilter !== undefined &&
-				providerNameByID.get(model.ai_provider_id) !== providerFilter
-			) {
-				return false;
-			}
-			if (searchQuery.length === 0) {
-				return true;
-			}
-			const haystack = [
-				model.display_name,
-				model.model,
-				providerLabelByModelId.get(model.id) ?? "",
-			]
-				.join(" ")
-				.toLowerCase();
-			return haystack.includes(searchQuery);
-		});
-	}, [
+	const filteredModels = filterModels(
 		models,
-		providerFilter,
+		{ provider: providerFilter, search: searchQuery },
 		providerNameByID,
 		providerLabelByModelId,
-		searchQuery,
-	]);
+	);
 
 	const { pagedItems, clampedPage, hasPreviousPage, hasNextPage } =
 		paginateItems(filteredModels, MODELS_PAGE_SIZE, page);
@@ -293,7 +267,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 				<TableBody size="lg">
 					{isLoading ? (
 						<TableLoader />
-					) : loadError != null ? null : !hasModels &&
+					) : loadError != null || modelsFailed ? null : !hasModels &&
 						!hasOrganizationFilter ? (
 						<TableEmpty
 							message="No models configured"

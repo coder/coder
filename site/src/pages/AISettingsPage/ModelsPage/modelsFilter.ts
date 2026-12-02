@@ -1,0 +1,64 @@
+import type { ChatModel } from "#/api/typesGenerated";
+import { extractFreeText } from "#/components/Filter/FilterCombobox/filterQuery";
+import { parseFilterTokens } from "#/components/Filter/filterQuery";
+import {
+	ORGANIZATION_FILTER_KEY,
+	PROVIDER_FILTER_KEY,
+} from "./components/ModelsFilter";
+
+/** The models list filter, lowercased so keys and values ignore case. */
+type ModelsFilterValues = {
+	/** Organization names to list. Empty lists every organization. */
+	organizations: readonly string[];
+	/** Provider name to keep, or undefined for every provider. */
+	provider: string | undefined;
+	search: string;
+};
+
+/** Reads every organization, the last provider, and the free text, all lowercased. */
+export const parseModelsFilter = (query: string): ModelsFilterValues => {
+	const tokens = parseFilterTokens(query).map(({ key, value }) => ({
+		key: key.toLowerCase(),
+		value: value.toLowerCase(),
+	}));
+	return {
+		organizations: tokens
+			.filter(({ key }) => key === ORGANIZATION_FILTER_KEY)
+			.map(({ value }) => value),
+		provider: tokens.findLast(({ key }) => key === PROVIDER_FILTER_KEY)?.value,
+		search: extractFreeText(query, [
+			ORGANIZATION_FILTER_KEY,
+			PROVIDER_FILTER_KEY,
+		]).toLowerCase(),
+	};
+};
+
+/**
+ * Keeps the models on the filter's provider, matched by provider name, whose
+ * display name, model ID, or provider label contains the search text.
+ */
+export const filterModels = (
+	models: readonly ChatModel[],
+	{ provider, search }: Pick<ModelsFilterValues, "provider" | "search">,
+	providerNameByID: ReadonlyMap<string, string>,
+	providerLabelByModelID: ReadonlyMap<string, string>,
+): readonly ChatModel[] =>
+	models.filter((model) => {
+		if (
+			provider !== undefined &&
+			providerNameByID.get(model.ai_provider_id)?.toLowerCase() !== provider
+		) {
+			return false;
+		}
+		if (search.length === 0) {
+			return true;
+		}
+		return [
+			model.display_name,
+			model.model,
+			providerLabelByModelID.get(model.id) ?? "",
+		]
+			.join(" ")
+			.toLowerCase()
+			.includes(search);
+	});

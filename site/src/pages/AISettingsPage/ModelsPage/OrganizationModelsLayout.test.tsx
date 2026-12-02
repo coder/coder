@@ -1,0 +1,82 @@
+import { screen } from "@testing-library/react";
+import { createMemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { API } from "#/api/api";
+import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
+import {
+	MockAppearanceConfig,
+	MockBuildInfo,
+	MockDefaultOrganization,
+	MockEntitlements,
+	MockOrganization2,
+} from "#/testHelpers/entities";
+import { renderWithRouter } from "#/testHelpers/renderHelpers";
+import ModelsPage from "./ModelsPage";
+import OrganizationModelsLayout from "./OrganizationModelsLayout";
+import {
+	MockAnthropicProviderState,
+	MockModelAIProviders,
+	mockClaude,
+} from "./testFixtures";
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+describe("OrganizationModelsLayout", () => {
+	it("settles instead of reloading when one organization fails", async () => {
+		vi.spyOn(API, "getAIProviders").mockResolvedValue(MockModelAIProviders);
+		vi.spyOn(API, "checkAuthorization").mockImplementation(async ({ checks }) =>
+			Object.fromEntries(Object.keys(checks).map((key) => [key, true])),
+		);
+		const getChatModels = vi
+			.spyOn(API.experimental, "getChatModels")
+			.mockImplementation(async (organizationId) => {
+				if (organizationId === MockOrganization2.id) {
+					throw new Error("Failed to load models");
+				}
+				return {
+					models: [mockClaude],
+					providers: [MockAnthropicProviderState.providerDescriptor],
+					unsupported_providers: [],
+				};
+			});
+		const element = (
+			<DashboardContext.Provider
+				value={{
+					entitlements: MockEntitlements,
+					experiments: [],
+					appearance: MockAppearanceConfig,
+					buildInfo: MockBuildInfo,
+					organizations: [MockDefaultOrganization, MockOrganization2],
+					showOrganizations: true,
+					canViewOrganizationSettings: false,
+				}}
+			>
+				<OrganizationModelsLayout />
+			</DashboardContext.Provider>
+		);
+		renderWithRouter(
+			createMemoryRouter(
+				[
+					{
+						path: "/ai/settings/models",
+						element,
+						children: [{ index: true, element: <ModelsPage /> }],
+					},
+				],
+				{ initialEntries: ["/ai/settings/models?filter="] },
+			),
+		);
+
+		await screen.findByRole("button", { name: /Claude Sonnet 4\.5/ });
+		await screen.findByText("Failed to load models");
+		// The layout fetches the failed organization and the page retries it
+		// once on mount. A reload loop keeps fetching it.
+		expect(
+			getChatModels.mock.calls.filter(
+				([organizationId]) => organizationId === MockOrganization2.id,
+			).length,
+		).toBeLessThanOrEqual(2);
+	});
+});

@@ -10,7 +10,8 @@ import {
 } from "storybook/test";
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
-import { chatModels } from "#/api/queries/chats";
+import { aiProvidersIncludingDeletedKey } from "#/api/queries/aiProviders";
+import { chatModels, organizationChatModelsKey } from "#/api/queries/chats";
 import { organizationsPermissions } from "#/api/queries/organizations";
 import {
 	MockDefaultOrganization,
@@ -21,6 +22,11 @@ import { withDashboardProvider } from "#/testHelpers/storybook";
 import AddModelPage from "./AddModelPage/AddModelPage";
 import ModelsPage from "./ModelsPage";
 import OrganizationModelsLayout from "./OrganizationModelsLayout";
+import {
+	MockAnthropicProviderState,
+	MockModelAIProviders,
+	mockClaude,
+} from "./testFixtures";
 
 const LocationProbe = () => {
 	const location = useLocation();
@@ -165,11 +171,9 @@ export const InvalidRequestedOrganizationFallsBackToDefault: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(
-			await canvas.findByRole("button", {
-				name: `Remove organization:${MockDefaultOrganization.name}`,
-			}),
-		).toBeVisible();
+		await canvas.findByRole("button", {
+			name: `Remove organization:${MockDefaultOrganization.name}`,
+		});
 	},
 };
 
@@ -408,6 +412,56 @@ export const ModelLoadErrorShowsAlert: Story = {
 				"Invalid chat models response: models must be an array.",
 			),
 		).toBeVisible();
+	},
+};
+
+export const OneOrganizationFailsKeepsLoadedModels: Story = {
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatModels").mockRejectedValue(
+			new Error("Failed to load My Organization 2 models"),
+		);
+	},
+	parameters: {
+		reactRouter: reactRouterParameters({
+			location: {
+				path: "/ai/settings/models",
+				searchParams: { org: MockDefaultOrganization.name, filter: "" },
+			},
+			routing: [
+				{
+					path: "/ai/settings/models",
+					useStoryElement: true,
+					children: [{ index: true, element: <ModelsPage /> }],
+				},
+			],
+		}),
+		queries: [
+			{
+				key: organizationChatModelsKey(MockDefaultOrganization.id),
+				data: {
+					models: [mockClaude],
+					providers: [MockAnthropicProviderState.providerDescriptor],
+					unsupported_providers: [],
+				},
+			},
+			{ key: aiProvidersIncludingDeletedKey, data: MockModelAIProviders },
+			{
+				key: organizationsPermissions([
+					MockDefaultOrganization.id,
+					MockOrganization2.id,
+				]).queryKey,
+				data: {
+					[MockDefaultOrganization.id]: MockOrganizationPermissions,
+					[MockOrganization2.id]: MockOrganizationPermissions,
+				},
+			},
+			{
+				key: organizationsPermissions([MockDefaultOrganization.id]).queryKey,
+				data: {
+					[MockDefaultOrganization.id]: MockOrganizationPermissions,
+				},
+			},
+		],
 	},
 };
 

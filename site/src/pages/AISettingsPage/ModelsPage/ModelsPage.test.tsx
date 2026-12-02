@@ -148,15 +148,29 @@ describe("ModelsPage", () => {
 		);
 	});
 
-	it("adds models to an organization the user can create in when the active one denies it", async () => {
+	it.each([
+		{
+			name: "the only listed organization over the active one",
+			filter: `organization:${MockOrganization2.name}`,
+			activePermissions: MockOrganizationPermissions,
+		},
+		{
+			name: "a listed organization when the active one denies it",
+			filter: `organization:${MockDefaultOrganization.name} organization:${MockOrganization2.name}`,
+			activePermissions: MockNoOrganizationPermissions,
+		},
+	])("adds models to $name", async ({ filter, activePermissions }) => {
 		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
 			async (organizationId) => mockChatModelsByOrganization[organizationId],
 		);
 		const user = userEvent.setup();
-		const { router } = renderModelsPage("/ai/settings/models", {
-			[MockDefaultOrganization.id]: MockNoOrganizationPermissions,
-			[MockOrganization2.id]: MockOrganizationPermissions,
-		});
+		const { router } = renderModelsPage(
+			`/ai/settings/models?filter=${encodeURIComponent(filter)}`,
+			{
+				[MockDefaultOrganization.id]: activePermissions,
+				[MockOrganization2.id]: MockOrganizationPermissions,
+			},
+		);
 
 		await user.click(await screen.findByRole("button", { name: /add model/i }));
 		await user.click(await screen.findByRole("menuitem", { name: /OpenAI/ }));

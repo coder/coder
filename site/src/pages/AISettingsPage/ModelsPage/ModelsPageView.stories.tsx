@@ -57,6 +57,7 @@ const meta: Meta<typeof ModelsPageView> = {
 		showOrganizations: true,
 		isLoading: false,
 		loadError: null,
+		modelsFailed: false,
 		partialError: null,
 		models: [
 			mockClaude,
@@ -198,6 +199,13 @@ export const Empty: Story = {
 export const LoadError: Story = {
 	args: {
 		loadError: new Error("Failed to load models"),
+		models: [],
+	},
+};
+
+export const SelectedOrganizationsFailed: Story = {
+	args: {
+		modelsFailed: true,
 		models: [],
 	},
 };

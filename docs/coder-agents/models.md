@@ -52,7 +52,8 @@ A provider is deployment-wide, while the models that reference it are organizati
 1. Select **Save**.
 
 After saving a provider, add an Agents model for it from **Admin settings** > **AI** > **Models**.
-Select the organization that should own the new model before you add it.
+**Add model** creates the model in an organization that the Models list shows and where you can create models.
+To pick the owning organization, filter the list to it, or change the organization on the **Add model** page.
 For provider-specific setup, including AWS Bedrock, refer to [AI Gateway provider configuration](../ai-governance/ai-gateway/providers.md#provider-types).
 
 ## Endpoint/base URL for OpenAI-compatible providers
@@ -117,6 +118,9 @@ Model settings use the stable path `/ai/settings/models` and the `org` query par
 For example, `/ai/settings/models?org=engineering` opens the models that you can read in the `engineering` organization.
 
 If the requested organization isn't accessible, Coder selects your accessible default organization or your first accessible organization.
+
+The Models list shows each model's name and provider.
+Open a model to view its context limit and other settings.
 
 When your deployment uses multiple organizations, the Models list has an **Organization** column and an **Organization** filter.
 The list starts filtered to the selected organization.
@@ -185,7 +189,7 @@ The collection response also includes provider descriptors and unsupported provi
 
 <img src="../images/guides/ai-agents/models-list.png" alt="Screenshot of the models list in the Agents settings">
 
-<small>The models list shows all configured models grouped by provider.</small>
+<small>The models list shows all configured models, sorted by organization and then provider.</small>
 
 <img src="../images/guides/ai-agents/models-add-model.png" alt="Screenshot of the add model form">
 
