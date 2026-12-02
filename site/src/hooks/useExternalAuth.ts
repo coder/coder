@@ -16,8 +16,6 @@ export const useExternalAuth = (
 		setPollingState((prev) => ({ ...prev, [providerId]: "polling" }));
 	}, []);
 
-	const isAnyPolling = Object.values(pollingState).some((s) => s === "polling");
-
 	const {
 		data: externalAuth,
 		isPending: isLoadingExternalAuth,
@@ -25,36 +23,40 @@ export const useExternalAuth = (
 	} = useQuery({
 		...templateVersionExternalAuth(versionId ?? "", userId),
 		enabled: Boolean(versionId),
-		refetchInterval: isAnyPolling ? 1000 : false,
+		refetchInterval: (query) => {
+			const authenticatedIds = new Set(
+				query.state.data
+					?.filter((auth) => auth.authenticated)
+					.map((auth) => auth.id),
+			);
+			const hasUnauthenticatedPoller = Object.entries(pollingState).some(
+				([id, state]) => state === "polling" && !authenticatedIds.has(id),
+			);
+			return hasUnauthenticatedPoller ? 1000 : false;
+		},
 	});
 
-	// Stop polling individual providers once they authenticate.
-	useEffect(() => {
-		if (!externalAuth) {
-			return;
-		}
-		setPollingState((prev) => {
-			let changed = false;
-			const next = { ...prev };
-			for (const auth of externalAuth) {
-				if (auth.authenticated && next[auth.id] === "polling") {
-					next[auth.id] = "idle";
-					changed = true;
-				}
-			}
-			return changed ? next : prev;
-		});
-	}, [externalAuth]);
+	const authenticatedIds = new Set(
+		externalAuth?.filter((auth) => auth.authenticated).map((auth) => auth.id),
+	);
+	const effectivePollingState: Record<string, ExternalAuthPollingState> = {};
+	for (const [id, state] of Object.entries(pollingState)) {
+		effectivePollingState[id] =
+			authenticatedIds.has(id) && state === "polling" ? "idle" : state;
+	}
+
+	const pollingIdsKey = Object.entries(effectivePollingState)
+		.filter(([, state]) => state === "polling")
+		.map(([id]) => id)
+		.join(",");
+	const isAnyPolling = pollingIdsKey.length > 0;
 
 	// Per-provider 60-second timeout.
 	useEffect(() => {
-		const pollingIds = Object.entries(pollingState)
-			.filter(([, authPollingState]) => authPollingState === "polling")
-			.map(([id]) => id);
-
-		if (pollingIds.length === 0) {
+		if (!pollingIdsKey) {
 			return;
 		}
+		const pollingIds = pollingIdsKey.split(",");
 
 		const timers = pollingIds.map((id) =>
 			setTimeout(() => {
@@ -69,12 +71,12 @@ export const useExternalAuth = (
 				clearTimeout(t);
 			}
 		};
-	}, [pollingState]);
+	}, [pollingIdsKey]);
 
 	return {
 		startPollingExternalAuth,
 		externalAuth,
-		externalAuthPollingState: pollingState,
+		externalAuthPollingState: effectivePollingState,
 		isLoadingExternalAuth,
 		externalAuthError: error,
 		isPollingExternalAuth: isAnyPolling,
