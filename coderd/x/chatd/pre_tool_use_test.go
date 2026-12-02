@@ -328,6 +328,8 @@ func TestMalformedToolInputReplayDescribesReceivedInput(t *testing.T) {
 	require.Len(t, toolResult, 1)
 	require.Regexp(t, `\b`+strconv.Itoa(len(input))+`\b`, toolResult[0], "the result reports the byte length received")
 	require.Regexp(t, `\b2\b`, toolResult[0], "the result reports the concatenated value count")
+	require.Contains(t, toolResult[0], "byte offset 13", "the result reports the parse error offset")
+	require.Contains(t, toolResult[0], "placeholder", "the result explains the {} replay")
 	require.Contains(t, toolResult[0], "after top-level value", "the result carries the parse error")
 }
 
