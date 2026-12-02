@@ -233,6 +233,99 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 	}
 }
 
+func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
+	t.Parallel()
+
+	type toolUsage struct {
+		ID   string
+		Name string
+		Args recorder.ToolArgs
+	}
+
+	tests := []struct {
+		name   string
+		chunks []string
+		want   []toolUsage
+	}{
+		{
+			name: "indexed parallel calls",
+			chunks: []string{
+				`{"id":"chatcmpl-parallel","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-parallel","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-parallel","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_2","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-parallel","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"{\"path\":\"b\"}"}}]}}]}`,
+				`{"id":"chatcmpl-parallel","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"id":"call_3","type":"function","function":{"name":"list_files","arguments":"{}"}}]}}]}`,
+				`{"id":"chatcmpl-parallel","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+				`[DONE]`,
+			},
+			want: []toolUsage{
+				{ID: "call_1", Name: "read_file", Args: map[string]any{"path": "a"}},
+				{ID: "call_2", Name: "read_file", Args: map[string]any{"path": "b"}},
+				{ID: "call_3", Name: "list_files", Args: map[string]any{}},
+			},
+		},
+		{
+			// PROSE: pins the policy for a stream that ends mid-call: every
+			// accumulated call is recorded, and the cut-off call's unparseable
+			// arguments are recorded as nil.
+			name: "stream interrupted mid-call",
+			chunks: []string{
+				`{"id":"chatcmpl-interrupted","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-interrupted","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"pa"}}]}}]}`,
+			},
+			want: []toolUsage{
+				{ID: "call_1", Name: "read_file", Args: map[string]any{"path": "a"}},
+				{ID: "call_2", Name: "read_file", Args: nil},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				for _, chunk := range tt.chunks {
+					_, _ = w.Write([]byte("data: " + chunk + "\n\n"))
+				}
+			}))
+			t.Cleanup(upstream.Close)
+
+			req := &ChatCompletionNewParamsWrapper{
+				ChatCompletionNewParams: openai.ChatCompletionNewParams{
+					Model: "gpt-4",
+					Messages: []openai.ChatCompletionMessageParamUnion{
+						openai.UserMessage("hello"),
+					},
+				},
+				Stream: true,
+			}
+			httpReq := httptest.NewRequest(http.MethodPost, "/chat/completions", nil)
+			interceptor := NewStreamingInterceptor(
+				uuid.New(),
+				req,
+				intercept.Config{BaseURL: upstream.URL},
+				credential.BYOK{Secret: "test-key", Header: aibheaders.AuthHeaderAuthorization},
+				httpReq.Header,
+				otel.Tracer("test"),
+			)
+			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: false}).Leveled(slog.LevelDebug)
+			rec := &testutil.MockRecorder{}
+			interceptor.Setup(logger, rec, nil)
+
+			require.NoError(t, interceptor.ProcessRequest(httptest.NewRecorder(), httpReq))
+
+			var got []toolUsage
+			for _, usage := range rec.RecordedToolUsages() {
+				assert.False(t, usage.Injected)
+				got = append(got, toolUsage{ID: usage.ToolCallID, Name: usage.Tool, Args: usage.Args})
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestStreamingInterceptionRecordsLatestUsageWithZeroCompletionTokens(t *testing.T) {
 	t.Parallel()
 
