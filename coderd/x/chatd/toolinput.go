@@ -122,10 +122,9 @@ func normalizeToolMapSchemas(schema *jsonschema.Schema) {
 	}
 }
 
-// malformedToolResult reports input the tool decoder would reject anyway. It
-// is produced here because a hook payload carries the input as JSON, so
-// invalid bytes would otherwise surface as a dispatch failure and end the
-// turn instead of letting the model correct the call.
+// malformedToolResult reports invalid JSON input so hook dispatch does not
+// fail the turn and the model gets a description of the received bytes before
+// persistence drops them and replays the call as {}.
 func malformedToolResult(toolCall fantasy.ToolCallContent) fantasy.ToolResultContent {
 	return fantasy.ToolResultContent{
 		ToolCallID: toolCall.ToolCallID,
@@ -136,20 +135,19 @@ func malformedToolResult(toolCall fantasy.ToolCallContent) fantasy.ToolResultCon
 	}
 }
 
-// PROSE: doc comment. Facts about rejected input, taken from the bytes still
-// in memory because the persisted call keeps no arguments and replays as {}.
+// malformedToolInput summarizes rejected tool-call bytes before persistence
+// discards invalid arguments.
 type malformedToolInput struct {
 	Bytes int
-	// PROSE: SyntaxError and Offset come from encoding/json; Offset is the
-	// byte count read before the error.
+	// SyntaxError and Offset come from encoding/json; Offset is the number of
+	// bytes read before the parse error.
 	SyntaxError string
 	Offset      int64
-	// PROSE: number of complete JSON values sent back to back; zero unless
-	// the input is two or more complete values and nothing else.
+	// ConcatenatedValues is the count of complete JSON values when the input
+	// contains two or more values separated only by whitespace, and zero otherwise.
 	ConcatenatedValues int
 }
 
-// PROSE: doc comment.
 func inspectMalformedToolInput(input string) malformedToolInput {
 	inspected := malformedToolInput{Bytes: len(input)}
 
@@ -168,9 +166,8 @@ func inspectMalformedToolInput(input string) malformedToolInput {
 	return inspected
 }
 
-// PROSE: doc comment. Returns how many complete JSON values the input holds
-// back to back, or zero when anything other than whitespace separates or
-// follows them.
+// countJSONValues counts consecutive complete JSON values in input, returning
+// zero if any non-whitespace token fails to decode.
 func countJSONValues(input string) int {
 	decoder := json.NewDecoder(strings.NewReader(input))
 	count := 0
@@ -187,21 +184,14 @@ func countJSONValues(input string) int {
 	}
 }
 
-// PROSE: doc comment for String. Replace the draft text below; it must say:
-// the call was not
-// executed; the byte length received; the parse error and its offset; when
-// ConcatenatedValues > 0, that the input was that many concatenated JSON
-// values (one call per value); that the {} the model will see as this call's
-// input in the history is a placeholder, not what it sent; and to retry with
-// a single well-formed JSON object matching the tool schema.
 func (m malformedToolInput) String() string {
 	var b strings.Builder
-	_, _ = fmt.Fprintf(&b, "DRAFT: tool call not executed. Received %d bytes, not valid JSON: %s (offset %d).",
+	_, _ = fmt.Fprintf(&b, "This tool call was not executed because the %d bytes received are not valid JSON: %s (byte offset %d).",
 		m.Bytes, m.SyntaxError, m.Offset)
 	if m.ConcatenatedValues > 0 {
-		_, _ = fmt.Fprintf(&b, " DRAFT: input was %d concatenated JSON values.", m.ConcatenatedValues)
+		_, _ = fmt.Fprintf(&b, " The input contained %d concatenated JSON values; send each invocation as its own tool call.", m.ConcatenatedValues)
 	}
-	b.WriteString(" DRAFT: the {} input in history is a placeholder, not what you sent. Retry with one JSON object.")
+	b.WriteString(" The {} shown as this call's input in conversation history is a placeholder, not what was sent. Retry with one JSON object matching the tool schema.")
 	return b.String()
 }
 

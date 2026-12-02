@@ -245,8 +245,8 @@ func TestPreToolUseHookMalformedToolInputStaysRecoverable(t *testing.T) {
 	require.False(t, failed.LastError.Valid, "the turn must not fail as a hook dispatch error")
 }
 
-// PROSE: doc comment. The replay keeps the {} placeholder for the rejected
-// call, and the tool result describes what the model actually sent.
+// A rejected call still replays with the {} placeholder, while its tool result
+// describes the malformed input that arrived.
 func TestMalformedToolInputReplayDescribesReceivedInput(t *testing.T) {
 	t.Parallel()
 
