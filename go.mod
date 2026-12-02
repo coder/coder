@@ -158,8 +158,8 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    Affects every provider routed through openaicompat (google, azure,
 //    vercel, openrouter, openai-compat, copilot) plus openai and bedrock
 //    on Chat Completions.
-// See: https://github.com/coder/fantasy/commits/3cf333a88e05
-replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261202185829-3cf333a88e05
+// See: https://github.com/coder/fantasy/commits/5b578e527d54
+replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261202194450-5b578e527d54
 
 // coder/coder uses a fork of charmbracelet's fork of the Anthropic Go SDK
 // with performance improvements and Bedrock header cleanup.
