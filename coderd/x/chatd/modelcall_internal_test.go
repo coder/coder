@@ -1,7 +1,6 @@
 package chatd
 
 import (
-	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -82,11 +81,7 @@ func TestResolveModelCallDerivesProviderOptions(t *testing.T) {
 	chat.LastModelConfigID = config.ID
 
 	db.EXPECT().GetEnabledChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-	db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil).AnyTimes()
-	db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{
-		ProviderID: providerID,
-		APIKey:     "test-key",
-	}}, nil).AnyTimes()
+	expectAIProviderWithKey(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
 
 	server := titleOverrideTestServer(db, logger)
 	resolved, err := server.resolveModelCall(ctx, modelCallSpec{
@@ -97,23 +92,6 @@ func TestResolveModelCallDerivesProviderOptions(t *testing.T) {
 	require.NoError(t, err)
 	requireOpenAIUserOption(t, resolved.providerOptions, "summary-options-sentinel")
 	requireOpenAIUserOption(t, summaryObjectCall(resolved).ProviderOptions, "summary-options-sentinel")
-}
-
-func TestResolvedModelCallStageModelMarksBedrockSettings(t *testing.T) {
-	t.Parallel()
-	settings, err := json.Marshal(codersdk.AIProviderSettings{
-		Bedrock: &codersdk.AIProviderBedrockSettings{Region: "us-east-1"},
-	})
-	require.NoError(t, err)
-	resolved := resolvedModelCall{
-		route: aiGatewayModelRoute{Provider: database.AIProvider{
-			Type:     database.AIProviderTypeAnthropic,
-			Settings: sql.NullString{String: string(settings), Valid: true},
-		}},
-		resolvedModel: "claude",
-	}
-
-	require.True(t, resolved.stageModel().Bedrock)
 }
 
 func TestResolveModelCallStageModel(t *testing.T) {
@@ -176,11 +154,7 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			chat.LastModelConfigID = config.ID
 
 			db.EXPECT().GetEnabledChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-			db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(aibridgeTestAIProvider(providerID, "primary", tt.providerType), nil).AnyTimes()
-			db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{
-				ProviderID: providerID,
-				APIKey:     "test-key",
-			}}, nil).AnyTimes()
+			expectAIProviderWithKey(db, aibridgeTestProvider(providerID, "primary", tt.providerType))
 
 			tracer, recorder := newStageTestTracer(t)
 			server := titleOverrideTestServer(db, logger)

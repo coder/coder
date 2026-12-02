@@ -2378,21 +2378,6 @@ func (mr *MockStoreMockRecorder) GetAIProviderByID(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIProviderByID", reflect.TypeOf((*MockStore)(nil).GetAIProviderByID), ctx, id)
 }
 
-// GetAIProviderByIDForReferenceLock mocks base method.
-func (m *MockStore) GetAIProviderByIDForReferenceLock(ctx context.Context, id uuid.UUID) (database.AIProvider, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetAIProviderByIDForReferenceLock", ctx, id)
-	ret0, _ := ret[0].(database.AIProvider)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// GetAIProviderByIDForReferenceLock indicates an expected call of GetAIProviderByIDForReferenceLock.
-func (mr *MockStoreMockRecorder) GetAIProviderByIDForReferenceLock(ctx, id any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIProviderByIDForReferenceLock", reflect.TypeOf((*MockStore)(nil).GetAIProviderByIDForReferenceLock), ctx, id)
-}
-
 // GetAIProviderByName mocks base method.
 func (m *MockStore) GetAIProviderByName(ctx context.Context, name string) (database.AIProvider, error) {
 	m.ctrl.T.Helper()
@@ -2496,6 +2481,21 @@ func (m *MockStore) GetAIProviderSummaryByID(ctx context.Context, id uuid.UUID) 
 func (mr *MockStoreMockRecorder) GetAIProviderSummaryByID(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIProviderSummaryByID", reflect.TypeOf((*MockStore)(nil).GetAIProviderSummaryByID), ctx, id)
+}
+
+// GetAIProviderSummaryByIDForReferenceLock mocks base method.
+func (m *MockStore) GetAIProviderSummaryByIDForReferenceLock(ctx context.Context, id uuid.UUID) (database.AIProviderSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAIProviderSummaryByIDForReferenceLock", ctx, id)
+	ret0, _ := ret[0].(database.AIProviderSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAIProviderSummaryByIDForReferenceLock indicates an expected call of GetAIProviderSummaryByIDForReferenceLock.
+func (mr *MockStoreMockRecorder) GetAIProviderSummaryByIDForReferenceLock(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIProviderSummaryByIDForReferenceLock", reflect.TypeOf((*MockStore)(nil).GetAIProviderSummaryByIDForReferenceLock), ctx, id)
 }
 
 // GetAIProviders mocks base method.

@@ -184,7 +184,7 @@ func (p *Server) resolvePersonalModelOverride(
 	ownerID uuid.UUID,
 	modelConfigID uuid.UUID,
 ) (database.ChatModelConfig, bool, error) {
-	modelConfig, providerName, err := p.resolveModelConfigAndNormalizedProvider(ctx, ownerID, modelConfigID)
+	modelConfig, provider, err := p.resolveModelConfigAndProvider(ctx, ownerID, modelConfigID)
 	if err != nil {
 		if !modelConfigUnavailable(err) {
 			return database.ChatModelConfig{}, false, xerrors.Errorf(
@@ -203,17 +203,17 @@ func (p *Server) resolvePersonalModelOverride(
 		)
 		return database.ChatModelConfig{}, false, nil
 	}
-	providerKeys, err := p.resolveUserProviderAPIKeys(ctx, ownerID, modelConfigAIProviderID(modelConfig))
+	usable, err := p.userCanUseProvider(ctx, ownerID, provider)
 	if err != nil {
 		return database.ChatModelConfig{}, false, xerrors.Errorf("resolve provider API keys: %w", err)
 	}
-	if !userCanUseProviderKeys(providerKeys, providerName) {
+	if !usable {
 		p.logger.Debug(ctx,
 			"personal model override credentials are unavailable, using deployment default",
 			slog.F("override_context", overrideContext),
 			slog.F("owner_id", ownerID),
 			slog.F("model_config_id", modelConfigID),
-			slog.F("provider", providerName),
+			slog.F("provider", chatprovider.NormalizeProvider(string(provider.Type))),
 		)
 		return database.ChatModelConfig{}, false, nil
 	}
@@ -286,7 +286,7 @@ func (p *Server) resolveExplicitSpawnOverrides(
 					listSubagentModelsToolName + " to see available models",
 			)
 		}
-		modelConfig, providerName, err := p.resolveModelConfigForOrganization(
+		modelConfig, provider, err := p.resolveModelConfigForOrganization(
 			ctx,
 			ownerID,
 			organizationID,
@@ -312,12 +312,8 @@ func (p *Server) resolveExplicitSpawnOverrides(
 				return nil, nil, xerrors.New("internal error looking up model config")
 			}
 		}
-		//nolint:gocritic // Provider credentials remain privileged Chatd reads.
-		providerKeys, err := p.resolveUserProviderAPIKeys(
-			dbauthz.AsChatd(ctx),
-			ownerID,
-			modelConfigAIProviderID(modelConfig),
-		)
+		//nolint:gocritic // Chatd reads the owner's own provider key.
+		usable, err := p.userCanUseProvider(dbauthz.AsChatd(ctx), ownerID, provider)
 		if err != nil {
 			p.logger.Warn(ctx, "failed to resolve provider API keys for spawn_agent model_config_id",
 				slog.F("model_config_id", modelConfigID),
@@ -325,10 +321,10 @@ func (p *Server) resolveExplicitSpawnOverrides(
 			)
 			return nil, nil, xerrors.New("internal error looking up model config")
 		}
-		if !userCanUseProviderKeys(providerKeys, providerName) {
+		if !usable {
 			return nil, nil, xerrors.Errorf(
 				"model_config_id credentials are unavailable for provider %q",
-				providerName,
+				chatprovider.NormalizeProvider(string(provider.Type)),
 			)
 		}
 		explicitModelConfigID = &modelConfig.ID
@@ -363,7 +359,7 @@ func (p *Server) listSpawnableModelConfigs(
 		return nil, xerrors.Errorf("get enabled chat model configs: %w", err)
 	}
 	models := make([]map[string]any, 0, len(rows))
-	providerKeysByID := make(map[uuid.UUID]chatprovider.ProviderAPIKeys)
+	usableByProviderID := make(map[uuid.UUID]bool)
 	for _, row := range rows {
 		providerName := chatprovider.NormalizeProvider(row.Provider)
 		if providerName == "" {
@@ -375,21 +371,22 @@ func (p *Server) listSpawnableModelConfigs(
 		); err != nil {
 			continue
 		}
-		providerID := modelConfigAIProviderID(row.ChatModelConfig)
-		providerKeys, ok := providerKeysByID[providerID]
+		providerID := row.ChatModelConfig.AIProviderID.UUID
+		usable, ok := usableByProviderID[providerID]
 		if !ok {
-			//nolint:gocritic // Provider credentials remain privileged Chatd reads.
-			providerKeys, err = p.resolveUserProviderAPIKeys(
-				dbauthz.AsChatd(ctx),
-				ownerID,
-				providerID,
-			)
+			//nolint:gocritic // Provider summaries hold no secret.
+			provider, err := p.db.GetAIProviderSummaryByID(dbauthz.AsAIProviderMetadataReader(ctx), providerID)
+			if err != nil {
+				return nil, xerrors.Errorf("get AI provider: %w", err)
+			}
+			//nolint:gocritic // Chatd reads the owner's own provider key.
+			usable, err = p.userCanUseProvider(dbauthz.AsChatd(ctx), ownerID, provider)
 			if err != nil {
 				return nil, xerrors.Errorf("resolve provider API keys: %w", err)
 			}
-			providerKeysByID[providerID] = providerKeys
+			usableByProviderID[providerID] = usable
 		}
-		if !userCanUseProviderKeys(providerKeys, providerName) {
+		if !usable {
 			continue
 		}
 		entry := map[string]any{

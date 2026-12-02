@@ -405,10 +405,6 @@ type sqlcQuerier interface {
 	// contributes the same constant, leaving the key as (provider, model).
 	GetAIModelPrices(ctx context.Context, arg GetAIModelPricesParams) ([]AIModelPrice, error)
 	GetAIProviderByID(ctx context.Context, id uuid.UUID) (AIProvider, error)
-	// Lock the provider row until the model-config write completes. The
-	// transaction alone does not stop a concurrent soft-delete or disable
-	// between validation and writing the model config reference.
-	GetAIProviderByIDForReferenceLock(ctx context.Context, id uuid.UUID) (AIProvider, error)
 	GetAIProviderByName(ctx context.Context, name string) (AIProvider, error)
 	GetAIProviderKeyByID(ctx context.Context, id uuid.UUID) (AIProviderKey, error)
 	// Returns AI provider key rows. By default, only rows whose parent
@@ -427,6 +423,10 @@ type sqlcQuerier interface {
 	GetAIProviderKeysByProviderIDs(ctx context.Context, providerIds []uuid.UUID) ([]AIProviderKey, error)
 	GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]AIProviderSummary, error)
 	GetAIProviderSummaryByID(ctx context.Context, id uuid.UUID) (AIProviderSummary, error)
+	// Lock the provider row until the model-config write completes. The
+	// transaction alone does not stop a concurrent soft-delete or disable
+	// between validation and writing the model config reference.
+	GetAIProviderSummaryByIDForReferenceLock(ctx context.Context, id uuid.UUID) (AIProviderSummary, error)
 	// Returns AI provider rows. Soft-deleted and disabled rows are excluded
 	// unless include_deleted or include_disabled is set.
 	GetAIProviders(ctx context.Context, arg GetAIProvidersParams) ([]AIProvider, error)
