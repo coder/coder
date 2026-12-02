@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import type {
 	Group,
 	User,
@@ -6,6 +6,7 @@ import type {
 	WorkspaceRole,
 	WorkspaceUser,
 } from "#/api/typesGenerated";
+import { Label } from "#/components/Label/Label";
 import {
 	UserOrGroupAutocomplete,
 	type UserOrGroupAutocompleteValue,
@@ -32,11 +33,17 @@ export const AddWorkspaceUserOrGroup: React.FC<
 	const [selectedOption, setSelectedOption] =
 		useState<UserOrGroupAutocompleteValue>(null);
 	const [selectedRole, setSelectedRole] = useState<WorkspaceRole>("use");
+	const autocompleteTriggerRef = useRef<HTMLButtonElement>(null);
+	const autocompleteId = useId();
+	const roleId = useId();
+	const autocompleteLabelId = `${autocompleteId}-label`;
 	const excludeFromAutocomplete = workspaceACL
 		? [...workspaceACL.group, ...workspaceACL.users]
 		: [];
 
 	const resetValues = () => {
+		// Focus moves before the reset disables the submit button.
+		autocompleteTriggerRef.current?.focus();
 		setSelectedOption(null);
 		setSelectedRole("use");
 	};
@@ -58,20 +65,30 @@ export const AddWorkspaceUserOrGroup: React.FC<
 				}
 			}}
 		>
-			<UserOrGroupAutocomplete
-				organizationId={organizationID}
-				value={selectedOption}
-				exclude={excludeFromAutocomplete}
-				onChange={(newValue) => {
-					setSelectedOption(newValue);
-				}}
-			/>
+			<div className="flex flex-col gap-2">
+				<Label id={autocompleteLabelId}>User or group</Label>
+				<UserOrGroupAutocomplete
+					id={autocompleteId}
+					triggerAriaLabelledBy={`${autocompleteLabelId} ${autocompleteId}`}
+					organizationId={organizationID}
+					value={selectedOption}
+					exclude={excludeFromAutocomplete}
+					triggerRef={autocompleteTriggerRef}
+					onChange={(newValue) => {
+						setSelectedOption(newValue);
+					}}
+				/>
+			</div>
 
-			<RoleSelectField
-				value={selectedRole}
-				onChange={setSelectedRole}
-				disabled={isLoading}
-			/>
+			<div className="flex flex-col gap-2">
+				<Label htmlFor={roleId}>Role</Label>
+				<RoleSelectField
+					id={roleId}
+					value={selectedRole}
+					onChange={setSelectedRole}
+					disabled={isLoading}
+				/>
+			</div>
 		</AddWorkspaceMemberForm>
 	);
 };

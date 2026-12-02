@@ -1,4 +1,4 @@
-import { MutationObserver, QueryClient } from "react-query";
+import { CancelledError, MutationObserver, QueryClient } from "react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
 import type { OrganizationSkillPreferences, Skill } from "#/api/typesGenerated";
@@ -42,6 +42,7 @@ const mockAlphaSkill: Skill = {
 	description: "alpha description",
 	enabled: true,
 	action: false,
+	display_name: "",
 	model_invocable: true,
 	content: "---\nname: alpha\n---\nBody\n",
 	created_at: "2026-05-21T00:00:00Z",
@@ -149,7 +150,7 @@ describe("organization skill preference queries", () => {
 			mockSavedPreferences,
 		);
 		resolveRead(MockOrganizationSkillPreferences);
-		await expect(read).rejects.toThrow();
+		await expect(read).rejects.toBeInstanceOf(CancelledError);
 
 		expect(
 			queryClient.getQueryData(organizationSkillPreferencesKey("org")),

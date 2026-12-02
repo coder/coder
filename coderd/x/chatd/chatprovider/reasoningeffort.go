@@ -11,7 +11,6 @@ import (
 	fantasyopenai "charm.land/fantasy/providers/openai"
 	fantasyopenaicompat "charm.land/fantasy/providers/openaicompat"
 
-	"github.com/coder/coder/v2/coderd/x/chatd/chatopenai"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -133,11 +132,24 @@ func applyReasoningEffort(
 	return options
 }
 
+// openAILowFloorPrefixes lists the OpenAI models that reject none and minimal
+// with HTTP 400, so they start at low. Each entry is a lowercase model ID
+// prefix, which also matches the model's dated snapshots.
+var openAILowFloorPrefixes = []string{
+	"gpt-6-astra",
+	"gpt-6.1-sol",
+	"gpt-6.2-astra",
+	"gpt-6.2-sol",
+}
+
 // openAIReasoningEffort maps the global reasoning effort scale onto what an
-// OpenAI model accepts. GPT-6 Astra and GPT-6.1 Sol reject none with HTTP 400
-// and do not list minimal, so both start at low, the lowest effort they accept.
+// OpenAI model accepts.
 func openAIReasoningEffort(modelID, effort string) string {
-	if !chatopenai.IsGPT6Astra(modelID) && !chatopenai.IsGPT61Sol(modelID) {
+	id := strings.ToLower(modelID)
+	startsAtLow := slices.ContainsFunc(openAILowFloorPrefixes, func(prefix string) bool {
+		return strings.HasPrefix(id, prefix)
+	})
+	if !startsAtLow {
 		return effort
 	}
 	switch effort {
@@ -206,19 +218,22 @@ var googleThinkingLevelsAscending = []fantasygoogle.ThinkingLevel{
 	fantasygoogle.ThinkingLevelHigh,
 }
 
-// googleSupportedThinkingLevels returns the thinking_level values the Google
-// model accepts in ascending order, or nil when the model does not accept
-// thinking_level at all. Gemini introduced thinking_level in version 3, and
-// each model supports a different subset: Gemini 3 Pro launched with LOW and
-// HIGH, 3.1 Pro added MEDIUM, the Flash family accepted all four through 3.6
-// but 3.7 dropped MINIMAL, and image models accept only HIGH (plus MINIMAL
-// for flash). Versionless "-latest" aliases track the newest release of their
-// family, which has been Gemini 3+ since the aliases were introduced.
-// Gemini 4 Argon accepts the same levels as 3.1 Pro (live-verified 2026-10-14).
-// Only the Pro, Argon, and Flash chat families qualify; specialized variants
-// such as live, TTS, and audio models reject thinking_level or generateContent
-// entirely (verified live), so unrecognized name tokens fail closed and
-// keep the previous request shape, matching googleSupportsThinkingBudget.
+// googleSupportedThinkingLevels returns the thinking_level values Coder sends
+// to the Google model in ascending order, or nil when the model does not
+// accept thinking_level at all. Gemini introduced thinking_level in version
+// 3, and each model supports a different subset: Gemini 3 Pro launched with
+// LOW and HIGH, 3.1 Pro added MEDIUM, the Flash family accepted all four
+// through 3.6 but 3.7 dropped MINIMAL, and image models accept only HIGH
+// (plus MINIMAL for flash). Versionless "-latest" aliases track the newest
+// release of their family, which has been Gemini 3+ since the aliases were
+// introduced. Gemini 4 Argon, Carbon, Neon, and Hydrogen accept the same
+// levels as 3.1 Pro (verified live). Neon and Hydrogen also accept XHIGH,
+// which is left out because fantasy's Google provider does not define it.
+// Only these and the Pro and Flash chat families qualify; specialized
+// variants such as live, TTS, and audio models reject thinking_level or
+// generateContent entirely (verified live), so unrecognized name tokens fail
+// closed and keep the previous request shape, matching
+// googleSupportsThinkingBudget.
 func googleSupportedThinkingLevels(modelID string) []fantasygoogle.ThinkingLevel {
 	normalized := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(modelID)), "models/")
 	rest, ok := strings.CutPrefix(normalized, "gemini-")
@@ -243,7 +258,7 @@ func googleSupportedThinkingLevels(modelID string) []fantasygoogle.ThinkingLevel
 	isPro, isFlash, isImage := false, false, false
 	for _, segment := range family {
 		switch segment {
-		case "pro", "argon":
+		case "pro", "argon", "carbon", "neon", "hydrogen":
 			isPro = true
 		case "flash":
 			isFlash = true
@@ -332,7 +347,8 @@ func clampGoogleThinkingLevel(
 
 // googleThinkingLevel maps the global reasoning effort scale to Google
 // thinking levels. Google offers no way to disable thinking on Gemini 3+
-// models and no levels above HIGH, so the scale clamps at both ends.
+// models and fantasy defines no levels above HIGH, so the scale clamps at
+// both ends.
 func googleThinkingLevel(effort string) fantasygoogle.ThinkingLevel {
 	switch effort {
 	case codersdk.ChatModelReasoningEffortNone, codersdk.ChatModelReasoningEffortMinimal:

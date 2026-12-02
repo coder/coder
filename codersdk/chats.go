@@ -235,10 +235,34 @@ type ChatProject struct {
 	Description string `json:"description"`
 	// Icon is a URL, typically an emoji image under /emojis, or empty for the
 	// default folder glyph.
-	Icon        string                 `json:"icon"`
-	CreatedAt   time.Time              `json:"created_at" format:"date-time"`
-	UpdatedAt   time.Time              `json:"updated_at" format:"date-time"`
-	Permissions ChatProjectPermissions `json:"permissions"`
+	Icon string `json:"icon"`
+	// LimitTemplates restricts the project's chats to its attached
+	// templates, and to none when nothing is attached. When false, the chats
+	// can use every template their owner can use.
+	LimitTemplates bool `json:"limit_templates"`
+	// Templates are the attached templates the caller can access. Deprecated
+	// templates and templates that do not allow agents are left out.
+	Templates []ChatProjectTemplate `json:"templates"`
+	// HiddenTemplateCount is the number of attached templates the caller
+	// cannot access. Nothing else about them is returned.
+	HiddenTemplateCount int `json:"hidden_template_count"`
+	// DefaultTemplate is omitted when the project has none or the caller
+	// cannot access it.
+	DefaultTemplate *ChatProjectDefaultTemplate `json:"default_template,omitempty"`
+	// MemberCount is the owner plus the users the project is shared with
+	// directly, as ChatProjectACL lists them. Members of shared groups are
+	// not counted. It is 1 while chat sharing is unavailable.
+	MemberCount int `json:"member_count"`
+	// GroupCount is how many groups the project is shared with, as
+	// ChatProjectACL lists them, including the Everyone group. It is 0 while
+	// chat sharing is unavailable.
+	GroupCount int `json:"group_count"`
+	// SharedWithEveryone reports whether one of those groups is the Everyone
+	// group of the project's organization.
+	SharedWithEveryone bool                   `json:"shared_with_everyone"`
+	CreatedAt          time.Time              `json:"created_at" format:"date-time"`
+	UpdatedAt          time.Time              `json:"updated_at" format:"date-time"`
+	Permissions        ChatProjectPermissions `json:"permissions"`
 }
 
 // ChatProjectPermissions are the actions the caller may take on a project.
@@ -248,19 +272,82 @@ type ChatProjectPermissions struct {
 	Share  bool `json:"share"`
 }
 
+// ChatProjectTemplate is a workspace template attached to a chat project.
+// Attaching a template does not grant access to it.
+type ChatProjectTemplate struct {
+	ID          uuid.UUID `json:"id" format:"uuid"`
+	Name        string    `json:"name"`
+	DisplayName string    `json:"display_name"`
+	Icon        string    `json:"icon"`
+}
+
+// ChatProjectDefaultTemplate is the attached template a project recommends
+// to its chats, with the preset or parameter values to create workspaces
+// from it.
+type ChatProjectDefaultTemplate struct {
+	TemplateID uuid.UUID `json:"template_id" format:"uuid"`
+	// PresetID is a preset of the template's active version, applied when a
+	// chat creates a workspace from the template without choosing a preset.
+	// It is mutually exclusive with Parameters.
+	PresetID *uuid.UUID `json:"preset_id,omitempty" format:"uuid"`
+	// Parameters are parameter values, keyed by name, applied when a chat
+	// creates a workspace from the template. Values the chat passes take
+	// precedence.
+	Parameters map[string]string `json:"parameters,omitempty"`
+}
+
+// ChatProjectSummary is the caller's pin on a project and aggregates over
+// the caller's own top-level, non-archived chats in it. The project itself
+// comes from ListChatProjects.
+type ChatProjectSummary struct {
+	ProjectID uuid.UUID `json:"project_id" format:"uuid"`
+	Pinned    bool      `json:"pinned"`
+	// PinOrder sorts pinned projects, lowest first, with gaps. 0 means not pinned.
+	PinOrder       int32 `json:"pin_order"`
+	OwnChatCount   int64 `json:"own_chat_count"`
+	OwnUnreadCount int64 `json:"own_unread_count"`
+	OwnRunning     bool  `json:"own_running"`
+	// OwnNeedsAttention reports a chat that requires action, failed, or is paused.
+	OwnNeedsAttention bool `json:"own_needs_attention"`
+	// LastActivityAt is the latest update to one of the caller's chats.
+	LastActivityAt *time.Time `json:"last_activity_at,omitempty" format:"date-time"`
+}
+
+// ReorderChatProjectPinsRequest sets the order of the caller's pinned chat
+// projects.
+type ReorderChatProjectPinsRequest struct {
+	// ProjectIDs are the pinned projects in their new order. Pins that are
+	// left out follow the listed ones in their current order, and IDs the
+	// caller has not pinned are ignored.
+	ProjectIDs []uuid.UUID `json:"project_ids" format:"uuid"`
+}
+
 // CreateChatProjectRequest creates a chat project in the organization named
 // by the route.
 type CreateChatProjectRequest struct {
 	Name        string `json:"name" validate:"required"`
 	Description string `json:"description"`
 	Icon        string `json:"icon,omitempty"`
+	// LimitTemplates restricts the project's chats to TemplateIDs.
+	LimitTemplates bool `json:"limit_templates,omitempty"`
+	// TemplateIDs are attached to the new project.
+	TemplateIDs []uuid.UUID `json:"template_ids,omitempty" format:"uuid"`
+	// DefaultTemplate must name one of TemplateIDs.
+	DefaultTemplate *ChatProjectDefaultTemplate `json:"default_template,omitempty"`
 }
 
-// UpdateChatProjectRequest updates a chat project.
+// UpdateChatProjectRequest updates a chat project. Templates are attached
+// and detached one at a time with AttachChatProjectTemplate and
+// DetachChatProjectTemplate, so a caller never replaces attachments they
+// cannot see.
 type UpdateChatProjectRequest struct {
-	Name        *string `json:"name,omitempty"`
-	Description *string `json:"description,omitempty"`
-	Icon        *string `json:"icon,omitempty"`
+	Name           *string `json:"name,omitempty"`
+	Description    *string `json:"description,omitempty"`
+	Icon           *string `json:"icon,omitempty"`
+	LimitTemplates *bool   `json:"limit_templates,omitempty"`
+	// DefaultTemplate replaces the project's default template, preset, and
+	// parameters as a whole when set. A zero TemplateID clears them.
+	DefaultTemplate *ChatProjectDefaultTemplate `json:"default_template,omitempty"`
 }
 
 // ChatProjectRole is the access a project ACL grants.
@@ -1957,7 +2044,7 @@ type ChatModelCallConfig struct {
 // is built, not per request, including OpenAI-format models on Bedrock.
 type ChatModelOpenAIConfig struct {
 	UseResponsesAPI *bool `json:"use_responses_api,omitempty" label:"Use Responses API" description:"Override which OpenAI API this model uses. Leave unset to decide from the provider SDK's known-model list, true to force the Responses API, false to force Chat Completions. Azure OpenAI providers ignore this and always follow the known-model list."`
-	ReasoningModel  *bool `json:"reasoning_model,omitempty" label:"Reasoning Model" providers:"openai,bedrock" description:"Override whether this OpenAI-format model is treated as a reasoning model (reasoning effort and summary are sent, temperature and top_p are dropped). Leave unset to decide from the model name, true for models newer than the provider SDK knows, false to force plain sampling. Ignored for Anthropic models on Bedrock."`
+	ReasoningModel  *bool `json:"reasoning_model,omitempty" label:"Reasoning Model" providers:"openai,bedrock,azure" description:"Override whether this OpenAI-format model is treated as a reasoning model (temperature and top_p are dropped, Chat Completions sends max_completion_tokens instead of max_tokens, and the Responses API sends reasoning effort and summary). Leave unset to decide from the model name, true for models newer than the provider SDK knows or Azure OpenAI deployments whose name does not identify the model, false to force plain sampling. Ignored for Anthropic models on Bedrock."`
 }
 
 // UnmarshalStrict rejects unknown fields except for removed pricing fields,
@@ -2467,6 +2554,11 @@ type ListChatsOptions struct {
 	Source    ChatListSource
 	Labels    map[string]string
 	ProjectID *uuid.UUID
+	// ExcludeOwnProjectChats leaves out the caller's own unpinned chats in
+	// projects the caller can use. List those with ProjectID. Chats shared
+	// with the caller and chats in projects the caller can no longer use are
+	// still included.
+	ExcludeOwnProjectChats bool
 	Pagination
 }
 
@@ -2521,6 +2613,13 @@ func (c *Client) ListChats(ctx context.Context, opts *ListChatsOptions) ([]Chat,
 			reqOpts = append(reqOpts, func(r *http.Request) {
 				q := r.URL.Query()
 				q.Set("project_id", opts.ProjectID.String())
+				r.URL.RawQuery = q.Encode()
+			})
+		}
+		if opts.ExcludeOwnProjectChats {
+			reqOpts = append(reqOpts, func(r *http.Request) {
+				q := r.URL.Query()
+				q.Set("exclude_own_project_chats", "true")
 				r.URL.RawQuery = q.Encode()
 			})
 		}
@@ -2584,6 +2683,31 @@ func (c *ExperimentalClient) UpdateChatProject(ctx context.Context, organization
 	return project, ReadBodyAsJSON(res, &project)
 }
 
+// AttachChatProjectTemplate attaches a template to a chat project. It
+// succeeds when the template is already attached, unless the template has
+// since been deprecated or closed to agents.
+func (c *ExperimentalClient) AttachChatProjectTemplate(ctx context.Context, organizationID, projectID, templateID uuid.UUID) error {
+	return c.chatProjectTemplateRequest(ctx, http.MethodPut, organizationID, projectID, templateID)
+}
+
+// DetachChatProjectTemplate detaches a template from a chat project. A
+// template the caller cannot access is reported as not found.
+func (c *ExperimentalClient) DetachChatProjectTemplate(ctx context.Context, organizationID, projectID, templateID uuid.UUID) error {
+	return c.chatProjectTemplateRequest(ctx, http.MethodDelete, organizationID, projectID, templateID)
+}
+
+func (c *ExperimentalClient) chatProjectTemplateRequest(ctx context.Context, method string, organizationID, projectID, templateID uuid.UUID) error {
+	res, err := c.Request(ctx, method, fmt.Sprintf("%s/templates/%s", chatProjectPath(organizationID, projectID), templateID), nil)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		return ReadBodyAsError(res)
+	}
+	return nil
+}
+
 // DeleteChatProject deletes a chat project and detaches its chats.
 func (c *ExperimentalClient) DeleteChatProject(ctx context.Context, organizationID, projectID uuid.UUID) error {
 	res, err := c.Request(ctx, http.MethodDelete, chatProjectPath(organizationID, projectID), nil)
@@ -2595,6 +2719,28 @@ func (c *ExperimentalClient) DeleteChatProject(ctx context.Context, organization
 		return ReadBodyAsError(res)
 	}
 	return nil
+}
+
+// ListChatProjectSummaries lists the caller's pin and chat aggregates for
+// each project from ListChatProjects.
+func (c *ExperimentalClient) ListChatProjectSummaries(ctx context.Context) ([]ChatProjectSummary, error) {
+	return requestJSON[[]ChatProjectSummary](ctx, c.Client, http.MethodGet, "/api/experimental/chats/projects/summaries", http.StatusOK, nil)
+}
+
+// PinChatProject pins a chat project at the end of the caller's pins. A
+// project that is already pinned keeps its place.
+func (c *ExperimentalClient) PinChatProject(ctx context.Context, organizationID, projectID uuid.UUID) error {
+	return requestNoContent(ctx, c.Client, http.MethodPut, chatProjectPath(organizationID, projectID)+"/pin", nil)
+}
+
+// ReorderChatProjectPins sets the order of the caller's pinned chat projects.
+func (c *ExperimentalClient) ReorderChatProjectPins(ctx context.Context, req ReorderChatProjectPinsRequest) error {
+	return requestNoContent(ctx, c.Client, http.MethodPut, "/api/experimental/chats/projects/pins/order", req)
+}
+
+// UnpinChatProject unpins a chat project for the caller.
+func (c *ExperimentalClient) UnpinChatProject(ctx context.Context, organizationID, projectID uuid.UUID) error {
+	return requestNoContent(ctx, c.Client, http.MethodDelete, chatProjectPath(organizationID, projectID)+"/pin", nil)
 }
 
 // ChatProjectACL returns who a chat project is shared with.
