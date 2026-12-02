@@ -188,10 +188,14 @@ WHERE
 			END) = ANY(@statuses :: text[])
 		ELSE true
 	END
-	-- Filter by owner_id
+	-- Filter by owner_id or owner_usernames (lowercase), matching any of them
 	AND CASE
-		WHEN @owner_id :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
-			workspaces.owner_id = @owner_id
+		WHEN @owner_id :: uuid != '00000000-0000-0000-0000-000000000000'::uuid
+			OR array_length(@owner_usernames :: text[], 1) > 0 THEN
+			workspaces.owner_id = ANY(array_append(
+				ARRAY(SELECT id FROM users WHERE lower(users.username) = ANY(@owner_usernames) AND deleted = false),
+				@owner_id
+			))
 		ELSE true
 	END
   	-- Filter by organization_id
@@ -234,12 +238,6 @@ WHERE
 		ELSE true
 	END
 
-	-- Filter by owner_usernames (lowercase)
-	AND CASE
-		WHEN array_length(@owner_usernames :: text[], 1) > 0 THEN
-			workspaces.owner_id = ANY(SELECT id FROM users WHERE lower(users.username) = ANY(@owner_usernames) AND deleted = false)
-		ELSE true
-	END
 	-- Filter by template_names (lowercase)
 	-- There can be more than 1 template with the same name across organizations.
 	-- Use the organization filter to restrict to 1 org if needed.

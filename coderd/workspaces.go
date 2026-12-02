@@ -201,13 +201,10 @@ func (api *API) workspaces(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	if slices.Contains(filter.OwnerUsernames, codersdk.Me) {
-		// Avoid a user lookup, which scoped tokens may not be allowed to do.
-		requester := strings.ToLower(httpmw.UserAuthorization(ctx).FriendlyName)
-		for i, owner := range filter.OwnerUsernames {
-			if owner == codersdk.Me {
-				filter.OwnerUsernames[i] = requester
-			}
-		}
+		filter.OwnerID = apiKey.UserID
+		filter.OwnerUsernames = slices.DeleteFunc(filter.OwnerUsernames, func(owner string) bool {
+			return owner == codersdk.Me
+		})
 	}
 
 	// To show the requester's favorite workspaces first, we pass their userID and compare it to
