@@ -11,7 +11,7 @@ import {
 	type ChatPlanModeOrClear,
 	type CreateChatMessageRequestWithClearablePlanMode,
 } from "#/api/api";
-import { getErrorStatus, isWorkspaceNotFound } from "#/api/errors";
+import { getErrorStatus, isApiError, isWorkspaceNotFound } from "#/api/errors";
 import type * as TypesGen from "#/api/typesGenerated";
 import { ChatListSources } from "#/api/typesGenerated";
 import { authorizationKey } from "./authCheck";
@@ -3008,6 +3008,97 @@ export const createChatModel = (queryClient: QueryClient) => ({
 		API.experimental.createChatModel(organizationId, req),
 	onSuccess: async (
 		_model: TypesGen.ChatModel,
+		variables: CreateChatModelMutationArgs,
+	) => {
+		await invalidateChatConfigurationQueries(
+			queryClient,
+			variables.organizationId,
+		);
+	},
+});
+
+type CreateChatModelWithAIModelResult = {
+	model: TypesGen.ChatModel;
+	/**
+	 * Set when the model was created but could not be made the default.
+	 * Returned instead of thrown, so the caller treats the save as done:
+	 * saving again would add a second Coder Agents configuration.
+	 */
+	setDefaultError?: unknown;
+};
+
+/**
+ * A Coder Agents configuration conflict is also a 409. Only the error for an
+ * existing AI Governance model flags the `model` field.
+ */
+const isAIModelExistsError = (error: unknown): boolean =>
+	isApiError(error) &&
+	error.status === 409 &&
+	(error.response.data.validations ?? []).some((v) => v.field === "model");
+
+const createChatModelWithAIModelFn = async ({
+	organizationId,
+	req,
+}: CreateChatModelMutationArgs): Promise<CreateChatModelWithAIModelResult> => {
+	if (!req.ai_provider_id) {
+		return {
+			model: await API.experimental.createChatModel(organizationId, req),
+		};
+	}
+
+	let aiModel: TypesGen.AIModel;
+	try {
+		aiModel = await API.experimental.createAIModel(organizationId, {
+			provider_id: req.ai_provider_id,
+			model: req.model,
+			display_name: req.display_name,
+			coder_agents_configurations: [
+				{
+					enabled: req.enabled,
+					context_limit: req.context_limit,
+					compression_threshold: req.compression_threshold,
+					model_config: req.model_config,
+				},
+			],
+		});
+	} catch (error) {
+		if (!isAIModelExistsError(error)) {
+			throw error;
+		}
+		return {
+			model: await API.experimental.createChatModel(organizationId, req),
+		};
+	}
+
+	const model = aiModel.coder_agents_configurations.at(0);
+	if (!model) {
+		throw new Error("The new AI Governance model has no Coder Agents model.");
+	}
+	if (!req.is_default || model.is_default) {
+		return { model };
+	}
+	// Configurations created with an AI Governance model can't be marked as
+	// the default yet, so set it afterwards.
+	try {
+		return {
+			model: await API.experimental.updateChatModel(organizationId, model.id, {
+				is_default: true,
+			}),
+		};
+	} catch (error) {
+		return { model, setDefaultError: error };
+	}
+};
+
+/**
+ * Creates a Coder Agents model together with its AI Governance model. When
+ * the organization already has the AI Governance model, or the request has no
+ * provider, only the Coder Agents model is created.
+ */
+export const createChatModelWithAIModel = (queryClient: QueryClient) => ({
+	mutationFn: createChatModelWithAIModelFn,
+	onSuccess: async (
+		_result: CreateChatModelWithAIModelResult,
 		variables: CreateChatModelMutationArgs,
 	) => {
 		await invalidateChatConfigurationQueries(
