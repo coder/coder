@@ -431,13 +431,11 @@ func (i *StreamingInterception) getInjectedToolByName(name string) *mcp.Tool {
 	return i.mcpProxy.GetTool(name)
 }
 
-// PROSE: stale cause in the doc below (CRF-28). The loop invokes only the
-// first call acc reports finished, and only if it is injected, so no injected
-// call runs when a client call finishes first or when acc merges an
-// index-less batch under one name.
 // recordClientToolCalls records every non-injected tool call that had a chunk
-// relayed to the client. Injected tool calls other than invoked are logged as a
-// warning because the injected tool loop invokes only one call per turn.
+// relayed to the client. It logs a warning for injected tool calls other than
+// invoked; the tool loop invokes only the first call acc reports finished and
+// only when that call is injected, so no injected call runs when a client call
+// finishes first or when acc merges an index-less batch under one name.
 func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor, invoked *openai.FinishedChatCompletionToolCall) {
 	for index, tc := range processor.recordedToolCalls() {
 		// Providers that start tool call indices above zero leave empty leading
