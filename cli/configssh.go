@@ -463,7 +463,7 @@ func (r *RootCmd) configSSH() *serpent.Command {
 			var droppedOptions []string
 			coderdConfig.SSHConfigOptions, droppedOptions = codersdk.FilterSSHConfigOptions(coderdConfig.SSHConfigOptions)
 			if len(droppedOptions) > 0 {
-				cliui.Warnf(inv.Stderr, "Ignoring SSH options from the deployment that config-ssh does not accept: %s", strings.Join(droppedOptions, ", "))
+				cliui.Warnf(inv.Stderr, "Ignoring SSH options from the deployment that config-ssh does not accept: %q", droppedOptions)
 			}
 
 			configOptions, err := mergeSSHOptions(sshConfigOpts, coderdConfig, string(root), coderBinary)

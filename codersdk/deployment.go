@@ -5906,7 +5906,7 @@ func (r SSHConfigResponse) Validate() error {
 		return err
 	}
 	if _, dropped := FilterSSHConfigOptions(r.SSHConfigOptions); len(dropped) > 0 {
-		return xerrors.Errorf("ssh config options not accepted: %s", strings.Join(dropped, ", "))
+		return xerrors.Errorf("ssh config options not accepted: %q", dropped)
 	}
 	return nil
 }

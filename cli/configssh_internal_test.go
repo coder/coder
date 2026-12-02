@@ -339,7 +339,7 @@ func Test_mergeSSHOptions_RejectsUnsafeServerConfig(t *testing.T) {
 			coderd: codersdk.SSHConfigResponse{
 				SSHConfigOptions: map[string]string{"ProxyCommand": "ssh -W %h:%p bastion"},
 			},
-			wantErr: "ssh config options not accepted: ProxyCommand",
+			wantErr: `ssh config options not accepted: ["ProxyCommand"]`,
 		},
 		{
 			name: "NewlineInValue",

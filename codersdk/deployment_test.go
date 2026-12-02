@@ -528,12 +528,12 @@ func TestSSHConfigResponse_Validate(t *testing.T) {
 		{
 			name:     "OptionNotAccepted",
 			response: codersdk.SSHConfigResponse{SSHConfigOptions: map[string]string{"ProxyCommand": "ssh -W %h:%p bastion"}},
-			wantErr:  "ssh config options not accepted: ProxyCommand",
+			wantErr:  `ssh config options not accepted: ["ProxyCommand"]`,
 		},
 		{
 			name:     "OptionInTwoCases",
 			response: codersdk.SSHConfigResponse{SSHConfigOptions: map[string]string{"LogLevel": "ERROR", "loglevel": "DEBUG"}},
-			wantErr:  "ssh config options not accepted: LogLevel, loglevel",
+			wantErr:  `ssh config options not accepted: ["LogLevel" "loglevel"]`,
 		},
 	}
 
