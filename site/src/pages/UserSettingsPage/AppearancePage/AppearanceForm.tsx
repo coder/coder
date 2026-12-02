@@ -93,10 +93,10 @@ export const AppearanceForm: React.FC<AppearanceFormProps> = ({
 		initialValues.terminal_font_size,
 	].join("\0");
 
-	const values =
-		draftOverride?.baseKey === initialKey
-			? draftOverride.values
-			: toFormValues(initialValues);
+	let values = toFormValues(initialValues);
+	if (draftOverride?.baseKey === initialKey) {
+		values = draftOverride.values;
+	}
 
 	const { draft, terminalFont, terminalFontSize } = values;
 
