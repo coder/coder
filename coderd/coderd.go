@@ -1918,6 +1918,7 @@ func New(options *Options) *API {
 				r.Route("/ttl", func(r chi.Router) {
 					r.Put("/", api.putWorkspaceTTL)
 				})
+				r.Put("/default-schedule", api.putWorkspaceDefaultSchedule)
 				r.Get("/watch", api.watchWorkspaceSSE)
 				r.Get("/watch-ws", api.watchWorkspaceWS)
 				r.Put("/extend", api.putExtendWorkspace)

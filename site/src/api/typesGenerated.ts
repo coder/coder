@@ -12063,6 +12063,13 @@ export interface UpdateUserDefaultWorkspaceScheduleRequest {
 	 */
 	readonly autostart_schedule: string;
 	readonly ttl_ms?: number;
+	/**
+	 * ApplyToExistingWorkspaces links all of the user's workspaces, except
+	 * ExcludedWorkspaceIDs, to the default. Excluded workspaces are unlinked
+	 * and keep their current schedule.
+	 */
+	readonly apply_to_existing_workspaces?: boolean;
+	readonly excluded_workspace_ids?: readonly string[];
 }
 
 // From codersdk/users.go

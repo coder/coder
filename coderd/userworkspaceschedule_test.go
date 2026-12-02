@@ -5,9 +5,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
@@ -83,4 +86,68 @@ func TestUserDefaultWorkspaceSchedule(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestUserDefaultWorkspaceScheduleLinks(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, nil)
+	owner := coderdtest.CreateFirstUser(t, client)
+	member, user := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	newWorkspace := func() codersdk.Workspace {
+		ws := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+			OrganizationID: owner.OrganizationID,
+			OwnerID:        user.ID,
+		}).Do().Workspace
+		got, err := member.Workspace(ctx, ws.ID)
+		require.NoError(t, err)
+		return got
+	}
+	followed, excluded, later := newWorkspace(), newWorkspace(), newWorkspace()
+
+	// Linking needs a saved default.
+	err := member.LinkWorkspaceToDefaultSchedule(ctx, later.ID)
+	var apiErr *codersdk.Error
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, http.StatusBadRequest, apiErr.StatusCode())
+
+	cron := "CRON_TZ=UTC 0 9 * * 1-5"
+	sched, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
+		AutostartSchedule:         cron,
+		TTLMillis:                 ptr.Ref(time.Hour.Milliseconds()),
+		ApplyToExistingWorkspaces: true,
+		ExcludedWorkspaceIDs:      []uuid.UUID{excluded.ID},
+	})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []uuid.UUID{followed.ID, later.ID}, sched.LinkedWorkspaceIDs)
+	requireSchedule := func(id uuid.UUID, cron *string, ttl *int64) {
+		t.Helper()
+		ws, err := member.Workspace(ctx, id)
+		require.NoError(t, err)
+		require.Equal(t, cron, ws.AutostartSchedule)
+		require.Equal(t, ttl, ws.TTLMillis)
+	}
+	requireSchedule(followed.ID, &cron, ptr.Ref(time.Hour.Milliseconds()))
+	requireSchedule(excluded.ID, excluded.AutostartSchedule, excluded.TTLMillis)
+
+	// A schedule set on the workspace itself unlinks it.
+	require.NoError(t, member.UpdateWorkspaceAutostart(ctx, later.ID, codersdk.UpdateWorkspaceAutostartRequest{}))
+
+	// Saving again rewrites linked workspaces only. No TTL means the
+	// template default.
+	cron = "CRON_TZ=UTC 30 7 * * 1-6"
+	sched, err = member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
+		AutostartSchedule: cron,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{followed.ID}, sched.LinkedWorkspaceIDs)
+	tpl, err := member.Template(ctx, followed.TemplateID)
+	require.NoError(t, err)
+	templateTTL := ptr.Ref(tpl.DefaultTTLMillis)
+	requireSchedule(followed.ID, &cron, templateTTL)
+	requireSchedule(later.ID, nil, ptr.Ref(time.Hour.Milliseconds()))
+
+	require.NoError(t, member.LinkWorkspaceToDefaultSchedule(ctx, excluded.ID))
+	requireSchedule(excluded.ID, &cron, templateTTL)
 }

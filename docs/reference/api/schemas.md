@@ -18303,17 +18303,23 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 
 ```json
 {
+  "apply_to_existing_workspaces": true,
   "autostart_schedule": "string",
+  "excluded_workspace_ids": [
+    "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+  ],
   "ttl_ms": 0
 }
 ```
 
 ### Properties
 
-| Name                 | Type    | Required | Restrictions | Description                                                           |
-|----------------------|---------|----------|--------------|-----------------------------------------------------------------------|
-| `autostart_schedule` | string  | false    |              | Autostart schedule and TTLMillis follow UserDefaultWorkspaceSchedule. |
-| `ttl_ms`             | integer | false    |              |                                                                       |
+| Name                           | Type            | Required | Restrictions | Description                                                                                                                                                                     |
+|--------------------------------|-----------------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `apply_to_existing_workspaces` | boolean         | false    |              | Apply to existing workspaces links all of the user's workspaces, except ExcludedWorkspaceIDs, to the default. Excluded workspaces are unlinked and keep their current schedule. |
+| `autostart_schedule`           | string          | false    |              | Autostart schedule and TTLMillis follow UserDefaultWorkspaceSchedule.                                                                                                           |
+| `excluded_workspace_ids`       | array of string | false    |              |                                                                                                                                                                                 |
+| `ttl_ms`                       | integer         | false    |              |                                                                                                                                                                                 |
 
 ## codersdk.UpdateUserEmailRequest
 

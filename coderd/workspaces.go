@@ -1398,11 +1398,17 @@ func (api *API) putWorkspaceAutostart(rw http.ResponseWriter, r *http.Request) {
 		nextStartAt = sql.NullTime{Valid: true, Time: dbtime.Time(next.UTC())}
 	}
 
-	err = api.Database.UpdateWorkspaceAutostart(ctx, database.UpdateWorkspaceAutostartParams{
-		ID:                workspace.ID,
-		AutostartSchedule: dbSched,
-		NextStartAt:       nextStartAt,
-	})
+	err = api.Database.InTx(func(tx database.Store) error {
+		if err := tx.UpdateWorkspaceAutostart(ctx, database.UpdateWorkspaceAutostartParams{
+			ID:                workspace.ID,
+			AutostartSchedule: dbSched,
+			NextStartAt:       nextStartAt,
+		}); err != nil {
+			return err
+		}
+		// A schedule set on the workspace itself replaces the owner's default.
+		return tx.UnlinkWorkspaceFromDefaultSchedule(ctx, workspace.ID)
+	}, nil)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error updating workspace autostart schedule.",
@@ -1482,6 +1488,10 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 			Ttl: dbTTL,
 		}); err != nil {
 			return xerrors.Errorf("update workspace time until shutdown: %w", err)
+		}
+		// A TTL set on the workspace itself replaces the owner's default.
+		if err := s.UnlinkWorkspaceFromDefaultSchedule(ctx, workspace.ID); err != nil {
+			return xerrors.Errorf("unlink workspace from default schedule: %w", err)
 		}
 
 		// Use injected Clock to allow time mocking in tests

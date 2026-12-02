@@ -18566,6 +18566,35 @@ const docTemplate = `{
                 ]
             }
         },
+        "/api/v2/workspaces/{workspace}/default-schedule": {
+            "put": {
+                "tags": [
+                    "Workspaces"
+                ],
+                "summary": "Make a workspace follow its owner's default schedule",
+                "operationId": "link-workspace-to-default-schedule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Workspace ID",
+                        "name": "workspace",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/v2/workspaces/{workspace}/dormant": {
             "put": {
                 "consumes": [
@@ -34405,9 +34434,20 @@ const docTemplate = `{
         "codersdk.UpdateUserDefaultWorkspaceScheduleRequest": {
             "type": "object",
             "properties": {
+                "apply_to_existing_workspaces": {
+                    "description": "ApplyToExistingWorkspaces links all of the user's workspaces, except\nExcludedWorkspaceIDs, to the default. Excluded workspaces are unlinked\nand keep their current schedule.",
+                    "type": "boolean"
+                },
                 "autostart_schedule": {
                     "description": "AutostartSchedule and TTLMillis follow UserDefaultWorkspaceSchedule.",
                     "type": "string"
+                },
+                "excluded_workspace_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
+                    }
                 },
                 "ttl_ms": {
                     "type": "integer"

@@ -30,6 +30,11 @@ type UpdateUserDefaultWorkspaceScheduleRequest struct {
 	// AutostartSchedule and TTLMillis follow UserDefaultWorkspaceSchedule.
 	AutostartSchedule string `json:"autostart_schedule"`
 	TTLMillis         *int64 `json:"ttl_ms,omitempty"`
+	// ApplyToExistingWorkspaces links all of the user's workspaces, except
+	// ExcludedWorkspaceIDs, to the default. Excluded workspaces are unlinked
+	// and keep their current schedule.
+	ApplyToExistingWorkspaces bool        `json:"apply_to_existing_workspaces,omitempty"`
+	ExcludedWorkspaceIDs      []uuid.UUID `json:"excluded_workspace_ids,omitempty" format:"uuid"`
 }
 
 // UserDefaultWorkspaceSchedule fetches the default workspace schedule of a
@@ -60,4 +65,18 @@ func (c *Client) UpdateUserDefaultWorkspaceSchedule(ctx context.Context, user st
 	}
 	var resp UserDefaultWorkspaceSchedule
 	return resp, ReadBodyAsJSON(res, &resp)
+}
+
+// LinkWorkspaceToDefaultSchedule makes a workspace follow its owner's default
+// workspace schedule and applies the default to it.
+func (c *Client) LinkWorkspaceToDefaultSchedule(ctx context.Context, workspaceID uuid.UUID) error {
+	res, err := c.Request(ctx, http.MethodPut, fmt.Sprintf("/api/v2/workspaces/%s/default-schedule", workspaceID), nil)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		return ReadBodyAsError(res)
+	}
+	return nil
 }

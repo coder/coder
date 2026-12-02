@@ -1726,7 +1726,11 @@ curl -X PUT http://coder-server:8080/api/v2/users/{user}/workspace-schedule \
 
 ```json
 {
+  "apply_to_existing_workspaces": true,
   "autostart_schedule": "string",
+  "excluded_workspace_ids": [
+    "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+  ],
   "ttl_ms": 0
 }
 ```
