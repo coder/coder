@@ -4,29 +4,30 @@ import * as M from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { TemplateRedirectController } from "./TemplateRedirectController";
 
-const renderTemplateRedirectController = (route: string) => {
-	return renderWithAuth(<TemplateRedirectController />, {
-		route,
-		path: "/templates/:organization?/:template",
-	});
+const renderTemplateRedirectController = (route: string, path: string) => {
+	return renderWithAuth(<TemplateRedirectController />, { route, path });
 };
 
-type TemplateNameCase = {
+type TemplatePathCase = {
 	name: string;
-	template: string;
+	templatePath: string;
 };
 
-describe.each<TemplateNameCase>([
-	{ name: "a template name", template: M.MockTemplate.name },
-	{ name: "an encoded slash", template: encodeURIComponent("a%2Fb") },
-])("$name", ({ template }) => {
+describe.each<TemplatePathCase>([
+	{ name: "a template name", templatePath: M.MockTemplate.name },
+	{ name: "an encoded slash", templatePath: encodeURIComponent("a%2Fb") },
+	{ name: "a subpath", templatePath: `${M.MockTemplate.name}/versions/v1` },
+])("$name", ({ templatePath }) => {
 	it("redirects from multi-org to single-org", async () => {
 		const { router } = renderTemplateRedirectController(
-			`/templates/${M.MockTemplate.organization_name}/${template}`,
+			`/templates/${M.MockTemplate.organization_name}/${templatePath}`,
+			"/templates/:organization/:template/*",
 		);
 
 		await waitFor(() =>
-			expect(router.state.location.pathname).toEqual(`/templates/${template}`),
+			expect(router.state.location.pathname).toEqual(
+				`/templates/${templatePath}`,
+			),
 		);
 	});
 
@@ -37,12 +38,13 @@ describe.each<TemplateNameCase>([
 		]);
 
 		const { router } = renderTemplateRedirectController(
-			`/templates/${template}`,
+			`/templates/${templatePath}`,
+			"/templates/:template/*",
 		);
 
 		await waitFor(() =>
 			expect(router.state.location.pathname).toEqual(
-				`/templates/${M.MockDefaultOrganization.name}/${template}`,
+				`/templates/${M.MockDefaultOrganization.name}/${templatePath}`,
 			),
 		);
 	});

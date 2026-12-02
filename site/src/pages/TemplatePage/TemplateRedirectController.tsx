@@ -6,17 +6,20 @@ export const TemplateRedirectController: React.FC = () => {
 	const { organizations, showOrganizations } = useDashboard();
 	const { organization } = useParams() as { organization?: string };
 	const location = useLocation();
-	// The path segments after /templates, kept as encoded in the URL.
-	const segments = location.pathname.split("/").slice(2);
+	// ["", "templates", ...], each segment still encoded as in the URL.
+	const pathSegments = location.pathname.split("/");
 
 	// We redirect templates without an organization to the default organization,
 	// as that's likely what any links floating around expect.
 	if (showOrganizations && !organization) {
+		// "/templates/:template/*" without the "/templates/" prefix.
+		const templatePath = pathSegments.slice(2).join("/");
+		const defaultOrganization = String(
+			getOrganizationNameByDefault(organizations),
+		);
 		return (
 			<Navigate
-				to={`/templates/${encodeURIComponent(
-					getOrganizationNameByDefault(organizations) ?? "",
-				)}/${segments.join("/")}${location.search}`}
+				to={`/templates/${encodeURIComponent(defaultOrganization)}/${templatePath}${location.search}`}
 				replace
 			/>
 		);
@@ -25,11 +28,10 @@ export const TemplateRedirectController: React.FC = () => {
 	// `showOrganizations` can only be false when there is a single organization,
 	// so it's safe to throw away the organization name.
 	if (!showOrganizations && organization) {
+		// "/templates/:organization/:template/*" without the "/templates/:organization/" prefix.
+		const templatePath = pathSegments.slice(3).join("/");
 		return (
-			<Navigate
-				to={`/templates/${segments.slice(1).join("/")}${location.search}`}
-				replace
-			/>
+			<Navigate to={`/templates/${templatePath}${location.search}`} replace />
 		);
 	}
 
