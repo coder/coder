@@ -522,6 +522,10 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			if err != nil {
 				return xerrors.Errorf("parse ssh config options %q: %w", vals.SSHConfig.SSHConfigOptions.String(), err)
 			}
+			configSSHOptions, droppedSSHOptions := codersdk.FilterSSHConfigOptions(configSSHOptions)
+			if len(droppedSSHOptions) > 0 {
+				logger.Warn(ctx, "ignoring ssh config options that clients do not accept", slog.F("options", droppedSSHOptions))
+			}
 			sshConfigResponse := codersdk.SSHConfigResponse{
 				HostnamePrefix:   vals.SSHConfig.DeploymentName.String(),
 				HostnameSuffix:   vals.WorkspaceHostnameSuffix.String(),
