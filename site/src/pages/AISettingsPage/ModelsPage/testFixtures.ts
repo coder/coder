@@ -1,9 +1,17 @@
 import type {
+	AIProvider,
 	ChatModel,
 	ChatModelProviderDescriptor,
 } from "#/api/typesGenerated";
 import type { ProviderState } from "#/modules/aiModels/providerStates";
 import { MockChatModelProviderDescriptor } from "#/testHelpers/chatModels";
+import {
+	MockAIProviderAnthropic,
+	MockAIProviderBedrock,
+	MockAIProviderOpenAI,
+	MockDefaultOrganization,
+	MockOrganization2,
+} from "#/testHelpers/entities";
 
 const now = "2026-02-18T12:00:00.000Z";
 
@@ -21,7 +29,7 @@ const MockAnthropicProviderDescriptor: ChatModelProviderDescriptor = {
 
 export const mockGPT5: ChatModel = {
 	id: "model-gpt5",
-	organization_id: "org-1",
+	organization_id: MockDefaultOrganization.id,
 	ai_provider_id: "prov-openai",
 	model: "gpt-5",
 	display_name: "GPT-5",
@@ -40,6 +48,14 @@ export const mockClaude: ChatModel = {
 	model: "claude-sonnet-4-5",
 	display_name: "Claude Sonnet 4.5",
 	is_default: false,
+};
+
+export const mockSecondOrganizationClaude: ChatModel = {
+	...mockClaude,
+	id: "model-claude-org-2",
+	organization_id: MockOrganization2.id,
+	model: "claude-opus-4-1",
+	display_name: "Claude Opus 4.1",
 };
 
 export const mockDisabledModel: ChatModel = {
@@ -69,6 +85,11 @@ export const MockAnthropicProviderState: ProviderState = {
 	label: "Anthropic",
 	providerDescriptor: MockAnthropicProviderDescriptor,
 	models: [mockClaude],
+};
+
+export const MockAnthropicProviderStateInTwoOrganizations: ProviderState = {
+	...MockAnthropicProviderState,
+	models: [mockClaude, mockSecondOrganizationClaude],
 };
 
 const MockGoogleProviderDescriptor: ChatModelProviderDescriptor = {
@@ -198,3 +219,10 @@ export const mockOrphanedModel: ChatModel = {
 	is_default: false,
 	enabled: true,
 };
+
+/** Deployment AI providers whose IDs match the fixture models' providers. */
+export const MockModelAIProviders: AIProvider[] = [
+	{ ...MockAIProviderOpenAI, id: "prov-openai" },
+	{ ...MockAIProviderAnthropic, id: "prov-anthropic" },
+	{ ...MockAIProviderBedrock, id: "prov-bedrock" },
+];

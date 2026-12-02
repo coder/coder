@@ -54,18 +54,23 @@ export const chipDisplay = (
 };
 
 // Collapses a stream of key/value pairs to one chip per key, keeping each key's
-// first-seen position and its last-seen value. Shared by `queryToChips` (pairs
-// from a query string) and `dedupeChips` (pairs from existing tokens).
+// first-seen position and its last-seen value. Keys in `multiValueKeys` keep
+// one chip per distinct value instead. Shared by `queryToChips` (pairs from a
+// query string) and `dedupeChips` (pairs from existing tokens).
 const dedupeInOrder = (
 	pairs: Iterable<{ key: string; value: string }>,
+	multiValueKeys: readonly string[],
 ): string[] => {
 	// Map keeps first-seen insertion order and updating a key does not move it,
 	// which is exactly "first-seen position, last-seen value".
 	const byKey = new Map<string, string>();
 	for (const { key, value } of pairs) {
-		byKey.set(key, value);
+		byKey.set(
+			multiValueKeys.includes(key) ? chipToken(key, value) : key,
+			chipToken(key, value),
+		);
 	}
-	return [...byKey].map(([key, value]) => chipToken(key, value));
+	return [...byKey.values()];
 };
 
 export const parseChipToken = (
@@ -91,11 +96,13 @@ export const parseChipToken = (
 /**
  * Chip tokens from a query string for known chip categories, in the order they
  * appear. One chip per category; if a category repeats, the last value wins but
- * the chip keeps its first-seen position.
+ * the chip keeps its first-seen position. Keys in `multiValueKeys` keep one chip
+ * per distinct value.
  */
 export const queryToChips = (
 	query: string,
 	chipKeys: readonly string[],
+	multiValueKeys: readonly string[] = [],
 ): string[] => {
 	const pairs: { key: string; value: string }[] = [];
 	for (const { key, value } of parseFilterTokens(query)) {
@@ -104,16 +111,18 @@ export const queryToChips = (
 			pairs.push({ key: normalizedKey, value });
 		}
 	}
-	return dedupeInOrder(pairs);
+	return dedupeInOrder(pairs, multiValueKeys);
 };
 
 /**
  * De-duplicates chip tokens by category, preserving the first-seen position of
- * each category and taking the last value provided for it.
+ * each category and taking the last value provided for it. Keys in
+ * `multiValueKeys` are de-duplicated by value instead.
  */
 export const dedupeChips = (
 	tokens: readonly string[],
 	chipKeys: readonly string[],
+	multiValueKeys: readonly string[] = [],
 ): string[] => {
 	const pairs: { key: string; value: string }[] = [];
 	for (const token of tokens) {
@@ -122,7 +131,7 @@ export const dedupeChips = (
 			pairs.push(parsed);
 		}
 	}
-	return dedupeInOrder(pairs);
+	return dedupeInOrder(pairs, multiValueKeys);
 };
 
 /**
@@ -154,8 +163,9 @@ export const composeFilterQuery = (
 	tokens: readonly string[],
 	chipKeys: readonly string[],
 	freeText: string,
+	multiValueKeys: readonly string[] = [],
 ): string => {
-	const parts = dedupeChips(tokens, chipKeys).map((token) => {
+	const parts = dedupeChips(tokens, chipKeys, multiValueKeys).map((token) => {
 		const separatorIndex = token.indexOf(":");
 		const key = token.slice(0, separatorIndex);
 		const value = token.slice(separatorIndex + 1);

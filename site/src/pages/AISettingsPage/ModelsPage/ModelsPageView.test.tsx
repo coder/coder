@@ -1,53 +1,83 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { createMemoryRouter, useSearchParams } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { API } from "#/api/api";
+import { useFilter } from "#/components/Filter/Filter";
 import {
 	MockDefaultOrganization,
+	MockOrganization2,
 	MockOrganizationPermissions,
 } from "#/testHelpers/entities";
 import { renderWithRouter } from "#/testHelpers/renderHelpers";
 import ModelsPageView from "./ModelsPageView";
 import { OrganizationModelsContext } from "./organizationModels";
 import {
-	MockAnthropicProviderState,
+	MockAnthropicProviderStateInTwoOrganizations,
 	MockBedrockProviderState,
+	MockModelAIProviders,
 	MockOpenAIProviderState,
 	mockBedrockClaude,
 	mockClaude,
 	mockDisabledModel,
 	mockGPT5,
+	mockSecondOrganizationClaude,
 } from "./testFixtures";
+
+const ModelsPageViewWithFilter: React.FC = () => {
+	const [searchParams, setSearchParams] = useSearchParams();
+	const filter = useFilter({
+		searchParams,
+		onSearchParamsChange: setSearchParams,
+	});
+	return (
+		<ModelsPageView
+			filter={filter}
+			showOrganizations
+			isLoading={false}
+			loadError={null}
+			partialError={null}
+			models={[
+				mockClaude,
+				mockDisabledModel,
+				mockGPT5,
+				mockBedrockClaude,
+				mockSecondOrganizationClaude,
+			]}
+			providerStates={[
+				MockOpenAIProviderState,
+				MockAnthropicProviderStateInTwoOrganizations,
+				MockBedrockProviderState,
+			]}
+			providerTypeByID={
+				new Map([
+					["prov-openai", "openai"],
+					["prov-anthropic", "anthropic"],
+					["prov-bedrock", "bedrock"],
+				])
+			}
+			providerNameByID={
+				new Map(
+					MockModelAIProviders.map((provider) => [provider.id, provider.name]),
+				)
+			}
+			hasOrganizationFilter={false}
+			addModelOrganization={MockDefaultOrganization}
+		/>
+	);
+};
 
 const renderModelsPageView = (initialEntry = "/ai/settings/models") => {
 	const element = (
 		<OrganizationModelsContext.Provider
 			value={{
 				organization: MockDefaultOrganization,
-				accessibleOrganizations: [MockDefaultOrganization],
+				accessibleOrganizations: [MockDefaultOrganization, MockOrganization2],
 				permissions: MockOrganizationPermissions,
 				requestedOrganizationDenied: false,
 			}}
 		>
-			<ModelsPageView
-				isLoading={false}
-				loadError={null}
-				refetchError={null}
-				models={[mockGPT5, mockClaude, mockDisabledModel, mockBedrockClaude]}
-				providerStates={[
-					MockOpenAIProviderState,
-					MockAnthropicProviderState,
-					MockBedrockProviderState,
-				]}
-				providerTypeByID={
-					new Map([
-						["prov-openai", "openai"],
-						["prov-anthropic", "anthropic"],
-						["prov-bedrock", "bedrock"],
-					])
-				}
-				canCreateModel
-			/>
+			<ModelsPageViewWithFilter />
 		</OrganizationModelsContext.Provider>
 	);
 
@@ -62,40 +92,44 @@ const renderModelsPageView = (initialEntry = "/ai/settings/models") => {
 	);
 };
 
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
 describe("ModelsPageView", () => {
-	it("filters models by the provider in the URL", async () => {
-		renderModelsPageView("/ai/settings/models?provider=prov-anthropic");
-
-		expect(
-			await screen.findByRole("button", { name: /Claude Sonnet 4.5/i }),
-		).toBeInTheDocument();
-		expect(
-			screen.queryByRole("button", { name: /GPT-5/i }),
-		).not.toBeInTheDocument();
-	});
-
-	it("keeps the provider filter in the URL when opening a model", async () => {
+	it("commits the provider chosen in the filter to the URL", async () => {
+		vi.spyOn(API, "getAIProviders").mockResolvedValue(MockModelAIProviders);
 		const user = userEvent.setup();
 		const { router } = renderModelsPageView();
 
-		await user.click(
-			screen.getByRole("combobox", { name: /filter by provider/i }),
+		await user.type(
+			screen.getByRole("combobox", { name: "Search and filter models…" }),
+			"provider:",
 		);
 		await user.click(await screen.findByRole("option", { name: "Anthropic" }));
 
 		await waitFor(() =>
-			expect(router.state.location.search).toContain("provider=prov-anthropic"),
+			expect(
+				new URLSearchParams(router.state.location.search).get("filter"),
+			).toBe("provider:anthropic"),
+		);
+	});
+
+	it("opens a model in its own organization and keeps the filter", async () => {
+		const user = userEvent.setup();
+		const { router } = renderModelsPageView(
+			`/ai/settings/models?filter=${encodeURIComponent("provider:anthropic")}`,
 		);
 
-		await user.click(
-			await screen.findByRole("button", { name: /Claude Sonnet 4.5/i }),
-		);
+		await user.click(screen.getByRole("button", { name: /Claude Opus 4\.1/ }));
 
 		await waitFor(() =>
 			expect(router.state.location.pathname).toBe(
-				"/ai/settings/models/model-claude",
+				`/ai/settings/models/${mockSecondOrganizationClaude.id}`,
 			),
 		);
-		expect(router.state.location.search).toContain("provider=prov-anthropic");
+		const params = new URLSearchParams(router.state.location.search);
+		expect(params.get("org")).toBe(MockOrganization2.name);
+		expect(params.get("filter")).toBe("provider:anthropic");
 	});
 });

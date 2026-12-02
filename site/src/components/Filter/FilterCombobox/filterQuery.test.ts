@@ -107,6 +107,16 @@ describe("filterQuery", () => {
 		).toEqual(["owner:alice", "status:running"]);
 	});
 
+	it("keeps one chip per value for multi-value keys", () => {
+		const query = "owner:me status:running owner:alice owner:me";
+		const chips = ["owner:me", "status:running", "owner:alice"];
+
+		expect(queryToChips(query, CHIP_KEYS, ["owner"])).toEqual(chips);
+		expect(composeFilterQuery(chips, CHIP_KEYS, "dev", ["owner"])).toBe(
+			"owner:me status:running owner:alice dev",
+		);
+	});
+
 	it("keeps owner and user tokens as separate chips", () => {
 		const chipKeys = ["owner", "user", "status"];
 		const query = "user:me owner:alice status:running";

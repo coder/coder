@@ -117,7 +117,11 @@ Model settings use the stable path `/ai/settings/models` and the `org` query par
 For example, `/ai/settings/models?org=engineering` opens the models that you can read in the `engineering` organization.
 
 If the requested organization isn't accessible, Coder selects your accessible default organization or your first accessible organization.
-Coder shows the organization picker when you can access more than 1 organization.
+
+When your deployment uses multiple organizations, the Models list has an **Organization** column and an **Organization** filter.
+The list starts filtered to the selected organization.
+Add organizations to the filter to list their models together, or remove every organization from the filter to list the models of all organizations that you can access.
+Use the **Provider** filter or a search term to narrow the list further.
 
 Members with model read access can open the model list and model details.
 Coder shows model fields as read-only unless the member also has update permission.
@@ -198,7 +202,7 @@ The default model is pre-selected when developers start a new chat in the organi
 To change the default model from the Models page:
 
 1. Navigate to **Admin settings** > **AI** > **Models**.
-1. Select the organization that owns the model.
+1. Filter the list to the organization that owns the model.
 1. Open the model, or select **Add model** to create a new one.
 1. Select **Set as Coder Agents default model**.
 1. Select **Save**.

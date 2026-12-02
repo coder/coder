@@ -1,0 +1,171 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { API } from "#/api/api";
+import type { OrganizationChatModelsResponse } from "#/api/typesGenerated";
+import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
+import type { OrganizationPermissions } from "#/modules/permissions/organizations";
+import {
+	MockAppearanceConfig,
+	MockBuildInfo,
+	MockDefaultOrganization,
+	MockEntitlements,
+	MockNoOrganizationPermissions,
+	MockOrganization2,
+	MockOrganizationPermissions,
+} from "#/testHelpers/entities";
+import { renderWithRouter } from "#/testHelpers/renderHelpers";
+import ModelsPage from "./ModelsPage";
+import { OrganizationModelsContext } from "./organizationModels";
+import {
+	MockAnthropicProviderState,
+	MockModelAIProviders,
+	MockOpenAIProviderState,
+	mockClaude,
+	mockGPT5,
+	mockSecondOrganizationClaude,
+} from "./testFixtures";
+
+const mockProviders = [
+	MockOpenAIProviderState.providerDescriptor,
+	MockAnthropicProviderState.providerDescriptor,
+];
+
+const mockChatModelsByOrganization: Record<
+	string,
+	OrganizationChatModelsResponse
+> = {
+	[MockDefaultOrganization.id]: {
+		models: [mockGPT5, mockClaude],
+		providers: mockProviders,
+		unsupported_providers: [],
+	},
+	[MockOrganization2.id]: {
+		models: [mockSecondOrganizationClaude],
+		providers: mockProviders,
+		unsupported_providers: [],
+	},
+};
+
+const renderModelsPage = (
+	initialEntry = "/ai/settings/models",
+	permissionsByOrganization: Record<string, OrganizationPermissions> = {
+		[MockDefaultOrganization.id]: MockOrganizationPermissions,
+		[MockOrganization2.id]: MockOrganizationPermissions,
+	},
+) => {
+	const element = (
+		<DashboardContext.Provider
+			value={{
+				entitlements: MockEntitlements,
+				experiments: [],
+				appearance: MockAppearanceConfig,
+				buildInfo: MockBuildInfo,
+				organizations: [MockDefaultOrganization, MockOrganization2],
+				showOrganizations: true,
+				canViewOrganizationSettings: false,
+			}}
+		>
+			<OrganizationModelsContext.Provider
+				value={{
+					organization: MockDefaultOrganization,
+					accessibleOrganizations: [MockDefaultOrganization, MockOrganization2],
+					permissions: permissionsByOrganization[MockDefaultOrganization.id],
+					permissionsByOrganization,
+					requestedOrganizationDenied: false,
+				}}
+			>
+				<ModelsPage />
+			</OrganizationModelsContext.Provider>
+		</DashboardContext.Provider>
+	);
+
+	return renderWithRouter(
+		createMemoryRouter([{ path: "/ai/settings/models", element }], {
+			initialEntries: [initialEntry],
+		}),
+	);
+};
+
+beforeEach(() => {
+	vi.spyOn(API, "getAIProviders").mockResolvedValue(MockModelAIProviders);
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+const fetchedOrganizationIDs = () =>
+	vi
+		.mocked(API.experimental.getChatModels)
+		.mock.calls.map(([organizationId]) => organizationId);
+
+describe("ModelsPage", () => {
+	it("fetches the active organization by default and every organization once its chip is removed", async () => {
+		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+			async (organizationId) => mockChatModelsByOrganization[organizationId],
+		);
+		const user = userEvent.setup();
+		const { router } = renderModelsPage("/ai/settings/models?page=2");
+
+		await waitFor(() =>
+			expect(fetchedOrganizationIDs()).toEqual([MockDefaultOrganization.id]),
+		);
+
+		await user.click(
+			await screen.findByRole("button", {
+				name: `Remove organization:${MockDefaultOrganization.name}`,
+			}),
+		);
+
+		await waitFor(() =>
+			expect(fetchedOrganizationIDs()).toEqual([
+				MockDefaultOrganization.id,
+				MockOrganization2.id,
+			]),
+		);
+		expect(new URLSearchParams(router.state.location.search).has("page")).toBe(
+			false,
+		);
+	});
+
+	it("fetches every organization named in the filter, ignoring case", async () => {
+		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+			async (organizationId) => mockChatModelsByOrganization[organizationId],
+		);
+		const query = [
+			`organization:${MockDefaultOrganization.name.toUpperCase()}`,
+			`organization:${MockOrganization2.name}`,
+		].join(" ");
+		renderModelsPage(`/ai/settings/models?filter=${encodeURIComponent(query)}`);
+
+		await waitFor(() =>
+			expect(fetchedOrganizationIDs()).toEqual([
+				MockDefaultOrganization.id,
+				MockOrganization2.id,
+			]),
+		);
+	});
+
+	it("adds models to an organization the user can create in when the active one denies it", async () => {
+		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+			async (organizationId) => mockChatModelsByOrganization[organizationId],
+		);
+		const user = userEvent.setup();
+		const { router } = renderModelsPage("/ai/settings/models", {
+			[MockDefaultOrganization.id]: MockNoOrganizationPermissions,
+			[MockOrganization2.id]: MockOrganizationPermissions,
+		});
+
+		await user.click(await screen.findByRole("button", { name: /add model/i }));
+		await user.click(await screen.findByRole("menuitem", { name: /OpenAI/ }));
+
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe("/ai/settings/models/add"),
+		);
+		expect(new URLSearchParams(router.state.location.search).get("org")).toBe(
+			MockOrganization2.name,
+		);
+	});
+});
