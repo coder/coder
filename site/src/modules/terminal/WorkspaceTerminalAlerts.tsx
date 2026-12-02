@@ -12,8 +12,8 @@ type WorkspaceTerminalAlertsProps = {
 	agent: WorkspaceAgent | undefined;
 	status: ConnectionStatus;
 	/** Exit code of the session's process, when it has exited and it is known. */
-	exitCode?: number;
-	/** Starts a new session after the process exits. */
+	exitCode: number | undefined;
+	/** Omit to leave the Restart button out of the exited notice. */
 	onRestart?: () => void;
 	onAlertChange: () => void;
 };
@@ -78,7 +78,6 @@ const ExitedAlert: React.FC<ExitedAlertProps> = ({ exitCode, onRestart }) => {
 			severity={
 				exitCode === undefined ? "info" : exitCode === 0 ? "success" : "error"
 			}
-			dismissible
 			actions={
 				onRestart && (
 					<Button variant="outline" size="sm" onClick={onRestart}>
@@ -181,7 +180,6 @@ type TerminalAlertProps = {
 	children: React.ReactNode;
 };
 
-// A single-row notice bar shown below the terminal.
 const TerminalAlert: React.FC<TerminalAlertProps> = ({
 	severity,
 	dismissible,
@@ -203,7 +201,7 @@ const TerminalAlert: React.FC<TerminalAlertProps> = ({
 			role="alert"
 			className={cn(
 				"flex items-center gap-3 px-4 py-2 text-sm",
-				"border-0 border-t border-solid border-border bg-surface-secondary",
+				"border-t border-border bg-surface-secondary",
 			)}
 		>
 			<Icon className={cn("size-icon-sm shrink-0", iconClassName)} />
@@ -216,11 +214,10 @@ const TerminalAlert: React.FC<TerminalAlertProps> = ({
 				<Button
 					variant="subtle"
 					size="icon"
-					className="size-8 shrink-0"
 					onClick={() => setDismissed(true)}
 					aria-label="Dismiss"
 				>
-					<XIcon className="size-icon-sm" />
+					<XIcon />
 				</Button>
 			)}
 		</div>

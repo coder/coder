@@ -298,7 +298,15 @@ describe("TerminalPage", () => {
 		);
 		await ws.connected;
 
+		const webSocketSpy = vi.spyOn(window, "WebSocket");
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		ws.close({ code: 4000, reason: "0", wasClean: true });
+		// Past websocket-ts's longest retry backoff.
+		await vi.advanceTimersByTimeAsync(70_000);
+		vi.useRealTimers();
+		expect(webSocketSpy).not.toHaveBeenCalled();
+		webSocketSpy.mockRestore();
+
 		const restartButton = await screen.findByRole("button", {
 			name: "Restart",
 		});
@@ -310,7 +318,10 @@ describe("TerminalPage", () => {
 		await userEvent.click(
 			await screen.findByRole("button", { name: "Run command" }),
 		);
-		await restartedWs.connected;
+		const resizeReq = JSON.parse(
+			new TextDecoder().decode((await restartedWs.nextMessage) as Uint8Array),
+		);
+		expect(resizeReq.height).toBeGreaterThan(0);
 	});
 
 	it("closes window on cancel", async () => {

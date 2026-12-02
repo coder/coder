@@ -124,7 +124,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 				},
 			})
 			require.NoError(t, err)
-			defer conn.CloseNow()
+			defer func() { _ = conn.CloseNow() }()
 
 			for {
 				_, _, err = conn.Read(ctx)

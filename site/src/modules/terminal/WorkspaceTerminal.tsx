@@ -298,6 +298,12 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 		// There is no way to remove this handler, so we must attach it once and
 		// rely on a ref to send it to the current socket.
 		nextTerminal.attachCustomKeyEventHandler((event) => {
+			// Without a live session, let Tab move focus out of the terminal so
+			// keyboard users can reach the notice's buttons.
+			if (event.key === "Tab" && nextTerminal.options.disableStdin) {
+				return false;
+			}
+
 			// Make shift+enter send ^[^M (escaped carriage return). Applications
 			// typically take this to mean to insert a literal newline.
 			if (event.shiftKey && event.key === "Enter") {

@@ -154,11 +154,11 @@ const TerminalPage: React.FC = () => {
 		);
 	}, [navigate, reconnectionToken, searchParams]);
 
-	// A new reconnection token starts a new session. A ?command= command
-	// needs confirming again before it runs again.
+	// A restart runs a ?command= command again, so it needs confirming again.
 	const restartSession = () => {
-		searchParams.set("reconnect", generateUUID());
-		navigate({ search: searchParams.toString() }, { replace: true });
+		const nextSearchParams = new URLSearchParams(searchParams);
+		nextSearchParams.set("reconnect", generateUUID());
+		navigate({ search: nextSearchParams.toString() }, { replace: true });
 		setCommandConfirmed(false);
 		setConnectionStatus("initializing");
 	};

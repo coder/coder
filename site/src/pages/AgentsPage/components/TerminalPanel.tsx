@@ -14,7 +14,6 @@ import {
 } from "#/modules/terminal/WorkspaceTerminal";
 import { WorkspaceTerminalAlerts } from "#/modules/terminal/WorkspaceTerminalAlerts";
 import { openMaybePortForwardedURL } from "#/utils/portForward";
-import { generateUUID } from "#/utils/random";
 import { useTerminalClientSessionId } from "../context/TerminalClientSessionContext";
 import { useTabPanelState } from "./ChatsSidebar/tabs/SidebarTabView";
 
@@ -36,7 +35,8 @@ type TerminalPanelProps = {
 	isPending: boolean;
 	/**
 	 * Fires once the terminal is ready to be shown: the first output has
-	 * painted, the connection dropped, or a brief fallback timeout elapsed.
+	 * painted, the connection dropped, the process exited, or a brief fallback
+	 * timeout elapsed.
 	 */
 	onReady: () => void;
 	workspace: TypesGen.Workspace;
@@ -68,9 +68,6 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 	const [connectionStatus, setConnectionStatus] =
 		useState<ConnectionStatus>("initializing");
 	const [exitCode, setExitCode] = useState<number>();
-	// Replaces the tab's token when the user restarts an exited session.
-	const [restartedToken, setRestartedToken] = useState<string>();
-	const sessionToken = restartedToken ?? reconnectionToken;
 	const detachTerminal = useEffectEvent(() => {
 		setIsWarm(false);
 		setConnectionStatus("initializing");
@@ -153,11 +150,6 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 		terminalRef.current?.refit();
 	};
 
-	const restartSession = () => {
-		setRestartedToken(generateUUID());
-		setConnectionStatus("initializing");
-	};
-
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="min-h-0 flex-1">
@@ -174,7 +166,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 						onExit={setExitCode}
 						onContentReady={signalReady}
 						onError={handleTerminalError}
-						reconnectionToken={sessionToken}
+						reconnectionToken={reconnectionToken}
 						sessionId={sessionId}
 						initialCommand={initialCommand}
 						baseUrl={terminalConfig.baseUrl}
@@ -187,11 +179,12 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 					/>
 				)}
 			</div>
+			{/* No Restart: the tab keeps its saved reconnection token, so a new
+			    session needs a new terminal tab. */}
 			<WorkspaceTerminalAlerts
 				agent={workspaceAgent}
 				status={connectionStatus}
 				exitCode={exitCode}
-				onRestart={restartSession}
 				onAlertChange={handleAlertChange}
 			/>
 		</div>
