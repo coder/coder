@@ -309,6 +309,21 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 		prStatuses: prStatuses.filter((status) => status.url),
 	};
 
+	const projectNoteFocusHandlers: React.ComponentProps<"a"> | undefined =
+		projectNote
+			? {
+					onFocus: (event) =>
+						setIsLinkFocusVisible(
+							event.currentTarget.matches(":focus-visible"),
+						),
+					onBlur: () => setIsLinkFocusVisible(false),
+					onKeyDown: (event) => {
+						if (event.key === "Escape") {
+							setIsLinkFocusVisible(false);
+						}
+					},
+				}
+			: undefined;
 	return (
 		<div className="flex min-w-0 flex-col gap-0.5">
 			<ChatActionsMenu
@@ -372,12 +387,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 					<NavLink
 						{...dragHandleProps}
 						aria-describedby={linkDescribedBy}
-						onFocus={(event) =>
-							setIsLinkFocusVisible(
-								event.currentTarget.matches(":focus-visible"),
-							)
-						}
-						onBlur={() => setIsLinkFocusVisible(false)}
+						{...projectNoteFocusHandlers}
 						to={{
 							pathname: `/agents/${chat.id}`,
 							search: locationSearch,
