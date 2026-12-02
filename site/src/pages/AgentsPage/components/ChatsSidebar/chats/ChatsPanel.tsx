@@ -419,6 +419,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 			[sectionKey]: !prev[sectionKey],
 		}));
 	};
+	const expandSection = (sectionKey: string) => {
+		setCollapsedSections((prev) => ({ ...prev, [sectionKey]: false }));
+	};
 
 	const chatTreeCtx: ChatTreeContextValue = {
 		chatTree,
@@ -480,8 +483,6 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		: isViewingArchived
 			? "No archived chats"
 			: "No chats yet";
-	// Without projects the header stays pinned above the scrolling list; with
-	// projects it scrolls inside Chats, which mutes it during a drag.
 	const chatsHeader = (
 		<SidebarSectionHeader
 			title={chatsHeadingLabel}
@@ -705,6 +706,8 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 													onMovePinnedChat={movePinnedChat}
 													expanded={!collapsedSections[PINNED_SECTION_KEY]}
 													onToggle={() => toggleSection(PINNED_SECTION_KEY)}
+													onExpand={() => expandSection(PINNED_SECTION_KEY)}
+													focusFallback={focusSidebarFallback}
 													projectFolders={
 														chatProjectsEnabled
 															? {
@@ -729,7 +732,6 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 																	error: pinnedProjectsError,
 																	onRetry: onRetryPinnedProjects,
 																	emptyMessage: emptyStateMessage,
-																	focusUnpinFallback: focusSidebarFallback,
 																}
 															: undefined
 													}

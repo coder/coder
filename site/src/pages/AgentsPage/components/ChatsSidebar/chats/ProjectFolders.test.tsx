@@ -73,6 +73,7 @@ const renderProjectFolders = (
 					isLoading={false}
 					error={error}
 					onRetry={onRetry}
+					focusUnpinFallback={vi.fn()}
 				/>
 				{withComposer && <ComposerStandIn />}
 			</MemoryRouter>
