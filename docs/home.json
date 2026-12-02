@@ -10,22 +10,33 @@
 			"href": "/install"
 		}
 	},
-	"install": {
-		"title": "Install Coder on Linux or macOS",
+	"terminal": {
+		"title": "From sign-in to your first workspace",
 		"steps": [
 			{
-				"comment": "Install the coder CLI",
-				"command": "curl -fsSL https://coder.com/install.sh | sh"
+				"comment": "Sign in to your deployment",
+				"command": "coder login https://coder.example.com"
 			},
 			{
-				"comment": "Start Coder",
-				"command": "coder server"
+				"comment": "Start from the Docker starter template",
+				"command": "coder templates init --id docker ./docker"
+			},
+			{
+				"comment": "Publish it as a template named docker",
+				"command": "coder templates push -d ./docker docker"
+			},
+			{
+				"comment": "Create a workspace from it",
+				"command": "coder create --template docker my-workspace"
+			},
+			{
+				"comment": "Connect over SSH",
+				"command": "coder ssh my-workspace"
 			}
 		],
-		"windows": "winget install Coder.Coder",
 		"link": {
-			"title": "Follow the Quickstart",
-			"href": "/get-started"
+			"title": "Browse the CLI reference",
+			"href": "/reference/cli"
 		}
 	},
 	"popular": [
@@ -136,7 +147,7 @@
 			"links": [
 				"/coder-agents",
 				"/ai-governance",
-				"/ai-governance/agent-firewall",
+				"/coder-agents/getting-started",
 				{
 					"title": "AI Gateway clients",
 					"href": "/ai-governance/ai-gateway/clients"
@@ -301,6 +312,9 @@
 			"/mcp-server": "Plugs",
 			"/admin": "GearSix",
 			"/reference": "BookOpenText"
+		},
+		"descriptions": {
+			"/ai-governance": "Govern AI usage at scale with AI Gateway: audit AI sessions, manage MCP servers, and enforce policies."
 		}
 	},
 	"help": {
