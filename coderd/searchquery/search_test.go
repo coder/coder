@@ -119,6 +119,14 @@ func TestSearchWorkspace(t *testing.T) {
 			},
 		},
 		{
+			Name:  "OwnerShorthandWithOwner",
+			Query: "owner:bob alice/ws",
+			Expected: database.GetWorkspacesParams{
+				Name:           "ws",
+				OwnerUsernames: []string{"bob", "alice"},
+			},
+		},
+		{
 			Name:  "MultipleStatuses",
 			Query: "status:Running status:stopped",
 			Expected: database.GetWorkspacesParams{
