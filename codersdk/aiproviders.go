@@ -96,8 +96,8 @@ func IsAgentsUnsupportedProviderType(t AIProviderType) bool {
 // ClaudePlatformAWS has no matching AIProviderType.
 type AIProviderSettings struct {
 	// Bedrock, when set, indicates this provider authenticates against
-	// AWS Bedrock instead of api.anthropic.com. Only meaningful for
-	// AIProviderTypeAnthropic.
+	// AWS Bedrock instead of api.anthropic.com. Only valid for
+	// AIProviderTypeBedrock.
 	Bedrock *AIProviderBedrockSettings `json:"-"`
 	// ClaudePlatformAWS, when set, indicates this provider targets
 	// Anthropic's AWS-hosted Messages API. Only valid for
@@ -144,6 +144,24 @@ func (s AIProviderSettings) validateSingleVariant() error {
 		return xerrors.Errorf("settings must carry exactly one authentication method, got %s", strings.Join(set, ", "))
 	}
 	return nil
+}
+
+// ValidateForType rejects settings that belong to another provider type.
+func (s AIProviderSettings) ValidateForType(providerType AIProviderType) []ValidationError {
+	var validations []ValidationError
+	if s.Bedrock != nil && providerType != AIProviderTypeBedrock {
+		validations = append(validations, ValidationError{
+			Field:  "settings",
+			Detail: "bedrock settings are only valid for type=bedrock",
+		})
+	}
+	if s.ClaudePlatformAWS != nil && providerType != AIProviderTypeAnthropic {
+		validations = append(validations, ValidationError{
+			Field:  "settings",
+			Detail: "claude platform settings are only valid for type=anthropic",
+		})
+	}
+	return validations
 }
 
 // UnmarshalJSON inspects the _type discriminator and routes to the
@@ -314,14 +332,7 @@ func (req CreateAIProviderRequest) Validate() []ValidationError {
 	validations = append(validations, validateAIProviderName(req.Name)...)
 	validations = append(validations, validateRequiredAIProviderBaseURL(req.BaseURL)...)
 	validations = append(validations, validateAIProviderAPIKeys(req.APIKeys)...)
-	if req.Settings.Bedrock != nil &&
-		req.Type != AIProviderTypeAnthropic &&
-		req.Type != AIProviderTypeBedrock {
-		validations = append(validations, ValidationError{
-			Field:  "settings",
-			Detail: "bedrock settings are only valid for type=anthropic or type=bedrock",
-		})
-	}
+	validations = append(validations, req.Settings.ValidateForType(req.Type)...)
 	if req.Type == AIProviderTypeBedrock && (req.Settings.Bedrock == nil || !req.Settings.Bedrock.IsConfigured()) {
 		validations = append(validations, ValidationError{
 			Field:  "settings",
@@ -355,12 +366,6 @@ func (req CreateAIProviderRequest) Validate() []ValidationError {
 	}
 	validations = append(validations, validateAIProviderSettingsVariants(req.Settings)...)
 	if cp := req.Settings.ClaudePlatformAWS; cp != nil {
-		if req.Type != AIProviderTypeAnthropic {
-			validations = append(validations, ValidationError{
-				Field:  "settings",
-				Detail: "claude platform settings are only valid for type=anthropic",
-			})
-		}
 		validations = append(validations, validateAIProviderClaudePlatformAWS(*cp)...)
 	}
 	return validations

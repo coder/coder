@@ -210,16 +210,6 @@ func (api *API) aiProvidersCreate(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Bedrock providers authenticate via the settings blob, not via a
-	// bearer key, so registering an api_keys list against them would
-	// be silently unused.
-	if req.Settings.Bedrock != nil && len(req.APIKeys) > 0 {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: "Bedrock providers do not accept api_keys; configure access credentials via settings.",
-		})
-		return
-	}
-
 	// Generate the server-owned external ID when the provider assumes a role.
 	ensureBedrockExternalID(&req.Settings)
 
@@ -398,20 +388,6 @@ func (api *API) aiProvidersUpdate(rw http.ResponseWriter, r *http.Request) {
 			}
 			applyBedrockResolution(&merged, resolved)
 		}
-		// Bedrock settings are only meaningful for anthropic- or
-		// bedrock-typed providers; rejecting the mismatch keeps a
-		// misconfiguration from sitting silently in the encrypted
-		// blob.
-		if merged.Bedrock != nil &&
-			old.Type != database.AIProviderTypeAnthropic &&
-			old.Type != database.AIProviderTypeBedrock {
-			return errAIProviderBedrockTypeMismatch
-		}
-		// Claude Platform is an authentication method on Anthropic, so it never
-		// belongs on another provider type.
-		if merged.ClaudePlatformAWS != nil && old.Type != database.AIProviderTypeAnthropic {
-			return errAIProviderClaudePlatformTypeMismatch
-		}
 		// Generate the server-owned external ID when the provider assumes a role
 		// and lacks one.
 		ensureBedrockExternalID(&merged)
@@ -420,8 +396,6 @@ func (api *API) aiProvidersUpdate(rw http.ResponseWriter, r *http.Request) {
 			return xerrors.Errorf("encode settings: %w", err)
 		}
 
-		// Reject keys against Bedrock providers (whether the existing
-		// row is Bedrock or the patch would make it so).
 		if req.APIKeys != nil && merged.Bedrock != nil && len(*req.APIKeys) > 0 {
 			return errBedrockRejectsAPIKeys
 		}
@@ -478,18 +452,6 @@ func (api *API) aiProvidersUpdate(rw http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, errCopilotRejectsAPIKeys) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "Copilot providers do not accept api_keys; they authenticate via request-time GitHub OAuth tokens.",
-		})
-		return
-	}
-	if errors.Is(err, errAIProviderBedrockTypeMismatch) {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: "Bedrock settings are only valid for type=anthropic or type=bedrock.",
-		})
-		return
-	}
-	if errors.Is(err, errAIProviderClaudePlatformTypeMismatch) {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: "Claude Platform settings are only valid for type=anthropic.",
 		})
 		return
 	}
@@ -594,23 +556,11 @@ func (api *API) publishAIProvidersChanged(ctx context.Context) {
 // Bedrock-typed provider; the outer handler translates it into a 400.
 var errBedrockRejectsAPIKeys = xerrors.New("bedrock providers do not accept api_keys")
 
-// errAIProviderClaudePlatformTypeMismatch is the sentinel returned from inside
-// the update transaction when the post-patch settings carry a Claude Platform
-// block but the provider is not anthropic-typed; the outer handler translates
-// it into a 400.
-var errAIProviderClaudePlatformTypeMismatch = xerrors.New("claude platform settings are only valid for type=anthropic")
-
 // errCopilotRejectsAPIKeys is the sentinel returned from inside the
 // update transaction when a caller attempts to attach api_keys to a
 // Copilot-typed provider; the outer handler translates it into a 400.
 // Copilot authenticates via request-time GitHub OAuth tokens.
 var errCopilotRejectsAPIKeys = xerrors.New("copilot providers do not accept api_keys")
-
-// errAIProviderBedrockTypeMismatch is the sentinel returned from
-// inside the update transaction when the post-merge settings carry a
-// Bedrock block but the provider is not anthropic- or bedrock-typed;
-// the outer handler translates it into a 400.
-var errAIProviderBedrockTypeMismatch = xerrors.New("bedrock settings are only valid for type=anthropic or type=bedrock")
 
 // errAIProviderExternalIDReadOnly is the sentinel returned from inside
 // the update transaction when a patch tries to change the server-owned
@@ -964,10 +914,12 @@ func lookupAndMergeSettings(ctx context.Context, db database.Store, idOrName str
 	}
 	if patch != nil {
 		settings = mergeAIProviderSettings(settings, *patch)
+		validations := settings.ValidateForType(codersdk.AIProviderType(old.Type))
 		if settings.Bedrock != nil {
-			if validations := settings.Bedrock.ValidateCredentials(); len(validations) > 0 {
-				return database.AIProvider{}, codersdk.AIProviderSettings{}, &aiProviderValidationError{Validations: validations}
-			}
+			validations = append(validations, settings.Bedrock.ValidateCredentials()...)
+		}
+		if len(validations) > 0 {
+			return database.AIProvider{}, codersdk.AIProviderSettings{}, &aiProviderValidationError{Validations: validations}
 		}
 	}
 	return old, settings, nil
