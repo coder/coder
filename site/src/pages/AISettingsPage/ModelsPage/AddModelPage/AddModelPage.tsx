@@ -1,12 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useNavigate, useSearchParams } from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
-import { chatModels, createChatModel } from "#/api/queries/chats";
+import {
+	chatModels,
+	createChatModel,
+	createChatModelWithAIModel,
+} from "#/api/queries/chats";
 import { toast } from "#/components/Toaster/toast";
 import {
 	canManageProviderModels,
 	deriveProviderStates,
 } from "#/modules/aiModels/providerStates";
+import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import { RequirePermission } from "#/modules/permissions/RequirePermission";
 import { pageTitle } from "#/utils/page";
 import {
@@ -28,6 +33,12 @@ const AddModelPage: React.FC = () => {
 
 	const organizationModelsQuery = useQuery(chatModels(organization.id));
 	const createMutation = useMutation(createChatModel(queryClient));
+	const createWithAIModelMutation = useMutation(
+		createChatModelWithAIModel(queryClient),
+	);
+	const createsAIModel =
+		Boolean(useFeatureVisibility().aibridge) &&
+		(permissions?.createAIModelConfigs ?? false);
 	const models = organizationModelsQuery.data?.models ?? [];
 	const providerStates = deriveProviderStates(
 		models,
@@ -69,7 +80,9 @@ const AddModelPage: React.FC = () => {
 					selectedProviderState={selectedProviderState}
 					duplicateSourceModel={duplicateSourceModel}
 					currentDefaultModel={currentDefaultModel}
-					isSaving={createMutation.isPending}
+					isSaving={
+						createMutation.isPending || createWithAIModelMutation.isPending
+					}
 					onProviderChange={(key) => {
 						const next = new URLSearchParams(searchParams);
 						next.set("provider", key);
@@ -78,14 +91,20 @@ const AddModelPage: React.FC = () => {
 						});
 					}}
 					onCreateModel={async (req) => {
+						const args = { organizationId: organization.id, req };
 						try {
-							const created = await createMutation.mutateAsync({
-								organizationId: organization.id,
-								req,
-							});
-							toast.success(
-								`Model "${created.display_name || created.model}" added.`,
-							);
+							const { model: created, setDefaultError } = createsAIModel
+								? await createWithAIModelMutation.mutateAsync(args)
+								: { model: await createMutation.mutateAsync(args) };
+							const name = created.display_name || created.model;
+							if (setDefaultError === undefined) {
+								toast.success(`Model "${name}" added.`);
+							} else {
+								toast.warning(
+									`Model "${name}" added, but not set as the default.`,
+									{ description: getErrorDetail(setDefaultError) },
+								);
+							}
 							await navigate(organizationModelPath(organization, created.id));
 						} catch (error) {
 							toast.error(getErrorMessage(error, "Failed to add model."), {
