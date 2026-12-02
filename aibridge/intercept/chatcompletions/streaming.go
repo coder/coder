@@ -445,7 +445,7 @@ func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, proce
 			continue
 		}
 
-		_ = i.recorder.RecordToolUsage(ctx, &recorder.ToolUsageRecord{
+		if err := i.recorder.RecordToolUsage(ctx, &recorder.ToolUsageRecord{
 			CreatedAt:      time.Now().UTC(),
 			InterceptionID: i.ID().String(),
 			MsgID:          processor.getMsgID(),
@@ -453,7 +453,9 @@ func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, proce
 			Tool:           tc.Function.Name,
 			Args:           i.unmarshalArgs(tc.Function.Arguments),
 			Injected:       false,
-		})
+		}); err != nil {
+			i.logger.Warn(ctx, "failed to record tool usage", slog.Error(err), slog.F("tool", tc.Function.Name))
+		}
 	}
 }
 
@@ -580,11 +582,14 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 
 	for j := range toolCalls {
 		tc := &toolCalls[j]
-		indexless := !tc.JSON.Index.Valid()
-		if indexless {
-			tc.Index = x.nextIndex(tc)
+		if tc.JSON.Index.Valid() {
+			x.track(tc)
+			continue
 		}
-		x.track(tc, indexless)
+
+		tc.Index = x.nextIndex(tc)
+		x.track(tc)
+		_, _ = x.args.WriteString(tc.Function.Arguments)
 	}
 	return chunk
 }
@@ -606,9 +611,11 @@ func (x *toolCallIndexer) nextIndex(tc *openai.ChatCompletionChunkChoiceDeltaToo
 	return x.index
 }
 
+// PROSE: stale doc. track no longer touches arguments; indexed appends them
+// for index-less deltas only (only the name-without-ID rule reads them).
 // track updates the indexer's latest-call state. It tracks arguments only for
 // index-less calls because only the name-without-ID rule reads them.
-func (x *toolCallIndexer) track(tc *openai.ChatCompletionChunkChoiceDeltaToolCall, indexless bool) {
+func (x *toolCallIndexer) track(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
 	if !x.started || tc.Index != x.index {
 		x.id = ""
 		x.args.Reset()
@@ -618,9 +625,6 @@ func (x *toolCallIndexer) track(tc *openai.ChatCompletionChunkChoiceDeltaToolCal
 	x.index = tc.Index
 	if tc.ID != "" {
 		x.id = tc.ID
-	}
-	if indexless {
-		x.args.WriteString(tc.Function.Arguments)
 	}
 }
 
