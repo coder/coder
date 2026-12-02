@@ -885,8 +885,60 @@ func ValidateWorkspaceHostnamePrefix(prefix string) error {
 	return nil
 }
 
-// ValidateSSHConfigOptions validates deployment SSH settings before they are
-// written to users' local SSH configs.
+// allowedSSHConfigOptions are the lowercase SSH options a deployment may write
+// into users' SSH configs.
+var allowedSSHConfigOptions = map[string]bool{
+	"addressfamily":                    true,
+	"batchmode":                        true,
+	"bindaddress":                      true,
+	"bindinterface":                    true,
+	"casignaturealgorithms":            true,
+	"challengeresponseauthentication":  true,
+	"channeltimeout":                   true,
+	"checkhostip":                      true,
+	"ciphers":                          true,
+	"clearallforwardings":              true,
+	"compression":                      true,
+	"connectionattempts":               true,
+	"connecttimeout":                   true,
+	"controlmaster":                    true,
+	"controlpersist":                   true,
+	"escapechar":                       true,
+	"exitonforwardfailure":             true,
+	"fingerprinthash":                  true,
+	"hashknownhosts":                   true,
+	"hostbasedacceptedalgorithms":      true,
+	"hostkeyalgorithms":                true,
+	"identitiesonly":                   true,
+	"ipqos":                            true,
+	"kbdinteractiveauthentication":     true,
+	"kbdinteractivedevices":            true,
+	"kexalgorithms":                    true,
+	"loglevel":                         true,
+	"logverbose":                       true,
+	"macs":                             true,
+	"nohostauthenticationforlocalhost": true,
+	"numberofpasswordprompts":          true,
+	"obscurekeystroketiming":           true,
+	"passwordauthentication":           true,
+	"port":                             true,
+	"preferredauthentications":         true,
+	"pubkeyacceptedalgorithms":         true,
+	"pubkeyacceptedkeytypes":           true,
+	"pubkeyauthentication":             true,
+	"rekeylimit":                       true,
+	"requesttty":                       true,
+	"requiredrsasize":                  true,
+	"serveralivecountmax":              true,
+	"serveraliveinterval":              true,
+	"syslogfacility":                   true,
+	"tcpkeepalive":                     true,
+	"verifyhostkeydns":                 true,
+	"visualhostkey":                    true,
+}
+
+// ValidateSSHConfigOptions checks that deployment SSH options are well formed.
+// It does not check which options are set; FilterSSHConfigOptions does.
 func ValidateSSHConfigOptions(options map[string]string) error {
 	// Sort the keys so that, when several options are invalid, the surfaced
 	// error is deterministic across restarts rather than dependent on map
@@ -904,8 +956,7 @@ func ValidateSSHConfigOptions(options map[string]string) error {
 	return nil
 }
 
-// ValidateSSHConfigOption validates one deployment SSH option before it is
-// written to users' local SSH configs.
+// ValidateSSHConfigOption checks that one deployment SSH option is well formed.
 func ValidateSSHConfigOption(key, value string) error {
 	if key == "" {
 		return xerrors.New("ssh config option key must not be empty")
@@ -913,30 +964,31 @@ func ValidateSSHConfigOption(key, value string) error {
 	if strings.ContainsAny(key, "=\r\n\x00") || strings.ContainsFunc(key, unicode.IsSpace) {
 		return xerrors.Errorf("ssh config option key %q is invalid", key)
 	}
-	// These options are rejected because, written into a user's SSH config by a
-	// deployment, they can execute code, load shared libraries, or override
-	// Coder's managed SSH settings on the client machine. When extending this
-	// list, classify the directive against these categories; the newline and
-	// whitespace checks above already prevent multi-line injection, so only
-	// single-line dangerous directives belong here.
-	switch strings.ToLower(key) {
-	// Structural directives that escape Coder's managed block.
-	case "host", "match", "include",
-		// Directives that run an attacker-supplied command string.
-		"proxycommand", "localcommand", "permitlocalcommand", "remotecommand", "knownhostscommand",
-		// Directives that dlopen an attacker-controlled shared library.
-		"pkcs11provider", "securitykeyprovider", "smartcarddevice",
-		// Directives that execute a command for X11 authentication.
-		"xauthlocation":
-		return xerrors.Errorf("ssh config option %q is not allowed: it can execute code, load shared libraries, or override Coder's managed SSH settings on client machines", key)
-	// ProxyJump conflicts with Coder's managed ProxyCommand.
-	case "proxyjump":
-		return xerrors.Errorf("ssh config option %q is not allowed: it conflicts with Coder's managed ProxyCommand", key)
-	}
 	if strings.ContainsAny(value, "\r\n\x00") {
 		return xerrors.Errorf("ssh config option %q must not contain carriage return, newline, or NUL characters", key)
 	}
 	return nil
+}
+
+// FilterSSHConfigOptions splits options into the ones a deployment may write
+// into users' SSH configs and the sorted keys of the rest: keys outside the
+// allow list, and keys set more than once in different cases.
+func FilterSSHConfigOptions(options map[string]string) (allowed map[string]string, dropped []string) {
+	count := make(map[string]int, len(options))
+	for key := range options {
+		count[strings.ToLower(key)]++
+	}
+	allowed = make(map[string]string, len(options))
+	for key, value := range options {
+		name := strings.ToLower(key)
+		if !allowedSSHConfigOptions[name] || count[name] > 1 {
+			dropped = append(dropped, key)
+			continue
+		}
+		allowed[key] = value
+	}
+	slices.Sort(dropped)
+	return allowed, dropped
 }
 
 // SessionLifetime refers to "sessions" authenticating into Coderd. Coder has
@@ -3948,13 +4000,11 @@ communicating directly.`,
 		workspaceHostnameSuffix,
 		{
 			Name: "SSH Config Options",
-			Description: "These SSH config options will override the default SSH config options. " +
+			Description: "These SSH config options are added to the SSH config that clients generate. " +
 				"Provide options in \"key=value\" or \"key value\" format separated by commas. " +
 				"Using this incorrectly can break SSH to your deployment, use cautiously. " +
-				"The following options are not allowed: " +
-				"Host, Match, Include, ProxyCommand, ProxyJump, LocalCommand, PermitLocalCommand, " +
-				"RemoteCommand, KnownHostsCommand, PKCS11Provider, SecurityKeyProvider, " +
-				"SmartcardDevice, XAuthLocation. " +
+				"Only connection settings such as timeouts, keepalives, connection sharing, " +
+				"algorithms, authentication methods and logging are sent to clients; others are ignored with a warning. " +
 				"Option values must not contain newline, carriage return, or NUL characters.",
 			Flag:   "ssh-config-options",
 			Env:    "CODER_SSH_CONFIG_OPTIONS",
@@ -5839,7 +5889,8 @@ type SSHConfigResponse struct {
 
 // Validate checks that the deployment-provided SSH configuration is safe to
 // write into a user's local SSH config. Validating here ensures a deployment
-// can never serve config that the client would reject.
+// can never serve config that the client would reject. Options outside
+// FilterSSHConfigOptions' allowed set are rejected, so filter them first.
 func (r SSHConfigResponse) Validate() error {
 	if r.HostnamePrefix != "" {
 		if err := ValidateWorkspaceHostnamePrefix(r.HostnamePrefix); err != nil {
@@ -5851,7 +5902,13 @@ func (r SSHConfigResponse) Validate() error {
 			return err
 		}
 	}
-	return ValidateSSHConfigOptions(r.SSHConfigOptions)
+	if err := ValidateSSHConfigOptions(r.SSHConfigOptions); err != nil {
+		return err
+	}
+	if _, dropped := FilterSSHConfigOptions(r.SSHConfigOptions); len(dropped) > 0 {
+		return xerrors.Errorf("ssh config options not accepted: %q", dropped)
+	}
+	return nil
 }
 
 // SSHConfiguration returns information about the SSH configuration for the
