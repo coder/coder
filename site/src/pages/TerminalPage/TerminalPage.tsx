@@ -9,6 +9,7 @@ import {
 } from "#/api/queries/workspaces";
 import { useProxy } from "#/contexts/ProxyContext";
 import { ThemeOverride } from "#/contexts/ThemeProvider";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useEmbeddedMetadata } from "#/hooks/useEmbeddedMetadata";
 import { getTerminalConfig } from "#/modules/terminal/terminalConfig";
 import type { ConnectionStatus } from "#/modules/terminal/types";
@@ -31,6 +32,7 @@ const TerminalPage: React.FC = () => {
 	const theme = themes.dark;
 	const navigate = useNavigate();
 	const { proxy, proxyLatencies } = useProxy();
+	const { user } = useAuthenticated();
 	const params = useParams() as { username: string; workspace: string };
 	const username = params.username.replace("@", "");
 	const terminalRef = useRef<WorkspaceTerminalHandle>(null);
@@ -62,18 +64,24 @@ const TerminalPage: React.FC = () => {
 		? getMatchingAgentOrFirst(workspace.data, workspaceNameParts?.[1])
 		: undefined;
 
+	const urlOwner = username === "me" ? user.username : username;
+	const workspaceMatchesUrl =
+		workspace.data?.owner_name.toLowerCase() === urlOwner.toLowerCase() &&
+		workspace.data.name.toLowerCase() ===
+			workspaceNameParts?.[0]?.toLowerCase();
+
 	// Resolve the ?app= slug to a command app from the agent's app list.
 	// Only command apps run in this terminal, so other apps don't label
 	// the page. The command is admin-configured in the template and
 	// trusted, so it skips the confirmation dialog.
 	const app = useMemo(() => {
-		if (!appSlug || !workspaceAgent) {
+		if (!appSlug || !workspaceAgent || !workspaceMatchesUrl) {
 			return undefined;
 		}
 		return workspaceAgent.apps.find(
 			(a) => a.slug === appSlug && Boolean(a.command),
 		);
-	}, [appSlug, workspaceAgent]);
+	}, [appSlug, workspaceAgent, workspaceMatchesUrl]);
 	const appCommand = app?.command || undefined;
 
 	// Raw ?command= params require explicit user confirmation.
