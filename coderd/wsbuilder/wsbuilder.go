@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path"
 	"slices"
 	"time"
 
@@ -35,6 +34,7 @@ import (
 	"github.com/coder/coder/v2/coderd/tracing"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/util/slice"
+	"github.com/coder/coder/v2/coderd/workspacesecrets"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisioner/terraform/tfparse"
 	"github.com/coder/coder/v2/provisionersdk"
@@ -629,6 +629,9 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 // build's agent may still be running until this build's job completes, so
 // provisionerdserver clears them on completion.
 //
+// The database indexes paths as entered. Aliases from earlier builds can
+// carry forward together until a new secret claims their comparison key.
+//
 // Copying forward is bookkeeping, not a user writing secrets,
 // so it runs as the workspace secret manager. This lets autostart, the build
 // orchestrator, and other non-user initiators rebuild workspaces that hold
@@ -646,8 +649,8 @@ func (b *Builder) persistSecrets(store database.Store, workspaceBuildID uuid.UUI
 		if secret.EnvName != "" {
 			claimedEnvNames[secret.EnvName] = struct{}{}
 		}
-		if secret.FilePath != "" {
-			claimedFilePaths[path.Clean(secret.FilePath)] = struct{}{}
+		if key := workspacesecrets.FilePathKey(secret.FilePath); key != "" {
+			claimedFilePaths[key] = struct{}{}
 		}
 	}
 
@@ -687,7 +690,7 @@ func (b *Builder) persistSecrets(store database.Store, workspaceBuildID uuid.UUI
 		if _, claimed := claimedEnvNames[prev.EnvName]; claimed && prev.EnvName != "" {
 			continue
 		}
-		if _, claimed := claimedFilePaths[path.Clean(prev.FilePath)]; claimed && prev.FilePath != "" {
+		if _, claimed := claimedFilePaths[workspacesecrets.FilePathKey(prev.FilePath)]; claimed {
 			continue
 		}
 		if err := b.insertSecret(managerCtx, store, workspaceBuildID, codersdk.WorkspaceSecretInput{

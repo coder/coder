@@ -7007,6 +7007,14 @@ func TestWorkspaceSecrets(t *testing.T) {
 				field: "secrets[1].file_path",
 			},
 			{
+				name: "LiteralTildeDirectoryCollision",
+				secrets: []codersdk.WorkspaceSecretInput{
+					{Name: "a", Value: new("v"), FilePath: "~/../~/x"},
+					{Name: "b", Value: new("v"), FilePath: "~/x"},
+				},
+				field: "secrets[1].file_path",
+			},
+			{
 				name:    "RemovalWithTarget",
 				secrets: []codersdk.WorkspaceSecretInput{{Name: "missing-value", EnvName: "API_KEY"}},
 				field:   "secrets[0].value",

@@ -52,6 +52,16 @@ func (r Resolved) Delivered() bool {
 	return r.DeliveredEnvName != "" || r.DeliveredFilePath != ""
 }
 
+// FilePathKey compares secret targets lexically without expanding the agent's
+// home directory. In particular, "~/../~/x" and "~/x" collide even though the
+// former can point into a directory literally named "~". An empty path is unset.
+func FilePathKey(filePath string) string {
+	if filePath == "" {
+		return ""
+	}
+	return path.Clean(filePath)
+}
+
 // Resolve returns the delivery outcome of the user secrets and the workspace
 // build secrets, each in input order.
 //
@@ -71,7 +81,7 @@ func Resolve(user, build []Secret, policy FilePathPolicy) (resolvedUser, resolve
 		if claim(envOwner, s.EnvName, s.ID, &r.EnvReplacedBy) {
 			r.DeliveredEnvName = s.EnvName
 		}
-		if policy == FilePathAllowed && s.FilePath != "" && claim(fileOwner, path.Clean(s.FilePath), s.ID, &r.FileReplacedBy) {
+		if policy == FilePathAllowed && claim(fileOwner, FilePathKey(s.FilePath), s.ID, &r.FileReplacedBy) {
 			r.DeliveredFilePath = s.FilePath
 		}
 		return r
