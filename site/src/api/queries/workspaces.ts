@@ -209,11 +209,14 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 	};
 };
 
-// match is appended to `owner:me template:<name>`. The workspace search returns
-// workspaces matching any value of a repeated key, so a match that sets
-// template would broaden the search to other templates instead of narrowing it.
+// The auto-create search already sets these keys, and repeating a key matches
+// any of its values, so match must not set them.
+const autoCreateScopeKeys = new Set(["template"]);
+
 const matchWidensScope = (match: string): boolean =>
-	parseFilterTokens(match).some(({ key }) => key.toLowerCase() === "template");
+	parseFilterTokens(match).some(({ key }) =>
+		autoCreateScopeKeys.has(key.toLowerCase()),
+	);
 
 async function findMatchWorkspace(q: string): Promise<Workspace | undefined> {
 	try {
