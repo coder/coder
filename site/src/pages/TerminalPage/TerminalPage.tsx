@@ -189,7 +189,7 @@ const TerminalPage: React.FC = () => {
 				</title>
 			)}
 
-			<div className="flex flex-col h-screen" data-status={connectionStatus}>
+			<div className="flex flex-col h-dvh" data-status={connectionStatus}>
 				<WorkspaceTerminalAlerts
 					agent={workspaceAgent}
 					status={connectionStatus}
