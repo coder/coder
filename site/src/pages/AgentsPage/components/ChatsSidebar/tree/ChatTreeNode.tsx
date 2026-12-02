@@ -66,27 +66,35 @@ const CHILD_INDENT_PX = 26;
 type PinnedChatProjectIconProps = {
 	readonly noteId: string;
 	readonly note: string;
+	readonly isChatLinkFocusVisible: boolean;
 };
 
 const PinnedChatProjectIcon: React.FC<PinnedChatProjectIconProps> = ({
 	noteId,
 	note,
-}) => (
-	<Tooltip>
-		<TooltipTrigger asChild>
-			<span className="my-1 flex h-6 shrink-0 items-center">
-				<FolderIcon
-					aria-hidden="true"
-					className="size-3 text-content-secondary"
-				/>
-				<span id={noteId} hidden>
-					{note}
+	isChatLinkFocusVisible,
+}) => {
+	const [isHoverOpen, setIsHoverOpen] = useState(false);
+	return (
+		<Tooltip
+			open={isHoverOpen || isChatLinkFocusVisible}
+			onOpenChange={setIsHoverOpen}
+		>
+			<TooltipTrigger asChild>
+				<span className="my-1 flex h-6 shrink-0 items-center">
+					<FolderIcon
+						aria-hidden="true"
+						className="size-3 text-content-secondary"
+					/>
+					<span id={noteId} hidden>
+						{note}
+					</span>
 				</span>
-			</span>
-		</TooltipTrigger>
-		<TooltipContent side="bottom">{note}</TooltipContent>
-	</Tooltip>
-);
+			</TooltipTrigger>
+			<TooltipContent side="bottom">{note}</TooltipContent>
+		</Tooltip>
+	);
+};
 
 export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	chat,
@@ -97,6 +105,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 }) => {
 	const location = useLocation();
 	const projectNoteId = useId();
+	const [isLinkFocusVisible, setIsLinkFocusVisible] = useState(false);
 	const locationSearch = normalizeLocationSearch(location.search);
 	const {
 		chatTree,
@@ -363,6 +372,12 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 					<NavLink
 						{...dragHandleProps}
 						aria-describedby={linkDescribedBy}
+						onFocus={(event) =>
+							setIsLinkFocusVisible(
+								event.currentTarget.matches(":focus-visible"),
+							)
+						}
+						onBlur={() => setIsLinkFocusVisible(false)}
 						to={{
 							pathname: `/agents/${chat.id}`,
 							search: locationSearch,
@@ -403,7 +418,11 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 						)}
 					</NavLink>
 					{projectNote && (
-						<PinnedChatProjectIcon noteId={projectNoteId} note={projectNote} />
+						<PinnedChatProjectIcon
+							noteId={projectNoteId}
+							note={projectNote}
+							isChatLinkFocusVisible={isLinkFocusVisible}
+						/>
 					)}
 					<div className="relative my-1 flex w-7 shrink-0 flex-col items-end self-stretch">
 						<div className="flex h-6 w-7 shrink-0 items-center justify-end">

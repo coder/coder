@@ -3053,14 +3053,17 @@ export const PinnedChatsAndProjects: Story = {
 
 export const PinnedChatProjectTooltip: Story = {
 	args: PinnedChatsAndProjects.args,
-	parameters: PinnedChatsAndProjects.parameters,
+	parameters: {
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
+		],
+	},
 	play: async ({ canvasElement }) => {
-		const note = await within(canvasElement).findByText(
-			`In project ${MockChatProject.name}`,
-		);
-		if (note.parentElement) {
-			await userEvent.hover(note.parentElement);
-		}
+		const link = await within(canvasElement).findByRole("link", {
+			name: /Pinned chat in a project/,
+		});
+		link.focus();
 		await screen.findByRole("tooltip");
 	},
 };
