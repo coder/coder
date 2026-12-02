@@ -11,6 +11,7 @@ import (
 	"github.com/openai/openai-go/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/sjson"
 	"go.opentelemetry.io/otel"
 
 	"cdr.dev/slog/v3"
@@ -19,6 +20,7 @@ import (
 	aibheaders "github.com/coder/coder/v2/aibridge/headers"
 	"github.com/coder/coder/v2/aibridge/intercept"
 	"github.com/coder/coder/v2/aibridge/internal/testutil"
+	"github.com/coder/coder/v2/aibridge/mcp"
 	"github.com/coder/coder/v2/aibridge/recorder"
 )
 
@@ -116,6 +118,107 @@ func TestStreamProcessorUsage(t *testing.T) {
 			assert.Equal(t, tt.wantTotalTokens, usage.TotalTokens)
 			assert.Equal(t, tt.wantServiceTier, processor.serviceTier)
 			assert.Equal(t, tt.wantModel, processor.getModel())
+		})
+	}
+}
+
+func TestStreamProcessorToolCallIndices(t *testing.T) {
+	t.Parallel()
+
+	type toolCall struct {
+		ID   string
+		Name string
+		Args string
+	}
+
+	tests := []struct {
+		name   string
+		chunks []string
+		want   []toolCall
+	}{
+		{
+			name: "index-less whole calls",
+			chunks: []string{
+				`{"id":"chatcmpl-whole","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}}]}}]}`,
+				`{"id":"chatcmpl-whole","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_2","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Tokyo\"}"}}]}}]}`,
+				`{"id":"chatcmpl-whole","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_3","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Lima\"}"}}]}}]}`,
+				`{"id":"chatcmpl-whole","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1", Name: "get_weather", Args: `{"city":"Paris"}`},
+				{ID: "call_2", Name: "get_weather", Args: `{"city":"Tokyo"}`},
+				{ID: "call_3", Name: "get_weather", Args: `{"city":"Lima"}`},
+			},
+		},
+		{
+			name: "two index-less calls in one delta",
+			chunks: []string{
+				`{"id":"chatcmpl-pair","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}},{"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"b\"}"}}]}}]}`,
+				`{"id":"chatcmpl-pair","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
+				{ID: "call_2", Name: "read_file", Args: `{"path":"b"}`},
+			},
+		},
+		{
+			name: "fragmented index-less arguments",
+			chunks: []string{
+				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"{\"pa"}}]}}]}`,
+				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"th\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"id":"","type":"function","function":{"name":"list_files","arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"{}"}}]}}]}`,
+				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
+				{Name: "list_files", Args: `{}`},
+			},
+		},
+		{
+			name: "indexed calls unchanged",
+			chunks: []string{
+				`{"id":"chatcmpl-indexed","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-indexed","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-indexed","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_2","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-indexed","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"{\"path\":\"b\"}"}}]}}]}`,
+				`{"id":"chatcmpl-indexed","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
+				{ID: "call_2", Name: "read_file", Args: `{"path":"b"}`},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: false}).Leveled(slog.LevelDebug)
+			interceptor := NewStreamingInterceptor(uuid.New(), nil, intercept.Config{}, nil, nil, otel.Tracer("test"))
+			processor := newStreamProcessor(t.Context(), logger, func(string) *mcp.Tool { return nil })
+
+			for _, rawChunk := range tt.chunks {
+				var chunk openai.ChatCompletionChunk
+				require.NoError(t, json.Unmarshal([]byte(rawChunk), &chunk))
+				require.True(t, processor.process(chunk))
+
+				relayed, err := interceptor.marshalChunk(&chunk, interceptor.ID(), processor, openai.CompletionUsage{})
+				require.NoError(t, err)
+				wantRelayed, err := sjson.Set(rawChunk, "id", interceptor.ID().String())
+				require.NoError(t, err)
+				assert.Equal(t, "data: "+wantRelayed+"\n\n", string(relayed))
+			}
+
+			completion := processor.getLastCompletion()
+			require.NotNil(t, completion)
+			got := make([]toolCall, 0, len(completion.ToolCalls))
+			for _, tc := range completion.ToolCalls {
+				got = append(got, toolCall{ID: tc.ID, Name: tc.Function.Name, Args: tc.Function.Arguments})
+			}
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

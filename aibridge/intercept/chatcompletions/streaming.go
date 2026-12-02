@@ -528,6 +528,63 @@ type streamProcessor struct {
 	lastUsage   openai.CompletionUsage
 	hasUsage    bool
 	serviceTier string
+
+	toolCallIndexer toolCallIndexer
+}
+
+// PROSE: why aibridge assigns missing tool call indices (Google omits
+// tool_calls[].index; the accumulator treats a missing index as 0 and merges
+// parallel calls) and that this only affects aibridge's own accumulation, not
+// the relayed bytes.
+type toolCallIndexer struct {
+	started bool
+	index   int64
+	id      string
+	args    string
+}
+
+func (x *toolCallIndexer) assign(chunk *openai.ChatCompletionChunk) {
+	if len(chunk.Choices) == 0 {
+		return
+	}
+
+	toolCalls := chunk.Choices[0].Delta.ToolCalls
+	for j := range toolCalls {
+		tc := &toolCalls[j]
+		if !tc.JSON.Index.Valid() {
+			tc.Index = x.nextIndex(tc)
+		}
+		x.track(tc)
+	}
+}
+
+// PROSE: the rule for when an index-less delta starts a new call versus
+// continuing the latest one.
+func (x *toolCallIndexer) nextIndex(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) int64 {
+	if !x.started {
+		return 0
+	}
+
+	newID := tc.ID != "" && x.id != "" && tc.ID != x.id
+	newName := tc.ID == "" && tc.Function.Name != "" && json.Valid([]byte(x.args))
+	if newID || newName {
+		return x.index + 1
+	}
+	return x.index
+}
+
+func (x *toolCallIndexer) track(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
+	if !x.started || tc.Index != x.index {
+		x.id = ""
+		x.args = ""
+	}
+
+	x.started = true
+	x.index = tc.Index
+	if tc.ID != "" {
+		x.id = tc.ID
+	}
+	x.args += tc.Function.Arguments
 }
 
 func newStreamProcessor(ctx context.Context, logger slog.Logger, isToolInjectedFunc func(string) *mcp.Tool) *streamProcessor {
@@ -542,6 +599,8 @@ func newStreamProcessor(ctx context.Context, logger slog.Logger, isToolInjectedF
 // process receives a completion chunk and returns a bool indicating whether it should be
 // relayed to the client.
 func (s *streamProcessor) process(chunk openai.ChatCompletionChunk) bool {
+	s.toolCallIndexer.assign(&chunk)
+
 	if !s.acc.AddChunk(chunk) {
 		s.logger.Debug(s.ctx, "failed to accumulate chunk", slog.F("chunk", chunk.RawJSON()))
 		// Potentially not fatal, move along in best effort...
