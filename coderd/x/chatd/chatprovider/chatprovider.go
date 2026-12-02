@@ -867,6 +867,12 @@ func ModelFromConfig(
 		if httpClient != nil {
 			options = append(options, fantasyopenaicompat.WithHTTPClient(httpClient))
 		}
+		if openAIConfig != nil && openAIConfig.ReasoningModel != nil {
+			reasoningModel := *openAIConfig.ReasoningModel
+			options = append(options, fantasyopenaicompat.WithLanguageModelOptions(
+				fantasyopenai.WithLanguageModelReasoningModelFunc(func(string) bool { return reasoningModel }),
+			))
+		}
 		providerClient, err = fantasyopenaicompat.New(options...)
 	default:
 		return Model{}, xerrors.Errorf("unsupported model provider %q", provider)
