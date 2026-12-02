@@ -79,16 +79,19 @@ func TestPreviewDirectory(t *testing.T) {
 		".hidden/token":      "hidden",
 	})
 	require.NoError(t, os.WriteFile(filepath.Join(parent, "outside.txt"), []byte("outside"), 0o600))
+	// On Windows this writes an alternate data stream of index.html.
+	require.NoError(t, os.WriteFile(filepath.Join(root, "index.html:secret"), []byte("secret"), 0o600))
 
 	handler := agentpreview.NewAPI().Routes()
 	published := publish(t, handler, root)
 	require.False(t, published.File)
 	id := string(published.ID)
 
-	// Only Windows reads a tilde as part of a short name such as HIDDEN~1.
-	tildeStatus := http.StatusOK
+	// Only Windows reads a tilde as part of a short name such as HIDDEN~1,
+	// and a colon as naming an alternate data stream.
+	windowsOnlyStatus := http.StatusOK
 	if runtime.GOOS == "windows" {
-		tildeStatus = http.StatusNotFound
+		windowsOnlyStatus = http.StatusNotFound
 	}
 	for _, tc := range []struct {
 		path   string
@@ -99,7 +102,8 @@ func TestPreviewDirectory(t *testing.T) {
 		{"/assets/style.css", "body{}", http.StatusOK},
 		{"/assets/fonts/a.css", "font{}", http.StatusOK},
 		{"/nested/", "nested", http.StatusOK},
-		{"/vendors~main.js", "bundle", tildeStatus},
+		{"/vendors~main.js", "bundle", windowsOnlyStatus},
+		{"/index.html:secret", "secret", windowsOnlyStatus},
 		{"/empty/", "", http.StatusNotFound},
 		{"/../outside.txt", "", http.StatusNotFound},
 		{"/%2ehidden/token", "", http.StatusNotFound},

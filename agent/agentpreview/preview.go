@@ -23,10 +23,10 @@ import (
 )
 
 // windowsUnsafeNameChars are characters that let a requested name reach
-// another file on Windows: a backslash is a path separator, a colon names an
-// alternate data stream, and a tilde appears in short names such as HIDDEN~1
-// for .hidden.
-const windowsUnsafeNameChars = `\:~`
+// another file on Windows: a backslash is a path separator, and a tilde
+// appears in short names such as HIDDEN~1 for .hidden. os.Root already
+// refuses a colon, which would name an alternate data stream.
+const windowsUnsafeNameChars = `\~`
 
 // unpublishedPage answers a preview ID that this agent process has not
 // published. Publications live in memory, so a saved preview shows this page
@@ -89,10 +89,10 @@ func (api *API) publish(name string) (workspacesdk.OpenPreviewResponse, int, err
 	}
 	_ = f.Close()
 
-	id := appurl.NewPreviewID(p.path)
+	id := p.id()
 	api.mu.Lock()
 	defer api.mu.Unlock()
-	if existing, ok := api.previews[id]; ok && existing.path != p.path {
+	if existing, ok := api.previews[id]; ok && !existing.samePath(p) {
 		return workspacesdk.OpenPreviewResponse{}, http.StatusConflict, xerrors.Errorf("preview ID %s is already used by %s; rename or move one of the two paths and publish again", id, existing.path)
 	}
 	api.previews[id] = p
@@ -135,8 +135,9 @@ func (api *API) handleServe(rw http.ResponseWriter, r *http.Request) {
 	http.ServeContent(rw, r, served, time.Time{}, f)
 }
 
-// redirectToDirectory sends a directory requested without its trailing slash
-// to the slash, so relative links in its index.html resolve inside it. The
+// redirectToDirectory redirects a request for a directory that has no
+// trailing slash, such as docs, to docs/, so that relative links in its
+// index.html resolve inside the directory. The
 // Location is relative, because the agent sees its own API path rather than
 // the preview host's, and keeps the request's escaping of the last segment.
 func redirectToDirectory(rw http.ResponseWriter, r *http.Request) {
@@ -166,6 +167,18 @@ func (api *API) open(id appurl.PreviewID, name string) (*os.File, string, error)
 	}
 	f, err := openServed(p.dir, name)
 	return f, name, err
+}
+
+// id is the preview ID of p's path.
+func (p preview) id() appurl.PreviewID {
+	return appurl.NewPreviewID(p.path)
+}
+
+// samePath reports whether p and other publish the same path. Republishing a
+// path keeps its ID, even when the path changed between a file and a
+// directory.
+func (p preview) samePath(other preview) bool {
+	return p.path == other.path
 }
 
 func (p preview) servedName(name string) (string, error) {
