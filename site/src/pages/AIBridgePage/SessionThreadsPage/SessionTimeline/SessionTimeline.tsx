@@ -56,26 +56,24 @@ const ExpandableText: React.FC<ExpandableTextProps> = ({
 	highlight,
 	expandToMatch = false,
 }) => {
-	const contentRef = useRef<HTMLQuoteElement>(null);
 	// Only user toggles are stored, so expansion follows the search.
 	const [userToggled, setUserToggled] = useState<boolean | null>(null);
 	const isExpanded = userToggled ?? expandToMatch;
 
 	// The quote always renders its full text, so one scrollHeight
-	// measurement suffices for the collapse toggle.
+	// measurement suffices for the collapse toggle. ResizeObserver fires
+	// once on observe, which doubles as the initial measurement.
 	const [fullHeight, setFullHeight] = useState(0);
-	useEffect(() => {
-		const el = contentRef.current;
-		if (!el) return;
-
-		const measure = () => setFullHeight(el.scrollHeight);
-		measure();
-
-		const observer = new ResizeObserver(measure);
+	const observeContent = (el: HTMLQuoteElement | null) => {
+		if (!el) {
+			return;
+		}
+		const observer = new ResizeObserver(() => {
+			setFullHeight(el.scrollHeight);
+		});
 		observer.observe(el);
-
 		return () => observer.disconnect();
-	}, []);
+	};
 
 	const isExpandable = fullHeight > maxHeight;
 	const toggleLabel = isExpanded ? "Collapse" : "Show more";
@@ -85,7 +83,7 @@ const ExpandableText: React.FC<ExpandableTextProps> = ({
 			{/* Prompt and thinking text is verbatim user or model output, so it is
 				quoted as written instead of parsed into lists or headings. */}
 			<blockquote
-				ref={contentRef}
+				ref={observeContent}
 				style={
 					isExpandable && !isExpanded
 						? {

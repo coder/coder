@@ -83,7 +83,13 @@ const WorkspaceParametersPage: React.FC = () => {
 	const wsResponseId = useRef<number>(-1);
 	const ws = useRef<WebSocket | null>(null);
 	const [wsError, setWsError] = useState<Error | null>(null);
-	const [isConnecting, setIsConnecting] = useState(false);
+	const [settledSocketKey, setSettledSocketKey] = useState<string>();
+	let socketKey: string | undefined;
+	if (templateVersionId) {
+		socketKey = `${templateVersionId}:${workspace.owner_id}`;
+	}
+	const isConnecting =
+		socketKey !== undefined && settledSocketKey !== socketKey;
 	// The expected ID of the init message, so we can wait until the initial
 	// parameters have gone through before rendering the form.
 	const [initId, setInitId] = useState(Number.NaN);
@@ -150,6 +156,7 @@ const WorkspaceParametersPage: React.FC = () => {
 	useEffect(() => {
 		if (!templateVersionId) return;
 
+		const key = `${templateVersionId}:${workspace.owner_id}`;
 		// CLEANUP(bad-vibes): raw api call
 		const socket = API.templateVersionDynamicParameters(
 			templateVersionId,
@@ -157,7 +164,7 @@ const WorkspaceParametersPage: React.FC = () => {
 			{
 				onOpen: () => {
 					if (ws.current === socket) {
-						setIsConnecting(false);
+						setSettledSocketKey(key);
 					}
 					// If we already have the build parameters, send them now.
 					sendInitialParameters();
@@ -171,13 +178,13 @@ const WorkspaceParametersPage: React.FC = () => {
 				},
 				onError: (error) => {
 					if (ws.current === socket) {
-						setIsConnecting(false);
+						setSettledSocketKey(key);
 						setWsError(error);
 					}
 				},
 				onClose: () => {
 					if (ws.current === socket) {
-						setIsConnecting(false);
+						setSettledSocketKey(key);
 						setWsError(
 							new DetailedError(
 								"Websocket connection for dynamic parameters unexpectedly closed.",
@@ -189,7 +196,6 @@ const WorkspaceParametersPage: React.FC = () => {
 			},
 		);
 
-		setIsConnecting(true);
 		ws.current = socket;
 
 		return () => {

@@ -1,5 +1,5 @@
 import { EllipsisVerticalIcon, RefreshCcwIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "react-query";
 import { externalAuthProvider } from "#/api/queries/externalAuth";
 import type {
@@ -206,21 +206,54 @@ const ExternalAuthRow: React.FC<ExternalAuthRowProps> = ({
 	);
 };
 
+const POLLING_TIMEOUT_MS = 60_000;
+const POLLING_INTERVAL_MS = 1_000;
+
+const getPollingState = (
+	pollingStartedAt: number | undefined,
+	authenticated: boolean | undefined,
+	now: number,
+): ExternalAuthPollingState => {
+	if (pollingStartedAt === undefined || authenticated) {
+		return "idle";
+	}
+	if (now - pollingStartedAt >= POLLING_TIMEOUT_MS) {
+		return "abandoned";
+	}
+	return "polling";
+};
+
 // useExternalAuth handles the polling of the auth to update the button.
 const useExternalAuth = (providerID: string, unlinked: number) => {
-	const [externalAuthPollingState, setExternalAuthPollingState] =
-		useState<ExternalAuthPollingState>("idle");
+	const [pollingStartedAt, setPollingStartedAt] = useState<number>();
 
-	const startPollingExternalAuth = useCallback(() => {
-		setExternalAuthPollingState("polling");
-	}, []);
+	const startPollingExternalAuth = () => {
+		setPollingStartedAt(Date.now());
+	};
 
-	const { data: externalAuth, refetch } = useQuery({
+	const {
+		data: externalAuth,
+		refetch,
+		dataUpdatedAt,
+		errorUpdatedAt,
+	} = useQuery({
 		...externalAuthProvider(providerID),
-		refetchInterval: externalAuthPollingState === "polling" ? 1000 : false,
+		refetchInterval: (query) => {
+			const now = Math.max(
+				query.state.dataUpdatedAt,
+				query.state.errorUpdatedAt,
+			);
+			const state = getPollingState(
+				pollingStartedAt,
+				query.state.data?.authenticated,
+				now,
+			);
+			if (state === "polling") {
+				return POLLING_INTERVAL_MS;
+			}
+			return false;
+		},
 	});
-
-	const signedIn = externalAuth?.authenticated;
 
 	useEffect(() => {
 		if (unlinked > 0) {
@@ -228,25 +261,11 @@ const useExternalAuth = (providerID: string, unlinked: number) => {
 		}
 	}, [refetch, unlinked]);
 
-	useEffect(() => {
-		if (signedIn) {
-			setExternalAuthPollingState("idle");
-			return;
-		}
-
-		if (externalAuthPollingState !== "polling") {
-			return;
-		}
-
-		// Poll for a maximum of one minute
-		const quitPolling = setTimeout(
-			() => setExternalAuthPollingState("abandoned"),
-			60_000,
-		);
-		return () => {
-			clearTimeout(quitPolling);
-		};
-	}, [externalAuthPollingState, signedIn]);
+	const externalAuthPollingState = getPollingState(
+		pollingStartedAt,
+		externalAuth?.authenticated,
+		Math.max(dataUpdatedAt, errorUpdatedAt),
+	);
 
 	return {
 		startPollingExternalAuth,

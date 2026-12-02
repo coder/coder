@@ -59,32 +59,44 @@ export const DeploymentBannerView: React.FC<DeploymentBannerViewProps> = ({
 		return dayjs(stats.collected_at).diff(stats.aggregated_from, "minutes");
 	}, [stats]);
 
-	const [timeUntilRefresh, setTimeUntilRefresh] = useState(0);
+	const [refreshCountdown, setRefreshCountdown] = useState<{
+		collectedAt: string;
+		secondsLeft: number;
+	}>();
+	let timeUntilRefresh = 0;
+	if (stats && fetchStats) {
+		if (refreshCountdown?.collectedAt === stats.collected_at) {
+			timeUntilRefresh = refreshCountdown.secondsLeft;
+		} else {
+			timeUntilRefresh = dayjs(stats.next_update_at).diff(
+				stats.collected_at,
+				"seconds",
+			);
+		}
+	}
+
 	useEffect(() => {
 		if (!stats || !fetchStats) {
 			return;
 		}
 
-		let timeUntilRefresh = dayjs(stats.next_update_at).diff(
-			stats.collected_at,
-			"seconds",
-		);
-		setTimeUntilRefresh(timeUntilRefresh);
-		let canceled = false;
-		const loop = () => {
-			if (canceled) {
-				return undefined;
+		const collectedAt = stats.collected_at;
+		let remaining = dayjs(stats.next_update_at).diff(collectedAt, "seconds");
+		let timeoutId: number | undefined;
+
+		const tick = () => {
+			remaining -= 1;
+			setRefreshCountdown({ collectedAt, secondsLeft: remaining });
+			if (remaining > 0) {
+				timeoutId = window.setTimeout(tick, 1000);
+			} else {
+				fetchStats();
 			}
-			setTimeUntilRefresh(timeUntilRefresh--);
-			if (timeUntilRefresh > 0) {
-				return window.setTimeout(loop, 1000);
-			}
-			fetchStats();
 		};
-		const timeout = setTimeout(loop, 1000);
+
+		timeoutId = window.setTimeout(tick, 1000);
 		return () => {
-			canceled = true;
-			clearTimeout(timeout);
+			window.clearTimeout(timeoutId);
 		};
 	}, [fetchStats, stats]);
 
