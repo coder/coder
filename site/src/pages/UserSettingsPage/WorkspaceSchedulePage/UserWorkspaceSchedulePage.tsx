@@ -1,5 +1,8 @@
-import { useQuery } from "react-query";
-import { userDefaultWorkspaceSchedule } from "#/api/queries/settings";
+import { useMutation, useQuery, useQueryClient } from "react-query";
+import {
+	updateUserDefaultWorkspaceSchedule,
+	userDefaultWorkspaceSchedule,
+} from "#/api/queries/settings";
 import { Alert } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
@@ -9,14 +12,20 @@ import {
 	SettingsHeaderDocsLink,
 	SettingsHeaderTitle,
 } from "#/components/SettingsHeader/SettingsHeader";
+import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { docs } from "#/utils/docs";
 import { pageTitle } from "#/utils/page";
+import { UserWorkspaceScheduleForm } from "./UserWorkspaceScheduleForm";
 import { scheduleSummary } from "./userWorkspaceSchedule";
 
 const UserWorkspaceSchedulePage: React.FC = () => {
 	const { user: me } = useAuthenticated();
+	const queryClient = useQueryClient();
 	const scheduleQuery = useQuery(userDefaultWorkspaceSchedule(me.id));
+	const updateMutation = useMutation(
+		updateUserDefaultWorkspaceSchedule(me.id, queryClient),
+	);
 
 	return (
 		<>
@@ -40,9 +49,23 @@ const UserWorkspaceSchedulePage: React.FC = () => {
 			) : !scheduleQuery.data ? (
 				<Loader />
 			) : (
-				<Alert severity="info" role="status" className="rounded-md">
-					{scheduleSummary(scheduleQuery.data)}
-				</Alert>
+				<div className="flex flex-col gap-4">
+					<Alert severity="info" role="status" className="rounded-md">
+						{scheduleSummary(scheduleQuery.data)}
+					</Alert>
+					<UserWorkspaceScheduleForm
+						schedule={scheduleQuery.data}
+						isSubmitting={updateMutation.isPending}
+						submitError={updateMutation.error}
+						onSubmit={(request) => {
+							updateMutation.mutate(request, {
+								onSuccess: () => {
+									toast.success("Workspace schedule updated.");
+								},
+							});
+						}}
+					/>
+				</div>
 			)}
 		</>
 	);

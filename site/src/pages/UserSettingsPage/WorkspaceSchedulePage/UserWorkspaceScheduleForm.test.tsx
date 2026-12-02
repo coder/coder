@@ -1,0 +1,49 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MockUserDefaultWorkspaceSchedule } from "#/testHelpers/entities";
+import { renderComponent } from "#/testHelpers/renderHelpers";
+import { UserWorkspaceScheduleForm } from "./UserWorkspaceScheduleForm";
+
+const renderForm = () => {
+	const onSubmit = vi.fn();
+	renderComponent(
+		<UserWorkspaceScheduleForm
+			schedule={MockUserDefaultWorkspaceSchedule}
+			isSubmitting={false}
+			submitError={undefined}
+			onSubmit={onSubmit}
+		/>,
+	);
+	return { onSubmit, user: userEvent.setup() };
+};
+
+describe("UserWorkspaceScheduleForm", () => {
+	it("turns autostart on when a day changes while it is off", async () => {
+		const { onSubmit, user } = renderForm();
+
+		await user.click(screen.getByRole("switch", { name: "Enable autostart" }));
+		await user.click(screen.getByRole("button", { name: "Saturday" }));
+		await user.click(screen.getByRole("button", { name: "Save" }));
+
+		await vi.waitFor(() =>
+			expect(onSubmit).toHaveBeenCalledWith({
+				autostart_schedule: "CRON_TZ=UTC 00 09 * * 1,2,3,4,5,6",
+				ttl_ms: 8 * 60 * 60 * 1000,
+			}),
+		);
+	});
+
+	it("leaves the TTL unset when autostop is off", async () => {
+		const { onSubmit, user } = renderForm();
+
+		await user.click(screen.getByRole("switch", { name: "Enable autostop" }));
+		await user.click(screen.getByRole("button", { name: "Save" }));
+
+		await vi.waitFor(() =>
+			expect(onSubmit).toHaveBeenCalledWith({
+				autostart_schedule: "CRON_TZ=UTC 00 09 * * 1-5",
+				ttl_ms: undefined,
+			}),
+		);
+	});
+});

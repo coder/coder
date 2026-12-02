@@ -1694,6 +1694,18 @@ class ApiMethods {
 		return response.data;
 	};
 
+	updateUserDefaultWorkspaceSchedule = async (
+		userId: TypesGen.User["id"],
+		data: TypesGen.UpdateUserDefaultWorkspaceScheduleRequest,
+	): Promise<TypesGen.UserDefaultWorkspaceSchedule> => {
+		const response =
+			await this.axios.put<TypesGen.UserDefaultWorkspaceSchedule>(
+				`/api/v2/users/${userId}/workspace-schedule`,
+				data,
+			);
+		return response.data;
+	};
+
 	getUserAIBudgetOverride = async (
 		userId: TypesGen.User["id"],
 	): Promise<TypesGen.UserAIBudgetOverride> => {

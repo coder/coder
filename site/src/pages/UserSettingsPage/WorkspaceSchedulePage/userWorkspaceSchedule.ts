@@ -11,7 +11,7 @@ import { ttlMsToAutostop } from "#/pages/WorkspaceSettingsPage/WorkspaceSchedule
 import type { WorkspaceScheduleFormValues } from "#/pages/WorkspaceSettingsPage/WorkspaceSchedulePage/WorkspaceScheduleForm";
 
 /** Form values for a saved default, filling unset parts with defaults. */
-const scheduleToFormValues = (
+export const scheduleToFormValues = (
 	schedule: UserDefaultWorkspaceSchedule,
 ): WorkspaceScheduleFormValues => {
 	const autostart = scheduleToAutostart(schedule.autostart_schedule);

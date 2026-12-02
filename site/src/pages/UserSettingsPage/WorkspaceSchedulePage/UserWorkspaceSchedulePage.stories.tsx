@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { spyOn } from "storybook/test";
+import { spyOn, userEvent, within } from "storybook/test";
 import { API } from "#/api/api";
 import { userDefaultWorkspaceScheduleKey } from "#/api/queries/settings";
 import {
@@ -63,6 +63,16 @@ export const AutostopOnly: Story = {
 				data: { ...MockUserDefaultWorkspaceSchedule, autostart_schedule: "" },
 			},
 		],
+	},
+};
+
+export const EditingTurnsOnAutostart: Story = {
+	parameters: AutostopOnly.parameters,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			await canvas.findByRole("button", { name: "Saturday" }),
+		);
 	},
 };
 
