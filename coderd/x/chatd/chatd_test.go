@@ -7257,8 +7257,10 @@ func TestActiveServer_ToolExecutionAndPolicy(t *testing.T) {
 		}
 	})
 
-	// PROSE: why this subtest exists: Google's OpenAI-compatible stream sends
-	// parallel tool calls whole, one per chunk, without tool_calls[].index.
+	// Models Google's OpenAI-compatible stream: each parallel tool call
+	// arrives whole in its own chunk with tool_calls[].index omitted
+	// (Index: 0 with omitempty drops the field on the wire), ending in
+	// finish_reason "stop".
 	t.Run("parallel tool calls without stream index", func(t *testing.T) {
 		t.Parallel()
 
