@@ -10,7 +10,7 @@ import { useSearchParamsKey } from "./useSearchParamsKey";
  * (particularly, for replace behavior). It's traditionally very locked off, and
  * React Router gives you no way of interacting with it directly.
  */
-describe(useSearchParamsKey.name, () => {
+describe("useSearchParamsKey", () => {
 	describe("Render behavior", () => {
 		it("Returns empty string if hook key does not exist in URL, and there is no default value", async () => {
 			const { result } = await renderHookWithAuth(
