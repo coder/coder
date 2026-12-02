@@ -59,7 +59,49 @@ export const DeploymentBannerView: React.FC<DeploymentBannerViewProps> = ({
 		return dayjs(stats.collected_at).diff(stats.aggregated_from, "minutes");
 	}, [stats]);
 
-	const timeUntilRefresh = useRefreshCountdown(stats, fetchStats);
+	const [countdown, setCountdown] = useState<{
+		collectedAt: string;
+		secondsLeft: number;
+	}>();
+
+	let initialSeconds = 0;
+	if (stats && fetchStats) {
+		initialSeconds = dayjs(stats.next_update_at).diff(
+			stats.collected_at,
+			"seconds",
+		);
+	}
+
+	useEffect(() => {
+		if (!stats || !fetchStats) {
+			return;
+		}
+
+		const collectedAt = stats.collected_at;
+		let remaining = initialSeconds;
+		let timeoutId: number | undefined;
+
+		const tick = () => {
+			remaining -= 1;
+			setCountdown({ collectedAt, secondsLeft: remaining });
+
+			if (remaining > 0) {
+				timeoutId = window.setTimeout(tick, 1000);
+			} else {
+				fetchStats();
+			}
+		};
+
+		timeoutId = window.setTimeout(tick, 1000);
+		return () => {
+			window.clearTimeout(timeoutId);
+		};
+	}, [fetchStats, initialSeconds, stats]);
+
+	let timeUntilRefresh = initialSeconds;
+	if (stats && countdown?.collectedAt === stats.collected_at) {
+		timeUntilRefresh = countdown.secondsLeft;
+	}
 
 	const lastAggregated = formatLastAggregated(stats, Boolean(fetchStats));
 
@@ -481,54 +523,4 @@ const getHealthErrors = (health: HealthcheckReport) => {
 	}
 
 	return warnings;
-};
-
-const useRefreshCountdown = (
-	stats: DeploymentStats | undefined,
-	fetchStats: (() => void) | undefined,
-): number => {
-	const [countdown, setCountdown] = useState<{
-		collectedAt: string;
-		secondsLeft: number;
-	}>();
-
-	let initialSeconds = 0;
-	if (stats && fetchStats) {
-		initialSeconds = dayjs(stats.next_update_at).diff(
-			stats.collected_at,
-			"seconds",
-		);
-	}
-
-	useEffect(() => {
-		if (!stats || !fetchStats) {
-			return;
-		}
-
-		const collectedAt = stats.collected_at;
-		let remaining = initialSeconds;
-		let timeoutId: number | undefined;
-
-		const tick = () => {
-			remaining -= 1;
-			setCountdown({ collectedAt, secondsLeft: remaining });
-
-			if (remaining > 0) {
-				timeoutId = window.setTimeout(tick, 1000);
-			} else {
-				fetchStats();
-			}
-		};
-
-		timeoutId = window.setTimeout(tick, 1000);
-		return () => {
-			window.clearTimeout(timeoutId);
-		};
-	}, [fetchStats, initialSeconds, stats]);
-
-	if (stats && countdown?.collectedAt === stats.collected_at) {
-		return countdown.secondsLeft;
-	}
-
-	return initialSeconds;
 };
