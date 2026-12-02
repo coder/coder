@@ -18,15 +18,6 @@ const TemplateEmbedPage: React.FC = () => {
 	const wsResponseId = useRef<number>(-1);
 	const ws = useRef<WebSocket | null>(null);
 	const [wsError, setWsError] = useState<Error | null>(null);
-	const [settledSocketKey, setSettledSocketKey] = useState<string>();
-
-	let socketKey: string | undefined;
-	if (template.active_version_id && me) {
-		socketKey = `${template.active_version_id}:${me.id}`;
-	}
-
-	const isConnecting =
-		socketKey !== undefined && settledSocketKey !== socketKey;
 
 	const sendMessage = (formValues: Record<string, string>) => {
 		const request: DynamicParametersRequest = {
@@ -49,7 +40,7 @@ const TemplateEmbedPage: React.FC = () => {
 	});
 
 	useEffect(() => {
-		if (!template.active_version_id || !me || !socketKey) {
+		if (!template.active_version_id || !me) {
 			return;
 		}
 
@@ -58,20 +49,13 @@ const TemplateEmbedPage: React.FC = () => {
 			me.id,
 			{
 				onMessage,
-				onOpen: () => {
-					if (ws.current === socket) {
-						setSettledSocketKey(socketKey);
-					}
-				},
 				onError: (error) => {
 					if (ws.current === socket) {
-						setSettledSocketKey(socketKey);
 						setWsError(error);
 					}
 				},
 				onClose: () => {
 					if (ws.current === socket) {
-						setSettledSocketKey(socketKey);
 						setWsError(
 							new DetailedError(
 								"Websocket connection for dynamic parameters unexpectedly closed.",
@@ -88,7 +72,7 @@ const TemplateEmbedPage: React.FC = () => {
 		return () => {
 			socket.close();
 		};
-	}, [template.active_version_id, me, socketKey]);
+	}, [template.active_version_id, me]);
 
 	const { parameters } = latestResponse ?? {};
 	const sortedParams = useMemo(() => {
@@ -100,7 +84,7 @@ const TemplateEmbedPage: React.FC = () => {
 			.sort((a, b) => a.order - b.order);
 	}, [parameters]);
 
-	const isLoading = isConnecting || !latestResponse;
+	const isLoading = !latestResponse;
 
 	return (
 		<>
