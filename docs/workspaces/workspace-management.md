@@ -52,7 +52,9 @@ Refer to [Workspace renaming](../templates/managing-templates/index.md#workspace
 ## Workspace filtering
 
 In the Coder UI, you can filter your workspaces using pre-defined filters or Coder's filter query.
-Filters follow the pattern `[filter name]:[filter text]` and multiple filters can be specified separated by a space, that is, `owner:me status:running`
+Filters follow the pattern `[filter name]:[filter text]` and multiple filters can be specified separated by a space, that is, `owner:me status:running`.
+A workspace must match every filter.
+A filter with multiple values matches any of them.
 
 The following filters are supported:
 

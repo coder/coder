@@ -103,7 +103,7 @@ func TestSearchWorkspace(t *testing.T) {
 			},
 		},
 		{
-			Name:  "MultipleTemplatesCSV",
+			Name:  "MultipleValuesCSV",
 			Query: "template:docker,k8s",
 			Expected: database.GetWorkspacesParams{
 				TemplateNames: []string{"docker", "k8s"},
