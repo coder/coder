@@ -34,8 +34,7 @@ export const WorkspaceOutdatedTooltip: React.FC<
 	const [isOpen, setIsOpen] = useState(false);
 
 	// Keep trigger clicks from triggering a parent clickable row's navigation.
-	// Radix composes its own click handler, so the popover still opens. The
-	// span's key handlers only satisfy Biome's lint/a11y/useKeyWithClickEvents.
+	// Radix composes its own click handler, so the popover still opens.
 	const stopPropagation = (event: React.SyntheticEvent) => {
 		event.stopPropagation();
 	};

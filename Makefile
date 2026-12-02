@@ -703,9 +703,9 @@ else
 	cd site
 # Avoid writing files in CI to reduce file write activity
 ifdef CI
-	pnpm run check --linter-enabled=false
+	pnpm exec biome check --error-on-warnings --linter-enabled=false .
 else
-	pnpm run check:fix
+	pnpm exec biome check --error-on-warnings --fix .
 endif
 endif
 .PHONY: fmt/ts
@@ -956,10 +956,13 @@ lint/check-scopes: coderd/database/dump.sql | _gen/bin/check-scopes
 	_gen/bin/check-scopes
 .PHONY: lint/check-scopes
 
-# Verify migrations do not hardcode the public schema.
+# Verify migrations do not hardcode the public schema, that no two migrations
+# share a number, and that coderd/database/migrations/LATEST names the newest
+# migration.
 lint/migrations:
 	./scripts/check_pg_schema.sh "Migrations" $(MIGRATION_FILES)
 	./scripts/check_pg_schema.sh "Fixtures" $(FIXTURE_FILES)
+	./scripts/check_migrations_latest.sh
 .PHONY: lint/migrations
 
 lint/typos:
