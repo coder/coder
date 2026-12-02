@@ -315,37 +315,58 @@ func TestPreviewSignedOutPage(t *testing.T) {
 	require.Contains(t, string(body), `<script>window.top.postMessage("coder-preview-sign-in-needed", "`+dashboardOrigin+`")</script>`)
 }
 
-// Without --host-prefix-cookie, coderd starts, warns, and its preview hosts
-// serve nothing.
-func TestPreviewsNeedHostPrefixCookie(t *testing.T) {
+// Without the experiment, or without --host-prefix-cookie, coderd builds no
+// preview hosting, so a preview host gets the same response as any invalid app
+// URL, without the preview policy. Only the missing cookie setting warns,
+// because only it blocks an enabled experiment.
+func TestPreviewHostsWithoutHosting(t *testing.T) {
 	t.Parallel()
-	ctx := testutil.Context(t, testutil.WaitLong)
 
-	sink := testutil.NewFakeSink(t)
-	logger := sink.Logger(slog.LevelWarn)
-	dv := coderdtest.DeploymentValues(t)
-	dv.Experiments = []string{string(codersdk.ExperimentOpenPreview)}
-	client := coderdtest.New(t, &coderdtest.Options{
-		AppHostname:      "*.test.coder.com",
-		DeploymentValues: dv,
-		Logger:           &logger,
-	})
-	require.Len(t, sink.Entries(func(e slog.SinkEntry) bool {
-		return e.Level == slog.LevelWarn && e.Message == "workspace previews are unavailable"
-	}), 1)
+	for _, tc := range []struct {
+		name       string
+		experiment bool
+		hostPrefix bool
+		wantWarn   int
+	}{
+		{name: "ExperimentOff", hostPrefix: true},
+		{name: "NoHostPrefixCookie", experiment: true, wantWarn: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, client.URL.String()+"/", nil)
-	require.NoError(t, err)
-	req.Host = "preview--8080--dev--site--alice.test.coder.com"
-	req.Header.Set("Sec-Fetch-Dest", "iframe")
-	res, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	body, err := io.ReadAll(res.Body)
-	_ = res.Body.Close()
-	require.NoError(t, err)
+			sink := testutil.NewFakeSink(t)
+			logger := sink.Logger(slog.LevelWarn)
+			dv := coderdtest.DeploymentValues(t)
+			dv.HTTPCookies.EnableHostPrefix = tc.hostPrefix
+			if tc.experiment {
+				dv.Experiments = []string{string(codersdk.ExperimentOpenPreview)}
+			}
+			client := coderdtest.New(t, &coderdtest.Options{
+				AppHostname:      "*.test.coder.com",
+				DeploymentValues: dv,
+				Logger:           &logger,
+			})
+			require.Len(t, sink.Entries(func(e slog.SinkEntry) bool {
+				return e.Level == slog.LevelWarn && e.Message == "workspace previews are unavailable"
+			}), tc.wantWarn)
 
-	require.Equal(t, http.StatusNotFound, res.StatusCode, string(body))
-	require.Contains(t, string(body), "This server does not serve previews.")
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, client.URL.String()+"/", nil)
+			require.NoError(t, err)
+			req.Host = "preview--8080--dev--site--alice.test.coder.com"
+			req.Header.Set("Sec-Fetch-Dest", "iframe")
+			res, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			body, err := io.ReadAll(res.Body)
+			_ = res.Body.Close()
+			require.NoError(t, err)
+
+			require.Equal(t, http.StatusBadRequest, res.StatusCode, string(body))
+			require.Contains(t, string(body), "Invalid Application URL")
+			require.NotContains(t, string(body), "preview")
+			require.Empty(t, res.Header.Values("Content-Security-Policy"))
+		})
+	}
 }
 
 type fakeAgentProvider struct {

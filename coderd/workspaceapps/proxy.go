@@ -526,12 +526,14 @@ func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler)
 				return
 			}
 
-			// Previews are served only with their policy, above.
+			// Previews are served only with their policy, above. A server
+			// without preview hosting answers a preview host as an invalid app
+			// URL, so the response does not mention previews.
 			if _, isPreview := appurl.ParsePreviewSlug(app.AppSlugOrPort); isPreview {
 				site.RenderStaticErrorPage(rw, r, site.ErrorPageData{
-					Status:      http.StatusNotFound,
-					Title:       "Application Not Found",
-					Description: "This server does not serve previews.",
+					Status:      http.StatusBadRequest,
+					Title:       "Invalid Application URL",
+					Description: "Could not parse subdomain application URL.",
 					Actions:     []site.Action{{URL: s.DashboardURL.String(), Text: "Back to site"}},
 				})
 				return

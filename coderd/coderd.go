@@ -738,10 +738,12 @@ func New(options *Options) *API {
 
 	api.previewsUnavailable = previewhost.CheckCookieConfig(options.DeploymentValues.HTTPCookies)
 	switch {
+	case !experiments.Enabled(codersdk.ExperimentOpenPreview):
+		// Without the experiment, preview hosts answer as main's app routing
+		// does.
+		api.previewsUnavailable = xerrors.New("the open-preview experiment is not enabled")
 	case api.previewsUnavailable != nil:
-		if experiments.Enabled(codersdk.ExperimentOpenPreview) {
-			options.Logger.Warn(ctx, "workspace previews are unavailable", slog.Error(api.previewsUnavailable))
-		}
+		options.Logger.Warn(ctx, "workspace previews are unavailable", slog.Error(api.previewsUnavailable))
 	case options.AppHostname == "":
 		api.previewsUnavailable = xerrors.New("the deployment has no wildcard app hostname")
 	default:

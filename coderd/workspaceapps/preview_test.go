@@ -410,7 +410,7 @@ func TestHandleSubdomainPreviewIsolation(t *testing.T) {
 
 	fromPreview := http.Header{"Origin": {"https://" + previewHost}}
 	require.Equal(t, http.StatusForbidden, serve("app--workspace--user--apps.test.coder.com", fromPreview))
-	require.Equal(t, http.StatusNotFound, serve(previewHost, http.Header{"Sec-Fetch-Dest": {"iframe"}}))
+	require.Equal(t, http.StatusBadRequest, serve(previewHost, http.Header{"Sec-Fetch-Dest": {"iframe"}}))
 	require.Zero(t, provider.issueCalls)
 	require.Zero(t, provider.fromRequestCalls)
 
