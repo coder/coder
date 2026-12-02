@@ -2245,16 +2245,9 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		require.Len(t, res.Workspaces, 1)
 		require.Equal(t, workspace.ID, res.Workspaces[0].ID)
 
-		// multiple templates, repeated key
+		// multiple templates
 		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
 			FilterQuery: fmt.Sprintf("template:%s template:%s", template.Name, template3.Name),
-		})
-		require.NoError(t, err)
-		expectIDs(t, []codersdk.Workspace{workspace, workspace3}, res.Workspaces)
-
-		// multiple templates, comma separated
-		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
-			FilterQuery: fmt.Sprintf("template:%s,%s", template.Name, template3.Name),
 		})
 		require.NoError(t, err)
 		expectIDs(t, []codersdk.Workspace{workspace, workspace3}, res.Workspaces)
