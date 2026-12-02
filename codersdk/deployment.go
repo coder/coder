@@ -885,56 +885,110 @@ func ValidateWorkspaceHostnamePrefix(prefix string) error {
 	return nil
 }
 
-// allowedSSHConfigOptions are the lowercase SSH options a deployment may write
-// into users' SSH configs.
-var allowedSSHConfigOptions = map[string]bool{
-	"addressfamily":                    true,
-	"batchmode":                        true,
-	"bindaddress":                      true,
-	"bindinterface":                    true,
-	"casignaturealgorithms":            true,
-	"challengeresponseauthentication":  true,
-	"channeltimeout":                   true,
-	"checkhostip":                      true,
-	"ciphers":                          true,
-	"clearallforwardings":              true,
-	"compression":                      true,
-	"connectionattempts":               true,
-	"connecttimeout":                   true,
-	"controlmaster":                    true,
-	"controlpersist":                   true,
-	"escapechar":                       true,
-	"exitonforwardfailure":             true,
-	"fingerprinthash":                  true,
-	"hashknownhosts":                   true,
-	"hostbasedacceptedalgorithms":      true,
-	"hostkeyalgorithms":                true,
-	"identitiesonly":                   true,
-	"ipqos":                            true,
-	"kbdinteractiveauthentication":     true,
-	"kbdinteractivedevices":            true,
-	"kexalgorithms":                    true,
-	"loglevel":                         true,
-	"logverbose":                       true,
-	"macs":                             true,
-	"nohostauthenticationforlocalhost": true,
-	"numberofpasswordprompts":          true,
-	"obscurekeystroketiming":           true,
-	"passwordauthentication":           true,
-	"port":                             true,
-	"preferredauthentications":         true,
-	"pubkeyacceptedalgorithms":         true,
-	"pubkeyacceptedkeytypes":           true,
-	"pubkeyauthentication":             true,
-	"rekeylimit":                       true,
-	"requesttty":                       true,
-	"requiredrsasize":                  true,
-	"serveralivecountmax":              true,
-	"serveraliveinterval":              true,
-	"syslogfacility":                   true,
-	"tcpkeepalive":                     true,
-	"verifyhostkeydns":                 true,
-	"visualhostkey":                    true,
+// SSHConfigOption is a lowercase SSH option a deployment may write into users'
+// SSH configs.
+type SSHConfigOption string
+
+const (
+	SSHConfigOptionAddressFamily                    SSHConfigOption = "addressfamily"
+	SSHConfigOptionBatchMode                        SSHConfigOption = "batchmode"
+	SSHConfigOptionBindAddress                      SSHConfigOption = "bindaddress"
+	SSHConfigOptionBindInterface                    SSHConfigOption = "bindinterface"
+	SSHConfigOptionCASignatureAlgorithms            SSHConfigOption = "casignaturealgorithms"
+	SSHConfigOptionChallengeResponseAuthentication  SSHConfigOption = "challengeresponseauthentication"
+	SSHConfigOptionChannelTimeout                   SSHConfigOption = "channeltimeout"
+	SSHConfigOptionCheckHostIP                      SSHConfigOption = "checkhostip"
+	SSHConfigOptionCiphers                          SSHConfigOption = "ciphers"
+	SSHConfigOptionClearAllForwardings              SSHConfigOption = "clearallforwardings"
+	SSHConfigOptionCompression                      SSHConfigOption = "compression"
+	SSHConfigOptionConnectionAttempts               SSHConfigOption = "connectionattempts"
+	SSHConfigOptionConnectTimeout                   SSHConfigOption = "connecttimeout"
+	SSHConfigOptionControlMaster                    SSHConfigOption = "controlmaster"
+	SSHConfigOptionControlPersist                   SSHConfigOption = "controlpersist"
+	SSHConfigOptionEscapeChar                       SSHConfigOption = "escapechar"
+	SSHConfigOptionExitOnForwardFailure             SSHConfigOption = "exitonforwardfailure"
+	SSHConfigOptionFingerprintHash                  SSHConfigOption = "fingerprinthash"
+	SSHConfigOptionHashKnownHosts                   SSHConfigOption = "hashknownhosts"
+	SSHConfigOptionHostbasedAcceptedAlgorithms      SSHConfigOption = "hostbasedacceptedalgorithms"
+	SSHConfigOptionHostKeyAlgorithms                SSHConfigOption = "hostkeyalgorithms"
+	SSHConfigOptionIdentitiesOnly                   SSHConfigOption = "identitiesonly"
+	SSHConfigOptionIPQoS                            SSHConfigOption = "ipqos"
+	SSHConfigOptionKbdInteractiveAuthentication     SSHConfigOption = "kbdinteractiveauthentication"
+	SSHConfigOptionKbdInteractiveDevices            SSHConfigOption = "kbdinteractivedevices"
+	SSHConfigOptionKexAlgorithms                    SSHConfigOption = "kexalgorithms"
+	SSHConfigOptionLogLevel                         SSHConfigOption = "loglevel"
+	SSHConfigOptionLogVerbose                       SSHConfigOption = "logverbose"
+	SSHConfigOptionMACs                             SSHConfigOption = "macs"
+	SSHConfigOptionNoHostAuthenticationForLocalhost SSHConfigOption = "nohostauthenticationforlocalhost"
+	SSHConfigOptionNumberOfPasswordPrompts          SSHConfigOption = "numberofpasswordprompts"
+	SSHConfigOptionObscureKeystrokeTiming           SSHConfigOption = "obscurekeystroketiming"
+	SSHConfigOptionPasswordAuthentication           SSHConfigOption = "passwordauthentication"
+	SSHConfigOptionPort                             SSHConfigOption = "port"
+	SSHConfigOptionPreferredAuthentications         SSHConfigOption = "preferredauthentications"
+	SSHConfigOptionPubkeyAcceptedAlgorithms         SSHConfigOption = "pubkeyacceptedalgorithms"
+	SSHConfigOptionPubkeyAcceptedKeyTypes           SSHConfigOption = "pubkeyacceptedkeytypes"
+	SSHConfigOptionPubkeyAuthentication             SSHConfigOption = "pubkeyauthentication"
+	SSHConfigOptionRekeyLimit                       SSHConfigOption = "rekeylimit"
+	SSHConfigOptionRequestTTY                       SSHConfigOption = "requesttty"
+	SSHConfigOptionRequiredRSASize                  SSHConfigOption = "requiredrsasize"
+	SSHConfigOptionServerAliveCountMax              SSHConfigOption = "serveralivecountmax"
+	SSHConfigOptionServerAliveInterval              SSHConfigOption = "serveraliveinterval"
+	SSHConfigOptionSyslogFacility                   SSHConfigOption = "syslogfacility"
+	SSHConfigOptionTCPKeepAlive                     SSHConfigOption = "tcpkeepalive"
+	SSHConfigOptionVerifyHostKeyDNS                 SSHConfigOption = "verifyhostkeydns"
+	SSHConfigOptionVisualHostKey                    SSHConfigOption = "visualhostkey"
+)
+
+// allowedSSHConfigOptions contains every SSHConfigOption value.
+// Update this when adding new constants above.
+var allowedSSHConfigOptions = []SSHConfigOption{
+	SSHConfigOptionAddressFamily,
+	SSHConfigOptionBatchMode,
+	SSHConfigOptionBindAddress,
+	SSHConfigOptionBindInterface,
+	SSHConfigOptionCASignatureAlgorithms,
+	SSHConfigOptionChallengeResponseAuthentication,
+	SSHConfigOptionChannelTimeout,
+	SSHConfigOptionCheckHostIP,
+	SSHConfigOptionCiphers,
+	SSHConfigOptionClearAllForwardings,
+	SSHConfigOptionCompression,
+	SSHConfigOptionConnectionAttempts,
+	SSHConfigOptionConnectTimeout,
+	SSHConfigOptionControlMaster,
+	SSHConfigOptionControlPersist,
+	SSHConfigOptionEscapeChar,
+	SSHConfigOptionExitOnForwardFailure,
+	SSHConfigOptionFingerprintHash,
+	SSHConfigOptionHashKnownHosts,
+	SSHConfigOptionHostbasedAcceptedAlgorithms,
+	SSHConfigOptionHostKeyAlgorithms,
+	SSHConfigOptionIdentitiesOnly,
+	SSHConfigOptionIPQoS,
+	SSHConfigOptionKbdInteractiveAuthentication,
+	SSHConfigOptionKbdInteractiveDevices,
+	SSHConfigOptionKexAlgorithms,
+	SSHConfigOptionLogLevel,
+	SSHConfigOptionLogVerbose,
+	SSHConfigOptionMACs,
+	SSHConfigOptionNoHostAuthenticationForLocalhost,
+	SSHConfigOptionNumberOfPasswordPrompts,
+	SSHConfigOptionObscureKeystrokeTiming,
+	SSHConfigOptionPasswordAuthentication,
+	SSHConfigOptionPort,
+	SSHConfigOptionPreferredAuthentications,
+	SSHConfigOptionPubkeyAcceptedAlgorithms,
+	SSHConfigOptionPubkeyAcceptedKeyTypes,
+	SSHConfigOptionPubkeyAuthentication,
+	SSHConfigOptionRekeyLimit,
+	SSHConfigOptionRequestTTY,
+	SSHConfigOptionRequiredRSASize,
+	SSHConfigOptionServerAliveCountMax,
+	SSHConfigOptionServerAliveInterval,
+	SSHConfigOptionSyslogFacility,
+	SSHConfigOptionTCPKeepAlive,
+	SSHConfigOptionVerifyHostKeyDNS,
+	SSHConfigOptionVisualHostKey,
 }
 
 // ValidateSSHConfigOptions checks that deployment SSH options are well formed.
@@ -981,7 +1035,7 @@ func FilterSSHConfigOptions(options map[string]string) (allowed map[string]strin
 	allowed = make(map[string]string, len(options))
 	for key, value := range options {
 		name := strings.ToLower(key)
-		if !allowedSSHConfigOptions[name] || count[name] > 1 {
+		if !slices.Contains(allowedSSHConfigOptions, SSHConfigOption(name)) || count[name] > 1 {
 			dropped = append(dropped, key)
 			continue
 		}
