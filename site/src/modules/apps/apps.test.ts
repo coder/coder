@@ -10,7 +10,6 @@ import {
 	getVSCodeHref,
 	isAppBlockedByMissingWildcard,
 	isAppUrlValid,
-	isBareOrigin,
 	isSessionTokenDestinationTrusted,
 	isWorkspaceAppEmbeddable,
 	openAppInNewWindow,
@@ -288,27 +287,6 @@ describe("isSessionTokenDestinationTrusted", () => {
 	it("allows links to the current origin", () => {
 		const url = `vscode://coder.coder-remote/open?url=${location.origin}&token=${SESSION_TOKEN_PLACEHOLDER}`;
 		expect(isSessionTokenDestinationTrusted(url, undefined)).toBe(true);
-	});
-});
-
-describe("isBareOrigin", () => {
-	it.each(["https://coder.example.com", "http://localhost:3000/"])(
-		"allows %s",
-		(url) => {
-			expect(isBareOrigin(url)).toBe(true);
-		},
-	);
-
-	it.each([
-		"https://coder.example.com/@o/w.a/apps/x/",
-		"https://attacker.example@coder.example.com",
-		"https://coder.example.com/?x=1",
-		"https://coder.example.com/#x",
-		"https://coder.example.com/.",
-		"https://coder.example.com ",
-		"not-a-url",
-	])("rejects %s", (url) => {
-		expect(isBareOrigin(url)).toBe(false);
 	});
 });
 

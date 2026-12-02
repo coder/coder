@@ -289,9 +289,6 @@ const isThisDeployment = (
 
 const BARE_ORIGIN_PATTERN = /^[a-z][a-z\d+.-]*:\/\/([^/\\?#@\s]+)\/?$/i;
 
-/**
- * Returns `url` parsed when it is only an origin, optionally with a trailing slash
- */
 const parseBareOrigin = (url: string): URL | undefined => {
 	const authority = BARE_ORIGIN_PATTERN.exec(url)?.[1];
 	const parsed = authority === undefined ? undefined : parseURL(url);
@@ -304,10 +301,6 @@ const parseBareOrigin = (url: string): URL | undefined => {
 	}
 	return parsed;
 };
-
-/** True when `url` is a bare origin, as defined by `parseBareOrigin`. */
-export const isBareOrigin = (url: string): boolean =>
-	parseBareOrigin(url) !== undefined;
 
 /**
  * True for apps that can be rendered inside a dashboard iframe. Command apps
