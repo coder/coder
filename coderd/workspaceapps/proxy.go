@@ -372,7 +372,7 @@ func (s *Server) workspaceAppsProxyPath(rw http.ResponseWriter, r *http.Request)
 
 	// Path-based apps accept the user's dashboard session cookie, so a
 	// request from a preview could act as the user anywhere in Coder.
-	if s.isFromOtherPreview(r, httpmw.EffectiveHost(s.RealIPConfig, r)) {
+	if previewhost.FromOtherPreview(s.HostnameRegex, r, httpmw.EffectiveHost(s.RealIPConfig, r)) {
 		writeFromOtherPreview(rw, r, s.DashboardURL)
 		return
 	}
@@ -541,7 +541,7 @@ func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler)
 
 			// This runs before the app's CORS setting, so it also refuses
 			// requests that a passthru template would let through.
-			if s.isFromOtherPreview(r, host) {
+			if previewhost.FromOtherPreview(s.HostnameRegex, r, host) {
 				writeFromOtherPreview(rw, r, s.DashboardURL)
 				return
 			}
@@ -745,11 +745,6 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 	proxy := s.AgentProvider.ReverseProxy(appURL, s.DashboardURL, appToken.AgentID, app, s.Hostname)
 
 	proxy.ModifyResponse = func(r *http.Response) error {
-		// ReverseProxy writes a WebSocket upgrade response to the hijacked
-		// connection, so the preview policy writer never sees it.
-		if isPreview {
-			s.Previews.ApplyPolicy(r.Header)
-		}
 		// If passthru behavior is set, disable our CORS header stripping.
 		if cors.HasBehavior(r.Request.Context(), codersdk.CORSBehaviorPassthru) {
 			return nil
@@ -771,6 +766,9 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 			}
 		}
 		return nil
+	}
+	if isPreview {
+		s.Previews.WrapProxy(proxy)
 	}
 
 	// Strip the Coder session token from cookies, the Coder-Session-Token
