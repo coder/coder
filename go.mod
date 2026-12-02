@@ -141,8 +141,12 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    only for model IDs that look like reasoning models, so Azure OpenAI
 //    deployment names work. The OpenAI-compatible providers keep
 //    max_tokens.
-// See: https://github.com/coder/fantasy/commits/7f637314a470
-replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261201055604-7f637314a470
+// 20) coder/fantasy#87, stop treating model IDs that contain -chat as
+//    non-reasoning models and recognize chat-latest, so Azure OpenAI
+//    deployments named like gpt-5.1-chat or gpt-chat-latest get
+//    max_completion_tokens.
+// See: https://github.com/coder/fantasy/commits/32e00949096d
+replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261202075049-32e00949096d
 
 // coder/coder uses a fork of charmbracelet's fork of the Anthropic Go SDK
 // with performance improvements and Bedrock header cleanup.
