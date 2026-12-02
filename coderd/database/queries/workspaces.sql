@@ -192,8 +192,8 @@ WHERE
 	-- workspace owned by any of them matches.
 	AND CASE
 		-- Plain equality keeps the planner's row estimate for owner:me.
-		WHEN array_length(@owner_usernames :: text[], 1) IS NULL
-			AND @owner_id :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
+		WHEN @owner_id :: uuid != '00000000-0000-0000-0000-000000000000'::uuid
+			AND array_length(@owner_usernames :: text[], 1) IS NULL THEN
 			workspaces.owner_id = @owner_id
 		WHEN array_length(@owner_usernames :: text[], 1) > 0 THEN
 			workspaces.owner_id = ANY(array_append(
