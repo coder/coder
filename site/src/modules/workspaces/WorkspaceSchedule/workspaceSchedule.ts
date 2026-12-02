@@ -68,3 +68,34 @@ export const allowedDaysPhrase = (allowedDays: readonly string[]): string => {
 		? names.join("")
 		: `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 };
+
+/** Groups consecutive days, for example "Monday to Friday" or "Mon-Fri". */
+export const daysSummary = (
+	days: Readonly<Record<Day, boolean>>,
+	format: "long" | "short",
+): string => {
+	const picked = DAYS.flatMap(([day], i) => (days[day] ? [i] : []));
+	if (picked.length === DAYS.length) {
+		return "every day";
+	}
+	const runs: [number, number][] = [];
+	for (const i of picked) {
+		const last = runs.at(-1);
+		if (last && last[1] === i - 1) {
+			last[1] = i;
+		} else {
+			runs.push([i, i]);
+		}
+	}
+	const name = (i: number) => DAYS[i][format === "long" ? 2 : 1];
+	const parts = runs.flatMap(([first, last]) => {
+		if (last - first < 2) {
+			return first === last ? [name(first)] : [name(first), name(last)];
+		}
+		const separator = format === "long" ? " to " : "-";
+		return [`${name(first)}${separator}${name(last)}`];
+	});
+	return parts.length < 2
+		? parts.join("")
+		: `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+};

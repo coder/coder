@@ -2,6 +2,7 @@ import type { QueryClient, QueryOptions } from "react-query";
 import { API } from "#/api/api";
 import type {
 	UpdateUserQuietHoursScheduleRequest,
+	UserDefaultWorkspaceSchedule,
 	UserQuietHoursScheduleResponse,
 } from "#/api/typesGenerated";
 
@@ -31,4 +32,17 @@ export const updateUserQuietHoursSchedule = (
 			});
 		},
 	};
+};
+
+export const userDefaultWorkspaceScheduleKey = (userId: string) => [
+	"settings",
+	userId,
+	"defaultWorkspaceSchedule",
+];
+
+export const userDefaultWorkspaceSchedule = (userId: string) => {
+	return {
+		queryKey: userDefaultWorkspaceScheduleKey(userId),
+		queryFn: () => API.getUserDefaultWorkspaceSchedule(userId),
+	} satisfies QueryOptions<UserDefaultWorkspaceSchedule>;
 };

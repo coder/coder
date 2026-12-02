@@ -1766,6 +1766,14 @@ export const MockWorkspace: TypesGen.Workspace = {
 	shared_with: [],
 };
 
+export const MockUserDefaultWorkspaceSchedule: TypesGen.UserDefaultWorkspaceSchedule =
+	{
+		set: true,
+		autostart_schedule: "CRON_TZ=UTC 0 9 * * 1-5",
+		ttl_ms: 8 * 60 * 60 * 1000,
+		linked_workspace_ids: [],
+	};
+
 export const MockPrebuiltWorkspace = {
 	...MockWorkspace,
 	owner_name: "prebuilds",
