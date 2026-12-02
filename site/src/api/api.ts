@@ -4298,6 +4298,17 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
+	createAIModel = async (
+		organizationId: string,
+		req: TypesGen.CreateAIModelRequest,
+	): Promise<TypesGen.AIModel> => {
+		const response = await this.axios.post<TypesGen.AIModel>(
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models`,
+			req,
+		);
+		return response.data;
+	};
+
 	updateChatModel = async (
 		organizationId: string,
 		modelId: string,

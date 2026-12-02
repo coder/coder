@@ -1,12 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useNavigate, useSearchParams } from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
-import { chatModels, createChatModel } from "#/api/queries/chats";
+import {
+	chatModels,
+	createChatModel,
+	createChatModelWithAIModel,
+} from "#/api/queries/chats";
+import type * as TypesGen from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import {
 	canManageProviderModels,
 	deriveProviderStates,
 } from "#/modules/aiModels/providerStates";
+import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
+import type { OrganizationPermissions } from "#/modules/permissions/organizations";
 import { RequirePermission } from "#/modules/permissions/RequirePermission";
 import { pageTitle } from "#/utils/page";
 import {
@@ -17,9 +24,56 @@ import {
 } from "../organizationModels";
 import AddModelPageView from "./AddModelPageView";
 
-const AddModelPage: React.FC = () => {
+/**
+ * Saves the Coder Agents form, toasts the outcome and opens the new model.
+ * With the aibridge feature and the AI model config create permission, the
+ * save also creates the AI Governance model. A failure to set the default
+ * keeps the model and shows a warning.
+ */
+const useChatModelSave = (
+	organization: TypesGen.Organization,
+	permissions: OrganizationPermissions | undefined,
+) => {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
+	const createMutation = useMutation(createChatModel(queryClient));
+	const createWithAIModelMutation = useMutation(
+		createChatModelWithAIModel(queryClient),
+	);
+	const createsAIModel =
+		Boolean(useFeatureVisibility().aibridge) &&
+		(permissions?.createAIModelConfigs ?? false);
+
+	const save = async (req: TypesGen.CreateChatModelRequest) => {
+		const args = { organizationId: organization.id, req };
+		try {
+			const { model: created, setDefaultError } = createsAIModel
+				? await createWithAIModelMutation.mutateAsync(args)
+				: { model: await createMutation.mutateAsync(args) };
+			const name = created.display_name || created.model;
+			if (setDefaultError === undefined) {
+				toast.success(`Model "${name}" added.`);
+			} else {
+				toast.warning(`Model "${name}" added, but not set as the default.`, {
+					description: getErrorDetail(setDefaultError),
+				});
+			}
+			await navigate(organizationModelPath(organization, created.id));
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Failed to add model."), {
+				description: getErrorDetail(error),
+			});
+		}
+	};
+
+	return {
+		save,
+		isSaving: createMutation.isPending || createWithAIModelMutation.isPending,
+	};
+};
+
+const AddModelPage: React.FC = () => {
+	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
 	const providerKey = searchParams.get("provider") ?? "";
 	const duplicateId = searchParams.get("duplicate");
@@ -27,7 +81,7 @@ const AddModelPage: React.FC = () => {
 		useOrganizationModels();
 
 	const organizationModelsQuery = useQuery(chatModels(organization.id));
-	const createMutation = useMutation(createChatModel(queryClient));
+	const chatModelSave = useChatModelSave(organization, permissions);
 	const models = organizationModelsQuery.data?.models ?? [];
 	const providerStates = deriveProviderStates(
 		models,
@@ -69,7 +123,7 @@ const AddModelPage: React.FC = () => {
 					selectedProviderState={selectedProviderState}
 					duplicateSourceModel={duplicateSourceModel}
 					currentDefaultModel={currentDefaultModel}
-					isSaving={createMutation.isPending}
+					isSaving={chatModelSave.isSaving}
 					onProviderChange={(key) => {
 						const next = new URLSearchParams(searchParams);
 						next.set("provider", key);
@@ -77,22 +131,7 @@ const AddModelPage: React.FC = () => {
 							replace: true,
 						});
 					}}
-					onCreateModel={async (req) => {
-						try {
-							const created = await createMutation.mutateAsync({
-								organizationId: organization.id,
-								req,
-							});
-							toast.success(
-								`Model "${created.display_name || created.model}" added.`,
-							);
-							await navigate(organizationModelPath(organization, created.id));
-						} catch (error) {
-							toast.error(getErrorMessage(error, "Failed to add model."), {
-								description: getErrorDetail(error),
-							});
-						}
-					}}
+					onCreateModel={chatModelSave.save}
 				/>
 			</RequirePermission>
 		</>
