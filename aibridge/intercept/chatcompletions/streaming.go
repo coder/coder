@@ -660,15 +660,21 @@ func newStreamProcessor(ctx context.Context, logger slog.Logger, isToolInjectedF
 // relayed to the client.
 func (s *streamProcessor) process(chunk openai.ChatCompletionChunk) bool {
 	relay := s.processUpstream(chunk)
-	s.recordToolCallDeltas(chunk, relay)
+	toolCalls := s.accumulateForRecording(chunk)
+	if relay {
+		for _, tc := range toolCalls {
+			s.relayedToolCalls[max(tc.Index, 0)] = true
+		}
+	}
 	return relay
 }
 
-// PROSE: recordToolCallDeltas feeds tool call chunks, indexed, to recordingAcc
-// and remembers which calls were relayed.
-func (s *streamProcessor) recordToolCallDeltas(chunk openai.ChatCompletionChunk, relayed bool) {
+// PROSE: accumulateForRecording feeds tool call chunks, indexed, to
+// recordingAcc and returns the indexed tool call deltas so process can
+// remember which calls were relayed.
+func (s *streamProcessor) accumulateForRecording(chunk openai.ChatCompletionChunk) []openai.ChatCompletionChunkChoiceDeltaToolCall {
 	if len(chunk.Choices) == 0 || len(chunk.Choices[0].Delta.ToolCalls) == 0 {
-		return
+		return nil
 	}
 
 	indexed := s.toolCallIndexer.indexed(chunk)
@@ -676,16 +682,11 @@ func (s *streamProcessor) recordToolCallDeltas(chunk openai.ChatCompletionChunk,
 	// recordingAcc fails on the same message-ID mismatch as acc, which is
 	// already logged above.
 	_ = s.recordingAcc.AddChunk(indexed)
-	if !relayed {
-		return
-	}
-	for _, tc := range indexed.Choices[0].Delta.ToolCalls {
-		s.relayedToolCalls[max(tc.Index, 0)] = true
-	}
+	return indexed.Choices[0].Delta.ToolCalls
 }
 
 // PROSE: processUpstream is the unchanged relay decision and accumulation for
-// acc; max(index, 0) above mirrors the accumulator's clamp of negative
+// acc; max(index, 0) in process mirrors the accumulator's clamp of negative
 // (Bedrock) indices.
 func (s *streamProcessor) processUpstream(chunk openai.ChatCompletionChunk) bool {
 	if !s.acc.AddChunk(chunk) {
