@@ -434,12 +434,7 @@ func (i *StreamingInterception) getInjectedToolByName(name string) *mcp.Tool {
 // recordClientToolCalls records every non-injected tool call in the
 // accumulated message. Injected tool calls are recorded when invoked.
 func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor) {
-	completion := processor.getLastCompletion()
-	if completion == nil {
-		return
-	}
-
-	for _, tc := range completion.ToolCalls {
+	for _, tc := range processor.recordedToolCalls() {
 		// Providers that start tool call indices above zero leave empty leading
 		// slots in the accumulated slice. A call with an empty ID and a name is
 		// still a real call.
@@ -552,9 +547,16 @@ type streamProcessor struct {
 	hasUsage    bool
 	serviceTier string
 
+	// PROSE: recordingAcc accumulates the index-normalized copy of each chunk
+	// and is used only for recording; acc, injected-tool detection and the
+	// injected loop keep seeing the upstream chunks unchanged.
+	recordingAcc    openai.ChatCompletionAccumulator
 	toolCallIndexer toolCallIndexer
 }
 
+// PROSE: the toolCallIndexer doc below says changes apply to "the copy
+// accumulated by aibridge"; it now feeds only the recording accumulator.
+// Update the wording.
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
 // tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
@@ -567,12 +569,17 @@ type toolCallIndexer struct {
 	args    string
 }
 
-func (x *toolCallIndexer) assign(chunk *openai.ChatCompletionChunk) {
-	if len(chunk.Choices) == 0 {
-		return
+// PROSE: indexed returns a copy of chunk with indices assigned; the tool call
+// slices are cloned so the caller's chunk is left unmodified.
+func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatCompletionChunk {
+	if len(chunk.Choices) == 0 || len(chunk.Choices[0].Delta.ToolCalls) == 0 {
+		return chunk
 	}
 
-	toolCalls := chunk.Choices[0].Delta.ToolCalls
+	toolCalls := slices.Clone(chunk.Choices[0].Delta.ToolCalls)
+	chunk.Choices = slices.Clone(chunk.Choices)
+	chunk.Choices[0].Delta.ToolCalls = toolCalls
+
 	for j := range toolCalls {
 		tc := &toolCalls[j]
 		if !tc.JSON.Index.Valid() {
@@ -580,6 +587,7 @@ func (x *toolCallIndexer) assign(chunk *openai.ChatCompletionChunk) {
 		}
 		x.track(tc)
 	}
+	return chunk
 }
 
 // nextIndex returns the index for an index-less delta. A delta starts a new
@@ -625,12 +633,13 @@ func newStreamProcessor(ctx context.Context, logger slog.Logger, isToolInjectedF
 // process receives a completion chunk and returns a bool indicating whether it should be
 // relayed to the client.
 func (s *streamProcessor) process(chunk openai.ChatCompletionChunk) bool {
-	s.toolCallIndexer.assign(&chunk)
-
 	if !s.acc.AddChunk(chunk) {
 		s.logger.Debug(s.ctx, "failed to accumulate chunk", slog.F("chunk", chunk.RawJSON()))
 		// Potentially not fatal, move along in best effort...
 	}
+	// PROSE: the recording accumulator rejects the same chunks as acc (it only
+	// fails on a message id mismatch), which is already logged above.
+	_ = s.recordingAcc.AddChunk(s.toolCallIndexer.indexed(chunk))
 
 	if chunk.ServiceTier != "" {
 		s.serviceTier = string(chunk.ServiceTier)
@@ -725,6 +734,14 @@ func (s *streamProcessor) getToolCall() *openai.FinishedChatCompletionToolCall {
 	}
 
 	return &tc
+}
+
+func (s *streamProcessor) recordedToolCalls() []openai.ChatCompletionMessageToolCallUnion {
+	if len(s.recordingAcc.Choices) == 0 {
+		return nil
+	}
+
+	return s.recordingAcc.Choices[0].Message.ToolCalls
 }
 
 func (s *streamProcessor) getLastCompletion() *openai.ChatCompletionMessage {

@@ -1461,6 +1461,58 @@ func TestOpenAIChatCompletions(t *testing.T) {
 		bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
 	})
 
+	t.Run("streaming index-less batch with injected first call", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+		t.Cleanup(cancel)
+
+		// PROSE: the first call names an injected tool. Injected-tool handling
+		// still sees the unnormalized chunks, so it behaves as before this
+		// change: the batch is withheld from the client and no tool is invoked.
+		// Only recording sees the normalized calls.
+		fix := fixtures.Parse(t, fixtures.OaiChatStreamingParallelToolCallsNoIndex)
+		clientCall := []byte(`"name":"get_weather"},"id":"call_1"`)
+		injectedCall := []byte(`"name":"bmcp_coder_` + mockToolName + `"},"id":"call_1"`)
+		require.Equal(t, 1, bytes.Count(fix.Streaming(), clientCall))
+		streaming := bytes.Replace(fix.Streaming(), clientCall, injectedCall, 1)
+
+		upstream := testutil.NewMockUpstream(ctx, t, testutil.UpstreamResponse{Streaming: streaming})
+		mockMCP := setupMCPForTest(t, defaultTracer)
+		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withMCP(mockMCP))
+
+		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIChatCompletions, fix.Request())
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		sp := sse.NewParser()
+		require.NoError(t, sp.Parse(resp.Body))
+		bridgeServer.awaitRecordings(t)
+
+		var relayed []string
+		for _, event := range sp.MessageEvents() {
+			relayed = append(relayed, event.Data)
+		}
+		assert.Equal(t, []string{"[DONE]"}, relayed)
+		assert.Empty(t, mockMCP.getCallsByTool(mockToolName))
+		assert.Len(t, upstream.ReceivedRequests(), 1)
+
+		toolUsages := bridgeServer.Recorder.RecordedToolUsages()
+		require.Len(t, toolUsages, 2)
+		slices.SortFunc(toolUsages, func(a, b *recorder.ToolUsageRecord) int {
+			return strings.Compare(a.ToolCallID, b.ToolCallID)
+		})
+		for i, city := range []string{"Tokyo", "Lima"} {
+			assert.Equal(t, fmt.Sprintf("call_%d", i+2), toolUsages[i].ToolCallID)
+			assert.Equal(t, "get_weather", toolUsages[i].Tool)
+			assert.Equal(t, map[string]any{"city": city}, toolUsages[i].Args)
+			assert.False(t, toolUsages[i].Injected)
+		}
+
+		bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+	})
+
 	t.Run("streaming cumulative usage with injected tool", func(t *testing.T) {
 		t.Parallel()
 

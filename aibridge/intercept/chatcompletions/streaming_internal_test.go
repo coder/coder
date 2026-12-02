@@ -212,10 +212,8 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 				assert.Equal(t, "data: "+wantRelayed+"\n\n", string(relayed))
 			}
 
-			completion := processor.getLastCompletion()
-			require.NotNil(t, completion)
-			got := make([]toolCall, 0, len(completion.ToolCalls))
-			for _, tc := range completion.ToolCalls {
+			var got []toolCall
+			for _, tc := range processor.recordedToolCalls() {
 				got = append(got, toolCall{ID: tc.ID, Name: tc.Function.Name, Args: tc.Function.Arguments})
 			}
 			assert.Equal(t, tt.want, got)
