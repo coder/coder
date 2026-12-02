@@ -213,6 +213,73 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/chats/projects/pins/order": {
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Reorder pinned chat projects",
+                "operationId": "reorder-chat-project-pins",
+                "parameters": [
+                    {
+                        "description": "Reorder chat project pins request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ReorderChatProjectPinsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/chats/projects/summaries": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "List chat project summaries",
+                "operationId": "list-chat-project-summaries",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.ChatProjectSummary"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/chats/{chat}/stream/desktop": {
             "get": {
                 "description": "Raw binary WebSocket stream of the chat workspace desktop.\nExperimental: this endpoint is subject to change.",
@@ -1223,6 +1290,84 @@ const docTemplate = `{
                         "format": "uuid",
                         "description": "Chat project memory ID",
                         "name": "memory",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/chats/projects/{project}/pin": {
+            "put": {
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Pin chat project",
+                "operationId": "pin-chat-project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Unpin chat project",
+                "operationId": "unpin-chat-project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
                         "in": "path",
                         "required": true
                     }
@@ -3393,6 +3538,12 @@ const docTemplate = `{
                         "format": "uuid",
                         "description": "Only chats in this project.",
                         "name": "project_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Leave out the caller's own unpinned chats in projects the caller can use. Project pins do not change the result.",
+                        "name": "exclude_own_project_chats",
                         "in": "query"
                     }
                 ],
@@ -24035,6 +24186,10 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "group_count": {
+                    "description": "GroupCount is how many groups the project is shared with, as\nChatProjectACL lists them, including the Everyone group. It is 0 while\nchat sharing is unavailable.",
+                    "type": "integer"
+                },
                 "hidden_template_count": {
                     "description": "HiddenTemplateCount is the number of attached templates the caller\ncannot access. Nothing else about them is returned.",
                     "type": "integer"
@@ -24051,6 +24206,10 @@ const docTemplate = `{
                     "description": "LimitTemplates restricts the project's chats to its attached\ntemplates, and to none when nothing is attached. When false, the chats\ncan use every template their owner can use.",
                     "type": "boolean"
                 },
+                "member_count": {
+                    "description": "MemberCount is the owner plus the users the project is shared with\ndirectly, as ChatProjectACL lists them. Members of shared groups are\nnot counted. It is 1 while chat sharing is unavailable.",
+                    "type": "integer"
+                },
                 "name": {
                     "description": "Name is a display label and is not unique; ID identifies the project.",
                     "type": "string"
@@ -24065,6 +24224,10 @@ const docTemplate = `{
                 },
                 "permissions": {
                     "$ref": "#/definitions/codersdk.ChatProjectPermissions"
+                },
+                "shared_with_everyone": {
+                    "description": "SharedWithEveryone reports whether one of those groups is the Everyone\ngroup of the project's organization.",
+                    "type": "boolean"
                 },
                 "templates": {
                     "description": "Templates are the attached templates the caller can access. Deprecated\ntemplates and templates that do not allow agents are left out.",
@@ -24268,6 +24431,40 @@ const docTemplate = `{
                 "ChatProjectRoleAdmin",
                 "ChatProjectRoleDeleted"
             ]
+        },
+        "codersdk.ChatProjectSummary": {
+            "type": "object",
+            "properties": {
+                "last_activity_at": {
+                    "description": "LastActivityAt is the latest update to one of the caller's chats.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "own_chat_count": {
+                    "type": "integer"
+                },
+                "own_needs_attention": {
+                    "description": "OwnNeedsAttention reports a chat that requires action, failed, or is paused.",
+                    "type": "boolean"
+                },
+                "own_running": {
+                    "type": "boolean"
+                },
+                "own_unread_count": {
+                    "type": "integer"
+                },
+                "pin_order": {
+                    "description": "PinOrder sorts pinned projects, lowest first, with gaps. 0 means not pinned.",
+                    "type": "integer"
+                },
+                "pinned": {
+                    "type": "boolean"
+                },
+                "project_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
         },
         "codersdk.ChatProjectTemplate": {
             "type": "object",
@@ -31587,6 +31784,19 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.WorkspaceProxy"
+                    }
+                }
+            }
+        },
+        "codersdk.ReorderChatProjectPinsRequest": {
+            "type": "object",
+            "properties": {
+                "project_ids": {
+                    "description": "ProjectIDs are the pinned projects in their new order. Pins that are\nleft out follow the listed ones in their current order, and IDs the\ncaller has not pinned are ignored.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
                     }
                 }
             }

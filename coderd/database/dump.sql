@@ -927,6 +927,35 @@ $$;
 
 COMMENT ON FUNCTION chat_message_search_text(content jsonb) IS 'Extracts searchable content from chat_messages. Returns NULL for scalar JSON strings (content_version=0). Immutable as it is used in indexes.';
 
+CREATE FUNCTION chat_project_ids_for_user(viewer_id uuid, include_grants boolean) RETURNS TABLE(project_id uuid)
+    LANGUAGE sql STABLE
+    AS $$
+SELECT chat_projects.id
+FROM chat_projects
+WHERE chat_projects.owner_id = viewer_id
+    OR (
+        include_grants
+        AND (
+            chat_projects.user_acl ? viewer_id::text
+            OR chat_projects.group_acl ?| ARRAY(
+                SELECT group_members.group_id::text
+                FROM group_members
+                WHERE group_members.user_id = viewer_id
+                UNION ALL
+                SELECT organization_members.organization_id::text
+                FROM organization_members
+                WHERE organization_members.user_id = viewer_id
+            )
+        )
+        AND EXISTS (
+            SELECT 1
+            FROM organization_members
+            WHERE organization_members.user_id = viewer_id
+                AND organization_members.organization_id = chat_projects.organization_id
+        )
+    )
+$$;
+
 CREATE FUNCTION check_workspace_agent_name_unique() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -2359,6 +2388,16 @@ CREATE TABLE chat_project_memories (
 );
 
 COMMENT ON TABLE chat_project_memories IS 'Organization-scoped durable memories for chat projects. Memories are immutable; changing one deletes it and creates its replacement.';
+
+CREATE TABLE chat_project_pins (
+    user_id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    pin_order integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chat_project_pins_pin_order_check CHECK ((pin_order > 0))
+);
+
+COMMENT ON TABLE chat_project_pins IS 'Per-user pinned chat projects. Pins can outlive project access, so readers must check access.';
 
 CREATE TABLE chat_project_templates (
     project_id uuid NOT NULL,
@@ -4750,6 +4789,9 @@ ALTER TABLE ONLY chat_project_instructions
 ALTER TABLE ONLY chat_project_memories
     ADD CONSTRAINT chat_project_memories_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY chat_project_pins
+    ADD CONSTRAINT chat_project_pins_pkey PRIMARY KEY (user_id, project_id);
+
 ALTER TABLE ONLY chat_project_templates
     ADD CONSTRAINT chat_project_templates_pkey PRIMARY KEY (project_id, template_id);
 
@@ -5258,6 +5300,8 @@ CREATE UNIQUE INDEX idx_chat_model_configs_single_default ON chat_model_configs 
 
 CREATE UNIQUE INDEX idx_chat_project_memories_project_lower_name ON chat_project_memories USING btree (project_id, lower(name));
 
+CREATE INDEX idx_chat_project_pins_user_order ON chat_project_pins USING btree (user_id, pin_order);
+
 CREATE INDEX idx_chat_projects_group_acl ON chat_projects USING gin (group_acl);
 
 CREATE INDEX idx_chat_projects_organization_id ON chat_projects USING btree (organization_id);
@@ -5707,6 +5751,12 @@ ALTER TABLE ONLY chat_project_memories
 
 ALTER TABLE ONLY chat_project_memories
     ADD CONSTRAINT chat_project_memories_project_id_fkey FOREIGN KEY (project_id) REFERENCES chat_projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_project_pins
+    ADD CONSTRAINT chat_project_pins_project_id_fkey FOREIGN KEY (project_id) REFERENCES chat_projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_project_pins
+    ADD CONSTRAINT chat_project_pins_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY chat_project_templates
     ADD CONSTRAINT chat_project_templates_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE;

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/db2sdk"
@@ -322,23 +323,98 @@ func grantedChatProjectIDs(roles map[uuid.UUID]codersdk.ChatProjectRole) []uuid.
 }
 
 func (api *API) chatProjectACLUsers(ctx context.Context, project database.ChatProject) ([]codersdk.ChatProjectUser, error) {
-	// Entries for users outside the organization grant nothing, because access
-	// requires membership, so hide them. The 000629 trigger and the membership
-	// lock in patchChatProjectACL keep such entries from being written.
 	//nolint:gocritic // Project readers see who it is shared with without user read permission.
 	memberships, err := api.Database.GetOrganizationIDsByMemberIDs(dbauthz.AsSystemRestricted(ctx), parseACLIDs(project.UserACL))
 	if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
 		return nil, xerrors.Errorf("get organization memberships: %w", err)
 	}
-	members := make(database.ChatACL, len(memberships))
-	for _, membership := range memberships {
-		if slices.Contains(membership.OrganizationIDs, project.OrganizationID) {
-			members[membership.UserID.String()] = project.UserACL[membership.UserID.String()]
-		}
-	}
-	return resolveACLUsers(ctx, api.Database, members, func(user codersdk.MinimalUser, entry database.ChatACLEntry) codersdk.ChatProjectUser {
+	return resolveACLUsers(ctx, api.Database, chatProjectACLMembers(project, memberships), func(user codersdk.MinimalUser, entry database.ChatACLEntry) codersdk.ChatProjectUser {
 		return codersdk.ChatProjectUser{MinimalUser: user, Role: convertToChatProjectRole(entry.Permissions)}
 	})
+}
+
+// chatProjectACLMembers keeps the project's user entries for members of its
+// organization. Entries for other users grant nothing, because access
+// requires membership, so the ACL hides them. The 000629 trigger and the
+// membership lock in patchChatProjectACL keep such entries from being
+// written. memberships may cover users of other projects.
+func chatProjectACLMembers(project database.ChatProject, memberships []database.GetOrganizationIDsByMemberIDsRow) database.ChatACL {
+	members := make(database.ChatACL, len(project.UserACL))
+	for _, membership := range memberships {
+		key := membership.UserID.String()
+		entry, ok := project.UserACL[key]
+		if ok && slices.Contains(membership.OrganizationIDs, project.OrganizationID) {
+			members[key] = entry
+		}
+	}
+	return members
+}
+
+// chatProjectSharingAvailable reports whether projects report the users and
+// groups they are shared with. It matches the gate on the project ACL
+// routes. Which projects are listed does not depend on it: grant keys
+// select candidates and RBAC decides.
+func (api *API) chatProjectSharingAvailable() bool {
+	return !api.chatSharingDisabled() && (buildinfo.IsDev() || api.Experiments.Enabled(codersdk.ExperimentChatProjectSharing))
+}
+
+// chatProjectShareCounts holds how many users and groups a project's ACL
+// lists.
+type chatProjectShareCounts struct {
+	users, groups int
+	everyone      bool
+}
+
+// chatProjectsShareCounts counts the users and groups getChatProjectACL
+// lists for each project, without the owner. Group members are not
+// expanded, so this takes two queries for any number of projects. While
+// chat sharing is unavailable, every project counts nothing.
+func (api *API) chatProjectsShareCounts(ctx context.Context, projects []database.ChatProject) (map[uuid.UUID]chatProjectShareCounts, error) {
+	counts := make(map[uuid.UUID]chatProjectShareCounts, len(projects))
+	if !api.chatProjectSharingAvailable() {
+		return counts, nil
+	}
+	var userIDs, groupIDs []uuid.UUID
+	for _, project := range projects {
+		userIDs = append(userIDs, parseACLIDs(project.UserACL)...)
+		groupIDs = append(groupIDs, parseACLIDs(project.GroupACL)...)
+	}
+	//nolint:gocritic // Project readers see who it is shared with without user read permission.
+	sysCtx := dbauthz.AsSystemRestricted(ctx)
+	var memberships []database.GetOrganizationIDsByMemberIDsRow
+	if len(userIDs) > 0 {
+		var err error
+		memberships, err = api.Database.GetOrganizationIDsByMemberIDs(sysCtx, slice.Unique(userIDs))
+		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
+			return nil, xerrors.Errorf("get organization memberships: %w", err)
+		}
+	}
+	// As in resolveACLGroups, entries for groups that no longer exist are
+	// not listed.
+	groupExists := make(map[string]bool, len(groupIDs))
+	if len(groupIDs) > 0 {
+		groups, err := api.Database.GetGroups(sysCtx, database.GetGroupsParams{GroupIds: slice.Unique(groupIDs)})
+		if err != nil {
+			return nil, xerrors.Errorf("get ACL groups: %w", err)
+		}
+		for _, group := range groups {
+			groupExists[group.Group.ID.String()] = true
+		}
+	}
+	for _, project := range projects {
+		count := chatProjectShareCounts{users: len(chatProjectACLMembers(project, memberships))}
+		for key := range project.GroupACL {
+			if groupExists[key] {
+				count.groups++
+			}
+		}
+		// The Everyone group's ID is the organization ID.
+		everyone := project.OrganizationID.String()
+		_, shared := project.GroupACL[everyone]
+		count.everyone = shared && groupExists[everyone]
+		counts[project.ID] = count
+	}
+	return counts, nil
 }
 
 type ChatProjectACLUpdateValidator codersdk.UpdateChatProjectACL

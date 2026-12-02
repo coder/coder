@@ -107,6 +107,7 @@ This is separate from what developers observe when manually creating workspaces,
 The same control is available outside the dashboard.
 Use `coder templates create --agents-allowed=false` or `coder templates edit --agents-allowed=false <template>` for a single template.
 Use the search filter `agents-allowed:false` on `GET /api/v2/templates` to list the templates that block agents.
+We recommend that you block agents from [Agent Relay templates](../../agent-relay/setup.md#step-3-prepare-a-workspace-template), because those templates are for Agent Relay only.
 
 Refer to [Template Optimization](./template-optimization.md) for best practices on writing discoverable descriptions, restricting template visibility, configuring network boundaries, scoping credentials, and designing template parameters for agent use.
 
