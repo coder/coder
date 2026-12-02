@@ -150,10 +150,10 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 // 22) coder/fantasy#90, add ThinkingLevelXHigh ("XHIGH") to
 //    providers/google for Gemini 4 Neon and Hydrogen.
 // 23) coder/fantasy#89, correlate index-less OpenAI streaming tool-call
-//    deltas by id and JSON-complete boundaries instead of keying them
-//    all on 0, so parallel calls from endpoints that omit
-//    tool_calls[].index stay separate while indexed streams stay
-//    unchanged.
+//    deltas by id (matching any existing call, indexed or not) or by
+//    function name and JSON-complete boundaries when id is absent, bind a
+//    first-seen wire index to an unindexed call with the same id, and keep
+//    fully indexed streams unchanged.
 // See: https://github.com/coder/fantasy/commits/074e5ee8a6f0
 replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261202155820-074e5ee8a6f0
 

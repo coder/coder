@@ -7286,7 +7286,8 @@ func TestActiveServer_ToolExecutionAndPolicy(t *testing.T) {
 			chunk := chattest.OpenAIToolCallChunk("read_file", wantArgs[call.id])
 			chunk.ID = "gemini-parallel"
 			chunk.Choices[0].ToolCalls[0].ID = call.id
-			// PROSE: why the marshaled tool calls must not carry an index key.
+			// Fail fast if chattest's encoding stops omitting the zero index,
+			// which would silently turn this into an indexed stream.
 			wireToolCalls, err := json.Marshal(chunk.Choices[0].ToolCalls)
 			require.NoError(t, err)
 			require.NotContains(t, string(wireToolCalls), `"index"`)
