@@ -7,9 +7,9 @@ import {
 import { API } from "#/api/api";
 import type {
 	AIBridgeListSessionsResponse,
-	AIBridgeProvider,
 	AIBridgeSessionThreadsResponse,
 	AISpendPeriodWindow,
+	Organization,
 	OrganizationAISpendFilter,
 	OrganizationAISpendReport,
 	Pagination,
@@ -40,18 +40,23 @@ export const paginatedSessions = (
 	};
 };
 
-export const aiBridgeProviders = () => ({
-	queryKey: ["aiBridgeProviders"],
-	queryFn: (): Promise<AIBridgeProvider[]> => API.getAIBridgeProviders(),
-});
+type AIBridgeModelsOptions = Pagination & { model?: string };
 
-export const aiBridgeModels = (options: Pagination & { model?: string }) => ({
-	queryKey: ["aiBridgeModels", options],
+export const aiBridgeModelsKey = (options: AIBridgeModelsOptions) =>
+	["aiBridgeModels", options] as const;
+
+export const aiBridgeModels = (options: AIBridgeModelsOptions) => ({
+	queryKey: aiBridgeModelsKey(options),
 	queryFn: () => API.getAIBridgeModels(options),
 });
 
-export const aiBridgeClients = (options: Pagination & { q?: string }) => ({
-	queryKey: ["aiBridgeClients", options],
+type AIBridgeClientsOptions = Pagination & { q?: string };
+
+export const aiBridgeClientsKey = (options: AIBridgeClientsOptions) =>
+	["aiBridgeClients", options] as const;
+
+export const aiBridgeClients = (options: AIBridgeClientsOptions) => ({
+	queryKey: aiBridgeClientsKey(options),
 	queryFn: () => API.getAIBridgeClients(options),
 });
 
@@ -64,11 +69,11 @@ export const aiGatewayRetention = () => ({
 
 // The spend endpoints authorize on reading the organization's group members,
 // so this lists exactly the organizations they would serve.
-export const aiSpendOrganizations = () =>
-	permittedOrganizations({
-		object: { resource_type: "group_member" },
-		action: "read",
-	});
+export const aiSpendOrganizations = (organizations: readonly Organization[]) =>
+	permittedOrganizations(
+		{ object: { resource_type: "group_member" }, action: "read" },
+		organizations,
+	);
 
 /**
  * Filters a detailed AI spend report by provider, model, client, user, and
