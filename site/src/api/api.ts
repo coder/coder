@@ -1626,6 +1626,11 @@ class ApiMethods {
 		});
 	};
 
+	/** Makes the workspace follow its owner's default schedule. */
+	putWorkspaceDefaultSchedule = async (workspaceID: string): Promise<void> => {
+		await this.axios.put(`/api/v2/workspaces/${workspaceID}/default-schedule`);
+	};
+
 	updateProfile = async (
 		userId: string,
 		data: TypesGen.UpdateUserProfileRequest,

@@ -2,7 +2,11 @@ import dayjs from "dayjs";
 import timezone from "dayjs/plugin/timezone";
 import { type FormikTouched, useFormik } from "formik";
 import * as Yup from "yup";
-import type { Template } from "#/api/typesGenerated";
+import type {
+	Template,
+	UserDefaultWorkspaceSchedule,
+	Workspace,
+} from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
@@ -21,6 +25,7 @@ import {
 } from "#/pages/WorkspaceSettingsPage/WorkspaceSchedulePage/schedule";
 import { getFormHelpers } from "#/utils/formUtils";
 import { humanDuration } from "#/utils/time";
+import { type ScheduleSource, ScheduleSourceCard } from "./ScheduleSourceCard";
 
 // Need dayjs.tz functions for timezone validation
 dayjs.extend(timezone);
@@ -31,10 +36,18 @@ export type WorkspaceScheduleFormProps = {
 	initialValues: WorkspaceScheduleFormValues;
 	isLoading: boolean;
 	onCancel: () => void;
-	onSubmit: (values: WorkspaceScheduleFormValues) => void;
+	onSubmit: (
+		values: WorkspaceScheduleFormValues,
+		source: ScheduleSource,
+	) => void;
 	// for storybook
 	initialTouched?: FormikTouched<WorkspaceScheduleFormValues>;
 	defaultTTL: number;
+	/** Shows the schedule source choice; omit when the owner's default is unavailable. */
+	scheduleSource?: {
+		accountDefault: UserDefaultWorkspaceSchedule;
+		workspace: Workspace;
+	};
 };
 
 export type WorkspaceScheduleFormValues = {
@@ -145,6 +158,8 @@ export const validationSchema = Yup.object({
 		),
 });
 
+type FormValues = WorkspaceScheduleFormValues & { source: ScheduleSource };
+
 export const WorkspaceScheduleForm: React.FC<WorkspaceScheduleFormProps> = ({
 	error,
 	initialValues,
@@ -154,15 +169,27 @@ export const WorkspaceScheduleForm: React.FC<WorkspaceScheduleFormProps> = ({
 	initialTouched,
 	defaultTTL,
 	template,
+	scheduleSource,
 }) => {
-	const form = useFormik<WorkspaceScheduleFormValues>({
-		initialValues,
-		onSubmit,
-		validationSchema,
+	const followsDefault =
+		scheduleSource?.accountDefault.linked_workspace_ids.includes(
+			scheduleSource.workspace.id,
+		) ?? false;
+	const form = useFormik<FormValues>({
+		initialValues: {
+			...initialValues,
+			source: followsDefault ? "default" : "custom",
+		},
+		onSubmit: ({ source, ...values }) => onSubmit(values, source),
+		// Hidden schedule fields are not validated while the default is selected.
+		validationSchema: Yup.lazy((values: FormValues) =>
+			values.source === "custom" ? validationSchema : Yup.object(),
+		),
 		initialTouched,
 		enableReinitialize: true,
 	});
-	const formHelpers = getFormHelpers<WorkspaceScheduleFormValues>(form, error);
+	const formHelpers = getFormHelpers<FormValues>(form, error);
+	const usesDefault = form.values.source === "default";
 
 	const startTimeField = formHelpers("startTime");
 	const timezoneField = formHelpers("timezone");
@@ -179,7 +206,16 @@ export const WorkspaceScheduleForm: React.FC<WorkspaceScheduleFormProps> = ({
 
 	return (
 		<form onSubmit={form.handleSubmit} className="flex flex-col gap-4">
+			{scheduleSource && (
+				<ScheduleSourceCard
+					{...scheduleSource}
+					value={form.values.source}
+					onValueChange={(source) => void form.setFieldValue("source", source)}
+					disabled={isLoading}
+				/>
+			)}
 			<ScheduleCard
+				hidden={usesDefault}
 				title="Autostart"
 				description="Select the days and time on which this workspace starts automatically."
 			>
@@ -235,6 +271,7 @@ export const WorkspaceScheduleForm: React.FC<WorkspaceScheduleFormProps> = ({
 			</ScheduleCard>
 
 			<ScheduleCard
+				hidden={usesDefault}
 				title="Autostop"
 				description="Stop this workspace a set number of hours after it starts. It stays on while you're connected."
 			>

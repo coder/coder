@@ -31,6 +31,8 @@ import {
 type ScheduleCardProps = {
 	title: string;
 	description?: string;
+	/** Keeps the card's fields mounted while it is not shown. */
+	hidden?: boolean;
 	children: React.ReactNode;
 };
 
@@ -38,11 +40,13 @@ type ScheduleCardProps = {
 export const ScheduleCard: React.FC<ScheduleCardProps> = ({
 	title,
 	description,
+	hidden,
 	children,
 }) => {
 	const id = useId();
 	return (
 		<section
+			hidden={hidden}
 			aria-labelledby={id}
 			className="flex flex-col gap-6 rounded-lg border border-solid border-border p-6"
 		>

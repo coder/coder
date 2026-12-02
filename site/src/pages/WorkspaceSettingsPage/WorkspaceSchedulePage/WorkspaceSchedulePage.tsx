@@ -4,6 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useNavigate, useParams } from "react-router";
 import { API } from "#/api/api";
 import { getErrorDetail } from "#/api/errors";
+import {
+	userDefaultWorkspaceSchedule,
+	userDefaultWorkspaceScheduleKey,
+} from "#/api/queries/settings";
 import { templateByName } from "#/api/queries/templates";
 import { workspaceByOwnerAndNameKey } from "#/api/queries/workspaces";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -18,6 +22,7 @@ import {
 	SettingsHeaderTitle,
 } from "#/components/SettingsHeader/SettingsHeader";
 import { toast } from "#/components/Toaster/toast";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import {
 	scheduleChanged,
 	scheduleToAutostart,
@@ -39,8 +44,19 @@ const WorkspaceSchedulePage: React.FC = () => {
 	const workspaceName = params.workspace;
 	const queryClient = useQueryClient();
 	const { permissions, workspace } = useWorkspaceSettings();
+	const { user: me } = useAuthenticated();
 	const { data: template, error: getTemplateError } = useQuery(
 		templateByName(workspace.organization_id, workspace.template_name),
+	);
+	// The source choice only offers the signed-in user's own default. When it
+	// fails to load, the page edits a custom schedule as before.
+	const accountDefaultQuery = useQuery({
+		...userDefaultWorkspaceSchedule(workspace.owner_id),
+		enabled: workspace.owner_id === me.id,
+	});
+	const accountDefault = accountDefaultQuery.data;
+	const followsDefault = Boolean(
+		accountDefault?.linked_workspace_ids.includes(workspace.id),
 	);
 	const submitScheduleMutation = useMutation({
 		mutationFn: submitSchedule,
@@ -50,6 +66,9 @@ const WorkspaceSchedulePage: React.FC = () => {
 					params.username.replace(/^@/, ""),
 					params.workspace,
 				),
+			});
+			await queryClient.invalidateQueries({
+				queryKey: userDefaultWorkspaceScheduleKey(workspace.owner_id),
 			});
 			toast.success(
 				`Schedule for workspace "${workspaceName}" updated successfully.`,
@@ -64,7 +83,7 @@ const WorkspaceSchedulePage: React.FC = () => {
 			),
 	});
 	const error = getTemplateError;
-	const isLoading = !template;
+	const isLoading = !template || accountDefaultQuery.isLoading;
 
 	const [isConfirmingApply, setIsConfirmingApply] = useState(false);
 	const { mutate: restartWorkspace } = useMutation({
@@ -94,6 +113,7 @@ const WorkspaceSchedulePage: React.FC = () => {
 			)}
 
 			{template &&
+				!accountDefaultQuery.isLoading &&
 				(workspace.is_prebuild ? (
 					<Alert severity="info">
 						Prebuilt workspaces ignore workspace-level scheduling until they are
@@ -120,18 +140,21 @@ const WorkspaceSchedulePage: React.FC = () => {
 						}}
 						isLoading={submitScheduleMutation.isPending}
 						defaultTTL={dayjs.duration(template.default_ttl_ms, "ms").asHours()}
+						scheduleSource={accountDefault && { accountDefault, workspace }}
 						onCancel={() => {
 							navigate(`/@${username}/${workspaceName}`);
 						}}
-						onSubmit={async (values) => {
+						onSubmit={async (values, source) => {
 							const data = {
 								workspace,
+								followDefault: source === "default",
 								autostart: formValuesToAutostartRequest(values),
 								ttl: formValuesToTTLRequest(values),
-								autostartChanged: scheduleChanged(
-									getAutostart(workspace),
-									values,
-								),
+								// Saving a custom schedule unlinks a workspace that
+								// follows the account default.
+								autostartChanged:
+									followsDefault ||
+									scheduleChanged(getAutostart(workspace), values),
 								autostopChanged: scheduleChanged(
 									getAutostop(workspace),
 									values,
@@ -151,6 +174,7 @@ const WorkspaceSchedulePage: React.FC = () => {
 							//   - the workspace is running; a stopped workspace picks up the
 							//     new value on its next start.
 							if (
+								!data.followDefault &&
 								data.autostopChanged &&
 								values.autostopEnabled &&
 								workspace.latest_build.status === "running"
@@ -190,6 +214,7 @@ const getAutostop = (workspace: TypesGen.Workspace) =>
 
 type SubmitScheduleData = {
 	workspace: TypesGen.Workspace;
+	followDefault: boolean;
 	autostart: TypesGen.UpdateWorkspaceAutostartRequest;
 	autostartChanged: boolean;
 	ttl: TypesGen.UpdateWorkspaceTTLRequest;
@@ -198,6 +223,9 @@ type SubmitScheduleData = {
 
 const submitSchedule = async (data: SubmitScheduleData) => {
 	const { autostartChanged, workspace, autostart, autostopChanged, ttl } = data;
+	if (data.followDefault) {
+		return API.putWorkspaceDefaultSchedule(workspace.id);
+	}
 	const actions: Promise<void>[] = [];
 
 	if (autostartChanged) {

@@ -1,3 +1,12 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { API } from "#/api/api";
+import {
+	MockTemplate,
+	MockUserDefaultWorkspaceSchedule,
+	MockWorkspace,
+} from "#/testHelpers/entities";
+import { renderWithWorkspaceSettingsLayout } from "#/testHelpers/renderHelpers";
 import {
 	formValuesToAutostartRequest,
 	formValuesToTTLRequest,
@@ -5,6 +14,7 @@ import {
 import { scheduleToAutostart } from "./schedule";
 import { ttlMsToAutostop } from "./ttl";
 import type { WorkspaceScheduleFormValues } from "./WorkspaceScheduleForm";
+import WorkspaceSchedulePage from "./WorkspaceSchedulePage";
 
 const validValues: WorkspaceScheduleFormValues = {
 	autostartEnabled: true,
@@ -237,5 +247,53 @@ describe("WorkspaceSchedulePage", () => {
 		] as const)("ttlMsToAutostop(%p) returns %p", (ttlMs, autostop) => {
 			expect(ttlMsToAutostop(ttlMs)).toEqual(autostop);
 		});
+	});
+});
+
+describe("schedule source", () => {
+	const renderPage = (linkedWorkspaceIds: string[]) => {
+		vi.spyOn(API, "getTemplateByName").mockResolvedValue(MockTemplate);
+		vi.spyOn(API, "getUserDefaultWorkspaceSchedule").mockResolvedValue({
+			...MockUserDefaultWorkspaceSchedule,
+			linked_workspace_ids: linkedWorkspaceIds,
+		});
+		renderWithWorkspaceSettingsLayout(<WorkspaceSchedulePage />, {
+			route: `/@${MockWorkspace.owner_name}/${MockWorkspace.name}/settings/schedule`,
+			path: "/:username/:workspace/settings/schedule",
+		});
+		return userEvent.setup();
+	};
+
+	it("links the workspace when saving the account default", async () => {
+		const link = vi
+			.spyOn(API, "putWorkspaceDefaultSchedule")
+			.mockResolvedValue();
+		const user = renderPage([]);
+
+		await user.click(
+			await screen.findByRole("radio", { name: "Use my account default" }),
+		);
+		await user.click(screen.getByRole("button", { name: "Save" }));
+
+		await waitFor(() => expect(link).toHaveBeenCalledWith(MockWorkspace.id));
+	});
+
+	it("unlinks the workspace when saving a custom schedule", async () => {
+		const autostart = vi
+			.spyOn(API, "putWorkspaceAutostart")
+			.mockResolvedValue();
+		const user = renderPage([MockWorkspace.id]);
+
+		await user.click(
+			await screen.findByRole("radio", { name: "Custom for this workspace" }),
+		);
+		await user.click(screen.getByRole("button", { name: "Save" }));
+
+		await waitFor(() =>
+			expect(autostart).toHaveBeenCalledWith(
+				MockWorkspace.id,
+				expect.anything(),
+			),
+		);
 	});
 });

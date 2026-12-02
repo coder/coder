@@ -5,13 +5,18 @@ import {
 	reactRouterParameters,
 } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
+import { userDefaultWorkspaceScheduleKey } from "#/api/queries/settings";
 import { templateByNameKey } from "#/api/queries/templates";
 import { workspaceByOwnerAndNameKey } from "#/api/queries/workspaces";
-import type { Workspace } from "#/api/typesGenerated";
+import type {
+	UserDefaultWorkspaceSchedule,
+	Workspace,
+} from "#/api/typesGenerated";
 import type { WorkspacePermissions } from "#/modules/workspaces/permissions";
 import {
 	MockPrebuiltWorkspace,
 	MockTemplate,
+	MockUserDefaultWorkspaceSchedule,
 	MockUserOwner,
 	MockWorkspace,
 	MockWorkspaceBuild,
@@ -45,6 +50,27 @@ export const RegularWorkspace: Story = {
 	parameters: {
 		reactRouter: workspaceRouterParameters(MockWorkspace),
 		queries: workspaceQueries(MockWorkspace),
+	},
+};
+
+export const FollowingAccountDefault: Story = {
+	parameters: {
+		reactRouter: workspaceRouterParameters(MockWorkspace),
+		queries: workspaceQueries(MockWorkspace, {
+			...MockUserDefaultWorkspaceSchedule,
+			linked_workspace_ids: [MockWorkspace.id],
+		}),
+	},
+};
+
+export const NoAccountDefault: Story = {
+	parameters: {
+		reactRouter: workspaceRouterParameters(MockWorkspace),
+		queries: workspaceQueries(MockWorkspace, {
+			set: false,
+			autostart_schedule: "",
+			linked_workspace_ids: [],
+		}),
 	},
 };
 
@@ -231,8 +257,15 @@ function workspaceRouterParameters(workspace: Workspace) {
 	});
 }
 
-function workspaceQueries(workspace: Workspace) {
+function workspaceQueries(
+	workspace: Workspace,
+	accountDefault: UserDefaultWorkspaceSchedule = MockUserDefaultWorkspaceSchedule,
+) {
 	return [
+		{
+			key: userDefaultWorkspaceScheduleKey(workspace.owner_id),
+			data: accountDefault,
+		},
 		{
 			key: workspaceByOwnerAndNameKey(workspace.owner_name, workspace.name),
 			data: workspace,
