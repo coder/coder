@@ -9,3 +9,36 @@ export function prepareQuery(query?: string): string | undefined {
 
 /** The slice of `QueryClient` the option loaders depend on. */
 export type OptionsQueryClient = Pick<QueryClient, "fetchQuery">;
+
+/**
+ * Splits a search query on each `delimiter` outside double quotes, matching
+ * the backend's `splitQueryParameterByDelimiter`: every `"` toggles quoting,
+ * empty parts are dropped, and quotes are trimmed from the ends of each part
+ * unless `keepQuotes` is set.
+ */
+export const splitSearchQuery = (
+	query: string,
+	delimiter: string,
+	{ keepQuotes = false }: { keepQuotes?: boolean } = {},
+): string[] => {
+	const parts: string[] = [];
+	let quoted = false;
+	let part = "";
+	for (const char of query) {
+		if (char === '"') {
+			quoted = !quoted;
+		}
+		if (!quoted && char === delimiter) {
+			if (part) {
+				parts.push(part);
+			}
+			part = "";
+		} else {
+			part += char;
+		}
+	}
+	if (part) {
+		parts.push(part);
+	}
+	return keepQuotes ? parts : parts.map((p) => p.replace(/^"+|"+$/g, ""));
+};

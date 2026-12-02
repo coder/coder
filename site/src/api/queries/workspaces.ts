@@ -27,15 +27,12 @@ import type {
 	WorkspacesResponse,
 	WorkspaceTransition,
 } from "#/api/typesGenerated";
-import {
-	parseFilterTokens,
-	unquoteFilterKeys,
-} from "#/components/Filter/filterQuery";
 import type { ConnectionStatus } from "#/modules/terminal/types";
 import {
 	type WorkspacePermissions,
 	workspaceChecks,
 } from "#/modules/workspaces/permissions";
+import { splitSearchQuery } from "#/utils/filters";
 import { checkAuthorization } from "./authCheck";
 import { disabledRefetchOptions } from "./util";
 import { workspaceBuildsKey } from "./workspaceBuilds";
@@ -217,9 +214,10 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 const autoCreateScopeKeys = new Set(["template"]);
 
 const matchWidensScope = (match: string): boolean =>
-	parseFilterTokens(unquoteFilterKeys(match)).some(({ key }) =>
-		autoCreateScopeKeys.has(key.toLowerCase()),
-	);
+	splitSearchQuery(match, " ", { keepQuotes: true }).some((element) => {
+		const [key, ...value] = splitSearchQuery(element, ":");
+		return value.length > 0 && autoCreateScopeKeys.has(key.toLowerCase());
+	});
 
 async function findMatchWorkspace(q: string): Promise<Workspace | undefined> {
 	try {
