@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -547,28 +549,9 @@ func TestSearchWorkspace(t *testing.T) {
 				}
 				assert.Contains(t, s.String(), c.ExpectedErrorContains)
 			} else {
-				if len(c.Expected.WorkspaceIds) == 0 && len(values.WorkspaceIds) == 0 {
-					// nil slice vs 0 len slice is equivalent for our purposes.
-					c.Expected.WorkspaceIds = values.WorkspaceIds
-				}
-				if len(c.Expected.HasParam) == 0 && len(values.HasParam) == 0 {
-					// nil slice vs 0 len slice is equivalent for our purposes.
-					c.Expected.HasParam = values.HasParam
-				}
-				if len(c.Expected.HasAgentStatuses) == 0 && len(values.HasAgentStatuses) == 0 {
-					// nil slice vs 0 len slice is equivalent for our purposes.
-					c.Expected.HasAgentStatuses = values.HasAgentStatuses
-				}
-				if len(c.Expected.IncludeAgentMetadata) == 0 && len(values.IncludeAgentMetadata) == 0 {
-					// nil slice vs 0 len slice is equivalent for our purposes.
-					c.Expected.IncludeAgentMetadata = values.IncludeAgentMetadata
-				}
-				if len(c.Expected.TemplateNames) == 0 && len(values.TemplateNames) == 0 {
-					// nil slice vs 0 len slice is equivalent for our purposes.
-					c.Expected.TemplateNames = values.TemplateNames
-				}
 				assert.Len(t, errs, 0, "expected no error")
-				assert.Equal(t, c.Expected, values, "expected values")
+				// nil slice vs 0 len slice is equivalent for our purposes.
+				assert.Empty(t, cmp.Diff(c.Expected, values, cmpopts.EquateEmpty()), "expected values")
 			}
 		})
 	}
