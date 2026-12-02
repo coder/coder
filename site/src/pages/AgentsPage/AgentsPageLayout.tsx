@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
 	useInfiniteQuery,
 	useMutation,
@@ -246,27 +246,40 @@ const AgentsPageLayout: React.FC = () => {
 
 	const activeChatIdForWatch = useEffectEvent(() => agentId);
 	const sidebarFiltersForWatch = useEffectEvent(() => sidebarFilters);
-	const [completedArchives, setCompletedArchives] = useState<string[]>([]);
+
+	const latestRouteRef = useRef<{
+		agentId: string | undefined;
+		search: string;
+	} | null>(null);
+
+	useEffect(() => {
+		latestRouteRef.current = { agentId, search: location.search };
+		return () => {
+			latestRouteRef.current = null;
+		};
+	}, [agentId, location.search]);
+
 	// Completion must outlive the initiating row, but not this layout.
 	const navigateAfterArchive = (chatId: string) => {
-		setCompletedArchives((completed) => [...completed, chatId]);
-	};
-	useEffect(() => {
-		if (completedArchives.length === 0) return;
-		const activeChat = agentId
-			? queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(agentId))
+		const route = latestRouteRef.current;
+		if (!route) {
+			return;
+		}
+
+		const activeChat = route.agentId
+			? queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(route.agentId))
 			: undefined;
+
 		if (
-			completedArchives.some((chatId) =>
-				shouldNavigateAfterArchive(agentId, chatId, activeChat?.root_chat_id),
+			shouldNavigateAfterArchive(
+				route.agentId,
+				chatId,
+				activeChat?.root_chat_id,
 			)
 		) {
-			void navigate({ pathname: "/agents", search: location.search });
+			void navigate({ pathname: "/agents", search: route.search });
 		}
-		setCompletedArchives((completed) =>
-			completed.slice(completedArchives.length),
-		);
-	}, [agentId, completedArchives, location.search, navigate, queryClient]);
+	};
 	const requestProposeTitle = async (chatId: string): Promise<string> => {
 		const result = await proposeTitleMutation.mutateAsync(chatId);
 		return result.title;
@@ -521,7 +534,9 @@ const AgentsPageLayout: React.FC = () => {
 	return (
 		<div
 			data-testid="agents-page-layout"
-			className="flex h-full min-h-0 flex-col overflow-hidden bg-surface-primary sm:flex-row"
+			// On short mobile viewports (such as 400% zoom) the page scrolls so
+			// the chat list keeps a usable height next to the composer.
+			className="flex h-full min-h-0 flex-col overflow-y-auto bg-surface-primary sm:flex-row sm:overflow-hidden"
 		>
 			<title>{pageTitle("Agents")}</title>
 			<ResizableChatsSidebarFrame
@@ -531,7 +546,7 @@ const AgentsPageLayout: React.FC = () => {
 						? "hidden sm:block shrink-0 h-[42dvh] min-h-60 border-b"
 						: isSettingsDetail
 							? "hidden sm:block shrink-0"
-							: "order-2 sm:order-0 flex-1 min-h-0 border-b sm:flex-none sm:border-t-0 sm:border-b-0",
+							: "order-2 sm:order-0 flex-1 min-h-60 border-b sm:flex-none sm:border-t-0 sm:border-b-0",
 					isSidebarCollapsed && "sm:hidden",
 				)}
 			>

@@ -153,19 +153,6 @@ export interface AIBridgePricedModel {
 	readonly cache_write_price: number | null;
 }
 
-// From codersdk/aibridge.go
-/**
- * AIBridgeProvider is the display metadata for a configured AI provider,
- * used to filter AI Gateway sessions by provider_name. It carries no
- * configuration so it can be served to anyone who can read sessions.
- */
-export interface AIBridgeProvider {
-	readonly name: string;
-	readonly type: AIProviderType;
-	readonly display_name: string;
-	readonly icon: string;
-}
-
 // From codersdk/deployment.go
 export interface AIBridgeProxyConfig {
 	readonly enabled: boolean;
@@ -453,6 +440,19 @@ export interface AIGatewayKey {
  */
 export const AIGatewayKeyHeader = "X-Coder-AI-Governance-Gateway-Key";
 
+// From codersdk/aibridge.go
+/**
+ * AIGatewayRetention is how long AI Gateway data, such as interceptions and
+ * token usage, is kept before it is purged.
+ */
+export interface AIGatewayRetention {
+	/**
+	 * RetentionMillis is the retention duration in milliseconds. Zero means
+	 * data is never purged.
+	 */
+	readonly retention_ms: number;
+}
+
 // From codersdk/aimodelprices.go
 /**
  * AIModelPrice is a per-model token price used by AI Gateway to compute the
@@ -509,6 +509,7 @@ export interface AIProvider {
 	readonly display_name: string;
 	readonly icon: string;
 	readonly enabled: boolean;
+	readonly deleted: boolean;
 	readonly base_url: string;
 	readonly api_keys: readonly AIProviderKey[];
 	readonly settings: AIProviderSettings;
@@ -741,6 +742,11 @@ export const AIProviderTypes: AIProviderType[] = [
 	"vercel",
 ];
 
+// From codersdk/aiproviders.go
+export interface AIProvidersFilter {
+	readonly include_deleted?: boolean;
+}
+
 // From codersdk/aibridge.go
 /**
  * AISpendPeriodWindow is the [Start, End) window over which AI spend is
@@ -810,6 +816,7 @@ export type APIKeyScope =
 	| "ai_provider:create"
 	| "ai_provider:delete"
 	| "ai_provider:read"
+	| "ai_provider:read_secret"
 	| "ai_provider:update"
 	| "ai_seat:*"
 	| "ai_seat:create"
@@ -1078,6 +1085,7 @@ export const APIKeyScopes: APIKeyScope[] = [
 	"ai_provider:create",
 	"ai_provider:delete",
 	"ai_provider:read",
+	"ai_provider:read_secret",
 	"ai_provider:update",
 	"ai_seat:*",
 	"ai_seat:create",
@@ -3664,6 +3672,23 @@ export interface ChatProject {
 	 * cannot access it.
 	 */
 	readonly default_template?: ChatProjectDefaultTemplate;
+	/**
+	 * MemberCount is the owner plus the users the project is shared with
+	 * directly, as ChatProjectACL lists them. Members of shared groups are
+	 * not counted. It is 1 while chat sharing is unavailable.
+	 */
+	readonly member_count: number;
+	/**
+	 * GroupCount is how many groups the project is shared with, as
+	 * ChatProjectACL lists them, including the Everyone group. It is 0 while
+	 * chat sharing is unavailable.
+	 */
+	readonly group_count: number;
+	/**
+	 * SharedWithEveryone reports whether one of those groups is the Everyone
+	 * group of the project's organization.
+	 */
+	readonly shared_with_everyone: boolean;
 	readonly created_at: string;
 	readonly updated_at: string;
 	readonly permissions: ChatProjectPermissions;
@@ -3758,6 +3783,32 @@ export interface ChatProjectPermissions {
 export type ChatProjectRole = "admin" | "" | "use";
 
 export const ChatProjectRoles: ChatProjectRole[] = ["admin", "", "use"];
+
+// From codersdk/chats.go
+/**
+ * ChatProjectSummary is the caller's pin on a project and aggregates over
+ * the caller's own top-level, non-archived chats in it. The project itself
+ * comes from ListChatProjects.
+ */
+export interface ChatProjectSummary {
+	readonly project_id: string;
+	readonly pinned: boolean;
+	/**
+	 * PinOrder sorts pinned projects, lowest first, with gaps. 0 means not pinned.
+	 */
+	readonly pin_order: number;
+	readonly own_chat_count: number;
+	readonly own_unread_count: number;
+	readonly own_running: boolean;
+	/**
+	 * OwnNeedsAttention reports a chat that requires action, failed, or is paused.
+	 */
+	readonly own_needs_attention: boolean;
+	/**
+	 * LastActivityAt is the latest update to one of the caller's chats.
+	 */
+	readonly last_activity_at?: string;
+}
 
 // From codersdk/chats.go
 /**
@@ -6952,6 +7003,13 @@ export interface ListChatsOptions extends Pagination {
 	readonly Source: ChatListSource;
 	readonly Labels: Record<string, string>;
 	readonly ProjectID: string | null;
+	/**
+	 * ExcludeOwnProjectChats leaves out the caller's own unpinned chats in
+	 * projects the caller can use. List those with ProjectID. Chats shared
+	 * with the caller and chats in projects the caller can no longer use are
+	 * still included.
+	 */
+	readonly ExcludeOwnProjectChats: boolean;
 }
 
 // From codersdk/inboxnotification.go
@@ -8239,6 +8297,7 @@ export interface OrganizationAISpendDetailsFilter {
 	readonly group_id?: string;
 	readonly provider_name?: string;
 	readonly model?: string;
+	readonly client?: string;
 }
 
 // From codersdk/aibridge.go
@@ -8438,12 +8497,6 @@ export interface OrganizationAISpendProvider {
  */
 export interface OrganizationAISpendReport extends AISpendPeriodWindow {
 	/**
-	 * RetentionStart is the oldest instant for which token usage is still
-	 * retained. An explicit period must not start before it. Omitted when the
-	 * deployment does not purge AI Gateway data.
-	 */
-	readonly retention_start?: string;
-	/**
 	 * Count is the number of users with token usage matching the filter.
 	 */
 	readonly count: number;
@@ -8564,6 +8617,34 @@ export interface OrganizationMember {
 	readonly created_at: string;
 	readonly updated_at: string;
 	readonly roles: readonly SlimRole[];
+}
+
+// From codersdk/aibridge.go
+/**
+ * OrganizationMemberAISpendStatus is a user's AI spend snapshot inside a
+ * single organization, resolved the same way AI Gateway resolves a request
+ * made in that organization.
+ */
+export interface OrganizationMemberAISpendStatus extends AISpendPeriodWindow {
+	readonly organization_id: string;
+	readonly user_id: string;
+	/**
+	 * EffectiveGroupID is the group inside this organization that the spend
+	 * is attributed to, falling back to the organization's Everyone group
+	 * when no budget applies.
+	 */
+	readonly effective_group_id: string;
+	/**
+	 * EffectiveBudget is the spend limit that applies to the user in this
+	 * organization. Null when no budget applies, leaving the user's spend
+	 * unlimited.
+	 */
+	readonly effective_budget: AIBudgetLimit | null;
+	/**
+	 * CurrentSpendMicros is the user's spend on their effective group over
+	 * the current budget period.
+	 */
+	readonly current_spend_micros: number;
 }
 
 // From codersdk/organizations.go
@@ -9709,6 +9790,20 @@ export type RegionTypes = Region | WorkspaceProxy;
 // From codersdk/workspaceproxy.go
 export interface RegionsResponse<R extends RegionTypes> {
 	readonly regions: readonly R[];
+}
+
+// From codersdk/chats.go
+/**
+ * ReorderChatProjectPinsRequest sets the order of the caller's pinned chat
+ * projects.
+ */
+export interface ReorderChatProjectPinsRequest {
+	/**
+	 * ProjectIDs are the pinned projects in their new order. Pins that are
+	 * left out follow the listed ones in their current order, and IDs the
+	 * caller has not pinned are ignored.
+	 */
+	readonly project_ids: readonly string[];
 }
 
 // From codersdk/replicas.go
@@ -12558,6 +12653,48 @@ export interface UserLatencyInsightsResponse {
 // From codersdk/users.go
 export interface UserLoginType {
 	readonly login_type: LoginType;
+}
+
+// From codersdk/aibridge.go
+/**
+ * UserOrganizationAISpend is a user's AI spend inside one organization in
+ * the active budget period.
+ */
+export interface UserOrganizationAISpend {
+	readonly organization: MinimalOrganization;
+	/**
+	 * EffectiveGroupID is the user's effective group inside Organization,
+	 * falling back to its Everyone group.
+	 */
+	readonly effective_group_id: string;
+	/**
+	 * EffectiveBudget is null when no budget applies in Organization.
+	 */
+	readonly effective_budget: AIBudgetLimit | null;
+	/**
+	 * CurrentSpendMicros is the spend on EffectiveGroupID over the current
+	 * budget period, the same value the budget check compares.
+	 */
+	readonly current_spend_micros: number;
+}
+
+// From codersdk/aibridge.go
+/**
+ * UserOrganizationsAISpendStatus is a user's AI spend in each of their
+ * organizations that the caller can read, within the active budget period.
+ */
+export interface UserOrganizationsAISpendStatus extends AISpendPeriodWindow {
+	/**
+	 * OrganizationID is the organization of the user's site-wide effective
+	 * group, as reported by UserAISpendStatus. Null when no group resolves or
+	 * when that organization is not in Organizations.
+	 */
+	readonly organization_id: string | null;
+	/**
+	 * Organizations is the spend per organization the user is a current
+	 * member of and the caller can read, ordered by organization name.
+	 */
+	readonly organizations: readonly UserOrganizationAISpend[];
 }
 
 // From codersdk/users.go

@@ -660,45 +660,58 @@ func (q *sqlQuerier) GetAIProviderByName(ctx context.Context, name string) (AIPr
 	return i, err
 }
 
-const getAIProviderFilterOptions = `-- name: GetAIProviderFilterOptions :many
+const getAIProviderSummaries = `-- name: GetAIProviderSummaries :many
 SELECT DISTINCT ON (name)
-    name,
+    id,
     type,
+    name,
     display_name,
-    icon
+    icon,
+    enabled,
+    deleted,
+    created_at,
+    updated_at
 FROM
     ai_providers
+WHERE
+    $1::boolean OR NOT deleted
 ORDER BY
     name ASC,
     deleted ASC,
     updated_at DESC
 `
 
-type GetAIProviderFilterOptionsRow struct {
-	Name        string         `db:"name" json:"name"`
+type GetAIProviderSummariesRow struct {
+	ID          uuid.UUID      `db:"id" json:"id"`
 	Type        AIProviderType `db:"type" json:"type"`
+	Name        string         `db:"name" json:"name"`
 	DisplayName sql.NullString `db:"display_name" json:"display_name"`
 	Icon        string         `db:"icon" json:"icon"`
+	Enabled     bool           `db:"enabled" json:"enabled"`
+	Deleted     bool           `db:"deleted" json:"deleted"`
+	CreatedAt   time.Time      `db:"created_at" json:"created_at"`
+	UpdatedAt   time.Time      `db:"updated_at" json:"updated_at"`
 }
 
-// Returns the display metadata AI Gateway session viewers need to filter
-// interceptions by provider_name. Soft-deleted and disabled rows are
-// included because interceptions keep referencing them. When a name has
-// been reused, the live row wins so current metadata is shown.
-func (q *sqlQuerier) GetAIProviderFilterOptions(ctx context.Context) ([]GetAIProviderFilterOptionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, getAIProviderFilterOptions)
+func (q *sqlQuerier) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]GetAIProviderSummariesRow, error) {
+	rows, err := q.db.QueryContext(ctx, getAIProviderSummaries, includeDeleted)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []GetAIProviderFilterOptionsRow
+	var items []GetAIProviderSummariesRow
 	for rows.Next() {
-		var i GetAIProviderFilterOptionsRow
+		var i GetAIProviderSummariesRow
 		if err := rows.Scan(
-			&i.Name,
+			&i.ID,
 			&i.Type,
+			&i.Name,
 			&i.DisplayName,
 			&i.Icon,
+			&i.Enabled,
+			&i.Deleted,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -2945,6 +2958,7 @@ SELECT
 	ai.model AS model,
 	ai.provider AS provider,
 	ai.provider_name AS provider_name,
+	COALESCE(ai.client, 'Unknown')::text AS client,
 	COALESCE(SUM(tu.input_tokens), 0)::BIGINT AS input_tokens,
 	COALESCE(SUM(tu.output_tokens), 0)::BIGINT AS output_tokens,
 	COALESCE(SUM(tu.cache_read_input_tokens), 0)::BIGINT AS cache_read_tokens,
@@ -2963,6 +2977,7 @@ WHERE groups.organization_id = $1
 	AND ($5::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR tu.effective_group_id = $5)
 	AND ($6::text = '' OR ai.provider_name = $6)
 	AND ($7::text = '' OR ai.model = $7)
+	AND ($8::text = '' OR COALESCE(ai.client, 'Unknown') = $8::text)
 GROUP BY
 	ai.initiator_id,
 	users.username,
@@ -2972,10 +2987,11 @@ GROUP BY
 	organizations.name,
 	ai.model,
 	ai.provider,
-	ai.provider_name
-ORDER BY ai.initiator_id, tu.effective_group_id, ai.provider, ai.provider_name, ai.model
-OFFSET $8
-LIMIT NULLIF($9::int, 0)
+	ai.provider_name,
+	COALESCE(ai.client, 'Unknown')
+ORDER BY ai.initiator_id, tu.effective_group_id, ai.provider, ai.provider_name, ai.model, COALESCE(ai.client, 'Unknown')
+OFFSET $9
+LIMIT NULLIF($10::int, 0)
 `
 
 type ExportOrganizationAISpendParams struct {
@@ -2986,6 +3002,7 @@ type ExportOrganizationAISpendParams struct {
 	GroupID        uuid.UUID `db:"group_id" json:"group_id"`
 	ProviderName   string    `db:"provider_name" json:"provider_name"`
 	Model          string    `db:"model" json:"model"`
+	Client         string    `db:"client" json:"client"`
 	OffsetOpt      int32     `db:"offset_opt" json:"offset_opt"`
 	LimitOpt       int32     `db:"limit_opt" json:"limit_opt"`
 }
@@ -3000,6 +3017,7 @@ type ExportOrganizationAISpendRow struct {
 	Model            string        `db:"model" json:"model"`
 	Provider         string        `db:"provider" json:"provider"`
 	ProviderName     string        `db:"provider_name" json:"provider_name"`
+	Client           string        `db:"client" json:"client"`
 	InputTokens      int64         `db:"input_tokens" json:"input_tokens"`
 	OutputTokens     int64         `db:"output_tokens" json:"output_tokens"`
 	CacheReadTokens  int64         `db:"cache_read_tokens" json:"cache_read_tokens"`
@@ -3008,10 +3026,11 @@ type ExportOrganizationAISpendRow struct {
 	Count            int64         `db:"count" json:"count"`
 }
 
-// Returns per-user, per-group, per-model, per-provider aggregated AI spend for
-// @organization_id over the [period_start, period_end) window. Spend is
-// attributed through the token usage's effective group, and rows are bucketed
-// by the token usage created_at, matching how ai_user_daily_spend is derived.
+// Returns per-user, per-group, per-model, per-provider, per-client aggregated
+// AI spend for @organization_id over the [period_start, period_end) window.
+// Spend is attributed through the token usage's effective group, and rows are
+// bucketed by the token usage created_at, matching how ai_user_daily_spend is
+// derived. Usage without a recorded client is reported as Unknown.
 func (q *sqlQuerier) ExportOrganizationAISpend(ctx context.Context, arg ExportOrganizationAISpendParams) ([]ExportOrganizationAISpendRow, error) {
 	rows, err := q.db.QueryContext(ctx, exportOrganizationAISpend,
 		arg.OrganizationID,
@@ -3021,6 +3040,7 @@ func (q *sqlQuerier) ExportOrganizationAISpend(ctx context.Context, arg ExportOr
 		arg.GroupID,
 		arg.ProviderName,
 		arg.Model,
+		arg.Client,
 		arg.OffsetOpt,
 		arg.LimitOpt,
 	)
@@ -3041,6 +3061,7 @@ func (q *sqlQuerier) ExportOrganizationAISpend(ctx context.Context, arg ExportOr
 			&i.Model,
 			&i.Provider,
 			&i.ProviderName,
+			&i.Client,
 			&i.InputTokens,
 			&i.OutputTokens,
 			&i.CacheReadTokens,
@@ -4018,6 +4039,55 @@ func (q *sqlQuerier) GetUserAIBudgetOverrideWithOrganization(ctx context.Context
 		&i.OrganizationID,
 	)
 	return i, err
+}
+
+const getUserAISpendByEffectiveGroupsSince = `-- name: GetUserAISpendByEffectiveGroupsSince :many
+SELECT
+	g.id::uuid AS effective_group_id,
+	COALESCE(SUM(s.spend_micros), 0)::BIGINT AS spend_micros
+FROM UNNEST($1::uuid[]) AS g(id)
+LEFT JOIN ai_user_daily_spend s
+	ON s.effective_group_id = g.id
+	AND s.user_id = $2
+	AND s.day >= (($3::timestamptz) AT TIME ZONE 'UTC')::date
+GROUP BY g.id
+`
+
+type GetUserAISpendByEffectiveGroupsSinceParams struct {
+	EffectiveGroupIds []uuid.UUID `db:"effective_group_ids" json:"effective_group_ids"`
+	UserID            uuid.UUID   `db:"user_id" json:"user_id"`
+	PeriodStart       time.Time   `db:"period_start" json:"period_start"`
+}
+
+type GetUserAISpendByEffectiveGroupsSinceRow struct {
+	EffectiveGroupID uuid.UUID `db:"effective_group_id" json:"effective_group_id"`
+	SpendMicros      int64     `db:"spend_micros" json:"spend_micros"`
+}
+
+// Total spend for user_id per effective group in @effective_group_ids on or
+// after period_start until NOW. Groups with no spend return 0. The
+// period_start parameter is normalized to its UTC calendar day.
+func (q *sqlQuerier) GetUserAISpendByEffectiveGroupsSince(ctx context.Context, arg GetUserAISpendByEffectiveGroupsSinceParams) ([]GetUserAISpendByEffectiveGroupsSinceRow, error) {
+	rows, err := q.db.QueryContext(ctx, getUserAISpendByEffectiveGroupsSince, pq.Array(arg.EffectiveGroupIds), arg.UserID, arg.PeriodStart)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetUserAISpendByEffectiveGroupsSinceRow
+	for rows.Next() {
+		var i GetUserAISpendByEffectiveGroupsSinceRow
+		if err := rows.Scan(&i.EffectiveGroupID, &i.SpendMicros); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getUserAISpendSince = `-- name: GetUserAISpendSince :one
@@ -8415,6 +8485,175 @@ func (q *sqlQuerier) InsertChatProjectMemory(ctx context.Context, arg InsertChat
 	return i, err
 }
 
+const getChatProjectSummariesByUserID = `-- name: GetChatProjectSummariesByUserID :many
+WITH own_chats AS (
+    -- Read through idx_chats_owner.
+    SELECT
+        c.project_id,
+        COUNT(*) AS chat_count,
+        -- Same rule as has_unread in GetChats.
+        COUNT(*) FILTER (WHERE EXISTS (
+            SELECT 1 FROM chat_messages cm
+            WHERE cm.chat_id = c.id AND cm.role = 'assistant' AND cm.deleted = false
+                AND cm.id > COALESCE(c.last_read_message_id, 0)
+        )) AS unread_count,
+        bool_or(c.status IN ('running', 'interrupting')) AS running,
+        bool_or(c.status IN ('requires_action', 'error', 'paused')) AS needs_attention,
+        MAX(c.updated_at)::timestamptz AS last_activity_at
+    FROM chats c
+    WHERE c.owner_id = $1::uuid AND c.project_id IS NOT NULL AND c.parent_chat_id IS NULL AND c.archived = false
+    GROUP BY c.project_id
+)
+SELECT
+    chat_projects.id AS project_id,
+    chat_projects.organization_id,
+    chat_projects.owner_id,
+    chat_projects.user_acl,
+    chat_projects.group_acl,
+    (pins.project_id IS NOT NULL)::boolean AS pinned,
+    -- The stored order: it sorts the pins, and its values can have gaps.
+    COALESCE(pins.pin_order, 0)::integer AS pin_order,
+    COALESCE(own_chats.chat_count, 0)::bigint AS own_chat_count,
+    COALESCE(own_chats.unread_count, 0)::bigint AS own_unread_count,
+    COALESCE(own_chats.running, false)::boolean AS own_running,
+    COALESCE(own_chats.needs_attention, false)::boolean AS own_needs_attention,
+    own_chats.last_activity_at
+FROM chat_projects
+LEFT JOIN chat_project_pins pins
+    ON pins.user_id = $1::uuid AND pins.project_id = chat_projects.id
+LEFT JOIN own_chats ON own_chats.project_id = chat_projects.id
+WHERE chat_projects.id IN (SELECT project_id FROM chat_project_ids_for_user($1::uuid, true))
+ORDER BY lower(chat_projects.name), chat_projects.id
+`
+
+type GetChatProjectSummariesByUserIDRow struct {
+	ProjectID         uuid.UUID    `db:"project_id" json:"project_id"`
+	OrganizationID    uuid.UUID    `db:"organization_id" json:"organization_id"`
+	OwnerID           uuid.UUID    `db:"owner_id" json:"owner_id"`
+	UserACL           ChatACL      `db:"user_acl" json:"user_acl"`
+	GroupACL          ChatACL      `db:"group_acl" json:"group_acl"`
+	Pinned            bool         `db:"pinned" json:"pinned"`
+	PinOrder          int32        `db:"pin_order" json:"pin_order"`
+	OwnChatCount      int64        `db:"own_chat_count" json:"own_chat_count"`
+	OwnUnreadCount    int64        `db:"own_unread_count" json:"own_unread_count"`
+	OwnRunning        bool         `db:"own_running" json:"own_running"`
+	OwnNeedsAttention bool         `db:"own_needs_attention" json:"own_needs_attention"`
+	LastActivityAt    sql.NullTime `db:"last_activity_at" json:"last_activity_at"`
+}
+
+// Returns the user's pin and aggregates over the user's own top-level,
+// non-archived chats for each project from
+// GetChatProjectsOwnedOrSharedWithUserID. The project columns only serve
+// authorization: entries match regardless of the actions they grant, so
+// callers must authorize each row. Pins on projects the user can no longer
+// see are never returned.
+// Grant keys select candidates even while chat sharing is disabled, as in
+// GetChatProjectsOwnedOrSharedWithUserID: a role can still let the caller
+// read the project.
+func (q *sqlQuerier) GetChatProjectSummariesByUserID(ctx context.Context, userID uuid.UUID) ([]GetChatProjectSummariesByUserIDRow, error) {
+	rows, err := q.db.QueryContext(ctx, getChatProjectSummariesByUserID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetChatProjectSummariesByUserIDRow
+	for rows.Next() {
+		var i GetChatProjectSummariesByUserIDRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.OrganizationID,
+			&i.OwnerID,
+			&i.UserACL,
+			&i.GroupACL,
+			&i.Pinned,
+			&i.PinOrder,
+			&i.OwnChatCount,
+			&i.OwnUnreadCount,
+			&i.OwnRunning,
+			&i.OwnNeedsAttention,
+			&i.LastActivityAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pinChatProject = `-- name: PinChatProject :exec
+INSERT INTO chat_project_pins (user_id, project_id, pin_order)
+SELECT $1::uuid, $2::uuid, COALESCE(MAX(pin_order), 0) + 1
+FROM chat_project_pins
+WHERE user_id = $1::uuid
+ON CONFLICT (user_id, project_id) DO NOTHING
+`
+
+type PinChatProjectParams struct {
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	ProjectID uuid.UUID `db:"project_id" json:"project_id"`
+}
+
+// Pins a project at the end of the user's list. An existing pin keeps its
+// place. Callers must hold the per-user pin lock, or two new pins could
+// take the same position.
+func (q *sqlQuerier) PinChatProject(ctx context.Context, arg PinChatProjectParams) error {
+	_, err := q.db.ExecContext(ctx, pinChatProject, arg.UserID, arg.ProjectID)
+	return err
+}
+
+const reorderChatProjectPins = `-- name: ReorderChatProjectPins :exec
+WITH ranked AS (
+    SELECT p.project_id, ROW_NUMBER() OVER (
+        ORDER BY array_position($2::uuid[], p.project_id) ASC NULLS LAST, p.pin_order ASC, p.project_id ASC
+    ) :: integer AS pin_order
+    FROM chat_project_pins p
+    WHERE p.user_id = $1::uuid
+)
+UPDATE chat_project_pins p
+SET pin_order = ranked.pin_order
+FROM ranked
+WHERE p.user_id = $1::uuid AND p.project_id = ranked.project_id
+`
+
+type ReorderChatProjectPinsParams struct {
+	UserID     uuid.UUID   `db:"user_id" json:"user_id"`
+	ProjectIDs []uuid.UUID `db:"project_ids" json:"project_ids"`
+}
+
+// Puts the user's pins on project_ids in that order, followed by the user's
+// other pins in their current order. IDs the user has not pinned are
+// ignored. The other pins include those on projects the user can no longer
+// see, so no caller has to work out which pins are hidden. Callers must hold
+// the per-user pin lock, or overlapping reorders could deadlock.
+func (q *sqlQuerier) ReorderChatProjectPins(ctx context.Context, arg ReorderChatProjectPinsParams) error {
+	_, err := q.db.ExecContext(ctx, reorderChatProjectPins, arg.UserID, pq.Array(arg.ProjectIDs))
+	return err
+}
+
+const unpinChatProject = `-- name: UnpinChatProject :exec
+DELETE FROM chat_project_pins
+WHERE user_id = $1::uuid AND project_id = $2::uuid
+`
+
+type UnpinChatProjectParams struct {
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	ProjectID uuid.UUID `db:"project_id" json:"project_id"`
+}
+
+// Deletes a pin. Unpinning a project that is not pinned changes nothing.
+// The remaining pins keep their order, with a gap in pin_order until the
+// next reorder.
+func (q *sqlQuerier) UnpinChatProject(ctx context.Context, arg UnpinChatProjectParams) error {
+	_, err := q.db.ExecContext(ctx, unpinChatProject, arg.UserID, arg.ProjectID)
+	return err
+}
+
 const countChatProjectsByOwnerID = `-- name: CountChatProjectsByOwnerID :one
 SELECT COUNT(*)::bigint
 FROM chat_projects
@@ -8609,27 +8848,7 @@ func (q *sqlQuerier) GetChatProjectTemplatesByProjectIDs(ctx context.Context, pr
 const getChatProjectsOwnedOrSharedWithUserID = `-- name: GetChatProjectsOwnedOrSharedWithUserID :many
 SELECT chat_projects.id, chat_projects.organization_id, chat_projects.owner_id, chat_projects.name, chat_projects.description, chat_projects.icon, chat_projects.created_at, chat_projects.updated_at, chat_projects.user_acl, chat_projects.group_acl, chat_projects.limit_templates, chat_projects.default_template_id, chat_projects.default_template_version_preset_id, chat_projects.default_parameters
 FROM chat_projects
-WHERE chat_projects.owner_id = $1::uuid
-    OR (
-        (
-            chat_projects.user_acl ? ($1::uuid)::text
-            OR chat_projects.group_acl ?| ARRAY(
-                SELECT group_members.group_id::text
-                FROM group_members
-                WHERE group_members.user_id = $1::uuid
-                UNION ALL
-                SELECT organization_members.organization_id::text
-                FROM organization_members
-                WHERE organization_members.user_id = $1::uuid
-            )
-        )
-        AND EXISTS (
-            SELECT 1
-            FROM organization_members
-            WHERE organization_members.user_id = $1::uuid
-                AND organization_members.organization_id = chat_projects.organization_id
-        )
-    )
+WHERE chat_projects.id IN (SELECT project_id FROM chat_project_ids_for_user($1::uuid, true))
 ORDER BY lower(chat_projects.name), chat_projects.id
 `
 
@@ -8933,6 +9152,10 @@ WITH acquired AS (
                 AND cds.git_remote_origin != ''
                 AND cds.git_branch != ''
                 AND c.archived = FALSE
+                -- Match Chat.IsSubChat when a deleted parent leaves
+                -- only root_chat_id set.
+                AND c.parent_chat_id IS NULL
+                AND c.root_chat_id IS NULL
             ORDER BY
                 cds.stale_at ASC
             FOR UPDATE OF cds
@@ -11748,11 +11971,12 @@ func (q *sqlQuerier) GetChatWorkerAcquisitionCandidates(ctx context.Context, arg
 const getChats = `-- name: GetChats :many
 WITH cursor_chat AS (
     SELECT
+        owner_id,
         pin_order,
         updated_at,
         id
     FROM chats
-    WHERE id = $8
+    WHERE id = $10
 )
 SELECT
     chats_expanded.id, chats_expanded.owner_id, chats_expanded.workspace_id, chats_expanded.title, chats_expanded.status, chats_expanded.worker_id, chats_expanded.started_at, chats_expanded.heartbeat_at, chats_expanded.created_at, chats_expanded.updated_at, chats_expanded.parent_chat_id, chats_expanded.root_chat_id, chats_expanded.last_model_config_id, chats_expanded.last_reasoning_effort, chats_expanded.archived, chats_expanded.last_error, chats_expanded.mode, chats_expanded.mcp_server_ids, chats_expanded.labels, chats_expanded.build_id, chats_expanded.agent_id, chats_expanded.pin_order, chats_expanded.last_read_message_id, chats_expanded.dynamic_tools, chats_expanded.organization_id, chats_expanded.project_id, chats_expanded.plan_mode, chats_expanded.client_type, chats_expanded.last_turn_summary, chats_expanded.summary, chats_expanded.summary_generated_at, chats_expanded.snapshot_version, chats_expanded.history_version, chats_expanded.queue_version, chats_expanded.generation_attempt, chats_expanded.retry_state, chats_expanded.retry_state_version, chats_expanded.runner_id, chats_expanded.requires_action_deadline_at, chats_expanded.user_acl, chats_expanded.group_acl, chats_expanded.owner_username, chats_expanded.owner_name, chats_expanded.context_aggregate_hash, chats_expanded.context_dirty_since, chats_expanded.context_dirty_resources, chats_expanded.context_error, chats_expanded.compaction_requested_at, chats_expanded.title_source, chats_expanded.title_updated_at,
@@ -11786,16 +12010,40 @@ WHERE
         WHEN $7::uuid IS NOT NULL THEN chats_expanded.project_id = $7::uuid
         ELSE true
     END
+    -- Leaves out the viewer's own unpinned chats in projects the viewer can
+    -- use, which clients list per project with project_id. Project pins do
+    -- not change the result. Filtering here, not after the query, keeps
+    -- cursor pages full.
+    AND CASE
+        WHEN $8::boolean THEN (
+            chats_expanded.project_id IS NULL
+            OR chats_expanded.owner_id != $3::uuid
+            OR chats_expanded.pin_order > 0
+            -- A chat in a project the viewer can no longer use stays
+            -- listed: the project is missing from the viewer's projects, so
+            -- no project list reaches the chat.
+            OR chats_expanded.project_id NOT IN (
+                SELECT project_id FROM chat_project_ids_for_user($3::uuid, $9::boolean)
+            )
+        )
+        ELSE true
+    END
     AND CASE
         -- Cursor pagination: the last element on a page acts as the cursor.
         -- The 4-tuple matches the ORDER BY below. All columns sort DESC
         -- (pin_order is negated so lower values sort first in DESC order),
-        -- which lets us use a single tuple < comparison.
-        WHEN $8 :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN (
-            (CASE WHEN chats_expanded.pin_order > 0 THEN 1 ELSE 0 END, -chats_expanded.pin_order, chats_expanded.updated_at, chats_expanded.id) < (
+        -- which lets us use a single tuple < comparison. Like the ORDER BY,
+        -- it counts a pin only on the viewer's own chats.
+        WHEN $10 :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN (
+            (
+                CASE WHEN chats_expanded.owner_id = $3::uuid AND chats_expanded.pin_order > 0 THEN 1 ELSE 0 END,
+                CASE WHEN chats_expanded.owner_id = $3::uuid THEN -chats_expanded.pin_order ELSE 0 END,
+                chats_expanded.updated_at,
+                chats_expanded.id
+            ) < (
                 SELECT
-                    CASE WHEN cursor_chat.pin_order > 0 THEN 1 ELSE 0 END,
-                    -cursor_chat.pin_order,
+                    CASE WHEN cursor_chat.owner_id = $3::uuid AND cursor_chat.pin_order > 0 THEN 1 ELSE 0 END,
+                    CASE WHEN cursor_chat.owner_id = $3::uuid THEN -cursor_chat.pin_order ELSE 0 END,
                     cursor_chat.updated_at,
                     cursor_chat.id
                 FROM
@@ -11805,21 +12053,20 @@ WHERE
         ELSE true
     END
     AND CASE
-        WHEN $9::jsonb IS NOT NULL THEN chats_expanded.labels @> $9::jsonb
+        WHEN $11::jsonb IS NOT NULL THEN chats_expanded.labels @> $11::jsonb
         ELSE true
     END
-    -- Match chats whose linked diff URL (e.g. a pull request URL)
-    -- equals the given value, case-insensitively. The URL may live on
-    -- a delegated sub-agent's diff status, so we surface the root chat
-    -- when any descendant matches.
+    -- Match linked diff URLs (e.g. pull request URLs) case-insensitively.
+    -- Include rows on a chat's subagent chats because the schema does not
+    -- enforce root-only diff-status ownership.
     AND CASE
-        WHEN $10::text IS NOT NULL THEN EXISTS (
+        WHEN $12::text IS NOT NULL THEN EXISTS (
             SELECT 1
             FROM chat_diff_statuses cds
             JOIN chats c2 ON c2.id = cds.chat_id
             WHERE cds.url IS NOT NULL
               AND cds.url <> ''
-              AND LOWER(cds.url) = LOWER($10::text)
+              AND LOWER(cds.url) = LOWER($12::text)
               AND (c2.id = chats_expanded.id OR c2.root_chat_id = chats_expanded.id)
         )
         ELSE true
@@ -11827,11 +12074,11 @@ WHERE
     -- Filter by title substring (case-insensitive). Applied when the
     -- caller provides a non-empty title_query.
     AND CASE
-        WHEN $11 :: text != '' THEN chats_expanded.title ILIKE '%' || $11 || '%'
+        WHEN $13 :: text != '' THEN chats_expanded.title ILIKE '%' || $13 || '%'
         ELSE true
     END
     AND CASE
-        WHEN $12::boolean IS NOT NULL THEN (
+        WHEN $14::boolean IS NOT NULL THEN (
             EXISTS (
                 SELECT 1 FROM chat_messages cm
                 WHERE cm.chat_id = chats_expanded.id
@@ -11839,27 +12086,23 @@ WHERE
                     AND cm.deleted = false
                     AND cm.id > COALESCE(chats_expanded.last_read_message_id, 0)
             )
-        ) = $12::boolean
+        ) = $14::boolean
         ELSE true
     END
     -- Filter by the stored chat_status enum, the same value the sidebar
     -- row icon uses.
     AND CASE
-        WHEN COALESCE(array_length($13::text[], 1), 0) > 0 THEN
-            chats_expanded.status::text = ANY($13::text[])
+        WHEN COALESCE(array_length($15::text[], 1), 0) > 0 THEN
+            chats_expanded.status::text = ANY($15::text[])
         ELSE true
     END
-    -- Filter by pull request status. Unlike the diff_url filter above,
-    -- this intentionally checks only the root chat's own diff status.
-    -- Child chats share the same workspace and git branch as their
-    -- parent, so gitsync populates identical PR state on both; traversing
-    -- descendants would be redundant.
+    -- Filter by pull request status stored on the root chat.
     -- "none" matches chats with no pull request: no diff-status row, or a
     -- row whose pull_request_state is null or empty.
     AND CASE
-        WHEN COALESCE(array_length($14::text[], 1), 0) > 0 THEN (
+        WHEN COALESCE(array_length($16::text[], 1), 0) > 0 THEN (
             (
-                'none' = ANY($14::text[])
+                'none' = ANY($16::text[])
                 AND NOT EXISTS (
                     SELECT 1
                     FROM chat_diff_statuses cds
@@ -11877,56 +12120,56 @@ WHERE
                             WHEN cds.pull_request_state = 'open' THEN 'open'
                             ELSE cds.pull_request_state
                         END
-                    ) = ANY($14::text[])
+                    ) = ANY($16::text[])
             )
         )
         ELSE true
     END
     -- Filter by PR number (exact match on chat's diff status).
     AND CASE
-        WHEN $15::int != 0 THEN EXISTS (
+        WHEN $17::int != 0 THEN EXISTS (
             SELECT 1
             FROM chat_diff_statuses cds
             WHERE cds.chat_id = chats_expanded.id
-                AND cds.pr_number = $15
+                AND cds.pr_number = $17
         )
         ELSE true
     END
     -- Filter by repository (substring match on remote origin or PR URL).
     AND CASE
-        WHEN $16::text != '' THEN EXISTS (
+        WHEN $18::text != '' THEN EXISTS (
             SELECT 1
             FROM chat_diff_statuses cds
             WHERE cds.chat_id = chats_expanded.id
                 AND (
-                    cds.git_remote_origin ILIKE '%' || $16 || '%'
-                    OR cds.url ILIKE '%' || $16 || '%'
+                    cds.git_remote_origin ILIKE '%' || $18 || '%'
+                    OR cds.url ILIKE '%' || $18 || '%'
                 )
         )
         ELSE true
     END
     -- Filter by pull request title (case-insensitive substring).
     AND CASE
-        WHEN $17::text != '' THEN EXISTS (
+        WHEN $19::text != '' THEN EXISTS (
             SELECT 1
             FROM chat_diff_statuses cds
             WHERE cds.chat_id = chats_expanded.id
-                AND cds.pull_request_title ILIKE '%' || $17 || '%'
+                AND cds.pull_request_title ILIKE '%' || $19 || '%'
         )
         ELSE true
     END
     -- websearch_to_tsquery accepts quoted phrases, OR, and -negation;
     -- the 'simple' config folds case and skips stemming.
     AND CASE
-        WHEN $18::text != '' THEN (
+        WHEN $20::text != '' THEN (
             -- Served by idx_chats_title_fts.
-            to_tsvector('simple', chats_expanded.title) @@ websearch_to_tsquery('simple', $18)
+            to_tsvector('simple', chats_expanded.title) @@ websearch_to_tsquery('simple', $20)
             -- Served by idx_chat_diff_statuses_pr_title_fts.
             OR EXISTS (
                 SELECT 1
                 FROM chat_diff_statuses cds
                 WHERE cds.chat_id = chats_expanded.id
-                    AND to_tsvector('simple', cds.pull_request_title) @@ websearch_to_tsquery('simple', $18)
+                    AND to_tsvector('simple', cds.pull_request_title) @@ websearch_to_tsquery('simple', $20)
             )
             -- The WHERE clause must repeat the predicate of the partial index
             -- idx_chat_messages_search_tsv so the planner can use it. Additional
@@ -11940,18 +12183,18 @@ WHERE
                     AND cm.visibility IN ('user', 'both')
                     AND cm.role IN ('user', 'assistant')
                     AND (
-                        (cm.search_tsv_config = 'english' AND cm.search_tsv @@ websearch_to_tsquery('english', $18))
-                        OR (cm.search_tsv_config IS NULL AND cm.search_tsv @@ websearch_to_tsquery('simple', $18))
+                        (cm.search_tsv_config = 'english' AND cm.search_tsv @@ websearch_to_tsquery('english', $20))
+                        OR (cm.search_tsv_config IS NULL AND cm.search_tsv @@ websearch_to_tsquery('simple', $20))
                     )
             )
             -- Digits only, so LIKE sees no metacharacters; a per-chat PK probe.
             OR CASE
-                WHEN $18 ~ '^[0-9]+$' THEN EXISTS (
+                WHEN $20 ~ '^[0-9]+$' THEN EXISTS (
                     SELECT 1
                     FROM chat_diff_statuses cds
                     WHERE cds.chat_id = chats_expanded.id
                         AND cds.pr_number IS NOT NULL
-                        AND cds.pr_number::text LIKE $18 || '%'
+                        AND cds.pr_number::text LIKE $20 || '%'
                 )
                 ELSE false
             END
@@ -11969,39 +12212,42 @@ ORDER BY
     -- Pinned chats (pin_order > 0) sort before unpinned ones. Within
     -- pinned chats, lower pin_order values come first. The negation
     -- trick (-pin_order) keeps all sort columns DESC so the cursor
-    -- tuple < comparison works with uniform direction.
-    CASE WHEN chats_expanded.pin_order > 0 THEN 1 ELSE 0 END DESC,
-    -chats_expanded.pin_order DESC,
+    -- tuple < comparison works with uniform direction. A pin belongs to
+    -- the chat's owner, so another user's pinned chat sorts as unpinned.
+    CASE WHEN chats_expanded.owner_id = $3::uuid AND chats_expanded.pin_order > 0 THEN 1 ELSE 0 END DESC,
+    CASE WHEN chats_expanded.owner_id = $3::uuid THEN -chats_expanded.pin_order ELSE 0 END DESC,
     chats_expanded.updated_at DESC,
     chats_expanded.id DESC
-OFFSET $19
+OFFSET $21
 LIMIT
     -- The chat list is unbounded and expected to grow large.
     -- Default to 50 to prevent accidental excessively large queries.
-    COALESCE(NULLIF($20 :: int, 0), 50)
+    COALESCE(NULLIF($22 :: int, 0), 50)
 `
 
 type GetChatsParams struct {
-	OwnedOnly           bool                  `db:"owned_only" json:"owned_only"`
-	SharedOnly          bool                  `db:"shared_only" json:"shared_only"`
-	ViewerID            uuid.UUID             `db:"viewer_id" json:"viewer_id"`
-	SharedWithUserID    uuid.UUID             `db:"shared_with_user_id" json:"shared_with_user_id"`
-	SharedWithGroupIds  []string              `db:"shared_with_group_ids" json:"shared_with_group_ids"`
-	Archived            sql.NullBool          `db:"archived" json:"archived"`
-	ProjectID           uuid.NullUUID         `db:"project_id" json:"project_id"`
-	AfterID             uuid.UUID             `db:"after_id" json:"after_id"`
-	LabelFilter         pqtype.NullRawMessage `db:"label_filter" json:"label_filter"`
-	DiffURL             sql.NullString        `db:"diff_url" json:"diff_url"`
-	TitleQuery          string                `db:"title_query" json:"title_query"`
-	HasUnread           sql.NullBool          `db:"has_unread" json:"has_unread"`
-	ChatStatuses        []string              `db:"chat_statuses" json:"chat_statuses"`
-	PullRequestStatuses []string              `db:"pull_request_statuses" json:"pull_request_statuses"`
-	PrNumber            int32                 `db:"pr_number" json:"pr_number"`
-	RepoQuery           string                `db:"repo_query" json:"repo_query"`
-	PrTitleQuery        string                `db:"pr_title_query" json:"pr_title_query"`
-	Search              string                `db:"search" json:"search"`
-	OffsetOpt           int32                 `db:"offset_opt" json:"offset_opt"`
-	LimitOpt            int32                 `db:"limit_opt" json:"limit_opt"`
+	OwnedOnly              bool                  `db:"owned_only" json:"owned_only"`
+	SharedOnly             bool                  `db:"shared_only" json:"shared_only"`
+	ViewerID               uuid.UUID             `db:"viewer_id" json:"viewer_id"`
+	SharedWithUserID       uuid.UUID             `db:"shared_with_user_id" json:"shared_with_user_id"`
+	SharedWithGroupIds     []string              `db:"shared_with_group_ids" json:"shared_with_group_ids"`
+	Archived               sql.NullBool          `db:"archived" json:"archived"`
+	ProjectID              uuid.NullUUID         `db:"project_id" json:"project_id"`
+	ExcludeOwnProjectChats sql.NullBool          `db:"exclude_own_project_chats" json:"exclude_own_project_chats"`
+	ACLEnabled             bool                  `db:"acl_enabled" json:"acl_enabled"`
+	AfterID                uuid.UUID             `db:"after_id" json:"after_id"`
+	LabelFilter            pqtype.NullRawMessage `db:"label_filter" json:"label_filter"`
+	DiffURL                sql.NullString        `db:"diff_url" json:"diff_url"`
+	TitleQuery             string                `db:"title_query" json:"title_query"`
+	HasUnread              sql.NullBool          `db:"has_unread" json:"has_unread"`
+	ChatStatuses           []string              `db:"chat_statuses" json:"chat_statuses"`
+	PullRequestStatuses    []string              `db:"pull_request_statuses" json:"pull_request_statuses"`
+	PrNumber               int32                 `db:"pr_number" json:"pr_number"`
+	RepoQuery              string                `db:"repo_query" json:"repo_query"`
+	PrTitleQuery           string                `db:"pr_title_query" json:"pr_title_query"`
+	Search                 string                `db:"search" json:"search"`
+	OffsetOpt              int32                 `db:"offset_opt" json:"offset_opt"`
+	LimitOpt               int32                 `db:"limit_opt" json:"limit_opt"`
 }
 
 type GetChatsRow struct {
@@ -12018,6 +12264,8 @@ func (q *sqlQuerier) GetChats(ctx context.Context, arg GetChatsParams) ([]GetCha
 		pq.Array(arg.SharedWithGroupIds),
 		arg.Archived,
 		arg.ProjectID,
+		arg.ExcludeOwnProjectChats,
+		arg.ACLEnabled,
 		arg.AfterID,
 		arg.LabelFilter,
 		arg.DiffURL,
@@ -28764,6 +29012,8 @@ WHERE
 	ELSE
 		is_system = false
 	END
+ORDER BY
+	name, organization_id
 `
 
 type CustomRolesParams struct {

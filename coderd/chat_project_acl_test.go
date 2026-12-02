@@ -486,6 +486,61 @@ WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_ty
 	requireSDKError(t, err, http.StatusNotFound)
 }
 
+// TestChatProjectShareCounts checks that a project counts the users and
+// groups its ACL lists, so the Projects page and the project page agree.
+func TestChatProjectShareCounts(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, ps := dbtestutil.NewDB(t)
+	client, _ := newChatProjectClientWithAPI(t, func(options *coderdtest.Options) {
+		options.Database, options.Pubsub = db, ps
+	})
+	firstUser := coderdtest.CreateFirstUser(t, client.Client)
+	orgID := firstUser.OrganizationID
+	_, alice := newChatProjectMember(t, client, orgID)
+	group := dbgen.Group(t, db, database.Group{OrganizationID: orgID})
+	otherOrg := dbgen.Organization(t, db, database.Organization{})
+	outsider := dbgen.User(t, db, database.User{})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: outsider.ID, OrganizationID: otherOrg.ID})
+	foreignGroup := dbgen.Group(t, db, database.Group{OrganizationID: otherOrg.ID})
+
+	shared := createChatProject(t, client, orgID, "Counts Shared")
+	read := database.ChatACLEntry{Permissions: []policy.Action{policy.ActionRead}}
+	// The ACL lists alice, the group, the Everyone group (its ID is the
+	// organization ID) and the stored group from another organization. It
+	// hides the user outside the organization and the deleted group.
+	require.NoError(t, db.UpdateChatProjectACLByID(ctx, database.UpdateChatProjectACLByIDParams{
+		ID:      shared.ID,
+		UserACL: database.ChatACL{alice.ID.String(): read, outsider.ID.String(): read},
+		GroupACL: database.ChatACL{
+			group.ID.String():        read,
+			orgID.String():           read,
+			foreignGroup.ID.String(): read,
+			uuid.NewString():         read,
+		},
+	}))
+	private := createChatProject(t, client, orgID, "Counts Private")
+
+	projects, err := client.ListChatProjects(ctx)
+	require.NoError(t, err)
+	type counts struct {
+		members, groups int
+		everyone        bool
+	}
+	got := make(map[uuid.UUID]counts, len(projects))
+	for _, project := range projects {
+		got[project.ID] = counts{project.MemberCount, project.GroupCount, project.SharedWithEveryone}
+	}
+	require.Equal(t, counts{2, 3, true}, got[shared.ID])
+	require.Equal(t, counts{1, 0, false}, got[private.ID])
+
+	acl, err := client.ChatProjectACL(ctx, orgID, shared.ID)
+	require.NoError(t, err)
+	require.Len(t, acl.Users, got[shared.ID].members-1)
+	require.Len(t, acl.Groups, got[shared.ID].groups)
+}
+
 func newChatProjectMember(t testing.TB, client *codersdk.ExperimentalClient, organizationID uuid.UUID) (*codersdk.ExperimentalClient, codersdk.User) {
 	t.Helper()
 	raw, user := coderdtest.CreateAnotherUser(t, client.Client, organizationID)
