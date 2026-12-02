@@ -35,7 +35,7 @@ const FilterWithSearchParams: React.FC = () => {
 	);
 };
 
-describe(Filter.name, () => {
+describe("Filter", () => {
 	it("announces that the preset menu docs links open in a new tab", async () => {
 		const user = userEvent.setup();
 		render(

@@ -116,6 +116,9 @@
 		"static-components": "error",
 		"no-conditional-tests": "error",
 		"vitest/require-to-throw-message": "error",
+		"vitest/valid-expect": "error",
+		"vitest/valid-title": "error",
+		"no-new-array": "error",
 		"no-useless-fallback-in-spread": "error",
 		"no-noninteractive-element-interactions": "error",
 		"no-autofocus": "error",
@@ -217,6 +220,8 @@
 		"react-you-might-not-need-an-effect/no-pass-live-state-to-parent": "error",
 		"react-you-might-not-need-an-effect/no-reset-all-state-on-prop-change": "error",
 		"react-you-might-not-need-an-effect/no-external-store-subscription": "error",
+		"react-you-might-not-need-an-effect/no-derived-state": "error",
+		"react-you-might-not-need-an-effect/no-chain-state-updates": "error",
 
 		// Optional correctness rules with existing violations.
 		// Effort labels estimate the work required before enabling each rule.
@@ -225,13 +230,10 @@
 		"vitest/no-conditional-expect": "off", // (large)
 		"vitest/expect-expect": "off", // (large)
 		"set-state-in-effect": "off", // (medium)
-		"vitest/valid-title": "off", // (medium)
 		"no-thenable": "off", // (medium)
-		"no-new-array": "off", // (medium)
 		"globals": "off", // (small)
 		"no-static-element-interactions": "off", // (small)
 		"immutability": "off", // (small)
-		"vitest/valid-expect": "off", // (small)
 		"purity": "off", // (small)
 
 		// react-you-might-not-need-an-effect rules with existing violations.
@@ -239,8 +241,6 @@
 		"react-you-might-not-need-an-effect/no-adjust-state-on-prop-change": "off", // (large)
 		"react-you-might-not-need-an-effect/no-pass-data-to-parent": "off", // (medium)
 		"react-you-might-not-need-an-effect/no-initialize-state": "off", // (medium)
-		"react-you-might-not-need-an-effect/no-chain-state-updates": "off", // (medium)
-		"react-you-might-not-need-an-effect/no-derived-state": "off", // (medium)
 
 		// Keep shared restrictions in sync with the src/components override.
 		"no-restricted-imports": [
