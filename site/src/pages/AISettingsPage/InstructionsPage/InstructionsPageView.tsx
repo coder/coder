@@ -1,5 +1,5 @@
 import { useFormik } from "formik";
-import { useState } from "react";
+import { useId, useState } from "react";
 import TextareaAutosize from "react-textarea-autosize";
 import type * as TypesGen from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
@@ -21,6 +21,7 @@ import { SettingsSection } from "#/pages/AISettingsPage/components/SettingsSecti
 const TEXTAREA_MAX_ROWS = 9;
 
 export type InstructionsPageViewProps = {
+	canViewDeploymentConfig: boolean;
 	canEditDeploymentConfig: boolean;
 	systemPromptData: TypesGen.ChatSystemPromptResponse | undefined;
 	planModeInstructionsData:
@@ -48,7 +49,7 @@ export type InstructionsPageViewProps = {
 };
 
 export const InstructionsPageView: React.FC<InstructionsPageViewProps> = ({
-	canEditDeploymentConfig,
+	canViewDeploymentConfig,
 	deploymentInstructionsError,
 	organization,
 	organizations,
@@ -67,7 +68,7 @@ export const InstructionsPageView: React.FC<InstructionsPageViewProps> = ({
 			</SettingsHeaderDescription>
 		</SettingsHeader>
 
-		{canEditDeploymentConfig && (
+		{canViewDeploymentConfig && (
 			<SettingsSection
 				title="Deployment instructions"
 				description="Added to chats in every organization."
@@ -137,6 +138,7 @@ const DeploymentInstructions: React.FC<DeploymentInstructionsProps> = ({
 };
 
 type InstructionsFormProps = {
+	canEditDeploymentConfig: boolean;
 	systemPromptData: TypesGen.ChatSystemPromptResponse;
 	planModeInstructionsData: TypesGen.ChatPlanModeInstructionsResponse;
 	onSaveSystemPrompt: (
@@ -153,6 +155,7 @@ type InstructionsFormProps = {
 };
 
 const InstructionsForm: React.FC<InstructionsFormProps> = ({
+	canEditDeploymentConfig,
 	systemPromptData,
 	planModeInstructionsData,
 	onSaveSystemPrompt,
@@ -165,6 +168,7 @@ const InstructionsForm: React.FC<InstructionsFormProps> = ({
 }) => {
 	const [showDefaultPromptPreview, setShowDefaultPromptPreview] =
 		useState(false);
+	const readOnlyReasonId = useId();
 	const defaultSystemPrompt = systemPromptData.default_system_prompt ?? "";
 	const initialValues = {
 		system_prompt: systemPromptData.system_prompt ?? "",
@@ -176,6 +180,7 @@ const InstructionsForm: React.FC<InstructionsFormProps> = ({
 
 	const form = useFormik({
 		initialValues,
+		enableReinitialize: !canEditDeploymentConfig,
 		onSubmit: async (values, { resetForm, setValues }) => {
 			onResetSystemPromptSave();
 			onResetPlanModeInstructionsSave();
@@ -217,6 +222,14 @@ const InstructionsForm: React.FC<InstructionsFormProps> = ({
 				className="flex flex-col rounded-lg border p-6"
 				onSubmit={form.handleSubmit}
 			>
+				{!canEditDeploymentConfig && (
+					<p
+						id={readOnlyReasonId}
+						className="m-0 mb-4 text-sm text-content-secondary"
+					>
+						You don't have permission to change these settings.
+					</p>
+				)}
 				<div className="flex items-center gap-2 font-sans text-sm font-normal leading-6 text-content-primary">
 					<Switch
 						checked={form.values.include_default_system_prompt}
@@ -224,7 +237,10 @@ const InstructionsForm: React.FC<InstructionsFormProps> = ({
 							form.setFieldValue("include_default_system_prompt", checked)
 						}
 						aria-label="Include Coder Agents default system prompt"
-						disabled={isDisabled}
+						aria-describedby={
+							canEditDeploymentConfig ? undefined : readOnlyReasonId
+						}
+						disabled={isDisabled || !canEditDeploymentConfig}
 					/>
 					<div className="flex min-w-0 items-center gap-1.5">
 						<span>Include Coder Agents default system prompt.</span>
@@ -249,11 +265,16 @@ const InstructionsForm: React.FC<InstructionsFormProps> = ({
 				<TextareaAutosize
 					className="w-full resize-none overflow-y-auto rounded-lg border bg-surface-primary px-4 py-3 font-sans text-sm font-normal leading-6 text-content-primary placeholder:text-content-secondary focus:outline-hidden focus:ring-2 focus:ring-content-link/30 scrollbar-thin"
 					id="system_prompt"
-					placeholder="Instructions appended to every agent session"
+					placeholder={
+						canEditDeploymentConfig
+							? "Instructions appended to every agent session"
+							: "No additional system instructions"
+					}
 					name="system_prompt"
 					value={form.values.system_prompt}
 					onChange={form.handleChange}
 					disabled={isDisabled}
+					readOnly={!canEditDeploymentConfig}
 					minRows={1}
 					maxRows={TEXTAREA_MAX_ROWS}
 				/>
@@ -271,11 +292,16 @@ const InstructionsForm: React.FC<InstructionsFormProps> = ({
 				<TextareaAutosize
 					className="w-full resize-none overflow-y-auto rounded-lg border bg-surface-primary px-4 py-3 font-sans text-sm font-normal leading-6 text-content-primary placeholder:text-content-secondary focus:outline-hidden focus:ring-2 focus:ring-content-link/30 scrollbar-thin"
 					id="plan_mode_instructions"
-					placeholder="Instructions applied when the agent enters plan mode"
+					placeholder={
+						canEditDeploymentConfig
+							? "Instructions applied when the agent enters plan mode"
+							: "No additional plan mode instructions"
+					}
 					name="plan_mode_instructions"
 					value={form.values.plan_mode_instructions}
 					onChange={form.handleChange}
 					disabled={isDisabled}
+					readOnly={!canEditDeploymentConfig}
 					minRows={4}
 					maxRows={TEXTAREA_MAX_ROWS}
 				/>
@@ -295,31 +321,33 @@ const InstructionsForm: React.FC<InstructionsFormProps> = ({
 					</p>
 				)}
 
-				<div className="mt-8 flex justify-end gap-4">
-					<Button
-						variant="outline"
-						type="button"
-						onClick={() => {
-							// Save failures leave mutation errors outside Formik state, so
-							// both stores must reset before the clean form disables actions.
-							onResetSystemPromptSave();
-							onResetPlanModeInstructionsSave();
-							form.resetForm({ values: initialValues });
-						}}
-						disabled={
-							isDisabled ||
-							(!form.dirty &&
-								!isSaveSystemPromptError &&
-								!isSavePlanModeInstructionsError)
-						}
-					>
-						Cancel
-					</Button>
-					<Button type="submit" disabled={isDisabled || !form.dirty}>
-						{isSaving && <Spinner loading className="size-4" />}
-						Save
-					</Button>
-				</div>
+				{canEditDeploymentConfig && (
+					<div className="mt-8 flex justify-end gap-4">
+						<Button
+							variant="outline"
+							type="button"
+							onClick={() => {
+								// Save failures leave mutation errors outside Formik state, so
+								// both stores must reset before the clean form disables actions.
+								onResetSystemPromptSave();
+								onResetPlanModeInstructionsSave();
+								form.resetForm({ values: initialValues });
+							}}
+							disabled={
+								isDisabled ||
+								(!form.dirty &&
+									!isSaveSystemPromptError &&
+									!isSavePlanModeInstructionsError)
+							}
+						>
+							Cancel
+						</Button>
+						<Button type="submit" disabled={isDisabled || !form.dirty}>
+							{isSaving && <Spinner loading className="size-4" />}
+							Save
+						</Button>
+					</div>
+				)}
 			</form>
 
 			{showDefaultPromptPreview && (
