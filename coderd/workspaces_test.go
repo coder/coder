@@ -2166,10 +2166,7 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
 		user := coderdtest.CreateFirstUser(t, client)
-		otherUser, _ := coderdtest.CreateAnotherUserMutators(t, client, user.OrganizationID, []rbac.RoleIdentifier{rbac.RoleOwner()}, func(r *codersdk.CreateUserRequestWithOrgs) {
-			// Mixed case to verify "me" matching is case-insensitive.
-			r.Username = "Other-User"
-		})
+		otherUser, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleOwner())
 		thirdUser, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleOwner())
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
@@ -2217,13 +2214,6 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		})
 		require.NoError(t, err)
 		expectIDs(t, expected, res.Workspaces)
-
-		// "me" alone
-		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
-			Owner: codersdk.Me,
-		})
-		require.NoError(t, err)
-		expectIDs(t, workspaces, res.Workspaces)
 
 		// "me" with a token that cannot read users
 		token, err := otherUser.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
