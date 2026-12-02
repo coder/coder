@@ -1467,12 +1467,10 @@ func TestOpenAIChatCompletions(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
 		t.Cleanup(cancel)
 
-		// PROSE: stale. The withheld client calls are no longer recorded,
-		// because the client never received them.
 		// The first call names an injected tool. Injected-tool handling reads
 		// the unmodified upstream chunks, so the batch is withheld from the
-		// client and no tool is invoked, while the recording accumulator still
-		// records the remaining client calls.
+		// client, no tool is invoked, and no withheld client calls are
+		// recorded.
 		fix := fixtures.Parse(t, fixtures.OaiChatStreamingParallelToolCallsNoIndex)
 		clientCall := []byte(`"name":"get_weather"},"id":"call_1"`)
 		injectedCall := []byte(`"name":"bmcp_coder_` + mockToolName + `"},"id":"call_1"`)
@@ -1510,9 +1508,9 @@ func TestOpenAIChatCompletions(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
 		t.Cleanup(cancel)
 
-		// PROSE: OpenAI-shaped batch whose first call is injected and second is
-		// a client call. As on main, the injected call runs, the client call is
-		// withheld from the client, and only the injected call is recorded.
+		// Indexed batch whose first call is injected and second is a client
+		// call: the injected call runs and is recorded, while the client call
+		// is withheld from the client and not recorded.
 		injectedName := "bmcp_coder_" + mockToolName
 		toolCallTurn := strings.Join([]string{
 			`data: {"id":"chatcmpl-mixed","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"` + injectedName + `","arguments":"{}"}}]}}]}`,
