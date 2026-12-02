@@ -112,7 +112,7 @@ const ExternalAuthPage: React.FC = () => {
 						variant="outline"
 						onClick={() => {
 							// Redirect to the auth flow again. *crosses fingers*
-							location.href = `/external-auth/${provider}/callback`;
+							location.href = `/external-auth/${encodeURIComponent(provider)}/callback`;
 						}}
 					>
 						Retry
@@ -120,7 +120,7 @@ const ExternalAuthPage: React.FC = () => {
 				</SignInLayout>
 			);
 		}
-		location.href = `/external-auth/${provider}/callback`;
+		location.href = `/external-auth/${encodeURIComponent(provider)}/callback`;
 		return null;
 	}
 

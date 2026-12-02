@@ -570,7 +570,12 @@ const groupsRouter = () => {
 /** Redirect /aibridge/sessions/:sessionId to /ai-gateway/sessions/:sessionId. */
 const RedirectAIBridgeSession = () => {
 	const { sessionId } = useParams() as { sessionId: string };
-	return <Navigate to={`/ai-gateway/sessions/${sessionId}`} replace />;
+	return (
+		<Navigate
+			to={`/ai-gateway/sessions/${encodeURIComponent(sessionId)}`}
+			replace
+		/>
+	);
 };
 
 openChatListFirst();

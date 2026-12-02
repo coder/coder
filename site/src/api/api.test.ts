@@ -151,6 +151,36 @@ describe("api.ts", () => {
 		});
 	});
 
+	describe("path parameters", () => {
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		it.each([
+			["a/b", "a%2Fb"],
+			["a?b", "a%3Fb"],
+			["a#b", "a%23b"],
+			["a%2Fb", "a%252Fb"],
+		])("encodes %s as one path segment", async (value, encoded) => {
+			const get = vi
+				.spyOn(axiosInstance, "get")
+				.mockResolvedValueOnce({ data: MockWorkspace });
+			await API.getWorkspaceByOwnerAndName(value, value);
+			expect(get).toHaveBeenCalledWith(
+				`/api/v2/users/${encoded}/workspace/${encoded}`,
+				expect.anything(),
+			);
+		});
+
+		it.each([".", ".."])("rejects the %s path segment", async (value) => {
+			const get = vi.spyOn(axiosInstance, "get");
+			await expect(
+				API.getWorkspaceByOwnerAndName("owner", value),
+			).rejects.toThrow("Invalid URL path segment");
+			expect(get).not.toHaveBeenCalled();
+		});
+	});
+
 	describe("getURLWithSearchParams - workspaces", () => {
 		it.each<[string, TypesGen.WorkspaceFilter | undefined, string]>([
 			["/api/v2/workspaces", undefined, "/api/v2/workspaces"],

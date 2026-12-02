@@ -66,14 +66,17 @@ const TerminalPage: React.FC = () => {
 	// Only command apps run in this terminal, so other apps don't label
 	// the page. The command is admin-configured in the template and
 	// trusted, so it skips the confirmation dialog.
+	const isUrlWorkspace =
+		workspace.data?.owner_name === username &&
+		workspace.data.name === workspaceNameParts?.[0];
 	const app = useMemo(() => {
-		if (!appSlug || !workspaceAgent) {
+		if (!appSlug || !workspaceAgent || !isUrlWorkspace) {
 			return undefined;
 		}
 		return workspaceAgent.apps.find(
 			(a) => a.slug === appSlug && Boolean(a.command),
 		);
-	}, [appSlug, workspaceAgent]);
+	}, [appSlug, workspaceAgent, isUrlWorkspace]);
 	const appCommand = app?.command || undefined;
 
 	// Raw ?command= params require explicit user confirmation.

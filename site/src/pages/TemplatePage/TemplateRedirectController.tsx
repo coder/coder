@@ -4,22 +4,19 @@ import { useDashboard } from "#/modules/dashboard/useDashboard";
 
 export const TemplateRedirectController: React.FC = () => {
 	const { organizations, showOrganizations } = useDashboard();
-	const { organization, template } = useParams() as {
-		organization?: string;
-		template: string;
-	};
+	const { organization } = useParams() as { organization?: string };
 	const location = useLocation();
+	// The path segments after /templates, kept as encoded in the URL.
+	const segments = location.pathname.split("/").slice(2);
 
 	// We redirect templates without an organization to the default organization,
 	// as that's likely what any links floating around expect.
 	if (showOrganizations && !organization) {
-		const extraPath = removePrefix(location.pathname, `/templates/${template}`);
-
 		return (
 			<Navigate
-				to={`/templates/${getOrganizationNameByDefault(
-					organizations,
-				)}/${template}${extraPath}${location.search}`}
+				to={`/templates/${encodeURIComponent(
+					getOrganizationNameByDefault(organizations) ?? "",
+				)}/${segments.join("/")}${location.search}`}
 				replace
 			/>
 		);
@@ -28,14 +25,9 @@ export const TemplateRedirectController: React.FC = () => {
 	// `showOrganizations` can only be false when there is a single organization,
 	// so it's safe to throw away the organization name.
 	if (!showOrganizations && organization) {
-		const extraPath = removePrefix(
-			location.pathname,
-			`/templates/${organization}/${template}`,
-		);
-
 		return (
 			<Navigate
-				to={`/templates/${template}${extraPath}${location.search}`}
+				to={`/templates/${segments.slice(1).join("/")}${location.search}`}
 				replace
 			/>
 		);
@@ -49,7 +41,3 @@ const getOrganizationNameByDefault = (
 ) => {
 	return organizations.find((org) => org.is_default)?.name;
 };
-
-// I really hate doing it this way, but React Router does not provide a better way.
-const removePrefix = (self: string, prefix: string) =>
-	self.startsWith(prefix) ? self.slice(prefix.length) : self;
