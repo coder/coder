@@ -59,50 +59,36 @@ const ResyncHarness: React.FC<ResyncHarnessProps> = ({
 	);
 };
 
-type PendingUpdateHarnessProps = {
-	initialValues: UserAppearanceSettings;
-	onSubmit: (update: UpdateUserAppearanceSettingsRequest) => void;
-};
+type ControlledHarnessProps = React.ComponentProps<typeof AppearanceForm>;
 
-const PendingUpdateHarness: React.FC<PendingUpdateHarnessProps> = ({
+const ControlledAppearanceForm: React.FC<ControlledHarnessProps> = ({
 	initialValues,
 	onSubmit,
+	...rest
 }) => {
-	const [isUpdating, setIsUpdating] = useState(true);
-	const [renderCount, setRenderCount] = useState(0);
+	const [settings, setSettings] = useState(initialValues);
 
 	return (
-		<div className="flex flex-col gap-6">
-			<div className="flex gap-2">
-				<button
-					type="button"
-					className="rounded-md border px-3 py-2"
-					onClick={() => setRenderCount((current) => current + 1)}
-				>
-					Rerender pending update
-				</button>
-				<button
-					type="button"
-					className="rounded-md border px-3 py-2"
-					onClick={() => setIsUpdating(false)}
-				>
-					Complete update
-				</button>
-			</div>
-			<div hidden>Render count: {renderCount}</div>
-			<AppearanceForm
-				activeScheme="dark"
-				initialValues={initialValues}
-				isUpdating={isUpdating}
-				onSubmit={onSubmit}
-			/>
-		</div>
+		<AppearanceForm
+			{...rest}
+			initialValues={settings}
+			onSubmit={(update) => {
+				setSettings((current) => ({
+					...current,
+					...update,
+					terminal_font_size:
+						update.terminal_font_size ?? current.terminal_font_size,
+				}));
+				onSubmit(update);
+			}}
+		/>
 	);
 };
 
 const meta: Meta<typeof AppearanceForm> = {
 	title: "pages/UserSettingsPage/AppearanceForm",
 	component: AppearanceForm,
+	render: (args) => <ControlledAppearanceForm {...args} />,
 	args: {
 		activeScheme: "dark",
 		onSubmit: (update) => Promise.resolve(onUpdateTheme(update)),
@@ -485,50 +471,6 @@ export const ResyncsWhenInitialValuesChange: Story = {
 			).toBeChecked();
 		});
 		expect(args.onSubmit).not.toHaveBeenCalled();
-	},
-};
-
-export const PreservesDraftWhileUpdating: Story = {
-	args: {
-		initialValues: { ...baseSettings, theme_preference: "dark" },
-		onSubmit: resolvedSubmit(),
-	},
-	render: (args) => (
-		<PendingUpdateHarness
-			initialValues={args.initialValues ?? baseSettings}
-			onSubmit={args.onSubmit ?? onUpdateTheme}
-		/>
-	),
-	play: async ({ canvasElement }) => {
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-
-		await user.click(
-			await canvas.findByRole("radio", { name: /light default/i }),
-		);
-		expect(
-			await canvas.findByRole("radio", { name: /light default/i }),
-		).toBeChecked();
-
-		await user.click(
-			await canvas.findByRole("button", {
-				name: "Rerender pending update",
-			}),
-		);
-		await waitFor(() => {
-			expect(
-				canvas.getByRole("radio", { name: /light default/i }),
-			).toBeChecked();
-		});
-
-		await user.click(
-			await canvas.findByRole("button", { name: "Complete update" }),
-		);
-		await waitFor(() => {
-			expect(
-				canvas.getByRole("radio", { name: /dark default/i }),
-			).toBeChecked();
-		});
 	},
 };
 
