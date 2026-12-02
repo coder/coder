@@ -13,7 +13,7 @@ const renderSidebar = (showOrganizations: boolean) =>
 		/>,
 	);
 
-describe(DeploymentSidebarView.name, () => {
+describe("DeploymentSidebarView", () => {
 	it("announces that Groups opens organization settings", async () => {
 		renderSidebar(true);
 
