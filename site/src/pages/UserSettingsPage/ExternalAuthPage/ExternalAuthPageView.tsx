@@ -32,7 +32,10 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
-import type { ExternalAuthPollingState } from "#/hooks/useExternalAuth";
+import {
+	EXTERNAL_AUTH_POLLING_INTERVAL_MS,
+	getExternalAuthPollingState,
+} from "#/hooks/useExternalAuth";
 
 type ExternalAuthPageViewProps = {
 	isLoading: boolean;
@@ -206,23 +209,6 @@ const ExternalAuthRow: React.FC<ExternalAuthRowProps> = ({
 	);
 };
 
-const POLLING_TIMEOUT_MS = 60_000;
-const POLLING_INTERVAL_MS = 1_000;
-
-const getPollingState = (
-	pollingStartedAt: number | undefined,
-	authenticated: boolean | undefined,
-	now: number,
-): ExternalAuthPollingState => {
-	if (pollingStartedAt === undefined || authenticated) {
-		return "idle";
-	}
-	if (now - pollingStartedAt >= POLLING_TIMEOUT_MS) {
-		return "abandoned";
-	}
-	return "polling";
-};
-
 // useExternalAuth handles the polling of the auth to update the button.
 const useExternalAuth = (providerID: string, unlinked: number) => {
 	const [pollingStartedAt, setPollingStartedAt] = useState<number>();
@@ -239,17 +225,13 @@ const useExternalAuth = (providerID: string, unlinked: number) => {
 	} = useQuery({
 		...externalAuthProvider(providerID),
 		refetchInterval: (query) => {
-			const now = Math.max(
-				query.state.dataUpdatedAt,
-				query.state.errorUpdatedAt,
-			);
-			const state = getPollingState(
+			const state = getExternalAuthPollingState(
 				pollingStartedAt,
 				query.state.data?.authenticated,
-				now,
+				Math.max(query.state.dataUpdatedAt, query.state.errorUpdatedAt),
 			);
 			if (state === "polling") {
-				return POLLING_INTERVAL_MS;
+				return EXTERNAL_AUTH_POLLING_INTERVAL_MS;
 			}
 			return false;
 		},
@@ -261,7 +243,7 @@ const useExternalAuth = (providerID: string, unlinked: number) => {
 		}
 	}, [refetch, unlinked]);
 
-	const externalAuthPollingState = getPollingState(
+	const externalAuthPollingState = getExternalAuthPollingState(
 		pollingStartedAt,
 		externalAuth?.authenticated,
 		Math.max(dataUpdatedAt, errorUpdatedAt),

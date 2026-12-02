@@ -59,20 +59,21 @@ export const DeploymentBannerView: React.FC<DeploymentBannerViewProps> = ({
 		return dayjs(stats.collected_at).diff(stats.aggregated_from, "minutes");
 	}, [stats]);
 
-	const [refreshCountdown, setRefreshCountdown] = useState<{
+	let initialSeconds = 0;
+	if (stats && fetchStats) {
+		initialSeconds = dayjs(stats.next_update_at).diff(
+			stats.collected_at,
+			"seconds",
+		);
+	}
+
+	const [countdown, setCountdown] = useState<{
 		collectedAt: string;
 		secondsLeft: number;
 	}>();
-	let timeUntilRefresh = 0;
-	if (stats && fetchStats) {
-		if (refreshCountdown?.collectedAt === stats.collected_at) {
-			timeUntilRefresh = refreshCountdown.secondsLeft;
-		} else {
-			timeUntilRefresh = dayjs(stats.next_update_at).diff(
-				stats.collected_at,
-				"seconds",
-			);
-		}
+	let timeUntilRefresh = initialSeconds;
+	if (stats && countdown?.collectedAt === stats.collected_at) {
+		timeUntilRefresh = countdown.secondsLeft;
 	}
 
 	useEffect(() => {
@@ -81,12 +82,12 @@ export const DeploymentBannerView: React.FC<DeploymentBannerViewProps> = ({
 		}
 
 		const collectedAt = stats.collected_at;
-		let remaining = dayjs(stats.next_update_at).diff(collectedAt, "seconds");
+		let remaining = initialSeconds;
 		let timeoutId: number | undefined;
 
 		const tick = () => {
 			remaining -= 1;
-			setRefreshCountdown({ collectedAt, secondsLeft: remaining });
+			setCountdown({ collectedAt, secondsLeft: remaining });
 			if (remaining > 0) {
 				timeoutId = window.setTimeout(tick, 1000);
 			} else {
@@ -98,7 +99,7 @@ export const DeploymentBannerView: React.FC<DeploymentBannerViewProps> = ({
 		return () => {
 			window.clearTimeout(timeoutId);
 		};
-	}, [fetchStats, stats]);
+	}, [fetchStats, initialSeconds, stats]);
 
 	const lastAggregated = formatLastAggregated(stats, Boolean(fetchStats));
 
