@@ -126,9 +126,9 @@ ESRs:
 ESR versions will be updated with critical bug fixes and security patches that are available to paying customers.
 This extended support model provides predictable, long-term maintenance for organizations that require enhanced stability.
 Because ESR forgoes new features in favor of maintenance and stability, it is best suited for teams with strict upgrade constraints.
-The latest ESR version is [Coder 2.34](https://github.com/coder/coder/releases/tag/v2.34.21).
+The latest ESR version is [Coder 2.40](https://github.com/coder/coder/releases/tag/v2.40.0).
 
-For more information, visit the [Coder ESR announcement](https://coder.com/blog/esr) or the [2.29 to 2.34 ESR Upgrade Guide](../install/operate/upgrade/esr-2.29-2.34-upgrade.md).
+For more information, visit the [Coder ESR announcement](https://coder.com/blog/esr) or the [2.34 to 2.40 ESR Upgrade Guide](../install/operate/upgrade/esr-2.34-2.40-upgrade.md).
 
 ### Release Candidates
 
@@ -163,12 +163,12 @@ You can find best practices for installing Coder in the [Install](../install/ind
 |-------------------------------------------------------------------------------------------------|--------------------|--------------------------|------------------------------------------------------------------|
 | [2.29](https://coder.com/changelog/coder-2-29)                                                  | December 02, 2025  | Extended Support Release | [v2.29.29](https://github.com/coder/coder/releases/tag/v2.29.29) |
 | [2.34](https://coder.com/changelog/coder-2-34)                                                  | June 02, 2026      | Extended Support Release | [v2.34.21](https://github.com/coder/coder/releases/tag/v2.34.21) |
-| [2.35](https://coder.com/changelog/coder-2-35-1)                                                | July 07, 2026      | Not Supported            | [v2.35.12](https://github.com/coder/coder/releases/tag/v2.35.12) |
 | [2.36](https://coder.com/changelog/coder-2-36)                                                  | August 04, 2026    | Not Supported            | [v2.36.12](https://github.com/coder/coder/releases/tag/v2.36.12) |
-| [2.37](https://coder.com/changelog/coder-2-37)                                                  | September 01, 2026 | Security Support         | [v2.37.14](https://github.com/coder/coder/releases/tag/v2.37.14) |
-| [2.38](https://coder.com/changelog/broader-model-access-and-tighter-governance-controls-in-238) | October 06, 2026   | Stable                   | [v2.38.10](https://github.com/coder/coder/releases/tag/v2.38.10) |
-| [2.39](https://coder.com/changelog/project-level-memory-for-coder-agents-in-239)                | November 03, 2026  | Mainline                 | [v2.39.4](https://github.com/coder/coder/releases/tag/v2.39.4)   |
-| 2.40                                                                                            |                    | Not Released             | N/A                                                              |
+| [2.37](https://coder.com/changelog/coder-2-37)                                                  | September 01, 2026 | Not Supported            | [v2.37.14](https://github.com/coder/coder/releases/tag/v2.37.14) |
+| [2.38](https://coder.com/changelog/broader-model-access-and-tighter-governance-controls-in-238) | October 06, 2026   | Security Support         | [v2.38.10](https://github.com/coder/coder/releases/tag/v2.38.10) |
+| [2.39](https://coder.com/changelog/project-level-memory-for-coder-agents-in-239)                | November 03, 2026  | Stable                   | [v2.39.4](https://github.com/coder/coder/releases/tag/v2.39.4)   |
+| [2.40](https://coder.com/changelog/coder-2-40)                                                  | December 01, 2026  | Mainline                 | [v2.40.0](https://github.com/coder/coder/releases/tag/v2.40.0)   |
+| 2.41                                                                                            |                    | Not Released             | N/A                                                              |
 <!-- RELEASE_CALENDAR_END -->
 
 > [!TIP]

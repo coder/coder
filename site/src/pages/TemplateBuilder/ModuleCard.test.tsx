@@ -16,7 +16,7 @@ const renderCard = () => {
 	return onSelect;
 };
 
-describe(ModuleCard.name, () => {
+describe("ModuleCard", () => {
 	it("toggles once when the checkbox is clicked", async () => {
 		const onSelect = renderCard();
 		await userEvent.click(
