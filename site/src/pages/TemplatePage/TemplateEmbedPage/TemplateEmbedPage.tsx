@@ -18,7 +18,13 @@ const TemplateEmbedPage: React.FC = () => {
 	const wsResponseId = useRef<number>(-1);
 	const ws = useRef<WebSocket | null>(null);
 	const [wsError, setWsError] = useState<Error | null>(null);
-	const [isConnecting, setIsConnecting] = useState(false);
+	const [settledSocketKey, setSettledSocketKey] = useState<string>();
+	let socketKey: string | undefined;
+	if (template.active_version_id && me) {
+		socketKey = `${template.active_version_id}:${me.id}`;
+	}
+	const isConnecting =
+		socketKey !== undefined && settledSocketKey !== socketKey;
 
 	const sendMessage = (formValues: Record<string, string>) => {
 		const request: DynamicParametersRequest = {
@@ -45,6 +51,7 @@ const TemplateEmbedPage: React.FC = () => {
 			return;
 		}
 
+		const key = `${template.active_version_id}:${me.id}`;
 		const socket = API.templateVersionDynamicParameters(
 			template.active_version_id,
 			me.id,
@@ -52,18 +59,18 @@ const TemplateEmbedPage: React.FC = () => {
 				onMessage,
 				onOpen: () => {
 					if (ws.current === socket) {
-						setIsConnecting(false);
+						setSettledSocketKey(key);
 					}
 				},
 				onError: (error) => {
 					if (ws.current === socket) {
-						setIsConnecting(false);
+						setSettledSocketKey(key);
 						setWsError(error);
 					}
 				},
 				onClose: () => {
 					if (ws.current === socket) {
-						setIsConnecting(false);
+						setSettledSocketKey(key);
 						setWsError(
 							new DetailedError(
 								"Websocket connection for dynamic parameters unexpectedly closed.",
@@ -75,7 +82,6 @@ const TemplateEmbedPage: React.FC = () => {
 			},
 		);
 
-		setIsConnecting(true);
 		ws.current = socket;
 
 		return () => {

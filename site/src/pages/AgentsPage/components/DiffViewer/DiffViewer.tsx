@@ -428,17 +428,18 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 
 	// Measure the diff container so the file tree only appears when there is
 	// enough horizontal room, rather than keying off the viewport width.
-	const [containerEl, setContainerEl] = useState<HTMLDivElement | null>(null);
+	// ResizeObserver fires once on observe, which doubles as the initial read.
 	const [containerWidth, setContainerWidth] = useState(0);
-	useEffect(() => {
-		if (!containerEl) return;
-		setContainerWidth(containerEl.getBoundingClientRect().width);
+	const observeContainer = (el: HTMLDivElement | null) => {
+		if (!el) {
+			return;
+		}
 		const observer = new ResizeObserver(([entry]) => {
 			setContainerWidth(entry.contentRect.width);
 		});
-		observer.observe(containerEl);
+		observer.observe(el);
 		return () => observer.disconnect();
-	}, [containerEl]);
+	};
 
 	const showTree = isExpanded || containerWidth >= FILE_TREE_THRESHOLD;
 	const handleScroll = useActiveFileTracking({
@@ -539,7 +540,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 
 	return (
 		<div
-			ref={setContainerEl}
+			ref={observeContainer}
 			className="flex h-full min-h-0 min-w-0 overflow-hidden"
 		>
 			{showTree && (

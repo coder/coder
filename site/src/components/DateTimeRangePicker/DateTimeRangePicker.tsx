@@ -241,24 +241,25 @@ export const DateTimeRangePicker: React.FC<DateTimeRangePickerProps> = ({
 
 	const errorMessage = fromTimeError ?? toTimeError ?? rangeError;
 
-	// Toast-style dismissal: each message hides after a timeout but is
-	// remembered so it does not reappear until the error actually changes.
-	const [dismissedMessage, setDismissedMessage] = useState<string | null>(null);
+	// Toast-style dismissal: each message hides after a timeout. Storing
+	// the dismissed message alongside the current error means it stays
+	// hidden until the error changes or clears.
+	const [dismissedError, setDismissedError] = useState<string | null>(null);
 	useEffect(() => {
 		if (errorMessage === null) {
-			setDismissedMessage(null);
 			return;
 		}
 		const timer = setTimeout(
-			() => setDismissedMessage(errorMessage),
+			() => setDismissedError(errorMessage),
 			ERROR_DISMISS_TIMEOUT_MS,
 		);
 		return () => clearTimeout(timer);
 	}, [errorMessage]);
-	const visibleError =
-		errorMessage !== null && errorMessage !== dismissedMessage
-			? errorMessage
-			: null;
+
+	let visibleError: string | null = null;
+	if (errorMessage !== null && errorMessage !== dismissedError) {
+		visibleError = errorMessage;
+	}
 
 	const apply = () => {
 		if (draftStart && draftEnd) {
