@@ -138,21 +138,24 @@ export const ProjectFolders: React.FC<ProjectFoldersProps> = ({
 		localPinOrder,
 		(summary) => summary.project.id,
 	);
+	const movePinnedProject = (projectId: string, to: number) => {
+		const order = movePinnedId(
+			sortedPinnedProjects.map((summary) => summary.project.id),
+			projectId,
+			to,
+		);
+		if (order) {
+			setLocalPinOrder(order);
+			reorderMutation.mutate(order);
+		}
+	};
 	useDragDropMonitor({
 		onDragEnd: ({ operation: { source }, canceled }) => {
 			const project = pinnedProjectOf(source)?.project;
 			if (canceled || !project || !isSortable(source)) {
 				return;
 			}
-			const order = movePinnedId(
-				sortedPinnedProjects.map((summary) => summary.project.id),
-				project.id,
-				source.index,
-			);
-			if (order) {
-				setLocalPinOrder(order);
-				reorderMutation.mutate(order);
-			}
+			movePinnedProject(project.id, source.index);
 		},
 	});
 	const toggleRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -191,6 +194,16 @@ export const ProjectFolders: React.FC<ProjectFoldersProps> = ({
 					onEdit={() => onEdit(project)}
 					onDelete={() => onDelete(project)}
 					onUnpin={() => unpinMutation.mutate(project)}
+					onMoveUp={
+						index > 0
+							? () => movePinnedProject(project.id, index - 1)
+							: undefined
+					}
+					onMoveDown={
+						index < sortedPinnedProjects.length - 1
+							? () => movePinnedProject(project.id, index + 1)
+							: undefined
+					}
 					focusAfterUnpin={() =>
 						focusNextFolder(
 							sortedPinnedProjects,
@@ -228,6 +241,8 @@ type ProjectFolderProps = {
 	readonly onEdit: () => void;
 	readonly onDelete: () => void;
 	readonly onUnpin: () => void;
+	readonly onMoveUp: (() => void) | undefined;
+	readonly onMoveDown: (() => void) | undefined;
 	readonly emptyMessage: string;
 	/** Moves focus out of the folder, which unpinning removes. */
 	readonly focusAfterUnpin: () => void;
@@ -281,6 +296,8 @@ const ProjectFolder: React.FC<ProjectFolderProps> = ({
 	onEdit,
 	onDelete,
 	onUnpin,
+	onMoveUp,
+	onMoveDown,
 	emptyMessage,
 	focusAfterUnpin,
 	registerToggle,
@@ -318,6 +335,8 @@ const ProjectFolder: React.FC<ProjectFolderProps> = ({
 		projectPath,
 		onNewChatInPlace: isOnProjectPage ? handleNewChat : undefined,
 		onUnpin: handleUnpin,
+		onMoveUp,
+		onMoveDown,
 		permissions: project.permissions,
 		onEdit,
 		onDelete,

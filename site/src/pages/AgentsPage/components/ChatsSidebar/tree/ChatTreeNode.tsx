@@ -6,7 +6,7 @@ import {
 	FolderIcon,
 	UsersIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useIsMutating, useMutation, useQueryClient } from "react-query";
 import { NavLink, useLocation } from "react-router";
 import { getErrorMessage } from "#/api/errors";
@@ -26,6 +26,11 @@ import { Button } from "#/components/Button/Button";
 import { preventRowContextMenuProps } from "#/components/ContextMenu/ContextMenu";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { toast } from "#/components/Toaster/toast";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/components/Tooltip/Tooltip";
 import { shortRelativeTime } from "#/utils/time";
 import { clearPersistedRightPanelState } from "../../../utils/rightPanelTabStorage";
 import { clearPersistedSidebarTabId } from "../../../utils/sidebarTabStorage";
@@ -66,6 +71,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	onMovePinDown,
 }) => {
 	const location = useLocation();
+	const projectNoteId = useId();
 	const locationSearch = normalizeLocationSearch(location.search);
 	const {
 		chatTree,
@@ -146,6 +152,12 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 		chat.pin_order > 0 && chat.project_id && canManageChat(chat, currentUserId)
 			? projectLabelById.get(chat.project_id)
 			: undefined;
+	const projectNote =
+		pinnedChatProjectLabel && `In project ${pinnedChatProjectLabel}`;
+	const dragDescribedBy = dragHandleProps?.["aria-describedby"];
+	const linkDescribedBy = projectNote
+		? [projectNoteId, dragDescribedBy].filter(Boolean).join(" ")
+		: dragDescribedBy;
 	const subtitle =
 		errorReason || streamingSubtitle || displayedTurnSummary || modelName;
 	const {
@@ -325,6 +337,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 					</div>
 					<NavLink
 						{...dragHandleProps}
+						aria-describedby={linkDescribedBy}
 						to={{
 							pathname: `/agents/${chat.id}`,
 							search: locationSearch,
@@ -364,14 +377,21 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 							</div>
 						)}
 					</NavLink>
-					{pinnedChatProjectLabel && (
-						<span className="my-1 flex h-6 shrink-0 items-center">
-							<FolderIcon
-								role="img"
-								aria-label={pinnedChatProjectLabel}
-								className="size-3 text-content-secondary"
-							/>
-						</span>
+					{projectNote && (
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<span className="my-1 flex h-6 shrink-0 items-center">
+									<FolderIcon
+										aria-hidden="true"
+										className="size-3 text-content-secondary"
+									/>
+									<span id={projectNoteId} hidden>
+										{projectNote}
+									</span>
+								</span>
+							</TooltipTrigger>
+							<TooltipContent side="bottom">{projectNote}</TooltipContent>
+						</Tooltip>
 					)}
 					<div className="relative my-1 flex w-7 shrink-0 flex-col items-end self-stretch">
 						<div className="flex h-6 w-7 shrink-0 items-center justify-end">
