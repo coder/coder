@@ -154,8 +154,8 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    all on 0, so parallel calls from endpoints that omit
 //    tool_calls[].index stay separate while indexed streams stay
 //    unchanged.
-// See: https://github.com/coder/fantasy/commits/f20dd8deb314
-replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261202141609-f20dd8deb314
+// See: https://github.com/coder/fantasy/commits/074e5ee8a6f0
+replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261202155820-074e5ee8a6f0
 
 // coder/coder uses a fork of charmbracelet's fork of the Anthropic Go SDK
 // with performance improvements and Bedrock header cleanup.
