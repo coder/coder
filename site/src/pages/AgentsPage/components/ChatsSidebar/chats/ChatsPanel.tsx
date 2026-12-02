@@ -463,8 +463,6 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		: isViewingArchived
 			? "No archived chats"
 			: "No chats yet";
-	// Without projects the header stays pinned above the scrolling list; with
-	// projects it scrolls inside Chats, which mutes it during a drag.
 	const chatsHeader = (
 		<SidebarSectionHeader
 			title={chatsHeadingLabel}
