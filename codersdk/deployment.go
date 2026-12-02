@@ -937,8 +937,8 @@ var allowedSSHConfigOptions = map[string]bool{
 	"visualhostkey":                    true,
 }
 
-// ValidateSSHConfigOptions validates deployment SSH settings before they are
-// written to users' local SSH configs.
+// ValidateSSHConfigOptions checks that deployment SSH options are well formed.
+// It does not check which options are set; FilterSSHConfigOptions does.
 func ValidateSSHConfigOptions(options map[string]string) error {
 	// Sort the keys so that, when several options are invalid, the surfaced
 	// error is deterministic across restarts rather than dependent on map
@@ -956,8 +956,7 @@ func ValidateSSHConfigOptions(options map[string]string) error {
 	return nil
 }
 
-// ValidateSSHConfigOption validates one deployment SSH option before it is
-// written to users' local SSH configs.
+// ValidateSSHConfigOption checks that one deployment SSH option is well formed.
 func ValidateSSHConfigOption(key, value string) error {
 	if key == "" {
 		return xerrors.New("ssh config option key must not be empty")
@@ -5890,7 +5889,8 @@ type SSHConfigResponse struct {
 
 // Validate checks that the deployment-provided SSH configuration is safe to
 // write into a user's local SSH config. Validating here ensures a deployment
-// can never serve config that the client would reject.
+// can never serve config that the client would reject. Options outside
+// FilterSSHConfigOptions' allowed set are rejected, so filter them first.
 func (r SSHConfigResponse) Validate() error {
 	if r.HostnamePrefix != "" {
 		if err := ValidateWorkspaceHostnamePrefix(r.HostnamePrefix); err != nil {
@@ -5902,7 +5902,13 @@ func (r SSHConfigResponse) Validate() error {
 			return err
 		}
 	}
-	return ValidateSSHConfigOptions(r.SSHConfigOptions)
+	if err := ValidateSSHConfigOptions(r.SSHConfigOptions); err != nil {
+		return err
+	}
+	if _, dropped := FilterSSHConfigOptions(r.SSHConfigOptions); len(dropped) > 0 {
+		return xerrors.Errorf("ssh config options not accepted: %s", strings.Join(dropped, ", "))
+	}
+	return nil
 }
 
 // SSHConfiguration returns information about the SSH configuration for the

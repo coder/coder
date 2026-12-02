@@ -335,6 +335,13 @@ func Test_mergeSSHOptions_RejectsUnsafeServerConfig(t *testing.T) {
 			wantErr: "workspace hostname prefix",
 		},
 		{
+			name: "OptionNotAccepted",
+			coderd: codersdk.SSHConfigResponse{
+				SSHConfigOptions: map[string]string{"ProxyCommand": "ssh -W %h:%p bastion"},
+			},
+			wantErr: "ssh config options not accepted: ProxyCommand",
+		},
+		{
 			name: "NewlineInValue",
 			coderd: codersdk.SSHConfigResponse{
 				SSHConfigOptions: map[string]string{"UserKnownHostsFile": "/tmp/known_hosts\nHost *"},
@@ -458,18 +465,16 @@ func Test_mergeSSHOptions_AllowsSafeServerConfig(t *testing.T) {
 		HostnamePrefix: "coder.",
 		HostnameSuffix: "coder",
 		SSHConfigOptions: map[string]string{
-			"HostName":           "example.com",
-			"User":               "coder",
-			"Port":               "22",
-			"SetEnv":             "FOO=bar BAZ=qux",
-			"UserKnownHostsFile": "/tmp/coder_known_hosts",
+			"ServerAliveInterval": "30",
+			"Port":                "22",
+			"Ciphers":             "aes256-gcm@openssh.com,chacha20-poly1305@openssh.com",
 		},
 	}, t.TempDir(), "/tmp/coder")
 	require.NoError(t, err)
 	require.Equal(t, "coder.", got.userHostPrefix)
 	require.Equal(t, "coder", got.hostnameSuffix)
-	require.Contains(t, got.sshOptions, "HostName example.com")
-	require.Contains(t, got.sshOptions, "SetEnv FOO=bar BAZ=qux")
+	require.Contains(t, got.sshOptions, "ServerAliveInterval 30")
+	require.Contains(t, got.sshOptions, "Ciphers aes256-gcm@openssh.com,chacha20-poly1305@openssh.com")
 }
 
 func Test_sshConfigOptions_addOption(t *testing.T) {

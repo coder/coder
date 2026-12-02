@@ -411,6 +411,80 @@ func TestFilterSSHConfigOptions(t *testing.T) {
 	require.Equal(t, []string{"ForwardAgent", "HostName", "LogLevel", "ProxyCommand", "StrictHostKeyChecking", "loglevel"}, dropped)
 }
 
+func TestFilterSSHConfigOptions_DropsHostProxyFileAndForwardingOptions(t *testing.T) {
+	t.Parallel()
+
+	keys := []string{
+		// Written by Coder
+		"ProxyCommand",
+		"StrictHostKeyChecking",
+		"UserKnownHostsFile",
+		"PermitLocalCommand",
+		// Host name, user and key
+		"HostName",
+		"User",
+		"CanonicalizeHostname",
+		"CanonicalDomains",
+		"HostKeyAlias",
+		"ProxyJump",
+		// Commands
+		"LocalCommand",
+		"RemoteCommand",
+		"KnownHostsCommand",
+		// Config structure
+		"Host",
+		"Match",
+		"Include",
+		// Forwarding and environment
+		"LocalForward",
+		"RemoteForward",
+		"DynamicForward",
+		"StreamLocalBindUnlink",
+		"PermitRemoteOpen",
+		"GatewayPorts",
+		"ForwardAgent",
+		"ForwardX11",
+		"ForwardX11Trusted",
+		"SendEnv",
+		"SetEnv",
+		"Tunnel",
+		"TunnelDevice",
+		// Local files and sockets
+		"CertificateFile",
+		"ControlPath",
+		"GlobalKnownHostsFile",
+		"IdentityAgent",
+		"IdentityFile",
+		"PKCS11Provider",
+		"RevokedHostKeys",
+		"SmartcardDevice",
+		"XAuthLocation",
+	}
+
+	testCases := []struct {
+		name   string
+		format func(string) string
+	}{
+		{name: "AsDocumented", format: func(key string) string { return key }},
+		{name: "Lowercase", format: strings.ToLower},
+		{name: "Uppercase", format: strings.ToUpper},
+	}
+
+	for _, tt := range testCases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			options := make(map[string]string, len(keys))
+			for _, key := range keys {
+				options[tt.format(key)] = "value"
+			}
+			allowed, dropped := codersdk.FilterSSHConfigOptions(options)
+			require.Empty(t, allowed)
+			require.Len(t, dropped, len(keys))
+		})
+	}
+}
+
 func TestSSHConfigResponse_Validate(t *testing.T) {
 	t.Parallel()
 
@@ -424,7 +498,7 @@ func TestSSHConfigResponse_Validate(t *testing.T) {
 			response: codersdk.SSHConfigResponse{
 				HostnamePrefix:   "coder.",
 				HostnameSuffix:   "coder",
-				SSHConfigOptions: map[string]string{"HostName": "example.com"},
+				SSHConfigOptions: map[string]string{"ServerAliveInterval": "30"},
 			},
 		},
 		{
@@ -450,6 +524,16 @@ func TestSSHConfigResponse_Validate(t *testing.T) {
 			name:     "OptionUnsafe",
 			response: codersdk.SSHConfigResponse{SSHConfigOptions: map[string]string{"LogLevel": "ERROR\nHost *"}},
 			wantErr:  "must not contain carriage return, newline, or NUL characters",
+		},
+		{
+			name:     "OptionNotAccepted",
+			response: codersdk.SSHConfigResponse{SSHConfigOptions: map[string]string{"ProxyCommand": "ssh -W %h:%p bastion"}},
+			wantErr:  "ssh config options not accepted: ProxyCommand",
+		},
+		{
+			name:     "OptionInTwoCases",
+			response: codersdk.SSHConfigResponse{SSHConfigOptions: map[string]string{"LogLevel": "ERROR", "loglevel": "DEBUG"}},
+			wantErr:  "ssh config options not accepted: LogLevel, loglevel",
 		},
 	}
 
