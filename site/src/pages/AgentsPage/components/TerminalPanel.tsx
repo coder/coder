@@ -14,6 +14,7 @@ import {
 } from "#/modules/terminal/WorkspaceTerminal";
 import { WorkspaceTerminalAlerts } from "#/modules/terminal/WorkspaceTerminalAlerts";
 import { openMaybePortForwardedURL } from "#/utils/portForward";
+import { generateUUID } from "#/utils/random";
 import { useTerminalClientSessionId } from "../context/TerminalClientSessionContext";
 import { useTabPanelState } from "./ChatsSidebar/tabs/SidebarTabView";
 
@@ -66,6 +67,10 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 	const [isWarm, setIsWarm] = useState(isHot);
 	const [connectionStatus, setConnectionStatus] =
 		useState<ConnectionStatus>("initializing");
+	const [exitCode, setExitCode] = useState<number>();
+	// Replaces the tab's token when the user restarts an exited session.
+	const [restartedToken, setRestartedToken] = useState<string>();
+	const sessionToken = restartedToken ?? reconnectionToken;
 	const detachTerminal = useEffectEvent(() => {
 		setIsWarm(false);
 		setConnectionStatus("initializing");
@@ -95,9 +100,10 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 	};
 	const handleStatusChange = (status: ConnectionStatus) => {
 		setConnectionStatus(status);
-		// A dropped connection produces no output, so signal readiness to surface
-		// the terminal alerts instead of waiting on the fallback timer.
-		if (status === "disconnected") {
+		// A dropped connection or exited process may produce no output, so
+		// signal readiness to surface the terminal alerts instead of waiting on
+		// the fallback timer.
+		if (status === "disconnected" || status === "exited") {
 			signalReady();
 		}
 	};
@@ -147,13 +153,13 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 		terminalRef.current?.refit();
 	};
 
+	const restartSession = () => {
+		setRestartedToken(generateUUID());
+		setConnectionStatus("initializing");
+	};
+
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<WorkspaceTerminalAlerts
-				agent={workspaceAgent}
-				status={connectionStatus}
-				onAlertChange={handleAlertChange}
-			/>
 			<div className="min-h-0 flex-1">
 				{shouldMountTerminal && (
 					<WorkspaceTerminal
@@ -165,9 +171,10 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 						// connecting off screen does not steal focus from the user.
 						autoFocus={isPanelOpen && isActive}
 						onStatusChange={handleStatusChange}
+						onExit={setExitCode}
 						onContentReady={signalReady}
 						onError={handleTerminalError}
-						reconnectionToken={reconnectionToken}
+						reconnectionToken={sessionToken}
 						sessionId={sessionId}
 						initialCommand={initialCommand}
 						baseUrl={terminalConfig.baseUrl}
@@ -180,6 +187,13 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 					/>
 				)}
 			</div>
+			<WorkspaceTerminalAlerts
+				agent={workspaceAgent}
+				status={connectionStatus}
+				exitCode={exitCode}
+				onRestart={restartSession}
+				onAlertChange={handleAlertChange}
+			/>
 		</div>
 	);
 };

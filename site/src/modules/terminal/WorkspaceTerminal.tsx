@@ -49,6 +49,11 @@ type WorkspaceTerminalProps = {
 	containerName?: string;
 	containerUser?: string;
 	onStatusChange?: (status: ConnectionStatus) => void;
+	/**
+	 * Called when the session's process exits, just before the status changes
+	 * to `exited`. The exit code is undefined when the agent does not know it.
+	 */
+	onExit?: (exitCode: number | undefined) => void;
 	onError?: (error: Error) => void;
 	onContentReady?: () => void;
 	reconnectionToken: string;
@@ -71,6 +76,9 @@ type WorkspaceTerminalProps = {
 
 const DEFAULT_TERMINAL_FONT_FAMILY = "monospace";
 const ESCAPED_CARRIAGE_RETURN = "\x1b\r";
+// Matches workspacesdk.ReconnectingPTYExitedCloseCode. The close reason is the
+// decimal exit code, or empty when it is unknown.
+const PROCESS_EXITED_CLOSE_CODE = 4000;
 
 const encodeTerminalPayload = (payload: Record<string, number | string>) => {
 	return new TextEncoder().encode(JSON.stringify(payload));
@@ -87,6 +95,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 	containerName,
 	containerUser,
 	onStatusChange,
+	onExit,
 	onError,
 	onContentReady,
 	reconnectionToken,
@@ -114,6 +123,10 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 	});
 	const handleStatusChange = useEffectEvent((status: ConnectionStatus) => {
 		onStatusChange?.(status);
+	});
+	const handleExit = useEffectEvent((exitCode: number | undefined) => {
+		onExit?.(exitCode);
+		onStatusChange?.("exited");
 	});
 	const handleContentReady = useEffectEvent(() => {
 		onContentReady?.();
@@ -532,11 +545,18 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 					terminal.options.disableStdin = true;
 					handleStatusChange("disconnected");
 				});
-				websocket.addEventListener(WebsocketEvent.close, () => {
+				websocket.addEventListener(WebsocketEvent.close, (ws, event) => {
 					if (disposed) {
 						return;
 					}
 					terminal.options.disableStdin = true;
+					if (event.code === PROCESS_EXITED_CLOSE_CODE) {
+						// Closing from the client side stops websocket-ts from retrying.
+						ws.close();
+						const exitCode = Number.parseInt(event.reason, 10);
+						handleExit(Number.isFinite(exitCode) ? exitCode : undefined);
+						return;
+					}
 					handleStatusChange("disconnected");
 				});
 				websocket.addEventListener(WebsocketEvent.message, (_, event) => {

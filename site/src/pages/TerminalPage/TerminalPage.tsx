@@ -36,6 +36,7 @@ const TerminalPage: React.FC = () => {
 	const terminalRef = useRef<WorkspaceTerminalHandle>(null);
 	const [connectionStatus, setConnectionStatus] =
 		useState<ConnectionStatus>("initializing");
+	const [exitCode, setExitCode] = useState<number>();
 	const [commandConfirmed, setCommandConfirmed] = useState(false);
 	const [searchParams] = useSearchParams();
 	const isDebugging = searchParams.has("debug");
@@ -153,6 +154,15 @@ const TerminalPage: React.FC = () => {
 		);
 	}, [navigate, reconnectionToken, searchParams]);
 
+	// A new reconnection token starts a new session. A ?command= command
+	// needs confirming again before it runs again.
+	const restartSession = () => {
+		searchParams.set("reconnect", generateUUID());
+		navigate({ search: searchParams.toString() }, { replace: true });
+		setCommandConfirmed(false);
+		setConnectionStatus("initializing");
+	};
+
 	// Use the app's icon as the page icon, so a PWA installed from an
 	// app's terminal page carries the app's icon. Chrome keeps using the
 	// static icons from index.html over an icon added later, so take them
@@ -190,13 +200,6 @@ const TerminalPage: React.FC = () => {
 			)}
 
 			<div className="flex flex-col h-screen" data-status={connectionStatus}>
-				<WorkspaceTerminalAlerts
-					agent={workspaceAgent}
-					status={connectionStatus}
-					onAlertChange={() => {
-						terminalRef.current?.refit();
-					}}
-				/>
 				<WorkspaceTerminal
 					ref={terminalRef}
 					agentId={workspaceAgent?.id}
@@ -205,6 +208,7 @@ const TerminalPage: React.FC = () => {
 					containerName={containerName}
 					containerUser={containerUser}
 					onStatusChange={setConnectionStatus}
+					onExit={setExitCode}
 					onError={handleTerminalError}
 					reconnectionToken={reconnectionToken}
 					sessionId={sessionId}
@@ -221,6 +225,15 @@ const TerminalPage: React.FC = () => {
 					}
 					errorMessage={terminalErrorMessage}
 					testId="terminal"
+				/>
+				<WorkspaceTerminalAlerts
+					agent={workspaceAgent}
+					status={connectionStatus}
+					exitCode={exitCode}
+					onRestart={restartSession}
+					onAlertChange={() => {
+						terminalRef.current?.refit();
+					}}
 				/>
 			</div>
 

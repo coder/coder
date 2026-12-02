@@ -13,6 +13,7 @@ import {
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
+import { generateUUID } from "#/utils/random";
 import TerminalPage from "./TerminalPage";
 
 const reconnectToken = "terminal-page-test-reconnect-token";
@@ -22,7 +23,7 @@ const { mockSessionId } = vi.hoisted(() => ({
 }));
 
 vi.mock("#/utils/random", () => ({
-	generateUUID: () => "terminal-page-test-reconnect-token",
+	generateUUID: vi.fn(() => "terminal-page-test-reconnect-token"),
 	generateConnectionSessionId: () => mockSessionId,
 }));
 vi.stubGlobal("jest", vi);
@@ -281,6 +282,35 @@ describe("TerminalPage", () => {
 		const resizeReq = JSON.parse(new TextDecoder().decode(msg as Uint8Array));
 		expect(resizeReq.height).toBeGreaterThan(0);
 		expect(resizeReq.width).toBeGreaterThan(0);
+	});
+
+	it("stops at process exit and confirms the command again on restart", async () => {
+		const websocketProtocol =
+			window.location.protocol === "https:" ? "wss" : "ws";
+		const ptyUrl = (token: string) =>
+			`${websocketProtocol}://${window.location.host}/api/v2/workspaceagents/${MockWorkspaceAgent.id}/pty?reconnect=${token}&client_session_id=${mockSessionId}&command=echo+hello&height=24&width=80`;
+		const ws = new WS(ptyUrl(reconnectToken));
+		renderTerminalRaw(
+			`/${MockUserOwner.username}/${MockWorkspace.name}/terminal?command=echo+hello`,
+		);
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Run command" }),
+		);
+		await ws.connected;
+
+		ws.close({ code: 4000, reason: "0", wasClean: true });
+		const restartButton = await screen.findByRole("button", {
+			name: "Restart",
+		});
+
+		const restartedToken = "terminal-page-test-restarted-token";
+		vi.mocked(generateUUID).mockReturnValueOnce(restartedToken);
+		const restartedWs = new WS(ptyUrl(restartedToken));
+		await userEvent.click(restartButton);
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Run command" }),
+		);
+		await restartedWs.connected;
 	});
 
 	it("closes window on cancel", async () => {

@@ -360,6 +360,25 @@ export const BottomMessage: Story = {
 	},
 };
 
+export const ProcessExited: Story = {
+	decorators: [withWebSocket],
+	parameters: {
+		...meta.parameters,
+		webSocket: [
+			{
+				event: "message",
+				data: "bash: devcontainer: command not found\r\n",
+			},
+			{
+				event: "close",
+				code: 4000,
+				reason: "127",
+			},
+		],
+		queries: [...meta.parameters.queries, createWorkspaceWithAgent("ready")],
+	},
+};
+
 export const CommandConfirmation: Story = {
 	decorators: [withWebSocket],
 	parameters: {
