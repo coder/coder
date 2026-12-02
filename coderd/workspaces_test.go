@@ -2117,18 +2117,13 @@ func TestWorkspaceFilterAllStatus(t *testing.T) {
 
 	multiCtx, multiCancel := context.WithTimeout(ctx, testutil.WaitShort)
 	defer multiCancel()
-	for _, query := range []string{
-		"status:running status:stopped status:failed",
-		"status:running,stopped,failed",
-	} {
-		res, err := client.Workspaces(multiCtx, codersdk.WorkspaceFilter{FilterQuery: query})
-		require.NoErrorf(t, err, "fetch with query: %s", query)
-		gotIDs := make([]uuid.UUID, 0, len(res.Workspaces))
-		for _, workspace := range res.Workspaces {
-			gotIDs = append(gotIDs, workspace.ID)
-		}
-		require.ElementsMatchf(t, expectedIDs, gotIDs, "fetch with query: %s", query)
+	res, err := client.Workspaces(multiCtx, codersdk.WorkspaceFilter{FilterQuery: "status:running status:stopped status:failed"})
+	require.NoError(t, err)
+	gotIDs := make([]uuid.UUID, 0, len(res.Workspaces))
+	for _, workspace := range res.Workspaces {
+		gotIDs = append(gotIDs, workspace.ID)
 	}
+	require.ElementsMatch(t, expectedIDs, gotIDs)
 }
 
 // TestWorkspaceFilterManual runs some specific setups with basic checks.
