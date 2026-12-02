@@ -86,9 +86,8 @@ export const ProxyContext = createContext<ProxyContextValue | undefined>(
 export const ProxyProvider: React.FC<React.PropsWithChildren> = ({
 	children,
 }) => {
-	// Using a useState so the caller always has the latest user saved
-	// proxy.
-	const [userSavedProxy, setUserSavedProxy] = useState(loadUserSelectedProxy());
+	const [userSavedProxy, setUserSavedProxy] = useState(loadUserSelectedProxy);
+	const [clearedByUser, setClearedByUser] = useState(false);
 
 	const { permissions } = useAuthenticated();
 	const { metadata } = useEmbeddedMetadata();
@@ -126,52 +125,45 @@ export const ProxyProvider: React.FC<React.PropsWithChildren> = ({
 		loaded: latenciesLoaded,
 	} = useProxyLatency(proxiesResp);
 
+	const autoSelectedProxy =
+		userSavedProxy === undefined && !clearedByUser && latenciesLoaded
+			? getPreferredProxy(proxiesResp ?? [], undefined, proxyLatencies, true)
+					.proxy
+			: undefined;
+
+	const effectiveUserProxy = userSavedProxy ?? autoSelectedProxy;
+
 	const proxy = useMemo(
 		() =>
 			getPreferredProxy(
 				proxiesResp ?? [],
-				userSavedProxy,
+				effectiveUserProxy,
 				proxyLatencies,
 				// Do not auto select based on latencies, as inconsistent
 				// latencies can cause this to change on each call. The proxy
 				// value should be stable to prevent flickering.
 				false,
 			),
-		[proxiesResp, userSavedProxy, proxyLatencies],
+		[proxiesResp, effectiveUserProxy, proxyLatencies],
 	);
 
-	// This useEffect will auto select the best proxy if the user has not selected one.
-	// It must wait until all latencies are loaded to select based on latency. This does mean
-	// the first time a user loads the page, the proxy will "flicker" to the best proxy.
-	//
-	// Once the page is loaded, or the user selects a proxy, this will not run again.
+	// Persist the auto-selected proxy to localStorage once latencies load
+	// so future visits keep a stable selection.
 	useEffect(() => {
 		if (loadUserSelectedProxy() !== undefined) {
-			return; // User has selected a proxy, do not auto select.
-		}
-		if (!latenciesLoaded) {
 			return;
 		}
-
-		const best = getPreferredProxy(
-			proxiesResp ?? [],
-			loadUserSelectedProxy(),
-			proxyLatencies,
-			true,
-		);
-
-		if (best?.proxy) {
-			saveUserSelectedProxy(best.proxy);
-			setUserSavedProxy(best.proxy);
+		if (autoSelectedProxy) {
+			saveUserSelectedProxy(autoSelectedProxy);
 		}
-	}, [latenciesLoaded, proxiesResp, proxyLatencies]);
+	}, [autoSelectedProxy]);
 
 	return (
 		<ProxyContext.Provider
 			value={{
 				proxyLatencies,
 				refetchProxyLatencies,
-				userProxy: userSavedProxy,
+				userProxy: effectiveUserProxy,
 				proxy: proxy,
 				proxies: proxiesResp,
 				latenciesLoaded: latenciesLoaded,
@@ -182,10 +174,12 @@ export const ProxyProvider: React.FC<React.PropsWithChildren> = ({
 				// These functions are exposed to allow the user to select a proxy.
 				setProxy: (proxy: Region) => {
 					saveUserSelectedProxy(proxy);
+					setClearedByUser(false);
 					setUserSavedProxy(proxy);
 				},
 				clearProxy: () => {
 					clearUserSelectedProxy();
+					setClearedByUser(true);
 					setUserSavedProxy(undefined);
 				},
 			}}
