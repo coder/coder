@@ -1438,12 +1438,21 @@ func TestOpenAIChatCompletions(t *testing.T) {
 			require.NoError(t, err)
 			return data
 		}
-		upstreamEvents := upstreamSSE.MessageEvents()
-		relayedEvents := relayedSSE.MessageEvents()
-		require.Len(t, relayedEvents, len(upstreamEvents))
-		for i := range upstreamEvents {
-			assert.Equal(t, withoutRewrittenFields(upstreamEvents[i].Data), withoutRewrittenFields(relayedEvents[i].Data))
+		chunkData := func(events []sse.Event) []string {
+			var data []string
+			for _, event := range events {
+				if event.Data != "[DONE]" {
+					data = append(data, withoutRewrittenFields(event.Data))
+				}
+			}
+			return data
 		}
+		relayedEvents := relayedSSE.MessageEvents()
+		require.NotEmpty(t, relayedEvents)
+		assert.Equal(t, "[DONE]", relayedEvents[len(relayedEvents)-1].Data)
+		upstreamChunks := chunkData(upstreamSSE.MessageEvents())
+		require.Len(t, upstreamChunks, 4)
+		assert.Equal(t, upstreamChunks, chunkData(relayedEvents))
 
 		toolUsages := bridgeServer.Recorder.RecordedToolUsages()
 		require.Len(t, toolUsages, 3)

@@ -44,4 +44,3 @@ data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"function":{"argum
 data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":"stop","index":0}],"created":1796206515,"id":"gemini-parallel-1","model":"gemini-4-neon","object":"chat.completion.chunk","usage":{"completion_tokens":55,"prompt_tokens":106,"total_tokens":161}}
 
 data: [DONE]
-
