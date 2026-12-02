@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 
 	"charm.land/fantasy"
@@ -154,9 +153,6 @@ type malformedToolInput struct {
 	// contains two or more values separated only by whitespace, and zero
 	// otherwise.
 	ConcatenatedValues int
-	// ConcatenatedObjects is true when every concatenated value is a JSON
-	// object.
-	ConcatenatedObjects bool
 }
 
 // jsonWhitespace lists JSON insignificant whitespace characters (RFC 8259).
@@ -176,9 +172,6 @@ func inspectMalformedToolInput(input string) malformedToolInput {
 	}
 	if err == nil && len(values) > 1 {
 		inspected.ConcatenatedValues = len(values)
-		inspected.ConcatenatedObjects = !slices.ContainsFunc(values, func(value json.RawMessage) bool {
-			return value[0] != '{'
-		})
 	}
 
 	var value json.RawMessage
@@ -224,9 +217,6 @@ func (m malformedToolInput) String() string {
 	}
 	if m.ConcatenatedValues > 0 {
 		_, _ = fmt.Fprintf(&b, " The input contained %d concatenated JSON values.", m.ConcatenatedValues)
-	}
-	if m.ConcatenatedObjects {
-		_, _ = b.WriteString(" Send each invocation as its own tool call.")
 	}
 	// Persistence trims Unicode whitespace before validating, so an input such
 	// as a leading NBSP before a valid object replays as that object rather

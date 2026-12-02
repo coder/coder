@@ -117,7 +117,6 @@ func TestMalformedToolResultDescribesInput(t *testing.T) {
 
 	const (
 		countPhrase = "concatenated JSON values"
-		splitAdvice = "own tool call"
 		placeholder = "placeholder"
 	)
 	for _, tt := range []struct {
@@ -130,70 +129,69 @@ func TestMalformedToolResultDescribesInput(t *testing.T) {
 		{
 			name:     "ConcatenatedObjects",
 			input:    `{"path":"a"}{"path":"b"}`,
-			want:     malformedToolInput{Bytes: 24, SyntaxError: "invalid character '{' after top-level value", Offset: 13, ConcatenatedValues: 2, ConcatenatedObjects: true},
-			contains: []string{"24 bytes", "byte offset 13", "invalid character '{' after top-level value", "2 " + countPhrase, splitAdvice},
+			want:     malformedToolInput{Bytes: 24, SyntaxError: "invalid character '{' after top-level value", Offset: 13, ConcatenatedValues: 2},
+			contains: []string{"24 bytes", "byte offset 13", "invalid character '{' after top-level value", "2 " + countPhrase},
 		},
 		{
 			name:     "WhitespaceSeparatedObjects",
 			input:    `{"path":"a"} {"path":"b"} {}`,
-			want:     malformedToolInput{Bytes: 28, SyntaxError: "invalid character '{' after top-level value", Offset: 14, ConcatenatedValues: 3, ConcatenatedObjects: true},
-			contains: []string{"28 bytes", "byte offset 14", "3 " + countPhrase, splitAdvice},
+			want:     malformedToolInput{Bytes: 28, SyntaxError: "invalid character '{' after top-level value", Offset: 14, ConcatenatedValues: 3},
+			contains: []string{"28 bytes", "byte offset 14", "3 " + countPhrase},
 		},
 		{
-			name:       "ConcatenatedNonObjects",
-			input:      `{"path":"a"}[1]`,
-			want:       malformedToolInput{Bytes: 15, SyntaxError: "invalid character '[' after top-level value", Offset: 13, ConcatenatedValues: 2},
-			contains:   []string{"15 bytes", "byte offset 13", "2 " + countPhrase},
-			notContain: []string{splitAdvice},
+			name:     "ConcatenatedNonObjects",
+			input:    `{"path":"a"}[1]`,
+			want:     malformedToolInput{Bytes: 15, SyntaxError: "invalid character '[' after top-level value", Offset: 13, ConcatenatedValues: 2},
+			contains: []string{"15 bytes", "byte offset 13", "2 " + countPhrase},
 		},
 		{
 			name:       "TrailingGarbage",
 			input:      `{"path":"a"}x`,
 			want:       malformedToolInput{Bytes: 13, SyntaxError: "invalid character 'x' after top-level value", Offset: 13},
 			contains:   []string{"13 bytes", "byte offset 13", "invalid character 'x' after top-level value"},
-			notContain: []string{countPhrase, splitAdvice},
+			notContain: []string{countPhrase},
 		},
 		{
 			name:       "TruncatedObject",
 			input:      `{"path":`,
 			want:       malformedToolInput{Bytes: 8, Truncated: true},
 			contains:   []string{"ended after 8 bytes"},
-			notContain: []string{"byte offset", countPhrase, splitAdvice},
+			notContain: []string{"byte offset", countPhrase},
 		},
 		{
 			name:       "TruncatedInLiteral",
 			input:      `{"path":tru`,
 			want:       malformedToolInput{Bytes: 11, Truncated: true},
 			contains:   []string{"ended after 11 bytes"},
-			notContain: []string{"invalid character", "byte offset", countPhrase, splitAdvice},
+			notContain: []string{"invalid character", "byte offset", countPhrase},
 		},
 		{
 			name:       "TruncatedInStringEscape",
 			input:      `{"path":"a\`,
 			want:       malformedToolInput{Bytes: 11, Truncated: true},
 			contains:   []string{"ended after 11 bytes"},
-			notContain: []string{"invalid character", "byte offset", countPhrase, splitAdvice},
+			notContain: []string{"invalid character", "byte offset", countPhrase},
 		},
 		{
 			name:       "Empty",
 			input:      ``,
 			want:       malformedToolInput{NoInput: true},
 			contains:   []string{"no input"},
-			notContain: []string{"bytes", "byte offset", countPhrase, splitAdvice},
+			notContain: []string{"bytes", "byte offset", countPhrase},
 		},
 		{
 			name:       "WhitespaceOnly",
 			input:      " \n\t\r ",
 			want:       malformedToolInput{Bytes: 5, NoInput: true},
 			contains:   []string{"no input"},
-			notContain: []string{"bytes", "byte offset", countPhrase, splitAdvice},
+			notContain: []string{"bytes", "byte offset", countPhrase},
 		},
 		{
 			name:       "NotJSON",
 			input:      `read the file`,
 			want:       malformedToolInput{Bytes: 13, SyntaxError: "invalid character 'r' looking for beginning of value", Offset: 1},
 			contains:   []string{"13 bytes", "byte offset 1)", "invalid character 'r' looking for beginning of value"},
-			notContain: []string{countPhrase, splitAdvice},
+			notContain: []string{countPhrase},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
