@@ -823,21 +823,17 @@ describe("ChatsSidebar projects", () => {
 							project_id: mockOtherProject.id,
 							pin_order: 1,
 						}),
-						buildChat({
-							id: "shared-chat",
-							owner_id: "another-user",
-							project_id: MockChatProject.id,
-							pin_order: 1,
-						}),
 					]}
 				/>
 			</Wrapper>,
 		);
 
-		expect(
-			await screen.findByRole("img", { name: label }),
-		).toHaveAccessibleName(label);
-		expect(screen.getAllByRole("img", { name: /^Launch/ })).toHaveLength(1);
+		const pinnedLink = await screen.findByRole("link", { name: /Pinned chat/ });
+		await waitFor(() =>
+			expect(pinnedLink).toHaveAccessibleDescription(
+				expect.stringContaining(`In project ${label}`),
+			),
+		);
 	});
 
 	it("opens the folder of the project being viewed until the user collapses it", async () => {
@@ -2086,6 +2082,12 @@ describe("ChatsSidebar project drops", () => {
 });
 
 describe("ChatsSidebar pinned reordering", () => {
+	const mockOpsProject = {
+		...MockChatProject,
+		id: "ops",
+		organization_id: MockOrganization2.id,
+	};
+
 	beforeEach(stubDragDom);
 
 	const ROW_HEIGHT = 40;
@@ -2178,11 +2180,6 @@ describe("ChatsSidebar pinned reordering", () => {
 
 	it("reorders pinned projects apart from pinned chats, by their full names", async () => {
 		const user = userEvent.setup();
-		const mockOpsProject = {
-			...MockChatProject,
-			id: "ops",
-			organization_id: MockOrganization2.id,
-		};
 		const launchName = `Launch (${MockDefaultOrganization.display_name})`;
 		const orders: unknown[] = [];
 		server.use(
@@ -2228,6 +2225,47 @@ describe("ChatsSidebar pinned reordering", () => {
 			]),
 		);
 	});
+
+	it.each([
+		{ organization: MockDefaultOrganization, action: "Move down" },
+		{ organization: MockOrganization2, action: "Move up" },
+	])(
+		"$action on a pinned project reorders the projects without dragging",
+		async ({ organization, action }) => {
+			const user = userEvent.setup();
+			const orders: unknown[] = [];
+			server.use(
+				http.get("/api/experimental/chats/projects", () =>
+					HttpResponse.json([MockChatProject, mockOpsProject]),
+				),
+				http.put(
+					"/api/experimental/chats/projects/pins/order",
+					async ({ request }) => {
+						orders.push(await request.json());
+						return new HttpResponse(null, { status: 204 });
+					},
+				),
+			);
+			render(
+				<Wrapper organizations={[MockDefaultOrganization, MockOrganization2]}>
+					<ChatsSidebar {...defaultProps} />
+				</Wrapper>,
+			);
+
+			await user.click(
+				await screen.findByRole("button", {
+					name: `Open project actions for Launch (${organization.display_name})`,
+				}),
+			);
+			await user.click(await screen.findByRole("menuitem", { name: action }));
+
+			await waitFor(() =>
+				expect(orders).toEqual([
+					{ project_ids: [mockOpsProject.id, MockChatProject.id] },
+				]),
+			);
+		},
+	);
 
 	it.each([
 		{

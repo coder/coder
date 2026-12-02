@@ -3,7 +3,6 @@ import {
 	ChevronDownIcon,
 	ChevronRightIcon,
 	EllipsisVerticalIcon,
-	FolderIcon,
 	UsersIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -40,6 +39,10 @@ import { normalizeLocationSearch } from "../locationSearch";
 import { useChatTree } from "./ChatTreeContext";
 import { getParentChatID } from "./chatTree";
 import { getModelDisplayName } from "./modelDisplayName";
+import {
+	PinnedChatProjectIcon,
+	usePinnedChatProjectNote,
+} from "./PinnedChatProjectIcon";
 import { getChatDisplayConfig } from "./statusConfig";
 
 type ChatTreeNodeProps = {
@@ -146,6 +149,12 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 		chat.pin_order > 0 && chat.project_id && canManageChat(chat, currentUserId)
 			? projectLabelById.get(chat.project_id)
 			: undefined;
+	const projectNote =
+		pinnedChatProjectLabel && `In project ${pinnedChatProjectLabel}`;
+	const projectNoteLink = usePinnedChatProjectNote(
+		projectNote,
+		dragHandleProps?.["aria-describedby"],
+	);
 	const subtitle =
 		errorReason || streamingSubtitle || displayedTurnSummary || modelName;
 	const {
@@ -325,6 +334,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 					</div>
 					<NavLink
 						{...dragHandleProps}
+						{...projectNoteLink.linkProps}
 						to={{
 							pathname: `/agents/${chat.id}`,
 							search: locationSearch,
@@ -364,14 +374,12 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 							</div>
 						)}
 					</NavLink>
-					{pinnedChatProjectLabel && (
-						<span className="my-1 flex h-6 shrink-0 items-center">
-							<FolderIcon
-								role="img"
-								aria-label={pinnedChatProjectLabel}
-								className="size-3 text-content-secondary"
-							/>
-						</span>
+					{projectNote && (
+						<PinnedChatProjectIcon
+							noteId={projectNoteLink.noteId}
+							note={projectNote}
+							isOpenFromLinkFocus={projectNoteLink.isNoteOpenFromFocus}
+						/>
 					)}
 					<div className="relative my-1 flex w-7 shrink-0 flex-col items-end self-stretch">
 						<div className="flex h-6 w-7 shrink-0 items-center justify-end">
