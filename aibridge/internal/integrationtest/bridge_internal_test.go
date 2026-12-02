@@ -1407,6 +1407,60 @@ func TestOpenAIChatCompletions(t *testing.T) {
 		}
 	})
 
+	t.Run("streaming parallel tool calls without index", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+		t.Cleanup(cancel)
+
+		fix := fixtures.Parse(t, fixtures.OaiChatStreamingParallelToolCallsNoIndex)
+		upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+
+		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+
+		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIChatCompletions, fix.Request())
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		upstreamSSE := sse.NewParser()
+		require.NoError(t, upstreamSSE.Parse(bytes.NewReader(fix.Streaming())))
+		relayedSSE := sse.NewParser()
+		require.NoError(t, relayedSSE.Parse(resp.Body))
+		bridgeServer.awaitRecordings(t)
+
+		// PROSE: aibridge rewrites only id and usage; everything else, including
+		// the absent tool_calls[].index, must reach the client as sent upstream.
+		withoutRewrittenFields := func(data string) string {
+			data, err := sjson.Delete(data, "id")
+			require.NoError(t, err)
+			data, err = sjson.Delete(data, "usage")
+			require.NoError(t, err)
+			return data
+		}
+		upstreamEvents := upstreamSSE.MessageEvents()
+		relayedEvents := relayedSSE.MessageEvents()
+		require.Len(t, relayedEvents, len(upstreamEvents))
+		for i := range upstreamEvents {
+			assert.Equal(t, withoutRewrittenFields(upstreamEvents[i].Data), withoutRewrittenFields(relayedEvents[i].Data))
+		}
+
+		toolUsages := bridgeServer.Recorder.RecordedToolUsages()
+		require.Len(t, toolUsages, 3)
+		slices.SortFunc(toolUsages, func(a, b *recorder.ToolUsageRecord) int {
+			return strings.Compare(a.ToolCallID, b.ToolCallID)
+		})
+		for i, city := range []string{"Paris", "Tokyo", "Lima"} {
+			assert.Equal(t, fmt.Sprintf("call_%d", i+1), toolUsages[i].ToolCallID)
+			assert.Equal(t, "get_weather", toolUsages[i].Tool)
+			assert.Equal(t, map[string]any{"city": city}, toolUsages[i].Args)
+			assert.Equal(t, "gemini-parallel-1", toolUsages[i].MsgID)
+			assert.False(t, toolUsages[i].Injected)
+		}
+
+		bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+	})
+
 	t.Run("streaming cumulative usage with injected tool", func(t *testing.T) {
 		t.Parallel()
 

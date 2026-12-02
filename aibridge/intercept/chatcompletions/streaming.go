@@ -261,19 +261,11 @@ func (i *StreamingInterception) ProcessRequest(w http.ResponseWriter, r *http.Re
 			}
 		}
 
+		i.recordClientToolCalls(streamCtx, processor)
+
 		if toolCall != nil {
 			// Builtin tools are not intercepted.
 			if i.getInjectedToolByName(toolCall.Name) == nil {
-				_ = i.recorder.RecordToolUsage(streamCtx, &recorder.ToolUsageRecord{
-					CreatedAt:      time.Now().UTC(),
-					InterceptionID: i.ID().String(),
-					MsgID:          processor.getMsgID(),
-					ToolCallID:     toolCall.ID,
-					Tool:           toolCall.Name,
-					Args:           i.unmarshalArgs(toolCall.Arguments),
-					Injected:       false,
-				})
-
 				toolCall = nil
 			} else if stream.Err() == nil {
 				// When the provider responds with only tool calls (no text content),
@@ -437,6 +429,37 @@ func (i *StreamingInterception) getInjectedToolByName(name string) *mcp.Tool {
 	}
 
 	return i.mcpProxy.GetTool(name)
+}
+
+// PROSE: records every non-injected tool call in the accumulated message,
+// since JustFinishedToolCall only reports one call per chunk and the loop
+// above keeps only the first; injected calls are recorded when invoked.
+func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor) {
+	completion := processor.getLastCompletion()
+	if completion == nil {
+		return
+	}
+
+	for _, tc := range completion.ToolCalls {
+		// PROSE: skip holes left by providers that start tool call indices
+		// above zero; calls with an empty id but a name are still real calls.
+		if tc.ID == "" && tc.Function.Name == "" {
+			continue
+		}
+		if i.getInjectedToolByName(tc.Function.Name) != nil {
+			continue
+		}
+
+		_ = i.recorder.RecordToolUsage(ctx, &recorder.ToolUsageRecord{
+			CreatedAt:      time.Now().UTC(),
+			InterceptionID: i.ID().String(),
+			MsgID:          processor.getMsgID(),
+			ToolCallID:     tc.ID,
+			Tool:           tc.Function.Name,
+			Args:           i.unmarshalArgs(tc.Function.Arguments),
+			Injected:       false,
+		})
+	}
 }
 
 // sjson is used instead of normal struct marshaling so forwarded data
