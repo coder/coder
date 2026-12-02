@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { CheckIcon, SearchIcon } from "lucide-react";
+import { CheckIcon, SearchIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 import type { Workspace } from "#/api/typesGenerated";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
@@ -18,6 +18,15 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "#/components/Popover/Popover";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "#/components/Table/Table";
+import { workspaceScheduleLabel } from "./userWorkspaceSchedule";
 
 type ExcludeWorkspacesFieldProps = {
 	workspaces: readonly Workspace[];
@@ -129,5 +138,59 @@ export const ExcludeWorkspacesField: React.FC<ExcludeWorkspacesFieldProps> = ({
 				</PopoverContent>
 			</Popover>
 		</div>
+	);
+};
+
+/** Lists the excluded workspaces with their current schedule. */
+export const ExcludedWorkspacesTable: React.FC<ExcludeWorkspacesFieldProps> = ({
+	workspaces,
+	excludedIds,
+	disabled,
+	onChange,
+}) => {
+	const excluded = workspaces.filter((w) => excludedIds.includes(w.id));
+	if (excluded.length === 0) {
+		return null;
+	}
+	return (
+		<Table aria-label="Excluded workspaces">
+			<TableHeader>
+				<TableRow>
+					<TableHead>Workspace</TableHead>
+					<TableHead>Template</TableHead>
+					<TableHead>Current schedule</TableHead>
+					<TableHead className="w-28">
+						<span className="sr-only">Actions</span>
+					</TableHead>
+				</TableRow>
+			</TableHeader>
+			<TableBody>
+				{excluded.map((workspace) => (
+					<TableRow key={workspace.id}>
+						<TableCell className="text-content-primary">
+							{workspace.name}
+						</TableCell>
+						<TableCell>
+							<TemplateName workspace={workspace} />
+						</TableCell>
+						<TableCell>{workspaceScheduleLabel(workspace)}</TableCell>
+						<TableCell className="text-right">
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={disabled}
+								aria-label={`Remove ${workspace.name}`}
+								onClick={() =>
+									onChange(excludedIds.filter((id) => id !== workspace.id))
+								}
+							>
+								<XIcon />
+								Remove
+							</Button>
+						</TableCell>
+					</TableRow>
+				))}
+			</TableBody>
+		</Table>
 	);
 };

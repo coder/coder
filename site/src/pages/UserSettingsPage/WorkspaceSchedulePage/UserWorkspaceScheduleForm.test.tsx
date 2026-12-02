@@ -97,4 +97,27 @@ describe("UserWorkspaceScheduleForm", () => {
 			),
 		);
 	});
+
+	it("drops a removed workspace from the exclusions", async () => {
+		const { onSubmit, user } = renderForm();
+
+		await user.click(
+			screen.getByRole("checkbox", { name: /Apply this schedule/ }),
+		);
+		await user.click(screen.getByRole("button", { name: "Add workspaces" }));
+		await user.click(await screen.findByRole("option", { name: /workspace1/ }));
+		await user.click(screen.getByRole("option", { name: /workspace2/ }));
+		await user.keyboard("{Escape}");
+		await user.click(
+			screen.getByRole("button", { name: "Remove test-workspace1" }),
+		);
+		await user.click(screen.getByRole("button", { name: "Save" }));
+
+		await vi.waitFor(() =>
+			expect(onSubmit).toHaveBeenCalledWith(
+				expect.objectContaining({ excluded_workspace_ids: ["2"] }),
+				expect.anything(),
+			),
+		);
+	});
 });

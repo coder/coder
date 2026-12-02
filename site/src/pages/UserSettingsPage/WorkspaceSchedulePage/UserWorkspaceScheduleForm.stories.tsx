@@ -81,3 +81,10 @@ export const ExcludingWorkspaces: Story = {
 		await userEvent.click(screen.getByRole("option", { name: /gpu-training/ }));
 	},
 };
+
+export const ExcludedWorkspaces: Story = {
+	play: async (context) => {
+		await ExcludingWorkspaces.play?.(context);
+		await userEvent.keyboard("{Escape}");
+	},
+};

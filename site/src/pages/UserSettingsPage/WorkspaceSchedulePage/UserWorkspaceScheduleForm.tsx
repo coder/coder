@@ -28,7 +28,10 @@ import {
 	validationSchema,
 	type WorkspaceScheduleFormValues,
 } from "#/pages/WorkspaceSettingsPage/WorkspaceSchedulePage/WorkspaceScheduleForm";
-import { ExcludeWorkspacesField } from "./ExcludeWorkspacesField";
+import {
+	ExcludedWorkspacesTable,
+	ExcludeWorkspacesField,
+} from "./ExcludeWorkspacesField";
 import { scheduleToFormValues } from "./userWorkspaceSchedule";
 
 type FormValues = WorkspaceScheduleFormValues & {
@@ -82,6 +85,12 @@ export const UserWorkspaceScheduleForm: React.FC<
 		void form.setValues({ ...form.values, ...patch, autostartEnabled: true });
 	const editAutostop = (ttl: number) =>
 		void form.setValues({ ...form.values, ttl, autostopEnabled: true });
+	const exclusions = {
+		workspaces,
+		excludedIds: form.values.excludedIds,
+		disabled: isSubmitting,
+		onChange: (ids: string[]) => void form.setFieldValue("excludedIds", ids),
+	};
 
 	return (
 		<form onSubmit={form.handleSubmit} className="flex flex-col gap-4">
@@ -179,12 +188,8 @@ export const UserWorkspaceScheduleForm: React.FC<
 					title="Excluded workspaces"
 					description="These workspaces always keep their current schedule."
 				>
-					<ExcludeWorkspacesField
-						workspaces={workspaces}
-						excludedIds={form.values.excludedIds}
-						disabled={isSubmitting}
-						onChange={(ids) => void form.setFieldValue("excludedIds", ids)}
-					/>
+					<ExcludeWorkspacesField {...exclusions} />
+					<ExcludedWorkspacesTable {...exclusions} />
 				</ScheduleCard>
 			)}
 
