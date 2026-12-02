@@ -279,6 +279,17 @@ func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
 			},
 		},
 		{
+			name: "negative index",
+			chunks: []string{
+				`{"id":"chatcmpl-negative","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":-1,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-negative","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+				`[DONE]`,
+			},
+			want: []toolUsage{
+				{ID: "call_1", Name: "read_file", Args: map[string]any{"path": "a"}},
+			},
+		},
+		{
 			// Mid-call interruption policy: every accumulated call is
 			// recorded, and a call cut off mid-arguments gets nil args.
 			name: "stream interrupted mid-call",
