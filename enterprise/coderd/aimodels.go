@@ -14,6 +14,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	agplcoderd "github.com/coder/coder/v2/coderd"
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/httpapi"
@@ -75,16 +76,17 @@ func (api *API) createOrganizationAIModel(rw http.ResponseWriter, r *http.Reques
 		slog.F("user_id", apiKey.UserID),
 	)
 
-	// TODO(AIGOV-771): audit the AI Governance model with
-	// audit.InitRequest[database.AuditableAIModelConfig] and
-	// database.AuditActionCreate, so the org audit log names the model by
-	// provider and model and shows its price. This needs:
-	//   - a migration adding 'ai_model_config' to the resource_type enum,
-	//   - database.AuditableAIModelConfig, which carries the provider name,
-	//   - its cases in coderd/audit/request.go and the Auditable union,
-	//   - its row in enterprise/audit/table.go,
-	//   - codersdk.ResourceTypeAIModelConfig.
-	// The Coder Agents configurations are audited below as today.
+	// The Coder Agents configurations are audited separately, as when they
+	// are created on their own.
+	auditor := api.AGPL.Auditor.Load()
+	aReq, commitAudit := audit.InitRequest[database.AIModelConfig](rw, &audit.RequestParams{
+		Audit:          *auditor,
+		Log:            api.Logger,
+		Request:        r,
+		Action:         database.AuditActionCreate,
+		OrganizationID: org.ID,
+	})
+	defer commitAudit()
 
 	// dbauthz enforces the same check, but checking here first answers with
 	// 403 before any validation or write.
@@ -140,21 +142,15 @@ func (api *API) createOrganizationAIModel(rw http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	aReq.New = result.model
+
 	configs := make([]codersdk.ChatModel, 0, len(result.configs))
 	for _, config := range result.configs {
 		api.AGPL.AfterChatModelConfigCreated(ctx, r, apiKey.UserID, config)
 		configs = append(configs, agplcoderd.ChatModelConfigToSDK(config.Config, config.ProviderType))
 	}
 
-	// TODO(AIGOV-771): drop once the audit entry above exists. Until then,
-	// this is the only record of who created the model.
-	logger.Info(ctx, "ai model created",
-		slog.F("ai_model_id", result.model.ID),
-		slog.F("priced", aiModelHasPrice(result.model)),
-		slog.F("coder_agents_configurations", len(result.configs)),
-	)
-
-	httpapi.Write(ctx, rw, http.StatusCreated, convertAIModel(result.model, req.DisplayName, configs))
+	httpapi.Write(ctx, rw, http.StatusCreated, convertAIModel(result.model, configs))
 }
 
 // aiModelCreateResult is what createAIModelInTx wrote.
@@ -184,7 +180,7 @@ func createAIModelInTx(
 		return result, newAIModelProviderError("Provider is disabled. Enable it, or remove the Coder Agents configurations.")
 	}
 
-	result.model, err = insertOrganizationAIModelConfig(ctx, tx, insertOrganizationAIModelConfigParams{
+	result.model, err = insertOrganizationAIModelConfig(ctx, tx, database.InsertOrganizationAIModelConfigParams{
 		OrganizationID:  organizationID,
 		ProviderID:      req.ProviderID,
 		Model:           req.Model,
@@ -441,114 +437,46 @@ func (api *API) listOrganizationAIModels(rw http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// TODO(AIGOV-771): read the display name from the row once
-	// ai_model_configs has the column.
-	httpapi.Write(ctx, rw, http.StatusOK, []codersdk.AIModel{convertAIModel(row, "", configs)})
+	httpapi.Write(ctx, rw, http.StatusOK, []codersdk.AIModel{convertAIModel(row, configs)})
 }
 
 // linkedCoderAgentsConfigurations returns the Coder Agents configurations
 // that use the AI Governance model's provider and model, limited to those the
 // caller can read.
-//
-// TODO(AIGOV-770): replace the in-memory filter with a query on
-// (organization_id, ai_provider_id, model), backed by the index AIGOV-770
-// adds.
 func (api *API) linkedCoderAgentsConfigurations(ctx context.Context, row database.AIModelConfig) ([]codersdk.ChatModel, error) {
-	all, err := api.Database.GetChatModelConfigs(ctx, row.OrganizationID)
+	linked, err := api.Database.GetChatModelConfigsByAIProviderAndModel(ctx, database.GetChatModelConfigsByAIProviderAndModelParams{
+		OrganizationID: row.OrganizationID,
+		AIProviderID:   row.ProviderID,
+		Model:          row.Model,
+	})
 	if err != nil {
 		return nil, xerrors.Errorf("get chat model configs: %w", err)
 	}
-	var providerType database.AIProviderType
-	out := []codersdk.ChatModel{}
-	for _, config := range all {
-		if config.AIProviderID.UUID != row.ProviderID || config.Model != row.Model {
-			continue
-		}
-		if providerType == "" {
-			//nolint:gocritic // The provider fetch only reads the redacted descriptor fields.
-			provider, err := api.Database.GetAIProviderByID(dbauthz.AsChatd(ctx), row.ProviderID)
-			if err != nil {
-				return nil, xerrors.Errorf("get AI provider: %w", err)
-			}
-			providerType = provider.Type
-		}
-		out = append(out, agplcoderd.ChatModelConfigToSDK(config, providerType))
+	out := make([]codersdk.ChatModel, 0, len(linked))
+	if len(linked) == 0 {
+		return out, nil
+	}
+	//nolint:gocritic // The provider fetch only reads the redacted descriptor fields.
+	provider, err := api.Database.GetAIProviderByID(dbauthz.AsChatd(ctx), row.ProviderID)
+	if err != nil {
+		return nil, xerrors.Errorf("get AI provider: %w", err)
+	}
+	for _, config := range linked {
+		out = append(out, agplcoderd.ChatModelConfigToSDK(config, provider.Type))
 	}
 	return out, nil
-}
-
-// insertOrganizationAIModelConfigParams mirrors the parameters sqlc would
-// generate for InsertOrganizationAIModelConfig.
-type insertOrganizationAIModelConfigParams struct {
-	OrganizationID  uuid.UUID
-	ProviderID      uuid.UUID
-	Model           string
-	DisplayName     string
-	InputPrice      sql.NullInt64
-	OutputPrice     sql.NullInt64
-	CacheReadPrice  sql.NullInt64
-	CacheWritePrice sql.NullInt64
 }
 
 // insertOrganizationAIModelConfig inserts a live AI Governance model, and
 // returns errAIModelExists when the organization already has one for the
 // provider and model.
-//
-// TODO(AIGOV-771): replace with a generated query, and add the display_name
-// column:
-//
-//	-- name: InsertOrganizationAIModelConfig :one
-//	INSERT INTO ai_model_configs (
-//		organization_id, provider_id, model, display_name,
-//		input_price, output_price, cache_read_price, cache_write_price
-//	) VALUES (
-//		@organization_id, @provider_id, @model, @display_name,
-//		@input_price, @output_price, @cache_read_price, @cache_write_price
-//	)
-//	RETURNING *;
-//
-// Its dbauthz method checks ai_model_config:create in the organization. A
-// duplicate then fails on the partial unique index, and the caller maps
-// UniqueAIModelConfigsOrganizationProviderModelUnique to errAIModelExists.
-//
-// Until then this reads, upserts and reads again. That is safe only because
-// tx holds the organization's InChatModelConfigWriteTx lock and nothing else
-// writes ai_model_configs outside tests. The stand-in also needs
-// ai_model_config:read and ai_model_config:update, which organization admins
-// and owners hold. DisplayName is not stored.
-func insertOrganizationAIModelConfig(ctx context.Context, tx database.Store, arg insertOrganizationAIModelConfigParams) (database.AIModelConfig, error) {
-	key := database.GetOrganizationAIProviderModelConfigParams{
-		OrganizationID: arg.OrganizationID,
-		ProviderID:     arg.ProviderID,
-		Model:          arg.Model,
-	}
-	_, err := tx.GetOrganizationAIProviderModelConfig(ctx, key)
-	if err == nil {
-		return database.AIModelConfig{}, errAIModelExists
-	}
-	if !xerrors.Is(err, sql.ErrNoRows) {
-		return database.AIModelConfig{}, xerrors.Errorf("check for existing AI model: %w", err)
-	}
-
-	err = tx.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
-		OrganizationID:  arg.OrganizationID,
-		ProviderID:      arg.ProviderID,
-		Model:           arg.Model,
-		InputPrice:      arg.InputPrice,
-		OutputPrice:     arg.OutputPrice,
-		CacheReadPrice:  arg.CacheReadPrice,
-		CacheWritePrice: arg.CacheWritePrice,
-	})
+func insertOrganizationAIModelConfig(ctx context.Context, tx database.Store, arg database.InsertOrganizationAIModelConfigParams) (database.AIModelConfig, error) {
+	row, err := tx.InsertOrganizationAIModelConfig(ctx, arg)
 	if database.IsUniqueViolation(err, database.UniqueAIModelConfigsOrganizationProviderModelUnique) {
 		return database.AIModelConfig{}, errAIModelExists
 	}
 	if err != nil {
 		return database.AIModelConfig{}, xerrors.Errorf("insert AI model: %w", err)
-	}
-
-	row, err := tx.GetOrganizationAIProviderModelConfig(ctx, key)
-	if err != nil {
-		return database.AIModelConfig{}, xerrors.Errorf("read inserted AI model: %w", err)
 	}
 	return row, nil
 }
@@ -567,11 +495,7 @@ func aiModelNullPrice(prices *codersdk.AIModelTokenPrices, get func(codersdk.AIM
 	return sql.NullInt64{Int64: *v, Valid: true}
 }
 
-func aiModelHasPrice(row database.AIModelConfig) bool {
-	return row.InputPrice.Valid || row.OutputPrice.Valid || row.CacheReadPrice.Valid || row.CacheWritePrice.Valid
-}
-
-func convertAIModel(row database.AIModelConfig, displayName string, configs []codersdk.ChatModel) codersdk.AIModel {
+func convertAIModel(row database.AIModelConfig, configs []codersdk.ChatModel) codersdk.AIModel {
 	price := func(v sql.NullInt64) *int64 {
 		if !v.Valid {
 			return nil
@@ -583,7 +507,7 @@ func convertAIModel(row database.AIModelConfig, displayName string, configs []co
 		OrganizationID: row.OrganizationID,
 		ProviderID:     row.ProviderID,
 		Model:          row.Model,
-		DisplayName:    displayName,
+		DisplayName:    row.DisplayName,
 		Price: codersdk.AIModelTokenPrices{
 			InputPrice:      price(row.InputPrice),
 			OutputPrice:     price(row.OutputPrice),

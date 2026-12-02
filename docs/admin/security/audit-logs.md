@@ -33,6 +33,28 @@ Actions: `create`, `delete`
 </tbody>
 </table>
 
+### AIModelConfig
+
+Actions: `create`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>cache_read_price</code></td><td>Yes</td></tr>
+<tr><td><code>cache_write_price</code></td><td>Yes</td></tr>
+<tr><td><code>created_at</code></td><td>No</td></tr>
+<tr><td><code>deleted</code></td><td>Yes</td></tr>
+<tr><td><code>display_name</code></td><td>Yes</td></tr>
+<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>input_price</code></td><td>Yes</td></tr>
+<tr><td><code>model</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>output_price</code></td><td>Yes</td></tr>
+<tr><td><code>provider_id</code></td><td>Yes</td></tr>
+<tr><td><code>updated_at</code></td><td>No</td></tr>
+</tbody>
+</table>
+
 ### AIProvider
 
 Actions: `create`, `write`, `delete`

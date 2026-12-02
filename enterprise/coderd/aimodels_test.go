@@ -127,14 +127,19 @@ func TestCreateOrganizationAIModel(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, found, 1)
 	require.Equal(t, got.ID, found[0].ID)
+	require.Equal(t, "Claude", found[0].DisplayName)
 	require.Len(t, found[0].CoderAgentsConfigurations, 2)
 
 	created := map[uuid.UUID]bool{}
 	for _, l := range s.auditor.AuditLogs() {
-		if l.ResourceType == database.ResourceTypeChatModelConfig && l.Action == database.AuditActionCreate {
+		if l.Action != database.AuditActionCreate {
+			continue
+		}
+		if l.ResourceType == database.ResourceTypeChatModelConfig || l.ResourceType == database.ResourceTypeAIModelConfig {
 			created[l.ResourceID] = true
 		}
 	}
+	require.True(t, created[got.ID], "the AI Governance model is audited")
 	require.True(t, created[got.CoderAgentsConfigurations[0].ID])
 	require.True(t, created[got.CoderAgentsConfigurations[1].ID])
 }
