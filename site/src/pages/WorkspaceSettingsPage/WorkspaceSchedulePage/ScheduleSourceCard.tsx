@@ -133,11 +133,14 @@ export const ScheduleSourceCard: React.FC<ScheduleSourceCardProps> = ({
 								"stops after the template default",
 							)
 						) : (
-							<Link asChild>
-								<RouterLink to={accountSchedulePath}>
-									Set a default in account settings
-								</RouterLink>
-							</Link>
+							<>
+								<Link asChild>
+									<RouterLink to={accountSchedulePath}>
+										Save a default in your account settings
+									</RouterLink>
+								</Link>{" "}
+								to use it here.
+							</>
 						)
 					}
 					link={
