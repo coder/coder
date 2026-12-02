@@ -166,6 +166,10 @@ describe("setOptimisticWorkspaceListBuildStatus", () => {
 });
 
 describe("workspace creation mutations", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
 	it("use narrowed list invalidation for manual workspace creation", async () => {
 		const queryClient = createTestQueryClient();
 		const { listKeys, nonListKeys } = seedWorkspaceFamilyQueries(queryClient);
@@ -197,7 +201,9 @@ describe("workspace creation mutations", () => {
 	it.each(["template:other", '"template":other'])(
 		"rejects a match value that sets the template: %s",
 		async (match) => {
-			const getWorkspaces = vi.spyOn(API, "getWorkspaces");
+			const getWorkspaces = vi
+				.spyOn(API, "getWorkspaces")
+				.mockResolvedValue(workspacesResponse);
 			const { mutationFn } = autoCreateWorkspace(createTestQueryClient());
 
 			await expect(
@@ -211,8 +217,4 @@ describe("workspace creation mutations", () => {
 			expect(getWorkspaces).not.toHaveBeenCalled();
 		},
 	);
-});
-
-afterEach(() => {
-	vi.restoreAllMocks();
 });
