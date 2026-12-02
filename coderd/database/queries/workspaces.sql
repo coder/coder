@@ -188,10 +188,14 @@ WHERE
 			END) = ANY(@statuses :: text[])
 		ELSE true
 	END
-	-- Filter by owner_id or owner_usernames (lowercase), matching any of them
+	-- Filter by owner_id or owner_usernames (lowercase). When both are set, a
+	-- workspace owned by any of them matches.
 	AND CASE
-		WHEN @owner_id :: uuid != '00000000-0000-0000-0000-000000000000'::uuid
-			OR array_length(@owner_usernames :: text[], 1) > 0 THEN
+		-- Plain equality keeps the planner's row estimate for owner:me.
+		WHEN array_length(@owner_usernames :: text[], 1) IS NULL
+			AND @owner_id :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
+			workspaces.owner_id = @owner_id
+		WHEN array_length(@owner_usernames :: text[], 1) > 0 THEN
 			workspaces.owner_id = ANY(array_append(
 				ARRAY(SELECT id FROM users WHERE lower(users.username) = ANY(@owner_usernames) AND deleted = false),
 				@owner_id
