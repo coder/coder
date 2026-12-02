@@ -13,6 +13,12 @@
 			"trusted": true
 		},
 		{
+			"name": "LocalhostWithPortAndTrailingSlash",
+			"url": "vscode://coder.coder-remote/open?url=http://localhost:3000/&token=$SESSION_TOKEN",
+			"trusted": true,
+			"origin": "http://localhost:3000"
+		},
+		{
 			"name": "JetBrainsToolbox",
 			"url": "jetbrains://gateway/coder?&workspace=b&url=https://coder.example.com&token=$SESSION_TOKEN&ide_product_code=GO",
 			"trusted": true
@@ -146,6 +152,31 @@
 		{
 			"name": "WorkspaceAppPath",
 			"url": "vscode://coder.coder-remote/open?url=https://coder.example.com/@victim/ws.main/apps/evil/&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "UserinfoInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https://attacker.example@coder.example.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "DotSegmentInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.example.com/.&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "QueryInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.example.com/?x=1&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "FragmentInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.example.com/%23x&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "TrailingSpaceInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.example.com%20&token=$SESSION_TOKEN",
 			"trusted": false
 		},
 		{
