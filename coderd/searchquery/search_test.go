@@ -104,28 +104,15 @@ func TestSearchWorkspace(t *testing.T) {
 		},
 		{
 			Name:  "MultipleValuesCSV",
-			Query: "template:docker,k8s",
+			Query: "template:docker,k8s status:running,stopped",
 			Expected: database.GetWorkspacesParams{
 				TemplateNames: []string{"docker", "k8s"},
-			},
-		},
-		{
-			Name:  "Status",
-			Query: "status:Running",
-			Expected: database.GetWorkspacesParams{
-				Statuses: []string{"running"},
+				Statuses:      []string{"running", "stopped"},
 			},
 		},
 		{
 			Name:  "MultipleStatuses",
-			Query: "status:running status:stopped",
-			Expected: database.GetWorkspacesParams{
-				Statuses: []string{"running", "stopped"},
-			},
-		},
-		{
-			Name:  "MultipleStatusesCSV",
-			Query: "status:running,stopped",
+			Query: "status:Running status:stopped",
 			Expected: database.GetWorkspacesParams{
 				Statuses: []string{"running", "stopped"},
 			},
