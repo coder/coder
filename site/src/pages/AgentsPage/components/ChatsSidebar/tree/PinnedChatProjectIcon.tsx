@@ -11,38 +11,38 @@ export const usePinnedChatProjectNote = (
 	dragDescribedBy: string | undefined,
 ) => {
 	const noteId = useId();
-	const [isLinkFocusVisible, setIsLinkFocusVisible] = useState(false);
+	const [isNoteOpenFromFocus, setIsNoteOpenFromFocus] = useState(false);
 	const linkProps: React.ComponentProps<"a"> = note
 		? {
 				"aria-describedby": [noteId, dragDescribedBy].filter(Boolean).join(" "),
 				onFocus: (event) =>
-					setIsLinkFocusVisible(event.currentTarget.matches(":focus-visible")),
-				onBlur: () => setIsLinkFocusVisible(false),
+					setIsNoteOpenFromFocus(event.currentTarget.matches(":focus-visible")),
+				onBlur: () => setIsNoteOpenFromFocus(false),
 				onKeyDown: (event) => {
 					if (event.key === "Escape") {
-						setIsLinkFocusVisible(false);
+						setIsNoteOpenFromFocus(false);
 					}
 				},
 			}
 		: { "aria-describedby": dragDescribedBy };
-	return { noteId, isLinkFocusVisible, linkProps };
+	return { noteId, isNoteOpenFromFocus, linkProps };
 };
 
 type PinnedChatProjectIconProps = {
 	readonly noteId: string;
 	readonly note: string;
-	readonly isChatLinkFocusVisible: boolean;
+	readonly isOpenFromLinkFocus: boolean;
 };
 
 export const PinnedChatProjectIcon: React.FC<PinnedChatProjectIconProps> = ({
 	noteId,
 	note,
-	isChatLinkFocusVisible,
+	isOpenFromLinkFocus,
 }) => {
 	const [isHoverOpen, setIsHoverOpen] = useState(false);
 	return (
 		<Tooltip
-			open={isHoverOpen || isChatLinkFocusVisible}
+			open={isHoverOpen || isOpenFromLinkFocus}
 			onOpenChange={setIsHoverOpen}
 		>
 			<TooltipTrigger asChild>

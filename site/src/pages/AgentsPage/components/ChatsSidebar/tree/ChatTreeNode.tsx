@@ -378,7 +378,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 						<PinnedChatProjectIcon
 							noteId={projectNoteLink.noteId}
 							note={projectNote}
-							isChatLinkFocusVisible={projectNoteLink.isLinkFocusVisible}
+							isOpenFromLinkFocus={projectNoteLink.isNoteOpenFromFocus}
 						/>
 					)}
 					<div className="relative my-1 flex w-7 shrink-0 flex-col items-end self-stretch">
