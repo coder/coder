@@ -1,6 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import MockServerSocket from "jest-websocket-mock";
 import { HttpResponse, http } from "msw";
 import { useSearchParams } from "react-router";
 import type { MockInstance } from "vitest";
@@ -27,6 +26,8 @@ import {
 	MockWorkspace,
 	MockWorkspaceBuild,
 	MockWorkspaceBuildDelete,
+	MockWorkspaceResource,
+	MockWorkspaceVolumeResource,
 	mockApiError,
 } from "#/testHelpers/entities";
 import {
@@ -84,10 +85,6 @@ const testButton = async (
 	await user.click(button);
 	expect(actionMock).toHaveBeenCalled();
 };
-
-afterEach(() => {
-	MockServerSocket.clean();
-});
 
 describe("WorkspacePage", () => {
 	it("requests a delete job when the user presses Delete and confirms", async () => {
@@ -443,6 +440,77 @@ describe("WorkspacePage", () => {
 			expect(
 				await screen.findByText(`Parameters for ${MockTemplateVersion2.id}`),
 			).toBeInTheDocument();
+		});
+	});
+
+	describe("Current state", () => {
+		// Opening a sidebar re-renders the whole page, and each role query
+		// scans it, which can pass the 1s default on a loaded CI runner.
+		const pageRender = { timeout: 5_000 };
+
+		it("conveys which sidebar panel is open", async () => {
+			const user = userEvent.setup();
+			await renderWorkspacePage(MockWorkspace);
+
+			await user.click(
+				screen.getByRole("button", { name: "Resources", pressed: false }),
+			);
+			await screen.findByRole(
+				"button",
+				{ name: "Resources", pressed: true },
+				pageRender,
+			);
+			screen.getByRole("button", { name: "History", pressed: false });
+
+			await user.click(screen.getByRole("button", { name: "History" }));
+			await screen.findByRole(
+				"button",
+				{ name: "History", pressed: true },
+				pageRender,
+			);
+			screen.getByRole("button", { name: "Resources", pressed: false });
+		});
+
+		it("marks only the selected resource as current", async () => {
+			const user = userEvent.setup();
+			// Unit tests load no Tailwind CSS, so the stacked name and type spans
+			// stay inline and join without the space a browser shows.
+			const agentResourceName = new RegExp(`^${MockWorkspaceResource.name}`);
+			const volumeResourceName = new RegExp(
+				`^${MockWorkspaceVolumeResource.name}`,
+			);
+			await renderWorkspacePage({
+				...MockWorkspace,
+				latest_build: {
+					...MockWorkspace.latest_build,
+					resources: [MockWorkspaceResource, MockWorkspaceVolumeResource],
+				},
+			});
+			await user.click(screen.getByRole("button", { name: "Resources" }));
+			await screen.findByRole(
+				"button",
+				{ name: "Resources", pressed: true },
+				pageRender,
+			);
+
+			await user.click(screen.getByRole("button", { name: agentResourceName }));
+			await screen.findByRole(
+				"button",
+				{ name: agentResourceName, current: true },
+				pageRender,
+			);
+			await user.click(
+				screen.getByRole("button", {
+					name: volumeResourceName,
+					current: false,
+				}),
+			);
+			await screen.findByRole(
+				"button",
+				{ name: volumeResourceName, current: true },
+				pageRender,
+			);
+			screen.getByRole("button", { name: agentResourceName, current: false });
 		});
 	});
 

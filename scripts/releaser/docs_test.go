@@ -1,6 +1,7 @@
 package main //nolint:testpackage // Tests unexported release helpers.
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -45,7 +46,7 @@ func TestUpdateCalendarLatestReleaseVersionPrefix(t *testing.T) {
 				LatestRelease: "N/A",
 			}}
 
-			got := updateCalendar(rows, tt.newVer, tt.channel)
+			got := updateCalendar(rows, tt.newVer, tt.channel, nil)
 
 			var cell string
 			for _, r := range got {
@@ -76,7 +77,7 @@ func TestUpdateCalendarNotReleasedRowName(t *testing.T) {
 		LatestRelease: "N/A",
 	}}
 
-	got := updateCalendar(rows, version{Major: 2, Minor: 36, Patch: 0}, "mainline")
+	got := updateCalendar(rows, version{Major: 2, Minor: 36, Patch: 0}, "mainline", nil)
 
 	if got[0].Status != "Mainline" {
 		t.Errorf("Status = %q, want %q", got[0].Status, "Mainline")
@@ -124,6 +125,55 @@ func TestRenderCalendarTableSeparatorWidth(t *testing.T) {
 	for i := range header {
 		if len(header[i]) != len(sep[i]) {
 			t.Errorf("column %d: header width %d, separator width %d", i, len(header[i]), len(sep[i]))
+		}
+	}
+}
+
+// TestUpdateCalendarESRStatuses checks that ESR statuses follow the active
+// ESR set: a retired ESR loses its ESR status and is trimmed like other
+// unsupported rows, an active ESR outside the standard channels is kept, and
+// a newly designated ESR in a channel gets the "(ESR)" suffix.
+func TestUpdateCalendarESRStatuses(t *testing.T) {
+	t.Parallel()
+
+	row := func(minor int, status string) calendarRow {
+		return calendarRow{
+			ReleaseName: fmt.Sprintf("2.%d", minor),
+			Major:       2,
+			Minor:       minor,
+			Status:      status,
+		}
+	}
+	rows := []calendarRow{
+		row(29, "Extended Support Release"),
+		row(34, "Extended Support Release"),
+		row(35, "Not Supported"),
+		row(36, "Not Supported"),
+		row(37, "Security Support"),
+		row(38, "Stable"),
+		row(39, "Mainline"),
+		row(40, "Not Released"),
+	}
+	esr := map[string]bool{"2.34": true, "2.40": true}
+
+	got := updateCalendar(rows, version{Major: 2, Minor: 40, Patch: 0}, "mainline", esr)
+
+	want := map[int]string{
+		34: "Extended Support Release",
+		35: "Not Supported",
+		36: "Not Supported",
+		37: "Not Supported",
+		38: "Security Support",
+		39: "Stable",
+		40: "Mainline (ESR)",
+		41: "Not Released",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d rows, want %d: %+v", len(got), len(want), got)
+	}
+	for _, r := range got {
+		if r.Status != want[r.Minor] {
+			t.Errorf("2.%d Status = %q, want %q", r.Minor, r.Status, want[r.Minor])
 		}
 	}
 }

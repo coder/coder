@@ -10,7 +10,7 @@ This page collects the error conditions the OAuth2 provider returns, matched by 
 ## OAuth2 endpoints return 404
 
 The provider is off.
-Set `CODER_OAUTH2_PROVIDER_ENABLE=true` and restart the server.
+Set `CODER_OAUTH2_PROVIDER_ENABLE=true` and restart the control plane.
 Refer to [Enable OAuth2 Provider](./index.md#enable-oauth2-provider).
 
 ## "Invalid redirect_uri"
@@ -185,7 +185,7 @@ An app served through an external workspace proxy is not covered by this rule.
 The proxy forwards the client's request to the primary as a header regardless of how the client sent it to the proxy, so a token sent only in the query string to the proxy can still authenticate, and no warning is logged.
 
 Each ignored token writes a log line containing `oauth2 access token ignored: sent in the URL query string` with the `api_key_id`, `user_id`, `app_id`, `path`, `remote_addr`, and `user_agent` of the request.
-The `app_id` matches the application in the **OAuth2 Applications** admin page, and the `user_id` names the user whose authorization the integration is using.
+The `app_id` matches the application in the **OAuth2 applications** admin page, and the `user_id` names the user whose authorization the integration is using.
 Search the Coder logs for that string to find the integration that sends the token in the URL.
 The ignored token stays valid and is not marked as used.
 

@@ -85,6 +85,7 @@ This means:
 When a workspace _is_ needed, the agent reads the templates available to that user (including their descriptions and parameters), selects the appropriate one, and creates a workspace automatically.
 Template visibility is scoped to the user's role and permissions, so the agent can only select templates the user is authorized to use.
 Users can also manually choose which workspace is used when starting a new chat.
+Before you attach a workspace to more than one chat, refer to [Chats that share a workspace are not isolated](./architecture.md#chats-that-share-a-workspace-are-not-isolated).
 
 Platform teams control template routing by writing clear template descriptions.
 For example, a description like "Use this template for Python backend services in the payments repo" helps the agent select the correct infrastructure.
@@ -162,6 +163,21 @@ The agent can also attach files to its messages (for example, with the `attach_f
 After a turn ends, an **Attachments** button at the end of the turn opens a list of the files the agent attached during it.
 The **Attachments** section of the chat's **Summary** tab lists the files the agent attached across the chat.
 In either list, you can download the files, and open PNG, JPEG, GIF, and WebP images and plain text, Markdown, CSV, and JSON files in the chat.
+
+### Chat overview
+
+On a wide screen, a chat shows an overview card in its top-right corner while the right panel is closed.
+The card lists the chat's cost, the uncommitted changes in each repository, the pull requests, the subagents that are not idle, and the attachments.
+The cost appears when the deployment has the AI Gateway entitlement and the chat has sent at least one model request.
+A repository without uncommitted changes shows zero added and zero deleted lines, and you cannot select it.
+
+Select a row to open the matching tab in the right panel, or select a subagent to open its chat.
+The card returns when you close the right panel.
+
+The card shows by default.
+To hide or show it, select **Toggle overview** (the list icon) in the chat top bar.
+Your browser remembers the choice for every chat.
+The card does not appear when the chat uses the full width.
 
 ## Security benefits of the control plane architecture
 

@@ -1,6 +1,5 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import WS from "jest-websocket-mock";
 import { HttpResponse, http } from "msw";
 import { QueryClient } from "react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -24,6 +23,7 @@ import {
 	waitForLoaderToBeRemoved,
 } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
+import { mockWebSocketServer } from "#/testHelpers/websocketServer";
 import type { FileTree } from "#/utils/filetree";
 import type { MonacoEditorProps } from "./MonacoEditor";
 import TemplateVersionEditorPage, {
@@ -386,12 +386,12 @@ test("Creating a new file opens it in the editor", async () => {
 	});
 
 	const createButton = await screen.findByRole("button", {
-		name: "Create File",
+		name: "Create file",
 	});
 	await user.click(createButton);
 
 	const dialog = await screen.findByTestId("dialog");
-	const pathField = within(dialog).getByLabelText("File Path");
+	const pathField = within(dialog).getByLabelText("File path");
 	await user.type(pathField, "newfile.tf");
 	await user.click(within(dialog).getByRole("button", { name: "Create" }));
 
@@ -429,7 +429,7 @@ test("Renaming a file does not throw and opens the new path", async () => {
 	await user.click(await screen.findByRole("menuitem", { name: /rename/i }));
 
 	const dialog = await screen.findByTestId("dialog");
-	const pathField = within(dialog).getByLabelText("File Path");
+	const pathField = within(dialog).getByLabelText("File path");
 	await user.clear(pathField);
 	await user.type(pathField, "renamed.tf");
 	await user.click(within(dialog).getByRole("button", { name: "Rename" }));
@@ -444,51 +444,50 @@ test("Renaming a file does not throw and opens the new path", async () => {
 	expect(router.state.location.search).toBe("?path=renamed.tf");
 });
 
-describe.each([
-	{
-		testName: "Do not ask when template version has no errors",
-		initialVariables: undefined,
-		loadedVariables: undefined,
-		templateVersion: MockTemplateVersion,
-		askForVariables: false,
-	},
-	{
-		testName:
-			"Do not ask when template version has no errors even when having previously loaded variables",
-		initialVariables: [
-			MockTemplateVersionVariable1,
-			MockTemplateVersionVariable2,
-		],
-		loadedVariables: undefined,
-		templateVersion: MockTemplateVersion,
-		askForVariables: false,
-	},
-	{
-		testName: "Ask when template version has errors",
-		initialVariables: undefined,
-		templateVersion: {
-			...MockTemplateVersion,
-			job: {
-				...MockTemplateVersion.job,
-				error_code: "REQUIRED_TEMPLATE_VARIABLES",
-			},
+describe("Missing template variables", () => {
+	it.each([
+		{
+			testName: "Do not ask when template version has no errors",
+			initialVariables: undefined,
+			loadedVariables: undefined,
+			templateVersion: MockTemplateVersion,
+			askForVariables: false,
 		},
-		loadedVariables: [
-			MockTemplateVersionVariable1,
-			MockTemplateVersionVariable2,
-		],
-		askForVariables: true,
-	},
-])(
-	"Missing template variables",
-	({
-		testName,
-		initialVariables,
-		loadedVariables,
-		templateVersion,
-		askForVariables,
-	}) => {
-		it(testName, async () => {
+		{
+			testName:
+				"Do not ask when template version has no errors even when having previously loaded variables",
+			initialVariables: [
+				MockTemplateVersionVariable1,
+				MockTemplateVersionVariable2,
+			],
+			loadedVariables: undefined,
+			templateVersion: MockTemplateVersion,
+			askForVariables: false,
+		},
+		{
+			testName: "Ask when template version has errors",
+			initialVariables: undefined,
+			templateVersion: {
+				...MockTemplateVersion,
+				job: {
+					...MockTemplateVersion.job,
+					error_code: "REQUIRED_TEMPLATE_VARIABLES",
+				},
+			},
+			loadedVariables: [
+				MockTemplateVersionVariable1,
+				MockTemplateVersionVariable2,
+			],
+			askForVariables: true,
+		},
+	])(
+		"$testName",
+		async ({
+			initialVariables,
+			loadedVariables,
+			templateVersion,
+			askForVariables,
+		}) => {
 			vi.resetAllMocks();
 			const queryClient = new QueryClient();
 			queryClient.setQueryData(
@@ -522,9 +521,9 @@ describe.each([
 			} else {
 				expect(screen.queryByText(dialogSelector)).not.toBeInTheDocument();
 			}
-		});
-	},
-);
+		},
+	);
+});
 
 test("display pending badge and update it to running when status changes", async () => {
 	const MockPendingTemplateVersion = {
@@ -556,8 +555,8 @@ test("display pending badge and update it to running when status changes", async
 
 	// Mock the logs when the status is running. This prevents connection errors
 	// from being thrown in the console during the test.
-	new WS(
-		`ws://localhost/api/v2/templateversions/${MockTemplateVersion.name}/logs?follow=true`,
+	const logs = mockWebSocketServer(
+		`/api/v2/templateversions/${MockTemplateVersion.id}/logs`,
 	);
 
 	renderEditorPage(createTestQueryClient());
@@ -577,6 +576,7 @@ test("display pending badge and update it to running when status changes", async
 		// may cause delays.
 		{ timeout: 5_000 },
 	);
+	await logs.connection();
 });
 
 function renderEditorPage(queryClient: QueryClient) {

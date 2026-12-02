@@ -3,11 +3,11 @@ import { aiSpendOrganizations } from "#/api/queries/aiBridge";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import AISettingsSidebarView from "#/modules/management/AISettingsSidebarView";
+import { canViewAISpend } from "#/pages/AISettingsPage/AISpendPage/spendAccess";
 import { readableInstructionsOrganizations } from "#/pages/AISettingsPage/InstructionsPage/readableInstructionsOrganizations";
 import { useCanShareOrganizationMCPServers } from "#/pages/AISettingsPage/MCPServersPage/organizationSharing";
 import { useAccessibleModelOrganizations } from "#/pages/AISettingsPage/ModelsPage/organizationModels";
 import { readableSkillsOrganizations } from "#/pages/AISettingsPage/SkillsPage/readableSkillsOrganizations";
-import { canViewAISpend } from "#/pages/AISettingsPage/SpendPage/spendAccess";
 
 /**
  * A sidebar for AI settings.
@@ -21,12 +21,21 @@ export const AISettingsSidebar: React.FC = () => {
 		{ enabled: !permissions.editDeploymentConfig },
 	);
 	const spendOrganizationsQuery = useQuery({
-		...aiSpendOrganizations(),
+		...aiSpendOrganizations(organizations),
 		enabled: entitlements.features.aibridge.enabled,
 	});
 
+	// Every item shows at once, so the sidebar waits for each query an item
+	// depends on.
+	const isLoading = [
+		accessibleOrgsQuery,
+		organizationMCPSharing,
+		spendOrganizationsQuery,
+	].some((query) => query.isLoading);
+
 	return (
 		<AISettingsSidebarView
+			isLoading={isLoading}
 			permissions={permissions}
 			canViewAISpend={canViewAISpend(
 				entitlements,
