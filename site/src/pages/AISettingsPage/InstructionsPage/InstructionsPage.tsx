@@ -41,11 +41,11 @@ const InstructionsPage: React.FC = () => {
 
 	const systemPromptQuery = useQuery({
 		...chatSystemPrompt(),
-		enabled: permissions.editDeploymentConfig,
+		enabled: permissions.viewDeploymentConfig,
 	});
 	const planModeInstructionsQuery = useQuery({
 		...chatPlanModeInstructions(),
-		enabled: permissions.editDeploymentConfig,
+		enabled: permissions.viewDeploymentConfig,
 	});
 	const saveSystemPromptMutation = useMutation(
 		updateChatSystemPrompt(queryClient),
@@ -57,7 +57,7 @@ const InstructionsPage: React.FC = () => {
 	return (
 		<RequirePermission
 			isFeatureVisible={
-				permissions.editDeploymentConfig ||
+				permissions.viewDeploymentConfig ||
 				readableOrganizations.length > 0 ||
 				organizationPermissionsQuery.isLoading ||
 				organizationPermissionsQuery.error != null
@@ -66,6 +66,7 @@ const InstructionsPage: React.FC = () => {
 			<title>{pageTitle("Instructions", "AI settings")}</title>
 
 			<InstructionsPageView
+				canViewDeploymentConfig={permissions.viewDeploymentConfig}
 				canEditDeploymentConfig={permissions.editDeploymentConfig}
 				systemPromptData={systemPromptQuery.data}
 				planModeInstructionsData={planModeInstructionsQuery.data}

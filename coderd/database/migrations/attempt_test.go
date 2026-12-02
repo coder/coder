@@ -18,7 +18,7 @@ import (
 // as step_1.
 func attemptsFS(t *testing.T, stmts ...string) fstest.MapFS {
 	t.Helper()
-	tables, err := os.ReadFile("000647_database_migration_attempts.up.sql")
+	tables, err := os.ReadFile("000650_database_migration_attempts.up.sql")
 	require.NoError(t, err)
 	return migrationFS(append([]string{string(tables)}, stmts...)...)
 }

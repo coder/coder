@@ -120,6 +120,7 @@ func NewRequestBridge(ctx context.Context, providers []provider.Provider, rec re
 	}
 
 	b := &RequestBridge{
+		handler:  routing.RejectInvalidForwardPath(http.MaxBytesHandler(mux, routing.MaxRequestBodyBytes)),
 		logger:   logger,
 		mcpProxy: mcpProxy,
 		inflight: NewInflightGate(logger),
@@ -127,7 +128,6 @@ func NewRequestBridge(ctx context.Context, providers []provider.Provider, rec re
 	for _, opt := range opts {
 		opt(b)
 	}
-	b.handler = b.inflight.Middleware(routing.RejectInvalidForwardPath(http.MaxBytesHandler(mux, routing.MaxRequestBodyBytes)))
 	return b, nil
 }
 
@@ -320,10 +320,26 @@ func newInterceptionProcessor(p provider.Provider, cbs *circuitbreaker.ProviderC
 	}
 }
 
-// ServeHTTP exposes the internal http.Handler, which has all [Provider]s' routes registered.
-// It also tracks inflight requests.
+// ServeHTTP serves the request or returns 503 if the bridge is shutting down.
 func (b *RequestBridge) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
-	b.handler.ServeHTTP(rw, r)
+	if !b.TryServeHTTP(rw, r) {
+		http.Error(rw, "AI Gateway is shutting down", http.StatusServiceUnavailable)
+	}
+}
+
+// TryServeHTTP serves r like ServeHTTP and reports true if the bridge admitted
+// it. After Shutdown begins it returns false without reading r or writing to
+// rw, so the caller can serve r on another bridge.
+func (b *RequestBridge) TryServeHTTP(rw http.ResponseWriter, r *http.Request) bool {
+	release, ok := b.inflight.Admit()
+	if !ok {
+		return false
+	}
+	defer release()
+	ctx, cleanup := b.inflight.RequestContext(r.Context())
+	defer cleanup()
+	b.handler.ServeHTTP(rw, r.WithContext(ctx))
+	return true
 }
 
 // Shutdown drains requests until ctx expires, then cancels remaining requests
