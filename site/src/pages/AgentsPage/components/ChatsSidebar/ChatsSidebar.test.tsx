@@ -957,8 +957,6 @@ describe("ChatsSidebar unpin focus", () => {
 	});
 
 	it("moves focus to the chat filters after unpinning the last project on a small screen", async () => {
-		// jsdom has no layout, so this stands in for the CSS that hides the nav
-		// on a small screen.
 		Element.prototype.checkVisibility = function () {
 			return !this.closest("nav");
 		};
@@ -1582,8 +1580,6 @@ describe("ChatsSidebar project drops", () => {
 		);
 	});
 
-	// The folder sits inside Chats, which would remove the chat from its
-	// project if it took the drop.
 	it("moves nothing on a mouse drag of a project chat onto its own folder", async () => {
 		server.use(http.get("/api/v2/chats", () => HttpResponse.json([])));
 		const update = vi

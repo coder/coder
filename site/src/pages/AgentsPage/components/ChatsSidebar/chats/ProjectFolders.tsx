@@ -56,7 +56,6 @@ export type ProjectAction = (project: ChatProject) => void;
 export type ProjectFoldersProps = {
 	/** The user's pinned projects, in pin order. */
 	readonly pinnedProjects: readonly ChatProjectWithSummary[];
-	/** Describes how to reorder a pinned project with the keyboard. */
 	readonly dragInstructionsId: string;
 	readonly organizations: readonly Organization[];
 	readonly chatsByProjectId: ReadonlyMap<string, readonly Chat[]>;
@@ -94,7 +93,7 @@ const focusNextFolder = (
 	}
 };
 
-/** Lists the pinned project folders, which drag to reorder the pins. */
+/** Lists the pinned project folders. */
 export const ProjectFolders: React.FC<ProjectFoldersProps> = ({
 	pinnedProjects,
 	dragInstructionsId,
@@ -130,8 +129,6 @@ export const ProjectFolders: React.FC<ProjectFoldersProps> = ({
 			toast.error(getErrorMessage(error, "Failed to unpin project."));
 		},
 	});
-	// Holds a drop's order until the reordered summaries reach the cache, so
-	// the folders do not jump back while the drop renders.
 	const [localPinOrder, setLocalPinOrder] = useState<string[] | null>(null);
 	const [seenPinnedProjects, setSeenPinnedProjects] = useState(pinnedProjects);
 	if (pinnedProjects !== seenPinnedProjects) {
@@ -220,7 +217,6 @@ export const ProjectFolders: React.FC<ProjectFoldersProps> = ({
 
 type ProjectFolderProps = {
 	readonly project: ChatProject;
-	/** Makes the project link the drag handle that reorders the pins. */
 	readonly handleRef: (element: Element | null) => void;
 	readonly dragInstructionsId: string;
 	readonly unreadCount: number;
@@ -240,7 +236,6 @@ type ProjectFolderProps = {
 	readonly registerToggle: (element: HTMLButtonElement | null) => void;
 };
 
-/** Names a project, adding its organization when another project shares the name. */
 export const projectLabelOf = (
 	project: ChatProject,
 	organizationLabel?: string,
@@ -258,7 +253,6 @@ const SortableProjectFolder: React.FC<SortableProjectFolderProps> = ({
 	const { ref, handleRef, isDragging } = useSortable({
 		id: `project-pin:${props.project.id}`,
 		index,
-		// Its own group, so pinned projects never sort among pinned chats.
 		group: PROJECT_PIN_DRAG_TYPE,
 		type: PROJECT_PIN_DRAG_TYPE,
 		accept: PROJECT_PIN_DRAG_TYPE,
