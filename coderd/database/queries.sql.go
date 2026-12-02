@@ -3469,7 +3469,7 @@ func (q *sqlQuerier) GetHighestGroupAIBudgetByUser(ctx context.Context, arg GetH
 }
 
 const getOrganizationAIProviderModelConfig = `-- name: GetOrganizationAIProviderModelConfig :one
-SELECT id, organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price, created_at, updated_at, deleted
+SELECT id, organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price, created_at, updated_at, deleted, display_name
 FROM ai_model_configs
 WHERE organization_id = $1
 	AND provider_id = $2
@@ -3500,6 +3500,7 @@ func (q *sqlQuerier) GetOrganizationAIProviderModelConfig(ctx context.Context, a
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Deleted,
+		&i.DisplayName,
 	)
 	return i, err
 }
@@ -4194,6 +4195,61 @@ func (q *sqlQuerier) IncrementUserAIDailySpend(ctx context.Context, arg Incremen
 	return i, err
 }
 
+const insertOrganizationAIModelConfig = `-- name: InsertOrganizationAIModelConfig :one
+INSERT INTO ai_model_configs (
+	organization_id, provider_id, model, display_name,
+	input_price, output_price, cache_read_price, cache_write_price
+) VALUES (
+	$1, $2, $3, $4,
+	$5, $6, $7, $8
+)
+RETURNING id, organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price, created_at, updated_at, deleted, display_name
+`
+
+type InsertOrganizationAIModelConfigParams struct {
+	OrganizationID  uuid.UUID     `db:"organization_id" json:"organization_id"`
+	ProviderID      uuid.UUID     `db:"provider_id" json:"provider_id"`
+	Model           string        `db:"model" json:"model"`
+	DisplayName     string        `db:"display_name" json:"display_name"`
+	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
+	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
+	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+}
+
+// Creates the organization's live config for one model on one configured
+// provider. A NULL price is unknown. Fails on
+// ai_model_configs_organization_provider_model_unique when the organization
+// already has a live config for the model. Soft-deleted rows do not block it.
+func (q *sqlQuerier) InsertOrganizationAIModelConfig(ctx context.Context, arg InsertOrganizationAIModelConfigParams) (AIModelConfig, error) {
+	row := q.db.QueryRowContext(ctx, insertOrganizationAIModelConfig,
+		arg.OrganizationID,
+		arg.ProviderID,
+		arg.Model,
+		arg.DisplayName,
+		arg.InputPrice,
+		arg.OutputPrice,
+		arg.CacheReadPrice,
+		arg.CacheWritePrice,
+	)
+	var i AIModelConfig
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderID,
+		&i.Model,
+		&i.InputPrice,
+		&i.OutputPrice,
+		&i.CacheReadPrice,
+		&i.CacheWritePrice,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Deleted,
+		&i.DisplayName,
+	)
+	return i, err
+}
+
 const listOrganizationAISpendPerUser = `-- name: ListOrganizationAISpendPerUser :many
 WITH group_spend AS (
 	SELECT
@@ -4586,58 +4642,6 @@ func (q *sqlQuerier) UpsertGroupAIBudget(ctx context.Context, arg UpsertGroupAIB
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const upsertOrganizationAIProviderModelConfig = `-- name: UpsertOrganizationAIProviderModelConfig :exec
-INSERT INTO ai_model_configs (
-	organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price
-) VALUES (
-	$1, $2, $3, $4, $5, $6, $7
-)
-ON CONFLICT (organization_id, provider_id, model) WHERE deleted = FALSE DO UPDATE SET
-	input_price       = EXCLUDED.input_price,
-	output_price      = EXCLUDED.output_price,
-	cache_read_price  = EXCLUDED.cache_read_price,
-	cache_write_price = EXCLUDED.cache_write_price,
-	updated_at        = NOW()
-WHERE (
-	ai_model_configs.input_price,
-	ai_model_configs.output_price,
-	ai_model_configs.cache_read_price,
-	ai_model_configs.cache_write_price
-) IS DISTINCT FROM (
-	EXCLUDED.input_price,
-	EXCLUDED.output_price,
-	EXCLUDED.cache_read_price,
-	EXCLUDED.cache_write_price
-)
-`
-
-type UpsertOrganizationAIProviderModelConfigParams struct {
-	OrganizationID  uuid.UUID     `db:"organization_id" json:"organization_id"`
-	ProviderID      uuid.UUID     `db:"provider_id" json:"provider_id"`
-	Model           string        `db:"model" json:"model"`
-	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
-	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
-	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
-	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
-}
-
-// Sets the organization's config for one model on one configured provider. A
-// NULL price is unknown. An existing live row is only rewritten when a price
-// differs, so updated_at records when a price last changed. Soft-deleted rows
-// are left untouched, and a new live row is inserted beside them.
-func (q *sqlQuerier) UpsertOrganizationAIProviderModelConfig(ctx context.Context, arg UpsertOrganizationAIProviderModelConfigParams) error {
-	_, err := q.db.ExecContext(ctx, upsertOrganizationAIProviderModelConfig,
-		arg.OrganizationID,
-		arg.ProviderID,
-		arg.Model,
-		arg.InputPrice,
-		arg.OutputPrice,
-		arg.CacheReadPrice,
-		arg.CacheWritePrice,
-	)
-	return err
 }
 
 const upsertUserAIBudgetOverride = `-- name: UpsertUserAIBudgetOverride :one
@@ -7379,6 +7383,73 @@ ORDER BY
 
 func (q *sqlQuerier) GetChatModelConfigs(ctx context.Context, organizationID uuid.UUID) ([]ChatModelConfig, error) {
 	rows, err := q.db.QueryContext(ctx, getChatModelConfigs, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChatModelConfig
+	for rows.Next() {
+		var i ChatModelConfig
+		if err := rows.Scan(
+			&i.ID,
+			&i.Model,
+			&i.DisplayName,
+			&i.CreatedBy,
+			&i.UpdatedBy,
+			&i.Enabled,
+			&i.IsDefault,
+			&i.Deleted,
+			&i.DeletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ContextLimit,
+			&i.CompressionThreshold,
+			&i.Options,
+			&i.AIProviderID,
+			&i.OrganizationID,
+			&i.GroupACL,
+			&i.UserACL,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getChatModelConfigsByAIProviderAndModel = `-- name: GetChatModelConfigsByAIProviderAndModel :many
+SELECT
+    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl
+FROM
+    chat_model_configs cmc
+WHERE
+    cmc.deleted = FALSE
+    AND cmc.organization_id = $1::uuid
+    AND cmc.ai_provider_id = $2::uuid
+    AND cmc.model = $3::text
+    -- Authorize Filter clause will be injected below in GetAuthorizedChatModelConfigsByAIProviderAndModel
+    -- @authorize_filter
+ORDER BY
+    cmc.updated_at DESC,
+    cmc.id DESC
+`
+
+type GetChatModelConfigsByAIProviderAndModelParams struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	AIProviderID   uuid.UUID `db:"ai_provider_id" json:"ai_provider_id"`
+	Model          string    `db:"model" json:"model"`
+}
+
+// Live configs in one organization for one model on one configured provider:
+// the Coder Agents configurations of an AI Governance model.
+func (q *sqlQuerier) GetChatModelConfigsByAIProviderAndModel(ctx context.Context, arg GetChatModelConfigsByAIProviderAndModelParams) ([]ChatModelConfig, error) {
+	rows, err := q.db.QueryContext(ctx, getChatModelConfigsByAIProviderAndModel, arg.OrganizationID, arg.AIProviderID, arg.Model)
 	if err != nil {
 		return nil, err
 	}

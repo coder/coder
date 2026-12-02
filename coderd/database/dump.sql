@@ -669,7 +669,8 @@ CREATE TYPE resource_type AS ENUM (
     'chat_organization_system_prompt',
     'chat_project_instructions',
     'organization_skill',
-    'chat_project_skill'
+    'chat_project_skill',
+    'ai_model_config'
 );
 
 CREATE TYPE shareable_workspace_owners AS ENUM (
@@ -1744,6 +1745,7 @@ CREATE TABLE ai_model_configs (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     deleted boolean DEFAULT false NOT NULL,
+    display_name text DEFAULT ''::text NOT NULL,
     CONSTRAINT ai_model_configs_cache_read_price_check CHECK ((cache_read_price >= 0)),
     CONSTRAINT ai_model_configs_cache_write_price_check CHECK ((cache_write_price >= 0)),
     CONSTRAINT ai_model_configs_input_price_check CHECK ((input_price >= 0)),
@@ -1754,6 +1756,8 @@ CREATE TABLE ai_model_configs (
 COMMENT ON TABLE ai_model_configs IS 'AI Governance configuration for one model on one configured AI provider within one organization. The token prices override site-wide prices in ai_model_prices.';
 
 COMMENT ON COLUMN ai_model_configs.deleted IS 'Soft delete flag. Soft-deleted rows are kept for history and do not block a new live row for the same model.';
+
+COMMENT ON COLUMN ai_model_configs.display_name IS 'Display name of the AI Governance model. Empty when the model has none.';
 
 CREATE TABLE ai_model_prices (
     provider text NOT NULL,
@@ -5258,6 +5262,8 @@ CREATE INDEX idx_chat_model_configs_ai_provider_id ON chat_model_configs USING b
 CREATE INDEX idx_chat_model_configs_enabled ON chat_model_configs USING btree (enabled);
 
 CREATE INDEX idx_chat_model_configs_organization_id ON chat_model_configs USING btree (organization_id);
+
+CREATE INDEX idx_chat_model_configs_organization_provider_model ON chat_model_configs USING btree (organization_id, ai_provider_id, model) WHERE (deleted = false);
 
 CREATE UNIQUE INDEX idx_chat_model_configs_single_default ON chat_model_configs USING btree (organization_id) WHERE ((is_default = true) AND (deleted = false));
 

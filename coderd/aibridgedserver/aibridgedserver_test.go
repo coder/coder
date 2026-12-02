@@ -3364,7 +3364,7 @@ func TestRecordTokenUsageAuthorized(t *testing.T) {
 
 	// The organization's price overrides the site-wide one, so reading it
 	// needs the organization-scoped price permission.
-	require.NoError(t, rawDB.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
+	_, err = rawDB.InsertOrganizationAIModelConfig(ctx, database.InsertOrganizationAIModelConfigParams{
 		OrganizationID:  org.ID,
 		ProviderID:      aiProvider.ID,
 		Model:           model,
@@ -3372,7 +3372,8 @@ func TestRecordTokenUsageAuthorized(t *testing.T) {
 		OutputPrice:     sql.NullInt64{Int64: 10_000_000, Valid: true},
 		CacheReadPrice:  sql.NullInt64{Int64: 500_000, Valid: true},
 		CacheWritePrice: sql.NullInt64{Int64: 2_000_000, Valid: true},
-	}), "set organization model price")
+	})
+	require.NoError(t, err, "set organization model price")
 
 	intc := dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
 		InitiatorID:    user.ID,
@@ -3877,7 +3878,7 @@ func TestRecordTokenUsageModelPriceResolution(t *testing.T) {
 			})
 
 			setOrgPrice := func(p modelPrice) {
-				require.NoError(t, rawDB.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
+				_, err := rawDB.InsertOrganizationAIModelConfig(ctx, database.InsertOrganizationAIModelConfigParams{
 					OrganizationID:  org.ID,
 					ProviderID:      aiProvider.ID,
 					Model:           p.model,
@@ -3885,7 +3886,8 @@ func TestRecordTokenUsageModelPriceResolution(t *testing.T) {
 					OutputPrice:     sql.NullInt64{Int64: p.output, Valid: true},
 					CacheReadPrice:  sql.NullInt64{Int64: p.cacheRead, Valid: true},
 					CacheWritePrice: sql.NullInt64{Int64: p.cacheWrite, Valid: true},
-				}), "set organization model price")
+				})
+				require.NoError(t, err, "set organization model price")
 			}
 			for _, p := range tt.deletedOrgPrices {
 				setOrgPrice(p)

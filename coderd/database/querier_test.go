@@ -13399,6 +13399,83 @@ func TestGetEnabledChatModelConfigsByOrganization(t *testing.T) {
 	require.Empty(t, rows)
 }
 
+func TestGetChatModelConfigsByAIProviderAndModel(t *testing.T) {
+	t.Parallel()
+
+	rawDB, _ := dbtestutil.NewDB(t)
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	db := dbauthz.New(rawDB, rbac.NewAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+
+	org := dbgen.Organization(t, rawDB, database.Organization{})
+	otherOrg := dbgen.Organization(t, rawDB, database.Organization{})
+	provider := dbgen.AIProvider(t, rawDB, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+	otherProvider := dbgen.AIProvider(t, rawDB, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+	config := func(orgID, providerID uuid.UUID, model string, groupACL database.ChatACL) database.ChatModelConfig {
+		return dbgen.ChatModelConfig(t, rawDB, database.ChatModelConfig{
+			Model:          model,
+			AIProviderID:   uuid.NullUUID{UUID: providerID, Valid: true},
+			OrganizationID: orgID,
+			GroupACL:       groupACL,
+		})
+	}
+
+	shared := config(org.ID, provider.ID, "claude", nil)
+	// Not shared with the Everyone group, so only those with org-wide read
+	// access see it.
+	private := config(org.ID, provider.ID, "claude", database.ChatACL{})
+	config(org.ID, otherProvider.ID, "claude", nil)
+	config(org.ID, provider.ID, "claude-other", nil)
+	config(otherOrg.ID, provider.ID, "claude", nil)
+	deleted := config(org.ID, provider.ID, "claude", nil)
+	_, err := rawDB.DeleteChatModelConfigByID(ctx, deleted.ID)
+	require.NoError(t, err)
+
+	arg := database.GetChatModelConfigsByAIProviderAndModelParams{
+		OrganizationID: org.ID,
+		AIProviderID:   provider.ID,
+		Model:          "claude",
+	}
+	ids := func(configs []database.ChatModelConfig) []uuid.UUID {
+		out := make([]uuid.UUID, 0, len(configs))
+		for _, c := range configs {
+			out = append(out, c.ID)
+		}
+		return out
+	}
+
+	adminRole, err := rbac.RoleByName(rbac.ScopedRoleOrgAdmin(org.ID))
+	require.NoError(t, err)
+	got, err := db.GetChatModelConfigsByAIProviderAndModel(dbauthz.As(ctx, rbac.Subject{
+		FriendlyName: "org-admin",
+		ID:           uuid.NewString(),
+		Roles:        rbac.Roles{adminRole},
+		Scope:        rbac.ScopeAll,
+	}), arg)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []uuid.UUID{shared.ID, private.ID}, ids(got))
+
+	memberRole, err := rbac.RoleByName(rbac.RoleMember())
+	require.NoError(t, err)
+	// The organization-member role lives in the database, so build it the way
+	// rolestore does. Members see only the configs shared with the Everyone
+	// group.
+	memberPerms := rbac.OrgMemberPermissions(rbac.OrgSettings{})
+	orgMemberRole := rbac.Role{
+		Identifier: rbac.RoleIdentifier{Name: rbac.RoleOrgMember(), OrganizationID: org.ID},
+		ByOrgID: map[string]rbac.OrgPermissions{
+			org.ID.String(): {Org: memberPerms.Org, Member: memberPerms.Member},
+		},
+	}
+	got, err = db.GetChatModelConfigsByAIProviderAndModel(dbauthz.As(ctx, rbac.Subject{
+		FriendlyName: "org-member",
+		ID:           uuid.NewString(),
+		Roles:        rbac.Roles{memberRole, orgMemberRole},
+		Scope:        rbac.ScopeAll,
+	}), arg)
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{shared.ID}, ids(got), "the authorize filter must apply")
+}
+
 func insertChatModelConfigForTest(
 	ctx context.Context,
 	t testing.TB,
@@ -20152,12 +20229,13 @@ func TestGetUnpricedAIModels(t *testing.T) {
 	// provider, priced only when price is set.
 	configureOrgModel := func(t *testing.T, f fixture, org database.Organization, provider database.AIProvider, model string, price sql.NullInt64) {
 		t.Helper()
-		require.NoError(t, f.db.UpsertOrganizationAIProviderModelConfig(f.ctx, database.UpsertOrganizationAIProviderModelConfigParams{
+		_, err := f.db.InsertOrganizationAIModelConfig(f.ctx, database.InsertOrganizationAIModelConfigParams{
 			OrganizationID: org.ID,
 			ProviderID:     provider.ID,
 			Model:          model,
 			InputPrice:     price,
-		}))
+		})
+		require.NoError(t, err)
 	}
 	orgInputPrice := sql.NullInt64{Int64: 3_000_000, Valid: true}
 	unpricedModel := func(provider database.AIProvider, model string, tokens int64) database.GetUnpricedAIModelsRow {
@@ -20782,16 +20860,17 @@ func aiModelPriceSeed(t *testing.T, keys map[string]string, inputPrice int64) js
 	return raw
 }
 
-// upsertOrgProviderPrice sets an organization's price for a model on a
+// insertOrgProviderPrice creates an organization's config for a model on a
 // configured provider, with only an input price.
-func upsertOrgProviderPrice(ctx context.Context, t *testing.T, db database.Store, orgID, providerID uuid.UUID, model string, inputPrice int64) {
+func insertOrgProviderPrice(ctx context.Context, t *testing.T, db database.Store, orgID, providerID uuid.UUID, model string, inputPrice int64) {
 	t.Helper()
-	require.NoError(t, db.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
+	_, err := db.InsertOrganizationAIModelConfig(ctx, database.InsertOrganizationAIModelConfigParams{
 		OrganizationID: orgID,
 		ProviderID:     providerID,
 		Model:          model,
 		InputPrice:     sql.NullInt64{Int64: inputPrice, Valid: true},
-	}))
+	})
+	require.NoError(t, err)
 }
 
 func TestGetAIModelPriceForProvider(t *testing.T) {
@@ -20859,10 +20938,10 @@ func TestGetAIModelPriceForProvider(t *testing.T) {
 				}))
 			}
 			if tt.orgProvider {
-				upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, model, orgProvider)
+				insertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, model, orgProvider)
 			}
 			if tt.otherProvider {
-				upsertOrgProviderPrice(ctx, t, db, org.ID, otherProvider.ID, model, otherOrgProvider)
+				insertOrgProviderPrice(ctx, t, db, org.ID, otherProvider.ID, model, otherOrgProvider)
 			}
 
 			orgID := uuid.NullUUID{UUID: org.ID, Valid: true}
@@ -20915,7 +20994,7 @@ func TestGetAIModelPriceForProviderProviderModel(t *testing.T) {
 	}
 
 	// Only the reported model is priced, by the organization for the provider.
-	upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, reported, 4)
+	insertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, reported, 4)
 	got, err := db.GetAIModelPriceForProvider(ctx, lookup)
 	require.NoError(t, err)
 	require.Equal(t, reported, got.Model)
@@ -20973,7 +21052,7 @@ func TestGetAIModelPriceForProviderOrganizationConfig(t *testing.T) {
 	t.Run("PriceIsUsedWhole", func(t *testing.T) {
 		t.Parallel()
 		ctx, db, lookup := setup(t)
-		upsertOrgProviderPrice(ctx, t, db, lookup.OrganizationID.UUID, lookup.ProviderID, model, 10)
+		insertOrgProviderPrice(ctx, t, db, lookup.OrganizationID.UUID, lookup.ProviderID, model, 10)
 
 		got, err := db.GetAIModelPriceForProvider(ctx, lookup)
 		require.NoError(t, err)
@@ -20986,11 +21065,12 @@ func TestGetAIModelPriceForProviderOrganizationConfig(t *testing.T) {
 	t.Run("NoPricesFallsBackToSite", func(t *testing.T) {
 		t.Parallel()
 		ctx, db, lookup := setup(t)
-		require.NoError(t, db.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
+		_, err := db.InsertOrganizationAIModelConfig(ctx, database.InsertOrganizationAIModelConfigParams{
 			OrganizationID: lookup.OrganizationID.UUID,
 			ProviderID:     lookup.ProviderID,
 			Model:          model,
-		}))
+		})
+		require.NoError(t, err)
 
 		got, err := db.GetAIModelPriceForProvider(ctx, lookup)
 		require.NoError(t, err)
@@ -21011,7 +21091,7 @@ func TestOrganizationAIModelPricesOpenAICompat(t *testing.T) {
 	const model = "bedrock/claude-sonnet-4-5"
 
 	// A price for one gateway is matched.
-	upsertOrgProviderPrice(ctx, t, db, org.ID, gateway.ID, model, 7)
+	insertOrgProviderPrice(ctx, t, db, org.ID, gateway.ID, model, 7)
 	got, err := db.GetAIModelPriceForProvider(ctx, database.GetAIModelPriceForProviderParams{
 		ProviderType:   string(database.AIProviderTypeOpenaiCompat),
 		Model:          model,
@@ -21040,10 +21120,10 @@ func TestGetOrganizationAIProviderModelConfig(t *testing.T) {
 	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
 	otherProvider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
 
-	upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-a", 1)
-	upsertOrgProviderPrice(ctx, t, db, otherOrg.ID, provider.ID, "model-a", 2)
-	upsertOrgProviderPrice(ctx, t, db, org.ID, otherProvider.ID, "model-a", 3)
-	upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-b", 4)
+	insertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-a", 1)
+	insertOrgProviderPrice(ctx, t, db, otherOrg.ID, provider.ID, "model-a", 2)
+	insertOrgProviderPrice(ctx, t, db, org.ID, otherProvider.ID, "model-a", 3)
+	insertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-b", 4)
 
 	got, err := db.GetOrganizationAIProviderModelConfig(ctx, database.GetOrganizationAIProviderModelConfigParams{
 		OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a",
@@ -21061,49 +21141,56 @@ func TestGetOrganizationAIProviderModelConfig(t *testing.T) {
 	require.ErrorIs(t, err, sql.ErrNoRows)
 }
 
-func TestUpsertOrganizationAIProviderModelConfig(t *testing.T) {
+func TestInsertOrganizationAIModelConfig(t *testing.T) {
 	t.Parallel()
 
 	db, _ := dbtestutil.NewDB(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
 
-	get := func(ctx context.Context, t *testing.T, model string) database.AIModelConfig {
-		t.Helper()
-		got, err := db.GetOrganizationAIProviderModelConfig(ctx, database.GetOrganizationAIProviderModelConfigParams{
-			OrganizationID: org.ID, ProviderID: provider.ID, Model: model,
+	t.Run("StoresDisplayNameAndUnsetPrices", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		inserted, err := db.InsertOrganizationAIModelConfig(ctx, database.InsertOrganizationAIModelConfigParams{
+			OrganizationID: org.ID,
+			ProviderID:     provider.ID,
+			Model:          "stored",
+			DisplayName:    "Stored Model",
+			InputPrice:     sql.NullInt64{Int64: 0, Valid: true},
 		})
 		require.NoError(t, err)
-		return got
-	}
 
-	t.Run("IdenticalPricesKeepUpdatedAt", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
-		upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "identical", 1)
-		before := get(ctx, t, "identical")
-
-		upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "identical", 1)
-		require.Equal(t, before, get(ctx, t, "identical"))
+		got, err := db.GetOrganizationAIProviderModelConfig(ctx, database.GetOrganizationAIProviderModelConfigParams{
+			OrganizationID: org.ID, ProviderID: provider.ID, Model: "stored",
+		})
+		require.NoError(t, err)
+		require.Equal(t, inserted, got)
+		require.Equal(t, "Stored Model", got.DisplayName)
+		// 0 is free, not unset; the prices left out stay NULL.
+		require.Equal(t, sql.NullInt64{Int64: 0, Valid: true}, got.InputPrice)
+		require.False(t, got.OutputPrice.Valid)
+		require.False(t, got.CacheReadPrice.Valid)
+		require.False(t, got.CacheWritePrice.Valid)
 	})
 
-	t.Run("ChangedPricesAdvanceUpdatedAt", func(t *testing.T) {
+	t.Run("DuplicateLiveConfig", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
-		upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "changed", 1)
-		before := get(ctx, t, "changed")
+		insertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "duplicate", 1)
 
-		upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "changed", 2)
-		after := get(ctx, t, "changed")
-		require.Equal(t, int64(2), after.InputPrice.Int64)
-		require.Equal(t, before.CreatedAt, after.CreatedAt)
-		require.True(t, after.UpdatedAt.After(before.UpdatedAt), "updated_at must advance")
+		_, err := db.InsertOrganizationAIModelConfig(ctx, database.InsertOrganizationAIModelConfigParams{
+			OrganizationID: org.ID,
+			ProviderID:     provider.ID,
+			Model:          "duplicate",
+			InputPrice:     sql.NullInt64{Int64: 2, Valid: true},
+		})
+		require.True(t, database.IsUniqueViolation(err, database.UniqueAIModelConfigsOrganizationProviderModelUnique), "got %v", err)
 	})
 
 	t.Run("EmptyModel", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
-		err := db.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
+		_, err := db.InsertOrganizationAIModelConfig(ctx, database.InsertOrganizationAIModelConfigParams{
 			OrganizationID: org.ID,
 			ProviderID:     provider.ID,
 			Model:          "",
@@ -21122,8 +21209,8 @@ func TestDeleteOrganizationAIProviderModelConfig(t *testing.T) {
 	otherOrg := dbgen.Organization(t, db, database.Organization{})
 	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
 
-	upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-a", 1)
-	upsertOrgProviderPrice(ctx, t, db, otherOrg.ID, provider.ID, "model-a", 2)
+	insertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-a", 1)
+	insertOrgProviderPrice(ctx, t, db, otherOrg.ID, provider.ID, "model-a", 2)
 	deletedRow, err := db.GetOrganizationAIProviderModelConfig(ctx, database.GetOrganizationAIProviderModelConfigParams{
 		OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a",
 	})
@@ -21168,7 +21255,7 @@ func TestDeleteOrganizationAIProviderModelConfig(t *testing.T) {
 
 	// Setting the price again inserts a new live row and leaves the
 	// soft-deleted row untouched.
-	upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-a", 5)
+	insertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-a", 5)
 	live, err := db.GetOrganizationAIProviderModelConfig(ctx, database.GetOrganizationAIProviderModelConfigParams{
 		OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a",
 	})
@@ -21195,7 +21282,7 @@ func TestGetAIModelPriceForProviderAfterDelete(t *testing.T) {
 		Seed:   aiModelPriceSeed(t, map[string]string{"provider": "anthropic", "model": "model-a"}, 1),
 		Source: database.AIModelPriceSourceDefault,
 	}))
-	upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-a", 2)
+	insertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-a", 2)
 
 	lookup := func() int64 {
 		t.Helper()
