@@ -743,12 +743,15 @@ func TestAIGatewayModelChatCompletionsTokenLimitField(t *testing.T) {
 			absentField: "max_tokens",
 		},
 		{
-			name:         "OpenAICompatKeepsMaxTokens",
+			name:         "OpenAICompatIgnoresReasoningModel",
 			providerType: database.AIProviderTypeOpenaiCompat,
 			model:        "qwen/qwen3",
-			wantField:    "max_tokens",
-			wantLimit:    float64(callLimit),
-			absentField:  "max_completion_tokens",
+			callConfig: codersdk.ChatModelCallConfig{
+				OpenAIConfig: &codersdk.ChatModelOpenAIConfig{ReasoningModel: new(true)},
+			},
+			wantField:   "max_tokens",
+			wantLimit:   float64(callLimit),
+			absentField: "max_completion_tokens",
 		},
 		{
 			name:         "AzureGPT6",
