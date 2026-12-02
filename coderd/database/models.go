@@ -5682,6 +5682,14 @@ type ChatProjectMemory struct {
 	CreatedAt      time.Time `db:"created_at" json:"created_at"`
 }
 
+// Per-user pinned chat projects. Pins can outlive project access, so readers must check access.
+type ChatProjectPin struct {
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	ProjectID uuid.UUID `db:"project_id" json:"project_id"`
+	PinOrder  int32     `db:"pin_order" json:"pin_order"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
 // Templates attached to chat projects. An attachment never grants access to its template; every reader is checked against the template itself.
 type ChatProjectTemplate struct {
 	ProjectID  uuid.UUID `db:"project_id" json:"project_id"`
