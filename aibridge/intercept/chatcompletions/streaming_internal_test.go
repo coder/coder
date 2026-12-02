@@ -177,6 +177,18 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 			},
 		},
 		{
+			name: "id-less call followed by an id-bearing call",
+			chunks: []string{
+				`{"id":"chatcmpl-idless","choices":[{"index":0,"delta":{"tool_calls":[{"type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-idless","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"b\"}"}}]}}]}`,
+				`{"id":"chatcmpl-idless","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{Name: "read_file", Args: `{"path":"a"}`},
+				{ID: "call_2", Name: "read_file", Args: `{"path":"b"}`},
+			},
+		},
+		{
 			name: "indexed calls unchanged",
 			chunks: []string{
 				`{"id":"chatcmpl-indexed","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,

@@ -555,8 +555,8 @@ type streamProcessor struct {
 }
 
 // PROSE: the toolCallIndexer doc below says changes apply to "the copy
-// accumulated by aibridge"; it now feeds only the recording accumulator.
-// Update the wording.
+// accumulated by aibridge"; it now feeds only the recording accumulator, and
+// args are tracked only for index-less calls. Update the wording.
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
 // tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
@@ -566,7 +566,7 @@ type toolCallIndexer struct {
 	started bool
 	index   int64
 	id      string
-	args    string
+	args    strings.Builder
 }
 
 // PROSE: indexed returns a copy of chunk with indices assigned; the tool call
@@ -582,10 +582,11 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 
 	for j := range toolCalls {
 		tc := &toolCalls[j]
-		if !tc.JSON.Index.Valid() {
+		indexless := !tc.JSON.Index.Valid()
+		if indexless {
 			tc.Index = x.nextIndex(tc)
 		}
-		x.track(tc)
+		x.track(tc, indexless)
 	}
 	return chunk
 }
@@ -599,18 +600,20 @@ func (x *toolCallIndexer) nextIndex(tc *openai.ChatCompletionChunkChoiceDeltaToo
 		return 0
 	}
 
-	newID := tc.ID != "" && x.id != "" && tc.ID != x.id
-	newName := tc.ID == "" && tc.Function.Name != "" && json.Valid([]byte(x.args))
+	newID := tc.ID != "" && tc.ID != x.id
+	newName := tc.ID == "" && tc.Function.Name != "" && json.Valid([]byte(x.args.String()))
 	if newID || newName {
 		return x.index + 1
 	}
 	return x.index
 }
 
-func (x *toolCallIndexer) track(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
+// PROSE: arguments are tracked only for index-less calls, because only the
+// index-less name rule reads them.
+func (x *toolCallIndexer) track(tc *openai.ChatCompletionChunkChoiceDeltaToolCall, indexless bool) {
 	if !x.started || tc.Index != x.index {
 		x.id = ""
-		x.args = ""
+		x.args.Reset()
 	}
 
 	x.started = true
@@ -618,7 +621,9 @@ func (x *toolCallIndexer) track(tc *openai.ChatCompletionChunkChoiceDeltaToolCal
 	if tc.ID != "" {
 		x.id = tc.ID
 	}
-	x.args += tc.Function.Arguments
+	if indexless {
+		x.args.WriteString(tc.Function.Arguments)
+	}
 }
 
 func newStreamProcessor(ctx context.Context, logger slog.Logger, isToolInjectedFunc func(string) *mcp.Tool) *streamProcessor {
