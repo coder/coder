@@ -19,6 +19,44 @@ Then open the **Schedule** tab to see your workspace scheduling options.
 
 ![Workspace schedule settings](../images/user-guides/schedule-settings-workspace.png)
 
+## Default workspace schedule
+
+A default schedule gives your workspaces the same autostart and autostop settings, so you don't set them one workspace at a time.
+Template rules still apply: if a template doesn't let users change autostart or autostop, its workspaces keep the template's setting.
+
+To set your default schedule:
+
+1. Select your avatar in the top right of the dashboard, then select **Account**.
+1. Open the **Workspace schedule** tab.
+1. Under **Autostart**, select the start time, timezone, and days.
+1. Under **Autostop**, select the number of hours a workspace runs after it starts.
+1. Select **Save**.
+
+If you turn autostop off, your workspaces use their template's default autostop time.
+
+New workspaces follow your default when you create them without a schedule of their own.
+When you change your default and select **Save**, every workspace that follows it switches to the new schedule.
+The new start time applies right away, and the new autostop time applies the next time the workspace starts.
+
+### Apply your default to existing workspaces
+
+Your existing workspaces keep their own schedules until you choose otherwise.
+
+1. On the **Workspace schedule** tab, select **Apply this schedule to my existing workspaces when restarting**.
+1. Optional: under **Excluded workspaces**, add the workspaces that keep their own schedule.
+1. Select **Save**.
+
+### Choose the schedule for one workspace
+
+On a workspace's **Schedule** tab, the **Schedule source** section shows whether the workspace follows your default:
+
+- **Use my account default**: the workspace follows your default schedule.
+  This option is unavailable until you save a default schedule.
+- **Custom for this workspace**: the workspace has its own schedule, and changes to your default don't affect it.
+
+To make a workspace with a custom schedule follow your default again, select **Reset to my default**, then select **Save**.
+Changing a workspace's schedule with `coder schedule start` or `coder schedule stop` also gives it a custom schedule.
+
 ## Autostart
 
 Autostart must be enabled in the template settings by your administrator.
