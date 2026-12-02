@@ -194,20 +194,23 @@ describe("workspace creation mutations", () => {
 		}
 	});
 
-	it("rejects a match value that sets the template", async () => {
-		const getWorkspaces = vi.spyOn(API, "getWorkspaces");
-		const { mutationFn } = autoCreateWorkspace(createTestQueryClient());
+	it.each(["template:other", '"template":other'])(
+		"rejects a match value that sets the template: %s",
+		async (match) => {
+			const getWorkspaces = vi.spyOn(API, "getWorkspaces");
+			const { mutationFn } = autoCreateWorkspace(createTestQueryClient());
 
-		await expect(
-			mutationFn({
-				organizationId: "org",
-				templateName: "docker",
-				workspaceName: "ws",
-				match: "template:other",
-			}),
-		).rejects.toThrow("Invalid match value");
-		expect(getWorkspaces).not.toHaveBeenCalled();
-	});
+			await expect(
+				mutationFn({
+					organizationId: "org",
+					templateName: "docker",
+					workspaceName: "ws",
+					match,
+				}),
+			).rejects.toThrow("Invalid match value");
+			expect(getWorkspaces).not.toHaveBeenCalled();
+		},
+	);
 });
 
 afterEach(() => {
