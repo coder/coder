@@ -7266,12 +7266,39 @@ func TestActiveServer_ToolExecutionAndPolicy(t *testing.T) {
 
 		ctx := testutil.Context(t, testutil.WaitLong)
 		db, ps := dbtestutil.NewDB(t)
-		wantArgs := map[string]string{
-			"call_6886726613787760133": `{"path":"/tmp/paris.txt"}`,
-			"call_6886726613787759528": `{"path":"/tmp/tokyo.txt"}`,
-			"call_6886726613787761809": `{"path":"/tmp/lima.txt"}`,
+		calls := []struct {
+			id     string
+			path   string
+			output string
+		}{
+			{id: "call_6886726613787760133", path: "/tmp/paris.txt", output: "paris contents"},
+			{id: "call_6886726613787759528", path: "/tmp/tokyo.txt", output: "tokyo contents"},
+			{id: "call_6886726613787761809", path: "/tmp/lima.txt", output: "lima contents"},
 		}
-		callIDs := []string{"call_6886726613787760133", "call_6886726613787759528", "call_6886726613787761809"}
+		callIDs := make([]string, 0, len(calls))
+		wantArgs := make(map[string]string, len(calls))
+		wantOutputs := make(map[string]string, len(calls))
+		chunks := make([]chattest.OpenAIChunk, 0, len(calls)+1)
+		for _, call := range calls {
+			callIDs = append(callIDs, call.id)
+			wantArgs[call.id] = `{"path":"` + call.path + `"}`
+			wantOutputs[call.id] = call.output
+			chunk := chattest.OpenAIToolCallChunk("read_file", wantArgs[call.id])
+			chunk.ID = "gemini-parallel"
+			chunk.Choices[0].ToolCalls[0].ID = call.id
+			// PROSE: why the marshaled tool calls must not carry an index key.
+			wireToolCalls, err := json.Marshal(chunk.Choices[0].ToolCalls)
+			require.NoError(t, err)
+			require.NotContains(t, string(wireToolCalls), `"index"`)
+			chunks = append(chunks, chunk)
+		}
+		chunks = append(chunks, chattest.OpenAIChunk{
+			ID:      "gemini-parallel",
+			Object:  "chat.completion.chunk",
+			Created: chunks[0].Created,
+			Model:   chunks[0].Model,
+			Choices: []chattest.OpenAIChunkChoice{{Index: 0, FinishReason: "stop"}},
+		})
 		var streamedCallCount atomic.Int32
 		var secondRawBody []byte
 		var callsMu sync.Mutex
@@ -7280,20 +7307,6 @@ func TestActiveServer_ToolExecutionAndPolicy(t *testing.T) {
 				return chattest.OpenAINonStreamingResponse("title")
 			}
 			if streamedCallCount.Add(1) == 1 {
-				chunks := make([]chattest.OpenAIChunk, 0, len(callIDs)+1)
-				for _, id := range callIDs {
-					chunk := chattest.OpenAIToolCallChunk("read_file", wantArgs[id])
-					chunk.ID = "gemini-parallel"
-					chunk.Choices[0].ToolCalls[0].ID = id
-					chunks = append(chunks, chunk)
-				}
-				chunks = append(chunks, chattest.OpenAIChunk{
-					ID:      "gemini-parallel",
-					Object:  "chat.completion.chunk",
-					Created: chunks[0].Created,
-					Model:   chunks[0].Model,
-					Choices: []chattest.OpenAIChunkChoice{{Index: 0, FinishReason: "stop"}},
-				})
 				return chattest.OpenAIStreamingResponse(chunks...)
 			}
 			callsMu.Lock()
@@ -7309,16 +7322,18 @@ func TestActiveServer_ToolExecutionAndPolicy(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		mockConn := agentconnmock.NewMockAgentConn(ctrl)
 		setupToolExecutionAgentConn(t, mockConn)
-		for _, path := range []string{"/tmp/paris.txt", "/tmp/tokyo.txt", "/tmp/lima.txt"} {
-			mockConn.EXPECT().ReadFileLines(gomock.Any(), path, int64(1), int64(0), gomock.Any()).
-				Return(workspacesdk.ReadFileLinesResponse{Success: true, Content: path, FileSize: 1, TotalLines: 1, LinesRead: 1}, nil).
+		for _, call := range calls {
+			mockConn.EXPECT().ReadFileLines(gomock.Any(), call.path, int64(1), int64(0), gomock.Any()).
+				Return(workspacesdk.ReadFileLinesResponse{Success: true, Content: call.output, FileSize: int64(len(call.output)), TotalLines: 1, LinesRead: 1}, nil).
 				Times(1)
 		}
 
 		server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
 			cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
 			cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-				require.Equal(t, dbAgent.ID, agentID)
+				if agentID != dbAgent.ID {
+					return nil, nil, xerrors.Errorf("agent id: got %s, want %s", agentID, dbAgent.ID)
+				}
 				return mockConn, func() {}, nil
 			}
 		})
@@ -7361,6 +7376,7 @@ func TestActiveServer_ToolExecutionAndPolicy(t *testing.T) {
 		var replay struct {
 			Messages []struct {
 				Role       string `json:"role"`
+				Content    string `json:"content"`
 				ToolCallID string `json:"tool_call_id"`
 				ToolCalls  []struct {
 					ID       string `json:"id"`
@@ -7380,6 +7396,11 @@ func TestActiveServer_ToolExecutionAndPolicy(t *testing.T) {
 				replayedCalls[call.ID] = call.Function.Arguments
 			}
 			if msg.Role == "tool" {
+				var output struct {
+					Content string `json:"content"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(msg.Content), &output), msg.ToolCallID)
+				require.Equal(t, wantOutputs[msg.ToolCallID], output.Content, msg.ToolCallID)
 				replayedResults = append(replayedResults, msg.ToolCallID)
 			}
 		}
