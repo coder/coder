@@ -170,11 +170,13 @@ type OpenAIToolCall struct {
 	Type     string                 `json:"type,omitempty"`
 	Function OpenAIToolCallFunction `json:"function,omitempty"`
 	Index    int                    `json:"index"` // For streaming deltas
-	// PROSE: OmitIndex drops index from the encoded call, modeling providers such as Google's OpenAI-compatible endpoint that stream tool calls without one.
+	// OmitIndex drops the index field from the encoded tool call to model
+	// providers such as Google's OpenAI-compatible endpoint that omit it.
+	// By default MarshalJSON always encodes index, as OpenAI does.
 	OmitIndex bool `json:"-"`
 }
 
-// PROSE: MarshalJSON doc: always encodes index, as OpenAI does, unless OmitIndex is set.
+// MarshalJSON always encodes index, as OpenAI does, unless OmitIndex is set.
 func (c OpenAIToolCall) MarshalJSON() ([]byte, error) {
 	if !c.OmitIndex {
 		type wireToolCall OpenAIToolCall
