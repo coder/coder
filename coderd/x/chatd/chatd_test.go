@@ -7257,6 +7257,7 @@ func TestActiveServer_ToolExecutionAndPolicy(t *testing.T) {
 		}
 	})
 
+	// PROSE: stale, the parenthetical below: chattest now encodes index 0 by default and the test sets OmitIndex to drop it.
 	// Models Google's OpenAI-compatible stream: each parallel tool call
 	// arrives whole in its own chunk with tool_calls[].index omitted
 	// (Index: 0 with omitempty drops the field on the wire), ending in
@@ -7286,6 +7287,8 @@ func TestActiveServer_ToolExecutionAndPolicy(t *testing.T) {
 			chunk := chattest.OpenAIToolCallChunk("read_file", wantArgs[call.id])
 			chunk.ID = "gemini-parallel"
 			chunk.Choices[0].ToolCalls[0].ID = call.id
+			chunk.Choices[0].ToolCalls[0].OmitIndex = true
+			// PROSE: stale, the comment below: the check now guards that OmitIndex keeps index off the wire, since chattest encodes index 0 by default.
 			// Fail fast if chattest's encoding stops omitting the zero index,
 			// which would silently turn this into an indexed stream.
 			wireToolCalls, err := json.Marshal(chunk.Choices[0].ToolCalls)
