@@ -13403,6 +13403,12 @@ func TestAIProviderSummaries(t *testing.T) {
 
 	_, err = db.GetAIProviderSummaryByID(ctx, deleted.ID)
 	require.ErrorIs(t, err, sql.ErrNoRows)
+
+	require.NoError(t, db.InTx(func(tx database.Store) error {
+		locked, err := tx.GetAIProviderSummaryByIDForReferenceLock(ctx, got[0].ID)
+		require.Equal(t, got[0], locked)
+		return err
+	}, nil))
 }
 
 func TestGetEnabledChatModelConfigsByOrganization(t *testing.T) {
