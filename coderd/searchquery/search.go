@@ -204,17 +204,17 @@ func appsInFamily(family codersdk.AppFamilyName) []string {
 }
 
 func Users(query string) (database.GetUsersParams, []codersdk.ValidationError) {
-	return users(query, nil)
+	return parseUserFilters(query, nil)
 }
 
 // OrganizationMemberUsers parses user filters and the organization role filter.
 func OrganizationMemberUsers(query string) (database.GetUsersParams, []string, []codersdk.ValidationError) {
 	var orgRoles []string
-	filter, errs := users(query, &orgRoles)
+	filter, errs := parseUserFilters(query, &orgRoles)
 	return filter, orgRoles, errs
 }
 
-func users(query string, orgRoles *[]string) (database.GetUsersParams, []codersdk.ValidationError) {
+func parseUserFilters(query string, orgRoles *[]string) (database.GetUsersParams, []codersdk.ValidationError) {
 	// Always lowercase for all searches.
 	query = strings.ToLower(query)
 	values, errors := searchTerms(query, func(term string, values url.Values) error {
