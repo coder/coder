@@ -10,8 +10,8 @@ type ChatDragAnnouncerProps = {
 };
 
 /**
- * Tells keyboard users how to drag a chat or pinned project and announces
- * each drag to screen readers.
+ * Tells keyboard users how to drag a chat and announces each drag to screen
+ * readers.
  */
 export const ChatDragAnnouncer: React.FC<ChatDragAnnouncerProps> = ({
 	instructionsId,

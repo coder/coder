@@ -613,6 +613,70 @@ describe("ChatsSidebar projects", () => {
 		);
 	});
 
+	it("moves focus to the Projects link when a load empties the focused Pinned section", async () => {
+		let finishLoad = () => {};
+		const loaded = new Promise<void>((resolve) => {
+			finishLoad = resolve;
+		});
+		server.use(
+			http.get("/api/experimental/chats/projects", async () => {
+				await loaded;
+				return HttpResponse.json([]);
+			}),
+		);
+		render(
+			<Wrapper>
+				<ChatsSidebar {...defaultProps} chats={[]} />
+			</Wrapper>,
+		);
+		const pinnedToggle = await screen.findByRole("button", {
+			name: "Collapse Pinned section",
+		});
+		act(() => pinnedToggle.focus());
+
+		finishLoad();
+
+		await waitFor(() =>
+			expect(screen.getByRole("link", { name: "Projects" })).toHaveFocus(),
+		);
+	});
+
+	it("moves focus to the Pinned toggle when the last folder below pinned chats is unpinned", async () => {
+		const user = userEvent.setup();
+		const unpin = vi
+			.spyOn(API.experimental, "unpinChatProject")
+			.mockResolvedValue();
+		onTestFinished(() => unpin.mockRestore());
+		server.use(
+			http.get("/api/experimental/chats/projects", () =>
+				HttpResponse.json([MockChatProject]),
+			),
+		);
+		render(
+			<Wrapper>
+				<ChatsSidebar
+					{...defaultProps}
+					chats={[
+						buildChat({ id: "pinned", title: "Pinned chat", pin_order: 1 }),
+					]}
+				/>
+			</Wrapper>,
+		);
+
+		await user.click(
+			await screen.findByRole("button", {
+				name: `Open project actions for ${MockChatProject.name}`,
+			}),
+		);
+		await user.click(screen.getByRole("menuitem", { name: "Unpin" }));
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Collapse Pinned section" }),
+			).toHaveFocus(),
+		);
+	});
+
 	it("deletes the viewed project and its drafts, then leaves its page", async () => {
 		const user = userEvent.setup();
 		const draftKeys = draftStorageKeys(MockChatProject.id);
@@ -957,8 +1021,6 @@ describe("ChatsSidebar unpin focus", () => {
 	});
 
 	it("moves focus to the chat filters after unpinning the last project on a small screen", async () => {
-		// jsdom has no layout, so this stands in for the CSS that hides the nav
-		// on a small screen.
 		Element.prototype.checkVisibility = function () {
 			return !this.closest("nav");
 		};
@@ -1445,8 +1507,7 @@ describe("ChatsSidebar project drops", () => {
 		DOMRect.fromRect({ x: 0, y, width: 300, height });
 
 	// dnd-kit clips each target by its ancestors' boxes, so an ancestor of
-	// several targets gets a box around all of them, which starts above them
-	// as Chats starts with its header.
+	// several targets gets a box around all of them.
 	const layoutDropTargets = (
 		row: string,
 		rowTop: number,
@@ -1582,8 +1643,6 @@ describe("ChatsSidebar project drops", () => {
 		);
 	});
 
-	// The folder sits inside Chats, which would remove the chat from its
-	// project if it took the drop.
 	it("moves nothing on a mouse drag of a project chat onto its own folder", async () => {
 		server.use(http.get("/api/v2/chats", () => HttpResponse.json([])));
 		const update = vi
@@ -1755,7 +1814,6 @@ describe("ChatsSidebar project drops", () => {
 		expect(screen.getByRole("link", { name: /Fix invoice dates/ })).toBe(link);
 	});
 
-	// Ops belongs to another organization, so each key must skip it.
 	it.each([
 		{
 			rowTop: 240,
@@ -1818,8 +1876,6 @@ describe("ChatsSidebar project drops", () => {
 		expect(update).toHaveBeenCalledTimes(1);
 	});
 
-	// A long list can scroll a folder out of view, so the key scrolls it back
-	// into view before the drag moves onto it.
 	it("drops a chat on a folder that the key scrolls into view", async () => {
 		const user = userEvent.setup();
 		const update = vi
@@ -1864,6 +1920,97 @@ describe("ChatsSidebar project drops", () => {
 				project_id: mockBillingProject.id,
 			}),
 		);
+	});
+
+	describe("with Pinned collapsed", () => {
+		const renderCollapsedPinned = async () => {
+			const user = userEvent.setup();
+			const update = vi
+				.spyOn(API.experimental, "updateChat")
+				.mockResolvedValue(undefined);
+			renderSidebar(
+				[
+					buildChat({
+						id: "c1",
+						title: "Free chat",
+						organization_id: mockBillingProject.organization_id,
+					}),
+				],
+				[mockBillingProject],
+			);
+			await user.click(
+				await screen.findByRole("button", { name: "Collapse Pinned section" }),
+			);
+			const pinnedToggle = screen.getByRole("button", {
+				name: "Expand Pinned section",
+			});
+			const chatsHeading = screen.getByRole("heading", { name: "Chats" });
+			const rowLink = screen.getByRole("link", { name: /Free chat/ });
+			// The Billing folder renders only once the section opens.
+			mockLayout((element) => {
+				const billing = screen.queryByRole("link", { name: "Billing" });
+				const held = [pinnedToggle, billing, chatsHeading].filter(
+					(node) => node && element.contains(node),
+				);
+				if (held.length > 1) {
+					return box(0, 600);
+				}
+				if (element.contains(pinnedToggle)) {
+					return box(0, 50);
+				}
+				if (billing && element.contains(billing)) {
+					return box(60, 40);
+				}
+				return element.contains(rowLink) ? box(240, 40) : box(0, 0);
+			});
+			return { user, update };
+		};
+
+		it("opens on a mouse drag over its header, so the drag reaches a folder", async () => {
+			const { update } = await renderCollapsedPinned();
+
+			await mouseDragRow("Free chat", 25, () => {
+				fireEvent.pointerMove(document, {
+					pointerId: 1,
+					isPrimary: true,
+					pointerType: "mouse",
+					clientX: 10,
+					clientY: 80,
+				});
+			});
+
+			await waitFor(() =>
+				expect(update).toHaveBeenCalledWith("c1", {
+					project_id: mockBillingProject.id,
+				}),
+			);
+		});
+
+		it("lets a keyboard drag reach a folder through its header", async () => {
+			const { user, update } = await renderCollapsedPinned();
+
+			screen.getByRole("link", { description: DRAG_INSTRUCTIONS }).focus();
+			await user.keyboard("[Space]");
+			await user.keyboard("[ArrowUp]");
+			await waitFor(() =>
+				expect(screen.getByRole("status")).toHaveTextContent(
+					"Chat Free chat is over Pinned.",
+				),
+			);
+			await user.keyboard("[ArrowDown]");
+			await waitFor(() =>
+				expect(screen.getByRole("status")).toHaveTextContent(
+					"Chat Free chat is over project Billing.",
+				),
+			);
+			await user.keyboard("[Space]");
+
+			await waitFor(() =>
+				expect(update).toHaveBeenCalledWith("c1", {
+					project_id: mockBillingProject.id,
+				}),
+			);
+		});
 	});
 
 	// The chat link is the drag handle, so the row wrapper adds no tab stop

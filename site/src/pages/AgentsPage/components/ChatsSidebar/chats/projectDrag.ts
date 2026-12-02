@@ -14,6 +14,7 @@ import {
 	getArchiveBlockedReason,
 } from "../../ChatActionsMenuItems";
 import { getParentChatID } from "../tree/chatTree";
+import { PINNED_SECTION_KEY } from "./ChatSectionHeader";
 
 /** A drop target of a chat drag: a project folder, or Chats. */
 export type DropTarget =
@@ -39,14 +40,8 @@ export type ChatDragData = { readonly chat: Chat };
 /** The dnd-kit data of a chat drop target. */
 export type DropTargetData = { readonly dropTarget: DropTarget };
 
-/** The dnd-kit type of a pinned project drag, which only reorders the pins. */
 export const PROJECT_PIN_DRAG_TYPE = "project-pin";
 
-/**
- * Carries the whole project, not its ID: the drop sends the pin request with
- * its organization and the announcements read the folder's label, even if the
- * summaries change during the drag.
- */
 export type ProjectPinDragData = {
 	readonly project: ChatProject;
 	readonly label: string;
@@ -56,13 +51,19 @@ const isProjectPinDragData = (
 	data: Record<string, unknown>,
 ): data is ProjectPinDragData => "project" in data;
 
-/** The data of a pinned project drag, or undefined for any other drag. */
 export const pinnedProjectOf = (
 	source: Draggable | null,
 ): ProjectPinDragData | undefined =>
 	source?.type === PROJECT_PIN_DRAG_TYPE && isProjectPinDragData(source.data)
 		? source.data
 		: undefined;
+
+/** The dnd-kit data of the Pinned section header. */
+export type PinnedSectionData = { readonly pinnedSection: true };
+
+/** Whether the dnd-kit target is the Pinned section header. */
+export const isPinnedSection = (target: Droppable | null): boolean =>
+	target !== null && "pinnedSection" in target.data;
 
 const isChatDragData = (data: Record<string, unknown>): data is ChatDragData =>
 	"chat" in data;
@@ -123,6 +124,9 @@ export const projectIdForDrop = (
 ): string | null | undefined => projectIdForTarget(chat, dropTargetOf(target));
 
 const announcedTarget = (target: Droppable | null): string | undefined => {
+	if (isPinnedSection(target)) {
+		return PINNED_SECTION_KEY;
+	}
 	const dropTarget = dropTargetOf(target);
 	if (!dropTarget) {
 		return undefined;
@@ -133,9 +137,17 @@ const announcedTarget = (target: Droppable | null): string | undefined => {
 };
 
 /**
+ * Whether a row drag of the chat stops on the target: a drop there moves the
+ * chat, or the target is the Pinned header, which opens its section.
+ */
+const isDragStop = (chat: Chat, target: Droppable | null): boolean =>
+	isPinnedSection(target) ||
+	projectIdForTarget(chat, dropTargetOf(target)) !== undefined;
+
+/**
  * Screen reader announcements of a drag, by dnd-kit event. They name the
- * dragged chat or pinned project and, for a row drag, the folder under it, or
- * for a pin drag, its place among the pins.
+ * dragged chat and, for a row drag, the folder under it, or for a pin drag,
+ * its place among the pins.
  */
 export const chatDragAnnouncements = {
 	dragstart: ({ operation: { source } }: DragStartEvent) => {
@@ -165,10 +177,7 @@ export const chatDragAnnouncements = {
 				? `Chat ${pin.title} is at position ${target.index + 1} of ${chatPinCount}.`
 				: undefined;
 		}
-		const over =
-			projectIdForTarget(chat, dropTargetOf(target)) === undefined
-				? undefined
-				: announcedTarget(target);
+		const over = isDragStop(chat, target) ? announcedTarget(target) : undefined;
 		return over
 			? `Chat ${chat.title} is over ${over}.`
 			: `Chat ${chat.title} is not over a project or chats.`;
@@ -259,8 +268,8 @@ export class SyncDragTargetOnScroll extends Plugin<DragDropManager> {
 
 /**
  * Up and Down take a keyboard row drag to the next drop target that would
- * move the chat, where the keyboard sensor would step 10 pixels. Pin drags
- * keep dnd-kit's sortable steps.
+ * move the chat, or to the Pinned header, instead of the keyboard sensor's
+ * 10-pixel step. Pin drags keep dnd-kit's sortable steps.
  */
 export const moveKeyboardChatDrag = (
 	event: DragMoveEvent,
@@ -277,12 +286,9 @@ export const moveKeyboardChatDrag = (
 		return;
 	}
 	const { x, y } = position.current;
-	// The keyboard stops skip the folders that would move nothing.
-	const targets = dropTargetsOf(manager, source).filter(
-		(target) => projectIdForTarget(chat, dropTargetOf(target)) !== undefined,
+	const targets = dropTargetsOf(manager, source).filter((target) =>
+		isDragStop(chat, target),
 	);
-	// The drag stops on a target's top row, so Chats, which holds the
-	// folders, is a stop above them.
 	const topRowBottom = (rect: DOMRect) =>
 		rect.top +
 		Math.min(
@@ -344,10 +350,6 @@ export const refocusKeyboardPinDrag = (manager: DragDropManager): void => {
 	void manager.renderer.rendering.then(() => setTimeout(() => handle.focus()));
 };
 
-/**
- * Orders pins by the order a drop set until the server's order arrives, or
- * keeps the given order when no drop is waiting on the server.
- */
 export const applyLocalPinOrder = <T>(
 	pins: readonly T[],
 	localOrder: readonly string[] | null,
@@ -359,10 +361,6 @@ export const applyLocalPinOrder = <T>(
 				.filter((pin): pin is T => pin !== undefined)
 		: pins;
 
-/**
- * The pin IDs after a drop moved id to index `to`, or undefined when the drop
- * changed nothing.
- */
 export const movePinnedId = (
 	ids: readonly string[],
 	id: string,

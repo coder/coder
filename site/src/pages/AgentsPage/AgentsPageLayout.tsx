@@ -194,7 +194,6 @@ export const chatCostIdToInvalidate = (
 const AgentsPageLayout: React.FC = () => {
 	useAgentsPWA();
 	const queryClient = useQueryClient();
-	// Coalesces bursts of watch events into one summaries request.
 	const { debounced: invalidateProjectSummariesSoon } = useDebouncedFunction(
 		() => queryClient.invalidateQueries({ queryKey: chatProjectSummariesKey }),
 		1000,

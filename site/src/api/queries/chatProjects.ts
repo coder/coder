@@ -43,7 +43,6 @@ export const chatProjectSummariesKey = [
 
 const projectPinsMutationKey = ["chat-project-pins"] as const;
 
-// Nested under projectPinsMutationKey, so pin-change filters still match it.
 const unpinChatProjectMutationKey = [
 	...projectPinsMutationKey,
 	"unpin",
@@ -86,7 +85,7 @@ export const chatProjectSummaries = () =>
 		refetchOnWindowFocus: true,
 	});
 
-/** A summary with its project from chatProjects(). */
+/** A summary joined to the project whose ID matches its `project_id`. */
 export type ChatProjectWithSummary = TypesGen.ChatProjectSummary & {
 	readonly project: TypesGen.ChatProject;
 };
@@ -118,15 +117,11 @@ export const getPinnedProjectSummaries = <
 		.filter((summary) => summary.pinned)
 		.sort((a, b) => a.pin_order - b.pin_order);
 
-// Pin changes share a scope, so the server applies them in the order the
-// user made them.
 const projectPinsMutationOptions = {
 	mutationKey: projectPinsMutationKey,
 	scope: { id: "chat-project-pins" },
 } as const;
 
-// An earlier queued pin change would replace the later changes' optimistic
-// order with the server's, so only the last one restores or refreshes it.
 const isLastProjectPinChange = (queryClient: QueryClient) =>
 	queryClient.isMutating({ mutationKey: projectPinsMutationKey }) <= 1;
 
@@ -155,17 +150,11 @@ export const pinChatProject = (queryClient: QueryClient) =>
 		onSettled: () => invalidateProjectPins(queryClient),
 	});
 
-/**
- * Saves the order of the pinned projects. As on the server, pins left out of
- * projectIds follow the listed ones in their current order.
- */
 export const reorderChatProjectPins = (queryClient: QueryClient) =>
 	mutationOptions({
 		...projectPinsMutationOptions,
 		mutationFn: (projectIds: readonly string[]) =>
 			API.experimental.reorderChatProjectPins({ project_ids: projectIds }),
-		// The new order shows at once, and a summaries fetch already in flight
-		// cannot put the projects back while the request runs.
 		onMutate: async (projectIds: readonly string[]) => {
 			await queryClient.cancelQueries({ queryKey: chatProjectSummariesKey });
 			const previousSummaries = queryClient.getQueryData<
