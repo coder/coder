@@ -127,33 +127,52 @@ describe("ProjectsPage", () => {
 		expect(unpin).toHaveBeenCalledOnce();
 	});
 
-	it("returns focus to the actions button on cancel and to New project after a delete", async () => {
+	it.each(["Edit", "Delete"])(
+		"returns focus to the actions button when %s is cancelled",
+		async (item) => {
+			const user = userEvent.setup();
+			mockProjectsApi([summary("Kilo")]);
+			renderWithAuth(<ProjectsPage />);
+			const actions = await screen.findByRole("button", {
+				name: "Open project actions for Kilo",
+			});
+			await user.click(actions);
+			await user.click(screen.getByRole("menuitem", { name: item }));
+			await screen.findByRole("dialog");
+			await user.keyboard("{Escape}");
+			await waitFor(() => expect(actions).toHaveFocus());
+		},
+	);
+
+	it("keeps the delete dialog open while deleting, then focuses New project", async () => {
 		const user = userEvent.setup();
 		mockProjectsApi([summary("Kilo")]);
-		vi.spyOn(API.experimental, "deleteChatProject").mockResolvedValue();
+		let finishDelete = () => {};
+		vi.spyOn(API.experimental, "deleteChatProject").mockReturnValue(
+			new Promise((resolve) => {
+				finishDelete = resolve;
+			}),
+		);
 		renderWithAuth(<ProjectsPage />);
-		const actions = await screen.findByRole("button", {
-			name: "Open project actions for Kilo",
-		});
-		const deleteKilo = async () => {
-			await user.click(actions);
-			await user.click(screen.getByRole("menuitem", { name: "Delete" }));
-			await screen.findByRole("dialog");
-		};
-
-		await deleteKilo();
-		await user.keyboard("{Escape}");
-		await waitFor(() => expect(actions).toHaveFocus());
-
-		await deleteKilo();
-		await user.type(screen.getByPlaceholderText("Kilo"), "Kilo");
+		await user.click(
+			await screen.findByRole("button", {
+				name: "Open project actions for Kilo",
+			}),
+		);
+		await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+		await user.type(
+			await screen.findByLabelText("Name of the project to delete"),
+			"Kilo",
+		);
 		await user.click(screen.getByRole("button", { name: "Delete" }));
+		await user.keyboard("{Escape}");
+		finishDelete();
 		await waitFor(() =>
 			expect(screen.getByRole("button", { name: "New project" })).toHaveFocus(),
 		);
 	});
 
-	it("moves focus to New project when Retry loads the projects", async () => {
+	it("moves focus to New project when Retry is clicked", async () => {
 		const user = userEvent.setup();
 		mockProjectsApi([summary("Kilo")]).mockRejectedValueOnce(new Error("boom"));
 		renderWithAuth(<ProjectsPage />);

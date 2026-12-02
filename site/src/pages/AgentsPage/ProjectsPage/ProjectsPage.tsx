@@ -41,6 +41,7 @@ const tabSearchParam = "tab";
 
 type DialogState = { readonly project?: ChatProject; readonly open: boolean };
 
+// Unpins and reorders share the pin mutation key.
 const isPinVariables = (
 	variables: unknown,
 ): variables is { readonly project: ChatProject } =>
@@ -89,6 +90,8 @@ const ProjectsPage: React.FC = () => {
 
 	const createMutation = useMutation(createChatProject(queryClient));
 	const updateMutation = useMutation(updateChatProject(queryClient));
+	// Dialogs keep their project after closing so the exit animation does not
+	// render empty.
 	const [projectDialog, setProjectDialog] = useState<DialogState>({
 		open: false,
 	});
@@ -105,11 +108,8 @@ const ProjectsPage: React.FC = () => {
 			const draftKeys = draftStorageKeys(project.id);
 			localStorage.removeItem(draftKeys.text);
 			localStorage.removeItem(draftKeys.attachments);
-			// The dialog may have been reopened for another project meanwhile.
-			if (deleteDialog.project?.id === project.id) {
-				returnFocusRef.current = newProjectButtonRef.current;
-				setDeleteDialog({ project, open: false });
-			}
+			returnFocusRef.current = newProjectButtonRef.current;
+			setDeleteDialog({ project, open: false });
 		},
 		onError: (error) => {
 			toast.error(getErrorMessage(error, "Failed to delete project."));
@@ -188,9 +188,6 @@ const ProjectsPage: React.FC = () => {
 		closeProjectDialog();
 	};
 
-	const closeDeleteDialog = () => {
-		setDeleteDialog((current) => ({ ...current, open: false }));
-	};
 	return (
 		<>
 			<title>{pageTitle("Projects", "Agents")}</title>
@@ -202,15 +199,11 @@ const ProjectsPage: React.FC = () => {
 				}
 				projects={projectsByTab}
 				error={projectsQuery.error ?? summariesQuery.error}
-				onRetry={async () => {
-					const results = await Promise.all([
-						projectsQuery.refetch(),
-						summariesQuery.refetch(),
-					]);
-					// Success removes Retry, which would drop focus to the body.
-					if (results.every(({ isSuccess }) => isSuccess)) {
-						newProjectButtonRef.current?.focus();
-					}
+				onRetry={() => {
+					// Refetching a query with no data clears its error, unmounting Retry.
+					newProjectButtonRef.current?.focus();
+					projectsQuery.refetch();
+					summariesQuery.refetch();
 				}}
 				projectLinkSearch={projectLinkSearch}
 				newProjectButtonRef={newProjectButtonRef}
@@ -254,7 +247,11 @@ const ProjectsPage: React.FC = () => {
 				onConfirm={() =>
 					deleteDialog.project && deleteMutation.mutate(deleteDialog.project)
 				}
-				onCancel={closeDeleteDialog}
+				onCancel={() => {
+					if (!deleteMutation.isPending) {
+						setDeleteDialog((current) => ({ ...current, open: false }));
+					}
+				}}
 				onCloseAutoFocus={returnFocus}
 				entity="project"
 				name={deleteDialog.project?.name ?? ""}
