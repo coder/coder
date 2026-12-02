@@ -125,11 +125,15 @@ export const ProxyProvider: React.FC<React.PropsWithChildren> = ({
 		loaded: latenciesLoaded,
 	} = useProxyLatency(proxiesResp);
 
-	const autoSelectedProxy =
-		userSavedProxy === undefined && !clearedByUser && latenciesLoaded
-			? getPreferredProxy(proxiesResp ?? [], undefined, proxyLatencies, true)
-					.proxy
-			: undefined;
+	let autoSelectedProxy: Region | undefined;
+	if (userSavedProxy === undefined && !clearedByUser && latenciesLoaded) {
+		autoSelectedProxy = getPreferredProxy(
+			proxiesResp ?? [],
+			undefined,
+			proxyLatencies,
+			true,
+		).proxy;
+	}
 
 	const effectiveUserProxy = userSavedProxy ?? autoSelectedProxy;
 

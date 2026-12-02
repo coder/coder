@@ -15,7 +15,10 @@ import { RequirePermission } from "#/modules/permissions/RequirePermission";
 import { pageTitle } from "#/utils/page";
 import { generateUUID } from "#/utils/random";
 import { TemplateBuilderPageView } from "./TemplateBuilderPageView";
-import type { TemplateBuilderWizardState } from "./wizardState";
+import type {
+	SelectedBaseMeta,
+	TemplateBuilderWizardState,
+} from "./wizardState";
 import {
 	type CustomizationsFormValues,
 	toCreateTemplateRequest,
@@ -81,13 +84,13 @@ const TemplateBuilderPage: React.FC = () => {
 	// against the available bases once loaded, passed to the wizard on
 	// mount, and stripped from the URL so refreshing does not re-apply it.
 	const baseParam = searchParams.get("base");
-	const matchedBase =
-		baseParam && basesQuery.data
-			? basesQuery.data.bases?.find((b) => b.id === baseParam)
-			: undefined;
-	const preselectedBase = matchedBase
-		? toSelectedBaseMeta(matchedBase)
-		: undefined;
+	let preselectedBase: SelectedBaseMeta | undefined;
+	if (baseParam && basesQuery.data) {
+		const matchedBase = basesQuery.data.bases?.find((b) => b.id === baseParam);
+		if (matchedBase) {
+			preselectedBase = toSelectedBaseMeta(matchedBase);
+		}
+	}
 
 	useEffect(() => {
 		if (!baseParam || !basesQuery.data) {

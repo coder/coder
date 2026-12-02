@@ -32,7 +32,10 @@ export const useExternalAuth = (
 			const hasUnauthenticatedPoller = Object.entries(pollingState).some(
 				([id, state]) => state === "polling" && !authenticatedIds.has(id),
 			);
-			return hasUnauthenticatedPoller ? 1000 : false;
+			if (hasUnauthenticatedPoller) {
+				return 1000;
+			}
+			return false;
 		},
 	});
 
@@ -41,8 +44,11 @@ export const useExternalAuth = (
 	);
 	const effectivePollingState: Record<string, ExternalAuthPollingState> = {};
 	for (const [id, state] of Object.entries(pollingState)) {
-		effectivePollingState[id] =
-			authenticatedIds.has(id) && state === "polling" ? "idle" : state;
+		if (authenticatedIds.has(id) && state === "polling") {
+			effectivePollingState[id] = "idle";
+		} else {
+			effectivePollingState[id] = state;
+		}
 	}
 
 	const pollingIdsKey = Object.entries(effectivePollingState)

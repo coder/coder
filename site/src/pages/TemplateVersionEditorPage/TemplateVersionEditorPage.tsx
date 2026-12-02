@@ -143,11 +143,13 @@ const TemplateVersionEditorPage: React.FC = () => {
 		versionId: string;
 		tags: Record<string, string>;
 	}>();
-	const provisionerTags =
+	let provisionerTags = activeTemplateVersion?.job.tags ?? {};
+	if (
 		editedProvisionerTags &&
 		editedProvisionerTags.versionId === activeTemplateVersion?.id
-			? editedProvisionerTags.tags
-			: (activeTemplateVersion?.job.tags ?? {});
+	) {
+		provisionerTags = editedProvisionerTags.tags;
+	}
 
 	const error =
 		templateQuery.error ??
