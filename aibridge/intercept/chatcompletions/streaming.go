@@ -644,9 +644,13 @@ func (s *streamProcessor) process(chunk openai.ChatCompletionChunk) bool {
 		s.logger.Debug(s.ctx, "failed to accumulate chunk", slog.F("chunk", chunk.RawJSON()))
 		// Potentially not fatal, move along in best effort...
 	}
-	// recordingAcc fails on the same message-ID mismatch as acc, which is
-	// already logged above.
-	_ = s.recordingAcc.AddChunk(s.toolCallIndexer.indexed(chunk))
+	// PROSE: only chunks with tool call deltas reach recordingAcc; it is read
+	// only for tool calls, so text chunks would double content accumulation.
+	if len(chunk.Choices) > 0 && len(chunk.Choices[0].Delta.ToolCalls) > 0 {
+		// recordingAcc fails on the same message-ID mismatch as acc, which is
+		// already logged above.
+		_ = s.recordingAcc.AddChunk(s.toolCallIndexer.indexed(chunk))
+	}
 
 	if chunk.ServiceTier != "" {
 		s.serviceTier = string(chunk.ServiceTier)
