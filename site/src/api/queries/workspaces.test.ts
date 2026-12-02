@@ -202,6 +202,9 @@ describe("workspace creation mutations", () => {
 		"template:other",
 		'"template":other',
 		'include_agent_metadata:y" k:"z template:other"',
+		"owner:alice",
+		"alice/ws",
+		'include_agent_metadata:y" k:"z alice/ws"',
 	])("rejects a match value that widens the search: %s", async (match) => {
 		const getWorkspaces = vi
 			.spyOn(API, "getWorkspaces")
