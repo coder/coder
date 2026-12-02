@@ -430,14 +430,17 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 	// enough horizontal room, rather than keying off the viewport width.
 	// ResizeObserver fires once on observe, which doubles as the initial read.
 	const [containerWidth, setContainerWidth] = useState(0);
+
 	const observeContainer = (el: HTMLDivElement | null) => {
 		if (!el) {
 			return;
 		}
+
 		const observer = new ResizeObserver(([entry]) => {
 			setContainerWidth(entry.contentRect.width);
 		});
 		observer.observe(el);
+
 		return () => observer.disconnect();
 	};
 

@@ -16,9 +16,11 @@ export const getExternalAuthPollingState = (
 	if (pollingStartedAt === undefined || authenticated) {
 		return "idle";
 	}
+
 	if (now - pollingStartedAt >= POLLING_TIMEOUT_MS) {
 		return "abandoned";
 	}
+
 	return "polling";
 };
 
@@ -33,12 +35,10 @@ const getPollingStates = (
 
 	const states: Record<string, ExternalAuthPollingState> = {};
 	for (const [id, startedAt] of Object.entries(pollingStartedAt)) {
-		states[id] = getExternalAuthPollingState(
-			startedAt,
-			authenticatedIds.has(id),
-			now,
-		);
+		const isAuthenticated = authenticatedIds.has(id);
+		states[id] = getExternalAuthPollingState(startedAt, isAuthenticated, now);
 	}
+
 	return states;
 };
 

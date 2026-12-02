@@ -62,7 +62,6 @@ const CreateWorkspacePage: React.FC = () => {
 	const [isEvaluatingParameters, setIsEvaluatingParameters] = useState(false);
 	const ws = useRef<WebSocket | null>(null);
 	const [wsError, setWsError] = useState<Error | null>(null);
-	const [settledSocketKey, setSettledSocketKey] = useState<string>();
 	// The expected ID of the init message, so we can wait until the initial
 	// parameters have gone through before rendering the form.
 	const [initId, setInitId] = useState(Number.NaN);
@@ -220,11 +219,22 @@ const CreateWorkspacePage: React.FC = () => {
 		setInitId(wsResponseId.current);
 	});
 
+	const [settledSocketKey, setSettledSocketKey] = useState<string>();
+
+	let socketKey: string | undefined;
+	if (realizedVersionId) {
+		socketKey = `${realizedVersionId}:${defaultOwner.id}`;
+	}
+
+	const isConnecting =
+		socketKey !== undefined && settledSocketKey !== socketKey;
+
 	// Initialize the WebSocket connection when there is a valid template version ID
 	useEffect(() => {
-		if (!realizedVersionId) return;
+		if (!realizedVersionId || !socketKey) {
+			return;
+		}
 
-		const key = `${realizedVersionId}:${defaultOwner.id}`;
 		const socket = API.templateVersionDynamicParameters(
 			realizedVersionId,
 			defaultOwner.id,
@@ -232,7 +242,7 @@ const CreateWorkspacePage: React.FC = () => {
 				// Send initial parameters once the web socket is open.
 				onOpen: () => {
 					if (ws.current === socket) {
-						setSettledSocketKey(key);
+						setSettledSocketKey(socketKey);
 					}
 					sendInitialParameters();
 				},
@@ -246,13 +256,13 @@ const CreateWorkspacePage: React.FC = () => {
 				},
 				onError: (error) => {
 					if (ws.current === socket) {
-						setSettledSocketKey(key);
+						setSettledSocketKey(socketKey);
 						setWsError(error);
 					}
 				},
 				onClose: () => {
 					if (ws.current === socket) {
-						setSettledSocketKey(key);
+						setSettledSocketKey(socketKey);
 						setWsError(
 							new DetailedError(
 								"Websocket connection for dynamic parameters unexpectedly closed.",
@@ -269,7 +279,7 @@ const CreateWorkspacePage: React.FC = () => {
 		return () => {
 			socket.close();
 		};
-	}, [realizedVersionId, defaultOwner.id]);
+	}, [realizedVersionId, defaultOwner.id, socketKey]);
 
 	const organizationId = templateQuery.data?.organization_id;
 
@@ -279,13 +289,6 @@ const CreateWorkspacePage: React.FC = () => {
 		startPollingExternalAuth,
 		isLoadingExternalAuth,
 	} = useExternalAuth(realizedVersionId, owner.id);
-
-	let socketKey: string | undefined;
-	if (realizedVersionId) {
-		socketKey = `${realizedVersionId}:${defaultOwner.id}`;
-	}
-	const isConnecting =
-		socketKey !== undefined && settledSocketKey !== socketKey;
 
 	const isLoadingFormData =
 		isConnecting ||

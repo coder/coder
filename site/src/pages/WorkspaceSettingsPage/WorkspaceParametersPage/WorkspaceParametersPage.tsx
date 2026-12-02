@@ -84,10 +84,12 @@ const WorkspaceParametersPage: React.FC = () => {
 	const ws = useRef<WebSocket | null>(null);
 	const [wsError, setWsError] = useState<Error | null>(null);
 	const [settledSocketKey, setSettledSocketKey] = useState<string>();
+
 	let socketKey: string | undefined;
 	if (templateVersionId) {
 		socketKey = `${templateVersionId}:${workspace.owner_id}`;
 	}
+
 	const isConnecting =
 		socketKey !== undefined && settledSocketKey !== socketKey;
 	// The expected ID of the init message, so we can wait until the initial
@@ -154,9 +156,10 @@ const WorkspaceParametersPage: React.FC = () => {
 	}, [latestBuildParametersLoading]);
 
 	useEffect(() => {
-		if (!templateVersionId) return;
+		if (!templateVersionId || !socketKey) {
+			return;
+		}
 
-		const key = `${templateVersionId}:${workspace.owner_id}`;
 		// CLEANUP(bad-vibes): raw api call
 		const socket = API.templateVersionDynamicParameters(
 			templateVersionId,
@@ -164,7 +167,7 @@ const WorkspaceParametersPage: React.FC = () => {
 			{
 				onOpen: () => {
 					if (ws.current === socket) {
-						setSettledSocketKey(key);
+						setSettledSocketKey(socketKey);
 					}
 					// If we already have the build parameters, send them now.
 					sendInitialParameters();
@@ -178,13 +181,13 @@ const WorkspaceParametersPage: React.FC = () => {
 				},
 				onError: (error) => {
 					if (ws.current === socket) {
-						setSettledSocketKey(key);
+						setSettledSocketKey(socketKey);
 						setWsError(error);
 					}
 				},
 				onClose: () => {
 					if (ws.current === socket) {
-						setSettledSocketKey(key);
+						setSettledSocketKey(socketKey);
 						setWsError(
 							new DetailedError(
 								"Websocket connection for dynamic parameters unexpectedly closed.",
@@ -201,7 +204,7 @@ const WorkspaceParametersPage: React.FC = () => {
 		return () => {
 			socket.close();
 		};
-	}, [templateVersionId, workspace.owner_id]);
+	}, [templateVersionId, workspace.owner_id, socketKey]);
 
 	const startWithParameters = useMutation({
 		mutationFn: (buildParameters: WorkspaceBuildParameter[]) =>

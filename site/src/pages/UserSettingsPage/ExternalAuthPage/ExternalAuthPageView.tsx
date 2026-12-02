@@ -225,11 +225,16 @@ const useExternalAuth = (providerID: string, unlinked: number) => {
 	} = useQuery({
 		...externalAuthProvider(providerID),
 		refetchInterval: (query) => {
+			const now = Math.max(
+				query.state.dataUpdatedAt,
+				query.state.errorUpdatedAt,
+			);
 			const state = getExternalAuthPollingState(
 				pollingStartedAt,
 				query.state.data?.authenticated,
-				Math.max(query.state.dataUpdatedAt, query.state.errorUpdatedAt),
+				now,
 			);
+
 			if (state === "polling") {
 				return EXTERNAL_AUTH_POLLING_INTERVAL_MS;
 			}

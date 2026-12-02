@@ -64,14 +64,17 @@ const ExpandableText: React.FC<ExpandableTextProps> = ({
 	// measurement suffices for the collapse toggle. ResizeObserver fires
 	// once on observe, which doubles as the initial measurement.
 	const [fullHeight, setFullHeight] = useState(0);
+
 	const observeContent = (el: HTMLQuoteElement | null) => {
 		if (!el) {
 			return;
 		}
+
 		const observer = new ResizeObserver(() => {
 			setFullHeight(el.scrollHeight);
 		});
 		observer.observe(el);
+
 		return () => observer.disconnect();
 	};
 
