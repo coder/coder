@@ -10203,6 +10203,7 @@ export interface ResolveAutostartResponse {
 // From codersdk/audit.go
 export type ResourceType =
 	| "ai_gateway_key"
+	| "ai_model_config"
 	| "ai_provider"
 	| "ai_provider_key"
 	| "ai_seat"
@@ -10253,6 +10254,7 @@ export type ResourceType =
 
 export const ResourceTypes: ResourceType[] = [
 	"ai_gateway_key",
+	"ai_model_config",
 	"ai_provider",
 	"ai_provider_key",
 	"ai_seat",

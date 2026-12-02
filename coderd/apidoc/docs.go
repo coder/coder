@@ -33139,7 +33139,8 @@ const docTemplate = `{
                 "chat_organization_system_prompt",
                 "chat_project_instructions",
                 "chat_project_skill",
-                "experiment_rule"
+                "experiment_rule",
+                "ai_model_config"
             ],
             "x-enum-varnames": [
                 "ResourceTypeTemplate",
@@ -33189,7 +33190,8 @@ const docTemplate = `{
                 "ResourceTypeChatOrganizationSystemPrompt",
                 "ResourceTypeChatProjectInstructions",
                 "ResourceTypeChatProjectSkill",
-                "ResourceTypeExperimentRule"
+                "ResourceTypeExperimentRule",
+                "ResourceTypeAIModelConfig"
             ]
         },
         "codersdk.Response": {

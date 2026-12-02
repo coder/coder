@@ -35,6 +35,24 @@ ORDER BY
     cmc.updated_at DESC,
     cmc.id DESC;
 
+-- name: GetChatModelConfigsByAIProviderAndModel :many
+-- Live configs in one organization for one model on one configured provider:
+-- the Coder Agents configurations of an AI Governance model.
+SELECT
+    cmc.*
+FROM
+    chat_model_configs cmc
+WHERE
+    cmc.deleted = FALSE
+    AND cmc.organization_id = @organization_id::uuid
+    AND cmc.ai_provider_id = @ai_provider_id::uuid
+    AND cmc.model = @model::text
+    -- Authorize Filter clause will be injected below in GetAuthorizedChatModelConfigsByAIProviderAndModel
+    -- @authorize_filter
+ORDER BY
+    cmc.updated_at DESC,
+    cmc.id DESC;
+
 -- name: GetChatModelConfigsByOrganization :many
 -- All live configs in one organization, unfiltered. Consumed ONLY by
 -- ensureDefaultChatModelConfig's default-election read inside the write
