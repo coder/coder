@@ -124,8 +124,8 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 				},
 			})
 			require.NoError(t, err)
-			defer func() { _ = conn.CloseNow() }()
 
+			// Reads fail, and close the connection, once coderd closes it.
 			for {
 				_, _, err = conn.Read(ctx)
 				if err != nil {

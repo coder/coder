@@ -392,7 +392,6 @@ export const ProcessExitedSuccessfully: Story = {
 	},
 };
 
-// The screen backend does not report exit codes.
 export const ProcessExitedWithUnknownCode: Story = {
 	decorators: [withWebSocket],
 	parameters: {
