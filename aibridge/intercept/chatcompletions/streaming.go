@@ -431,9 +431,8 @@ func (i *StreamingInterception) getInjectedToolByName(name string) *mcp.Tool {
 	return i.mcpProxy.GetTool(name)
 }
 
-// PROSE: records every non-injected tool call in the accumulated message,
-// since JustFinishedToolCall only reports one call per chunk and the loop
-// above keeps only the first; injected calls are recorded when invoked.
+// recordClientToolCalls records every non-injected tool call in the
+// accumulated message. Injected tool calls are recorded when invoked.
 func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor) {
 	completion := processor.getLastCompletion()
 	if completion == nil {
@@ -441,8 +440,9 @@ func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, proce
 	}
 
 	for _, tc := range completion.ToolCalls {
-		// PROSE: skip holes left by providers that start tool call indices
-		// above zero; calls with an empty id but a name are still real calls.
+		// Providers that start tool call indices above zero leave empty leading
+		// slots in the accumulated slice. A call with an empty ID and a name is
+		// still a real call.
 		if tc.ID == "" && tc.Function.Name == "" {
 			continue
 		}
@@ -555,10 +555,11 @@ type streamProcessor struct {
 	toolCallIndexer toolCallIndexer
 }
 
-// PROSE: why aibridge assigns missing tool call indices (Google omits
-// tool_calls[].index; the accumulator treats a missing index as 0 and merges
-// parallel calls) and that this only affects aibridge's own accumulation, not
-// the relayed bytes.
+// toolCallIndexer assigns synthetic indices to tool call deltas that omit
+// tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
+// index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
+// one. Changes apply only to the copy accumulated by aibridge; relayed chunks
+// are marshaled from the original raw JSON.
 type toolCallIndexer struct {
 	started bool
 	index   int64
@@ -581,8 +582,10 @@ func (x *toolCallIndexer) assign(chunk *openai.ChatCompletionChunk) {
 	}
 }
 
-// PROSE: the rule for when an index-less delta starts a new call versus
-// continuing the latest one.
+// nextIndex returns the index for an index-less delta. A delta starts a new
+// call when it carries a different ID from the latest call, or when it carries
+// a name with no ID after the latest call's accumulated arguments are valid
+// JSON; otherwise it continues the latest call.
 func (x *toolCallIndexer) nextIndex(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) int64 {
 	if !x.started {
 		return 0

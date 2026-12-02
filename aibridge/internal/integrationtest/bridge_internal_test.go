@@ -1429,8 +1429,8 @@ func TestOpenAIChatCompletions(t *testing.T) {
 		require.NoError(t, relayedSSE.Parse(resp.Body))
 		bridgeServer.awaitRecordings(t)
 
-		// PROSE: aibridge rewrites only id and usage; everything else, including
-		// the absent tool_calls[].index, must reach the client as sent upstream.
+		// aibridge rewrites only id and usage; every other field, including the
+		// absent tool_calls[].index, reaches the client unchanged.
 		withoutRewrittenFields := func(data string) string {
 			data, err := sjson.Delete(data, "id")
 			require.NoError(t, err)
