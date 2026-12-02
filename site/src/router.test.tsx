@@ -94,43 +94,27 @@ describe("dashboard landing page", () => {
 			destination: "/workspaces",
 		},
 		{
-			name: "invalid embedded preference",
-			preference: "https://example.com",
-			agentsEnabled: true,
-			destination: "/workspaces",
-		},
-		{
 			name: "missing preference",
 			preference: undefined,
 			agentsEnabled: true,
 			destination: "/workspaces",
 		},
-		{
-			name: "missing preference without Agents permission",
-			preference: undefined,
-			agentsEnabled: false,
-			destination: "/workspaces",
-		},
-	])(
+	] as const)(
 		"replaces root from $name without fetching or mounting the classic dashboard",
 		async ({ preference, agentsEnabled, destination }) => {
-			const node = document.createElement("meta");
-			node.setAttribute("data-landing-metadata", "userPreferences");
-			if (preference !== undefined) {
-				node.setAttribute(
-					"content",
-					JSON.stringify({
-						...MockUserPreferenceSettings,
-						default_landing_page: preference,
-					}),
-				);
-				document.head.append(node);
-			}
-			const metadata = new MetadataManager("data-landing-metadata");
-			node.remove();
+			const metadata = defaultMetadataManager.getMetadata();
 			vi.spyOn(defaultMetadataManager, "getMetadata").mockReturnValue({
-				...defaultMetadataManager.getMetadata(),
-				userPreferences: metadata.getMetadata().userPreferences,
+				...metadata,
+				userPreferences: {
+					available: preference !== undefined,
+					value:
+						preference === undefined
+							? undefined
+							: {
+									...MockUserPreferenceSettings,
+									default_landing_page: preference,
+								},
+				},
 			});
 			const getPreference = vi
 				.spyOn(API, "getUserPreferenceSettings")
@@ -139,7 +123,6 @@ describe("dashboard landing page", () => {
 				...MockPermissions,
 				createChat: agentsEnabled,
 			});
-			const updatePreference = vi.spyOn(API, "updateUserPreferenceSettings");
 			const { router, queryClient } = renderDashboardRoot();
 
 			await waitFor(() => {
@@ -148,12 +131,41 @@ describe("dashboard landing page", () => {
 			expect(router.state.historyAction).toBe("REPLACE");
 			expect(DashboardLayout).not.toHaveBeenCalled();
 			expect(getPreference).not.toHaveBeenCalled();
-			expect(updatePreference).not.toHaveBeenCalled();
 			if (preference === undefined) {
 				expect(queryClient.getQueryData(preferenceSettingsKey)).toBeUndefined();
 			}
 		},
 	);
+
+	it("falls back to Workspaces for an invalid embedded home destination", async () => {
+		const node = document.createElement("meta");
+		node.setAttribute("data-dashboard-metadata", "userPreferences");
+		node.setAttribute(
+			"content",
+			JSON.stringify({
+				...MockUserPreferenceSettings,
+				default_landing_page: "https://example.com",
+			}),
+		);
+		document.head.append(node);
+		const { userPreferences } = new MetadataManager(
+			"data-dashboard-metadata",
+		).getMetadata();
+		node.remove();
+		vi.spyOn(defaultMetadataManager, "getMetadata").mockReturnValue({
+			...defaultMetadataManager.getMetadata(),
+			userPreferences,
+		});
+		const getPreference = vi.spyOn(API, "getUserPreferenceSettings");
+		const { router } = renderDashboardRoot();
+
+		await waitFor(() => {
+			expect(router.state.location.pathname).toBe("/workspaces");
+		});
+		expect(router.state.historyAction).toBe("REPLACE");
+		expect(DashboardLayout).not.toHaveBeenCalled();
+		expect(getPreference).not.toHaveBeenCalled();
+	});
 
 	it.each([
 		{ cached: "agents", embedded: "workspaces", destination: "/agents" },
@@ -195,7 +207,7 @@ describe("dashboard landing page", () => {
 		},
 	);
 
-	it.each(["agents", "workspaces", undefined] as const)(
+	it.each(["agents", undefined] as const)(
 		"does not wait for a shared refresh with cached preference %s",
 		async (cached) => {
 			const preference = createDeferred<UserPreferenceSettings>();

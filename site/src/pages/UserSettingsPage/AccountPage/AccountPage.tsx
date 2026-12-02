@@ -49,7 +49,7 @@ const AccountPage: React.FC = () => {
 				/>
 			</div>
 
-			<DefaultLandingPageSettings agentsEnabled={permissions.createChat} />
+			{permissions.createChat && <DefaultLandingPageSettings />}
 
 			{hasGroupsFeature && (
 				<AccountUserGroups

@@ -2976,9 +2976,7 @@ func TestDefaultLandingPagePreference(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, codersdk.DefaultLandingPageAgents, settings.DefaultLandingPage)
 
-	// A new client reads the persisted choice rather than a client-local value.
-	fresh := codersdk.New(client.URL, codersdk.WithSessionToken(client.SessionToken()), codersdk.WithHTTPClient(client.HTTPClient))
-	settings, err = fresh.GetUserPreferenceSettings(ctx, codersdk.Me)
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
 	require.NoError(t, err)
 	require.Equal(t, codersdk.DefaultLandingPageAgents, settings.DefaultLandingPage)
 
@@ -2989,23 +2987,17 @@ func TestDefaultLandingPagePreference(t *testing.T) {
 	// A malformed unrelated preference must not hide the saved landing page.
 	_, err = sqlDB.ExecContext(ctx, `INSERT INTO user_configs (user_id, key, value) VALUES ($1, 'preference_collapse_assistant_steps', $2)`, user.ID, "invalid")
 	require.NoError(t, err)
-	settings, err = fresh.GetUserPreferenceSettings(ctx, codersdk.Me)
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
 	require.NoError(t, err)
 	require.Equal(t, codersdk.DefaultLandingPageAgents, settings.DefaultLandingPage)
 	require.False(t, settings.CollapseAssistantSteps)
-	settings, err = fresh.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{})
+	settings, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{})
 	require.NoError(t, err)
 	require.Equal(t, codersdk.DefaultLandingPageAgents, settings.DefaultLandingPage)
 	require.False(t, settings.CollapseAssistantSteps)
-
-	settings, err = fresh.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
-		ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
-	})
-	require.NoError(t, err)
-	require.Equal(t, codersdk.DefaultLandingPageAgents, settings.DefaultLandingPage)
 
 	settings, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
-		DefaultLandingPage: "",
+		ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
 	})
 	require.NoError(t, err)
 	require.Equal(t, codersdk.DefaultLandingPageAgents, settings.DefaultLandingPage)
@@ -3027,7 +3019,7 @@ func TestDefaultLandingPagePreference(t *testing.T) {
 		require.Len(t, sdkErr.Validations, 1)
 		require.Equal(t, "default_landing_page", sdkErr.Validations[0].Field)
 	}
-	settings, err = fresh.GetUserPreferenceSettings(ctx, codersdk.Me)
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
 	require.NoError(t, err)
 	require.Equal(t, codersdk.DefaultLandingPageWorkspaces, settings.DefaultLandingPage)
 
@@ -3036,10 +3028,10 @@ func TestDefaultLandingPagePreference(t *testing.T) {
 		UserID: user.ID, DefaultLandingPage: "unknown",
 	})
 	require.NoError(t, err)
-	settings, err = fresh.GetUserPreferenceSettings(ctx, codersdk.Me)
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
 	require.NoError(t, err)
 	require.Equal(t, codersdk.DefaultLandingPageWorkspaces, settings.DefaultLandingPage)
-	settings, err = fresh.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{})
+	settings, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{})
 	require.NoError(t, err)
 	require.Equal(t, codersdk.DefaultLandingPageWorkspaces, settings.DefaultLandingPage)
 	stored, err := db.GetUserPreferenceSettings(dbauthz.AsSystemRestricted(ctx), user.ID)

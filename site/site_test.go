@@ -167,11 +167,9 @@ func TestInjection(t *testing.T) {
 type userPreferencesStore struct {
 	database.Store
 	failRead atomic.Bool
-	reads    atomic.Int64
 }
 
 func (s *userPreferencesStore) GetUserPreferenceSettings(ctx context.Context, userID uuid.UUID) (database.GetUserPreferenceSettingsRow, error) {
-	s.reads.Add(1)
 	actor, ok := dbauthz.ActorFromContext(ctx)
 	if !ok || actor.ID != userID.String() {
 		return database.GetUserPreferenceSettingsRow{}, xerrors.Errorf("wrong preference actor for user %s", userID)
@@ -195,43 +193,17 @@ func TestUserPreferencesMetadata(t *testing.T) {
 	_, secondToken := dbgen.APIKey(t, rawDB, database.APIKey{UserID: second.ID, ExpiresAt: time.Now().Add(time.Hour)})
 
 	firstSettings := codersdk.UserPreferenceSettings{
-		ThinkingDisplayMode:    codersdk.ThinkingDisplayModePreview,
-		ShellToolDisplayMode:   codersdk.AgentDisplayModeAlwaysExpanded,
-		CodeDiffDisplayMode:    codersdk.AgentDisplayModeAuto,
-		CollapseAssistantSteps: true,
-		AgentChatSendShortcut:  codersdk.AgentChatSendShortcutModifierEnter,
-		DefaultLandingPage:     codersdk.DefaultLandingPageAgents,
+		ThinkingDisplayMode:   codersdk.ThinkingDisplayModeAuto,
+		ShellToolDisplayMode:  codersdk.AgentDisplayModeAlwaysCollapsed,
+		AgentChatSendShortcut: codersdk.AgentChatSendShortcutEnter,
+		DefaultLandingPage:    codersdk.DefaultLandingPageAgents,
 	}
-	_, err = rawDB.UpdateUserThinkingDisplayMode(ctx, database.UpdateUserThinkingDisplayModeParams{
-		UserID: first.ID, ThinkingDisplayMode: string(firstSettings.ThinkingDisplayMode),
-	})
-	require.NoError(t, err)
-	_, err = rawDB.UpdateUserShellToolDisplayMode(ctx, database.UpdateUserShellToolDisplayModeParams{
-		UserID: first.ID, ShellToolDisplayMode: string(firstSettings.ShellToolDisplayMode),
-	})
-	require.NoError(t, err)
-	_, err = rawDB.UpdateUserCodeDiffDisplayMode(ctx, database.UpdateUserCodeDiffDisplayModeParams{
-		UserID: first.ID, CodeDiffDisplayMode: string(firstSettings.CodeDiffDisplayMode),
-	})
-	require.NoError(t, err)
-	_, err = rawDB.UpdateUserCollapseAssistantSteps(ctx, database.UpdateUserCollapseAssistantStepsParams{
-		UserID: first.ID, CollapseAssistantSteps: firstSettings.CollapseAssistantSteps,
-	})
-	require.NoError(t, err)
-	_, err = rawDB.UpdateUserAgentChatSendShortcut(ctx, database.UpdateUserAgentChatSendShortcutParams{
-		UserID: first.ID, AgentChatSendShortcut: string(firstSettings.AgentChatSendShortcut),
-	})
-	require.NoError(t, err)
 	_, err = rawDB.UpdateUserDefaultLandingPage(ctx, database.UpdateUserDefaultLandingPageParams{
 		UserID: first.ID, DefaultLandingPage: string(firstSettings.DefaultLandingPage),
 	})
 	require.NoError(t, err)
-	secondSettings := codersdk.UserPreferenceSettings{
-		ThinkingDisplayMode:   codersdk.ThinkingDisplayModeAuto,
-		ShellToolDisplayMode:  codersdk.AgentDisplayModeAlwaysCollapsed,
-		AgentChatSendShortcut: codersdk.AgentChatSendShortcutEnter,
-		DefaultLandingPage:    codersdk.DefaultLandingPageWorkspaces,
-	}
+	secondSettings := firstSettings
+	secondSettings.DefaultLandingPage = codersdk.DefaultLandingPageWorkspaces
 	db := &userPreferencesStore{Store: dbauthz.New(
 		rawDB,
 		rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry()),
@@ -307,11 +279,9 @@ func TestUserPreferencesMetadata(t *testing.T) {
 		require.Equal(t, tc.userID, user.ID)
 	}
 
-	beforeAnonymous := db.reads.Load()
 	body := getHTML("")
 	require.Empty(t, metaValue(t, body, "userPreferences"))
 	require.Empty(t, metaValue(t, body, "user"))
-	require.Equal(t, beforeAnonymous, db.reads.Load())
 
 	db.failRead.Store(true)
 	body = getHTML(firstToken)

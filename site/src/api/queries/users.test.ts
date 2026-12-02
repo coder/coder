@@ -4,6 +4,7 @@ import { API } from "#/api/api";
 import type {
 	UpdateUserAppearanceSettingsRequest,
 	UserAppearanceSettings,
+	UserPreferenceSettings,
 } from "#/api/typesGenerated";
 import {
 	defaultMetadataManager,
@@ -18,7 +19,9 @@ import {
 	logout,
 	myAppearanceKey,
 	preferenceSettings,
+	preferenceSettingsKey,
 	updateAppearanceSettings,
+	updatePreferenceSettings,
 } from "./users";
 
 const appearanceSettings = (
@@ -136,6 +139,28 @@ describe("updateAppearanceSettings", () => {
 			...optimisticSettings,
 			...serverSettings,
 		});
+	});
+});
+
+describe("updatePreferenceSettings", () => {
+	it("stores the successful preference response in the cache", async () => {
+		const queryClient = new QueryClient();
+		queryClient.setQueryData(preferenceSettingsKey, MockUserPreferenceSettings);
+		const mockUpdatedPreferences: UserPreferenceSettings = {
+			...MockUserPreferenceSettings,
+			default_landing_page: "agents",
+		};
+
+		await updatePreferenceSettings(queryClient).onSuccess?.(
+			mockUpdatedPreferences,
+			{ default_landing_page: "agents" },
+			undefined,
+		);
+
+		expect(queryClient.getQueryData(preferenceSettingsKey)).toEqual(
+			mockUpdatedPreferences,
+		);
+		queryClient.clear();
 	});
 });
 

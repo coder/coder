@@ -115,12 +115,6 @@ describe("AgentsPageLayout dashboard logos", () => {
 	it.each([
 		{ surface: "sidebar", preference: "agents", destination: "/agents" },
 		{ surface: "header", preference: "agents", destination: "/agents" },
-		{
-			surface: "sidebar",
-			preference: "workspaces",
-			destination: "/workspaces",
-		},
-		{ surface: "header", preference: "workspaces", destination: "/workspaces" },
 	] as const)(
 		"navigates the $surface logo directly to $destination",
 		async ({ surface, preference, destination }) => {

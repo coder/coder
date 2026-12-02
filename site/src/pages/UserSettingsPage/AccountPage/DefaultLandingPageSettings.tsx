@@ -17,19 +17,10 @@ import { Spinner } from "#/components/Spinner/Spinner";
 import { toast } from "#/components/Toaster/toast";
 import { Section } from "../Section";
 
-type DefaultLandingPageSettingsProps = {
-	agentsEnabled: boolean;
-};
-
 /** Saves the account-wide home destination independently of profile edits. */
-export const DefaultLandingPageSettings: React.FC<
-	DefaultLandingPageSettingsProps
-> = ({ agentsEnabled }) => {
+export const DefaultLandingPageSettings: React.FC = () => {
 	const queryClient = useQueryClient();
-	const query = useQuery({
-		...preferenceSettings(),
-		enabled: agentsEnabled,
-	});
+	const query = useQuery(preferenceSettings());
 	const mutation = useMutation(updatePreferenceSettings(queryClient));
 	const [open, setOpen] = useState(false);
 	const selectId = useId();
@@ -49,10 +40,6 @@ export const DefaultLandingPageSettings: React.FC<
 		? mutation.variables.default_landing_page
 		: (query.data?.default_landing_page ??
 			(query.isLoading ? "" : "workspaces"));
-
-	if (!agentsEnabled) {
-		return null;
-	}
 
 	return (
 		<Section title="Dashboard">

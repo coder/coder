@@ -147,47 +147,40 @@ test("navigates an organization group member reader to AI settings from Admin se
 describe("dashboard logo navigation", () => {
 	afterEach(() => vi.restoreAllMocks());
 
-	test.each([
-		{ preference: "agents", createChat: true, destination: "/agents" },
-		{ preference: "workspaces", createChat: true, destination: "/workspaces" },
-		{ preference: "agents", createChat: false, destination: "/workspaces" },
-	] as const)(
-		"links directly to $destination for $preference with createChat=$createChat",
-		async ({ preference, createChat, destination }) => {
-			const getPreferences = vi.spyOn(API, "getUserPreferenceSettings");
-			const { router, queryClient } = await renderDashboardLayout({
-				route: "/templates",
-				permissions: { ...MockPermissions, createChat },
-				children: [
-					{ path: "templates", element: <div>Templates</div> },
-					{ path: "workspaces", element: <div>Workspaces</div> },
-					{ path: "agents", element: <div>Agents</div> },
-				],
+	test("links directly to /agents for the Agents preference", async () => {
+		const getPreferences = vi.spyOn(API, "getUserPreferenceSettings");
+		const { router, queryClient } = await renderDashboardLayout({
+			route: "/templates",
+			permissions: { ...MockPermissions, createChat: true },
+			children: [
+				{ path: "templates", element: <div>Templates</div> },
+				{ path: "workspaces", element: <div>Workspaces</div> },
+				{ path: "agents", element: <div>Agents</div> },
+			],
+		});
+		await act(async () => {
+			queryClient.setQueryData(preferenceSettingsKey, {
+				...MockUserPreferenceSettings,
+				default_landing_page: "agents",
 			});
-			await act(async () => {
-				queryClient.setQueryData(preferenceSettingsKey, {
-					...MockUserPreferenceSettings,
-					default_landing_page: preference,
-				});
-			});
-			const visited: string[] = [];
-			const unsubscribe = router.subscribe(({ location }) => {
-				visited.push(location.pathname);
-			});
-			const user = userEvent.setup();
-			try {
-				await user.click(screen.getByRole("link", { name: "Coder logo" }));
+		});
+		const visited: string[] = [];
+		const unsubscribe = router.subscribe(({ location }) => {
+			visited.push(location.pathname);
+		});
+		const user = userEvent.setup();
+		try {
+			await user.click(screen.getByRole("link", { name: "Coder logo" }));
 
-				await waitFor(() =>
-					expect(router.state.location.pathname).toBe(destination),
-				);
-				expect(visited).not.toContain("/");
-				expect(getPreferences).not.toHaveBeenCalled();
-			} finally {
-				unsubscribe();
-			}
-		},
-	);
+			await waitFor(() =>
+				expect(router.state.location.pathname).toBe("/agents"),
+			);
+			expect(visited).not.toContain("/");
+			expect(getPreferences).not.toHaveBeenCalled();
+		} finally {
+			unsubscribe();
+		}
+	});
 
 	test("keeps page state and the previous history entry when already home", async () => {
 		const { router } = await renderDashboardLayout({

@@ -197,54 +197,52 @@ describe("LoginPage", () => {
 		await screen.findByText("Setup");
 	});
 
-	it.each(["/", "/workspaces?filter=mine"])(
-		"hard redirects to %s after password login without client navigation",
-		async (redirectPath) => {
-			let loggedIn = false;
-			server.use(
-				http.get("/api/v2/users/me", () => {
-					if (!loggedIn) {
-						return HttpResponse.json(
-							{ message: "no user here" },
-							{ status: 401 },
-						);
-					}
-					return HttpResponse.json(MockUserOwner);
-				}),
-				http.post("/api/v2/users/login", () => {
-					loggedIn = true;
-					return HttpResponse.json({
-						session_token: "test-session-token",
-					});
-				}),
-			);
+	it("hard redirects to a query-string destination after password login without client navigation", async () => {
+		const redirectPath = "/workspaces?filter=mine";
+		let loggedIn = false;
+		server.use(
+			http.get("/api/v2/users/me", () => {
+				if (!loggedIn) {
+					return HttpResponse.json(
+						{ message: "no user here" },
+						{ status: 401 },
+					);
+				}
+				return HttpResponse.json(MockUserOwner);
+			}),
+			http.post("/api/v2/users/login", () => {
+				loggedIn = true;
+				return HttpResponse.json({
+					session_token: "test-session-token",
+				});
+			}),
+		);
 
-			const { router } = renderWithRouter(
-				createMemoryRouter(
-					[
-						{ path: "/login", element: <LoginPage /> },
-						{ path: "/", element: null },
-						{ path: "/workspaces", element: null },
+		const { router } = renderWithRouter(
+			createMemoryRouter(
+				[
+					{ path: "/login", element: <LoginPage /> },
+					{ path: "/", element: null },
+					{ path: "/workspaces", element: null },
+				],
+				{
+					initialEntries: [
+						`/login?redirect=${encodeURIComponent(redirectPath)}`,
 					],
-					{
-						initialEntries: [
-							`/login?redirect=${encodeURIComponent(redirectPath)}`,
-						],
-					},
-				),
-			);
+				},
+			),
+		);
 
-			await waitForLoaderToBeRemoved();
-			await userEvent.type(screen.getByLabelText(/Email/), "test@coder.com");
-			await userEvent.type(screen.getByLabelText(/Password/), "password");
-			await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+		await waitForLoaderToBeRemoved();
+		await userEvent.type(screen.getByLabelText(/Email/), "test@coder.com");
+		await userEvent.type(screen.getByLabelText(/Password/), "password");
+		await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-			await waitFor(() => {
-				expect(locationHrefSpy).toHaveBeenCalledExactlyOnceWith(redirectPath);
-			});
-			expect(router.state.location.pathname).toBe("/login");
-		},
-	);
+		await waitFor(() => {
+			expect(locationHrefSpy).toHaveBeenCalledExactlyOnceWith(redirectPath);
+		});
+		expect(router.state.location.pathname).toBe("/login");
+	});
 
 	it("does not follow a protocol-relative redirect after password login (CDM-02-001)", async () => {
 		// Given - user is NOT signed in

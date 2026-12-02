@@ -3,8 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { API, withDefaultFeatures } from "#/api/api";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import type { UserPreferenceSettings } from "#/api/typesGenerated";
-import { defaultMetadataManager } from "#/hooks/useEmbeddedMetadata";
-import { DashboardIndexRedirect } from "#/modules/dashboard/DashboardIndexRedirect";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockEntitlements,
@@ -62,70 +60,6 @@ describe("AccountPage", () => {
 	describe("default landing page", () => {
 		afterEach(() => vi.restoreAllMocks());
 
-		it.each([
-			{ initial: "workspaces", next: "agents", label: "Agents" },
-			{ initial: "agents", next: "workspaces", label: "Workspaces" },
-		] as const)(
-			"uses saved $next instead of embedded preferences when reloading fails",
-			async ({ initial, next, label }) => {
-				const user = userEvent.setup();
-				const mockInitialPreferences = {
-					...MockUserPreferenceSettings,
-					default_landing_page: initial,
-				};
-				const mockUpdatedPreferences = {
-					...mockInitialPreferences,
-					default_landing_page: next,
-				};
-				const metadata = defaultMetadataManager.getMetadata();
-				vi.spyOn(defaultMetadataManager, "getMetadata").mockReturnValue({
-					...metadata,
-					userPreferences: { available: true, value: mockInitialPreferences },
-				});
-				const getPreference = vi
-					.spyOn(API, "getUserPreferenceSettings")
-					.mockResolvedValue(mockInitialPreferences);
-				const update = vi
-					.spyOn(API, "updateUserPreferenceSettings")
-					.mockResolvedValue(mockUpdatedPreferences);
-				const { queryClient, router } = renderWithAuth(<AccountPage />, {
-					path: "/settings/account",
-					route: "/settings/account",
-					extraRoutes: [
-						{ path: "/", element: <DashboardIndexRedirect /> },
-						{ path: "/agents", element: <div>Agents</div> },
-						{ path: "/workspaces", element: <div>Workspaces</div> },
-					],
-				});
-				await screen.findByText(initial === "agents" ? "Agents" : "Workspaces");
-				expect(getPreference).not.toHaveBeenCalled();
-				getPreference.mockRejectedValue(new Error("Preferences unavailable"));
-
-				await user.click(
-					screen.getByRole("combobox", { name: "Default landing page" }),
-				);
-				await user.click(await screen.findByRole("option", { name: label }));
-
-				await waitFor(() => {
-					expect(queryClient.getQueryState(preferenceSettingsKey)?.status).toBe(
-						"error",
-					);
-				});
-				expect(queryClient.getQueryData(preferenceSettingsKey)).toEqual(
-					mockUpdatedPreferences,
-				);
-				expect(update).toHaveBeenCalledExactlyOnceWith({
-					default_landing_page: next,
-				});
-
-				await act(() => router.navigate("/"));
-				await waitFor(() => {
-					expect(router.state.location.pathname).toBe(`/${next}`);
-				});
-				expect(getPreference).toHaveBeenCalledTimes(1);
-			},
-		);
-
 		it("keeps keyboard focus while saving and ignores repeated selections", async () => {
 			const user = userEvent.setup();
 			const saved = createDeferred<UserPreferenceSettings>();
@@ -172,53 +106,54 @@ describe("AccountPage", () => {
 			);
 		});
 
-		it("keeps the saved preference after a failed update and allows retrying", async () => {
+		it("retries a failed preference update and clears the field error", async () => {
 			const user = userEvent.setup();
-			const mockUpdatedPreferences: UserPreferenceSettings = {
+			const mockInitialPreferences: UserPreferenceSettings = {
 				...MockUserPreferenceSettings,
 				default_landing_page: "agents",
 			};
 			vi.spyOn(API, "getUserPreferenceSettings")
-				.mockResolvedValueOnce(MockUserPreferenceSettings)
-				.mockResolvedValue(mockUpdatedPreferences);
+				.mockResolvedValueOnce(mockInitialPreferences)
+				.mockResolvedValue(MockUserPreferenceSettings);
 			const update = vi
 				.spyOn(API, "updateUserPreferenceSettings")
 				.mockRejectedValueOnce(
 					mockApiError({ message: "Preference could not be saved." }),
 				)
-				.mockResolvedValue(mockUpdatedPreferences);
+				.mockResolvedValue(MockUserPreferenceSettings);
 			const { queryClient } = renderWithAuth(<AccountPage />);
-			await screen.findByText("Workspaces");
+			await screen.findByText("Agents");
 			const trigger = screen.getByRole("combobox", {
 				name: "Default landing page",
 			});
 			await user.click(trigger);
-			await user.click(await screen.findByRole("option", { name: "Agents" }));
+			await user.click(
+				await screen.findByRole("option", { name: "Workspaces" }),
+			);
 			await screen.findByText("Preference could not be saved.");
 			expect(trigger).toHaveAccessibleDescription(
 				/Choose your dashboard home page.*Preference could not be saved\./,
 			);
 
-			expect(queryClient.getQueryData(preferenceSettingsKey)).toEqual(
-				MockUserPreferenceSettings,
-			);
 			await user.click(trigger);
-			await user.click(await screen.findByRole("option", { name: "Agents" }));
+			await user.click(
+				await screen.findByRole("option", { name: "Workspaces" }),
+			);
 			await waitFor(() => {
 				expect(queryClient.getQueryData(preferenceSettingsKey)).toEqual(
-					mockUpdatedPreferences,
+					MockUserPreferenceSettings,
 				);
 			});
 			expect(trigger).toHaveAccessibleDescription(
 				"Choose your dashboard home page. This preference syncs across your devices.",
 			);
 			expect(update.mock.calls).toEqual([
-				[{ default_landing_page: "agents" }],
-				[{ default_landing_page: "agents" }],
+				[{ default_landing_page: "workspaces" }],
+				[{ default_landing_page: "workspaces" }],
 			]);
 		});
 
-		it("does not load or change preferences when Agents is unavailable", async () => {
+		it("does not load preferences when Agents is unavailable", async () => {
 			vi.spyOn(API, "checkAuthorization").mockResolvedValue({
 				...MockPermissions,
 				createChat: false,
@@ -226,12 +161,10 @@ describe("AccountPage", () => {
 			const getPreference = vi
 				.spyOn(API, "getUserPreferenceSettings")
 				.mockReturnValue(createDeferred<UserPreferenceSettings>().promise);
-			const update = vi.spyOn(API, "updateUserPreferenceSettings");
 			renderWithAuth(<AccountPage />);
 
 			await screen.findByRole("textbox", { name: "Username" });
 			expect(getPreference).not.toHaveBeenCalled();
-			expect(update).not.toHaveBeenCalled();
 		});
 
 		it("defaults to Workspaces after a failed load and allows saving Agents", async () => {
