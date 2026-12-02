@@ -57,10 +57,11 @@ const UserWorkspaceSchedulePage: React.FC = () => {
 						schedule={scheduleQuery.data}
 						isSubmitting={updateMutation.isPending}
 						submitError={updateMutation.error}
-						onSubmit={(request) => {
+						onSubmit={(request, { onSuccess }) => {
 							updateMutation.mutate(request, {
 								onSuccess: () => {
 									toast.success("Workspace schedule updated.");
+									onSuccess();
 								},
 							});
 						}}

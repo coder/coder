@@ -30,7 +30,7 @@ import {
 
 type ScheduleCardProps = {
 	title: string;
-	description: string;
+	description?: string;
 	children: React.ReactNode;
 };
 
@@ -50,7 +50,9 @@ export const ScheduleCard: React.FC<ScheduleCardProps> = ({
 				<h2 id={id} className="m-0 text-xl font-semibold text-content-primary">
 					{title}
 				</h2>
-				<p className="m-0 text-sm text-content-secondary">{description}</p>
+				{description && (
+					<p className="m-0 text-sm text-content-secondary">{description}</p>
+				)}
 			</div>
 			{children}
 		</section>

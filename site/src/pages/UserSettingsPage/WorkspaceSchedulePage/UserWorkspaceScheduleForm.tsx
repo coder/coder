@@ -1,11 +1,14 @@
 import { cn } from "cn";
 import { useFormik } from "formik";
+import { useId } from "react";
 import type {
 	UpdateUserDefaultWorkspaceScheduleRequest,
 	UserDefaultWorkspaceSchedule,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
+import { Checkbox } from "#/components/Checkbox/Checkbox";
+import { Label } from "#/components/Label/Label";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
 	AutostopHoursSelect,
@@ -26,24 +29,43 @@ import {
 } from "#/pages/WorkspaceSettingsPage/WorkspaceSchedulePage/WorkspaceScheduleForm";
 import { scheduleToFormValues } from "./userWorkspaceSchedule";
 
+type FormValues = WorkspaceScheduleFormValues & {
+	applyToExisting: boolean;
+};
+
 type UserWorkspaceScheduleFormProps = {
 	schedule: UserDefaultWorkspaceSchedule;
 	isSubmitting: boolean;
 	submitError: unknown;
-	onSubmit: (request: UpdateUserDefaultWorkspaceScheduleRequest) => void;
+	onSubmit: (
+		request: UpdateUserDefaultWorkspaceScheduleRequest,
+		options: { onSuccess: () => void },
+	) => void;
 };
 
 export const UserWorkspaceScheduleForm: React.FC<
 	UserWorkspaceScheduleFormProps
 > = ({ schedule, isSubmitting, submitError, onSubmit }) => {
-	const form = useFormik<WorkspaceScheduleFormValues>({
-		initialValues: scheduleToFormValues(schedule),
+	const applyId = useId();
+	const form = useFormik<FormValues>({
+		initialValues: {
+			...scheduleToFormValues(schedule),
+			applyToExisting: false,
+		},
 		validationSchema,
 		enableReinitialize: true,
-		onSubmit: (values) => {
-			onSubmit({
+		onSubmit: (values, { resetForm }) => {
+			const request: UpdateUserDefaultWorkspaceScheduleRequest = {
 				autostart_schedule: formValuesToAutostartRequest(values).schedule ?? "",
 				ttl_ms: formValuesToTTLRequest(values).ttl_ms ?? undefined,
+				...(values.applyToExisting && { apply_to_existing_workspaces: true }),
+			};
+			// Applying to existing workspaces happens once per save.
+			onSubmit(request, {
+				onSuccess: () =>
+					resetForm({
+						values: { ...values, applyToExisting: false },
+					}),
 			});
 		},
 	});
@@ -115,6 +137,32 @@ export const UserWorkspaceScheduleForm: React.FC<
 						onValueChange={editAutostop}
 						disabled={isSubmitting}
 					/>
+				</div>
+			</ScheduleCard>
+
+			<ScheduleCard title="Scope">
+				<div className="flex items-start gap-3">
+					<Checkbox
+						id={applyId}
+						aria-describedby={`${applyId}-help`}
+						className="m-0"
+						disabled={isSubmitting}
+						checked={form.values.applyToExisting}
+						onCheckedChange={(checked) =>
+							void form.setFieldValue("applyToExisting", checked === true)
+						}
+					/>
+					<div className="flex flex-col gap-1.5">
+						<Label htmlFor={applyId}>
+							Apply this schedule to my existing workspaces when restarting
+						</Label>
+						<p
+							id={`${applyId}-help`}
+							className="m-0 text-sm text-content-secondary"
+						>
+							Leave unchecked to keep their current schedules.
+						</p>
+					</div>
 				</div>
 			</ScheduleCard>
 

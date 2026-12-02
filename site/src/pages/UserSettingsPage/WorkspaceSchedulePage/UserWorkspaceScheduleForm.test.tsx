@@ -26,10 +26,13 @@ describe("UserWorkspaceScheduleForm", () => {
 		await user.click(screen.getByRole("button", { name: "Save" }));
 
 		await vi.waitFor(() =>
-			expect(onSubmit).toHaveBeenCalledWith({
-				autostart_schedule: "CRON_TZ=UTC 00 09 * * 1,2,3,4,5,6",
-				ttl_ms: 8 * 60 * 60 * 1000,
-			}),
+			expect(onSubmit).toHaveBeenCalledWith(
+				{
+					autostart_schedule: "CRON_TZ=UTC 00 09 * * 1,2,3,4,5,6",
+					ttl_ms: 8 * 60 * 60 * 1000,
+				},
+				expect.anything(),
+			),
 		);
 	});
 
@@ -40,10 +43,30 @@ describe("UserWorkspaceScheduleForm", () => {
 		await user.click(screen.getByRole("button", { name: "Save" }));
 
 		await vi.waitFor(() =>
-			expect(onSubmit).toHaveBeenCalledWith({
-				autostart_schedule: "CRON_TZ=UTC 00 09 * * 1-5",
-				ttl_ms: undefined,
-			}),
+			expect(onSubmit).toHaveBeenCalledWith(
+				{
+					autostart_schedule: "CRON_TZ=UTC 00 09 * * 1-5",
+					ttl_ms: undefined,
+				},
+				expect.anything(),
+			),
 		);
+	});
+
+	it("applies the schedule to existing workspaces once", async () => {
+		const { onSubmit, user } = renderForm();
+		onSubmit.mockImplementation((_request, { onSuccess }) => onSuccess());
+		const scope = screen.getByRole("checkbox", { name: /Apply this schedule/ });
+
+		await user.click(scope);
+		await user.click(screen.getByRole("button", { name: "Save" }));
+
+		await vi.waitFor(() =>
+			expect(onSubmit).toHaveBeenCalledWith(
+				expect.objectContaining({ apply_to_existing_workspaces: true }),
+				expect.anything(),
+			),
+		);
+		expect(scope).not.toBeChecked();
 	});
 });

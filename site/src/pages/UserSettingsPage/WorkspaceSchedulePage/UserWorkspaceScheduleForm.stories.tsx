@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { action } from "storybook/actions";
+import { userEvent, within } from "storybook/test";
 import {
 	MockUserDefaultWorkspaceSchedule,
 	mockApiError,
@@ -27,5 +28,14 @@ export const Submitting: Story = {
 export const SubmitError: Story = {
 	args: {
 		submitError: mockApiError({ message: "Failed to update the schedule." }),
+	},
+};
+
+export const ApplyToExisting: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			canvas.getByRole("checkbox", { name: /Apply this schedule/ }),
+		);
 	},
 };
