@@ -296,4 +296,18 @@ describe("schedule source", () => {
 			),
 		);
 	});
+
+	it("links the workspace after resetting to the account default", async () => {
+		const link = vi
+			.spyOn(API, "putWorkspaceDefaultSchedule")
+			.mockResolvedValue();
+		const user = renderPage([]);
+
+		await user.click(
+			await screen.findByRole("button", { name: "Reset to my default" }),
+		);
+		await user.click(screen.getByRole("button", { name: "Save" }));
+
+		await waitFor(() => expect(link).toHaveBeenCalledWith(MockWorkspace.id));
+	});
 });

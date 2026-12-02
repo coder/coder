@@ -1,18 +1,48 @@
 import { cn } from "cn";
+import { ArrowUpRightIcon } from "lucide-react";
 import { useId } from "react";
+import { Link as RouterLink } from "react-router";
 import type {
 	UserDefaultWorkspaceSchedule,
 	Workspace,
 } from "#/api/typesGenerated";
+import { Link } from "#/components/Link/Link";
 import { RadioGroup, RadioGroupItem } from "#/components/RadioGroup/RadioGroup";
 import { ScheduleCard } from "#/modules/workspaces/WorkspaceSchedule/WorkspaceScheduleFields";
+import {
+	daysSummary,
+	formatStartTime,
+	timezoneAbbreviation,
+} from "#/modules/workspaces/WorkspaceSchedule/workspaceSchedule";
+import { scheduleToAutostart } from "./schedule";
+import { ttlMsToAutostop } from "./ttl";
 
 export type ScheduleSource = "default" | "custom";
+
+const accountSchedulePath = "/settings/workspace-schedule";
+
+/** Describes a schedule, such as "Mon-Fri, 9:00 AM CST · stops after 8 h". */
+const scheduleLine = (
+	autostartSchedule: string | undefined,
+	ttlMs: number | undefined,
+	withoutTTL: string,
+): string => {
+	const autostart = scheduleToAutostart(autostartSchedule);
+	const days = daysSummary(autostart, "short");
+	const time =
+		`${formatStartTime(autostart.startTime)} ${timezoneAbbreviation(autostart.timezone)}`.trim();
+	const starts = autostart.autostartEnabled
+		? `${days.charAt(0).toUpperCase()}${days.slice(1)}, ${time}`
+		: "No autostart";
+	const { autostopEnabled, ttl } = ttlMsToAutostop(ttlMs);
+	return `${starts} · ${autostopEnabled ? `stops after ${ttl} h` : withoutTTL}`;
+};
 
 type SourceOptionProps = {
 	value: ScheduleSource;
 	title: string;
-	summary: string;
+	summary: React.ReactNode;
+	link?: React.ReactNode;
 	selected: boolean;
 	disabled?: boolean;
 };
@@ -21,6 +51,7 @@ const SourceOption: React.FC<SourceOptionProps> = ({
 	value,
 	title,
 	summary,
+	link,
 	selected,
 	disabled,
 }) => {
@@ -44,13 +75,16 @@ const SourceOption: React.FC<SourceOptionProps> = ({
 				aria-describedby={`${id}-summary`}
 				className="mt-0.5"
 			/>
-			<span className="flex flex-col gap-1">
-				<span id={`${id}-title`} className="text-sm font-medium">
-					{title}
+			<span className="flex min-w-0 grow flex-wrap items-start justify-between gap-x-3 gap-y-2">
+				<span className="flex flex-col gap-1">
+					<span id={`${id}-title`} className="text-sm font-medium">
+						{title}
+					</span>
+					<span id={`${id}-summary`} className="text-sm text-content-secondary">
+						{summary}
+					</span>
 				</span>
-				<span id={`${id}-summary`} className="text-sm text-content-secondary">
-					{summary}
-				</span>
+				{link}
 			</span>
 		</label>
 	);
@@ -92,16 +126,44 @@ export const ScheduleSourceCard: React.FC<ScheduleSourceCardProps> = ({
 					selected={value === "default"}
 					disabled={!accountDefault.set}
 					summary={
-						accountDefault.set
-							? "Follow the schedule saved in your account settings."
-							: "Save a default in your account settings to use it here."
+						accountDefault.set ? (
+							scheduleLine(
+								accountDefault.autostart_schedule,
+								accountDefault.ttl_ms,
+								"stops after the template default",
+							)
+						) : (
+							<Link asChild>
+								<RouterLink to={accountSchedulePath}>
+									Set a default in account settings
+								</RouterLink>
+							</Link>
+						)
+					}
+					link={
+						accountDefault.set && (
+							<Link asChild>
+								<RouterLink to={accountSchedulePath}>
+									Edit your default in account settings
+									<ArrowUpRightIcon />
+								</RouterLink>
+							</Link>
+						)
 					}
 				/>
 				<SourceOption
 					value="custom"
 					title="Custom for this workspace"
 					selected={value === "custom"}
-					summary={`Set a schedule that only applies to ${workspace.name}.`}
+					summary={
+						value === "custom"
+							? scheduleLine(
+									workspace.autostart_schedule,
+									workspace.ttl_ms,
+									"no autostop",
+								)
+							: `Set a schedule that only applies to ${workspace.name}.`
+					}
 				/>
 			</RadioGroup>
 		</ScheduleCard>

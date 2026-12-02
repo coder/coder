@@ -1,6 +1,7 @@
 import dayjs from "dayjs";
 import timezone from "dayjs/plugin/timezone";
 import { type FormikTouched, useFormik } from "formik";
+import { RotateCcwIcon } from "lucide-react";
 import * as Yup from "yup";
 import type {
 	Template,
@@ -303,7 +304,7 @@ export const WorkspaceScheduleForm: React.FC<WorkspaceScheduleFormProps> = ({
 				/>
 			</ScheduleCard>
 
-			<footer className="flex items-center gap-2 pt-2">
+			<footer className="flex flex-wrap items-center gap-2 pt-2">
 				<Button onClick={onCancel} variant="outline">
 					Cancel
 				</Button>
@@ -318,6 +319,18 @@ export const WorkspaceScheduleForm: React.FC<WorkspaceScheduleFormProps> = ({
 					<Spinner loading={isLoading} />
 					Save
 				</Button>
+
+				{scheduleSource?.accountDefault.set && !usesDefault && (
+					<Button
+						variant="subtle"
+						className="ml-auto"
+						disabled={isLoading}
+						onClick={() => void form.setFieldValue("source", "default")}
+					>
+						<RotateCcwIcon />
+						Reset to my default
+					</Button>
+				)}
 			</footer>
 		</form>
 	);
