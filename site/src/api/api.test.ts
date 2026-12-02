@@ -156,12 +156,18 @@ describe("api.ts", () => {
 			vi.restoreAllMocks();
 		});
 
-		it.each([
-			["a/b", "a%2Fb"],
-			["a?b", "a%3Fb"],
-			["a#b", "a%23b"],
-			["a%2Fb", "a%252Fb"],
-		])("encodes %s as one path segment", async (value, encoded) => {
+		type EncodedSegmentCase = {
+			name: string;
+			value: string;
+			encoded: string;
+		};
+
+		it.each<EncodedSegmentCase>([
+			{ name: "a slash", value: "a/b", encoded: "a%2Fb" },
+			{ name: "a question mark", value: "a?b", encoded: "a%3Fb" },
+			{ name: "a hash", value: "a#b", encoded: "a%23b" },
+			{ name: "an encoded slash", value: "a%2Fb", encoded: "a%252Fb" },
+		])("encodes $name as one path segment", async ({ value, encoded }) => {
 			const get = vi
 				.spyOn(axiosInstance, "get")
 				.mockResolvedValueOnce({ data: MockWorkspace });
@@ -172,7 +178,15 @@ describe("api.ts", () => {
 			);
 		});
 
-		it.each([".", ".."])("rejects the %s path segment", async (value) => {
+		type DotSegmentCase = {
+			name: string;
+			value: string;
+		};
+
+		it.each<DotSegmentCase>([
+			{ name: "the current directory", value: "." },
+			{ name: "the parent directory", value: ".." },
+		])("rejects $name segment", async ({ value }) => {
 			const get = vi.spyOn(axiosInstance, "get");
 			await expect(
 				API.getWorkspaceByOwnerAndName("owner", value),

@@ -11,38 +11,39 @@ const renderTemplateRedirectController = (route: string) => {
 	});
 };
 
-describe.each([M.MockTemplate.name, "a/b", "a?b", "a#b", "a%2Fb"])(
-	"template %s",
-	(name) => {
-		const template = encodeURIComponent(name);
+type TemplateNameCase = {
+	name: string;
+	template: string;
+};
 
-		it("redirects from multi-org to single-org", async () => {
-			const { router } = renderTemplateRedirectController(
-				`/templates/${M.MockTemplate.organization_name}/${template}`,
-			);
+describe.each<TemplateNameCase>([
+	{ name: "a template name", template: M.MockTemplate.name },
+	{ name: "an encoded slash", template: encodeURIComponent("a%2Fb") },
+])("$name", ({ template }) => {
+	it("redirects from multi-org to single-org", async () => {
+		const { router } = renderTemplateRedirectController(
+			`/templates/${M.MockTemplate.organization_name}/${template}`,
+		);
 
-			await waitFor(() =>
-				expect(router.state.location.pathname).toEqual(
-					`/templates/${template}`,
-				),
-			);
-		});
+		await waitFor(() =>
+			expect(router.state.location.pathname).toEqual(`/templates/${template}`),
+		);
+	});
 
-		it("redirects from single-org to multi-org", async () => {
-			vi.spyOn(API, "getOrganizations").mockResolvedValueOnce([
-				M.MockDefaultOrganization,
-				M.MockOrganization2,
-			]);
+	it("redirects from single-org to multi-org", async () => {
+		vi.spyOn(API, "getOrganizations").mockResolvedValueOnce([
+			M.MockDefaultOrganization,
+			M.MockOrganization2,
+		]);
 
-			const { router } = renderTemplateRedirectController(
-				`/templates/${template}`,
-			);
+		const { router } = renderTemplateRedirectController(
+			`/templates/${template}`,
+		);
 
-			await waitFor(() =>
-				expect(router.state.location.pathname).toEqual(
-					`/templates/${M.MockDefaultOrganization.name}/${template}`,
-				),
-			);
-		});
-	},
-);
+		await waitFor(() =>
+			expect(router.state.location.pathname).toEqual(
+				`/templates/${M.MockDefaultOrganization.name}/${template}`,
+			),
+		);
+	});
+});

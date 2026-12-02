@@ -371,10 +371,26 @@ describe("TerminalPage", () => {
 		});
 	});
 
-	it.each([
+	type AppCommandCase = {
+		name: string;
+		path: string;
+		command: string | null;
+	};
+
+	it.each<AppCommandCase>([
 		{
 			name: "runs a trusted app command without confirmation",
 			path: `${MockUserOwner.username}/${MockWorkspace.name}`,
+			command: "echo trusted",
+		},
+		{
+			name: "runs the app command for the me owner",
+			path: `me/${MockWorkspace.name}`,
+			command: "echo trusted",
+		},
+		{
+			name: "runs the app command for differently cased names",
+			path: `${MockUserOwner.username.toUpperCase()}/${MockWorkspace.name.toUpperCase()}`,
 			command: "echo trusted",
 		},
 		{
