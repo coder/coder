@@ -10,18 +10,14 @@ import {
 import { ProjectFolders, type ProjectFoldersProps } from "./ProjectFolders";
 
 type PinnedSectionProps = {
-	/** The user's pinned chats, in pin order. */
 	readonly pinnedChats: readonly Chat[];
 	readonly canReorderChats: boolean;
-	/** Moves a pinned chat to the given index without a drag. */
 	readonly onMovePinnedChat: (chatId: string, to: number) => void;
-	/** The pinned project folders, or undefined while projects are off. */
 	readonly projectFolders: ProjectFoldersProps | undefined;
 	readonly expanded: boolean;
 	readonly onToggle: () => void;
 };
 
-/** Lists the pinned chats, then the pinned project folders. */
 export const PinnedSection: React.FC<PinnedSectionProps> = ({
 	pinnedChats,
 	canReorderChats,

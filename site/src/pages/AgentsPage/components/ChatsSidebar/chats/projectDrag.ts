@@ -270,12 +270,9 @@ export const moveKeyboardChatDrag = (
 		return;
 	}
 	const { x, y } = position.current;
-	// The keyboard stops skip the folders that would move nothing.
 	const targets = dropTargetsOf(manager, source).filter(
 		(target) => projectIdForTarget(chat, dropTargetOf(target)) !== undefined,
 	);
-	// The drag stops on a target's top row, so Chats, which holds the
-	// folders, is a stop above them.
 	const topRowBottom = (rect: DOMRect) =>
 		rect.top +
 		Math.min(

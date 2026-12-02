@@ -1443,8 +1443,7 @@ describe("ChatsSidebar project drops", () => {
 		DOMRect.fromRect({ x: 0, y, width: 300, height });
 
 	// dnd-kit clips each target by its ancestors' boxes, so an ancestor of
-	// several targets gets a box around all of them, which starts above them
-	// as Chats starts with its header.
+	// several targets gets a box around all of them.
 	const layoutDropTargets = (
 		row: string,
 		rowTop: number,
@@ -1751,7 +1750,6 @@ describe("ChatsSidebar project drops", () => {
 		expect(screen.getByRole("link", { name: /Fix invoice dates/ })).toBe(link);
 	});
 
-	// Ops belongs to another organization, so each key must skip it.
 	it.each([
 		{
 			rowTop: 240,
@@ -1814,8 +1812,6 @@ describe("ChatsSidebar project drops", () => {
 		expect(update).toHaveBeenCalledTimes(1);
 	});
 
-	// A long list can scroll a folder out of view, so the key scrolls it back
-	// into view before the drag moves onto it.
 	it("drops a chat on a folder that the key scrolls into view", async () => {
 		const user = userEvent.setup();
 		const update = vi
