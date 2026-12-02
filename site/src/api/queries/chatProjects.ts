@@ -80,7 +80,7 @@ export const chatProjectSummaries = () =>
 		refetchOnWindowFocus: true,
 	});
 
-/** A summary with its project from chatProjects(). */
+/** A summary joined to the project whose ID matches its `project_id`. */
 export type ChatProjectWithSummary = TypesGen.ChatProjectSummary & {
 	readonly project: TypesGen.ChatProject;
 };

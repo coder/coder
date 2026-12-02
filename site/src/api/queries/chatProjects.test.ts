@@ -221,10 +221,14 @@ describe("unpinChatProject", () => {
 		queryClient.setQueryDefaults(chatProjectSummariesKey, {
 			gcTime: Number.POSITIVE_INFINITY,
 		});
-		const otherProject = { ...MockChatProject, id: "other-project" };
+		const mockOtherProject = { ...MockChatProject, id: "other-project" };
 		queryClient.setQueryData(chatProjectSummariesKey, [
 			MockChatProjectSummary,
-			{ ...MockChatProjectSummary, project_id: otherProject.id, pin_order: 2 },
+			{
+				...MockChatProjectSummary,
+				project_id: mockOtherProject.id,
+				pin_order: 2,
+			},
 		]);
 		let rejectUnpin: (error: unknown) => void = () => {};
 		vi.spyOn(API.experimental, "unpinChatProject").mockImplementation(
@@ -244,7 +248,7 @@ describe("unpinChatProject", () => {
 			);
 
 		const failedUnpin = unpin(MockChatProject);
-		await unpin(otherProject);
+		await unpin(mockOtherProject);
 		rejectUnpin(mockApiError({}));
 		await expect(failedUnpin).rejects.toBeDefined();
 
