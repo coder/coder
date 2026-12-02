@@ -371,18 +371,47 @@ describe("TerminalPage", () => {
 		});
 	});
 
-	it("skips confirmation dialog for trusted app commands", async () => {
+	type AppCommandCase = {
+		name: string;
+		path: string;
+		command: string | null;
+	};
+
+	it.each<AppCommandCase>([
+		{
+			name: "runs a trusted app command without confirmation",
+			path: `${MockUserOwner.username}/${MockWorkspace.name}`,
+			command: "echo trusted",
+		},
+		{
+			name: "runs the app command for the me owner",
+			path: `me/${MockWorkspace.name}`,
+			command: "echo trusted",
+		},
+		{
+			name: "runs the app command for differently cased names",
+			path: `${MockUserOwner.username.toUpperCase()}/${MockWorkspace.name.toUpperCase()}`,
+			command: "echo trusted",
+		},
+		{
+			name: "ignores the app for a workspace owned by another user",
+			path: `other-user/${MockWorkspace.name}`,
+			command: null,
+		},
+		{
+			name: "ignores the app for a workspace with another name",
+			path: `${MockUserOwner.username}/other-workspace`,
+			command: null,
+		},
+	])("$name", async ({ path, command }) => {
 		// Give the agent an app with a command that matches the ?app= slug.
 		mockAgentApp({ slug: "my-app", command: "echo trusted" });
 
 		const ws = createWorkspaceTerminalWebSocket();
-		await renderTerminal(
-			`/${MockUserOwner.username}/${MockWorkspace.name}/terminal?app=my-app`,
-		);
+		await renderTerminal(`/${path}/terminal?app=my-app`);
 
-		// The resolved command is sent to the PTY.
 		const connection = await ws.connection();
-		expect(connection.url.searchParams.get("command")).toBe("echo trusted");
+		expect(connection.url.searchParams.get("command")).toBe(command);
 
 		// No dialog should appear.
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
