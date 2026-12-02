@@ -101,33 +101,19 @@ WHERE organization_id = @organization_id
 	AND model = @model
 	AND deleted = FALSE;
 
--- name: UpsertOrganizationAIProviderModelConfig :exec
--- Sets the organization's config for one model on one configured provider. A
--- NULL price is unknown. An existing live row is only rewritten when a price
--- differs, so updated_at records when a price last changed. Soft-deleted rows
--- are left untouched, and a new live row is inserted beside them.
+-- name: InsertOrganizationAIModelConfig :one
+-- Creates the organization's live config for one model on one configured
+-- provider. A NULL price is unknown. Fails on
+-- ai_model_configs_organization_provider_model_unique when the organization
+-- already has a live config for the model. Soft-deleted rows do not block it.
 INSERT INTO ai_model_configs (
-	organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price
+	organization_id, provider_id, model, display_name,
+	input_price, output_price, cache_read_price, cache_write_price
 ) VALUES (
-	@organization_id, @provider_id, @model, @input_price, @output_price, @cache_read_price, @cache_write_price
+	@organization_id, @provider_id, @model, @display_name,
+	@input_price, @output_price, @cache_read_price, @cache_write_price
 )
-ON CONFLICT (organization_id, provider_id, model) WHERE deleted = FALSE DO UPDATE SET
-	input_price       = EXCLUDED.input_price,
-	output_price      = EXCLUDED.output_price,
-	cache_read_price  = EXCLUDED.cache_read_price,
-	cache_write_price = EXCLUDED.cache_write_price,
-	updated_at        = NOW()
-WHERE (
-	ai_model_configs.input_price,
-	ai_model_configs.output_price,
-	ai_model_configs.cache_read_price,
-	ai_model_configs.cache_write_price
-) IS DISTINCT FROM (
-	EXCLUDED.input_price,
-	EXCLUDED.output_price,
-	EXCLUDED.cache_read_price,
-	EXCLUDED.cache_write_price
-);
+RETURNING *;
 
 -- name: DeleteOrganizationAIProviderModelConfig :execrows
 -- Soft deletes the organization's live config for one model on one configured
