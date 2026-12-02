@@ -249,7 +249,39 @@ describe("TerminalPage", () => {
 		expect(closeSpy).toHaveBeenCalled();
 	});
 
-	it("skips confirmation dialog for trusted app commands", async () => {
+	type AppCommandCase = {
+		name: string;
+		path: string;
+		command: string | null;
+	};
+
+	it.each<AppCommandCase>([
+		{
+			name: "runs a trusted app command without confirmation",
+			path: `${MockUserOwner.username}/${MockWorkspace.name}`,
+			command: "echo trusted",
+		},
+		{
+			name: "runs the app command for the me owner",
+			path: `me/${MockWorkspace.name}`,
+			command: "echo trusted",
+		},
+		{
+			name: "runs the app command for differently cased names",
+			path: `${MockUserOwner.username.toUpperCase()}/${MockWorkspace.name.toUpperCase()}`,
+			command: "echo trusted",
+		},
+		{
+			name: "ignores the app for a workspace owned by another user",
+			path: `other-user/${MockWorkspace.name}`,
+			command: null,
+		},
+		{
+			name: "ignores the app for a workspace with another name",
+			path: `${MockUserOwner.username}/other-workspace`,
+			command: null,
+		},
+	])("$name", async ({ path, command }) => {
 		// Override the workspace response so the agent has an app with
 		// a command that matches the ?app= slug.
 		const appWithCommand = {
@@ -280,14 +312,14 @@ describe("TerminalPage", () => {
 			}),
 		);
 
-		const websocketProtocol =
-			window.location.protocol === "https:" ? "wss" : "ws";
-		const ws = new WS(
-			`${websocketProtocol}://${window.location.host}/api/v2/workspaceagents/${MockWorkspaceAgent.id}/pty?reconnect=${reconnectToken}&command=echo+trusted&height=24&width=80`,
-		);
-		await renderTerminal(
-			`/${MockUserOwner.username}/${MockWorkspace.name}/terminal?app=my-app`,
-		);
+		const ws = createWorkspaceTerminalWebSocket();
+		await renderTerminal(`/${path}/terminal?app=my-app`);
+
+		// The mock server matches URLs without the query string, so check
+		// the client's URL.
+		await ws.connected;
+		const url = new URL(ws.server.clients()[0].url);
+		expect(url.searchParams.get("command")).toBe(command);
 
 		// No dialog should appear.
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

@@ -2,6 +2,7 @@ import type { FC } from "react";
 import { useMutation, useQueryClient } from "react-query";
 import { useNavigate, useOutletContext, useParams } from "react-router";
 import { toast } from "sonner";
+import { encodePathSegment } from "#/api/api";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import { patchGroup } from "#/api/queries/groups";
 import type { GroupPageOutletContext } from "./GroupPage";
@@ -30,7 +31,9 @@ const GroupSettingsPage: FC = () => {
 					},
 					{
 						onSuccess: () => {
-							navigate(`/organizations/${organization}/groups/${data.name}`);
+							navigate(
+								`/organizations/${encodePathSegment(organization)}/groups/${encodePathSegment(data.name)}`,
+							);
 						},
 						onError: (error) => {
 							toast.error(
