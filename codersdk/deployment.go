@@ -885,110 +885,110 @@ func ValidateWorkspaceHostnamePrefix(prefix string) error {
 	return nil
 }
 
-// SSHConfigOption is a lowercase SSH option a deployment may write into users'
-// SSH configs.
-type SSHConfigOption string
+// AllowedSSHConfigOption is a lowercase SSH option a deployment may write into
+// users' SSH configs. FilterSSHConfigOptions drops every other option.
+type AllowedSSHConfigOption string
 
 const (
-	SSHConfigOptionAddressFamily                    SSHConfigOption = "addressfamily"
-	SSHConfigOptionBatchMode                        SSHConfigOption = "batchmode"
-	SSHConfigOptionBindAddress                      SSHConfigOption = "bindaddress"
-	SSHConfigOptionBindInterface                    SSHConfigOption = "bindinterface"
-	SSHConfigOptionCASignatureAlgorithms            SSHConfigOption = "casignaturealgorithms"
-	SSHConfigOptionChallengeResponseAuthentication  SSHConfigOption = "challengeresponseauthentication"
-	SSHConfigOptionChannelTimeout                   SSHConfigOption = "channeltimeout"
-	SSHConfigOptionCheckHostIP                      SSHConfigOption = "checkhostip"
-	SSHConfigOptionCiphers                          SSHConfigOption = "ciphers"
-	SSHConfigOptionClearAllForwardings              SSHConfigOption = "clearallforwardings"
-	SSHConfigOptionCompression                      SSHConfigOption = "compression"
-	SSHConfigOptionConnectionAttempts               SSHConfigOption = "connectionattempts"
-	SSHConfigOptionConnectTimeout                   SSHConfigOption = "connecttimeout"
-	SSHConfigOptionControlMaster                    SSHConfigOption = "controlmaster"
-	SSHConfigOptionControlPersist                   SSHConfigOption = "controlpersist"
-	SSHConfigOptionEscapeChar                       SSHConfigOption = "escapechar"
-	SSHConfigOptionExitOnForwardFailure             SSHConfigOption = "exitonforwardfailure"
-	SSHConfigOptionFingerprintHash                  SSHConfigOption = "fingerprinthash"
-	SSHConfigOptionHashKnownHosts                   SSHConfigOption = "hashknownhosts"
-	SSHConfigOptionHostbasedAcceptedAlgorithms      SSHConfigOption = "hostbasedacceptedalgorithms"
-	SSHConfigOptionHostKeyAlgorithms                SSHConfigOption = "hostkeyalgorithms"
-	SSHConfigOptionIdentitiesOnly                   SSHConfigOption = "identitiesonly"
-	SSHConfigOptionIPQoS                            SSHConfigOption = "ipqos"
-	SSHConfigOptionKbdInteractiveAuthentication     SSHConfigOption = "kbdinteractiveauthentication"
-	SSHConfigOptionKbdInteractiveDevices            SSHConfigOption = "kbdinteractivedevices"
-	SSHConfigOptionKexAlgorithms                    SSHConfigOption = "kexalgorithms"
-	SSHConfigOptionLogLevel                         SSHConfigOption = "loglevel"
-	SSHConfigOptionLogVerbose                       SSHConfigOption = "logverbose"
-	SSHConfigOptionMACs                             SSHConfigOption = "macs"
-	SSHConfigOptionNoHostAuthenticationForLocalhost SSHConfigOption = "nohostauthenticationforlocalhost"
-	SSHConfigOptionNumberOfPasswordPrompts          SSHConfigOption = "numberofpasswordprompts"
-	SSHConfigOptionObscureKeystrokeTiming           SSHConfigOption = "obscurekeystroketiming"
-	SSHConfigOptionPasswordAuthentication           SSHConfigOption = "passwordauthentication"
-	SSHConfigOptionPort                             SSHConfigOption = "port"
-	SSHConfigOptionPreferredAuthentications         SSHConfigOption = "preferredauthentications"
-	SSHConfigOptionPubkeyAcceptedAlgorithms         SSHConfigOption = "pubkeyacceptedalgorithms"
-	SSHConfigOptionPubkeyAcceptedKeyTypes           SSHConfigOption = "pubkeyacceptedkeytypes"
-	SSHConfigOptionPubkeyAuthentication             SSHConfigOption = "pubkeyauthentication"
-	SSHConfigOptionRekeyLimit                       SSHConfigOption = "rekeylimit"
-	SSHConfigOptionRequestTTY                       SSHConfigOption = "requesttty"
-	SSHConfigOptionRequiredRSASize                  SSHConfigOption = "requiredrsasize"
-	SSHConfigOptionServerAliveCountMax              SSHConfigOption = "serveralivecountmax"
-	SSHConfigOptionServerAliveInterval              SSHConfigOption = "serveraliveinterval"
-	SSHConfigOptionSyslogFacility                   SSHConfigOption = "syslogfacility"
-	SSHConfigOptionTCPKeepAlive                     SSHConfigOption = "tcpkeepalive"
-	SSHConfigOptionVerifyHostKeyDNS                 SSHConfigOption = "verifyhostkeydns"
-	SSHConfigOptionVisualHostKey                    SSHConfigOption = "visualhostkey"
+	AllowedSSHConfigOptionAddressFamily                    AllowedSSHConfigOption = "addressfamily"
+	AllowedSSHConfigOptionBatchMode                        AllowedSSHConfigOption = "batchmode"
+	AllowedSSHConfigOptionBindAddress                      AllowedSSHConfigOption = "bindaddress"
+	AllowedSSHConfigOptionBindInterface                    AllowedSSHConfigOption = "bindinterface"
+	AllowedSSHConfigOptionCASignatureAlgorithms            AllowedSSHConfigOption = "casignaturealgorithms"
+	AllowedSSHConfigOptionChallengeResponseAuthentication  AllowedSSHConfigOption = "challengeresponseauthentication"
+	AllowedSSHConfigOptionChannelTimeout                   AllowedSSHConfigOption = "channeltimeout"
+	AllowedSSHConfigOptionCheckHostIP                      AllowedSSHConfigOption = "checkhostip"
+	AllowedSSHConfigOptionCiphers                          AllowedSSHConfigOption = "ciphers"
+	AllowedSSHConfigOptionClearAllForwardings              AllowedSSHConfigOption = "clearallforwardings"
+	AllowedSSHConfigOptionCompression                      AllowedSSHConfigOption = "compression"
+	AllowedSSHConfigOptionConnectionAttempts               AllowedSSHConfigOption = "connectionattempts"
+	AllowedSSHConfigOptionConnectTimeout                   AllowedSSHConfigOption = "connecttimeout"
+	AllowedSSHConfigOptionControlMaster                    AllowedSSHConfigOption = "controlmaster"
+	AllowedSSHConfigOptionControlPersist                   AllowedSSHConfigOption = "controlpersist"
+	AllowedSSHConfigOptionEscapeChar                       AllowedSSHConfigOption = "escapechar"
+	AllowedSSHConfigOptionExitOnForwardFailure             AllowedSSHConfigOption = "exitonforwardfailure"
+	AllowedSSHConfigOptionFingerprintHash                  AllowedSSHConfigOption = "fingerprinthash"
+	AllowedSSHConfigOptionHashKnownHosts                   AllowedSSHConfigOption = "hashknownhosts"
+	AllowedSSHConfigOptionHostbasedAcceptedAlgorithms      AllowedSSHConfigOption = "hostbasedacceptedalgorithms"
+	AllowedSSHConfigOptionHostKeyAlgorithms                AllowedSSHConfigOption = "hostkeyalgorithms"
+	AllowedSSHConfigOptionIdentitiesOnly                   AllowedSSHConfigOption = "identitiesonly"
+	AllowedSSHConfigOptionIPQoS                            AllowedSSHConfigOption = "ipqos"
+	AllowedSSHConfigOptionKbdInteractiveAuthentication     AllowedSSHConfigOption = "kbdinteractiveauthentication"
+	AllowedSSHConfigOptionKbdInteractiveDevices            AllowedSSHConfigOption = "kbdinteractivedevices"
+	AllowedSSHConfigOptionKexAlgorithms                    AllowedSSHConfigOption = "kexalgorithms"
+	AllowedSSHConfigOptionLogLevel                         AllowedSSHConfigOption = "loglevel"
+	AllowedSSHConfigOptionLogVerbose                       AllowedSSHConfigOption = "logverbose"
+	AllowedSSHConfigOptionMACs                             AllowedSSHConfigOption = "macs"
+	AllowedSSHConfigOptionNoHostAuthenticationForLocalhost AllowedSSHConfigOption = "nohostauthenticationforlocalhost"
+	AllowedSSHConfigOptionNumberOfPasswordPrompts          AllowedSSHConfigOption = "numberofpasswordprompts"
+	AllowedSSHConfigOptionObscureKeystrokeTiming           AllowedSSHConfigOption = "obscurekeystroketiming"
+	AllowedSSHConfigOptionPasswordAuthentication           AllowedSSHConfigOption = "passwordauthentication"
+	AllowedSSHConfigOptionPort                             AllowedSSHConfigOption = "port"
+	AllowedSSHConfigOptionPreferredAuthentications         AllowedSSHConfigOption = "preferredauthentications"
+	AllowedSSHConfigOptionPubkeyAcceptedAlgorithms         AllowedSSHConfigOption = "pubkeyacceptedalgorithms"
+	AllowedSSHConfigOptionPubkeyAcceptedKeyTypes           AllowedSSHConfigOption = "pubkeyacceptedkeytypes"
+	AllowedSSHConfigOptionPubkeyAuthentication             AllowedSSHConfigOption = "pubkeyauthentication"
+	AllowedSSHConfigOptionRekeyLimit                       AllowedSSHConfigOption = "rekeylimit"
+	AllowedSSHConfigOptionRequestTTY                       AllowedSSHConfigOption = "requesttty"
+	AllowedSSHConfigOptionRequiredRSASize                  AllowedSSHConfigOption = "requiredrsasize"
+	AllowedSSHConfigOptionServerAliveCountMax              AllowedSSHConfigOption = "serveralivecountmax"
+	AllowedSSHConfigOptionServerAliveInterval              AllowedSSHConfigOption = "serveraliveinterval"
+	AllowedSSHConfigOptionSyslogFacility                   AllowedSSHConfigOption = "syslogfacility"
+	AllowedSSHConfigOptionTCPKeepAlive                     AllowedSSHConfigOption = "tcpkeepalive"
+	AllowedSSHConfigOptionVerifyHostKeyDNS                 AllowedSSHConfigOption = "verifyhostkeydns"
+	AllowedSSHConfigOptionVisualHostKey                    AllowedSSHConfigOption = "visualhostkey"
 )
 
-// allowedSSHConfigOptions contains every SSHConfigOption value.
-// Update this when adding new constants above.
-var allowedSSHConfigOptions = []SSHConfigOption{
-	SSHConfigOptionAddressFamily,
-	SSHConfigOptionBatchMode,
-	SSHConfigOptionBindAddress,
-	SSHConfigOptionBindInterface,
-	SSHConfigOptionCASignatureAlgorithms,
-	SSHConfigOptionChallengeResponseAuthentication,
-	SSHConfigOptionChannelTimeout,
-	SSHConfigOptionCheckHostIP,
-	SSHConfigOptionCiphers,
-	SSHConfigOptionClearAllForwardings,
-	SSHConfigOptionCompression,
-	SSHConfigOptionConnectionAttempts,
-	SSHConfigOptionConnectTimeout,
-	SSHConfigOptionControlMaster,
-	SSHConfigOptionControlPersist,
-	SSHConfigOptionEscapeChar,
-	SSHConfigOptionExitOnForwardFailure,
-	SSHConfigOptionFingerprintHash,
-	SSHConfigOptionHashKnownHosts,
-	SSHConfigOptionHostbasedAcceptedAlgorithms,
-	SSHConfigOptionHostKeyAlgorithms,
-	SSHConfigOptionIdentitiesOnly,
-	SSHConfigOptionIPQoS,
-	SSHConfigOptionKbdInteractiveAuthentication,
-	SSHConfigOptionKbdInteractiveDevices,
-	SSHConfigOptionKexAlgorithms,
-	SSHConfigOptionLogLevel,
-	SSHConfigOptionLogVerbose,
-	SSHConfigOptionMACs,
-	SSHConfigOptionNoHostAuthenticationForLocalhost,
-	SSHConfigOptionNumberOfPasswordPrompts,
-	SSHConfigOptionObscureKeystrokeTiming,
-	SSHConfigOptionPasswordAuthentication,
-	SSHConfigOptionPort,
-	SSHConfigOptionPreferredAuthentications,
-	SSHConfigOptionPubkeyAcceptedAlgorithms,
-	SSHConfigOptionPubkeyAcceptedKeyTypes,
-	SSHConfigOptionPubkeyAuthentication,
-	SSHConfigOptionRekeyLimit,
-	SSHConfigOptionRequestTTY,
-	SSHConfigOptionRequiredRSASize,
-	SSHConfigOptionServerAliveCountMax,
-	SSHConfigOptionServerAliveInterval,
-	SSHConfigOptionSyslogFacility,
-	SSHConfigOptionTCPKeepAlive,
-	SSHConfigOptionVerifyHostKeyDNS,
-	SSHConfigOptionVisualHostKey,
+// allowedSSHConfigOptions lists every AllowedSSHConfigOption constant; a test
+// keeps the two in step.
+var allowedSSHConfigOptions = []AllowedSSHConfigOption{
+	AllowedSSHConfigOptionAddressFamily,
+	AllowedSSHConfigOptionBatchMode,
+	AllowedSSHConfigOptionBindAddress,
+	AllowedSSHConfigOptionBindInterface,
+	AllowedSSHConfigOptionCASignatureAlgorithms,
+	AllowedSSHConfigOptionChallengeResponseAuthentication,
+	AllowedSSHConfigOptionChannelTimeout,
+	AllowedSSHConfigOptionCheckHostIP,
+	AllowedSSHConfigOptionCiphers,
+	AllowedSSHConfigOptionClearAllForwardings,
+	AllowedSSHConfigOptionCompression,
+	AllowedSSHConfigOptionConnectionAttempts,
+	AllowedSSHConfigOptionConnectTimeout,
+	AllowedSSHConfigOptionControlMaster,
+	AllowedSSHConfigOptionControlPersist,
+	AllowedSSHConfigOptionEscapeChar,
+	AllowedSSHConfigOptionExitOnForwardFailure,
+	AllowedSSHConfigOptionFingerprintHash,
+	AllowedSSHConfigOptionHashKnownHosts,
+	AllowedSSHConfigOptionHostbasedAcceptedAlgorithms,
+	AllowedSSHConfigOptionHostKeyAlgorithms,
+	AllowedSSHConfigOptionIdentitiesOnly,
+	AllowedSSHConfigOptionIPQoS,
+	AllowedSSHConfigOptionKbdInteractiveAuthentication,
+	AllowedSSHConfigOptionKbdInteractiveDevices,
+	AllowedSSHConfigOptionKexAlgorithms,
+	AllowedSSHConfigOptionLogLevel,
+	AllowedSSHConfigOptionLogVerbose,
+	AllowedSSHConfigOptionMACs,
+	AllowedSSHConfigOptionNoHostAuthenticationForLocalhost,
+	AllowedSSHConfigOptionNumberOfPasswordPrompts,
+	AllowedSSHConfigOptionObscureKeystrokeTiming,
+	AllowedSSHConfigOptionPasswordAuthentication,
+	AllowedSSHConfigOptionPort,
+	AllowedSSHConfigOptionPreferredAuthentications,
+	AllowedSSHConfigOptionPubkeyAcceptedAlgorithms,
+	AllowedSSHConfigOptionPubkeyAcceptedKeyTypes,
+	AllowedSSHConfigOptionPubkeyAuthentication,
+	AllowedSSHConfigOptionRekeyLimit,
+	AllowedSSHConfigOptionRequestTTY,
+	AllowedSSHConfigOptionRequiredRSASize,
+	AllowedSSHConfigOptionServerAliveCountMax,
+	AllowedSSHConfigOptionServerAliveInterval,
+	AllowedSSHConfigOptionSyslogFacility,
+	AllowedSSHConfigOptionTCPKeepAlive,
+	AllowedSSHConfigOptionVerifyHostKeyDNS,
+	AllowedSSHConfigOptionVisualHostKey,
 }
 
 // ValidateSSHConfigOptions checks that deployment SSH options are well formed.
@@ -1035,7 +1035,7 @@ func FilterSSHConfigOptions(options map[string]string) (allowed map[string]strin
 	allowed = make(map[string]string, len(options))
 	for key, value := range options {
 		name := strings.ToLower(key)
-		if !slices.Contains(allowedSSHConfigOptions, SSHConfigOption(name)) || count[name] > 1 {
+		if !slices.Contains(allowedSSHConfigOptions, AllowedSSHConfigOption(name)) || count[name] > 1 {
 			dropped = append(dropped, key)
 			continue
 		}
