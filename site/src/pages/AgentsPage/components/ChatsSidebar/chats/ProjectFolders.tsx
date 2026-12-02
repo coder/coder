@@ -205,7 +205,8 @@ export const ProjectFolders: React.FC<ProjectFoldersProps> = ({
 								<ProjectFolder
 									key={project.id}
 									project={project}
-									unreadCount={own_unread_count}
+									// The summary counts only active chats.
+									unreadCount={chatListInput.archived ? 0 : own_unread_count}
 									organizationLabel={organizationLabels.get(project.id)}
 									chats={chatsByProjectId.get(project.id) ?? []}
 									pinnedChats={pinnedChatsByProjectId.get(project.id) ?? []}

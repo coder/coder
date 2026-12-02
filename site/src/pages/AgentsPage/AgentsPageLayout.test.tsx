@@ -1224,6 +1224,31 @@ describe("AgentsPageLayout project chats", () => {
 		},
 	);
 
+	it("refreshes project summaries while watch events keep arriving", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		const getSummaries = vi
+			.spyOn(API.experimental, "getChatProjectSummaries")
+			.mockResolvedValue([]);
+		const publishChatWatchEvent = mockChatWatchSocket();
+		renderLayout();
+		await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+
+		for (let i = 0; i < 6; i++) {
+			publishChatWatchEvent({
+				kind: "status_change",
+				chat: { ...MockChat, project_id: "project-a" },
+			});
+			await act(() => vi.advanceTimersByTimeAsync(500));
+		}
+
+		expect(getSummaries.mock.calls.length).toBeGreaterThan(1);
+	});
+
 	it("does not refresh project summaries on a chat_summary_change event", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		onTestFinished(() => {

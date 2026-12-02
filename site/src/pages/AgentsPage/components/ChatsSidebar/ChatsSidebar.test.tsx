@@ -640,6 +640,32 @@ describe("ChatsSidebar projects", () => {
 		expect(projectLink).toHaveAccessibleName(MockChatProject.name);
 	});
 
+	it("hides a collapsed folder's unread count in the archived view", async () => {
+		server.use(
+			http.get("/api/experimental/chats/projects", () =>
+				HttpResponse.json([MockChatProject]),
+			),
+			http.get("/api/experimental/chats/projects/summaries", () =>
+				HttpResponse.json([{ ...MockChatProjectSummary, own_unread_count: 3 }]),
+			),
+		);
+		render(
+			<Wrapper>
+				<ChatsSidebar
+					{...defaultProps}
+					sidebarFilters={{
+						...defaultSidebarFilters,
+						archiveStatus: "archived",
+					}}
+				/>
+			</Wrapper>,
+		);
+
+		expect(
+			await screen.findByRole("link", { name: MockChatProject.name }),
+		).toBeInTheDocument();
+	});
+
 	it("retries a failed projects request", async () => {
 		const user = userEvent.setup();
 		let requestCount = 0;

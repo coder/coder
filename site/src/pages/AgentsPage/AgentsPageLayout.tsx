@@ -1,5 +1,11 @@
 import { cn } from "cn";
-import { useEffect, useEffectEvent, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useRef,
+	useState,
+} from "react";
 import {
 	type QueryClient,
 	useInfiniteQuery,
@@ -46,7 +52,6 @@ import {
 } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
-import { useDebouncedFunction } from "#/hooks/debounce";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import {
 	getDefaultOrganizationId,
@@ -193,10 +198,21 @@ export const chatCostIdToInvalidate = (
 const AgentsPageLayout: React.FC = () => {
 	useAgentsPWA();
 	const queryClient = useQueryClient();
-	const { debounced: invalidateProjectSummariesSoon } = useDebouncedFunction(
-		() => queryClient.invalidateQueries({ queryKey: chatProjectSummariesKey }),
-		1000,
-	);
+	const summariesRefreshTimeoutRef = useRef<
+		ReturnType<typeof setTimeout> | undefined
+	>(undefined);
+	// Batches watch events into at most one summaries request per second. A
+	// debounce would postpone it for as long as events keep arriving.
+	const invalidateProjectSummariesSoon = useCallback(() => {
+		if (summariesRefreshTimeoutRef.current !== undefined) {
+			return;
+		}
+		summariesRefreshTimeoutRef.current = setTimeout(() => {
+			summariesRefreshTimeoutRef.current = undefined;
+			void queryClient.invalidateQueries({ queryKey: chatProjectSummariesKey });
+		}, 1000);
+	}, [queryClient]);
+	useEffect(() => () => clearTimeout(summariesRefreshTimeoutRef.current), []);
 	const navigate = useNavigate();
 	const location = useLocation();
 	const [searchParams, setSearchParams] = useSearchParams();
