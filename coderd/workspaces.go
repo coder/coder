@@ -668,6 +668,34 @@ func createWorkspace(
 		})
 	}
 
+	// A workspace created without a schedule follows the owner's default, if
+	// the owner saved one.
+	followsDefault := false
+	if req.AutostartSchedule == nil && req.TTLMillis == nil {
+		// The default belongs to the owner, and an admin creating the
+		// workspace for them cannot read it.
+		//nolint:gocritic // Reads only the owner's schedule setting.
+		sysCtx := dbauthz.AsSystemRestricted(ctx)
+		sched, set, err := getDefaultWorkspaceSchedule(sysCtx, api.Database, owner.ID)
+		if err != nil {
+			return codersdk.Workspace{}, httperror.NewResponseError(http.StatusInternalServerError, codersdk.Response{
+				Message: "Internal error fetching default workspace schedule.",
+				Detail:  err.Error(),
+			})
+		}
+		if set {
+			ws := database.WorkspaceTable{AutostartSchedule: dbAutostartSchedule, NextStartAt: nextStartAt, Ttl: dbTTL}
+			if err := withDefaultSchedule(api.Clock.Now(), sched, templateSchedule, &ws); err != nil {
+				return codersdk.Workspace{}, httperror.NewResponseError(http.StatusInternalServerError, codersdk.Response{
+					Message: "Internal error applying default workspace schedule.",
+					Detail:  err.Error(),
+				})
+			}
+			followsDefault = true
+			dbAutostartSchedule, nextStartAt, dbTTL = ws.AutostartSchedule, ws.NextStartAt, ws.Ttl
+		}
+	}
+
 	// back-compatibility: default to "never" if not included.
 	dbAU := database.AutomaticUpdatesNever
 	if req.AutomaticUpdates != "" {
@@ -809,6 +837,12 @@ func createWorkspace(
 		} else {
 			// Prebuild found!
 			workspaceID = claimedWorkspace.ID
+		}
+
+		if followsDefault {
+			if err := db.LinkWorkspaceToDefaultSchedule(ctx, workspaceID); err != nil {
+				return xerrors.Errorf("link workspace to default schedule: %w", err)
+			}
 		}
 
 		// We have to refetch the workspace for the joined in fields.

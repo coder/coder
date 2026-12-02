@@ -151,3 +151,45 @@ func TestUserDefaultWorkspaceScheduleLinks(t *testing.T) {
 	require.NoError(t, member.LinkWorkspaceToDefaultSchedule(ctx, excluded.ID))
 	requireSchedule(excluded.ID, &cron, templateTTL)
 }
+
+func TestCreateWorkspaceFollowsDefaultSchedule(t *testing.T) {
+	t.Parallel()
+
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	owner := coderdtest.CreateFirstUser(t, client)
+	member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
+	template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	cron := "CRON_TZ=UTC 0 9 * * 1-5"
+	ttl := ptr.Ref(2 * time.Hour.Milliseconds())
+	_, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
+		AutostartSchedule: cron,
+		TTLMillis:         ttl,
+	})
+	require.NoError(t, err)
+
+	// No schedule in the request: the workspace follows the default.
+	ws, err := member.CreateWorkspace(ctx, owner.OrganizationID, codersdk.Me, codersdk.CreateWorkspaceRequest{
+		TemplateID: template.ID,
+		Name:       "follows",
+	})
+	require.NoError(t, err)
+	require.Equal(t, &cron, ws.AutostartSchedule)
+	require.Equal(t, ttl, ws.TTLMillis)
+
+	// A schedule in the request wins, and the workspace is not linked.
+	custom, err := member.CreateWorkspace(ctx, owner.OrganizationID, codersdk.Me, codersdk.CreateWorkspaceRequest{
+		TemplateID: template.ID,
+		Name:       "custom",
+		TTLMillis:  ptr.Ref(time.Hour.Milliseconds()),
+	})
+	require.NoError(t, err)
+	require.Nil(t, custom.AutostartSchedule)
+
+	sched, err := member.UserDefaultWorkspaceSchedule(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{ws.ID}, sched.LinkedWorkspaceIDs)
+}

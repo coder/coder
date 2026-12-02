@@ -220,42 +220,48 @@ func (api *API) applyDefaultWorkspaceSchedule(ctx context.Context, tx database.S
 		return workspaceScheduleChange{}, xerrors.Errorf("get template schedule: %w", err)
 	}
 
+	if err := withDefaultSchedule(api.Clock.Now(), sched, templateSchedule, &change.new); err != nil {
+		return workspaceScheduleChange{}, err
+	}
+	if err := tx.UpdateWorkspaceAutostart(ctx, database.UpdateWorkspaceAutostartParams{
+		ID:                workspace.ID,
+		AutostartSchedule: change.new.AutostartSchedule,
+		NextStartAt:       change.new.NextStartAt,
+	}); err != nil {
+		return workspaceScheduleChange{}, xerrors.Errorf("update workspace autostart: %w", err)
+	}
+	if err := tx.UpdateWorkspaceTTL(ctx, database.UpdateWorkspaceTTLParams{ID: workspace.ID, Ttl: change.new.Ttl}); err != nil {
+		return workspaceScheduleChange{}, xerrors.Errorf("update workspace ttl: %w", err)
+	}
+	return change, nil
+}
+
+// withDefaultSchedule sets the autostart schedule, next start, and TTL of a
+// workspace from the default schedule. Parts the template does not let users
+// change are left alone. An unset default TTL means the template's default.
+func withDefaultSchedule(now time.Time, sched defaultWorkspaceSchedule, templateSchedule schedule.TemplateScheduleOptions, ws *database.WorkspaceTable) error {
 	if templateSchedule.UserAutostartEnabled {
 		dbSched, err := validWorkspaceSchedule(&sched.AutostartSchedule)
 		if err != nil {
-			return workspaceScheduleChange{}, xerrors.Errorf("parse default autostart schedule: %w", err)
+			return xerrors.Errorf("parse default autostart schedule: %w", err)
 		}
-		nextStartAt := sql.NullTime{}
+		ws.AutostartSchedule, ws.NextStartAt = dbSched, sql.NullTime{}
 		if dbSched.Valid {
-			next, err := schedule.NextAllowedAutostart(api.Clock.Now(), dbSched.String, templateSchedule)
+			next, err := schedule.NextAllowedAutostart(now, dbSched.String, templateSchedule)
 			if err != nil {
-				return workspaceScheduleChange{}, xerrors.Errorf("calculate next autostart: %w", err)
+				return xerrors.Errorf("calculate next autostart: %w", err)
 			}
-			nextStartAt = sql.NullTime{Valid: true, Time: dbtime.Time(next.UTC())}
+			ws.NextStartAt = sql.NullTime{Valid: true, Time: dbtime.Time(next.UTC())}
 		}
-		if err := tx.UpdateWorkspaceAutostart(ctx, database.UpdateWorkspaceAutostartParams{
-			ID:                workspace.ID,
-			AutostartSchedule: dbSched,
-			NextStartAt:       nextStartAt,
-		}); err != nil {
-			return workspaceScheduleChange{}, xerrors.Errorf("update workspace autostart: %w", err)
-		}
-		change.new.AutostartSchedule = dbSched
-		change.new.NextStartAt = nextStartAt
 	}
-
 	if templateSchedule.UserAutostopEnabled {
-		// An unset default TTL means the template's default TTL.
 		ttl, err := validWorkspaceTTLMillis(sched.TTLMillis, templateSchedule.DefaultTTL)
 		if err != nil {
-			return workspaceScheduleChange{}, xerrors.Errorf("parse default ttl: %w", err)
+			return xerrors.Errorf("parse default ttl: %w", err)
 		}
-		if err := tx.UpdateWorkspaceTTL(ctx, database.UpdateWorkspaceTTLParams{ID: workspace.ID, Ttl: ttl}); err != nil {
-			return workspaceScheduleChange{}, xerrors.Errorf("update workspace ttl: %w", err)
-		}
-		change.new.Ttl = ttl
+		ws.Ttl = ttl
 	}
-	return change, nil
+	return nil
 }
 
 // auditWorkspaceScheduleChanges records one audit log per workspace whose
