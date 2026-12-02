@@ -1,5 +1,4 @@
 import { XIcon } from "lucide-react";
-import { useId } from "react";
 import type {
 	Organization,
 	ProvisionerJob,
@@ -9,12 +8,11 @@ import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import { EmptyState } from "#/components/EmptyState/EmptyState";
 import {
+	LabeledSelectTrigger,
 	Select,
 	SelectContent,
 	SelectGroup,
 	SelectItem,
-	SelectTrigger,
-	SelectValue,
 } from "#/components/Select/Select";
 import {
 	SettingsHeader,
@@ -85,8 +83,6 @@ type OrganizationProvisionerJobsPageViewProps = {
 const OrganizationProvisionerJobsPageView: React.FC<
 	OrganizationProvisionerJobsPageViewProps
 > = ({ jobs, organization, error, filter, onFilterChange, onRetry }) => {
-	const statusFilterId = useId();
-
 	if (!organization) {
 		return (
 			<>
@@ -153,29 +149,12 @@ const OrganizationProvisionerJobsPageView: React.FC<
 							});
 						}}
 					>
-						<SelectTrigger
-							// Radix's combobox trigger takes no name from its content. With
-							// no status picked, only the label shows, but the name keeps the
-							// value.
-							aria-label={filter.status ? undefined : "Status: All"}
-							aria-labelledby={
-								filter.status
-									? `${statusFilterId}-label ${statusFilterId}-value`
-									: undefined
-							}
-							className="w-45 justify-start gap-1"
-						>
-							{filter.status ? (
-								<>
-									<span id={`${statusFilterId}-label`}>Status:</span>
-									<span id={`${statusFilterId}-value`} className="mr-auto">
-										<SelectValue />
-									</span>
-								</>
-							) : (
-								<span className="mr-auto">Status</span>
-							)}
-						</SelectTrigger>
+						<LabeledSelectTrigger
+							label="Status"
+							placeholder="All"
+							showValue={Boolean(filter.status)}
+							className="w-45"
+						/>
 						<SelectContent>
 							<SelectGroup>
 								{StatusFilters.map((status) => (

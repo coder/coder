@@ -10,6 +10,7 @@ import {
 	ChevronDownIcon as LucideChevronDown,
 } from "lucide-react";
 import { Select as SelectPrimitive } from "radix-ui";
+import { useId } from "react";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 
 export const Select = SelectPrimitive.Root;
@@ -42,6 +43,56 @@ export const SelectTrigger: React.FC<SelectTriggerProps> = ({
 		</SelectPrimitive.Icon>
 	</SelectPrimitive.Trigger>
 );
+
+type LabeledSelectTriggerProps = Omit<SelectTriggerProps, "children"> & {
+	/** Visible label, such as "Status". */
+	label: string;
+	/** Value text shown when nothing is selected, such as "All". */
+	placeholder?: string;
+	/** Shows the value after the label. When false, only the label shows. */
+	showValue: boolean;
+};
+
+/**
+ * A trigger for toolbar filters that shows its label inside the button: just
+ * the label while unfiltered, and `Label: value` once a value is picked. The
+ * accessible name is always `Label: value`, so screen readers hear the value
+ * in both states.
+ */
+export const LabeledSelectTrigger: React.FC<LabeledSelectTriggerProps> = ({
+	label,
+	placeholder,
+	showValue,
+	className,
+	...props
+}) => {
+	const id = useId();
+
+	// The name always comes from the "Label:" and value spans. While
+	// unfiltered they are visually hidden, and a hidden-from-AT copy shows
+	// just the label. Hiding only the colon would add a space before it in the
+	// name, because a visually hidden element is treated as a block.
+	return (
+		<SelectTrigger
+			// Radix's combobox trigger takes no name from its content.
+			aria-labelledby={`${id}-label ${id}-value`}
+			className={cn("justify-start gap-1", className)}
+			{...props}
+		>
+			<span id={`${id}-label`} className={showValue ? undefined : "sr-only"}>
+				{label}:
+			</span>
+			{!showValue && (
+				<span aria-hidden="true" className="mr-auto">
+					{label}
+				</span>
+			)}
+			<span id={`${id}-value`} className={showValue ? "mr-auto" : "sr-only"}>
+				<SelectPrimitive.Value placeholder={placeholder} />
+			</span>
+		</SelectTrigger>
+	);
+};
 
 const SelectScrollUpButton: React.FC<
 	React.ComponentProps<typeof SelectPrimitive.ScrollUpButton>

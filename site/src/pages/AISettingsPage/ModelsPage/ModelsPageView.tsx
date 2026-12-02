@@ -1,5 +1,5 @@
 import { ChevronDownIcon, PlusIcon, SearchIcon } from "lucide-react";
-import { useId, useMemo } from "react";
+import { useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import type { ChatModel } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
@@ -18,11 +18,10 @@ import {
 import { OrganizationField } from "#/components/OrganizationAutocomplete/OrganizationAutocomplete";
 import { PaginationWidgetBase } from "#/components/PaginationWidget/PaginationWidgetBase";
 import {
+	LabeledSelectTrigger,
 	Select,
 	SelectContent,
 	SelectItem,
-	SelectTrigger,
-	SelectValue,
 } from "#/components/Select/Select";
 import {
 	SettingsHeader,
@@ -144,7 +143,6 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
 	const { organization, accessibleOrganizations } = useOrganizationModels();
-	const providerFilterId = useId();
 
 	// Keep filter state in the URL so it persists across navigation.
 	const providerFilter =
@@ -323,29 +321,11 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 					/>
 				)}
 				<Select value={providerFilter} onValueChange={handleProviderChange}>
-					<SelectTrigger
-						// Radix's combobox trigger takes no name from its content. With
-						// all providers shown, only the label shows, but the name keeps
-						// the value.
-						aria-label={isProviderFiltered ? undefined : "Provider: All"}
-						aria-labelledby={
-							isProviderFiltered
-								? `${providerFilterId}-label ${providerFilterId}-value`
-								: undefined
-						}
-						className="w-full shadow-none sm:w-60 justify-start gap-1"
-					>
-						{isProviderFiltered ? (
-							<>
-								<span id={`${providerFilterId}-label`}>Provider:</span>
-								<span id={`${providerFilterId}-value`} className="mr-auto">
-									<SelectValue />
-								</span>
-							</>
-						) : (
-							<span className="mr-auto">Provider</span>
-						)}
-					</SelectTrigger>
+					<LabeledSelectTrigger
+						label="Provider"
+						showValue={isProviderFiltered}
+						className="w-full shadow-none sm:w-60"
+					/>
 					<SelectContent>
 						<SelectItem value={ALL_PROVIDERS_VALUE}>All</SelectItem>
 						{providerStates.map((providerState) => (

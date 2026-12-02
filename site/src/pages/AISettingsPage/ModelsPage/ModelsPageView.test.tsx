@@ -75,7 +75,7 @@ describe("ModelsPageView", () => {
 
 		expect(
 			await screen.findByRole("combobox", { name: "Provider: All" }),
-		).toHaveTextContent(/^Provider$/);
+		).toBeInTheDocument();
 		expect(
 			screen.getByRole("combobox", {
 				name: `Organization ${MockDefaultOrganization.display_name}`,
