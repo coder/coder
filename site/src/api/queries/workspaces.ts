@@ -169,6 +169,12 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 			match,
 		}: AutoCreateWorkspaceOptions) => {
 			if (match) {
+				if (matchWidensScope(match)) {
+					throw new DetailedError(
+						"Invalid match value",
+						"The match value cannot set the template.",
+					);
+				}
 				const matchWorkspace = await findMatchWorkspace(
 					`owner:me template:${templateName} ${match}`,
 				);
@@ -201,6 +207,11 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 		},
 	};
 };
+
+// The search matches any value of a repeated key, so match must not repeat
+// the keys that scope the auto-create search.
+const matchWidensScope = (match: string): boolean =>
+	match.split(/\s+/).some((term) => /^"?template"?:/i.test(term));
 
 async function findMatchWorkspace(q: string): Promise<Workspace | undefined> {
 	try {

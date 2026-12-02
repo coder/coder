@@ -1,5 +1,6 @@
 import { QueryClient } from "react-query";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { API } from "#/api/api";
 import type { WorkspacesResponse } from "#/api/typesGenerated";
 import { MockWorkspace } from "#/testHelpers/entities";
 import { getWorkspaceQuotaQueryKey } from "./workspaceQuota";
@@ -192,4 +193,26 @@ describe("workspace creation mutations", () => {
 			expect(queryClient.getQueryState(key)?.isInvalidated).not.toBe(true);
 		}
 	});
+
+	it.each(["template:other"])(
+		"rejects a match value that widens the search: %s",
+		async (match) => {
+			const getWorkspaces = vi.spyOn(API, "getWorkspaces");
+			const { mutationFn } = autoCreateWorkspace(createTestQueryClient());
+
+			await expect(
+				mutationFn({
+					organizationId: "org",
+					templateName: "docker",
+					workspaceName: "ws",
+					match,
+				}),
+			).rejects.toThrow("Invalid match value");
+			expect(getWorkspaces).not.toHaveBeenCalled();
+		},
+	);
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
 });
