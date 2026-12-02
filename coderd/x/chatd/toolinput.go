@@ -125,7 +125,7 @@ func normalizeToolMapSchemas(schema *jsonschema.Schema) {
 
 // malformedToolResult reports invalid JSON input so hook dispatch does not
 // fail the turn and the model gets a description of the received bytes before
-// persistence drops them and replays the call as {}.
+// persistence discards invalid arguments and replays them as {}.
 func malformedToolResult(toolCall fantasy.ToolCallContent) fantasy.ToolResultContent {
 	return fantasy.ToolResultContent{
 		ToolCallID: toolCall.ToolCallID,
@@ -140,12 +140,11 @@ func malformedToolResult(toolCall fantasy.ToolCallContent) fantasy.ToolResultCon
 // discards invalid arguments.
 type malformedToolInput struct {
 	Bytes int
-	// PROSE: NoInput is set when the input is empty or only JSON whitespace,
-	// which includes persisted calls whose arguments were discarded.
+	// NoInput is true when the input is empty or contains only JSON whitespace.
 	NoInput bool
-	// PROSE: Truncated is set when the input ends before its first JSON value
-	// is complete. The scanner error is not reported then, because it can
-	// name a synthetic space as the invalid character.
+	// Truncated is true when the input ends before its first JSON value is
+	// complete. encoding/json's scanner error is omitted in this case because
+	// it can report a synthetic space byte as the invalid character.
 	Truncated bool
 	// SyntaxError and Offset come from encoding/json; Offset is the number of
 	// bytes read before the parse error.
@@ -155,12 +154,12 @@ type malformedToolInput struct {
 	// contains two or more values separated only by whitespace, and zero
 	// otherwise.
 	ConcatenatedValues int
-	// PROSE: ConcatenatedObjects is set when every concatenated value is a
-	// JSON object, so each one can be sent as its own tool call.
+	// ConcatenatedObjects is true when every concatenated value is a JSON
+	// object.
 	ConcatenatedObjects bool
 }
 
-// PROSE: const doc comment: JSON's insignificant whitespace (RFC 8259).
+// jsonWhitespace lists JSON insignificant whitespace characters (RFC 8259).
 const jsonWhitespace = " \t\r\n"
 
 func inspectMalformedToolInput(input string) malformedToolInput {
@@ -193,8 +192,8 @@ func inspectMalformedToolInput(input string) malformedToolInput {
 	return inspected
 }
 
-// PROSE: doc comment: decodes consecutive complete JSON values; the error is
-// nil only when the input ends cleanly after the last value.
+// decodeJSONValues decodes consecutive complete JSON values from input,
+// returning a nil error only when input ends cleanly after the last value.
 func decodeJSONValues(input string) ([]json.RawMessage, error) {
 	decoder := json.NewDecoder(strings.NewReader(input))
 	var values []json.RawMessage
@@ -215,24 +214,24 @@ func (m malformedToolInput) String() string {
 	var b strings.Builder
 	switch {
 	case m.NoInput:
-		_, _ = b.WriteString("DRAFT: This tool call was not executed because it had no input.")
+		_, _ = b.WriteString("This tool call was not executed because it had no input.")
 	case m.Truncated:
-		_, _ = fmt.Fprintf(&b, "DRAFT: This tool call was not executed because its input ended after %d bytes, before the JSON value was complete.",
+		_, _ = fmt.Fprintf(&b, "This tool call was not executed because its input ended after %d bytes, before the JSON value was complete.",
 			m.Bytes)
 	default:
 		_, _ = fmt.Fprintf(&b, "This tool call was not executed because the %d bytes received are not valid JSON: %s (byte offset %d).",
 			m.Bytes, m.SyntaxError, m.Offset)
 	}
 	if m.ConcatenatedValues > 0 {
-		_, _ = fmt.Fprintf(&b, " DRAFT: The input contained %d concatenated JSON values.", m.ConcatenatedValues)
+		_, _ = fmt.Fprintf(&b, " The input contained %d concatenated JSON values.", m.ConcatenatedValues)
 	}
 	if m.ConcatenatedObjects {
-		_, _ = b.WriteString(" DRAFT: Send each invocation as its own tool call.")
+		_, _ = b.WriteString(" Send each invocation as its own tool call.")
 	}
-	// PROSE: the placeholder sentence must be conditional ("if ... shows as
-	// {}"): persistence trims Unicode whitespace before validating, so input
-	// such as NBSP followed by a valid object replays as that object.
-	_, _ = b.WriteString(" DRAFT: If this call's input shows as {} in conversation history, that is a placeholder, not what was sent.")
+	// Persistence trims Unicode whitespace before validating, so an input such
+	// as a leading NBSP before a valid object replays as that object rather
+	// than {}.
+	_, _ = b.WriteString(" If this call's input shows as {} in conversation history, that is a placeholder, not what was sent.")
 	_, _ = b.WriteString(" Retry with one JSON object matching the tool schema.")
 	return b.String()
 }
