@@ -905,6 +905,11 @@ func TestAIBridgeGatewayProviderTypesPreserveSlashModelID(t *testing.T) {
 			providerName: "openai-compatible-relay",
 			providerType: database.AIProviderTypeOpenaiCompat,
 		},
+		{
+			name:         "OpenRouterTypedOpenAI",
+			providerName: "openrouter",
+			providerType: database.AIProviderTypeOpenai,
+		},
 	}
 
 	for _, tt := range tests {
