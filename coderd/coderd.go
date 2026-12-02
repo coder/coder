@@ -747,9 +747,9 @@ func New(options *Options) *API {
 	case options.AppHostname == "":
 		api.previewsUnavailable = xerrors.New("the deployment has no wildcard app hostname")
 	default:
-		api.previewHosting, err = previewhost.Strict(options.AppHostname, options.AccessURL, options.AccessURL)
+		api.previewHosts, err = previewhost.Strict(options.AppHostname, options.AccessURL, options.AccessURL)
 		if err != nil {
-			panic(xerrors.Errorf("create preview hosting: %w", err))
+			panic(xerrors.Errorf("create preview hosts: %w", err))
 		}
 	}
 
@@ -1097,7 +1097,7 @@ func New(options *Options) *API {
 		AccessURL:     api.AccessURL,
 		Hostname:      api.AppHostname,
 		HostnameRegex: api.AppHostnameRegex,
-		Previews:      api.previewHosting,
+		PreviewHosts:  api.previewHosts,
 		RealIPConfig:  options.RealIPConfig,
 
 		SignedTokenProvider: api.WorkspaceAppsProvider,
@@ -2274,9 +2274,9 @@ type API struct {
 
 	*Options
 	mcpHTTPClient *http.Client
-	// previewHosting is how this server hosts agent-authored previews. It is
+	// previewHosts is how this server hosts agent-authored previews. It is
 	// nil when previewsUnavailable says why not.
-	previewHosting      *previewhost.Hosting
+	previewHosts        *previewhost.Hosts
 	previewsUnavailable error
 	// ID is a uniquely generated ID on initialization.
 	// This is used to associate objects with a specific

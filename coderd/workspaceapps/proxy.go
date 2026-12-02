@@ -115,7 +115,7 @@ type ServerOptions struct {
 	// Previews decides which hosts serve agent-authored previews and the
 	// policy their responses carry. It is nil when the server serves no
 	// previews: without Hostname, or on coderd without --host-prefix-cookie.
-	Previews     *previewhost.Hosting
+	PreviewHosts *previewhost.Hosts
 	RealIPConfig *httpmw.RealIPConfig
 
 	SignedTokenProvider      SignedTokenProvider
@@ -515,7 +515,7 @@ func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler)
 				return
 			}
 
-			if s.Previews != nil && s.Previews.Covers(host) {
+			if s.PreviewHosts != nil && s.PreviewHosts.Covers(host) {
 				s.servePreview(rw, r, host, middlewares)
 				return
 			}
@@ -527,7 +527,7 @@ func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler)
 			}
 
 			// Previews are served only with their policy, above. A server
-			// without preview hosting answers a preview host as an invalid app
+			// without preview hosts answers a preview host as an invalid app
 			// URL, so the response does not mention previews.
 			if _, isPreview := appurl.ParsePreviewSlug(app.AppSlugOrPort); isPreview {
 				site.RenderStaticErrorPage(rw, r, site.ErrorPageData{
@@ -768,7 +768,7 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 		return nil
 	}
 	if isPreview {
-		s.Previews.WrapProxy(proxy)
+		s.PreviewHosts.WrapProxy(proxy)
 	}
 
 	// Strip the Coder session token from cookies, the Coder-Session-Token

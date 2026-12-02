@@ -16,7 +16,7 @@ import (
 // preview policy, and proxyWorkspaceApp applies the same policy to proxied
 // responses, WebSocket upgrades included.
 func (s *Server) servePreview(rw http.ResponseWriter, r *http.Request, host string, middlewares []func(http.Handler) http.Handler) {
-	rw, app, refusal := s.Previews.Prepare(rw, r, host)
+	rw, app, refusal := s.PreviewHosts.Prepare(rw, r, host)
 	if refusal != nil {
 		writePreviewError(rw, r, s.DashboardURL, refusal.Status, refusal.Description)
 		return

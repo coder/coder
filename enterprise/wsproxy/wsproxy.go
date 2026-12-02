@@ -319,11 +319,11 @@ func New(ctx context.Context, opts *Options) (*Server, error) {
 		opts.StatsCollectorOptions.Reporter = &appStatsReporter{Client: client}
 	}
 
-	var previews *previewhost.Hosting
+	var previews *previewhost.Hosts
 	if opts.AppHostname != "" {
 		previews, err = previewhost.Strict(opts.AppHostname, opts.AccessURL, opts.DashboardURL)
 		if err != nil {
-			return nil, xerrors.Errorf("create preview hosting: %w", err)
+			return nil, xerrors.Errorf("create preview hosts: %w", err)
 		}
 	}
 
@@ -333,7 +333,7 @@ func New(ctx context.Context, opts *Options) (*Server, error) {
 		AccessURL:     opts.AccessURL,
 		Hostname:      opts.AppHostname,
 		HostnameRegex: opts.AppHostnameRegex,
-		Previews:      previews,
+		PreviewHosts:  previews,
 		RealIPConfig:  opts.RealIPConfig,
 		SignedTokenProvider: &TokenProvider{
 			DashboardURL:             opts.DashboardURL,

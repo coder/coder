@@ -30,7 +30,7 @@ var FromOtherPreviewRefusal = Refusal{
 // through, so each one carries h's policy, and the app that host names. When
 // it refuses the request, it returns the refusal instead, which the caller
 // writes through the returned writer.
-func (h *Hosting) Prepare(rw http.ResponseWriter, r *http.Request, host string) (http.ResponseWriter, appurl.ApplicationURL, *Refusal) {
+func (h *Hosts) Prepare(rw http.ResponseWriter, r *http.Request, host string) (http.ResponseWriter, appurl.ApplicationURL, *Refusal) {
 	rw = h.Wrap(rw)
 
 	// A service worker outlives the page that registered it, so it could
@@ -70,7 +70,7 @@ func (h *Hosting) Prepare(rw http.ResponseWriter, r *http.Request, host string) 
 // proxy's own ModifyResponse runs. ReverseProxy writes a WebSocket upgrade
 // response to the hijacked connection, where the writer from Prepare never
 // sees it. Call WrapProxy after setting proxy.ModifyResponse.
-func (h *Hosting) WrapProxy(proxy *httputil.ReverseProxy) {
+func (h *Hosts) WrapProxy(proxy *httputil.ReverseProxy) {
 	next := proxy.ModifyResponse
 	proxy.ModifyResponse = func(r *http.Response) error {
 		h.ApplyPolicy(r.Header)
@@ -89,7 +89,7 @@ func (h *Hosting) WrapProxy(proxy *httputil.ReverseProxy) {
 // names another preview host where a browser does not enforce it. Only the
 // server's own pattern tells a preview host from an app host, so previews on
 // other servers, such as workspace proxies, are left to their CSP. The caller
-// checks this for every app request, with or without preview hosting, because
+// checks this for every app request, with or without preview hosts, because
 // a preview page that is already open keeps running after previews are turned
 // off.
 func FromOtherPreview(pattern *regexp.Regexp, r *http.Request, host string) bool {

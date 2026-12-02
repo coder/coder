@@ -37,11 +37,11 @@ func TestHostingURL(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			hosting, err := previewhost.Strict(tc.wildcard, accessURL, accessURL)
+			hosts, err := previewhost.Strict(tc.wildcard, accessURL, accessURL)
 			require.NoError(t, err)
 			app := app
 			app.WorkspaceName = tc.workspaceName
-			got, err := hosting.URL(app, tc.urlPath)
+			got, err := hosts.URL(app, tc.urlPath)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 				return
@@ -57,20 +57,20 @@ func TestHostingCoversAndParse(t *testing.T) {
 
 	accessURL, err := url.Parse("https://coder.example.com")
 	require.NoError(t, err)
-	hosting, err := previewhost.Strict("*.apps.example.com", accessURL, accessURL)
+	hosts, err := previewhost.Strict("*.apps.example.com", accessURL, accessURL)
 	require.NoError(t, err)
 
-	app, target, err := hosting.Parse("preview--8080--main--dev--alice.apps.example.com:443")
+	app, target, err := hosts.Parse("preview--8080--main--dev--alice.apps.example.com:443")
 	require.NoError(t, err)
 	require.Equal(t, appurl.ApplicationURL{AppSlugOrPort: "preview--8080", AgentName: "main", WorkspaceName: "dev", Username: "alice"}, app)
 	require.Equal(t, appurl.PreviewTarget{Port: 8080}, target)
-	require.True(t, hosting.Covers("preview--8080--main--dev--alice.apps.example.com"))
+	require.True(t, hosts.Covers("preview--8080--main--dev--alice.apps.example.com"))
 
 	// A prefixed preview host is covered, so its error page carries the
 	// policy, but it does not name a preview.
 	prefixed := "x---preview--8080--main--dev--alice.apps.example.com"
-	require.True(t, hosting.Covers(prefixed))
-	_, _, err = hosting.Parse(prefixed)
+	require.True(t, hosts.Covers(prefixed))
+	_, _, err = hosts.Parse(prefixed)
 	require.Error(t, err)
 
 	// Neither an app whose slug is "preview" nor another hostname is covered.
@@ -78,8 +78,8 @@ func TestHostingCoversAndParse(t *testing.T) {
 		"preview--main--dev--alice.apps.example.com",
 		"preview--8080--main--dev--alice.other.example.com",
 	} {
-		require.False(t, hosting.Covers(host), host)
-		_, _, err := hosting.Parse(host)
+		require.False(t, hosts.Covers(host), host)
+		_, _, err := hosts.Parse(host)
 		require.Error(t, err, host)
 	}
 }
@@ -91,10 +91,10 @@ func TestWrapWithoutWriteHeader(t *testing.T) {
 
 	accessURL, err := url.Parse("https://coder.example.com")
 	require.NoError(t, err)
-	hosting, err := previewhost.Strict("*.apps.example.com", accessURL, accessURL)
+	hosts, err := previewhost.Strict("*.apps.example.com", accessURL, accessURL)
 	require.NoError(t, err)
 	policy := http.Header{}
-	hosting.ApplyPolicy(policy)
+	hosts.ApplyPolicy(policy)
 
 	for name, send := range map[string]func(http.ResponseWriter){
 		"Write": func(rw http.ResponseWriter) { _, _ = rw.Write([]byte("x")) },
@@ -104,7 +104,7 @@ func TestWrapWithoutWriteHeader(t *testing.T) {
 			t.Parallel()
 
 			rec := httptest.NewRecorder()
-			rw := hosting.Wrap(rec)
+			rw := hosts.Wrap(rec)
 			rw.Header().Set("Link", "<https://other.example.com/x.js>; rel=preload; as=script")
 			rw.Header().Set("Clear-Site-Data", `"cookies"`)
 			rw.Header().Add("Set-Cookie", "host=1; Path=/")

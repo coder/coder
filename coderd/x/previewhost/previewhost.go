@@ -38,8 +38,9 @@ func CheckCookieConfig(cfg codersdk.HTTPCookieConfig) error {
 	return nil
 }
 
-// Hosting is where one server, coderd or a workspace proxy, serves previews.
-type Hosting struct {
+// Hosts are the preview hostnames of one server, coderd or a workspace proxy,
+// and the policy their responses carry.
+type Hosts struct {
 	pattern *regexp.Regexp
 	// host is the wildcard host with the serving port, such as
 	// "*.apps.example.com:8443".
@@ -51,11 +52,11 @@ type Hosting struct {
 	sandbox string
 }
 
-// Strict returns the hosting of a server that serves strict previews under
+// Strict returns the preview hosts of a server that serves strict previews under
 // its app wildcard hostname, such as "*.apps.example.com", at the scheme and
 // port of accessURL. dashboardURL is the only other origin that may frame a
 // preview.
-func Strict(wildcardHostname string, accessURL, dashboardURL *url.URL) (*Hosting, error) {
+func Strict(wildcardHostname string, accessURL, dashboardURL *url.URL) (*Hosts, error) {
 	pattern, err := appurl.CompileHostnamePattern(wildcardHostname)
 	if err != nil {
 		return nil, xerrors.Errorf("compile preview hostname pattern: %w", err)
@@ -65,7 +66,7 @@ func Strict(wildcardHostname string, accessURL, dashboardURL *url.URL) (*Hosting
 	// to the user's other apps carry the user's app cookie. CSP cannot stop a
 	// page from navigating its own frame, so the dashboard wraps the frame in
 	// a page whose frame-src allows only the preview.
-	return &Hosting{
+	return &Hosts{
 		pattern: pattern,
 		host:    appurl.SubdomainAppHost(wildcardHostname, accessURL),
 		scheme:  accessURL.Scheme,
@@ -77,20 +78,20 @@ func Strict(wildcardHostname string, accessURL, dashboardURL *url.URL) (*Hosting
 }
 
 // Sandbox returns the iframe sandbox the dashboard frames h's previews with.
-func (h *Hosting) Sandbox() string {
+func (h *Hosts) Sandbox() string {
 	return h.sandbox
 }
 
 // Covers reports whether host is a preview host of h. That includes a
 // prefixed preview host, which Parse refuses, so its error page carries the
 // policy too.
-func (h *Hosting) Covers(host string) bool {
+func (h *Hosts) Covers(host string) bool {
 	_, _, ok := appurl.ParsePreviewHostname(h.pattern, host)
 	return ok
 }
 
 // Parse returns the app and target that a preview host of h names.
-func (h *Hosting) Parse(host string) (appurl.ApplicationURL, appurl.PreviewTarget, error) {
+func (h *Hosts) Parse(host string) (appurl.ApplicationURL, appurl.PreviewTarget, error) {
 	app, target, ok := appurl.ParsePreviewHostname(h.pattern, host)
 	if !ok || app.Prefix != "" {
 		return appurl.ApplicationURL{}, appurl.PreviewTarget{}, xerrors.Errorf("%q is not a preview hostname", host)
@@ -101,7 +102,7 @@ func (h *Hosting) Parse(host string) (appurl.ApplicationURL, appurl.PreviewTarge
 // URL returns the URL of app's preview at urlPath, a path and query such as
 // "/docs/?page=2". It errors when the hostname label is longer than the DNS
 // limit of 63 characters.
-func (h *Hosting) URL(app appurl.ApplicationURL, urlPath string) (*url.URL, error) {
+func (h *Hosts) URL(app appurl.ApplicationURL, urlPath string) (*url.URL, error) {
 	pattern, _, _ := strings.Cut(h.host, ".")
 	label := strings.Replace(pattern, "*", app.String(), 1)
 	if len(label) > maxHostnameLabelLength {
@@ -126,7 +127,7 @@ func (h *Hosting) URL(app appurl.ApplicationURL, urlPath string) (*url.URL, erro
 
 // ApplyPolicy applies h's policy to the header of a response on a preview
 // host. Applying it again changes nothing, so the CSP appears once.
-func (h *Hosting) ApplyPolicy(header http.Header) {
+func (h *Hosts) ApplyPolicy(header http.Header) {
 	if !slices.Contains(header.Values("Content-Security-Policy"), h.csp) {
 		header.Add("Content-Security-Policy", h.csp)
 	}
@@ -152,13 +153,13 @@ func (h *Hosting) ApplyPolicy(header http.Header) {
 // applied when the final status is written. A proxied WebSocket upgrade is
 // written to the hijacked connection instead, so the proxy applies the
 // policy to it with ApplyPolicy.
-func (h *Hosting) Wrap(rw http.ResponseWriter) http.ResponseWriter {
-	return &policyWriter{ResponseWriter: rw, hosting: h}
+func (h *Hosts) Wrap(rw http.ResponseWriter) http.ResponseWriter {
+	return &policyWriter{ResponseWriter: rw, hosts: h}
 }
 
 type policyWriter struct {
 	http.ResponseWriter
-	hosting     *Hosting
+	hosts       *Hosts
 	wroteHeader bool
 }
 
@@ -170,7 +171,7 @@ func (w *policyWriter) WriteHeader(code int) {
 	}
 	if !w.wroteHeader {
 		w.wroteHeader = true
-		w.hosting.ApplyPolicy(w.Header())
+		w.hosts.ApplyPolicy(w.Header())
 	}
 	w.ResponseWriter.WriteHeader(code)
 }
