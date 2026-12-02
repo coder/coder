@@ -207,6 +207,7 @@ func (server *Server) sanitizeForeignProviderStateRows(
 	rows []database.ChatMessage,
 	ownerID uuid.UUID,
 	target reasoningProvenance,
+	turnModel modelCallSource,
 ) ([]database.ChatMessage, error) {
 	if target.ProviderIdentity == "" {
 		return rows, nil
@@ -223,7 +224,16 @@ func (server *Server) sanitizeForeignProviderStateRows(
 		if _, seen := origins[id.UUID]; seen {
 			continue
 		}
-		originCfg, _, err := server.resolveModelConfigAndProvider(ctx, ownerID, id.UUID)
+		var (
+			originCfg database.ChatModelConfig
+			err       error
+		)
+		if id.UUID == turnModel.dbConfig.ID {
+			// The turn already read its own model as the owner.
+			originCfg, err = turnModel.dbConfig, checkModelProvider(turnModel.dbConfig, turnModel.route.Provider)
+		} else {
+			originCfg, _, err = server.resolveModelConfigAndProvider(ctx, ownerID, id.UUID)
+		}
 		switch {
 		case err == nil:
 			origins[id.UUID] = reasoningProvenance{
