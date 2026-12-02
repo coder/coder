@@ -3051,6 +3051,23 @@ export const PinnedChatsAndProjects: Story = {
 	},
 };
 
+export const PinnedChatProjectTooltip: Story = {
+	args: PinnedChatsAndProjects.args,
+	parameters: {
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const link = await within(canvasElement).findByRole("link", {
+			name: /Pinned chat in a project/,
+		});
+		link.focus();
+		await screen.findByRole("tooltip");
+	},
+};
+
 export const ProjectFolderWithUnreadChats: Story = {
 	args: { chats: mockProjectChats },
 	parameters: {
@@ -3165,6 +3182,37 @@ export const PinnedProjectDragged: Story = {
 	play: async ({ canvasElement }) => {
 		await startKeyboardDrag(canvasElement, /^Launch$/);
 		await userEvent.keyboard("[ArrowDown]");
+	},
+};
+
+export const PinnedProjectMoveMenu: Story = {
+	args: { chats: [mockLooseChat] },
+	parameters: {
+		queries: [
+			{
+				key: chatProjectsKey,
+				data: [
+					MockChatProject,
+					mockBillingProject,
+					mockOtherOrganizationProject,
+				],
+			},
+			{
+				key: chatProjectSummariesKey,
+				data: [
+					MockChatProjectSummary,
+					mockBillingProjectSummary,
+					mockOtherOrganizationProjectSummary,
+				],
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			await within(canvasElement).findByRole("button", {
+				name: "Open project actions for Billing",
+			}),
+		);
 	},
 };
 
