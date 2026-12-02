@@ -149,12 +149,13 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    longer match third-party model IDs.
 // 22) coder/fantasy#90, add ThinkingLevelXHigh ("XHIGH") to
 //    providers/google for Gemini 4 Neon and Hydrogen.
-// PROSE: stale, a named delta reusing the id of a call with complete arguments now starts a separate duplicate-id call, a first-seen wire index binds to a same-id unbound call only for a nameless delta, and a different non-empty id at a bound wire index starts a new call.
 // 23) coder/fantasy#89, correlate index-less OpenAI streaming tool-call
-//    deltas by id (matching any existing call, indexed or not) or by
-//    function name and JSON-complete boundaries when id is absent, bind a
-//    first-seen wire index to an unindexed call with the same id, and keep
-//    fully indexed streams unchanged.
+//    deltas by id (starting a new call if a named delta reuses the id of
+//    a call with complete JSON arguments) or by function name and
+//    JSON-complete boundaries when id is absent. A first-seen wire index
+//    binds to an unbound same-id call only on a nameless delta, a
+//    different non-empty id at a bound wire index starts a new call, and
+//    spec-compliant indexed-only streams stay unchanged.
 // See: https://github.com/coder/fantasy/commits/dc3589d5405b
 replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261202163248-dc3589d5405b
 
