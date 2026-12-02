@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"charm.land/fantasy"
@@ -139,59 +140,100 @@ func malformedToolResult(toolCall fantasy.ToolCallContent) fantasy.ToolResultCon
 // discards invalid arguments.
 type malformedToolInput struct {
 	Bytes int
+	// PROSE: NoInput is set when the input is empty or only JSON whitespace,
+	// which includes persisted calls whose arguments were discarded.
+	NoInput bool
+	// PROSE: Truncated is set when the input ends before its first JSON value
+	// is complete. The scanner error is not reported then, because it can
+	// name a synthetic space as the invalid character.
+	Truncated bool
 	// SyntaxError and Offset come from encoding/json; Offset is the number of
 	// bytes read before the parse error.
 	SyntaxError string
 	Offset      int64
 	// ConcatenatedValues is the count of complete JSON values when the input
-	// contains two or more values separated only by whitespace, and zero otherwise.
+	// contains two or more values separated only by whitespace, and zero
+	// otherwise.
 	ConcatenatedValues int
+	// PROSE: ConcatenatedObjects is set when every concatenated value is a
+	// JSON object, so each one can be sent as its own tool call.
+	ConcatenatedObjects bool
 }
+
+// PROSE: const doc comment: JSON's insignificant whitespace (RFC 8259).
+const jsonWhitespace = " \t\r\n"
 
 func inspectMalformedToolInput(input string) malformedToolInput {
 	inspected := malformedToolInput{Bytes: len(input)}
+	if strings.Trim(input, jsonWhitespace) == "" {
+		inspected.NoInput = true
+		return inspected
+	}
+
+	values, err := decodeJSONValues(input)
+	if errors.Is(err, io.ErrUnexpectedEOF) && len(values) == 0 {
+		inspected.Truncated = true
+		return inspected
+	}
+	if err == nil && len(values) > 1 {
+		inspected.ConcatenatedValues = len(values)
+		inspected.ConcatenatedObjects = !slices.ContainsFunc(values, func(value json.RawMessage) bool {
+			return value[0] != '{'
+		})
+	}
 
 	var value json.RawMessage
-	err := json.Unmarshal([]byte(input), &value)
+	err = json.Unmarshal([]byte(input), &value)
 	if syntaxErr, ok := errors.AsType[*json.SyntaxError](err); ok {
 		inspected.SyntaxError = syntaxErr.Error()
 		inspected.Offset = syntaxErr.Offset
 	} else if err != nil {
 		inspected.SyntaxError = err.Error()
 	}
-
-	if values := countJSONValues(input); values > 1 {
-		inspected.ConcatenatedValues = values
-	}
 	return inspected
 }
 
-// countJSONValues counts consecutive complete JSON values in input, returning
-// zero if any non-whitespace token fails to decode.
-func countJSONValues(input string) int {
+// PROSE: doc comment: decodes consecutive complete JSON values; the error is
+// nil only when the input ends cleanly after the last value.
+func decodeJSONValues(input string) ([]json.RawMessage, error) {
 	decoder := json.NewDecoder(strings.NewReader(input))
-	count := 0
+	var values []json.RawMessage
 	for {
 		var value json.RawMessage
 		err := decoder.Decode(&value)
 		if errors.Is(err, io.EOF) {
-			return count
+			return values, nil
 		}
 		if err != nil {
-			return 0
+			return values, err
 		}
-		count++
+		values = append(values, value)
 	}
 }
 
 func (m malformedToolInput) String() string {
 	var b strings.Builder
-	_, _ = fmt.Fprintf(&b, "This tool call was not executed because the %d bytes received are not valid JSON: %s (byte offset %d).",
-		m.Bytes, m.SyntaxError, m.Offset)
-	if m.ConcatenatedValues > 0 {
-		_, _ = fmt.Fprintf(&b, " The input contained %d concatenated JSON values; send each invocation as its own tool call.", m.ConcatenatedValues)
+	switch {
+	case m.NoInput:
+		_, _ = b.WriteString("DRAFT: This tool call was not executed because it had no input.")
+	case m.Truncated:
+		_, _ = fmt.Fprintf(&b, "DRAFT: This tool call was not executed because its input ended after %d bytes, before the JSON value was complete.",
+			m.Bytes)
+	default:
+		_, _ = fmt.Fprintf(&b, "This tool call was not executed because the %d bytes received are not valid JSON: %s (byte offset %d).",
+			m.Bytes, m.SyntaxError, m.Offset)
 	}
-	b.WriteString(" The {} shown as this call's input in conversation history is a placeholder, not what was sent. Retry with one JSON object matching the tool schema.")
+	if m.ConcatenatedValues > 0 {
+		_, _ = fmt.Fprintf(&b, " DRAFT: The input contained %d concatenated JSON values.", m.ConcatenatedValues)
+	}
+	if m.ConcatenatedObjects {
+		_, _ = b.WriteString(" DRAFT: Send each invocation as its own tool call.")
+	}
+	// PROSE: the placeholder sentence must be conditional ("if ... shows as
+	// {}"): persistence trims Unicode whitespace before validating, so input
+	// such as NBSP followed by a valid object replays as that object.
+	_, _ = b.WriteString(" DRAFT: If this call's input shows as {} in conversation history, that is a placeholder, not what was sent.")
+	_, _ = b.WriteString(" Retry with one JSON object matching the tool schema.")
 	return b.String()
 }
 
