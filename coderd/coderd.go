@@ -1777,6 +1777,8 @@ func New(options *Options) *API {
 						r.Put("/appearance", api.putUserAppearanceSettings)
 						r.Get("/preferences", api.userPreferenceSettings)
 						r.Put("/preferences", api.putUserPreferenceSettings)
+						r.Get("/workspace-schedule", api.userDefaultWorkspaceSchedule)
+						r.Put("/workspace-schedule", api.putUserDefaultWorkspaceSchedule)
 
 						r.Route("/password", func(r chi.Router) {
 							r.Use(httpmw.RateLimit(options.LoginRateLimit, time.Minute))

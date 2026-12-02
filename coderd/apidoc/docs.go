@@ -16068,6 +16068,84 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v2/users/{user}/workspace-schedule": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Get user default workspace schedule",
+                "operationId": "get-user-default-workspace-schedule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UserDefaultWorkspaceSchedule"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            },
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Update user default workspace schedule",
+                "operationId": "update-user-default-workspace-schedule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New default workspace schedule",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateUserDefaultWorkspaceScheduleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UserDefaultWorkspaceSchedule"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/v2/users/{user}/workspace/{workspacename}": {
             "get": {
                 "produces": [
@@ -34324,6 +34402,18 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.UpdateUserDefaultWorkspaceScheduleRequest": {
+            "type": "object",
+            "properties": {
+                "autostart_schedule": {
+                    "description": "AutostartSchedule and TTLMillis follow UserDefaultWorkspaceSchedule.",
+                    "type": "string"
+                },
+                "ttl_ms": {
+                    "type": "integer"
+                }
+            }
+        },
         "codersdk.UpdateUserEmailRequest": {
             "type": "object",
             "required": [
@@ -34947,6 +35037,31 @@ const docTemplate = `{
                 },
                 "root": {
                     "$ref": "#/definitions/codersdk.ChatPersonalModelOverride"
+                }
+            }
+        },
+        "codersdk.UserDefaultWorkspaceSchedule": {
+            "type": "object",
+            "properties": {
+                "autostart_schedule": {
+                    "description": "AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.\nEmpty means autostart is off.",
+                    "type": "string"
+                },
+                "linked_workspace_ids": {
+                    "description": "LinkedWorkspaceIDs lists the user's workspaces that follow this\nschedule. Saving the schedule updates them.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
+                    }
+                },
+                "set": {
+                    "description": "Set reports whether the user has saved a default schedule.",
+                    "type": "boolean"
+                },
+                "ttl_ms": {
+                    "description": "TTLMillis is how long a workspace runs after it starts. Nil means the\nworkspace uses the template's default TTL.",
+                    "type": "integer"
                 }
             }
         },

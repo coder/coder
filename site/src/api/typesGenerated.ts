@@ -12052,6 +12052,19 @@ export interface UpdateUserChatPersonalModelOverrideRequest {
 	readonly reasoning_effort?: string;
 }
 
+// From codersdk/userworkspaceschedule.go
+/**
+ * UpdateUserDefaultWorkspaceScheduleRequest saves a user's default workspace
+ * schedule.
+ */
+export interface UpdateUserDefaultWorkspaceScheduleRequest {
+	/**
+	 * AutostartSchedule and TTLMillis follow UserDefaultWorkspaceSchedule.
+	 */
+	readonly autostart_schedule: string;
+	readonly ttl_ms?: number;
+}
+
 // From codersdk/users.go
 /**
  * UpdateUserEmailRequest changes a user's email by matching their current
@@ -12544,6 +12557,33 @@ export interface UserChatProviderConfig {
 	readonly has_user_api_key: boolean;
 	readonly has_central_api_key_fallback: boolean;
 	readonly byok_enabled: boolean;
+}
+
+// From codersdk/userworkspaceschedule.go
+/**
+ * UserDefaultWorkspaceSchedule is the autostart and autostop schedule a user
+ * applies to their workspaces by default.
+ */
+export interface UserDefaultWorkspaceSchedule {
+	/**
+	 * Set reports whether the user has saved a default schedule.
+	 */
+	readonly set: boolean;
+	/**
+	 * AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.
+	 * Empty means autostart is off.
+	 */
+	readonly autostart_schedule: string;
+	/**
+	 * TTLMillis is how long a workspace runs after it starts. Nil means the
+	 * workspace uses the template's default TTL.
+	 */
+	readonly ttl_ms?: number;
+	/**
+	 * LinkedWorkspaceIDs lists the user's workspaces that follow this
+	 * schedule. Saving the schedule updates them.
+	 */
+	readonly linked_workspace_ids: readonly string[];
 }
 
 // From codersdk/insights.go

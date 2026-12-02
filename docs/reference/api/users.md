@@ -1665,3 +1665,98 @@ curl -X PUT http://coder-server:8080/api/v2/users/{user}/status/suspend \
 | 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.User](schemas.md#codersdkuser) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Get user default workspace schedule
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/users/{user}/workspace-schedule \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/users/{user}/workspace-schedule`
+
+### Parameters
+
+| Name   | In   | Type   | Required | Description          |
+|--------|------|--------|----------|----------------------|
+| `user` | path | string | true     | User ID, name, or me |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "autostart_schedule": "string",
+  "linked_workspace_ids": [
+    "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+  ],
+  "set": true,
+  "ttl_ms": 0
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                                   |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.UserDefaultWorkspaceSchedule](schemas.md#codersdkuserdefaultworkspaceschedule) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Update user default workspace schedule
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X PUT http://coder-server:8080/api/v2/users/{user}/workspace-schedule \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`PUT /api/v2/users/{user}/workspace-schedule`
+
+> Body parameter
+
+```json
+{
+  "autostart_schedule": "string",
+  "ttl_ms": 0
+}
+```
+
+### Parameters
+
+| Name   | In   | Type                                                                                                               | Required | Description                    |
+|--------|------|--------------------------------------------------------------------------------------------------------------------|----------|--------------------------------|
+| `user` | path | string                                                                                                             | true     | User ID, name, or me           |
+| `body` | body | [codersdk.UpdateUserDefaultWorkspaceScheduleRequest](schemas.md#codersdkupdateuserdefaultworkspaceschedulerequest) | true     | New default workspace schedule |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "autostart_schedule": "string",
+  "linked_workspace_ids": [
+    "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+  ],
+  "set": true,
+  "ttl_ms": 0
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                                   |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.UserDefaultWorkspaceSchedule](schemas.md#codersdkuserdefaultworkspaceschedule) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).

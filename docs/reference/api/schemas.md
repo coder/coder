@@ -18299,6 +18299,22 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 | `model_config_id`  | string                                                                           | false    |              |             |
 | `reasoning_effort` | string                                                                           | false    |              |             |
 
+## codersdk.UpdateUserDefaultWorkspaceScheduleRequest
+
+```json
+{
+  "autostart_schedule": "string",
+  "ttl_ms": 0
+}
+```
+
+### Properties
+
+| Name                 | Type    | Required | Restrictions | Description                                                           |
+|----------------------|---------|----------|--------------|-----------------------------------------------------------------------|
+| `autostart_schedule` | string  | false    |              | Autostart schedule and TTLMillis follow UserDefaultWorkspaceSchedule. |
+| `ttl_ms`             | integer | false    |              |                                                                       |
+
 ## codersdk.UpdateUserEmailRequest
 
 ```json
@@ -19061,6 +19077,28 @@ If the schedule is empty, the user will be updated to use the default schedule.|
 | `explore`             | [codersdk.ChatPersonalModelOverride](#codersdkchatpersonalmodeloverride)                                     | false    |              |             |
 | `general`             | [codersdk.ChatPersonalModelOverride](#codersdkchatpersonalmodeloverride)                                     | false    |              |             |
 | `root`                | [codersdk.ChatPersonalModelOverride](#codersdkchatpersonalmodeloverride)                                     | false    |              |             |
+
+## codersdk.UserDefaultWorkspaceSchedule
+
+```json
+{
+  "autostart_schedule": "string",
+  "linked_workspace_ids": [
+    "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+  ],
+  "set": true,
+  "ttl_ms": 0
+}
+```
+
+### Properties
+
+| Name                   | Type            | Required | Restrictions | Description                                                                                                   |
+|------------------------|-----------------|----------|--------------|---------------------------------------------------------------------------------------------------------------|
+| `autostart_schedule`   | string          | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.           |
+| `linked_workspace_ids` | array of string | false    |              | Linked workspace ids lists the user's workspaces that follow this schedule. Saving the schedule updates them. |
+| `set`                  | boolean         | false    |              | Set reports whether the user has saved a default schedule.                                                    |
+| `ttl_ms`               | integer         | false    |              | Ttl ms is how long a workspace runs after it starts. Nil means the workspace uses the template's default TTL. |
 
 ## codersdk.UserLatency
 
