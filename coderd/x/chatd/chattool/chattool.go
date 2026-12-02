@@ -31,15 +31,26 @@ func workspaceLoadErrorResponse(err error) fantasy.ToolResponse {
 const externalAuthRequiredMessage = "the workspace owner must authenticate with the listed external auth providers before this template can be used. " +
 	"Show the user the authentication link(s) from detail so they can open them, then retry create_workspace once they confirm they have authenticated"
 
-// hasExternalAuthValidation reports whether any validation error identifies a
-// missing external auth provider.
-func hasExternalAuthValidation(validations []codersdk.ValidationError) bool {
+// externalAuthServiceAccountMessage is the same guidance for an owner that is
+// a service account. Nobody can sign in as it, so the response has no login
+// links and a link would connect the account of the person who opens it.
+const externalAuthServiceAccountMessage = "the workspace owner is a service account and cannot sign in to the listed external auth providers. " +
+	"Do not give the user an authentication link. Tell the user that a Coder administrator must connect these providers for the service account, " +
+	"then retry create_workspace once they confirm it is done"
+
+// externalAuthGuidance returns how to unblock a request that failed because
+// the workspace owner lacks a required external auth provider. It returns an
+// empty string when no validation error identifies such a provider.
+func externalAuthGuidance(validations []codersdk.ValidationError) string {
 	for _, validation := range validations {
-		if validation.Field == "external_auth" {
-			return true
+		switch validation.Field {
+		case "external_auth":
+			return externalAuthRequiredMessage
+		case "external_auth_service_account":
+			return externalAuthServiceAccountMessage
 		}
 	}
-	return false
+	return ""
 }
 
 func marshalToolResponse(result any) fantasy.ToolResponse {
@@ -83,8 +94,8 @@ func responseErrorResult(resp codersdk.Response) map[string]any {
 	if len(resp.Validations) > 0 {
 		result["validations"] = resp.Validations
 	}
-	if hasExternalAuthValidation(resp.Validations) {
-		result["action_required"] = externalAuthRequiredMessage
+	if guidance := externalAuthGuidance(resp.Validations); guidance != "" {
+		result["action_required"] = guidance
 	}
 	return result
 }
