@@ -202,7 +202,7 @@ describe("workspace creation mutations", () => {
 		"template:other",
 		'"template":other',
 		'include_agent_metadata:y" k:"z template:other"',
-	])("rejects a match value that sets the template: %s", async (match) => {
+	])("rejects a match value that widens the search: %s", async (match) => {
 		const getWorkspaces = vi
 			.spyOn(API, "getWorkspaces")
 			.mockResolvedValue(workspacesResponse);
