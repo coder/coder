@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import {
 	appearanceSettings,
@@ -59,13 +59,29 @@ const AppearancePage: React.FC = () => {
 		appearanceSettings(metadata.userAppearance),
 	);
 	const osColorScheme = usePreferredColorScheme();
+	const [queuedValues, setQueuedValues] = useState<
+		UpdateUserAppearanceSettingsRequest | undefined
+	>();
 	const submitAppearanceSettings = useQueuedAppearanceSubmit(
 		(values, options) => {
 			updateAppearanceSettingsMutation.mutate(values, {
-				onSettled: options.onSettled,
+				onSettled: () => {
+					setQueuedValues((current) => {
+						if (current === values) {
+							return undefined;
+						}
+						return current;
+					});
+					options.onSettled();
+				},
 			});
 		},
 	);
+
+	const handleSubmit = (values: UpdateUserAppearanceSettingsRequest) => {
+		setQueuedValues(values);
+		submitAppearanceSettings(values);
+	};
 
 	const title = <title>{pageTitle("Theme", "Settings")}</title>;
 
@@ -87,15 +103,25 @@ const AppearancePage: React.FC = () => {
 		);
 	}
 
+	let currentValues = appearanceSettingsQuery.data;
+	if (queuedValues) {
+		currentValues = {
+			...currentValues,
+			...queuedValues,
+			terminal_font_size:
+				queuedValues.terminal_font_size ?? currentValues.terminal_font_size,
+		};
+	}
+
 	return (
 		<>
 			{title}
 			<AppearanceForm
 				isUpdating={updateAppearanceSettingsMutation.isPending}
 				error={updateAppearanceSettingsMutation.error}
-				initialValues={appearanceSettingsQuery.data}
+				initialValues={currentValues}
 				activeScheme={osColorScheme}
-				onSubmit={submitAppearanceSettings}
+				onSubmit={handleSubmit}
 			/>
 		</>
 	);

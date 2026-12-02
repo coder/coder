@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import {
 	type TerminalFontName,
 	TerminalFontNames,
@@ -66,17 +66,6 @@ export const AppearanceForm: React.FC<AppearanceFormProps> = ({
 	initialValues,
 	activeScheme,
 }) => {
-	const [draftOverride, setDraftOverride] = useState<{
-		values: AppearanceFormValues;
-		baseKey: string;
-	} | null>(null);
-	const [prevIsUpdating, setPrevIsUpdating] = useState(Boolean(isUpdating));
-	if (prevIsUpdating !== Boolean(isUpdating)) {
-		setPrevIsUpdating(Boolean(isUpdating));
-		if (!isUpdating) {
-			setDraftOverride(null);
-		}
-	}
 	const themeModeId = useId();
 	const fontGroupId = useId();
 	const fontFamilyId = `${fontGroupId}-family`;
@@ -84,24 +73,10 @@ export const AppearanceForm: React.FC<AppearanceFormProps> = ({
 	const singleThemeGroupName = `${themeModeId}-single`;
 	const syncThemeGroupNamePrefix = `${themeModeId}-sync`;
 
-	const initialKey = [
-		initialValues.theme_preference,
-		initialValues.theme_mode,
-		initialValues.theme_light,
-		initialValues.theme_dark,
-		initialValues.terminal_font,
-		initialValues.terminal_font_size,
-	].join("\0");
-
-	let values = toFormValues(initialValues);
-	if (draftOverride?.baseKey === initialKey) {
-		values = draftOverride.values;
-	}
-
+	const values = toFormValues(initialValues);
 	const { draft, terminalFont, terminalFontSize } = values;
 
 	const submit = (next: AppearanceFormValues) => {
-		setDraftOverride({ values: next, baseKey: initialKey });
 		onSubmit(toUpdateRequest(next, activeScheme));
 	};
 
