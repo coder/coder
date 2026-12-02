@@ -40,8 +40,10 @@ import { ProjectActionsMenuItems } from "./ProjectActionsMenuItems";
 import { ProjectFolderChats } from "./ProjectFolderChats";
 import { getOrganizationLabels } from "./projectGrouping";
 
+/** Acts on one project, such as editing or deleting it. */
 export type ProjectAction = (project: ChatProject) => void;
 
+/** The props of {@link ProjectFolders}. */
 export type ProjectFoldersProps = {
 	/** The user's pinned projects, in pin order. */
 	readonly pinnedProjects: readonly ChatProjectWithSummary[];
@@ -81,6 +83,7 @@ const focusNextFolder = (
 	}
 };
 
+/** Lists the pinned project folders. */
 export const ProjectFolders: React.FC<ProjectFoldersProps> = ({
 	pinnedProjects,
 	organizations,

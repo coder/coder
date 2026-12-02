@@ -39,6 +39,13 @@ export type ChatDragData = { readonly chat: Chat };
 /** The dnd-kit data of a chat drop target. */
 export type DropTargetData = { readonly dropTarget: DropTarget };
 
+/** The dnd-kit data of the Pinned section header. */
+export type PinnedSectionData = { readonly pinnedSection: true };
+
+/** A drop on the Pinned section header moves nothing. */
+export const isPinnedSection = (target: Droppable | null): boolean =>
+	target !== null && "pinnedSection" in target.data;
+
 const isChatDragData = (data: Record<string, unknown>): data is ChatDragData =>
 	"chat" in data;
 
@@ -98,6 +105,9 @@ export const projectIdForDrop = (
 ): string | null | undefined => projectIdForTarget(chat, dropTargetOf(target));
 
 const announcedTarget = (target: Droppable | null): string | undefined => {
+	if (isPinnedSection(target)) {
+		return "Pinned";
+	}
 	const dropTarget = dropTargetOf(target);
 	if (!dropTarget) {
 		return undefined;
@@ -106,6 +116,14 @@ const announcedTarget = (target: Droppable | null): string | undefined => {
 		? `project ${dropTarget.label}`
 		: "Chats";
 };
+
+/**
+ * Whether a row drag of the chat stops on the target: a drop there moves the
+ * chat, or the target is the Pinned header, which opens its section.
+ */
+const isDragStop = (chat: Chat, target: Droppable | null): boolean =>
+	isPinnedSection(target) ||
+	projectIdForTarget(chat, dropTargetOf(target)) !== undefined;
 
 /**
  * Screen reader announcements of a drag, by dnd-kit event. They name the
@@ -129,10 +147,7 @@ export const chatDragAnnouncements = {
 				? `Chat ${pin.title} is at position ${target.index + 1} of ${pinCount}.`
 				: undefined;
 		}
-		const over =
-			projectIdForTarget(chat, dropTargetOf(target)) === undefined
-				? undefined
-				: announcedTarget(target);
+		const over = isDragStop(chat, target) ? announcedTarget(target) : undefined;
 		return over
 			? `Chat ${chat.title} is over ${over}.`
 			: `Chat ${chat.title} is not over a project or chats.`;
@@ -217,8 +232,8 @@ export class SyncDragTargetOnScroll extends Plugin<DragDropManager> {
 
 /**
  * Up and Down take a keyboard row drag to the next drop target that would
- * move the chat, where the keyboard sensor would step 10 pixels. Pin drags
- * keep dnd-kit's sortable steps.
+ * move the chat, or to the Pinned header, where the keyboard sensor would
+ * step 10 pixels. Pin drags keep dnd-kit's sortable steps.
  */
 export const moveKeyboardChatDrag = (
 	event: DragMoveEvent,
@@ -235,8 +250,8 @@ export const moveKeyboardChatDrag = (
 		return;
 	}
 	const { x, y } = position.current;
-	const targets = dropTargetsOf(manager, source).filter(
-		(target) => projectIdForTarget(chat, dropTargetOf(target)) !== undefined,
+	const targets = dropTargetsOf(manager, source).filter((target) =>
+		isDragStop(chat, target),
 	);
 	const topRowBottom = (rect: DOMRect) =>
 		rect.top +

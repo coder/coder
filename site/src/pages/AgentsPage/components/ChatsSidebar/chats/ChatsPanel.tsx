@@ -681,6 +681,13 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 													onMovePinnedChat={movePinnedChat}
 													expanded={!collapsedSections[PINNED_SECTION_KEY]}
 													onToggle={() => toggleSection(PINNED_SECTION_KEY)}
+													onExpand={() =>
+														setCollapsedSections((prev) => ({
+															...prev,
+															[PINNED_SECTION_KEY]: false,
+														}))
+													}
+													focusFallback={focusSidebarFallback}
 													projectFolders={
 														chatProjectsEnabled
 															? {
@@ -704,7 +711,6 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 																	error: pinnedProjectsError,
 																	onRetry: onRetryPinnedProjects,
 																	emptyMessage: emptyStateMessage,
-																	focusUnpinFallback: focusSidebarFallback,
 																}
 															: undefined
 													}
