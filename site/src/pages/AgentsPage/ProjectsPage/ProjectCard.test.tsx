@@ -52,14 +52,16 @@ describe("ProjectCard", () => {
 				pin_order: 0,
 				own_chat_count: 4,
 				own_unread_count: 3,
-				last_activity_at: new Date(
-					Date.now() - 2 * 60 * 60 * 1000,
-				).toISOString(),
+				last_activity_at: "2026-01-01T10:00:00Z",
 			},
 			{ ...MockChatProject, member_count: 2, group_count: 1 },
-			"3 unread. 2 members, 1 group. Last activity 2 hours ago.",
+			"3 unread chats. 2 members, 1 group. Last activity 2 hours ago.",
 		],
 	])("describes %s", (_, overrides, project, description) => {
+		vi.setSystemTime("2026-01-01T12:00:00Z");
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
 		renderCard(overrides, project);
 		expect(
 			screen.getByRole("link", { name: MockChatProject.name }),

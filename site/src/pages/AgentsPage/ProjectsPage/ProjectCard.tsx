@@ -212,6 +212,8 @@ type ProjectMembersProps = {
 	readonly project: ChatProject;
 };
 
+const ownerOnlyLabel = "Only you";
+
 const isOwnerOnly = (project: ChatProject) =>
 	project.member_count === 1 && project.group_count === 0;
 
@@ -220,7 +222,7 @@ const ProjectMembers: React.FC<ProjectMembersProps> = ({ project }) => {
 		return (
 			<span className="flex shrink-0 items-center">
 				<LockIcon aria-hidden="true" className="size-3.5" />
-				<span className="sr-only">Only you</span>
+				<span className="sr-only">{ownerOnlyLabel}</span>
 			</span>
 		);
 	}
@@ -234,49 +236,58 @@ const ProjectMembers: React.FC<ProjectMembersProps> = ({ project }) => {
 	);
 };
 
-type ActivityLabelProps = {
-	readonly summary: ChatProjectSummary;
+type Activity = {
+	readonly kind: "attention" | "running" | "unread" | "read" | "none";
+	/** The footer's short label, such as "3 unread". */
+	readonly label: string;
+	/** The label in words for screen readers, such as "3 unread chats". */
+	readonly description: string;
 };
+
+const chatsNoun = (count: number) => (count === 1 ? "chat" : "chats");
 
 const getActivity = ({
 	own_chat_count,
 	own_needs_attention,
 	own_running,
 	own_unread_count,
-}: ChatProjectSummary): { icon: React.ReactNode; label: string } => {
+}: ChatProjectSummary): Activity => {
 	if (own_needs_attention) {
 		return {
-			icon: <CircleAlertIcon className="text-highlight-orange" />,
+			kind: "attention",
 			label: "Needs attention",
+			description: "Needs attention",
 		};
 	}
 	if (own_running) {
-		return {
-			icon: <runningStatus.icon className={runningStatus.className} />,
-			label: "Thinking",
-		};
+		return { kind: "running", label: "Thinking", description: "Thinking" };
 	}
 	if (own_unread_count > 0) {
 		return {
-			icon: <span className="size-2 rounded-full bg-content-link" />,
+			kind: "unread",
 			label: `${own_unread_count} unread`,
+			description: `${own_unread_count} unread ${chatsNoun(own_unread_count)}`,
 		};
 	}
-	return {
-		icon: null,
-		label: own_chat_count > 0 ? `${own_chat_count} read` : "No chats",
-	};
+	if (own_chat_count > 0) {
+		return {
+			kind: "read",
+			label: `${own_chat_count} read`,
+			description: `${own_chat_count} read ${chatsNoun(own_chat_count)}`,
+		};
+	}
+	return { kind: "none", label: "No chats", description: "No chats" };
 };
 
 /**
  * Describes a project card's link in sentences, for example "Pinned. 2
- * unread. Only you. Last activity 2 hours ago."
+ * unread chats. Only you. Last activity 2 hours ago."
  */
 const describeProject = (summary: ChatProjectWithSummary): string => {
 	const { project, pinned, last_activity_at } = summary;
 	const parts = [
-		getActivity(summary).label,
-		isOwnerOnly(project) ? "Only you" : formatProjectMembers(project),
+		getActivity(summary).description,
+		isOwnerOnly(project) ? ownerOnlyLabel : formatProjectMembers(project),
 	];
 	if (pinned) {
 		parts.unshift("Pinned");
@@ -287,8 +298,20 @@ const describeProject = (summary: ChatProjectWithSummary): string => {
 	return `${parts.join(". ")}.`;
 };
 
+type ActivityLabelProps = {
+	readonly summary: ChatProjectSummary;
+};
+
 const ActivityLabel: React.FC<ActivityLabelProps> = ({ summary }) => {
-	const { icon, label } = getActivity(summary);
+	const { kind, label } = getActivity(summary);
+	let icon: React.ReactNode = null;
+	if (kind === "attention") {
+		icon = <CircleAlertIcon className="text-highlight-orange" />;
+	} else if (kind === "running") {
+		icon = <runningStatus.icon className={runningStatus.className} />;
+	} else if (kind === "unread") {
+		icon = <span className="size-2 rounded-full bg-content-link" />;
+	}
 	return (
 		<span className="flex min-w-0 items-center gap-1">
 			{icon && (
