@@ -50,8 +50,10 @@ import {
 } from "./projectDrag";
 import { getOrganizationLabels } from "./projectGrouping";
 
+/** Acts on one project, such as editing or deleting it. */
 export type ProjectAction = (project: ChatProject) => void;
 
+/** The props of {@link ProjectFolders}. */
 export type ProjectFoldersProps = {
 	/** The user's pinned projects, in pin order. */
 	readonly pinnedProjects: readonly ChatProjectWithSummary[];
@@ -70,7 +72,7 @@ export type ProjectFoldersProps = {
 	readonly onRetry: () => void;
 	readonly emptyMessage: string;
 	/** Moves focus out of the folders when the user unpins the last one. */
-	readonly focusUnpinFallback?: () => void;
+	readonly focusUnpinFallback: () => void;
 };
 
 const POINTER_PREFETCH_DELAY_MS = 150;
@@ -79,7 +81,7 @@ const focusNextFolder = (
 	pinnedProjects: readonly ChatProjectWithSummary[],
 	projectId: string,
 	toggles: ReadonlyMap<string, HTMLButtonElement>,
-	fallback: (() => void) | undefined,
+	fallback: () => void,
 ) => {
 	const ids = pinnedProjects.map((summary) => summary.project.id);
 	const index = ids.indexOf(projectId);
@@ -88,10 +90,11 @@ const focusNextFolder = (
 	if (neighbor) {
 		neighbor.focus();
 	} else {
-		fallback?.();
+		fallback();
 	}
 };
 
+/** Lists the pinned project folders. */
 export const ProjectFolders: React.FC<ProjectFoldersProps> = ({
 	pinnedProjects,
 	dragInstructionsId,
