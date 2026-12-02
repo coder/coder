@@ -11220,9 +11220,9 @@ func TestChatOpenAIResponsesWebSearch(t *testing.T) {
 			ctx := testutil.Context(t, testutil.WaitLong)
 			webSearchID := "ws_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 
-			// Keep the first response open until the web_search result is
-			// read. The chat stream relays parts only for a generation
-			// attempt it has seen running, not after the step commits.
+			// Keep the first response open until the web_search result
+			// is read. If the step commits before the chat stream sees
+			// the generation attempt, the stream never relays its parts.
 			streamedResultSeen := make(chan struct{})
 			var requestIncludes atomic.Pointer[[]string]
 			followUpBody := make(chan []byte, 1)
