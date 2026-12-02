@@ -3835,7 +3835,7 @@ func (q *querier) GetChatPersonalModelOverridesEnabled(ctx context.Context) (boo
 }
 
 func (q *querier) GetChatPlanModeInstructions(ctx context.Context) (string, error) {
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceDeploymentConfig); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDeploymentConfig); err != nil {
 		return "", err
 	}
 	return q.db.GetChatPlanModeInstructions(ctx)
@@ -3980,25 +3980,15 @@ func (q *querier) GetChatStreamSyncRows(ctx context.Context, ids []uuid.UUID) ([
 }
 
 func (q *querier) GetChatSystemPrompt(ctx context.Context) (string, error) {
-	// The system prompt is a deployment-wide setting read during chat
-	// creation by every authenticated user, so no RBAC policy check
-	// is needed. We still verify that a valid actor exists in the
-	// context to ensure this is never callable by an unauthenticated
-	// or system-internal path without an explicit actor.
-	if _, ok := ActorFromContext(ctx); !ok {
-		return "", ErrNoActor
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDeploymentConfig); err != nil {
+		return "", err
 	}
 	return q.db.GetChatSystemPrompt(ctx)
 }
 
 func (q *querier) GetChatSystemPromptConfig(ctx context.Context) (database.GetChatSystemPromptConfigRow, error) {
-	// The system prompt configuration is a deployment-wide setting read during
-	// chat creation by every authenticated user, so no RBAC policy check is
-	// needed. We still verify that a valid actor exists in the context to
-	// ensure this is never callable by an unauthenticated or system-internal
-	// path without an explicit actor.
-	if _, ok := ActorFromContext(ctx); !ok {
-		return database.GetChatSystemPromptConfigRow{}, ErrNoActor
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDeploymentConfig); err != nil {
+		return database.GetChatSystemPromptConfigRow{}, err
 	}
 	return q.db.GetChatSystemPromptConfig(ctx)
 }
