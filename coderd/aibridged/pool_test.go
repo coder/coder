@@ -183,12 +183,15 @@ func TestPoolReplaceProvidersDoesNotJoinStaleSingleflight(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	client := mock.NewMockDRPCClient(ctrl)
 
-	opts := aibridged.PoolOptions{MaxItems: 1, TTL: time.Minute}
-	pool, err := aibridged.NewCachedBridgePool(opts, []aibridge.Provider{
-		aibridge.NewOpenAIProvider(config.OpenAI{Name: "old", BaseURL: oldUpstream.URL}),
-	}, logger, nil, testTracer)
+	// The mock clock never advances, so both reloads share a timestamp and
+	// must still get distinct provider versions.
+	opts := aibridged.PoolOptions{MaxItems: 1, TTL: time.Minute, Clock: quartz.NewMock(t)}
+	pool, err := aibridged.NewCachedBridgePool(opts, nil, logger, nil, testTracer)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = pool.Shutdown(context.Background()) })
+	pool.ReplaceProviders([]aibridge.Provider{
+		aibridge.NewOpenAIProvider(config.OpenAI{Name: "old", BaseURL: oldUpstream.URL}),
+	})
 
 	req := aibridged.Request{
 		SessionKey:  "key",
@@ -226,7 +229,7 @@ func TestPoolReplaceProvidersDoesNotJoinStaleSingleflight(t *testing.T) {
 		default:
 			return false
 		}
-	}, testutil.WaitShort, testutil.IntervalFast)
+	}, testutil.WaitShort, testutil.IntervalFast, "second Acquire joined the build started before the reload")
 	require.NoError(t, second.err)
 	assertHandlerBody(t, second.handler, "/new/v1/models", "new")
 
@@ -241,6 +244,7 @@ func TestPoolReplaceProvidersDoesNotJoinStaleSingleflight(t *testing.T) {
 		}
 	}, testutil.WaitShort, testutil.IntervalFast)
 	require.NoError(t, first.err)
+	require.NotSame(t, first.handler, second.handler)
 
 	third, err := pool.Acquire(t.Context(), req, clientFn, factory)
 	require.NoError(t, err)

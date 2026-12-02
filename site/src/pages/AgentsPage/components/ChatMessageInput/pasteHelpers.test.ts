@@ -111,12 +111,12 @@ describe("isLargePaste", () => {
 	});
 
 	it("returns false for 9 lines of short text", () => {
-		const text = new Array(9).fill("short line").join("\n");
+		const text = Array.from({ length: 9 }, () => "short line").join("\n");
 		expect(isLargePaste(text)).toBe(false);
 	});
 
 	it("returns true for 10+ lines", () => {
-		const text = new Array(10).fill("line").join("\n");
+		const text = Array.from({ length: 10 }, () => "line").join("\n");
 		expect(isLargePaste(text)).toBe(true);
 	});
 
@@ -131,15 +131,16 @@ describe("isLargePaste", () => {
 	});
 
 	it("returns false when text has 9 lines and 999 characters", () => {
-		const text = [...new Array(8).fill("x".repeat(110)), "x".repeat(111)].join(
-			"\n",
-		);
+		const text = [
+			...Array.from({ length: 8 }, () => "x".repeat(110)),
+			"x".repeat(111),
+		].join("\n");
 		expect(text.length).toBe(999);
 		expect(isLargePaste(text)).toBe(false);
 	});
 
 	it("returns true for text meeting both thresholds", () => {
-		const text = new Array(15).fill("x".repeat(100)).join("\n");
+		const text = Array.from({ length: 15 }, () => "x".repeat(100)).join("\n");
 		expect(isLargePaste(text)).toBe(true);
 	});
 });
