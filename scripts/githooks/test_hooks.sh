@@ -2,6 +2,14 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
+# The fixture sets hook flags explicitly for each case; ignore caller overrides.
+unset CODERDEV_HOOK_RUN_ALL CODER_HOOK_RUN_ALL CODERDEV_HOOK_SKIP_PACKAGE_TESTS
+unset TEST_TIMEOUT TEST_NUM_PARALLEL_PACKAGES TEST_NUM_PARALLEL_TESTS
+# Hooks can pass Git's repository-local environment to this script.
+while IFS= read -r var; do
+	unset "$var"
+done < <(git rev-parse --local-env-vars)
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 repo="$tmp/repo"
