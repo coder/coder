@@ -8,6 +8,7 @@ import type {
 } from "react-query";
 import { API, type DeleteWorkspaceOptions } from "#/api/api";
 import { DetailedError, isApiValidationError } from "#/api/errors";
+import { parseFilterTokens } from "#/components/Filter/filterQuery";
 import type {
 	CreateWorkspaceRequest,
 	ProvisionerLogLevel,
@@ -211,7 +212,7 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 // The search matches any value of a repeated key, so match must not repeat
 // the keys that scope the auto-create search.
 const matchWidensScope = (match: string): boolean =>
-	match.split(/\s+/).some((term) => /^"?template"?:/i.test(term));
+	parseFilterTokens(match).some(({ key }) => key.toLowerCase() === "template");
 
 async function findMatchWorkspace(q: string): Promise<Workspace | undefined> {
 	try {
