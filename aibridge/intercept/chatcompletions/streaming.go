@@ -562,6 +562,11 @@ type streamProcessor struct {
 	relayedToolCalls map[int64]bool
 }
 
+// PROSE: stale, the rule is now: an index-less delta with a function name
+// starts a new call unless it carries a non-empty ID equal to the latest
+// index-less call's ID; a nameless index-less delta continues the latest call
+// (the first index-less delta always starts one). Calls with empty IDs no
+// longer merge.
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
 // tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
@@ -591,7 +596,8 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 			continue
 		}
 
-		if x.calls == 0 || (tc.ID != "" && tc.ID != x.id) {
+		sameID := tc.ID != "" && tc.ID == x.id
+		if x.calls == 0 || (tc.Function.Name != "" && !sameID) {
 			x.calls++
 			x.id = tc.ID
 		}

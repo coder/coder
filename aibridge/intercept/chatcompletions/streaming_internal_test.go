@@ -177,6 +177,18 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 			},
 		},
 		{
+			name: "index-less whole calls with empty ids",
+			chunks: []string{
+				`{"id":"chatcmpl-empty-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}}]}}]}`,
+				`{"id":"chatcmpl-empty-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Tokyo\"}"}}]}}]}`,
+				`{"id":"chatcmpl-empty-id","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+			},
+			want: []toolCall{
+				{Name: "get_weather", Args: `{"city":"Paris"}`},
+				{Name: "get_weather", Args: `{"city":"Tokyo"}`},
+			},
+		},
+		{
 			name: "index-less continuations repeating the call id",
 			chunks: []string{
 				`{"id":"chatcmpl-repeat","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
