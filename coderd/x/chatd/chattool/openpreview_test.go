@@ -1,9 +1,11 @@
 package chattool_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -49,7 +51,10 @@ func TestOpenPreview(t *testing.T) {
 		openErr   error
 		// workspaceErr fails the workspace lookup.
 		workspaceErr error
-		want         chattool.OpenPreviewResult
+		// wildcard is the primary's app wildcard hostname. Empty means
+		// *.apps.example.com.
+		wildcard string
+		want     chattool.OpenPreviewResult
 		// wantJSON is the stored result, which the dashboard reads by key.
 		wantJSON  string
 		wantError string
@@ -210,7 +215,7 @@ func TestOpenPreview(t *testing.T) {
 			name:          "LongPortLabel",
 			input:         `{"title":"App","port":65000}`,
 			workspaceName: longWorkspaceName,
-			wantError:     "The preview address would be longer than DNS allows. Use a shorter workspace or agent name.",
+			wantError:     "over the DNS limit of 63",
 		},
 		{
 			name:          "PortLabelAtLimit",
@@ -223,7 +228,15 @@ func TestOpenPreview(t *testing.T) {
 			name:          "LongFileLabel",
 			input:         `{"title":"Docs site","path":"/home/coder/output"}`,
 			workspaceName: longWorkspaceName[3:],
-			wantError:     "The preview address would be longer than DNS allows.",
+			wantError:     "over the DNS limit of 63",
+		},
+		{
+			// The wildcard's first label adds "--apps" to the label.
+			name:          "SuffixPatternLabel",
+			input:         `{"title":"App","port":6500}`,
+			workspaceName: longWorkspaceName,
+			wildcard:      "*--apps.example.com",
+			wantError:     "over the DNS limit of 63",
 		},
 		{
 			name:          "FileLabelAtLimit",
@@ -264,7 +277,8 @@ func TestOpenPreview(t *testing.T) {
 				workspace.OwnerID = uuid.New()
 			}
 			tool := chattool.OpenPreview(chattool.OpenPreviewOptions{
-				ChatOwnerID: chatOwnerID,
+				PreviewHosts: newPreviewHosts(t, cmp.Or(tt.wildcard, "*.apps.example.com")),
+				ChatOwnerID:  chatOwnerID,
 				GetPreviewWorkspace: func(context.Context) (chattool.PreviewWorkspace, error) {
 					return workspace, tt.workspaceErr
 				},
@@ -296,9 +310,12 @@ func TestOpenPreviewURLPath(t *testing.T) {
 	t.Parallel()
 
 	tool := chattool.OpenPreview(chattool.OpenPreviewOptions{
+		PreviewHosts: newPreviewHosts(t, "*.apps.example.com"),
 		GetPreviewWorkspace: func(context.Context) (chattool.PreviewWorkspace, error) {
 			return chattool.PreviewWorkspace{
-				WorkspaceID: uuid.New(),
+				WorkspaceID:   uuid.New(),
+				WorkspaceName: "dev",
+				OwnerUsername: "testuser",
 				Agent: database.WorkspaceAgent{
 					Name:        "main",
 					DisplayApps: []database.DisplayApp{database.DisplayAppPortForwardingHelper},
@@ -354,6 +371,15 @@ func TestOpenPreviewUnavailable(t *testing.T) {
 		require.True(t, response.IsError, reason)
 		require.Equal(t, want, response.Content)
 	}
+}
+
+func newPreviewHosts(t *testing.T, wildcard string) *previewhost.Hosts {
+	t.Helper()
+	accessURL, err := url.Parse("https://dev.coder.com")
+	require.NoError(t, err)
+	hosts, err := previewhost.Strict(wildcard, accessURL, accessURL)
+	require.NoError(t, err)
+	return hosts
 }
 
 func runOpenPreview(t *testing.T, tool fantasy.AgentTool, input string) fantasy.ToolResponse {

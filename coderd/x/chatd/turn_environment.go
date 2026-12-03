@@ -2584,6 +2584,7 @@ func (p *Server) appendRootChatTools(
 	if p.experiments.Enabled(codersdk.ExperimentOpenPreview) {
 		tools = append(tools, chattool.OpenPreview(chattool.OpenPreviewOptions{
 			PreviewsUnavailable: p.previewsUnavailable,
+			PreviewHosts:        p.previewHosts,
 			ChatOwnerID:         opts.chat.OwnerID,
 			GetPreviewWorkspace: opts.workspaceCtx.getPreviewWorkspace,
 		}))

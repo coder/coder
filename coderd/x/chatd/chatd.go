@@ -52,6 +52,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
 	"github.com/coder/coder/v2/coderd/x/chatd/messagepartbuffer"
 	"github.com/coder/coder/v2/coderd/x/chatfiles"
+	"github.com/coder/coder/v2/coderd/x/previewhost"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/codersdk/x/agenthooks"
@@ -179,6 +180,7 @@ type Server struct {
 	allowBYOK                      bool
 	disableCallerSuppliedTools     bool
 	previewsUnavailable            error
+	previewHosts                   *previewhost.Hosts
 	oidcTokenSource                mcpclient.UserOIDCTokenSource
 	mcpHTTPClient                  *http.Client
 	internalMCPServers             []InternalMCPServer
@@ -1252,6 +1254,9 @@ type Config struct {
 	// PreviewsUnavailable is why the primary deployment serves no previews,
 	// or nil. open_preview then tells the model why.
 	PreviewsUnavailable error
+	// PreviewHosts are the primary deployment's preview hosts, set when
+	// PreviewsUnavailable is nil.
+	PreviewHosts *previewhost.Hosts
 
 	// OIDCTokenSource resolves the calling user's OIDC access
 	// token for MCP servers configured with auth_type=user_oidc.
@@ -1357,6 +1362,7 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 		allowBYOK:                      allowBYOK,
 		disableCallerSuppliedTools:     cfg.DisableCallerSuppliedTools,
 		previewsUnavailable:            cfg.PreviewsUnavailable,
+		previewHosts:                   cfg.PreviewHosts,
 		oidcTokenSource:                cfg.OIDCTokenSource,
 		mcpHTTPClient:                  mcpHTTPClient,
 		internalMCPServers:             cfg.InternalMCPServers,

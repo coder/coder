@@ -26,10 +26,7 @@ import (
 // tool may use it.
 const OpenPreviewToolName = "open_preview"
 
-const (
-	maxPreviewTitleLength  = 80
-	maxHostnameLabelLength = 63
-)
+const maxPreviewTitleLength = 80
 
 // previewKind says whether an open_preview call opens a port or a path.
 type previewKind int
@@ -69,6 +66,10 @@ type OpenPreviewOptions struct {
 	// or nil. The tool checks only the primary, because the user picks the
 	// region when opening the preview.
 	PreviewsUnavailable error
+	// PreviewHosts are the primary deployment's preview hosts, set when
+	// PreviewsUnavailable is nil. The tool checks each preview's address
+	// against them.
+	PreviewHosts *previewhost.Hosts
 	// ChatOwnerID is the chat's owner. Only the workspace owner can open a
 	// preview, so the tool refuses another user's workspace.
 	ChatOwnerID         uuid.UUID
@@ -174,16 +175,16 @@ func OpenPreview(options OpenPreviewOptions) fantasy.AgentTool {
 			if req.kind == previewKindPort {
 				slug = appurl.PreviewSlugPrefix + strconv.Itoa(req.port)
 			}
-			// Sign-in adds the region's wildcard prefix and suffix to this
-			// label and checks the full length.
+			// Sign-in checks the address again for the region the user
+			// picks.
 			app := appurl.ApplicationURL{
 				AppSlugOrPort: slug,
 				AgentName:     workspace.Agent.Name,
 				WorkspaceName: workspace.WorkspaceName,
 				Username:      workspace.OwnerUsername,
 			}
-			if len(app.String()) > maxHostnameLabelLength {
-				return fantasy.NewTextErrorResponse("The preview address would be longer than DNS allows. Use a shorter workspace or agent name."), nil
+			if _, err := options.PreviewHosts.URL(app, ""); err != nil {
+				return fantasy.NewTextErrorResponse("cannot build the preview address: " + err.Error()), nil
 			}
 
 			result := OpenPreviewResult{
