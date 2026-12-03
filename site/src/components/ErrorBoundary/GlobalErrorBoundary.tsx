@@ -106,7 +106,7 @@ const ErrorStack: React.FC<ErrorStackProps> = ({ error }) => {
 					<h2 className="text-base font-bold text-content-primary m-0">
 						HTTP {error.status} - {error.statusText}
 					</h2>
-					<pre className="m-0 py-2 px-0 overflow-x-auto text-xs">
+					<pre className="py-2 px-0 overflow-x-auto text-xs">
 						<code data-testid="code">{serializeDataAsJson(error.data)}</code>
 					</pre>
 				</>
@@ -119,7 +119,7 @@ const ErrorStack: React.FC<ErrorStackProps> = ({ error }) => {
 						{error.message}
 					</p>
 					{error.stack && (
-						<pre className="m-0 py-2 px-0 overflow-x-auto text-xs">
+						<pre className="py-2 px-0 overflow-x-auto text-xs">
 							<code data-testid="code" data-pixel="ignore">
 								{error.stack}
 							</code>

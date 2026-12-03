@@ -46,7 +46,7 @@ export const ErrorAlert: React.FC<ErrorAlertProps> = ({
 							<details className="max-w-full">
 								<summary>Response data</summary>
 								<div className="mt-2 max-w-full overflow-x-auto">
-									<pre className="m-0 w-max min-w-full">
+									<pre className="w-max min-w-full">
 										{JSON.stringify(error.response?.data, null, 2)}
 									</pre>
 								</div>
@@ -61,7 +61,7 @@ export const ErrorAlert: React.FC<ErrorAlertProps> = ({
 							<details className="max-w-full">
 								<summary>Stack trace</summary>
 								<div className="mt-2 max-w-full overflow-x-auto">
-									<pre className="m-0 w-max min-w-full">{error.stack}</pre>
+									<pre className="w-max min-w-full">{error.stack}</pre>
 								</div>
 							</details>
 						)}

@@ -46,7 +46,7 @@ export const ItemsBadge: React.FC<ItemsBadgeProps> = ({ items, noun }) => {
 					// The portal still bubbles React clicks up to the session row.
 					onClick={(event) => event.stopPropagation()}
 				>
-					<ul className="m-0 flex list-none flex-col gap-1 p-0">
+					<ul className="flex flex-col gap-1">
 						{items.map((item) => (
 							<li key={item.key} className="flex items-center gap-1.5">
 								{item.icon}

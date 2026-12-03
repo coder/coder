@@ -430,6 +430,48 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 	}
 }
 
+// TestAgentConnAPIRequestsSendExtraHeaders verifies that headers set with
+// SetExtraHeaders, such as the client_session_id baggage, reach agent HTTP API
+// requests. Each API request builds its own HTTP client, so a transport wrapper
+// on the caller's client does not apply; the extra headers are how the ID
+// reaches the agent.
+func TestAgentConnAPIRequestsSendExtraHeaders(t *testing.T) {
+	t.Parallel()
+
+	const baggage = "client_session_id=0123456789abcdef0123456789abcdef"
+	ctx := testutil.Context(t, testutil.WaitLong)
+	derpMap, _ := tailnettest.RunDERPAndSTUN(t)
+	clientID := uuid.New()
+	agentID := uuid.New()
+	clientConn, _ := newTailnetConn(t, derpMap, clientID, "client")
+	agentTailnetConn, agentIP := newTailnetConn(t, derpMap, agentID, "agent")
+	stitchTailnet(t, map[uuid.UUID]*tailnet.Conn{
+		clientID: clientConn,
+		agentID:  agentTailnetConn,
+	})
+
+	// The handler records the header before it responds, so the value is
+	// available once the client call returns.
+	gotBaggage := make(chan string, 1)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v0/listening-ports", func(w http.ResponseWriter, r *http.Request) {
+		gotBaggage <- r.Header.Get("baggage")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ports":[]}`))
+	})
+	serveTailnetHTTP(t, agentTailnetConn, mux)
+
+	conn := workspacesdk.NewAgentConn(clientConn, workspacesdk.AgentConnOptions{
+		AgentID: agentID,
+	})
+	require.True(t, clientConn.AwaitReachable(ctx, agentIP))
+	conn.SetExtraHeaders(http.Header{"baggage": []string{baggage}})
+
+	_, err := conn.ListeningPorts(ctx)
+	require.NoError(t, err)
+	require.Equal(t, baggage, testutil.TryReceive(ctx, t, gotBaggage))
+}
+
 func newTailnetConn(t *testing.T, derpMap *tailcfg.DERPMap, id uuid.UUID, name string) (*tailnet.Conn, netip.Addr) {
 	t.Helper()
 

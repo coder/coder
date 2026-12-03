@@ -743,12 +743,45 @@ func TestAIGatewayModelChatCompletionsTokenLimitField(t *testing.T) {
 			absentField: "max_tokens",
 		},
 		{
-			name:         "OpenAICompatKeepsMaxTokens",
+			name:         "OpenAICompatIgnoresReasoningModel",
 			providerType: database.AIProviderTypeOpenaiCompat,
 			model:        "qwen/qwen3",
-			wantField:    "max_tokens",
+			callConfig: codersdk.ChatModelCallConfig{
+				OpenAIConfig: &codersdk.ChatModelOpenAIConfig{ReasoningModel: new(true)},
+			},
+			wantField:   "max_tokens",
+			wantLimit:   float64(callLimit),
+			absentField: "max_completion_tokens",
+		},
+		{
+			name:         "AzureGPT6",
+			providerType: database.AIProviderTypeAzure,
+			model:        "gpt-6-luna",
+			wantField:    "max_completion_tokens",
 			wantLimit:    float64(callLimit),
-			absentField:  "max_completion_tokens",
+			absentField:  "max_tokens",
+		},
+		{
+			name:         "AzureReasoningModelOn",
+			providerType: database.AIProviderTypeAzure,
+			model:        "my-deployment",
+			callConfig: codersdk.ChatModelCallConfig{
+				OpenAIConfig: &codersdk.ChatModelOpenAIConfig{ReasoningModel: new(true)},
+			},
+			wantField:   "max_completion_tokens",
+			wantLimit:   float64(callLimit),
+			absentField: "max_tokens",
+		},
+		{
+			name:         "AzureReasoningModelOff",
+			providerType: database.AIProviderTypeAzure,
+			model:        "gpt-6-luna",
+			callConfig: codersdk.ChatModelCallConfig{
+				OpenAIConfig: &codersdk.ChatModelOpenAIConfig{ReasoningModel: new(false)},
+			},
+			wantField:   "max_tokens",
+			wantLimit:   float64(callLimit),
+			absentField: "max_completion_tokens",
 		},
 	}
 

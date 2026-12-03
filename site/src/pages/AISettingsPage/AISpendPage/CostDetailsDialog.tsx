@@ -180,7 +180,7 @@ const SpendSection: React.FC<SpendSectionProps> = ({ title, items }) => {
 			>
 				{title}
 			</h3>
-			<ul className="m-0 flex list-none flex-col gap-3 p-0">
+			<ul className="flex flex-col gap-3">
 				{items.map((item) => (
 					<li key={item.name} className="flex items-center gap-2 text-sm">
 						{item.icon}
