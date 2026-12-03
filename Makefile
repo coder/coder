@@ -75,6 +75,7 @@ endif
 	site/src/api/rbacresourcesGenerated.ts \
 	site/src/api/countriesGenerated.ts \
 	site/src/theme/icons.json \
+	site/src/theme/emojiDescriptionsGenerated.json \
 	examples/examples.gen.json \
 	docs/manifest.json \
 	docs/manifest/generated/cli.json \
@@ -625,7 +626,8 @@ SITE_GEN_FILES := \
 	site/src/api/rbacresourcesGenerated.ts \
 	site/src/api/countriesGenerated.ts \
 	site/src/api/chatModelOptionsGenerated.json \
-	site/src/theme/icons.json
+	site/src/theme/icons.json \
+	site/src/theme/emojiDescriptionsGenerated.json
 
 site/out/index.html: \
 	site/node_modules/.installed \
@@ -703,9 +705,9 @@ else
 	cd site
 # Avoid writing files in CI to reduce file write activity
 ifdef CI
-	pnpm run check --linter-enabled=false
+	pnpm exec biome check --error-on-warnings --linter-enabled=false .
 else
-	pnpm run check:fix
+	pnpm exec biome check --error-on-warnings --fix .
 endif
 endif
 .PHONY: fmt/ts
@@ -956,10 +958,13 @@ lint/check-scopes: coderd/database/dump.sql | _gen/bin/check-scopes
 	_gen/bin/check-scopes
 .PHONY: lint/check-scopes
 
-# Verify migrations do not hardcode the public schema.
+# Verify migrations do not hardcode the public schema, that no two migrations
+# share a number, and that coderd/database/migrations/LATEST names the newest
+# migration.
 lint/migrations:
 	./scripts/check_pg_schema.sh "Migrations" $(MIGRATION_FILES)
 	./scripts/check_pg_schema.sh "Fixtures" $(FIXTURE_FILES)
+	./scripts/check_migrations_latest.sh
 .PHONY: lint/migrations
 
 lint/typos:
@@ -1252,6 +1257,7 @@ gen/mark-fresh:
 		docs/manifest/generated/rest-api.json \
 		site/e2e/provisionerGenerated.ts \
 		site/src/theme/icons.json \
+		site/src/theme/emojiDescriptionsGenerated.json \
 		examples/examples.gen.json \
 		scripts/metricsdocgen/generated_metrics \
 		$(TAILNETTEST_MOCKS) \
@@ -1403,6 +1409,9 @@ site/src/api/typesGenerated.ts: site/node_modules/.installed $(wildcard scripts/
 site/e2e/provisionerGenerated.ts: site/node_modules/.installed provisionerd/proto/provisionerd.pb.go provisionersdk/proto/provisioner.pb.go
 	(cd site/ && pnpm run gen:provisioner)
 	touch "$@"
+
+site/src/theme/emojiDescriptionsGenerated.json: site/node_modules/.installed site/scripts/generateEmojiDescriptions.mjs site/src/theme/normalizeEmojiCode.mjs site/pnpm-lock.yaml site/static/emojis $(wildcard site/static/emojis/*.png) | _gen
+	$(call atomic_write,node site/scripts/generateEmojiDescriptions.mjs,./scripts/biome_format.sh)
 
 site/src/theme/icons.json: site/node_modules/.installed $(wildcard scripts/gensite/*) $(wildcard site/static/icon/*) | _gen _gen/bin/gensite
 	tmpdir=$$(mktemp -d -p _gen) && tmpfile=$$(realpath "$$tmpdir")/$(notdir $@) && \

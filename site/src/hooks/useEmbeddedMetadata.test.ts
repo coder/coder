@@ -18,7 +18,6 @@ import {
 	type MetadataValue,
 	makeUseEmbeddedMetadata,
 	type RuntimeHtmlMetadata,
-	useEmbeddedMetadata,
 } from "./useEmbeddedMetadata";
 
 // Make sure that no matter what happens in the tests, all metadata is
@@ -190,7 +189,7 @@ function renderMetadataHook(metadataKey: string) {
 
 // Just to be on the safe side, probably want to make sure that each test case
 // is set up with a unique key
-describe(useEmbeddedMetadata.name, () => {
+describe("useEmbeddedMetadata", () => {
 	it("Correctly detects when metadata is missing in the HTML page", () => {
 		const key = "cat";
 
