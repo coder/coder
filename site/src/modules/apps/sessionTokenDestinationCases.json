@@ -180,6 +180,36 @@
 			"trusted": false
 		},
 		{
+			"name": "BackslashAuthorityInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https:\\\\coder.example.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "MixedSlashAuthorityInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https:/\\coder.example.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "MissingSlashesInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https:coder.example.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "SingleSlashInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https:/coder.example.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "EmptyAuthorityInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https:///coder.example.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "EmptyPort",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.example.com:&token=$SESSION_TOKEN",
+			"trusted": true
+		},
+		{
 			"name": "DoubleEncodedHost",
 			"url": "vscode://coder.coder-remote/open?url=https://attacker.example%252Fx@coder.example.com/&token=$SESSION_TOKEN",
 			"trusted": false
@@ -418,6 +448,12 @@
 			"url": "vscode://coder.coder-remote/open?url=https://[2001:0db8::1]&token=$SESSION_TOKEN",
 			"trusted": false,
 			"origin": "https://[2001:db8::1]"
+		},
+		{
+			"name": "TrustedIPv6WithPort",
+			"url": "vscode://coder.coder-remote/open?url=https://[2001:db8::1]:8443&token=$SESSION_TOKEN",
+			"trusted": true,
+			"origin": "https://[2001:db8::1]:8443"
 		}
 	]
 }
