@@ -276,9 +276,9 @@ func (i *StreamingInterception) ProcessRequest(w http.ResponseWriter, r *http.Re
 			}
 		}
 
-		// PROSE: skip recording when relaying failed or the client went away:
-		// relayed only means enqueued, so those calls may never have reached the
-		// client, and main records nothing in that case either.
+		// Skip recording after a relay failure or client disconnect;
+		// relayedToolCalls only tracks chunks allowed through to be queued,
+		// so those calls may never have reached the client.
 		if lastErr == nil && ctx.Err() == nil {
 			i.recordClientToolCalls(streamCtx, processor)
 		}
@@ -436,11 +436,8 @@ func (i *StreamingInterception) getInjectedToolByName(name string) *mcp.Tool {
 	return i.mcpProxy.GetTool(name)
 }
 
-// PROSE: stale, "relayed" here means the chunk was allowed through for
-// relay (enqueued), not that it reached the client; the caller now skips
-// recording when relaying failed or the client disconnected.
-// recordClientToolCalls records every non-injected tool call that had a chunk
-// relayed to the client.
+// recordClientToolCalls records every non-injected tool call whose chunks were
+// allowed through for relay.
 func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor) {
 	for index, tc := range processor.recordedToolCalls() {
 		// Skip calls withheld from the client after an injected call is
@@ -560,13 +557,12 @@ type streamProcessor struct {
 	hasUsage    bool
 	serviceTier string
 
-	// PROSE: stale, relayedToolCalls marks calls whose chunks were allowed
-	// through for relay, before the downstream write happens.
 	// recordingAcc accumulates only chunks with tool call deltas, after
 	// index normalization, for tool usage recording. A separate accumulator
 	// keeps acc, injected-tool detection, and the injected tool loop seeing
-	// the unmodified upstream chunks. relayedToolCalls tracks the
-	// recordingAcc indices of tool calls relayed to the client.
+	// the unmodified upstream chunks. relayedToolCalls marks recordingAcc
+	// indices whose chunks were allowed through for relay, before the
+	// downstream write.
 	recordingAcc     openai.ChatCompletionAccumulator
 	toolCallIndexer  toolCallIndexer
 	relayedToolCalls map[int64]bool

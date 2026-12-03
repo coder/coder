@@ -323,9 +323,9 @@ func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
 	}
 }
 
-// PROSE: the client disconnects on the first downstream write, before the
-// rest of the tool call arrives; as on main, no tool usage is recorded for a
-// call the client never received.
+// TestStreamingInterceptionSkipsToolCallsAfterClientDisconnect verifies that a
+// client disconnect on the first downstream write, before the tool call
+// completes, records no tool usage.
 func TestStreamingInterceptionSkipsToolCallsAfterClientDisconnect(t *testing.T) {
 	t.Parallel()
 
