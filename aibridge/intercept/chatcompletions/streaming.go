@@ -570,16 +570,18 @@ type streamProcessor struct {
 	relayedToolCalls map[int64]bool
 }
 
+// PROSE: update the toolCallIndexer doc for the reduced rule: only index-less
+// deltas are indexed; the first one, or one with a non-empty id different from
+// the latest index-less call's id, starts a new call; anything else continues
+// the latest index-less call. Indexed deltas are left unchanged.
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
 // tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
 // one. Indexed copies feed only the recording accumulator; relayed chunks are
 // marshaled from the original raw JSON.
 type toolCallIndexer struct {
-	started bool
-	index   int64
-	id      string
-	args    strings.Builder
+	calls int64
+	id    string
 }
 
 // indexed returns a copy of chunk with synthetic indices assigned to index-less
@@ -597,48 +599,16 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 	for j := range toolCalls {
 		tc := &toolCalls[j]
 		if tc.JSON.Index.Valid() {
-			x.track(tc)
 			continue
 		}
 
-		tc.Index = x.nextIndex(tc)
-		x.track(tc)
-		_, _ = x.args.WriteString(tc.Function.Arguments)
+		if x.calls == 0 || (tc.ID != "" && tc.ID != x.id) {
+			x.calls++
+			x.id = tc.ID
+		}
+		tc.Index = x.calls - 1
 	}
 	return chunk
-}
-
-// nextIndex returns the index for an index-less delta. A delta starts a new
-// call when it carries a non-empty ID different from the latest call's ID, or
-// when it carries a name with no ID after the latest call's arguments are
-// complete JSON; otherwise it continues the latest call.
-func (x *toolCallIndexer) nextIndex(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) int64 {
-	if !x.started {
-		return 0
-	}
-
-	newID := tc.ID != "" && tc.ID != x.id
-	newName := tc.ID == "" && tc.Function.Name != "" && json.Valid([]byte(x.args.String()))
-	if newID || newName {
-		return x.index + 1
-	}
-	return x.index
-}
-
-// track updates the indexer's latest-call ID and index, resetting state when
-// the tool call index changes. Arguments are appended in indexed for
-// index-less deltas only.
-func (x *toolCallIndexer) track(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
-	if !x.started || tc.Index != x.index {
-		x.id = ""
-		x.args.Reset()
-	}
-
-	x.started = true
-	x.index = tc.Index
-	if tc.ID != "" {
-		x.id = tc.ID
-	}
 }
 
 func newStreamProcessor(ctx context.Context, logger slog.Logger, isToolInjectedFunc func(string) *mcp.Tool) *streamProcessor {

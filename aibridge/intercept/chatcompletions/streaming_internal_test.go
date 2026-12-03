@@ -167,13 +167,13 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
 				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"{\"pa"}}]}}]}`,
 				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"th\":\"a\"}"}}]}}]}`,
-				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"id":"","type":"function","function":{"name":"list_files","arguments":""}}]}}]}`,
-				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"{}"}}]}}]}`,
+				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_2","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"{\"path\":\"b\"}"}}]}}]}`,
 				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
 			},
 			want: []toolCall{
 				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
-				{Name: "list_files", Args: `{}`},
+				{ID: "call_2", Name: "read_file", Args: `{"path":"b"}`},
 			},
 		},
 		{
