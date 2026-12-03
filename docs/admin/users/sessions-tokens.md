@@ -129,7 +129,7 @@ You can also use wildcards like `workspace:*` to grant all permissions for a spe
 You can specify scopes when creating a token using the `--scope` flag:
 
 ```sh
-# Create a token that can only read workspaces
+# Create a token with one scope
 coder tokens create --name "readonly-token" --scope "workspace:read"
 
 # Create a token with multiple scopes

@@ -231,7 +231,7 @@ func TestScopesCover(t *testing.T) {
 			// candidates, so one composite's permissions may be drawn from
 			// several allowed entries at once.
 			name:      "UnionOfAllowedScopesCoversComposite",
-			allowed:   []rbac.ScopeName{"template:read", "file:*", "provisioner_jobs:read"},
+			allowed:   []rbac.ScopeName{"template:read", "file:*", "provisioner_jobs:read", "organization:read"},
 			requested: "coder:templates.build",
 			want:      true,
 		},

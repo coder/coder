@@ -393,6 +393,13 @@ func (s APIKeyScopes) expandRBACScope() (rbac.Scope, error) {
 		allowLists = append(allowLists, expanded.AllowIDList)
 	}
 
+	// Clients resolve "me" before anything else, so a scoped key may read the
+	// user that owns it. Application connect keys reach workspace apps, which
+	// must not learn who the visitor is.
+	if slices.ContainsFunc(s, func(scope APIKeyScope) bool { return scope != ApiKeyScopeCoderApplicationConnect }) {
+		merged.User = append(merged.User, rbac.Permission{ResourceType: rbac.ResourceUser.Type, Action: policy.ActionRead})
+	}
+
 	// De-duplicate permissions across Site/Org/User
 	merged.Site = rbac.DeduplicatePermissions(merged.Site)
 	merged.User = rbac.DeduplicatePermissions(merged.User)

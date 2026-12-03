@@ -2172,6 +2172,29 @@ func TestGetUser(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, exp.ID, user.ID)
 	})
+
+	t.Run("ScopedToken", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		_, other := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+
+		token, err := client.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+			Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeWorkspaceRead},
+		})
+		require.NoError(t, err)
+		scoped := codersdk.New(client.URL, codersdk.WithSessionToken(token.Key))
+
+		user, err := scoped.User(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, firstUser.UserID, user.ID)
+
+		// The owner's roles can read every user, so only the token can cause this 404.
+		_, err = scoped.User(ctx, other.ID.String())
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr)
+		require.Equal(t, http.StatusNotFound, sdkErr.StatusCode())
+	})
 }
 
 func TestGetUsersFilter(t *testing.T) {
