@@ -139,15 +139,15 @@ func OpenPreview(options OpenPreviewOptions) fantasy.AgentTool {
 	return fantasy.NewAgentTool(
 		OpenPreviewToolName,
 		"Open a preview for the user in the chat's right panel. Pass a short title and exactly one of port or path. "+
-			"Use port for an HTTP server already running in the workspace; this does not start the server or wait for it to be ready. "+
-			"Use path for an .html file or a directory containing index.html; the workspace agent serves the files through Coder. "+
-			"A file preview serves only that file, so its url_path can add only a query. To include CSS, JavaScript, images, or other pages, open their directory instead. "+
-			"Everything in the directory is served, so use a dedicated output directory without secrets. Directory listing is disabled. "+
-			"Add url_path to open at a path and query other than /, for example /?folder=/home/coder/project. "+
-			"File previews serve the files' current contents and last until the workspace agent restarts; call this again with the same path to restore one. "+
-			"Port and path previews may load only from their own address, so a page that loads scripts, styles, or fonts from a CDN or another server breaks; bundle them instead. "+
-			"A dev server that checks the Host header, such as Vite, must allow the preview's address (for Vite, server.allowedHosts), or you can build the site and preview the output directory with path instead. "+
-			"The user opens the preview from the chat with a click.",
+			"port: an HTTP server already running in the workspace. This tool does not start the server or wait for it. "+
+			"path: an .html file, or a directory containing index.html, that the workspace agent serves. "+
+			"A file preview serves only that file, so preview a directory when the page needs CSS, JavaScript, images, or other pages. "+
+			"Everything in the directory is served, so use a dedicated output directory without secrets. "+
+			"url_path: an optional path and query to open, such as /?folder=/home/coder/project. "+
+			"A preview loads only from its own address, so bundle scripts, styles, and fonts instead of loading them from a CDN or another server. "+
+			"A dev server that rejects unknown Host headers, such as Vite, refuses the preview. Build the site and preview its output directory with path instead. "+
+			"A file preview shows the files' current contents until the workspace agent restarts. After a restart, call this tool again with the same path. "+
+			"The user opens the preview from the chat.",
 		func(ctx context.Context, args OpenPreviewArgs, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
 			if options.PreviewsUnavailable != nil {
 				return fantasy.NewTextErrorResponse(previewsUnavailableMessage(options.PreviewsUnavailable)), nil
@@ -165,9 +165,9 @@ func OpenPreview(options OpenPreviewOptions) fantasy.AgentTool {
 				return fantasy.NewTextErrorResponse("Previews open only for the workspace owner, and this chat's workspace belongs to another user."), nil
 			}
 			if req.kind == previewKindPort && !slices.Contains(workspace.Agent.DisplayApps, database.DisplayAppPortForwardingHelper) {
-				return fantasy.NewTextErrorResponse("this agent's template hides the port forwarding app, so open_preview does not open ports here; " +
-					"if the page can be built as static files, preview their folder with path instead, " +
-					"or tell the user a template administrator can show port forwarding for this agent"), nil
+				return fantasy.NewTextErrorResponse("The workspace's template hides the port forwarding app, so open_preview cannot open ports in this workspace. " +
+					"If the page can be built as static files, preview their directory with path instead, " +
+					"or tell the user that a template administrator can show port forwarding."), nil
 			}
 			// The agent assigns a file's ID when it publishes, so a
 			// placeholder of the same length stands in for it here.
@@ -206,7 +206,7 @@ func OpenPreview(options OpenPreviewOptions) fantasy.AgentTool {
 					return fantasy.NewTextErrorResponse(workspacetools.AgentAPIErrorMessage(err)), nil
 				}
 				if pathname, _, _ := strings.Cut(req.urlPath, "?"); preview.File && pathname != "" && pathname != "/" {
-					return fantasy.NewTextErrorResponse("a file preview serves only its file, so url_path can add only a query, such as /?page=2; to open other pages, preview their directory instead"), nil
+					return fantasy.NewTextErrorResponse("A file preview serves only that file, so url_path can only set a query, such as /?page=2. To open other pages, preview their directory."), nil
 				}
 				result.PreviewSlug = preview.ID.Slug()
 				result.Path = preview.Path

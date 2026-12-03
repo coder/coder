@@ -102,7 +102,7 @@ func TestOpenPreview(t *testing.T) {
 			path:      "/home/coder/report.html",
 			agentPath: "/home/coder/report.html",
 			agentFile: true,
-			wantError: "a file preview serves only its file",
+			wantError: "A file preview serves only that file, so url_path can only set a query",
 		},
 		{
 			// The url_path is checked before the agent publishes anything.
