@@ -30,6 +30,7 @@ import (
 	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
+	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
@@ -961,7 +962,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					require.Equal(t, u, *gotLocation)
 
 					// Verify the API key is set.
-					encryptedAPIKey := gotLocation.Query().Get(workspaceapps.SubdomainProxyAPIKeyParam)
+					encryptedAPIKey := gotLocation.Query().Get(appurl.SubdomainProxyAPIKeyParam)
 					require.NotEmpty(t, encryptedAPIKey, "no API key was set in the query parameters")
 
 					// Decrypt the API key by following the request.
@@ -1047,7 +1048,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					})
 
 					u.RawQuery = (url.Values{
-						workspaceapps.SubdomainProxyAPIKeyParam: {badToken},
+						appurl.SubdomainProxyAPIKeyParam: {badToken},
 					}).Encode()
 
 					req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)

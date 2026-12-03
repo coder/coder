@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/coderd/x/previewhost"
 	"github.com/coder/coder/v2/site"
 )
@@ -24,7 +25,7 @@ func (s *Server) servePreview(rw http.ResponseWriter, r *http.Request, host stri
 
 	// The smuggled API key sets a cookie on the whole app wildcard, which a
 	// preview must never do.
-	if r.URL.Query().Has(SubdomainProxyAPIKeyParam) {
+	if r.URL.Query().Has(appurl.SubdomainProxyAPIKeyParam) {
 		writePreviewError(rw, r, s.DashboardURL, http.StatusBadRequest, "Previews sign in only from the dashboard.")
 		return
 	}
