@@ -562,19 +562,12 @@ type streamProcessor struct {
 	relayedToolCalls map[int64]bool
 }
 
-// PROSE: stale, an index-less delta is now treated as one complete call and
-// gets a fresh index above every index seen (indexed or assigned); there is no
-// continuation or ID matching. Indexed deltas stay unchanged and only raise the
-// next free index.
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
 // tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
-// one. Indexed deltas stay unchanged; the indexer tracks the latest call of
-// either kind (moving on indexed deltas only when they carry a name or
-// arguments). A nameless index-less delta continues that latest call or starts
-// one if none exists; a named index-less delta starts a new call above every
-// index seen unless it repeats the latest call's non-empty ID, keeping parallel
-// calls with empty IDs separate.
+// one. Each index-less delta is treated as a complete call and gets a fresh
+// index above every index seen; indexed deltas stay unchanged and only raise
+// the next free index.
 type toolCallIndexer struct {
 	next int64
 }
