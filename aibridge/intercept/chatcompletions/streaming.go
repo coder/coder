@@ -276,7 +276,7 @@ func (i *StreamingInterception) ProcessRequest(w http.ResponseWriter, r *http.Re
 			}
 		}
 
-		i.recordClientToolCalls(streamCtx, processor, toolCall)
+		i.recordClientToolCalls(streamCtx, processor)
 
 		if prompt != nil {
 			_ = i.recorder.RecordPromptUsage(streamCtx, &recorder.PromptUsageRecord{
@@ -431,12 +431,14 @@ func (i *StreamingInterception) getInjectedToolByName(name string) *mcp.Tool {
 	return i.mcpProxy.GetTool(name)
 }
 
+// PROSE: the doc below still describes the removed "not invoked" warning and
+// the invoked parameter; it now only records relayed non-injected calls.
 // recordClientToolCalls records every non-injected tool call that had a chunk
 // relayed to the client. It logs a warning for injected tool calls other than
 // invoked; the tool loop invokes only the first call acc reports finished and
 // only when that call is injected, so no injected call runs when a client call
 // finishes first or when acc merges an index-less batch under one name.
-func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor, invoked *openai.FinishedChatCompletionToolCall) {
+func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor) {
 	for index, tc := range processor.recordedToolCalls() {
 		// Providers that start tool call indices above zero leave empty leading
 		// slots in the accumulated slice. A call with an empty ID and a name is
@@ -445,9 +447,6 @@ func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, proce
 			continue
 		}
 		if i.getInjectedToolByName(tc.Function.Name) != nil {
-			if invoked == nil || invoked.ID != tc.ID {
-				i.logger.Warn(ctx, "injected tool call not invoked", slog.F("tool", tc.Function.Name), slog.F("tool_call_id", tc.ID))
-			}
 			continue
 		}
 		// Skip calls withheld from the client after an injected call is
