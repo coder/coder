@@ -281,8 +281,8 @@ func TestGoogleSupportedThinkingLevels(t *testing.T) {
 		{modelID: "gemini-3.1-pro-preview", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-4-argon", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-4-carbon", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: "gemini-4-neon", want: []fantasygoogle.ThinkingLevel{low, medium, high, googleThinkingLevelXHigh}},
-		{modelID: "gemini-4-hydrogen", want: []fantasygoogle.ThinkingLevel{low, medium, high, googleThinkingLevelXHigh}},
+		{modelID: "gemini-4-neon", want: []fantasygoogle.ThinkingLevel{low, medium, high, fantasygoogle.ThinkingLevelXHigh}},
+		{modelID: "gemini-4-hydrogen", want: []fantasygoogle.ThinkingLevel{low, medium, high, fantasygoogle.ThinkingLevelXHigh}},
 		{modelID: "gemini-10.5-pro", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-pro-latest", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-3-pro-image-preview", want: []fantasygoogle.ThinkingLevel{high}},
@@ -348,8 +348,8 @@ func TestGoogleThinkingLevel(t *testing.T) {
 		codersdk.ChatModelReasoningEffortLow:     fantasygoogle.ThinkingLevelLow,
 		codersdk.ChatModelReasoningEffortMedium:  fantasygoogle.ThinkingLevelMedium,
 		codersdk.ChatModelReasoningEffortHigh:    fantasygoogle.ThinkingLevelHigh,
-		codersdk.ChatModelReasoningEffortXHigh:   googleThinkingLevelXHigh,
-		codersdk.ChatModelReasoningEffortMax:     googleThinkingLevelXHigh,
+		codersdk.ChatModelReasoningEffortXHigh:   fantasygoogle.ThinkingLevelXHigh,
+		codersdk.ChatModelReasoningEffortMax:     fantasygoogle.ThinkingLevelXHigh,
 	}
 	for _, effort := range codersdk.ChatModelReasoningEffortValues() {
 		require.Contains(t, want, effort, "effort %q missing an expected Google thinking level", effort)

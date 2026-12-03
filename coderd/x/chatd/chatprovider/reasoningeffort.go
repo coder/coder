@@ -209,11 +209,6 @@ func googleCompatReasoningEffort(modelID, effort string) (string, bool) {
 	}
 }
 
-// googleThinkingLevelXHigh is Google's thinking level above HIGH. fantasy's
-// Google provider does not define it, but chatd only sends thinking levels as
-// strings through the OpenAI-compatible request patch.
-const googleThinkingLevelXHigh fantasygoogle.ThinkingLevel = "XHIGH"
-
 // googleThinkingLevelsAscending orders Google thinking levels from least to
 // most thinking, for clamping into a model's supported subset.
 var googleThinkingLevelsAscending = []fantasygoogle.ThinkingLevel{
@@ -221,7 +216,7 @@ var googleThinkingLevelsAscending = []fantasygoogle.ThinkingLevel{
 	fantasygoogle.ThinkingLevelLow,
 	fantasygoogle.ThinkingLevelMedium,
 	fantasygoogle.ThinkingLevelHigh,
-	googleThinkingLevelXHigh,
+	fantasygoogle.ThinkingLevelXHigh,
 }
 
 // googleSupportedThinkingLevels returns the thinking_level values Coder sends
@@ -320,7 +315,7 @@ func googleSupportedThinkingLevels(modelID string) []fantasygoogle.ThinkingLevel
 			fantasygoogle.ThinkingLevelLow,
 			fantasygoogle.ThinkingLevelMedium,
 			fantasygoogle.ThinkingLevelHigh,
-			googleThinkingLevelXHigh,
+			fantasygoogle.ThinkingLevelXHigh,
 		}
 	default:
 		return []fantasygoogle.ThinkingLevel{
@@ -378,7 +373,7 @@ func googleThinkingLevel(effort string) fantasygoogle.ThinkingLevel {
 	case codersdk.ChatModelReasoningEffortHigh:
 		return fantasygoogle.ThinkingLevelHigh
 	case codersdk.ChatModelReasoningEffortXHigh, codersdk.ChatModelReasoningEffortMax:
-		return googleThinkingLevelXHigh
+		return fantasygoogle.ThinkingLevelXHigh
 	default:
 		return fantasygoogle.ThinkingLevelHigh
 	}
