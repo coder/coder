@@ -57,9 +57,9 @@ func (r *reporter) startRecord() {
 	}()
 }
 
-// saveEnd runs after the migration transaction ended. It saves the end of
+// finishRecord runs after the migration transaction ended. It saves the end of
 // this attempt and resolves attempts left by stopped instances.
-func (r *reporter) saveEnd(res runResult) {
+func (r *reporter) finishRecord(res runResult) {
 	if !r.record {
 		return
 	}
