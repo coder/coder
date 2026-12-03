@@ -60,15 +60,15 @@ type customQuerier interface {
 
 type chatModelConfigQuerier interface {
 	GetAuthorizedChatModelConfigs(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error)
-	GetAuthorizedChatModelConfigsByAIProviderAndModel(ctx context.Context, arg GetChatModelConfigsByAIProviderAndModelParams, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error)
+	GetAuthorizedChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error)
 }
 
 func (q *sqlQuerier) GetAuthorizedChatModelConfigs(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error) {
 	return q.queryAuthorizedChatModelConfigs(ctx, "GetAuthorizedChatModelConfigs", getChatModelConfigs, prepared, organizationID)
 }
 
-func (q *sqlQuerier) GetAuthorizedChatModelConfigsByAIProviderAndModel(ctx context.Context, arg GetChatModelConfigsByAIProviderAndModelParams, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error) {
-	return q.queryAuthorizedChatModelConfigs(ctx, "GetAuthorizedChatModelConfigsByAIProviderAndModel", getChatModelConfigsByAIProviderAndModel, prepared, arg.OrganizationID, arg.AIProviderID, arg.Model)
+func (q *sqlQuerier) GetAuthorizedChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error) {
+	return q.queryAuthorizedChatModelConfigs(ctx, "GetAuthorizedChatModelConfigsByAIModelID", getChatModelConfigsByAIModelID, prepared, aiModelID)
 }
 
 // queryAuthorizedChatModelConfigs runs a chat model config query that selects
@@ -114,6 +114,7 @@ func (q *sqlQuerier) queryAuthorizedChatModelConfigs(ctx context.Context, name s
 			&i.OrganizationID,
 			&i.GroupACL,
 			&i.UserACL,
+			&i.AIModelID,
 		); err != nil {
 			return nil, err
 		}

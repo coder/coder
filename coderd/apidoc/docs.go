@@ -31709,7 +31709,7 @@ const docTemplate = `{
                 "chat_project_instructions",
                 "chat_project_skill",
                 "experiment_rule",
-                "ai_model_config"
+                "ai_model"
             ],
             "x-enum-varnames": [
                 "ResourceTypeTemplate",
@@ -31760,7 +31760,7 @@ const docTemplate = `{
                 "ResourceTypeChatProjectInstructions",
                 "ResourceTypeChatProjectSkill",
                 "ResourceTypeExperimentRule",
-                "ResourceTypeAIModelConfig"
+                "ResourceTypeAIModel"
             ]
         },
         "codersdk.Response": {

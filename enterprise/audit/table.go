@@ -39,6 +39,7 @@ var AuditActionMap = map[string][]codersdk.AuditAction{
 	"AuditableChatProjectInstructions": {codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"AuditableChatProjectTemplates":    {codersdk.AuditActionWrite},
 	"ChatModelConfig":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"AIModel":                          {codersdk.AuditActionCreate},
 	"MCPServerConfig":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"UserSecret":                       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"Skill":                            {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
@@ -566,9 +567,20 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"compression_threshold": ActionTrack,
 		"options":               ActionTrack,
 		"ai_provider_id":        ActionTrack,
+		"ai_model_id":           ActionTrack,
 		"organization_id":       ActionIgnore,
 		"group_acl":             ActionTrack,
 		"user_acl":              ActionTrack,
+	},
+	&database.AIModel{}: {
+		"id":              ActionIgnore, // Conveyed by resource_id.
+		"organization_id": ActionIgnore, // Conveyed by organization_id.
+		"provider_id":     ActionTrack,
+		"model":           ActionTrack,
+		"display_name":    ActionTrack,
+		"state":           ActionTrack,
+		"created_at":      ActionIgnore,
+		"updated_at":      ActionIgnore,
 	},
 	&database.MCPServerConfig{}: {
 		"id":                          ActionIgnore, // Conveyed by resource_id, not useful in a diff.

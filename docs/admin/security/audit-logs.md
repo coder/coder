@@ -33,6 +33,24 @@ Actions: `create`, `delete`
 </tbody>
 </table>
 
+### AIModel
+
+Actions: `create`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>created_at</code></td><td>No</td></tr>
+<tr><td><code>display_name</code></td><td>Yes</td></tr>
+<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>model</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>provider_id</code></td><td>Yes</td></tr>
+<tr><td><code>state</code></td><td>Yes</td></tr>
+<tr><td><code>updated_at</code></td><td>No</td></tr>
+</tbody>
+</table>
+
 ### AIProvider
 
 Actions: `create`, `write`, `delete`
@@ -353,6 +371,7 @@ Actions: `create`, `write`, `delete`
 <table width="100%">
 <thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
 <tbody>
+<tr><td><code>ai_model_id</code></td><td>Yes</td></tr>
 <tr><td><code>ai_provider_id</code></td><td>Yes</td></tr>
 <tr><td><code>compression_threshold</code></td><td>Yes</td></tr>
 <tr><td><code>context_limit</code></td><td>Yes</td></tr>

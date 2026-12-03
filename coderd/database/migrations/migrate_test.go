@@ -377,15 +377,16 @@ func TestMigrationChain(t *testing.T) {
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
 
+	// current is the version the chain has reached. Each step applies its own
+	// migration, so consecutive versions need no stepping in between.
+	var current uint
 	stepTo := func(target uint) {
 		t.Helper()
-		for {
+		for current != target {
 			version, more, err := next()
 			require.NoError(t, err)
 			require.Truef(t, more, "migration %d not found", target)
-			if version == target {
-				return
-			}
+			current = version
 		}
 	}
 
@@ -411,6 +412,7 @@ func TestMigrationChain(t *testing.T) {
 		{"Migration000635ChatModelOverrideComputerUse", 635, testMigration000635ChatModelOverrideComputerUse},
 		{"Migration000637DeleteMCPToolSearchExperimentRule", 637, testMigration000637DeleteMCPToolSearchExperimentRule},
 		{"Migration000649AIModelConfigCustomRoles", 649, testMigration000649AIModelConfigCustomRoles},
+		{"Migration000650AIGovernanceModels", 650, testMigration000650AIGovernanceModels},
 	}
 	for _, step := range steps {
 		stepTo(step.version - 1)
@@ -419,6 +421,7 @@ func TestMigrationChain(t *testing.T) {
 		}) {
 			t.Fatalf("%s failed, the chain state is unknown so the remaining steps are skipped", step.name)
 		}
+		current = step.version
 	}
 
 	for {
@@ -4846,4 +4849,200 @@ func testMigration000649AIModelConfigCustomRoles(t *testing.T, sqlDB *sql.DB, ne
 		require.NoError(t, json.Unmarshal(raw, &got))
 		require.ElementsMatch(t, role.want, got, role.name)
 	}
+}
+
+// Migration 000650 turns ai_model_configs into ai_models with a lifecycle
+// state, moves organization prices into ai_model_org_prices, and gives every
+// live Coder Agents configuration an AI Governance model.
+func testMigration000650AIGovernanceModels(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
+	const migrationVersion = 650
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	orgID := insertMigrationTestOrganization(ctx, t, sqlDB, []string{})
+	providerID, restrictedProviderID := uuid.New(), uuid.New()
+	pricedID, liveID, deletedID, claudeID, restrictedID := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	cfgLive, cfgAgentsA, cfgAgentsB := uuid.New(), uuid.New(), uuid.New()
+	cfgDeletedUnmodeled, cfgDeletedModeled, cfgNoProvider := uuid.New(), uuid.New(), uuid.New()
+	pricedAt := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
+
+	for i, fixture := range []struct {
+		query string
+		args  []any
+	}{
+		{
+			`INSERT INTO ai_providers (id, type, name, base_url) VALUES ($1, 'anthropic', $2, 'https://example.com'), ($3, 'anthropic', $4, 'https://example.com')`,
+			[]any{providerID, "provider-" + providerID.String(), restrictedProviderID, "provider-" + restrictedProviderID.String()},
+		},
+		{
+			`INSERT INTO ai_model_configs (id, organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price, deleted, updated_at) VALUES
+				($1, $6, $7, 'priced', 1, 2, NULL, 4, FALSE, $8),
+				($2, $6, $7, 'live', NULL, NULL, NULL, NULL, FALSE, NOW()),
+				($3, $6, $7, 'claude', 5, NULL, NULL, NULL, TRUE, NOW()),
+				($4, $6, $7, 'claude', 6, NULL, NULL, NULL, FALSE, NOW()),
+				($5, $6, $9, 'restricted', NULL, NULL, NULL, NULL, FALSE, NOW())`,
+			[]any{pricedID, liveID, deletedID, claudeID, restrictedID, orgID, providerID, pricedAt, restrictedProviderID},
+		},
+		{
+			`INSERT INTO chat_model_configs (id, model, context_limit, compression_threshold, ai_provider_id, organization_id, deleted) VALUES
+				($1, 'live', 128000, 70, $7, $8, FALSE),
+				($2, 'agents-only', 128000, 70, $7, $8, FALSE),
+				($3, 'agents-only', 128000, 70, $7, $8, FALSE),
+				($4, 'gone', 128000, 70, $7, $8, TRUE),
+				($5, 'claude', 128000, 70, $7, $8, TRUE),
+				($6, 'orphan', 128000, 70, NULL, $8, TRUE)`,
+			[]any{cfgLive, cfgAgentsA, cfgAgentsB, cfgDeletedUnmodeled, cfgDeletedModeled, cfgNoProvider, providerID, orgID},
+		},
+	} {
+		_, err := sqlDB.ExecContext(ctx, fixture.query, fixture.args...)
+		require.NoError(t, err, "fixture %d", i)
+	}
+
+	version, _, err := next()
+	require.NoError(t, err)
+	require.EqualValues(t, migrationVersion, version)
+
+	// modelStates maps each model of the organization to its state, keyed by
+	// model identifier and then ID.
+	modelStates := func() map[string]map[uuid.UUID]string {
+		t.Helper()
+		rows, err := sqlDB.QueryContext(ctx, `SELECT id, model, state FROM ai_models WHERE organization_id = $1`, orgID)
+		require.NoError(t, err)
+		defer rows.Close()
+		got := map[string]map[uuid.UUID]string{}
+		for rows.Next() {
+			var (
+				id           uuid.UUID
+				model, state string
+			)
+			require.NoError(t, rows.Scan(&id, &model, &state))
+			if got[model] == nil {
+				got[model] = map[uuid.UUID]string{}
+			}
+			got[model][id] = state
+		}
+		require.NoError(t, rows.Err())
+		return got
+	}
+	configModel := func(id uuid.UUID) uuid.NullUUID {
+		t.Helper()
+		var aiModelID uuid.NullUUID
+		require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT ai_model_id FROM chat_model_configs WHERE id = $1`, id).Scan(&aiModelID))
+		return aiModelID
+	}
+
+	// Existing rows keep their IDs, and soft-deleted ones are retired. Only the
+	// live Coder Agents configuration without a model gets a new one.
+	states := modelStates()
+	require.Len(t, states["agents-only"], 1)
+	var agentsOnlyID uuid.UUID
+	for id := range states["agents-only"] {
+		agentsOnlyID = id
+	}
+	require.Equal(t, map[string]map[uuid.UUID]string{
+		"priced":      {pricedID: "active"},
+		"live":        {liveID: "active"},
+		"claude":      {deletedID: "retired", claudeID: "active"},
+		"restricted":  {restrictedID: "active"},
+		"agents-only": {agentsOnlyID: "active"},
+	}, states)
+
+	// Priced rows become price rows dated when the price last changed.
+	type price struct {
+		input, output, cacheRead, cacheWrite sql.NullInt64
+	}
+	prices := map[uuid.UUID]price{}
+	rows, err := sqlDB.QueryContext(ctx, `
+		SELECT p.ai_model_id, p.input_price, p.output_price, p.cache_read_price, p.cache_write_price, p.created_at
+		FROM ai_model_org_prices p JOIN ai_models m ON m.id = p.ai_model_id
+		WHERE m.organization_id = $1`, orgID)
+	require.NoError(t, err)
+	for rows.Next() {
+		var (
+			id        uuid.UUID
+			p         price
+			createdAt time.Time
+		)
+		require.NoError(t, rows.Scan(&id, &p.input, &p.output, &p.cacheRead, &p.cacheWrite, &createdAt))
+		if id == pricedID {
+			require.True(t, pricedAt.Equal(createdAt), "created_at %s", createdAt)
+		}
+		prices[id] = p
+	}
+	require.NoError(t, rows.Err())
+	require.NoError(t, rows.Close())
+	valid := func(v int64) sql.NullInt64 { return sql.NullInt64{Int64: v, Valid: true} }
+	require.Equal(t, map[uuid.UUID]price{
+		pricedID:  {input: valid(1), output: valid(2), cacheWrite: valid(4)},
+		deletedID: {input: valid(5)},
+		claudeID:  {input: valid(6)},
+	}, prices)
+
+	// Configurations point at the active model for their key. Soft-deleted
+	// ones without an active model, or without a provider, stay unlinked.
+	require.Equal(t, uuid.NullUUID{UUID: liveID, Valid: true}, configModel(cfgLive))
+	require.Equal(t, uuid.NullUUID{UUID: agentsOnlyID, Valid: true}, configModel(cfgAgentsA))
+	require.Equal(t, uuid.NullUUID{UUID: agentsOnlyID, Valid: true}, configModel(cfgAgentsB))
+	require.Equal(t, uuid.NullUUID{UUID: claudeID, Valid: true}, configModel(cfgDeletedModeled))
+	require.False(t, configModel(cfgDeletedUnmodeled).Valid)
+	require.False(t, configModel(cfgNoProvider).Valid)
+
+	// A configuration cannot drift from its model.
+	_, err = sqlDB.ExecContext(ctx, `UPDATE chat_model_configs SET model = 'drifted' WHERE id = $1`, cfgLive)
+	require.True(t, database.IsForeignKeyViolation(err, database.ForeignKeyChatModelConfigsAIModel), "got %v", err)
+
+	// One active model per key, beside any number of retired ones.
+	_, err = sqlDB.ExecContext(ctx, `INSERT INTO ai_models (organization_id, provider_id, model) VALUES ($1, $2, 'live')`, orgID, providerID)
+	require.True(t, database.IsUniqueViolation(err, database.UniqueAIModelsActiveKey), "got %v", err)
+	_, err = sqlDB.ExecContext(ctx, `INSERT INTO ai_models (organization_id, provider_id, model, state) VALUES ($1, $2, 'live', 'retired')`, orgID, providerID)
+	require.NoError(t, err)
+
+	// Deleting a provider no longer deletes its models.
+	_, err = sqlDB.ExecContext(ctx, `DELETE FROM ai_providers WHERE id = $1`, restrictedProviderID)
+	require.True(t, database.IsForeignKeyViolation(err, database.ForeignKeyAIModelsProviderID), "got %v", err)
+
+	downSQL, err := os.ReadFile("000650_ai_governance_models.down.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(downSQL))
+	require.NoError(t, err)
+
+	// Each model goes back to a config row carrying its latest price.
+	type config struct {
+		model   string
+		deleted bool
+		input   sql.NullInt64
+	}
+	configs := map[uuid.UUID]config{}
+	rows, err = sqlDB.QueryContext(ctx, `SELECT id, model, deleted, input_price FROM ai_model_configs WHERE organization_id = $1`, orgID)
+	require.NoError(t, err)
+	for rows.Next() {
+		var (
+			id uuid.UUID
+			c  config
+		)
+		require.NoError(t, rows.Scan(&id, &c.model, &c.deleted, &c.input))
+		configs[id] = c
+	}
+	require.NoError(t, rows.Err())
+	require.NoError(t, rows.Close())
+	require.Len(t, configs, 7)
+	require.Equal(t, config{model: "priced", input: valid(1)}, configs[pricedID])
+	require.Equal(t, config{model: "live"}, configs[liveID])
+	require.Equal(t, config{model: "claude", deleted: true, input: valid(5)}, configs[deletedID])
+	require.Equal(t, config{model: "claude", input: valid(6)}, configs[claudeID])
+	require.Equal(t, config{model: "agents-only"}, configs[agentsOnlyID])
+
+	var hasAIModelID bool
+	require.NoError(t, sqlDB.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_name = 'chat_model_configs' AND column_name = 'ai_model_id'
+		)`).Scan(&hasAIModelID))
+	require.False(t, hasAIModelID)
+
+	// Leave the chain at this version.
+	upSQL, err := os.ReadFile("000650_ai_governance_models.up.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(upSQL))
+	require.NoError(t, err)
+	require.Equal(t, uuid.NullUUID{UUID: agentsOnlyID, Valid: true}, configModel(cfgAgentsA))
 }

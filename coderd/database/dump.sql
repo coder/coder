@@ -670,7 +670,7 @@ CREATE TYPE resource_type AS ENUM (
     'chat_project_instructions',
     'organization_skill',
     'chat_project_skill',
-    'ai_model_config'
+    'ai_model'
 );
 
 CREATE TYPE shareable_workspace_owners AS ENUM (
@@ -1733,31 +1733,22 @@ COMMENT ON TABLE ai_gateway_keys IS 'Hashed bearer secrets used by AI Gateway st
 
 COMMENT ON COLUMN ai_gateway_keys.secret_prefix IS 'Public token prefix for display and audit correlation. Auth uses hashed_secret.';
 
-CREATE TABLE ai_model_configs (
+CREATE TABLE ai_model_org_prices (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    provider_id uuid NOT NULL,
-    model text NOT NULL,
+    ai_model_id uuid NOT NULL,
     input_price bigint,
     output_price bigint,
     cache_read_price bigint,
     cache_write_price bigint,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    deleted boolean DEFAULT false NOT NULL,
-    display_name text DEFAULT ''::text NOT NULL,
-    CONSTRAINT ai_model_configs_cache_read_price_check CHECK ((cache_read_price >= 0)),
-    CONSTRAINT ai_model_configs_cache_write_price_check CHECK ((cache_write_price >= 0)),
-    CONSTRAINT ai_model_configs_input_price_check CHECK ((input_price >= 0)),
-    CONSTRAINT ai_model_configs_model_check CHECK ((model <> ''::text)),
-    CONSTRAINT ai_model_configs_output_price_check CHECK ((output_price >= 0))
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT ai_model_org_prices_cache_read_price_check CHECK ((cache_read_price >= 0)),
+    CONSTRAINT ai_model_org_prices_cache_write_price_check CHECK ((cache_write_price >= 0)),
+    CONSTRAINT ai_model_org_prices_input_price_check CHECK ((input_price >= 0)),
+    CONSTRAINT ai_model_org_prices_output_price_check CHECK ((output_price >= 0))
 );
 
-COMMENT ON TABLE ai_model_configs IS 'AI Governance configuration for one model on one configured AI provider within one organization. The token prices override site-wide prices in ai_model_prices.';
-
-COMMENT ON COLUMN ai_model_configs.deleted IS 'Soft delete flag. Soft-deleted rows are kept for history and do not block a new live row for the same model.';
-
-COMMENT ON COLUMN ai_model_configs.display_name IS 'Display name of the AI Governance model. Empty when the model has none.';
+COMMENT ON TABLE ai_model_org_prices IS 'Organization token prices of an AI Governance model. Insert-only: the latest row per model is its price, and a row with every price NULL means the model has no organization price.';
 
 CREATE TABLE ai_model_prices (
     provider text NOT NULL,
@@ -1778,6 +1769,25 @@ CREATE TABLE ai_model_prices (
 COMMENT ON TABLE ai_model_prices IS 'Per-model token prices used by AI Bridge to compute interception cost.';
 
 COMMENT ON COLUMN ai_model_prices.source IS 'Where the price came from: default for the embedded price book, custom for a price set through the API. Both can exist for the same model.';
+
+CREATE TABLE ai_models (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    provider_id uuid NOT NULL,
+    model text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    display_name text DEFAULT ''::text NOT NULL,
+    state text DEFAULT 'active'::text NOT NULL,
+    CONSTRAINT ai_models_model_check CHECK ((model <> ''::text)),
+    CONSTRAINT ai_models_state_check CHECK ((state <> ''::text))
+);
+
+COMMENT ON TABLE ai_models IS 'AI Governance model: one model on one configured AI provider within one organization. Models are retired, never deleted, so anything that references one keeps its meaning.';
+
+COMMENT ON COLUMN ai_models.display_name IS 'Display name of the AI Governance model. Empty when the model has none.';
+
+COMMENT ON COLUMN ai_models.state IS 'Lifecycle state of the model: active or retired. A retired model is kept for history and does not block a new active model for the same key.';
 
 CREATE TABLE ai_provider_keys (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -2316,12 +2326,15 @@ CREATE TABLE chat_model_configs (
     organization_id uuid NOT NULL,
     group_acl jsonb DEFAULT '{}'::jsonb NOT NULL,
     user_acl jsonb DEFAULT '{}'::jsonb NOT NULL,
+    ai_model_id uuid,
     CONSTRAINT chat_model_configs_ai_provider_required_when_active CHECK (((deleted = true) OR (ai_provider_id IS NOT NULL))),
     CONSTRAINT chat_model_configs_compression_threshold_check CHECK (((compression_threshold >= 0) AND (compression_threshold <= 100))),
     CONSTRAINT chat_model_configs_context_limit_check CHECK ((context_limit > 0)),
     CONSTRAINT chat_model_configs_group_acl_is_object CHECK ((jsonb_typeof(group_acl) = 'object'::text)),
     CONSTRAINT chat_model_configs_user_acl_is_object CHECK ((jsonb_typeof(user_acl) = 'object'::text))
 );
+
+COMMENT ON COLUMN chat_model_configs.ai_model_id IS 'AI Governance model this configuration serves. Matches the configuration''s organization, provider and model.';
 
 CREATE TABLE chat_organization_model_overrides (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -4660,11 +4673,17 @@ ALTER TABLE ONLY workspace_agent_stats
 ALTER TABLE ONLY ai_gateway_keys
     ADD CONSTRAINT ai_gateway_keys_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY ai_model_configs
-    ADD CONSTRAINT ai_model_configs_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY ai_model_org_prices
+    ADD CONSTRAINT ai_model_org_prices_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY ai_model_prices
     ADD CONSTRAINT ai_model_prices_pkey PRIMARY KEY (provider, model, source);
+
+ALTER TABLE ONLY ai_models
+    ADD CONSTRAINT ai_models_id_key_unique UNIQUE (id, organization_id, provider_id, model);
+
+ALTER TABLE ONLY ai_models
+    ADD CONSTRAINT ai_models_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY ai_provider_keys
     ADD CONSTRAINT ai_provider_keys_pkey PRIMARY KEY (id);
@@ -5125,7 +5144,7 @@ CREATE UNIQUE INDEX ai_gateway_keys_name_idx ON ai_gateway_keys USING btree (low
 
 CREATE UNIQUE INDEX ai_gateway_keys_secret_prefix_idx ON ai_gateway_keys USING btree (secret_prefix);
 
-CREATE UNIQUE INDEX ai_model_configs_organization_provider_model_unique ON ai_model_configs USING btree (organization_id, provider_id, model) WHERE (deleted = false);
+CREATE UNIQUE INDEX ai_models_active_key ON ai_models USING btree (organization_id, provider_id, model) WHERE (state = 'active'::text);
 
 CREATE UNIQUE INDEX ai_providers_name_unique ON ai_providers USING btree (name) WHERE (deleted = false);
 
@@ -5141,7 +5160,9 @@ CREATE INDEX idx_agent_stats_created_at ON workspace_agent_stats USING btree (cr
 
 CREATE INDEX idx_agent_stats_user_id ON workspace_agent_stats USING btree (user_id);
 
-CREATE INDEX idx_ai_model_configs_provider_id ON ai_model_configs USING btree (provider_id);
+CREATE INDEX idx_ai_model_org_prices_model_created ON ai_model_org_prices USING btree (ai_model_id, created_at DESC);
+
+CREATE INDEX idx_ai_models_provider_id ON ai_models USING btree (provider_id);
 
 CREATE INDEX idx_ai_provider_keys_provider_id ON ai_provider_keys USING btree (provider_id);
 
@@ -5257,13 +5278,13 @@ CREATE INDEX idx_chat_messages_search_tsv_pending ON chat_messages USING btree (
 
 CREATE INDEX idx_chat_messages_user_prompts ON chat_messages USING btree (chat_id, id DESC) WHERE ((deleted = false) AND (role = 'user'::chat_message_role) AND (visibility = ANY (ARRAY['user'::chat_message_visibility, 'both'::chat_message_visibility])));
 
+CREATE INDEX idx_chat_model_configs_ai_model_id ON chat_model_configs USING btree (ai_model_id) WHERE (deleted = false);
+
 CREATE INDEX idx_chat_model_configs_ai_provider_id ON chat_model_configs USING btree (ai_provider_id);
 
 CREATE INDEX idx_chat_model_configs_enabled ON chat_model_configs USING btree (enabled);
 
 CREATE INDEX idx_chat_model_configs_organization_id ON chat_model_configs USING btree (organization_id);
-
-CREATE INDEX idx_chat_model_configs_organization_provider_model ON chat_model_configs USING btree (organization_id, ai_provider_id, model) WHERE (deleted = false);
 
 CREATE UNIQUE INDEX idx_chat_model_configs_single_default ON chat_model_configs USING btree (organization_id) WHERE ((is_default = true) AND (deleted = false));
 
@@ -5605,11 +5626,17 @@ COMMENT ON TRIGGER workspace_agent_name_unique_trigger ON workspace_agents IS 'U
 the uniqueness requirement. A trigger allows us to enforce uniqueness going
 forward without requiring a migration to clean up historical data.';
 
-ALTER TABLE ONLY ai_model_configs
-    ADD CONSTRAINT ai_model_configs_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+ALTER TABLE ONLY ai_model_org_prices
+    ADD CONSTRAINT ai_model_org_prices_ai_model_id_fkey FOREIGN KEY (ai_model_id) REFERENCES ai_models(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY ai_model_configs
-    ADD CONSTRAINT ai_model_configs_provider_id_fkey FOREIGN KEY (provider_id) REFERENCES ai_providers(id) ON DELETE CASCADE;
+ALTER TABLE ONLY ai_model_org_prices
+    ADD CONSTRAINT ai_model_org_prices_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id);
+
+ALTER TABLE ONLY ai_models
+    ADD CONSTRAINT ai_models_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_models
+    ADD CONSTRAINT ai_models_provider_id_fkey FOREIGN KEY (provider_id) REFERENCES ai_providers(id) ON DELETE RESTRICT;
 
 ALTER TABLE ONLY ai_provider_keys
     ADD CONSTRAINT ai_provider_keys_api_key_key_id_fkey FOREIGN KEY (api_key_key_id) REFERENCES dbcrypt_keys(active_key_digest);
@@ -5679,6 +5706,9 @@ ALTER TABLE ONLY chat_messages
 
 ALTER TABLE ONLY chat_messages
     ADD CONSTRAINT chat_messages_model_config_id_fkey FOREIGN KEY (model_config_id) REFERENCES chat_model_configs(id);
+
+ALTER TABLE ONLY chat_model_configs
+    ADD CONSTRAINT chat_model_configs_ai_model_fkey FOREIGN KEY (ai_model_id, organization_id, ai_provider_id, model) REFERENCES ai_models(id, organization_id, provider_id, model);
 
 ALTER TABLE ONLY chat_model_configs
     ADD CONSTRAINT chat_model_configs_ai_provider_id_fkey FOREIGN KEY (ai_provider_id) REFERENCES ai_providers(id);

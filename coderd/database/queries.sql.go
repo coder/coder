@@ -2904,32 +2904,6 @@ func (q *sqlQuerier) DeleteGroupAIBudget(ctx context.Context, groupID uuid.UUID)
 	return i, err
 }
 
-const deleteOrganizationAIProviderModelConfig = `-- name: DeleteOrganizationAIProviderModelConfig :execrows
-UPDATE ai_model_configs
-SET deleted = TRUE,
-	updated_at = NOW()
-WHERE organization_id = $1
-	AND provider_id = $2
-	AND model = $3
-	AND deleted = FALSE
-`
-
-type DeleteOrganizationAIProviderModelConfigParams struct {
-	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
-	ProviderID     uuid.UUID `db:"provider_id" json:"provider_id"`
-	Model          string    `db:"model" json:"model"`
-}
-
-// Soft deletes the organization's live config for one model on one configured
-// provider. Returns zero rows when there is no live config.
-func (q *sqlQuerier) DeleteOrganizationAIProviderModelConfig(ctx context.Context, arg DeleteOrganizationAIProviderModelConfigParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteOrganizationAIProviderModelConfig, arg.OrganizationID, arg.ProviderID, arg.Model)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const deleteUserAIBudgetOverride = `-- name: DeleteUserAIBudgetOverride :one
 DELETE FROM user_ai_budget_overrides WHERE user_id = $1 RETURNING user_id, group_id, spend_limit_micros, created_at, updated_at
 `
@@ -2943,6 +2917,43 @@ func (q *sqlQuerier) DeleteUserAIBudgetOverride(ctx context.Context, userID uuid
 		&i.SpendLimitMicros,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const ensureActiveAIModel = `-- name: EnsureActiveAIModel :one
+INSERT INTO ai_models (
+	organization_id, provider_id, model
+) VALUES (
+	$1::uuid, $2::uuid, $3::text
+)
+ON CONFLICT (organization_id, provider_id, model) WHERE state = 'active'
+DO UPDATE SET updated_at = ai_models.updated_at
+RETURNING id, organization_id, provider_id, model, created_at, updated_at, display_name, state
+`
+
+type EnsureActiveAIModelParams struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	ProviderID     uuid.UUID `db:"provider_id" json:"provider_id"`
+	Model          string    `db:"model" json:"model"`
+}
+
+// Returns the active model for the key, creating it when there is none.
+// Coder Agents configuration writes use it to find or create their model.
+// The no-op update makes RETURNING yield the existing row on conflict, and
+// the unique index makes concurrent callers agree on one row.
+func (q *sqlQuerier) EnsureActiveAIModel(ctx context.Context, arg EnsureActiveAIModelParams) (AIModel, error) {
+	row := q.db.QueryRowContext(ctx, ensureActiveAIModel, arg.OrganizationID, arg.ProviderID, arg.Model)
+	var i AIModel
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderID,
+		&i.Model,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.State,
 	)
 	return i, err
 }
@@ -3082,6 +3093,29 @@ func (q *sqlQuerier) ExportOrganizationAISpend(ctx context.Context, arg ExportOr
 	return items, nil
 }
 
+const getAIModelByID = `-- name: GetAIModelByID :one
+SELECT id, organization_id, provider_id, model, created_at, updated_at, display_name, state
+FROM ai_models
+WHERE id = $1::uuid
+`
+
+// Returns one AI Governance model in any state.
+func (q *sqlQuerier) GetAIModelByID(ctx context.Context, id uuid.UUID) (AIModel, error) {
+	row := q.db.QueryRowContext(ctx, getAIModelByID, id)
+	var i AIModel
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderID,
+		&i.Model,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.State,
+	)
+	return i, err
+}
+
 const getAIModelPriceForProvider = `-- name: GetAIModelPriceForProvider :one
 WITH prices AS (
 	SELECT
@@ -3097,21 +3131,28 @@ WITH prices AS (
 	UNION ALL
 	SELECT
 		1,
-		model,
-		input_price,
-		output_price,
-		cache_read_price,
-		cache_write_price
-	FROM ai_model_configs
-	WHERE ai_model_configs.organization_id = $4::uuid
-		AND ai_model_configs.provider_id = $5::uuid
-		AND ai_model_configs.model IN ($1::text, $3::text)
-		AND ai_model_configs.deleted = FALSE
+		ai_models.model,
+		org_price.input_price,
+		org_price.output_price,
+		org_price.cache_read_price,
+		org_price.cache_write_price
+	FROM ai_models
+	JOIN LATERAL (
+		SELECT id, ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by, created_at
+		FROM ai_model_org_prices
+		WHERE ai_model_org_prices.ai_model_id = ai_models.id
+		ORDER BY ai_model_org_prices.created_at DESC, ai_model_org_prices.id DESC
+		LIMIT 1
+	) AS org_price ON TRUE
+	WHERE ai_models.organization_id = $4::uuid
+		AND ai_models.provider_id = $5::uuid
+		AND ai_models.model IN ($1::text, $3::text)
+		AND ai_models.state = 'active'
 		AND COALESCE(
-			ai_model_configs.input_price,
-			ai_model_configs.output_price,
-			ai_model_configs.cache_read_price,
-			ai_model_configs.cache_write_price
+			org_price.input_price,
+			org_price.output_price,
+			org_price.cache_read_price,
+			org_price.cache_write_price
 		) IS NOT NULL
 )
 SELECT
@@ -3151,10 +3192,10 @@ type GetAIModelPriceForProviderRow struct {
 //  3. The price book price.
 //
 // A NULL organization_id matches no organization price, so only site-wide
-// prices apply. Soft-deleted organization configs, and those that set no
+// prices apply. The organization price is the latest ai_model_org_prices row
+// of the active model. Retired models, and models whose latest row sets no
 // price, are ignored. A matched price is used as a whole: its NULL prices are
-// not filled in from a less specific price. Each branch is a unique index
-// lookup.
+// not filled in from a less specific price. Each branch is an index lookup.
 func (q *sqlQuerier) GetAIModelPriceForProvider(ctx context.Context, arg GetAIModelPriceForProviderParams) (GetAIModelPriceForProviderRow, error) {
 	row := q.db.QueryRowContext(ctx, getAIModelPriceForProvider,
 		arg.Model,
@@ -3249,6 +3290,119 @@ func (q *sqlQuerier) GetAIModelPrices(ctx context.Context, arg GetAIModelPricesP
 		return nil, err
 	}
 	return items, nil
+}
+
+const getAIModels = `-- name: GetAIModels :many
+SELECT
+	ai_models.id, ai_models.organization_id, ai_models.provider_id, ai_models.model, ai_models.created_at, ai_models.updated_at, ai_models.display_name, ai_models.state,
+	org_price.id AS org_price_id,
+	org_price.input_price,
+	org_price.output_price,
+	org_price.cache_read_price,
+	org_price.cache_write_price
+FROM ai_models
+LEFT JOIN ai_model_org_prices AS org_price
+	ON org_price.id = (
+		SELECT latest.id
+		FROM ai_model_org_prices AS latest
+		WHERE latest.ai_model_id = ai_models.id
+		ORDER BY latest.created_at DESC, latest.id DESC
+		LIMIT 1
+	)
+WHERE ai_models.organization_id = $1::uuid
+	AND ai_models.state = ANY($2::text[])
+ORDER BY
+	ai_models.model ASC,
+	ai_models.provider_id ASC,
+	ai_models.created_at DESC,
+	ai_models.id ASC
+`
+
+type GetAIModelsParams struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	States         []string  `db:"states" json:"states"`
+}
+
+type GetAIModelsRow struct {
+	AIModel         AIModel       `db:"aimodel" json:"aimodel"`
+	OrgPriceID      uuid.NullUUID `db:"org_price_id" json:"org_price_id"`
+	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
+	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
+	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+}
+
+// Lists the organization's models in the given states, each with its latest
+// organization price. The price columns are NULL when the model has no price
+// row, and org_price_id tells that apart from a row that clears the price.
+func (q *sqlQuerier) GetAIModels(ctx context.Context, arg GetAIModelsParams) ([]GetAIModelsRow, error) {
+	rows, err := q.db.QueryContext(ctx, getAIModels, arg.OrganizationID, pq.Array(arg.States))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetAIModelsRow
+	for rows.Next() {
+		var i GetAIModelsRow
+		if err := rows.Scan(
+			&i.AIModel.ID,
+			&i.AIModel.OrganizationID,
+			&i.AIModel.ProviderID,
+			&i.AIModel.Model,
+			&i.AIModel.CreatedAt,
+			&i.AIModel.UpdatedAt,
+			&i.AIModel.DisplayName,
+			&i.AIModel.State,
+			&i.OrgPriceID,
+			&i.InputPrice,
+			&i.OutputPrice,
+			&i.CacheReadPrice,
+			&i.CacheWritePrice,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getActiveAIModelByKey = `-- name: GetActiveAIModelByKey :one
+SELECT id, organization_id, provider_id, model, created_at, updated_at, display_name, state
+FROM ai_models
+WHERE organization_id = $1::uuid
+	AND provider_id = $2::uuid
+	AND model = $3::text
+	AND state = 'active'
+`
+
+type GetActiveAIModelByKeyParams struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	ProviderID     uuid.UUID `db:"provider_id" json:"provider_id"`
+	Model          string    `db:"model" json:"model"`
+}
+
+// Returns the organization's active model for one model on one configured
+// provider.
+func (q *sqlQuerier) GetActiveAIModelByKey(ctx context.Context, arg GetActiveAIModelByKeyParams) (AIModel, error) {
+	row := q.db.QueryRowContext(ctx, getActiveAIModelByKey, arg.OrganizationID, arg.ProviderID, arg.Model)
+	var i AIModel
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderID,
+		&i.Model,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.State,
+	)
+	return i, err
 }
 
 const getGroupAIBudget = `-- name: GetGroupAIBudget :one
@@ -3465,43 +3619,6 @@ func (q *sqlQuerier) GetHighestGroupAIBudgetByUser(ctx context.Context, arg GetH
 	row := q.db.QueryRowContext(ctx, getHighestGroupAIBudgetByUser, arg.UserID, arg.OrganizationID)
 	var i GetHighestGroupAIBudgetByUserRow
 	err := row.Scan(&i.GroupID, &i.SpendLimitMicros, &i.OrganizationID)
-	return i, err
-}
-
-const getOrganizationAIProviderModelConfig = `-- name: GetOrganizationAIProviderModelConfig :one
-SELECT id, organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price, created_at, updated_at, deleted, display_name
-FROM ai_model_configs
-WHERE organization_id = $1
-	AND provider_id = $2
-	AND model = $3
-	AND deleted = FALSE
-`
-
-type GetOrganizationAIProviderModelConfigParams struct {
-	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
-	ProviderID     uuid.UUID `db:"provider_id" json:"provider_id"`
-	Model          string    `db:"model" json:"model"`
-}
-
-// Returns the organization's live config for one model on one configured
-// provider. Soft-deleted rows are ignored.
-func (q *sqlQuerier) GetOrganizationAIProviderModelConfig(ctx context.Context, arg GetOrganizationAIProviderModelConfigParams) (AIModelConfig, error) {
-	row := q.db.QueryRowContext(ctx, getOrganizationAIProviderModelConfig, arg.OrganizationID, arg.ProviderID, arg.Model)
-	var i AIModelConfig
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.ProviderID,
-		&i.Model,
-		&i.InputPrice,
-		&i.OutputPrice,
-		&i.CacheReadPrice,
-		&i.CacheWritePrice,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Deleted,
-		&i.DisplayName,
-	)
 	return i, err
 }
 
@@ -3895,16 +4012,23 @@ WHERE providers.type::text = ANY($1::text[])
 	)
 	AND NOT EXISTS (
 		SELECT 1
-		FROM ai_model_configs AS configs
-		WHERE configs.organization_id = unpriced_usage.organization_id
-			AND configs.provider_id = providers.id
-			AND configs.model = unpriced_usage.model
-			AND configs.deleted = false
+		FROM ai_models AS models
+		JOIN LATERAL (
+			SELECT id, ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by, created_at
+			FROM ai_model_org_prices
+			WHERE ai_model_org_prices.ai_model_id = models.id
+			ORDER BY ai_model_org_prices.created_at DESC, ai_model_org_prices.id DESC
+			LIMIT 1
+		) AS org_price ON TRUE
+		WHERE models.organization_id = unpriced_usage.organization_id
+			AND models.provider_id = providers.id
+			AND models.model = unpriced_usage.model
+			AND models.state = 'active'
 			AND COALESCE(
-				configs.input_price,
-				configs.output_price,
-				configs.cache_read_price,
-				configs.cache_write_price
+				org_price.input_price,
+				org_price.output_price,
+				org_price.cache_read_price,
+				org_price.cache_write_price
 			) IS NOT NULL
 	)
 GROUP BY providers.name, providers.display_name, providers.icon, providers.type, unpriced_usage.model
@@ -4195,57 +4319,91 @@ func (q *sqlQuerier) IncrementUserAIDailySpend(ctx context.Context, arg Incremen
 	return i, err
 }
 
-const insertOrganizationAIModelConfig = `-- name: InsertOrganizationAIModelConfig :one
-INSERT INTO ai_model_configs (
-	organization_id, provider_id, model, display_name,
-	input_price, output_price, cache_read_price, cache_write_price
+const insertAIModel = `-- name: InsertAIModel :one
+INSERT INTO ai_models (
+	organization_id, provider_id, model, display_name
 ) VALUES (
-	$1, $2, $3, $4,
-	$5, $6, $7, $8
+	$1::uuid, $2::uuid, $3::text, $4::text
 )
-RETURNING id, organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price, created_at, updated_at, deleted, display_name
+RETURNING id, organization_id, provider_id, model, created_at, updated_at, display_name, state
 `
 
-type InsertOrganizationAIModelConfigParams struct {
-	OrganizationID  uuid.UUID     `db:"organization_id" json:"organization_id"`
-	ProviderID      uuid.UUID     `db:"provider_id" json:"provider_id"`
-	Model           string        `db:"model" json:"model"`
-	DisplayName     string        `db:"display_name" json:"display_name"`
-	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
-	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
-	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
-	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+type InsertAIModelParams struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	ProviderID     uuid.UUID `db:"provider_id" json:"provider_id"`
+	Model          string    `db:"model" json:"model"`
+	DisplayName    string    `db:"display_name" json:"display_name"`
 }
 
-// Creates the organization's live config for one model on one configured
-// provider. A NULL price is unknown. Fails on
-// ai_model_configs_organization_provider_model_unique when the organization
-// already has a live config for the model. Soft-deleted rows do not block it.
-func (q *sqlQuerier) InsertOrganizationAIModelConfig(ctx context.Context, arg InsertOrganizationAIModelConfigParams) (AIModelConfig, error) {
-	row := q.db.QueryRowContext(ctx, insertOrganizationAIModelConfig,
+// Creates an active model. Fails on ai_models_active_key when the
+// organization already has an active model for the provider and model.
+// Retired models do not block it.
+func (q *sqlQuerier) InsertAIModel(ctx context.Context, arg InsertAIModelParams) (AIModel, error) {
+	row := q.db.QueryRowContext(ctx, insertAIModel,
 		arg.OrganizationID,
 		arg.ProviderID,
 		arg.Model,
 		arg.DisplayName,
-		arg.InputPrice,
-		arg.OutputPrice,
-		arg.CacheReadPrice,
-		arg.CacheWritePrice,
 	)
-	var i AIModelConfig
+	var i AIModel
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
 		&i.ProviderID,
 		&i.Model,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.State,
+	)
+	return i, err
+}
+
+const insertAIModelOrgPrice = `-- name: InsertAIModelOrgPrice :one
+INSERT INTO ai_model_org_prices (
+	ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by
+) VALUES (
+	$1::uuid,
+	$2::bigint,
+	$3::bigint,
+	$4::bigint,
+	$5::bigint,
+	$6::uuid
+)
+RETURNING id, ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by, created_at
+`
+
+type InsertAIModelOrgPriceParams struct {
+	AIModelID       uuid.UUID     `db:"ai_model_id" json:"ai_model_id"`
+	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
+	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
+	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	CreatedBy       uuid.NullUUID `db:"created_by" json:"created_by"`
+}
+
+// Sets a model's organization price by inserting a new row, which becomes the
+// latest. A NULL price is unknown, and a row with every price NULL clears the
+// organization price.
+func (q *sqlQuerier) InsertAIModelOrgPrice(ctx context.Context, arg InsertAIModelOrgPriceParams) (AIModelOrgPrice, error) {
+	row := q.db.QueryRowContext(ctx, insertAIModelOrgPrice,
+		arg.AIModelID,
+		arg.InputPrice,
+		arg.OutputPrice,
+		arg.CacheReadPrice,
+		arg.CacheWritePrice,
+		arg.CreatedBy,
+	)
+	var i AIModelOrgPrice
+	err := row.Scan(
+		&i.ID,
+		&i.AIModelID,
 		&i.InputPrice,
 		&i.OutputPrice,
 		&i.CacheReadPrice,
 		&i.CacheWritePrice,
+		&i.CreatedBy,
 		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Deleted,
-		&i.DisplayName,
 	)
 	return i, err
 }
@@ -4567,6 +4725,32 @@ func (q *sqlQuerier) ListOrganizationAISpendUsers(ctx context.Context, arg ListO
 		return nil, err
 	}
 	return items, nil
+}
+
+const retireAIModel = `-- name: RetireAIModel :one
+UPDATE ai_models
+SET state = 'retired',
+	updated_at = NOW()
+WHERE id = $1::uuid
+	AND state = 'active'
+RETURNING id, organization_id, provider_id, model, created_at, updated_at, display_name, state
+`
+
+// Retires an active model. Returns no rows when the model is not active.
+func (q *sqlQuerier) RetireAIModel(ctx context.Context, id uuid.UUID) (AIModel, error) {
+	row := q.db.QueryRowContext(ctx, retireAIModel, id)
+	var i AIModel
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderID,
+		&i.Model,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.State,
+	)
+	return i, err
 }
 
 const upsertAIModelPrices = `-- name: UpsertAIModelPrices :exec
@@ -7328,7 +7512,7 @@ func (q *sqlQuerier) DeleteChatModelConfigByID(ctx context.Context, id uuid.UUID
 
 const getChatModelConfigByID = `-- name: GetChatModelConfigByID :one
 SELECT
-    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl
+    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl, ai_model_id
 FROM
     chat_model_configs
 WHERE
@@ -7358,13 +7542,14 @@ func (q *sqlQuerier) GetChatModelConfigByID(ctx context.Context, id uuid.UUID) (
 		&i.OrganizationID,
 		&i.GroupACL,
 		&i.UserACL,
+		&i.AIModelID,
 	)
 	return i, err
 }
 
 const getChatModelConfigs = `-- name: GetChatModelConfigs :many
 SELECT
-    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl
+    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl, cmc.ai_model_id
 FROM
     chat_model_configs cmc
 LEFT JOIN
@@ -7409,6 +7594,7 @@ func (q *sqlQuerier) GetChatModelConfigs(ctx context.Context, organizationID uui
 			&i.OrganizationID,
 			&i.GroupACL,
 			&i.UserACL,
+			&i.AIModelID,
 		); err != nil {
 			return nil, err
 		}
@@ -7423,33 +7609,25 @@ func (q *sqlQuerier) GetChatModelConfigs(ctx context.Context, organizationID uui
 	return items, nil
 }
 
-const getChatModelConfigsByAIProviderAndModel = `-- name: GetChatModelConfigsByAIProviderAndModel :many
+const getChatModelConfigsByAIModelID = `-- name: GetChatModelConfigsByAIModelID :many
 SELECT
-    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl
+    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl, cmc.ai_model_id
 FROM
     chat_model_configs cmc
 WHERE
     cmc.deleted = FALSE
-    AND cmc.organization_id = $1::uuid
-    AND cmc.ai_provider_id = $2::uuid
-    AND cmc.model = $3::text
-    -- Authorize Filter clause will be injected below in GetAuthorizedChatModelConfigsByAIProviderAndModel
+    AND cmc.ai_model_id = $1::uuid
+    -- Authorize Filter clause will be injected below in GetAuthorizedChatModelConfigsByAIModelID
     -- @authorize_filter
 ORDER BY
     cmc.updated_at DESC,
     cmc.id DESC
 `
 
-type GetChatModelConfigsByAIProviderAndModelParams struct {
-	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
-	AIProviderID   uuid.UUID `db:"ai_provider_id" json:"ai_provider_id"`
-	Model          string    `db:"model" json:"model"`
-}
-
-// Live configs in one organization for one model on one configured provider:
-// the Coder Agents configurations of an AI Governance model.
-func (q *sqlQuerier) GetChatModelConfigsByAIProviderAndModel(ctx context.Context, arg GetChatModelConfigsByAIProviderAndModelParams) ([]ChatModelConfig, error) {
-	rows, err := q.db.QueryContext(ctx, getChatModelConfigsByAIProviderAndModel, arg.OrganizationID, arg.AIProviderID, arg.Model)
+// Live configs that serve one AI Governance model: its Coder Agents
+// configurations.
+func (q *sqlQuerier) GetChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID) ([]ChatModelConfig, error) {
+	rows, err := q.db.QueryContext(ctx, getChatModelConfigsByAIModelID, aiModelID)
 	if err != nil {
 		return nil, err
 	}
@@ -7476,6 +7654,7 @@ func (q *sqlQuerier) GetChatModelConfigsByAIProviderAndModel(ctx context.Context
 			&i.OrganizationID,
 			&i.GroupACL,
 			&i.UserACL,
+			&i.AIModelID,
 		); err != nil {
 			return nil, err
 		}
@@ -7492,7 +7671,7 @@ func (q *sqlQuerier) GetChatModelConfigsByAIProviderAndModel(ctx context.Context
 
 const getChatModelConfigsByOrganization = `-- name: GetChatModelConfigsByOrganization :many
 SELECT
-    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl
+    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl, ai_model_id
 FROM
     chat_model_configs
 WHERE
@@ -7536,6 +7715,7 @@ func (q *sqlQuerier) GetChatModelConfigsByOrganization(ctx context.Context, orga
 			&i.OrganizationID,
 			&i.GroupACL,
 			&i.UserACL,
+			&i.AIModelID,
 		); err != nil {
 			return nil, err
 		}
@@ -7552,7 +7732,7 @@ func (q *sqlQuerier) GetChatModelConfigsByOrganization(ctx context.Context, orga
 
 const getDefaultChatModelConfig = `-- name: GetDefaultChatModelConfig :one
 SELECT
-    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl
+    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl, ai_model_id
 FROM
     chat_model_configs
 WHERE
@@ -7583,13 +7763,14 @@ func (q *sqlQuerier) GetDefaultChatModelConfig(ctx context.Context, organization
 		&i.OrganizationID,
 		&i.GroupACL,
 		&i.UserACL,
+		&i.AIModelID,
 	)
 	return i, err
 }
 
 const getEnabledChatModelConfigByID = `-- name: GetEnabledChatModelConfigByID :one
 SELECT
-    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl
+    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl, cmc.ai_model_id
 FROM
     chat_model_configs cmc
 JOIN
@@ -7626,13 +7807,14 @@ func (q *sqlQuerier) GetEnabledChatModelConfigByID(ctx context.Context, id uuid.
 		&i.OrganizationID,
 		&i.GroupACL,
 		&i.UserACL,
+		&i.AIModelID,
 	)
 	return i, err
 }
 
 const getEnabledChatModelConfigsByOrganization = `-- name: GetEnabledChatModelConfigsByOrganization :many
 SELECT
-    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl,
+    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl, cmc.ai_model_id,
     ap.type::text AS provider
 FROM
     chat_model_configs cmc
@@ -7684,6 +7866,7 @@ func (q *sqlQuerier) GetEnabledChatModelConfigsByOrganization(ctx context.Contex
 			&i.ChatModelConfig.OrganizationID,
 			&i.ChatModelConfig.GroupACL,
 			&i.ChatModelConfig.UserACL,
+			&i.ChatModelConfig.AIModelID,
 			&i.Provider,
 		); err != nil {
 			return nil, err
@@ -7711,6 +7894,7 @@ INSERT INTO chat_model_configs (
     compression_threshold,
     options,
     ai_provider_id,
+    ai_model_id,
     organization_id,
     group_acl,
     user_acl
@@ -7726,11 +7910,12 @@ INSERT INTO chat_model_configs (
     $9::jsonb,
     $10::uuid,
     $11::uuid,
-    $12,
-    $13
+    $12::uuid,
+    $13,
+    $14
 )
 RETURNING
-    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl
+    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl, ai_model_id
 `
 
 type InsertChatModelConfigParams struct {
@@ -7744,11 +7929,15 @@ type InsertChatModelConfigParams struct {
 	CompressionThreshold int32           `db:"compression_threshold" json:"compression_threshold"`
 	Options              json.RawMessage `db:"options" json:"options"`
 	AIProviderID         uuid.NullUUID   `db:"ai_provider_id" json:"ai_provider_id"`
+	AIModelID            uuid.NullUUID   `db:"ai_model_id" json:"ai_model_id"`
 	OrganizationID       uuid.UUID       `db:"organization_id" json:"organization_id"`
 	GroupACL             ChatACL         `db:"group_acl" json:"group_acl"`
 	UserACL              ChatACL         `db:"user_acl" json:"user_acl"`
 }
 
+// ai_model_id must name a model with the config's organization, provider and
+// model, which chat_model_configs_ai_model_fkey enforces. See
+// EnsureActiveAIModel.
 func (q *sqlQuerier) InsertChatModelConfig(ctx context.Context, arg InsertChatModelConfigParams) (ChatModelConfig, error) {
 	row := q.db.QueryRowContext(ctx, insertChatModelConfig,
 		arg.Model,
@@ -7761,6 +7950,7 @@ func (q *sqlQuerier) InsertChatModelConfig(ctx context.Context, arg InsertChatMo
 		arg.CompressionThreshold,
 		arg.Options,
 		arg.AIProviderID,
+		arg.AIModelID,
 		arg.OrganizationID,
 		arg.GroupACL,
 		arg.UserACL,
@@ -7785,6 +7975,7 @@ func (q *sqlQuerier) InsertChatModelConfig(ctx context.Context, arg InsertChatMo
 		&i.OrganizationID,
 		&i.GroupACL,
 		&i.UserACL,
+		&i.AIModelID,
 	)
 	return i, err
 }
@@ -7819,12 +8010,13 @@ SET
     compression_threshold = $7::integer,
     options = $8::jsonb,
     ai_provider_id = $9::uuid,
+    ai_model_id = $10::uuid,
     updated_at = NOW()
 WHERE
-    id = $10::uuid
+    id = $11::uuid
     AND deleted = FALSE
 RETURNING
-    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl
+    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl, ai_model_id
 `
 
 type UpdateChatModelConfigParams struct {
@@ -7837,9 +8029,12 @@ type UpdateChatModelConfigParams struct {
 	CompressionThreshold int32           `db:"compression_threshold" json:"compression_threshold"`
 	Options              json.RawMessage `db:"options" json:"options"`
 	AIProviderID         uuid.NullUUID   `db:"ai_provider_id" json:"ai_provider_id"`
+	AIModelID            uuid.NullUUID   `db:"ai_model_id" json:"ai_model_id"`
 	ID                   uuid.UUID       `db:"id" json:"id"`
 }
 
+// Changing the provider or model needs the matching ai_model_id, see
+// InsertChatModelConfig.
 func (q *sqlQuerier) UpdateChatModelConfig(ctx context.Context, arg UpdateChatModelConfigParams) (ChatModelConfig, error) {
 	row := q.db.QueryRowContext(ctx, updateChatModelConfig,
 		arg.Model,
@@ -7851,6 +8046,7 @@ func (q *sqlQuerier) UpdateChatModelConfig(ctx context.Context, arg UpdateChatMo
 		arg.CompressionThreshold,
 		arg.Options,
 		arg.AIProviderID,
+		arg.AIModelID,
 		arg.ID,
 	)
 	var i ChatModelConfig
@@ -7873,6 +8069,7 @@ func (q *sqlQuerier) UpdateChatModelConfig(ctx context.Context, arg UpdateChatMo
 		&i.OrganizationID,
 		&i.GroupACL,
 		&i.UserACL,
+		&i.AIModelID,
 	)
 	return i, err
 }
@@ -7889,7 +8086,7 @@ WHERE
     id = $4::uuid
     AND deleted = FALSE
 RETURNING
-    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl
+    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl, ai_model_id
 `
 
 type UpdateChatModelConfigACLByIDParams struct {
@@ -7926,6 +8123,7 @@ func (q *sqlQuerier) UpdateChatModelConfigACLByID(ctx context.Context, arg Updat
 		&i.OrganizationID,
 		&i.GroupACL,
 		&i.UserACL,
+		&i.AIModelID,
 	)
 	return i, err
 }

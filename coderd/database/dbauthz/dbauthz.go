@@ -564,6 +564,8 @@ var (
 					rbac.ResourceChat.Type:                        {policy.ActionCreate, policy.ActionRead, policy.ActionUpdate, policy.ActionDelete},
 					rbac.ResourceAIProvider.Type:                  {policy.ActionCreate, policy.ActionRead, policy.ActionReadSecret, policy.ActionUpdate, policy.ActionDelete},
 					rbac.ResourceAIGatewayKey.Type:                {policy.ActionRead, policy.ActionUpdate},
+					// Coder Agents configuration writes ensure their AI Governance model.
+					rbac.ResourceAIModelConfig.Type: {policy.ActionCreate},
 				}),
 				User:    []rbac.Permission{},
 				ByOrgID: map[string]rbac.OrgPermissions{},
@@ -2670,13 +2672,6 @@ func (q *querier) DeleteOldWorkspaceBuildOrchestrations(ctx context.Context, arg
 	return q.db.DeleteOldWorkspaceBuildOrchestrations(ctx, arg)
 }
 
-func (q *querier) DeleteOrganizationAIProviderModelConfig(ctx context.Context, arg database.DeleteOrganizationAIProviderModelConfigParams) (int64, error) {
-	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
-		return 0, err
-	}
-	return q.db.DeleteOrganizationAIProviderModelConfig(ctx, arg)
-}
-
 func (q *querier) DeleteOrganizationMember(ctx context.Context, arg database.DeleteOrganizationMemberParams) error {
 	return deleteQ[database.OrganizationMember](q.log, q.auth, func(ctx context.Context, arg database.DeleteOrganizationMemberParams) (database.OrganizationMember, error) {
 		member, err := database.ExpectOne(q.OrganizationMembers(ctx, database.OrganizationMembersParams{
@@ -2928,6 +2923,13 @@ func (q *querier) EnqueueNotificationMessage(ctx context.Context, arg database.E
 	return q.db.EnqueueNotificationMessage(ctx, arg)
 }
 
+func (q *querier) EnsureActiveAIModel(ctx context.Context, arg database.EnsureActiveAIModelParams) (database.AIModel, error) {
+	if err := q.authorizeContext(ctx, policy.ActionCreate, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
+		return database.AIModel{}, err
+	}
+	return q.db.EnsureActiveAIModel(ctx, arg)
+}
+
 func (q *querier) ExpirePrebuildsAPIKeys(ctx context.Context, now time.Time) error {
 	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceApiKey); err != nil {
 		return err
@@ -3083,6 +3085,10 @@ func (q *querier) GetAIGatewayKeyByHashedSecret(ctx context.Context, hashedSecre
 	return q.db.GetAIGatewayKeyByHashedSecret(ctx, hashedSecret)
 }
 
+func (q *querier) GetAIModelByID(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
+	return fetch(q.log, q.auth, q.db.GetAIModelByID)(ctx, id)
+}
+
 // GetAIModelPriceForProvider reads organization prices when given an
 // organization, and only site-wide prices otherwise.
 func (q *querier) GetAIModelPriceForProvider(ctx context.Context, arg database.GetAIModelPriceForProviderParams) (database.GetAIModelPriceForProviderRow, error) {
@@ -3101,6 +3107,13 @@ func (q *querier) GetAIModelPrices(ctx context.Context, arg database.GetAIModelP
 		return nil, err
 	}
 	return q.db.GetAIModelPrices(ctx, arg)
+}
+
+func (q *querier) GetAIModels(ctx context.Context, arg database.GetAIModelsParams) ([]database.GetAIModelsRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
+		return nil, err
+	}
+	return q.db.GetAIModels(ctx, arg)
 }
 
 func (q *querier) GetAIProviderByID(ctx context.Context, id uuid.UUID) (database.AIProvider, error) {
@@ -3195,6 +3208,13 @@ func (q *querier) GetAPIKeysByUserID(ctx context.Context, params database.GetAPI
 
 func (q *querier) GetAPIKeysLastUsedAfter(ctx context.Context, lastUsed time.Time) ([]database.APIKey, error) {
 	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetAPIKeysLastUsedAfter)(ctx, lastUsed)
+}
+
+func (q *querier) GetActiveAIModelByKey(ctx context.Context, arg database.GetActiveAIModelByKeyParams) (database.AIModel, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
+		return database.AIModel{}, err
+	}
+	return q.db.GetActiveAIModelByKey(ctx, arg)
 }
 
 func (q *querier) GetActiveAISeatCount(ctx context.Context) (int64, error) {
@@ -3751,12 +3771,12 @@ func (q *querier) GetChatModelConfigs(ctx context.Context, organizationID uuid.U
 	return q.db.GetAuthorizedChatModelConfigs(ctx, organizationID, prep)
 }
 
-func (q *querier) GetChatModelConfigsByAIProviderAndModel(ctx context.Context, arg database.GetChatModelConfigsByAIProviderAndModelParams) ([]database.ChatModelConfig, error) {
+func (q *querier) GetChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID) ([]database.ChatModelConfig, error) {
 	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceChatModelConfig.Type)
 	if err != nil {
 		return nil, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
 	}
-	return q.db.GetAuthorizedChatModelConfigsByAIProviderAndModel(ctx, arg, prep)
+	return q.db.GetAuthorizedChatModelConfigsByAIModelID(ctx, aiModelID, prep)
 }
 
 func (q *querier) GetChatModelConfigsByOrganization(ctx context.Context, organizationID uuid.UUID) ([]database.ChatModelConfig, error) {
@@ -4720,13 +4740,6 @@ func (q *querier) GetOldUnlinkedChatFileIDs(ctx context.Context, arg database.Ge
 		return nil, err
 	}
 	return q.db.GetOldUnlinkedChatFileIDs(ctx, arg)
-}
-
-func (q *querier) GetOrganizationAIProviderModelConfig(ctx context.Context, arg database.GetOrganizationAIProviderModelConfigParams) (database.AIModelConfig, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
-		return database.AIModelConfig{}, err
-	}
-	return q.db.GetOrganizationAIProviderModelConfig(ctx, arg)
 }
 
 func (q *querier) GetOrganizationAISpendPerDay(ctx context.Context, arg database.GetOrganizationAISpendPerDayParams) ([]database.GetOrganizationAISpendPerDayRow, error) {
@@ -6529,6 +6542,23 @@ func (q *querier) InsertAIGatewayKey(ctx context.Context, arg database.InsertAIG
 	return q.db.InsertAIGatewayKey(ctx, arg)
 }
 
+func (q *querier) InsertAIModel(ctx context.Context, arg database.InsertAIModelParams) (database.AIModel, error) {
+	return insert(q.log, q.auth, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID), q.db.InsertAIModel)(ctx, arg)
+}
+
+// InsertAIModelOrgPrice changes the price of the model, so it is authorized as
+// an update of the model.
+func (q *querier) InsertAIModelOrgPrice(ctx context.Context, arg database.InsertAIModelOrgPriceParams) (database.AIModelOrgPrice, error) {
+	model, err := q.db.GetAIModelByID(ctx, arg.AIModelID)
+	if err != nil {
+		return database.AIModelOrgPrice{}, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, model); err != nil {
+		return database.AIModelOrgPrice{}, err
+	}
+	return q.db.InsertAIModelOrgPrice(ctx, arg)
+}
+
 func (q *querier) InsertAIProvider(ctx context.Context, arg database.InsertAIProviderParams) (database.AIProvider, error) {
 	if err := q.authorizeContext(ctx, policy.ActionCreate, rbac.ResourceAIProvider); err != nil {
 		return database.AIProvider{}, err
@@ -6844,13 +6874,6 @@ func (q *querier) InsertOAuth2ProviderAppToken(ctx context.Context, arg database
 
 func (q *querier) InsertOrganization(ctx context.Context, arg database.InsertOrganizationParams) (database.Organization, error) {
 	return insert(q.log, q.auth, rbac.ResourceOrganization, q.db.InsertOrganization)(ctx, arg)
-}
-
-func (q *querier) InsertOrganizationAIModelConfig(ctx context.Context, arg database.InsertOrganizationAIModelConfigParams) (database.AIModelConfig, error) {
-	if err := q.authorizeContext(ctx, policy.ActionCreate, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
-		return database.AIModelConfig{}, err
-	}
-	return q.db.InsertOrganizationAIModelConfig(ctx, arg)
 }
 
 func (q *querier) InsertOrganizationMember(ctx context.Context, arg database.InsertOrganizationMemberParams) (database.OrganizationMember, error) {
@@ -7757,6 +7780,11 @@ func (q *querier) RenewChatHeartbeats(ctx context.Context, arg database.RenewCha
 		return nil, err
 	}
 	return q.db.RenewChatHeartbeats(ctx, arg)
+}
+
+// RetireAIModel replaces deleting a model, so it is authorized as a delete.
+func (q *querier) RetireAIModel(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
+	return fetchAndQuery(q.log, q.auth, policy.ActionDelete, q.db.GetAIModelByID, q.db.RetireAIModel)(ctx, id)
 }
 
 func (q *querier) RevokeDBCryptKey(ctx context.Context, activeKeyDigest string) error {
@@ -10164,8 +10192,8 @@ func (q *querier) GetAuthorizedChatModelConfigs(ctx context.Context, organizatio
 	return q.db.GetAuthorizedChatModelConfigs(ctx, organizationID, prepared)
 }
 
-func (q *querier) GetAuthorizedChatModelConfigsByAIProviderAndModel(ctx context.Context, arg database.GetChatModelConfigsByAIProviderAndModelParams, prepared rbac.PreparedAuthorized) ([]database.ChatModelConfig, error) {
-	return q.db.GetAuthorizedChatModelConfigsByAIProviderAndModel(ctx, arg, prepared)
+func (q *querier) GetAuthorizedChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.ChatModelConfig, error) {
+	return q.db.GetAuthorizedChatModelConfigsByAIModelID(ctx, aiModelID, prepared)
 }
 
 func (q *querier) GetAuthorizedMCPServerConfigs(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.MCPServerConfig, error) {
