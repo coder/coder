@@ -71,7 +71,7 @@ describe("OrganizationModelsLayout", () => {
 
 		await screen.findByText("Failed to load models");
 		const row = await screen.findByRole("button", {
-			name: /Claude Sonnet 4\.5/,
+			name: /Claude Sonnet 4\.6/,
 		});
 		// Once nothing is fetching, a reload loop would have swapped the page
 		// for the loader and refetched. Settled means one fetch from the

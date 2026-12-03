@@ -15762,6 +15762,22 @@ If a workspace is needed, use list_templates before create_workspace and follow 
 		requireSDKError(t, err, http.StatusNotFound)
 	})
 
+	t.Run("AuditorCanReadButNotUpdate", func(t *testing.T) {
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		auditorClientRaw, _ := coderdtest.CreateAnotherUser(t, adminClient.Client, firstUser.OrganizationID, rbac.RoleAuditor())
+		auditorClient := codersdk.NewExperimentalClient(auditorClientRaw)
+
+		resp, err := auditorClient.GetChatSystemPrompt(ctx)
+		require.NoError(t, err)
+		require.Equal(t, getChatSystemPrompt(t, ctx), resp)
+
+		err = auditorClient.UpdateChatSystemPrompt(ctx, codersdk.UpdateChatSystemPromptRequest{
+			SystemPrompt: "This should fail.",
+		})
+		requireSDKError(t, err, http.StatusForbidden)
+	})
+
 	t.Run("UnauthenticatedFails", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
@@ -16273,6 +16289,22 @@ func TestChatPlanModeInstructions(t *testing.T) {
 
 		_, err := memberClient.GetChatPlanModeInstructions(ctx)
 		requireSDKError(t, err, http.StatusNotFound)
+	})
+
+	t.Run("AuditorCanReadButNotUpdate", func(t *testing.T) {
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		auditorClientRaw, _ := coderdtest.CreateAnotherUser(t, adminClient.Client, firstUser.OrganizationID, rbac.RoleAuditor())
+		auditorClient := codersdk.NewExperimentalClient(auditorClientRaw)
+
+		resp, err := auditorClient.GetChatPlanModeInstructions(ctx)
+		require.NoError(t, err)
+		require.Equal(t, getChatPlanModeInstructions(t, ctx), resp)
+
+		err = auditorClient.UpdateChatPlanModeInstructions(ctx, codersdk.UpdateChatPlanModeInstructionsRequest{
+			PlanModeInstructions: "This should fail.",
+		})
+		requireSDKError(t, err, http.StatusForbidden)
 	})
 
 	t.Run("Audit", func(t *testing.T) {
