@@ -3,7 +3,7 @@ import { QueryClientProvider } from "react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("#/components/Toaster/toast", () => ({
-	toast: Object.assign(vi.fn(), { error: vi.fn() }),
+	toast: { info: vi.fn(), error: vi.fn() },
 }));
 
 import { API } from "#/api/api";
@@ -11,7 +11,7 @@ import {
 	chatProjectSummariesKey,
 	chatProjectsKey,
 } from "#/api/queries/chatProjects";
-import { chatEntityKey } from "#/api/queries/chats";
+import { infiniteChats } from "#/api/queries/chats";
 import { toast } from "#/components/Toaster/toast";
 import { MockChat } from "#/testHelpers/chatEntities";
 import { createDeferred } from "#/testHelpers/deferred";
@@ -33,10 +33,17 @@ const renderMove = ({
 	queryClient.setDefaultOptions({
 		queries: { gcTime: Number.POSITIVE_INFINITY },
 	});
-	queryClient.setQueryData(chatEntityKey(MockChat.id), {
-		...MockChat,
-		pin_order: chatPinned ? 1 : 0,
-		project_id: fromUnpinnedProject ? MockOtherProject.id : undefined,
+	queryClient.setQueryData(infiniteChats().queryKey, {
+		pages: [
+			[
+				{
+					...MockChat,
+					pin_order: chatPinned ? 1 : 0,
+					project_id: fromUnpinnedProject ? MockOtherProject.id : undefined,
+				},
+			],
+		],
+		pageParams: [0],
 	});
 	queryClient.setQueryData(chatProjectsKey, [
 		MockChatProject,
@@ -62,46 +69,64 @@ const renderMove = ({
 	});
 };
 
+const moveIntoUnpinnedProject = async () => {
+	vi.spyOn(API.experimental, "updateChat").mockResolvedValue(undefined);
+	const { result } = renderMove();
+	await act(() =>
+		result.current.mutateAsync({
+			chatId: MockChat.id,
+			projectId: MockChatProject.id,
+		}),
+	);
+	expect(toast.info).toHaveBeenCalledWith(
+		`Chat moved to ${MockChatProject.name}.`,
+		expect.objectContaining({
+			action: expect.objectContaining({ label: "Pin project" }),
+		}),
+	);
+	const action: unknown = vi.mocked(toast.info).mock.calls[0][1]?.action;
+	if (
+		action === null ||
+		typeof action !== "object" ||
+		!("onClick" in action) ||
+		typeof action.onClick !== "function"
+	) {
+		throw new Error("expected the toast to carry a Pin project action");
+	}
+	return action.onClick;
+};
+
 describe("useMoveChatToProject", () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
-		vi.mocked(toast).mockClear();
+		vi.clearAllMocks();
 	});
 
 	it("offers to pin the unpinned project a chat moved into", async () => {
-		vi.spyOn(API.experimental, "updateChat").mockResolvedValue(undefined);
 		const pin = vi
 			.spyOn(API.experimental, "pinChatProject")
 			.mockResolvedValue(undefined);
-		const { result } = renderMove();
+		const pinProject = await moveIntoUnpinnedProject();
 
-		await act(() =>
-			result.current.mutateAsync({
-				chatId: MockChat.id,
-				projectId: MockChatProject.id,
-			}),
-		);
+		pinProject();
 
-		expect(toast).toHaveBeenCalledWith(
-			`Chat moved to ${MockChatProject.name}`,
-			expect.anything(),
-		);
-		const action: unknown = vi.mocked(toast).mock.calls[0][1]?.action;
-		if (
-			action === null ||
-			typeof action !== "object" ||
-			!("onClick" in action) ||
-			typeof action.onClick !== "function"
-		) {
-			throw new Error("expected the toast to carry a Pin project action");
-		}
-		action.onClick();
 		await waitFor(() =>
 			expect(pin).toHaveBeenCalledWith(
 				MockChatProject.organization_id,
 				MockChatProject.id,
 			),
 		);
+	});
+
+	it("reports a failed pin", async () => {
+		vi.spyOn(API.experimental, "pinChatProject").mockRejectedValue(
+			new Error("pin failed"),
+		);
+		const pinProject = await moveIntoUnpinnedProject();
+
+		pinProject();
+
+		await waitFor(() => expect(toast.error).toHaveBeenCalledWith("pin failed"));
 	});
 
 	it.each([
@@ -121,7 +146,7 @@ describe("useMoveChatToProject", () => {
 				}),
 			);
 
-			expect(toast).not.toHaveBeenCalled();
+			expect(toast.info).not.toHaveBeenCalled();
 		},
 	);
 
@@ -150,6 +175,6 @@ describe("useMoveChatToProject", () => {
 		first.resolve(undefined);
 		await act(() => firstMove);
 
-		expect(toast).not.toHaveBeenCalled();
+		expect(toast.info).not.toHaveBeenCalled();
 	});
 });

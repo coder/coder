@@ -13,7 +13,11 @@ import {
 	chatProjects,
 	pinChatProject,
 } from "#/api/queries/chatProjects";
-import { chatEntityKey, moveChatToProject } from "#/api/queries/chats";
+import {
+	chatEntityKey,
+	findChatInListCaches,
+	moveChatToProject,
+} from "#/api/queries/chats";
 import type { Chat } from "#/api/typesGenerated";
 import type {
 	ContextMenuItem,
@@ -32,8 +36,8 @@ import type {
 import { toast } from "#/components/Toaster/toast";
 import { ChatProjectIcon } from "./ChatProjectIcon";
 
-// The latest move started for each chat. Cache refetches can briefly show an
-// earlier destination, so the toast decision tracks moves, not the cache.
+// Cache refetches can briefly show an earlier destination, so the toast
+// decision tracks moves, not the cache.
 const latestMoveByChat = new Map<string, symbol>();
 
 const unpinnedProjectHidingChat = (
@@ -41,16 +45,17 @@ const unpinnedProjectHidingChat = (
 	chatId: string,
 	projectId: string | null,
 ) => {
-	const chat = queryClient.getQueryData<Chat>(chatEntityKey(chatId));
+	const chat =
+		findChatInListCaches(queryClient, chatId) ??
+		queryClient.getQueryData<Chat>(chatEntityKey(chatId));
 	const summaries = queryClient.getQueryData(chatProjectSummaries().queryKey);
-	const isPinned = (id: string) =>
-		summaries?.find((summary) => summary.project_id === id)?.pinned;
-	const wasInSidebar = !chat?.project_id || isPinned(chat.project_id) !== false;
+	const isUnpinned = (id: string) =>
+		summaries?.find((summary) => summary.project_id === id)?.pinned === false;
 	if (
 		!projectId ||
-		isPinned(projectId) !== false ||
+		!isUnpinned(projectId) ||
 		(chat?.pin_order ?? 0) > 0 ||
-		!wasInSidebar
+		(chat?.project_id && isUnpinned(chat.project_id))
 	) {
 		return undefined;
 	}
@@ -83,7 +88,7 @@ export const useMoveChatToProject = () => {
 			if (!project || latestMoveByChat.get(chatId) !== context.move) {
 				return;
 			}
-			toast(`Chat moved to ${project.name}`, {
+			toast.info(`Chat moved to ${project.name}.`, {
 				description:
 					"It appears in the sidebar only while the project is pinned.",
 				action: {

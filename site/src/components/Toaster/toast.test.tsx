@@ -93,7 +93,7 @@ describe("toast", () => {
 		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 		const onClick = vi.fn();
 		toast("Chat moved.", { action: { label: "Pin project", onClick } });
-		expect(await screen.findByText("Chat moved.")).toBeInTheDocument();
+		await screen.findByText("Chat moved.");
 
 		await vi.advanceTimersByTimeAsync(SONNER_DEFAULT_DURATION_MS * 10);
 		await user.click(screen.getByRole("button", { name: "Pin project" }));
