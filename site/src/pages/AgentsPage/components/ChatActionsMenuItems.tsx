@@ -291,12 +291,7 @@ export const ChatActionsMenu: React.FC<ChatActionsMenuProps> = ({
 				</ContextMenu>
 			) : (
 				<DropdownMenu>
-					{/* The move dialog finds this trigger to return focus to it. */}
-					<DropdownMenuTrigger
-						asChild
-						disabled={disabled}
-						data-chat-actions-for={chat.id}
-					>
+					<DropdownMenuTrigger asChild disabled={disabled}>
 						{children}
 					</DropdownMenuTrigger>
 					<DropdownMenuContent

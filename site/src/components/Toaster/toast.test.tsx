@@ -89,6 +89,18 @@ describe("toast", () => {
 		);
 	});
 
+	it("keeps toasts with an action until the user acts on them", async () => {
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		const onClick = vi.fn();
+		toast("Chat moved.", { action: { label: "Pin project", onClick } });
+		expect(await screen.findByText("Chat moved.")).toBeInTheDocument();
+
+		await vi.advanceTimersByTimeAsync(SONNER_DEFAULT_DURATION_MS * 10);
+		await user.click(screen.getByRole("button", { name: "Pin project" }));
+
+		expect(onClick).toHaveBeenCalledOnce();
+	});
+
 	it("still auto-dismisses success toasts", async () => {
 		toast.success("Member added.");
 		expect(await screen.findByText("Member added.")).toBeInTheDocument();
