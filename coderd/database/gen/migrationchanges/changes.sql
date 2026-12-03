@@ -1,14 +1,10 @@
--- Triggers that record the table changes Postgres reports while the
--- migrations run. main.go loads this file into an empty database, runs
--- migrations.Up and reads migrationchanges.changes.
---
--- Everything here lives in the migrationchanges schema, so the triggers
--- never report changes to their own tables.
+-- Triggers that record each migration's table changes. main.go loads this file,
+-- runs migrations.Up and reads migrationchanges.changes.
 
+-- Objects in this schema are never reported.
 CREATE SCHEMA migrationchanges;
 
--- changes has one row per reported change. change_id keeps the order in
--- which Postgres reported them.
+-- One row per change, in the order Postgres reported it.
 CREATE TABLE migrationchanges.changes (
 	change_id bigserial PRIMARY KEY,
 	version bigint NOT NULL,
@@ -19,17 +15,14 @@ CREATE TABLE migrationchanges.changes (
 	new_table text
 );
 
--- scans has the seq_scan count of each table at the start of the current
--- schema command.
+-- scans has the seq_scan count of each table at the start of the current schema command.
 CREATE TABLE migrationchanges.scans (
 	table_id oid PRIMARY KEY,
 	seq_scan bigint NOT NULL
 );
 
--- report adds a change to the migration that is running. golang-migrate marks
--- the running migration dirty in schema_migrations. Without a dirty row no
--- migration is running, for example while golang-migrate creates
--- schema_migrations or after the migrations commit, so nothing is added.
+-- report records a change for the running migration, which golang-migrate marks
+-- dirty. Outside a migration there is no dirty row, so nothing is recorded.
 CREATE FUNCTION migrationchanges.report(
 	kind text,
 	table_id oid,
@@ -45,11 +38,8 @@ BEGIN
 END
 $$;
 
--- table_of returns the table that an object reported by an event trigger
--- belongs to, or NULL when it belongs to no table of the migrations' schema.
--- For example, an index belongs to its table, and a type or a function
--- belongs to no table. schema_migrations is skipped because golang-migrate
--- writes it, not the migrations.
+-- table_of returns the table an object belongs to, such as an index's table, or
+-- NULL for objects outside tables and for schema_migrations.
 CREATE FUNCTION migrationchanges.table_of(classid oid, objid oid) RETURNS oid
 LANGUAGE sql STABLE AS $$
 	SELECT c.oid
@@ -64,7 +54,7 @@ LANGUAGE sql STABLE AS $$
 		AND c.relname <> 'schema_migrations';
 $$;
 
--- report_data reports a statement that changes data in a table.
+-- report_data reports INSERT, UPDATE, DELETE and TRUNCATE.
 CREATE FUNCTION migrationchanges.report_data() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -73,12 +63,11 @@ BEGIN
 END
 $$;
 
--- snapshot_scans runs before each schema command. report_command compares
--- these counts with the counts after the command.
+-- snapshot_scans saves seq_scan counts before each schema command.
 CREATE FUNCTION migrationchanges.snapshot_scans() RETURNS event_trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-	-- Skip the CREATE TRIGGER that report_command runs.
+	-- Skip report_command's own CREATE TRIGGER.
 	IF current_setting('migrationchanges.internal', true) = 'on' THEN
 		RETURN;
 	END IF;
@@ -86,7 +75,7 @@ BEGIN
 	DELETE FROM migrationchanges.scans;
 	INSERT INTO migrationchanges.scans (table_id, seq_scan)
 	SELECT relid, seq_scan FROM pg_stat_xact_user_tables;
-	-- The changes after this one come from the current command.
+	-- Changes after this ID belong to the current command.
 	PERFORM set_config(
 		'migrationchanges.command_start',
 		(SELECT coalesce(max(change_id), 0) FROM migrationchanges.changes)::text,
@@ -95,7 +84,7 @@ BEGIN
 END
 $$;
 
--- report_command runs after each schema command.
+-- report_command reports each schema command.
 CREATE FUNCTION migrationchanges.report_command() RETURNS event_trigger
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -106,7 +95,7 @@ DECLARE
 	tbl_name text;
 	previous_name text;
 BEGIN
-	-- Skip the CREATE TRIGGER that this function runs below.
+	-- Skip this function's own CREATE TRIGGER.
 	IF current_setting('migrationchanges.internal', true) = 'on' THEN
 		RETURN;
 	END IF;
@@ -117,8 +106,7 @@ BEGIN
 		CONTINUE WHEN tbl IS NULL;
 		SELECT relname INTO tbl_name FROM pg_class WHERE oid = tbl;
 
-		-- Postgres reports only the new name of a renamed table, so compare
-		-- it with the last name recorded for the same table.
+		-- Postgres reports only a table's new name, so compare it with the last recorded name.
 		SELECT coalesce(c.new_table, c."table") INTO previous_name
 		FROM migrationchanges.changes c
 		WHERE c.table_id = tbl
@@ -128,7 +116,7 @@ BEGIN
 			PERFORM migrationchanges.report('RENAME TABLE', tbl, previous_name, NULL, tbl_name);
 		END IF;
 
-		-- A renamed column is the only object Postgres reports as a column.
+		-- Postgres reports a column only for RENAME COLUMN.
 		IF cmd.object_type = 'table column' THEN
 			PERFORM migrationchanges.report('RENAME COLUMN', tbl, tbl_name,
 				(SELECT attname FROM pg_attribute WHERE attrelid = tbl AND attnum = cmd.objsubid));
@@ -136,7 +124,7 @@ BEGIN
 			PERFORM migrationchanges.report(cmd.command_tag, tbl, tbl_name);
 		END IF;
 
-		-- Report the data changes of new tables.
+		-- Report data changes of new tables.
 		IF cmd.command_tag IN ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO') AND cmd.objid = tbl THEN
 			PERFORM set_config('migrationchanges.internal', 'on', true);
 			EXECUTE format(
@@ -149,8 +137,7 @@ BEGIN
 		END IF;
 	END LOOP;
 
-	-- A command that read a whole table without rewriting it, for example to
-	-- check a new NOT NULL constraint, scanned it.
+	-- A table read without a rewrite was scanned, for example to check NOT NULL.
 	FOR scanned IN
 		SELECT s.relid, s.relname
 		FROM pg_stat_xact_user_tables s
@@ -178,7 +165,7 @@ BEGIN
 		SELECT * FROM pg_event_trigger_dropped_objects()
 		WHERE object_type IN ('table', 'table column') AND schema_name = current_schema()
 	LOOP
-		-- address_names is {schema, table} or {schema, table, column}.
+		-- address_names is {schema, table[, column]}.
 		IF obj.object_type = 'table' THEN
 			PERFORM migrationchanges.report('DROP TABLE', obj.objid, obj.address_names[2]);
 		ELSE
@@ -188,7 +175,7 @@ BEGIN
 END
 $$;
 
--- report_rewrite reports a table that a command rewrites.
+-- report_rewrite reports a rewritten table.
 CREATE FUNCTION migrationchanges.report_rewrite() RETURNS event_trigger
 LANGUAGE plpgsql AS $$
 DECLARE
