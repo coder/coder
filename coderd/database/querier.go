@@ -377,6 +377,11 @@ type sqlcQuerier interface {
 	// Lists the organization's models in the given states, each with its latest
 	// organization price. The price columns are NULL when the model has no price
 	// row, and org_price_id tells that apart from a row that clears the price.
+	// Each row also carries its provider, soft-deleted or not, and the site-wide
+	// price for the provider's type, preferring a custom price over the price
+	// book. site_wide_source is empty when there is no site-wide price.
+	// sqlc.narg('id') selects one model, and sqlc.narg('provider_id') with
+	// sqlc.narg('model') selects one provider and model. NULL skips a filter.
 	GetAIModels(ctx context.Context, arg GetAIModelsParams) ([]GetAIModelsRow, error)
 	GetAIProviderByID(ctx context.Context, id uuid.UUID) (AIProvider, error)
 	// Lock the provider row until the model-config write completes. The

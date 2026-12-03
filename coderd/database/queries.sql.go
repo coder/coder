@@ -3299,8 +3299,19 @@ SELECT
 	org_price.input_price,
 	org_price.output_price,
 	org_price.cache_read_price,
-	org_price.cache_write_price
+	org_price.cache_write_price,
+	providers.name AS provider_name,
+	providers.display_name AS provider_display_name,
+	providers.type AS provider_type,
+	providers.deleted AS provider_deleted,
+	COALESCE(site_wide.source::text, '')::text AS site_wide_source,
+	site_wide.input_price AS site_wide_input_price,
+	site_wide.output_price AS site_wide_output_price,
+	site_wide.cache_read_price AS site_wide_cache_read_price,
+	site_wide.cache_write_price AS site_wide_cache_write_price
 FROM ai_models
+JOIN ai_providers AS providers
+	ON providers.id = ai_models.provider_id
 LEFT JOIN ai_model_org_prices AS org_price
 	ON org_price.id = (
 		SELECT latest.id
@@ -3309,8 +3320,24 @@ LEFT JOIN ai_model_org_prices AS org_price
 		ORDER BY latest.created_at DESC, latest.id DESC
 		LIMIT 1
 	)
+LEFT JOIN LATERAL (
+	SELECT
+		prices.source,
+		prices.input_price,
+		prices.output_price,
+		prices.cache_read_price,
+		prices.cache_write_price
+	FROM ai_model_prices AS prices
+	WHERE prices.provider = providers.type::text
+		AND prices.model = ai_models.model
+	ORDER BY CASE WHEN prices.source = 'custom' THEN 0 ELSE 1 END ASC
+	LIMIT 1
+) AS site_wide ON TRUE
 WHERE ai_models.organization_id = $1::uuid
 	AND ai_models.state = ANY($2::text[])
+	AND ($3::uuid IS NULL OR ai_models.id = $3::uuid)
+	AND ($4::uuid IS NULL OR ai_models.provider_id = $4::uuid)
+	AND ($5::text IS NULL OR ai_models.model = $5::text)
 ORDER BY
 	ai_models.model ASC,
 	ai_models.provider_id ASC,
@@ -3319,24 +3346,47 @@ ORDER BY
 `
 
 type GetAIModelsParams struct {
-	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
-	States         []string  `db:"states" json:"states"`
+	OrganizationID uuid.UUID      `db:"organization_id" json:"organization_id"`
+	States         []string       `db:"states" json:"states"`
+	ID             uuid.NullUUID  `db:"id" json:"id"`
+	ProviderID     uuid.NullUUID  `db:"provider_id" json:"provider_id"`
+	Model          sql.NullString `db:"model" json:"model"`
 }
 
 type GetAIModelsRow struct {
-	AIModel         AIModel       `db:"aimodel" json:"aimodel"`
-	OrgPriceID      uuid.NullUUID `db:"org_price_id" json:"org_price_id"`
-	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
-	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
-	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
-	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	AIModel                 AIModel        `db:"aimodel" json:"aimodel"`
+	OrgPriceID              uuid.NullUUID  `db:"org_price_id" json:"org_price_id"`
+	InputPrice              sql.NullInt64  `db:"input_price" json:"input_price"`
+	OutputPrice             sql.NullInt64  `db:"output_price" json:"output_price"`
+	CacheReadPrice          sql.NullInt64  `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice         sql.NullInt64  `db:"cache_write_price" json:"cache_write_price"`
+	ProviderName            string         `db:"provider_name" json:"provider_name"`
+	ProviderDisplayName     sql.NullString `db:"provider_display_name" json:"provider_display_name"`
+	ProviderType            AIProviderType `db:"provider_type" json:"provider_type"`
+	ProviderDeleted         bool           `db:"provider_deleted" json:"provider_deleted"`
+	SiteWideSource          string         `db:"site_wide_source" json:"site_wide_source"`
+	SiteWideInputPrice      sql.NullInt64  `db:"site_wide_input_price" json:"site_wide_input_price"`
+	SiteWideOutputPrice     sql.NullInt64  `db:"site_wide_output_price" json:"site_wide_output_price"`
+	SiteWideCacheReadPrice  sql.NullInt64  `db:"site_wide_cache_read_price" json:"site_wide_cache_read_price"`
+	SiteWideCacheWritePrice sql.NullInt64  `db:"site_wide_cache_write_price" json:"site_wide_cache_write_price"`
 }
 
 // Lists the organization's models in the given states, each with its latest
 // organization price. The price columns are NULL when the model has no price
 // row, and org_price_id tells that apart from a row that clears the price.
+// Each row also carries its provider, soft-deleted or not, and the site-wide
+// price for the provider's type, preferring a custom price over the price
+// book. site_wide_source is empty when there is no site-wide price.
+// sqlc.narg('id') selects one model, and sqlc.narg('provider_id') with
+// sqlc.narg('model') selects one provider and model. NULL skips a filter.
 func (q *sqlQuerier) GetAIModels(ctx context.Context, arg GetAIModelsParams) ([]GetAIModelsRow, error) {
-	rows, err := q.db.QueryContext(ctx, getAIModels, arg.OrganizationID, pq.Array(arg.States))
+	rows, err := q.db.QueryContext(ctx, getAIModels,
+		arg.OrganizationID,
+		pq.Array(arg.States),
+		arg.ID,
+		arg.ProviderID,
+		arg.Model,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -3358,6 +3408,15 @@ func (q *sqlQuerier) GetAIModels(ctx context.Context, arg GetAIModelsParams) ([]
 			&i.OutputPrice,
 			&i.CacheReadPrice,
 			&i.CacheWritePrice,
+			&i.ProviderName,
+			&i.ProviderDisplayName,
+			&i.ProviderType,
+			&i.ProviderDeleted,
+			&i.SiteWideSource,
+			&i.SiteWideInputPrice,
+			&i.SiteWideOutputPrice,
+			&i.SiteWideCacheReadPrice,
+			&i.SiteWideCacheWritePrice,
 		); err != nil {
 			return nil, err
 		}

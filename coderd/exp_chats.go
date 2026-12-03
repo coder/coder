@@ -9307,6 +9307,11 @@ func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID,
 	return modelConfigID, true
 }
 
+// ChatModelConfigToSDK converts a chat model config to its API form.
+func ChatModelConfigToSDK(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {
+	return convertChatModelConfig(config, providerType)
+}
+
 func convertChatModelConfig(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {
 	modelConfig := unmarshalChatModelCallConfig(config.Options)
 	var reasoningEffortConfig *codersdk.ChatModelReasoningEffortConfig
