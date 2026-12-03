@@ -202,7 +202,10 @@ describe("isKnownComputerUseModel", () => {
 			"global.anthropic.claude-sonnet-5-5",
 			"anthropic.claude-opus-5-v1:0",
 		]) {
-			expect(isKnownComputerUseModel("anthropic", modelId), modelId).toBe(true);
+			expect(
+				isKnownComputerUseModel("anthropic", modelId),
+				`Bedrock model ${modelId} should support computer use`,
+			).toBe(true);
 		}
 	});
 

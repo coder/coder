@@ -31,7 +31,7 @@ const mockBases: TemplateBuilderBasesResponse = {
 	],
 };
 
-describe(TemplateBuilderPageView.name, () => {
+describe("TemplateBuilderPageView", () => {
 	it("moves focus to each step heading, including one that mounts after loading", async () => {
 		vi.spyOn(API, "getTemplateBuilderBases").mockResolvedValue(mockBases);
 		const { promise: modules, resolve: resolveModules } =

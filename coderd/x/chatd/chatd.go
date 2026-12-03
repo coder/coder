@@ -170,8 +170,7 @@ type Server struct {
 	agentInactiveDisconnectTimeout time.Duration
 	dialTimeout                    time.Duration
 	createWorkspaceFn              chattool.CreateWorkspaceFn
-	startWorkspaceFn               chattool.StartWorkspaceFn
-	stopWorkspaceFn                chattool.StopWorkspaceFn
+	buildWorkspaceFn               chattool.BuildWorkspaceFn
 	renderTemplateParametersFn     chattool.RenderTemplateParametersFn
 	pubsub                         pubsub.Pubsub
 	webpushDispatcher              webpush.Dispatcher
@@ -353,6 +352,8 @@ func (p *Server) newAdvisorRuntime(
 		MaxOutputTokens:      maxOutputTokens,
 		StreamSilenceTimeout: p.streamSilenceTimeout,
 		MaxRetries:           p.chatLimits.MaxGenerationRetries,
+		Stages:               p.stages,
+		StageModel:           advisor.stageModel(),
 		PriorUses:            priorUses,
 	})
 	if err != nil {
@@ -1229,8 +1230,7 @@ type Config struct {
 	AgentConn                      AgentConnFunc
 	AgentInactiveDisconnectTimeout time.Duration
 	CreateWorkspace                chattool.CreateWorkspaceFn
-	StartWorkspace                 chattool.StartWorkspaceFn
-	StopWorkspace                  chattool.StopWorkspaceFn
+	BuildWorkspace                 chattool.BuildWorkspaceFn
 	RenderTemplateParameters       chattool.RenderTemplateParametersFn
 	ProviderAPIKeys                chatprovider.ProviderAPIKeys
 	AllowBYOK                      bool
@@ -1343,8 +1343,7 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 		agentInactiveDisconnectTimeout: cfg.AgentInactiveDisconnectTimeout,
 		dialTimeout:                    defaultDialTimeout,
 		createWorkspaceFn:              cfg.CreateWorkspace,
-		startWorkspaceFn:               cfg.StartWorkspace,
-		stopWorkspaceFn:                cfg.StopWorkspace,
+		buildWorkspaceFn:               cfg.BuildWorkspace,
 		renderTemplateParametersFn:     cfg.RenderTemplateParameters,
 		pubsub:                         ps,
 		webpushDispatcher:              cfg.WebpushDispatcher,
@@ -1994,7 +1993,8 @@ func (p *Server) resolveUserCompactionThreshold(ctx context.Context, userID uuid
 // prompt from the built-in default and the admin-configured custom
 // prompt stored in site_configs.
 func (p *Server) resolveDeploymentSystemPrompt(ctx context.Context) (string, error) {
-	config, err := p.db.GetChatSystemPromptConfig(ctx)
+	//nolint:gocritic // Chat creators cannot read deployment config, so chatd reads it.
+	config, err := p.db.GetChatSystemPromptConfig(dbauthz.AsChatd(ctx))
 	if err != nil {
 		return "", xerrors.Errorf("get chat system prompt config: %w", err)
 	}
@@ -2711,7 +2711,7 @@ func (p *Server) recordQueueWait(ctx context.Context, chat database.Chat, queued
 		return
 	}
 	standalone := trace.ContextWithSpanContext(ctx, trace.SpanContext{})
-	standalone = withStageIdentity(standalone, chatloop.ScopeTurn, chatKind(chat))
+	standalone = withStageIdentity(standalone, chatloop.ScopeTurn, chat)
 	p.stages.Record(standalone, chatloop.StageQueueWait, chatloop.StageModel{},
 		queuedAt, p.stages.Now(), nil,
 		attribute.String(chatloop.AttrChatID, chat.ID.String()),
@@ -2720,7 +2720,7 @@ func (p *Server) recordQueueWait(ctx context.Context, chat database.Chat, queued
 
 func (p *Server) inflightChatContext(reqCtx context.Context, chat database.Chat) (context.Context, func()) {
 	ctx, stop := p.inflightContext(reqCtx)
-	return withStageIdentity(ctx, chatloop.ScopeBackground, chatKind(chat)), stop
+	return withStageIdentity(ctx, chatloop.ScopeBackground, chat), stop
 }
 
 func chatKind(chat database.Chat) chatloop.ChatKind {
@@ -2730,8 +2730,24 @@ func chatKind(chat database.Chat) chatloop.ChatKind {
 	return chatloop.ChatKindRoot
 }
 
-func withStageIdentity(ctx context.Context, scope chatloop.Scope, kind chatloop.ChatKind) context.Context {
+func chatIdentity(chat database.Chat) chatloop.ChatIdentity {
+	return chatloop.ChatIdentity{
+		ChatID:         chat.ID,
+		OwnerID:        chat.OwnerID,
+		OrganizationID: chat.OrganizationID,
+		WorkspaceID:    chat.WorkspaceID,
+		ParentChatID:   chat.ParentChatID,
+		RootChatID:     chat.RootChatID,
+	}
+}
+
+func withStageIdentity(ctx context.Context, scope chatloop.Scope, chat database.Chat) context.Context {
+	return stageIdentityContext(ctx, scope, chatKind(chat), chatIdentity(chat))
+}
+
+func stageIdentityContext(ctx context.Context, scope chatloop.Scope, kind chatloop.ChatKind, identity chatloop.ChatIdentity) context.Context {
 	ctx = chatloop.ContextWithScope(ctx, scope)
+	ctx = chatloop.ContextWithChatIdentity(ctx, identity)
 	return chatloop.ContextWithChatKind(ctx, kind)
 }
 

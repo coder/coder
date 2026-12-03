@@ -108,7 +108,7 @@ export const WorkspaceAppFrame: React.FC<WorkspaceAppFrameProps> = ({
 						<span className="block text-center">
 							Here are some troubleshooting steps you can take:
 						</span>
-						<ul className="m-0 pt-4 flex flex-col gap-4">
+						<ul className="pt-4 flex flex-col gap-4">
 							{app.healthcheck && (
 								<li>
 									<span className="block font-medium text-content-primary mb-1">
@@ -151,16 +151,20 @@ export const WorkspaceAppFrame: React.FC<WorkspaceAppFrameProps> = ({
 	);
 };
 
-type WorkspaceIframeProps = React.ComponentProps<"iframe">;
+type WorkspaceIframeProps = React.ComponentProps<"iframe"> & {
+	title: string;
+};
 
 export const WorkspaceIframe: React.FC<WorkspaceIframeProps> = ({
 	className,
 	ref,
+	title,
 	...props
 }) => {
 	return (
 		<iframe
 			ref={ref}
+			title={title}
 			loading="eager"
 			className={cn("size-full", className)}
 			allow="clipboard-read; clipboard-write"
