@@ -170,7 +170,7 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 			match,
 		}: AutoCreateWorkspaceOptions) => {
 			if (match) {
-				if (matchWidensScope(match)) {
+				if (matchSetsReservedKey(match)) {
 					throw new DetailedError(
 						"Invalid match value",
 						"The match value cannot set the template.",
@@ -209,14 +209,14 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 	};
 };
 
-// The auto-create search already sets these keys, and repeating a key matches
-// any of its values, so match must not set them.
-const autoCreateScopeKeys = new Set(["template"]);
+// Keys the reuse search sets itself. match cannot set them, since a repeated
+// key would match workspaces outside the link's template.
+const reservedMatchKeys = new Set(["template"]);
 
-const matchWidensScope = (match: string): boolean =>
+const matchSetsReservedKey = (match: string): boolean =>
 	splitSearchQuery(match, " ", { keepQuotes: true }).some((element) => {
 		const [key, ...value] = splitSearchQuery(element, ":");
-		return value.length > 0 && autoCreateScopeKeys.has(key.toLowerCase());
+		return value.length > 0 && reservedMatchKeys.has(key.toLowerCase());
 	});
 
 async function findMatchWorkspace(q: string): Promise<Workspace | undefined> {
