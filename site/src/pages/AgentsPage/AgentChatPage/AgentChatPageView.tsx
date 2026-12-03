@@ -582,21 +582,11 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 				tab.urlPath === preview.urlPath,
 		);
 		if (existingTab) {
-			// The same result only focuses its tab, keeping the frame's state.
-			// A newer result renames the tab and reloads its frame, so the tab
-			// shows what the agent just opened.
-			if (
-				preview.toolCallId !== undefined &&
-				existingTab.toolCallId === preview.toolCallId
-			) {
-				activateRightPanelTab(existingTab.id);
-				return;
-			}
+			// Opening a preview again renames its tab and reloads its frame, so
+			// the tab shows what the agent last opened.
 			setUserRightPanelTabsState((currentTabs) =>
 				currentTabs.map((tab) =>
-					tab.id === existingTab.id
-						? { ...tab, label: preview.label, toolCallId: preview.toolCallId }
-						: tab,
+					tab.id === existingTab.id ? { ...tab, label: preview.label } : tab,
 				),
 			);
 			setPreviewReloadCounts((counts) => ({
