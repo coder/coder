@@ -562,19 +562,15 @@ type streamProcessor struct {
 	relayedToolCalls map[int64]bool
 }
 
-// PROSE: stale, the rule is now: an index-less delta with a function name
-// starts a new call (at an index above every index seen) unless it carries a
-// non-empty ID equal to the latest call's ID; a nameless index-less delta
-// continues the latest call of either kind, indexed or index-less, and starts
-// one only if there is none. The latest call moves only on deltas with a name
-// or arguments. Calls with empty IDs no longer merge.
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
 // tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
-// one. Only index-less deltas get an index: the first one, or one with a
-// non-empty ID different from the latest index-less call's ID, starts a new
-// call; any other index-less delta continues that call, and indexed deltas stay
-// unchanged.
+// one. Indexed deltas stay unchanged; the indexer tracks the latest call of
+// either kind (moving on indexed deltas only when they carry a name or
+// arguments). A nameless index-less delta continues that latest call or starts
+// one if none exists; a named index-less delta starts a new call above every
+// index seen unless it repeats the latest call's non-empty ID, keeping parallel
+// calls with empty IDs separate.
 type toolCallIndexer struct {
 	started bool
 	latest  int64
@@ -613,9 +609,9 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 	return chunk
 }
 
-// PROSE: moveTo makes tc the latest call, resetting the tracked ID when the
-// index changes, and keeps next above every index seen so new index-less calls
-// never collide with indexed ones.
+// moveTo makes tc the latest call, resetting the tracked ID on an index change
+// and keeping next above every index seen so new index-less calls cannot land
+// on an indexed slot.
 func (x *toolCallIndexer) moveTo(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
 	if !x.started || tc.Index != x.latest {
 		x.id = ""
