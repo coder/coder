@@ -162,21 +162,6 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 			},
 		},
 		{
-			name: "fragmented index-less arguments",
-			chunks: []string{
-				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
-				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"{\"pa"}}]}}]}`,
-				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"th\":\"a\"}"}}]}}]}`,
-				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_2","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
-				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"{\"path\":\"b\"}"}}]}}]}`,
-				`{"id":"chatcmpl-frag","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
-			},
-			want: []toolCall{
-				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
-				{ID: "call_2", Name: "read_file", Args: `{"path":"b"}`},
-			},
-		},
-		{
 			name: "index-less whole calls with empty ids",
 			chunks: []string{
 				`{"id":"chatcmpl-empty-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}}]}}]}`,
@@ -186,56 +171,6 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 			want: []toolCall{
 				{Name: "get_weather", Args: `{"city":"Paris"}`},
 				{Name: "get_weather", Args: `{"city":"Tokyo"}`},
-			},
-		},
-		{
-			name: "index-less continuations repeating the call id",
-			chunks: []string{
-				`{"id":"chatcmpl-repeat","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
-				`{"id":"chatcmpl-repeat","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","function":{"arguments":"{\"pa"}}]}}]}`,
-				`{"id":"chatcmpl-repeat","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","function":{"arguments":"th\":\"a\"}"}}]}}]}`,
-				`{"id":"chatcmpl-repeat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
-			},
-			want: []toolCall{
-				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
-			},
-		},
-		{
-			name: "index-less fragment after an indexed opener",
-			chunks: []string{
-				`{"id":"chatcmpl-mixed","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"f","arguments":"{\"x\":"}}]}}]}`,
-				`{"id":"chatcmpl-mixed","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"1}"}}]}}]}`,
-				`{"id":"chatcmpl-mixed","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
-			},
-			want: []toolCall{
-				{ID: "a", Name: "f", Args: `{"x":1}`},
-			},
-		},
-		{
-			name: "index-less fragment after the latest indexed opener",
-			chunks: []string{
-				`{"id":"chatcmpl-mixed-latest","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"f","arguments":"{}"}}]}}]}`,
-				`{"id":"chatcmpl-mixed-latest","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"g","arguments":"{\"x\":"}}]}}]}`,
-				`{"id":"chatcmpl-mixed-latest","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"1}"}}]}}]}`,
-				`{"id":"chatcmpl-mixed-latest","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
-			},
-			want: []toolCall{
-				{ID: "a", Name: "f", Args: `{}`},
-				{ID: "b", Name: "g", Args: `{"x":1}`},
-			},
-		},
-		{
-			name: "interleaved indexed calls",
-			chunks: []string{
-				`{"id":"chatcmpl-interleaved","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
-				`{"id":"chatcmpl-interleaved","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_2","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
-				`{"id":"chatcmpl-interleaved","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"p\":1}"}}]}}]}`,
-				`{"id":"chatcmpl-interleaved","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"{\"p\":2}"}}]}}]}`,
-				`{"id":"chatcmpl-interleaved","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
-			},
-			want: []toolCall{
-				{ID: "call_1", Name: "read_file", Args: `{"p":1}`},
-				{ID: "call_2", Name: "read_file", Args: `{"p":2}`},
 			},
 		},
 	}

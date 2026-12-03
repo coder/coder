@@ -562,6 +562,10 @@ type streamProcessor struct {
 	relayedToolCalls map[int64]bool
 }
 
+// PROSE: stale, an index-less delta is now treated as one complete call and
+// gets a fresh index above every index seen (indexed or assigned); there is no
+// continuation or ID matching. Indexed deltas stay unchanged and only raise the
+// next free index.
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
 // tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
@@ -572,10 +576,7 @@ type streamProcessor struct {
 // index seen unless it repeats the latest call's non-empty ID, keeping parallel
 // calls with empty IDs separate.
 type toolCallIndexer struct {
-	started bool
-	latest  int64
-	next    int64
-	id      string
+	next int64
 }
 
 // indexed returns a copy of chunk with synthetic indices assigned to index-less
@@ -591,37 +592,12 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 
 	for j := range toolCalls {
 		tc := &toolCalls[j]
-		if tc.JSON.Index.Valid() {
-			if tc.Function.Name != "" || tc.Function.Arguments != "" {
-				x.moveTo(tc)
-			}
-			continue
-		}
-
-		sameID := tc.ID != "" && tc.ID == x.id
-		if !x.started || (tc.Function.Name != "" && !sameID) {
+		if !tc.JSON.Index.Valid() {
 			tc.Index = x.next
-			x.moveTo(tc)
-			continue
 		}
-		tc.Index = x.latest
+		x.next = max(x.next, tc.Index+1)
 	}
 	return chunk
-}
-
-// moveTo makes tc the latest call, resetting the tracked ID on an index change
-// and keeping next above every index seen so new index-less calls cannot land
-// on an indexed slot.
-func (x *toolCallIndexer) moveTo(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
-	if !x.started || tc.Index != x.latest {
-		x.id = ""
-	}
-	x.started = true
-	x.latest = tc.Index
-	x.next = max(x.next, tc.Index+1)
-	if tc.ID != "" {
-		x.id = tc.ID
-	}
 }
 
 func newStreamProcessor(ctx context.Context, logger slog.Logger, isToolInjectedFunc func(string) *mcp.Tool) *streamProcessor {
