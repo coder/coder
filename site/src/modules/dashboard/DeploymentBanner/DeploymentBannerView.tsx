@@ -383,7 +383,7 @@ const ActiveConnections = memo(
 										) : apps.length === 0 ? (
 											<div>No active connections</div>
 										) : (
-											<ul className="m-0 grid max-h-64 list-none gap-2 overflow-y-auto p-0">
+											<ul className="grid max-h-64 gap-2 overflow-y-auto">
 												{apps.map((app) => (
 													<li key={app.id} className="flex items-center gap-2">
 														<AppLabel icon={app.icon} name={app.display_name} />

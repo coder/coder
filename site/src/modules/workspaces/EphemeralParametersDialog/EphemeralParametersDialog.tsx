@@ -53,7 +53,7 @@ export const EphemeralParametersDialog: React.FC<
 						ephemeral parameters that will be reset to their default values
 					</DialogDescription>
 					<DialogDescription>
-						<ul className="list-none pl-6 space-y-2">
+						<ul className="pl-6 space-y-2">
 							{ephemeralParameters.map((param) => (
 								<li key={param.name}>
 									<p className="text-content-primary m-0 font-bold">
