@@ -149,16 +149,14 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    longer match third-party model IDs.
 // 22) coder/fantasy#90, add ThinkingLevelXHigh ("XHIGH") to
 //    providers/google for Gemini 4 Neon and Hydrogen.
-// PROSE: stale, fantasy now only separates index-less parallel calls by id; indexed streams, including index reuse, are unchanged
 // 23) coder/fantasy#89, keep parallel Chat Completions tool calls
 //    separate when a provider omits tool_calls[].index (as Google's
 //    OpenAI-compatible endpoint does, sending each call whole in its own
-//    chunk) or reuses one index across calls (as Ollama and LiteLLM do),
-//    instead of merging them into one call with concatenated arguments.
-//    Duplicate ids stay visible, and spec-indexed streams are unchanged.
-//    Affects every provider routed through openaicompat (google, azure,
-//    vercel, openrouter, openai-compat, copilot) plus openai and bedrock
-//    on Chat Completions.
+//    chunk): each new non-empty id starts a separate call instead of
+//    merging on index 0. Indexed deltas keep their wire index unchanged.
+//    Affects provider types routed through openaicompat (such as google)
+//    and openai or bedrock on Chat Completions if an upstream omits the
+//    index.
 // See: https://github.com/coder/fantasy/commits/13621175a33f
 replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261203120851-13621175a33f
 
