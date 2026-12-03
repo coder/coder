@@ -92,6 +92,9 @@ type Story = StoryObj<typeof ProjectPage>;
 export const Desktop: Story = {};
 
 export const WithoutDescription: Story = {
+	parameters: {
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
+	},
 	args: {
 		project: { ...MockChatProject, description: "" },
 	},
@@ -110,7 +113,10 @@ export const LongNameAndDescription: Story = {
 	},
 };
 
-/** Enough chats to overflow a phone screen, so the page scrolls. */
+/**
+ * Enough chats to overflow a phone screen, scrolled to the last one, so the
+ * screenshot shows the header staying in place above the scrolled content.
+ */
 export const Mobile: Story = {
 	parameters: {
 		viewport: { defaultViewport: "mobile1" },
@@ -133,6 +139,11 @@ export const Mobile: Story = {
 			},
 			{ key: chatProjectACLKey(MockChatProject.id), data: mockACL },
 		],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const lastChat = await canvas.findByText("Chat 12");
+		lastChat.scrollIntoView({ block: "end", behavior: "instant" });
 	},
 };
 
