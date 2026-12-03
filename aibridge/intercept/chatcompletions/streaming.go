@@ -276,7 +276,12 @@ func (i *StreamingInterception) ProcessRequest(w http.ResponseWriter, r *http.Re
 			}
 		}
 
-		i.recordClientToolCalls(streamCtx, processor)
+		// PROSE: skip recording when relaying failed or the client went away:
+		// relayed only means enqueued, so those calls may never have reached the
+		// client, and main records nothing in that case either.
+		if lastErr == nil && ctx.Err() == nil {
+			i.recordClientToolCalls(streamCtx, processor)
+		}
 
 		if prompt != nil {
 			_ = i.recorder.RecordPromptUsage(streamCtx, &recorder.PromptUsageRecord{
@@ -431,6 +436,9 @@ func (i *StreamingInterception) getInjectedToolByName(name string) *mcp.Tool {
 	return i.mcpProxy.GetTool(name)
 }
 
+// PROSE: stale, "relayed" here means the chunk was allowed through for
+// relay (enqueued), not that it reached the client; the caller now skips
+// recording when relaying failed or the client disconnected.
 // recordClientToolCalls records every non-injected tool call that had a chunk
 // relayed to the client.
 func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor) {
@@ -552,6 +560,8 @@ type streamProcessor struct {
 	hasUsage    bool
 	serviceTier string
 
+	// PROSE: stale, relayedToolCalls marks calls whose chunks were allowed
+	// through for relay, before the downstream write happens.
 	// recordingAcc accumulates only chunks with tool call deltas, after
 	// index normalization, for tool usage recording. A separate accumulator
 	// keeps acc, injected-tool detection, and the injected tool loop seeing
