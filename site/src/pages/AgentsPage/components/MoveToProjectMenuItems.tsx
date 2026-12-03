@@ -82,13 +82,18 @@ export const useMoveChatToProject = () => {
 						action: {
 							label: "Pin project",
 							onClick: () => {
-								new MutationObserver(queryClient, pinChatProject(queryClient))
+								const pin = new MutationObserver(
+									queryClient,
+									pinChatProject(queryClient),
+								);
+								pin
 									.mutate({ project })
 									.catch((error: unknown) => {
 										toast.error(
 											getErrorMessage(error, "Failed to pin project."),
 										);
-									});
+									})
+									.finally(() => pin.reset());
 							},
 						},
 					});
