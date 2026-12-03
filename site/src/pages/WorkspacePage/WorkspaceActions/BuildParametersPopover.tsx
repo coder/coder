@@ -105,7 +105,7 @@ const BuildParametersPopoverContent: React.FC<
 			</p>
 
 			<div>
-				<ul className="list-none pl-3 space-y-2">
+				<ul className="pl-3 space-y-2">
 					{ephemeralParameters.map((param) => (
 						<li key={param.name}>
 							<p className="text-content-primary m-0 font-bold">

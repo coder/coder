@@ -7,6 +7,7 @@ import {
 	MockACPSessionArgs,
 	MockACPSpawnArgs,
 	MockACPTranscriptDeltas,
+	MockACPWaitingResult,
 	MockACPWaitResult,
 } from "#/testHelpers/acp";
 import { MockChatModel } from "#/testHelpers/chatModels";
@@ -28,6 +29,56 @@ const mockLongWaitResult = {
 						(_, index) =>
 							`Step ${index + 1}: Updated the response expectation and verified the affected tests pass.`,
 					).join("\n\n"),
+				},
+			],
+		},
+	],
+};
+
+const mockLongCommand =
+	"git log --since=2024-01-01 --format='%H %an %s' -- site/src/pages/AgentsPage/components/ChatElements/tools/ACPTool.tsx | grep --extended-regexp 'scroll|overflow|truncate'";
+
+const mockLongContentWaitResult = {
+	...MockACPWaitingResult,
+	messages: [
+		{
+			role: "assistant",
+			content: [
+				{
+					type: "text",
+					text: "Checking the history of the activity card before changing its layout, so long commands, wide tool input, and this paragraph all stay inside the card instead of running past its right edge.",
+				},
+				{
+					type: "tool-call",
+					tool_call_id: "long-command",
+					tool_name: mockLongCommand,
+					args: {
+						command: mockLongCommand,
+						working_directory:
+							"/home/coder/project/site/src/pages/AgentsPage/components/ChatElements/tools",
+					},
+				},
+			],
+		},
+		{
+			role: "tool",
+			content: [
+				{
+					type: "tool-result",
+					tool_call_id: "long-command",
+					tool_name: mockLongCommand,
+					result: {
+						status: "completed",
+						content: [
+							{
+								type: "content",
+								content: {
+									type: "text",
+									text: "4605403af6d1c0ffee5c0ffee5c0ffee5c0ffee5 Coder Agent fix(site/src/pages/AgentsPage/components/ChatElements/tools): keep long tool output inside the activity card",
+								},
+							},
+						],
+					},
 				},
 			],
 		},
@@ -177,6 +228,18 @@ export const WaitingWithCompletedTools: Story = {
 			undefined,
 			MockACPTranscriptDeltas.join(""),
 		).value,
+	},
+};
+export const WaitingWithLongContent: Story = {
+	args: {
+		...Connecting.args,
+		result: mockLongContentWaitResult,
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			canvas.getByRole("button", { name: /--extended-regexp/ }),
+		);
 	},
 };
 export const Completed: Story = {

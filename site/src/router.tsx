@@ -8,6 +8,7 @@ import {
 	ScrollRestoration,
 	useParams,
 } from "react-router";
+import { encodePathSegment } from "./api/api";
 import { GlobalErrorBoundary } from "./components/ErrorBoundary/GlobalErrorBoundary";
 import { Loader } from "./components/Loader/Loader";
 import { RequireAuth } from "./contexts/auth/RequireAuth";
@@ -466,9 +467,6 @@ const AISettingsGatewayKeysPage = lazy(
 	() => import("./pages/AISettingsPage/GatewayKeysPage/GatewayKeysPage"),
 );
 const AISettingsSpendPage = lazy(
-	() => import("./pages/AISettingsPage/SpendPage/SpendPage"),
-);
-const AISettingsAISpendPage = lazy(
 	() => import("./pages/AISettingsPage/AISpendPage/AISpendPage"),
 );
 const AISettingsModelsPage = lazy(
@@ -573,7 +571,12 @@ const groupsRouter = () => {
 /** Redirect /aibridge/sessions/:sessionId to /ai-gateway/sessions/:sessionId. */
 const RedirectAIBridgeSession = () => {
 	const { sessionId } = useParams() as { sessionId: string };
-	return <Navigate to={`/ai-gateway/sessions/${sessionId}`} replace />;
+	return (
+		<Navigate
+			to={`/ai-gateway/sessions/${encodePathSegment(sessionId)}`}
+			replace
+		/>
+	);
 };
 
 openChatListFirst();
@@ -783,11 +786,6 @@ export const router = createBrowserRouter(
 							element={<AISettingsGatewayKeysPage />}
 						/>
 						<Route path="spend" element={<AISettingsSpendPage />} />
-						{/* TODO(AIGOV-729): The redesigned spend page, unlisted until it replaces the one above. */}
-						<Route
-							path="spend/experimental"
-							element={<AISettingsAISpendPage />}
-						/>
 						<Route index element={<AISettingsIndexRedirect />} />
 						<Route path="models/defaults" element={<ModelDefaultsRedirect />} />
 						<Route
