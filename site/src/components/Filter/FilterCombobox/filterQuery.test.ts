@@ -60,8 +60,8 @@ describe("filterQuery", () => {
 			"has-agent:connected",
 		);
 		// Quoted values are kept intact.
-		expect(extractFreeText('name:"my box" owner:me', CHIP_KEYS)).toBe(
-			'name:"my box"',
+		expect(extractFreeText('name:"my  box" owner:me', CHIP_KEYS)).toBe(
+			'name:"my  box"',
 		);
 	});
 

@@ -3,11 +3,14 @@ import { splitSearchQuery } from "#/utils/filters";
 export type FilterValues = Record<string, string | undefined>;
 
 /** A query token as written, with the key and unquoted value of a `key:value` token. */
-export type FilterToken =
+type FilterToken =
 	| { text: string; key: string; value: string }
 	| { text: string; key?: undefined; value?: undefined };
 
-/** Splits a query into tokens the way the backend search parser does, lowercasing keys. */
+/**
+ * Splits a query into tokens the way the backend search parser does, lowercasing
+ * keys. A value keeps any further colons, which the backend rejects.
+ */
 export const parseFilterTokens = (query: string): FilterToken[] => {
 	const texts = splitSearchQuery(query, " ", { keepQuotes: true });
 	return texts.map((text) => {
@@ -18,10 +21,6 @@ export const parseFilterTokens = (query: string): FilterToken[] => {
 };
 
 export const parseFilterQuery = (filterQuery: string): FilterValues => {
-	if (filterQuery === "") {
-		return {};
-	}
-
 	const result: FilterValues = {};
 	const tokens = parseFilterTokens(filterQuery);
 	for (const { key, value } of tokens) {
