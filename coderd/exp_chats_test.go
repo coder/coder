@@ -19408,7 +19408,9 @@ func TestPostChats_DynamicToolValidation(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
+		values := coderdtest.DeploymentValues(t)
+		values.Experiments = serpent.StringArray{string(codersdk.ExperimentOpenPreview)}
+		client := newChatClientWithDeploymentValues(t, values)
 		user := coderdtest.CreateFirstUser(t, client.Client)
 		_ = createChatModel(t, client)
 
@@ -19428,6 +19430,27 @@ func TestPostChats_DynamicToolValidation(t *testing.T) {
 			require.Equal(t, "Dynamic tool name is reserved.", sdkErr.Message, name)
 			require.Contains(t, sdkErr.Detail, chattool.OpenPreviewToolName, name)
 		}
+	})
+
+	t.Run("ToolNameFreeWithoutExperiment", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client := newChatClient(t)
+		user := coderdtest.CreateFirstUser(t, client.Client)
+		_ = createChatModel(t, client)
+
+		_, err := client.CreateChat(ctx, codersdk.CreateChatRequest{
+			OrganizationID: user.OrganizationID,
+			Content: []codersdk.ChatInputPart{{
+				Type: codersdk.ChatInputPartTypeText,
+				Text: "hello",
+			}},
+			UnsafeDynamicTools: []codersdk.DynamicTool{
+				{Name: chattool.OpenPreviewToolName},
+			},
+		})
+		require.NoError(t, err)
 	})
 
 	t.Run("CallerSuppliedToolsDisabled", func(t *testing.T) {

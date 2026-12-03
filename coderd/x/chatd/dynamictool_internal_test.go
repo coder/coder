@@ -117,8 +117,9 @@ func TestDynamicToolsFromSDK(t *testing.T) {
 	})
 }
 
-// A caller-supplied tool cannot take the open_preview name, even in a turn
-// without the built-in tool.
+// With the open-preview experiment, a caller-supplied tool cannot take the
+// open_preview name, even in a turn without the built-in tool. Without it,
+// the name is free.
 func TestAppendDynamicToolsReservesOpenPreview(t *testing.T) {
 	t.Parallel()
 
@@ -129,10 +130,22 @@ func TestAppendDynamicToolsReservesOpenPreview(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	tools, names, err := appendDynamicTools(testutil.Context(t, testutil.WaitShort), logger, nil,
-		pqtype.NullRawMessage{RawMessage: raw, Valid: true}, database.NullChatPlanMode{}, database.NullChatMode{})
-	require.NoError(t, err)
-	require.Equal(t, map[string]bool{"my_tool": true}, names)
-	require.Len(t, tools, 1)
-	require.Equal(t, "my_tool", tools[0].Info().Name)
+	for _, tt := range []struct {
+		name      string
+		reserved  []string
+		wantNames map[string]bool
+	}{
+		{name: "Reserved", reserved: []string{chattool.OpenPreviewToolName}, wantNames: map[string]bool{"my_tool": true}},
+		{name: "ExperimentOff", wantNames: map[string]bool{chattool.OpenPreviewToolName: true, "my_tool": true}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tools, names, err := appendDynamicTools(testutil.Context(t, testutil.WaitShort), logger, nil,
+				pqtype.NullRawMessage{RawMessage: raw, Valid: true}, database.NullChatPlanMode{}, database.NullChatMode{}, tt.reserved)
+			require.NoError(t, err)
+			require.Equal(t, tt.wantNames, names)
+			require.Len(t, tools, len(tt.wantNames))
+		})
+	}
 }

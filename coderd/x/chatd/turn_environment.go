@@ -879,7 +879,7 @@ func (p *Server) buildTurnEnvironment(
 			logger.Debug(ctx, "skipping dynamic tools: caller-supplied tools are disabled on this deployment")
 		}
 	} else {
-		tools, dynamicToolNames, err = appendDynamicTools(ctx, logger, tools, chat.DynamicTools, currentPlanMode, chat.Mode)
+		tools, dynamicToolNames, err = appendDynamicTools(ctx, logger, tools, chat.DynamicTools, currentPlanMode, chat.Mode, p.reservedDynamicToolNames())
 		if err != nil {
 			return turnEnvironment{}, err
 		}
@@ -2645,6 +2645,15 @@ func (p *Server) appendRootChatTools(
 	return append(tools, subagentTools...), nil
 }
 
+// reservedDynamicToolNames returns the names of built-in tools that a
+// dynamic tool may not take. open_preview exists only with its experiment.
+func (p *Server) reservedDynamicToolNames() []string {
+	if p.experiments.Enabled(codersdk.ExperimentOpenPreview) {
+		return []string{chattool.OpenPreviewToolName}
+	}
+	return nil
+}
+
 func appendDynamicTools(
 	ctx context.Context,
 	logger slog.Logger,
@@ -2652,6 +2661,7 @@ func appendDynamicTools(
 	raw pqtype.NullRawMessage,
 	planMode database.NullChatPlanMode,
 	chatMode database.NullChatMode,
+	reservedNames []string,
 ) ([]fantasy.AgentTool, map[string]bool, error) {
 	if isExploreSubagentMode(chatMode) || (planMode.Valid && planMode.ChatPlanMode == database.ChatPlanModePlan) {
 		return tools, nil, nil
@@ -2661,9 +2671,11 @@ func appendDynamicTools(
 	if err != nil {
 		return nil, nil, xerrors.Errorf("parse dynamic tool names: %w", err)
 	}
-	if dynamicToolNames[chattool.OpenPreviewToolName] {
-		logger.Warn(ctx, "dropping dynamic tool with a reserved name", slog.F("tool_name", chattool.OpenPreviewToolName))
-		delete(dynamicToolNames, chattool.OpenPreviewToolName)
+	for _, name := range reservedNames {
+		if dynamicToolNames[name] {
+			logger.Warn(ctx, "dropping dynamic tool with a reserved name", slog.F("tool_name", name))
+			delete(dynamicToolNames, name)
+		}
 	}
 	if len(dynamicToolNames) == 0 {
 		return tools, dynamicToolNames, nil

@@ -1549,7 +1549,9 @@ func (api *API) createChat(
 					Message: "Dynamic tool name must not be empty.",
 				})
 			}
-			if strings.TrimSpace(dt.Name) == chattool.OpenPreviewToolName {
+			// The built-in open_preview tool exists only with its
+			// experiment, so the name is reserved only then.
+			if api.Experiments.Enabled(codersdk.ExperimentOpenPreview) && strings.TrimSpace(dt.Name) == chattool.OpenPreviewToolName {
 				return database.Chat{}, codersdk.Chat{}, httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
 					Message: "Dynamic tool name is reserved.",
 					Detail:  fmt.Sprintf("Tool name %q is reserved for a built-in tool.", dt.Name),
