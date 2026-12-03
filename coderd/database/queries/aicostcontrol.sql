@@ -44,10 +44,10 @@ WHERE (
 --   2. A site-wide custom price.
 --   3. The price book price.
 -- A NULL organization_id matches no organization price, so only site-wide
--- prices apply. Soft-deleted organization configs, and those that set no
+-- prices apply. The organization price is the latest ai_model_org_prices row
+-- of the active model. Retired models, and models whose latest row sets no
 -- price, are ignored. A matched price is used as a whole: its NULL prices are
--- not filled in from a less specific price. Each branch is a unique index
--- lookup.
+-- not filled in from a less specific price. Each branch is an index lookup.
 WITH prices AS (
 	SELECT
 		CASE source WHEN 'custom' THEN 2 ELSE 3 END AS specificity,
@@ -62,21 +62,28 @@ WITH prices AS (
 	UNION ALL
 	SELECT
 		1,
-		model,
-		input_price,
-		output_price,
-		cache_read_price,
-		cache_write_price
-	FROM ai_model_configs
-	WHERE ai_model_configs.organization_id = sqlc.narg('organization_id')::uuid
-		AND ai_model_configs.provider_id = @provider_id::uuid
-		AND ai_model_configs.model IN (@model::text, @provider_model::text)
-		AND ai_model_configs.deleted = FALSE
+		ai_models.model,
+		org_price.input_price,
+		org_price.output_price,
+		org_price.cache_read_price,
+		org_price.cache_write_price
+	FROM ai_models
+	JOIN LATERAL (
+		SELECT *
+		FROM ai_model_org_prices
+		WHERE ai_model_org_prices.ai_model_id = ai_models.id
+		ORDER BY ai_model_org_prices.created_at DESC, ai_model_org_prices.id DESC
+		LIMIT 1
+	) AS org_price ON TRUE
+	WHERE ai_models.organization_id = sqlc.narg('organization_id')::uuid
+		AND ai_models.provider_id = @provider_id::uuid
+		AND ai_models.model IN (@model::text, @provider_model::text)
+		AND ai_models.state = 'active'
 		AND COALESCE(
-			ai_model_configs.input_price,
-			ai_model_configs.output_price,
-			ai_model_configs.cache_read_price,
-			ai_model_configs.cache_write_price
+			org_price.input_price,
+			org_price.output_price,
+			org_price.cache_read_price,
+			org_price.cache_write_price
 		) IS NOT NULL
 )
 SELECT
@@ -91,40 +98,99 @@ ORDER BY
 	prices.specificity ASC
 LIMIT 1;
 
--- name: GetOrganizationAIProviderModelConfig :one
--- Returns the organization's live config for one model on one configured
--- provider. Soft-deleted rows are ignored.
+-- name: GetAIModelByID :one
+-- Returns one AI Governance model in any state.
 SELECT *
-FROM ai_model_configs
-WHERE organization_id = @organization_id
-	AND provider_id = @provider_id
-	AND model = @model
-	AND deleted = FALSE;
+FROM ai_models
+WHERE id = @id::uuid;
 
--- name: InsertOrganizationAIModelConfig :one
--- Creates the organization's live config for one model on one configured
--- provider. A NULL price is unknown. Fails on
--- ai_model_configs_organization_provider_model_unique when the organization
--- already has a live config for the model. Soft-deleted rows do not block it.
-INSERT INTO ai_model_configs (
-	organization_id, provider_id, model, display_name,
-	input_price, output_price, cache_read_price, cache_write_price
+-- name: GetActiveAIModelByKey :one
+-- Returns the organization's active model for one model on one configured
+-- provider.
+SELECT *
+FROM ai_models
+WHERE organization_id = @organization_id::uuid
+	AND provider_id = @provider_id::uuid
+	AND model = @model::text
+	AND state = 'active';
+
+-- name: GetAIModels :many
+-- Lists the organization's models in the given states, each with its latest
+-- organization price. The price columns are NULL when the model has no price
+-- row, and org_price_id tells that apart from a row that clears the price.
+SELECT
+	sqlc.embed(ai_models),
+	org_price.id AS org_price_id,
+	org_price.input_price,
+	org_price.output_price,
+	org_price.cache_read_price,
+	org_price.cache_write_price
+FROM ai_models
+LEFT JOIN ai_model_org_prices AS org_price
+	ON org_price.id = (
+		SELECT latest.id
+		FROM ai_model_org_prices AS latest
+		WHERE latest.ai_model_id = ai_models.id
+		ORDER BY latest.created_at DESC, latest.id DESC
+		LIMIT 1
+	)
+WHERE ai_models.organization_id = @organization_id::uuid
+	AND ai_models.state = ANY(@states::text[])
+ORDER BY
+	ai_models.model ASC,
+	ai_models.provider_id ASC,
+	ai_models.created_at DESC,
+	ai_models.id ASC;
+
+-- name: InsertAIModel :one
+-- Creates an active model. Fails on ai_models_active_key when the
+-- organization already has an active model for the provider and model.
+-- Retired models do not block it.
+INSERT INTO ai_models (
+	organization_id, provider_id, model, display_name
 ) VALUES (
-	@organization_id, @provider_id, @model, @display_name,
-	@input_price, @output_price, @cache_read_price, @cache_write_price
+	@organization_id::uuid, @provider_id::uuid, @model::text, @display_name::text
 )
 RETURNING *;
 
--- name: DeleteOrganizationAIProviderModelConfig :execrows
--- Soft deletes the organization's live config for one model on one configured
--- provider. Returns zero rows when there is no live config.
-UPDATE ai_model_configs
-SET deleted = TRUE,
+-- name: EnsureActiveAIModel :one
+-- Returns the active model for the key, creating it when there is none.
+-- Coder Agents configuration writes use it to find or create their model.
+-- The no-op update makes RETURNING yield the existing row on conflict, and
+-- the unique index makes concurrent callers agree on one row.
+INSERT INTO ai_models (
+	organization_id, provider_id, model
+) VALUES (
+	@organization_id::uuid, @provider_id::uuid, @model::text
+)
+ON CONFLICT (organization_id, provider_id, model) WHERE state = 'active'
+DO UPDATE SET updated_at = ai_models.updated_at
+RETURNING *;
+
+-- name: RetireAIModel :one
+-- Retires an active model. Returns no rows when the model is not active.
+UPDATE ai_models
+SET state = 'retired',
 	updated_at = NOW()
-WHERE organization_id = @organization_id
-	AND provider_id = @provider_id
-	AND model = @model
-	AND deleted = FALSE;
+WHERE id = @id::uuid
+	AND state = 'active'
+RETURNING *;
+
+-- name: InsertAIModelOrgPrice :one
+-- Sets a model's organization price by inserting a new row, which becomes the
+-- latest. A NULL price is unknown, and a row with every price NULL clears the
+-- organization price.
+INSERT INTO ai_model_org_prices (
+	ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by
+) VALUES (
+	@ai_model_id::uuid,
+	sqlc.narg('input_price')::bigint,
+	sqlc.narg('output_price')::bigint,
+	sqlc.narg('cache_read_price')::bigint,
+	sqlc.narg('cache_write_price')::bigint,
+	sqlc.narg('created_by')::uuid
+)
+RETURNING *;
 
 -- name: GetAIModelPrices :many
 -- Returns the price in effect for each model, preferring a custom price over
@@ -896,16 +962,23 @@ WHERE providers.type::text = ANY(@priceable_providers::text[])
 	)
 	AND NOT EXISTS (
 		SELECT 1
-		FROM ai_model_configs AS configs
-		WHERE configs.organization_id = unpriced_usage.organization_id
-			AND configs.provider_id = providers.id
-			AND configs.model = unpriced_usage.model
-			AND configs.deleted = false
+		FROM ai_models AS models
+		JOIN LATERAL (
+			SELECT *
+			FROM ai_model_org_prices
+			WHERE ai_model_org_prices.ai_model_id = models.id
+			ORDER BY ai_model_org_prices.created_at DESC, ai_model_org_prices.id DESC
+			LIMIT 1
+		) AS org_price ON TRUE
+		WHERE models.organization_id = unpriced_usage.organization_id
+			AND models.provider_id = providers.id
+			AND models.model = unpriced_usage.model
+			AND models.state = 'active'
 			AND COALESCE(
-				configs.input_price,
-				configs.output_price,
-				configs.cache_read_price,
-				configs.cache_write_price
+				org_price.input_price,
+				org_price.output_price,
+				org_price.cache_read_price,
+				org_price.cache_write_price
 			) IS NOT NULL
 	)
 GROUP BY providers.name, providers.display_name, providers.icon, providers.type, unpriced_usage.model

@@ -8705,6 +8705,7 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		CompressionThreshold: compressionThreshold,
 		Options:              modelConfigRaw,
 		AIProviderID:         aiProviderID,
+		AIModelID:            uuid.NullUUID{}, // Set in the write transaction.
 		CreatedBy:            uuid.NullUUID{UUID: apiKey.UserID, Valid: apiKey.UserID != uuid.Nil},
 		UpdatedBy:            uuid.NullUUID{UUID: apiKey.UserID, Valid: apiKey.UserID != uuid.Nil},
 		OrganizationID:       organization.ID,
@@ -8717,6 +8718,12 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		providerType     database.AIProviderType
 		auditTransitions []chatModelConfigAuditTransition
 	)
+	// The write ensures the configuration's AI Governance model with system
+	// privileges, so authorize the create before it.
+	if !api.Authorize(r, policy.ActionCreate, rbac.ResourceChatModelConfig.InOrg(organization.ID)) {
+		httpapi.Forbidden(rw)
+		return
+	}
 	err := api.inChatModelConfigWriteTx(ctx, insertParams.OrganizationID, func(tx database.Store) error {
 		currentDefault, err := tx.GetDefaultChatModelConfig(ctx, insertParams.OrganizationID)
 		defaultExists := err == nil
@@ -8737,6 +8744,11 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			auditTransitions = append(auditTransitions, chatModelConfigAuditTransition{Old: currentDefault, New: demoted})
 		}
 		insertParams.IsDefault = insertAsDefault
+
+		insertParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, insertParams.OrganizationID, insertParams.AIProviderID.UUID, insertParams.Model)
+		if err != nil {
+			return err
+		}
 
 		config, err := tx.InsertChatModelConfig(ctx, insertParams)
 		if err != nil {
@@ -8932,8 +8944,20 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			CompressionThreshold: compressionThreshold,
 			Options:              modelConfigRaw,
 			AIProviderID:         aiProviderID,
+			AIModelID:            lockedExisting.AIModelID,
 			UpdatedBy:            uuid.NullUUID{UUID: apiKey.UserID, Valid: apiKey.UserID != uuid.Nil},
 			ID:                   lockedExisting.ID,
+		}
+
+		// A new provider or model needs its own AI Governance model, which
+		// chat_model_configs_ai_model_fkey enforces. An unchanged key keeps
+		// the model the configuration already serves.
+		keyChanged := updateParams.AIProviderID != lockedExisting.AIProviderID || updateParams.Model != lockedExisting.Model
+		if updateParams.AIProviderID.Valid && (keyChanged || !updateParams.AIModelID.Valid) {
+			updateParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, lockedExisting.OrganizationID, updateParams.AIProviderID.UUID, updateParams.Model)
+			if err != nil {
+				return err
+			}
 		}
 
 		// An update that touches neither the provider nor the model cannot
@@ -9179,9 +9203,32 @@ func chatModelConfigToUpdateParams(
 		CompressionThreshold: config.CompressionThreshold,
 		Options:              config.Options,
 		AIProviderID:         config.AIProviderID,
+		AIModelID:            config.AIModelID,
 		UpdatedBy:            uuid.NullUUID{},
 		ID:                   config.ID,
 	}
+}
+
+// ensureChatModelConfigAIModel returns the active AI Governance model for a
+// Coder Agents configuration's organization, provider and model, creating it
+// when there is none. Call it in the configuration's write transaction.
+func ensureChatModelConfigAIModel(ctx context.Context, tx database.Store, organizationID, providerID uuid.UUID, model string) (uuid.NullUUID, error) {
+	// The configuration write owns authorization. Its AI Governance model is
+	// a consequence of it, so members who may configure Coder Agents models do
+	// not also need to create AI Governance models.
+	//nolint:gocritic // Authorized by the configuration write, see above.
+	aiModel, err := tx.EnsureActiveAIModel(dbauthz.AsSystemRestricted(ctx), database.EnsureActiveAIModelParams{
+		OrganizationID: organizationID,
+		ProviderID:     providerID,
+		Model:          model,
+	})
+	if err != nil {
+		if database.IsForeignKeyViolation(err, database.ForeignKeyAIModelsProviderID) {
+			return uuid.NullUUID{}, errChatProviderMissing
+		}
+		return uuid.NullUUID{}, xerrors.Errorf("ensure AI model: %w", err)
+	}
+	return uuid.NullUUID{UUID: aiModel.ID, Valid: true}, nil
 }
 
 func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
