@@ -104,6 +104,7 @@ coder:
         ports:
           - port: 443
             protocol: TCP
+```
 
 ### Prometheus Scraping
 
