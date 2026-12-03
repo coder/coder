@@ -253,6 +253,19 @@ func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
 			},
 		},
 		{
+			name: "indices starting at 1",
+			chunks: []string{
+				`{"id":"chatcmpl-offset","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":1,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-offset","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"b\"}"}}]}}]}`,
+				`{"id":"chatcmpl-offset","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+				`[DONE]`,
+			},
+			want: []toolUsage{
+				{ID: "call_1", Name: "read_file", Args: map[string]any{"path": "a"}},
+				{ID: "call_2", Name: "read_file", Args: map[string]any{"path": "b"}},
+			},
+		},
+		{
 			name: "negative index",
 			chunks: []string{
 				`{"id":"chatcmpl-negative","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":-1,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}}]}}]}`,
