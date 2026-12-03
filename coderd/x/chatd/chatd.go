@@ -170,8 +170,7 @@ type Server struct {
 	agentInactiveDisconnectTimeout time.Duration
 	dialTimeout                    time.Duration
 	createWorkspaceFn              chattool.CreateWorkspaceFn
-	startWorkspaceFn               chattool.StartWorkspaceFn
-	stopWorkspaceFn                chattool.StopWorkspaceFn
+	buildWorkspaceFn               chattool.BuildWorkspaceFn
 	renderTemplateParametersFn     chattool.RenderTemplateParametersFn
 	pubsub                         pubsub.Pubsub
 	webpushDispatcher              webpush.Dispatcher
@@ -1250,8 +1249,7 @@ type Config struct {
 	AgentConn                      AgentConnFunc
 	AgentInactiveDisconnectTimeout time.Duration
 	CreateWorkspace                chattool.CreateWorkspaceFn
-	StartWorkspace                 chattool.StartWorkspaceFn
-	StopWorkspace                  chattool.StopWorkspaceFn
+	BuildWorkspace                 chattool.BuildWorkspaceFn
 	RenderTemplateParameters       chattool.RenderTemplateParametersFn
 	ProviderAPIKeys                chatprovider.ProviderAPIKeys
 	AllowBYOK                      bool
@@ -1368,8 +1366,7 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 		agentInactiveDisconnectTimeout: cfg.AgentInactiveDisconnectTimeout,
 		dialTimeout:                    defaultDialTimeout,
 		createWorkspaceFn:              cfg.CreateWorkspace,
-		startWorkspaceFn:               cfg.StartWorkspace,
-		stopWorkspaceFn:                cfg.StopWorkspace,
+		buildWorkspaceFn:               cfg.BuildWorkspace,
 		renderTemplateParametersFn:     cfg.RenderTemplateParameters,
 		pubsub:                         ps,
 		webpushDispatcher:              cfg.WebpushDispatcher,
@@ -2020,7 +2017,8 @@ func (p *Server) resolveUserCompactionThreshold(ctx context.Context, userID uuid
 // prompt from the built-in default and the admin-configured custom
 // prompt stored in site_configs.
 func (p *Server) resolveDeploymentSystemPrompt(ctx context.Context) (string, error) {
-	config, err := p.db.GetChatSystemPromptConfig(ctx)
+	//nolint:gocritic // Chat creators cannot read deployment config, so chatd reads it.
+	config, err := p.db.GetChatSystemPromptConfig(dbauthz.AsChatd(ctx))
 	if err != nil {
 		return "", xerrors.Errorf("get chat system prompt config: %w", err)
 	}

@@ -20,6 +20,7 @@ const (
 	calendarEndMarker   = "<!-- RELEASE_CALENDAR_END -->"
 
 	releasesFile     = "docs/reference/releases.md"
+	esrVersionsFile  = "scripts/release_channels/esr_versions.txt"
 	kubernetesFile   = "docs/install/server/kubernetes/index.md"
 	rancherFile      = "docs/install/server/rancher.md"
 	changelogURLFmt  = "https://coder.com/changelog/coder-%d-%d"
@@ -165,7 +166,15 @@ func updateCalendar(
 	rows []calendarRow,
 	newVer version,
 	channel string,
+	esrVersions map[string]bool,
 ) []calendarRow {
+	// Work on base channel statuses so ESR markers from a previous run
+	// do not block transitions. They are re-applied from esrVersions
+	// at the end.
+	for i, r := range rows {
+		rows[i].Status = baseStatus(r.Status)
+	}
+
 	// For any release, update the "Latest Release" for the
 	// matching major.minor row.
 	for i, r := range rows {
@@ -188,15 +197,9 @@ func updateCalendar(
 		}
 	}
 
-	// For patch releases, we only update Latest Release — done
-	// above.
-	if newVer.Patch > 0 {
-		return rows
-	}
-
-	// For new mainline releases (patch == 0), apply status
-	// transitions.
-	if channel == "mainline" {
+	// Patch releases only update Latest Release, done above. New
+	// mainline releases (patch == 0) also apply status transitions.
+	if newVer.Patch == 0 && channel == "mainline" {
 		for i, r := range rows {
 			switch {
 			case r.Major == newVer.Major && r.Minor == newVer.Minor:
@@ -204,8 +207,7 @@ func updateCalendar(
 				continue
 			case r.Status == "Mainline":
 				rows[i].Status = "Stable"
-			case strings.Contains(r.Status, "Stable"):
-				// "Stable", "Stable + ESR" → Security Support.
+			case r.Status == "Stable":
 				rows[i].Status = "Security Support"
 			case r.Status == "Security Support":
 				rows[i].Status = "Not Supported"
@@ -231,15 +233,65 @@ func updateCalendar(
 				LatestRelease: "N/A",
 			})
 		}
+	}
 
+	// Mark active ESRs. An ESR outside the standard channels shows as
+	// "Extended Support Release"; one still in a channel gets an
+	// "(ESR)" suffix, e.g. "Mainline (ESR)". ESRs that left the active
+	// set keep their base status, usually "Not Supported".
+	for i, r := range rows {
+		if !esrVersions[fmt.Sprintf("%d.%d", r.Major, r.Minor)] {
+			continue
+		}
+		switch r.Status {
+		case "Not Supported":
+			rows[i].Status = "Extended Support Release"
+		case "Not Released":
+		default:
+			rows[i].Status = r.Status + " (ESR)"
+		}
+	}
+
+	if newVer.Patch == 0 && channel == "mainline" {
 		// Trim oldest "Not Supported" rows to keep roughly
 		// the same number of rows. We allow up to the
 		// current count + 1 (for the new "Not Released"
-		// row), then trim.
+		// row), then trim. Active ESRs are already marked,
+		// so only unsupported rows, including retired ESRs,
+		// are trimmed.
 		rows = trimOldestNotSupported(rows)
 	}
 
 	return rows
+}
+
+// baseStatus returns the release channel status without ESR markers.
+// An ESR outside the standard channels maps to "Not Supported", which
+// is its status once it leaves the active ESR set.
+func baseStatus(status string) string {
+	if status == "Extended Support Release" {
+		return "Not Supported"
+	}
+	return strings.TrimSuffix(status, " (ESR)")
+}
+
+// readESRVersions returns the active ESR major.minor versions from
+// scripts/release_channels/esr_versions.txt, the same source the
+// backport workflow and scripts/update-release-calendar.sh use.
+func readESRVersions(repoRoot string) (map[string]bool, error) {
+	content, err := os.ReadFile(filepath.Join(repoRoot, esrVersionsFile))
+	if err != nil {
+		return nil, xerrors.Errorf("reading %s: %w", esrVersionsFile, err)
+	}
+	versions := make(map[string]bool)
+	for _, line := range strings.Split(string(content), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		versions[line] = true
+	}
+	return versions, nil
 }
 
 // trimOldestNotSupported removes "Not Supported" rows from the
@@ -293,7 +345,12 @@ func updateCalendarFile(
 		return xerrors.Errorf("parsing calendar: %w", err)
 	}
 
-	rows = updateCalendar(rows, newVer, channel)
+	esrVersions, err := readESRVersions(repoRoot)
+	if err != nil {
+		return err
+	}
+
+	rows = updateCalendar(rows, newVer, channel, esrVersions)
 	newTable := renderCalendarTable(rows)
 
 	// Replace the content between markers.
