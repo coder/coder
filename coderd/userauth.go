@@ -38,6 +38,7 @@ import (
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/promoauth"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/render"
 	"github.com/coder/coder/v2/coderd/telemetry"
 	"github.com/coder/coder/v2/coderd/userpassword"
@@ -101,6 +102,11 @@ func (api *API) postConvertLoginType(rw http.ResponseWriter, r *http.Request) {
 	)
 	aReq.Old = database.AuditOAuthConvertState{}
 	defer commitAudit()
+
+	if !api.Authorize(r, policy.ActionUpdatePersonal, user) {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
 
 	var req codersdk.ConvertLoginRequest
 	if !httpapi.Read(ctx, rw, r, &req) {

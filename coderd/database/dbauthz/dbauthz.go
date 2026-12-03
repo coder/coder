@@ -5773,10 +5773,7 @@ func (q *querier) GetUserLinkByLinkedID(ctx context.Context, linkedID string) (d
 }
 
 func (q *querier) GetUserLinkByUserIDLoginType(ctx context.Context, arg database.GetUserLinkByUserIDLoginTypeParams) (database.UserLink, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
-		return database.UserLink{}, err
-	}
-	return q.db.GetUserLinkByUserIDLoginType(ctx, arg)
+	return fetchWithAction(q.log, q.auth, policy.ActionReadPersonal, q.db.GetUserLinkByUserIDLoginType)(ctx, arg)
 }
 
 func (q *querier) GetUserLinksByUserID(ctx context.Context, userID uuid.UUID) ([]database.UserLink, error) {

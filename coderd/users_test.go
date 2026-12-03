@@ -2194,6 +2194,20 @@ func TestGetUser(t *testing.T) {
 		var sdkErr *codersdk.Error
 		require.ErrorAs(t, err, &sdkErr)
 		require.Equal(t, http.StatusNotFound, sdkErr.StatusCode())
+
+		token, err = client.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+			AllowList: []codersdk.APIAllowListTarget{codersdk.AllowResourceTarget(codersdk.ResourceWorkspace, uuid.New())},
+		})
+		require.NoError(t, err)
+		allowListed := codersdk.New(client.URL, codersdk.WithSessionToken(token.Key))
+
+		_, err = allowListed.User(ctx, codersdk.Me)
+		require.NoError(t, err)
+
+		// The allow list still blocks every other action on the owner.
+		err = allowListed.UpdateUserPassword(ctx, codersdk.Me, codersdk.UpdateUserPasswordRequest{})
+		require.ErrorAs(t, err, &sdkErr)
+		require.Equal(t, http.StatusNotFound, sdkErr.StatusCode())
 	})
 }
 

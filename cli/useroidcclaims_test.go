@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"testing"
 
 	"github.com/google/uuid"
@@ -86,6 +87,36 @@ func TestUserOIDCClaims(t *testing.T) {
 		output := buf.String()
 		require.Contains(t, output, "email")
 		require.Contains(t, output, "bob@coder.com")
+	})
+
+	t.Run("ScopedToken", func(t *testing.T) {
+		t.Parallel()
+
+		fake, ownerClient := newOIDCTest(t)
+		userClient, loginResp := fake.Login(t, ownerClient, map[string]any{
+			"email":          "carol@coder.com",
+			"email_verified": true,
+			"sub":            uuid.NewString(),
+		})
+		defer loginResp.Body.Close()
+
+		ctx := testutil.Context(t, testutil.WaitMedium)
+		scoped := func(scope codersdk.APIKeyScope) *codersdk.Client {
+			token, err := userClient.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+				Scopes: []codersdk.APIKeyScope{scope},
+			})
+			require.NoError(t, err)
+			return codersdk.New(ownerClient.URL, codersdk.WithSessionToken(token.Key))
+		}
+
+		_, err := scoped(codersdk.APIKeyScopeUserRead).UserOIDCClaims(ctx)
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr)
+		require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
+
+		resp, err := scoped(codersdk.APIKeyScopeUserReadPersonal).UserOIDCClaims(ctx)
+		require.NoError(t, err)
+		require.Equal(t, "carol@coder.com", resp.Claims["email"])
 	})
 
 	t.Run("NotOIDCUser", func(t *testing.T) {

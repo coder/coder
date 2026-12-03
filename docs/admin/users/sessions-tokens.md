@@ -165,6 +165,7 @@ coder tokens create --name "workspace-token" \
 **Important:**
 Allow lists are exclusive - the token can **only** perform actions on resources explicitly listed.
 In the example above, the token can only read the specified workspace and cannot access any other resources (templates, organizations, other workspaces, and so on).
+An allow list doesn't stop a token from reading the user data of its owner.
 To maintain access to other resources, you must explicitly add them to the allow list:
 
 ```sh

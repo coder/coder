@@ -104,16 +104,14 @@ func (api *API) userOIDCClaims(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	//nolint:gocritic // GetUserLinkByUserIDLoginType requires reading
-	// rbac.ResourceSystem. The endpoint is scoped to the authenticated
-	// user's own identity via apiKey, so this is safe.
-	link, err := api.Database.GetUserLinkByUserIDLoginType(
-		dbauthz.AsSystemRestricted(ctx),
-		database.GetUserLinkByUserIDLoginTypeParams{
-			UserID:    user.ID,
-			LoginType: database.LoginTypeOIDC,
-		},
-	)
+	link, err := api.Database.GetUserLinkByUserIDLoginType(ctx, database.GetUserLinkByUserIDLoginTypeParams{
+		UserID:    user.ID,
+		LoginType: database.LoginTypeOIDC,
+	})
+	if dbauthz.IsNotAuthorizedError(err) {
+		httpapi.Forbidden(rw)
+		return
+	}
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Failed to get user link.",

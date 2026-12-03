@@ -34,6 +34,12 @@ import (
 func (api *API) postUserWebpushSubscription(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpmw.UserParam(r)
+
+	if !api.Authorize(r, policy.ActionCreate, rbac.ResourceWebpushSubscription.WithOwner(user.ID.String())) {
+		httpapi.Forbidden(rw)
+		return
+	}
+
 	var req codersdk.WebpushSubscription
 	if !httpapi.Read(ctx, rw, r, &req) {
 		return
