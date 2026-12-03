@@ -6,7 +6,7 @@ import {
 	chatProjectInstructionsKey,
 } from "#/api/queries/chatProjects";
 import { chatCostTreeKey, projectChatsKey } from "#/api/queries/chats";
-import type { Chat, ChatProjectACL } from "#/api/typesGenerated";
+import type { Chat, ChatProject, ChatProjectACL } from "#/api/typesGenerated";
 import { MockChat, mockChatCost } from "#/testHelpers/chatEntities";
 import {
 	MockChatProject,
@@ -39,6 +39,17 @@ const chatQueries = (chats: Chat[]) => [
 ];
 
 const mockACL: ChatProjectACL = { ...MockChatProjectACL, groups: [] };
+
+const mockProjectWithoutDescription: ChatProject = {
+	...MockChatProject,
+	description: "",
+};
+
+const mockProjectWithLongNameAndDescription: ChatProject = {
+	...MockChatProject,
+	name: "N".repeat(64),
+	description: "d".repeat(1024),
+};
 
 const meta: Meta<typeof ProjectPage> = {
 	title: "pages/AgentsPage/ProjectPage/ProjectPage",
@@ -95,22 +106,14 @@ export const WithoutDescription: Story = {
 	parameters: {
 		pixel: { matrix: { viewports: ["phone", "desktop"] } },
 	},
-	args: {
-		project: { ...MockChatProject, description: "" },
-	},
+	args: { project: mockProjectWithoutDescription },
 };
 
 export const LongNameAndDescription: Story = {
 	parameters: {
 		pixel: { matrix: { viewports: ["phone", "desktop"] } },
 	},
-	args: {
-		project: {
-			...MockChatProject,
-			name: "N".repeat(64),
-			description: "d".repeat(1024),
-		},
-	},
+	args: { project: mockProjectWithLongNameAndDescription },
 };
 
 /**
