@@ -1998,10 +1998,7 @@ export const moveChatToProject = (queryClient: QueryClient) => ({
 			queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(chatId));
 		setCachedChatProjectId(queryClient, chatId, projectId ?? undefined);
 		copyFolderChatToSidebarList(queryClient, chatId);
-		return {
-			previousProjectId: previousChat?.project_id,
-			wasChatPinned: (previousChat?.pin_order ?? 0) > 0,
-		};
+		return { previousProjectId: previousChat?.project_id };
 	},
 	onError: (
 		_error: unknown,

@@ -1,9 +1,23 @@
 import { CheckIcon, FolderInputIcon, FolderMinusIcon } from "lucide-react";
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "react-query";
+import {
+	MutationObserver,
+	type QueryClient,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "react-query";
 import { getErrorMessage } from "#/api/errors";
-import { chatProjectSummaries, chatProjects } from "#/api/queries/chatProjects";
-import { moveChatToProject } from "#/api/queries/chats";
+import {
+	chatProjectSummaries,
+	chatProjects,
+	pinChatProject,
+} from "#/api/queries/chatProjects";
+import {
+	chatEntityKey,
+	findChatInListCaches,
+	moveChatToProject,
+} from "#/api/queries/chats";
 import type { Chat } from "#/api/typesGenerated";
 import type {
 	ContextMenuItem,
@@ -21,65 +35,71 @@ import type {
 } from "#/components/DropdownMenu/DropdownMenu";
 import { toast } from "#/components/Toaster/toast";
 import { ChatProjectIcon } from "./ChatProjectIcon";
-import { useMoveToUnpinnedProjectDialog } from "./MoveToUnpinnedProjectDialog";
 
-// The latest move started for each chat. Cache refetches can briefly show an
-// earlier destination, so the dialog decision tracks moves, not the cache.
 const latestMoveByChat = new Map<string, symbol>();
 
+const unpinnedProjectHidingChat = (
+	queryClient: QueryClient,
+	chatId: string,
+	projectId: string | null,
+) => {
+	const chat =
+		findChatInListCaches(queryClient, chatId) ??
+		queryClient.getQueryData<Chat>(chatEntityKey(chatId));
+	const summaries = queryClient.getQueryData(chatProjectSummaries().queryKey);
+	const isUnpinned = (id: string) =>
+		summaries?.find((summary) => summary.project_id === id)?.pinned === false;
+	if (
+		!projectId ||
+		!isUnpinned(projectId) ||
+		(chat?.pin_order ?? 0) > 0 ||
+		(chat?.project_id && isUnpinned(chat.project_id))
+	) {
+		return undefined;
+	}
+	return queryClient
+		.getQueryData(chatProjects().queryKey)
+		?.find((project) => project.id === projectId);
+};
+
 /**
- * Moves a chat and reports a failure. The callbacks are mutation options, so
- * the rollback, the toast, and the dialog still run after the menu unmounts.
+ * Moves a chat and reports the result. The callbacks are mutation options, so
+ * the rollback and the toasts still run after the menu unmounts.
  */
 export const useMoveChatToProject = () => {
 	const queryClient = useQueryClient();
-	const moveToUnpinnedProjectDialog = useMoveToUnpinnedProjectDialog();
 	const options = moveChatToProject(queryClient);
 	return useMutation({
 		...options,
 		onMutate: async (variables: Parameters<typeof options.onMutate>[0]) => {
 			const move = Symbol();
 			latestMoveByChat.set(variables.chatId, move);
-			return { ...(await options.onMutate(variables)), move };
+			const hidingProject = unpinnedProjectHidingChat(
+				queryClient,
+				variables.chatId,
+				variables.projectId,
+			);
+			return { ...(await options.onMutate(variables)), move, hidingProject };
 		},
-		// A chat that is not pinned leaves the sidebar when it moves into a
-		// project the user has not pinned. A chat that was already in another
-		// unpinned project was not in the sidebar to begin with.
-		// Summaries and projects that are not cached yet are fetched first, so
-		// the dialog can still open; only a failed fetch skips it.
-		onSuccess: (_data, { chatId, projectId }, context) => {
-			// A later move of the same chat owns the dialog decision, even one
-			// made while the summaries load.
-			const superseded = () => latestMoveByChat.get(chatId) !== context?.move;
-			if (superseded()) {
+		onSuccess: (_data, { chatId }, context) => {
+			const project = context?.hidingProject;
+			if (!project || latestMoveByChat.get(chatId) !== context.move) {
 				return;
 			}
-			void Promise.all([
-				queryClient.ensureQueryData(chatProjectSummaries()),
-				queryClient.ensureQueryData(chatProjects()),
-			]).then(
-				([summaries, projects]) => {
-					if (superseded()) {
-						return;
-					}
-					const summary = summaries.find((s) => s.project_id === projectId);
-					const project = projects.find((p) => p.id === projectId);
-					const previous = context?.previousProjectId
-						? summaries.find((s) => s.project_id === context.previousProjectId)
-						: undefined;
-					const wasHidden = previous !== undefined && !previous.pinned;
-					if (
-						project &&
-						summary &&
-						!summary.pinned &&
-						!context?.wasChatPinned &&
-						!wasHidden
-					) {
-						moveToUnpinnedProjectDialog?.show(project, chatId);
-					}
+			toast.info(`Chat moved to ${project.name}.`, {
+				description:
+					"It appears in the sidebar only while the project is pinned.",
+				action: {
+					label: "Pin project",
+					onClick: () => {
+						new MutationObserver(queryClient, pinChatProject(queryClient))
+							.mutate({ project })
+							.catch((error: unknown) => {
+								toast.error(getErrorMessage(error, "Failed to pin project."));
+							});
+					},
 				},
-				() => {},
-			);
+			});
 		},
 		onError: (error, variables, context) => {
 			options.onError(error, variables, context);

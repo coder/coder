@@ -137,11 +137,6 @@ const invalidateProjectPins = async (
 	}
 };
 
-/**
- * Pins a project after the projects that are already pinned. The variables
- * wrap the project, so an observer of the shared mutation key can tell a pin
- * from the other pin changes.
- */
 export const pinChatProject = (queryClient: QueryClient) =>
 	mutationOptions({
 		...projectPinsMutationOptions,
