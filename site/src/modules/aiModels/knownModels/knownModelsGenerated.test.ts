@@ -37,18 +37,7 @@ describe("knownModelsGenerated", () => {
 			"claude-sonnet-5": "reasoningEffort",
 			"claude-sonnet-4-6": "reasoningEffort",
 			"claude-haiku-4-5": "thinkingBudgetTokens",
-			"claude-sonnet-4-5": "thinkingBudgetTokens",
 		});
-	});
-
-	it("pins the claude-sonnet-4-5 context limit override", () => {
-		// Pinned to the flat-priced 200k tier by
-		// scripts/aibridgepricesgen/overrides.jq; guards the override at the
-		// generated-artifact layer.
-		const sonnet45 = knownModelsGenerated.anthropic.find(
-			(model) => model.modelIdentifier === "claude-sonnet-4-5",
-		);
-		expect(sonnet45?.contextLimit).toBe(200000);
 	});
 
 	it.each(providers)("validates every %s entry", (provider, models) => {
