@@ -777,14 +777,8 @@ describe("AgentChatPage", () => {
 				.spyOn(API.experimental, "signInToPreview")
 				.mockResolvedValue(MockPreviewSignInResponse);
 			savePersistedDefaultTerminalHidden(chat.id, true);
-			const { unmount } = renderChatPage(chat);
-			return {
-				user: userEvent.setup(),
-				getAddress,
-				signIn,
-				unmount,
-				remount: () => renderChatPage(chat),
-			};
+			renderChatPage(chat);
+			return { user: userEvent.setup(), getAddress, signIn };
 		};
 
 		// The dashboard's frame for a preview tab, which a reload replaces.
@@ -828,7 +822,7 @@ describe("AgentChatPage", () => {
 			expect(page.signIn).not.toHaveBeenCalled();
 		});
 
-		it("renames an open preview's tab and reloads it for a newer result", async () => {
+		it("renames an open preview's tab and reloads it each time it opens", async () => {
 			const page = renderPreviewChat({
 				messages: [
 					...previewExchange(10, MockOpenPreviewResult),
@@ -855,18 +849,10 @@ describe("AgentChatPage", () => {
 			expect(newerFrame).not.toBe(firstFrame);
 			expect(firstFrame).not.toBeInTheDocument();
 
-			// Opening the same result again only focuses it, keeping the frame,
-			// also after the page mounts again with the persisted tab.
+			// Opening the same result again reloads it too, with the existing
+			// preview session.
 			await page.user.click(newerButton);
-			expect(previewFrame("Docs v2")).toBe(newerFrame);
-			page.unmount();
-			page.remount();
-			const [, remountedButton] = await screen.findAllByRole("button", {
-				name: "Open preview",
-			});
-			const remountedFrame = await waitFor(() => previewFrame("Docs v2"));
-			await page.user.click(remountedButton);
-			expect(previewFrame("Docs v2")).toBe(remountedFrame);
+			await waitFor(() => expect(previewFrame("Docs v2")).not.toBe(newerFrame));
 			expect(page.signIn).not.toHaveBeenCalled();
 		});
 

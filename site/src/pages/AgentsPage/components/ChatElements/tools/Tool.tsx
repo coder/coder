@@ -114,7 +114,6 @@ type ToolProps = Omit<React.ComponentProps<"div">, "children"> & {
 	providerExecuted?: boolean;
 	/** Pages a provider-executed web search returned. */
 	foundPages?: readonly SourceLink[];
-	toolCallId?: string;
 };
 
 // Props passed to each tool-specific renderer function. Each renderer
@@ -148,7 +147,6 @@ type ToolRendererProps = {
 	codeDiffDisplayMode: TypesGen.AgentDisplayMode;
 	providerExecuted?: boolean;
 	foundPages?: readonly SourceLink[];
-	toolCallId?: string;
 };
 
 // ---------------------------------------------------------------------------
@@ -1248,7 +1246,6 @@ export const Tool = memo(
 		codeDiffDisplayMode,
 		providerExecuted,
 		foundPages,
-		toolCallId,
 		ref,
 		...props
 	}: ToolProps) => {
@@ -1301,7 +1298,6 @@ export const Tool = memo(
 						codeDiffDisplayMode={codeDiffDisplayMode}
 						providerExecuted={providerExecuted}
 						foundPages={foundPages}
-						toolCallId={toolCallId}
 					/>
 				</ToolCall.PolicyProvider>
 			</div>

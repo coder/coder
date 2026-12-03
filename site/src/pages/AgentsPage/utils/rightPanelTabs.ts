@@ -73,8 +73,6 @@ export type UserRightPanelTab =
 			agentName: string;
 			slug: string;
 			urlPath?: string;
-			/** The tool call this tab last showed. Opening it again only focuses the tab. */
-			toolCallId?: string;
 	  };
 
 /** A preview tab before it has an ID. */
@@ -139,8 +137,7 @@ export function isUserRightPanelTab(
 			typeof record.agentName === "string" &&
 			record.agentName !== "" &&
 			typeof record.slug === "string" &&
-			(record.urlPath === undefined || typeof record.urlPath === "string") &&
-			(record.toolCallId === undefined || typeof record.toolCallId === "string")
+			(record.urlPath === undefined || typeof record.urlPath === "string")
 		);
 	}
 

@@ -85,7 +85,6 @@ describe("Tool open_preview rows", () => {
 				subagentVariants={new Map()}
 				shellToolDisplayMode="auto"
 				codeDiffDisplayMode="auto"
-				toolCallId="call-1"
 				{...props}
 			/>
 		);
@@ -117,7 +116,6 @@ describe("Tool open_preview rows", () => {
 			expect.objectContaining({
 				agentName: MockWorkspaceAgent.name,
 				slug: MockOpenPreviewResult.preview_slug,
-				toolCallId: "call-1",
 			}),
 		);
 	});

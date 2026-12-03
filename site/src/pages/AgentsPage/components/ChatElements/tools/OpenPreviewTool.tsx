@@ -59,8 +59,7 @@ export const OpenPreviewTool: React.FC<{
 	result: unknown;
 	status: ToolStatus;
 	isError: boolean;
-	toolCallId?: string;
-}> = ({ args, result, status, isError, toolCallId }) => {
+}> = ({ args, result, status, isError }) => {
 	const { workspaceId, agentName, previewAccess } = useChatWorkspace();
 	const failed = status !== "running" && (isError || status === "error");
 	const preview = failed ? undefined : parseOpenPreviewResult(result);
@@ -99,7 +98,7 @@ export const OpenPreviewTool: React.FC<{
 							<Button
 								size="xs"
 								variant="outline"
-								onClick={() => access.open({ ...preview, toolCallId })}
+								onClick={() => access.open(preview)}
 							>
 								Open preview
 							</Button>
