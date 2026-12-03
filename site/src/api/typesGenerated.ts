@@ -756,7 +756,8 @@ export interface AISpendBudgetStatus {
 	readonly effective_group_id: string;
 	/**
 	 * EffectiveBudget is the spend limit that applies to the user in the
-	 * organization. Null when no budget applies in the organization.
+	 * organization. Null when no budget applies in the organization, leaving
+	 * the user's spend there unlimited.
 	 */
 	readonly effective_budget: AIBudgetLimit | null;
 	/**

@@ -106,7 +106,8 @@ type AISpendBudgetStatus struct {
 	// group when no budget applies.
 	EffectiveGroupID uuid.UUID `json:"effective_group_id" format:"uuid"`
 	// EffectiveBudget is the spend limit that applies to the user in the
-	// organization. Null when no budget applies in the organization.
+	// organization. Null when no budget applies in the organization, leaving
+	// the user's spend there unlimited.
 	EffectiveBudget *AIBudgetLimit `json:"effective_budget"`
 	// CurrentSpendMicros is the user's spend on EffectiveGroupID over the
 	// current budget period, the same value the budget check compares.

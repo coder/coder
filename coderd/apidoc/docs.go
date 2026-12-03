@@ -29867,7 +29867,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "effective_budget": {
-                    "description": "EffectiveBudget is the spend limit that applies to the user in the\norganization. Null when no budget applies in the organization.",
+                    "description": "EffectiveBudget is the spend limit that applies to the user in the\norganization. Null when no budget applies in the organization, leaving\nthe user's spend there unlimited.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AIBudgetLimit"
@@ -35025,7 +35025,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "effective_budget": {
-                    "description": "EffectiveBudget is the spend limit that applies to the user in the\norganization. Null when no budget applies in the organization.",
+                    "description": "EffectiveBudget is the spend limit that applies to the user in the\norganization. Null when no budget applies in the organization, leaving\nthe user's spend there unlimited.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AIBudgetLimit"
