@@ -440,12 +440,7 @@ func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, proce
 		if !processor.toolCallRelayed(index) {
 			continue
 		}
-		// PROSE: stale, empty leading slots are never relayed, so the relayed
-		// check above already skips them; this check now only drops relayed
-		// deltas that carried neither an id nor a name.
-		// Providers that start tool call indices above zero leave empty leading
-		// slots in the accumulated slice. A call with an empty ID and a name is
-		// still a real call.
+		// Drop relayed deltas that carried neither an ID nor a name.
 		if tc.ID == "" && tc.Function.Name == "" {
 			continue
 		}
@@ -580,8 +575,7 @@ type toolCallIndexer struct {
 }
 
 // indexed returns a copy of chunk with synthetic indices assigned to index-less
-// tool call deltas. It clones the choice and tool call slices so the caller's
-// chunk stays unmodified.
+// tool call deltas, leaving the caller's chunk unmodified.
 func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatCompletionChunk {
 	if len(chunk.Choices) == 0 || len(chunk.Choices[0].Delta.ToolCalls) == 0 {
 		return chunk
@@ -630,10 +624,8 @@ func (s *streamProcessor) process(chunk openai.ChatCompletionChunk) bool {
 	return relay
 }
 
-// PROSE: stale, it now returns nil when recordingAcc rejects the chunk, so
-// unaccumulated deltas are never marked relayed.
-// accumulateForRecording feeds chunks containing tool call deltas, with
-// synthetic indices assigned, to recordingAcc and returns those indexed deltas.
+// accumulateForRecording indexes tool call deltas into recordingAcc and returns
+// them, or nil when chunk has no tool calls or recordingAcc rejects it.
 func (s *streamProcessor) accumulateForRecording(chunk openai.ChatCompletionChunk) []openai.ChatCompletionChunkChoiceDeltaToolCall {
 	if len(chunk.Choices) == 0 || len(chunk.Choices[0].Delta.ToolCalls) == 0 {
 		return nil
@@ -648,8 +640,6 @@ func (s *streamProcessor) accumulateForRecording(chunk openai.ChatCompletionChun
 	return indexed.Choices[0].Delta.ToolCalls
 }
 
-// processUpstream accumulates chunk into acc, updates response metadata, and
-// decides whether the chunk may be relayed to the client.
 func (s *streamProcessor) processUpstream(chunk openai.ChatCompletionChunk) bool {
 	if !s.acc.AddChunk(chunk) {
 		s.logger.Debug(s.ctx, "failed to accumulate chunk", slog.F("chunk", chunk.RawJSON()))

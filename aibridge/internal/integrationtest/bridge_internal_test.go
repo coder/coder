@@ -1467,10 +1467,10 @@ func TestOpenAIChatCompletions(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
 		t.Cleanup(cancel)
 
-		// The first call names an injected tool. Injected-tool handling reads
-		// the unmodified upstream chunks, so the batch is withheld from the
-		// client, no tool is invoked, and no withheld client calls are
-		// recorded.
+		// The first call names an injected tool. acc receives the unmodified
+		// index-less chunks and merges the batch into index 0, so no injected
+		// tool name matches; the batch is withheld, nothing is invoked, and no
+		// client calls are recorded.
 		fix := fixtures.Parse(t, fixtures.OaiChatStreamingParallelToolCallsNoIndex)
 		clientCall := []byte(`"name":"get_weather"},"id":"call_1"`)
 		injectedCall := []byte(`"name":"bmcp_coder_` + mockToolName + `"},"id":"call_1"`)
