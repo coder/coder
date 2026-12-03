@@ -51,7 +51,9 @@ func (api *API) listOrganizationAIModels(rw http.ResponseWriter, r *http.Request
 	query := r.URL.Query()
 	parser := httpapi.NewQueryParamParser()
 	state := codersdk.AIModelState(parser.String(query, string(codersdk.AIModelStateActive), "state"))
+	parseErrors := len(parser.Errors)
 	providerID := parser.UUID(query, uuid.Nil, "provider_id")
+	providerIDMalformed := len(parser.Errors) > parseErrors
 	model := strings.TrimSpace(parser.String(query, "", "model"))
 	parser.ErrorExcessParams(query)
 	if state != codersdk.AIModelStateActive && state != codersdk.AIModelStateRetired {
@@ -65,7 +67,8 @@ func (api *API) listOrganizationAIModels(rw http.ResponseWriter, r *http.Request
 			Field:  "provider_id",
 			Detail: "provider_id and model must be provided together.",
 		})
-	} else if query.Get("provider_id") == uuid.Nil.String() {
+	} else if query.Get("provider_id") != "" && !providerIDMalformed && providerID == uuid.Nil {
+		// Any spelling of the nil UUID would otherwise skip the filter.
 		parser.Errors = append(parser.Errors, codersdk.ValidationError{
 			Field:  "provider_id",
 			Detail: "provider_id must not be the nil UUID.",

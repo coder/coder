@@ -195,6 +195,7 @@ func TestListOrganizationAIModels(t *testing.T) {
 		}{
 			{name: "UnknownParam", rawQuery: "unknown=1", wantDetail: "not a valid query param"},
 			{name: "NilProviderID", rawQuery: "provider_id=" + uuid.Nil.String() + "&model=claude-agents", wantDetail: "nil UUID"},
+			{name: "NilProviderIDHex", rawQuery: "provider_id=00000000000000000000000000000000&model=claude-agents", wantDetail: "nil UUID"},
 		} {
 			res, err := s.owner.Request(ctx, http.MethodGet, "/api/experimental/organizations/"+s.orgID.String()+"/ai/models?"+tc.rawQuery, nil)
 			require.NoError(t, err)
