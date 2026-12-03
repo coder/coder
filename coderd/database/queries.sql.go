@@ -4194,6 +4194,154 @@ func (q *sqlQuerier) IncrementUserAIDailySpend(ctx context.Context, arg Incremen
 	return i, err
 }
 
+const listOrganizationAIModels = `-- name: ListOrganizationAIModels :many
+WITH keys AS (
+	SELECT ai_model_configs.provider_id, ai_model_configs.model
+	FROM ai_model_configs
+	WHERE ai_model_configs.organization_id = $1::uuid
+		AND ai_model_configs.deleted = FALSE
+	UNION
+	SELECT
+		unnest($4::uuid[]) AS provider_id,
+		unnest($5::text[]) AS model
+)
+SELECT
+	keys.provider_id::uuid AS provider_id,
+	keys.model::text AS model,
+	providers.name AS provider_name,
+	providers.display_name AS provider_display_name,
+	providers.type AS provider_type,
+	providers.deleted AS provider_deleted,
+	configs.id AS config_id,
+	configs.input_price AS config_input_price,
+	configs.output_price AS config_output_price,
+	configs.cache_read_price AS config_cache_read_price,
+	configs.cache_write_price AS config_cache_write_price,
+	configs.created_at AS config_created_at,
+	configs.updated_at AS config_updated_at,
+	-- Empty when the model has no site-wide price.
+	COALESCE(site_wide.source::text, '')::text AS site_wide_source,
+	site_wide.input_price AS site_wide_input_price,
+	site_wide.output_price AS site_wide_output_price,
+	site_wide.cache_read_price AS site_wide_cache_read_price,
+	site_wide.cache_write_price AS site_wide_cache_write_price
+FROM keys
+JOIN ai_providers AS providers
+	ON providers.id = keys.provider_id
+LEFT JOIN ai_model_configs AS configs
+	ON configs.organization_id = $1::uuid
+	AND configs.provider_id = keys.provider_id
+	AND configs.model = keys.model
+	AND configs.deleted = FALSE
+LEFT JOIN LATERAL (
+	SELECT
+		prices.source,
+		prices.input_price,
+		prices.output_price,
+		prices.cache_read_price,
+		prices.cache_write_price
+	FROM ai_model_prices AS prices
+	WHERE prices.provider = providers.type::text
+		AND prices.model = keys.model
+	ORDER BY CASE WHEN prices.source = 'custom' THEN 0 ELSE 1 END ASC
+	LIMIT 1
+) AS site_wide ON TRUE
+WHERE (
+	$2::uuid IS NULL
+	OR $3::text IS NULL
+	OR (keys.provider_id = $2::uuid AND keys.model = $3::text)
+)
+ORDER BY
+	providers.name ASC,
+	keys.model ASC
+`
+
+type ListOrganizationAIModelsParams struct {
+	OrganizationID    uuid.UUID      `db:"organization_id" json:"organization_id"`
+	ProviderID        uuid.NullUUID  `db:"provider_id" json:"provider_id"`
+	Model             sql.NullString `db:"model" json:"model"`
+	AgentsProviderIds []uuid.UUID    `db:"agents_provider_ids" json:"agents_provider_ids"`
+	AgentsModels      []string       `db:"agents_models" json:"agents_models"`
+}
+
+type ListOrganizationAIModelsRow struct {
+	ProviderID              uuid.UUID      `db:"provider_id" json:"provider_id"`
+	Model                   string         `db:"model" json:"model"`
+	ProviderName            string         `db:"provider_name" json:"provider_name"`
+	ProviderDisplayName     sql.NullString `db:"provider_display_name" json:"provider_display_name"`
+	ProviderType            AIProviderType `db:"provider_type" json:"provider_type"`
+	ProviderDeleted         bool           `db:"provider_deleted" json:"provider_deleted"`
+	ConfigID                uuid.NullUUID  `db:"config_id" json:"config_id"`
+	ConfigInputPrice        sql.NullInt64  `db:"config_input_price" json:"config_input_price"`
+	ConfigOutputPrice       sql.NullInt64  `db:"config_output_price" json:"config_output_price"`
+	ConfigCacheReadPrice    sql.NullInt64  `db:"config_cache_read_price" json:"config_cache_read_price"`
+	ConfigCacheWritePrice   sql.NullInt64  `db:"config_cache_write_price" json:"config_cache_write_price"`
+	ConfigCreatedAt         sql.NullTime   `db:"config_created_at" json:"config_created_at"`
+	ConfigUpdatedAt         sql.NullTime   `db:"config_updated_at" json:"config_updated_at"`
+	SiteWideSource          string         `db:"site_wide_source" json:"site_wide_source"`
+	SiteWideInputPrice      sql.NullInt64  `db:"site_wide_input_price" json:"site_wide_input_price"`
+	SiteWideOutputPrice     sql.NullInt64  `db:"site_wide_output_price" json:"site_wide_output_price"`
+	SiteWideCacheReadPrice  sql.NullInt64  `db:"site_wide_cache_read_price" json:"site_wide_cache_read_price"`
+	SiteWideCacheWritePrice sql.NullInt64  `db:"site_wide_cache_write_price" json:"site_wide_cache_write_price"`
+}
+
+// Returns the organization's AI Governance models, one row per provider and
+// model. A model is listed when it has a live AI Gateway model config in the
+// organization, or when its provider and model are among the given Coder Agents
+// keys, which callers build from the Coder Agents configurations they can
+// read. The two key arrays pair up by position. Each row carries the live
+// config's columns, NULL without one, and the site-wide price for the
+// provider's type, preferring a custom price over the price book, NULL without
+// one. sqlc.narg('provider_id') and sqlc.narg('model') narrow the list when
+// both are set. Providers keep soft-deleted rows, so their models stay listed.
+func (q *sqlQuerier) ListOrganizationAIModels(ctx context.Context, arg ListOrganizationAIModelsParams) ([]ListOrganizationAIModelsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOrganizationAIModels,
+		arg.OrganizationID,
+		arg.ProviderID,
+		arg.Model,
+		pq.Array(arg.AgentsProviderIds),
+		pq.Array(arg.AgentsModels),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrganizationAIModelsRow
+	for rows.Next() {
+		var i ListOrganizationAIModelsRow
+		if err := rows.Scan(
+			&i.ProviderID,
+			&i.Model,
+			&i.ProviderName,
+			&i.ProviderDisplayName,
+			&i.ProviderType,
+			&i.ProviderDeleted,
+			&i.ConfigID,
+			&i.ConfigInputPrice,
+			&i.ConfigOutputPrice,
+			&i.ConfigCacheReadPrice,
+			&i.ConfigCacheWritePrice,
+			&i.ConfigCreatedAt,
+			&i.ConfigUpdatedAt,
+			&i.SiteWideSource,
+			&i.SiteWideInputPrice,
+			&i.SiteWideOutputPrice,
+			&i.SiteWideCacheReadPrice,
+			&i.SiteWideCacheWritePrice,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrganizationAISpendPerUser = `-- name: ListOrganizationAISpendPerUser :many
 WITH group_spend AS (
 	SELECT

@@ -452,6 +452,57 @@
 				}
 			}
 		},
+		"/api/experimental/organizations/{organization}/ai/models": {
+			"get": {
+				"description": "Returns the organization's AI Governance models, one per provider and model. A model is listed when it has an AI Gateway model config in the organization or Coder Agents configurations that the caller can read. Each model lists those Coder Agents configurations.\nprovider_id and model select one model and must be provided together. When both are omitted, every model is listed.",
+				"produces": ["application/json"],
+				"tags": ["Enterprise"],
+				"summary": "List AI Governance models",
+				"operationId": "list-organization-ai-models",
+				"parameters": [
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "Organization ID",
+						"name": "organization",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "Provider ID",
+						"name": "provider_id",
+						"in": "query"
+					},
+					{
+						"type": "string",
+						"description": "Model identifier",
+						"name": "model",
+						"in": "query"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"type": "array",
+							"items": {
+								"$ref": "#/definitions/codersdk.AIModel"
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				],
+				"x-apidocgen": {
+					"skip": true
+				}
+			}
+		},
 		"/api/experimental/organizations/{organization}/ai/spend": {
 			"get": {
 				"description": "Returns the AI spend of the organization in the period, read from the daily spend aggregate: the number of users with spend, the total spend of all users, the median spend across users with spend, the daily spend as one interval per UTC day in the period (omitting days after the current day, and with the current day only including the spend recorded so far), and one page of users, most spend first, with the groups their spend was attributed to. The count, totals, and daily spend cover every user with spend.\nThe optional period_start and period_end query parameters set the period. They must be provided together, be at 00:00:00 UTC, and span at most 31 days. When both are omitted, the current budget period is used.\nUnknown query parameters are rejected.\nRequires organization-level administrator permissions.",
@@ -18624,6 +18675,87 @@
 				}
 			}
 		},
+		"codersdk.AIModel": {
+			"type": "object",
+			"properties": {
+				"coder_agents_configurations": {
+					"description": "CoderAgentsConfigurations lists the Coder Agents configurations that use\nthe provider and model, limited to those the caller can read.",
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/codersdk.ChatModel"
+					}
+				},
+				"gateway_config": {
+					"description": "GatewayConfig is the organization's AI Gateway model config. It is nil\nwhen the model only has Coder Agents configurations.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.AIModelGatewayConfig"
+						}
+					]
+				},
+				"model": {
+					"type": "string"
+				},
+				"organization_id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"price_source": {
+					"description": "PriceSource is where the price in effect for the model comes from.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.AIModelEffectivePriceSource"
+						}
+					]
+				},
+				"provider": {
+					"$ref": "#/definitions/codersdk.AIModelProvider"
+				},
+				"site_wide_price": {
+					"description": "SiteWidePrice is the site-wide price for the provider's type, preferring\na custom price over the price book. It applies when the organization sets\nno price, and it is nil when there is none.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.AIModelTokenPrices"
+						}
+					]
+				}
+			}
+		},
+		"codersdk.AIModelEffectivePriceSource": {
+			"type": "string",
+			"enum": ["organization", "custom", "default", "none"],
+			"x-enum-varnames": [
+				"AIModelEffectivePriceSourceOrganization",
+				"AIModelEffectivePriceSourceCustom",
+				"AIModelEffectivePriceSourceDefault",
+				"AIModelEffectivePriceSourceNone"
+			]
+		},
+		"codersdk.AIModelGatewayConfig": {
+			"type": "object",
+			"properties": {
+				"created_at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"price": {
+					"description": "Price is the organization's price. When every price is nil, the\nsite-wide price applies.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.AIModelTokenPrices"
+						}
+					]
+				},
+				"updated_at": {
+					"type": "string",
+					"format": "date-time"
+				}
+			}
+		},
 		"codersdk.AIModelPrice": {
 			"type": "object",
 			"properties": {
@@ -18686,6 +18818,47 @@
 				},
 				"provider": {
 					"type": "string"
+				}
+			}
+		},
+		"codersdk.AIModelProvider": {
+			"type": "object",
+			"properties": {
+				"deleted": {
+					"description": "Deleted is true when the provider is deleted. Its models stay listed.",
+					"type": "boolean"
+				},
+				"display_name": {
+					"description": "DisplayName is empty when the provider has none.",
+					"type": "string"
+				},
+				"id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"name": {
+					"description": "Name is the provider's unique name.",
+					"type": "string"
+				},
+				"type": {
+					"$ref": "#/definitions/codersdk.AIProviderType"
+				}
+			}
+		},
+		"codersdk.AIModelTokenPrices": {
+			"type": "object",
+			"properties": {
+				"cache_read_price": {
+					"type": "integer"
+				},
+				"cache_write_price": {
+					"type": "integer"
+				},
+				"input_price": {
+					"type": "integer"
+				},
+				"output_price": {
+					"type": "integer"
 				}
 			}
 		},
