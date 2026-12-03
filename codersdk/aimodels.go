@@ -55,7 +55,7 @@ const (
 // Governance model.
 type AIModelProvider struct {
 	ID uuid.UUID `json:"id" format:"uuid"`
-	// Name is the provider's unique name.
+	// Name is unique among providers that are not deleted.
 	Name string `json:"name"`
 	// DisplayName is empty when the provider has none.
 	DisplayName string         `json:"display_name"`

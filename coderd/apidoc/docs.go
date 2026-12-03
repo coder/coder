@@ -20909,7 +20909,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "name": {
-                    "description": "Name is the provider's unique name.",
+                    "description": "Name is unique among providers that are not deleted.",
                     "type": "string"
                 },
                 "type": {

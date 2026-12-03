@@ -14,6 +14,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/coderd/coderdenttest"
@@ -43,6 +44,7 @@ func setupAIModelsTest(t *testing.T) aiModelsTest {
 				codersdk.FeatureTemplateRBAC:          1,
 				codersdk.FeatureAIBridge:              1,
 				codersdk.FeatureMultipleOrganizations: 1,
+				codersdk.FeatureCustomRoles:           1,
 			},
 		},
 	})
@@ -185,6 +187,25 @@ func TestListOrganizationAIModels(t *testing.T) {
 		requireAIModelStatus(t, err, http.StatusBadRequest)
 		_, err = s.owner.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{State: "announced"})
 		requireAIModelStatus(t, err, http.StatusBadRequest)
+
+		for _, tc := range []struct {
+			name       string
+			rawQuery   string
+			wantDetail string
+		}{
+			{name: "UnknownParam", rawQuery: "unknown=1", wantDetail: "not a valid query param"},
+			{name: "NilProviderID", rawQuery: "provider_id=" + uuid.Nil.String() + "&model=claude-agents", wantDetail: "nil UUID"},
+		} {
+			res, err := s.owner.Request(ctx, http.MethodGet, "/api/experimental/organizations/"+s.orgID.String()+"/ai/models?"+tc.rawQuery, nil)
+			require.NoError(t, err)
+			err = codersdk.ReadBodyAsError(res)
+			_ = res.Body.Close()
+			requireAIModelStatus(t, err, http.StatusBadRequest)
+			var sdkErr *codersdk.Error
+			require.ErrorAs(t, err, &sdkErr)
+			require.Len(t, sdkErr.Validations, 1, tc.name)
+			require.Contains(t, sdkErr.Validations[0].Detail, tc.wantDetail, tc.name)
+		}
 	})
 
 	t.Run("ByID", func(t *testing.T) {
@@ -242,4 +263,62 @@ func TestListOrganizationAIModelsRoleAccess(t *testing.T) {
 			requireAIModelStatus(t, err, tc.wantStatus)
 		})
 	}
+}
+
+// TestListOrganizationAIModelsCoderAgentsAccess checks that a model lists only
+// the Coder Agents configurations the caller can read.
+func TestListOrganizationAIModelsCoderAgentsAccess(t *testing.T) {
+	t.Parallel()
+	s := setupAIModelsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	// The role reads AI Governance models but no Coder Agents configurations.
+	role, err := s.ownerClient.CreateOrganizationRole(ctx, codersdk.Role{
+		Name:           "ai-model-config-read-only",
+		OrganizationID: s.orgID.String(),
+		OrganizationPermissions: codersdk.CreatePermissions(map[codersdk.RBACResource][]codersdk.RBACAction{
+			codersdk.ResourceAIModelConfig: {codersdk.ActionRead},
+		}),
+	})
+	require.NoError(t, err)
+	readerClient, reader := coderdtest.CreateAnotherUser(t, s.ownerClient, s.orgID, rbac.RoleIdentifier{Name: role.Name, OrganizationID: s.orgID})
+
+	// Two configurations serve the same model. Only the shared one is
+	// readable by the reader.
+	key := database.ChatModelConfig{
+		OrganizationID: s.orgID,
+		AIProviderID:   uuid.NullUUID{UUID: s.provider.ID, Valid: true},
+		Model:          "claude-shared",
+		GroupACL:       database.ChatACL{},
+	}
+	hidden := dbgen.ChatModelConfig(t, s.db, key)
+	shared := key
+	shared.UserACL = database.ChatACL{reader.ID.String(): {Permissions: []policy.Action{policy.ActionRead}}}
+	sharedConfig := dbgen.ChatModelConfig(t, s.db, shared)
+	require.Equal(t, hidden.AIModelID, sharedConfig.AIModelID)
+
+	configIDs := func(client *codersdk.ExperimentalClient) []uuid.UUID {
+		t.Helper()
+		found, err := client.AIModel(ctx, s.orgID, hidden.AIModelID.UUID)
+		require.NoError(t, err)
+		ids := make([]uuid.UUID, 0, len(found.CoderAgentsConfigurations))
+		for _, config := range found.CoderAgentsConfigurations {
+			ids = append(ids, config.ID)
+		}
+		return ids
+	}
+	require.ElementsMatch(t, []uuid.UUID{hidden.ID, sharedConfig.ID}, configIDs(s.owner))
+	require.Equal(t, []uuid.UUID{sharedConfig.ID}, configIDs(codersdk.NewExperimentalClient(readerClient)))
+}
+
+func TestListOrganizationAIModelsRequiresLicense(t *testing.T) {
+	t.Parallel()
+	ownerClient, owner := coderdenttest.New(t, &coderdenttest.Options{
+		LicenseOptions: &coderdenttest.LicenseOptions{
+			Features: license.Features{codersdk.FeatureTemplateRBAC: 1},
+		},
+	})
+	ctx := testutil.Context(t, testutil.WaitLong)
+	_, err := codersdk.NewExperimentalClient(ownerClient).AIModels(ctx, owner.OrganizationID, codersdk.AIModelsFilter{})
+	requireAIModelStatus(t, err, http.StatusForbidden)
 }

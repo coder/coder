@@ -60,10 +60,15 @@ func (api *API) listOrganizationAIModels(rw http.ResponseWriter, r *http.Request
 			Detail: `state must be "active" or "retired".`,
 		})
 	}
-	if (providerID == uuid.Nil) != (model == "") {
+	if (query.Get("provider_id") == "") != (model == "") {
 		parser.Errors = append(parser.Errors, codersdk.ValidationError{
 			Field:  "provider_id",
 			Detail: "provider_id and model must be provided together.",
+		})
+	} else if query.Get("provider_id") == uuid.Nil.String() {
+		parser.Errors = append(parser.Errors, codersdk.ValidationError{
+			Field:  "provider_id",
+			Detail: "provider_id must not be the nil UUID.",
 		})
 	}
 	if len(parser.Errors) > 0 {
