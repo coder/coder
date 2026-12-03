@@ -31,7 +31,8 @@ spec:
         {{- $annotations := dict }}
         {{- with .Values.coder.prometheus }}
         {{- if .scrapeAnnotations }}
-        {{- $annotations = dict "prometheus.io/scrape" "true" "prometheus.io/port" (.port | default 2112 | toString) "prometheus.io/path" "/metrics" }}
+        {{- $port := include "libcoder.prometheusPort" (list $ false) | default (.port | default 2112 | toString) }}
+        {{- $annotations = dict "prometheus.io/scrape" "true" "prometheus.io/port" $port "prometheus.io/path" "/metrics" }}
         {{- end }}
         {{- end }}
         {{- with merge (deepCopy (.Values.coder.podAnnotations | default dict)) $annotations }}

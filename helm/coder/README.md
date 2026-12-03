@@ -114,8 +114,9 @@ To let annotation-based scrapers (Grafana Alloy, the Prometheus Helm chart, the
 Coder observability chart) discover Coder pods, enable metrics and set
 `coder.prometheus.scrapeAnnotations`. The chart then adds the
 `prometheus.io/scrape`, `prometheus.io/port` and `prometheus.io/path`
-annotations to the pods. Set `coder.prometheus.port` if you change the port in
-`CODER_PROMETHEUS_ADDRESS`.
+annotations to the pods. The port comes from `CODER_PROMETHEUS_ADDRESS` in
+`coder.env`. If you set that variable through `valueFrom` or `envFrom`, set
+`coder.prometheus.port` to match.
 
 ```yaml
 coder:

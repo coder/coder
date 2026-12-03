@@ -126,7 +126,7 @@ spec:
         app.kubernetes.io/component: coderd
         com.coder/podAnnotation/foo: bar
         prometheus.io/path: /custom
-        prometheus.io/port: "2112"
+        prometheus.io/port: "9090"
         prometheus.io/scrape: "true"
       labels:
         app.kubernetes.io/instance: release-name
@@ -156,8 +156,6 @@ spec:
         env:
         - name: CODER_HTTP_ADDRESS
           value: 0.0.0.0:8080
-        - name: CODER_PROMETHEUS_ADDRESS
-          value: 0.0.0.0:2112
         - name: CODER_PPROF_ADDRESS
           value: 0.0.0.0:6060
         - name: CODER_ACCESS_URL
@@ -172,6 +170,10 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: status.podIP
+        - name: CODER_PROMETHEUS_ENABLE
+          value: "true"
+        - name: CODER_PROMETHEUS_ADDRESS
+          value: 0.0.0.0:9090
         image: ghcr.io/coder/coder:latest
         imagePullPolicy: IfNotPresent
         lifecycle: {}
@@ -179,6 +181,9 @@ spec:
         ports:
         - containerPort: 8080
           name: http
+          protocol: TCP
+        - containerPort: 2112
+          name: prometheus-http
           protocol: TCP
         readinessProbe:
           httpGet:
