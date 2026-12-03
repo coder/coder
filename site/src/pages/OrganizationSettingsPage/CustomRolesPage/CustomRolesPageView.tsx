@@ -244,7 +244,7 @@ const DefaultRolesSummary: React.FC<DefaultRolesSummaryProps> = ({
 	};
 
 	return (
-		<ul className="list-disc pl-5 m-0 flex flex-col gap-1">
+		<ul className="list-disc pl-5 flex flex-col gap-1">
 			{roleNames.map((name) => (
 				<li key={name}>{displayNameFor(name)}</li>
 			))}

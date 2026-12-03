@@ -251,9 +251,20 @@ type ChatProject struct {
 	// DefaultTemplate is omitted when the project has none or the caller
 	// cannot access it.
 	DefaultTemplate *ChatProjectDefaultTemplate `json:"default_template,omitempty"`
-	CreatedAt       time.Time                   `json:"created_at" format:"date-time"`
-	UpdatedAt       time.Time                   `json:"updated_at" format:"date-time"`
-	Permissions     ChatProjectPermissions      `json:"permissions"`
+	// MemberCount is the owner plus the users the project is shared with
+	// directly, as ChatProjectACL lists them. Members of shared groups are
+	// not counted. It is 1 while chat sharing is unavailable.
+	MemberCount int `json:"member_count"`
+	// GroupCount is how many groups the project is shared with, as
+	// ChatProjectACL lists them, including the Everyone group. It is 0 while
+	// chat sharing is unavailable.
+	GroupCount int `json:"group_count"`
+	// SharedWithEveryone reports whether one of those groups is the Everyone
+	// group of the project's organization.
+	SharedWithEveryone bool                   `json:"shared_with_everyone"`
+	CreatedAt          time.Time              `json:"created_at" format:"date-time"`
+	UpdatedAt          time.Time              `json:"updated_at" format:"date-time"`
+	Permissions        ChatProjectPermissions `json:"permissions"`
 }
 
 // ChatProjectPermissions are the actions the caller may take on a project.
@@ -285,6 +296,32 @@ type ChatProjectDefaultTemplate struct {
 	// creates a workspace from the template. Values the chat passes take
 	// precedence.
 	Parameters map[string]string `json:"parameters,omitempty"`
+}
+
+// ChatProjectSummary is the caller's pin on a project and aggregates over
+// the caller's own top-level, non-archived chats in it. The project itself
+// comes from ListChatProjects.
+type ChatProjectSummary struct {
+	ProjectID uuid.UUID `json:"project_id" format:"uuid"`
+	Pinned    bool      `json:"pinned"`
+	// PinOrder sorts pinned projects, lowest first, with gaps. 0 means not pinned.
+	PinOrder       int32 `json:"pin_order"`
+	OwnChatCount   int64 `json:"own_chat_count"`
+	OwnUnreadCount int64 `json:"own_unread_count"`
+	OwnRunning     bool  `json:"own_running"`
+	// OwnNeedsAttention reports a chat that requires action, failed, or is paused.
+	OwnNeedsAttention bool `json:"own_needs_attention"`
+	// LastActivityAt is the latest update to one of the caller's chats.
+	LastActivityAt *time.Time `json:"last_activity_at,omitempty" format:"date-time"`
+}
+
+// ReorderChatProjectPinsRequest sets the order of the caller's pinned chat
+// projects.
+type ReorderChatProjectPinsRequest struct {
+	// ProjectIDs are the pinned projects in their new order. Pins that are
+	// left out follow the listed ones in their current order, and IDs the
+	// caller has not pinned are ignored.
+	ProjectIDs []uuid.UUID `json:"project_ids" format:"uuid"`
 }
 
 // CreateChatProjectRequest creates a chat project in the organization named
@@ -2011,7 +2048,7 @@ type ChatModelCallConfig struct {
 // is built, not per request, including OpenAI-format models on Bedrock.
 type ChatModelOpenAIConfig struct {
 	UseResponsesAPI *bool `json:"use_responses_api,omitempty" label:"Use Responses API" description:"Override which OpenAI API this model uses. Leave unset to decide from the provider SDK's known-model list, true to force the Responses API, false to force Chat Completions. Azure OpenAI providers ignore this and always follow the known-model list."`
-	ReasoningModel  *bool `json:"reasoning_model,omitempty" label:"Reasoning Model" providers:"openai,bedrock" description:"Override whether this OpenAI-format model is treated as a reasoning model (reasoning effort and summary are sent, temperature and top_p are dropped). Leave unset to decide from the model name, true for models newer than the provider SDK knows, false to force plain sampling. Ignored for Anthropic models on Bedrock."`
+	ReasoningModel  *bool `json:"reasoning_model,omitempty" label:"Reasoning Model" providers:"openai,bedrock,azure" description:"Override whether this OpenAI-format model is treated as a reasoning model (temperature and top_p are dropped, Chat Completions sends max_completion_tokens instead of max_tokens, and the Responses API sends reasoning effort and summary). Leave unset to decide from the model name, true for models newer than the provider SDK knows or Azure OpenAI deployments whose name does not identify the model, false to force plain sampling. Ignored for Anthropic models on Bedrock."`
 }
 
 // UnmarshalStrict rejects unknown fields except for removed pricing fields,
@@ -2521,6 +2558,11 @@ type ListChatsOptions struct {
 	Source    ChatListSource
 	Labels    map[string]string
 	ProjectID *uuid.UUID
+	// ExcludeOwnProjectChats leaves out the caller's own unpinned chats in
+	// projects the caller can use. List those with ProjectID. Chats shared
+	// with the caller and chats in projects the caller can no longer use are
+	// still included.
+	ExcludeOwnProjectChats bool
 	Pagination
 }
 
@@ -2575,6 +2617,13 @@ func (c *Client) ListChats(ctx context.Context, opts *ListChatsOptions) ([]Chat,
 			reqOpts = append(reqOpts, func(r *http.Request) {
 				q := r.URL.Query()
 				q.Set("project_id", opts.ProjectID.String())
+				r.URL.RawQuery = q.Encode()
+			})
+		}
+		if opts.ExcludeOwnProjectChats {
+			reqOpts = append(reqOpts, func(r *http.Request) {
+				q := r.URL.Query()
+				q.Set("exclude_own_project_chats", "true")
 				r.URL.RawQuery = q.Encode()
 			})
 		}
@@ -2674,6 +2723,28 @@ func (c *ExperimentalClient) DeleteChatProject(ctx context.Context, organization
 		return ReadBodyAsError(res)
 	}
 	return nil
+}
+
+// ListChatProjectSummaries lists the caller's pin and chat aggregates for
+// each project from ListChatProjects.
+func (c *ExperimentalClient) ListChatProjectSummaries(ctx context.Context) ([]ChatProjectSummary, error) {
+	return requestJSON[[]ChatProjectSummary](ctx, c.Client, http.MethodGet, "/api/experimental/chats/projects/summaries", http.StatusOK, nil)
+}
+
+// PinChatProject pins a chat project at the end of the caller's pins. A
+// project that is already pinned keeps its place.
+func (c *ExperimentalClient) PinChatProject(ctx context.Context, organizationID, projectID uuid.UUID) error {
+	return requestNoContent(ctx, c.Client, http.MethodPut, chatProjectPath(organizationID, projectID)+"/pin", nil)
+}
+
+// ReorderChatProjectPins sets the order of the caller's pinned chat projects.
+func (c *ExperimentalClient) ReorderChatProjectPins(ctx context.Context, req ReorderChatProjectPinsRequest) error {
+	return requestNoContent(ctx, c.Client, http.MethodPut, "/api/experimental/chats/projects/pins/order", req)
+}
+
+// UnpinChatProject unpins a chat project for the caller.
+func (c *ExperimentalClient) UnpinChatProject(ctx context.Context, organizationID, projectID uuid.UUID) error {
+	return requestNoContent(ctx, c.Client, http.MethodDelete, chatProjectPath(organizationID, projectID)+"/pin", nil)
 }
 
 // ChatProjectACL returns who a chat project is shared with.

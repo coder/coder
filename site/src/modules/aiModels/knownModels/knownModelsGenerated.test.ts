@@ -77,8 +77,10 @@ describe("knownModelsGenerated", () => {
 			]) {
 				const value = record[field];
 				if (value !== undefined) {
-					expect(typeof value, field).toBe("number");
-					expect(value, field).toBeGreaterThan(0);
+					expect(typeof value, `${model.modelIdentifier}.${field}`).toBe(
+						"number",
+					);
+					expect(value, `${model.modelIdentifier}.${field}`).toBeGreaterThan(0);
 				}
 			}
 			for (const field of [
@@ -89,8 +91,13 @@ describe("knownModelsGenerated", () => {
 			]) {
 				const value = record[field];
 				if (value !== undefined) {
-					expect(typeof value, field).toBe("number");
-					expect(value, field).toBeGreaterThanOrEqual(0);
+					expect(typeof value, `${model.modelIdentifier}.${field}`).toBe(
+						"number",
+					);
+					expect(
+						value,
+						`${model.modelIdentifier}.${field}`,
+					).toBeGreaterThanOrEqual(0);
 				}
 			}
 		}

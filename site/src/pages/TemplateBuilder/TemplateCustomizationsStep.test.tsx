@@ -10,7 +10,7 @@ import {
 } from "./TemplateCustomizationsStep";
 import { initialWizardState } from "./wizardState";
 
-describe(TemplateCustomizationsStep.name, () => {
+describe("TemplateCustomizationsStep", () => {
 	it("describes invalid fields with their validation errors", async () => {
 		const orgs = [MockOrganization, MockOrganization2];
 		server.use(
