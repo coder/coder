@@ -11,7 +11,7 @@ import {
 	chatProjectSummariesKey,
 	chatProjectsKey,
 } from "#/api/queries/chatProjects";
-import { infiniteChats } from "#/api/queries/chats";
+import { chatListKey, toChatListParams } from "#/api/queries/chats";
 import { toast } from "#/components/Toaster/toast";
 import { MockChat } from "#/testHelpers/chatEntities";
 import { createDeferred } from "#/testHelpers/deferred";
@@ -33,7 +33,7 @@ const renderMove = ({
 	queryClient.setDefaultOptions({
 		queries: { gcTime: Number.POSITIVE_INFINITY },
 	});
-	queryClient.setQueryData(infiniteChats().queryKey, {
+	queryClient.setQueryData(chatListKey(toChatListParams()), {
 		pages: [
 			[
 				{

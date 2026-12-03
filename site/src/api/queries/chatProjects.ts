@@ -137,7 +137,6 @@ const invalidateProjectPins = async (
 	}
 };
 
-/** Pins a project after the projects that are already pinned. */
 export const pinChatProject = (queryClient: QueryClient) =>
 	mutationOptions({
 		...projectPinsMutationOptions,

@@ -36,8 +36,6 @@ import type {
 import { toast } from "#/components/Toaster/toast";
 import { ChatProjectIcon } from "./ChatProjectIcon";
 
-// Cache refetches can briefly show an earlier destination, so the toast
-// decision tracks moves, not the cache.
 const latestMoveByChat = new Map<string, symbol>();
 
 const unpinnedProjectHidingChat = (
