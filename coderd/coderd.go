@@ -1378,10 +1378,10 @@ func New(options *Options) *API {
 			r.Use(apiKeyMiddleware)
 			r.Put("/", api.putUserEmailExperimental)
 		})
-		r.Route("/previews", func(r chi.Router) {
+		r.Route("/applications/previews", func(r chi.Router) {
 			r.Use(apiKeyMiddleware)
-			r.Post("/address", api.postPreviewAddress)
-			r.Post("/sign-in", api.postPreviewSignIn)
+			r.Post("/address", api.postAppPreviewAddress)
+			r.Post("/sign-in", api.postAppPreviewSignIn)
 		})
 
 		// NOTE(DanielleMaywood):

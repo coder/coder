@@ -7,9 +7,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// PreviewSignInRequest names one preview of a workspace the caller owns, for
+// AppPreviewSignInRequest names one preview of a workspace the caller owns, for
 // the preview address and sign-in endpoints.
-type PreviewSignInRequest struct {
+type AppPreviewSignInRequest struct {
 	WorkspaceID uuid.UUID `json:"workspace_id" format:"uuid"`
 	AgentName   string    `json:"agent_name"`
 	// PreviewSlug is the preview's app slug, such as "preview--0123abcd" or
@@ -23,8 +23,8 @@ type PreviewSignInRequest struct {
 	RegionID uuid.UUID `json:"region_id,omitzero" format:"uuid"`
 }
 
-// PreviewSignInResponse is how the dashboard frames a preview.
-type PreviewSignInResponse struct {
+// AppPreviewSignInResponse is how the dashboard frames a preview.
+type AppPreviewSignInResponse struct {
 	// URL is the preview URL. From sign-in, it also carries a sign-in token
 	// for the preview's host, valid for one minute, plus up to one minute of
 	// clock leeway between coderd and the server that checks it.
@@ -36,25 +36,25 @@ type PreviewSignInResponse struct {
 	Sandbox string `json:"sandbox"`
 }
 
-// PreviewAddress returns where a preview loads, without signing in.
-func (c *ExperimentalClient) PreviewAddress(ctx context.Context, req PreviewSignInRequest) (PreviewSignInResponse, error) {
-	return c.previewFrame(ctx, "/api/experimental/previews/address", req)
+// AppPreviewAddress returns where a preview loads, without signing in.
+func (c *ExperimentalClient) AppPreviewAddress(ctx context.Context, req AppPreviewSignInRequest) (AppPreviewSignInResponse, error) {
+	return c.previewFrame(ctx, "/api/experimental/applications/previews/address", req)
 }
 
-// PreviewSignIn returns a URL that signs the browser in to a preview.
-func (c *ExperimentalClient) PreviewSignIn(ctx context.Context, req PreviewSignInRequest) (PreviewSignInResponse, error) {
-	return c.previewFrame(ctx, "/api/experimental/previews/sign-in", req)
+// AppPreviewSignIn returns a URL that signs the browser in to a preview.
+func (c *ExperimentalClient) AppPreviewSignIn(ctx context.Context, req AppPreviewSignInRequest) (AppPreviewSignInResponse, error) {
+	return c.previewFrame(ctx, "/api/experimental/applications/previews/sign-in", req)
 }
 
-func (c *ExperimentalClient) previewFrame(ctx context.Context, path string, req PreviewSignInRequest) (PreviewSignInResponse, error) {
+func (c *ExperimentalClient) previewFrame(ctx context.Context, path string, req AppPreviewSignInRequest) (AppPreviewSignInResponse, error) {
 	res, err := c.Request(ctx, http.MethodPost, path, req)
 	if err != nil {
-		return PreviewSignInResponse{}, err
+		return AppPreviewSignInResponse{}, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return PreviewSignInResponse{}, ReadBodyAsError(res)
+		return AppPreviewSignInResponse{}, ReadBodyAsError(res)
 	}
-	var resp PreviewSignInResponse
+	var resp AppPreviewSignInResponse
 	return resp, ReadBodyAsJSON(res, &resp)
 }

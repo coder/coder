@@ -28,7 +28,7 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 )
 
-// postPreviewAddress returns where a preview loads, without signing in. The
+// postAppPreviewAddress returns where a preview loads, without signing in. The
 // dashboard frames that URL first and signs in only when the preview host's
 // signed-out page asks, so a browser that still has the preview's session
 // cookie mints no key.
@@ -39,11 +39,11 @@ import (
 // @Accept json
 // @Produce json
 // @Tags Agents
-// @Param request body codersdk.PreviewSignInRequest true "Preview request"
-// @Success 200 {object} codersdk.PreviewSignInResponse
-// @Router /api/experimental/previews/address [post]
+// @Param request body codersdk.AppPreviewSignInRequest true "Preview request"
+// @Success 200 {object} codersdk.AppPreviewSignInResponse
+// @Router /api/experimental/applications/previews/address [post]
 // @x-apidocgen {"skip": true}
-func (api *API) postPreviewAddress(rw http.ResponseWriter, r *http.Request) {
+func (api *API) postAppPreviewAddress(rw http.ResponseWriter, r *http.Request) {
 	previewURL, hosts, ok := api.resolvePreview(rw, r)
 	if !ok {
 		return
@@ -51,7 +51,7 @@ func (api *API) postPreviewAddress(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(r.Context(), rw, http.StatusOK, previewFrame(previewURL, hosts))
 }
 
-// postPreviewSignIn returns a URL that signs the browser in to one preview
+// postAppPreviewSignIn returns a URL that signs the browser in to one preview
 // host. The dashboard frames it, so every hop stays on the preview's origin.
 //
 // @Summary Sign in to a workspace preview
@@ -60,11 +60,11 @@ func (api *API) postPreviewAddress(rw http.ResponseWriter, r *http.Request) {
 // @Accept json
 // @Produce json
 // @Tags Agents
-// @Param request body codersdk.PreviewSignInRequest true "Preview sign-in request"
-// @Success 200 {object} codersdk.PreviewSignInResponse
-// @Router /api/experimental/previews/sign-in [post]
+// @Param request body codersdk.AppPreviewSignInRequest true "Preview sign-in request"
+// @Success 200 {object} codersdk.AppPreviewSignInResponse
+// @Router /api/experimental/applications/previews/sign-in [post]
 // @x-apidocgen {"skip": true}
-func (api *API) postPreviewSignIn(rw http.ResponseWriter, r *http.Request) {
+func (api *API) postAppPreviewSignIn(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	previewURL, hosts, ok := api.resolvePreview(rw, r)
 	if !ok {
@@ -117,7 +117,7 @@ func (api *API) resolvePreview(rw http.ResponseWriter, r *http.Request) (*url.UR
 		return nil, nil, false
 	}
 
-	var req codersdk.PreviewSignInRequest
+	var req codersdk.AppPreviewSignInRequest
 	if !httpapi.Read(ctx, rw, r, &req) {
 		return nil, nil, false
 	}
@@ -191,9 +191,9 @@ func (api *API) resolvePreview(rw http.ResponseWriter, r *http.Request) (*url.UR
 }
 
 // previewFrame returns how the dashboard frames the preview at previewURL.
-func previewFrame(previewURL *url.URL, hosts *previewhost.Hosts) codersdk.PreviewSignInResponse {
+func previewFrame(previewURL *url.URL, hosts *previewhost.Hosts) codersdk.AppPreviewSignInResponse {
 	origin := url.URL{Scheme: previewURL.Scheme, Host: previewURL.Host}
-	return codersdk.PreviewSignInResponse{
+	return codersdk.AppPreviewSignInResponse{
 		URL:     previewURL.String(),
 		Origin:  origin.String(),
 		Sandbox: hosts.Sandbox(),

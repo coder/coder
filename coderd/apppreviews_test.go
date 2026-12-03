@@ -26,7 +26,7 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
-func TestPreviewSignIn(t *testing.T) {
+func TestAppPreviewSignIn(t *testing.T) {
 	t.Parallel()
 
 	dv := coderdtest.DeploymentValues(t)
@@ -59,10 +59,10 @@ func TestPreviewSignIn(t *testing.T) {
 	upstreamURL, err := url.Parse(upstream.URL)
 	require.NoError(t, err)
 
-	signIn := func(c *codersdk.Client, req codersdk.PreviewSignInRequest) (codersdk.PreviewSignInResponse, error) {
-		return codersdk.NewExperimentalClient(c).PreviewSignIn(testutil.Context(t, testutil.WaitShort), req)
+	signIn := func(c *codersdk.Client, req codersdk.AppPreviewSignInRequest) (codersdk.AppPreviewSignInResponse, error) {
+		return codersdk.NewExperimentalClient(c).AppPreviewSignIn(testutil.Context(t, testutil.WaitShort), req)
 	}
-	valid := codersdk.PreviewSignInRequest{
+	valid := codersdk.AppPreviewSignInRequest{
 		WorkspaceID: ws.Workspace.ID,
 		AgentName:   "dev",
 		PreviewSlug: "preview--" + upstreamURL.Port(),
@@ -153,29 +153,29 @@ func TestPreviewSignIn(t *testing.T) {
 		for _, tc := range []struct {
 			name       string
 			client     *codersdk.Client
-			mutate     func(*codersdk.PreviewSignInRequest)
+			mutate     func(*codersdk.AppPreviewSignInRequest)
 			wantStatus int
 		}{
 			// A site owner can connect to the workspace's apps, but a preview
 			// opens only for the workspace owner.
 			{name: "NotWorkspaceOwner", client: siteAdmin, wantStatus: http.StatusNotFound},
-			{name: "UnknownWorkspace", mutate: func(r *codersdk.PreviewSignInRequest) { r.WorkspaceID = uuid.New() }, wantStatus: http.StatusNotFound},
-			{name: "AppSlug", mutate: func(r *codersdk.PreviewSignInRequest) { r.PreviewSlug = "code-server" }, wantStatus: http.StatusBadRequest},
-			{name: "UnknownAgent", mutate: func(r *codersdk.PreviewSignInRequest) { r.AgentName = "other" }, wantStatus: http.StatusBadRequest},
+			{name: "UnknownWorkspace", mutate: func(r *codersdk.AppPreviewSignInRequest) { r.WorkspaceID = uuid.New() }, wantStatus: http.StatusNotFound},
+			{name: "AppSlug", mutate: func(r *codersdk.AppPreviewSignInRequest) { r.PreviewSlug = "code-server" }, wantStatus: http.StatusBadRequest},
+			{name: "UnknownAgent", mutate: func(r *codersdk.AppPreviewSignInRequest) { r.AgentName = "other" }, wantStatus: http.StatusBadRequest},
 			{
 				name: "UnknownAgentForFile",
-				mutate: func(r *codersdk.PreviewSignInRequest) {
+				mutate: func(r *codersdk.AppPreviewSignInRequest) {
 					r.PreviewSlug = "preview--0123abcd"
 					r.AgentName = "other"
 				},
 				wantStatus: http.StatusBadRequest,
 			},
-			{name: "UnknownRegion", mutate: func(r *codersdk.PreviewSignInRequest) { r.RegionID = uuid.New() }, wantStatus: http.StatusBadRequest},
-			{name: "URLPathBadEscape", mutate: func(r *codersdk.PreviewSignInRequest) { r.URLPath = "/%zz" }, wantStatus: http.StatusBadRequest},
-			{name: "URLPathSignInParam", mutate: func(r *codersdk.PreviewSignInRequest) { r.URLPath = "/?coder_preview_sign_in=x" }, wantStatus: http.StatusBadRequest},
+			{name: "UnknownRegion", mutate: func(r *codersdk.AppPreviewSignInRequest) { r.RegionID = uuid.New() }, wantStatus: http.StatusBadRequest},
+			{name: "URLPathBadEscape", mutate: func(r *codersdk.AppPreviewSignInRequest) { r.URLPath = "/%zz" }, wantStatus: http.StatusBadRequest},
+			{name: "URLPathSignInParam", mutate: func(r *codersdk.AppPreviewSignInRequest) { r.URLPath = "/?coder_preview_sign_in=x" }, wantStatus: http.StatusBadRequest},
 			{
 				name: "HostnameTooLong",
-				mutate: func(r *codersdk.PreviewSignInRequest) {
+				mutate: func(r *codersdk.AppPreviewSignInRequest) {
 					r.WorkspaceID = longName.Workspace.ID
 					r.PreviewSlug = "preview--0123abcd"
 				},
@@ -195,9 +195,9 @@ func TestPreviewSignIn(t *testing.T) {
 				}
 				// The address endpoint refuses what sign-in refuses.
 				experimental := codersdk.NewExperimentalClient(c)
-				for name, call := range map[string]func(context.Context, codersdk.PreviewSignInRequest) (codersdk.PreviewSignInResponse, error){
-					"Address": experimental.PreviewAddress,
-					"SignIn":  experimental.PreviewSignIn,
+				for name, call := range map[string]func(context.Context, codersdk.AppPreviewSignInRequest) (codersdk.AppPreviewSignInResponse, error){
+					"Address": experimental.AppPreviewAddress,
+					"SignIn":  experimental.AppPreviewSignIn,
 				} {
 					_, err := call(testutil.Context(t, testutil.WaitShort), req)
 					var sdkErr *codersdk.Error
@@ -226,7 +226,7 @@ func TestPreviewSignIn(t *testing.T) {
 			OrganizationID: first.OrganizationID,
 		}).WithAgent().Do()
 		for _, agentName := range []string{"dev--site--testuser.a.co:1", "dev--site--testuser.a.co"} {
-			_, err := signIn(otherClient, codersdk.PreviewSignInRequest{
+			_, err := signIn(otherClient, codersdk.AppPreviewSignInRequest{
 				WorkspaceID: otherWS.Workspace.ID,
 				AgentName:   agentName,
 				PreviewSlug: "preview--0123abcd",
@@ -254,7 +254,7 @@ func TestPreviewSignIn(t *testing.T) {
 // region without minting a key, and a failure looking a region up is a server
 // error. For a region that serves previews, the address endpoint returns the
 // URL that sign-in would, without the token, and mints no key.
-func TestPreviewRegions(t *testing.T) {
+func TestAppPreviewRegions(t *testing.T) {
 	t.Parallel()
 
 	const apps = "*.apps.test.coder.com"
@@ -328,7 +328,7 @@ func TestPreviewRegions(t *testing.T) {
 				OwnerID:        member.ID,
 				OrganizationID: first.OrganizationID,
 			}).WithAgent().Do()
-			req := codersdk.PreviewSignInRequest{
+			req := codersdk.AppPreviewSignInRequest{
 				WorkspaceID: ws.Workspace.ID,
 				AgentName:   "dev",
 				PreviewSlug: "preview--0123abcd",
@@ -339,9 +339,9 @@ func TestPreviewRegions(t *testing.T) {
 			}
 
 			experimental := codersdk.NewExperimentalClient(memberClient)
-			address, addressErr := experimental.PreviewAddress(ctx, req)
+			address, addressErr := experimental.AppPreviewAddress(ctx, req)
 			require.Equal(t, 0, appConnectKeys(ctx, t, db, member.ID))
-			signIn, signInErr := experimental.PreviewSignIn(ctx, req)
+			signIn, signInErr := experimental.AppPreviewSignIn(ctx, req)
 			if tc.wantStatus == http.StatusOK {
 				require.NoError(t, addressErr)
 				require.NoError(t, signInErr)
@@ -381,7 +381,7 @@ func (s *failingProxyLookupStore) GetWorkspaceProxyByID(ctx context.Context, id 
 
 // Like the app auth redirect, sign-in mints an application_connect key only
 // for a caller whose own key could act with it.
-func TestPreviewSignInScopedToken(t *testing.T) {
+func TestAppPreviewSignInScopedToken(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitLong)
 
@@ -408,7 +408,7 @@ func TestPreviewSignInScopedToken(t *testing.T) {
 		token, err := client.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{Scopes: scopes, AllowList: allow})
 		require.NoError(t, err)
 		scoped := codersdk.New(client.URL, codersdk.WithSessionToken(token.Key))
-		_, err = codersdk.NewExperimentalClient(scoped).PreviewSignIn(ctx, codersdk.PreviewSignInRequest{
+		_, err = codersdk.NewExperimentalClient(scoped).AppPreviewSignIn(ctx, codersdk.AppPreviewSignInRequest{
 			WorkspaceID: ws.Workspace.ID,
 			AgentName:   "dev",
 			PreviewSlug: "preview--0123abcd",
@@ -456,7 +456,7 @@ func appConnectKeys(ctx context.Context, t *testing.T, db database.Store, userID
 	return count
 }
 
-func TestPreviewSignInWithoutExperiment(t *testing.T) {
+func TestAppPreviewSignInWithoutExperiment(t *testing.T) {
 	t.Parallel()
 
 	client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{AppHostname: "*.apps.test.coder.com"})
@@ -466,7 +466,7 @@ func TestPreviewSignInWithoutExperiment(t *testing.T) {
 		OrganizationID: first.OrganizationID,
 	}).WithAgent().Do()
 
-	_, err := codersdk.NewExperimentalClient(client).PreviewSignIn(testutil.Context(t, testutil.WaitShort), codersdk.PreviewSignInRequest{
+	_, err := codersdk.NewExperimentalClient(client).AppPreviewSignIn(testutil.Context(t, testutil.WaitShort), codersdk.AppPreviewSignInRequest{
 		WorkspaceID: ws.Workspace.ID,
 		AgentName:   "dev",
 		PreviewSlug: "preview--0123abcd",
