@@ -84,6 +84,7 @@ import {
 	WorkspaceUpdateDialogs,
 } from "#/modules/workspaces/WorkspaceUpdateDialogs";
 import { getDisplayWorkspaceTemplateName } from "#/utils/workspace";
+import { handleTableRowNavigation } from "./tableRowNavigation";
 import { WorkspaceSharingIndicator } from "./WorkspaceSharingIndicator";
 import { WorkspacesEmpty } from "./WorkspacesEmpty";
 
@@ -122,6 +123,11 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 	return (
 		<SelectableTable
 			aria-label="Workspaces"
+			aria-description={
+				hideHeaders
+					? undefined
+					: "Use the Up and Down arrow keys to move between workspaces."
+			}
 			rows={(workspaces ?? []).map((workspace) => ({
 				id: workspace.id,
 				disabled: cantBeChecked(workspace),
@@ -168,7 +174,10 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 					</TableHead>
 				</TableRow>
 			</TableHeader>
-			<TableBody className="[&_td]:h-18">
+			<TableBody
+				className="[&_td]:h-18"
+				onKeyDownCapture={handleTableRowNavigation}
+			>
 				{isLoading && <TableLoader />}
 				{isEmpty && (
 					<TableRow>

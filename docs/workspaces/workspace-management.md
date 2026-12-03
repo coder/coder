@@ -139,6 +139,10 @@ For update, delete, and stop, the admin applying the operation is prompted for c
 
 To use bulk update to roll out a patched image to every workspace of a template, refer to [Roll out a security update to every workspace](../templates/managing-templates/roll-out-security-updates.md).
 
+## Navigate the workspaces list with a keyboard
+
+In the **Workspaces** tab, press <kbd>Up Arrow</kbd> or <kbd>Down Arrow</kbd> while a control in a row has focus to move to the same control in the previous or next row.
+
 <a id="starting-and-stopping-workspaces"></a>
 
 ## Start and stop workspaces

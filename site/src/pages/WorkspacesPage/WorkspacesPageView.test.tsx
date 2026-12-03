@@ -476,6 +476,76 @@ describe("WorkspacesPageView", () => {
 		).not.toBeInTheDocument();
 	});
 
+	describe("row keyboard navigation", () => {
+		const renderRows = () =>
+			renderWithAuth(
+				<WorkspacesPageView
+					{...defaultProps}
+					workspaces={[runningWorkspace, pendingWorkspace, stoppedWorkspace]}
+					count={3}
+				/>,
+			);
+
+		it("moves to the same column in adjacent rows and stops at the edges", async () => {
+			const user = userEvent.setup();
+			renderRows();
+			const linkFor = (name: string) => screen.getByRole("link", { name });
+			(
+				await screen.findByRole("link", { name: runningWorkspace.name })
+			).focus();
+
+			await user.keyboard("{ArrowUp}");
+			expect(linkFor(runningWorkspace.name)).toHaveFocus();
+			await user.keyboard("{ArrowDown}");
+			expect(linkFor(pendingWorkspace.name)).toHaveFocus();
+			await user.keyboard("{ArrowDown}{ArrowDown}");
+			expect(linkFor(stoppedWorkspace.name)).toHaveFocus();
+			await user.keyboard("{ArrowUp}");
+			expect(linkFor(pendingWorkspace.name)).toHaveFocus();
+		});
+
+		it("falls back to the nearest control and keeps the column for later moves", async () => {
+			const user = userEvent.setup();
+			renderRows();
+			(
+				await screen.findByRole("checkbox", {
+					name: `Select workspace ${runningWorkspace.name}`,
+				})
+			).focus();
+
+			await user.keyboard("{ArrowDown}");
+			expect(
+				screen.getByRole("link", { name: pendingWorkspace.name }),
+			).toHaveFocus();
+			await user.keyboard("{ArrowDown}");
+			expect(
+				screen.getByRole("checkbox", {
+					name: `Select workspace ${stoppedWorkspace.name}`,
+				}),
+			).toHaveFocus();
+		});
+
+		it("moves between the last controls of action cells without opening a menu", async () => {
+			const user = userEvent.setup();
+			renderRows();
+			const [runningActions, , stoppedActions] = await screen.findAllByRole(
+				"button",
+				{ name: "Workspace actions" },
+			);
+			stoppedActions.focus();
+
+			await user.keyboard("{ArrowUp}{ArrowUp}");
+			expect(runningActions).toHaveFocus();
+			await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+			expect(stoppedActions).toHaveFocus();
+
+			await user.keyboard("{Enter}");
+			await screen.findByRole("menu");
+			await user.keyboard("{ArrowUp}");
+			expect(screen.getAllByRole("menuitem")).toContain(document.activeElement);
+		});
+	});
+
 	describe("range selection", () => {
 		afterEach(() => {
 			vi.restoreAllMocks();
