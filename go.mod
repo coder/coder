@@ -149,17 +149,17 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    longer match third-party model IDs.
 // 22) coder/fantasy#90, add ThinkingLevelXHigh ("XHIGH") to
 //    providers/google for Gemini 4 Neon and Hydrogen.
-// PROSE: stale, a named index-less delta without an id now continues the latest call while that call's arguments are non-empty and not yet valid JSON, so providers that repeat the name on each fragment keep one call
 // 23) coder/fantasy#89, keep parallel Chat Completions tool calls
 //    separate when a provider omits tool_calls[].index (as Google's
 //    OpenAI-compatible endpoint does, sending each call whole in its own
-//    chunk, reportedly sometimes with empty ids): each index-less delta
-//    with a function name starts a new call unless it repeats the latest
-//    call's non-empty id, while nameless fragments continue the latest
-//    call (indexed or index-less). Indexed streams, including ones that
-//    reuse an index, stay unchanged. Affects provider types routed
-//    through openaicompat (such as google) and openai or bedrock on Chat
-//    Completions if an upstream omits the index.
+//    chunk, reportedly sometimes with empty ids): each named index-less
+//    delta starts a new call unless it repeats the latest call's non-empty
+//    id, or has no id while that call's arguments are non-empty and not
+//    yet valid JSON; nameless fragments continue the latest call (indexed
+//    or index-less). Indexed streams, including ones that reuse an index,
+//    stay unchanged. Affects provider types routed through openaicompat
+//    (such as google) and openai or bedrock on Chat Completions if an
+//    upstream omits the index.
 // See: https://github.com/coder/fantasy/commits/cbdd3a9e46e8
 replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261203135559-cbdd3a9e46e8
 
