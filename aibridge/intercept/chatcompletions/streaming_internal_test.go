@@ -201,6 +201,30 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 			},
 		},
 		{
+			name: "index-less fragment after an indexed opener",
+			chunks: []string{
+				`{"id":"chatcmpl-mixed","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"f","arguments":"{\"x\":"}}]}}]}`,
+				`{"id":"chatcmpl-mixed","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"1}"}}]}}]}`,
+				`{"id":"chatcmpl-mixed","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "a", Name: "f", Args: `{"x":1}`},
+			},
+		},
+		{
+			name: "index-less fragment after the latest indexed opener",
+			chunks: []string{
+				`{"id":"chatcmpl-mixed-latest","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"f","arguments":"{}"}}]}}]}`,
+				`{"id":"chatcmpl-mixed-latest","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"g","arguments":"{\"x\":"}}]}}]}`,
+				`{"id":"chatcmpl-mixed-latest","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"1}"}}]}}]}`,
+				`{"id":"chatcmpl-mixed-latest","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "a", Name: "f", Args: `{}`},
+				{ID: "b", Name: "g", Args: `{"x":1}`},
+			},
+		},
+		{
 			name: "interleaved indexed calls",
 			chunks: []string{
 				`{"id":"chatcmpl-interleaved","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,

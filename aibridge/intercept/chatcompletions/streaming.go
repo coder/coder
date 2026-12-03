@@ -563,10 +563,11 @@ type streamProcessor struct {
 }
 
 // PROSE: stale, the rule is now: an index-less delta with a function name
-// starts a new call unless it carries a non-empty ID equal to the latest
-// index-less call's ID; a nameless index-less delta continues the latest call
-// (the first index-less delta always starts one). Calls with empty IDs no
-// longer merge.
+// starts a new call (at an index above every index seen) unless it carries a
+// non-empty ID equal to the latest call's ID; a nameless index-less delta
+// continues the latest call of either kind, indexed or index-less, and starts
+// one only if there is none. The latest call moves only on deltas with a name
+// or arguments. Calls with empty IDs no longer merge.
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
 // tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
@@ -575,8 +576,10 @@ type streamProcessor struct {
 // call; any other index-less delta continues that call, and indexed deltas stay
 // unchanged.
 type toolCallIndexer struct {
-	calls int64
-	id    string
+	started bool
+	latest  int64
+	next    int64
+	id      string
 }
 
 // indexed returns a copy of chunk with synthetic indices assigned to index-less
@@ -593,17 +596,36 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 	for j := range toolCalls {
 		tc := &toolCalls[j]
 		if tc.JSON.Index.Valid() {
+			if tc.Function.Name != "" || tc.Function.Arguments != "" {
+				x.moveTo(tc)
+			}
 			continue
 		}
 
 		sameID := tc.ID != "" && tc.ID == x.id
-		if x.calls == 0 || (tc.Function.Name != "" && !sameID) {
-			x.calls++
-			x.id = tc.ID
+		if !x.started || (tc.Function.Name != "" && !sameID) {
+			tc.Index = x.next
+			x.moveTo(tc)
+			continue
 		}
-		tc.Index = x.calls - 1
+		tc.Index = x.latest
 	}
 	return chunk
+}
+
+// PROSE: moveTo makes tc the latest call, resetting the tracked ID when the
+// index changes, and keeps next above every index seen so new index-less calls
+// never collide with indexed ones.
+func (x *toolCallIndexer) moveTo(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
+	if !x.started || tc.Index != x.latest {
+		x.id = ""
+	}
+	x.started = true
+	x.latest = tc.Index
+	x.next = max(x.next, tc.Index+1)
+	if tc.ID != "" {
+		x.id = tc.ID
+	}
 }
 
 func newStreamProcessor(ctx context.Context, logger slog.Logger, isToolInjectedFunc func(string) *mcp.Tool) *streamProcessor {
