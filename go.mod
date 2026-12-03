@@ -149,6 +149,7 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    longer match third-party model IDs.
 // 22) coder/fantasy#90, add ThinkingLevelXHigh ("XHIGH") to
 //    providers/google for Gemini 4 Neon and Hydrogen.
+// PROSE: stale, a new index-less call now needs both a new non-empty id and a function name; a nameless delta with a new id continues the current call
 // 23) coder/fantasy#89, keep parallel Chat Completions tool calls
 //    separate when a provider omits tool_calls[].index (as Google's
 //    OpenAI-compatible endpoint does, sending each call whole in its own
@@ -157,8 +158,8 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    Affects provider types routed through openaicompat (such as google)
 //    and openai or bedrock on Chat Completions if an upstream omits the
 //    index.
-// See: https://github.com/coder/fantasy/commits/13621175a33f
-replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261203120851-13621175a33f
+// See: https://github.com/coder/fantasy/commits/655828cde5a7
+replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261203123725-655828cde5a7
 
 // coder/coder uses a fork of charmbracelet's fork of the Anthropic Go SDK
 // with performance improvements and Bedrock header cleanup.
