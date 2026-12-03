@@ -108,7 +108,7 @@ export const WorkspaceAppFrame: React.FC<WorkspaceAppFrameProps> = ({
 						<span className="block text-center">
 							Here are some troubleshooting steps you can take:
 						</span>
-						<ul className="m-0 pt-4 flex flex-col gap-4">
+						<ul className="pt-4 flex flex-col gap-4">
 							{app.healthcheck && (
 								<li>
 									<span className="block font-medium text-content-primary mb-1">
