@@ -39,9 +39,10 @@ import (
 // @Accept json
 // @Produce json
 // @Tags Agents
+// @Param workspace path string true "Workspace ID" format(uuid)
 // @Param request body codersdk.AppPreviewSignInRequest true "Preview request"
 // @Success 200 {object} codersdk.AppPreviewSignInResponse
-// @Router /api/experimental/applications/previews/address [post]
+// @Router /api/experimental/workspaces/{workspace}/app-previews/address [post]
 // @x-apidocgen {"skip": true}
 func (api *API) postAppPreviewAddress(rw http.ResponseWriter, r *http.Request) {
 	previewURL, hosts, ok := api.resolvePreview(rw, r)
@@ -60,9 +61,10 @@ func (api *API) postAppPreviewAddress(rw http.ResponseWriter, r *http.Request) {
 // @Accept json
 // @Produce json
 // @Tags Agents
+// @Param workspace path string true "Workspace ID" format(uuid)
 // @Param request body codersdk.AppPreviewSignInRequest true "Preview sign-in request"
 // @Success 200 {object} codersdk.AppPreviewSignInResponse
-// @Router /api/experimental/applications/previews/sign-in [post]
+// @Router /api/experimental/workspaces/{workspace}/app-previews/sign-in [post]
 // @x-apidocgen {"skip": true}
 func (api *API) postAppPreviewSignIn(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -122,15 +124,7 @@ func (api *API) resolvePreview(rw http.ResponseWriter, r *http.Request) (*url.UR
 		return nil, nil, false
 	}
 
-	workspace, err := api.Database.GetWorkspaceByID(ctx, req.WorkspaceID)
-	if httpapi.Is404Error(err) {
-		httpapi.ResourceNotFound(rw)
-		return nil, nil, false
-	}
-	if err != nil {
-		httpapi.InternalServerError(rw, err)
-		return nil, nil, false
-	}
+	workspace := httpmw.WorkspaceParam(r)
 	// A preview runs agent-written code as whoever opens it, so only the
 	// workspace owner may, even when the workspace is shared.
 	if workspace.OwnerID != apiKey.UserID {

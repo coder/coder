@@ -1379,8 +1379,8 @@ func New(options *Options) *API {
 			r.Use(apiKeyMiddleware)
 			r.Put("/", api.putUserEmailExperimental)
 		})
-		r.Route("/applications/previews", func(r chi.Router) {
-			r.Use(apiKeyMiddleware)
+		r.Route("/workspaces/{workspace}/app-previews", func(r chi.Router) {
+			r.Use(apiKeyMiddleware, httpmw.ExtractWorkspaceParam(options.Database))
 			r.Post("/address", api.postAppPreviewAddress)
 			r.Post("/sign-in", api.postAppPreviewSignIn)
 		})

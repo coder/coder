@@ -67,8 +67,7 @@ func TestWorkspaceProxyPreviewSignIn(t *testing.T) {
 	// The test dashboard's host is an IP address, which no proxy shares a
 	// site with, so sign-in refuses the region. The proxy's half of a
 	// sign-in gets a token minted as sign-in mints it.
-	_, err = codersdk.NewExperimentalClient(client).AppPreviewSignIn(ctx, codersdk.AppPreviewSignInRequest{
-		WorkspaceID: ws.Workspace.ID,
+	_, err = codersdk.NewExperimentalClient(client).AppPreviewSignIn(ctx, ws.Workspace.ID, codersdk.AppPreviewSignInRequest{
 		AgentName:   "dev",
 		PreviewSlug: "preview--8080",
 		RegionID:    region.ID,

@@ -28,6 +28,7 @@ func TestHostingURL(t *testing.T) {
 	}{
 		{name: "Root", wildcard: "*.apps.example.com", workspaceName: "dev", want: "https://preview--8080--main--dev--alice.apps.example.com:8443/"},
 		{name: "PathAndQuery", wildcard: "*.apps.example.com", workspaceName: "dev", urlPath: "/docs/a%20b.html?page=2", want: "https://preview--8080--main--dev--alice.apps.example.com:8443/docs/a%20b.html?page=2"},
+		{name: "MixedCase", wildcard: "*.Apps.example.com", workspaceName: "MyDev", want: "https://preview--8080--main--mydev--alice.apps.example.com:8443/"},
 		{name: "Suffix", wildcard: "*--apps.example.com", workspaceName: "dev", want: "https://preview--8080--main--dev--alice--apps.example.com:8443/"},
 		// Browsers send no port in the Host header for the scheme's default.
 		{name: "DefaultPort", accessURL: "https://coder.example.com:443", wildcard: "*.apps.example.com", workspaceName: "dev", want: "https://preview--8080--main--dev--alice.apps.example.com/"},

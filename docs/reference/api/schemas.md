@@ -1863,8 +1863,7 @@ None
   "agent_name": "string",
   "preview_slug": "string",
   "region_id": "b85c353a-cf17-4085-995a-928552ce32d0",
-  "url_path": "string",
-  "workspace_id": "0967198e-ec7b-4c6b-b4d3-f71244cadbe9"
+  "url_path": "string"
 }
 ```
 
@@ -1876,7 +1875,6 @@ None
 | `preview_slug` | string | false    |              | Preview slug is the preview's app slug, such as "preview--0123abcd" or "preview--8080". |
 | `region_id`    | string | false    |              | Region ID picks the primary or a workspace proxy. Empty picks the primary.              |
 | `url_path`     | string | false    |              | URL path is the path and query the preview opens at. Empty opens the root.              |
-| `workspace_id` | string | false    |              |                                                                                         |
 
 ## codersdk.AppPreviewSignInResponse
 

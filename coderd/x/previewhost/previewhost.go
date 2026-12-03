@@ -174,7 +174,7 @@ func (h *Hosts) Parse(host string) (appurl.ApplicationURL, appurl.PreviewTarget,
 // "/docs/?page=2". It errors when urlPath fails CheckURLPath, when app's
 // hostname would not parse back to app, such as when a name holds "--", "."
 // or ":", or when the hostname label is longer than the DNS limit of 63
-// characters.
+// characters. The host is lowercase.
 func (h *Hosts) URL(app appurl.ApplicationURL, urlPath string) (*url.URL, error) {
 	subdomain := app.String()
 	parsed, err := appurl.ParseSubdomainAppURL(subdomain)
@@ -193,9 +193,11 @@ func (h *Hosts) URL(app appurl.ApplicationURL, urlPath string) (*url.URL, error)
 	if err != nil {
 		return nil, xerrors.Errorf("parse URL path: %w", err)
 	}
+	// Browsers lowercase hosts, and the dashboard compares this URL's origin
+	// with the one a preview's messages carry.
 	u := &url.URL{
 		Scheme:   h.scheme,
-		Host:     strings.Replace(h.host, "*", subdomain, 1),
+		Host:     strings.ToLower(strings.Replace(h.host, "*", subdomain, 1)),
 		Path:     ref.Path,
 		RawPath:  ref.RawPath,
 		RawQuery: ref.RawQuery,

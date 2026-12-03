@@ -2,16 +2,16 @@ package codersdk
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	"github.com/google/uuid"
 )
 
 // AppPreviewSignInRequest names one preview of a workspace the caller owns, for
-// the preview address and sign-in endpoints.
+// the preview address and sign-in endpoints. The workspace is in the path.
 type AppPreviewSignInRequest struct {
-	WorkspaceID uuid.UUID `json:"workspace_id" format:"uuid"`
-	AgentName   string    `json:"agent_name"`
+	AgentName string `json:"agent_name"`
 	// PreviewSlug is the preview's app slug, such as "preview--0123abcd" or
 	// "preview--8080".
 	PreviewSlug string `json:"preview_slug"`
@@ -37,13 +37,13 @@ type AppPreviewSignInResponse struct {
 }
 
 // AppPreviewAddress returns where a preview loads, without signing in.
-func (c *ExperimentalClient) AppPreviewAddress(ctx context.Context, req AppPreviewSignInRequest) (AppPreviewSignInResponse, error) {
-	return c.previewFrame(ctx, "/api/experimental/applications/previews/address", req)
+func (c *ExperimentalClient) AppPreviewAddress(ctx context.Context, workspaceID uuid.UUID, req AppPreviewSignInRequest) (AppPreviewSignInResponse, error) {
+	return c.previewFrame(ctx, fmt.Sprintf("/api/experimental/workspaces/%s/app-previews/address", workspaceID), req)
 }
 
 // AppPreviewSignIn returns a URL that signs the browser in to a preview.
-func (c *ExperimentalClient) AppPreviewSignIn(ctx context.Context, req AppPreviewSignInRequest) (AppPreviewSignInResponse, error) {
-	return c.previewFrame(ctx, "/api/experimental/applications/previews/sign-in", req)
+func (c *ExperimentalClient) AppPreviewSignIn(ctx context.Context, workspaceID uuid.UUID, req AppPreviewSignInRequest) (AppPreviewSignInResponse, error) {
+	return c.previewFrame(ctx, fmt.Sprintf("/api/experimental/workspaces/%s/app-previews/sign-in", workspaceID), req)
 }
 
 func (c *ExperimentalClient) previewFrame(ctx context.Context, path string, req AppPreviewSignInRequest) (AppPreviewSignInResponse, error) {

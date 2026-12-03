@@ -1800,10 +1800,9 @@ export const AppNameOverflow = "overflow";
 // From codersdk/apppreviews.go
 /**
  * AppPreviewSignInRequest names one preview of a workspace the caller owns, for
- * the preview address and sign-in endpoints.
+ * the preview address and sign-in endpoints. The workspace is in the path.
  */
 export interface AppPreviewSignInRequest {
-	readonly workspace_id: string;
 	readonly agent_name: string;
 	/**
 	 * PreviewSlug is the preview's app slug, such as "preview--0123abcd" or
