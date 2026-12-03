@@ -435,6 +435,14 @@ func (i *StreamingInterception) getInjectedToolByName(name string) *mcp.Tool {
 // relayed to the client.
 func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor) {
 	for index, tc := range processor.recordedToolCalls() {
+		// Skip calls withheld from the client after an injected call is
+		// detected.
+		if !processor.toolCallRelayed(index) {
+			continue
+		}
+		// PROSE: stale, empty leading slots are never relayed, so the relayed
+		// check above already skips them; this check now only drops relayed
+		// deltas that carried neither an id nor a name.
 		// Providers that start tool call indices above zero leave empty leading
 		// slots in the accumulated slice. A call with an empty ID and a name is
 		// still a real call.
@@ -442,11 +450,6 @@ func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, proce
 			continue
 		}
 		if i.getInjectedToolByName(tc.Function.Name) != nil {
-			continue
-		}
-		// Skip calls withheld from the client after an injected call is
-		// detected.
-		if !processor.toolCallRelayed(index) {
 			continue
 		}
 
@@ -627,6 +630,8 @@ func (s *streamProcessor) process(chunk openai.ChatCompletionChunk) bool {
 	return relay
 }
 
+// PROSE: stale, it now returns nil when recordingAcc rejects the chunk, so
+// unaccumulated deltas are never marked relayed.
 // accumulateForRecording feeds chunks containing tool call deltas, with
 // synthetic indices assigned, to recordingAcc and returns those indexed deltas.
 func (s *streamProcessor) accumulateForRecording(chunk openai.ChatCompletionChunk) []openai.ChatCompletionChunkChoiceDeltaToolCall {
@@ -637,7 +642,9 @@ func (s *streamProcessor) accumulateForRecording(chunk openai.ChatCompletionChun
 	indexed := s.toolCallIndexer.indexed(chunk)
 	// recordingAcc rejects chunks on the same message-ID mismatch that
 	// processUpstream already logs for acc.
-	_ = s.recordingAcc.AddChunk(indexed)
+	if !s.recordingAcc.AddChunk(indexed) {
+		return nil
+	}
 	return indexed.Choices[0].Delta.ToolCalls
 }
 
