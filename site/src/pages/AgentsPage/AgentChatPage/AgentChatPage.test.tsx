@@ -1030,8 +1030,8 @@ describe("AgentChatPage", () => {
 			await page.user.click(previewTab);
 			await waitFor(() => previewFrame("Docs site"));
 			expect(page.getAddress).toHaveBeenCalledWith(
+				MockWorkspace.id,
 				expect.objectContaining({
-					workspace_id: MockWorkspace.id,
 					agent_name: MockWorkspaceAgent.name,
 					preview_slug: "preview--3000",
 					url_path: "/docs",

@@ -17,6 +17,7 @@ import { useProxy } from "#/contexts/ProxyContext";
 const previewSignInNeeded = "coder-preview-sign-in-needed";
 
 type PreviewFrameProps = {
+	workspaceId: string;
 	/** The preview to show, through the selected workspace proxy. */
 	preview: Omit<AppPreviewSignInRequest, "region_id">;
 	title: string;
@@ -28,12 +29,13 @@ type PreviewFrameProps = {
  * only when the preview host says the session is missing.
  */
 export const PreviewFrame: React.FC<PreviewFrameProps> = ({
+	workspaceId,
 	preview,
 	title,
 }) => {
 	const { proxy } = useProxy();
 	const request = { ...preview, region_id: proxy.proxy?.id };
-	const addressQuery = useQuery(previewAddress(request));
+	const addressQuery = useQuery(previewAddress(workspaceId, request));
 	const address = addressQuery.data;
 	const [reloadCount, setReloadCount] = useState(0);
 
@@ -64,6 +66,7 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 				<SignInOnRequestFrame
 					key={reloadCount}
 					address={address}
+					workspaceId={workspaceId}
 					request={request}
 					title={title}
 				/>
@@ -80,18 +83,20 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 
 type SignInOnRequestFrameProps = {
 	address: AppPreviewSignInResponse;
+	workspaceId: string;
 	request: AppPreviewSignInRequest;
 	title: string;
 };
 
 const SignInOnRequestFrame: React.FC<SignInOnRequestFrameProps> = ({
 	address,
+	workspaceId,
 	request,
 	title,
 }) => {
 	const frameRef = useRef<HTMLIFrameElement>(null);
 	const signInRequested = useRef(false);
-	const signInMutation = useMutation(previewSignIn());
+	const signInMutation = useMutation(previewSignIn(workspaceId));
 
 	// Script in the preview can post the same message too, so each mount
 	// signs in at most once.

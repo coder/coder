@@ -39,8 +39,8 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
 	return (
 		<PreviewFrame
 			key={reloadCount}
+			workspaceId={tab.workspaceId}
 			preview={{
-				workspace_id: tab.workspaceId,
 				agent_name: tab.agentName,
 				preview_slug: tab.slug,
 				url_path: tab.urlPath,
