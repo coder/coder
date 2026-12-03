@@ -18,6 +18,7 @@ docs/manifest.json linguist-generated=true
 docs/manifest/generated/* linguist-generated=true
 coderd/apidoc/swagger.json linguist-generated=true
 coderd/database/dump.sql linguist-generated=true
+coderd/database/migrations/changes.json linguist-generated=true
 
 # Database codegen (sqlc)
 coderd/database/queries.sql.go linguist-generated=true
