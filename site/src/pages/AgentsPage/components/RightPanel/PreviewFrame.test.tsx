@@ -16,8 +16,8 @@ import { MockHealthyWildWorkspaceProxy } from "#/testHelpers/entities";
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import { PreviewFrame } from "./PreviewFrame";
 
+const workspaceId = "workspace-1";
 const mockPreviewRequest: Omit<AppPreviewSignInRequest, "region_id"> = {
-	workspace_id: "workspace-1",
 	agent_name: "main",
 	preview_slug: "preview--3000",
 	url_path: "/docs",
@@ -45,7 +45,11 @@ const renderPreviewFrame = (title: string) =>
 					refetchProxyLatencies: () => new Date(),
 				}}
 			>
-				<PreviewFrame preview={mockPreviewRequest} title={title} />
+				<PreviewFrame
+					workspaceId={workspaceId}
+					preview={mockPreviewRequest}
+					title={title}
+				/>
 			</ProxyContext>
 		</QueryClientProvider>,
 	);
@@ -106,7 +110,7 @@ describe("PreviewFrame", () => {
 		const wrapper = parseWrapper(frame);
 		const innerFrames = wrapper.querySelectorAll("iframe");
 
-		expect(getAddress).toHaveBeenCalledWith({
+		expect(getAddress).toHaveBeenCalledWith(workspaceId, {
 			...mockPreviewRequest,
 			region_id: MockHealthyWildWorkspaceProxy.id,
 		});
@@ -152,7 +156,7 @@ describe("PreviewFrame", () => {
 			),
 		);
 		expect(signIn).toHaveBeenCalledTimes(1);
-		expect(signIn).toHaveBeenCalledWith({
+		expect(signIn).toHaveBeenCalledWith(workspaceId, {
 			...mockPreviewRequest,
 			region_id: MockHealthyWildWorkspaceProxy.id,
 		});

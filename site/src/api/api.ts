@@ -4499,10 +4499,11 @@ class ExperimentalApiMethods {
 
 	/** Returns where a preview loads, without signing in. */
 	getPreviewAddress = async (
+		workspaceId: string,
 		req: TypesGen.AppPreviewSignInRequest,
 	): Promise<TypesGen.AppPreviewSignInResponse> => {
 		const response = await this.axios.post<TypesGen.AppPreviewSignInResponse>(
-			"/api/experimental/applications/previews/address",
+			`/api/experimental/workspaces/${workspaceId}/app-previews/address`,
 			req,
 		);
 		return response.data;
@@ -4510,10 +4511,11 @@ class ExperimentalApiMethods {
 
 	/** Returns a preview URL that carries a short-lived sign-in token. */
 	signInToPreview = async (
+		workspaceId: string,
 		req: TypesGen.AppPreviewSignInRequest,
 	): Promise<TypesGen.AppPreviewSignInResponse> => {
 		const response = await this.axios.post<TypesGen.AppPreviewSignInResponse>(
-			"/api/experimental/applications/previews/sign-in",
+			`/api/experimental/workspaces/${workspaceId}/app-previews/sign-in`,
 			req,
 		);
 		return response.data;
