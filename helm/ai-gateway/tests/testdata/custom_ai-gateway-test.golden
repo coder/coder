@@ -130,7 +130,7 @@ spec:
           timeoutSeconds: 13
         name: coder
         ports:
-        - containerPort: 4001
+        - containerPort: 4444
           name: http
           protocol: TCP
         - containerPort: 2112
