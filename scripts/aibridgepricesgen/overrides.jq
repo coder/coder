@@ -18,6 +18,16 @@ if (.google.models | has("gemini-4-argon") | not) then
     .google.models."gemini-4-argon".limit.output = 65536
   end
 
+# gemini-4-carbon: same models.dev gap as gemini-4-argon above.
+# Ref: https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon
+| if (.google.models | has("gemini-4-carbon") | not) then
+    error("overrides.jq: google/gemini-4-carbon gone from upstream; drop its output pin")
+  elif .google.models."gemini-4-carbon".limit.output != 32768 then
+    error("overrides.jq: google/gemini-4-carbon output limit changed upstream; review or drop its output pin")
+  else
+    .google.models."gemini-4-carbon".limit.output = 65536
+  end
+
 # claude-mythos-5: not listed on models.dev. Anthropic documents it as sharing
 # claude-fable-5's specs and pricing, so inject it as a copy with its own
 # id and display name.

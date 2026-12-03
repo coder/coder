@@ -178,6 +178,15 @@
 			"modelIdentifier": "gemini-3.6-flash"
 		},
 		{
+			"modelIdentifier": "gemini-4-neon"
+		},
+		{
+			"modelIdentifier": "gemini-4-hydrogen"
+		},
+		{
+			"modelIdentifier": "gemini-4-carbon"
+		},
+		{
 			"modelIdentifier": "gemini-4-argon"
 		},
 		{
@@ -334,6 +343,15 @@
 			"modelIdentifier": "anthropic/claude-haiku-4.5"
 		},
 		{
+			"modelIdentifier": "google/gemini-4-neon"
+		},
+		{
+			"modelIdentifier": "google/gemini-4-hydrogen"
+		},
+		{
+			"modelIdentifier": "google/gemini-4-carbon"
+		},
+		{
 			"modelIdentifier": "google/gemini-4-argon"
 		},
 		{
@@ -455,6 +473,15 @@
 		},
 		{
 			"modelIdentifier": "anthropic/claude-haiku-4.5"
+		},
+		{
+			"modelIdentifier": "google/gemini-4-neon"
+		},
+		{
+			"modelIdentifier": "google/gemini-4-hydrogen"
+		},
+		{
+			"modelIdentifier": "google/gemini-4-carbon"
 		},
 		{
 			"modelIdentifier": "google/gemini-4-argon"
