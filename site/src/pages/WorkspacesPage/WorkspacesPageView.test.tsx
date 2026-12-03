@@ -5,6 +5,7 @@ import { useState } from "react";
 import { API, ParameterValidationError } from "#/api/api";
 import type { Workspace } from "#/api/typesGenerated";
 import type { UseFilterResult } from "#/components/Filter/Filter";
+import { DashboardLayout } from "#/modules/dashboard/DashboardLayout";
 import type { WorkspacePermissions } from "#/modules/workspaces/permissions";
 import {
 	MockDeletingWorkspace,
@@ -16,7 +17,10 @@ import {
 	MockWorkspace,
 	mockApiError,
 } from "#/testHelpers/entities";
-import { renderWithAuth } from "#/testHelpers/renderHelpers";
+import {
+	renderWithAuth,
+	waitForLoaderToBeRemoved,
+} from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
 import { WorkspacesPageView } from "./WorkspacesPageView";
 
@@ -287,6 +291,21 @@ describe("WorkspacesPageView", () => {
 		expect(router.state.location.pathname).toBe(
 			`/@${MockWorkspace.owner_name}/${MockWorkspace.name}`,
 		);
+	});
+
+	it("moves focus past the header and filters to the table from the skip link", async () => {
+		const user = userEvent.setup();
+		renderWithAuth(<DashboardLayout />, {
+			children: [
+				{ index: true, element: <WorkspacesPageView {...defaultProps} /> },
+			],
+		});
+		await waitForLoaderToBeRemoved();
+
+		await user.click(
+			screen.getByRole("link", { name: "Skip to main content" }),
+		);
+		expect(screen.getByRole("table", { name: "Workspaces" })).toHaveFocus();
 	});
 
 	it("restarts a running workspace from the overflow menu", async () => {
