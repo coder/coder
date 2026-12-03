@@ -3044,6 +3044,23 @@ export const ProjectFolderWithUnreadChats: Story = {
 	},
 };
 
+// The summary counts only active chats, so the archived view hides the badge.
+export const ArchivedProjectFolderWithUnreadChats: Story = {
+	args: {
+		chats: [],
+		sidebarFilters: { ...defaultSidebarFilters, archiveStatus: "archived" },
+	},
+	parameters: {
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{
+				key: chatProjectSummariesKey,
+				data: [{ ...MockChatProjectSummary, own_unread_count: 3 }],
+			},
+		],
+	},
+};
+
 const startKeyboardDrag = async (canvasElement: HTMLElement, title: RegExp) => {
 	const row = await within(canvasElement).findByRole("link", {
 		name: title,

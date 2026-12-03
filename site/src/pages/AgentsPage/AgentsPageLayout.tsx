@@ -1,11 +1,5 @@
 import { cn } from "cn";
-import {
-	useCallback,
-	useEffect,
-	useEffectEvent,
-	useRef,
-	useState,
-} from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
 	type QueryClient,
 	useInfiniteQuery,
@@ -203,7 +197,7 @@ const AgentsPageLayout: React.FC = () => {
 	>(undefined);
 	// Batches watch events into at most one summaries request per second. A
 	// debounce would postpone it for as long as events keep arriving.
-	const invalidateProjectSummariesSoon = useCallback(() => {
+	const invalidateProjectSummariesSoon = () => {
 		if (summariesRefreshTimeoutRef.current !== undefined) {
 			return;
 		}
@@ -211,7 +205,7 @@ const AgentsPageLayout: React.FC = () => {
 			summariesRefreshTimeoutRef.current = undefined;
 			void queryClient.invalidateQueries({ queryKey: chatProjectSummariesKey });
 		}, 1000);
-	}, [queryClient]);
+	};
 	useEffect(() => () => clearTimeout(summariesRefreshTimeoutRef.current), []);
 	const navigate = useNavigate();
 	const location = useLocation();
