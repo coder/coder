@@ -38,9 +38,6 @@ import (
 )
 
 const (
-	// SubdomainProxyAPIKeyParam is defined in appurl, next to the rest of
-	// the app URL format, so packages that this one imports can use it.
-	SubdomainProxyAPIKeyParam = appurl.SubdomainProxyAPIKeyParam
 	// appLogoutHostname is the hostname to use for the logout redirect. When
 	// the dashboard logs out, it will redirect to this subdomain of the app
 	// hostname, and the server will remove the cookie and redirect to the main
@@ -228,7 +225,7 @@ func stripQueryParam(rawQuery, key string) (string, bool) {
 func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, accessMethod AccessMethod) bool {
 	ctx := r.Context()
 
-	encryptedAPIKey := r.URL.Query().Get(SubdomainProxyAPIKeyParam)
+	encryptedAPIKey := r.URL.Query().Get(appurl.SubdomainProxyAPIKeyParam)
 	if encryptedAPIKey == "" {
 		return true
 	}
@@ -327,7 +324,7 @@ func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, 
 	redirectURL := originLocalURL(r.URL.Path)
 
 	q := r.URL.Query()
-	q.Del(SubdomainProxyAPIKeyParam)
+	q.Del(appurl.SubdomainProxyAPIKeyParam)
 	redirectURL.RawQuery = q.Encode()
 
 	http.Redirect(rw, r, redirectURL.String(), http.StatusSeeOther)
