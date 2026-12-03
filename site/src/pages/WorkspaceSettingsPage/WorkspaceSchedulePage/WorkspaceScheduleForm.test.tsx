@@ -55,7 +55,9 @@ describe("validationSchema", () => {
 			ttl: -1,
 		};
 		const validate = () => validationSchema.validateSync(values);
-		expect(validate).toThrow();
+		expect(validate).toThrow(
+			expect.objectContaining({ path: "ttl", type: "min" }),
+		);
 	});
 
 	it("disallows all days-of-week to be false when autostart is enabled", () => {
