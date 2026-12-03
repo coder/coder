@@ -7497,6 +7497,14 @@ func (q *querier) ListChatContextResourcesByChatID(ctx context.Context, chatID u
 	return q.db.ListChatContextResourcesByChatID(ctx, chatID)
 }
 
+func (q *querier) ListOrganizationAIModels(ctx context.Context, arg database.ListOrganizationAIModelsParams) ([]database.ListOrganizationAIModelsRow, error) {
+	// The rows carry the organization's AI Gateway model configs.
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
+		return nil, err
+	}
+	return q.db.ListOrganizationAIModels(ctx, arg)
+}
+
 func (q *querier) ListOrganizationAISpendPerUser(ctx context.Context, arg database.ListOrganizationAISpendPerUserParams) ([]database.ListOrganizationAISpendPerUserRow, error) {
 	if err := q.authorizeOrganizationAISpend(ctx, arg.OrganizationID); err != nil {
 		return nil, err

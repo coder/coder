@@ -9997,6 +9997,21 @@ func (mr *MockStoreMockRecorder) ListChatContextResourcesByChatID(ctx, chatID an
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListChatContextResourcesByChatID", reflect.TypeOf((*MockStore)(nil).ListChatContextResourcesByChatID), ctx, chatID)
 }
 
+// ListOrganizationAIModels mocks base method.
+func (m *MockStore) ListOrganizationAIModels(ctx context.Context, arg database.ListOrganizationAIModelsParams) ([]database.ListOrganizationAIModelsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListOrganizationAIModels", ctx, arg)
+	ret0, _ := ret[0].([]database.ListOrganizationAIModelsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListOrganizationAIModels indicates an expected call of ListOrganizationAIModels.
+func (mr *MockStoreMockRecorder) ListOrganizationAIModels(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListOrganizationAIModels", reflect.TypeOf((*MockStore)(nil).ListOrganizationAIModels), ctx, arg)
+}
+
 // ListOrganizationAISpendPerUser mocks base method.
 func (m *MockStore) ListOrganizationAISpendPerUser(ctx context.Context, arg database.ListOrganizationAISpendPerUserParams) ([]database.ListOrganizationAISpendPerUserRow, error) {
 	m.ctrl.T.Helper()

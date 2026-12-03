@@ -1470,6 +1470,16 @@ type sqlcQuerier interface {
 	// Lists a chat's pinned context resources, ordered deterministically by
 	// source.
 	ListChatContextResourcesByChatID(ctx context.Context, chatID uuid.UUID) ([]ChatContextResource, error)
+	// Returns the organization's AI Governance models, one row per provider and
+	// model. A model is listed when it has a live AI Gateway model config in the
+	// organization, or when its provider and model are among the given Coder Agents
+	// keys, which callers build from the Coder Agents configurations they can
+	// read. The two key arrays pair up by position. Each row carries the live
+	// config's columns, NULL without one, and the site-wide price for the
+	// provider's type, preferring a custom price over the price book, NULL without
+	// one. sqlc.narg('provider_id') and sqlc.narg('model') narrow the list when
+	// both are set. Providers keep soft-deleted rows, so their models stay listed.
+	ListOrganizationAIModels(ctx context.Context, arg ListOrganizationAIModelsParams) ([]ListOrganizationAIModelsRow, error)
 	// Returns one page of users with AI spend in @organization_id over the
 	// [period_start, period_end) window, most spend first, with one row for each
 	// group their spend was attributed to. A user's rows are adjacent and ordered

@@ -7743,6 +7743,13 @@ func (s *MethodTestSuite) TestAIBridge() {
 		check.Args(arg).Asserts(rbac.ResourceAIModelConfig.InOrg(org.ID), policy.ActionRead)
 	}))
 
+	s.Run("ListOrganizationAIModels", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		org := testutil.Fake(s.T(), faker, database.Organization{})
+		arg := database.ListOrganizationAIModelsParams{OrganizationID: org.ID}
+		db.EXPECT().ListOrganizationAIModels(gomock.Any(), arg).Return([]database.ListOrganizationAIModelsRow{}, nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceAIModelConfig.InOrg(org.ID), policy.ActionRead)
+	}))
+
 	s.Run("GetOrganizationGroupsAISpend", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		org := testutil.Fake(s.T(), faker, database.Organization{})
 		row1 := testutil.Fake(s.T(), faker, database.GetOrganizationGroupsAISpendRow{OrganizationID: org.ID})

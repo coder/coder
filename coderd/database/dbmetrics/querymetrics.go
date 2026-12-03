@@ -5264,6 +5264,14 @@ func (m queryMetricsStore) ListChatContextResourcesByChatID(ctx context.Context,
 	return r0, r1
 }
 
+func (m queryMetricsStore) ListOrganizationAIModels(ctx context.Context, arg database.ListOrganizationAIModelsParams) ([]database.ListOrganizationAIModelsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.ListOrganizationAIModels(ctx, arg)
+	m.queryLatencies.WithLabelValues("ListOrganizationAIModels").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "ListOrganizationAIModels").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) ListOrganizationAISpendPerUser(ctx context.Context, arg database.ListOrganizationAISpendPerUserParams) ([]database.ListOrganizationAISpendPerUserRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.ListOrganizationAISpendPerUser(ctx, arg)

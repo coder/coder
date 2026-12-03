@@ -1506,35 +1506,89 @@ title: Schemas
       "updated_at": "2019-08-24T14:15:22Z"
     }
   ],
+  "gateway_config": {
+    "created_at": "2019-08-24T14:15:22Z",
+    "display_name": "string",
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "price": {
+      "cache_read_price": 0,
+      "cache_write_price": 0,
+      "input_price": 0,
+      "output_price": 0
+    },
+    "updated_at": "2019-08-24T14:15:22Z"
+  },
+  "model": "string",
+  "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+  "price_source": "organization",
+  "provider": {
+    "deleted": true,
+    "display_name": "string",
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "name": "string",
+    "type": "openai"
+  },
+  "site_wide_price": {
+    "cache_read_price": 0,
+    "cache_write_price": 0,
+    "input_price": 0,
+    "output_price": 0
+  }
+}
+```
+
+### Properties
+
+| Name                          | Type                                                                         | Required | Restrictions | Description                                                                                                                                                                                      |
+|-------------------------------|------------------------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `coder_agents_configurations` | array of [codersdk.ChatModel](#codersdkchatmodel)                            | false    |              | Coder agents configurations lists the Coder Agents configurations that use the provider and model, limited to those the caller can read.                                                         |
+| `gateway_config`              | [codersdk.AIModelGatewayConfig](#codersdkaimodelgatewayconfig)               | false    |              | Gateway config is the organization's AI Gateway model config. It is nil when the model only has Coder Agents configurations.                                                                     |
+| `model`                       | string                                                                       | false    |              |                                                                                                                                                                                                  |
+| `organization_id`             | string                                                                       | false    |              |                                                                                                                                                                                                  |
+| `price_source`                | [codersdk.AIModelEffectivePriceSource](#codersdkaimodeleffectivepricesource) | false    |              | Price source is where the price in effect for the model comes from.                                                                                                                              |
+| `provider`                    | [codersdk.AIModelProvider](#codersdkaimodelprovider)                         | false    |              |                                                                                                                                                                                                  |
+| `site_wide_price`             | [codersdk.AIModelTokenPrices](#codersdkaimodeltokenprices)                   | false    |              | Site wide price is the site-wide price for the provider's type, preferring a custom price over the price book. It applies when the organization sets no price, and it is nil when there is none. |
+
+## codersdk.AIModelEffectivePriceSource
+
+```json
+"organization"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                                    |
+|---------------------------------------------|
+| `custom`, `default`, `none`, `organization` |
+
+## codersdk.AIModelGatewayConfig
+
+```json
+{
   "created_at": "2019-08-24T14:15:22Z",
   "display_name": "string",
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
-  "model": "string",
-  "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
   "price": {
     "cache_read_price": 0,
     "cache_write_price": 0,
     "input_price": 0,
     "output_price": 0
   },
-  "provider_id": "fe3d49af-4061-436b-ae60-f7044f252a44",
   "updated_at": "2019-08-24T14:15:22Z"
 }
 ```
 
 ### Properties
 
-| Name                          | Type                                                       | Required | Restrictions | Description                                                                              |
-|-------------------------------|------------------------------------------------------------|----------|--------------|------------------------------------------------------------------------------------------|
-| `coder_agents_configurations` | array of [codersdk.ChatModel](#codersdkchatmodel)          | false    |              | Coder agents configurations lists only the configurations the caller can read.           |
-| `created_at`                  | string                                                     | false    |              |                                                                                          |
-| `display_name`                | string                                                     | false    |              | Display name is empty when the model has none.                                           |
-| `id`                          | string                                                     | false    |              |                                                                                          |
-| `model`                       | string                                                     | false    |              |                                                                                          |
-| `organization_id`             | string                                                     | false    |              |                                                                                          |
-| `price`                       | [codersdk.AIModelTokenPrices](#codersdkaimodeltokenprices) | false    |              | Price is the organization's price. When every price is nil, the site-wide price applies. |
-| `provider_id`                 | string                                                     | false    |              |                                                                                          |
-| `updated_at`                  | string                                                     | false    |              |                                                                                          |
+| Name           | Type                                                       | Required | Restrictions | Description                                                                              |
+|----------------|------------------------------------------------------------|----------|--------------|------------------------------------------------------------------------------------------|
+| `created_at`   | string                                                     | false    |              |                                                                                          |
+| `display_name` | string                                                     | false    |              | Display name is empty when the model has none.                                           |
+| `id`           | string                                                     | false    |              |                                                                                          |
+| `price`        | [codersdk.AIModelTokenPrices](#codersdkaimodeltokenprices) | false    |              | Price is the organization's price. When every price is nil, the site-wide price applies. |
+| `updated_at`   | string                                                     | false    |              |                                                                                          |
 
 ## codersdk.AIModelPrice
 
@@ -1603,6 +1657,28 @@ title: Schemas
 | `model`             | string  | false    |              |             |
 | `output_price`      | integer | false    |              |             |
 | `provider`          | string  | false    |              |             |
+
+## codersdk.AIModelProvider
+
+```json
+{
+  "deleted": true,
+  "display_name": "string",
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "name": "string",
+  "type": "openai"
+}
+```
+
+### Properties
+
+| Name           | Type                                               | Required | Restrictions | Description                                                           |
+|----------------|----------------------------------------------------|----------|--------------|-----------------------------------------------------------------------|
+| `deleted`      | boolean                                            | false    |              | Deleted is true when the provider is deleted. Its models stay listed. |
+| `display_name` | string                                             | false    |              | Display name is empty when the provider has none.                     |
+| `id`           | string                                             | false    |              |                                                                       |
+| `name`         | string                                             | false    |              | Name is the provider's unique name.                                   |
+| `type`         | [codersdk.AIProviderType](#codersdkaiprovidertype) | false    |              |                                                                       |
 
 ## codersdk.AIModelTokenPrices
 

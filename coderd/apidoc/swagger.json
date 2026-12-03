@@ -395,7 +395,7 @@
 		},
 		"/api/experimental/organizations/{organization}/ai/models": {
 			"get": {
-				"description": "Returns the organization's AI Governance model for one provider and model, as a list of zero or one model. Each model lists the Coder Agents configurations that use the same provider and model and that the caller can read.",
+				"description": "Returns the organization's AI Governance models, one per provider and model. A model is listed when it has an AI Gateway model config in the organization or Coder Agents configurations that the caller can read. Each model lists those Coder Agents configurations.\nprovider_id and model select one model and must be provided together. When both are omitted, every model is listed.",
 				"produces": ["application/json"],
 				"tags": ["Enterprise"],
 				"summary": "List AI Governance models",
@@ -414,15 +414,13 @@
 						"format": "uuid",
 						"description": "Provider ID",
 						"name": "provider_id",
-						"in": "query",
-						"required": true
+						"in": "query"
 					},
 					{
 						"type": "string",
 						"description": "Model identifier",
 						"name": "model",
-						"in": "query",
-						"required": true
+						"in": "query"
 					}
 				],
 				"responses": {
@@ -18542,12 +18540,61 @@
 			"type": "object",
 			"properties": {
 				"coder_agents_configurations": {
-					"description": "CoderAgentsConfigurations lists only the configurations the caller can\nread.",
+					"description": "CoderAgentsConfigurations lists the Coder Agents configurations that use\nthe provider and model, limited to those the caller can read.",
 					"type": "array",
 					"items": {
 						"$ref": "#/definitions/codersdk.ChatModel"
 					}
 				},
+				"gateway_config": {
+					"description": "GatewayConfig is the organization's AI Gateway model config. It is nil\nwhen the model only has Coder Agents configurations.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.AIModelGatewayConfig"
+						}
+					]
+				},
+				"model": {
+					"type": "string"
+				},
+				"organization_id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"price_source": {
+					"description": "PriceSource is where the price in effect for the model comes from.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.AIModelEffectivePriceSource"
+						}
+					]
+				},
+				"provider": {
+					"$ref": "#/definitions/codersdk.AIModelProvider"
+				},
+				"site_wide_price": {
+					"description": "SiteWidePrice is the site-wide price for the provider's type, preferring\na custom price over the price book. It applies when the organization sets\nno price, and it is nil when there is none.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.AIModelTokenPrices"
+						}
+					]
+				}
+			}
+		},
+		"codersdk.AIModelEffectivePriceSource": {
+			"type": "string",
+			"enum": ["organization", "custom", "default", "none"],
+			"x-enum-varnames": [
+				"AIModelEffectivePriceSourceOrganization",
+				"AIModelEffectivePriceSourceCustom",
+				"AIModelEffectivePriceSourceDefault",
+				"AIModelEffectivePriceSourceNone"
+			]
+		},
+		"codersdk.AIModelGatewayConfig": {
+			"type": "object",
+			"properties": {
 				"created_at": {
 					"type": "string",
 					"format": "date-time"
@@ -18560,13 +18607,6 @@
 					"type": "string",
 					"format": "uuid"
 				},
-				"model": {
-					"type": "string"
-				},
-				"organization_id": {
-					"type": "string",
-					"format": "uuid"
-				},
 				"price": {
 					"description": "Price is the organization's price. When every price is nil, the\nsite-wide price applies.",
 					"allOf": [
@@ -18574,10 +18614,6 @@
 							"$ref": "#/definitions/codersdk.AIModelTokenPrices"
 						}
 					]
-				},
-				"provider_id": {
-					"type": "string",
-					"format": "uuid"
 				},
 				"updated_at": {
 					"type": "string",
@@ -18647,6 +18683,30 @@
 				},
 				"provider": {
 					"type": "string"
+				}
+			}
+		},
+		"codersdk.AIModelProvider": {
+			"type": "object",
+			"properties": {
+				"deleted": {
+					"description": "Deleted is true when the provider is deleted. Its models stay listed.",
+					"type": "boolean"
+				},
+				"display_name": {
+					"description": "DisplayName is empty when the provider has none.",
+					"type": "string"
+				},
+				"id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"name": {
+					"description": "Name is the provider's unique name.",
+					"type": "string"
+				},
+				"type": {
+					"$ref": "#/definitions/codersdk.AIProviderType"
 				}
 			}
 		},

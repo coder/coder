@@ -2,6 +2,7 @@ package coderd_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -58,19 +59,107 @@ func setupAIModelsTest(t *testing.T) aiModelsTest {
 	}
 }
 
-// insertAIModel stores an AI Governance model in the organization, bypassing
-// the API.
-func (s aiModelsTest) insertAIModel(t *testing.T, model string, inputPrice sql.NullInt64) database.AIModelConfig {
+// insertGatewayConfig stores an AI Gateway model config, bypassing the API.
+func (s aiModelsTest) insertGatewayConfig(t *testing.T, orgID, providerID uuid.UUID, model string, inputPrice sql.NullInt64) database.AIModelConfig {
 	t.Helper()
 	row, err := s.db.InsertOrganizationAIModelConfig(testutil.Context(t, testutil.WaitShort), database.InsertOrganizationAIModelConfigParams{
-		OrganizationID: s.orgID,
-		ProviderID:     s.provider.ID,
+		OrganizationID: orgID,
+		ProviderID:     providerID,
 		Model:          model,
 		DisplayName:    "Claude",
 		InputPrice:     inputPrice,
 	})
 	require.NoError(t, err)
 	return row
+}
+
+// insertSiteWidePrice stores a site-wide input price for the provider type.
+func (s aiModelsTest) insertSiteWidePrice(t *testing.T, model string, source database.AIModelPriceSource, inputPrice int64) {
+	t.Helper()
+	seed, err := json.Marshal([]map[string]any{{
+		"provider":    string(s.provider.Type),
+		"model":       model,
+		"input_price": inputPrice,
+	}})
+	require.NoError(t, err)
+	err = s.db.UpsertAIModelPrices(testutil.Context(t, testutil.WaitShort), database.UpsertAIModelPricesParams{
+		Seed:   seed,
+		Source: source,
+	})
+	require.NoError(t, err)
+}
+
+func TestListOrganizationAIModels(t *testing.T) {
+	t.Parallel()
+	s := setupAIModelsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	// An organization price wins over the site-wide price.
+	orgPriced := s.insertGatewayConfig(t, s.orgID, s.provider.ID, "claude-org", sql.NullInt64{Int64: 3_000_000, Valid: true})
+	s.insertSiteWidePrice(t, "claude-org", database.AIModelPriceSourceDefault, 1_000_000)
+	// A config without prices falls back to the site-wide price, and a
+	// custom price wins over the price book.
+	s.insertGatewayConfig(t, s.orgID, s.provider.ID, "claude-custom", sql.NullInt64{})
+	s.insertSiteWidePrice(t, "claude-custom", database.AIModelPriceSourceDefault, 1_000_000)
+	s.insertSiteWidePrice(t, "claude-custom", database.AIModelPriceSourceCustom, 2_000_000)
+	// A model with only a Coder Agents configuration is listed too.
+	agents := dbgen.ChatModelConfig(t, s.db, database.ChatModelConfig{
+		OrganizationID: s.orgID,
+		AIProviderID:   uuid.NullUUID{UUID: s.provider.ID, Valid: true},
+		Model:          "claude-agents",
+	})
+	s.insertSiteWidePrice(t, "claude-agents", database.AIModelPriceSourceDefault, 1_000_000)
+	// Models of deleted providers stay listed.
+	deletedProvider := dbgen.AIProvider(t, s.db, database.AIProvider{Name: "anthropic-old", Type: database.AIProviderTypeAnthropic})
+	s.insertGatewayConfig(t, s.orgID, deletedProvider.ID, "claude-none", sql.NullInt64{})
+	require.NoError(t, s.db.DeleteAIProviderByID(ctx, deletedProvider.ID))
+	// Another organization's models are not listed.
+	s.insertGatewayConfig(t, s.otherOrgID, s.provider.ID, "claude-elsewhere", sql.NullInt64{})
+
+	models, err := s.owner.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{})
+	require.NoError(t, err)
+	byModel := make(map[string]codersdk.AIModel, len(models))
+	for _, model := range models {
+		byModel[model.Model] = model
+	}
+	require.Len(t, byModel, 4)
+
+	got := byModel["claude-org"]
+	require.Equal(t, codersdk.AIModelEffectivePriceSourceOrganization, got.PriceSource)
+	require.NotNil(t, got.GatewayConfig)
+	require.Equal(t, orgPriced.ID, got.GatewayConfig.ID)
+	require.Equal(t, "Claude", got.GatewayConfig.DisplayName)
+	// Only input is priced; the rest stay unset, not 0.
+	require.Equal(t, codersdk.AIModelTokenPrices{InputPrice: ptr.Ref[int64](3_000_000)}, got.GatewayConfig.Price)
+	require.Equal(t, &codersdk.AIModelTokenPrices{InputPrice: ptr.Ref[int64](1_000_000)}, got.SiteWidePrice)
+
+	got = byModel["claude-custom"]
+	require.Equal(t, codersdk.AIModelEffectivePriceSourceCustom, got.PriceSource)
+	require.Equal(t, ptr.Ref[int64](2_000_000), got.SiteWidePrice.InputPrice)
+
+	got = byModel["claude-agents"]
+	require.Equal(t, codersdk.AIModelEffectivePriceSourceDefault, got.PriceSource)
+	require.Nil(t, got.GatewayConfig)
+	require.Len(t, got.CoderAgentsConfigurations, 1)
+	require.Equal(t, agents.ID, got.CoderAgentsConfigurations[0].ID)
+
+	got = byModel["claude-none"]
+	require.Equal(t, codersdk.AIModelEffectivePriceSourceNone, got.PriceSource)
+	require.Nil(t, got.SiteWidePrice)
+	require.True(t, got.Provider.Deleted)
+
+	t.Run("Filter", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		found, err := s.owner.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{ProviderID: s.provider.ID, Model: "claude-agents"})
+		require.NoError(t, err)
+		require.Len(t, found, 1)
+		require.Equal(t, "claude-agents", found[0].Model)
+		require.Len(t, found[0].CoderAgentsConfigurations, 1)
+
+		_, err = s.owner.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{Model: "claude-agents"})
+		requireAIModelStatus(t, err, http.StatusBadRequest)
+	})
 }
 
 // requireAIModelStatus checks that err is nil when wantStatus is zero, and
@@ -86,43 +175,10 @@ func requireAIModelStatus(t *testing.T, err error, wantStatus int) {
 	require.Equal(t, wantStatus, sdkErr.StatusCode())
 }
 
-func TestListOrganizationAIModels(t *testing.T) {
-	t.Parallel()
-	s := setupAIModelsTest(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-
-	row := s.insertAIModel(t, "claude-lookup", sql.NullInt64{Int64: 3_000_000, Valid: true})
-	linked := dbgen.ChatModelConfig(t, s.db, database.ChatModelConfig{
-		OrganizationID: s.orgID,
-		AIProviderID:   uuid.NullUUID{UUID: s.provider.ID, Valid: true},
-		Model:          "claude-lookup",
-	})
-	// A configuration for another model is not linked.
-	dbgen.ChatModelConfig(t, s.db, database.ChatModelConfig{
-		OrganizationID: s.orgID,
-		AIProviderID:   uuid.NullUUID{UUID: s.provider.ID, Valid: true},
-		Model:          "claude-other",
-	})
-
-	found, err := s.owner.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{ProviderID: s.provider.ID, Model: "claude-lookup"})
-	require.NoError(t, err)
-	require.Len(t, found, 1)
-	require.Equal(t, row.ID, found[0].ID)
-	require.Equal(t, "Claude", found[0].DisplayName)
-	// Only input is priced; the rest stay unset, not 0.
-	require.Equal(t, codersdk.AIModelTokenPrices{InputPrice: ptr.Ref[int64](3_000_000)}, found[0].Price)
-	require.Len(t, found[0].CoderAgentsConfigurations, 1)
-	require.Equal(t, linked.ID, found[0].CoderAgentsConfigurations[0].ID)
-
-	missing, err := s.owner.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{ProviderID: s.provider.ID, Model: "claude-missing"})
-	require.NoError(t, err)
-	require.Empty(t, missing)
-}
-
 func TestListOrganizationAIModelsRoleAccess(t *testing.T) {
 	t.Parallel()
 	s := setupAIModelsTest(t)
-	s.insertAIModel(t, "claude-roles", sql.NullInt64{})
+	s.insertGatewayConfig(t, s.orgID, s.provider.ID, "claude-roles", sql.NullInt64{})
 	orgAuditorClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.orgID, rbac.ScopedRoleOrgAuditor(s.orgID))
 	memberClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.orgID)
 	otherOrgAdminClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.otherOrgID, rbac.ScopedRoleOrgAdmin(s.otherOrgID))
@@ -141,7 +197,7 @@ func TestListOrganizationAIModelsRoleAccess(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t, testutil.WaitLong)
-			_, err := codersdk.NewExperimentalClient(tc.client).AIModels(ctx, s.orgID, codersdk.AIModelsFilter{ProviderID: s.provider.ID, Model: "claude-roles"})
+			_, err := codersdk.NewExperimentalClient(tc.client).AIModels(ctx, s.orgID, codersdk.AIModelsFilter{})
 			requireAIModelStatus(t, err, tc.wantStatus)
 		})
 	}
