@@ -11,7 +11,7 @@ const field: FormHelpers = {
 	error: false,
 };
 
-describe(FormField.name, () => {
+describe("FormField", () => {
 	it("applies password-manager ignore attributes when ignorePasswordManagers is set", () => {
 		render(
 			<FormField

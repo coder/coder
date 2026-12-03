@@ -345,7 +345,7 @@ const PermissionCheckboxGroup: React.FC<PermissionCheckboxGroupProps> = ({
 						/>
 						<span>{resourceKey}</span>
 					</div>
-					<ul className="m-0 list-none py-2 flex flex-col gap-2 pl-8">
+					<ul className="py-2 flex flex-col gap-2 pl-8">
 						{Object.entries(value).map(([actionKey, description]) => {
 							const actionName = `${resourceKey}:${actionKey}`;
 							const isActionChecked = checkedActions.some((p) =>

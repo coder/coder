@@ -41,7 +41,7 @@ export const WorkspaceSharingIndicator: React.FC<
 						Workspace permissions
 					</h2>
 				</div>
-				<ul className="flex flex-col gap-1 m-0 p-0 list-none max-h-48 overflow-y-auto">
+				<ul className="flex flex-col gap-1 max-h-48 overflow-y-auto">
 					{sortedActors.map((actor) => {
 						const isAdmin = actor.roles.includes("admin");
 						return (
