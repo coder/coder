@@ -12,6 +12,7 @@ import {
 	chatProjectsKey,
 } from "#/api/queries/chatProjects";
 import { chatListKey, toChatListParams } from "#/api/queries/chats";
+import type { ChatProjectSummary } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import { MockChat } from "#/testHelpers/chatEntities";
 import { createDeferred } from "#/testHelpers/deferred";
@@ -28,6 +29,7 @@ const renderMove = ({
 	chatPinned = false,
 	projectPinned = false,
 	fromUnpinnedProject = false,
+	summariesCached = true,
 } = {}) => {
 	const queryClient = createTestQueryClient();
 	queryClient.setDefaultOptions({
@@ -49,7 +51,7 @@ const renderMove = ({
 		MockChatProject,
 		MockOtherProject,
 	]);
-	queryClient.setQueryData(chatProjectSummariesKey, [
+	const summaries = [
 		{
 			...MockChatProjectSummary,
 			pinned: projectPinned,
@@ -61,7 +63,14 @@ const renderMove = ({
 			pinned: false,
 			pin_order: 0,
 		},
-	]);
+	];
+	if (summariesCached) {
+		queryClient.setQueryData(chatProjectSummariesKey, summaries);
+	} else {
+		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue(
+			summaries,
+		);
+	}
 	return renderHook(() => useMoveChatToProject(), {
 		wrapper: ({ children }) => (
 			<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -69,20 +78,22 @@ const renderMove = ({
 	});
 };
 
-const moveIntoUnpinnedProject = async () => {
+const moveIntoUnpinnedProject = async ({ summariesCached = true } = {}) => {
 	vi.spyOn(API.experimental, "updateChat").mockResolvedValue(undefined);
-	const { result } = renderMove();
+	const { result } = renderMove({ summariesCached });
 	await act(() =>
 		result.current.mutateAsync({
 			chatId: MockChat.id,
 			projectId: MockChatProject.id,
 		}),
 	);
-	expect(toast.info).toHaveBeenCalledWith(
-		`Chat moved to ${MockChatProject.name}.`,
-		expect.objectContaining({
-			action: expect.objectContaining({ label: "Pin project" }),
-		}),
+	await waitFor(() =>
+		expect(toast.info).toHaveBeenCalledWith(
+			`Chat moved to ${MockChatProject.name}.`,
+			expect.objectContaining({
+				action: expect.objectContaining({ label: "Pin project" }),
+			}),
+		),
 	);
 	const action: unknown = vi.mocked(toast.info).mock.calls[0][1]?.action;
 	if (
@@ -118,6 +129,10 @@ describe("useMoveChatToProject", () => {
 		);
 	});
 
+	it("offers to pin once the project summaries load", async () => {
+		await moveIntoUnpinnedProject({ summariesCached: false });
+	});
+
 	it("reports a failed pin", async () => {
 		vi.spyOn(API.experimental, "pinChatProject").mockRejectedValue(
 			new Error("pin failed"),
@@ -149,6 +164,34 @@ describe("useMoveChatToProject", () => {
 			expect(toast.info).not.toHaveBeenCalled();
 		},
 	);
+
+	it("stays quiet about a move replaced while the project summaries load", async () => {
+		const summaries = createDeferred<ChatProjectSummary[]>();
+		vi.spyOn(API.experimental, "updateChat").mockResolvedValue(undefined);
+		const { result } = renderMove({ summariesCached: false });
+		vi.mocked(API.experimental.getChatProjectSummaries).mockReturnValue(
+			summaries.promise,
+		);
+
+		await act(() =>
+			result.current.mutateAsync({
+				chatId: MockChat.id,
+				projectId: MockChatProject.id,
+			}),
+		);
+		await act(() =>
+			result.current.mutateAsync({ chatId: MockChat.id, projectId: null }),
+		);
+		summaries.resolve([
+			{ ...MockChatProjectSummary, pinned: false, pin_order: 0 },
+		]);
+		await waitFor(() =>
+			expect(API.experimental.getChatProjectSummaries).toHaveBeenCalled(),
+		);
+		await act(() => summaries.promise);
+
+		expect(toast.info).not.toHaveBeenCalled();
+	});
 
 	it("stays quiet about a move that a later move of the chat replaced", async () => {
 		const first = createDeferred<undefined>();
