@@ -4496,6 +4496,28 @@ class ExperimentalApiMethods {
 			);
 		return response.data;
 	};
+
+	/** Returns where a preview loads, without signing in. */
+	getPreviewAddress = async (
+		req: TypesGen.AppPreviewSignInRequest,
+	): Promise<TypesGen.AppPreviewSignInResponse> => {
+		const response = await this.axios.post<TypesGen.AppPreviewSignInResponse>(
+			"/api/experimental/applications/previews/address",
+			req,
+		);
+		return response.data;
+	};
+
+	/** Returns a preview URL that carries a short-lived sign-in token. */
+	signInToPreview = async (
+		req: TypesGen.AppPreviewSignInRequest,
+	): Promise<TypesGen.AppPreviewSignInResponse> => {
+		const response = await this.axios.post<TypesGen.AppPreviewSignInResponse>(
+			"/api/experimental/applications/previews/sign-in",
+			req,
+		);
+		return response.data;
+	};
 }
 
 // This is a hard coded CSRF token/cookie pair for local development. In prod,
