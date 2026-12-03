@@ -142,6 +142,7 @@ To use bulk update to roll out a patched image to every workspace of a template,
 ## Navigate the workspaces list with a keyboard
 
 In the **Workspaces** tab, press <kbd>Up Arrow</kbd> or <kbd>Down Arrow</kbd> while a control in a row has focus to move to the same control in the previous or next row.
+Only the controls of the row that last had focus are in the <kbd>Tab</kbd> order, so <kbd>Tab</kbd> leaves the list after that row.
 
 <a id="starting-and-stopping-workspaces"></a>
 

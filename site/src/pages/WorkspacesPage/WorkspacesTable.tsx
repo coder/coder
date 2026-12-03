@@ -84,7 +84,10 @@ import {
 	WorkspaceUpdateDialogs,
 } from "#/modules/workspaces/WorkspaceUpdateDialogs";
 import { getDisplayWorkspaceTemplateName } from "#/utils/workspace";
-import { handleTableRowNavigation } from "./tableRowNavigation";
+import {
+	attachTableRowTabStop,
+	handleTableRowNavigation,
+} from "./tableRowNavigation";
 import { WorkspaceSharingIndicator } from "./WorkspaceSharingIndicator";
 import { WorkspacesEmpty } from "./WorkspacesEmpty";
 
@@ -175,6 +178,7 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 				</TableRow>
 			</TableHeader>
 			<TableBody
+				ref={attachTableRowTabStop}
 				className="[&_td]:h-18"
 				onKeyDownCapture={handleTableRowNavigation}
 			>

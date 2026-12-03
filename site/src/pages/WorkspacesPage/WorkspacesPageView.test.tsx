@@ -544,6 +544,55 @@ describe("WorkspacesPageView", () => {
 			await user.keyboard("{ArrowUp}");
 			expect(screen.getAllByRole("menuitem")).toContain(document.activeElement);
 		});
+
+		it("keeps only the active row's controls in the Tab order", async () => {
+			const user = userEvent.setup();
+			renderRows();
+			const table = await screen.findByRole("table", { name: "Workspaces" });
+			const [runningActions] = await screen.findAllByRole("button", {
+				name: "Workspace actions",
+			});
+			const selectAll = screen.getByRole("checkbox", {
+				name: "Select all workspaces",
+			});
+			const stoppedCheckbox = screen.getByRole("checkbox", {
+				name: `Select workspace ${stoppedWorkspace.name}`,
+			});
+
+			runningActions.focus();
+			await user.tab();
+			expect(table.contains(document.activeElement)).toBe(false);
+			await user.tab({ shift: true });
+			expect(runningActions).toHaveFocus();
+
+			screen.getByRole("link", { name: runningWorkspace.name }).focus();
+			await user.keyboard("{ArrowDown}{ArrowDown}");
+			await user.tab({ shift: true });
+			expect(stoppedCheckbox).toHaveFocus();
+			await user.tab({ shift: true });
+			expect(selectAll).toHaveFocus();
+			await user.tab();
+			expect(stoppedCheckbox).toHaveFocus();
+		});
+
+		it("makes the first row active when the active row is removed", async () => {
+			const user = userEvent.setup();
+			renderSelection([runningWorkspace, stoppedWorkspace], [runningWorkspace]);
+			(
+				await screen.findByRole("link", { name: stoppedWorkspace.name })
+			).focus();
+			await user.click(
+				screen.getByRole("button", { name: "Refresh workspaces" }),
+			);
+
+			screen.getByRole("checkbox", { name: "Select all workspaces" }).focus();
+			await user.tab();
+			expect(
+				screen.getByRole("checkbox", {
+					name: `Select workspace ${runningWorkspace.name}`,
+				}),
+			).toHaveFocus();
+		});
 	});
 
 	describe("range selection", () => {
