@@ -1993,7 +1993,8 @@ func (p *Server) resolveUserCompactionThreshold(ctx context.Context, userID uuid
 // prompt from the built-in default and the admin-configured custom
 // prompt stored in site_configs.
 func (p *Server) resolveDeploymentSystemPrompt(ctx context.Context) (string, error) {
-	config, err := p.db.GetChatSystemPromptConfig(ctx)
+	//nolint:gocritic // Chat creators cannot read deployment config, so chatd reads it.
+	config, err := p.db.GetChatSystemPromptConfig(dbauthz.AsChatd(ctx))
 	if err != nil {
 		return "", xerrors.Errorf("get chat system prompt config: %w", err)
 	}

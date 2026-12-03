@@ -23,9 +23,15 @@ import (
 	"github.com/coder/retry"
 )
 
-// mcpConfigTimeout bounds the startup MCP discovery call. The connect loop
-// retries on failure, so exceeding it only delays mode selection.
-const mcpConfigTimeout = 10 * time.Second
+const (
+	// mcpConfigTimeout bounds the startup MCP discovery call. The connect loop
+	// retries on failure, so exceeding it only delays mode selection.
+	mcpConfigTimeout = 10 * time.Second
+	// retiredBridgeRetries bounds how many replacements a request tries when
+	// the bridge it acquired is retired before admitting it. Each retry needs
+	// another retirement in between, such as back-to-back provider reloads.
+	retiredBridgeRetries = 3
+)
 
 var (
 	_ io.Closer = &Server{}
@@ -332,11 +338,19 @@ func (s *Server) GetRequestHandler(ctx context.Context, req Request) (http.Handl
 		return http.HandlerFunc(notReadyHandler), nil
 	}
 	if current.pool != nil {
-		reqBridge, err := current.pool.Acquire(ctx, req, s.Client, NewMCPProxyFactory(s.logger, s.tracer, s.Client))
+		mcpProxyFactory := NewMCPProxyFactory(s.logger, s.tracer, s.Client)
+		reqBridge, err := current.pool.Acquire(ctx, req, s.Client, mcpProxyFactory)
 		if err != nil {
 			return nil, xerrors.Errorf("acquire request bridge: %w", err)
 		}
-		return reqBridge, nil
+		return &pooledHandler{
+			pool:            current.pool,
+			handler:         reqBridge,
+			req:             req,
+			clientFn:        s.Client,
+			mcpProxyFactory: mcpProxyFactory,
+			logger:          s.logger,
+		}, nil
 	}
 	// Proxy mode serves every request from one handler, which does not exist
 	// until the first provider snapshot arrives.
@@ -344,6 +358,45 @@ func (s *Server) GetRequestHandler(ctx context.Context, req Request) (http.Handl
 		return http.HandlerFunc(notReadyHandler), nil
 	}
 	return current.proxyRouter, nil
+}
+
+// tryServer is implemented by handlers that can refuse a request without
+// writing a response, such as a retired [*aibridge.RequestBridge].
+type tryServer interface {
+	TryServeHTTP(rw http.ResponseWriter, r *http.Request) bool
+}
+
+// pooledHandler serves a request on a handler acquired from a [Pooler]. The
+// pool may retire that handler between Acquire and ServeHTTP, for example on
+// a provider reload, so a refused request is served on its replacement.
+type pooledHandler struct {
+	pool            Pooler
+	handler         http.Handler
+	req             Request
+	clientFn        ClientFunc
+	mcpProxyFactory MCPProxyBuilder
+	logger          slog.Logger
+}
+
+func (h *pooledHandler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
+	handler := h.handler
+	for range retiredBridgeRetries {
+		ts, ok := handler.(tryServer)
+		if !ok {
+			break
+		}
+		if ts.TryServeHTTP(rw, r) {
+			return
+		}
+		next, err := h.pool.Acquire(r.Context(), h.req, h.clientFn, h.mcpProxyFactory)
+		if err != nil {
+			h.logger.Warn(r.Context(), "failed to replace retired request bridge", slog.Error(err))
+			break
+		}
+		handler = next
+	}
+	// A retired bridge rejects the request itself.
+	handler.ServeHTTP(rw, r)
 }
 
 // Ready reports whether the server currently has an active DRPC connection to coderd.

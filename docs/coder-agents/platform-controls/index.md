@@ -55,7 +55,9 @@ Refer to [Organization scope](./organizations.md) for the organization scope and
 Administrators can set a system prompt that applies to all agent sessions.
 This is useful for establishing organizational conventions: coding standards, commit message formats, preferred libraries, or repository-specific context.
 
-This setting is available under **Admin settings** > **AI** > **Coder Agents** > **Instructions** and is only accessible to administrators.
+This setting is available under **Admin settings** > **AI** > **Coder Agents** > **Instructions**.
+Only administrators can change it.
+Auditors get a read-only view.
 Developers can't access or interact with it.
 
 Organization administrators can also set organization instructions that apply only to chats in their organization.
