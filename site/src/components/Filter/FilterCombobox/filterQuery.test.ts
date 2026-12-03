@@ -66,11 +66,14 @@ describe("filterQuery", () => {
 	});
 
 	it("tokenizes the query the way the backend does", () => {
-		// The backend unquotes keys, and a quote opened mid-word runs to the
-		// next quote, so `owner:me"` below is part of a name search.
-		const query = '"Owner":me foo"bar owner:me"';
+		// The backend unquotes keys, rejects a second colon, and a quote opened
+		// mid-word runs to the next quote, so `owner:me"` below is part of a
+		// name search.
+		const query = '"Owner":me foo"bar owner:me" owner:a:b';
 		expect(queryToChips(query, CHIP_KEYS)).toEqual(["owner:me"]);
-		expect(extractFreeText(query, CHIP_KEYS)).toBe('foo"bar owner:me"');
+		expect(extractFreeText(query, CHIP_KEYS)).toBe(
+			'foo"bar owner:me" owner:a:b',
+		);
 	});
 
 	it("round-trips a query mixing chips and backend-only filters", () => {

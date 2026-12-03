@@ -7,16 +7,14 @@ type FilterToken =
 	| { text: string; key: string; value: string }
 	| { text: string; key?: undefined; value?: undefined };
 
-/**
- * Splits a query into tokens the way the backend search parser does, lowercasing
- * keys. A value keeps any further colons, which the backend rejects.
- */
+/** Splits a query into tokens the way the backend search parser does, lowercasing keys. */
 export const parseFilterTokens = (query: string): FilterToken[] => {
 	const texts = splitSearchQuery(query, " ", { keepQuotes: true });
 	return texts.map((text) => {
-		const [key, ...parts] = splitSearchQuery(text, ":");
-		const value = parts.join(":");
-		return value ? { text, key: key.toLowerCase(), value } : { text };
+		const [key, value, ...extra] = splitSearchQuery(text, ":");
+		return value && extra.length === 0
+			? { text, key: key.toLowerCase(), value }
+			: { text };
 	});
 };
 
