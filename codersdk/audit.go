@@ -73,7 +73,7 @@ const (
 	ResourceTypeExperimentRule                ResourceType = "experiment_rule"
 	ResourceTypeChatOrganizationModelOverride ResourceType = "chat_organization_model_override"
 	ResourceTypeChatUserModelOverride         ResourceType = "chat_user_model_override"
-	ResourceTypeAIModelConfig                 ResourceType = "ai_model_config"
+	ResourceTypeAIModel                       ResourceType = "ai_model"
 )
 
 func (r ResourceType) FriendlyString() string {
@@ -180,7 +180,7 @@ func (r ResourceType) FriendlyString() string {
 		return "chat project skill"
 	case ResourceTypeExperimentRule:
 		return "experiment rule"
-	case ResourceTypeAIModelConfig:
+	case ResourceTypeAIModel:
 		return "AI model"
 	default:
 		return "unknown"
