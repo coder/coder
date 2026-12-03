@@ -110,8 +110,9 @@ Chats in that organization offer no MCP servers.
 - Users with a custom role that grants edit access without read access can save organization instructions through the API, but they can't view them.
 
 The dashboard shows the organization picker when you can access more than 1 organization.
-The **Models** list uses an **Organization** filter instead, so it can list the models of several organizations at once.
 Your access applies to the selected organization, so your controls can differ between organizations.
+The **Models** list uses an **Organization** filter instead of the picker, so it can list the models of several organizations at once.
+Each model in the list follows your access in the organization that owns it.
 
 ## Manage model and MCP server access
 

@@ -1,4 +1,4 @@
-import type { ChatModel } from "#/api/typesGenerated";
+import type { ChatModel, Organization } from "#/api/typesGenerated";
 import { extractFreeText } from "#/components/Filter/FilterCombobox/filterQuery";
 import { parseFilterTokens } from "#/components/Filter/filterQuery";
 import {
@@ -62,3 +62,28 @@ export const filterModels = (
 			.toLowerCase()
 			.includes(search);
 	});
+
+/**
+ * Orders models by the organization label the Organization column shows, then
+ * provider type, then model ID.
+ */
+export const sortModels = (
+	models: readonly ChatModel[],
+	organizations: readonly Organization[],
+	providerTypeByID: ReadonlyMap<string, string>,
+): ChatModel[] => {
+	const organizationLabelByID = new Map(
+		organizations.map((org) => [org.id, org.display_name || org.name]),
+	);
+	return models.toSorted((a, b) => {
+		const aOrganization = organizationLabelByID.get(a.organization_id) ?? "";
+		const bOrganization = organizationLabelByID.get(b.organization_id) ?? "";
+		const aProvider = providerTypeByID.get(a.ai_provider_id) ?? "";
+		const bProvider = providerTypeByID.get(b.ai_provider_id) ?? "";
+		return (
+			aOrganization.localeCompare(bOrganization) ||
+			aProvider.localeCompare(bProvider) ||
+			a.model.localeCompare(b.model)
+		);
+	});
+};

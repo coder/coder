@@ -69,14 +69,15 @@ describe("OrganizationModelsLayout", () => {
 			),
 		);
 
-		await screen.findByRole("button", { name: /Claude Sonnet 4\.5/ });
 		await screen.findByText("Failed to load models");
-		// The layout fetches the failed organization and the page retries it
-		// once on mount. A reload loop keeps fetching it.
+		// The page lists rows only after its own retry of the failed
+		// organization settles, so both fetches are done by now: one from the
+		// layout and one when the page mounts. A reload loop never gets here.
+		await screen.findByRole("button", { name: /Claude Sonnet 4\.5/ });
 		expect(
 			getChatModels.mock.calls.filter(
 				([organizationId]) => organizationId === MockOrganization2.id,
-			).length,
-		).toBeLessThanOrEqual(2);
+			),
+		).toHaveLength(2);
 	});
 });

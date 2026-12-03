@@ -37,7 +37,7 @@ import { docs } from "#/utils/docs";
 import { paginateItems } from "#/utils/paginateItems";
 import { ModelRow } from "./components/ModelRow";
 import { ModelsFilter } from "./components/ModelsFilter";
-import { filterModels, parseModelsFilter } from "./modelsFilter";
+import { filterModels, parseModelsFilter } from "./modelsList";
 import {
 	organizationAddModelPath,
 	organizationModelPath,
@@ -129,8 +129,8 @@ type ModelsPageViewProps = {
 	providerTypeByID: ReadonlyMap<string, string>;
 	/** Names the provider filter matches against. */
 	providerNameByID: ReadonlyMap<string, string>;
-	/** Set when only the chosen organizations loaded, so an empty list is a filter miss. */
-	hasOrganizationFilter: boolean;
+	/** The organization filter names no accessible organization, so nothing loaded. */
+	organizationFilterMatchesNone: boolean;
 	/** Organization the Add model action creates in. Hidden when undefined. */
 	addModelOrganization: Organization | undefined;
 };
@@ -146,7 +146,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 	providerStates,
 	providerTypeByID,
 	providerNameByID,
-	hasOrganizationFilter,
+	organizationFilterMatchesNone,
 	addModelOrganization,
 }) => {
 	const navigate = useNavigate();
@@ -268,7 +268,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 					{isLoading ? (
 						<TableLoader />
 					) : loadError != null || modelsFailed ? null : !hasModels &&
-						!hasOrganizationFilter ? (
+						!organizationFilterMatchesNone ? (
 						<TableEmpty
 							message="No models configured"
 							description="Configured models will appear here."

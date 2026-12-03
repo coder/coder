@@ -62,7 +62,7 @@ const ModelsPageViewWithFilter: React.FC = () => {
 					MockModelAIProviders.map((provider) => [provider.id, provider.name]),
 				)
 			}
-			hasOrganizationFilter={false}
+			organizationFilterMatchesNone={false}
 			addModelOrganization={MockDefaultOrganization}
 		/>
 	);

@@ -79,7 +79,7 @@ const meta: Meta<typeof ModelsPageView> = {
 		providerNameByID: new Map(
 			MockModelAIProviders.map((provider) => [provider.id, provider.name]),
 		),
-		hasOrganizationFilter: false,
+		organizationFilterMatchesNone: false,
 		addModelOrganization: MockDefaultOrganization,
 	},
 	parameters: {
@@ -105,7 +105,6 @@ export const Default: Story = {};
 export const ActiveOrganizationFilter: Story = {
 	args: {
 		filter: filterFor(`organization:${MockDefaultOrganization.name}`),
-		hasOrganizationFilter: true,
 		models: [mockClaude, mockBedrockClaude, mockDisabledModel, mockGPT5],
 	},
 };
@@ -115,14 +114,20 @@ export const SeveralOrganizationsFilter: Story = {
 		filter: filterFor(
 			`organization:${MockDefaultOrganization.name} organization:${MockOrganization2.name}`,
 		),
-		hasOrganizationFilter: true,
 	},
 };
 
 export const OrganizationWithoutModels: Story = {
 	args: {
 		filter: filterFor(`organization:${MockOrganization2.name}`),
-		hasOrganizationFilter: true,
+		models: [],
+	},
+};
+
+export const OrganizationFilterMatchesNone: Story = {
+	args: {
+		filter: filterFor("organization:no-such-organization"),
+		organizationFilterMatchesNone: true,
 		models: [],
 	},
 };

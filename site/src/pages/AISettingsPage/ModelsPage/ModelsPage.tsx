@@ -10,7 +10,7 @@ import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
 import { ORGANIZATION_FILTER_KEY } from "./components/ModelsFilter";
 import ModelsPageView, { MODELS_PAGE_PARAM } from "./ModelsPageView";
-import { parseModelsFilter } from "./modelsFilter";
+import { parseModelsFilter, sortModels } from "./modelsList";
 import {
 	creatableModelOrganizations,
 	useOrganizationModels,
@@ -54,9 +54,6 @@ const ModelsPage: React.FC = () => {
 					selectedOrganizations,
 					permissionsByOrganization,
 				)[0];
-	const organizationNameByID = new Map(
-		selectedOrganizations.map((org) => [org.id, org.name]),
-	);
 	const modelQueries = useQueries({
 		queries: selectedOrganizations.map((org) => chatModels(org.id)),
 	});
@@ -78,19 +75,11 @@ const ModelsPage: React.FC = () => {
 	const providerTypeByID = new Map(
 		providers.map((provider) => [provider.id, provider.type]),
 	);
-	const models = modelQueries
-		.flatMap((modelQuery) => modelQuery.data?.models ?? [])
-		.toSorted((a, b) => {
-			const aOrganization = organizationNameByID.get(a.organization_id) ?? "";
-			const bOrganization = organizationNameByID.get(b.organization_id) ?? "";
-			const aProvider = providerTypeByID.get(a.ai_provider_id) ?? "";
-			const bProvider = providerTypeByID.get(b.ai_provider_id) ?? "";
-			return (
-				aOrganization.localeCompare(bOrganization) ||
-				aProvider.localeCompare(bProvider) ||
-				a.model.localeCompare(b.model)
-			);
-		});
+	const models = sortModels(
+		modelQueries.flatMap((modelQuery) => modelQuery.data?.models ?? []),
+		selectedOrganizations,
+		providerTypeByID,
+	);
 	const providerStates = deriveProviderStates(models, providers);
 
 	// The layout reports failed organizations above the page, so the page only
@@ -120,7 +109,9 @@ const ModelsPage: React.FC = () => {
 				providerStates={providerStates}
 				providerTypeByID={providerTypeByID}
 				providerNameByID={providerNameByID}
-				hasOrganizationFilter={organizationFilter.length > 0}
+				organizationFilterMatchesNone={
+					organizationFilter.length > 0 && selectedOrganizations.length === 0
+				}
 				addModelOrganization={addModelOrganization}
 			/>
 		</>
