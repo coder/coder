@@ -160,8 +160,8 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    that reuse an index, stay unchanged. Affects provider types routed
 //    through openaicompat (such as google) and openai or bedrock on Chat
 //    Completions if an upstream omits the index.
-// See: https://github.com/coder/fantasy/commits/13eed89e6d34
-replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261203141708-13eed89e6d34
+// See: https://github.com/coder/fantasy/commits/3400701d1cf2
+replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261203150115-3400701d1cf2
 
 // coder/coder uses a fork of charmbracelet's fork of the Anthropic Go SDK
 // with performance improvements and Bedrock header cleanup.
