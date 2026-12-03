@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
@@ -56,7 +56,7 @@ describe("OrganizationModelsLayout", () => {
 				<OrganizationModelsLayout />
 			</DashboardContext.Provider>
 		);
-		renderWithRouter(
+		const { queryClient } = renderWithRouter(
 			createMemoryRouter(
 				[
 					{
@@ -70,10 +70,14 @@ describe("OrganizationModelsLayout", () => {
 		);
 
 		await screen.findByText("Failed to load models");
-		// The page lists rows only after its own retry of the failed
-		// organization settles, so both fetches are done by now: one from the
-		// layout and one when the page mounts. A reload loop never gets here.
-		await screen.findByRole("button", { name: /Claude Sonnet 4\.5/ });
+		const row = await screen.findByRole("button", {
+			name: /Claude Sonnet 4\.5/,
+		});
+		// Once nothing is fetching, a reload loop would have swapped the page
+		// for the loader and refetched. Settled means one fetch from the
+		// layout and one when the page mounts, with the row still mounted.
+		await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+		expect(row).toBeInTheDocument();
 		expect(
 			getChatModels.mock.calls.filter(
 				([organizationId]) => organizationId === MockOrganization2.id,
