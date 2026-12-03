@@ -431,13 +431,8 @@ func (i *StreamingInterception) getInjectedToolByName(name string) *mcp.Tool {
 	return i.mcpProxy.GetTool(name)
 }
 
-// PROSE: the doc below still describes the removed "not invoked" warning and
-// the invoked parameter; it now only records relayed non-injected calls.
 // recordClientToolCalls records every non-injected tool call that had a chunk
-// relayed to the client. It logs a warning for injected tool calls other than
-// invoked; the tool loop invokes only the first call acc reports finished and
-// only when that call is injected, so no injected call runs when a client call
-// finishes first or when acc merges an index-less batch under one name.
+// relayed to the client.
 func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor) {
 	for index, tc := range processor.recordedToolCalls() {
 		// Providers that start tool call indices above zero leave empty leading
@@ -569,15 +564,13 @@ type streamProcessor struct {
 	relayedToolCalls map[int64]bool
 }
 
-// PROSE: update the toolCallIndexer doc for the reduced rule: only index-less
-// deltas are indexed; the first one, or one with a non-empty id different from
-// the latest index-less call's id, starts a new call; anything else continues
-// the latest index-less call. Indexed deltas are left unchanged.
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
 // tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
-// one. Indexed copies feed only the recording accumulator; relayed chunks are
-// marshaled from the original raw JSON.
+// one. Only index-less deltas get an index: the first one, or one with a
+// non-empty ID different from the latest index-less call's ID, starts a new
+// call; any other index-less delta continues that call, and indexed deltas stay
+// unchanged.
 type toolCallIndexer struct {
 	calls int64
 	id    string
