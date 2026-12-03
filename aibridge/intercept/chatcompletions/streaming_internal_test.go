@@ -2,9 +2,12 @@ package chatcompletions
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/google/uuid"
@@ -319,6 +322,81 @@ func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
 		})
 	}
 }
+
+// PROSE: the client disconnects on the first downstream write, before the
+// rest of the tool call arrives; as on main, no tool usage is recorded for a
+// call the client never received.
+func TestStreamingInterceptionSkipsToolCallsAfterClientDisconnect(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	disconnected := make(chan struct{})
+	var disconnectOnce sync.Once
+	disconnect := func() {
+		disconnectOnce.Do(func() {
+			cancel()
+			close(disconnected)
+		})
+	}
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(`data: {"id":"chatcmpl-disconnect","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}` + "\n\n"))
+		w.(http.Flusher).Flush()
+
+		select {
+		case <-disconnected:
+		case <-r.Context().Done():
+		}
+		_, _ = w.Write([]byte(`data: {"id":"chatcmpl-disconnect","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\":\"a\"}"}}]}}]}` + "\n\n"))
+		_, _ = w.Write([]byte(`data: {"id":"chatcmpl-disconnect","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	t.Cleanup(upstream.Close)
+
+	req := &ChatCompletionNewParamsWrapper{
+		ChatCompletionNewParams: openai.ChatCompletionNewParams{
+			Model: "gpt-4",
+			Messages: []openai.ChatCompletionMessageParamUnion{
+				openai.UserMessage("hello"),
+			},
+		},
+		Stream: true,
+	}
+	httpReq := httptest.NewRequest(http.MethodPost, "/chat/completions", nil).WithContext(ctx)
+	interceptor := NewStreamingInterceptor(
+		uuid.New(),
+		req,
+		intercept.Config{BaseURL: upstream.URL},
+		credential.BYOK{Secret: "test-key", Header: aibheaders.AuthHeaderAuthorization},
+		httpReq.Header,
+		otel.Tracer("test"),
+	)
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: false}).Leveled(slog.LevelDebug)
+	rec := &testutil.MockRecorder{}
+	interceptor.Setup(logger, rec, nil)
+
+	_ = interceptor.ProcessRequest(&disconnectingWriter{header: http.Header{}, disconnect: disconnect}, httpReq)
+
+	assert.Empty(t, rec.RecordedToolUsages())
+}
+
+type disconnectingWriter struct {
+	header     http.Header
+	disconnect func()
+}
+
+func (w *disconnectingWriter) Header() http.Header { return w.header }
+
+func (*disconnectingWriter) WriteHeader(int) {}
+
+func (w *disconnectingWriter) Write([]byte) (int, error) {
+	w.disconnect()
+	return 0, syscall.EPIPE
+}
+
+func (*disconnectingWriter) Flush() {}
 
 func TestStreamingInterceptionRecordsLatestUsageWithZeroCompletionTokens(t *testing.T) {
 	t.Parallel()
