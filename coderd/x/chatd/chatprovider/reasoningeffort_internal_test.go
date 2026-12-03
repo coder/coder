@@ -233,10 +233,16 @@ func TestGoogleCompatReasoningEffort(t *testing.T) {
 		{modelID: "gemini-2.5-flash", effort: "xhigh", want: "high", wantOK: true},
 		{modelID: "gemini-2.5-pro", effort: "none", want: "low", wantOK: true},
 		{modelID: "gemini-2.5-pro", effort: "high", want: "high", wantOK: true},
-		// Gemini 4 Neon adds XHIGH, which both xhigh and max reach.
+		// Gemini 4 Neon and Hydrogen add XHIGH, which both xhigh and max
+		// reach; Argon and Carbon reject XHIGH and stay clamped to high.
 		{modelID: "gemini-4-neon", effort: "high", want: "high", wantOK: true},
 		{modelID: "gemini-4-neon", effort: "xhigh", want: "xhigh", wantOK: true},
 		{modelID: "google/gemini-4-neon", effort: "max", want: "xhigh", wantOK: true},
+		{modelID: "gemini-4-hydrogen", effort: "xhigh", want: "xhigh", wantOK: true},
+		{modelID: "gemini-4-argon", effort: "xhigh", want: "high", wantOK: true},
+		{modelID: "gemini-4-carbon", effort: "xhigh", want: "high", wantOK: true},
+		// An unknown effort keeps the HIGH fallback instead of reaching XHIGH.
+		{modelID: "gemini-4-neon", effort: "unknown", want: "high", wantOK: true},
 		// Model ID prefixes used by gateways and the Google API.
 		{modelID: "models/gemini-3.1-pro-preview", effort: "xhigh", want: "high", wantOK: true},
 		{modelID: "google/gemini-3.1-pro-preview", effort: "xhigh", want: "high", wantOK: true},
@@ -263,6 +269,7 @@ func TestGoogleSupportedThinkingLevels(t *testing.T) {
 	low := fantasygoogle.ThinkingLevelLow
 	medium := fantasygoogle.ThinkingLevelMedium
 	high := fantasygoogle.ThinkingLevelHigh
+	xhigh := fantasygoogle.ThinkingLevelXHigh
 
 	tests := []struct {
 		modelID string
@@ -281,8 +288,8 @@ func TestGoogleSupportedThinkingLevels(t *testing.T) {
 		{modelID: "gemini-3.1-pro-preview", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-4-argon", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-4-carbon", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
-		{modelID: "gemini-4-neon", want: []fantasygoogle.ThinkingLevel{low, medium, high, fantasygoogle.ThinkingLevelXHigh}},
-		{modelID: "gemini-4-hydrogen", want: []fantasygoogle.ThinkingLevel{low, medium, high, fantasygoogle.ThinkingLevelXHigh}},
+		{modelID: "gemini-4-neon", want: []fantasygoogle.ThinkingLevel{low, medium, high, xhigh}},
+		{modelID: "gemini-4-hydrogen", want: []fantasygoogle.ThinkingLevel{low, medium, high, xhigh}},
 		{modelID: "gemini-10.5-pro", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-pro-latest", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-3-pro-image-preview", want: []fantasygoogle.ThinkingLevel{high}},

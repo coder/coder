@@ -184,7 +184,7 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 		}, google["thinking_config"])
 	})
 
-	t.Run("Gemini 4 Neon states xhigh as an XHIGH thinking level", func(t *testing.T) {
+	t.Run("Gemini 4 Neon states xhigh as thinking_level xhigh", func(t *testing.T) {
 		t.Parallel()
 
 		xhigh := fantasyopenai.ReasoningEffortXHigh
