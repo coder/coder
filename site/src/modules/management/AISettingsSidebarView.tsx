@@ -218,7 +218,8 @@ const AISettingsSidebarView: React.FC<AISettingsSidebarViewProps> = ({
 					</SubNavGroup>
 				)}
 				{!permissions.editDeploymentConfig &&
-					canViewOrganizationInstructions && (
+					(permissions.viewDeploymentConfig ||
+						canViewOrganizationInstructions) && (
 						<SubNavGroup>
 							<SubNavItem href={instructionsPath}>Instructions</SubNavItem>
 						</SubNavGroup>

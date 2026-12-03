@@ -140,7 +140,7 @@ const Workspaces: React.FC<StageProps> = ({ workspaces }) => {
 
 	return (
 		<>
-			<ul className="list-none p-0 border rounded-lg overflow-x-hidden overflow-y-auto max-h-48">
+			<ul className="border rounded-lg overflow-x-hidden overflow-y-auto max-h-48">
 				{workspaces.map((workspace) => (
 					<li key={workspace.id} className="py-2 px-4 border-b last:border-b-0">
 						<div className="flex items-center justify-between gap-6">
