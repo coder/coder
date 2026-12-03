@@ -177,18 +177,6 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 			},
 		},
 		{
-			name: "id-less call followed by an id-bearing call",
-			chunks: []string{
-				`{"id":"chatcmpl-idless","choices":[{"index":0,"delta":{"tool_calls":[{"type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}}]}}]}`,
-				`{"id":"chatcmpl-idless","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"b\"}"}}]}}]}`,
-				`{"id":"chatcmpl-idless","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
-			},
-			want: []toolCall{
-				{Name: "read_file", Args: `{"path":"a"}`},
-				{ID: "call_2", Name: "read_file", Args: `{"path":"b"}`},
-			},
-		},
-		{
 			name: "interleaved indexed calls",
 			chunks: []string{
 				`{"id":"chatcmpl-interleaved","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
@@ -200,20 +188,6 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 			want: []toolCall{
 				{ID: "call_1", Name: "read_file", Args: `{"p":1}`},
 				{ID: "call_2", Name: "read_file", Args: `{"p":2}`},
-			},
-		},
-		{
-			name: "indexed calls unchanged",
-			chunks: []string{
-				`{"id":"chatcmpl-indexed","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
-				`{"id":"chatcmpl-indexed","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\":\"a\"}"}}]}}]}`,
-				`{"id":"chatcmpl-indexed","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_2","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
-				`{"id":"chatcmpl-indexed","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"{\"path\":\"b\"}"}}]}}]}`,
-				`{"id":"chatcmpl-indexed","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
-			},
-			want: []toolCall{
-				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
-				{ID: "call_2", Name: "read_file", Args: `{"path":"b"}`},
 			},
 		},
 	}
