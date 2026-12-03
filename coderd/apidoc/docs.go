@@ -64,6 +64,34 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/ai-gateway/retention": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "AI Gateway"
+                ],
+                "summary": "Get AI Gateway data retention",
+                "operationId": "get-ai-gateway-data-retention",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AIGatewayRetention"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/ai/model-prices": {
             "get": {
                 "produces": [
@@ -171,6 +199,73 @@ const docTemplate = `{
                             "type": "array",
                             "items": {
                                 "$ref": "#/definitions/codersdk.ChatProject"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/chats/projects/pins/order": {
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Reorder pinned chat projects",
+                "operationId": "reorder-chat-project-pins",
+                "parameters": [
+                    {
+                        "description": "Reorder chat project pins request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ReorderChatProjectPinsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/chats/projects/summaries": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "List chat project summaries",
+                "operationId": "list-chat-project-summaries",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.ChatProjectSummary"
                             }
                         }
                     }
@@ -1225,6 +1320,84 @@ const docTemplate = `{
                         "format": "uuid",
                         "description": "Chat project memory ID",
                         "name": "memory",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/chats/projects/{project}/pin": {
+            "put": {
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Pin chat project",
+                "operationId": "pin-chat-project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Unpin chat project",
+                "operationId": "unpin-chat-project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
                         "in": "path",
                         "required": true
                     }
@@ -2724,34 +2897,6 @@ const docTemplate = `{
                 ]
             }
         },
-        "/api/v2/ai-gateway/providers": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "AI Gateway"
-                ],
-                "summary": "List AI Gateway providers",
-                "operationId": "list-ai-gateway-providers",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/codersdk.AIBridgeProvider"
-                            }
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
-            }
-        },
         "/api/v2/ai-gateway/serve": {
             "get": {
                 "tags": [
@@ -2878,6 +3023,7 @@ const docTemplate = `{
         },
         "/api/v2/ai/providers": {
             "get": {
+                "description": "Lists AI providers, including disabled ones. The ` + "`" + `base_url` + "`" + `, ` + "`" + `api_keys` + "`" + `, ` + "`" + `settings` + "`" + `, and ` + "`" + `status` + "`" + ` fields are empty when the caller can't read AI provider configuration.",
                 "produces": [
                     "application/json"
                 ],
@@ -2886,6 +3032,14 @@ const docTemplate = `{
                 ],
                 "summary": "List AI providers",
                 "operationId": "list-ai-providers",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Include deleted providers, which are returned without configuration. Each name appears once: its live provider if one exists, otherwise the most recently updated deleted one.",
+                        "name": "include_deleted",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -3414,6 +3568,12 @@ const docTemplate = `{
                         "format": "uuid",
                         "description": "Only chats in this project.",
                         "name": "project_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Leave out the caller's own unpinned chats in projects the caller can use. Project pins do not change the result.",
+                        "name": "exclude_own_project_chats",
                         "in": "query"
                     }
                 ],
@@ -8392,7 +8552,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/ai/spend/export": {
             "get": {
-                "description": "Returns per-user, per-group, per-model, per-provider aggregated AI spend for the organization as CSV, built from raw AI Gateway token usage.\nThe optional period_start and period_end query parameters bound the period and are interpreted as UTC. They must be provided together and span at most 31 days. When both are omitted, the current UTC monthly period is used.\nAn explicit period_start must fall within the configured AI Gateway data retention window, since older token usage is purged. The default period is narrowed to that window instead, and every row echoes the applied bounds.\nUnknown query parameters are rejected.\nRequires organization-level administrator permissions.",
+                "description": "Returns per-user, per-group, per-model, per-provider, per-client aggregated AI spend for the organization as CSV, built from raw AI Gateway token usage. Usage without a recorded client is reported as Unknown. New columns are only added at the end.\nThe optional period_start and period_end query parameters bound the period and are interpreted as UTC. They must be provided together and span at most 31 days. When both are omitted, the current UTC monthly period is used.\nAn explicit period_start must fall within the configured AI Gateway data retention window, since older token usage is purged. The default period is narrowed to that window instead, and every row echoes the applied bounds.\nUnknown query parameters are rejected.\nRequires organization-level administrator permissions.",
                 "produces": [
                     "text/csv"
                 ],
@@ -8448,6 +8608,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Model name",
                         "name": "model",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Client name, or Unknown for usage without a recorded client",
+                        "name": "client",
                         "in": "query"
                     }
                 ],
@@ -10049,6 +10215,47 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/organizations/{organization}/members/{user}/ai/spend": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "Get organization member AI spend",
+                "operationId": "get-organization-member-ai-spend",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID, username, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.OrganizationMemberAISpendStatus"
+                        }
                     }
                 },
                 "security": [
@@ -11777,7 +11984,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Provisioner Key",
+                        "description": "Provisioner key placeholder (ignored; the key is read from the Coder-Provisioner-Daemon-Key header)",
                         "name": "provisionerkey",
                         "in": "path",
                         "required": true
@@ -14459,6 +14666,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/ai/spend": {
             "get": {
+                "description": "Returns the user's site-wide effective AI budget and spend in the current budget period.\nThe effective group is resolved across all of the user's organizations, the same way AI Gateway resolves a budget for a request that is not scoped to an organization.\nThe response does not depend on which organizations the caller can read.\nTo see spend per organization, use GET /users/{user}/ai/spend/organizations.",
                 "produces": [
                     "application/json"
                 ],
@@ -14481,6 +14689,41 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/codersdk.UserAISpendStatus"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/users/{user}/ai/spend/organizations": {
+            "get": {
+                "description": "Returns the user's effective AI budget and current-period spend in each organization that the user is a current member of and that the caller can read.\nOrganizations the caller cannot read are omitted, so the response for a given user can differ between callers.\nEach organization's effective group is resolved the same way AI Gateway resolves a budget for a request in that organization, falling back to the organization's Everyone group.\norganization_id is the organization of the user's site-wide effective group, as reported by GET /users/{user}/ai/spend, and is null when that organization is not in organizations.\nAccess requires permission to read the user, as for GET /users/{user}/ai/spend.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "Get user AI spend by organization",
+                "operationId": "get-user-ai-spend-by-organization",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, username, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UserOrganizationsAISpendStatus"
                         }
                     }
                 },
@@ -20085,23 +20328,6 @@ const docTemplate = `{
                 }
             }
         },
-        "codersdk.AIBridgeProvider": {
-            "type": "object",
-            "properties": {
-                "display_name": {
-                    "type": "string"
-                },
-                "icon": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "type": {
-                    "$ref": "#/definitions/codersdk.AIProviderType"
-                }
-            }
-        },
         "codersdk.AIBridgeProxyConfig": {
             "type": "object",
             "properties": {
@@ -20574,6 +20800,15 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.AIGatewayRetention": {
+            "type": "object",
+            "properties": {
+                "retention_ms": {
+                    "description": "RetentionMillis is the retention duration in milliseconds. Zero means\ndata is never purged.",
+                    "type": "integer"
+                }
+            }
+        },
         "codersdk.AIModelPrice": {
             "type": "object",
             "properties": {
@@ -20657,6 +20892,9 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string",
                     "format": "date-time"
+                },
+                "deleted": {
+                    "type": "boolean"
                 },
                 "display_name": {
                     "type": "string"
@@ -20893,6 +21131,7 @@ const docTemplate = `{
                 "ai_provider:create",
                 "ai_provider:delete",
                 "ai_provider:read",
+                "ai_provider:read_secret",
                 "ai_provider:update",
                 "ai_seat:*",
                 "ai_seat:create",
@@ -21161,6 +21400,7 @@ const docTemplate = `{
                 "APIKeyScopeAiProviderCreate",
                 "APIKeyScopeAiProviderDelete",
                 "APIKeyScopeAiProviderRead",
+                "APIKeyScopeAiProviderReadSecret",
                 "APIKeyScopeAiProviderUpdate",
                 "APIKeyScopeAiSeatAll",
                 "APIKeyScopeAiSeatCreate",
@@ -23976,6 +24216,10 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "group_count": {
+                    "description": "GroupCount is how many groups the project is shared with, as\nChatProjectACL lists them, including the Everyone group. It is 0 while\nchat sharing is unavailable.",
+                    "type": "integer"
+                },
                 "hidden_template_count": {
                     "description": "HiddenTemplateCount is the number of attached templates the caller\ncannot access. Nothing else about them is returned.",
                     "type": "integer"
@@ -23992,6 +24236,10 @@ const docTemplate = `{
                     "description": "LimitTemplates restricts the project's chats to its attached\ntemplates, and to none when nothing is attached. When false, the chats\ncan use every template their owner can use.",
                     "type": "boolean"
                 },
+                "member_count": {
+                    "description": "MemberCount is the owner plus the users the project is shared with\ndirectly, as ChatProjectACL lists them. Members of shared groups are\nnot counted. It is 1 while chat sharing is unavailable.",
+                    "type": "integer"
+                },
                 "name": {
                     "description": "Name is a display label and is not unique; ID identifies the project.",
                     "type": "string"
@@ -24006,6 +24254,10 @@ const docTemplate = `{
                 },
                 "permissions": {
                     "$ref": "#/definitions/codersdk.ChatProjectPermissions"
+                },
+                "shared_with_everyone": {
+                    "description": "SharedWithEveryone reports whether one of those groups is the Everyone\ngroup of the project's organization.",
+                    "type": "boolean"
                 },
                 "templates": {
                     "description": "Templates are the attached templates the caller can access. Deprecated\ntemplates and templates that do not allow agents are left out.",
@@ -24209,6 +24461,40 @@ const docTemplate = `{
                 "ChatProjectRoleAdmin",
                 "ChatProjectRoleDeleted"
             ]
+        },
+        "codersdk.ChatProjectSummary": {
+            "type": "object",
+            "properties": {
+                "last_activity_at": {
+                    "description": "LastActivityAt is the latest update to one of the caller's chats.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "own_chat_count": {
+                    "type": "integer"
+                },
+                "own_needs_attention": {
+                    "description": "OwnNeedsAttention reports a chat that requires action, failed, or is paused.",
+                    "type": "boolean"
+                },
+                "own_running": {
+                    "type": "boolean"
+                },
+                "own_unread_count": {
+                    "type": "integer"
+                },
+                "pin_order": {
+                    "description": "PinOrder sorts pinned projects, lowest first, with gaps. 0 means not pinned.",
+                    "type": "integer"
+                },
+                "pinned": {
+                    "type": "boolean"
+                },
+                "project_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
         },
         "codersdk.ChatProjectTemplate": {
             "type": "object",
@@ -29636,11 +29922,6 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
-                "retention_start": {
-                    "description": "RetentionStart is the oldest instant for which token usage is still\nretained. An explicit period must not start before it. Omitted when the\ndeployment does not purge AI Gateway data.",
-                    "type": "string",
-                    "format": "date-time"
-                },
                 "totals": {
                     "$ref": "#/definitions/codersdk.OrganizationAISpendTotals"
                 },
@@ -29800,6 +30081,46 @@ const docTemplate = `{
                     }
                 },
                 "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "user_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "codersdk.OrganizationMemberAISpendStatus": {
+            "type": "object",
+            "properties": {
+                "current_spend_micros": {
+                    "description": "CurrentSpendMicros is the user's spend on EffectiveGroupID over the\ncurrent budget period, the same value the budget check compares.",
+                    "type": "integer"
+                },
+                "effective_budget": {
+                    "description": "EffectiveBudget is the spend limit that applies to the user in the\norganization. Null when no budget applies in the organization, leaving\nthe user's spend there unlimited.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIBudgetLimit"
+                        }
+                    ]
+                },
+                "effective_group_id": {
+                    "description": "EffectiveGroupID is the group inside the organization that the user's\nspend is attributed to, falling back to the organization's Everyone\ngroup when no budget applies.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organization_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "period_end": {
+                    "description": "PeriodEnd is the exclusive upper bound of the applied period.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "period_start": {
+                    "description": "PeriodStart is the inclusive lower bound of the applied period.",
                     "type": "string",
                     "format": "date-time"
                 },
@@ -31496,6 +31817,19 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.WorkspaceProxy"
+                    }
+                }
+            }
+        },
+        "codersdk.ReorderChatProjectPinsRequest": {
+            "type": "object",
+            "properties": {
+                "project_ids": {
+                    "description": "ProjectIDs are the pinned projects in their new order. Pins that are\nleft out follow the listed ones in their current order, and IDs the\ncaller has not pinned are ignored.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
                     }
                 }
             }
@@ -34925,6 +35259,58 @@ const docTemplate = `{
             "properties": {
                 "login_type": {
                     "$ref": "#/definitions/codersdk.LoginType"
+                }
+            }
+        },
+        "codersdk.UserOrganizationAISpend": {
+            "type": "object",
+            "properties": {
+                "current_spend_micros": {
+                    "description": "CurrentSpendMicros is the user's spend on EffectiveGroupID over the\ncurrent budget period, the same value the budget check compares.",
+                    "type": "integer"
+                },
+                "effective_budget": {
+                    "description": "EffectiveBudget is the spend limit that applies to the user in the\norganization. Null when no budget applies in the organization, leaving\nthe user's spend there unlimited.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIBudgetLimit"
+                        }
+                    ]
+                },
+                "effective_group_id": {
+                    "description": "EffectiveGroupID is the group inside the organization that the user's\nspend is attributed to, falling back to the organization's Everyone\ngroup when no budget applies.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organization": {
+                    "$ref": "#/definitions/codersdk.MinimalOrganization"
+                }
+            }
+        },
+        "codersdk.UserOrganizationsAISpendStatus": {
+            "type": "object",
+            "properties": {
+                "organization_id": {
+                    "description": "OrganizationID is the organization of the user's site-wide effective\ngroup, as reported by UserAISpendStatus. Null when no group resolves or\nwhen that organization is not in Organizations.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organizations": {
+                    "description": "Organizations is the spend per organization the user is a current\nmember of and the caller can read, ordered by organization name.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.UserOrganizationAISpend"
+                    }
+                },
+                "period_end": {
+                    "description": "PeriodEnd is the exclusive upper bound of the applied period.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "period_start": {
+                    "description": "PeriodStart is the inclusive lower bound of the applied period.",
+                    "type": "string",
+                    "format": "date-time"
                 }
             }
         },

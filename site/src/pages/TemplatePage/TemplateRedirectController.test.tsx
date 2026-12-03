@@ -4,38 +4,48 @@ import * as M from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { TemplateRedirectController } from "./TemplateRedirectController";
 
-const renderTemplateRedirectController = (route: string) => {
-	return renderWithAuth(<TemplateRedirectController />, {
-		route,
-		path: "/templates/:organization?/:template",
-	});
+const renderTemplateRedirectController = (route: string, path: string) => {
+	return renderWithAuth(<TemplateRedirectController />, { route, path });
 };
 
-it("redirects from multi-org to single-org", async () => {
-	const { router } = renderTemplateRedirectController(
-		`/templates/${M.MockTemplate.organization_name}/${M.MockTemplate.name}`,
-	);
+type TemplatePathCase = {
+	name: string;
+	templatePath: string;
+};
 
-	await waitFor(() =>
-		expect(router.state.location.pathname).toEqual(
-			`/templates/${M.MockTemplate.name}`,
-		),
-	);
-});
+describe.each<TemplatePathCase>([
+	{ name: "a template name", templatePath: M.MockTemplate.name },
+	{ name: "an encoded slash", templatePath: encodeURIComponent("a%2Fb") },
+	{ name: "a subpath", templatePath: `${M.MockTemplate.name}/versions/v1` },
+])("$name", ({ templatePath }) => {
+	it("redirects from multi-org to single-org", async () => {
+		const { router } = renderTemplateRedirectController(
+			`/templates/${M.MockTemplate.organization_name}/${templatePath}`,
+			"/templates/:organization/:template/*",
+		);
 
-it("redirects from single-org to multi-org", async () => {
-	vi.spyOn(API, "getOrganizations").mockResolvedValueOnce([
-		M.MockDefaultOrganization,
-		M.MockOrganization2,
-	]);
+		await waitFor(() =>
+			expect(router.state.location.pathname).toEqual(
+				`/templates/${templatePath}`,
+			),
+		);
+	});
 
-	const { router } = renderTemplateRedirectController(
-		`/templates/${M.MockTemplate.name}`,
-	);
+	it("redirects from single-org to multi-org", async () => {
+		vi.spyOn(API, "getOrganizations").mockResolvedValueOnce([
+			M.MockDefaultOrganization,
+			M.MockOrganization2,
+		]);
 
-	await waitFor(() =>
-		expect(router.state.location.pathname).toEqual(
-			`/templates/${M.MockDefaultOrganization.name}/${M.MockTemplate.name}`,
-		),
-	);
+		const { router } = renderTemplateRedirectController(
+			`/templates/${templatePath}`,
+			"/templates/:template/*",
+		);
+
+		await waitFor(() =>
+			expect(router.state.location.pathname).toEqual(
+				`/templates/${M.MockDefaultOrganization.name}/${templatePath}`,
+			),
+		);
+	});
 });

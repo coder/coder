@@ -270,6 +270,17 @@ func (p *Server) newModel(
 		force := true
 		openAIConfig.UseResponsesAPI = &force
 	}
+	switch route.Provider.Type {
+	case database.AIProviderTypeOpenai, database.AIProviderTypeBedrock, database.AIProviderTypeAzure:
+	default:
+		// The other provider types on the OpenAI-compatible client do not
+		// take the reasoning model override.
+		if openAIConfig != nil && openAIConfig.ReasoningModel != nil {
+			withoutOverride := *openAIConfig
+			withoutOverride.ReasoningModel = nil
+			openAIConfig = &withoutOverride
+		}
+	}
 	extraHeaders := mergeConfigBetaHeaders(req.ExtraHeaders, config.ProviderHint, req.CallConfig)
 	callConfig := req.CallConfig
 	callConfig.OpenAIConfig = openAIConfig

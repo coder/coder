@@ -1,4 +1,5 @@
 import { isValidElement } from "react";
+// oxlint-disable-next-line eslint/no-restricted-imports -- This wrapper keeps error messages visible until dismissed.
 import { type ExternalToast, toast as sonnerToast } from "sonner";
 
 // Error toasts stay until the user dismisses them so everyone has enough time

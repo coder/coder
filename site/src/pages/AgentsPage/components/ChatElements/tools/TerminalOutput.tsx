@@ -34,7 +34,7 @@ export const TerminalOutput: React.FC<TerminalOutputProps> = ({
 				>
 					$
 				</span>
-				<pre className="m-0 min-w-0 flex-1 whitespace-pre-wrap break-all bg-transparent p-0 font-mono text-xs font-semibold leading-5 text-content-primary">
+				<pre className="min-w-0 flex-1 whitespace-pre-wrap break-all bg-transparent font-mono text-xs font-semibold leading-5 text-content-primary">
 					{command}
 				</pre>
 				{headerTrailing}
