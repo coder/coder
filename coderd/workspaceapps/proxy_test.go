@@ -166,8 +166,8 @@ func TestHandleSubdomain(t *testing.T) {
 		req.RemoteAddr = "10.0.0.1:1234"
 		req.URL.Path = "//evil.com/phish"
 		req.URL.RawQuery = url.Values{
-			workspaceapps.SubdomainProxyAPIKeyParam: {encryptedAPIKey},
-			"x":                                     {"1"},
+			appurl.SubdomainProxyAPIKeyParam: {encryptedAPIKey},
+			"x":                              {"1"},
 		}.Encode()
 
 		rec := httptest.NewRecorder()
@@ -195,7 +195,7 @@ func TestHandleSubdomain(t *testing.T) {
 		require.Empty(t, parsed.Host, "redirect %q must not carry a host", loc)
 
 		// The smuggled key is stripped and unrelated query params survive.
-		require.Empty(t, parsed.Query().Get(workspaceapps.SubdomainProxyAPIKeyParam))
+		require.Empty(t, parsed.Query().Get(appurl.SubdomainProxyAPIKeyParam))
 		require.Equal(t, "1", parsed.Query().Get("x"))
 	})
 }

@@ -243,7 +243,7 @@ func TestServePreviewPolicy(t *testing.T) {
 		{name: "SignInForHostEndingInOtherHost", signIn: signIn(previewHost+":1--workspace--other--apps.test.coder.com", time.Now()), wantStatus: http.StatusBadRequest},
 		{name: "SignInExpired", signIn: signIn(previewHost, time.Now().Add(-2*time.Minute)), wantStatus: http.StatusBadRequest},
 		{name: "SignInWithAppKey", signIn: appKey, wantStatus: http.StatusBadRequest},
-		{name: "SmuggledAPIKey", path: "/?" + workspaceapps.SubdomainProxyAPIKeyParam + "=x", wantStatus: http.StatusBadRequest},
+		{name: "SmuggledAPIKey", path: "/?" + appurl.SubdomainProxyAPIKeyParam + "=x", wantStatus: http.StatusBadRequest},
 		{name: "SignedOut", signedOut: true, wantStatus: http.StatusUnauthorized},
 		{name: "AgentUnreachable", deadUpstream: true, wantStatus: http.StatusBadGateway},
 		{name: "ReservedPort", host: "preview--4--agent--workspace--user--apps.test.coder.com", wantStatus: http.StatusBadRequest},
