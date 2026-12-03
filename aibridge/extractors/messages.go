@@ -453,8 +453,8 @@ func messagesBlockEventData(event sse.Event) (gjson.Result, int64, error) {
 	if err != nil {
 		return gjson.Result{}, 0, err
 	}
-	if !data.Get(messagesEventPathIndex).Exists() {
-		return gjson.Result{}, 0, xerrors.Errorf("decode %s event: missing %s", event.Type, messagesEventPathIndex)
+	if field := data.Get(messagesEventPathIndex); field.Type != gjson.Number {
+		return gjson.Result{}, 0, xerrors.Errorf("decode %s event: %s must be a number, got %s", event.Type, messagesEventPathIndex, field.Type)
 	}
 	index, err := messagesIntField(data, messagesEventPathIndex, 0)
 	if err != nil {
@@ -472,8 +472,7 @@ func messagesStringField(parent gjson.Result, path string) (string, error) {
 }
 
 // updateMessagesTokenUsage applies the reported counts as totals. Fields
-// omitted by a later stream event retain their last reported values. Only
-// positive counts update ExtraTokenTypes.
+// omitted by a later stream event retain their last reported values.
 func updateMessagesTokenUsage(record *recorder.TokenUsageRecord, usage gjson.Result) error {
 	if usage.Type != gjson.Null && !usage.IsObject() {
 		return xerrors.Errorf("unexpected usage type: %s", usage.Type)
@@ -500,12 +499,15 @@ func updateMessagesTokenUsage(record *recorder.TokenUsageRecord, usage gjson.Res
 		record.Metadata = recorder.Metadata{recorder.MetadataKeyServiceTier: serviceTier}
 	}
 	updateExtra := func(key string, path string) {
-		if count := readInt(path, 0); count > 0 {
-			if record.ExtraTokenTypes == nil {
-				record.ExtraTokenTypes = make(map[string]int64)
-			}
-			record.ExtraTokenTypes[key] = count
+		previous, seen := record.ExtraTokenTypes[key]
+		count := readInt(path, previous)
+		if !seen && count == 0 {
+			return
 		}
+		if record.ExtraTokenTypes == nil {
+			record.ExtraTokenTypes = make(map[string]int64)
+		}
+		record.ExtraTokenTypes[key] = count
 	}
 	updateExtra("web_search_requests", messagesUsagePathWebSearchRequests)
 	updateExtra("cache_ephemeral_1h_input", messagesUsagePathEphemeral1hInput)

@@ -178,14 +178,16 @@ func TestMessagesExtractResponse(t *testing.T) {
 	beforeMessageDelta.Tokens = slices.Clone(extracted.Tokens)
 	beforeMessageDelta.Tokens[0].Output = 1
 
-	deltaUsageStreamed := extracted
-	deltaUsageStreamed.Tokens = slices.Clone(extracted.Tokens)
-	deltaUsageStreamed.Tokens[0].Input = 10
-	deltaUsageStreamed.Tokens[0].CacheReadInputTokens = 0
-	deltaUsageStreamed.Tokens[0].ExtraTokenTypes = map[string]int64{
-		"cache_ephemeral_1h_input": 5,
-		"cache_ephemeral_5m_input": 6,
-		"web_search_requests":      8,
+	deltaUsageStreamed := extractors.ResponseResult{
+		Prompt: extracted.Prompt,
+		Tokens: []recorder.TokenUsageRecord{{
+			MsgID:           "msg_1",
+			ProviderModel:   "claude-test-1",
+			Input:           10,
+			Output:          2,
+			ExtraTokenTypes: map[string]int64{"web_search_requests": 1},
+			Metadata:        recorder.Metadata{recorder.MetadataKeyServiceTier: "priority"},
+		}},
 	}
 
 	withoutToolInput := extracted
@@ -435,13 +437,20 @@ func TestMessagesExtractResponse(t *testing.T) {
 			name:        "StreamDeltaUsage",
 			status:      http.StatusOK,
 			contentType: "text/event-stream",
-			body: streamUntil("message_delta", "event: message_delta\n"+
-				`data: {"type":"message_delta","delta":{},`+
-				`"usage":{"input_tokens":10,"cache_read_input_tokens":0,"output_tokens":1,`+
-				`"server_tool_use":{"web_search_requests":8}}}`+"\n\n"+
-				"event: message_delta\n"+`data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},`+
-				`"usage":{"output_tokens":2,"server_tool_use":{"web_search_requests":0}}}`+"\n\n"+
-				"event: message_stop\n"+`data: {"type":"message_stop"}`+"\n\n"),
+			// Zero extras in message_start are not recorded. The web search
+			// count first appears in a message_delta and is kept when a later
+			// delta omits it.
+			body: []byte("event: message_start\n" +
+				`data: {"type":"message_start","message":{"id":"msg_1","model":"claude-test-1","content":[],` +
+				`"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":3,"cache_creation_input_tokens":0,` +
+				`"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},` +
+				`"server_tool_use":{"web_search_requests":0},"service_tier":"priority"}}}` + "\n\n" +
+				"event: message_delta\n" + `data: {"type":"message_delta","delta":{},` +
+				`"usage":{"input_tokens":10,"cache_read_input_tokens":0,"output_tokens":1,` +
+				`"server_tool_use":{"web_search_requests":1}}}` + "\n\n" +
+				"event: message_delta\n" + `data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},` +
+				`"usage":{"output_tokens":2}}` + "\n\n" +
+				messageStop),
 			want: deltaUsageStreamed,
 		},
 		{
@@ -475,6 +484,16 @@ func TestMessagesExtractResponse(t *testing.T) {
 			body:        streamUntil("message_delta", "event: message_delta\ndata: {\n\n"+messageEnd),
 			want:        extracted,
 			wantErr:     "decode message_delta event: invalid JSON",
+		},
+		{
+			// A null index must not be read as block 0.
+			name:        "NullBlockIndex",
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body: streamUntil("content_block_start", "event: content_block_start\n"+
+				`data: {"type":"content_block_start","index":null,"content_block":{"type":"text","text":""}}`+"\n\n"+messageEnd),
+			want:    extractors.ResponseResult{Prompt: extracted.Prompt, Tokens: extracted.Tokens},
+			wantErr: "decode content_block_start event: index must be a number, got Null",
 		},
 		{
 			name:        "InvalidJSON",
