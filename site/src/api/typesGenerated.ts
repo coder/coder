@@ -553,7 +553,7 @@ export interface AIModelPriceUpsert {
 export interface AIModelProvider {
 	readonly id: string;
 	/**
-	 * Name is the provider's unique name.
+	 * Name is unique among providers that are not deleted.
 	 */
 	readonly name: string;
 	/**

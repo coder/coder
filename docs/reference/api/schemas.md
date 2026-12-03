@@ -1656,7 +1656,7 @@ title: Schemas
 | `deleted`      | boolean                                            | false    |              | Deleted is true when the provider is deleted. Its models stay listed. |
 | `display_name` | string                                             | false    |              | Display name is empty when the provider has none.                     |
 | `id`           | string                                             | false    |              |                                                                       |
-| `name`         | string                                             | false    |              | Name is the provider's unique name.                                   |
+| `name`         | string                                             | false    |              | Name is unique among providers that are not deleted.                  |
 | `type`         | [codersdk.AIProviderType](#codersdkaiprovidertype) | false    |              |                                                                       |
 
 ## codersdk.AIModelState
