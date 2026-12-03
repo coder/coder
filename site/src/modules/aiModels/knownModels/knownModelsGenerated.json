@@ -168,19 +168,6 @@
 			"outputCost": 5,
 			"cacheReadCost": 0.1,
 			"cacheWriteCost": 1.25
-		},
-		{
-			"provider": "anthropic",
-			"modelIdentifier": "claude-sonnet-4-5",
-			"displayName": "Claude Sonnet 4.5",
-			"aliases": ["claude-sonnet-4-5-20250929"],
-			"contextLimit": 200000,
-			"maxOutputTokens": 64000,
-			"thinkingBudgetTokens": 8192,
-			"inputCost": 3,
-			"outputCost": 15,
-			"cacheReadCost": 0.3,
-			"cacheWriteCost": 3.75
 		}
 	],
 	"azure": [
