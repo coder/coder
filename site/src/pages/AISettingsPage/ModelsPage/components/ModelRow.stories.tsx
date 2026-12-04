@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { Table, TableBody } from "#/components/Table/Table";
+import { MockOrganization2 } from "#/testHelpers/entities";
 import { mockClaude, mockGPT5 } from "../testFixtures";
 import { ModelRow } from "./ModelRow";
 
@@ -64,6 +65,12 @@ export const ConfiguredProviderIcon: Story = {
 	args: {
 		providerLabel: "DeepSeek",
 		providerIcon: "/icon/widgets.svg",
+	},
+};
+
+export const WithOrganization: Story = {
+	args: {
+		organization: MockOrganization2,
 	},
 };
 
