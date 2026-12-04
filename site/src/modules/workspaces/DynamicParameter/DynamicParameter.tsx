@@ -326,10 +326,14 @@ const ParameterField: React.FC<ParameterFieldProps> = ({
 				<Select
 					value={value}
 					onValueChange={(newValue) => {
-						// Options can't have an empty value, so an empty value never
-						// comes from the user. Radix Select emits one when it mounts
-						// inside a form with a value that isn't one of its options.
-						if (newValue) {
+						// Inside a form, Radix Select reports an empty value when the
+						// controlled value isn't one of its options. A user can only
+						// pick an option, so ignore anything else.
+						if (
+							parameter.options.some(
+								(option) => option.value.value === newValue,
+							)
+						) {
 							onChange(newValue);
 						}
 					}}
