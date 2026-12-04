@@ -174,6 +174,9 @@ type LicenseOptions struct {
 	FeatureSet       codersdk.FeatureSet
 	AllFeatures      bool
 	PublishUsageData bool
+	// UsageBundles enables offline usage bundles. It is mutually exclusive
+	// with PublishUsageData; GenerateLicense fails the test if both are set.
+	UsageBundles bool
 	// GraceAt is the time at which the license will enter the grace period.
 	GraceAt time.Time
 	// ExpiresAt is the time at which the license will hard expire.
@@ -273,6 +276,10 @@ func AddLicense(t *testing.T, client *codersdk.Client, options LicenseOptions) c
 // GenerateLicense returns a signed JWT using the test key.
 func GenerateLicense(t *testing.T, options LicenseOptions) string {
 	t.Helper()
+	// Real licenses can never set both, so don't let tests build one by
+	// accident. Use GenerateLicenseRaw to test the rejection itself.
+	require.False(t, options.PublishUsageData && options.UsageBundles,
+		"license cannot set both PublishUsageData and UsageBundles")
 	if options.ExpiresAt.IsZero() {
 		options.ExpiresAt = time.Now().Add(time.Hour)
 	}
@@ -314,6 +321,7 @@ func GenerateLicense(t *testing.T, options LicenseOptions) string {
 		Features:         options.Features,
 		Addons:           options.Addons,
 		PublishUsageData: options.PublishUsageData,
+		UsageBundles:     options.UsageBundles,
 	}
 	return GenerateLicenseRaw(t, c)
 }
