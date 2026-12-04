@@ -192,7 +192,6 @@ const AgentChatSendMenu: React.FC<AgentChatSendMenuProps> = ({
 				asChild
 				disabled
 				type={undefined}
-				// biome-ignore lint/a11y/useValidAriaValues: undefined removes the Radix default.
 				aria-haspopup={undefined}
 				aria-expanded={undefined}
 			>

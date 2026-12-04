@@ -749,6 +749,32 @@ export interface AIProvidersFilter {
 
 // From codersdk/aibridge.go
 /**
+ * AISpendBudgetStatus is a user's effective budget and spend inside one
+ * organization, resolved the same way AI Gateway resolves a request made in
+ * that organization.
+ */
+export interface AISpendBudgetStatus {
+	/**
+	 * EffectiveGroupID is the group inside the organization that the user's
+	 * spend is attributed to, falling back to the organization's Everyone
+	 * group when no budget applies.
+	 */
+	readonly effective_group_id: string;
+	/**
+	 * EffectiveBudget is the spend limit that applies to the user in the
+	 * organization. Null when no budget applies in the organization, leaving
+	 * the user's spend there unlimited.
+	 */
+	readonly effective_budget: AIBudgetLimit | null;
+	/**
+	 * CurrentSpendMicros is the user's spend on EffectiveGroupID over the
+	 * current budget period, the same value the budget check compares.
+	 */
+	readonly current_spend_micros: number;
+}
+
+// From codersdk/aibridge.go
+/**
  * AISpendPeriodWindow is the [Start, End) window over which AI spend is
  * aggregated.
  */
@@ -6028,6 +6054,7 @@ export type Experiment =
 	| "mcp-server-http"
 	| "no_nats_pubsub"
 	| "notifications"
+	| "open-preview"
 	| "workspace-build-updates"
 	| "workspace-capable-licensing"
 	| "workspace-usage";
@@ -6109,6 +6136,7 @@ export const Experiments: Experiment[] = [
 	"mcp-server-http",
 	"no_nats_pubsub",
 	"notifications",
+	"open-preview",
 	"workspace-build-updates",
 	"workspace-capable-licensing",
 	"workspace-usage",
@@ -8625,26 +8653,11 @@ export interface OrganizationMember {
  * single organization, resolved the same way AI Gateway resolves a request
  * made in that organization.
  */
-export interface OrganizationMemberAISpendStatus extends AISpendPeriodWindow {
+export interface OrganizationMemberAISpendStatus
+	extends AISpendBudgetStatus,
+		AISpendPeriodWindow {
 	readonly organization_id: string;
 	readonly user_id: string;
-	/**
-	 * EffectiveGroupID is the group inside this organization that the spend
-	 * is attributed to, falling back to the organization's Everyone group
-	 * when no budget applies.
-	 */
-	readonly effective_group_id: string;
-	/**
-	 * EffectiveBudget is the spend limit that applies to the user in this
-	 * organization. Null when no budget applies, leaving the user's spend
-	 * unlimited.
-	 */
-	readonly effective_budget: AIBudgetLimit | null;
-	/**
-	 * CurrentSpendMicros is the user's spend on their effective group over
-	 * the current budget period.
-	 */
-	readonly current_spend_micros: number;
 }
 
 // From codersdk/organizations.go
@@ -9211,6 +9224,14 @@ export interface PreviewParameterValidation {
 	readonly validation_max: number | null;
 	readonly validation_monotonic: string | null;
 }
+
+// From codersdk/client.go
+/**
+ * PreviewSessionTokenCookie is the name of the host-only cookie that
+ * stores an application-scoped API token on one preview host.
+ *nolint:gosec // G101: cookie name, not a hardcoded credential.
+ */
+export const PreviewSessionTokenCookie = "coder_preview_session_token";
 
 // From codersdk/deployment.go
 export interface PrometheusConfig {
@@ -12660,22 +12681,8 @@ export interface UserLoginType {
  * UserOrganizationAISpend is a user's AI spend inside one organization in
  * the active budget period.
  */
-export interface UserOrganizationAISpend {
+export interface UserOrganizationAISpend extends AISpendBudgetStatus {
 	readonly organization: MinimalOrganization;
-	/**
-	 * EffectiveGroupID is the user's effective group inside Organization,
-	 * falling back to its Everyone group.
-	 */
-	readonly effective_group_id: string;
-	/**
-	 * EffectiveBudget is null when no budget applies in Organization.
-	 */
-	readonly effective_budget: AIBudgetLimit | null;
-	/**
-	 * CurrentSpendMicros is the spend on EffectiveGroupID over the current
-	 * budget period, the same value the budget check compares.
-	 */
-	readonly current_spend_micros: number;
 }
 
 // From codersdk/aibridge.go

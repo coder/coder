@@ -451,7 +451,7 @@ type ToolCallErrorDetailProps = {
 
 /** Shows a failed call's error message in the expanded row body. */
 const ErrorDetail: React.FC<ToolCallErrorDetailProps> = ({ children }) => (
-	<pre className="m-0 mt-1.5 whitespace-pre-wrap wrap-break-word bg-transparent p-0 font-mono text-xs leading-5 text-content-destructive">
+	<pre className="mt-1.5 whitespace-pre-wrap wrap-break-word bg-transparent font-mono text-xs leading-5 text-content-destructive">
 		{children}
 	</pre>
 );

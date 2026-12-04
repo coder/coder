@@ -192,21 +192,18 @@ describe("theme CSS variables", () => {
 		});
 	});
 
-	for (const themeName of CONCRETE_THEMES) {
-		const selector = `.${themeName}`;
-		describe(selector, () => {
-			const block = extractBlock(css, selector);
-			const effectiveBlock = extractEffectiveBlock(css, selector);
+	describe.each(CONCRETE_THEMES.map((name) => `.${name}`))("%s", (selector) => {
+		const block = extractBlock(css, selector);
+		const effectiveBlock = extractEffectiveBlock(css, selector);
 
-			it("has a rule block in index.css", () => {
-				expect(block).not.toBeNull();
-			});
-
-			it.each(THEME_VARIABLES)("resolves %s", (variable) => {
-				expect(extractVariable(effectiveBlock ?? "", variable)).not.toBeNull();
-			});
+		it("has a rule block in index.css", () => {
+			expect(block).not.toBeNull();
 		});
-	}
+
+		it.each(THEME_VARIABLES)("resolves %s", (variable) => {
+			expect(extractVariable(effectiveBlock ?? "", variable)).not.toBeNull();
+		});
+	});
 
 	for (const selector of COLORBLIND_THEME_CLASSES) {
 		describe(`${selector} semantic separation`, () => {
@@ -261,9 +258,10 @@ describe("theme CSS variables", () => {
 			const base = extractEffectiveBlock(css, `.${baseModeFor(name)}`) ?? "";
 			for (const role of ["success", "error", "warning"]) {
 				for (const variable of [`--chart-${role}`, `--chart-${role}-border`]) {
-					expect(extractVariable(variant, variable), variable).not.toBe(
-						extractVariable(base, variable),
-					);
+					expect(
+						extractVariable(variant, variable),
+						`${name} should adapt ${variable} for colorblind users`,
+					).not.toBe(extractVariable(base, variable));
 				}
 			}
 		},
