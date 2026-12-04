@@ -112,10 +112,6 @@ const placeholderOverrides: Record<string, string> = {
 	frequency_penalty: "-2.0 to 2.0",
 };
 
-const unsetLabelOverrides: Record<string, string> = {
-	"capabilities.reasoning": "Auto",
-};
-
 function capitalize(s: string): string {
 	return s.charAt(0).toUpperCase() + s.slice(1);
 }
@@ -500,7 +496,7 @@ const SchemaField: React.FC<SchemaFieldProps> = ({
 						errorKey={errorKey}
 						label={label}
 						description={field.description}
-						options={booleanFieldOptions(unsetLabelOverrides[field.json_name])}
+						options={booleanFieldOptions(field.unset_label)}
 					/>
 				);
 			}
@@ -513,6 +509,7 @@ const SchemaField: React.FC<SchemaFieldProps> = ({
 					label={label}
 					description={field.description}
 					options={options}
+					placeholderLabel={field.unset_label}
 				/>
 			);
 		}

@@ -1135,6 +1135,47 @@ func TestMoveReasoningModelOverride(t *testing.T) {
 	}
 }
 
+func TestDropReasoningSettingsWhenOff(t *testing.T) {
+	t.Parallel()
+
+	stored := func(reasoning *bool) codersdk.ChatModelCallConfig {
+		return codersdk.ChatModelCallConfig{
+			Capabilities:    codersdk.ChatModelCapabilities{Reasoning: reasoning},
+			ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new("low"), Max: new("high")},
+			ProviderOptions: &codersdk.ChatModelProviderOptions{
+				OpenAI: &codersdk.ChatModelOpenAIProviderOptions{
+					WebSearchEnabled: new(true),
+					ReasoningMode:    new("pro"),
+					ReasoningSummary: new("auto"),
+				},
+				Anthropic: &codersdk.ChatModelAnthropicProviderOptions{
+					WebSearchEnabled: new(true),
+					Thinking:         &codersdk.ChatModelAnthropicThinkingOptions{BudgetTokens: new(int64(8000))},
+				},
+				Google: &codersdk.ChatModelGoogleProviderOptions{
+					WebSearchEnabled: new(true),
+					ThinkingConfig:   &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("high")},
+				},
+			},
+		}
+	}
+
+	for _, reasoning := range []*bool{nil, new(true)} {
+		require.Equal(t, stored(reasoning), chatprovider.DropReasoningSettingsWhenOff(stored(reasoning)))
+	}
+
+	config := stored(new(false))
+	require.Equal(t, codersdk.ChatModelCallConfig{
+		Capabilities: codersdk.ChatModelCapabilities{Reasoning: new(false)},
+		ProviderOptions: &codersdk.ChatModelProviderOptions{
+			OpenAI:    &codersdk.ChatModelOpenAIProviderOptions{WebSearchEnabled: new(true)},
+			Anthropic: &codersdk.ChatModelAnthropicProviderOptions{WebSearchEnabled: new(true)},
+			Google:    &codersdk.ChatModelGoogleProviderOptions{WebSearchEnabled: new(true)},
+		},
+	}, chatprovider.DropReasoningSettingsWhenOff(config))
+	require.Equal(t, stored(new(false)), config, "input config must not be mutated")
+}
+
 func TestResolveModelWithProviderHint(t *testing.T) {
 	t.Parallel()
 

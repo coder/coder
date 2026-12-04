@@ -35,14 +35,13 @@ func ReasoningEffortLessOrEqual(a, b string) bool {
 // ResolveReasoningEffort computes the effective reasoning effort for a
 // generation. The requested per-turn value wins over the config's default,
 // and the result is clamped to the config's max on the global scale. Returns
-// nil when the model config has no reasoning effort configured, says the
-// model does not reason, no usable value remains, or the max is unknown.
+// nil when the model config has no reasoning effort configured, no usable
+// value remains, or the max is unknown.
 func ResolveReasoningEffort(
 	requested *string,
-	callConfig codersdk.ChatModelCallConfig,
+	config *codersdk.ChatModelReasoningEffortConfig,
 ) *string {
-	config := callConfig.ReasoningEffort
-	if reasoning := callConfig.Capabilities.Reasoning; config == nil || (reasoning != nil && !*reasoning) {
+	if config == nil {
 		return nil
 	}
 
@@ -73,9 +72,8 @@ func ResolveReasoningEffort(
 	return effective
 }
 
-func SelectableReasoningEfforts(
-	config *codersdk.ChatModelReasoningEffortConfig,
-) []string {
+func SelectableReasoningEfforts(callConfig codersdk.ChatModelCallConfig) []string {
+	config := DropReasoningSettingsWhenOff(callConfig).ReasoningEffort
 	if config == nil || config.Max == nil {
 		return nil
 	}

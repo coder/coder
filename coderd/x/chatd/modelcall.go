@@ -136,6 +136,7 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 		return resolvedModelCall{}, err
 	}
 	clientCallConfig = chatprovider.MoveReasoningModelOverride(clientCallConfig, out.route.Provider.Type, modelName)
+	clientCallConfig = chatprovider.DropReasoningSettingsWhenOff(clientCallConfig)
 	out.callConfig = clientCallConfig
 	switch {
 	case spec.maxOutputTokens != nil:
@@ -167,7 +168,7 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 	out.debugEnabled = debugSvc != nil && debugSvc.IsEnabled(ctx, spec.chat.ID, spec.chat.OwnerID)
 
 	// Coder-scale effort, before provider mapping can change or drop it.
-	if effectiveEffort := chatprovider.ResolveReasoningEffort(spec.requestedEffort, out.callConfig); effectiveEffort != nil {
+	if effectiveEffort := chatprovider.ResolveReasoningEffort(spec.requestedEffort, out.callConfig.ReasoningEffort); effectiveEffort != nil {
 		out.resolvedEffort = *effectiveEffort
 	}
 

@@ -75,6 +75,7 @@
 				"type": "boolean",
 				"description": "Whether this is a reasoning model (Auto detects it from the model identifier)",
 				"label": "Reasoning",
+				"unset_label": "Auto",
 				"required": false,
 				"input_type": "select"
 			},

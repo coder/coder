@@ -2043,7 +2043,7 @@ type ChatModelCallConfig struct {
 
 // ChatModelCapabilities overrides what Coder detects a model supports.
 type ChatModelCapabilities struct {
-	Reasoning *bool `json:"reasoning,omitempty" label:"Reasoning" description:"Whether this is a reasoning model (Auto detects it from the model identifier)"`
+	Reasoning *bool `json:"reasoning,omitempty" label:"Reasoning" unset_label:"Auto" description:"Whether this is a reasoning model (Auto detects it from the model identifier)"`
 }
 
 // ChatModelOpenAIConfig holds settings applied once when the OpenAI client

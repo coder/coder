@@ -190,7 +190,7 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 				ThinkingConfig: &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: ptr.Ref("high")},
 			},
 		}
-		body := generateOpenAICompatRequest(t, "gemini-3-flash-preview", config)
+		body := generateOpenAICompatRequest(t, "gemini-3-flash-preview", chatprovider.DropReasoningSettingsWhenOff(config))
 
 		require.NotContains(t, body, "reasoning_effort")
 		require.NotContains(t, body, "extra_body")

@@ -15,7 +15,7 @@ func ReasoningMode(config *codersdk.ChatModelCallConfig) *string {
 }
 
 // ValidateReasoningMode checks an explicit mode against the provider and the
-// overrides it cannot coexist with. Model support is not checked here:
+// OpenAI overrides it cannot coexist with. Model support is not checked here:
 // OpenAI rejects the request when the model lacks the mode, and a model
 // released after this code still works.
 func ValidateReasoningMode(provider string, config *codersdk.ChatModelCallConfig) error {
@@ -28,9 +28,6 @@ func ValidateReasoningMode(provider string, config *codersdk.ChatModelCallConfig
 	}
 	if provider != "openai" {
 		return xerrors.New("provider_options.openai.reasoning_mode requires an OpenAI provider")
-	}
-	if reasoning := config.Capabilities.Reasoning; reasoning != nil && !*reasoning {
-		return xerrors.New("provider_options.openai.reasoning_mode requires a reasoning model")
 	}
 	if openAIConfig := config.OpenAIConfig; openAIConfig != nil {
 		if openAIConfig.UseResponsesAPI != nil && !*openAIConfig.UseResponsesAPI {
