@@ -943,6 +943,67 @@ jobs:
           gsutil -h "Cache-Control:no-cache,max-age=0" cp "helm/artifacthub-repo.yml" gs://helm.coder.com/v2
           # The OCI charts (oci://ghcr.io/coder/chart) were promoted above.
 
+      # The release channel ledgers tell external clients the latest release
+      # of each channel. See "Release channel ledgers" in CONTRIBUTING.md.
+      #
+      # These steps run last and must not fail the job. The release is already
+      # published, and publish-packages and publish-homebrew need this job to
+      # succeed. A failure is reported by the last step instead. They do
+      # nothing until RELEASE_CHANNEL_LEDGER_LOCATION is set, and the ledgers
+      # must be created first (see the --create option of the releaser ledger
+      # command), otherwise the step fails.
+      - name: Authenticate to Google Cloud (release channel ledgers)
+        id: ledger_auth
+        if: ${{ !inputs.dry_run && inputs.release_channel != 'rc' && vars.RELEASE_CHANNEL_LEDGER_LOCATION != '' }}
+        continue-on-error: true
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_RELEASE_ARTIFACTS_WORKLOAD_ID_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_ARTIFACTS_SERVICE_ACCOUNT }}
+
+      - name: Update release channel ledgers
+        id: ledger
+        if: ${{ !inputs.dry_run && inputs.release_channel != 'rc' && vars.RELEASE_CHANNEL_LEDGER_LOCATION != '' && steps.ledger_auth.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          LEDGER_LOCATION: ${{ vars.RELEASE_CHANNEL_LEDGER_LOCATION }}
+        run: |
+          set -euo pipefail
+
+          # The ESR lines are read from origin/main, because this job runs on
+          # the release branch, which can be behind main.
+          release="${VERSION}"
+          if [[ "${CODER_RELEASE_CHANNEL}" == "stable" ]]; then
+            release+=":stable"
+          fi
+          go run ./scripts/releaser ledger \
+            --release "${release}" \
+            --binaries-dir build \
+            --location "${LEDGER_LOCATION}"
+
+      - name: Report release channel ledger failure
+        if: ${{ always() && (steps.ledger_auth.outcome == 'failure' || steps.ledger.outcome == 'failure') }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          LEDGER_LOCATION: ${{ vars.RELEASE_CHANNEL_LEDGER_LOCATION }}
+        run: |
+          release="${VERSION}"
+          if [[ "${CODER_RELEASE_CHANNEL}" == "stable" ]]; then
+            release+=":stable"
+          fi
+          cmd="go run ./scripts/releaser ledger --from-github-release --release ${release} --location ${LEDGER_LOCATION}"
+          echo "::error title=Release channel ledgers not updated::v${VERSION} is published, but the release channel ledgers were not updated. Run it again with: ${cmd}"
+          {
+            echo "### Release channel ledgers were not updated"
+            echo
+            echo "v${VERSION} is published. Update the ledgers from a workstation that can write to \`${LEDGER_LOCATION}\`:"
+            echo
+            echo '```sh'
+            echo "${cmd}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload artifacts to actions (if dry-run)
         if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
