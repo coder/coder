@@ -153,8 +153,8 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    when a provider omits tool_calls[].index (as Google's OpenAI-compatible
 //    endpoint does, reportedly sometimes with empty ids), instead of merging
 //    them into one call with invalid arguments. Indexed streams are unchanged.
-// See: https://github.com/coder/fantasy/commits/86092cce0e74
-replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261204105335-86092cce0e74
+// See: https://github.com/coder/fantasy/commits/960b542f631e
+replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261204125837-960b542f631e
 
 // coder/coder uses a fork of charmbracelet's fork of the Anthropic Go SDK
 // with performance improvements and Bedrock header cleanup.
