@@ -73,6 +73,7 @@ import { useAgentsPageKeybindings } from "./hooks/useAgentsPageKeybindings";
 import { useAgentsPWA } from "./hooks/useAgentsPWA";
 import { useOrganizationChatModels } from "./hooks/useOrganizationChatModels";
 import {
+	AGENT_CHAT_STATUS_ORDER,
 	type AgentSidebarFilters,
 	getAgentSidebarFilters,
 	getSidebarChatListInput,
@@ -103,11 +104,6 @@ export type AgentsPageOutletContext = {
 	onChatReady: () => void;
 };
 
-const FILTER_MEMBERSHIP_EVENT_KINDS = new Set<TypesGen.ChatWatchEventKind>([
-	"project_change",
-	"status_change",
-]);
-
 /**
  * Reports whether a watch event for a root chat can add it to or remove
  * it from a chat list under the given sidebar filters.
@@ -120,12 +116,26 @@ export const shouldInvalidateFilteredChatList = (
 	if (chat.parent_chat_id) {
 		return false;
 	}
-	// The event carries the new diff status, so cached rows need no
-	// refetch. Only a PR status filter can gain or lose the chat.
-	if (eventKind === "diff_status_change") {
-		return filters.prStatuses.length > 0;
+	switch (eventKind) {
+		// The event carries the new diff status, so cached rows need no
+		// refetch. Only a PR status filter can gain or lose the chat.
+		case "diff_status_change":
+			return filters.prStatuses.length > 0;
+		// The merge writes the new status and marks the chat unread, so cached
+		// rows need no refetch. Only a status filter, or the unread filter,
+		// whose server results leave out read chats, can gain the chat.
+		case "status_change":
+			return (
+				filters.chatStatuses.length !== AGENT_CHAT_STATUS_ORDER.length ||
+				filters.unread
+			);
+		// The sidebar's list leaves out the user's own project chats, so a
+		// move can change its membership under any filters.
+		case "project_change":
+			return true;
+		default:
+			return false;
 	}
-	return FILTER_MEMBERSHIP_EVENT_KINDS.has(eventKind);
 };
 
 // Project summaries count the user's chats, unread chats, and running chats.
@@ -393,7 +403,6 @@ const AgentsPageLayout: React.FC = () => {
 			});
 			return changed ? next : chats;
 		});
-		void invalidateChatListQueries(queryClient);
 		void invalidateChatSearches(queryClient);
 		// Opening the chat marks it read, which changes its project's unread count.
 		invalidateProjectSummariesSoon();

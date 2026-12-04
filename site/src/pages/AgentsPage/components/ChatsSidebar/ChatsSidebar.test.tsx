@@ -1201,6 +1201,51 @@ describe("ChatsSidebar sections", () => {
 				Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 	});
+
+	it("keeps rows in their section and order while the pointer is over the list", async () => {
+		const user = userEvent.setup();
+		const queryClient = createTestQueryClient();
+		const now = new Date().toISOString();
+		const mockRecentChat = buildChat({
+			id: "recent-chat",
+			title: "Recent chat",
+			updated_at: now,
+		});
+		const mockOlderChat = buildChat({ id: "older-chat", title: "Older chat" });
+		const renderChats = (chats: readonly Chat[]) => (
+			<Wrapper queryClient={queryClient}>
+				<ChatsSidebar {...defaultProps} chats={chats} />
+			</Wrapper>
+		);
+		const { rerender } = render(renderChats([mockRecentChat, mockOlderChat]));
+		const recentNode = screen.getByTestId("agents-tree-node-recent-chat");
+
+		await user.hover(recentNode);
+		// A watch event or refetch moves the older chat to the top of Today.
+		const mockUpdatedOlderChat = {
+			...mockOlderChat,
+			updated_at: now,
+		};
+		rerender(renderChats([mockUpdatedOlderChat, mockRecentChat]));
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (1)",
+		);
+		expect(
+			screen.getByTestId("agents-section-toggle-Past-7-days"),
+		).toHaveTextContent("Past 7 days (1)");
+
+		await user.unhover(recentNode);
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (2)",
+		);
+		expect(
+			screen
+				.getByTestId("agents-tree-node-older-chat")
+				.compareDocumentPosition(recentNode) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	});
 });
 
 describe("ChatsSidebar pin actions", () => {

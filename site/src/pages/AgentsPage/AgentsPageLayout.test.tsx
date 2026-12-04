@@ -435,6 +435,54 @@ describe("AgentsPageLayout manual read state", () => {
 	});
 });
 
+describe("AgentsPageLayout chat selection", () => {
+	it("drops an opened chat from the unread view without refetching the lists", async () => {
+		const user = userEvent.setup();
+		const mockAlphaChat: Chat = {
+			...MockChat,
+			id: "select-alpha",
+			title: "Alpha agent",
+			has_unread: true,
+		};
+		const mockBetaChat: Chat = {
+			...MockChat,
+			id: "select-beta",
+			title: "Beta agent",
+			has_unread: true,
+		};
+		const getChats = vi
+			.spyOn(API.experimental, "getChats")
+			.mockResolvedValue([mockAlphaChat, mockBetaChat]);
+		vi.spyOn(API.experimental, "getChat").mockResolvedValue(mockAlphaChat);
+		const { router, queryClient } = renderLayout("/agents?unread=true");
+		const unreadList = new InfiniteQueryObserver(queryClient, {
+			...infiniteChats({
+				chatStatus: "unread",
+				sources: DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
+				excludeOwnProjectChats: true,
+			}),
+			enabled: false,
+		});
+		onTestFinished(unreadList.subscribe(() => {}));
+		const listedIds = () =>
+			unreadList
+				.getCurrentResult()
+				.data?.pages.flat()
+				.map((chat) => chat.id);
+		const alphaLink = await screen.findByRole("link", { name: /Alpha agent/ });
+		expect(listedIds()).toEqual([mockAlphaChat.id, mockBetaChat.id]);
+		const listRequests = getChats.mock.calls.length;
+
+		await user.click(alphaLink);
+
+		await waitFor(() => expect(listedIds()).toEqual([mockBetaChat.id]));
+		expect(router.state.location.pathname).toBe(`/agents/${mockAlphaChat.id}`);
+		// A refetch would start in the same tick as the selection.
+		await act(async () => {});
+		expect(getChats).toHaveBeenCalledTimes(listRequests);
+	});
+});
+
 describe("AgentsPageLayout archive state", () => {
 	it.each([
 		{ surface: "sidebar", succeeds: true },
