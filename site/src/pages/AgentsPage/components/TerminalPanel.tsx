@@ -154,7 +154,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 				status={connectionStatus}
 				onAlertChange={handleAlertChange}
 			/>
-			<div className="min-h-0 flex-1">
+			<div className="flex min-h-0 flex-1 flex-col">
 				{shouldMountTerminal && (
 					<WorkspaceTerminal
 						ref={terminalRef}

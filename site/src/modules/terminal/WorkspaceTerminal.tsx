@@ -29,10 +29,15 @@ import {
 } from "#/components/ContextMenu/ContextMenu";
 import { toast } from "#/components/Toaster/toast";
 import { useClipboard } from "#/hooks/useClipboard";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "#/theme/constants";
+import { coarsePointerMediaQuery } from "#/utils/mobile";
 import { isMac } from "#/utils/platform";
 import { terminalWebsocketUrl } from "#/utils/terminal";
+import { TerminalKeyBar } from "./TerminalKeyBar";
+import { ESCAPED_CARRIAGE_RETURN } from "./terminalKeySequences";
 import type { ConnectionStatus } from "./types";
+import { useTerminalKeyBar } from "./useTerminalKeyBar";
 
 export type WorkspaceTerminalHandle = {
 	refit: () => void;
@@ -70,7 +75,6 @@ type WorkspaceTerminalProps = {
 };
 
 const DEFAULT_TERMINAL_FONT_FAMILY = "monospace";
-const ESCAPED_CARRIAGE_RETURN = "\x1b\r";
 
 const encodeTerminalPayload = (payload: Record<string, number | string>) => {
 	return new TextEncoder().encode(JSON.stringify(payload));
@@ -112,7 +116,9 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 			window.open(uri, "_blank", "noopener");
 		}
 	});
+	const [isConnected, setIsConnected] = useState(false);
 	const handleStatusChange = useEffectEvent((status: ConnectionStatus) => {
+		setIsConnected(status === "connected");
 		onStatusChange?.(status);
 	});
 	const handleContentReady = useEffectEvent(() => {
@@ -120,6 +126,9 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 	});
 	const [terminal, setTerminal] = useState<Terminal>();
 	const { copyToClipboard, readFromClipboard } = useClipboard();
+	const isCoarsePointer = useMediaQuery(coarsePointerMediaQuery);
+	const keyBar = useTerminalKeyBar(terminal);
+	const applyKeyBarModifiers = useEffectEvent(keyBar.applyModifiers);
 
 	const [hasSelection, setHasSelection] = useState(false);
 	const handleContextMenuOpenChange = (open: boolean) => {
@@ -451,7 +460,9 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 		let websocket: Websocket | null;
 		const disposers = [
 			terminal.onData((data) => {
-				websocket?.send(encodeTerminalPayload({ data }));
+				websocket?.send(
+					encodeTerminalPayload({ data: applyKeyBarModifiers(data) }),
+				);
 			}),
 			terminal.onResize((event) => {
 				if (event.rows <= 0 || event.cols <= 0) {
@@ -586,6 +597,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 			}
 			websocket?.close(1000);
 			websocketRef.current = undefined;
+			setIsConnected(false);
 		};
 	}, [
 		isVisible,
@@ -662,6 +674,13 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 					</ContextMenuItem>
 				</ContextMenuContent>
 			</ContextMenu>
+			{isCoarsePointer && isConnected && (
+				<TerminalKeyBar
+					modifiers={keyBar.modifiers}
+					onToggleModifier={keyBar.toggleModifier}
+					onKey={keyBar.sendKey}
+				/>
+			)}
 		</>
 	);
 };

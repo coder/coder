@@ -24,8 +24,10 @@ import {
 	MockWorkspace,
 	MockWorkspaceAgent,
 } from "#/testHelpers/entities";
+import { setupMatchMedia } from "#/testHelpers/matchMedia";
 import { withWebSocket } from "#/testHelpers/storybook";
 import terminalSymbolGlyphSets from "#/theme/fonts/terminal-symbols-glyphs.json";
+import { coarsePointerMediaQuery } from "#/utils/mobile";
 import { isMac } from "#/utils/platform";
 import TerminalPage from "./TerminalPage";
 
@@ -213,6 +215,17 @@ export const Ready: Story = {
 		],
 		queries: [...meta.parameters.queries, createWorkspaceWithAgent("ready")],
 	},
+};
+
+export const TouchKeyBar: Story = {
+	decorators: [withWebSocket],
+	parameters: {
+		...meta.parameters,
+		webSocket: [{ event: "open" }],
+		queries: [...meta.parameters.queries, createWorkspaceWithAgent("ready")],
+	},
+	beforeEach: () =>
+		setupMatchMedia({ [coarsePointerMediaQuery]: true }).restore,
 };
 
 export const NerdFontGlyphs: Story = {
