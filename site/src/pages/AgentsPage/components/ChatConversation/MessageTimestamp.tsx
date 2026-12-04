@@ -10,7 +10,6 @@ import { DATE_FORMAT, formatDateTime, shortRelativeTime } from "#/utils/time";
 
 type MessageClock = {
 	now: number;
-	/** A pinned clock never ticks, so what it renders is reproducible. */
 	isPinned: boolean;
 };
 
@@ -24,26 +23,20 @@ type MessageClockProviderProps = {
 
 /**
  * One clock for every timestamp below it, so a long transcript runs a single
- * timer. A pinned clock further up the tree wins, which lets a story pin the
- * time around a whole page.
+ * timer.
  */
 export const MessageClockProvider: React.FC<MessageClockProviderProps> = ({
 	now,
 	children,
 }) => {
-	const inherited = useContext(MessageClockContext);
-	const pinnedNow = now ?? (inherited?.isPinned ? inherited.now : undefined);
 	const tickingNow = useTime(() => Date.now(), {
 		interval: 30_000,
-		disabled: pinnedNow !== undefined,
+		disabled: now !== undefined,
 	});
 
 	return (
 		<MessageClockContext
-			value={{
-				now: pinnedNow ?? tickingNow,
-				isPinned: pinnedNow !== undefined,
-			}}
+			value={{ now: now ?? tickingNow, isPinned: now !== undefined }}
 		>
 			{children}
 		</MessageClockContext>
@@ -60,37 +53,38 @@ type MessageTimestampProps = {
 	className?: string;
 };
 
+/** A message's relative time, with the full date and time in a tooltip. */
 export const MessageTimestamp: React.FC<MessageTimestampProps> = ({
 	createdAt,
 	alwaysVisible,
 	className,
 }) => {
 	const clock = useContext(MessageClockContext);
-	const fullDateTime = formatDateTime(createdAt, DATE_FORMAT.FULL_DATETIME);
 
 	return (
 		<Tooltip>
-			<TooltipTrigger asChild>
-				<time
-					dateTime={createdAt}
-					// A ticking clock makes the text depend on when Pixel captures it.
-					data-pixel={clock?.isPinned ? undefined : "ignore"}
-					className={cn(
-						// The fixed width keeps Copy, and the Pixel mask, in place
-						// whatever the time reads.
-						"w-7 shrink-0 text-xs tabular-nums text-content-secondary",
-						!alwaysVisible &&
-							"opacity-0 transition-opacity group-hover/time:opacity-100 group-has-focus-visible/time:opacity-100 [@media(hover:none)]:opacity-100",
-						className,
-					)}
-				>
-					<span aria-hidden="true">
-						{shortRelativeTime(createdAt, clock?.now)}
-					</span>
-					<span className="sr-only">{fullDateTime}</span>
+			{/* A button so keyboard users can focus it to read the full time. */}
+			<TooltipTrigger
+				type="button"
+				// A ticking clock makes the text depend on when Pixel captures it.
+				data-pixel={clock?.isPinned ? undefined : "ignore"}
+				className={cn(
+					// The fixed width keeps Copy, and the Pixel mask, in place
+					// whatever the time reads.
+					"w-7 shrink-0 cursor-default rounded-sm bg-transparent p-0 text-left text-xs tabular-nums text-content-secondary",
+					"focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-content-link",
+					!alwaysVisible &&
+						"opacity-0 transition-opacity group-hover/time:opacity-100 group-has-focus-visible/time:opacity-100 [@media(hover:none)]:opacity-100",
+					className,
+				)}
+			>
+				<time dateTime={createdAt}>
+					{shortRelativeTime(createdAt, clock?.now)}
 				</time>
 			</TooltipTrigger>
-			<TooltipContent side="bottom">{fullDateTime}</TooltipContent>
+			<TooltipContent side="bottom">
+				{formatDateTime(createdAt, DATE_FORMAT.FULL_DATETIME)}
+			</TooltipContent>
 		</Tooltip>
 	);
 };

@@ -72,10 +72,7 @@ type UserMessageActionsProps = {
 	onJumpToUserMessage?: (messageKey: string) => void;
 };
 
-/**
- * Copy stays visible; Edit and jump show on hover or focus. The time comes with
- * Copy, so a message without one shows no time.
- */
+/** Copy stays visible; Edit and jump show on hover or focus. */
 export const UserMessageActions: React.FC<UserMessageActionsProps> = ({
 	message,
 	copyText,
@@ -151,7 +148,6 @@ export const UserMessageActions: React.FC<UserMessageActionsProps> = ({
 
 type AssistantMessageActionsProps = {
 	copyText?: string;
-	/** The live row has no message, so it has no time either. */
 	createdAt?: string;
 	isTimestampAlwaysVisible: boolean;
 	turnAttachments?: readonly MessageAttachment[];
