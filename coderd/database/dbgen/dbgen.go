@@ -2349,6 +2349,8 @@ func newCryptoKeySecret(feature database.CryptoKeyFeature) (string, error) {
 		return generateCryptoKey(64)
 	case database.CryptoKeyFeatureMCPOAuth2Connect:
 		return generateCryptoKey(32)
+	case database.CryptoKeyFeatureExternalAuthConnect:
+		return generateCryptoKey(64)
 	case database.CryptoKeyFeatureNATSCA:
 		return generateCACryptoKeySecret()
 	}

@@ -511,7 +511,7 @@ func Test_rotateKeys(t *testing.T) {
 
 		keys, err := db.GetCryptoKeys(ctx)
 		require.NoError(t, err)
-		require.Len(t, keys, 8)
+		require.Len(t, keys, 9)
 
 		kbf := keysByFeature(keys, defaultRotatedFeatures)
 
@@ -525,6 +525,7 @@ func Test_rotateKeys(t *testing.T) {
 		require.Len(t, kbf[database.CryptoKeyFeatureWorkspaceAppsToken], 1)
 		require.Len(t, kbf[database.CryptoKeyFeatureChatFilesToken], 1)
 		require.Len(t, kbf[database.CryptoKeyFeatureMCPOAuth2Connect], 1)
+		require.Len(t, kbf[database.CryptoKeyFeatureExternalAuthConnect], 1)
 		// No existing NATS CA key should've caused one to be inserted.
 		require.Len(t, kbf[database.CryptoKeyFeatureNATSCA], 1)
 
@@ -533,12 +534,14 @@ func Test_rotateKeys(t *testing.T) {
 		appTokenKey := kbf[database.CryptoKeyFeatureWorkspaceAppsToken][0]
 		chatFileTokenKey := kbf[database.CryptoKeyFeatureChatFilesToken][0]
 		mcpOAuth2ConnectKey := kbf[database.CryptoKeyFeatureMCPOAuth2Connect][0]
+		externalAuthConnectKey := kbf[database.CryptoKeyFeatureExternalAuthConnect][0]
 		natsCAKey := kbf[database.CryptoKeyFeatureNATSCA][0]
 		requireKey(t, oidcKey, database.CryptoKeyFeatureOIDCConvert, now, nullTime, validKey.Sequence)
 		requireKey(t, tailnetKey, database.CryptoKeyFeatureTailnetResume, now, nullTime, deletedKey.Sequence+1)
 		requireKey(t, appTokenKey, database.CryptoKeyFeatureWorkspaceAppsToken, now, nullTime, 1)
 		requireKey(t, chatFileTokenKey, database.CryptoKeyFeatureChatFilesToken, now, nullTime, 1)
 		requireKey(t, mcpOAuth2ConnectKey, database.CryptoKeyFeatureMCPOAuth2Connect, now, nullTime, 1)
+		requireKey(t, externalAuthConnectKey, database.CryptoKeyFeatureExternalAuthConnect, now, nullTime, 1)
 		requireKey(t, natsCAKey, database.CryptoKeyFeatureNATSCA, now, nullTime, 1)
 		newKey := kbf[database.CryptoKeyFeatureWorkspaceAppsAPIKey][0]
 		oldKey := kbf[database.CryptoKeyFeatureWorkspaceAppsAPIKey][1]
@@ -721,6 +724,8 @@ func requireKey(t *testing.T, key database.CryptoKey, feature database.CryptoKey
 		require.Len(t, secret, 32)
 	case database.CryptoKeyFeatureMCPOAuth2Connect:
 		require.Len(t, secret, 32)
+	case database.CryptoKeyFeatureExternalAuthConnect:
+		require.Len(t, secret, 64)
 	case database.CryptoKeyFeatureTailnetResume:
 		require.Len(t, secret, 64)
 	default:

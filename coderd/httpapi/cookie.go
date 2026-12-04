@@ -23,6 +23,7 @@ func StripCoderCookies(header string) string {
 		if name == codersdk.SessionTokenCookie ||
 			name == codersdk.OAuth2StateCookie ||
 			name == codersdk.OAuth2RedirectCookie ||
+			name == codersdk.ExternalAuthConnectCookie ||
 			name == codersdk.PathAppSessionTokenCookie ||
 			// This uses a prefix check because the subdomain cookie is unique
 			// per workspace proxy and is based on a hash of the workspace proxy
