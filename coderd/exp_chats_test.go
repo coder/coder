@@ -12093,7 +12093,7 @@ func TestProposeChatTitle(t *testing.T) {
 		_, err = client.ProposeChatTitle(ctx, chat.ID)
 		sdkErr := requireSDKError(t, err, http.StatusConflict)
 		require.Equal(t,
-			"The AI usage limit has been exceeded. Contact an administrator or check the applicable budget and quota settings.",
+			"OpenAI Compatible reports that the account's usage quota or credits are exhausted. Check billing for the provider account.",
 			sdkErr.Message)
 	})
 }

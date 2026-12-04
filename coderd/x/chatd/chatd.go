@@ -1120,7 +1120,10 @@ func (p *Server) generateManualTitleCandidate(
 	)
 	finishDebugRun(err)
 	if err != nil {
-		return "", xerrors.Errorf("generate manual title: %w", err)
+		// Label the error with the configured provider, as the chat loop
+		// does, so user-facing messages name the provider.
+		classified := chaterror.Classify(err).WithProvider(resolved.resolvedProvider)
+		return "", xerrors.Errorf("generate manual title: %w", chaterror.WithClassification(err, classified))
 	}
 
 	return title, nil
