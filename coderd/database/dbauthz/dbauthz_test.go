@@ -8015,11 +8015,6 @@ func (s *MethodTestSuite) TestAIBridge() {
 		dbm.EXPECT().GetAIProviderByID(gomock.Any(), provider.ID).Return(provider, nil).AnyTimes()
 		check.Args(provider.ID).Asserts(rbac.ResourceAIProvider, policy.ActionReadSecret).Returns(provider)
 	}))
-	s.Run("GetAIProviderByIDForReferenceLock", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		provider := testutil.Fake(s.T(), faker, database.AIProvider{})
-		dbm.EXPECT().GetAIProviderByIDForReferenceLock(gomock.Any(), provider.ID).Return(provider, nil).AnyTimes()
-		check.Args(provider.ID).Asserts(rbac.ResourceAIProvider, policy.ActionReadSecret).Returns(provider)
-	}))
 	s.Run("GetAIProviderByName", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		provider := testutil.Fake(s.T(), faker, database.AIProvider{})
 		dbm.EXPECT().GetAIProviderByName(gomock.Any(), provider.Name).Return(provider, nil).AnyTimes()
@@ -8034,6 +8029,11 @@ func (s *MethodTestSuite) TestAIBridge() {
 	s.Run("GetAIProviderSummaryByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		summary := testutil.Fake(s.T(), faker, database.AIProviderSummary{})
 		dbm.EXPECT().GetAIProviderSummaryByID(gomock.Any(), summary.ID).Return(summary, nil).AnyTimes()
+		check.Args(summary.ID).Asserts(rbac.ResourceAIProvider, policy.ActionRead).Returns(summary)
+	}))
+	s.Run("GetAIProviderSummaryByIDForReferenceLock", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		summary := testutil.Fake(s.T(), faker, database.AIProviderSummary{})
+		dbm.EXPECT().GetAIProviderSummaryByIDForReferenceLock(gomock.Any(), summary.ID).Return(summary, nil).AnyTimes()
 		check.Args(summary.ID).Asserts(rbac.ResourceAIProvider, policy.ActionRead).Returns(summary)
 	}))
 	s.Run("GetAIProviders", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
@@ -8600,6 +8600,13 @@ func TestAsChatd(t *testing.T) {
 		// Cannot access provisioner daemons.
 		err = auth.Authorize(ctx, actor, policy.ActionRead, rbac.ResourceProvisionerDaemon)
 		require.Error(t, err, "provisioner daemon read should be denied")
+
+		// AI providers belong to AI Gateway, which hands chatd a view
+		// without base URLs, keys or settings.
+		for _, action := range rbac.ResourceAIProvider.AvailableActions() {
+			err = auth.Authorize(ctx, actor, action, rbac.ResourceAIProvider)
+			require.Error(t, err, "AI provider %s should be denied", action)
+		}
 	})
 }
 

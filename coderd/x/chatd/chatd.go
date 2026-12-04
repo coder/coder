@@ -1690,89 +1690,6 @@ type runChatResult struct {
 	HistoryTipMessageID int64
 }
 
-func (p *Server) aiProviderConfig(ctx context.Context, provider database.AIProvider) (chatprovider.ConfiguredProvider, error) {
-	keys, err := p.db.GetAIProviderKeysByProviderID(ctx, provider.ID)
-	if err != nil {
-		return chatprovider.ConfiguredProvider{}, xerrors.Errorf("get AI provider keys: %w", err)
-	}
-	return p.aiProviderConfigFromKeys(provider, keys)
-}
-
-func (p *Server) aiProviderConfigFromKeys(provider database.AIProvider, keys []database.AIProviderKey) (chatprovider.ConfiguredProvider, error) {
-	if !provider.Enabled {
-		return chatprovider.ConfiguredProvider{}, xerrors.Errorf("AI provider %s is disabled", provider.ID)
-	}
-	settings, err := db2sdk.AIProviderSettings(provider.Settings)
-	if err != nil {
-		return chatprovider.ConfiguredProvider{}, xerrors.Errorf("decode AI provider settings: %w", err)
-	}
-
-	apiKey := ""
-	// GetAIProviderKeysByProviderID orders keys oldest first. chatd consumes
-	// one provider-scoped key because runtime provider config has one API key slot.
-	for _, key := range keys {
-		if key.APIKey != "" {
-			apiKey = key.APIKey
-			break
-		}
-	}
-	return chatprovider.ConfiguredProvider{
-		ProviderID:                 provider.ID,
-		Provider:                   string(provider.Type),
-		APIKey:                     apiKey,
-		BaseURL:                    provider.BaseUrl,
-		CentralAPIKeyEnabled:       true,
-		AllowUserAPIKey:            p.allowBYOK,
-		AllowCentralAPIKeyFallback: true,
-		SupportsAmbientCredentials: settings.ClaudePlatformAWS != nil,
-	}, nil
-}
-
-func (p *Server) resolveUserProviderAPIKeysForProvider(
-	ctx context.Context,
-	ownerID uuid.UUID,
-	provider database.AIProvider,
-) (chatprovider.ProviderAPIKeys, error) {
-	configuredProvider, err := p.aiProviderConfig(ctx, provider)
-	if err != nil {
-		return chatprovider.ProviderAPIKeys{}, err
-	}
-	userKeys := []chatprovider.UserProviderKey{}
-	if p.allowBYOK {
-		userKey, err := p.db.GetUserAIProviderKeyByProviderID(ctx, database.GetUserAIProviderKeyByProviderIDParams{
-			UserID:       ownerID,
-			AIProviderID: provider.ID,
-		})
-		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
-			return chatprovider.ProviderAPIKeys{}, xerrors.Errorf("get user AI provider key: %w", err)
-		}
-		if err == nil {
-			userKeys = append(userKeys, chatprovider.UserProviderKey{
-				ChatProviderID: userKey.AIProviderID,
-				APIKey:         userKey.APIKey,
-			})
-		}
-	}
-	keys, _ := chatprovider.ResolveUserProviderKeys(
-		chatprovider.ProviderAPIKeys{},
-		[]chatprovider.ConfiguredProvider{configuredProvider},
-		userKeys,
-	)
-	return keys, nil
-}
-
-func (p *Server) resolveUserProviderAPIKeys(
-	ctx context.Context,
-	ownerID uuid.UUID,
-	selectedAIProviderID uuid.UUID,
-) (chatprovider.ProviderAPIKeys, error) {
-	provider, err := p.db.GetAIProviderByID(ctx, selectedAIProviderID)
-	if err != nil {
-		return chatprovider.ProviderAPIKeys{}, xerrors.Errorf("get AI provider: %w", err)
-	}
-	return p.resolveUserProviderAPIKeysForProvider(ctx, ownerID, provider)
-}
-
 var errModelConfigOutsideOrganization = xerrors.Errorf("%w: model config belongs to another organization", sql.ErrNoRows)
 
 func (p *Server) resolveModelConfigForOrganization(
@@ -1780,15 +1697,15 @@ func (p *Server) resolveModelConfigForOrganization(
 	ownerID uuid.UUID,
 	organizationID uuid.UUID,
 	modelConfigID uuid.UUID,
-) (database.ChatModelConfig, string, error) {
-	modelConfig, providerName, err := p.resolveModelConfigAndNormalizedProvider(ctx, ownerID, modelConfigID)
+) (database.ChatModelConfig, database.AIProviderSummary, error) {
+	modelConfig, provider, err := p.resolveModelConfigAndProvider(ctx, ownerID, modelConfigID)
 	if err != nil {
-		return database.ChatModelConfig{}, "", err
+		return database.ChatModelConfig{}, database.AIProviderSummary{}, err
 	}
 	if modelConfig.OrganizationID != organizationID {
-		return database.ChatModelConfig{}, "", errModelConfigOutsideOrganization
+		return database.ChatModelConfig{}, database.AIProviderSummary{}, errModelConfigOutsideOrganization
 	}
-	return modelConfig, providerName, nil
+	return modelConfig, provider, nil
 }
 
 // resolveModelConfig looks up the chat's enabled model config by its
