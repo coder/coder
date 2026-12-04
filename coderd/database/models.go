@@ -5256,6 +5256,8 @@ type AIProvider struct {
 	CreatedAt     time.Time      `db:"created_at" json:"created_at"`
 	UpdatedAt     time.Time      `db:"updated_at" json:"updated_at"`
 	Icon          string         `db:"icon" json:"icon"`
+	// Whether the settings let the provider authenticate without a key. Written with settings, which SQL cannot read when they are encrypted.
+	SettingsKeylessAuth bool `db:"settings_keyless_auth" json:"settings_keyless_auth"`
 }
 
 // API keys associated with AI providers. Bedrock providers have zero keys (they authenticate via settings). OpenAI and Anthropic providers have one or more keys for failover.

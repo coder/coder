@@ -301,9 +301,10 @@ func AIProvider(t testing.TB, db database.Store, seed database.AIProvider, munge
 		Icon:        seed.Icon,
 		Enabled:     takeFirst(seed.Enabled, true),
 		// Use an unsupported scheme so leaked test provider calls fail immediately without retries.
-		BaseUrl:       takeFirst(seed.BaseUrl, "invalid://test.invalid/"),
-		Settings:      seed.Settings,
-		SettingsKeyID: seed.SettingsKeyID,
+		BaseUrl:             takeFirst(seed.BaseUrl, "invalid://test.invalid/"),
+		Settings:            seed.Settings,
+		SettingsKeyID:       seed.SettingsKeyID,
+		SettingsKeylessAuth: seed.SettingsKeylessAuth,
 	}
 	for _, fn := range munge {
 		fn(&params)

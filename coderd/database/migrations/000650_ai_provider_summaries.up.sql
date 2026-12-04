@@ -1,3 +1,10 @@
+ALTER TABLE ai_providers ADD COLUMN settings_keyless_auth boolean NOT NULL DEFAULT FALSE;
+
+COMMENT ON COLUMN ai_providers.settings_keyless_auth IS 'Whether the settings let the provider authenticate without a key. Written with settings, which SQL cannot read when they are encrypted.';
+
+-- Every settings variant that exists so far works without a key.
+UPDATE ai_providers SET settings_keyless_auth = TRUE WHERE settings IS NOT NULL;
+
 CREATE VIEW ai_provider_summaries AS
 SELECT
     p.id,
@@ -12,7 +19,7 @@ SELECT
     EXISTS (
         SELECT 1 FROM ai_provider_keys k WHERE k.provider_id = p.id
     ) AS has_key,
-    (p.type = 'bedrock' OR p.settings IS NOT NULL) AS keyless_auth
+    (p.type = 'bedrock' OR p.settings_keyless_auth) AS keyless_auth
 FROM
     ai_providers p;
 
