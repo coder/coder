@@ -108,3 +108,46 @@ func TestUserDefaultWorkspaceSchedule(t *testing.T) {
 		require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
 	})
 }
+
+func TestCreateWorkspaceUsesDefaultSchedule(t *testing.T) {
+	t.Parallel()
+
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	owner := coderdtest.CreateFirstUser(t, client)
+	member, memberUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
+	template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	cron := "CRON_TZ=UTC 0 9 * * 1-5"
+	ttl := ptr.Ref(2 * time.Hour.Milliseconds())
+	_, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
+		AutostartSchedule: cron,
+		TTLMillis:         ttl,
+	})
+	require.NoError(t, err)
+
+	// No schedule in the request: the workspace gets the default, also when
+	// an admin creates it for the member.
+	for _, c := range []*codersdk.Client{member, client} {
+		ws, err := c.CreateWorkspace(ctx, owner.OrganizationID, memberUser.ID.String(), codersdk.CreateWorkspaceRequest{
+			TemplateID: template.ID,
+			Name:       testutil.GetRandomNameHyphenated(t),
+		})
+		require.NoError(t, err)
+		require.Equal(t, &cron, ws.AutostartSchedule)
+		require.Equal(t, ttl, ws.TTLMillis)
+		require.NotNil(t, ws.NextStartAt)
+	}
+
+	// A schedule in the request replaces the whole default.
+	custom, err := member.CreateWorkspace(ctx, owner.OrganizationID, codersdk.Me, codersdk.CreateWorkspaceRequest{
+		TemplateID: template.ID,
+		Name:       "custom",
+		TTLMillis:  ptr.Ref(time.Hour.Milliseconds()),
+	})
+	require.NoError(t, err)
+	require.Nil(t, custom.AutostartSchedule)
+	require.Equal(t, ptr.Ref(time.Hour.Milliseconds()), custom.TTLMillis)
+}

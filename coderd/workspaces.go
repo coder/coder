@@ -676,6 +676,28 @@ func createWorkspace(
 		})
 	}
 
+	// A workspace created without a schedule gets the owner's default.
+	if req.AutostartSchedule == nil && req.TTLMillis == nil {
+		// The default belongs to the owner, and an admin creating the
+		// workspace for them cannot read it.
+		//nolint:gocritic // Reads only the owner's schedule setting.
+		sched, err := getDefaultWorkspaceSchedule(dbauthz.AsSystemRestricted(ctx), api.Database, owner.ID)
+		if err != nil {
+			return codersdk.Workspace{}, httperror.NewResponseError(http.StatusInternalServerError, codersdk.Response{
+				Message: "Internal error fetching default workspace schedule.",
+				Detail:  err.Error(),
+			})
+		}
+		ws := database.WorkspaceTable{AutostartSchedule: dbAutostartSchedule, NextStartAt: nextStartAt, TTL: dbTTL}
+		if err := withDefaultSchedule(dbtime.Now(), sched, templateSchedule, &ws); err != nil {
+			return codersdk.Workspace{}, httperror.NewResponseError(http.StatusInternalServerError, codersdk.Response{
+				Message: "Internal error applying default workspace schedule.",
+				Detail:  err.Error(),
+			})
+		}
+		dbAutostartSchedule, nextStartAt, dbTTL = ws.AutostartSchedule, ws.NextStartAt, ws.TTL
+	}
+
 	// back-compatibility: default to "never" if not included.
 	dbAU := database.AutomaticUpdatesNever
 	if req.AutomaticUpdates != "" {
