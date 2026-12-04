@@ -19112,6 +19112,22 @@ If the schedule is empty, the user will be updated to use the default schedule.|
 | `general`             | [codersdk.ChatPersonalModelOverride](#codersdkchatpersonalmodeloverride)                                     | false    |              |             |
 | `root`                | [codersdk.ChatPersonalModelOverride](#codersdkchatpersonalmodeloverride)                                     | false    |              |             |
 
+## codersdk.UserDefaultWorkspaceSchedule
+
+```json
+{
+  "autostart_schedule": "string",
+  "ttl_ms": 0
+}
+```
+
+### Properties
+
+| Name                 | Type    | Required | Restrictions | Description                                                                                                   |
+|----------------------|---------|----------|--------------|---------------------------------------------------------------------------------------------------------------|
+| `autostart_schedule` | string  | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.           |
+| `ttl_ms`             | integer | false    |              | Ttl ms is how long a workspace runs after it starts. Nil means the workspace uses the template's default TTL. |
+
 ## codersdk.UserLatency
 
 ```json
