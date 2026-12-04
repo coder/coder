@@ -1,5 +1,7 @@
 ---
 title: Air-gapped Deployments
+description: Run Coder in air-gapped, disconnected, or offline environments where all features remain supported.
+icon_path: ./images/icons/lan.svg
 ---
 
 Coder can run in a network with no internet access.
