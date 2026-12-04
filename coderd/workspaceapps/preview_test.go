@@ -452,9 +452,12 @@ func TestServePreviewSessionCookie(t *testing.T) {
 				for _, cookie := range cookies {
 					req.AddCookie(cookie)
 				}
-				client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+				// The server's own client: other tests closing their servers close
+				// idle connections on the default transport.
+				client := ts.Client()
+				client.CheckRedirect = func(*http.Request, []*http.Request) error {
 					return http.ErrUseLastResponse
-				}}
+				}
 				res, err := client.Do(req)
 				require.NoError(t, err)
 				defer res.Body.Close()
