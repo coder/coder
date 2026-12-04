@@ -322,6 +322,46 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 				{Name: "read_file", Args: `"a"}`},
 			},
 		},
+		{
+			name: "nameless deltas route to their call by id",
+			chunks: []string{
+				`{"id":"chatcmpl-by-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_a","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-by-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_b","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-by-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_a","function":{"arguments":"{\"path\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-by-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_b","function":{"arguments":"{\"path\":\"b\"}"}}]}}]}`,
+				`{"id":"chatcmpl-by-id","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_a", Name: "read_file", Args: `{"path":"a"}`},
+				{ID: "call_b", Name: "read_file", Args: `{"path":"b"}`},
+			},
+		},
+		{
+			name: "named id-less calls with empty arguments stay separate",
+			chunks: []string{
+				`{"id":"chatcmpl-empty-args","choices":[{"index":0,"delta":{"tool_calls":[{"type":"function","function":{"name":"list_workspaces","arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-empty-args","choices":[{"index":0,"delta":{"tool_calls":[{"type":"function","function":{"name":"list_templates","arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-empty-args","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{Name: "list_workspaces"},
+				{Name: "list_templates"},
+			},
+		},
+		{
+			// PROSE: pins the documented limit: ID-less fragments that repeat the
+			// name on every chunk split into separate calls (never observed).
+			name: "id-less fragments repeating the name split",
+			chunks: []string{
+				`{"id":"chatcmpl-repeat-name","choices":[{"index":0,"delta":{"tool_calls":[{"type":"function","function":{"name":"read_file","arguments":"{\"path\":"}}]}}]}`,
+				`{"id":"chatcmpl-repeat-name","choices":[{"index":0,"delta":{"tool_calls":[{"type":"function","function":{"name":"read_file","arguments":"\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-repeat-name","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{Name: "read_file", Args: `{"path":`},
+				{Name: "read_file", Args: `"a"}`},
+			},
+		},
 	}
 
 	for _, tt := range tests {
