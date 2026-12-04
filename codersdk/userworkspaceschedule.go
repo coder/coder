@@ -18,8 +18,21 @@ type UserDefaultWorkspaceSchedule struct {
 	TTLMillis *int64 `json:"ttl_ms,omitempty"`
 }
 
+// UpdateUserDefaultWorkspaceScheduleRequest saves a user's default workspace
+// schedule. Both fields follow UserDefaultWorkspaceSchedule.
+type UpdateUserDefaultWorkspaceScheduleRequest struct {
+	AutostartSchedule string `json:"autostart_schedule"`
+	TTLMillis         *int64 `json:"ttl_ms,omitempty"`
+}
+
 // UserDefaultWorkspaceSchedule fetches the default workspace schedule of a
 // user.
 func (c *Client) UserDefaultWorkspaceSchedule(ctx context.Context, user string) (UserDefaultWorkspaceSchedule, error) {
 	return requestJSON[UserDefaultWorkspaceSchedule](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/users/%s/workspace-schedule", user), http.StatusOK, nil)
+}
+
+// UpdateUserDefaultWorkspaceSchedule saves the default workspace schedule of
+// a user.
+func (c *Client) UpdateUserDefaultWorkspaceSchedule(ctx context.Context, user string, req UpdateUserDefaultWorkspaceScheduleRequest) (UserDefaultWorkspaceSchedule, error) {
+	return requestJSON[UserDefaultWorkspaceSchedule](ctx, c, http.MethodPut, fmt.Sprintf("/api/v2/users/%s/workspace-schedule", user), http.StatusOK, req)
 }

@@ -12137,6 +12137,16 @@ export interface UpdateUserChatPersonalModelOverrideRequest {
 	readonly reasoning_effort?: string;
 }
 
+// From codersdk/userworkspaceschedule.go
+/**
+ * UpdateUserDefaultWorkspaceScheduleRequest saves a user's default workspace
+ * schedule. Both fields follow UserDefaultWorkspaceSchedule.
+ */
+export interface UpdateUserDefaultWorkspaceScheduleRequest {
+	readonly autostart_schedule: string;
+	readonly ttl_ms?: number;
+}
+
 // From codersdk/users.go
 /**
  * UpdateUserEmailRequest changes a user's email by matching their current
