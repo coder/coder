@@ -1,7 +1,7 @@
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import type { ChatModel, Organization } from "#/api/typesGenerated";
+import type { AIModel, ChatModel, Organization } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import {
@@ -35,9 +35,10 @@ import {
 } from "#/modules/aiModels/providerStates";
 import { docs } from "#/utils/docs";
 import { paginateItems } from "#/utils/paginateItems";
+import { AIModelRow } from "./components/AIModelRow";
 import { ModelRow } from "./components/ModelRow";
 import { ModelsFilter } from "./components/ModelsFilter";
-import { filterModels, parseModelsFilter } from "./modelsList";
+import { filterAIModels, filterModels, parseModelsFilter } from "./modelsList";
 import {
 	organizationAddModelPath,
 	organizationModelPath,
@@ -125,6 +126,10 @@ type ModelsPageViewProps = {
 	/** An error that does not block the list, shown above the models. */
 	partialError: unknown;
 	models: readonly ChatModel[];
+	/** Shows AI Governance models with the admin columns instead of Coder Agents models. */
+	isAdminView: boolean;
+	/** AI Governance models, listed when isAdminView is set. */
+	aiModels: readonly AIModel[];
 	providerStates: readonly ProviderState[];
 	providerTypeByID: ReadonlyMap<string, string>;
 	/** Names the provider filter matches against. */
@@ -143,6 +148,8 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 	modelsFailed,
 	partialError,
 	models,
+	isAdminView,
+	aiModels,
 	providerStates,
 	providerTypeByID,
 	providerNameByID,
@@ -153,9 +160,11 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 	const [searchParams] = useSearchParams();
 	const { organization, accessibleOrganizations } = useOrganizationModels();
 
-	const { provider: providerFilter, search: searchQuery } = parseModelsFilter(
-		filter.query,
-	);
+	const {
+		provider: providerFilter,
+		search: searchQuery,
+		state,
+	} = parseModelsFilter(filter.query);
 	const rawPage = Number.parseInt(
 		searchParams.get(MODELS_PAGE_PARAM) ?? "1",
 		10,
@@ -207,10 +216,23 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 		providerLabelByModelId,
 	);
 
-	const { pagedItems, clampedPage, hasPreviousPage, hasNextPage } =
-		paginateItems(filteredModels, MODELS_PAGE_SIZE, page);
+	const filteredAIModels = filterAIModels(aiModels, {
+		provider: providerFilter,
+		search: searchQuery,
+	});
 
-	const hasModels = models.length > 0;
+	const modelsPage = paginateItems(filteredModels, MODELS_PAGE_SIZE, page);
+	const aiModelsPage = paginateItems(filteredAIModels, MODELS_PAGE_SIZE, page);
+	const { clampedPage, hasPreviousPage, hasNextPage } = isAdminView
+		? aiModelsPage
+		: modelsPage;
+
+	const filteredCount = isAdminView
+		? filteredAIModels.length
+		: filteredModels.length;
+	const hasModels = (isAdminView ? aiModels.length : models.length) > 0;
+	const pagedCount = (isAdminView ? aiModelsPage : modelsPage).pagedItems
+		.length;
 	const hasFilters = searchQuery.length > 0 || providerFilter !== undefined;
 
 	const handlePageChange = (newPage: number) => {
@@ -259,9 +281,16 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 							<TableHead className="w-1/4">Organization</TableHead>
 						)}
 						<TableHead className="w-1/4">Provider</TableHead>
-						<TableHead className="w-12">
-							<span className="sr-only">Open model</span>
-						</TableHead>
+						{isAdminView ? (
+							<>
+								<TableHead className="w-36">AI Gateway</TableHead>
+								<TableHead className="w-32">Coder Agents</TableHead>
+							</>
+						) : (
+							<TableHead className="w-12">
+								<span className="sr-only">Open model</span>
+							</TableHead>
+						)}
 					</TableRow>
 				</TableHeader>
 				<TableBody size="lg">
@@ -269,20 +298,27 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 						<TableLoader />
 					) : Boolean(loadError) || modelsFailed ? null : !hasModels &&
 						!organizationFilterMatchesNone ? (
-						<TableEmpty
-							message="No models configured"
-							description="Configured models will appear here."
-							cta={
-								addModelOrganization ? (
-									<AddModelDropdown
-										organization={addModelOrganization}
-										providerStates={providerStates}
-										align="start"
-									/>
-								) : undefined
-							}
-						/>
-					) : filteredModels.length === 0 ? (
+						isAdminView && state === "retired" ? (
+							<TableEmpty
+								message="No retired models"
+								description="Models you retire will appear here."
+							/>
+						) : (
+							<TableEmpty
+								message="No models configured"
+								description="Configured models will appear here."
+								cta={
+									addModelOrganization ? (
+										<AddModelDropdown
+											organization={addModelOrganization}
+											providerStates={providerStates}
+											align="start"
+										/>
+									) : undefined
+								}
+							/>
+						)
+					) : filteredCount === 0 ? (
 						<TableEmpty
 							message="No models match your filters"
 							description={
@@ -291,8 +327,21 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 									: "Try a different search term or provider."
 							}
 						/>
+					) : isAdminView ? (
+						aiModelsPage.pagedItems.map((model) => (
+							<AIModelRow
+								key={model.id}
+								model={model}
+								organization={
+									showOrganizations
+										? (organizationByID.get(model.organization_id) ??
+											organization)
+										: undefined
+								}
+							/>
+						))
 					) : (
-						pagedItems.map((model) => {
+						modelsPage.pagedItems.map((model) => {
 							const modelOrganization =
 								organizationByID.get(model.organization_id) ?? organization;
 							return (
@@ -324,22 +373,21 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 					)}
 				</TableBody>
 			</Table>
-			{filteredModels.length > 0 && (
+			{filteredCount > 0 && (
 				<div className="flex items-center justify-between pt-4">
 					<div className="flex-1">
 						<PaginationWidgetBase
 							currentPage={clampedPage}
 							pageSize={MODELS_PAGE_SIZE}
-							totalRecords={filteredModels.length}
+							totalRecords={filteredCount}
 							onPageChange={handlePageChange}
 							hasPreviousPage={hasPreviousPage}
 							hasNextPage={hasNextPage}
 						/>
 					</div>
 					<span className="text-xs text-content-secondary">
-						Showing <strong className="font-medium">{pagedItems.length}</strong>{" "}
-						of <strong className="font-medium">{filteredModels.length}</strong>{" "}
-						models
+						Showing <strong className="font-medium">{pagedCount}</strong> of{" "}
+						<strong className="font-medium">{filteredCount}</strong> models
 						{hasFilters && (
 							<>
 								{" "}

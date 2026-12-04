@@ -19,6 +19,10 @@ import {
 	MockDisabledProviderState,
 	MockModelAIProviders,
 	MockOpenAIProviderState,
+	mockAIModelGPT5,
+	mockAIModelNoGateway,
+	mockAIModelProviderDeleted,
+	mockAIModelTwoAgentConfigs,
 	mockBedrockClaude,
 	mockClaude,
 	mockDisabledModel,
@@ -66,6 +70,8 @@ const meta: Meta<typeof ModelsPageView> = {
 			mockGPT5,
 			mockSecondOrganizationClaude,
 		],
+		isAdminView: false,
+		aiModels: [],
 		providerStates: [
 			MockOpenAIProviderState,
 			MockAnthropicProviderStateInTwoOrganizations,
@@ -233,5 +239,27 @@ const manyModels: ChatModel[] = Array.from({ length: 23 }, (_, i) => ({
 export const Paginated: Story = {
 	args: {
 		models: manyModels,
+	},
+};
+
+export const AdminView: Story = {
+	args: {
+		isAdminView: true,
+		models: [],
+		aiModels: [
+			mockAIModelGPT5,
+			mockAIModelProviderDeleted,
+			mockAIModelNoGateway,
+			mockAIModelTwoAgentConfigs,
+		],
+	},
+};
+
+export const AdminNoRetiredModels: Story = {
+	args: {
+		isAdminView: true,
+		models: [],
+		aiModels: [],
+		filter: filterFor("state:retired"),
 	},
 };

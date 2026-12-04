@@ -17,6 +17,8 @@ import {
 	MockBedrockProviderState,
 	MockModelAIProviders,
 	MockOpenAIProviderState,
+	mockAIModelGPT5,
+	mockAIModelTwoAgentConfigs,
 	mockBedrockClaude,
 	mockClaude,
 	mockDisabledModel,
@@ -24,7 +26,9 @@ import {
 	mockSecondOrganizationClaude,
 } from "./testFixtures";
 
-const ModelsPageViewWithFilter: React.FC = () => {
+const ModelsPageViewWithFilter: React.FC<
+	Partial<React.ComponentProps<typeof ModelsPageView>>
+> = (overrides) => {
 	const [searchParams, setSearchParams] = useSearchParams();
 	const filter = useFilter({
 		searchParams,
@@ -45,6 +49,8 @@ const ModelsPageViewWithFilter: React.FC = () => {
 				mockBedrockClaude,
 				mockSecondOrganizationClaude,
 			]}
+			isAdminView={false}
+			aiModels={[]}
 			providerStates={[
 				MockOpenAIProviderState,
 				MockAnthropicProviderStateInTwoOrganizations,
@@ -64,11 +70,15 @@ const ModelsPageViewWithFilter: React.FC = () => {
 			}
 			organizationFilterMatchesNone={false}
 			addModelOrganization={MockDefaultOrganization}
+			{...overrides}
 		/>
 	);
 };
 
-const renderModelsPageView = (initialEntry = "/ai/settings/models") => {
+const renderModelsPageView = (
+	initialEntry = "/ai/settings/models",
+	overrides: Partial<React.ComponentProps<typeof ModelsPageView>> = {},
+) => {
 	const element = (
 		<OrganizationModelsContext.Provider
 			value={{
@@ -78,7 +88,7 @@ const renderModelsPageView = (initialEntry = "/ai/settings/models") => {
 				requestedOrganizationDenied: false,
 			}}
 		>
-			<ModelsPageViewWithFilter />
+			<ModelsPageViewWithFilter {...overrides} />
 		</OrganizationModelsContext.Provider>
 	);
 
@@ -132,5 +142,23 @@ describe("ModelsPageView", () => {
 		const params = new URLSearchParams(router.state.location.search);
 		expect(params.get("org")).toBe(MockOrganization2.name);
 		expect(params.get("filter")).toBe("provider:anthropic");
+	});
+
+	it("applies the filter to AI Governance models in admin view", () => {
+		renderModelsPageView(
+			`/ai/settings/models?filter=${encodeURIComponent("two agent")}`,
+			{
+				isAdminView: true,
+				models: [],
+				aiModels: [mockAIModelGPT5, mockAIModelTwoAgentConfigs],
+			},
+		);
+
+		expect(
+			screen.getByText(mockAIModelTwoAgentConfigs.display_name),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByText(mockAIModelGPT5.display_name),
+		).not.toBeInTheDocument();
 	});
 });

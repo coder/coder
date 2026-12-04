@@ -106,6 +106,8 @@ const ModelsPage: React.FC = () => {
 				modelsFailed={modelsFailed}
 				partialError={loadError ? null : providersQuery.error}
 				models={models}
+				isAdminView={false}
+				aiModels={[]}
 				providerStates={providerStates}
 				providerTypeByID={providerTypeByID}
 				providerNameByID={providerNameByID}
