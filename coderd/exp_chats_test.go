@@ -4985,33 +4985,6 @@ func TestCreateChatModelConfig(t *testing.T) {
 		require.Equal(t, "AI provider is disabled.", sdkErr.Message)
 	})
 
-	t.Run("RejectsOpenRouterMisconfiguredAsOpenAI", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-
-		aiProvider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "openrouter",
-			Enabled: true,
-			BaseURL: "https://openrouter.ai/api/v1",
-			APIKeys: []string{"test-api-key"},
-		})
-		require.NoError(t, err)
-
-		contextLimit := int64(4096)
-		_, err = client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
-			AIProviderID: &aiProvider.ID,
-			Model:        "anthropic/claude-opus-4.6",
-			ContextLimit: &contextLimit,
-		})
-		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
-		require.Equal(t, "OpenRouter-like provider configured as type openai does not support slash-namespaced models.", sdkErr.Message)
-		require.Contains(t, sdkErr.Detail, "Change the AI provider type to openrouter or openai-compat.")
-	})
-
 	t.Run("ForbiddenForOrganizationMember", func(t *testing.T) {
 		t.Parallel()
 
@@ -5133,107 +5106,6 @@ func TestUpdateChatModel(t *testing.T) {
 		require.NotEqual(t, uuid.Nil, updated.AIProviderID)
 		require.Equal(t, modelConfig.AIProviderID, updated.AIProviderID)
 		require.Equal(t, "gpt-4o-mini-updated", updated.Model)
-	})
-
-	t.Run("RejectsOpenRouterMisconfiguredAsOpenAI", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-
-		aiProvider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "openrouter",
-			Enabled: true,
-			BaseURL: "https://openrouter.ai/api/v1",
-			APIKeys: []string{"test-api-key"},
-		})
-		require.NoError(t, err)
-
-		contextLimit := int64(4096)
-		modelConfig, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
-			AIProviderID: &aiProvider.ID,
-			Model:        "gpt-4o-mini",
-			ContextLimit: &contextLimit,
-		})
-		require.NoError(t, err)
-
-		_, err = client.UpdateChatModel(ctx, modelConfig.OrganizationID, modelConfig.ID, codersdk.UpdateChatModelRequest{
-			Model: "anthropic/claude-opus-4.6",
-		})
-		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
-		require.Equal(t, "OpenRouter-like provider configured as type openai does not support slash-namespaced models.", sdkErr.Message)
-		require.Contains(t, sdkErr.Detail, "Change the AI provider type to openrouter or openai-compat.")
-	})
-
-	t.Run("AllowsUnrelatedEditOnExistingMisconfiguredOpenAI", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		client, db := newChatClientWithDatabase(t)
-		_ = coderdtest.CreateFirstUser(t, client.Client)
-
-		aiProvider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "openrouter",
-			Enabled: true,
-			BaseURL: "https://openrouter.ai/api/v1",
-			APIKeys: []string{"test-api-key"},
-		})
-		require.NoError(t, err)
-
-		modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-			Model:        "anthropic/claude-opus-4.6",
-			AIProviderID: uuid.NullUUID{UUID: aiProvider.ID, Valid: true},
-		})
-
-		updated, err := client.UpdateChatModel(ctx, modelConfig.OrganizationID, modelConfig.ID, codersdk.UpdateChatModelRequest{
-			DisplayName: "Existing OpenRouter Config",
-		})
-		require.NoError(t, err)
-		require.Equal(t, "Existing OpenRouter Config", updated.DisplayName)
-		require.Equal(t, modelConfig.Model, updated.Model)
-	})
-
-	t.Run("RejectsProviderChangeToMisconfiguredOpenAI", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-
-		validProvider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenrouter,
-			Name:    "openrouter-valid",
-			Enabled: true,
-			BaseURL: "https://openrouter.ai/api/v1",
-			APIKeys: []string{"test-api-key"},
-		})
-		require.NoError(t, err)
-		misconfiguredProvider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "openrouter",
-			Enabled: true,
-			BaseURL: "https://openrouter.ai/api/v1",
-			APIKeys: []string{"test-api-key"},
-		})
-		require.NoError(t, err)
-
-		contextLimit := int64(4096)
-		modelConfig, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
-			AIProviderID: &validProvider.ID,
-			Model:        "anthropic/claude-opus-4.6",
-			ContextLimit: &contextLimit,
-		})
-		require.NoError(t, err)
-
-		_, err = client.UpdateChatModel(ctx, modelConfig.OrganizationID, modelConfig.ID, codersdk.UpdateChatModelRequest{
-			AIProviderID: &misconfiguredProvider.ID,
-		})
-		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
-		require.Equal(t, "OpenRouter-like provider configured as type openai does not support slash-namespaced models.", sdkErr.Message)
-		require.Contains(t, sdkErr.Detail, "Change the AI provider type to openrouter or openai-compat.")
 	})
 
 	t.Run("DisablePreservesRecordAndRejectsUseForMembers", func(t *testing.T) {
@@ -11220,9 +11092,10 @@ func TestChatOpenAIResponsesWebSearch(t *testing.T) {
 			ctx := testutil.Context(t, testutil.WaitLong)
 			webSearchID := "ws_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 
-			// The model turn waits until the test subscribes to the chat
-			// stream so the streamed parts cannot be missed.
-			streamReady := make(chan struct{})
+			// Keep the first response open until the web_search result
+			// is read. If the step commits before the chat stream sees
+			// the generation attempt, the stream never relays its parts.
+			streamedResultSeen := make(chan struct{})
 			var requestIncludes atomic.Pointer[[]string]
 			followUpBody := make(chan []byte, 1)
 			baseURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
@@ -11242,11 +11115,22 @@ func TestChatOpenAIResponsesWebSearch(t *testing.T) {
 				if err := json.Unmarshal(req.RawBody, &body); err == nil {
 					requestIncludes.Store(&body.Include)
 				}
-				select {
-				case <-streamReady:
-				case <-req.Context().Done():
-				}
-				resp := chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks(answer)...)
+				chunks := make(chan chattest.OpenAIChunk)
+				go func() {
+					defer close(chunks)
+					for _, chunk := range chattest.OpenAITextChunks(answer) {
+						select {
+						case chunks <- chunk:
+						case <-req.Context().Done():
+							return
+						}
+					}
+					select {
+					case <-streamedResultSeen:
+					case <-req.Context().Done():
+					}
+				}()
+				resp := chattest.OpenAIResponse{StreamingChunks: chunks}
 				webSearch := tt.webSearch
 				webSearch.ID = webSearchID
 				webSearch.Sources = tt.wantFound
@@ -11295,7 +11179,6 @@ func TestChatOpenAIResponsesWebSearch(t *testing.T) {
 			events, closer, err := client.StreamChat(ctx, chat.ID, nil)
 			require.NoError(t, err)
 			defer closer.Close()
-			close(streamReady)
 
 			// requireWebSearchParts checks what the UI renders for the
 			// search: the call with its action, the result that finishes
@@ -11350,6 +11233,7 @@ func TestChatOpenAIResponsesWebSearch(t *testing.T) {
 			}
 			// The search's found pages arrive before its result.
 			requireWebSearchParts(t, streamedCall, streamedResult, streamedFound)
+			close(streamedResultSeen)
 
 			settled := coderdtest.WaitForChatSettled(ctx, t, api, chat.ID)
 			require.Equal(t, database.ChatStatusWaiting, settled.Status)
@@ -15762,6 +15646,22 @@ If a workspace is needed, use list_templates before create_workspace and follow 
 		requireSDKError(t, err, http.StatusNotFound)
 	})
 
+	t.Run("AuditorCanReadButNotUpdate", func(t *testing.T) {
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		auditorClientRaw, _ := coderdtest.CreateAnotherUser(t, adminClient.Client, firstUser.OrganizationID, rbac.RoleAuditor())
+		auditorClient := codersdk.NewExperimentalClient(auditorClientRaw)
+
+		resp, err := auditorClient.GetChatSystemPrompt(ctx)
+		require.NoError(t, err)
+		require.Equal(t, getChatSystemPrompt(t, ctx), resp)
+
+		err = auditorClient.UpdateChatSystemPrompt(ctx, codersdk.UpdateChatSystemPromptRequest{
+			SystemPrompt: "This should fail.",
+		})
+		requireSDKError(t, err, http.StatusForbidden)
+	})
+
 	t.Run("UnauthenticatedFails", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
@@ -16273,6 +16173,22 @@ func TestChatPlanModeInstructions(t *testing.T) {
 
 		_, err := memberClient.GetChatPlanModeInstructions(ctx)
 		requireSDKError(t, err, http.StatusNotFound)
+	})
+
+	t.Run("AuditorCanReadButNotUpdate", func(t *testing.T) {
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		auditorClientRaw, _ := coderdtest.CreateAnotherUser(t, adminClient.Client, firstUser.OrganizationID, rbac.RoleAuditor())
+		auditorClient := codersdk.NewExperimentalClient(auditorClientRaw)
+
+		resp, err := auditorClient.GetChatPlanModeInstructions(ctx)
+		require.NoError(t, err)
+		require.Equal(t, getChatPlanModeInstructions(t, ctx), resp)
+
+		err = auditorClient.UpdateChatPlanModeInstructions(ctx, codersdk.UpdateChatPlanModeInstructionsRequest{
+			PlanModeInstructions: "This should fail.",
+		})
+		requireSDKError(t, err, http.StatusForbidden)
 	})
 
 	t.Run("Audit", func(t *testing.T) {

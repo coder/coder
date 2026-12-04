@@ -13,7 +13,7 @@ const nextData = (socket: WebSocket) =>
 		}),
 	);
 
-describe(mockWebSocketServer.name, () => {
+describe("mockWebSocketServer", () => {
 	const baseUrl = `ws://${location.host}/api/v2/test`;
 
 	it("tracks each connection with its URL and path parameters", async () => {

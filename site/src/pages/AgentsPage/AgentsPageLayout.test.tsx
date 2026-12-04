@@ -51,6 +51,7 @@ import {
 	type MockWebSocketServer,
 } from "#/testHelpers/websockets";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
+import AgentCreatePage from "./AgentCreatePage/AgentCreatePage";
 import AgentsPageLayout, {
 	type AgentsPageOutletContext,
 } from "./AgentsPageLayout";
@@ -70,13 +71,13 @@ const ChatPage = () => {
 	);
 };
 
-const renderLayout = (route = "/agents") =>
+const renderLayout = (route = "/agents", projectPage: React.ReactNode = null) =>
 	renderWithAuth(<AgentsPageLayout />, {
 		path: "/agents",
 		route,
 		children: [
 			{ index: true, element: null },
-			{ path: "projects/:projectId", element: null },
+			{ path: "projects/:projectId", element: projectPage },
 			{ path: ":agentId", element: <ChatPage /> },
 		],
 		extraRoutes: [{ path: "/workspaces", element: null }],
@@ -168,6 +169,23 @@ describe("AgentsPageLayout New chat", () => {
 			);
 		},
 	);
+});
+
+describe("AgentsPageLayout project page", () => {
+	it("links back to the chat list, keeping the sidebar filters", async () => {
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+		const user = userEvent.setup();
+
+		const { router } = renderLayout(
+			"/agents/projects/project-1?archived=archived",
+			<AgentCreatePage />,
+		);
+		await user.click(await screen.findByRole("link", { name: "Back" }));
+
+		await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));
+		expect(router.state.location.search).toBe("?archived=archived");
+	});
 });
 
 describe("AgentsPageLayout chat watch reconnect", () => {
@@ -1235,6 +1253,31 @@ describe("AgentsPageLayout project chats", () => {
 			});
 		},
 	);
+
+	it("refreshes project summaries while watch events keep arriving", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		const getSummaries = vi
+			.spyOn(API.experimental, "getChatProjectSummaries")
+			.mockResolvedValue([]);
+		const publishChatWatchEvent = mockChatWatchSocket();
+		renderLayout();
+		await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+
+		for (let i = 0; i < 6; i++) {
+			publishChatWatchEvent({
+				kind: "status_change",
+				chat: { ...MockChat, project_id: "project-a" },
+			});
+			await act(() => vi.advanceTimersByTimeAsync(500));
+		}
+
+		expect(getSummaries.mock.calls.length).toBeGreaterThan(1);
+	});
 
 	it("does not refresh project summaries on a chat_summary_change event", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });

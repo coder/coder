@@ -2021,6 +2021,17 @@ func (q *querier) CalculateAIBridgeInterceptionsTelemetrySummary(ctx context.Con
 	return q.db.CalculateAIBridgeInterceptionsTelemetrySummary(ctx, arg)
 }
 
+func (q *querier) ClaimMCPServerUserTokenRefresh(ctx context.Context, arg database.ClaimMCPServerUserTokenRefreshParams) (time.Time, error) {
+	tok, err := q.db.GetMCPServerUserTokenByID(ctx, arg.ID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdatePersonal, tok); err != nil {
+		return time.Time{}, err
+	}
+	return q.db.ClaimMCPServerUserTokenRefresh(ctx, arg)
+}
+
 func (q *querier) ClaimPrebuiltWorkspace(ctx context.Context, arg database.ClaimPrebuiltWorkspaceParams) (database.ClaimPrebuiltWorkspaceRow, error) {
 	empty := database.ClaimPrebuiltWorkspaceRow{}
 
@@ -3835,7 +3846,7 @@ func (q *querier) GetChatPersonalModelOverridesEnabled(ctx context.Context) (boo
 }
 
 func (q *querier) GetChatPlanModeInstructions(ctx context.Context) (string, error) {
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceDeploymentConfig); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDeploymentConfig); err != nil {
 		return "", err
 	}
 	return q.db.GetChatPlanModeInstructions(ctx)
@@ -3980,25 +3991,15 @@ func (q *querier) GetChatStreamSyncRows(ctx context.Context, ids []uuid.UUID) ([
 }
 
 func (q *querier) GetChatSystemPrompt(ctx context.Context) (string, error) {
-	// The system prompt is a deployment-wide setting read during chat
-	// creation by every authenticated user, so no RBAC policy check
-	// is needed. We still verify that a valid actor exists in the
-	// context to ensure this is never callable by an unauthenticated
-	// or system-internal path without an explicit actor.
-	if _, ok := ActorFromContext(ctx); !ok {
-		return "", ErrNoActor
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDeploymentConfig); err != nil {
+		return "", err
 	}
 	return q.db.GetChatSystemPrompt(ctx)
 }
 
 func (q *querier) GetChatSystemPromptConfig(ctx context.Context) (database.GetChatSystemPromptConfigRow, error) {
-	// The system prompt configuration is a deployment-wide setting read during
-	// chat creation by every authenticated user, so no RBAC policy check is
-	// needed. We still verify that a valid actor exists in the context to
-	// ensure this is never callable by an unauthenticated or system-internal
-	// path without an explicit actor.
-	if _, ok := ActorFromContext(ctx); !ok {
-		return database.GetChatSystemPromptConfigRow{}, ErrNoActor
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDeploymentConfig); err != nil {
+		return database.GetChatSystemPromptConfigRow{}, err
 	}
 	return q.db.GetChatSystemPromptConfig(ctx)
 }
@@ -7774,6 +7775,13 @@ func (q *querier) ReleaseExternalAuthLinkRefreshLease(ctx context.Context, arg d
 		return q.db.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{UserID: arg.UserID, ProviderID: arg.ProviderID})
 	}
 	return fetchAndExec(q.log, q.auth, policy.ActionUpdatePersonal, fetch, q.db.ReleaseExternalAuthLinkRefreshLease)(ctx, arg)
+}
+
+func (q *querier) ReleaseMCPServerUserTokenRefresh(ctx context.Context, arg database.ReleaseMCPServerUserTokenRefreshParams) error {
+	fetch := func(ctx context.Context, arg database.ReleaseMCPServerUserTokenRefreshParams) (database.MCPServerUserToken, error) {
+		return q.db.GetMCPServerUserTokenByID(ctx, arg.ID)
+	}
+	return fetchAndExec(q.log, q.auth, policy.ActionUpdatePersonal, fetch, q.db.ReleaseMCPServerUserTokenRefresh)(ctx, arg)
 }
 
 func (q *querier) RemoveUserFromGroups(ctx context.Context, arg database.RemoveUserFromGroupsParams) ([]uuid.UUID, error) {

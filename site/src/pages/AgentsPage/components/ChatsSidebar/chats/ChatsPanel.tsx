@@ -711,6 +711,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 																	pinnedChatsByProjectId,
 																	chatListInput:
 																		getSidebarChatListInput(sidebarFilters),
+																	showUnreadCounts:
+																		!isViewingArchived &&
+																		!hasAppliedResultFilters,
 																	expandedProjectIds: Object.fromEntries(
 																		pinnedProjects.map(({ project }) => [
 																			project.id,

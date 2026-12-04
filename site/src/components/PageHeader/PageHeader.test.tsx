@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { PageHeader, PageHeaderSubtitle, PageHeaderTitle } from "./PageHeader";
 
-describe(PageHeader.name, () => {
+describe("PageHeader", () => {
 	it("exposes only the title text as a heading", () => {
 		render(
 			<PageHeader>

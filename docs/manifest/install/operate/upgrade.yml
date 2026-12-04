@@ -12,3 +12,6 @@ children:
   - title: Upgrade from ESR 2.29 to 2.34
     description: A step-by-step guide to upgrade a Coder deployment from Extended Support Release 2.29 to 2.34.
     path: ./install/operate/upgrade/esr-2.29-2.34-upgrade.md
+  - title: Upgrade from ESR 2.34 to 2.40
+    description: A step-by-step guide to upgrade a Coder deployment from Extended Support Release 2.34 to 2.40.
+    path: ./install/operate/upgrade/esr-2.34-2.40-upgrade.md
