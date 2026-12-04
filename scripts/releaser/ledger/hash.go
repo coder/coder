@@ -133,9 +133,7 @@ type GitHubReleases struct {
 
 // Download implements ArchiveSource.
 func (g GitHubReleases) Download(ctx context.Context, version, name, dst string) error {
-	// The version is validated and the names are built from it, so no
-	// arguments come from free-form input.
-	//nolint:gosec
+	//nolint:gosec // The names are built from a validated version.
 	cmd := exec.CommandContext(ctx, "gh", "release", "download", "v"+version,
 		"--repo", g.Repo,
 		"--pattern", name,
