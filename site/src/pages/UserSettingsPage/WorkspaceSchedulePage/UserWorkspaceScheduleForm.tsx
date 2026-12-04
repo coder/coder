@@ -4,6 +4,7 @@ import { useId } from "react";
 import type {
 	UpdateUserDefaultWorkspaceScheduleRequest,
 	UserDefaultWorkspaceSchedule,
+	Workspace,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
@@ -33,6 +34,7 @@ type FormValues = WorkspaceScheduleFormValues & {
 
 type UserWorkspaceScheduleFormProps = {
 	schedule: UserDefaultWorkspaceSchedule;
+	workspaces: readonly Workspace[];
 	/** The time whose UTC offset the timezone field shows. */
 	now: Date;
 	isSubmitting: boolean;
@@ -48,7 +50,7 @@ const hasNoDays = (values: WorkspaceScheduleFormValues) =>
 
 export const UserWorkspaceScheduleForm: React.FC<
 	UserWorkspaceScheduleFormProps
-> = ({ schedule, now, isSubmitting, submitError, onSubmit }) => {
+> = ({ schedule, workspaces, now, isSubmitting, submitError, onSubmit }) => {
 	const applyId = useId();
 	// Without enableReinitialize, a background refetch keeps the user's edits.
 	const form = useFormik<FormValues>({
@@ -153,31 +155,33 @@ export const UserWorkspaceScheduleForm: React.FC<
 				</div>
 			</ScheduleSection>
 
-			<ScheduleSection title="Scope">
-				<div className="flex items-start gap-2">
-					<Checkbox
-						id={applyId}
-						aria-describedby={`${applyId}-help`}
-						disabled={isSubmitting}
-						checked={values.applyToExisting}
-						onCheckedChange={(checked) =>
-							void form.setFieldValue("applyToExisting", checked === true)
-						}
-					/>
-					<div className="flex flex-col">
-						<Label htmlFor={applyId} className="leading-6">
-							Apply to my existing workspaces
-						</Label>
-						<p
-							id={`${applyId}-help`}
-							className="m-0 text-sm text-content-secondary"
-						>
-							Existing workspaces switch to this schedule the next time they
-							restart.
-						</p>
+			{workspaces.length > 0 && (
+				<ScheduleSection title="Scope">
+					<div className="flex items-start gap-2">
+						<Checkbox
+							id={applyId}
+							aria-describedby={`${applyId}-help`}
+							disabled={isSubmitting}
+							checked={values.applyToExisting}
+							onCheckedChange={(checked) =>
+								void form.setFieldValue("applyToExisting", checked === true)
+							}
+						/>
+						<div className="flex flex-col">
+							<Label htmlFor={applyId} className="leading-6">
+								Apply to my existing workspaces
+							</Label>
+							<p
+								id={`${applyId}-help`}
+								className="m-0 text-sm text-content-secondary"
+							>
+								Existing workspaces switch to this schedule the next time they
+								restart.
+							</p>
+						</div>
 					</div>
-				</div>
-			</ScheduleSection>
+				</ScheduleSection>
+			)}
 
 			<footer className="flex items-center justify-end gap-2 pt-4">
 				<p role="status" className="m-0 mr-2 text-sm text-content-secondary">
