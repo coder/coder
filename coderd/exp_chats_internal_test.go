@@ -799,18 +799,6 @@ func TestConvertChatModelConfigMovesReasoningModel(t *testing.T) {
 	require.Nil(t, convertChatModelConfig(stored, database.AIProviderTypeOpenaiCompat).ModelConfig)
 }
 
-func TestValidateChatModelConfigProviderModelMovesReasoningModel(t *testing.T) {
-	t.Parallel()
-
-	got := validateChatModelConfigProviderModel(
-		database.AIProvider{Type: database.AIProviderTypeOpenai},
-		"gpt-5.6",
-		json.RawMessage(`{"openai_config":{"reasoning_model":false},"provider_options":{"openai":{"reasoning_mode":"pro"}}}`),
-	)
-	require.NotNil(t, got)
-	require.Contains(t, got.Response.Detail, "requires a reasoning model")
-}
-
 func TestIsZeroChatModelCallConfigReasoningModel(t *testing.T) {
 	t.Parallel()
 	for _, value := range []bool{true, false} {

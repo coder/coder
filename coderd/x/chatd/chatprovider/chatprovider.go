@@ -586,6 +586,37 @@ func MoveReasoningModelOverride(
 	return config
 }
 
+// DropReasoningSettingsWhenOff returns config as a model call uses it. With
+// capabilities.reasoning set to false, the reasoning settings stay stored but
+// none of them reaches a request.
+func DropReasoningSettingsWhenOff(config codersdk.ChatModelCallConfig) codersdk.ChatModelCallConfig {
+	if reasoning := config.Capabilities.Reasoning; reasoning == nil || *reasoning {
+		return config
+	}
+	config.ReasoningEffort = nil
+	if config.ProviderOptions == nil {
+		return config
+	}
+	options := *config.ProviderOptions
+	if options.OpenAI != nil {
+		openAI := *options.OpenAI
+		openAI.ReasoningMode, openAI.ReasoningSummary = nil, nil
+		options.OpenAI = &openAI
+	}
+	if options.Anthropic != nil {
+		anthropic := *options.Anthropic
+		anthropic.Thinking = nil
+		options.Anthropic = &anthropic
+	}
+	if options.Google != nil {
+		google := *options.Google
+		google.ThinkingConfig = nil
+		options.Google = &google
+	}
+	config.ProviderOptions = &options
+	return config
+}
+
 // ComputerUseModelRequirement describes the models that ComputerUseProvider
 // accepts.
 const ComputerUseModelRequirement = "a model from an Anthropic or OpenAI AI provider, a Claude model from an AWS Bedrock AI provider, or a model from an OpenAI-compatible AI provider"
@@ -913,7 +944,7 @@ func ProviderOptionsForCall(
 	requestedEffort *string,
 ) fantasy.ProviderOptions {
 	options := providerOptionsFromChatModelConfig(model, config.ProviderOptions)
-	effort := ResolveReasoningEffort(requestedEffort, config)
+	effort := ResolveReasoningEffort(requestedEffort, config.ReasoningEffort)
 	options = applyReasoningEffort(model, options, config.Capabilities.Reasoning, effort)
 	options = applyGoogleCompatThinkingConfig(model, options, config, effort)
 	return ensureOpenAIResponsesIncludes(model, options)

@@ -51,6 +51,7 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/searchquery"
 	"github.com/coder/coder/v2/coderd/tracing"
+	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
 	"github.com/coder/coder/v2/coderd/workspacestats"
@@ -787,7 +788,7 @@ func validateChatModelOverrideEffort(
 			Detail:  err.Error(),
 		}
 	}
-	selectableEfforts := chatprovider.SelectableReasoningEfforts(callConfig.ReasoningEffort)
+	selectableEfforts := chatprovider.SelectableReasoningEfforts(*callConfig)
 	if len(selectableEfforts) == 0 {
 		return http.StatusBadRequest, &codersdk.Response{
 			Message: "Invalid reasoning_effort value.",
@@ -8605,8 +8606,7 @@ func (e *chatModelConfigProviderModelError) Error() string {
 	return e.Response.Message
 }
 
-func validateChatModelConfigProviderModel(aiProvider database.AIProvider, model string, options json.RawMessage) *chatModelConfigProviderModelError {
-	config := unmarshalChatModelCallConfig(options, aiProvider.Type, model)
+func validateChatModelConfigProviderModel(aiProvider database.AIProvider, config *codersdk.ChatModelCallConfig) *chatModelConfigProviderModelError {
 	if err := chatopenai.ValidateReasoningMode(string(aiProvider.Type), config); err != nil {
 		return &chatModelConfigProviderModelError{
 			Response: codersdk.Response{Message: "Invalid model config.", Detail: err.Error()},
@@ -8838,7 +8838,7 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		if !lockedAIProvider.Enabled {
 			return errChatProviderDisabled
 		}
-		if err := validateChatModelConfigProviderModel(lockedAIProvider, insertParams.Model, insertParams.Options); err != nil {
+		if err := validateChatModelConfigProviderModel(lockedAIProvider, req.ModelConfig); err != nil {
 			return err
 		}
 		providerType = lockedAIProvider.Type
@@ -9031,7 +9031,7 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			if revalidateProviderModel && !aiProvider.Enabled {
 				return errChatProviderDisabled
 			}
-			if err := validateChatModelConfigProviderModel(aiProvider, updateParams.Model, modelConfigRaw); err != nil {
+			if err := validateChatModelConfigProviderModel(aiProvider, unmarshalChatModelCallConfig(modelConfigRaw, aiProvider.Type, updateParams.Model)); err != nil {
 				return err
 			}
 		}
@@ -9278,10 +9278,6 @@ func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID,
 
 func convertChatModelConfig(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {
 	modelConfig := unmarshalChatModelCallConfig(config.Options, providerType, config.Model)
-	var reasoningEffortConfig *codersdk.ChatModelReasoningEffortConfig
-	if modelConfig != nil {
-		reasoningEffortConfig = modelConfig.ReasoningEffort
-	}
 	computerUseProvider, _ := chatprovider.ComputerUseProvider(providerType, config.Model)
 
 	// Active configs always carry a non-null ai_provider_id (CHECK
@@ -9297,7 +9293,7 @@ func convertChatModelConfig(config database.ChatModelConfig, providerType databa
 		ContextLimit:         config.ContextLimit,
 		CompressionThreshold: config.CompressionThreshold,
 		ModelConfig:          modelConfig,
-		ReasoningEfforts:     chatprovider.SelectableReasoningEfforts(reasoningEffortConfig),
+		ReasoningEfforts:     chatprovider.SelectableReasoningEfforts(ptr.NilToEmpty(modelConfig)),
 		ComputerUseProvider:  computerUseProvider,
 		CreatedAt:            config.CreatedAt,
 		UpdatedAt:            config.UpdatedAt,
