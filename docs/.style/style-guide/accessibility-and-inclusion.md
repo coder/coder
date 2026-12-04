@@ -77,6 +77,33 @@ Even if the levels were correct, the first H1 has no paragraph before the next h
 *Enforced by `markdownlint` rules `MD001` (heading-increment) and `MD025` (single-h1), and by `Coder.HeadingOrder` and `Coder.EmptyHeading`.
 The "content between headings" rule is documentation-only.*
 
+## Descriptive headings
+
+An H2 or H3 names the topic of its section.
+The "On this page" list and a screen reader's heading navigation present each heading out of context, so a heading such as `Overview` or `General` gives the reader nothing to choose by.
+Name the topic instead: `How STUN works in Coder`, not `Overview`.
+
+Avoid an H2 or H3 whose whole text is `Overview`, `Details`, `Introduction`, `More`, `Notes`, `Miscellaneous`, `Other`, `General`, `Info`, `Information`, `Summary`, or `Background`.
+A heading that adds a noun passes, such as `Other clouds`.
+
+The rule is a [WCAG 2.2 Level AA](https://www.w3.org/TR/WCAG22/#headings-and-labels) requirement: headings and labels describe topic or purpose.
+When you rename a heading that other pages link to, keep the old anchor with an explicit ID such as `{#overview}`.
+
+**Do**:
+
+```md
+## How STUN works in Coder
+```
+
+**Don't**:
+
+```md
+## Overview
+```
+
+*Enforced by `Coder.VagueHeading` (`warning`).
+The check covers H2 and H3 headings that match the list, not whether a longer heading is descriptive.*
+
 ## Inclusive pronouns
 
 Use the singular `they` when the subject's gender is unknown or irrelevant.
@@ -461,7 +488,7 @@ A page's H1 and its sidebar title serve different jobs and may diverge.
   Refer to [Declare audience and scope up front](./audience-and-scope.md#declare-audience-and-scope-up-front) for how the H1 names the outcome.
 - The **sidebar title** is a navigation label.
   It fits the limited horizontal space of the sidebar and reads fast when the reader is scanning a tree of dozens of pages.
-  The Coder docs site reads the sidebar title from the `title` field of the page's route in the sidebar sources under [`docs/manifest/`](../../manifest/index.yml).
+  The Coder docs site reads the sidebar title from the `title` field of the page's route in the `sidebar.yml` files under [`docs/`](../../sidebar.yml).
 
 The two must each stand alone, but they don't need to be identical.
 Breadcrumb depth already supplies one layer of context.
@@ -505,7 +532,7 @@ No Vale rule.*
 
 Each page declares a description that appears in search engine results, in social-media previews, and in screen-reader page summaries.
 The Coder docs site reads descriptions from `docs/manifest.json`, not from YAML front matter inside the Markdown file.
-That file is compiled from the sidebar sources under [`docs/manifest/`](../../manifest/index.yml), where each route maps a page to a `title` and a `description`:
+That file is compiled from the `sidebar.yml` files under [`docs/`](../../sidebar.yml), where each route maps a page to a `title` and a `description`:
 
 ```yaml
 - title: Configure your workspace

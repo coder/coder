@@ -18,6 +18,7 @@ export type ChatTreeContextValue = {
 	readonly navigateAfterArchive: (chatId: string) => void;
 	readonly onOpenRenameDialog?: (chat: Chat) => void;
 	readonly dragInstructionsId: string;
+	readonly projectLabelById: ReadonlyMap<string, string>;
 };
 
 export const ChatTreeContext = createContext<ChatTreeContextValue | null>(null);
