@@ -122,7 +122,7 @@ func (p *Server) resolveComputerUseModel(
 
 	usable, err := p.userCanUseProvider(chatdCtx, ownerID, aiProvider)
 	if err != nil {
-		return computerUseModel{}, "", xerrors.Errorf("resolve provider API keys: %w", err)
+		return computerUseModel{}, "", xerrors.Errorf("check provider credentials: %w", err)
 	}
 
 	if !usable {
