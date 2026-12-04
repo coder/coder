@@ -285,7 +285,7 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 				`{"id":"chatcmpl-nameless-id","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
 			},
 			want: []toolCall{
-				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
+				{ID: "frag1", Name: "read_file", Args: `{"path":"a"}`},
 			},
 		},
 		{

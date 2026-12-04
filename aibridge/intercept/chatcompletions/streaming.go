@@ -619,12 +619,6 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 		if !tc.JSON.Index.Valid() {
 			slot = x.indexFor(tc)
 			tc.Index = slot
-			// PROSE: ChatCompletionAccumulator overwrites a slot's ID with any
-			// non-empty delta ID, so a nameless continuation carrying another ID
-			// would replace the call's ID; drop it when the call already has one.
-			if call := x.calls[slot]; tc.Function.Name == "" && call != nil && call.id != "" {
-				tc.ID = ""
-			}
 		}
 		x.appendTo(slot, tc)
 		x.next = max(x.next, slot+1)
