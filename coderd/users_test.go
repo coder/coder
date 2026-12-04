@@ -1326,6 +1326,19 @@ func TestUpdateUserEmailExperimental(t *testing.T) {
 	require.ErrorAs(t, err, &apiErr)
 	require.Equal(t, http.StatusConflict, apiErr.StatusCode())
 
+	// A token that cannot read the target gets the same answer as for an unknown email.
+	token, err := client.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+		Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeWorkspaceRead},
+	})
+	require.NoError(t, err)
+	scopedClient := codersdk.New(client.URL, codersdk.WithSessionToken(token.Key))
+	err = scopedClient.UpdateUserEmail(ctx, codersdk.UpdateUserEmailRequest{
+		OldEmail: conflictTarget.Email,
+		NewEmail: fmt.Sprintf("new-%s@example.com", uuid.NewString()),
+	})
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
+
 	// Login type, status, and the target's owner role do not prevent updates.
 	for _, tc := range []struct {
 		name      string

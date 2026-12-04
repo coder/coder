@@ -967,7 +967,7 @@ func (api *API) putUserEmailExperimental(rw http.ResponseWriter, r *http.Request
 	}, nil)
 	if err != nil {
 		switch {
-		case errors.Is(err, sql.ErrNoRows):
+		case httpapi.Is404Error(err):
 			httpapi.ResourceNotFound(rw)
 		case errors.Is(err, errUpdateUserEmailSelf):
 			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
