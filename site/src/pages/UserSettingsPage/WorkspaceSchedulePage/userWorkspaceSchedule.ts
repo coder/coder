@@ -14,6 +14,7 @@ import type { WorkspaceScheduleFormValues } from "#/pages/WorkspaceSettingsPage/
 /**
  * Form values for a saved default. A switched-off part keeps usable values,
  * so turning its switch on shows a complete schedule.
+ * @public
  */
 export const scheduleToFormValues = (
 	schedule: UserDefaultWorkspaceSchedule,

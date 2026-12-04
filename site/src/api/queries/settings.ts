@@ -48,6 +48,7 @@ export const userDefaultWorkspaceSchedule = (userId: string) => {
 	} satisfies QueryOptions<UserDefaultWorkspaceSchedule>;
 };
 
+/** @public */
 export const updateUserDefaultWorkspaceSchedule = (
 	userId: string,
 	queryClient: QueryClient,
