@@ -205,7 +205,7 @@ func (p *Server) resolvePersonalModelOverride(
 	}
 	usable, err := p.userCanUseProvider(ctx, ownerID, provider)
 	if err != nil {
-		return database.ChatModelConfig{}, false, xerrors.Errorf("resolve provider API keys: %w", err)
+		return database.ChatModelConfig{}, false, xerrors.Errorf("check provider credentials: %w", err)
 	}
 	if !usable {
 		p.logger.Debug(ctx,
@@ -315,7 +315,7 @@ func (p *Server) resolveExplicitSpawnOverrides(
 		//nolint:gocritic // Chatd reads the owner's own provider key.
 		usable, err := p.userCanUseProvider(dbauthz.AsChatd(ctx), ownerID, provider)
 		if err != nil {
-			p.logger.Warn(ctx, "failed to resolve provider API keys for spawn_agent model_config_id",
+			p.logger.Warn(ctx, "failed to check provider credentials for spawn_agent model_config_id",
 				slog.F("model_config_id", modelConfigID),
 				slog.Error(err),
 			)
@@ -382,7 +382,7 @@ func (p *Server) listSpawnableModelConfigs(
 			//nolint:gocritic // Chatd reads the owner's own provider key.
 			usable, err = p.userCanUseProvider(dbauthz.AsChatd(ctx), ownerID, provider)
 			if err != nil {
-				return nil, xerrors.Errorf("resolve provider API keys: %w", err)
+				return nil, xerrors.Errorf("check provider credentials: %w", err)
 			}
 			usableByProviderID[providerID] = usable
 		}
