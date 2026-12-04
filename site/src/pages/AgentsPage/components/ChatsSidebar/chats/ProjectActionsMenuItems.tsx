@@ -1,4 +1,4 @@
-import { SquarePenIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, SquarePenIcon } from "lucide-react";
 import { Link, type To } from "react-router";
 import type { ChatProjectPermissions } from "#/api/typesGenerated";
 import type {
@@ -23,6 +23,8 @@ type ProjectActionsMenuItemsProps = {
 	readonly projectPath?: To;
 	readonly onNewChatInPlace?: () => void;
 	readonly onUnpin?: () => void;
+	readonly onMoveUp?: () => void;
+	readonly onMoveDown?: () => void;
 	readonly permissions: ChatProjectPermissions;
 	readonly onEdit: () => void;
 	readonly onDelete: () => void;
@@ -42,6 +44,8 @@ export const ProjectActionsMenuItems: React.FC<
 	projectPath,
 	onNewChatInPlace,
 	onUnpin,
+	onMoveUp,
+	onMoveDown,
 	permissions,
 	onEdit,
 	onDelete,
@@ -67,6 +71,18 @@ export const ProjectActionsMenuItems: React.FC<
 				</>
 			)}
 			{onUnpin && <Item onSelect={onUnpin}>Unpin</Item>}
+			{onMoveUp && (
+				<Item onSelect={onMoveUp}>
+					<ArrowUpIcon />
+					Move up
+				</Item>
+			)}
+			{onMoveDown && (
+				<Item onSelect={onMoveDown}>
+					<ArrowDownIcon />
+					Move down
+				</Item>
+			)}
 			{permissions.update && <Item onSelect={onEdit}>Edit</Item>}
 			{permissions.delete && (
 				<>
