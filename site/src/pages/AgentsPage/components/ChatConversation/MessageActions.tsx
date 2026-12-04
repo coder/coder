@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import dayjs, { type Dayjs } from "dayjs";
 import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
 import type * as TypesGen from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
@@ -8,6 +9,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { DATE_FORMAT } from "#/utils/time";
 import WebSearchSources from "../ChatElements/tools/WebSearchSources";
 import type { MessageAttachment } from "./messageHelpers";
 import { TurnAttachments } from "./TurnAttachments";
@@ -136,24 +138,86 @@ export const UserMessageActions: React.FC<UserMessageActionsProps> = ({
 	);
 };
 
+type TurnTimestampProps = {
+	completedAt: string;
+	/** Otherwise it shows only while the message is hovered or focused. */
+	alwaysVisible: boolean;
+	/** Milliseconds since the epoch that the label is relative to. */
+	now?: number;
+};
+
+/**
+ * Shows a time for today, a weekday for the past six days, and a date for
+ * anything older, with the full date and time on hover.
+ */
+export const TurnTimestamp: React.FC<TurnTimestampProps> = ({
+	completedAt,
+	alwaysVisible,
+	now = Date.now(),
+}) => {
+	const date = dayjs(completedAt);
+	if (!date.isValid()) {
+		return null;
+	}
+	return (
+		<time
+			dateTime={completedAt}
+			title={date.toDate().toLocaleString("en-US", {
+				dateStyle: "full",
+				timeStyle: "short",
+			})}
+			className={cn(
+				"cursor-default px-1 text-xs text-content-secondary tabular-nums",
+				!alwaysVisible &&
+					"opacity-0 transition-opacity group-hover/msg:opacity-100 group-focus-within/msg:opacity-100",
+			)}
+		>
+			{formatTurnTimestamp(date, dayjs(now))}
+		</time>
+	);
+};
+
+const formatTurnTimestamp = (date: Dayjs, now: Dayjs): string => {
+	const daysAgo = now.startOf("day").diff(date.startOf("day"), "day");
+	if (daysAgo <= 0) {
+		return date.format(DATE_FORMAT.TIME_12H);
+	}
+	if (daysAgo < 7) {
+		return date.format("ddd");
+	}
+	return date.format(
+		date.year() === now.year() ? "MMM D" : DATE_FORMAT.MEDIUM_DATE,
+	);
+};
+
 type AssistantMessageActionsProps = {
 	copyText?: string;
 	turnAttachments?: readonly MessageAttachment[];
 	sources?: SourceLink[];
+	turnCompletedAt?: string;
+	isLatestCompletedTurn?: boolean;
 	keepsSpacing: boolean;
 };
 
 /**
- * Without Copy or the pill, keepsSpacing renders a spacer of the bar's height,
- * so the gap to the next message stays even.
+ * Without Copy, the pills, or the timestamp, keepsSpacing renders a spacer of
+ * the bar's height, so the gap to the next message stays even.
  */
 export const AssistantMessageActions: React.FC<
 	AssistantMessageActionsProps
-> = ({ copyText, turnAttachments, sources, keepsSpacing }) => {
+> = ({
+	copyText,
+	turnAttachments,
+	sources,
+	turnCompletedAt,
+	isLatestCompletedTurn = false,
+	keepsSpacing,
+}) => {
 	if (
 		copyText === undefined &&
 		turnAttachments === undefined &&
-		!sources?.length
+		!sources?.length &&
+		turnCompletedAt === undefined
 	) {
 		return keepsSpacing ? (
 			<div className="min-h-6" data-testid="assistant-bottom-spacer" />
@@ -172,6 +236,12 @@ export const AssistantMessageActions: React.FC<
 			)}
 			{turnAttachments && <TurnAttachments attachments={turnAttachments} />}
 			{sources && <WebSearchSources sources={sources} />}
+			{turnCompletedAt && (
+				<TurnTimestamp
+					completedAt={turnCompletedAt}
+					alwaysVisible={isLatestCompletedTurn}
+				/>
+			)}
 		</MessageActionBar>
 	);
 };
