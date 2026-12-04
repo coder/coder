@@ -159,6 +159,15 @@ The legacy [`/v1/completions`](https://platform.openai.com/docs/api-reference/co
 - [`/v1/messages`](https://docs.claude.com/en/api/messages), for both InvokeModel and Mantle
 - `/v1/chat/completions` and `/v1/responses`, for Mantle only
 
+#### Passthrough
+
+Supported for Mantle only.
+Requests are signed with the provider's AWS credentials, or carry the user's Amazon Bedrock API key.
+Refer to [Mantle permissions](./providers.md#mantle-permissions) for the AWS Identity and Access Management (IAM) actions each route needs.
+
+- `/v1/models` and `/v1/models/<model>` (AI Gateway sends these requests to the root of the Mantle endpoint)
+- [`/v1/messages/count_tokens`](https://platform.claude.com/docs/en/api/messages/count_tokens)
+
 ### GitHub Copilot
 
 #### Intercepted
