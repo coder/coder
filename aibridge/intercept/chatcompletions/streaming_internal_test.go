@@ -277,6 +277,28 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 				{ID: "call_b", Name: "b", Args: `{"y":2}`},
 			},
 		},
+		{
+			name: "nameless delta with a different id continues the latest call",
+			chunks: []string{
+				`{"id":"chatcmpl-nameless-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":"}}]}}]}`,
+				`{"id":"chatcmpl-nameless-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"frag1","function":{"arguments":"\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-nameless-id","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
+			},
+		},
+		{
+			name: "nameless delta after a complete call continues it",
+			chunks: []string{
+				`{"id":"chatcmpl-nameless-complete","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-nameless-complete","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":" "}}]}}]}`,
+				`{"id":"chatcmpl-nameless-complete","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1", Name: "read_file", Args: `{"path":"a"} `},
+			},
+		},
 	}
 
 	for _, tt := range tests {
