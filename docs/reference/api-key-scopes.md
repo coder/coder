@@ -26,9 +26,9 @@ Coder rejects any scope name not listed on this page with a `400` response.
 
 Built-in scopes cover the two broadest cases: the full permissions of the owner, and connections to workspace applications.
 
-| Scope | Grants |
-|-------|--------|
-| `coder:all` | All operations. |
+| Scope                       | Grants                              |
+|-----------------------------|-------------------------------------|
+| `coder:all`                 | All operations.                     |
 | `coder:application_connect` | Ability to connect to applications. |
 
 ## Composite scopes
@@ -38,59 +38,59 @@ Each scope below grants the permissions in its table.
 
 ### `coder:apikeys.manage_self`
 
-| Resource | Actions |
-|----------|---------|
+| Resource  | Actions                              |
+|-----------|--------------------------------------|
 | `api_key` | `create`, `delete`, `read`, `update` |
 
 ### `coder:templates.author`
 
-| Resource | Actions |
-|----------|---------|
-| `file` | `create`, `read` |
+| Resource   | Actions                                               |
+|------------|-------------------------------------------------------|
+| `file`     | `create`, `read`                                      |
 | `template` | `create`, `delete`, `read`, `update`, `view_insights` |
 
 ### `coder:templates.build`
 
-| Resource | Actions |
-|----------|---------|
-| `file` | `create`, `read` |
-| `provisioner_jobs` | `read` |
-| `template` | `read` |
+| Resource           | Actions          |
+|--------------------|------------------|
+| `file`             | `create`, `read` |
+| `provisioner_jobs` | `read`           |
+| `template`         | `read`           |
 
 ### `coder:workspaces.access`
 
-| Resource | Actions |
-|----------|---------|
-| `organization_member` | `read` |
-| `template` | `read` |
-| `workspace` | `application_connect`, `read`, `ssh` |
+| Resource              | Actions                              |
+|-----------------------|--------------------------------------|
+| `organization_member` | `read`                               |
+| `template`            | `read`                               |
+| `workspace`           | `application_connect`, `read`, `ssh` |
 
 ### `coder:workspaces.create`
 
-| Resource | Actions |
-|----------|---------|
-| `organization_member` | `read` |
-| `template` | `read`, `use` |
-| `workspace` | `create`, `read`, `start`, `stop`, `update` |
-| `workspace_secret` | `create` |
+| Resource              | Actions                                     |
+|-----------------------|---------------------------------------------|
+| `organization_member` | `read`                                      |
+| `template`            | `read`, `use`                               |
+| `workspace`           | `create`, `read`, `start`, `stop`, `update` |
+| `workspace_secret`    | `create`                                    |
 
 ### `coder:workspaces.delete`
 
-| Resource | Actions |
-|----------|---------|
-| `organization_member` | `read` |
-| `template` | `read`, `use` |
-| `workspace` | `delete`, `read` |
-| `workspace_secret` | `create` |
+| Resource              | Actions          |
+|-----------------------|------------------|
+| `organization_member` | `read`           |
+| `template`            | `read`, `use`    |
+| `workspace`           | `delete`, `read` |
+| `workspace_secret`    | `create`         |
 
 ### `coder:workspaces.operate`
 
-| Resource | Actions |
-|----------|---------|
-| `organization_member` | `read` |
-| `template` | `read` |
-| `workspace` | `read`, `start`, `stop`, `update` |
-| `workspace_secret` | `create` |
+| Resource              | Actions                           |
+|-----------------------|-----------------------------------|
+| `organization_member` | `read`                            |
+| `template`            | `read`                            |
+| `workspace`           | `read`, `start`, `stop`, `update` |
+| `workspace_secret`    | `create`                          |
 
 ## Low-level scopes
 
@@ -101,189 +101,189 @@ The `resource:*` form grants every action on that resource, including actions no
 
 ### `ai_provider`
 
-| Scope | Description |
-|-------|-------------|
-| `ai_provider:*` | Every action on `ai_provider`, including actions not listed on this page. |
-| `ai_provider:create` | Create an AI provider. |
-| `ai_provider:delete` | Delete an AI provider. |
-| `ai_provider:read` | Read AI provider metadata, never the configuration. |
-| `ai_provider:read_secret` | Read AI provider configuration and keys. |
-| `ai_provider:update` | Update an AI provider. |
+| Scope                     | Description                                                               |
+|---------------------------|---------------------------------------------------------------------------|
+| `ai_provider:*`           | Every action on `ai_provider`, including actions not listed on this page. |
+| `ai_provider:create`      | Create an AI provider.                                                    |
+| `ai_provider:delete`      | Delete an AI provider.                                                    |
+| `ai_provider:read`        | Read AI provider metadata, never the configuration.                       |
+| `ai_provider:read_secret` | Read AI provider configuration and keys.                                  |
+| `ai_provider:update`      | Update an AI provider.                                                    |
 
 ### `api_key`
 
-| Scope | Description |
-|-------|-------------|
-| `api_key:*` | Every action on `api_key`, including actions not listed on this page. |
-| `api_key:create` | Create an API key. |
-| `api_key:delete` | Delete an API key. |
-| `api_key:read` | Read API key details (secrets are not stored). |
-| `api_key:update` | Update an API key, for example its expiry. |
+| Scope            | Description                                                           |
+|------------------|-----------------------------------------------------------------------|
+| `api_key:*`      | Every action on `api_key`, including actions not listed on this page. |
+| `api_key:create` | Create an API key.                                                    |
+| `api_key:delete` | Delete an API key.                                                    |
+| `api_key:read`   | Read API key details (secrets are not stored).                        |
+| `api_key:update` | Update an API key, for example its expiry.                            |
 
 ### `assign_role`
 
-| Scope | Description |
-|-------|-------------|
+| Scope              | Description                     |
+|--------------------|---------------------------------|
 | `assign_role:read` | View what roles are assignable. |
 
 ### `chat`
 
-| Scope | Description |
-|-------|-------------|
-| `chat:*` | Every action on `chat`, including actions not listed on this page. |
-| `chat:create` | Create a new chat. |
-| `chat:delete` | Delete a chat. |
-| `chat:read` | Read chat messages and metadata. |
-| `chat:share` | Share a chat with other users or groups. |
-| `chat:update` | Update chat title or settings. |
+| Scope         | Description                                                        |
+|---------------|--------------------------------------------------------------------|
+| `chat:*`      | Every action on `chat`, including actions not listed on this page. |
+| `chat:create` | Create a new chat.                                                 |
+| `chat:delete` | Delete a chat.                                                     |
+| `chat:read`   | Read chat messages and metadata.                                   |
+| `chat:share`  | Share a chat with other users or groups.                           |
+| `chat:update` | Update chat title or settings.                                     |
 
 ### `chat_model_config`
 
-| Scope | Description |
-|-------|-------------|
-| `chat_model_config:*` | Every action on `chat_model_config`, including actions not listed on this page. |
-| `chat_model_config:create` | Create a new chat model config. |
-| `chat_model_config:delete` | Delete a chat model config. |
-| `chat_model_config:read` | Read chat model configs. |
-| `chat_model_config:share` | Share a chat model config with other users or groups. |
-| `chat_model_config:update` | Update a chat model config. |
+| Scope                      | Description                                                                     |
+|----------------------------|---------------------------------------------------------------------------------|
+| `chat_model_config:*`      | Every action on `chat_model_config`, including actions not listed on this page. |
+| `chat_model_config:create` | Create a new chat model config.                                                 |
+| `chat_model_config:delete` | Delete a chat model config.                                                     |
+| `chat_model_config:read`   | Read chat model configs.                                                        |
+| `chat_model_config:share`  | Share a chat model config with other users or groups.                           |
+| `chat_model_config:update` | Update a chat model config.                                                     |
 
 ### `deployment_config`
 
-| Scope | Description |
-|-------|-------------|
-| `deployment_config:*` | Every action on `deployment_config`, including actions not listed on this page. |
-| `deployment_config:read` | Read deployment config. |
-| `deployment_config:update` | Update deployment config. |
+| Scope                      | Description                                                                     |
+|----------------------------|---------------------------------------------------------------------------------|
+| `deployment_config:*`      | Every action on `deployment_config`, including actions not listed on this page. |
+| `deployment_config:read`   | Read deployment config.                                                         |
+| `deployment_config:update` | Update deployment config.                                                       |
 
 ### `file`
 
-| Scope | Description |
-|-------|-------------|
-| `file:*` | Every action on `file`, including actions not listed on this page. |
-| `file:create` | Create a file. |
-| `file:read` | Read files. |
+| Scope         | Description                                                        |
+|---------------|--------------------------------------------------------------------|
+| `file:*`      | Every action on `file`, including actions not listed on this page. |
+| `file:create` | Create a file.                                                     |
+| `file:read`   | Read files.                                                        |
 
 ### `group`
 
-| Scope | Description |
-|-------|-------------|
-| `group:*` | Every action on `group`, including actions not listed on this page. |
-| `group:create` | Create a group. |
-| `group:delete` | Delete a group. |
-| `group:read` | Read groups. |
-| `group:update` | Update a group. |
+| Scope          | Description                                                         |
+|----------------|---------------------------------------------------------------------|
+| `group:*`      | Every action on `group`, including actions not listed on this page. |
+| `group:create` | Create a group.                                                     |
+| `group:delete` | Delete a group.                                                     |
+| `group:read`   | Read groups.                                                        |
+| `group:update` | Update a group.                                                     |
 
 ### `group_member`
 
-| Scope | Description |
-|-------|-------------|
+| Scope               | Description         |
+|---------------------|---------------------|
 | `group_member:read` | Read group members. |
 
 ### `inbox_notification`
 
-| Scope | Description |
-|-------|-------------|
-| `inbox_notification:read` | Read inbox notifications. |
+| Scope                       | Description                 |
+|-----------------------------|-----------------------------|
+| `inbox_notification:read`   | Read inbox notifications.   |
 | `inbox_notification:update` | Update inbox notifications. |
 
 ### `mcp_server_config`
 
-| Scope | Description |
-|-------|-------------|
-| `mcp_server_config:*` | Every action on `mcp_server_config`, including actions not listed on this page. |
-| `mcp_server_config:create` | Create a new MCP server config. |
-| `mcp_server_config:delete` | Delete MCP server config. |
-| `mcp_server_config:read` | Read MCP server config. |
-| `mcp_server_config:share` | Share MCP server config with other users or groups. |
-| `mcp_server_config:update` | Update MCP server config. |
+| Scope                      | Description                                                                     |
+|----------------------------|---------------------------------------------------------------------------------|
+| `mcp_server_config:*`      | Every action on `mcp_server_config`, including actions not listed on this page. |
+| `mcp_server_config:create` | Create a new MCP server config.                                                 |
+| `mcp_server_config:delete` | Delete MCP server config.                                                       |
+| `mcp_server_config:read`   | Read MCP server config.                                                         |
+| `mcp_server_config:share`  | Share MCP server config with other users or groups.                             |
+| `mcp_server_config:update` | Update MCP server config.                                                       |
 
 ### `organization`
 
-| Scope | Description |
-|-------|-------------|
-| `organization:*` | Every action on `organization`, including actions not listed on this page. |
-| `organization:delete` | Delete an organization. |
-| `organization:read` | Read organizations. |
-| `organization:update` | Update an organization. |
+| Scope                 | Description                                                                |
+|-----------------------|----------------------------------------------------------------------------|
+| `organization:*`      | Every action on `organization`, including actions not listed on this page. |
+| `organization:delete` | Delete an organization.                                                    |
+| `organization:read`   | Read organizations.                                                        |
+| `organization:update` | Update an organization.                                                    |
 
 ### `organization_member`
 
-| Scope | Description |
-|-------|-------------|
+| Scope                      | Description  |
+|----------------------------|--------------|
 | `organization_member:read` | Read member. |
 
 ### `organization_skill`
 
-| Scope | Description |
-|-------|-------------|
-| `organization_skill:*` | Every action on `organization_skill`, including actions not listed on this page. |
-| `organization_skill:create` | Create an organization skill. |
-| `organization_skill:delete` | Delete an organization skill. |
-| `organization_skill:read` | Read organization skill metadata and content. |
-| `organization_skill:share` | Share an organization skill with other users or groups. |
-| `organization_skill:update` | Update an organization skill. |
+| Scope                       | Description                                                                      |
+|-----------------------------|----------------------------------------------------------------------------------|
+| `organization_skill:*`      | Every action on `organization_skill`, including actions not listed on this page. |
+| `organization_skill:create` | Create an organization skill.                                                    |
+| `organization_skill:delete` | Delete an organization skill.                                                    |
+| `organization_skill:read`   | Read organization skill metadata and content.                                    |
+| `organization_skill:share`  | Share an organization skill with other users or groups.                          |
+| `organization_skill:update` | Update an organization skill.                                                    |
 
 ### `template`
 
-| Scope | Description |
-|-------|-------------|
-| `template:*` | Every action on `template`, including actions not listed on this page. |
-| `template:create` | Create a template. |
-| `template:delete` | Delete a template. |
-| `template:read` | Read template. |
-| `template:update` | Update a template. |
-| `template:use` | Use the template to initially create a workspace, then workspace lifecycle permissions take over. |
+| Scope             | Description                                                                                       |
+|-------------------|---------------------------------------------------------------------------------------------------|
+| `template:*`      | Every action on `template`, including actions not listed on this page.                            |
+| `template:create` | Create a template.                                                                                |
+| `template:delete` | Delete a template.                                                                                |
+| `template:read`   | Read template.                                                                                    |
+| `template:update` | Update a template.                                                                                |
+| `template:use`    | Use the template to initially create a workspace, then workspace lifecycle permissions take over. |
 
 ### `user`
 
-| Scope | Description |
-|-------|-------------|
-| `user:*` | Every action on `user`, including actions not listed on this page. |
-| `user:read` | Read user data. |
-| `user:read_personal` | Read personal user data like user settings and auth links. |
-| `user:update_personal` | Update personal data. |
+| Scope                  | Description                                                        |
+|------------------------|--------------------------------------------------------------------|
+| `user:*`               | Every action on `user`, including actions not listed on this page. |
+| `user:read`            | Read user data.                                                    |
+| `user:read_personal`   | Read personal user data like user settings and auth links.         |
+| `user:update_personal` | Update personal data.                                              |
 
 ### `user_secret`
 
-| Scope | Description |
-|-------|-------------|
-| `user_secret:*` | Every action on `user_secret`, including actions not listed on this page. |
-| `user_secret:create` | Create a user secret. |
-| `user_secret:delete` | Delete a user secret. |
-| `user_secret:read` | Read user secret metadata and value. |
-| `user_secret:update` | Update user secret metadata and value. |
+| Scope                | Description                                                               |
+|----------------------|---------------------------------------------------------------------------|
+| `user_secret:*`      | Every action on `user_secret`, including actions not listed on this page. |
+| `user_secret:create` | Create a user secret.                                                     |
+| `user_secret:delete` | Delete a user secret.                                                     |
+| `user_secret:read`   | Read user secret metadata and value.                                      |
+| `user_secret:update` | Update user secret metadata and value.                                    |
 
 ### `user_skill`
 
-| Scope | Description |
-|-------|-------------|
-| `user_skill:*` | Every action on `user_skill`, including actions not listed on this page. |
-| `user_skill:create` | Create a user skill. |
-| `user_skill:delete` | Delete a user skill. |
-| `user_skill:read` | Read user skill metadata and content. |
-| `user_skill:update` | Update user skill metadata and content. |
+| Scope               | Description                                                              |
+|---------------------|--------------------------------------------------------------------------|
+| `user_skill:*`      | Every action on `user_skill`, including actions not listed on this page. |
+| `user_skill:create` | Create a user skill.                                                     |
+| `user_skill:delete` | Delete a user skill.                                                     |
+| `user_skill:read`   | Read user skill metadata and content.                                    |
+| `user_skill:update` | Update user skill metadata and content.                                  |
 
 ### `workspace`
 
-| Scope | Description |
-|-------|-------------|
-| `workspace:*` | Every action on `workspace`, including actions not listed on this page. |
-| `workspace:application_connect` | Connect to workspace apps via browser. |
-| `workspace:create` | Create a new workspace. |
-| `workspace:delete` | Delete workspace. |
-| `workspace:read` | Read workspace data to view on the UI. |
-| `workspace:ssh` | SSH into a given workspace. |
-| `workspace:start` | Start a workspace. |
-| `workspace:stop` | Stop a workspace. |
-| `workspace:update` | Edit workspace settings (scheduling, permissions, parameters). |
+| Scope                           | Description                                                             |
+|---------------------------------|-------------------------------------------------------------------------|
+| `workspace:*`                   | Every action on `workspace`, including actions not listed on this page. |
+| `workspace:application_connect` | Connect to workspace apps via browser.                                  |
+| `workspace:create`              | Create a new workspace.                                                 |
+| `workspace:delete`              | Delete workspace.                                                       |
+| `workspace:read`                | Read workspace data to view on the UI.                                  |
+| `workspace:ssh`                 | SSH into a given workspace.                                             |
+| `workspace:start`               | Start a workspace.                                                      |
+| `workspace:stop`                | Stop a workspace.                                                       |
+| `workspace:update`              | Edit workspace settings (scheduling, permissions, parameters).          |
 
 ## Deprecated scope names
 
 Coder still accepts the following names and stores each one as its canonical equivalent.
 Use the canonical name.
 
-| Deprecated name | Canonical name |
-|-----------------|----------------|
-| `all` | `coder:all` |
+| Deprecated name       | Canonical name              |
+|-----------------------|-----------------------------|
+| `all`                 | `coder:all`                 |
 | `application_connect` | `coder:application_connect` |
