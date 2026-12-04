@@ -39,7 +39,7 @@ export const Navbar: React.FC = () => {
 	const canViewAIBridge =
 		featureVisibility.aibridge && permissions.viewAnyAIBridgeInterception;
 	const canViewSiteWideAISettings =
-		permissions.viewAnyAIProvider ||
+		permissions.viewAnyAIProviderConfig ||
 		permissions.viewAIGatewayKeys ||
 		permissions.editDeploymentConfig ||
 		permissions.viewAnyMCPServerConfigs ||
@@ -54,7 +54,7 @@ export const Navbar: React.FC = () => {
 		{ enabled: !canViewSiteWideAISettings },
 	);
 	const spendOrganizationsQuery = useQuery({
-		...aiSpendOrganizations(),
+		...aiSpendOrganizations(organizations),
 		enabled:
 			entitlements.features.aibridge.enabled && !canViewSiteWideAISettings,
 	});

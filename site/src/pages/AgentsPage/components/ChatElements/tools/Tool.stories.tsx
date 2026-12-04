@@ -1665,6 +1665,24 @@ export const WriteFileSuccess: Story = {
 	},
 };
 
+export const WriteFileLongPath: Story = {
+	decorators: [
+		(Story) => (
+			<div className="w-80 max-w-full">
+				<Story />
+			</div>
+		),
+	],
+	args: {
+		...WriteFileSuccess.args,
+		codeDiffDisplayMode: "always_expanded",
+		args: {
+			path: "site/src/pages/AgentsPage/components/ChatElements/charts/ConversationChart.tsx",
+			content: "export const timeout = 60;\n",
+		},
+	},
+};
+
 export const WriteFileAlwaysExpanded: Story = {
 	args: {
 		name: "write_file",

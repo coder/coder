@@ -101,7 +101,7 @@ export const ChartBreadcrumbs: React.FC<ChartBreadcrumbsProps> = ({
 }) => {
 	return (
 		<Breadcrumb className="flex w-(--y-axis-width) shrink-0">
-			<ol className="m-0 flex list-none items-center gap-1 p-(--section-padding) leading-none">
+			<ol className="flex items-center gap-1 p-(--section-padding) leading-none">
 				{breadcrumbs.map((b, i) => {
 					const isLast = i === breadcrumbs.length - 1;
 					return (

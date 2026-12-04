@@ -262,10 +262,11 @@ func TestModelFromConfig_OpenAIReasoningModelOverride(t *testing.T) {
 		override      *bool
 		wantReasoning bool
 	}{
-		{"ForceReasoningOnUnknownModel", "brand-new-model", new(true), true},
+		{"ForceReasoningOnNonReasoningModel", "gpt-4o", new(true), true},
 		{"ForceSamplingOnReasoningModel", "gpt-5", new(false), false},
 		{"UnsetReasoningModel", "gpt-5", nil, true},
-		{"UnsetUnknownModel", "brand-new-model", nil, false},
+		{"UnsetUnknownModel", "brand-new-model", nil, true},
+		{"UnsetNonReasoningModel", "gpt-4o", nil, false},
 		{"UnsetGPT6Astra", "gpt-6-astra", nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
