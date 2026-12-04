@@ -1363,6 +1363,17 @@
 			"inputCost": 0.23,
 			"outputCost": 0.96,
 			"cacheReadCost": 0.05
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "minimax/minimax-m3.1-flash",
+			"displayName": "MiniMax-M3.1-Flash",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 131072,
+			"inputCost": 0.11,
+			"outputCost": 0.44,
+			"cacheReadCost": 0.011
 		}
 	],
 	"vercel": [
@@ -1848,6 +1859,17 @@
 			"inputCost": 0.3,
 			"outputCost": 1.2,
 			"cacheReadCost": 0.06
+		},
+		{
+			"provider": "vercel",
+			"modelIdentifier": "minimax/minimax-m3.1-flash",
+			"displayName": "MiniMax-M3.1-Flash",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 524288,
+			"inputCost": 0.15,
+			"outputCost": 0.6,
+			"cacheReadCost": 0.015
 		}
 	]
 }
