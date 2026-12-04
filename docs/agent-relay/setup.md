@@ -195,6 +195,18 @@ We also recommend that you:
 - **Use a dedicated template.**
   Relay workspaces are ephemeral and machine-driven.
   A separate template keeps quotas, access control, and activity policy for people from interfering.
+- **Keep Coder Agents off Relay templates.**
+  Templates allow [Coder Agents](../coder-agents/index.md) by default, so a Coder Agents chat can choose a Relay template and create a workspace from it.
+  To block Coder Agents from a Relay template, run:
+
+  ```shell
+  coder templates edit <template> --agents-allowed=false
+  ```
+
+  To do this in the dashboard, go to **Admin settings** > **AI** > **Coder Agents** > **Templates** and turn off the switch for the template.
+  You can also turn off **Allow Coder Agents to create workspaces using this template** on the template's settings page.
+  This setting doesn't affect Agent Relay, which creates workspaces with its service account, not through Coder Agents.
+  For more information, refer to [Restrict available templates](../coder-agents/platform-controls/template-optimization.md#restrict-available-templates).
 - **Use quotas to control spend.**
   Relay builds count against the session owner's [quota](../admin/users/quotas.md), the same as any other workspace.
   Coder enforces quota during the build, so a build that exceeds the owner's quota fails and Agent Relay deletes the workspace.

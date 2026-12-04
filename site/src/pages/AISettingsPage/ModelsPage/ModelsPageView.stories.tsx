@@ -85,7 +85,7 @@ export const Default: Story = {
 			canvas.getByRole("combobox", { name: /filter by provider/i }),
 		).toBeInTheDocument();
 		await expect(canvas.getByText("GPT-5")).toBeInTheDocument();
-		await expect(canvas.getByText("Claude Sonnet 4.5")).toBeInTheDocument();
+		await expect(canvas.getByText("Claude Sonnet 4.6")).toBeInTheDocument();
 		await expect(canvas.getAllByText("OpenAI").length).toBeGreaterThan(0);
 		await expect(canvas.getByText("Anthropic")).toBeInTheDocument();
 		await expect(
@@ -135,7 +135,7 @@ export const SearchByName: Story = {
 		const canvas = within(canvasElement);
 		const search = canvas.getByRole("searchbox", { name: /search models/i });
 		await userEvent.type(search, "claude");
-		await expect(canvas.getByText("Claude Sonnet 4.5")).toBeInTheDocument();
+		await expect(canvas.getByText("Claude Sonnet 4.6")).toBeInTheDocument();
 		await expect(canvas.queryByText("GPT-5")).not.toBeInTheDocument();
 		await expect(canvas.queryByText("GPT-4o mini")).not.toBeInTheDocument();
 	},
@@ -153,7 +153,7 @@ export const FilterByProvider: Story = {
 			name: "Anthropic",
 		});
 		await userEvent.click(anthropicOption);
-		await expect(canvas.getByText("Claude Sonnet 4.5")).toBeInTheDocument();
+		await expect(canvas.getByText("Claude Sonnet 4.6")).toBeInTheDocument();
 		await expect(canvas.queryByText("GPT-5")).not.toBeInTheDocument();
 		await expect(canvas.queryByText("GPT-4o mini")).not.toBeInTheDocument();
 	},
@@ -260,7 +260,7 @@ export const RefetchError: Story = {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("Failed to refresh models")).toBeVisible();
 		await expect(canvas.getByText("GPT-5")).toBeVisible();
-		await expect(canvas.getByText("Claude Sonnet 4.5")).toBeVisible();
+		await expect(canvas.getByText("Claude Sonnet 4.6")).toBeVisible();
 	},
 };
 

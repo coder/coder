@@ -522,6 +522,10 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			if err != nil {
 				return xerrors.Errorf("parse ssh config options %q: %w", vals.SSHConfig.SSHConfigOptions.String(), err)
 			}
+			configSSHOptions, droppedSSHOptions := codersdk.FilterSSHConfigOptions(configSSHOptions)
+			if len(droppedSSHOptions) > 0 {
+				logger.Warn(ctx, "ignoring ssh config options that clients do not accept", slog.F("options", droppedSSHOptions))
+			}
 			sshConfigResponse := codersdk.SSHConfigResponse{
 				HostnamePrefix:   vals.SSHConfig.DeploymentName.String(),
 				HostnameSuffix:   vals.WorkspaceHostnameSuffix.String(),
@@ -658,20 +662,32 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 				)
 			}
 
+			setupToken, setupTokenNotice, err := resolveSetupToken(inv, vals.SetupToken.String(), tunnel != nil)
+			if err != nil {
+				return err
+			}
+
 			accessURL := vals.AccessURL.String()
+			boxContent := fmt.Sprintf("View the Web UI:\n%s", pretty.Sprint(cliui.DefaultStyles.Hyperlink, accessURL))
+			if setupTokenNotice != "" {
+				boxContent += "\n\n" + setupTokenNotice
+			}
 			cliui.Info(inv.Stdout, lipgloss.NewStyle().
 				Border(lipgloss.DoubleBorder()).
 				Align(lipgloss.Center).
 				Padding(0, 3).
 				BorderForeground(lipgloss.Color("12")).
-				Render(fmt.Sprintf("View the Web UI:\n%s",
-					pretty.Sprint(cliui.DefaultStyles.Hyperlink, accessURL))))
+				Render(boxContent))
 			if buildinfo.HasSite() {
 				err = openURL(inv, accessURL)
 				if err == nil {
 					cliui.Infof(inv.Stdout, "Opening local browser... You can disable this by passing --no-open.\n")
 				}
 			}
+
+			// Startup logs begin with the database connection below, so
+			// this must be printed first.
+			cliui.Infof(inv.Stdout, "\n==> Logs will stream in below (press ctrl+c to gracefully exit):")
 
 			// Used for zero-trust instance identity with Google Cloud.
 			googleTokenValidator, err := idtoken.NewValidator(ctx, option.WithoutAuthentication())
@@ -770,6 +786,7 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 				Pubsub:                      nil,
 				CacheDir:                    cacheDir,
 				GoogleTokenValidator:        googleTokenValidator,
+				SetupToken:                  setupToken,
 				ExternalAuthConfigs:         nil,
 				RealIPConfig:                realIPConfig,
 				SSHKeygenAlgorithm:          sshKeygenAlgorithm,
@@ -1048,14 +1065,6 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			coderd.LogOAuth2ProviderState(ctx, logger, options.Database, vals.OAuth2.Provider)
 
 			options.RuntimeConfig = runtimeconfig.NewManager()
-
-			options.SetupToken, err = resolveSetupToken(ctx, inv, options.Database, vals.SetupToken.String(), tunnel != nil)
-			if err != nil {
-				return err
-			}
-
-			// This should be output before the logs start streaming.
-			cliui.Infof(inv.Stdout, "\n==> Logs will stream in below (press ctrl+c to gracefully exit):")
 
 			deploymentConfigWithoutSecrets, err := vals.WithoutSecrets()
 			if err != nil {
