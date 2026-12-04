@@ -22,6 +22,7 @@ type ProjectActionsMenuItemsProps = {
 	/** Adds a "New chat" item linking here. Omit on the project page itself. */
 	readonly projectPath?: To;
 	readonly onNewChatInPlace?: () => void;
+	readonly onPin?: () => void;
 	readonly onUnpin?: () => void;
 	readonly onMoveUp?: () => void;
 	readonly onMoveDown?: () => void;
@@ -43,6 +44,7 @@ export const ProjectActionsMenuItems: React.FC<
 	Separator,
 	projectPath,
 	onNewChatInPlace,
+	onPin,
 	onUnpin,
 	onMoveUp,
 	onMoveDown,
@@ -50,7 +52,7 @@ export const ProjectActionsMenuItems: React.FC<
 	onEdit,
 	onDelete,
 }) => {
-	const hasItemsAboveDelete = onUnpin || permissions.update;
+	const hasItemsAboveDelete = onPin || onUnpin || permissions.update;
 	return (
 		<>
 			{projectPath !== undefined && (
@@ -65,11 +67,12 @@ export const ProjectActionsMenuItems: React.FC<
 							New chat
 						</Link>
 					</Item>
-					{(onUnpin || hasProjectUpdateOrDeleteAction(permissions)) && (
-						<Separator />
-					)}
+					{(onPin ||
+						onUnpin ||
+						hasProjectUpdateOrDeleteAction(permissions)) && <Separator />}
 				</>
 			)}
+			{onPin && <Item onSelect={onPin}>Pin</Item>}
 			{onUnpin && <Item onSelect={onUnpin}>Unpin</Item>}
 			{onMoveUp && (
 				<Item onSelect={onMoveUp}>
