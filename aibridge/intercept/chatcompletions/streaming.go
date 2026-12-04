@@ -276,9 +276,11 @@ func (i *StreamingInterception) ProcessRequest(w http.ResponseWriter, r *http.Re
 			}
 		}
 
-		// Skip recording after a relay failure or client disconnect;
-		// relayedToolCalls only tracks chunks allowed through to be queued,
-		// so those calls may never have reached the client.
+		// Skip tool usage recording if relaying failed or the request context
+		// was canceled before the upstream stream ended. This check runs before
+		// EventStream drains queued chunks, so downstream write failures during
+		// drain are not observed here, and prompt and token usage are recorded
+		// either way.
 		if lastErr == nil && ctx.Err() == nil {
 			i.recordClientToolCalls(streamCtx, processor)
 		}
