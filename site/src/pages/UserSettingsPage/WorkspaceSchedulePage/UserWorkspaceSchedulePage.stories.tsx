@@ -45,6 +45,23 @@ export const NoSchedule: Story = {
 	},
 };
 
+export const ApplyToExisting: Story = {
+	parameters: {
+		queries: [
+			{
+				key: userDefaultWorkspaceScheduleKey(MockUserOwner.id),
+				data: MockUserDefaultWorkspaceSchedule,
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			canvas.getByRole("checkbox", { name: "Apply to my existing workspaces" }),
+		);
+	},
+};
+
 const changeAndSave: Story["play"] = async ({ canvasElement }) => {
 	const canvas = within(canvasElement);
 	await userEvent.click(canvas.getByRole("switch", { name: "Auto-stop" }));

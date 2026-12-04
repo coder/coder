@@ -67,3 +67,15 @@ test("turning off auto-stop saves no TTL", async () => {
 		ttl_ms: undefined,
 	});
 });
+
+test("applies the schedule to existing workspaces when checked", async () => {
+	const onSubmit = renderForm({ ttl_ms: eightHours });
+	await userEvent.click(
+		screen.getByRole("checkbox", { name: "Apply to my existing workspaces" }),
+	);
+	expect(await saveRequest(onSubmit)).toEqual({
+		autostart_schedule: "",
+		ttl_ms: eightHours,
+		apply_to_existing_workspaces: true,
+	});
+});
