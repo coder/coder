@@ -575,15 +575,14 @@ type streamProcessor struct {
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
 // one.
 //
-// PROSE: stale, the rule now has a nameless step: after the no-call check, a
-// delta with an empty function name continues the latest call, because a call
-// cannot run without a name. "The function name never decides" is wrong now.
-// Indexed deltas keep their index and only update slot state and next. For an
-// index-less delta: if no call has started, it gets next; if it carries a
-// non-empty ID, it continues the latest call when the ID matches and gets next
-// otherwise; if its ID is empty, it gets next when the latest call's arguments
-// form a complete JSON object and continues the latest call otherwise. The
-// function name never decides.
+// Indexed deltas keep their index and update slot state and next. For an
+// index-less delta: if no call has started, it gets next; if its function name
+// is empty, it continues the latest call (a call cannot run without a name); if
+// it carries a non-empty ID, it continues the latest call when the ID matches
+// and gets next otherwise; if its ID is empty, it gets next when the latest
+// call's arguments form a complete JSON object and continues the latest call
+// otherwise. The indexer only supplies the missing index;
+// ChatCompletionAccumulator merges ID, name, and arguments.
 type toolCallIndexer struct {
 	next int64
 
