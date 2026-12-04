@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useNavigate, useOutletContext, useParams } from "react-router";
+import { encodePathSegment } from "#/api/api";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import {
 	groupAIBudget,
@@ -92,7 +93,9 @@ const GroupSettingsPage: React.FC = () => {
 					}
 				}
 
-				navigate(`/organizations/${organization}/groups/${data.name}`);
+				navigate(
+					`/organizations/${encodePathSegment(organization)}/groups/${encodePathSegment(data.name)}`,
+				);
 			}}
 			group={groupData}
 			showAISettings={aibridgeVisible}
