@@ -59,7 +59,7 @@ export const ChatSummary: React.FC<ChatSummaryProps> = ({
 							<Skeleton aria-label="Loading cost" className="my-1 h-4 w-16" />
 						) : costError ? (
 							<span className="text-content-secondary">Unavailable</span>
-						) : typeof costMicros === "number" ? (
+						) : hasCost ? (
 							<span className="inline-flex items-center gap-1.5">
 								{formatCostMicros(costMicros)}
 								<ChatCostTooltip

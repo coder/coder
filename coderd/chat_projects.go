@@ -122,8 +122,9 @@ func (api *API) postChatProject(rw http.ResponseWriter, r *http.Request) {
 	var project database.ChatProject
 	err = api.Database.InTx(func(tx database.Store) error {
 		// The lock serializes a user's creates so concurrent requests cannot
-		// both observe room under the cap.
-		if err := tx.AcquireLock(ctx, database.GenLockID("chat-projects-owner:"+apiKey.UserID.String())); err != nil {
+		// both observe room under the cap, and orders the creator's pin with
+		// their other pin writes.
+		if err := tx.AcquireLock(ctx, chatProjectsOwnerLockID(apiKey.UserID)); err != nil {
 			return xerrors.Errorf("lock chat projects: %w", err)
 		}
 		// The count spans the user's projects in every organization, and the
@@ -152,15 +153,21 @@ func (api *API) postChatProject(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if len(req.TemplateIDs) == 0 {
-			return nil
+		if len(req.TemplateIDs) > 0 {
+			_, err = tx.InsertChatProjectTemplates(ctx, database.InsertChatProjectTemplatesParams{
+				ProjectID:   project.ID,
+				TemplateIDs: req.TemplateIDs,
+				CreatedBy:   apiKey.UserID,
+			})
+			if err != nil {
+				return err
+			}
 		}
-		_, err = tx.InsertChatProjectTemplates(ctx, database.InsertChatProjectTemplatesParams{
-			ProjectID:   project.ID,
-			TemplateIDs: req.TemplateIDs,
-			CreatedBy:   apiKey.UserID,
+		// New projects start pinned for their creator.
+		return tx.PinChatProject(ctx, database.PinChatProjectParams{
+			UserID:    apiKey.UserID,
+			ProjectID: project.ID,
 		})
-		return err
 	}, nil)
 	if errors.Is(err, errChatProjectLimit) {
 		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
@@ -365,7 +372,7 @@ func (api *API) writeChatProject(rw http.ResponseWriter, r *http.Request, status
 	converted, err := api.convertChatProjects(r, []database.ChatProject{project})
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Failed to load chat project templates.",
+			Message: "Failed to load chat project.",
 			Detail:  err.Error(),
 		})
 		return
@@ -374,10 +381,15 @@ func (api *API) writeChatProject(rw http.ResponseWriter, r *http.Request, status
 }
 
 // convertChatProjects converts projects with the caller's permissions on
-// them and the attached templates the caller can access.
+// them, the attached templates the caller can access and how many users and
+// groups they are shared with.
 func (api *API) convertChatProjects(r *http.Request, projects []database.ChatProject) ([]codersdk.ChatProject, error) {
 	ctx := r.Context()
 	templates, err := chattool.LoadProjectsTemplates(ctx, api.Database, projects)
+	if err != nil {
+		return nil, err
+	}
+	shareCounts, err := api.chatProjectsShareCounts(ctx, projects)
 	if err != nil {
 		return nil, err
 	}
@@ -389,11 +401,17 @@ func (api *API) convertChatProjects(r *http.Request, projects []database.ChatPro
 		can := func(action policy.Action) bool {
 			return api.HTTPAuth.Authorizer.Authorize(ctx, subject, action, obj) == nil
 		}
-		return db2sdk.ChatProject(project, codersdk.ChatProjectPermissions{
+		converted := db2sdk.ChatProject(project, codersdk.ChatProjectPermissions{
 			Update: can(policy.ActionUpdate),
 			Delete: can(policy.ActionDelete),
 			Share:  can(policy.ActionShare),
 		}, templates[project.ID])
+		counts := shareCounts[project.ID]
+		// The owner is always a member.
+		converted.MemberCount = 1 + counts.users
+		converted.GroupCount = counts.groups
+		converted.SharedWithEveryone = counts.everyone
+		return converted
 	}), nil
 }
 

@@ -39,17 +39,17 @@ describe("docsRedirects", () => {
 	});
 
 	it("throws a TypeError when given a non-array (e.g. object)", () => {
-		expect(() => docsRedirects({})).toThrowError(TypeError);
-		expect(() => docsRedirects({})).toThrowError(/got object/);
+		expect(() => docsRedirects({})).toThrow(TypeError);
+		expect(() => docsRedirects({})).toThrow(/got object/);
 	});
 
 	it("throws a TypeError when given a non-array (e.g. string)", () => {
-		expect(() => docsRedirects("hello")).toThrowError(TypeError);
-		expect(() => docsRedirects("hello")).toThrowError(/got string/);
+		expect(() => docsRedirects("hello")).toThrow(TypeError);
+		expect(() => docsRedirects("hello")).toThrow(/got string/);
 	});
 
 	it("throws a TypeError when given null", () => {
-		expect(() => docsRedirects(null)).toThrowError(TypeError);
+		expect(() => docsRedirects(null)).toThrow(TypeError);
 	});
 });
 

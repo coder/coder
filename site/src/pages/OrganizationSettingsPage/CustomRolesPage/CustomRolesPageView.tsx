@@ -244,7 +244,7 @@ const DefaultRolesSummary: React.FC<DefaultRolesSummaryProps> = ({
 	};
 
 	return (
-		<ul className="list-disc pl-5 m-0 flex flex-col gap-1">
+		<ul className="list-disc pl-5 flex flex-col gap-1">
 			{roleNames.map((name) => (
 				<li key={name}>{displayNameFor(name)}</li>
 			))}
@@ -368,10 +368,9 @@ const RoleRow: React.FC<RoleRowProps> = ({
 							<ShadcnButton
 								size="icon-lg"
 								variant="subtle"
-								aria-label="Open menu"
+								aria-label={`Open menu for ${role.display_name || role.name}`}
 							>
 								<EllipsisVerticalIcon aria-hidden="true" />
-								<span className="sr-only">Open menu</span>
 							</ShadcnButton>
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="end">

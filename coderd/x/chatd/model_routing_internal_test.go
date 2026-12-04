@@ -743,12 +743,45 @@ func TestAIGatewayModelChatCompletionsTokenLimitField(t *testing.T) {
 			absentField: "max_tokens",
 		},
 		{
-			name:         "OpenAICompatKeepsMaxTokens",
+			name:         "OpenAICompatIgnoresReasoningModel",
 			providerType: database.AIProviderTypeOpenaiCompat,
 			model:        "qwen/qwen3",
-			wantField:    "max_tokens",
+			callConfig: codersdk.ChatModelCallConfig{
+				OpenAIConfig: &codersdk.ChatModelOpenAIConfig{ReasoningModel: new(true)},
+			},
+			wantField:   "max_tokens",
+			wantLimit:   float64(callLimit),
+			absentField: "max_completion_tokens",
+		},
+		{
+			name:         "AzureGPT6",
+			providerType: database.AIProviderTypeAzure,
+			model:        "gpt-6-luna",
+			wantField:    "max_completion_tokens",
 			wantLimit:    float64(callLimit),
-			absentField:  "max_completion_tokens",
+			absentField:  "max_tokens",
+		},
+		{
+			name:         "AzureReasoningModelOn",
+			providerType: database.AIProviderTypeAzure,
+			model:        "my-deployment",
+			callConfig: codersdk.ChatModelCallConfig{
+				OpenAIConfig: &codersdk.ChatModelOpenAIConfig{ReasoningModel: new(true)},
+			},
+			wantField:   "max_completion_tokens",
+			wantLimit:   float64(callLimit),
+			absentField: "max_tokens",
+		},
+		{
+			name:         "AzureReasoningModelOff",
+			providerType: database.AIProviderTypeAzure,
+			model:        "gpt-6-luna",
+			callConfig: codersdk.ChatModelCallConfig{
+				OpenAIConfig: &codersdk.ChatModelOpenAIConfig{ReasoningModel: new(false)},
+			},
+			wantField:   "max_tokens",
+			wantLimit:   float64(callLimit),
+			absentField: "max_completion_tokens",
 		},
 	}
 
@@ -845,28 +878,6 @@ func TestAIBridgeRoutingFailClosed(t *testing.T) {
 		require.False(t, classified.Retryable)
 	})
 
-	t.Run("OpenRouterMisconfiguredAsOpenAI", func(t *testing.T) {
-		t.Parallel()
-		factory := &aibridgeTestFactory{rt: roundTripFunc(func(*http.Request) (*http.Response, error) {
-			t.Fatal("transport must not be used for invalid provider config")
-			return nil, xerrors.New("unreachable")
-		})}
-		server := &Server{
-			aibridgeTransportFactory: aibridgeTestFactoryPointer(factory),
-		}
-		provider := aibridgeTestAIProvider(providerID, "openrouter", database.AIProviderTypeOpenai)
-		_, err := server.newModel(
-			t.Context(),
-			aibridgeTestRequest(chat, "anthropic/claude-opus-4.6"),
-			aibridgeTestRoute(provider),
-			modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
-		)
-		require.ErrorContains(t, err, "does not support slash-namespaced models")
-		classified := chaterror.Classify(err)
-		require.Equal(t, codersdk.ChatErrorKindConfig, classified.Kind)
-		require.False(t, classified.Retryable)
-	})
-
 	t.Run("StaticModel", func(t *testing.T) {
 		t.Parallel()
 		server := &Server{}
@@ -893,6 +904,11 @@ func TestAIBridgeGatewayProviderTypesPreserveSlashModelID(t *testing.T) {
 			name:         "OpenAICompat",
 			providerName: "openai-compatible-relay",
 			providerType: database.AIProviderTypeOpenaiCompat,
+		},
+		{
+			name:         "OpenRouterTypedOpenAI",
+			providerName: "openrouter",
+			providerType: database.AIProviderTypeOpenai,
 		},
 	}
 

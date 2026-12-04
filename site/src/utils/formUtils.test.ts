@@ -1,4 +1,5 @@
 import type { FormikContextType } from "formik/dist/types";
+import { ValidationError } from "yup";
 import { mockApiError } from "#/testHelpers/entities";
 import { getFormHelpers, nameValidator, onChangeTrimmed } from "./formUtils";
 
@@ -187,7 +188,7 @@ describe("form util functions", () => {
 		it.each(["", "test group", "test_group", "東京", "-group", "group-"])(
 			"rejects invalid name %j",
 			(name) => {
-				expect(() => schema.validateSync(name)).toThrow();
+				expect(() => schema.validateSync(name)).toThrow(ValidationError);
 			},
 		);
 	});
@@ -217,12 +218,14 @@ describe("form util functions", () => {
 		it("disallows a 33-letter name", () => {
 			const input = "a".repeat(33);
 			const validate = () => nameSchema.validateSync(input);
-			expect(validate).toThrow();
+			expect(validate).toThrow("name cannot be longer than 32 characters");
 		});
 
 		it("disallows a space", () => {
 			const validate = () => nameSchema.validateSync("test 3");
-			expect(validate).toThrow();
+			expect(validate).toThrow(
+				"Special characters (e.g.: !, @, #) are not supported",
+			);
 		});
 	});
 });

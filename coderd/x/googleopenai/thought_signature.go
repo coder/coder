@@ -12,19 +12,9 @@ import (
 // serialization. See https://ai.google.dev/gemini-api/docs/thought-signatures.
 const DummyThoughtSignature = "skip_thought_signature_validator"
 
-// ShouldPatchOpenAICompatRequest reports whether a client-side
-// OpenAI-compatible request should carry Gemini thought signatures.
-func ShouldPatchOpenAICompatRequest(baseURL string, modelID string) bool {
-	// Direct Google endpoints are already provider-scoped. Patch them even when
-	// the configured model ID is an alias without a Gemini prefix.
-	if isDirectGeminiOpenAIEndpoint(baseURL) {
-		return true
-	}
-	return isCoderAIBridgeEndpoint(baseURL) && isGeminiModelID(modelID)
-}
-
-// ShouldPatchGoogleUpstreamRequest reports whether an AI Bridge upstream
-// OpenAI-compatible request should carry Gemini thought signatures.
+// ShouldPatchGoogleUpstreamRequest reports whether baseURL is Google's
+// OpenAI-compatible endpoint, whose requests and responses need the Gemini
+// patches in this package.
 func ShouldPatchGoogleUpstreamRequest(baseURL string) bool {
 	return isDirectGeminiOpenAIEndpoint(baseURL)
 }
@@ -39,14 +29,6 @@ func isDirectGeminiOpenAIEndpoint(baseURL string) bool {
 	host := strings.ToLower(parsed.Hostname())
 	path := strings.ToLower(parsed.EscapedPath())
 	return host == "generativelanguage.googleapis.com" && strings.Contains(path, "/openai")
-}
-
-func isCoderAIBridgeEndpoint(baseURL string) bool {
-	parsed, ok := parseBaseURL(baseURL)
-	if !ok {
-		return false
-	}
-	return strings.ToLower(parsed.Hostname()) == "coder-aibridge"
 }
 
 // parseBaseURL parses a provider base URL, handling bare hostnames without
@@ -64,11 +46,6 @@ func parseBaseURL(baseURL string) (*url.URL, bool) {
 		return nil, false
 	}
 	return parsed, true
-}
-
-func isGeminiModelID(modelID string) bool {
-	modelID = strings.ToLower(strings.TrimSpace(modelID))
-	return strings.HasPrefix(modelID, "gemini-") || strings.Contains(modelID, "/gemini-")
 }
 
 // AddThoughtSignaturesToLatestTurn patches only the current turn because
