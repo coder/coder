@@ -27,20 +27,6 @@ import (
 //go:embed changes.sql
 var triggersSQL string
 
-// changesQuery reads the recorded changes in the order Postgres reported them.
-// It skips scans of tables that the same migration creates: such a table does
-// not exist before the upgrade.
-const changesQuery = `
-SELECT version, kind, "table", coalesce("column", ''), coalesce(new_table, '')
-FROM migrationchanges.changes c
-WHERE NOT (c.kind = 'SCAN' AND EXISTS (
-	SELECT 1 FROM migrationchanges.changes created
-	WHERE created.version = c.version
-		AND created.table_id = c.table_id
-		AND created.kind IN ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
-))
-ORDER BY change_id`
-
 func main() {
 	ctx := context.Background()
 	connection, stop, err := scratchdb.Open()
@@ -112,6 +98,20 @@ func record(ctx context.Context, db *sql.DB, opts ...migrations.Option) (map[int
 	}
 	return readChanges(ctx, db)
 }
+
+// changesQuery reads the recorded changes in the order Postgres reported them.
+// It skips scans of tables that the same migration creates: such a table does
+// not exist before the upgrade.
+const changesQuery = `
+SELECT version, kind, "table", coalesce("column", ''), coalesce(new_table, '')
+FROM migrationchanges.changes c
+WHERE NOT (c.kind = 'SCAN' AND EXISTS (
+	SELECT 1 FROM migrationchanges.changes created
+	WHERE created.version = c.version
+		AND created.table_id = c.table_id
+		AND created.kind IN ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
+))
+ORDER BY change_id`
 
 // readChanges returns the changes the triggers recorded, by migration version.
 func readChanges(ctx context.Context, db *sql.DB) (map[int][]migrations.Change, error) {
