@@ -2988,24 +2988,42 @@ func (s *MethodTestSuite) TestOrganization() {
 		dbm.EXPECT().GetGroupsByOrganizationIDPaginated(gomock.Any(), arg).Return(rows, nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceGroup.InOrg(o.ID), policy.ActionRead).Returns(rows)
 	}))
-	s.Run("PaginatedOrganizationMembers", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		o := testutil.Fake(s.T(), faker, database.Organization{})
-		u := testutil.Fake(s.T(), faker, database.User{})
-		mem := testutil.Fake(s.T(), faker, database.OrganizationMember{OrganizationID: o.ID, UserID: u.ID, Roles: []string{rbac.RoleOrgAdmin()}})
+	for _, tc := range []struct {
+		name         string
+		excludeGroup bool
+	}{
+		{name: "PaginatedOrganizationMembers"},
+		{name: "ExcludeGroup/PaginatedOrganizationMembers", excludeGroup: true},
+	} {
+		s.Run(tc.name, s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+			o := testutil.Fake(s.T(), faker, database.Organization{})
+			u := testutil.Fake(s.T(), faker, database.User{})
+			mem := testutil.Fake(s.T(), faker, database.OrganizationMember{OrganizationID: o.ID, UserID: u.ID, Roles: []string{rbac.RoleOrgAdmin()}})
 
-		arg := database.PaginatedOrganizationMembersParams{OrganizationID: o.ID, LimitOpt: 0}
-		rows := []database.PaginatedOrganizationMembersRow{{
-			OrganizationMember: mem,
-			Username:           u.Username,
-			AvatarURL:          u.AvatarURL,
-			Name:               u.Name,
-			Email:              u.Email,
-			GlobalRoles:        u.RBACRoles,
-			Count:              1,
-		}}
-		dbm.EXPECT().PaginatedOrganizationMembers(gomock.Any(), arg).Return(rows, nil).AnyTimes()
-		check.Args(arg).Asserts(rbac.ResourceOrganizationMember.InOrg(o.ID), policy.ActionRead).Returns(rows)
-	}))
+			arg := database.PaginatedOrganizationMembersParams{OrganizationID: o.ID, LimitOpt: 0}
+			assertions := []any{rbac.ResourceOrganizationMember.InOrg(o.ID), policy.ActionRead}
+			if tc.excludeGroup {
+				group := testutil.Fake(s.T(), faker, database.Group{OrganizationID: o.ID})
+				arg.ExcludeGroupID = group.ID
+				dbm.EXPECT().GetGroupByID(gomock.Any(), group.ID).Return(group, nil).AnyTimes()
+				assertions = append(assertions,
+					group, policy.ActionRead,
+					rbac.ResourceGroupMember.InOrg(o.ID), policy.ActionRead,
+				)
+			}
+			rows := []database.PaginatedOrganizationMembersRow{{
+				OrganizationMember: mem,
+				Username:           u.Username,
+				AvatarURL:          u.AvatarURL,
+				Name:               u.Name,
+				Email:              u.Email,
+				GlobalRoles:        u.RBACRoles,
+				Count:              1,
+			}}
+			dbm.EXPECT().PaginatedOrganizationMembers(gomock.Any(), arg).Return(rows, nil).AnyTimes()
+			check.Args(arg).Asserts(assertions...).Returns(rows)
+		}))
+	}
 	s.Run("UpdateMemberRoles", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		o := testutil.Fake(s.T(), faker, database.Organization{DefaultOrgMemberRoles: []string{}})
 		u := testutil.Fake(s.T(), faker, database.User{})

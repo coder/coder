@@ -780,15 +780,20 @@ curl -X GET http://coder-server:8080/api/v2/organizations/{organization}/paginat
 
 `GET /api/v2/organizations/{organization}/paginated-members`
 
+Set `exclude_group` to a group ID to exclude its members before counting and pagination.
+The group must belong to the requested organization.
+Using `exclude_group` requires permission to read the group and all group memberships in that organization.
+
 ### Parameters
 
-| Name           | In    | Type         | Required | Description                          |
-|----------------|-------|--------------|----------|--------------------------------------|
-| `organization` | path  | string       | true     | Organization ID                      |
-| `q`            | query | string       | false    | Member search query                  |
-| `after_id`     | query | string(uuid) | false    | After ID                             |
-| `limit`        | query | integer      | false    | Page limit, if 0 returns all members |
-| `offset`       | query | integer      | false    | Page offset                          |
+| Name            | In    | Type         | Required | Description                          |
+|-----------------|-------|--------------|----------|--------------------------------------|
+| `organization`  | path  | string       | true     | Organization ID                      |
+| `q`             | query | string       | false    | Member search query                  |
+| `exclude_group` | query | string(uuid) | false    | Exclude members of this group        |
+| `after_id`      | query | string(uuid) | false    | After ID                             |
+| `limit`         | query | integer      | false    | Page limit, if 0 returns all members |
+| `offset`        | query | integer      | false    | Page offset                          |
 
 ### Example responses
 

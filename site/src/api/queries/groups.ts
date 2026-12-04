@@ -1,6 +1,7 @@
 import type { QueryClient, UseQueryOptions } from "react-query";
 import { API } from "#/api/api";
 import { isApiError } from "#/api/errors";
+import { organizationMembersKey } from "#/api/queries/organizationMembersKey";
 import type {
 	CreateGroupRequest,
 	Group,
@@ -353,7 +354,7 @@ export const addMembers = (queryClient: QueryClient, organization: string) => {
 			userIds: string[];
 		}) => API.addMembers(groupId, userIds),
 		onSuccess: async (updatedGroup: Group) =>
-			invalidateGroup(queryClient, organization, updatedGroup.name),
+			invalidateGroupMembership(queryClient, organization, updatedGroup),
 	};
 };
 
@@ -365,7 +366,7 @@ export const removeMember = (
 		mutationFn: ({ groupId, userId }: { groupId: string; userId: string }) =>
 			API.removeMember(groupId, userId),
 		onSuccess: async (updatedGroup: Group) =>
-			invalidateGroup(queryClient, organization, updatedGroup.name),
+			invalidateGroupMembership(queryClient, organization, updatedGroup),
 	};
 };
 
@@ -415,6 +416,20 @@ export const saveGroupAIBudget = (
 			}),
 	};
 };
+
+const invalidateGroupMembership = (
+	queryClient: QueryClient,
+	organization: string,
+	updatedGroup: Group,
+) =>
+	Promise.all([
+		invalidateGroup(queryClient, organization, updatedGroup.name),
+		queryClient.invalidateQueries({
+			queryKey: organizationMembersKey(updatedGroup.organization_id, {
+				exclude_group: updatedGroup.id,
+			}),
+		}),
+	]);
 
 const invalidateGroup = (
 	queryClient: QueryClient,

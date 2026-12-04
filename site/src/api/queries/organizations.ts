@@ -9,11 +9,11 @@ import type {
 	CreateOrganizationRequest,
 	GroupSyncSettings,
 	Organization,
+	PaginatedMembersRequest,
 	PaginatedMembersResponse,
 	RoleSyncSettings,
 	UpdateOrganizationRequest,
 	UpdateWorkspaceSharingSettingsRequest,
-	UsersRequest,
 } from "#/api/typesGenerated";
 import type { MetadataState } from "#/hooks/useEmbeddedMetadata";
 import type { UsePaginatedQueryOptions } from "#/hooks/usePaginatedQuery";
@@ -28,8 +28,11 @@ import {
 	workspacePermissionChecks,
 } from "#/modules/permissions/workspaces";
 import { prepareQuery } from "#/utils/filters";
+import { organizationMembersKey } from "./organizationMembersKey";
 import { meKey } from "./users";
 import { cachedQuery } from "./util";
+
+export { organizationMembersKey } from "./organizationMembersKey";
 
 export const createOrganization = (queryClient: QueryClient) => {
 	return {
@@ -71,13 +74,6 @@ export const deleteOrganization = (queryClient: QueryClient) => {
 	};
 };
 
-export const organizationMembersKey = (id: string, req: UsersRequest) => [
-	"organization",
-	id,
-	"members",
-	req,
-];
-
 /**
  * Creates a query configuration to fetch all members of an organization.
  *
@@ -86,7 +82,10 @@ export const organizationMembersKey = (id: string, req: UsersRequest) => [
  *
  * @see paginatedOrganizationMembers - For fetching members with pagination support
  */
-export const organizationMembers = (id: string, req: UsersRequest) => {
+export const organizationMembers = (
+	id: string,
+	req: PaginatedMembersRequest,
+) => {
 	return {
 		queryFn: () => API.getOrganizationPaginatedMembers(id, req),
 		queryKey: organizationMembersKey(id, req),
@@ -96,7 +95,10 @@ export const organizationMembers = (id: string, req: UsersRequest) => {
 export const paginatedOrganizationMembers = (
 	id: string,
 	searchParams: URLSearchParams,
-): UsePaginatedQueryOptions<PaginatedMembersResponse, UsersRequest> => {
+): UsePaginatedQueryOptions<
+	PaginatedMembersResponse,
+	PaginatedMembersRequest
+> => {
 	return {
 		searchParams,
 		queryPayload: ({ limit, offset }) => {
@@ -119,7 +121,7 @@ export const addOrganizationMember = (queryClient: QueryClient, id: string) => {
 
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({
-				queryKey: ["organization", id, "members"],
+				queryKey: organizationMembersKey(id),
 			});
 		},
 	};
@@ -136,7 +138,7 @@ export const removeOrganizationMember = (
 
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({
-				queryKey: ["organization", id, "members"],
+				queryKey: organizationMembersKey(id),
 			});
 		},
 	};
@@ -153,7 +155,7 @@ export const updateOrganizationMemberRoles = (
 
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({
-				queryKey: ["organization", organizationId, "members"],
+				queryKey: organizationMembersKey(organizationId),
 			});
 		},
 	};

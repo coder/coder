@@ -8821,9 +8821,17 @@ export interface PaginatedGroupsResponse {
 }
 
 // From codersdk/organizations.go
-export interface PaginatedMembersRequest {
-	readonly limit?: number;
-	readonly offset?: number;
+/**
+ * PaginatedMembersRequest applies filters before counting results and applying
+ * pagination.
+ */
+export interface PaginatedMembersRequest extends UsersRequest {
+	/**
+	 * ExcludeGroup requires permission to read the group and all group
+	 * memberships in the requested organization. The group must belong to
+	 * that organization.
+	 */
+	readonly exclude_group?: string;
 }
 
 // From codersdk/organizations.go
