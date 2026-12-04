@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { spyOn, userEvent, within } from "storybook/test";
+import { screen, spyOn, userEvent, within } from "storybook/test";
 import { API } from "#/api/api";
 import { userDefaultWorkspaceScheduleKey } from "#/api/queries/settings";
 import { workspacesKey } from "#/api/queries/workspaces";
@@ -76,7 +76,7 @@ export const NoWorkspaces: Story = {
 	},
 };
 
-export const ApplyToExisting: Story = {
+export const ExcludeWorkspaces: Story = {
 	parameters: {
 		queries: [
 			{
@@ -91,6 +91,36 @@ export const ApplyToExisting: Story = {
 		await userEvent.click(
 			canvas.getByRole("checkbox", { name: "Apply to my existing workspaces" }),
 		);
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Exclude workspaces" }),
+		);
+		await userEvent.click(screen.getByRole("option", { name: /pixel-garden/ }));
+	},
+};
+
+export const AllWorkspacesExcluded: Story = {
+	parameters: {
+		queries: [
+			{
+				key: userDefaultWorkspaceScheduleKey(MockUserOwner.id),
+				data: MockUserDefaultWorkspaceSchedule,
+			},
+			{
+				key: workspacesKey({ q: "owner:me" }),
+				data: { count: 1, workspaces: [mockPixelGardenWorkspace] },
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			canvas.getByRole("checkbox", { name: "Apply to my existing workspaces" }),
+		);
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Exclude workspaces" }),
+		);
+		await userEvent.click(screen.getByRole("option", { name: /pixel-garden/ }));
+		await userEvent.click(canvas.getByRole("button", { name: "Save" }));
 	},
 };
 

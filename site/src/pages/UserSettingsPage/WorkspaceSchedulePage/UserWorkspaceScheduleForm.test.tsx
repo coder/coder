@@ -7,13 +7,14 @@ import { getPreferredTimezone } from "#/utils/timeZones";
 import { UserWorkspaceScheduleForm } from "./UserWorkspaceScheduleForm";
 
 const eightHours = 8 * 60 * 60 * 1000;
+const mockOtherWorkspace = { ...MockWorkspace, id: "other-id", name: "other" };
 
 const renderForm = (schedule: Partial<UserDefaultWorkspaceSchedule> = {}) => {
 	const onSubmit = vi.fn();
 	renderComponent(
 		<UserWorkspaceScheduleForm
 			schedule={{ autostart_schedule: "", ...schedule }}
-			workspaces={[MockWorkspace]}
+			workspaces={[MockWorkspace, mockOtherWorkspace]}
 			now={new Date("2026-01-15T12:00:00Z")}
 			isSubmitting={false}
 			submitError={undefined}
@@ -70,14 +71,37 @@ test("turning off auto-stop saves no TTL", async () => {
 	});
 });
 
-test("applies the schedule to existing workspaces when checked", async () => {
-	const onSubmit = renderForm({ ttl_ms: eightHours });
+const applyExcluding = async (...names: RegExp[]) => {
 	await userEvent.click(
 		screen.getByRole("checkbox", { name: "Apply to my existing workspaces" }),
 	);
+	for (const name of names) {
+		await userEvent.click(
+			screen.getByRole("button", { name: "Exclude workspaces" }),
+		);
+		await userEvent.click(screen.getByRole("option", { name }));
+	}
+};
+
+test("applies the schedule to existing workspaces except the excluded ones", async () => {
+	const onSubmit = renderForm({ ttl_ms: eightHours });
+	await applyExcluding(/^other/);
 	expect(await saveRequest(onSubmit)).toEqual({
 		autostart_schedule: "",
 		ttl_ms: eightHours,
 		apply_to_existing_workspaces: true,
+		excluded_workspace_ids: [mockOtherWorkspace.id],
 	});
+});
+
+test("does not apply when every workspace is excluded", async () => {
+	const onSubmit = renderForm({ ttl_ms: eightHours });
+	await applyExcluding(/^other/, new RegExp(`^${MockWorkspace.name}`));
+	await save();
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", { name: "Exclude workspaces" }),
+		).toHaveAccessibleDescription(/All workspaces are excluded/),
+	);
+	expect(onSubmit).not.toHaveBeenCalled();
 });
