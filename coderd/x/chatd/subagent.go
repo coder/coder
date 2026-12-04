@@ -403,7 +403,7 @@ func (p *Server) listSpawnableModelConfigs(
 		callConfig := codersdk.ChatModelCallConfig{}
 		if len(row.ChatModelConfig.Options) > 0 {
 			if err := json.Unmarshal(row.ChatModelConfig.Options, &callConfig); err == nil {
-				if efforts := chatprovider.SelectableReasoningEfforts(callConfig.ReasoningEffort); len(efforts) > 0 {
+				if efforts := chatprovider.SelectableReasoningEfforts(callConfig); len(efforts) > 0 {
 					entry["reasoning_efforts"] = efforts
 				}
 			}
