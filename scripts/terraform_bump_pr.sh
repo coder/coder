@@ -1,55 +1,64 @@
 #!/usr/bin/env bash
 
 # Commits the working tree changes made by scripts/update_terraform_version.sh
-# and opens or refreshes the pull request that bumps one branch.
+# and opens or refreshes the pull request that bumps Terraform on main.
 #
 # Usage: ./scripts/terraform_bump_pr.sh
 #
-# Run from the root of a checkout of the branch to bump, after the bump script
-# has modified it. The bump goes on bot/terraform-bump/<branch>, which is
-# force-pushed only when its contents change, so there is at most one open bump
-# PR per branch. A hand-made PR that already bumps the branch to the same
-# version is left alone.
+# Run from the root of a checkout of main, after the bump script has modified
+# it. The bump goes on bot/terraform-bump, which is force-pushed only when its
+# contents change, so there is at most one open bump PR. A hand-made PR that
+# already bumps main to the same version is left alone.
+#
+# A patch bump gets the "backport" label, so merging it opens cherry-pick PRs
+# for the supported release branches (see .github/workflows/backport.yaml). A
+# minor bump doesn't: it raises maxTerraformVersion, which customers on a
+# release branch must not get from a routine bump.
 #
 # Environment:
-#   BASE_BRANCH        Branch to bump and to open the PR against.
-#   CURRENT_VERSION    Terraform version the branch ships today.
-#   TARGET_VERSION     Terraform version the branch moves to.
+#   CURRENT_VERSION    Terraform version main ships today.
+#   TARGET_VERSION     Terraform version main moves to.
+#   MINOR_BUMP         "true" if TARGET_VERSION is a newer minor than
+#                      CURRENT_VERSION.
 #   GH_TOKEN           Token that pushes and opens the PR. Use a token other
 #                      than GITHUB_TOKEN: PRs it opens don't trigger CI.
 #   GITHUB_REPOSITORY  owner/repo to push to.
 #   RUN_URL            Workflow run URL linked from the PR body.
 #   RUNNER_TEMP        Scratch directory. Default: /tmp
 #
-# It doesn't source lib.sh, so CI can run main's copy against any checkout.
+# It doesn't source lib.sh, so CI can run it against any checkout.
 
 set -euo pipefail
+
+BASE_BRANCH="main"
+HEAD_BRANCH="bot/terraform-bump"
+BACKPORT_LABEL="backport"
 
 log() {
 	echo "$*" >&2
 }
 
-# find_duplicate_pr prints the URL of an open PR against $BASE_BRANCH, other
-# than the bot's own, whose title already bumps Terraform to $TARGET_VERSION.
-# It uses REST, not `gh pr`: those go through GraphQL, which needs a read:org
-# scope that cdrci's token lacks.
+# find_duplicate_pr prints the URL of an open PR against main, other than the
+# bot's own, whose title already bumps Terraform to $TARGET_VERSION. It uses
+# REST, not `gh pr`: those go through GraphQL, which needs a read:org scope
+# that cdrci's token lacks.
 find_duplicate_pr() {
-	local head_branch="$1" version_re="${TARGET_VERSION//./\\.}"
+	local version_re="${TARGET_VERSION//./\\.}"
 	gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=${BASE_BRANCH}&per_page=100" |
-		jq -r --arg head "$head_branch" --arg re "terraform to ${version_re}([^0-9.]|$)" \
+		jq -r --arg head "$HEAD_BRANCH" --arg re "terraform to ${version_re}([^0-9.]|$)" \
 			'.[] | select(.head.ref != $head) | select(.title | ascii_downcase | test($re)) | .html_url' |
 		head -n 1
 }
 
-# push_bump_branch commits the changes and force-pushes them to $head_branch
+# push_bump_branch commits the changes and force-pushes them to $HEAD_BRANCH
 # unless it already holds the same tree, so an unchanged PR doesn't rerun CI
 # every week.
 push_bump_branch() {
-	local head_branch="$1" title="$2"
+	local title="$1"
 
 	git config user.name "github-actions[bot]"
 	git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-	git checkout -b "$head_branch"
+	git checkout -b "$HEAD_BRANCH"
 	git add -A
 	git commit -m "$title"
 
@@ -57,13 +66,13 @@ push_bump_branch() {
 	# explicitly.
 	git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 
-	if git fetch --quiet origin "refs/heads/${head_branch}" 2>/dev/null &&
+	if git fetch --quiet origin "refs/heads/${HEAD_BRANCH}" 2>/dev/null &&
 		[[ "$(git rev-parse 'FETCH_HEAD^{tree}')" == "$(git rev-parse 'HEAD^{tree}')" ]]; then
-		log "${head_branch} is already up to date."
+		log "${HEAD_BRANCH} is already up to date."
 	else
-		# Force-push: the branch is rebuilt from the tip of ${BASE_BRANCH} for
-		# the newest release, so previous contents are always stale.
-		git push --force origin "HEAD:refs/heads/${head_branch}"
+		# Force-push: the branch is rebuilt from the tip of main for the newest
+		# release, so previous contents are always stale.
+		git push --force origin "HEAD:refs/heads/${HEAD_BRANCH}"
 	fi
 }
 
@@ -71,11 +80,16 @@ push_bump_branch() {
 write_body() {
 	local file="$1"
 	{
-		echo "Bumps the bundled Terraform on \`${BASE_BRANCH}\` from ${CURRENT_VERSION} to [${TARGET_VERSION}](https://github.com/hashicorp/terraform/releases/tag/v${TARGET_VERSION})."
+		echo "Bumps the bundled Terraform from ${CURRENT_VERSION} to [${TARGET_VERSION}](https://github.com/hashicorp/terraform/releases/tag/v${TARGET_VERSION})."
 		echo
-		if [[ "${CURRENT_VERSION%.*}" != "${TARGET_VERSION%.*}" ]]; then
+		if [[ "$MINOR_BUMP" == true ]]; then
 			echo "> [!IMPORTANT]"
 			echo "> This is a minor Terraform upgrade, so \`maxTerraformVersion\` moves to ${TARGET_VERSION%.*}.9. Check the [Terraform changelog](https://github.com/hashicorp/terraform/blob/v${TARGET_VERSION}/CHANGELOG.md) for behavior changes before merging."
+			echo ">"
+			echo "> It is not labeled \`${BACKPORT_LABEL}\`, so it stays on main. Release branches keep their current minor."
+			echo
+		else
+			echo "This is a patch bump, so it is labeled \`${BACKPORT_LABEL}\`: merging it opens cherry-pick PRs for the supported release branches."
 			echo
 		fi
 		echo "Generated by \`scripts/update_terraform_version.sh\`. Checksums come from HashiCorp's \`terraform_${TARGET_VERSION}_SHA256SUMS\`, verified against HashiCorp's release signing key, and the Terraform fixture fingerprint was regenerated with the new binary."
@@ -88,11 +102,12 @@ write_body() {
 	} >"$file"
 }
 
-# upsert_pr opens a PR for $head_branch, or updates the one already open.
+# upsert_pr opens a PR for $HEAD_BRANCH, or updates the one already open, and
+# prints its number.
 upsert_pr() {
-	local head_branch="$1" title="$2" body_file="$3"
+	local title="$1" body_file="$2"
 	local owner="${GITHUB_REPOSITORY%%/*}" pr_number
-	pr_number="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=${BASE_BRANCH}&head=${owner}:${head_branch}" --jq '.[0].number // empty')"
+	pr_number="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=${BASE_BRANCH}&head=${owner}:${HEAD_BRANCH}" --jq '.[0].number // empty')"
 	if [[ -n "$pr_number" ]]; then
 		gh api --method PATCH "repos/${GITHUB_REPOSITORY}/pulls/${pr_number}" \
 			-f title="$title" \
@@ -100,17 +115,33 @@ upsert_pr() {
 			--silent
 		log "Updated existing PR #${pr_number}."
 	else
-		gh api --method POST "repos/${GITHUB_REPOSITORY}/pulls" \
+		pr_number="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/pulls" \
 			-f title="$title" \
-			-f head="$head_branch" \
+			-f head="$HEAD_BRANCH" \
 			-f base="$BASE_BRANCH" \
 			-f body="$(cat "$body_file")" \
-			--jq '.html_url'
+			--jq '.number')"
+		log "Opened PR #${pr_number}."
+	fi
+	echo "$pr_number"
+}
+
+# sync_backport_label makes PR $1 carry the backport label for a patch bump and
+# not for a minor bump. A refreshed PR can change kind when a newer minor
+# release appears.
+sync_backport_label() {
+	local pr_number="$1"
+	if [[ "$MINOR_BUMP" == true ]]; then
+		# Removing a label the PR doesn't have returns 404, which is fine.
+		gh api --method DELETE "repos/${GITHUB_REPOSITORY}/issues/${pr_number}/labels/${BACKPORT_LABEL}" --silent 2>/dev/null || true
+	else
+		gh api --method POST "repos/${GITHUB_REPOSITORY}/issues/${pr_number}/labels" \
+			-f "labels[]=${BACKPORT_LABEL}" --silent
 	fi
 }
 
 main() {
-	: "${BASE_BRANCH:?}" "${CURRENT_VERSION:?}" "${TARGET_VERSION:?}"
+	: "${CURRENT_VERSION:?}" "${TARGET_VERSION:?}" "${MINOR_BUMP:?}"
 	: "${GH_TOKEN:?}" "${GITHUB_REPOSITORY:?}" "${RUN_URL:?}"
 
 	if git diff --quiet; then
@@ -118,25 +149,22 @@ main() {
 		return 0
 	fi
 
-	local head_branch="bot/terraform-bump/${BASE_BRANCH}"
 	local title="chore: bump bundled terraform to ${TARGET_VERSION}"
-	if [[ "$BASE_BRANCH" != main ]]; then
-		title="${title} (${BASE_BRANCH})"
-	fi
 
 	# Leave hand-made PRs alone.
 	local duplicate
-	duplicate="$(find_duplicate_pr "$head_branch")"
+	duplicate="$(find_duplicate_pr)"
 	if [[ -n "$duplicate" ]]; then
 		log "${duplicate} already bumps ${BASE_BRANCH} to Terraform ${TARGET_VERSION}; nothing to do."
 		return 0
 	fi
 
-	push_bump_branch "$head_branch" "$title"
+	push_bump_branch "$title"
 
-	local body_file="${RUNNER_TEMP:-/tmp}/body.md"
+	local body_file="${RUNNER_TEMP:-/tmp}/body.md" pr_number
 	write_body "$body_file"
-	upsert_pr "$head_branch" "$title" "$body_file"
+	pr_number="$(upsert_pr "$title" "$body_file")"
+	sync_backport_label "$pr_number"
 }
 
 main "$@"

@@ -1,32 +1,24 @@
----
-# Keeps the Terraform binary bundled with Coder up to date on main and on every
-# actively supported release branch.
+# Keeps the Terraform binary bundled with Coder up to date on main.
 #
 # Once a week the workflow looks up the newest stable Terraform release on
-# releases.hashicorp.com and opens (or refreshes) one pull request per branch
-# that is behind:
-#   - main moves to the newest stable release, including minor bumps.
-#   - Release branches move to the newest patch of the Terraform minor they
-#     already ship. A minor bump on a release branch also raises
-#     maxTerraformVersion for customers on that release, so it only happens
-#     when a manual run sets release-minor-bumps.
+# releases.hashicorp.com and, if main is behind, opens (or refreshes) one pull
+# request that bumps it. The bump is done by scripts/update_terraform_version.sh,
+# which takes every checksum from HashiCorp's GPG-verified SHA256SUMS and
+# regenerates the Terraform fixture fingerprint. The planning and PR logic live
+# in scripts/terraform_bump_plan.sh and scripts/terraform_bump_pr.sh. The copies
+# on the ref this workflow runs on are used, so a manual run can test them from
+# a branch.
 #
-# Release branches are the set the backport workflow targets: the latest three
-# release/2.X branches plus the ESR branches listed in
-# scripts/release_channels/esr_versions.txt.
+# Release branches are handled by the backport workflow, not here:
+#   - A patch bump gets the "backport" label, so merging it opens cherry-pick
+#     PRs for the supported release branches (.github/workflows/backport.yaml).
+#   - A minor bump is not labeled. It raises maxTerraformVersion, which
+#     customers on a release branch must not get from a routine bump.
 #
-# The bump is done by scripts/update_terraform_version.sh, which takes every
-# checksum from HashiCorp's GPG-verified SHA256SUMS and regenerates the
-# Terraform fixture fingerprint. The planning and PR logic live in
-# scripts/terraform_bump_plan.sh and scripts/terraform_bump_pr.sh. The copies
-# on the ref this workflow runs on are used for every branch, so release
-# branches don't need to carry them.
-#
-# Nothing is merged automatically. Each target branch has one bot branch
-# (bot/terraform-bump/<branch>) that is force-pushed when a newer release
-# appears, so there is at most one open bump PR per branch. If someone already
-# opened a PR bumping the same branch to the same version by hand, the workflow
-# leaves it alone.
+# Nothing is merged automatically. The PR comes from one bot branch
+# (bot/terraform-bump) that is force-pushed when a newer release appears, so
+# there is at most one open bump PR. If someone already opened a PR bumping main
+# to the same version by hand, the workflow leaves it alone.
 name: terraform-version-bump
 
 on:
@@ -39,15 +31,6 @@ on:
         description: "Terraform version to bump to, e.g. 1.17.1 (default: newest stable release)"
         required: false
         type: string
-      branches:
-        description: "Space-separated branches to bump (default: main plus supported release branches)"
-        required: false
-        type: string
-      release-minor-bumps:
-        description: "Allow release branches to move to a newer Terraform minor version"
-        required: false
-        type: boolean
-        default: false
 
 permissions: {}
 
@@ -55,83 +38,58 @@ concurrency:
   group: terraform-version-bump
 
 jobs:
-  plan:
-    name: Find branches to bump
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-    steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@dc2769abcc0fcfbadfc1df54081c1608579ef6b2 # v2.22.2
-        with:
-          egress-policy: audit
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Need all refs to discover release branches.
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Plan bumps
-        id: plan
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_BRANCHES: ${{ inputs.branches }}
-          RELEASE_MINOR_BUMPS: ${{ inputs.release-minor-bumps }}
-          ESR_VERSIONS_FILE: scripts/release_channels/esr_versions.txt
-        run: ./scripts/terraform_bump_plan.sh
-
   bump:
-    name: Bump ${{ matrix.branch }} to Terraform ${{ matrix.target }}
-    needs: plan
-    if: needs.plan.outputs.matrix != '[]'
+    name: Bump Terraform on main
     runs-on: ubuntu-latest
     # Writes go through cdrci's token below, so the job token only reads.
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    env:
-      BASE_BRANCH: ${{ matrix.branch }}
-      CURRENT_VERSION: ${{ matrix.current }}
-      TARGET_VERSION: ${{ matrix.target }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@dc2769abcc0fcfbadfc1df54081c1608579ef6b2 # v2.22.2
         with:
           egress-policy: audit
 
-      # The bump and PR scripts always come from the ref this workflow runs on,
-      # so release branches don't need their own copy.
-      - name: Checkout bump scripts
+      # The scripts always come from the ref this workflow runs on.
+      - name: Checkout scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: tools
           persist-credentials: false
           sparse-checkout: |
+            scripts/terraform_bump_plan.sh
             scripts/update_terraform_version.sh
             scripts/terraform_bump_pr.sh
           sparse-checkout-cone-mode: false
 
-      - name: Checkout ${{ matrix.branch }}
+      - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ matrix.branch }}
+          ref: main
           path: target
           persist-credentials: false
 
-      - name: Bump Terraform
+      - name: Plan bump
+        id: plan
         working-directory: target
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: ../tools/scripts/terraform_bump_plan.sh
+
+      - name: Bump Terraform
+        if: steps.plan.outputs.needed == 'true'
+        working-directory: target
+        env:
+          TARGET_VERSION: ${{ steps.plan.outputs.target }}
         run: ../tools/scripts/update_terraform_version.sh "$TARGET_VERSION"
 
       - name: Open or update the bump pull request
+        if: steps.plan.outputs.needed == 'true'
         working-directory: target
         env:
+          CURRENT_VERSION: ${{ steps.plan.outputs.current }}
+          TARGET_VERSION: ${{ steps.plan.outputs.target }}
+          MINOR_BUMP: ${{ steps.plan.outputs.minor }}
           # Use cdrci's token instead of the default GITHUB_TOKEN: PRs opened
           # with GITHUB_TOKEN do not trigger workflow runs, so the bump would
           # arrive without CI signal.
