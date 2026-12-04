@@ -198,6 +198,30 @@ func TestAuditLogDescription(t *testing.T) {
 			}(),
 			want: "{user} created chat {target}",
 		},
+		{
+			name: "mcp_server_user_token",
+			alog: database.GetAuditLogsOffsetRow{
+				AuditLog: database.AuditLog{
+					Action:           database.AuditActionCreate,
+					StatusCode:       200,
+					ResourceType:     database.ResourceTypeMCPServerUserToken,
+					AdditionalFields: json.RawMessage(`{"mcp_server_config_slug":"linear"}`),
+				},
+			},
+			want: "{user} created mcp server user token for server linear, user {target}",
+		},
+		{
+			name: "mcp_server_user_token_without_server",
+			alog: database.GetAuditLogsOffsetRow{
+				AuditLog: database.AuditLog{
+					Action:           database.AuditActionCreate,
+					StatusCode:       200,
+					ResourceType:     database.ResourceTypeMCPServerUserToken,
+					AdditionalFields: json.RawMessage(`{}`),
+				},
+			},
+			want: "{user} created mcp server user token {target}",
+		},
 	}
 	// nolint: paralleltest // no longer need to reinitialize loop vars in go 1.22
 	for _, tc := range testCases {
