@@ -593,9 +593,8 @@ type toolCallIndexer struct {
 }
 
 type toolCallState struct {
-	id    string
-	named bool
-	args  strings.Builder
+	id   string
+	args strings.Builder
 }
 
 // indexed returns a copy of chunk with synthetic indices assigned to index-less
@@ -617,11 +616,6 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 		if !tc.JSON.Index.Valid() {
 			slot = x.indexFor(tc)
 			tc.Index = slot
-			// Clear repeated names on continued deltas because
-			// ChatCompletionAccumulator appends Function.Name per delta.
-			if call := x.calls[slot]; call != nil && call.named {
-				tc.Function.Name = ""
-			}
 		}
 		x.appendTo(slot, tc)
 		x.next = max(x.next, slot+1)
@@ -660,9 +654,6 @@ func (x *toolCallIndexer) appendTo(slot int64, tc *openai.ChatCompletionChunkCho
 
 	if tc.ID != "" {
 		call.id = tc.ID
-	}
-	if tc.Function.Name != "" {
-		call.named = true
 	}
 	_, _ = call.args.WriteString(tc.Function.Arguments)
 

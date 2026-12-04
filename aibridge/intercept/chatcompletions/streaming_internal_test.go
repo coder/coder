@@ -188,10 +188,10 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 			},
 		},
 		{
-			name: "index-less fragments repeating the id and name",
+			name: "index-less fragments repeating the id",
 			chunks: []string{
 				`{"id":"chatcmpl-repeat","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"pa"}}]}}]}`,
-				`{"id":"chatcmpl-repeat","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":"th\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-repeat","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","function":{"arguments":"th\":\"a\"}"}}]}}]}`,
 				`{"id":"chatcmpl-repeat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
 			},
 			want: []toolCall{
@@ -223,19 +223,6 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 			},
 		},
 		{
-			// Undecidable default: the latest call has empty arguments, so an
-			// empty-ID delta continues it even when it carries a name.
-			name: "name-only opener then an empty-id delta with the same name",
-			chunks: []string{
-				`{"id":"chatcmpl-undecidable","choices":[{"index":0,"delta":{"tool_calls":[{"type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
-				`{"id":"chatcmpl-undecidable","choices":[{"index":0,"delta":{"tool_calls":[{"id":"","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}}]}}]}`,
-				`{"id":"chatcmpl-undecidable","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
-			},
-			want: []toolCall{
-				{Name: "read_file", Args: `{"path":"a"}`},
-			},
-		},
-		{
 			name: "index-less empty-id call after revisiting an indexed call",
 			chunks: []string{
 				`{"id":"chatcmpl-revisit","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"f0","arguments":"{\"a\":"}}]}}]}`,
@@ -256,7 +243,7 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 				`{"id":"chatcmpl-revisit-id","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"f0","arguments":"{\"a\":"}}]}}]}`,
 				`{"id":"chatcmpl-revisit-id","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_b","function":{"name":"f1","arguments":"{\"b\":1}"}}]}}]}`,
 				`{"id":"chatcmpl-revisit-id","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"1"}}]}}]}`,
-				`{"id":"chatcmpl-revisit-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_a","function":{"name":"f0","arguments":"}"}}]}}]}`,
+				`{"id":"chatcmpl-revisit-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_a","function":{"arguments":"}"}}]}}]}`,
 				`{"id":"chatcmpl-revisit-id","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
 			},
 			want: []toolCall{
