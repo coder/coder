@@ -2,6 +2,8 @@ import { type QueryClient, queryOptions } from "react-query";
 import { API } from "#/api/api";
 import { invalidateChatProviderDependentQueries } from "#/api/queries/chats";
 import type {
+	AIModel,
+	AIModelState,
 	AIProvider,
 	ChatProviderConfig,
 	CreateAIProviderRequest,
@@ -16,6 +18,17 @@ export const aiModelPrices = (provider: string, model: string) =>
 	queryOptions({
 		queryKey: [...aiModelPricesKey, provider, model] as const,
 		queryFn: () => API.experimental.getAIModelPrices({ provider, model }),
+	});
+
+export const aiModelsKey = (organizationId: string, state: AIModelState) =>
+	["ai", "models", organizationId, state] as const;
+
+export const aiModels = (organizationId: string, state: AIModelState) =>
+	queryOptions({
+		queryKey: aiModelsKey(organizationId, state),
+		queryFn: (): Promise<readonly AIModel[]> =>
+			API.experimental.getAIModels(organizationId, state),
+		enabled: !!organizationId,
 	});
 
 export const aiProviderKeyFor = (idOrName: string) =>
