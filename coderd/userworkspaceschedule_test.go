@@ -5,9 +5,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
@@ -109,4 +112,50 @@ func TestCreateWorkspaceUsesDefaultSchedule(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, custom.AutostartSchedule)
 	require.Equal(t, ptr.Ref(time.Hour.Milliseconds()), custom.TTLMillis)
+}
+
+func TestApplyDefaultScheduleToExistingWorkspaces(t *testing.T) {
+	t.Parallel()
+
+	auditor := audit.NewMock()
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true, Auditor: auditor})
+	owner := coderdtest.CreateFirstUser(t, client)
+	member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
+	template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	// Both workspaces start on coderdtest's default schedule.
+	applied := coderdtest.CreateWorkspace(t, member, template.ID)
+	excluded := coderdtest.CreateWorkspace(t, member, template.ID)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	cron := "CRON_TZ=UTC 0 7 * * 1-5"
+	req := codersdk.UpdateUserDefaultWorkspaceScheduleRequest{AutostartSchedule: cron, TTLMillis: ptr.Ref(2 * time.Hour.Milliseconds())}
+	// Without the flag, existing workspaces keep their schedule.
+	_, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, req)
+	require.NoError(t, err)
+	got, err := member.Workspace(ctx, applied.ID)
+	require.NoError(t, err)
+	require.Equal(t, applied.AutostartSchedule, got.AutostartSchedule)
+
+	auditor.ResetLogs()
+	req.ApplyToExistingWorkspaces = true
+	req.ExcludedWorkspaceIDs = []uuid.UUID{excluded.ID}
+	_, err = member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, req)
+	require.NoError(t, err)
+
+	got, err = member.Workspace(ctx, applied.ID)
+	require.NoError(t, err)
+	require.Equal(t, &cron, got.AutostartSchedule)
+	require.Equal(t, req.TTLMillis, got.TTLMillis)
+	got, err = member.Workspace(ctx, excluded.ID)
+	require.NoError(t, err)
+	require.Equal(t, excluded.AutostartSchedule, got.AutostartSchedule)
+	require.Equal(t, excluded.TTLMillis, got.TTLMillis)
+
+	require.True(t, auditor.Contains(t, database.AuditLog{
+		ResourceID: applied.ID,
+		Action:     database.AuditActionWrite,
+	}))
+	require.False(t, auditor.Contains(t, database.AuditLog{ResourceID: excluded.ID}))
 }

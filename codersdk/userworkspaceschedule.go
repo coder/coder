@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+
+	"github.com/google/uuid"
 )
 
 // UserDefaultWorkspaceSchedule is the autostart and autostop schedule that
@@ -23,6 +25,11 @@ type UserDefaultWorkspaceSchedule struct {
 type UpdateUserDefaultWorkspaceScheduleRequest struct {
 	AutostartSchedule string `json:"autostart_schedule"`
 	TTLMillis         *int64 `json:"ttl_ms,omitempty"`
+	// ApplyToExistingWorkspaces also copies the schedule onto the user's
+	// existing workspaces, except those in excluded_workspace_ids. Only the
+	// schedule is saved; this option and the exclusions apply to this request.
+	ApplyToExistingWorkspaces bool        `json:"apply_to_existing_workspaces,omitempty"`
+	ExcludedWorkspaceIDs      []uuid.UUID `json:"excluded_workspace_ids,omitempty" format:"uuid"`
 }
 
 // UserDefaultWorkspaceSchedule fetches the default workspace schedule of a
