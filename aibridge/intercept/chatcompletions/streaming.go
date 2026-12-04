@@ -575,6 +575,9 @@ type streamProcessor struct {
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
 // one.
 //
+// PROSE: stale, the rule now has a nameless step: after the no-call check, a
+// delta with an empty function name continues the latest call, because a call
+// cannot run without a name. "The function name never decides" is wrong now.
 // Indexed deltas keep their index and only update slot state and next. For an
 // index-less delta: if no call has started, it gets next; if it carries a
 // non-empty ID, it continues the latest call when the ID matches and gets next
@@ -616,6 +619,12 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 		if !tc.JSON.Index.Valid() {
 			slot = x.indexFor(tc)
 			tc.Index = slot
+			// PROSE: ChatCompletionAccumulator overwrites a slot's ID with any
+			// non-empty delta ID, so a nameless continuation carrying another ID
+			// would replace the call's ID; drop it when the call already has one.
+			if call := x.calls[slot]; tc.Function.Name == "" && call != nil && call.id != "" {
+				tc.ID = ""
+			}
 		}
 		x.appendTo(slot, tc)
 		x.next = max(x.next, slot+1)
@@ -626,6 +635,9 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 func (x *toolCallIndexer) indexFor(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) int64 {
 	if !x.started {
 		return x.next
+	}
+	if tc.Function.Name == "" {
+		return x.latest
 	}
 
 	latest := x.calls[x.latest]
