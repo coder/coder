@@ -2036,15 +2036,22 @@ type ChatModelCallConfig struct {
 	PresencePenalty  *float64                        `json:"presence_penalty,omitempty" description:"Penalty for tokens that have already appeared in the output"`
 	FrequencyPenalty *float64                        `json:"frequency_penalty,omitempty" description:"Penalty for tokens based on their frequency in the output"`
 	ReasoningEffort  *ChatModelReasoningEffortConfig `json:"reasoning_effort,omitempty" description:"Default and max reasoning effort for the model"`
+	Capabilities     ChatModelCapabilities           `json:"capabilities,omitzero" description:"Overrides of what Coder detects the model supports"`
 	OpenAIConfig     *ChatModelOpenAIConfig          `json:"openai_config,omitempty" description:"OpenAI client construction settings" providers:"openai"`
 	ProviderOptions  *ChatModelProviderOptions       `json:"provider_options,omitempty" description:"Provider-specific option overrides"`
+}
+
+// ChatModelCapabilities overrides what Coder detects a model supports.
+type ChatModelCapabilities struct {
+	Reasoning *bool `json:"reasoning,omitempty" label:"Reasoning" description:"Override whether Coder treats this model as a reasoning model. Leave unset to detect from the model identifier, true for a reasoning model that Coder does not detect, false to send no reasoning effort and no Gemini thinking configuration. For OpenAI-format models on OpenAI, Azure OpenAI, and AWS Bedrock, true and false also select the reasoning or non-reasoning request format."`
 }
 
 // ChatModelOpenAIConfig holds settings applied once when the OpenAI client
 // is built, not per request, including OpenAI-format models on Bedrock.
 type ChatModelOpenAIConfig struct {
 	UseResponsesAPI *bool `json:"use_responses_api,omitempty" label:"Use Responses API" description:"Override which OpenAI API this model uses. Leave unset to decide from the provider SDK's known-model list, true to force the Responses API, false to force Chat Completions. Azure OpenAI providers ignore this and always follow the known-model list."`
-	ReasoningModel  *bool `json:"reasoning_model,omitempty" label:"Reasoning Model" providers:"openai,bedrock,azure" description:"Override whether this OpenAI-format model is treated as a reasoning model (temperature and top_p are dropped, Chat Completions sends max_completion_tokens instead of max_tokens, and the Responses API sends reasoning effort and summary). Leave unset to decide from the model name, true for models newer than the provider SDK knows or Azure OpenAI deployments whose name does not identify the model, false to force plain sampling. Ignored for Anthropic models on Bedrock."`
+	// Deprecated: use ChatModelCapabilities.Reasoning.
+	ReasoningModel *bool `json:"reasoning_model,omitempty" hidden:"true"`
 }
 
 // UnmarshalStrict rejects unknown fields except for removed pricing fields,

@@ -8605,7 +8605,8 @@ func (e *chatModelConfigProviderModelError) Error() string {
 	return e.Response.Message
 }
 
-func validateChatModelConfigProviderModel(aiProvider database.AIProvider, config *codersdk.ChatModelCallConfig) *chatModelConfigProviderModelError {
+func validateChatModelConfigProviderModel(aiProvider database.AIProvider, model string, options json.RawMessage) *chatModelConfigProviderModelError {
+	config := unmarshalChatModelCallConfig(options, aiProvider.Type, model)
 	if err := chatopenai.ValidateReasoningMode(string(aiProvider.Type), config); err != nil {
 		return &chatModelConfigProviderModelError{
 			Response: codersdk.Response{Message: "Invalid model config.", Detail: err.Error()},
@@ -8837,7 +8838,7 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		if !lockedAIProvider.Enabled {
 			return errChatProviderDisabled
 		}
-		if err := validateChatModelConfigProviderModel(lockedAIProvider, req.ModelConfig); err != nil {
+		if err := validateChatModelConfigProviderModel(lockedAIProvider, insertParams.Model, insertParams.Options); err != nil {
 			return err
 		}
 		providerType = lockedAIProvider.Type
@@ -9030,7 +9031,7 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			if revalidateProviderModel && !aiProvider.Enabled {
 				return errChatProviderDisabled
 			}
-			if err := validateChatModelConfigProviderModel(aiProvider, unmarshalChatModelCallConfig(modelConfigRaw)); err != nil {
+			if err := validateChatModelConfigProviderModel(aiProvider, updateParams.Model, modelConfigRaw); err != nil {
 				return err
 			}
 		}
@@ -9276,7 +9277,7 @@ func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID,
 }
 
 func convertChatModelConfig(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {
-	modelConfig := unmarshalChatModelCallConfig(config.Options)
+	modelConfig := unmarshalChatModelCallConfig(config.Options, providerType, config.Model)
 	var reasoningEffortConfig *codersdk.ChatModelReasoningEffortConfig
 	if modelConfig != nil {
 		reasoningEffortConfig = modelConfig.ReasoningEffort
@@ -9388,6 +9389,8 @@ func validateChatModelProviderOptions(options *codersdk.ChatModelProviderOptions
 
 func unmarshalChatModelCallConfig(
 	raw json.RawMessage,
+	providerType database.AIProviderType,
+	model string,
 ) *codersdk.ChatModelCallConfig {
 	if len(raw) == 0 {
 		return nil
@@ -9397,6 +9400,7 @@ func unmarshalChatModelCallConfig(
 	if err := json.Unmarshal(raw, decoded); err != nil {
 		return nil
 	}
+	*decoded = chatprovider.MoveReasoningModelOverride(*decoded, providerType, model)
 	if isZeroChatModelCallConfig(decoded) {
 		return nil
 	}
@@ -9415,12 +9419,13 @@ func isZeroChatModelCallConfig(config *codersdk.ChatModelCallConfig) bool {
 		config.PresencePenalty == nil &&
 		config.FrequencyPenalty == nil &&
 		config.ReasoningEffort == nil &&
+		config.Capabilities == (codersdk.ChatModelCapabilities{}) &&
 		isZeroChatModelOpenAIConfig(config.OpenAIConfig) &&
 		isZeroChatModelProviderOptions(config.ProviderOptions)
 }
 
 func isZeroChatModelOpenAIConfig(config *codersdk.ChatModelOpenAIConfig) bool {
-	return config == nil || (config.UseResponsesAPI == nil && config.ReasoningModel == nil)
+	return config == nil || *config == (codersdk.ChatModelOpenAIConfig{})
 }
 
 func isZeroChatModelProviderOptions(options *codersdk.ChatModelProviderOptions) bool {
