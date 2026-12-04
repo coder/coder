@@ -596,15 +596,17 @@ type streamProcessor struct {
 type toolCallIndexer struct {
 	next int64
 
-	// PROSE: stale, latest is the slot most recently created or given a name
-	// or arguments, and slots maps each call ID to the first slot it appeared
-	// in. Tracked here rather than read from recordingAcc so indexing does not
+	// PROSE: stale, latest is the slot of the most recent delta that carried a
+	// name or arguments (hasLatest is set once there is one; an ID-only or
+	// empty delta never moves it, matching fantasy), and slots maps each call
+	// ID to the first slot it appeared in. Tracked here rather than read from recordingAcc so indexing does not
 	// depend on AddChunk accepting a chunk.
 	// latest is the slot most recently created or given a name or arguments.
 	// Per-slot state is kept in calls rather than read from recordingAcc so
 	// indexing does not depend on AddChunk accepting a chunk.
-	latest int64
-	slots  map[string]int64
+	latest    int64
+	hasLatest bool
+	slots     map[string]int64
 }
 
 // indexed returns a copy of chunk with synthetic indices assigned to index-less
@@ -636,16 +638,14 @@ func (x *toolCallIndexer) indexFor(tc *openai.ChatCompletionChunkChoiceDeltaTool
 	if slot, ok := x.slots[tc.ID]; ok && tc.ID != "" {
 		return slot
 	}
-	// PROSE: next > 0 means a call has started, so latest is valid.
-	if tc.Function.Name == "" && x.next > 0 {
+	if tc.Function.Name == "" && x.hasLatest {
 		return x.latest
 	}
 	return x.next
 }
 
-// PROSE: track records the slot's ID and moves latest when the delta creates
-// the slot or gives it a name or arguments. Slots are created in increasing
-// order (index-less ones always take next), so slot >= next means new.
+// PROSE: track records the slot's ID and moves latest when the delta carries a
+// name or arguments.
 func (x *toolCallIndexer) track(slot int64, tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
 	if tc.ID != "" {
 		if x.slots == nil {
@@ -655,8 +655,9 @@ func (x *toolCallIndexer) track(slot int64, tc *openai.ChatCompletionChunkChoice
 			x.slots[tc.ID] = slot
 		}
 	}
-	if slot >= x.next || tc.Function.Name != "" || tc.Function.Arguments != "" {
+	if tc.Function.Name != "" || tc.Function.Arguments != "" {
 		x.latest = slot
+		x.hasLatest = true
 	}
 	x.next = max(x.next, slot+1)
 }
