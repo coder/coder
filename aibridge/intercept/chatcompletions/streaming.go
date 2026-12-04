@@ -570,34 +570,28 @@ type streamProcessor struct {
 	relayedToolCalls map[int64]bool
 }
 
-// PROSE: stale, describe the new rule. An index-less delta gets a fresh index
-// when there is no latest call, when it carries a non-empty ID different from
-// the latest call's ID, or when it has an empty ID and the latest call's
-// arguments are already a complete JSON object; otherwise it continues the
-// latest call (indexed or index-less). The name never decides. Undecidable and
-// left as the default: latest has empty arguments and the delta has an empty
-// ID and a name, which continues the latest call. Indexed deltas stay
-// unchanged; they only become the latest call and raise next.
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
 // tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
-// one. Each index-less delta is treated as a complete call and gets a fresh
-// index above every index seen; indexed deltas stay unchanged and only raise
-// the next free index.
+// one.
+//
+// Indexed deltas keep their index and only update slot state and next. For an
+// index-less delta: if no call has started, it gets next; if it carries a
+// non-empty ID, it continues the latest call when the ID matches and gets next
+// otherwise; if its ID is empty, it gets next when the latest call's arguments
+// form a complete JSON object and continues the latest call otherwise. The
+// function name never decides.
 type toolCallIndexer struct {
 	next int64
 
-	// PROSE: stale, the latest call is now the slot most recently created or
-	// given a name or arguments; per-slot state lives in calls. Tracked here
-	// rather than read from recordingAcc so indexing does not depend on
-	// whether AddChunk accepts a chunk.
+	// latest is the slot most recently created or given a name or arguments.
+	// Per-slot state is kept in calls rather than read from recordingAcc so
+	// indexing does not depend on AddChunk accepting a chunk.
 	started bool
 	latest  int64
 	calls   map[int64]*toolCallState
 }
 
-// PROSE: per-slot state the rule needs: the call's ID, whether it has a name,
-// and its accumulated arguments.
 type toolCallState struct {
 	id    string
 	named bool
@@ -617,16 +611,14 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 
 	for j := range toolCalls {
 		tc := &toolCalls[j]
-		// PROSE: state is keyed by the slot ChatCompletionAccumulator uses,
-		// which clamps negative indices to 0; the indexed delta keeps its own
-		// Index.
+		// Key state by ChatCompletionAccumulator's slot, which clamps negative
+		// indices to 0, without altering an indexed delta's Index.
 		slot := max(tc.Index, 0)
 		if !tc.JSON.Index.Valid() {
 			slot = x.indexFor(tc)
 			tc.Index = slot
-			// PROSE: ChatCompletionAccumulator appends Function.Name on every
-			// delta for an index (the ID is overwritten), so a continued delta
-			// that repeats the name would record it twice.
+			// Clear repeated names on continued deltas because
+			// ChatCompletionAccumulator appends Function.Name per delta.
 			if call := x.calls[slot]; call != nil && call.named {
 				tc.Function.Name = ""
 			}
@@ -637,7 +629,6 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 	return chunk
 }
 
-// PROSE: indexFor applies the rule to one index-less delta.
 func (x *toolCallIndexer) indexFor(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) int64 {
 	if !x.started {
 		return x.next
@@ -657,10 +648,6 @@ func (x *toolCallIndexer) indexFor(tc *openai.ChatCompletionChunkChoiceDeltaTool
 	}
 }
 
-// PROSE: stale, appendTo now updates slot's state and moves latest only when
-// the delta creates the call or adds a name or arguments.
-// appendTo makes tc's index the latest call, resetting the tracked
-// state when the index changes.
 func (x *toolCallIndexer) appendTo(slot int64, tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
 	if x.calls == nil {
 		x.calls = make(map[int64]*toolCallState)
@@ -685,8 +672,8 @@ func (x *toolCallIndexer) appendTo(slot int64, tc *openai.ChatCompletionChunkCho
 	}
 }
 
-// PROSE: the cheap prefix and suffix checks run first so json.Valid only scans
-// arguments that could be complete.
+// isCompleteJSONObject reports whether s is a complete JSON object, using
+// prefix and suffix checks to skip json.Valid on incomplete fragments.
 func isCompleteJSONObject(s string) bool {
 	s = strings.TrimSpace(s)
 	return strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") && json.Valid([]byte(s))

@@ -223,8 +223,8 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 			},
 		},
 		{
-			// PROSE: undecidable case, documented default: the latest call has empty
-			// arguments, so an empty-id delta continues it even though it carries a name.
+			// Undecidable default: the latest call has empty arguments, so an
+			// empty-ID delta continues it even when it carries a name.
 			name: "name-only opener then an empty-id delta with the same name",
 			chunks: []string{
 				`{"id":"chatcmpl-undecidable","choices":[{"index":0,"delta":{"tool_calls":[{"type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
