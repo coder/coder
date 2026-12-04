@@ -169,7 +169,7 @@ func TestServePreviewPolicy(t *testing.T) {
 		{name: "PrefixedHost", host: "x---" + previewHost, wantStatus: http.StatusBadRequest},
 		{name: "DirectOpen", header: http.Header{"Sec-Fetch-Dest": {"document"}}, wantStatus: http.StatusForbidden},
 		{name: "NoFetchMetadata", header: http.Header{"Sec-Fetch-Dest": nil}, wantStatus: http.StatusForbidden},
-		{name: "SmuggledAPIKey", path: "/?" + workspaceapps.SubdomainProxyAPIKeyParam + "=x", wantStatus: http.StatusBadRequest},
+		{name: "SmuggledAPIKey", path: "/?" + appurl.SubdomainProxyAPIKeyParam + "=x", wantStatus: http.StatusBadRequest},
 		{name: "SignedOut", signedOut: true, wantStatus: http.StatusUnauthorized},
 		{name: "AgentUnreachable", deadUpstream: true, wantStatus: http.StatusBadGateway},
 		{name: "ReservedPort", host: "preview--4--agent--workspace--user--apps.test.coder.com", wantStatus: http.StatusBadRequest},

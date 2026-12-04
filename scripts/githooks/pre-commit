@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 #
-# Pre-commit hook that runs CI-equivalent checks locally.
-# Classifies staged files by type and only runs relevant make
-# targets. Falls back to the full `make pre-commit` when the
-# Makefile changed or CODER_HOOK_RUN_ALL=1 is set.
+# Pre-commit hook that formats staged files and checks their syntax.
+# Full generation, lint, and builds run in CI or on demand with
+# CODERDEV_HOOK_RUN_ALL=1.
 #
 # Opt in/out without modifying this file:
 #
@@ -68,20 +67,36 @@ if ! $run; then
 	exit 0
 fi
 
-if [[ ${CODER_HOOK_RUN_ALL:-} == 1 ]]; then
+if [[ ${CODERDEV_HOOK_RUN_ALL:-} == 1 || ${CODER_HOOK_RUN_ALL:-} == 1 ]]; then
 	exec make pre-commit
 fi
 
-staged=$(git diff --cached --name-only --diff-filter=d)
-if [[ -z $staged ]]; then
+mapfile -d '' -t staged < <(git diff --cached --name-only --diff-filter=ACMR -z)
+if [[ ${#staged[@]} -eq 0 ]]; then
 	echo "pre-commit: no staged changes, skipping"
 	exit 0
 fi
 
-# If Go, TS, or build-system files changed, run the full
-# pre-commit. Otherwise run the lightweight target that
-# covers everything except gen, Go/TS fmt+lint, and binary build.
-if echo "$staged" | grep -qE '\.(go|ts|tsx|sql|proto)$|^go\.(mod|sum)$|^site/|^Makefile$'; then
-	exec make pre-commit
+./scripts/format_files.sh --hook "${staged[@]}"
+generate=false
+for file in "${staged[@]}"; do
+	case "$file" in
+	*.sql | *.proto) generate=true ;;
+	esac
+done
+if $generate; then
+	make gen
 fi
-exec make pre-commit-light
+
+make lint/emdash
+git diff --cached --check
+untracked=$(git ls-files --others --exclude-standard)
+if [[ -n $untracked ]]; then
+	printf 'pre-commit: warning: untracked files will not be committed:\n%s\n' "$untracked" >&2
+fi
+if ! git diff --quiet; then
+	echo 'pre-commit: review unstaged changes with git diff and stage the intended edits before retrying.' >&2
+	exit 1
+fi
+
+echo "pre-commit: fast checks passed (run make pre-commit for the full local check)"

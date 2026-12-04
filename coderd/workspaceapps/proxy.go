@@ -38,10 +38,6 @@ import (
 )
 
 const (
-	// This needs to be a super unique query parameter because we don't want to
-	// conflict with query parameters that users may use.
-	//nolint:gosec
-	SubdomainProxyAPIKeyParam = "coder_application_connect_api_key_35e783"
 	// appLogoutHostname is the hostname to use for the logout redirect. When
 	// the dashboard logs out, it will redirect to this subdomain of the app
 	// hostname, and the server will remove the cookie and redirect to the main
@@ -229,7 +225,7 @@ func stripQueryParam(rawQuery, key string) (string, bool) {
 func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, accessMethod AccessMethod) bool {
 	ctx := r.Context()
 
-	encryptedAPIKey := r.URL.Query().Get(SubdomainProxyAPIKeyParam)
+	encryptedAPIKey := r.URL.Query().Get(appurl.SubdomainProxyAPIKeyParam)
 	if encryptedAPIKey == "" {
 		return true
 	}
@@ -328,7 +324,7 @@ func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, 
 	redirectURL := originLocalURL(r.URL.Path)
 
 	q := r.URL.Query()
-	q.Del(SubdomainProxyAPIKeyParam)
+	q.Del(appurl.SubdomainProxyAPIKeyParam)
 	redirectURL.RawQuery = q.Encode()
 
 	http.Redirect(rw, r, redirectURL.String(), http.StatusSeeOther)
