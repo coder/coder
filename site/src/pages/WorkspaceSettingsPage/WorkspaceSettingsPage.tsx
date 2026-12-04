@@ -2,7 +2,7 @@ import type { FC } from "react";
 import { useMutation } from "react-query";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
-import { API } from "#/api/api";
+import { API, encodePathSegment } from "#/api/api";
 import { pageTitle } from "#/utils/page";
 import { useWorkspaceSettings } from "./useWorkspaceSettings";
 import type { WorkspaceSettingsFormValues } from "./WorkspaceSettingsForm";
@@ -30,7 +30,9 @@ const WorkspaceSettingsPage: FC = () => {
 		},
 		onSuccess: (_, formValues) => {
 			toast.success(`Workspace "${formValues.name}" updated successfully.`);
-			navigate(`/@${username}/${formValues.name}/settings`);
+			navigate(
+				`/@${encodePathSegment(username)}/${encodePathSegment(formValues.name)}/settings`,
+			);
 		},
 	});
 
@@ -41,7 +43,11 @@ const WorkspaceSettingsPage: FC = () => {
 			<WorkspaceSettingsPageView
 				error={mutation.error}
 				workspace={workspace}
-				onCancel={() => navigate(`/@${username}/${workspaceName}`)}
+				onCancel={() =>
+					navigate(
+						`/@${encodePathSegment(username)}/${encodePathSegment(workspaceName)}`,
+					)
+				}
 				onSubmit={mutation.mutateAsync}
 			/>
 		</>
