@@ -31,9 +31,11 @@ import {
 	MockDefaultOrganization,
 	MockFailedWorkspaceBuild,
 	MockOrganization2,
+	MockSharedWorkspace,
 	MockUnsetChatProjectInstructions,
 	MockUserMember,
 	MockUserPreferenceSettings,
+	MockWorkspace,
 	MockWorkspaceBuildLogs,
 	mockApiError,
 } from "#/testHelpers/entities";
@@ -1091,6 +1093,50 @@ describe("AgentCreatePage workspace uploads", () => {
 		expect(toast.error).not.toHaveBeenCalled();
 		expect(router.state.location.pathname).toBe(chatPath);
 	});
+});
+
+describe("AgentCreatePage workspace picker", () => {
+	it.each(["use", "admin"] as const)(
+		"creates a chat attached to a workspace shared with the %s role",
+		async (role) => {
+			realForm.enabled = true;
+			const { createChat } = mockPageQueries();
+			const mockSharedWorkspace: TypesGen.Workspace = {
+				...MockSharedWorkspace,
+				shared_with: MockSharedWorkspace.shared_with?.map((actor) => ({
+					...actor,
+					roles: [role],
+				})),
+			};
+			vi.spyOn(API, "getWorkspaces").mockImplementation(async ({ q }) => {
+				const workspaces = q?.includes("owner:me")
+					? [MockWorkspace]
+					: [MockWorkspace, mockSharedWorkspace];
+				return { workspaces, count: workspaces.length };
+			});
+			const user = userEvent.setup();
+			renderPage("/agents");
+
+			await user.click(
+				await screen.findByRole("button", { name: "More options" }),
+			);
+			await user.click(
+				await screen.findByRole("button", { name: "Attach workspace" }),
+			);
+			await user.click(
+				await screen.findByRole("option", { name: mockSharedWorkspace.name }),
+			);
+			await user.click(screen.getByRole("textbox", { name: "Chat message" }));
+			await user.paste("Inspect the project");
+			await user.click(await findEnabledSendButton());
+
+			await waitFor(() =>
+				expect(createChat).toHaveBeenCalledWith(
+					expect.objectContaining({ workspace_id: mockSharedWorkspace.id }),
+				),
+			);
+		},
+	);
 });
 
 describe("AgentCreatePage prompt link", () => {

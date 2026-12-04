@@ -4,9 +4,8 @@ import type * as TypesGen from "#/api/typesGenerated";
 export const getWorkspaceOptionsWithLinkedWorkspace = (
 	workspaceOptions: readonly TypesGen.Workspace[],
 	workspace: TypesGen.Workspace | undefined,
-	ownerID: string,
 ): readonly TypesGen.Workspace[] => {
-	if (!workspace || workspace.owner_id !== ownerID) {
+	if (!workspace) {
 		return workspaceOptions;
 	}
 
