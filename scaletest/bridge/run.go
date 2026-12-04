@@ -65,11 +65,11 @@ func (t *tracingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		span := trace.SpanFromContext(ctx)
 		if span.IsRecording() {
 			span.SetAttributes(
-				attribute.String("aibridge.provider", aibridgeCtx.provider),
-				attribute.String("aibridge.model", aibridgeCtx.model),
-				attribute.Bool("aibridge.stream", aibridgeCtx.stream),
-				attribute.Int("aibridge.request_num", aibridgeCtx.requestNum),
-				attribute.String("aibridge.mode", string(aibridgeCtx.mode)),
+				attribute.String("ai_gateway.provider", aibridgeCtx.provider),
+				attribute.String("ai_gateway.model", aibridgeCtx.model),
+				attribute.Bool("ai_gateway.stream", aibridgeCtx.stream),
+				attribute.Int("ai_gateway.request_num", aibridgeCtx.requestNum),
+				attribute.String("ai_gateway.mode", string(aibridgeCtx.mode)),
 			)
 		}
 	}

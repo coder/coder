@@ -65,6 +65,7 @@ const renderProjectFolders = (
 					chatsByProjectId={new Map()}
 					pinnedChatsByProjectId={new Map()}
 					chatListInput={{}}
+					showUnreadCounts
 					expandedProjectIds={{}}
 					onToggle={onToggle}
 					onEdit={vi.fn()}
