@@ -249,7 +249,7 @@ Both accept `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
 Coder detects a reasoning model from the model identifier.
 To override the detection for a model, expand **Advanced** in the model form and set **Reasoning** to one of these values:
 
-- **Default**: Coder uses its own detection.
+- **Auto**: Coder uses its own detection.
 - **On**: Select this value for a reasoning model that Coder doesn't detect, such as a model released after your Coder version.
   A Gemini model receives a thinking configuration and shows its thoughts, and Coder maps the selected reasoning effort to `low`, `medium`, or `high`.
   For a model on an OpenAI or Azure OpenAI provider, or a non-Claude model on AWS Bedrock, Coder omits **Temperature** and **Top P**.

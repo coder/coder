@@ -49,11 +49,11 @@ import {
 	type ModelFormValues,
 } from "./modelConfigFormLogic";
 
-const booleanFieldOptions = [
+const booleanFieldOptions = (unsetLabel = "Default") => [
 	{ label: "Off", value: "false" },
 	{ label: "On", value: "true" },
-	{ label: "Default", value: "" },
-] as const;
+	{ label: unsetLabel, value: "" },
+];
 
 /** Sentinel value for Select components to represent "no selection". */
 const unsetSelectValue = "__unset__";
@@ -110,6 +110,10 @@ const placeholderOverrides: Record<string, string> = {
 	top_p: "0.0 to 1.0",
 	presence_penalty: "-2.0 to 2.0",
 	frequency_penalty: "-2.0 to 2.0",
+};
+
+const unsetLabelOverrides: Record<string, string> = {
+	"capabilities.reasoning": "Auto",
 };
 
 function capitalize(s: string): string {
@@ -496,7 +500,7 @@ const SchemaField: React.FC<SchemaFieldProps> = ({
 						errorKey={errorKey}
 						label={label}
 						description={field.description}
-						options={booleanFieldOptions}
+						options={booleanFieldOptions(unsetLabelOverrides[field.json_name])}
 					/>
 				);
 			}

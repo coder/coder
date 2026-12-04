@@ -2043,7 +2043,7 @@ type ChatModelCallConfig struct {
 
 // ChatModelCapabilities overrides what Coder detects a model supports.
 type ChatModelCapabilities struct {
-	Reasoning *bool `json:"reasoning,omitempty" label:"Reasoning" description:"Override whether Coder treats this model as a reasoning model. Leave unset to detect from the model identifier, true for a reasoning model that Coder does not detect, false to send no reasoning effort and no Gemini thinking configuration. For OpenAI-format models on OpenAI, Azure OpenAI, and AWS Bedrock, true and false also select the reasoning or non-reasoning request format."`
+	Reasoning *bool `json:"reasoning,omitempty" label:"Reasoning" description:"Whether this is a reasoning model (Auto detects it from the model identifier)"`
 }
 
 // ChatModelOpenAIConfig holds settings applied once when the OpenAI client

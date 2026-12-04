@@ -73,7 +73,7 @@
 				"json_name": "capabilities.reasoning",
 				"go_name": "Capabilities.Reasoning",
 				"type": "boolean",
-				"description": "Override whether Coder treats this model as a reasoning model. Leave unset to detect from the model identifier, true for a reasoning model that Coder does not detect, false to send no reasoning effort and no Gemini thinking configuration. For OpenAI-format models on OpenAI, Azure OpenAI, and AWS Bedrock, true and false also select the reasoning or non-reasoning request format.",
+				"description": "Whether this is a reasoning model (Auto detects it from the model identifier)",
 				"label": "Reasoning",
 				"required": false,
 				"input_type": "select"
