@@ -1,4 +1,7 @@
-import type { UserDefaultWorkspaceSchedule } from "#/api/typesGenerated";
+import type {
+	UserDefaultWorkspaceSchedule,
+	Workspace,
+} from "#/api/typesGenerated";
 import {
 	daysSummary,
 	formatHours,
@@ -46,4 +49,20 @@ export const scheduleSummary = (
 		return `No autostart defined. Stops ${hours} after you start a workspace.`;
 	}
 	return "No schedule set. Each workspace uses its template's default.";
+};
+
+/** Short description of a workspace's own schedule, for example "Stops after 12h". */
+export const workspaceScheduleLabel = (workspace: Workspace): string => {
+	const autostart = scheduleToAutostart(workspace.autostart_schedule);
+	const { autostopEnabled, ttl } = ttlMsToAutostop(workspace.ttl_ms);
+	const parts: string[] = [];
+	if (autostart.autostartEnabled) {
+		parts.push(
+			`Starts ${formatStartTime(autostart.startTime)}, ${daysSummary(autostart, "short")}`,
+		);
+	}
+	if (autostopEnabled) {
+		parts.push(`${parts.length ? "stops" : "Stops"} after ${ttl}h`);
+	}
+	return parts.length ? parts.join(", ") : "No schedule";
 };

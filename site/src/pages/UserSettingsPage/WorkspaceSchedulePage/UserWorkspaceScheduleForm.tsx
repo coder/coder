@@ -25,11 +25,13 @@ import {
 	formValuesToTTLRequest,
 } from "#/pages/WorkspaceSettingsPage/WorkspaceSchedulePage/formToRequest";
 import type { WorkspaceScheduleFormValues } from "#/pages/WorkspaceSettingsPage/WorkspaceSchedulePage/WorkspaceScheduleForm";
+import { ExcludeWorkspacesField } from "./ExcludeWorkspacesField";
 import { scheduleToFormValues } from "./userWorkspaceSchedule";
 
 type FormValues = WorkspaceScheduleFormValues & {
-	// A one-time action, so it is never seeded from the saved default.
+	// A one-time action, so neither field is seeded from the saved default.
 	applyToExisting: boolean;
+	excludedIds: string[];
 };
 
 type UserWorkspaceScheduleFormProps = {
@@ -52,14 +54,19 @@ export const UserWorkspaceScheduleForm: React.FC<
 	UserWorkspaceScheduleFormProps
 > = ({ schedule, workspaces, now, isSubmitting, submitError, onSubmit }) => {
 	const applyId = useId();
+	const allExcluded = (values: FormValues) =>
+		values.applyToExisting &&
+		workspaces.length > 0 &&
+		workspaces.every(({ id }) => values.excludedIds.includes(id));
 	// Without enableReinitialize, a background refetch keeps the user's edits.
 	const form = useFormik<FormValues>({
 		initialValues: {
 			...scheduleToFormValues(schedule),
 			applyToExisting: false,
+			excludedIds: [],
 		},
 		onSubmit: (values, { resetForm }) => {
-			if (hasNoDays(values)) {
+			if (hasNoDays(values) || allExcluded(values)) {
 				return;
 			}
 			onSubmit(
@@ -67,11 +74,16 @@ export const UserWorkspaceScheduleForm: React.FC<
 					autostart_schedule:
 						formValuesToAutostartRequest(values).schedule ?? "",
 					ttl_ms: formValuesToTTLRequest(values).ttl_ms ?? undefined,
-					...(values.applyToExisting && { apply_to_existing_workspaces: true }),
+					...(values.applyToExisting && {
+						apply_to_existing_workspaces: true,
+						excluded_workspace_ids: values.excludedIds,
+					}),
 				},
 				{
 					onSuccess: () =>
-						resetForm({ values: { ...values, applyToExisting: false } }),
+						resetForm({
+							values: { ...values, applyToExisting: false, excludedIds: [] },
+						}),
 				},
 			);
 		},
@@ -180,6 +192,19 @@ export const UserWorkspaceScheduleForm: React.FC<
 							</p>
 						</div>
 					</div>
+					{values.applyToExisting && (
+						<ExcludeWorkspacesField
+							workspaces={workspaces}
+							excludedIds={values.excludedIds}
+							disabled={isSubmitting}
+							error={
+								form.submitCount > 0 && allExcluded(values)
+									? "All workspaces are excluded. Remove at least one, or uncheck the option above."
+									: undefined
+							}
+							onChange={(ids) => void form.setFieldValue("excludedIds", ids)}
+						/>
+					)}
 				</ScheduleSection>
 			)}
 
