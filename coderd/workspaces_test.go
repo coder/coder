@@ -6830,20 +6830,23 @@ func TestWorkspaceSecrets(t *testing.T) {
 		require.Len(t, cleared[build2.ID], 2)
 	})
 
-	t.Run("TargetTakeoverAndEmptyValue", func(t *testing.T) {
+	t.Run("TargetTakeoverWithPathAliasesAndEmptyValue", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		workspace := coderdtest.CreateWorkspace(t, client, template.ID, func(req *codersdk.CreateWorkspaceRequest) {
 			req.Secrets = []codersdk.WorkspaceSecretInput{
 				{Name: "old-env", Value: new("a"), EnvName: "TOKEN"},
-				{Name: "old-file", Value: new("b"), FilePath: "/home/coder/.token"},
+				{Name: "old-absolute-file", Value: new("b"), FilePath: "/home//coder/.token"},
+				{Name: "old-tilde-file", Value: new("g"), FilePath: "~/.token"},
 				{Name: "kept", Value: new("c"), EnvName: "KEPT"},
 				{Name: "both", Value: new("e"), EnvName: "BOTH", FilePath: "/home/coder/.both"},
 			}
 		})
 		coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
 
+		// The extra slash is in the old absolute path and the new tilde path
+		// so both sides of the file path comparison must handle aliases.
 		// New secrets under different names take over the previous secrets'
 		// env var and file path, so those are not copied forward. Taking over
 		// one target of a secret drops the whole secret. An empty string is
@@ -6852,7 +6855,8 @@ func TestWorkspaceSecrets(t *testing.T) {
 			Transition: codersdk.WorkspaceTransitionStart,
 			Secrets: []codersdk.WorkspaceSecretInput{
 				{Name: "new-env", Value: new(""), EnvName: "TOKEN"},
-				{Name: "new-file", Value: new("d"), FilePath: "/home/coder/.token"},
+				{Name: "new-absolute-file", Value: new("d"), FilePath: "/home/coder/.token"},
+				{Name: "new-tilde-file", Value: new("h"), FilePath: "~//.token"},
 				{Name: "new-both", Value: new("f"), EnvName: "BOTH"},
 			},
 		})
@@ -6860,14 +6864,16 @@ func TestWorkspaceSecrets(t *testing.T) {
 		coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, build2.ID)
 
 		secrets := listSecrets(ctx, t, build2.ID)
-		require.Len(t, secrets, 4)
+		require.Len(t, secrets, 5)
 		require.Contains(t, secrets, "kept")
 		require.NotContains(t, secrets, "old-env")
-		require.NotContains(t, secrets, "old-file")
+		require.NotContains(t, secrets, "old-absolute-file")
+		require.NotContains(t, secrets, "old-tilde-file")
 		require.NotContains(t, secrets, "both", "a partial takeover drops the whole secret")
 		require.True(t, secrets["new-env"].Value.Valid)
 		require.Empty(t, secrets["new-env"].Value.String)
-		require.Equal(t, "d", secrets["new-file"].Value.String)
+		require.Equal(t, "d", secrets["new-absolute-file"].Value.String)
+		require.Equal(t, "h", secrets["new-tilde-file"].Value.String)
 	})
 
 	t.Run("BuildSecrets", func(t *testing.T) {
@@ -6991,6 +6997,22 @@ func TestWorkspaceSecrets(t *testing.T) {
 				secrets: []codersdk.WorkspaceSecretInput{
 					{Name: "a", Value: new("v"), FilePath: "/home/coder/.shared"},
 					{Name: "b", Value: new("v"), FilePath: "/home/coder/.shared"},
+				},
+				field: "secrets[1].file_path",
+			},
+			{
+				name: "AliasedFilePath",
+				secrets: []codersdk.WorkspaceSecretInput{
+					{Name: "a", Value: new("v"), FilePath: "~/.shared"},
+					{Name: "b", Value: new("v"), FilePath: "~//.shared"},
+				},
+				field: "secrets[1].file_path",
+			},
+			{
+				name: "LiteralTildeDirectoryCollision",
+				secrets: []codersdk.WorkspaceSecretInput{
+					{Name: "a", Value: new("v"), FilePath: "~/../~/x"},
+					{Name: "b", Value: new("v"), FilePath: "~/x"},
 				},
 				field: "secrets[1].file_path",
 			},

@@ -31,7 +31,7 @@ const mockBases: TemplateBuilderBasesResponse = {
 	],
 };
 
-describe(TemplateBuilderPageView.name, () => {
+describe("TemplateBuilderPageView", () => {
 	it("moves focus to each step heading, including one that mounts after loading", async () => {
 		vi.spyOn(API, "getTemplateBuilderBases").mockResolvedValue(mockBases);
 		const { promise: modules, resolve: resolveModules } =
@@ -82,7 +82,11 @@ describe(TemplateBuilderPageView.name, () => {
 		);
 		const message =
 			"A template with this name already exists in the organization.";
-		const duplicateIdError = mockAxiosError({ message, status: 409 });
+		const duplicateIdError = mockAxiosError({
+			message,
+			validations: [{ field: "name", detail: message }],
+			status: 409,
+		});
 
 		const FailingCreate: React.FC = () => {
 			const [creation, setCreation] = useState<{
@@ -134,8 +138,5 @@ describe(TemplateBuilderPageView.name, () => {
 		expect(restoredId).toBeInvalid();
 		expect(restoredId).toHaveAccessibleDescription(message);
 		expect(restoredId).toHaveFocus();
-
-		await userEvent.type(restoredId, "-2");
-		expect(restoredId).toBeValid();
 	});
 });

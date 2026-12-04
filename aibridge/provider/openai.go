@@ -16,6 +16,7 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge/config"
 	"github.com/coder/coder/v2/aibridge/credential"
+	"github.com/coder/coder/v2/aibridge/extractors"
 	aibheaders "github.com/coder/coder/v2/aibridge/headers"
 	"github.com/coder/coder/v2/aibridge/intercept"
 	"github.com/coder/coder/v2/aibridge/intercept/chatcompletions"
@@ -153,6 +154,15 @@ func (p *OpenAI) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trace
 	}
 	span.SetAttributes(interceptor.TraceAttributes(r)...)
 	return interceptor, nil
+}
+
+// CreateExtractor serves the chat completions route. The responses route has
+// no extractor yet.
+func (p *OpenAI) CreateExtractor(path string) extractors.Extractor {
+	if path == p.RoutePrefix()+routeChatCompletions {
+		return extractors.NewChatCompletions()
+	}
+	return nil
 }
 
 // ResolveCredential determines the upstream credential for a request.

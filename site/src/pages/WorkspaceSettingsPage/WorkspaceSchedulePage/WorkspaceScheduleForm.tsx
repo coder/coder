@@ -308,7 +308,7 @@ export const WorkspaceScheduleForm: React.FC<WorkspaceScheduleFormProps> = ({
 						</div>
 					</div>
 
-					<fieldset className="p-0 m-0">
+					<fieldset>
 						<legend className="text-xs text-content-secondary mb-1">
 							Days of week
 						</legend>
