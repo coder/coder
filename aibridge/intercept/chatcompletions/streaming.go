@@ -570,6 +570,14 @@ type streamProcessor struct {
 	relayedToolCalls map[int64]bool
 }
 
+// PROSE: stale, describe the new rule. An index-less delta gets a fresh index
+// when there is no latest call, when it carries a non-empty ID different from
+// the latest call's ID, or when it has an empty ID and the latest call's
+// arguments are already a complete JSON object; otherwise it continues the
+// latest call (indexed or index-less). The name never decides. Undecidable and
+// left as the default: latest has empty arguments and the delta has an empty
+// ID and a name, which continues the latest call. Indexed deltas stay
+// unchanged; they only become the latest call and raise next.
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
 // tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
@@ -578,6 +586,15 @@ type streamProcessor struct {
 // the next free index.
 type toolCallIndexer struct {
 	next int64
+
+	// PROSE: the latest call created or appended to in this stream, tracked
+	// here rather than read from recordingAcc so indexing does not depend on
+	// whether AddChunk accepts a chunk.
+	started bool
+	latest  int64
+	id      string
+	named   bool
+	args    strings.Builder
 }
 
 // indexed returns a copy of chunk with synthetic indices assigned to index-less
@@ -594,11 +611,61 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 	for j := range toolCalls {
 		tc := &toolCalls[j]
 		if !tc.JSON.Index.Valid() {
-			tc.Index = x.next
+			tc.Index = x.indexFor(tc)
+			// PROSE: ChatCompletionAccumulator appends Function.Name on every
+			// delta for an index (the ID is overwritten), so a continued delta
+			// that repeats the name would record it twice.
+			if tc.Index == x.latest && x.named {
+				tc.Function.Name = ""
+			}
 		}
+		x.appendTo(tc)
 		x.next = max(x.next, tc.Index+1)
 	}
 	return chunk
+}
+
+// PROSE: indexFor applies the rule to one index-less delta.
+func (x *toolCallIndexer) indexFor(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) int64 {
+	switch {
+	case !x.started:
+		return x.next
+	case tc.ID != "":
+		if tc.ID == x.id {
+			return x.latest
+		}
+		return x.next
+	case isCompleteJSONObject(x.args.String()):
+		return x.next
+	default:
+		return x.latest
+	}
+}
+
+// PROSE: appendTo makes tc's index the latest call, resetting the tracked
+// state when the index changes.
+func (x *toolCallIndexer) appendTo(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
+	if !x.started || tc.Index != x.latest {
+		x.started = true
+		x.latest = tc.Index
+		x.id = ""
+		x.named = false
+		x.args.Reset()
+	}
+	if tc.ID != "" {
+		x.id = tc.ID
+	}
+	if tc.Function.Name != "" {
+		x.named = true
+	}
+	_, _ = x.args.WriteString(tc.Function.Arguments)
+}
+
+// PROSE: the cheap prefix and suffix checks run first so json.Valid only scans
+// arguments that could be complete.
+func isCompleteJSONObject(s string) bool {
+	s = strings.TrimSpace(s)
+	return strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") && json.Valid([]byte(s))
 }
 
 func newStreamProcessor(ctx context.Context, logger slog.Logger, isToolInjectedFunc func(string) *mcp.Tool) *streamProcessor {
