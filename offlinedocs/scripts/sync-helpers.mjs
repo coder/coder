@@ -78,3 +78,6 @@ export function exportVersionFromEnv(env) {
     );
   return { id: match[1], label: `v${match[1]}`, ref, latest: true };
 }
+
+/** The API reference data's file name: fixed, not the version id, so any DOCS_VERSION finds it. */
+export const OPENAPI_DATA_ID = "docs";

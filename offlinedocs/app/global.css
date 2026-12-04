@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
+@import "fumadocs-openapi/css/preset.css";
 @import "@coder/docs-theme";
 
 @import "@fontsource-variable/geist";
@@ -13,4 +14,5 @@
  * pre-generated CSS only for its own layouts). */
 @source "../node_modules/@coder/docs-ui/dist/*.js";
 @source "../node_modules/@coder/docs-next/dist/*.js";
+@source "../node_modules/@coder/docs-next/dist/openapi/*.js";
 @source "../node_modules/fumadocs-ui/dist/components/ui/popover.js";

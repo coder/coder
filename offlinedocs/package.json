@@ -27,6 +27,7 @@
     "@fontsource-variable/geist-mono": "5.3.0",
     "fumadocs-core": "16.19.0",
     "fumadocs-mdx": "15.6.0",
+    "fumadocs-openapi": "12.6.1",
     "fumadocs-ui": "16.19.0",
     "next": "16.4.5",
     "react": "19.2.7",

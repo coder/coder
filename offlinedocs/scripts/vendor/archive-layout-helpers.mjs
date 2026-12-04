@@ -5,6 +5,7 @@
 // are served at.
 import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
+import { ROUTED_PRODUCTS } from "@coder/docs-config";
 import { isVersionShapedSegment, versionUrlPrefix } from "@coder/docs-manifest/version-segment";
 import { contentTypeFor } from "@coder/docs-manifest/content-types";
 
@@ -24,9 +25,15 @@ const MARKDOWN_STAGING_DIR = "llms.mdx";
 // `IMAGE_EXTENSIONS` in @coder/docs-config does not admit `.md`. The tests
 // pin that, because widening that list would make this predicate drop a real
 // asset.
+const SECTION_FILES = ROUTED_PRODUCTS.flatMap(({ route }) => [
+  `${route}/llms.txt`,
+  `${route}/llms-full.txt`,
+]);
+
 export const isPlainTextChannel = (rest) =>
   rest === "llms.txt" ||
   rest === "llms-full.txt" ||
+  SECTION_FILES.includes(rest) ||
   rest === MARKDOWN_STAGING_DIR ||
   rest.startsWith(`${MARKDOWN_STAGING_DIR}/`) ||
   rest.endsWith(".md");
@@ -152,6 +159,58 @@ export function aliasPlainTextPaths(files, latestId) {
   );
 }
 
+/**
+ * A product section's `llms.txt` and `llms-full.txt` in an export that holds
+ * none of the product's pages. Like the root files in a non-root build, the
+ * static export forces them out as 404-bodied files, which would publish as
+ * a 200 `Not found`.
+ *
+ * @param {string[]} files - export-relative paths with forward slashes.
+ * @returns {string[]} the paths to drop.
+ */
+export function emptySectionFiles(files) {
+  const present = new Set(files);
+  const hasPages = (route) =>
+    files.some((file) => file.startsWith(`${route}/`) && file.endsWith(".html"));
+  return ROUTED_PRODUCTS.filter(({ route }) => !hasPages(route)).flatMap(({ route }) =>
+    [`${route}/llms.txt`, `${route}/llms-full.txt`].filter((file) => present.has(file)),
+  );
+}
+
+/**
+ * Removes `emptySectionFiles` from an export on disk, with any directory that leaves empty.
+ *
+ * @param {string} outDir
+ * @param {string[]} files - export-relative paths with forward slashes.
+ * @returns {Promise<number>} how many files it removed.
+ */
+export async function dropEmptySectionFiles(outDir, files) {
+  const empty = emptySectionFiles(files);
+  for (const file of empty) await rm(path.join(outDir, ...file.split("/")));
+  for (const dir of new Set(empty.map((file) => path.posix.dirname(file)))) {
+    const full = path.join(outDir, ...dir.split("/"));
+    if ((await readdir(full)).length === 0) await rm(full, { recursive: true });
+  }
+  return empty.length;
+}
+
+/**
+ * The step every build mode ends with, so their exports match: drops an absent
+ * product's llms files, then relocates the markdown twins.
+ *
+ * @param {string} outDir
+ * @returns {Promise<{ dropped: number; relocated: number }>}
+ */
+export async function finishExport(outDir) {
+  const files = (await readdir(outDir, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) =>
+      path.relative(outDir, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"),
+    );
+  const dropped = await dropEmptySectionFiles(outDir, files);
+  return { dropped, relocated: await relocateMarkdownTwins(outDir) };
+}
+
 const SITEMAP_FILE = "sitemap.xml";
 
 const joinRelative = (dir, file) => (dir ? `${dir}/${file}` : file);
@@ -170,7 +229,12 @@ export function layoutPlan({ basePath, assetPrefix, files }) {
   const pageSegment = prefixed ? stripLeadingSlash(assetDir.slice(baseDir.length)) : "";
   const dropped = [];
   const moves = [];
+  const emptySections = new Set(emptySectionFiles(files));
   for (const file of files) {
+    if (emptySections.has(file)) {
+      dropped.push(file);
+      continue;
+    }
     const versionSegment = versionSegmentOf(file);
     const rest = versionSegment ? file.slice(versionSegment.length + 1) : file;
     // A static export refuses a dynamic route that generates nothing, so the

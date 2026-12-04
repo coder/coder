@@ -1,3 +1,4 @@
+import { withoutOpenApiPlayground } from "@coder/docs-next/next-config";
 import { createMDX } from "fumadocs-mdx/next";
 
 // Vercel's build image sets NEXT_DEPLOYMENT_ID. When it is present, Next 16
@@ -15,11 +16,13 @@ delete process.env.NEXT_DEPLOYMENT_ID;
 
 const withMDX = createMDX();
 
-export default withMDX({
-  // A static, serverless bundle: no live search route, no ISR. `next build`
-  // sets NODE_ENV=production, so builds always export; `next dev` stays a
-  // normal dev server.
-  output: process.env.NODE_ENV === "production" ? "export" : undefined,
-  trailingSlash: true,
-  images: { unoptimized: true },
-});
+export default withoutOpenApiPlayground(
+  withMDX({
+    // A static, serverless bundle: no live search route, no ISR. `next build`
+    // sets NODE_ENV=production, so builds always export; `next dev` stays a
+    // normal dev server.
+    output: process.env.NODE_ENV === "production" ? "export" : undefined,
+    trailingSlash: true,
+    images: { unoptimized: true },
+  }),
+);

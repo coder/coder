@@ -1,4 +1,5 @@
 import { createDocsPage } from "@coder/docs-next";
+import { renderApiReference } from "@/lib/openapi";
 import { source } from "@/lib/source";
 
 const { Page, generateStaticParams, generateMetadata } = createDocsPage(source, {
@@ -7,6 +8,7 @@ const { Page, generateStaticParams, generateMetadata } = createDocsPage(source, 
   // link, whose every link is to a service on the public internet.
   pageActions: { viewOptions: false },
   editLink: false,
+  renderBody: renderApiReference,
 });
 
 export default Page;
