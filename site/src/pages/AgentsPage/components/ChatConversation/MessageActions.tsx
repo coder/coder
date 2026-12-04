@@ -9,6 +9,7 @@ import {
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import WebSearchSources from "../ChatElements/tools/WebSearchSources";
+import { MessageTimestamp } from "./MessageTimestamp";
 import type { MessageAttachment } from "./messageHelpers";
 import { TurnAttachments } from "./TurnAttachments";
 import type { SourceLink } from "./types";
@@ -64,16 +65,21 @@ const MessageActionButton: React.FC<MessageActionButtonProps> = ({
 type UserMessageActionsProps = {
 	message: TypesGen.ChatMessage;
 	copyText?: string;
+	isTimestampAlwaysVisible: boolean;
 	onEditUserMessage?: (messageId: number) => void;
 	prevUserMessageKey?: string;
 	nextUserMessageKey?: string;
 	onJumpToUserMessage?: (messageKey: string) => void;
 };
 
-/** Copy stays visible; Edit and jump show on hover or focus. */
+/**
+ * Copy stays visible; Edit and jump show on hover or focus. The time comes with
+ * Copy, so a message without one shows no time.
+ */
 export const UserMessageActions: React.FC<UserMessageActionsProps> = ({
 	message,
 	copyText,
+	isTimestampAlwaysVisible,
 	onEditUserMessage,
 	prevUserMessageKey,
 	nextUserMessageKey,
@@ -125,12 +131,19 @@ export const UserMessageActions: React.FC<UserMessageActionsProps> = ({
 				</div>
 			)}
 			{copyText !== undefined && (
-				<CopyButton
-					text={copyText}
-					label="Copy message"
-					className="size-6"
-					tooltipSide="bottom"
-				/>
+				<div className="group/time flex items-center gap-1">
+					<CopyButton
+						text={copyText}
+						label="Copy message"
+						className="size-6"
+						tooltipSide="bottom"
+					/>
+					<MessageTimestamp
+						createdAt={message.created_at}
+						alwaysVisible={isTimestampAlwaysVisible}
+						className="text-right"
+					/>
+				</div>
 			)}
 		</MessageActionBar>
 	);
@@ -138,6 +151,9 @@ export const UserMessageActions: React.FC<UserMessageActionsProps> = ({
 
 type AssistantMessageActionsProps = {
 	copyText?: string;
+	/** The live row has no message, so it has no time either. */
+	createdAt?: string;
+	isTimestampAlwaysVisible: boolean;
 	turnAttachments?: readonly MessageAttachment[];
 	sources?: SourceLink[];
 	keepsSpacing: boolean;
@@ -149,7 +165,14 @@ type AssistantMessageActionsProps = {
  */
 export const AssistantMessageActions: React.FC<
 	AssistantMessageActionsProps
-> = ({ copyText, turnAttachments, sources, keepsSpacing }) => {
+> = ({
+	copyText,
+	createdAt,
+	isTimestampAlwaysVisible,
+	turnAttachments,
+	sources,
+	keepsSpacing,
+}) => {
 	if (
 		copyText === undefined &&
 		turnAttachments === undefined &&
@@ -161,7 +184,7 @@ export const AssistantMessageActions: React.FC<
 	}
 
 	return (
-		<MessageActionBar>
+		<MessageActionBar className="group/time">
 			{copyText !== undefined && (
 				<CopyButton
 					text={copyText}
@@ -172,6 +195,12 @@ export const AssistantMessageActions: React.FC<
 			)}
 			{turnAttachments && <TurnAttachments attachments={turnAttachments} />}
 			{sources && <WebSearchSources sources={sources} />}
+			{copyText !== undefined && createdAt !== undefined && (
+				<MessageTimestamp
+					createdAt={createdAt}
+					alwaysVisible={isTimestampAlwaysVisible}
+				/>
+			)}
 		</MessageActionBar>
 	);
 };
