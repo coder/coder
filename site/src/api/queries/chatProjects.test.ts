@@ -1,17 +1,30 @@
-import { MutationObserver } from "react-query";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+	MutationCache,
+	MutationObserver,
+	QueryClient,
+	QueryObserver,
+} from "react-query";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { API } from "#/api/api";
-import type { ChatProjectRole } from "#/api/typesGenerated";
-import { MockChatProject, mockApiError } from "#/testHelpers/entities";
+import type { ChatProjectRole, ChatProjectSummary } from "#/api/typesGenerated";
+import {
+	MockChatProject,
+	MockChatProjectSummary,
+	mockApiError,
+} from "#/testHelpers/entities";
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import {
 	chatProject,
 	chatProjectACLKey,
 	chatProjectInstructionsKey,
+	chatProjectSummaries,
+	chatProjectSummariesKey,
 	chatProjectsKey,
 	createChatProject,
 	deleteChatProject,
+	joinChatProjectSummaries,
 	setChatProjectRole,
+	unpinChatProject,
 	updateChatProject,
 } from "./chatProjects";
 import {
@@ -75,6 +88,179 @@ describe("chat project mutations", () => {
 		// A chat's nested queries do not depend on its project.
 		expect(isInvalidated(queryClient, nestedKey)).toBe(false);
 	});
+
+	it("refreshes only the summaries after an unpin", async () => {
+		const queryClient = seed();
+		queryClient.setQueryData(chatProjectSummariesKey, []);
+		await settle(unpinChatProject(queryClient));
+		expect(isInvalidated(queryClient, chatProjectSummariesKey)).toBe(true);
+		expect(isInvalidated(queryClient, chatKeys[0])).toBe(false);
+		expect(isInvalidated(queryClient, chatProjectsKey)).toBe(false);
+		expect(isInvalidated(queryClient, chatKeys[1])).toBe(false);
+	});
+});
+
+describe("joinChatProjectSummaries", () => {
+	it("pairs summaries with their projects in summary order and leaves out a summary whose project is not listed", () => {
+		const mockOtherProject = { ...MockChatProject, id: "other-project" };
+
+		const joined = joinChatProjectSummaries(
+			[MockChatProject, mockOtherProject],
+			[
+				{ ...MockChatProjectSummary, project_id: mockOtherProject.id },
+				{ ...MockChatProjectSummary, project_id: "unlisted-project" },
+				MockChatProjectSummary,
+			],
+		);
+
+		expect(joined.map((summary) => summary.project)).toEqual([
+			mockOtherProject,
+			MockChatProject,
+		]);
+	});
+});
+
+describe("unpinChatProject", () => {
+	it("unpins the project in the cached summaries at once, through refetches, and restores it when the unpin fails", async () => {
+		const queryClient = createTestQueryClient();
+		queryClient.setQueryData(chatProjectSummariesKey, [MockChatProjectSummary]);
+		// The server keeps the pin until the unpin commits.
+		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([
+			MockChatProjectSummary,
+		]);
+		// An active observer, like the sidebar, so invalidations refetch.
+		const unsubscribe = new QueryObserver(queryClient, {
+			...chatProjectSummaries(),
+			staleTime: Number.POSITIVE_INFINITY,
+		}).subscribe(() => {});
+		const isPinned = () =>
+			queryClient.getQueryData<ChatProjectSummary[]>(
+				chatProjectSummariesKey,
+			)?.[0].pinned;
+		let rejectUnpin: (error: unknown) => void = () => {};
+		vi.spyOn(API.experimental, "unpinChatProject").mockReturnValue(
+			new Promise((_resolve, reject) => {
+				rejectUnpin = reject;
+			}),
+		);
+		onTestFinished(() => {
+			unsubscribe();
+			vi.restoreAllMocks();
+		});
+
+		const unpin = new MutationObserver(
+			queryClient,
+			unpinChatProject(queryClient),
+		).mutate(MockChatProject);
+		await vi.waitFor(() => expect(isPinned()).toBe(false));
+
+		await queryClient.refetchQueries({ queryKey: chatProjectSummariesKey });
+		expect(isPinned()).toBe(false);
+
+		rejectUnpin(mockApiError({}));
+		await expect(unpin).rejects.toBeDefined();
+		await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
+		expect(isPinned()).toBe(true);
+	});
+
+	it("keeps the restored pin when a summaries fetch lands while a failed unpin settles", async () => {
+		let landFetch = () => {};
+		const queryClient = new QueryClient({
+			// Runs after the mutation's onError, while it still counts as pending.
+			mutationCache: new MutationCache({
+				onSettled: async () => {
+					landFetch();
+					await new Promise((resolve) => setTimeout(resolve, 0));
+				},
+			}),
+			defaultOptions: { queries: { retry: false, gcTime: 0 } },
+		});
+		queryClient.setQueryData(chatProjectSummariesKey, [MockChatProjectSummary]);
+		const unsubscribe = new QueryObserver(queryClient, {
+			...chatProjectSummaries(),
+			staleTime: Number.POSITIVE_INFINITY,
+		}).subscribe(() => {});
+		let rejectUnpin: (error: unknown) => void = () => {};
+		vi.spyOn(API.experimental, "unpinChatProject").mockReturnValue(
+			new Promise((_resolve, reject) => {
+				rejectUnpin = reject;
+			}),
+		);
+		vi.spyOn(API.experimental, "getChatProjectSummaries").mockReturnValue(
+			new Promise((resolve) => {
+				landFetch = () => resolve([MockChatProjectSummary]);
+			}),
+		);
+		onTestFinished(() => {
+			unsubscribe();
+			vi.restoreAllMocks();
+		});
+
+		const unpin = new MutationObserver(
+			queryClient,
+			unpinChatProject(queryClient),
+		).mutate(MockChatProject);
+		await vi.waitFor(() =>
+			expect(API.experimental.unpinChatProject).toHaveBeenCalled(),
+		);
+		void queryClient.refetchQueries({ queryKey: chatProjectSummariesKey });
+		rejectUnpin(mockApiError({}));
+		await expect(unpin).rejects.toBeDefined();
+		await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
+
+		expect(
+			queryClient.getQueryData<ChatProjectSummary[]>(
+				chatProjectSummariesKey,
+			)?.[0].pinned,
+		).toBe(true);
+	});
+
+	it("restores only the project whose unpin failed", async () => {
+		const queryClient = createTestQueryClient();
+		// Keeps the summaries cached without an observer.
+		queryClient.setQueryDefaults(chatProjectSummariesKey, {
+			gcTime: Number.POSITIVE_INFINITY,
+		});
+		const mockOtherProject = { ...MockChatProject, id: "other-project" };
+		queryClient.setQueryData(chatProjectSummariesKey, [
+			MockChatProjectSummary,
+			{
+				...MockChatProjectSummary,
+				project_id: mockOtherProject.id,
+				pin_order: 2,
+			},
+		]);
+		let rejectUnpin: (error: unknown) => void = () => {};
+		vi.spyOn(API.experimental, "unpinChatProject").mockImplementation(
+			(_organizationId, projectId) =>
+				projectId === MockChatProject.id
+					? new Promise((_resolve, reject) => {
+							rejectUnpin = reject;
+						})
+					: Promise.resolve(),
+		);
+		onTestFinished(() => {
+			vi.restoreAllMocks();
+		});
+		const unpin = (project: typeof MockChatProject) =>
+			new MutationObserver(queryClient, unpinChatProject(queryClient)).mutate(
+				project,
+			);
+
+		const failedUnpin = unpin(MockChatProject);
+		await unpin(mockOtherProject);
+		rejectUnpin(mockApiError({}));
+		await expect(failedUnpin).rejects.toBeDefined();
+
+		expect(
+			queryClient
+				.getQueryData<ChatProjectSummary[]>(chatProjectSummariesKey)
+				?.map(({ pinned, pin_order }) => ({ pinned, pin_order })),
+		).toEqual([
+			{ pinned: true, pin_order: 1 },
+			{ pinned: false, pin_order: 0 },
+		]);
+	});
 });
 
 type Principal = { kind: "user" | "group"; id: string };
@@ -87,6 +273,7 @@ describe("setChatProjectRole", () => {
 	const otherKeys = [
 		chatProjectInstructionsKey(MockChatProject.id),
 		chatProjectACLKey("other-project"),
+		chatProjectSummariesKey,
 	];
 	const setup = () => {
 		const queryClient = createTestQueryClient();
