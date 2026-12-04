@@ -137,6 +137,14 @@ const invalidateProjectPins = async (
 	}
 };
 
+export const pinChatProject = (queryClient: QueryClient) =>
+	mutationOptions({
+		...projectPinsMutationOptions,
+		mutationFn: ({ project }: { project: TypesGen.ChatProject }) =>
+			API.experimental.pinChatProject(project.organization_id, project.id),
+		onSettled: () => invalidateProjectPins(queryClient),
+	});
+
 export const reorderChatProjectPins = (queryClient: QueryClient) =>
 	mutationOptions({
 		...projectPinsMutationOptions,
