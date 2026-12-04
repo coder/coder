@@ -12,6 +12,8 @@ import { getProviderFilterOptions } from "#/modules/aiModels/providerFilterOptio
 export const ORGANIZATION_FILTER_KEY = "organization";
 /** Filter key for the provider name the models list is narrowed to. */
 export const PROVIDER_FILTER_KEY = "provider";
+/** Filter key for the lifecycle state the models list shows. */
+export const STATE_FILTER_KEY = "state";
 
 type ModelsFilterProps = {
 	filter: UseFilterResult;
