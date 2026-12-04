@@ -92,6 +92,20 @@ func TestWebpushSubscribeUnsubscribe(t *testing.T) {
 		Endpoint: endpoint,
 	})
 	require.Error(t, err, "delete webpush subscription for another user")
+
+	token, err := memberClient.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+		Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeUserRead},
+	})
+	require.NoError(t, err)
+	scopedClient := codersdk.New(client.URL, codersdk.WithSessionToken(token.Key))
+	err = scopedClient.PostWebpushSubscription(ctx, "me", codersdk.WebpushSubscription{
+		Endpoint:  endpoint,
+		AuthKey:   validEndpointAuthKey,
+		P256DHKey: validEndpointP256dhKey,
+	})
+	require.ErrorAsf(t, err, &sdkError, "error should be of type *codersdk.Error")
+	require.Equal(t, http.StatusForbidden, sdkError.StatusCode())
+	require.Equal(t, int32(1), dispatcher.testCalls.Load(), "a refused subscription should not call dispatcher test")
 }
 
 // TestWebpushSubscribeOverwritesKeys verifies that re-subscribing with the

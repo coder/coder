@@ -129,7 +129,7 @@ You can also use wildcards like `workspace:*` to grant all permissions for a spe
 You can specify scopes when creating a token using the `--scope` flag:
 
 ```sh
-# Create a token that can only read workspaces
+# Create a token with one scope
 coder tokens create --name "readonly-token" --scope "workspace:read"
 
 # Create a token with multiple scopes
@@ -165,6 +165,7 @@ coder tokens create --name "workspace-token" \
 **Important:**
 Allow lists are exclusive - the token can **only** perform actions on resources explicitly listed.
 In the example above, the token can only read the specified workspace and cannot access any other resources (templates, organizations, other workspaces, and so on).
+An allow list doesn't stop a token from reading the user data of its owner.
 To maintain access to other resources, you must explicitly add them to the allow list:
 
 ```sh

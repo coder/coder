@@ -78,6 +78,7 @@ func TestAPIKeyScopesExpand(t *testing.T) {
 		requirePermission(t, s, rbac.ResourceWildcard.Type, policy.Action(policy.WildcardSymbol))
 		requirePermission(t, s, rbac.ResourceWorkspace.Type, policy.ActionApplicationConnect)
 		requirePermission(t, s, rbac.ResourceWorkspace.Type, policy.ActionRead)
+		require.Contains(t, s.User, rbac.Permission{ResourceType: rbac.ResourceUser.Type, Action: policy.ActionRead})
 		requireAllowAll(t, s)
 	})
 

@@ -157,13 +157,15 @@ var compositePerms = map[ScopeName]map[string][]policy.Action{
 		ResourceWorkspace.Type:          {policy.ActionRead, policy.ActionSSH, policy.ActionApplicationConnect},
 	},
 	"coder:templates.build": {
-		ResourceTemplate.Type: {policy.ActionRead},
-		ResourceFile.Type:     {policy.ActionCreate, policy.ActionRead},
-		"provisioner_jobs":    {policy.ActionRead},
+		ResourceTemplate.Type:     {policy.ActionRead},
+		ResourceFile.Type:         {policy.ActionCreate, policy.ActionRead},
+		"provisioner_jobs":        {policy.ActionRead},
+		ResourceOrganization.Type: {policy.ActionRead},
 	},
 	"coder:templates.author": {
-		ResourceTemplate.Type: {policy.ActionRead, policy.ActionCreate, policy.ActionUpdate, policy.ActionDelete, policy.ActionViewInsights},
-		ResourceFile.Type:     {policy.ActionCreate, policy.ActionRead},
+		ResourceTemplate.Type:     {policy.ActionRead, policy.ActionCreate, policy.ActionUpdate, policy.ActionDelete, policy.ActionViewInsights},
+		ResourceFile.Type:         {policy.ActionCreate, policy.ActionRead},
+		ResourceOrganization.Type: {policy.ActionRead},
 	},
 	"coder:apikeys.manage_self": {
 		ResourceApiKey.Type: {policy.ActionRead, policy.ActionCreate, policy.ActionUpdate, policy.ActionDelete},

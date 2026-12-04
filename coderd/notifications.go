@@ -360,6 +360,11 @@ func (api *API) postCustomNotification(rw http.ResponseWriter, r *http.Request) 
 		apiKey = httpmw.APIKey(r)
 	)
 
+	if !api.Authorize(r, policy.ActionCreate, rbac.ResourceNotificationMessage.WithOwner(apiKey.UserID.String())) {
+		httpapi.Forbidden(rw)
+		return
+	}
+
 	// Parse request
 	var req codersdk.CustomNotificationRequest
 	if !httpapi.Read(ctx, rw, r, &req) {
