@@ -16939,6 +16939,50 @@ const docTemplate = `{
                         "CoderSessionToken": []
                     }
                 ]
+            },
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Update user default workspace schedule",
+                "operationId": "update-user-default-workspace-schedule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New default workspace schedule",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateUserDefaultWorkspaceScheduleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UserDefaultWorkspaceSchedule"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
             }
         },
         "/api/v2/users/{user}/workspace/{workspacename}": {
@@ -35761,6 +35805,17 @@ const docTemplate = `{
                 },
                 "reasoning_effort": {
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.UpdateUserDefaultWorkspaceScheduleRequest": {
+            "type": "object",
+            "properties": {
+                "autostart_schedule": {
+                    "type": "string"
+                },
+                "ttl_ms": {
+                    "type": "integer"
                 }
             }
         },

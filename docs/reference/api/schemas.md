@@ -18722,6 +18722,22 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 | `model_config_id`  | string                                                                           | false    |              |             |
 | `reasoning_effort` | string                                                                           | false    |              |             |
 
+## codersdk.UpdateUserDefaultWorkspaceScheduleRequest
+
+```json
+{
+  "autostart_schedule": "string",
+  "ttl_ms": 0
+}
+```
+
+### Properties
+
+| Name                 | Type    | Required | Restrictions | Description |
+|----------------------|---------|----------|--------------|-------------|
+| `autostart_schedule` | string  | false    |              |             |
+| `ttl_ms`             | integer | false    |              |             |
+
 ## codersdk.UpdateUserEmailRequest
 
 ```json
