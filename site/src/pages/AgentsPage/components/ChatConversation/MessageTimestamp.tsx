@@ -60,6 +60,7 @@ export const MessageTimestamp: React.FC<MessageTimestampProps> = ({
 	className,
 }) => {
 	const clock = useContext(MessageClockContext);
+	const fullDateTime = formatDateTime(createdAt, DATE_FORMAT.FULL_DATETIME);
 
 	return (
 		<Tooltip>
@@ -71,7 +72,7 @@ export const MessageTimestamp: React.FC<MessageTimestampProps> = ({
 				className={cn(
 					// The fixed width keeps Copy, and the Pixel mask, in place
 					// whatever the time reads.
-					"w-7 shrink-0 cursor-default rounded-sm bg-transparent p-0 text-left text-xs tabular-nums text-content-secondary",
+					"w-7 shrink-0 cursor-default rounded-sm text-left text-xs tabular-nums text-content-secondary",
 					"focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-content-link",
 					!alwaysVisible &&
 						"opacity-0 transition-opacity group-hover/time:opacity-100 group-has-focus-visible/time:opacity-100 [@media(hover:none)]:opacity-100",
@@ -80,11 +81,10 @@ export const MessageTimestamp: React.FC<MessageTimestampProps> = ({
 			>
 				<time dateTime={createdAt}>
 					{shortRelativeTime(createdAt, clock?.now)}
+					<span className="sr-only">, {fullDateTime}</span>
 				</time>
 			</TooltipTrigger>
-			<TooltipContent side="bottom">
-				{formatDateTime(createdAt, DATE_FORMAT.FULL_DATETIME)}
-			</TooltipContent>
+			<TooltipContent side="bottom">{fullDateTime}</TooltipContent>
 		</Tooltip>
 	);
 };

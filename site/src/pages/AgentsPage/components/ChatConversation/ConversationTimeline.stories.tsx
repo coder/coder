@@ -1886,7 +1886,7 @@ export const MessageTimeFullDate: Story = {
 	...MessageTimes,
 	play: async ({ canvasElement }) => {
 		const [, newestTime] = within(canvasElement).getAllByRole("button", {
-			name: "5m",
+			name: /^5m/,
 		});
 		await userEvent.hover(newestTime);
 		await screen.findByRole("tooltip");

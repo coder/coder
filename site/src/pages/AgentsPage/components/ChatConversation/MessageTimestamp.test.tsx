@@ -17,12 +17,11 @@ it("updates the relative time while the page stays open", () => {
 			</MessageClockProvider>
 		</TooltipProvider>,
 	);
-	const time = screen.getByRole("button");
-	expect(time).toHaveTextContent("now");
+	const time = screen.getByRole("button", { name: /^now,/ });
 
 	act(() => {
 		vi.advanceTimersByTime(2 * 60_000);
 	});
 
-	expect(time).toHaveTextContent("2m");
+	expect(time).toHaveTextContent(/^2m,/);
 });
