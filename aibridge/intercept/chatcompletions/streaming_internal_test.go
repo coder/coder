@@ -362,6 +362,44 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 				{Name: "read_file", Args: `"a"}`},
 			},
 		},
+		{
+			name: "id-only delta for a lower slot does not move the latest call",
+			chunks: []string{
+				`{"id":"chatcmpl-id-only-lower","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_a","type":"function","function":{"name":"list_files","arguments":"{\"path\":"}}]}}]}`,
+				`{"id":"chatcmpl-id-only-lower","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_b","type":"function","function":{"arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-id-only-lower","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-id-only-lower","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_b"},
+				{ID: "call_a", Name: "list_files", Args: `{"path":"a"}`},
+			},
+		},
+		{
+			name: "id-only delta for a higher slot does not move the latest call",
+			chunks: []string{
+				`{"id":"chatcmpl-id-only-higher","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","type":"function","function":{"name":"list_files","arguments":"{\"path\":"}}]}}]}`,
+				`{"id":"chatcmpl-id-only-higher","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_b","type":"function","function":{"arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-id-only-higher","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-id-only-higher","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_a", Name: "list_files", Args: `{"path":"a"}`},
+				{ID: "call_b"},
+			},
+		},
+		{
+			name: "nameless delta after an id-only first delta gets a new slot",
+			chunks: []string{
+				`{"id":"chatcmpl-id-only-first","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-id-only-first","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"{\"path\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-id-only-first","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1"},
+				{Args: `{"path":"a"}`},
+			},
+		},
 	}
 
 	for _, tt := range tests {
