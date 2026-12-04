@@ -13407,16 +13407,19 @@ func TestGetEnabledChatModelConfigsUsesAIProviders(t *testing.T) {
 func TestAIProviderSummaries(t *testing.T) {
 	t.Parallel()
 
+	settings := sql.NullString{String: `{"_type":"bedrock","_version":1,"region":"us-east-1"}`, Valid: true}
 	// Rows are in name order, the order GetAIProviderSummaries returns.
 	tests := []struct {
 		seed                database.AIProvider
 		hasKey, keylessAuth bool
 	}{
+		{seed: database.AIProvider{Name: "anthropic-keyed-settings", Type: database.AIProviderTypeAnthropic, Settings: settings}},
 		{
 			seed: database.AIProvider{
-				Name:     "anthropic-with-settings",
-				Type:     database.AIProviderTypeAnthropic,
-				Settings: sql.NullString{String: `{"_type":"bedrock","_version":1,"region":"us-east-1"}`, Valid: true},
+				Name:                "anthropic-keyless-settings",
+				Type:                database.AIProviderTypeAnthropic,
+				Settings:            settings,
+				SettingsKeylessAuth: true,
 			},
 			keylessAuth: true,
 		},

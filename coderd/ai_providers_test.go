@@ -2490,7 +2490,7 @@ func TestAIProvidersClaudePlatformAWS(t *testing.T) {
 
 	t.Run("CreateWithoutSettingsKeys", func(t *testing.T) {
 		t.Parallel()
-		client, _ := coderdtest.NewWithDatabase(t, nil)
+		client, db := coderdtest.NewWithDatabase(t, nil)
 		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
@@ -2506,6 +2506,10 @@ func TestAIProvidersClaudePlatformAWS(t *testing.T) {
 		require.Equal(t, codersdk.AIProviderTypeAnthropic, created.Type)
 		require.NotNil(t, created.Settings.ClaudePlatformAWS)
 		require.Empty(t, created.APIKeys)
+
+		summary, err := db.GetAIProviderSummaryByID(dbauthz.AsSystemRestricted(ctx), created.ID)
+		require.NoError(t, err)
+		require.True(t, summary.KeylessAuth)
 	})
 
 	t.Run("CreateRejectsNonAnthropicType", func(t *testing.T) {
@@ -2529,7 +2533,7 @@ func TestAIProvidersClaudePlatformAWS(t *testing.T) {
 
 	t.Run("CreateWithKeys", func(t *testing.T) {
 		t.Parallel()
-		client, _ := coderdtest.NewWithDatabase(t, nil)
+		client, db := coderdtest.NewWithDatabase(t, nil)
 		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
@@ -2560,6 +2564,9 @@ func TestAIProvidersClaudePlatformAWS(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, persisted.APIKeys)
 		require.Equal(t, created.Settings, persisted.Settings)
+		summary, err := db.GetAIProviderSummaryByID(dbauthz.AsSystemRestricted(ctx), created.ID)
+		require.NoError(t, err)
+		require.True(t, summary.KeylessAuth)
 
 		updated, err := client.UpdateAIProvider(ctx, created.Name, codersdk.UpdateAIProviderRequest{
 			APIKeys: &[]codersdk.AIProviderKeyMutation{{APIKey: new("sk-replacement-key")}},
