@@ -299,6 +299,28 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 				{ID: "call_1", Name: "read_file", Args: `{"path":"a"} `},
 			},
 		},
+		{
+			name: "named delta with the same id continues a nameless opener",
+			chunks: []string{
+				`{"id":"chatcmpl-named-same-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"arguments":"{\"path\":"}}]}}]}`,
+				`{"id":"chatcmpl-named-same-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","function":{"name":"read_file","arguments":"\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-named-same-id","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
+			},
+		},
+		{
+			name: "named empty-id delta continues a nameless opener with incomplete arguments",
+			chunks: []string{
+				`{"id":"chatcmpl-named-empty-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"arguments":"{\"path\":"}}]}}]}`,
+				`{"id":"chatcmpl-named-empty-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"","function":{"name":"read_file","arguments":"\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-named-empty-id","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
+			},
+		},
 	}
 
 	for _, tt := range tests {
