@@ -863,34 +863,68 @@ func Recorder(authz Authorizer) Authorizer {
 func (c *authRecorder) Authorize(ctx context.Context, subject Subject, action policy.Action, object Object) error {
 	err := c.authz.Authorize(ctx, subject, action, object)
 	authorized := err == nil
-	recordAuthzCheck(ctx, action, object, authorized)
+	recordAuthzCheck(ctx, subject, action, object, authorized)
 	return err
 }
 
+// Prepare records the call. A prepared authorizer is compiled to a SQL filter
+// or evaluated per object later, so there is no allow or deny decision yet:
+// the recorded check only says whether preparing succeeded.
 func (c *authRecorder) Prepare(ctx context.Context, subject Subject, action policy.Action, objectType string) (PreparedAuthorized, error) {
-	return c.authz.Prepare(ctx, subject, action, objectType)
+	prepared, err := c.authz.Prepare(ctx, subject, action, objectType)
+	if r, ok := GetAuthzCheckRecorder(ctx); ok {
+		r.lock.Lock()
+		r.prepared = append(r.prepared, AuthzCheck{
+			SubjectType: subject.Type,
+			Action:      action,
+			ObjectType:  objectType,
+			Prepared:    true,
+			Authorized:  err == nil,
+		})
+		r.lock.Unlock()
+	}
+	return prepared, err
 }
 
 type authzCheckRecorderKey struct{}
 
 type AuthzCheckRecorder struct {
-	// lock guards checks
+	// lock guards checks and prepared
 	lock sync.Mutex
 	// checks is a list preformatted authz check IDs and their result
 	checks []recordedCheck
+	// prepared holds Prepare calls. They are kept apart from checks so the
+	// serialized form String returns is unaffected by them.
+	prepared []AuthzCheck
 }
 
 type recordedCheck struct {
 	name string
 	// true => authorized, false => not authorized
 	result bool
+	check  AuthzCheck
+}
+
+// AuthzCheck is one authorization check made while serving a request.
+type AuthzCheck struct {
+	// SubjectType tells a check made as the requesting user apart from one
+	// made as a system subject, which an API key scope does not restrict.
+	SubjectType SubjectType
+	Action      policy.Action
+	ObjectType  string
+	// Prepared is true for a Prepare call, where authorization is applied
+	// later as a SQL filter or per object.
+	Prepared bool
+	// Authorized is the decision for an Authorize call. For a Prepare call it
+	// reports only that preparing the authorizer succeeded.
+	Authorized bool
 }
 
 func WithAuthzCheckRecorder(ctx context.Context) context.Context {
 	return context.WithValue(ctx, authzCheckRecorderKey{}, &AuthzCheckRecorder{})
 }
 
-func recordAuthzCheck(ctx context.Context, action policy.Action, object Object, authorized bool) {
+func recordAuthzCheck(ctx context.Context, subject Subject, action policy.Action, object Object, authorized bool) {
 	r, ok := ctx.Value(authzCheckRecorderKey{}).(*AuthzCheckRecorder)
 	if !ok {
 		return
@@ -929,7 +963,29 @@ func recordAuthzCheck(ctx context.Context, action policy.Action, object Object, 
 
 	r.lock.Lock()
 	defer r.lock.Unlock()
-	r.checks = append(r.checks, recordedCheck{name: b.String(), result: authorized})
+	r.checks = append(r.checks, recordedCheck{
+		name:   b.String(),
+		result: authorized,
+		check: AuthzCheck{
+			SubjectType: subject.Type,
+			Action:      action,
+			ObjectType:  object.RBACObject().Type,
+			Authorized:  authorized,
+		},
+	})
+}
+
+// Checks returns every Authorize and Prepare call recorded so far, Authorize
+// calls first. The returned slice is a copy.
+func (r *AuthzCheckRecorder) Checks() []AuthzCheck {
+	r.lock.Lock()
+	defer r.lock.Unlock()
+
+	checks := make([]AuthzCheck, 0, len(r.checks)+len(r.prepared))
+	for _, check := range r.checks {
+		checks = append(checks, check.check)
+	}
+	return append(checks, r.prepared...)
 }
 
 func GetAuthzCheckRecorder(ctx context.Context) (*AuthzCheckRecorder, bool) {

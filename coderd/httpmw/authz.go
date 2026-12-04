@@ -10,6 +10,7 @@ import (
 
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/tracing"
 )
 
 // AsAuthzSystem is a chained handler that temporarily sets the dbauthz context
@@ -40,6 +41,18 @@ func AsAuthzSystem(mws ...func(http.Handler) http.Handler) func(http.Handler) ht
 	}
 }
 
+// AuthzRequestRecord describes the authorization checks made while serving
+// one request.
+type AuthzRequestRecord struct {
+	Method string
+	// RoutePattern is the chi route pattern the request matched, for example
+	// "/api/v2/workspaces/{workspace}". It is empty when no route matched.
+	RoutePattern string
+	// Status is the response status code, or 0 if the handler wrote none.
+	Status int
+	Checks []rbac.AuthzCheck
+}
+
 // RecordAuthzChecks enables recording all the authorization checks that
 // occurred in the processing of a request. This is mostly helpful for debugging
 // and understanding what permissions are required for a given action.
@@ -47,12 +60,35 @@ func AsAuthzSystem(mws ...func(http.Handler) http.Handler) func(http.Handler) ht
 // Can either be toggled on by a deployment wide configuration value, or opt-in on
 // a per-request basis by setting the `x-record-authz-checks` header to a truthy value.
 //
+// When sink is not nil, every request is recorded and sink is called once the
+// handler returns. Checks made in goroutines that outlive the handler are not
+// reported.
+//
 // Requires using a Recorder Authorizer.
 //
 //nolint:revive
-func RecordAuthzChecks(always bool) func(next http.Handler) http.Handler {
+func RecordAuthzChecks(always bool, sink func(AuthzRequestRecord)) func(next http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			if sink != nil {
+				r = r.WithContext(rbac.WithAuthzCheckRecorder(r.Context()))
+				sw := &tracing.StatusWriter{ResponseWriter: rw}
+				// The route pattern is complete only after routing finishes,
+				// so read it once the handler returns.
+				defer func() {
+					record := AuthzRequestRecord{Method: r.Method, Status: sw.Status}
+					if rctx := chi.RouteContext(r.Context()); rctx != nil {
+						record.RoutePattern = rctx.RoutePattern()
+					}
+					if rec, ok := rbac.GetAuthzCheckRecorder(r.Context()); ok {
+						record.Checks = rec.Checks()
+					}
+					sink(record)
+				}()
+				next.ServeHTTP(sw, r)
+				return
+			}
+
 			if enabled, _ := strconv.ParseBool(r.Header.Get("x-record-authz-checks")); enabled || always {
 				r = r.WithContext(rbac.WithAuthzCheckRecorder(r.Context()))
 			}

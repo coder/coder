@@ -202,6 +202,10 @@ type Options struct {
 	ExternalAuthConfigs            []*externalauth.Config
 	RealIPConfig                   *httpmw.RealIPConfig
 	TrialGenerator                 func(ctx context.Context, body codersdk.LicensorTrialRequest) error
+	// AuthzCheckSink, when set, receives the authorization checks made while
+	// serving each request. It is meant for tooling that maps routes to the
+	// permissions they need, and requires Authorizer to be an rbac.Recorder.
+	AuthzCheckSink func(httpmw.AuthzRequestRecord)
 	// RefreshEntitlements is used to set correct entitlements after creating first user and generating trial license.
 	RefreshEntitlements func(ctx context.Context) error
 	// Entitlements can come from the enterprise caller if enterprise code is
@@ -573,8 +577,8 @@ func New(options *Options) *API {
 	r := chi.NewRouter()
 	// We add this middleware early, to make sure that authorization checks made
 	// by other middleware get recorded.
-	if buildinfo.IsDev() {
-		r.Use(httpmw.RecordAuthzChecks(options.DeploymentValues.EnableAuthzRecording.Value()))
+	if buildinfo.IsDev() || options.AuthzCheckSink != nil {
+		r.Use(httpmw.RecordAuthzChecks(options.DeploymentValues.EnableAuthzRecording.Value(), options.AuthzCheckSink))
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

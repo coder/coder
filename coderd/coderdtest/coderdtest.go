@@ -293,6 +293,11 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 		}
 	}
 
+	var authzCheckSink func(httpmw.AuthzRequestRecord)
+	if dir := authzCoverageDir(); dir != "" {
+		authzCheckSink = enableAuthzCoverage(t, dir, options.Authorizer)
+	}
+
 	var usageInserter *atomic.Pointer[usage.Inserter]
 	if options.UsageInserter != nil {
 		usageInserter = &atomic.Pointer[usage.Inserter]{}
@@ -669,6 +674,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 			LoginRateLimit:                     options.LoginRateLimit,
 			FilesRateLimit:                     options.FilesRateLimit,
 			Authorizer:                         options.Authorizer,
+			AuthzCheckSink:                     authzCheckSink,
 			Telemetry:                          options.TelemetryReporter,
 			TemplateScheduleStore:              &templateScheduleStore,
 			AccessControlStore:                 accessControlStore,
