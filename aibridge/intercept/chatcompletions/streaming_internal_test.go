@@ -311,14 +311,15 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 			},
 		},
 		{
-			name: "named empty-id delta continues a nameless opener with incomplete arguments",
+			name: "named empty-id delta after a nameless opener starts a new call",
 			chunks: []string{
 				`{"id":"chatcmpl-named-empty-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"arguments":"{\"path\":"}}]}}]}`,
 				`{"id":"chatcmpl-named-empty-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"","function":{"name":"read_file","arguments":"\"a\"}"}}]}}]}`,
 				`{"id":"chatcmpl-named-empty-id","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
 			},
 			want: []toolCall{
-				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
+				{ID: "call_1", Args: `{"path":`},
+				{Name: "read_file", Args: `"a"}`},
 			},
 		},
 	}

@@ -570,6 +570,16 @@ type streamProcessor struct {
 	relayedToolCalls map[int64]bool
 }
 
+// PROSE: stale, describe the new rule and its basis. For an index-less delta:
+// a non-empty ID already seen in this stream (indexed or index-less) gets that
+// call's slot; a nameless delta continues the latest call (next if none has
+// started); a named delta gets next. Basis: in every real capture a call's
+// first delta carries the name and ID and later deltas carry neither, so a
+// name opens a call, an ID identifies one, and a nameless delta continues one.
+// The indexer only supplies the missing index; ChatCompletionAccumulator
+// merges ID, name, and arguments as on main. Documented limit: ID-less
+// fragments that repeat the name on every chunk split into separate calls
+// (never observed).
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
 // tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
@@ -586,17 +596,15 @@ type streamProcessor struct {
 type toolCallIndexer struct {
 	next int64
 
+	// PROSE: stale, latest is the slot most recently created or given a name
+	// or arguments, and slots maps each call ID to the first slot it appeared
+	// in. Tracked here rather than read from recordingAcc so indexing does not
+	// depend on AddChunk accepting a chunk.
 	// latest is the slot most recently created or given a name or arguments.
 	// Per-slot state is kept in calls rather than read from recordingAcc so
 	// indexing does not depend on AddChunk accepting a chunk.
-	started bool
-	latest  int64
-	calls   map[int64]*toolCallState
-}
-
-type toolCallState struct {
-	id   string
-	args strings.Builder
+	latest int64
+	slots  map[string]int64
 }
 
 // indexed returns a copy of chunk with synthetic indices assigned to index-less
@@ -619,60 +627,38 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 			slot = x.indexFor(tc)
 			tc.Index = slot
 		}
-		x.appendTo(slot, tc)
-		x.next = max(x.next, slot+1)
+		x.track(slot, tc)
 	}
 	return chunk
 }
 
 func (x *toolCallIndexer) indexFor(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) int64 {
-	if !x.started {
-		return x.next
+	if slot, ok := x.slots[tc.ID]; ok && tc.ID != "" {
+		return slot
 	}
-	if tc.Function.Name == "" {
+	// PROSE: next > 0 means a call has started, so latest is valid.
+	if tc.Function.Name == "" && x.next > 0 {
 		return x.latest
 	}
-
-	latest := x.calls[x.latest]
-	switch {
-	case tc.ID != "":
-		if tc.ID == latest.id {
-			return x.latest
-		}
-		return x.next
-	case isCompleteJSONObject(latest.args.String()):
-		return x.next
-	default:
-		return x.latest
-	}
+	return x.next
 }
 
-func (x *toolCallIndexer) appendTo(slot int64, tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
-	if x.calls == nil {
-		x.calls = make(map[int64]*toolCallState)
-	}
-	call, ok := x.calls[slot]
-	if !ok {
-		call = &toolCallState{}
-		x.calls[slot] = call
-	}
-
+// PROSE: track records the slot's ID and moves latest when the delta creates
+// the slot or gives it a name or arguments. Slots are created in increasing
+// order (index-less ones always take next), so slot >= next means new.
+func (x *toolCallIndexer) track(slot int64, tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
 	if tc.ID != "" {
-		call.id = tc.ID
+		if x.slots == nil {
+			x.slots = make(map[string]int64)
+		}
+		if _, ok := x.slots[tc.ID]; !ok {
+			x.slots[tc.ID] = slot
+		}
 	}
-	_, _ = call.args.WriteString(tc.Function.Arguments)
-
-	if !ok || tc.Function.Name != "" || tc.Function.Arguments != "" {
-		x.started = true
+	if slot >= x.next || tc.Function.Name != "" || tc.Function.Arguments != "" {
 		x.latest = slot
 	}
-}
-
-// isCompleteJSONObject reports whether s is a complete JSON object, using
-// prefix and suffix checks to skip json.Valid on incomplete fragments.
-func isCompleteJSONObject(s string) bool {
-	s = strings.TrimSpace(s)
-	return strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") && json.Valid([]byte(s))
+	x.next = max(x.next, slot+1)
 }
 
 func newStreamProcessor(ctx context.Context, logger slog.Logger, isToolInjectedFunc func(string) *mcp.Tool) *streamProcessor {
