@@ -458,9 +458,10 @@ func (api *API) postWorkspacesByOrganization(rw http.ResponseWriter, r *http.Req
 	}
 
 	owner := workspaceOwner{
-		ID:        member.UserID,
-		Username:  member.Username,
-		AvatarURL: member.AvatarURL,
+		ID:               member.UserID,
+		Username:         member.Username,
+		AvatarURL:        member.AvatarURL,
+		IsServiceAccount: member.IsServiceAccount,
 	}
 
 	w, err := createWorkspace(ctx, aReq, apiKey.UserID, api, owner, req, &createWorkspaceOptions{
@@ -510,11 +511,7 @@ func (api *API) postUserWorkspaces(rw http.ResponseWriter, r *http.Request) {
 		//
 		// This is also required to allow `owners` to create workspaces for users
 		// that are not in an organization.
-		owner = workspaceOwner{
-			ID:        mems.User.ID,
-			Username:  mems.User.Username,
-			AvatarURL: mems.User.AvatarURL,
-		}
+		owner = workspaceOwnerFromUser(*mems.User)
 	} else {
 		// A workspace can still be created if the caller can read the organization
 		// member. The organization is required, which can be sourced from the
@@ -543,9 +540,10 @@ func (api *API) postUserWorkspaces(rw http.ResponseWriter, r *http.Request) {
 
 		member := mems.Memberships[orgIndex]
 		owner = workspaceOwner{
-			ID:        member.UserID,
-			Username:  member.Username,
-			AvatarURL: member.AvatarURL,
+			ID:               member.UserID,
+			Username:         member.Username,
+			AvatarURL:        member.AvatarURL,
+			IsServiceAccount: member.IsServiceAccount,
 		}
 	}
 
@@ -573,9 +571,19 @@ func (api *API) postUserWorkspaces(rw http.ResponseWriter, r *http.Request) {
 }
 
 type workspaceOwner struct {
-	ID        uuid.UUID
-	Username  string
-	AvatarURL string
+	ID               uuid.UUID
+	Username         string
+	AvatarURL        string
+	IsServiceAccount bool
+}
+
+func workspaceOwnerFromUser(user database.User) workspaceOwner {
+	return workspaceOwner{
+		ID:               user.ID,
+		Username:         user.Username,
+		AvatarURL:        user.AvatarURL,
+		IsServiceAccount: user.IsServiceAccount,
+	}
 }
 
 type createWorkspaceOptions struct {
@@ -629,7 +637,7 @@ func createWorkspace(
 			Detail:  err.Error(),
 		})
 	}
-	if err := api.requireWorkspaceOwnerExternalAuth(ctx, templateVersion, owner.ID); err != nil {
+	if err := api.requireWorkspaceOwnerExternalAuth(ctx, templateVersion, owner); err != nil {
 		return codersdk.Workspace{}, err
 	}
 	if err := api.validateWorkspaceSecretInputs(req.Secrets); err != nil {
@@ -946,11 +954,23 @@ func createWorkspace(
 // external auth provider referenced by the template version. Token injection
 // at build time uses the owner's external auth links, so the owner is the
 // subject of the check even when another user initiates the build.
-func (api *API) requireWorkspaceOwnerExternalAuth(ctx context.Context, templateVersion database.TemplateVersion, ownerID uuid.UUID) error {
+//
+// Nobody can sign in as a service account, so for such an owner the error
+// carries no authenticate URL and says that an administrator must connect the
+// providers. A person who opened the URL would connect their own account.
+func (api *API) requireWorkspaceOwnerExternalAuth(ctx context.Context, templateVersion database.TemplateVersion, owner workspaceOwner) error {
 	//nolint:gocritic // Reads/refreshes the external auth links. Necessary when admins create workspaces for other users.
-	providers, err := api.templateVersionExternalAuthForUser(dbauthz.AsExternalAuthCoordinator(ctx), templateVersion, ownerID)
+	providers, err := api.templateVersionExternalAuthForUser(dbauthz.AsExternalAuthCoordinator(ctx), templateVersion, owner.ID)
 	if err != nil {
 		return err
+	}
+
+	field := "external_auth"
+	detail := "The workspace owner must authenticate with the following external auth providers: %s."
+	if owner.IsServiceAccount {
+		field = "external_auth_service_account"
+		detail = "The workspace owner is a service account and cannot sign in. " +
+			"An administrator must connect the following external auth providers for it: %s."
 	}
 
 	var (
@@ -968,12 +988,12 @@ func (api *API) requireWorkspaceOwnerExternalAuth(ctx context.Context, templateV
 		// The authenticate URL is included so clients without a
 		// preflight external auth check (such as the chat tools) can
 		// surface a usable login link to the user.
-		if provider.AuthenticateURL != "" {
+		if provider.AuthenticateURL != "" && !owner.IsServiceAccount {
 			name = fmt.Sprintf("%s (%s)", name, provider.AuthenticateURL)
 		}
 		missingNames = append(missingNames, name)
 		validations = append(validations, codersdk.ValidationError{
-			Field:  "external_auth",
+			Field:  field,
 			Detail: provider.ID,
 		})
 	}
@@ -982,11 +1002,8 @@ func (api *API) requireWorkspaceOwnerExternalAuth(ctx context.Context, templateV
 	}
 
 	return httperror.NewResponseError(http.StatusForbidden, codersdk.Response{
-		Message: "External authentication is required to create a workspace with this template.",
-		Detail: fmt.Sprintf(
-			"The workspace owner must authenticate with the following external auth providers: %s.",
-			strings.Join(missingNames, ", "),
-		),
+		Message:     "External authentication is required to create a workspace with this template.",
+		Detail:      fmt.Sprintf(detail, strings.Join(missingNames, ", ")),
 		Validations: validations,
 	})
 }
