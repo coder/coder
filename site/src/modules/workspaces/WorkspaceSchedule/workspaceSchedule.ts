@@ -13,7 +13,10 @@ export type Day = (typeof DAYS)[number]["day"];
 
 const STOP_AFTER_HOURS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 24];
 
-/** Formats "HH:mm" as a 12-hour time, for example "9:30 AM". */
+/**
+ * Formats "HH:mm" as a 12-hour time, for example "9:30 AM".
+ * @public
+ */
 export const formatStartTime = (time: string): string => {
 	const [hh, mm] = time.split(":").map(Number);
 	if (!Number.isFinite(hh) || !Number.isFinite(mm)) {
@@ -43,7 +46,10 @@ export const stopAfterOptions = (current: number): number[] =>
 		? [...STOP_AFTER_HOURS, current].sort((a, b) => a - b)
 		: STOP_AFTER_HOURS;
 
-/** Formats a whole number of hours, for example "1 hour" or "8 hours". */
+/**
+ * Formats a whole number of hours, for example "1 hour" or "8 hours".
+ * @public
+ */
 export const formatHours = (hours: number): string =>
 	`${hours} ${hours === 1 ? "hour" : "hours"}`;
 
