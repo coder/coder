@@ -1296,14 +1296,6 @@ func (m queryMetricsStore) GetAIProviderKeyByID(ctx context.Context, id uuid.UUI
 	return r0, r1
 }
 
-func (m queryMetricsStore) GetAIProviderKeyPresence(ctx context.Context, arg []uuid.UUID) ([]uuid.UUID, error) {
-	start := time.Now()
-	r0, r1 := m.s.GetAIProviderKeyPresence(ctx, arg)
-	m.queryLatencies.WithLabelValues("GetAIProviderKeyPresence").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIProviderKeyPresence").Inc()
-	return r0, r1
-}
-
 func (m queryMetricsStore) GetAIProviderKeys(ctx context.Context, includeDeleted bool) ([]database.AIProviderKey, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetAIProviderKeys(ctx, includeDeleted)
@@ -1328,11 +1320,19 @@ func (m queryMetricsStore) GetAIProviderKeysByProviderIDs(ctx context.Context, p
 	return r0, r1
 }
 
-func (m queryMetricsStore) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]database.GetAIProviderSummariesRow, error) {
+func (m queryMetricsStore) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]database.AIProviderSummary, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetAIProviderSummaries(ctx, includeDeleted)
 	m.queryLatencies.WithLabelValues("GetAIProviderSummaries").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIProviderSummaries").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetAIProviderSummaryByID(ctx context.Context, id uuid.UUID) (database.AIProviderSummary, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAIProviderSummaryByID(ctx, id)
+	m.queryLatencies.WithLabelValues("GetAIProviderSummaryByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIProviderSummaryByID").Inc()
 	return r0, r1
 }
 

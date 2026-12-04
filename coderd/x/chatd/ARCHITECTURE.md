@@ -569,7 +569,7 @@ Chat routes are registered by `registerChatAPIRoutes` and mounted under `/api/v2
 
 Clients discover models through `GET /api/v2/organizations/{organization}/chats/models`. The handler requires either full API token scope or chat model configuration read scope, then queries only configs in the requested organization that pass the caller's RBAC filter.
 
-Provider configuration remains deployment-scoped and is read under Chatd's restricted system context. The response projects providers to redacted descriptors rather than exposing credentials, endpoints, or custom headers. It evaluates availability for the caller from deployment credentials and user-provided keys, and returns the readable model configs, provider availability, and unsupported provider types.
+Provider configuration remains deployment-scoped and belongs to AI Gateway. The handler reads provider summaries, a database view that leaves out each provider's base URL, keys, and settings, under an identity that holds only `ai_provider:read`. The response projects providers to redacted descriptors rather than exposing credentials, endpoints, or custom headers. It evaluates availability for the caller from deployment credentials and user-provided keys, and returns the readable model configs, provider availability, and unsupported provider types.
 
 ### Model configuration write serialization
 

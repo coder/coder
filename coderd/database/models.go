@@ -5256,6 +5256,8 @@ type AIProvider struct {
 	CreatedAt     time.Time      `db:"created_at" json:"created_at"`
 	UpdatedAt     time.Time      `db:"updated_at" json:"updated_at"`
 	Icon          string         `db:"icon" json:"icon"`
+	// Whether the settings let the provider authenticate without a key. Written with settings, which SQL cannot read when they are encrypted.
+	SettingsKeylessAuth bool `db:"settings_keyless_auth" json:"settings_keyless_auth"`
 }
 
 // API keys associated with AI providers. Bedrock providers have zero keys (they authenticate via settings). OpenAI and Anthropic providers have one or more keys for failover.
@@ -5268,6 +5270,21 @@ type AIProviderKey struct {
 	ApiKeyKeyID sql.NullString `db:"api_key_key_id" json:"api_key_key_id"`
 	CreatedAt   time.Time      `db:"created_at" json:"created_at"`
 	UpdatedAt   time.Time      `db:"updated_at" json:"updated_at"`
+}
+
+// What the ai_provider read action may see. Never add the base URL, the settings or a key.
+type AIProviderSummary struct {
+	ID          uuid.UUID      `db:"id" json:"id"`
+	Type        AIProviderType `db:"type" json:"type"`
+	Name        string         `db:"name" json:"name"`
+	DisplayName sql.NullString `db:"display_name" json:"display_name"`
+	Icon        string         `db:"icon" json:"icon"`
+	Enabled     bool           `db:"enabled" json:"enabled"`
+	Deleted     bool           `db:"deleted" json:"deleted"`
+	CreatedAt   time.Time      `db:"created_at" json:"created_at"`
+	UpdatedAt   time.Time      `db:"updated_at" json:"updated_at"`
+	HasKey      bool           `db:"has_key" json:"has_key"`
+	KeylessAuth bool           `db:"keyless_auth" json:"keyless_auth"`
 }
 
 type AISeatState struct {

@@ -55,7 +55,7 @@ func AIProvider(row database.AIProvider, keys []database.AIProviderKey) (codersd
 		ID:          row.ID,
 		Type:        codersdk.AIProviderType(row.Type),
 		Name:        row.Name,
-		DisplayName: aiProviderDisplayName(row.Name, row.DisplayName),
+		DisplayName: AIProviderDisplayName(row.Name, row.DisplayName),
 		Icon:        row.Icon,
 		Enabled:     row.Enabled,
 		Deleted:     row.Deleted,
@@ -74,12 +74,12 @@ func AIProvider(row database.AIProvider, keys []database.AIProviderKey) (codersd
 
 // AIProviderFromSummary converts a summary row. The base URL, keys, and
 // settings stay empty.
-func AIProviderFromSummary(row database.GetAIProviderSummariesRow) codersdk.AIProvider {
+func AIProviderFromSummary(row database.AIProviderSummary) codersdk.AIProvider {
 	return codersdk.AIProvider{
 		ID:          row.ID,
 		Type:        codersdk.AIProviderType(row.Type),
 		Name:        row.Name,
-		DisplayName: aiProviderDisplayName(row.Name, row.DisplayName),
+		DisplayName: AIProviderDisplayName(row.Name, row.DisplayName),
 		Icon:        row.Icon,
 		Enabled:     row.Enabled,
 		Deleted:     row.Deleted,
@@ -89,7 +89,9 @@ func AIProviderFromSummary(row database.GetAIProviderSummariesRow) codersdk.AIPr
 	}
 }
 
-func aiProviderDisplayName(name string, displayName sql.NullString) string {
+// AIProviderDisplayName returns the provider's display name, or its name
+// when it has none.
+func AIProviderDisplayName(name string, displayName sql.NullString) string {
 	if displayName.Valid && displayName.String != "" {
 		return displayName.String
 	}
