@@ -52,6 +52,11 @@ export type ProjectFoldersProps = {
 	/** The Pinned section lists these, so folders only count them. */
 	readonly pinnedChatsByProjectId: ReadonlyMap<string, readonly Chat[]>;
 	readonly chatListInput: ChatListInput;
+	/**
+	 * Summaries count all of the user's active chats, so folders hide the
+	 * count in views that list only some of them.
+	 */
+	readonly showUnreadCounts: boolean;
 	readonly expandedProjectIds: Readonly<Record<string, boolean>>;
 	readonly onToggle: (projectId: string) => void;
 	readonly onEdit: ProjectAction;
@@ -90,6 +95,7 @@ export const ProjectFolders: React.FC<ProjectFoldersProps> = ({
 	chatsByProjectId,
 	pinnedChatsByProjectId,
 	chatListInput,
+	showUnreadCounts,
 	expandedProjectIds,
 	onToggle,
 	onEdit,
@@ -133,7 +139,7 @@ export const ProjectFolders: React.FC<ProjectFoldersProps> = ({
 				<ProjectFolder
 					key={project.id}
 					project={project}
-					unreadCount={own_unread_count}
+					unreadCount={showUnreadCounts ? own_unread_count : 0}
 					organizationLabel={organizationLabels.get(project.id)}
 					chats={chatsByProjectId.get(project.id) ?? []}
 					pinnedChats={pinnedChatsByProjectId.get(project.id) ?? []}
