@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -37,6 +38,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
+	"github.com/coder/coder/v2/coderd/x/previewhost"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk/agentconnmock"
@@ -873,6 +875,10 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 	unavailableServer := newServer(codersdk.ExperimentOpenPreview)
 	unavailableServer.previewsUnavailable = xerrors.New("no wildcard app hostname")
 	previewServer := newServer(codersdk.ExperimentOpenPreview)
+	previewAccessURL, err := url.Parse("https://coder.example.com")
+	require.NoError(t, err)
+	previewServer.previewHosts, err = previewhost.Strict("*.apps.example.com", previewAccessURL, previewAccessURL)
+	require.NoError(t, err)
 
 	explore := database.NullChatMode{ChatMode: database.ChatModeExplore, Valid: true}
 	plan := database.NullChatPlanMode{ChatPlanMode: database.ChatPlanModePlan, Valid: true}
