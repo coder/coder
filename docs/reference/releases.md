@@ -161,13 +161,13 @@ You can find best practices for installing Coder in the [Install](../install/ind
 <!-- RELEASE_CALENDAR_START -->
 | Release name                                                                                    | Release Date       | Status                   | Latest Release                                                   |
 |-------------------------------------------------------------------------------------------------|--------------------|--------------------------|------------------------------------------------------------------|
-| [2.29](https://coder.com/changelog/coder-2-29)                                                  | December 02, 2025  | Extended Support Release | [v2.29.29](https://github.com/coder/coder/releases/tag/v2.29.29) |
+| [2.29](https://coder.com/changelog/coder-2-29)                                                  | December 02, 2025  | Not Supported            | [v2.29.29](https://github.com/coder/coder/releases/tag/v2.29.29) |
 | [2.34](https://coder.com/changelog/coder-2-34)                                                  | June 02, 2026      | Extended Support Release | [v2.34.21](https://github.com/coder/coder/releases/tag/v2.34.21) |
 | [2.36](https://coder.com/changelog/coder-2-36)                                                  | August 04, 2026    | Not Supported            | [v2.36.12](https://github.com/coder/coder/releases/tag/v2.36.12) |
 | [2.37](https://coder.com/changelog/coder-2-37)                                                  | September 01, 2026 | Not Supported            | [v2.37.14](https://github.com/coder/coder/releases/tag/v2.37.14) |
 | [2.38](https://coder.com/changelog/broader-model-access-and-tighter-governance-controls-in-238) | October 06, 2026   | Security Support         | [v2.38.10](https://github.com/coder/coder/releases/tag/v2.38.10) |
 | [2.39](https://coder.com/changelog/project-level-memory-for-coder-agents-in-239)                | November 03, 2026  | Stable                   | [v2.39.4](https://github.com/coder/coder/releases/tag/v2.39.4)   |
-| [2.40](https://coder.com/changelog/coder-2-40)                                                  | December 01, 2026  | Mainline                 | [v2.40.0](https://github.com/coder/coder/releases/tag/v2.40.0)   |
+| [2.40](https://coder.com/changelog/coder-2-40)                                                  | December 01, 2026  | Mainline (ESR)           | [v2.40.0](https://github.com/coder/coder/releases/tag/v2.40.0)   |
 | 2.41                                                                                            |                    | Not Released             | N/A                                                              |
 <!-- RELEASE_CALENDAR_END -->
 

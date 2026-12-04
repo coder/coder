@@ -79,9 +79,10 @@ jobs:
             # check inputs.
             docs-gen:
               - "docs/manifest.json"
-              - "docs/manifest/**"
+              - "docs/**/sidebar.yml"
               - "docs/reference/api/**"
               - "docs/reference/api-key-scopes.md"
+              - "docs/reference/workspace-related-data.md"
               - "docs/reference/cli/**"
               - "docs/admin/integrations/prometheus.md"
               - "docs/admin/security/audit-logs.md"
@@ -1215,6 +1216,12 @@ jobs:
         env:
           PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
           PIXEL_AUTO_REVIEW: ${{ github.repository_owner == 'coder' && github.ref_name == 'main' }}
+          # Compare pull requests against the base branch build at the PR's
+          # base commit. Every push to main snapshots, so that build exists.
+          # pixel-storybook 0.3.0 does not derive this itself, and without it
+          # Pixel falls back to the newest approval on any branch. Empty on
+          # push events, which the engine treats as unset.
+          PIXEL_BASELINE_COMMIT: ${{ github.event.pull_request.base.sha }}
 
   offlinedocs:
     name: offlinedocs

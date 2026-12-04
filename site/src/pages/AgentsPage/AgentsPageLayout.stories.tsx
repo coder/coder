@@ -270,6 +270,7 @@ const meta: Meta<typeof AgentsPageLayout> = {
 		// Mocks for the queries AgentsPageLayout runs for the sidebar.
 		spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+		spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
 		spyOn(
 			API.experimental,
 			"getUserChatPersonalModelOverrides",
@@ -1113,6 +1114,8 @@ const projectPageParameters = {
 		location: { path: `/agents/projects/${MockChatProject.id}` },
 		routing: [agentsRouting, aiSettingsRouting],
 	}),
+	// On a phone the project page replaces the chat list.
+	pixel: { matrix: { viewports: ["phone", "desktop"] } },
 };
 
 // Each play waits for its state so the Chromatic snapshot captures it.

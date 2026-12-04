@@ -22,4 +22,4 @@
 #
 # After a rebase finishes, run fix_migration_numbers.sh once and commit
 # the result.
-000648_chat_diff_statuses_root_chats
+000649_chat_project_pins

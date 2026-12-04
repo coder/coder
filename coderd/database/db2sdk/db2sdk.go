@@ -2155,6 +2155,20 @@ func ChatProject(project database.ChatProject, permissions codersdk.ChatProjectP
 	return converted
 }
 
+// ChatProjectSummary converts a project summary row.
+func ChatProjectSummary(row database.GetChatProjectSummariesByUserIDRow) codersdk.ChatProjectSummary {
+	return codersdk.ChatProjectSummary{
+		ProjectID:         row.ProjectID,
+		Pinned:            row.Pinned,
+		PinOrder:          row.PinOrder,
+		OwnChatCount:      row.OwnChatCount,
+		OwnUnreadCount:    row.OwnUnreadCount,
+		OwnRunning:        row.OwnRunning,
+		OwnNeedsAttention: row.OwnNeedsAttention,
+		LastActivityAt:    nullTimePtr(row.LastActivityAt),
+	}
+}
+
 // ChatProjectInstructions converts a project's stored instructions.
 func ChatProjectInstructions(row database.GetChatProjectInstructionsByProjectIDRow) codersdk.ChatProjectInstructions {
 	updatedAt := row.ChatProjectInstruction.UpdatedAt

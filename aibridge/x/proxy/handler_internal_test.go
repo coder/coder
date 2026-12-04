@@ -776,12 +776,11 @@ func TestForwardingFailoverRetry(t *testing.T) {
 	require.EqualValues(t, 1, rejected.closes.Load(), "rejected responses must be closed")
 }
 
-// newMessagesRequest returns a centralized-key Anthropic Messages request,
-// which the provider routes to its extractor.
-func newMessagesRequest(t *testing.T, prov provider.Provider, body io.Reader) *http.Request {
+// newRequest returns a request to given route without BYOK auth.
+func newRequest(t *testing.T, prov provider.Provider, route string, body io.Reader) *http.Request {
 	t.Helper()
 	req := requestWithAuth(t, body)
-	req.URL.Path = prov.RoutePrefix() + "/v1/messages"
+	req.URL.Path = prov.RoutePrefix() + route
 	req.Header.Del("Authorization")
 	return req
 }
@@ -793,9 +792,19 @@ func newMessagesRequest(t *testing.T, prov provider.Provider, body io.Reader) *h
 func TestForwardingExtraction(t *testing.T) {
 	t.Parallel()
 	const blockingRequest = `{"model":"claude-test","messages":[{"role":"user","content":"hi"}]}`
+	anthropicProvider := func(t *testing.T) provider.Provider {
+		prov, err := provider.NewAnthropic(t.Context(), config.Anthropic{BaseURL: "https://upstream.example.test", KeyPool: newTestPool(t, "centralized-key")}, nil, nil)
+		require.NoError(t, err)
+		return prov
+	}
+	openAIProvider := func(t *testing.T) provider.Provider {
+		return provider.NewOpenAI(config.OpenAI{BaseURL: "https://upstream.example.test", KeyPool: newTestPool(t, "centralized-key")})
+	}
 	for _, tc := range []struct {
-		name string
-		body string
+		name     string
+		provider func(t *testing.T) provider.Provider
+		route    string
+		body     string
 		// status, contentType, and response describe the upstream response.
 		// upstreamErr, when set, fails the upstream body after response.
 		status      int
@@ -809,18 +818,32 @@ func TestForwardingExtraction(t *testing.T) {
 		wantMessage string
 	}{
 		{
-			name:      "Messages",
+			name:      "MessagesRequest",
+			provider:  anthropicProvider,
+			route:     "/v1/messages",
 			body:      `{"model":"claude-test","stream":true,"messages":[{"role":"user","content":"hi"}]}`,
 			status:    http.StatusOK,
 			wantModel: "claude-test",
 		},
 		{
-			name:   "InvalidJSON",
-			body:   `not JSON`,
-			status: http.StatusOK,
+			name:      "ChatCompletionsRequest",
+			provider:  openAIProvider,
+			route:     "/chat/completions",
+			body:      `{"model":"gpt-test","messages":[{"role":"user","content":"hi"}]}`,
+			status:    http.StatusOK,
+			wantModel: "gpt-test",
+		},
+		{
+			name:     "InvalidJSON",
+			provider: anthropicProvider,
+			route:    "/v1/messages",
+			body:     `not JSON`,
+			status:   http.StatusOK,
 		},
 		{
 			name:        "BlockingResponse",
+			provider:    anthropicProvider,
+			route:       "/v1/messages",
 			body:        blockingRequest,
 			status:      http.StatusOK,
 			contentType: "application/json",
@@ -830,7 +853,24 @@ func TestForwardingExtraction(t *testing.T) {
 			wantTokens:  []recorder.TokenUsageRecord{{MsgID: "msg_1", ProviderModel: "claude-test-1", Input: 3, Output: 5}},
 		},
 		{
+			name:        "RetainsFactsOnExtractionError",
+			provider:    anthropicProvider,
+			route:       "/v1/messages",
+			body:        blockingRequest,
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			response: "event: message_start\n" +
+				`data: {"type":"message_start","message":{"id":"msg_1","model":"claude-test","usage":{"output_tokens":1}}}` + "\n\n" +
+				"event: message_delta\n" + `data: {"type":"message_delta","usage":{"output_tokens":5}}` + "\n\n" +
+				strings.Repeat("event: message_stop\n"+`data: {"type":"message_stop"}`+"\n\n", 2),
+			wantModel:   "claude-test",
+			wantPrompts: []recorder.PromptUsageRecord{{MsgID: "msg_1", Prompt: "hi"}},
+			wantTokens:  []recorder.TokenUsageRecord{{MsgID: "msg_1", ProviderModel: "claude-test", Output: 5}},
+		},
+		{
 			name:        "Overloaded",
+			provider:    anthropicProvider,
+			route:       "/v1/messages",
 			body:        blockingRequest,
 			status:      529,
 			contentType: "application/json",
@@ -843,6 +883,8 @@ func TestForwardingExtraction(t *testing.T) {
 			// JSON without the Messages error envelope is classified by status
 			// and recorded raw.
 			name:        "ErrorWithoutEnvelope",
+			provider:    anthropicProvider,
+			route:       "/v1/messages",
 			body:        blockingRequest,
 			status:      http.StatusBadGateway,
 			contentType: "application/json",
@@ -856,6 +898,8 @@ func TestForwardingExtraction(t *testing.T) {
 			// capture: no facts are recorded and the end keeps the forward
 			// error.
 			name:        "PartialResponse",
+			provider:    anthropicProvider,
+			route:       "/v1/messages",
 			body:        blockingRequest,
 			status:      http.StatusOK,
 			contentType: "application/json",
@@ -868,8 +912,7 @@ func TestForwardingExtraction(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			prov, err := provider.NewAnthropic(t.Context(), config.Anthropic{BaseURL: "https://upstream.example.test", KeyPool: newTestPool(t, "centralized-key")}, nil, nil)
-			require.NoError(t, err)
+			prov := tc.provider(t)
 			h := newTestForwardingHandler(t, prov, nil)
 			rec := &testutil.MockRecorder{}
 			h.recorder = rec
@@ -889,7 +932,7 @@ func TestForwardingExtraction(t *testing.T) {
 				}
 				return &http.Response{StatusCode: tc.status, Header: header, Body: io.NopCloser(upstream)}, nil
 			})
-			req := newMessagesRequest(t, prov, strings.NewReader(tc.body))
+			req := newRequest(t, prov, tc.route, strings.NewReader(tc.body))
 			response := httptest.NewRecorder()
 			h.ServeHTTP(response, req)
 			require.NoError(t, h.inflight.Shutdown(codertestutil.Context(t, codertestutil.WaitLong)))
