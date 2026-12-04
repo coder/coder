@@ -664,6 +664,9 @@ func TestIsZeroChatModelCallConfigCoversEveryField(t *testing.T) {
 		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
 			Default: new("medium"),
 		},
+		Capabilities: codersdk.ChatModelCapabilities{
+			Reasoning: new(true),
+		},
 		OpenAIConfig: &codersdk.ChatModelOpenAIConfig{
 			UseResponsesAPI: new(true),
 		},
@@ -780,6 +783,32 @@ func TestMaybeWriteManualTitleTimeoutErr(t *testing.T) {
 			require.Empty(t, resp.Detail, "translated copy must not leak the raw error detail")
 		})
 	}
+}
+
+func TestConvertChatModelConfigMovesReasoningModel(t *testing.T) {
+	t.Parallel()
+
+	stored := database.ChatModelConfig{
+		Model:   "gpt-7-nova",
+		Options: json.RawMessage(`{"openai_config":{"reasoning_model":true}}`),
+	}
+	require.Equal(t,
+		&codersdk.ChatModelCallConfig{Capabilities: codersdk.ChatModelCapabilities{Reasoning: new(true)}},
+		convertChatModelConfig(stored, database.AIProviderTypeOpenai).ModelConfig,
+	)
+	require.Nil(t, convertChatModelConfig(stored, database.AIProviderTypeOpenaiCompat).ModelConfig)
+}
+
+func TestValidateChatModelConfigProviderModelMovesReasoningModel(t *testing.T) {
+	t.Parallel()
+
+	got := validateChatModelConfigProviderModel(
+		database.AIProvider{Type: database.AIProviderTypeOpenai},
+		"gpt-5.6",
+		json.RawMessage(`{"openai_config":{"reasoning_model":false},"provider_options":{"openai":{"reasoning_mode":"pro"}}}`),
+	)
+	require.NotNil(t, got)
+	require.Contains(t, got.Response.Detail, "requires a reasoning model")
 }
 
 func TestIsZeroChatModelCallConfigReasoningModel(t *testing.T) {

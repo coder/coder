@@ -1090,6 +1090,51 @@ func TestComputerUseProvider(t *testing.T) {
 	}
 }
 
+func TestMoveReasoningModelOverride(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		providerType    database.AIProviderType
+		model           string
+		legacy          bool
+		reasoning       *bool
+		useResponsesAPI *bool
+		want            *bool
+	}{
+		// The old field moves where it had an effect: on a model that takes
+		// OpenAI's reasoning-model request shape.
+		{name: "OpenAI", providerType: database.AIProviderTypeOpenai, model: "brand-new-model", legacy: true, want: new(true)},
+		{name: "OpenAIOff", providerType: database.AIProviderTypeOpenai, model: "gpt-5.4", legacy: false, want: new(false)},
+		{name: "Azure", providerType: database.AIProviderTypeAzure, model: "my-deployment", legacy: true, want: new(true)},
+		{name: "BedrockOpenAI", providerType: database.AIProviderTypeBedrock, model: "openai.gpt-5.4", legacy: true, want: new(true)},
+		// It is dropped everywhere else, where it had none.
+		{name: "BedrockClaude", providerType: database.AIProviderTypeBedrock, model: "us.anthropic.claude-opus-5-5", legacy: true},
+		{name: "Anthropic", providerType: database.AIProviderTypeAnthropic, model: "claude-opus-5-5", legacy: true},
+		{name: "Google", providerType: database.AIProviderTypeGoogle, model: "gemini-2.5-flash", legacy: true},
+		{name: "OpenAICompat", providerType: database.AIProviderTypeOpenaiCompat, model: "Qwen3.8-Flash-Next", legacy: true},
+		{name: "NewFieldWins", providerType: database.AIProviderTypeOpenai, model: "gpt-5.4", legacy: true, reasoning: new(false), want: new(false)},
+		{name: "KeepsOtherOpenAISettings", providerType: database.AIProviderTypeOpenai, model: "gpt-5.4", legacy: true, useResponsesAPI: new(false), want: new(true)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			openAIConfig := &codersdk.ChatModelOpenAIConfig{UseResponsesAPI: tt.useResponsesAPI, ReasoningModel: &tt.legacy}
+			got := chatprovider.MoveReasoningModelOverride(codersdk.ChatModelCallConfig{
+				Capabilities: codersdk.ChatModelCapabilities{Reasoning: tt.reasoning},
+				OpenAIConfig: openAIConfig,
+			}, tt.providerType, tt.model)
+
+			want := codersdk.ChatModelCallConfig{Capabilities: codersdk.ChatModelCapabilities{Reasoning: tt.want}}
+			if tt.useResponsesAPI != nil {
+				want.OpenAIConfig = &codersdk.ChatModelOpenAIConfig{UseResponsesAPI: tt.useResponsesAPI}
+			}
+			require.Equal(t, want, got)
+			require.NotNil(t, openAIConfig.ReasoningModel, "input config must not be mutated")
+		})
+	}
+}
+
 func TestResolveModelWithProviderHint(t *testing.T) {
 	t.Parallel()
 

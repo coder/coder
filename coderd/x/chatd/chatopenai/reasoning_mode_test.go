@@ -29,7 +29,9 @@ func TestValidateReasoningMode(t *testing.T) {
 		t.Parallel()
 		// Model support is left to OpenAI so unreleased models need no code change.
 		require.NoError(t, chatopenai.ValidateReasoningMode("openai", proConfig(nil)))
-		require.NoError(t, chatopenai.ValidateReasoningMode("openai", proConfig(&codersdk.ChatModelOpenAIConfig{UseResponsesAPI: new(true), ReasoningModel: new(true)})))
+		config := proConfig(&codersdk.ChatModelOpenAIConfig{UseResponsesAPI: new(true)})
+		config.Capabilities.Reasoning = new(true)
+		require.NoError(t, chatopenai.ValidateReasoningMode("openai", config))
 	})
 	for _, mode := range []string{"standard", "", "PRO", " pro ", "turbo"} {
 		t.Run("Mode="+mode, func(t *testing.T) {
@@ -47,7 +49,9 @@ func TestValidateReasoningMode(t *testing.T) {
 	}
 	t.Run("ForcedSamplingModel", func(t *testing.T) {
 		t.Parallel()
-		require.ErrorContains(t, chatopenai.ValidateReasoningMode("openai", proConfig(&codersdk.ChatModelOpenAIConfig{ReasoningModel: new(false)})), "requires a reasoning model")
+		config := proConfig(nil)
+		config.Capabilities.Reasoning = new(false)
+		require.ErrorContains(t, chatopenai.ValidateReasoningMode("openai", config), "requires a reasoning model")
 	})
 	t.Run("ForcedChatCompletions", func(t *testing.T) {
 		t.Parallel()
