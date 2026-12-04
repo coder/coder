@@ -75,6 +75,7 @@ endif
 	site/src/api/rbacresourcesGenerated.ts \
 	site/src/api/countriesGenerated.ts \
 	site/src/theme/icons.json \
+	site/src/theme/emojiDescriptionsGenerated.json \
 	examples/examples.gen.json \
 	docs/manifest.json \
 	docs/manifest/generated/cli.json \
@@ -83,6 +84,7 @@ endif
 	docs/admin/security/audit-logs.md \
 	docs/admin/setup/configuration-reference.md \
 	docs/reference/api-key-scopes.md \
+	docs/reference/workspace-related-data.md \
 	docs/reference/cli/index.md \
 	coderd/apidoc/swagger.json \
 	coderd/rbac/object_gen.go \
@@ -205,6 +207,12 @@ _gen/bin/apikeyscopesgen: $(wildcard scripts/apikeyscopesgen/*.go) $(RBAC_GO_FIL
 _gen/bin/scopesdocgen: $(wildcard scripts/scopesdocgen/*.go) $(wildcard scripts/docgenenv/*.go) $(RBAC_GO_FILES) | _gen
 	@mkdir -p _gen/bin
 	go build -o $@ ./scripts/scopesdocgen
+
+# wsrelateddocgen reads the wsrelated struct tags on codersdk.Workspace to
+# produce the workspace related data reference page.
+_gen/bin/wsrelateddocgen: $(wildcard scripts/wsrelateddocgen/*.go) scripts/wsrelateddocgen/page.md.tmpl $(wildcard scripts/docgenenv/*.go) $(wildcard codersdk/*.go) $(wildcard codersdk/wsrelated/*.go) | _gen
+	@mkdir -p _gen/bin
+	go build -o $@ ./scripts/wsrelateddocgen
 
 _gen/bin/aibridgepricesgen: $(wildcard scripts/aibridgepricesgen/*.go) scripts/aibridgepricesgen/curation.json | _gen
 	@mkdir -p _gen/bin
@@ -625,7 +633,8 @@ SITE_GEN_FILES := \
 	site/src/api/rbacresourcesGenerated.ts \
 	site/src/api/countriesGenerated.ts \
 	site/src/api/chatModelOptionsGenerated.json \
-	site/src/theme/icons.json
+	site/src/theme/icons.json \
+	site/src/theme/emojiDescriptionsGenerated.json
 
 site/out/index.html: \
 	site/node_modules/.installed \
@@ -703,9 +712,9 @@ else
 	cd site
 # Avoid writing files in CI to reduce file write activity
 ifdef CI
-	pnpm run check --linter-enabled=false
+	pnpm exec biome check --error-on-warnings --linter-enabled=false .
 else
-	pnpm run check:fix
+	pnpm exec biome check --error-on-warnings --fix .
 endif
 endif
 .PHONY: fmt/ts
@@ -854,9 +863,11 @@ lint/emdash:
 # Fails when docs Markdown contains invalid inline HTML the docs site drops or
 # mangles: swallowed angle-bracket placeholders (e.g. <region>), void-element
 # end tags (</br>), capitalized or unregistered component tags (e.g. <Image>),
-# and unclosed container tags. Also fails on table header cells with no text.
+# and unclosed container tags. Also fails on table header cells with no text,
+# and on ARIA, role, tabindex, and lang attributes and iframe, object, area,
+# form control, and meta elements.
 lint/docs-html:
-	echo "--- check for invalid inline HTML and empty table headers in docs"
+	echo "--- check for invalid inline HTML, empty table headers, and disallowed elements in docs"
 	go run ./scripts/docshtmlcheck
 .PHONY: lint/docs-html
 
@@ -873,13 +884,14 @@ lint/docs-manifest: _gen/bin/docsmanifestgen
 # Fails when docs/redirects.json, the redirects the docs site applies for pages
 # that moved or were removed, is malformed, points at a page that is not in
 # docs/manifest.json, hides a live page, or has duplicate, chained, or looping
-# rules. Also fails when a route that worked on the base branch or on the live
-# site for the target branch no longer resolves. The live page list needs
-# network access; pass -offline to skip it. Passes when the file does not
-# exist. See scripts/docsredirectscheck/README.md.
+# rules. Also fails when a route that worked on the base branch no longer
+# resolves. Passes when the file does not exist. -offline keeps the result
+# independent of what coder.com serves at the time; run the command without it
+# to also compare against the live site. See
+# scripts/docsredirectscheck/README.md.
 lint/docs-redirects:
 	echo "--- check docs/redirects.json"
-	go run ./scripts/docsredirectscheck
+	go run ./scripts/docsredirectscheck -offline
 .PHONY: lint/docs-redirects
 
 # Fails when the style guide claims a prose rule is enforced by tooling that is
@@ -953,10 +965,13 @@ lint/check-scopes: coderd/database/dump.sql | _gen/bin/check-scopes
 	_gen/bin/check-scopes
 .PHONY: lint/check-scopes
 
-# Verify migrations do not hardcode the public schema.
+# Verify migrations do not hardcode the public schema, that no two migrations
+# share a number, and that coderd/database/migrations/LATEST names the newest
+# migration.
 lint/migrations:
 	./scripts/check_pg_schema.sh "Migrations" $(MIGRATION_FILES)
 	./scripts/check_pg_schema.sh "Fixtures" $(FIXTURE_FILES)
+	./scripts/check_migrations_latest.sh
 .PHONY: lint/migrations
 
 lint/typos:
@@ -1135,6 +1150,7 @@ GEN_FILES := \
 	docs/admin/security/audit-logs.md \
 	docs/admin/setup/configuration-reference.md \
 	docs/reference/api-key-scopes.md \
+	docs/reference/workspace-related-data.md \
 	coderd/apidoc/swagger.json \
 	docs/manifest.json \
 	docs/manifest/generated/cli.json \
@@ -1197,6 +1213,7 @@ gen/golden-files: \
 	agent/unit/testdata/.gen-golden \
 	cli/testdata/.gen-golden \
 	coderd/.gen-golden \
+	coderd/database/migrations/testdata/.gen-golden \
 	coderd/mcp/testdata/.gen-golden \
 	coderd/notifications/.gen-golden \
 	enterprise/cli/testdata/.gen-golden \
@@ -1242,12 +1259,14 @@ gen/mark-fresh:
 		docs/admin/security/audit-logs.md \
 		docs/admin/setup/configuration-reference.md \
 		docs/reference/api-key-scopes.md \
+		docs/reference/workspace-related-data.md \
 		coderd/apidoc/swagger.json \
 		docs/manifest.json \
 		docs/manifest/generated/cli.json \
 		docs/manifest/generated/rest-api.json \
 		site/e2e/provisionerGenerated.ts \
 		site/src/theme/icons.json \
+		site/src/theme/emojiDescriptionsGenerated.json \
 		examples/examples.gen.json \
 		scripts/metricsdocgen/generated_metrics \
 		$(TAILNETTEST_MOCKS) \
@@ -1400,6 +1419,9 @@ site/e2e/provisionerGenerated.ts: site/node_modules/.installed provisionerd/prot
 	(cd site/ && pnpm run gen:provisioner)
 	touch "$@"
 
+site/src/theme/emojiDescriptionsGenerated.json: site/node_modules/.installed site/scripts/generateEmojiDescriptions.mjs site/src/theme/normalizeEmojiCode.mjs site/pnpm-lock.yaml site/static/emojis $(wildcard site/static/emojis/*.png) | _gen
+	$(call atomic_write,node site/scripts/generateEmojiDescriptions.mjs,./scripts/biome_format.sh)
+
 site/src/theme/icons.json: site/node_modules/.installed $(wildcard scripts/gensite/*) $(wildcard site/static/icon/*) | _gen _gen/bin/gensite
 	tmpdir=$$(mktemp -d -p _gen) && tmpfile=$$(realpath "$$tmpdir")/$(notdir $@) && \
 		_gen/bin/gensite -icons "$$tmpfile" && \
@@ -1498,6 +1520,13 @@ docs/admin/setup/configuration-reference.md: node_modules/.installed $(wildcard 
 docs/reference/api-key-scopes.md: node_modules/.installed $(wildcard scripts/scopesdocgen/*.go) $(RBAC_GO_FILES) $(DOCS_MANIFEST_SOURCES) _gen/bin/scopesdocgen | _gen
 	tmpdir=$$(mktemp -d -p _gen) && tmpfile=$$(realpath "$$tmpdir")/$(notdir $@) && \
 		_gen/bin/scopesdocgen --out="$$tmpfile" && \
+		pnpm exec markdownlint-cli2 --fix "$$tmpfile" && \
+		pnpm exec markdown-table-formatter "$$tmpfile" && \
+		mv "$$tmpfile" "$@" && rm -rf "$$tmpdir"
+
+docs/reference/workspace-related-data.md: node_modules/.installed $(DOCS_MANIFEST_SOURCES) _gen/bin/wsrelateddocgen | _gen
+	tmpdir=$$(mktemp -d -p _gen) && tmpfile=$$(realpath "$$tmpdir")/$(notdir $@) && \
+		_gen/bin/wsrelateddocgen --out="$$tmpfile" && \
 		pnpm exec markdownlint-cli2 --fix "$$tmpfile" && \
 		pnpm exec markdown-table-formatter "$$tmpfile" && \
 		mv "$$tmpfile" "$@" && rm -rf "$$tmpdir"
@@ -1635,6 +1664,10 @@ coderd/mcp/testdata/.gen-golden: $(wildcard coderd/mcp/testdata/*/*.golden) $(GO
 
 coderd/notifications/.gen-golden: $(wildcard coderd/notifications/testdata/*/*.golden) $(GO_SRC_FILES) $(wildcard coderd/notifications/*_test.go)
 	TZ=UTC go test ./coderd/notifications -run="Test.*Golden$$" -update
+	touch "$@"
+
+coderd/database/migrations/testdata/.gen-golden: $(wildcard coderd/database/migrations/testdata/reporter/*.golden) $(GO_SRC_FILES) $(wildcard coderd/database/migrations/*_test.go)
+	TZ=UTC go test ./coderd/database/migrations -run="^(TestReporter|TestOutcome|TestFinish)$$" -update
 	touch "$@"
 
 # Wait for fixture generation before reading its outputs under make -j.

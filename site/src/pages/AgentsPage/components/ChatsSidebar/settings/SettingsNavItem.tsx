@@ -13,8 +13,10 @@ type SettingsNavItemProps = {
 	active: boolean;
 	adminOnly?: boolean;
 	ariaLabel?: string;
+	ariaKeyShortcuts?: string;
 	className?: string;
 	disabled?: boolean;
+	ref?: (element: HTMLElement | null) => void;
 	trailing?: React.ReactNode;
 	trailingIcon?: React.FC<{ className?: string }>;
 } & (
@@ -82,15 +84,18 @@ export const SettingsNavItem: React.FC<SettingsNavItemProps> = ({
 	active,
 	adminOnly,
 	ariaLabel,
+	ariaKeyShortcuts,
 	className,
 	disabled,
 	trailing,
 	trailingIcon,
+	ref,
 	...rest
 }) => {
 	if (rest.to != null) {
 		return (
 			<Link
+				ref={ref}
 				to={rest.to}
 				replace={rest.replace}
 				state={rest.state}
@@ -98,6 +103,7 @@ export const SettingsNavItem: React.FC<SettingsNavItemProps> = ({
 				className={navItemClassName(active, disabled, className)}
 				aria-current={active ? "page" : undefined}
 				aria-label={ariaLabel}
+				aria-keyshortcuts={ariaKeyShortcuts}
 				tabIndex={disabled ? -1 : undefined}
 			>
 				<NavItemContent
@@ -113,12 +119,14 @@ export const SettingsNavItem: React.FC<SettingsNavItemProps> = ({
 
 	return (
 		<button
+			ref={ref}
 			type="button"
 			onClick={rest.onClick}
 			disabled={disabled}
 			className={navItemClassName(active, disabled, className)}
 			aria-current={active ? "page" : undefined}
 			aria-label={ariaLabel}
+			aria-keyshortcuts={ariaKeyShortcuts}
 		>
 			<NavItemContent
 				icon={icon}

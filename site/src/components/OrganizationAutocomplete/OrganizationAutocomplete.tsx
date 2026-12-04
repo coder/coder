@@ -1,6 +1,7 @@
+import { useCommandState } from "cmdk";
 import { cn } from "cn";
 import { CheckIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { Organization } from "#/api/typesGenerated";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 import { Avatar } from "#/components/Avatar/Avatar";
@@ -19,10 +20,15 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "#/components/Popover/Popover";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/components/Tooltip/Tooltip";
 
 type OrganizationAutocompleteProps = Pick<
 	React.ComponentProps<"button">,
-	"aria-invalid" | "aria-describedby"
+	"aria-invalid" | "aria-describedby" | "autoFocus"
 > & {
 	value: Organization | null;
 	onChange: (organization: Organization | null) => void;
@@ -33,6 +39,11 @@ type OrganizationAutocompleteProps = Pick<
 	labelOrganizations?: readonly Organization[];
 	id?: string;
 	ariaLabel?: string;
+	/**
+	 * Visible label shown before the value. Unless ariaLabel is set, it also
+	 * names the trigger "Label: value", or "Label" when nothing is selected.
+	 */
+	label?: string;
 	required?: boolean;
 	disabled?: boolean;
 	/**
@@ -69,6 +80,7 @@ export const OrganizationAutocomplete: React.FC<
 	labelOrganizations,
 	id,
 	ariaLabel,
+	label,
 	required,
 	disabled,
 	triggerClassName,
@@ -78,6 +90,7 @@ export const OrganizationAutocomplete: React.FC<
 	const [open, setOpen] = useState(false);
 	const contentId = useId();
 	const labelContext = labelOrganizations ?? options;
+	const valueLabel = value ? getOrganizationLabel(value, labelContext) : "";
 
 	// GetOrganizations has no ORDER BY, so the caller needs a stable order.
 	const sortedOptions = options.toSorted((a, b) => {
@@ -95,7 +108,10 @@ export const OrganizationAutocomplete: React.FC<
 					{...ariaProps}
 					id={id}
 					role="combobox"
-					aria-label={ariaLabel}
+					aria-label={
+						ariaLabel ??
+						(label && valueLabel ? `${label}: ${valueLabel}` : label)
+					}
 					variant="outline"
 					disabled={disabled}
 					aria-expanded={open}
@@ -107,6 +123,9 @@ export const OrganizationAutocomplete: React.FC<
 						triggerClassName,
 					)}
 				>
+					{label && (
+						<span className="shrink-0 text-content-secondary">{label}:</span>
+					)}
 					{value ? (
 						<>
 							<Avatar
@@ -114,12 +133,10 @@ export const OrganizationAutocomplete: React.FC<
 								src={value.icon}
 								fallback={value.display_name}
 							/>
-							<span className="truncate">
-								{getOrganizationLabel(value, labelContext)}
-							</span>
+							<span className="truncate">{valueLabel}</span>
 						</>
 					) : (
-						<span className="text-content-secondary">
+						<span className="truncate text-content-secondary">
 							Select an organization{required ? "…" : " (optional)"}
 						</span>
 					)}
@@ -137,33 +154,96 @@ export const OrganizationAutocomplete: React.FC<
 						<CommandEmpty>No organizations found.</CommandEmpty>
 						<CommandGroup>
 							{sortedOptions.map((org) => (
-								<CommandItem
+								<OrganizationOption
 									key={org.id}
-									value={`${org.display_name} ${org.name}`}
+									organization={org}
+									label={getOrganizationLabel(org, labelContext)}
+									isSelected={value?.id === org.id}
 									onSelect={() => {
 										onChange(org);
 										setOpen(false);
 									}}
-									tabIndex={optionsTabbable ? 0 : undefined}
-								>
-									<Avatar
-										size="sm"
-										src={org.icon}
-										fallback={org.display_name}
-									/>
-									<span className="truncate">
-										{getOrganizationLabel(org, labelContext)}
-									</span>
-									{value?.id === org.id && (
-										<CheckIcon className="ml-auto size-icon-sm shrink-0 text-content-primary" />
-									)}
-								</CommandItem>
+									tabbable={optionsTabbable}
+								/>
 							))}
 						</CommandGroup>
 					</CommandList>
 				</Command>
 			</PopoverContent>
 		</Popover>
+	);
+};
+
+type OrganizationOptionProps = {
+	organization: Organization;
+	label: string;
+	isSelected: boolean;
+	onSelect: () => void;
+	tabbable: boolean;
+};
+
+const OrganizationOption: React.FC<OrganizationOptionProps> = ({
+	organization,
+	label,
+	isSelected,
+	onSelect,
+	tabbable,
+}) => {
+	const value = `${organization.display_name} ${organization.name}`;
+	const isHighlighted = useCommandState((state) => state.value === value);
+	const labelRef = useRef<HTMLSpanElement>(null);
+	const [isTooltipOpen, setIsTooltipOpen] = useState(false);
+	const isLabelTruncated = () => {
+		const span = labelRef.current;
+		return span !== null && span.scrollWidth > span.clientWidth;
+	};
+
+	// The search input keeps focus unless options are tabbable, so the
+	// tooltip also follows the cmdk highlight from the arrow keys. The
+	// observer catches the popover settling to its final width.
+	useLayoutEffect(() => {
+		const span = labelRef.current;
+		if (!isHighlighted || span === null) {
+			setIsTooltipOpen(false);
+			return;
+		}
+		const updateTooltip = () =>
+			setIsTooltipOpen(span.scrollWidth > span.clientWidth);
+		updateTooltip();
+		const observer = new ResizeObserver(updateTooltip);
+		observer.observe(span);
+		return () => observer.disconnect();
+	}, [isHighlighted]);
+
+	return (
+		<Tooltip
+			open={isTooltipOpen}
+			// Hover and focus requests only open a truncated label. Escape reaches
+			// the tooltip before the popover, so the next Escape closes the popover.
+			onOpenChange={(open) => setIsTooltipOpen(open && isLabelTruncated())}
+		>
+			<TooltipTrigger asChild>
+				<CommandItem
+					value={value}
+					aria-selected={isSelected}
+					onSelect={onSelect}
+					tabIndex={tabbable ? 0 : undefined}
+				>
+					<Avatar
+						size="sm"
+						src={organization.icon}
+						fallback={organization.display_name}
+					/>
+					<span ref={labelRef} className="truncate">
+						{label}
+					</span>
+					{isSelected && (
+						<CheckIcon className="ml-auto size-icon-sm shrink-0 text-content-primary" />
+					)}
+				</CommandItem>
+			</TooltipTrigger>
+			<TooltipContent className="max-w-65">{label}</TooltipContent>
+		</Tooltip>
 	);
 };
 

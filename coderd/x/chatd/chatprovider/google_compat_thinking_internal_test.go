@@ -22,7 +22,7 @@ func TestRewriteGoogleCompatThinkingConfig(t *testing.T) {
 		t.Parallel()
 		payload := map[string]any{"model": "gemini-3-flash-preview", "reasoning_effort": "medium"}
 		require.True(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.NotContains(t, payload, "reasoning_effort")
+		require.Equal(t, "medium", payload["reasoning_effort"])
 		require.Equal(t, map[string]any{"include_thoughts": true, "thinking_level": "medium"}, thinkingConfig(payload))
 	})
 
@@ -43,7 +43,7 @@ func TestRewriteGoogleCompatThinkingConfig(t *testing.T) {
 		} {
 			payload := map[string]any{"model": modelID, "reasoning_effort": "medium"}
 			require.True(t, rewriteGoogleCompatThinkingConfig(payload), modelID)
-			require.NotContains(t, payload, "reasoning_effort", modelID)
+			require.Equal(t, "medium", payload["reasoning_effort"], modelID)
 			require.Equal(t, map[string]any{"include_thoughts": true, "thinking_budget": 8192}, thinkingConfig(payload), modelID)
 		}
 	})
@@ -84,7 +84,7 @@ func TestRewriteGoogleCompatThinkingConfig(t *testing.T) {
 			"extra_body":       map[string]any{"google": map[string]any{"thinking_config": pinned}},
 		}
 		require.True(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.NotContains(t, payload, "reasoning_effort")
+		require.Equal(t, "high", payload["reasoning_effort"])
 		require.Equal(t, pinned, thinkingConfig(payload))
 	})
 
@@ -205,7 +205,7 @@ func TestRewriteGoogleCompatThinkingConfig_PinnedConfigPrecedence(t *testing.T) 
 			}},
 		}
 		require.True(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.NotContains(t, payload, "reasoning_effort")
+		require.Equal(t, "low", payload["reasoning_effort"])
 		google := payload["extra_body"].(map[string]any)["google"].(map[string]any)
 		require.Equal(t, map[string]any{"include_thoughts": false, "thinking_level": "low"}, google["thinking_config"])
 	})
@@ -220,7 +220,7 @@ func TestRewriteGoogleCompatThinkingConfig_PinnedConfigPrecedence(t *testing.T) 
 			}},
 		}
 		require.True(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.NotContains(t, payload, "reasoning_effort")
+		require.Equal(t, "high", payload["reasoning_effort"])
 		google := payload["extra_body"].(map[string]any)["google"].(map[string]any)
 		require.Equal(t, map[string]any{"include_thoughts": true, "thinking_budget": int64(2048)}, google["thinking_config"])
 	})

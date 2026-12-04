@@ -172,11 +172,11 @@ const RunningWorkspacesWarning: React.FC<RunningWorkspacesWarningProps> = ({
 			className="rounded-md border-border-warning border p-4"
 		>
 			<h4 className="m-0 font-semibold flex items-center gap-2 text-content-primary">
-				<TriangleAlertIcon className="text-content-warning" size={16} />
+				<TriangleAlertIcon className="text-border-warning" size={16} />
 				Running workspaces detected
 			</h4>
 
-			<ul className="flex flex-col gap-1 m-0 px-5 pt-1.5 [&>li]:leading-snug text-content-secondary">
+			<ul className="flex flex-col gap-1 px-5 pt-1.5 [&>li]:leading-snug text-content-secondary">
 				<li>
 					Updating a workspace will start it on its latest template version.
 					This can delete non-persistent data.
@@ -295,9 +295,7 @@ const WorkspacesListSection: React.FC<WorkspacesListSectionProps> = ({
 				</p>
 			</div>
 
-			<ul className="m-0 list-none p-0 flex flex-col rounded-md border">
-				{children}
-			</ul>
+			<ul className="flex flex-col rounded-md border">{children}</ul>
 		</section>
 	);
 };

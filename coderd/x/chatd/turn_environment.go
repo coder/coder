@@ -220,6 +220,9 @@ func (p *Server) buildTurnEnvironment(
 	if err != nil {
 		return turnEnvironment{}, err
 	}
+	if input.RecordStageModel != nil {
+		input.RecordStageModel(resolved.stageModel())
+	}
 	modelConfig := resolved.dbConfig
 
 	var computerUseProvider codersdk.ChatComputerUseProvider
@@ -2257,11 +2260,7 @@ func (p *Server) loadPlanModeInstructions(
 		return "", nil
 	}
 
-	// Plan-mode instructions live in deployment config, but chat workers do
-	// not carry a deployment-config actor during background execution.
-	//nolint:gocritic // Required to read deployment config during background chat processing.
-	systemCtx := dbauthz.AsSystemRestricted(ctx)
-	fetched, err := p.db.GetChatPlanModeInstructions(systemCtx)
+	fetched, err := p.db.GetChatPlanModeInstructions(ctx)
 	if err != nil {
 		return "", xerrors.Errorf("get plan mode instructions: %w", err)
 	}
@@ -2576,7 +2575,7 @@ func (p *Server) appendRootChatTools(
 		}),
 		chattool.StartWorkspace(p.db, opts.chat.ID, chattool.StartWorkspaceOptions{
 			OwnerID:       opts.chat.OwnerID,
-			StartFn:       p.startWorkspaceFn,
+			BuildFn:       p.buildWorkspaceFn,
 			AgentConnFn:   chattool.AgentConnFunc(p.agentConnFn),
 			WorkspaceMu:   opts.workspaceMu,
 			OnChatUpdated: onChatUpdated,
@@ -2584,7 +2583,7 @@ func (p *Server) appendRootChatTools(
 		}),
 		chattool.StopWorkspace(p.db, opts.chat.ID, chattool.StopWorkspaceOptions{
 			OwnerID:       opts.chat.OwnerID,
-			StopFn:        p.stopWorkspaceFn,
+			BuildFn:       p.buildWorkspaceFn,
 			WorkspaceMu:   opts.workspaceMu,
 			OnChatUpdated: onChatUpdated,
 			Logger:        p.logger,

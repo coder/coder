@@ -231,7 +231,7 @@ export const DebugRunCard: React.FC<DebugRunCardProps> = ({
 									>
 										MCP server connections
 									</h4>
-									<ul className="m-0 list-none space-y-1 p-0 pt-1.5">
+									<ul className="space-y-1 pt-1.5">
 										{summaryVm.mcpConnect.map((server, index) => (
 											<li
 												key={`${server.slug}-${index}`}

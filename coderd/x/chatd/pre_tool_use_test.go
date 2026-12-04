@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -243,6 +243,94 @@ func TestPreToolUseHookMalformedToolInputStaysRecoverable(t *testing.T) {
 	failed, err := db.GetChatByID(ctx, chat.ID)
 	require.NoError(t, err)
 	require.False(t, failed.LastError.Valid, "the turn must not fail as a hook dispatch error")
+}
+
+// A rejected call still replays with the {} placeholder, while its tool result
+// describes the malformed input that arrived.
+func TestMalformedToolInputReplayDescribesReceivedInput(t *testing.T) {
+	t.Parallel()
+
+	const input = `{"path":"a"}{"path":"b"}`
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, ps := dbtestutil.NewDB(t)
+	var modelCalls atomic.Int32
+	var replay atomic.Pointer[chattest.OpenAIRequest]
+	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+		if !req.Stream {
+			return chattest.OpenAINonStreamingResponse("title")
+		}
+		if modelCalls.Add(1) == 1 {
+			chunk := chattest.OpenAIToolCallChunk("read_file", input)
+			chunk.Choices[0].ToolCalls[0].ID = "call_concatenated"
+			return chattest.OpenAIStreamingResponse(chunk)
+		}
+		replay.CompareAndSwap(nil, req)
+		return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("recovered")...)
+	})
+	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
+	ws, dbAgent := seedWorkspaceWithAgent(t, db, user.ID)
+
+	ctrl := gomock.NewController(t)
+	mockConn := agentconnmock.NewMockAgentConn(ctrl)
+	setupToolExecutionAgentConn(t, mockConn)
+
+	server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
+		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
+		cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+			require.Equal(t, dbAgent.ID, agentID)
+			return mockConn, func() {}, nil
+		}
+	})
+	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
+		OrganizationID: org.ID,
+		OwnerID:        user.ID,
+		WorkspaceID:    uuid.NullUUID{UUID: ws.ID, Valid: true},
+		AgentID:        uuid.NullUUID{UUID: dbAgent.ID, Valid: true},
+		Title:          "malformed-input-replay",
+		ModelConfigID:  model.ID,
+		InitialUserContent: []codersdk.ChatMessagePart{
+			codersdk.ChatMessageText("read both files"),
+		},
+	})
+	require.NoError(t, err)
+	waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+
+	req := replay.Load()
+	require.NotNil(t, req, "the model must be called again after the rejected call")
+	var body struct {
+		Messages []struct {
+			Role       string `json:"role"`
+			ToolCallID string `json:"tool_call_id"`
+			ToolCalls  []struct {
+				ID       string `json:"id"`
+				Function struct {
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		} `json:"messages"`
+	}
+	require.NoError(t, json.Unmarshal(req.RawBody, &body))
+	require.Len(t, body.Messages, len(req.Messages))
+
+	var replayedArgs, toolResult []string
+	for i, message := range body.Messages {
+		for _, call := range message.ToolCalls {
+			if call.ID == "call_concatenated" {
+				replayedArgs = append(replayedArgs, call.Function.Arguments)
+			}
+		}
+		if message.Role == "tool" && message.ToolCallID == "call_concatenated" {
+			toolResult = append(toolResult, req.Messages[i].Content)
+		}
+	}
+	require.Equal(t, []string{`{}`}, replayedArgs, "the rejected call replays with the placeholder input")
+	require.Len(t, toolResult, 1)
+	require.Regexp(t, `\b`+strconv.Itoa(len(input))+`\b`, toolResult[0], "the result reports the byte length received")
+	require.Regexp(t, `\b2\b`, toolResult[0], "the result reports the concatenated value count")
+	require.Contains(t, toolResult[0], "byte offset 13", "the result reports the parse error offset")
+	require.Contains(t, toolResult[0], "placeholder", "the result explains the {} replay")
+	require.Contains(t, toolResult[0], "after top-level value", "the result carries the parse error")
 }
 
 // A tool call cut off by the output token limit gets exactly one error result,
@@ -769,7 +857,7 @@ func TestPreToolUseHookDispatchFailure(t *testing.T) {
 				return chattest.OpenAIStreamingResponse(chunk)
 			})
 			user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
-			consumer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
 				var request agenthooks.Request
 				require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
 				if request.Type != agenthooks.EventPreToolUse {
@@ -783,8 +871,7 @@ func TestPreToolUseHookDispatchFailure(t *testing.T) {
 				}
 				_, err := w.Write([]byte(tt.response))
 				require.NoError(t, err)
-			}))
-			t.Cleanup(consumer.Close)
+			})
 
 			server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
 				cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
@@ -842,7 +929,7 @@ func TestPreToolUseHookErrorRetryRedispatchesSiblings(t *testing.T) {
 	var secondCalls atomic.Int32
 	var failSecond atomic.Bool
 	failSecond.Store(true)
-	consumer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
 		var request agenthooks.Request
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
 		if request.Type != agenthooks.EventPreToolUse {
@@ -867,8 +954,7 @@ func TestPreToolUseHookErrorRetryRedispatchesSiblings(t *testing.T) {
 		default:
 			t.Fatalf("unexpected tool use ID %q", data.ToolUseID)
 		}
-	}))
-	t.Cleanup(consumer.Close)
+	})
 
 	ctrl := gomock.NewController(t)
 	mockConn := agentconnmock.NewMockAgentConn(ctrl)
@@ -1383,9 +1469,9 @@ func requireModelOnlyTextCount(ctx context.Context, t *testing.T, db database.St
 	require.Equal(t, count, found)
 }
 
-func preToolUseConsumer(t *testing.T, response func(agenthooks.PreToolUseData) string) *httptest.Server {
+func preToolUseConsumer(t *testing.T, response func(agenthooks.PreToolUseData) string) *hookConsumer {
 	t.Helper()
-	consumer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
 		var request agenthooks.Request
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
 		if request.Type != agenthooks.EventPreToolUse {
@@ -1397,7 +1483,6 @@ func preToolUseConsumer(t *testing.T, response func(agenthooks.PreToolUseData) s
 		var err error
 		_, err = w.Write([]byte(response(data)))
 		require.NoError(t, err)
-	}))
-	t.Cleanup(consumer.Close)
+	})
 	return consumer
 }

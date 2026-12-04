@@ -106,6 +106,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
 	"github.com/coder/coder/v2/coderd/x/gitsync"
+	"github.com/coder/coder/v2/coderd/x/previewhost"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/drpcsdk"
 	"github.com/coder/coder/v2/codersdk/healthsdk"
@@ -158,6 +159,10 @@ var expDERPOnce = sync.Once{}
 // Options are requires parameters for Coder to start.
 type Options struct {
 	AccessURL *url.URL
+	// SetupToken, when not empty, must be sent to create the first user.
+	// The server command sets it only when it opened a tunnel and no user
+	// exists.
+	SetupToken string
 	// AppHostname should be the wildcard hostname to use for workspace
 	// applications INCLUDING the asterisk, (optional) suffix and leading dot.
 	// It will use the same scheme and port number as the access URL.
@@ -731,6 +736,23 @@ func New(options *Options) *API {
 		AISeatTracker:               aiseats.Noop{},
 	}
 
+	api.previewsUnavailable = previewhost.CheckCookieConfig(options.DeploymentValues.HTTPCookies)
+	switch {
+	case !experiments.Enabled(codersdk.ExperimentOpenPreview):
+		// Without the experiment, preview hosts answer as main's app routing
+		// does.
+		api.previewsUnavailable = xerrors.New("the open-preview experiment is not enabled")
+	case api.previewsUnavailable != nil:
+		options.Logger.Warn(ctx, "workspace previews are unavailable", slog.Error(api.previewsUnavailable))
+	case options.AppHostname == "":
+		api.previewsUnavailable = xerrors.New("the deployment has no wildcard app hostname")
+	default:
+		api.previewHosts, err = previewhost.Strict(options.AppHostname, options.AccessURL, options.AccessURL)
+		if err != nil {
+			panic(xerrors.Errorf("create preview hosts: %w", err))
+		}
+	}
+
 	api.ExperimentEvaluator, err = experimentrules.New(
 		options.Logger.Named("experiments"),
 		experimentrules.NewDBStore(options.Database),
@@ -753,6 +775,7 @@ func New(options *Options) *API {
 		options.WorkspaceAppAuditSessionTimeout,
 		options.AppSigningKeyCache,
 		options.PrometheusRegistry,
+		experiments,
 	)
 
 	f := appearance.NewDefaultFetcher(options.Database, api.DeploymentValues.DocsURL.String())
@@ -953,8 +976,7 @@ func New(options *Options) *API {
 				AgentConn:                      api.agentProvider.AgentConn,
 				AgentInactiveDisconnectTimeout: api.AgentInactiveDisconnectTimeout,
 				CreateWorkspace:                api.chatCreateWorkspace,
-				StartWorkspace:                 api.chatStartWorkspace,
-				StopWorkspace:                  api.chatStopWorkspace,
+				BuildWorkspace:                 api.chatBuildWorkspace,
 				RenderTemplateParameters:       api.chatRenderTemplateParameters,
 				WebpushDispatcher:              options.WebPushDispatcher,
 				HookDispatcher:                 hookDispatcher,
@@ -1074,6 +1096,7 @@ func New(options *Options) *API {
 		AccessURL:     api.AccessURL,
 		Hostname:      api.AppHostname,
 		HostnameRegex: api.AppHostnameRegex,
+		PreviewHosts:  api.previewHosts,
 		RealIPConfig:  options.RealIPConfig,
 
 		SignedTokenProvider: api.WorkspaceAppsProvider,
@@ -2250,6 +2273,10 @@ type API struct {
 
 	*Options
 	mcpHTTPClient *http.Client
+	// previewHosts is how this server hosts agent-authored previews. It is
+	// nil when previewsUnavailable says why not.
+	previewHosts        *previewhost.Hosts
+	previewsUnavailable error
 	// ID is a uniquely generated ID on initialization.
 	// This is used to associate objects with a specific
 	// Coder API instance, like workspace agents to a

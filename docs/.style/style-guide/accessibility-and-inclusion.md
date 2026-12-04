@@ -20,6 +20,9 @@ The H1 is the page title and appears once at the beginning of the page.
 Subsequent headings descend by one level at a time.
 A page goes H1, then H2, then H3.
 A page doesn't jump from H2 to H4.
+Raw HTML headings, such as the `<h3>` headings in the generated API reference, sit in the same outline and follow the same rule.
+Every heading has text.
+An empty heading still appears in the outline a screen reader offers, as an entry with no name.
 
 Each heading is followed by at least one paragraph (or other content block) before the next heading.
 A bare H2 followed immediately by an H3 with no prose in between reads as a broken document outline, and SEO crawlers flag the pattern as a potential site error.
@@ -71,8 +74,35 @@ The second H1 creates two competing page titles.
 The H1 to H4 jump skips H2 and H3.
 Even if the levels were correct, the first H1 has no paragraph before the next heading, which also fails the rule.
 
-*Enforced by `markdownlint` rules `MD001` (heading-increment) and `MD025` (single-h1).
+*Enforced by `markdownlint` rules `MD001` (heading-increment) and `MD025` (single-h1), and by `Coder.HeadingOrder` and `Coder.EmptyHeading`.
 The "content between headings" rule is documentation-only.*
+
+## Descriptive headings
+
+An H2 or H3 names the topic of its section.
+The "On this page" list and a screen reader's heading navigation present each heading out of context, so a heading such as `Overview` or `General` gives the reader nothing to choose by.
+Name the topic instead: `How STUN works in Coder`, not `Overview`.
+
+Avoid an H2 or H3 whose whole text is `Overview`, `Details`, `Introduction`, `More`, `Notes`, `Miscellaneous`, `Other`, `General`, `Info`, `Information`, `Summary`, or `Background`.
+A heading that adds a noun passes, such as `Other clouds`.
+
+The rule is a [WCAG 2.2 Level AA](https://www.w3.org/TR/WCAG22/#headings-and-labels) requirement: headings and labels describe topic or purpose.
+When you rename a heading that other pages link to, keep the old anchor with an explicit ID such as `{#overview}`.
+
+**Do**:
+
+```md
+## How STUN works in Coder
+```
+
+**Don't**:
+
+```md
+## Overview
+```
+
+*Enforced by `Coder.VagueHeading` (`warning`).
+The check covers H2 and H3 headings that match the list, not whether a longer heading is descriptive.*
 
 ## Inclusive pronouns
 
@@ -145,6 +175,9 @@ Link text describes what the reader gets at the destination.
 Generic phrases like "click here" and "this link" tell the reader nothing if they scan the link out of context.
 Screen readers announce link text out of context too, which is the [WCAG 2.1 Level A](https://www.w3.org/TR/WCAG21/#link-purpose-in-context) requirement the rule supports.
 
+Every link has text.
+A link with none, such as `[](url)`, an empty `<a href>`, or a link whose only content is an image with empty alt text, is announced as its URL or not at all.
+
 **Do**:
 
 > Refer to the [Coder CLI reference](../../reference/cli/index.md) for the full command list.
@@ -155,7 +188,7 @@ Screen readers announce link text out of context too, which is the [WCAG 2.1 Lev
 >
 > [Click here](../../reference/cli/index.md) for the full command list.
 
-*Enforced by `Coder.LinkText` (planned).*
+*Enforced by `Coder.LinkName` for links with no text, and by `Coder.LinkText` (planned) for generic phrases.*
 
 ## Alt text for images
 
@@ -183,8 +216,12 @@ Mark images that carry no information beyond visual decoration with empty alt te
 Empty alt text tells the screen reader to skip the image rather than announce a meaningless filename.
 
 ```md
-![](../../images/decorative/divider.png)
+<img src="../../images/decorative/divider.png" alt="">
 ```
+
+Use a raw `<img>` with `alt=""` for a decorative image, not the Markdown `![](…)` form.
+The docs HTML check rejects `role`, `tabindex`, `lang`, and `aria-*` attributes, so `alt=""` is the only way to mark an image as decorative.
+markdownlint rejects a Markdown image with empty alt text, because it can't tell a decorative image from one whose alt text is missing.
 
 Decorative images are rare in the Coder docs.
 Most images shown to a reader are screenshots or diagrams that convey information, and those images need descriptive alt text.

@@ -11,7 +11,7 @@ Direct connections are as fast as connecting to the workspace outside of Coder.
 When Network Address Translation (NAT) traversal fails, connections are relayed through the control plane.
 All user-workspace connections are end-to-end encrypted.
 
-[Tailscale's open source](https://tailscale.com) backs our websocket/HTTPS networking logic.
+Connections between users and workspaces run on [Coder's fork](https://github.com/coder/tailscale) of the open-source [Tailscale](https://github.com/tailscale/tailscale) networking stack, which encrypts them with WireGuard and relays them over HTTPS and WebSockets when a direct connection isn't possible.
 
 ## Requirements
 
@@ -158,6 +158,27 @@ Some Coder deployments require that all access is through the browser to comply 
 In these cases, pass the `--browser-only` flag to `coder server` or set `CODER_BROWSER_ONLY=true`.
 
 With browser-only connections, developers can only connect to their workspaces via the web terminal and [web IDEs](../../workspaces/workspace-access/web-ides.md).
+
+### Scope browser-only connections to a template
+
+When only some workspaces handle data that requires it, enable browser-only on those templates instead of the whole deployment.
+Set `browser_only` on the template with [`PATCH /api/v2/templates/{template}`](../../reference/api/templates.md#update-template-settings-by-id).
+Coder then refuses SSH, port forwarding and desktop IDE connections to workspaces built from that template, and leaves the other templates in the deployment alone.
+Coder Desktop does not list workspaces built from a browser-only template.
+
+Coder checks the setting when a connection starts.
+Connections that were open before you turned it on stay open until they close.
+
+Coder Desktop users keep access for longer.
+Coder Desktop keeps its tunnel to every workspace it already lists, and SSH and desktop IDE sessions on that machine use the tunnel.
+New sessions through Coder Desktop still reach the workspace until the workspace is stopped or restarted, or until Coder Desktop reconnects.
+
+To end open connections and Coder Desktop access right away, stop or restart the workspaces built from the template.
+
+After you turn it off, Coder Desktop lists the workspace again on the next update to that user's workspaces, such as a workspace start or stop.
+
+The deployment-wide setting still applies on top.
+While `CODER_BROWSER_ONLY` is set, every template refuses those connections regardless of its own setting.
 
 ### Workspace Proxies
 
