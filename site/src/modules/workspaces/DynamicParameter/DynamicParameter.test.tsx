@@ -224,6 +224,37 @@ describe("DynamicParameter", () => {
 
 			expect(mockOnChange).toHaveBeenCalledWith("option2");
 		});
+
+		it("allows selecting an option with an empty value", async () => {
+			const parameter = createMockParameter({
+				...mockSelectParameter,
+				options: [
+					...mockSelectParameter.options,
+					{
+						name: "None",
+						description: "",
+						value: { value: "", valid: true },
+						icon: "",
+					},
+				],
+			});
+			render(
+				<form>
+					<DynamicParameter
+						parameter={parameter}
+						value="option1"
+						onChange={mockOnChange}
+					/>
+				</form>,
+			);
+
+			await userEvent.click(screen.getByRole("combobox"));
+			await userEvent.click(
+				await screen.findByRole("option", { name: "None" }),
+			);
+
+			expect(mockOnChange).toHaveBeenCalledWith("");
+		});
 	});
 
 	describe("Radio Parameter", () => {
