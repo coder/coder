@@ -683,6 +683,12 @@ YELLOW := $(shell tput setaf 3 2>/dev/null)
 DIM := $(shell tput dim 2>/dev/null || tput setaf 8 2>/dev/null)
 RESET := $(shell tput sgr0 2>/dev/null)
 
+# Keep FILE literal when passed on the command line (including $ and quotes).
+ifdef FILE
+override FILE := $(value FILE)
+export FILE
+endif
+
 fmt: fmt/ts fmt/go fmt/terraform fmt/shfmt fmt/biome fmt/markdown fmt/docs-manifest
 .PHONY: fmt
 
@@ -693,10 +699,7 @@ fmt-light: fmt/shfmt fmt/terraform fmt/markdown
 fmt/go:
 ifdef FILE
 	# Format single file
-	if [[ -f "$(FILE)" ]] && [[ "$(FILE)" == *.go ]] && ! grep -q "DO NOT EDIT" "$(FILE)"; then \
-		echo "$(GREEN)==>$(RESET) $(BOLD)fmt/go$(RESET) $(FILE)"; \
-		./scripts/format_go_file.sh "$(FILE)"; \
-	fi
+	./scripts/format_files.sh --go "$${FILE}"
 else
 	go mod tidy
 	echo "$(GREEN)==>$(RESET) $(BOLD)fmt/go$(RESET)"
@@ -711,10 +714,7 @@ endif
 fmt/ts: site/node_modules/.installed
 ifdef FILE
 	# Format single TypeScript/JavaScript file
-	if [[ -f "$(FILE)" ]] && [[ "$(FILE)" == *.ts ]] || [[ "$(FILE)" == *.tsx ]] || [[ "$(FILE)" == *.js ]] || [[ "$(FILE)" == *.jsx ]]; then \
-		echo "$(GREEN)==>$(RESET) $(BOLD)fmt/ts$(RESET) $(FILE)"; \
-		(cd site/ && pnpm exec biome format --write "../$(FILE)"); \
-	fi
+	./scripts/format_files.sh --biome "$${FILE}"
 else
 	echo "$(GREEN)==>$(RESET) $(BOLD)fmt/ts$(RESET)"
 	cd site
@@ -730,10 +730,7 @@ endif
 fmt/biome: site/node_modules/.installed
 ifdef FILE
 	# Format single file with biome
-	if [[ -f "$(FILE)" ]] && [[ "$(FILE)" == *.ts ]] || [[ "$(FILE)" == *.tsx ]] || [[ "$(FILE)" == *.js ]] || [[ "$(FILE)" == *.jsx ]]; then \
-		echo "$(GREEN)==>$(RESET) $(BOLD)fmt/biome$(RESET) $(FILE)"; \
-		(cd site/ && pnpm exec biome format --write "../$(FILE)"); \
-	fi
+	./scripts/format_files.sh --biome "$${FILE}"
 else
 	echo "$(GREEN)==>$(RESET) $(BOLD)fmt/biome$(RESET)"
 	cd site/
@@ -749,23 +746,20 @@ endif
 fmt/terraform: $(wildcard *.tf)
 ifdef FILE
 	# Format single Terraform file
-	if [[ -f "$(FILE)" ]] && [[ "$(FILE)" == *.tf ]] || [[ "$(FILE)" == *.tfvars ]]; then \
-		echo "$(GREEN)==>$(RESET) $(BOLD)fmt/terraform$(RESET) $(FILE)"; \
-		terraform fmt "$(FILE)"; \
-	fi
+	./scripts/format_files.sh --terraform "$${FILE}"
 else
 	echo "$(GREEN)==>$(RESET) $(BOLD)fmt/terraform$(RESET)"
 	terraform fmt -recursive
 endif
 .PHONY: fmt/terraform
 
+ifndef FILE
 fmt/shfmt: $(SHELL_SRC_FILES)
+endif
+fmt/shfmt:
 ifdef FILE
 	# Format single shell script
-	if [[ -f "$(FILE)" ]] && [[ "$(FILE)" == *.sh ]]; then \
-		echo "$(GREEN)==>$(RESET) $(BOLD)fmt/shfmt$(RESET) $(FILE)"; \
-		shfmt -w "$(FILE)"; \
-	fi
+	./scripts/format_files.sh --shell "$${FILE}"
 else
 	echo "$(GREEN)==>$(RESET) $(BOLD)fmt/shfmt$(RESET)"
 # Only do diff check in CI, errors on diff.
@@ -780,10 +774,7 @@ endif
 fmt/markdown: node_modules/.installed
 ifdef FILE
 	# Format single markdown file
-	if [[ -f "$(FILE)" ]] && [[ "$(FILE)" == *.md ]]; then \
-		echo "$(GREEN)==>$(RESET) $(BOLD)fmt/markdown$(RESET) $(FILE)"; \
-		pnpm exec markdown-table-formatter "$(FILE)"; \
-	fi
+	./scripts/format_files.sh --markdown "$${FILE}"
 else
 	echo "$(GREEN)==>$(RESET) $(BOLD)fmt/markdown$(RESET)"
 	pnpm format-docs
@@ -808,10 +799,10 @@ gen/docs-manifest: fmt/docs-manifest site/node_modules/.installed | _gen
 # GitHub Actions linters are run in a separate CI job (lint-actions) that only
 # triggers when workflow files change, so we skip them here when CI=true.
 LINT_ACTIONS_TARGETS := $(if $(CI),,lint/actions/actionlint)
-lint: lint/shellcheck lint/go lint/go/new-code lint/ts lint/examples lint/helm lint/site-icons lint/markdown lint/docs-html lint/docs-manifest lint/docs-redirects lint/style-claims lint/check-scopes lint/check-experiment-keys lint/migrations lint/bootstrap lint/architecture lint/emdash lint/agents lint/mise-versions lint/docs-gen-filter $(LINT_ACTIONS_TARGETS)
+lint: lint/shellcheck lint/go lint/go/new-code lint/ts lint/examples lint/helm lint/site-icons lint/markdown lint/docs-html lint/docs-manifest lint/docs-redirects lint/style-claims lint/check-scopes lint/check-experiment-keys lint/migrations lint/bootstrap lint/githooks lint/architecture lint/emdash lint/agents lint/mise-versions lint/docs-gen-filter $(LINT_ACTIONS_TARGETS)
 .PHONY: lint
 
-# Fast lint subset for lightweight hooks. Some targets use mise-managed tools.
+# Lint subset for manual pre-commit-light runs. Some targets use mise-managed tools.
 lint-light: lint/shellcheck lint/markdown lint/helm lint/bootstrap lint/migrations lint/actions/actionlint lint/typos lint/emdash lint/docs-redirects lint/style-claims lint/mise-versions
 .PHONY: lint-light
 
@@ -863,6 +854,10 @@ lint/shellcheck: $(SHELL_SRC_FILES)
 lint/bootstrap:
 	bash scripts/check_bootstrap_quotes.sh
 .PHONY: lint/bootstrap
+
+lint/githooks:
+	bash scripts/githooks/test_hooks.sh
+.PHONY: lint/githooks
 
 lint/emdash:
 	bash scripts/check_emdash.sh
@@ -1018,12 +1013,9 @@ lint/prose: docs/.style/.vale-synced
 	@echo "    Coverage: docs/.style/style-guide/README.md#what-the-tooling-checks-and-what-it-doesnt"
 .PHONY: lint/prose
 
-# pre-commit and pre-push mirror CI checks locally.
-#
-# pre-commit runs checks that don't need external services (Docker,
-# Playwright). This is the git pre-commit hook default since Docker
-# and browser issues in the local environment would otherwise block
-# all commits.
+# These are the exhaustive local checks. Git hooks run scoped checks by
+# default; use CODERDEV_HOOK_RUN_ALL=1 to run these targets from a hook.
+# CI runs the exhaustive lint, generation, formatting, and test jobs.
 #
 # pre-push adds heavier checks: Go tests, JS tests, and site build.
 # Storybook tests are deliberately excluded: the vitest browser run
@@ -1031,7 +1023,7 @@ lint/prose: docs/.style/.vale-synced
 # and PR #24703's serialization did not fix it. Storybook stays
 # covered by the storybook job in CI (storybook:build plus Pixel
 # snapshots) on every PR.
-# The pre-push hook is allowlisted, see scripts/githooks/pre-push.
+# The pre-push hook is opt-in; see scripts/githooks/pre-push.
 #
 # pre-commit uses two phases: gen+fmt first, then lint+build. This
 # avoids races where gen creates temporary .go files that lint's
@@ -1079,10 +1071,8 @@ pre-commit:
 	echo "$(GREEN)✓ pre-commit passed$(RESET) ($$(( $$(date +%s) - $$start ))s)"
 .PHONY: pre-commit
 
-# Lightweight pre-commit for changes that don't touch Go or
-# TypeScript. Skips gen, lint/go, lint/ts, fmt/go, fmt/ts, and
-# the binary build. Used by the pre-commit hook when only docs,
-# shell, terraform, helm, or other fast-to-check files changed.
+# Manual formatting and lint checks without generation, Go or TypeScript
+# checks, or the binary build.
 pre-commit-light:
 	start=$$(date +%s)
 	logdir=$$(mktemp -d "$${TMPDIR:-/tmp}/coder-pre-commit-light.XXXXXX")
