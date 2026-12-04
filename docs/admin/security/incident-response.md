@@ -23,7 +23,7 @@ Cut off access to every workspace only when you can't tell what the attacker can
 
 | Incident                                                      | Contain it                                                                                                                             |
 |---------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
-| An API token leaks through a script, a CI log, or a repo      | [Expire the token](#expire-leaked-tokens)                                                                                              |
+| A token leaks through a script, a CI log, or a repo           | [Expire the token](#expire-leaked-tokens)                                                                                              |
 | A user account is compromised                                 | [Suspend the user](#suspend-a-compromised-user), then turn off the account in your identity provider (IdP)                             |
 | An account with the Owner role is compromised                 | [Contain a compromised owner](#contain-a-compromised-owner)                                                                            |
 | Credentials are hard-coded in a template or a workspace image | Rotate the credentials, then push a template version without them                                                                      |
@@ -38,7 +38,7 @@ Coder actions differ in whether they end sessions that are already open.
 | Action                       | Blocks new access              | Ends open sessions                                 |
 |------------------------------|--------------------------------|----------------------------------------------------|
 | Suspend a user               | Yes, for that user             | No                                                 |
-| Expire an API token          | Yes, for that token            | No                                                 |
+| Expire a token               | Yes, for that token            | No                                                 |
 | Stop workspaces              | Until a user starts them again | Yes, when the template removes the compute on stop |
 | Stop the control plane       | Yes                            | No, for direct connections                         |
 | Block traffic at the network | Yes                            | Yes                                                |
@@ -55,22 +55,39 @@ Stopping the control plane also stops the dashboard and API that you use for the
 When a token leaked but its user stays trusted, expire the token instead of suspending the user.
 Expiring keeps the token in the audit trail.
 
+A Coder token has the form `<id>-<secret>`, and the part before the first hyphen is its ID.
+Expire a leaked token by that ID.
+Token lists show only API tokens, not the session tokens that `coder login` and the dashboard create.
+If you don't have the leaked token, [suspend its user](#suspend-a-compromised-user) instead.
+
 <div class="tabs">
 
 #### CLI
 
-List every token in the deployment:
+```sh
+coder tokens remove <token-id>
+```
+
+`coder tokens remove` finds another user's token only by its ID, not by its name.
+To find the ID of an API token from its name, list every API token in the deployment:
 
 ```sh
 coder tokens list --all
 ```
 
-`coder tokens remove` acts only on your own tokens.
-To expire another user's token, use the REST API.
-
 #### REST API
 
-List every token in the deployment, with its ID and owner:
+Look up the user that owns the token, then expire the token:
+
+```sh
+token_id="<token-id>"
+user_id="$(curl -fsS -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
+  "$CODER_URL/api/v2/users/me/keys/$token_id" | jq -r '.user_id')"
+curl -fsS -X PUT -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
+  "$CODER_URL/api/v2/users/$user_id/keys/$token_id/expire"
+```
+
+To find the ID of an API token from its name, list every API token in the deployment, with its ID and owner:
 
 ```sh
 curl -fsS -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
@@ -78,14 +95,7 @@ curl -fsS -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
   | jq -r '.[] | [.id, .username, .token_name] | @tsv'
 ```
 
-Expire a token with its ID and the owner's username:
-
-```sh
-curl -fsS -X PUT -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
-  "$CODER_URL/api/v2/users/<username>/keys/<token-id>/expire"
-```
-
-Refer to [Expire API key](../../reference/api/users.md#expire-api-key).
+Refer to [Get API key by ID](../../reference/api/users.md#get-api-key-by-id) and [Expire API key](../../reference/api/users.md#expire-api-key).
 
 </div>
 
@@ -213,24 +223,65 @@ coder server create-admin-user --postgres-url "<connection-url>"
 This command has no REST API equivalent, because every API call that grants the Owner role needs an owner's credentials.
 Refer to [`coder server create-admin-user`](../../reference/cli/server/create-admin-user.md).
 
+#### Revoke what the account created
+
+Suspension doesn't revoke what the account created, such as tokens for other users, new owner accounts, and OAuth2 apps.
+Find each item in the [audit logs](./audit-logs.md), which require a [Premium license](https://coder.com/pricing#compare-plans).
+
+<div class="tabs">
+
+##### Dashboard
+
+1. Go to **Admin settings** > **Audit logs**.
+1. Filter the list with `username:<username>`.
+
+##### REST API
+
+```sh
+curl -fsS -G -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
+  --data-urlencode "q=username:<username>" --data-urlencode "limit=1000" \
+  "$CODER_URL/api/v2/audit" \
+  | jq -r '.audit_logs[] | [.time, .action, .resource_type, .resource_target] | @tsv'
+```
+
+Refer to [Get audit logs](../../reference/api/audit.md#get-audit-logs).
+
+</div>
+
+Revoke or undo each item, by its resource type:
+
+| Resource type                                 | Revoke it                                                                                                                                        |
+|-----------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------|
+| `api_key`                                     | Find the token named in the resource target with `coder tokens list --all`, then [expire the token](#expire-leaked-tokens)                       |
+| `user`                                        | Remove the Owner role from each account that it created, then suspend the account. Remove each role that it granted to other accounts            |
+| `oauth2_provider_app`                         | [Delete the app](../integrations/oauth2-provider/token-management.md#delete-an-application), which also revokes the tokens that it issued        |
+| `oauth2_provider_app_secret`                  | [Delete the secret](../integrations/oauth2-provider/token-management.md#delete-an-application), which also revokes the tokens issued under it    |
+| `workspace_proxy`                             | Delete the proxy with `coder workspace-proxy delete`                                                                                             |
+| `ai_gateway_key`                              | Delete the key with `coder ai-gateway keys delete`                                                                                               |
+| `workspace`                                   | Stop or delete each workspace that it created                                                                                                    |
+| `template`, `template_version`                | Promote a version from before the incident with `coder templates versions promote`, then update each workspace that the attacker's version built |
+| `group`, `custom_role`, `organization_member` | Revert the change                                                                                                                                |
+
+An `api_key` entry with no token name is a session token, which no token list shows.
+If its user signs in with a password, [reset the password](#break-glass-owner-accounts) from the dashboard or the REST API, which deletes every API key that the user holds.
+
+Provisioner keys don't appear in the audit logs, and the key list doesn't show who created each key.
+List them with `coder provisioner keys list`, then delete each key created during the incident.
+
 ## Respond to a compromised component
 
-When an attacker reaches a component of the deployment, rotate the secrets that the component holds.
+When an attacker reaches a component of the deployment, rotate the secrets that the component holds and the credentials that it exposes.
 Each component holds different secrets.
 
 ### PostgreSQL database
 
 The database holds the state of the whole deployment.
-Coder stores API keys and provisioner keys as hashes, but stores OAuth tokens, user and workspace secrets, and signing keys in plaintext unless you turn on [database encryption](./database-encryption.md).
+Coder stores API keys and provisioner keys as hashes, but stores OAuth tokens, Git SSH private keys, user and workspace secrets, and signing keys in plaintext unless you turn on [database encryption](./database-encryption.md).
+Workspace agent tokens, template variables, workspace parameters, and Terraform state stay in plaintext even with database encryption on.
 
 1. Rotate the database credentials, then update [`--postgres-url`](../../reference/cli/server/index.md#--postgres-url) on every control plane replica and restart it.
-1. Treat stored external authentication tokens as exposed.
-   Revoke them in each external provider.
-1. Restart every workspace.
-
-   The database stores workspace agent tokens in plaintext, even with database encryption on.
-   Each build issues new agent tokens, and Coder rejects the tokens from earlier builds.
 1. If the attacker could write to the database, restore it from a backup taken before the incident.
+1. [Rotate the exposed credentials](#rotate-exposed-credentials) of every user and workspace.
 
 ### Control plane
 
@@ -246,10 +297,12 @@ Rotate each one that the deployment uses:
 - The cloud credentials that the built-in provisioners use to build workspaces.
 
 Redeploy the control plane from a trusted image, then follow the [PostgreSQL database](#postgresql-database) steps, because the attacker held the database credentials.
+The control plane holds the database encryption keys, so rotate every credential in [Rotate exposed credentials](#rotate-exposed-credentials), even with database encryption on.
 
 ### External provisioner
 
 An external provisioner holds its provisioner key and the cloud credentials that it uses to build workspaces.
+It also receives the workspace owner's credentials for each workspace build that it runs.
 
 1. Delete its key, then create a new one for the replacement provisioner:
 
@@ -259,6 +312,18 @@ An external provisioner holds its provisioner key and the cloud credentials that
 
 1. Rotate the cloud credentials that the provisioner used.
 1. Review the template versions that the provisioner built during the incident.
+1. List the IDs of the workspaces that the provisioner built:
+
+   ```sh
+   coder provisioner jobs list --limit 1000 --output json \
+     | jq -r '.[] | select(.worker_name == "<provisioner-name>")
+         | .metadata.workspace_id // empty' \
+     | sort -u
+   ```
+
+   The list starts with the newest job.
+   If it doesn't reach back to the start of the incident, raise `--limit`.
+1. [Rotate the exposed credentials](#rotate-exposed-credentials) of those workspaces and their owners.
 
 Refer to [External provisioners](../../install/operate/provisioners/index.md).
 
@@ -276,6 +341,61 @@ Then redeploy the proxy from a trusted image with the new token.
 
 [Suspend the workspace owner](#suspend-a-compromised-user), then stop the workspace.
 Stopping usually removes the compute, so take a snapshot of the disk first if the investigation needs it.
+
+### Rotate exposed credentials
+
+A workspace build passes the workspace owner's credentials to the provisioner that runs it, and Coder stores some of them in the database.
+Each compromised component exposes a different set:
+
+| Credential                                         | Control plane | External provisioner | Database                    |
+|----------------------------------------------------|---------------|----------------------|-----------------------------|
+| OIDC and external authentication tokens            | Yes           | Yes                  | Without database encryption |
+| Git SSH private keys                               | Yes           | Yes                  | Without database encryption |
+| User secrets                                       | Yes           | No                   | Without database encryption |
+| Secrets in template variables and parameter values | Yes           | Yes                  | Yes                         |
+| Workspace agent tokens                             | Yes           | Yes                  | Yes                         |
+| Workspace owner session tokens                     | Yes           | Yes                  | No                          |
+
+The database stores Terraform state in plaintext, and the state can hold any value that a template passes to a resource.
+Treat a credential that a template passes to a resource, such as a token in an environment variable, as exposed by the database too.
+
+Rotate each exposed credential in this order:
+
+1. Revoke the exposed OIDC and external authentication tokens in your IdP and in each external provider.
+1. Regenerate the Git SSH key of each affected user:
+
+   ```sh
+   curl -fsS -X PUT -o /dev/null -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
+     "$CODER_URL/api/v2/users/<username>/gitsshkey"
+   ```
+
+   Users can regenerate their own key with `coder publickey --reset`.
+   Refer to [Regenerate user SSH key](../../reference/api/users.md#regenerate-user-ssh-key).
+1. Ask each affected user to replace their old public key with the new one in each Git provider.
+
+   The old key keeps working in a Git provider until the user removes it there.
+1. Ask each affected user to rotate their user secrets at the source.
+
+   An owner can't read or change another user's secrets.
+1. Rotate each secret in template variables and parameter values, then push a template version or set the new parameter values.
+1. Restart each affected workspace that is running.
+
+   The start build issues a new owner session token and new agent tokens, and Coder rejects the old ones.
+   Restart last, so that the new build receives every new value.
+   To restart every running workspace:
+
+   ```sh
+   coder list --search "status:running" --output json \
+     | jq -r '.[] | select(.owner_name != "prebuilds") | "\(.owner_name)/\(.name)"' \
+     | xargs -n 1 -P 10 coder restart --yes
+   ```
+
+   To restart one workspace, run `coder restart <workspace> --yes` with the workspace's name or ID.
+   If you pushed a template version, run `coder update <workspace> --yes` instead, which restarts the workspace on the active template version.
+
+When a user claims a prebuilt workspace, Coder reuses the agent tokens from the prebuilt workspace's first build.
+To rotate those tokens, delete the unclaimed prebuilt workspaces, which the `owner:prebuilds` filter lists on the **Workspaces** page.
+Coder then creates new prebuilt workspaces to replace them.
 
 ## Cut off access to every workspace
 
@@ -372,7 +492,7 @@ Blocking workspace outbound traffic stops direct sessions and data exfiltration 
 
 1. Review the [audit logs](./audit-logs.md) for actions taken by the affected users and tokens.
 1. Review the [connection logs](../monitoring/connection-logs.md) for workspace sessions during the incident.
-1. Rotate any credential that the incident exposed, such as external authentication tokens, IdP client secrets, and template secrets.
+1. Rotate any credential that the incident exposed, such as IdP client secrets and the [credentials that workspace builds receive](#rotate-exposed-credentials).
 1. If you use database encryption, [rotate the encryption keys](./database-encryption.md#rotate-keys) when the keys might be exposed.
 1. Remove the network blocks, then [activate](../users/index.md#activate-a-suspended-user) the users that you suspended.
 
