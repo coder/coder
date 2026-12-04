@@ -570,40 +570,29 @@ type streamProcessor struct {
 	relayedToolCalls map[int64]bool
 }
 
-// PROSE: stale, describe the new rule and its basis. For an index-less delta:
-// a non-empty ID already seen in this stream (indexed or index-less) gets that
-// call's slot; a nameless delta continues the latest call (next if none has
-// started); a named delta gets next. Basis: in every real capture a call's
-// first delta carries the name and ID and later deltas carry neither, so a
-// name opens a call, an ID identifies one, and a nameless delta continues one.
-// The indexer only supplies the missing index; ChatCompletionAccumulator
-// merges ID, name, and arguments as on main. Documented limit: ID-less
-// fragments that repeat the name on every chunk split into separate calls
-// (never observed).
 // toolCallIndexer assigns synthetic indices to tool call deltas that omit
 // tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
 // index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
 // one.
 //
-// Indexed deltas keep their index and update slot state and next. For an
-// index-less delta: if no call has started, it gets next; if its function name
-// is empty, it continues the latest call (a call cannot run without a name); if
-// it carries a non-empty ID, it continues the latest call when the ID matches
-// and gets next otherwise; if its ID is empty, it gets next when the latest
-// call's arguments form a complete JSON object and continues the latest call
-// otherwise. The indexer only supplies the missing index;
-// ChatCompletionAccumulator merges ID, name, and arguments.
+// Indexed deltas keep their index and update slot tracking. For an index-less
+// delta: a non-empty ID already seen in this stream (indexed or index-less)
+// routes to the first slot it appeared in; a delta with no function name
+// continues the latest slot (or gets next when none exists); a named delta gets
+// next. In real streams a call's opener carries its name and ID and later
+// deltas carry neither, so a name opens a call, an ID identifies one, and a
+// nameless delta continues one. The indexer supplies only the missing index;
+// ChatCompletionAccumulator merges ID, name, and arguments. Limit: ID-less
+// fragments that repeat the function name on every chunk split into separate
+// calls.
 type toolCallIndexer struct {
 	next int64
 
-	// PROSE: stale, latest is the slot of the most recent delta that carried a
-	// name or arguments (hasLatest is set once there is one; an ID-only or
-	// empty delta never moves it, matching fantasy), and slots maps each call
-	// ID to the first slot it appeared in. Tracked here rather than read from recordingAcc so indexing does not
-	// depend on AddChunk accepting a chunk.
-	// latest is the slot most recently created or given a name or arguments.
-	// Per-slot state is kept in calls rather than read from recordingAcc so
-	// indexing does not depend on AddChunk accepting a chunk.
+	// latest is the slot of the most recent delta that carried a name or
+	// arguments (ID-only and empty deltas never move it). slots maps each
+	// non-empty call ID to the first slot it appeared in. State lives here
+	// rather than in recordingAcc so indexing does not depend on AddChunk
+	// accepting a chunk.
 	latest    int64
 	hasLatest bool
 	slots     map[string]int64
@@ -644,8 +633,6 @@ func (x *toolCallIndexer) indexFor(tc *openai.ChatCompletionChunkChoiceDeltaTool
 	return x.next
 }
 
-// PROSE: track records the slot's ID and moves latest when the delta carries a
-// name or arguments.
 func (x *toolCallIndexer) track(slot int64, tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
 	if tc.ID != "" {
 		if x.slots == nil {

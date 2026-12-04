@@ -349,8 +349,8 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 			},
 		},
 		{
-			// PROSE: pins the documented limit: ID-less fragments that repeat the
-			// name on every chunk split into separate calls (never observed).
+			// Documented limit: ID-less fragments that repeat the function name
+			// on every chunk split into separate calls.
 			name: "id-less fragments repeating the name split",
 			chunks: []string{
 				`{"id":"chatcmpl-repeat-name","choices":[{"index":0,"delta":{"tool_calls":[{"type":"function","function":{"name":"read_file","arguments":"{\"path\":"}}]}}]}`,
