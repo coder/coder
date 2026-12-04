@@ -12,8 +12,10 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/schedule"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -130,4 +132,32 @@ func (api *API) putUserDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.
 		return
 	}
 	httpapi.Write(ctx, rw, http.StatusOK, sched.sdk())
+}
+
+// withDefaultSchedule sets the autostart schedule, next start, and TTL of a
+// workspace from the default schedule. Parts the template does not let users
+// change are left alone. An unset default TTL means the template's default.
+func withDefaultSchedule(now time.Time, sched defaultWorkspaceSchedule, templateSchedule schedule.TemplateScheduleOptions, ws *database.WorkspaceTable) error {
+	if templateSchedule.UserAutostartEnabled {
+		dbSched, err := validWorkspaceSchedule(&sched.AutostartSchedule)
+		if err != nil {
+			return xerrors.Errorf("parse default autostart schedule: %w", err)
+		}
+		ws.AutostartSchedule, ws.NextStartAt = dbSched, sql.NullTime{}
+		if dbSched.Valid {
+			next, err := schedule.NextAllowedAutostart(now, dbSched.String, templateSchedule)
+			if err != nil {
+				return xerrors.Errorf("calculate next autostart: %w", err)
+			}
+			ws.NextStartAt = sql.NullTime{Valid: true, Time: dbtime.Time(next.UTC())}
+		}
+	}
+	if templateSchedule.UserAutostopEnabled {
+		ttl, err := validWorkspaceTTLMillis(sched.TTLMillis, templateSchedule.DefaultTTL)
+		if err != nil {
+			return xerrors.Errorf("parse default ttl: %w", err)
+		}
+		ws.Ttl = ttl
+	}
+	return nil
 }
