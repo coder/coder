@@ -285,6 +285,7 @@ func (p *Server) resolveAdvisorModelOverride(
 func (p *Server) newAdvisorRuntime(
 	ctx context.Context,
 	chat database.Chat,
+	chatModel modelCallSource,
 	advisorCfg advisorRuntimeConfig,
 	priorUses int,
 	modelOpts modelBuildOptions,
@@ -324,15 +325,15 @@ func (p *Server) newAdvisorRuntime(
 	}
 	if !ok {
 		// Without a usable override the advisor runs on the chat model,
-		// resolved with the advisor's output cap and the config's default
+		// with the advisor's output cap and the config's default
 		// reasoning effort. The configured advisor effort applies only to
 		// the override model it was tuned for.
-		advisor, err = p.resolveModelCall(ctx, modelCallSpec{
+		advisor, err = p.newModelCall(ctx, modelCallSpec{
 			purpose:         "advisor",
 			chat:            chat,
 			maxOutputTokens: &maxOutputTokens,
 			buildOptions:    modelOpts,
-		})
+		}, chatModel)
 		if err != nil {
 			logger.Warn(
 				ctx,
@@ -525,7 +526,7 @@ type PromoteQueuedOptions struct {
 // forcedMCPServerConfigsForOwner filters enabled Force On configs
 // through the chat owner's ACL so availability cannot widen access.
 func forcedMCPServerConfigsForOwner(ctx context.Context, store database.Store, organizationID, ownerID uuid.UUID) ([]database.MCPServerConfig, error) {
-	owner, _, err := httpmw.UserRBACSubject(ctx, store, ownerID, rbac.ScopeAll)
+	owner, err := loadChatOwner(ctx, store, ownerID)
 	if err != nil {
 		return nil, xerrors.Errorf("load chat owner authorization: %w", err)
 	}
@@ -818,12 +819,29 @@ func callerModelConfigContext(
 		actor.Type == rbac.SubjectTypeUser && actor.ID == ownerID.String() {
 		return ctx, nil
 	}
-	actor, _, err := httpmw.UserRBACSubject(ctx, store, ownerID, rbac.ScopeAll)
+	actor, err := loadChatOwner(ctx, store, ownerID)
 	if err != nil {
 		return nil, xerrors.Errorf("load model config authorization: %w", err)
 	}
 	//nolint:gocritic // Background Chatd work must use the chat owner's model ACLs.
 	return dbauthz.As(ctx, actor), nil
+}
+
+type chatOwnerContextKey struct{}
+
+// withChatOwner returns a context that carries the chat owner's subject, so
+// reads made for that owner under it do not load the owner's roles again.
+func withChatOwner(ctx context.Context, owner rbac.Subject) context.Context {
+	return context.WithValue(ctx, chatOwnerContextKey{}, owner)
+}
+
+// loadChatOwner returns the chat owner's subject with their roles and groups.
+func loadChatOwner(ctx context.Context, store database.Store, ownerID uuid.UUID) (rbac.Subject, error) {
+	if owner, ok := ctx.Value(chatOwnerContextKey{}).(rbac.Subject); ok && owner.ID == ownerID.String() {
+		return owner, nil
+	}
+	owner, _, err := httpmw.UserRBACSubject(ctx, store, ownerID, rbac.ScopeAll)
+	return owner, err
 }
 
 // requireEnabledChatModelConfig rechecks enabled state inside the daemon.
