@@ -149,6 +149,7 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    longer match third-party model IDs.
 // 22) coder/fantasy#90, add ThinkingLevelXHigh ("XHIGH") to
 //    providers/google for Gemini 4 Neon and Hydrogen.
+// PROSE: drop "reportedly sometimes with empty ids" (unverified; every captured Google call carried an id) and describe #89 as the current rule: index-less entries route by provider-sent id, a nameless entry continues the latest call, a named entry starts a new call
 // 23) coder/fantasy#89, keep parallel Chat Completions tool calls separate
 //    when a provider omits tool_calls[].index (as Google's OpenAI-compatible
 //    endpoint does, reportedly sometimes with empty ids), instead of merging
