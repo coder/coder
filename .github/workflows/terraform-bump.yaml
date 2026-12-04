@@ -15,6 +15,9 @@
 #   - A minor bump is not labeled. It raises maxTerraformVersion, which
 #     customers on a release branch must not get from a routine bump.
 #
+# The workflow signs in as the coder-automations GitHub App, which only a run
+# on main in the main environment can do, so run it manually from main.
+#
 # Nothing is merged automatically. The PR comes from one bot branch
 # (bot/terraform-bump) that is force-pushed when a newer release appears, so
 # there is at most one open bump PR. If someone already opened a PR bumping main
@@ -41,12 +44,15 @@ jobs:
   bump:
     name: Bump Terraform on main
     runs-on: ubuntu-latest
-    # Writes go through cdrci's token below, so the job token only reads.
+    # The main environment holds the coder-automations App's KMS key. Writes go
+    # through that App's token below, so the job token only reads.
+    environment: main
     permissions:
       contents: read
+      id-token: write # Cloud KMS signs the coder-automations App's JWT
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@dc2769abcc0fcfbadfc1df54081c1608579ef6b2 # v2.22.2
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
@@ -83,6 +89,25 @@ jobs:
           TARGET_VERSION: ${{ steps.plan.outputs.target }}
         run: ../tools/scripts/update_terraform_version.sh "$TARGET_VERSION"
 
+      # A coder-automations App token instead of the default GITHUB_TOKEN: PRs
+      # opened with GITHUB_TOKEN do not trigger workflow runs, so the bump
+      # would arrive without CI signal.
+      - name: Generate coder-automations App token
+        if: steps.plan.outputs.needed == 'true'
+        id: app_token
+        # The App's key is a non-exportable Cloud KMS key; only this workflow, in this environment,
+        # may sign with it.
+        uses: coder/github-app-token-action@00eaec58ee1bfea9c8b48655b7ab7470b07739e5 # main 2026-11-17
+        with:
+          client-id: ${{ secrets.CODER_AUTOMATION_APP_ID }}
+          kms-key: ${{ secrets.CODER_AUTOMATION_APP_KMS_KEY }}
+          workload-identity-provider: ${{ secrets.APP_KEYS_WORKLOAD_ID_PROVIDER }}
+          owner: coder
+          repositories: coder
+          permissions: |
+            contents: write
+            pull_requests: write
+
       - name: Open or update the bump pull request
         if: steps.plan.outputs.needed == 'true'
         working-directory: target
@@ -90,9 +115,6 @@ jobs:
           CURRENT_VERSION: ${{ steps.plan.outputs.current }}
           TARGET_VERSION: ${{ steps.plan.outputs.target }}
           MINOR_BUMP: ${{ steps.plan.outputs.minor }}
-          # Use cdrci's token instead of the default GITHUB_TOKEN: PRs opened
-          # with GITHUB_TOKEN do not trigger workflow runs, so the bump would
-          # arrive without CI signal.
-          GH_TOKEN: ${{ secrets.CDRCI_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: ../tools/scripts/terraform_bump_pr.sh

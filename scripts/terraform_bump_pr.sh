@@ -20,8 +20,9 @@
 #   TARGET_VERSION     Terraform version main moves to.
 #   MINOR_BUMP         "true" if TARGET_VERSION is a newer minor than
 #                      CURRENT_VERSION.
-#   GH_TOKEN           Token that pushes and opens the PR. Use a token other
-#                      than GITHUB_TOKEN: PRs it opens don't trigger CI.
+#   GH_TOKEN           Token that pushes and opens the PR. The workflow passes
+#                      a GitHub App token: PRs opened with GITHUB_TOKEN don't
+#                      trigger CI. It needs contents and pull requests write.
 #   GITHUB_REPOSITORY  owner/repo to push to.
 #   RUN_URL            Workflow run URL linked from the PR body.
 #   RUNNER_TEMP        Scratch directory. Default: /tmp
@@ -40,8 +41,7 @@ log() {
 
 # find_duplicate_pr prints the URL of an open PR against main, other than the
 # bot's own, whose title already bumps Terraform to $TARGET_VERSION. It uses
-# REST, not `gh pr`: those go through GraphQL, which needs a read:org scope
-# that cdrci's token lacks.
+# REST, not `gh pr`, so it doesn't depend on the token's GraphQL scopes.
 find_duplicate_pr() {
 	local version_re="${TARGET_VERSION//./\\.}"
 	gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=${BASE_BRANCH}&per_page=100" |
