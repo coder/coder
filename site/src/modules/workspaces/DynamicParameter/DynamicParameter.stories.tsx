@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useEffect, useState } from "react";
-import { expect, fn, waitFor } from "storybook/test";
+import { useState } from "react";
+import { expect, fn, userEvent, waitFor } from "storybook/test";
 import {
 	MockDropdownParameter,
 	MockPreviewParameter,
@@ -116,16 +116,19 @@ export const DropdownValueNotAnOption: Story = {
 	},
 	render: function Render(args) {
 		const [value, setValue] = useState("t3.micro");
-		useEffect(() => {
-			setValue("retired-option");
-		}, []);
 		return (
 			<form>
 				<DynamicParameter {...args} value={value} />
+				<button type="button" onClick={() => setValue("retired-option")}>
+					Retire option
+				</button>
 			</form>
 		);
 	},
 	play: async ({ args, canvas }) => {
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Retire option" }),
+		);
 		await waitFor(() =>
 			expect(canvas.getByRole("combobox")).not.toHaveTextContent("t3.micro"),
 		);
