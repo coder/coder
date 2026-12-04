@@ -16771,6 +16771,40 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v2/users/{user}/workspace-schedule": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Get user default workspace schedule",
+                "operationId": "get-user-default-workspace-schedule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UserDefaultWorkspaceSchedule"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/v2/users/{user}/workspace/{workspacename}": {
             "get": {
                 "description": "Returns one workspace, found by its owner and name, including its latest build and template.\nUse it when you know the workspace name but not its ID.",
@@ -36121,6 +36155,19 @@ const docTemplate = `{
                 },
                 "root": {
                     "$ref": "#/definitions/codersdk.ChatPersonalModelOverride"
+                }
+            }
+        },
+        "codersdk.UserDefaultWorkspaceSchedule": {
+            "type": "object",
+            "properties": {
+                "autostart_schedule": {
+                    "description": "AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.\nEmpty means autostart is off.",
+                    "type": "string"
+                },
+                "ttl_ms": {
+                    "description": "TTLMillis is how long a workspace runs after it starts. Nil means the\nworkspace uses the template's default TTL.",
+                    "type": "integer"
                 }
             }
         },
