@@ -183,6 +183,23 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 			"thinking_budget":  float64(8192),
 		}, google["thinking_config"])
 	})
+
+	t.Run("Gemini 4 Neon states xhigh as thinking_level xhigh", func(t *testing.T) {
+		t.Parallel()
+
+		xhigh := fantasyopenai.ReasoningEffortXHigh
+		body := generateOpenAICompatRequest(t, "google/gemini-4-neon", fantasy.ProviderOptions{
+			fantasyopenaicompat.Name: &fantasyopenaicompat.ProviderOptions{ReasoningEffort: &xhigh},
+		})
+
+		require.Equal(t, "xhigh", body["reasoning_effort"])
+		extraBody := body["extra_body"].(map[string]any)
+		google := extraBody["google"].(map[string]any)
+		require.Equal(t, map[string]any{
+			"include_thoughts": true,
+			"thinking_level":   "xhigh",
+		}, google["thinking_config"])
+	})
 }
 
 func TestModelFromConfig_GeminiOpenAICompatThoughtStreaming(t *testing.T) {
