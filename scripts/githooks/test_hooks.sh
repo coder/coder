@@ -109,12 +109,12 @@ commit_fixture
 head=$(git -C "$repo" rev-parse HEAD)
 : >"$CHECK_LOG"
 run_push_hook "$base" "$head"
-printf 'go:test -tags=testsmallbatch -timeout 25m -p 8 -parallel=8 ./coderd\ngo:vet -tags=testsmallbatch ./coderd\n' >"$tmp/expected"
+printf 'make:test TEST_PACKAGES=./coderd\ngo:vet -tags=testsmallbatch ./coderd\n' >"$tmp/expected"
 assert_calls
 
 : >"$CHECK_LOG"
 CODERDEV_HOOK_SKIP_PACKAGE_TESTS=1 run_push_hook "$base" "$head"
-printf 'go:test -tags=testsmallbatch -run ^$ ./coderd\ngo:vet -tags=testsmallbatch ./coderd\n' >"$tmp/expected"
+printf 'make:test TEST_PACKAGES=./coderd RUN=^$\ngo:vet -tags=testsmallbatch ./coderd\n' >"$tmp/expected"
 assert_calls
 
 : >"$CHECK_LOG"
@@ -122,7 +122,7 @@ git -C "$repo" checkout -q --detach "$base"
 run_push_hook 0000000000000000000000000000000000000000 "$head" 2>"$tmp/push-warning"
 grep -Fq 'not checked out' "$tmp/push-warning"
 git -C "$repo" checkout -q --detach "$head"
-printf 'go:test -tags=testsmallbatch -timeout 25m -p 8 -parallel=8 ./coderd\ngo:vet -tags=testsmallbatch ./coderd\n' >"$tmp/expected"
+printf 'make:test TEST_PACKAGES=./coderd\ngo:vet -tags=testsmallbatch ./coderd\n' >"$tmp/expected"
 assert_calls
 
 : >"$CHECK_LOG"
@@ -140,7 +140,7 @@ commit_fixture
 head=$(git -C "$repo" rev-parse HEAD)
 : >"$CHECK_LOG"
 run_push_hook "$base" "$head"
-printf 'go:test -tags=testsmallbatch -timeout 25m -p 8 -parallel=8 ./coderd ./moved\ngo:vet -tags=testsmallbatch ./coderd ./moved\n' >"$tmp/expected"
+printf 'make:test TEST_PACKAGES=./coderd ./moved\ngo:vet -tags=testsmallbatch ./coderd ./moved\n' >"$tmp/expected"
 assert_calls
 
 base=$head

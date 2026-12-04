@@ -120,6 +120,11 @@ if $run; then
 					if [[ ! -d $pkg_dir ]] || ! compgen -G "$pkg_dir/*.go" >/dev/null; then
 						continue
 					fi
+					# make test interpolates TEST_PACKAGES into its recipe. Pass only Go import path characters.
+					if [[ ! $pkg_dir =~ ^[a-zA-Z0-9._/+~-]+$ ]]; then
+						printf 'pre-push: invalid Go package directory: %q\n' "$pkg_dir" >&2
+						exit 1
+					fi
 					pkg="./$pkg_dir"
 					if [[ -z ${seen_packages[$pkg]+x} ]]; then
 						seen_packages[$pkg]=1
@@ -136,13 +141,14 @@ if $run; then
 			echo "pre-push: shared dependencies or unknown diff; running the full check"
 			make pre-push || rc=$?
 		elif [[ ${#packages[@]} -gt 0 ]]; then
+			test_args=(test "TEST_PACKAGES=${packages[*]}")
 			if [[ ${CODERDEV_HOOK_SKIP_PACKAGE_TESTS:-} == 1 ]]; then
 				echo "pre-push: compiling and vetting ${packages[*]} (package tests skipped)"
-				go test -tags=testsmallbatch -run '^$' "${packages[@]}" || rc=$?
+				test_args+=('RUN=^$')
 			else
 				echo "pre-push: testing and vetting ${packages[*]}"
-				go test -tags=testsmallbatch -timeout "${TEST_TIMEOUT:-25m}" -p "${TEST_NUM_PARALLEL_PACKAGES:-8}" -parallel="${TEST_NUM_PARALLEL_TESTS:-8}" "${packages[@]}" || rc=$?
 			fi
+			make "${test_args[@]}" || rc=$?
 			if [[ $rc -eq 0 ]]; then
 				go vet -tags=testsmallbatch "${packages[@]}" || rc=$?
 			fi
