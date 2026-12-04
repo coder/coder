@@ -84,7 +84,7 @@ The autostop week is synchronized for all workspaces on the same template.
 > User quiet hours are a Premium feature.
 > [Learn more](https://coder.com/pricing#compare-plans).
 
-User quiet hours can be configured in the user's schedule settings page.
+Users set their own quiet hours on the **Quiet hours** page of their account settings.
 Workspaces on templates with an autostop requirement will only be forcibly stopped due to the policy at the start of the user's quiet hours.
 
 ![User schedule settings](../../images/admin/templates/schedule/user-quiet-hours.png)
