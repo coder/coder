@@ -177,18 +177,24 @@ resource "kubernetes_deployment" "coder" {
 
 #### Node sizing
 
-Each reference architecture states 2 limits.
-Choose the smallest architecture where your deployment stays within both:
+The reference architectures are starting points that put your deployment in the right range, not exact sizes to pick from.
+Your actual load depends on how your users work, for example whether they rely on prebuilds or create workspaces from automated systems.
+Monitor CPU and memory usage of the control plane and the database, and adjust resources to match.
+
+Each reference architecture lists the hardware that Coder validated for the following limits:
 
 - **Concurrent running workspaces**: the number of workspaces running at the same time, including workspaces that AI agents use.
-  Coder sizes each architecture by this limit.
 - **Concurrent workspace builds**: the number of workspace builds that can run at the same time.
   Each external provisioner runs one build at a time, so this limit matches the number of provisioners in the architecture.
 
+Coder derives these architectures from [scale tests](../../validate/scale-testing.md) that run each tier at its full number of concurrent running workspaces.
+A deployment doesn't need to jump from one architecture to the next.
+As your load grows, you can add `coderd` replicas or give them more CPU and memory to keep the deployment healthy.
+To decide between the two, refer to [Scale Coder](../../validate/scale-coder.md#scaling).
+
 ##### Estimate concurrent workspaces from your users
 
-Size your deployment by the number of workspaces that run at the same time.
-That number depends on how much your users rely on AI agents:
+The number of workspaces that run at the same time depends on how much your users rely on AI agents:
 
 - Without AI agents, most users have fewer than one running workspace at a time.
   Not everyone works at the same time, and workspaces can stop automatically when idle.
@@ -197,14 +203,9 @@ That number depends on how much your users rely on AI agents:
   Several chats that run at the same time can each keep a workspace running.
   A user who relies heavily on agents can account for five or more running workspaces.
 
-When you choose an architecture, include the agent adoption you expect.
-For example, 1,000 developers who don't use agents run fewer than 1,000 concurrent workspaces, which fits the [1,200 workspace architecture](./1200-workspaces.md).
-If half of those developers each run 4 agents at the same time, the agents add 2,000 running workspaces.
-The deployment then needs the [6,000 workspace architecture](./6000-workspaces.md).
-
-Coder derives these architectures from [scale tests](../../validate/scale-testing.md) that run each tier at its full number of concurrent running workspaces.
-Your actual load depends on how your users work, for example whether they rely on prebuilds or create workspaces from automated systems.
-Monitor CPU and memory usage of the control plane and the database, and adjust resources to match.
+Plan for the agent adoption you expect, not only the adoption you have.
+For example, without agents, 1,000 developers run fewer than 1,000 concurrent workspaces.
+If half of those developers each run 4 agents at the same time, the agents add 2,000 running workspaces, for up to 3,000 in total.
 
 For sizing recommendations, refer to the following reference architectures:
 
