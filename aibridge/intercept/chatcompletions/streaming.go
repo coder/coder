@@ -587,14 +587,21 @@ type streamProcessor struct {
 type toolCallIndexer struct {
 	next int64
 
-	// PROSE: the latest call created or appended to in this stream, tracked
-	// here rather than read from recordingAcc so indexing does not depend on
+	// PROSE: stale, the latest call is now the slot most recently created or
+	// given a name or arguments; per-slot state lives in calls. Tracked here
+	// rather than read from recordingAcc so indexing does not depend on
 	// whether AddChunk accepts a chunk.
 	started bool
 	latest  int64
-	id      string
-	named   bool
-	args    strings.Builder
+	calls   map[int64]*toolCallState
+}
+
+// PROSE: per-slot state the rule needs: the call's ID, whether it has a name,
+// and its accumulated arguments.
+type toolCallState struct {
+	id    string
+	named bool
+	args  strings.Builder
 }
 
 // indexed returns a copy of chunk with synthetic indices assigned to index-less
@@ -610,55 +617,72 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 
 	for j := range toolCalls {
 		tc := &toolCalls[j]
+		// PROSE: state is keyed by the slot ChatCompletionAccumulator uses,
+		// which clamps negative indices to 0; the indexed delta keeps its own
+		// Index.
+		slot := max(tc.Index, 0)
 		if !tc.JSON.Index.Valid() {
-			tc.Index = x.indexFor(tc)
+			slot = x.indexFor(tc)
+			tc.Index = slot
 			// PROSE: ChatCompletionAccumulator appends Function.Name on every
 			// delta for an index (the ID is overwritten), so a continued delta
 			// that repeats the name would record it twice.
-			if tc.Index == x.latest && x.named {
+			if call := x.calls[slot]; call != nil && call.named {
 				tc.Function.Name = ""
 			}
 		}
-		x.appendTo(tc)
-		x.next = max(x.next, tc.Index+1)
+		x.appendTo(slot, tc)
+		x.next = max(x.next, slot+1)
 	}
 	return chunk
 }
 
 // PROSE: indexFor applies the rule to one index-less delta.
 func (x *toolCallIndexer) indexFor(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) int64 {
-	switch {
-	case !x.started:
+	if !x.started {
 		return x.next
+	}
+
+	latest := x.calls[x.latest]
+	switch {
 	case tc.ID != "":
-		if tc.ID == x.id {
+		if tc.ID == latest.id {
 			return x.latest
 		}
 		return x.next
-	case isCompleteJSONObject(x.args.String()):
+	case isCompleteJSONObject(latest.args.String()):
 		return x.next
 	default:
 		return x.latest
 	}
 }
 
-// PROSE: appendTo makes tc's index the latest call, resetting the tracked
+// PROSE: stale, appendTo now updates slot's state and moves latest only when
+// the delta creates the call or adds a name or arguments.
+// appendTo makes tc's index the latest call, resetting the tracked
 // state when the index changes.
-func (x *toolCallIndexer) appendTo(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
-	if !x.started || tc.Index != x.latest {
-		x.started = true
-		x.latest = tc.Index
-		x.id = ""
-		x.named = false
-		x.args.Reset()
+func (x *toolCallIndexer) appendTo(slot int64, tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
+	if x.calls == nil {
+		x.calls = make(map[int64]*toolCallState)
 	}
+	call, ok := x.calls[slot]
+	if !ok {
+		call = &toolCallState{}
+		x.calls[slot] = call
+	}
+
 	if tc.ID != "" {
-		x.id = tc.ID
+		call.id = tc.ID
 	}
 	if tc.Function.Name != "" {
-		x.named = true
+		call.named = true
 	}
-	_, _ = x.args.WriteString(tc.Function.Arguments)
+	_, _ = call.args.WriteString(tc.Function.Arguments)
+
+	if !ok || tc.Function.Name != "" || tc.Function.Arguments != "" {
+		x.started = true
+		x.latest = slot
+	}
 }
 
 // PROSE: the cheap prefix and suffix checks run first so json.Valid only scans
