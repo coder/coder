@@ -1831,7 +1831,11 @@ Saves the schedule that the user's new workspaces get when created without one. 
 
 ```json
 {
+  "apply_to_existing_workspaces": true,
   "autostart_schedule": "string",
+  "excluded_workspace_ids": [
+    "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+  ],
   "ttl_ms": 0
 }
 ```

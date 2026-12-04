@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
@@ -117,10 +119,21 @@ func (api *API) putUserDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.
 		})
 		return
 	}
-	_, err = api.Database.UpdateUserDefaultWorkspaceSchedule(ctx, database.UpdateUserDefaultWorkspaceScheduleParams{
-		UserID:                   user.ID,
-		DefaultWorkspaceSchedule: string(value),
-	})
+	var changes []workspaceScheduleChange
+	err = api.Database.InTx(func(tx database.Store) error {
+		_, err := tx.UpdateUserDefaultWorkspaceSchedule(ctx, database.UpdateUserDefaultWorkspaceScheduleParams{
+			UserID:                   user.ID,
+			DefaultWorkspaceSchedule: string(value),
+		})
+		if err != nil {
+			return xerrors.Errorf("update default workspace schedule: %w", err)
+		}
+		if !req.ApplyToExistingWorkspaces {
+			return nil
+		}
+		changes, err = api.applyDefaultScheduleToWorkspaces(ctx, tx, user.ID, req.ExcludedWorkspaceIDs, sched)
+		return err
+	}, nil)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error updating default workspace schedule.",
@@ -128,7 +141,76 @@ func (api *API) putUserDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.
 		})
 		return
 	}
+	api.auditWorkspaceScheduleChanges(ctx, r, changes)
 	httpapi.Write(ctx, rw, http.StatusOK, sched)
+}
+
+type workspaceScheduleChange struct {
+	old, new database.WorkspaceTable
+}
+
+// applyDefaultScheduleToWorkspaces writes the default schedule onto every
+// non-deleted workspace of the owner except the excluded ones. A TTL change
+// takes effect on each workspace's next build.
+func (api *API) applyDefaultScheduleToWorkspaces(ctx context.Context, tx database.Store, ownerID uuid.UUID, excluded []uuid.UUID, sched codersdk.UserDefaultWorkspaceSchedule) ([]workspaceScheduleChange, error) {
+	rows, err := tx.GetWorkspaces(ctx, database.GetWorkspacesParams{OwnerID: ownerID})
+	if err != nil {
+		return nil, xerrors.Errorf("get owner workspaces: %w", err)
+	}
+	var changes []workspaceScheduleChange
+	for _, row := range rows {
+		if slices.Contains(excluded, row.ID) {
+			continue
+		}
+		workspace, err := tx.GetWorkspaceByID(ctx, row.ID)
+		if err != nil {
+			return nil, xerrors.Errorf("get workspace: %w", err)
+		}
+		templateSchedule, err := (*api.TemplateScheduleStore.Load()).Get(ctx, tx, workspace.TemplateID)
+		if err != nil {
+			return nil, xerrors.Errorf("get template schedule: %w", err)
+		}
+		change := workspaceScheduleChange{old: workspace.WorkspaceTable(), new: workspace.WorkspaceTable()}
+		if err := withDefaultSchedule(dbtime.Now(), sched, templateSchedule, &change.new); err != nil {
+			return nil, err
+		}
+		if err := tx.UpdateWorkspaceAutostart(ctx, database.UpdateWorkspaceAutostartParams{
+			ID:                workspace.ID,
+			AutostartSchedule: change.new.AutostartSchedule,
+			NextStartAt:       change.new.NextStartAt,
+		}); err != nil {
+			return nil, xerrors.Errorf("update workspace autostart: %w", err)
+		}
+		if err := tx.UpdateWorkspaceTTL(ctx, database.UpdateWorkspaceTTLParams{ID: workspace.ID, Ttl: change.new.Ttl}); err != nil {
+			return nil, xerrors.Errorf("update workspace ttl: %w", err)
+		}
+		changes = append(changes, change)
+	}
+	return changes, nil
+}
+
+// auditWorkspaceScheduleChanges records one audit log per workspace whose
+// schedule changed. Call it after the transaction commits.
+func (api *API) auditWorkspaceScheduleChanges(ctx context.Context, r *http.Request, changes []workspaceScheduleChange) {
+	auditor := api.Auditor.Load()
+	for _, change := range changes {
+		if change.old.AutostartSchedule == change.new.AutostartSchedule && change.old.Ttl == change.new.Ttl {
+			continue
+		}
+		audit.BackgroundAudit(context.WithoutCancel(ctx), &audit.BackgroundAuditParams[database.WorkspaceTable]{
+			Audit:          *auditor,
+			Log:            api.Logger,
+			UserID:         httpmw.APIKey(r).UserID,
+			RequestID:      httpmw.RequestID(r),
+			Status:         http.StatusOK,
+			IP:             r.RemoteAddr,
+			UserAgent:      r.UserAgent(),
+			Action:         database.AuditActionWrite,
+			OrganizationID: change.new.OrganizationID,
+			Old:            change.old,
+			New:            change.new,
+		})
+	}
 }
 
 // withDefaultSchedule sets the autostart schedule, next start, and TTL of a

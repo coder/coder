@@ -33123,8 +33123,19 @@
 		"codersdk.UpdateUserDefaultWorkspaceScheduleRequest": {
 			"type": "object",
 			"properties": {
+				"apply_to_existing_workspaces": {
+					"description": "ApplyToExistingWorkspaces also copies the schedule onto the user's\nexisting workspaces, except those in excluded_workspace_ids. Only the\nschedule is saved; this option and the exclusions apply to this request.",
+					"type": "boolean"
+				},
 				"autostart_schedule": {
 					"type": "string"
+				},
+				"excluded_workspace_ids": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"format": "uuid"
+					}
 				},
 				"ttl_ms": {
 					"type": "integer"
