@@ -1,6 +1,7 @@
 import type {
 	AIModel,
 	AIModelProvider,
+	AIModelTokenPrices,
 	AIProvider,
 	ChatModel,
 	ChatModelProviderDescriptor,
@@ -303,4 +304,59 @@ export const mockAIModelTwoAgentConfigs: AIModel = {
 			is_default: false,
 		},
 	],
+};
+
+export const mockAIModelOrgPrice: AIModelTokenPrices = {
+	input_price: 1_000_000,
+	output_price: 8_000_000,
+	cache_read_price: 100_000,
+	cache_write_price: null,
+};
+
+export const mockAIModelSiteWidePrice: AIModelTokenPrices = {
+	input_price: 1_250_000,
+	output_price: 10_000_000,
+	cache_read_price: 125_000,
+	cache_write_price: 1_250_000,
+};
+
+export const mockAIModel: AIModel = {
+	id: "ai-model-gpt5",
+	organization_id: "org-1",
+	provider: {
+		id: "prov-openai",
+		name: "openai",
+		display_name: "OpenAI",
+		type: "openai",
+		deleted: false,
+	},
+	model: "gpt-5",
+	display_name: "GPT-5",
+	state: "active",
+	org_price_id: "org-price-1",
+	org_price: mockAIModelOrgPrice,
+	price_source: "organization",
+	site_wide_price: mockAIModelSiteWidePrice,
+	coder_agents_configurations: [
+		mockGPT5,
+		{
+			...mockDisabledModel,
+			model: "gpt-5",
+			display_name: "GPT-5 (low effort)",
+		},
+	],
+	created_at: now,
+	updated_at: now,
+};
+
+export const mockAIModelWithSiteWidePrice: AIModel = {
+	...mockAIModel,
+	org_price_id: null,
+	org_price: {
+		input_price: null,
+		output_price: null,
+		cache_read_price: null,
+		cache_write_price: null,
+	},
+	price_source: "custom",
 };
