@@ -1,10 +1,13 @@
-import { Building2Icon, CloudCogIcon } from "lucide-react";
+import { ArchiveIcon, Building2Icon, CloudCogIcon } from "lucide-react";
 import { useQueryClient } from "react-query";
 import type { Organization } from "#/api/typesGenerated";
 import type { UseFilterResult } from "#/components/Filter/Filter";
 import { FilterCombobox } from "#/components/Filter/FilterCombobox/FilterCombobox";
 import { filterOptionsByText } from "#/components/Filter/FilterCombobox/filterQuery";
-import type { FilterCategory } from "#/components/Filter/FilterCombobox/types";
+import type {
+	FilterCategory,
+	FilterOption,
+} from "#/components/Filter/FilterCombobox/types";
 import { toOrganizationFilterOptions } from "#/components/Filter/organizationOptions";
 import { getProviderFilterOptions } from "#/modules/aiModels/providerFilterOptions";
 
@@ -14,20 +17,28 @@ export const ORGANIZATION_FILTER_KEY = "organization";
 export const PROVIDER_FILTER_KEY = "provider";
 /** Filter key for the lifecycle state the models list shows. */
 export const STATE_FILTER_KEY = "state";
+/** The lifecycle states an admin can list. */
+const STATE_FILTER_OPTIONS: readonly FilterOption[] = [
+	{ label: "Active", value: "active" },
+	{ label: "Retired", value: "retired" },
+];
 
 type ModelsFilterProps = {
 	filter: UseFilterResult;
 	/** Organizations to offer. The category is hidden when undefined. */
 	organizations: readonly Organization[] | undefined;
+	/** Offers the State category, which only admins can use. */
+	isAdminView: boolean;
 };
 
 /**
- * Filters the models list by any number of organizations, one provider, and
- * free text.
+ * Filters the models list by any number of organizations, one provider, state
+ * (when in admin view), and free text.
  */
 export const ModelsFilter: React.FC<ModelsFilterProps> = ({
 	filter,
 	organizations,
+	isAdminView,
 }) => {
 	const queryClient = useQueryClient();
 	const categories: FilterCategory[] = [];
@@ -51,6 +62,17 @@ export const ModelsFilter: React.FC<ModelsFilterProps> = ({
 		singleSelect: true,
 		getOptions: (query) => getProviderFilterOptions(query, queryClient),
 	});
+	if (isAdminView) {
+		categories.push({
+			key: STATE_FILTER_KEY,
+			optionsKey: "aiModels.state",
+			label: "State",
+			icon: <ArchiveIcon />,
+			singleSelect: true,
+			getOptions: async (query) =>
+				filterOptionsByText(STATE_FILTER_OPTIONS, query),
+		});
+	}
 
 	return (
 		<div className="mb-4 flex min-w-0 flex-col">

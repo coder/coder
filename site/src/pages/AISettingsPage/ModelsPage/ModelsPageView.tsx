@@ -272,6 +272,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 			<ModelsFilter
 				filter={filter}
 				organizations={showOrganizations ? accessibleOrganizations : undefined}
+				isAdminView={isAdminView}
 			/>
 			<Table className="table-fixed" aria-label="Models">
 				<TableHeader>

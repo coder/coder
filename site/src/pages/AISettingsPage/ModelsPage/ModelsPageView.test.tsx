@@ -126,6 +126,27 @@ describe("ModelsPageView", () => {
 		);
 	});
 
+	it("commits the state chosen in the filter to the URL in admin view", async () => {
+		const user = userEvent.setup();
+		const { router } = renderModelsPageView("/ai/settings/models", {
+			isAdminView: true,
+			models: [],
+			aiModels: [mockAIModelGPT5],
+		});
+
+		await user.type(
+			screen.getByRole("combobox", { name: "Search and filter models…" }),
+			"state:",
+		);
+		await user.click(await screen.findByRole("option", { name: "Retired" }));
+
+		await waitFor(() =>
+			expect(
+				new URLSearchParams(router.state.location.search).get("filter"),
+			).toBe("state:retired"),
+		);
+	});
+
 	it("opens a model in its own organization and keeps the filter", async () => {
 		const user = userEvent.setup();
 		const { router } = renderModelsPageView(
