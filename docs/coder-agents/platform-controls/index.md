@@ -55,7 +55,9 @@ Refer to [Organization scope](./organizations.md) for the organization scope and
 Administrators can set a system prompt that applies to all agent sessions.
 This is useful for establishing organizational conventions: coding standards, commit message formats, preferred libraries, or repository-specific context.
 
-This setting is available under **Admin settings** > **AI** > **Coder Agents** > **Instructions** and is only accessible to administrators.
+This setting is available under **Admin settings** > **AI** > **Coder Agents** > **Instructions**.
+Only administrators can change it.
+Auditors get a read-only view.
 Developers can't access or interact with it.
 
 Organization administrators can also set organization instructions that apply only to chats in their organization.
@@ -107,6 +109,7 @@ This is separate from what developers observe when manually creating workspaces,
 The same control is available outside the dashboard.
 Use `coder templates create --agents-allowed=false` or `coder templates edit --agents-allowed=false <template>` for a single template.
 Use the search filter `agents-allowed:false` on `GET /api/v2/templates` to list the templates that block agents.
+We recommend that you block agents from [Agent Relay templates](../../agent-relay/setup.md#step-3-prepare-a-workspace-template), because those templates are for Agent Relay only.
 
 Refer to [Template Optimization](./template-optimization.md) for best practices on writing discoverable descriptions, restricting template visibility, configuring network boundaries, scoping credentials, and designing template parameters for agent use.
 
