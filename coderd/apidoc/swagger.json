@@ -393,6 +393,107 @@
 				}
 			}
 		},
+		"/api/experimental/organizations/{organization}/ai/models": {
+			"get": {
+				"description": "Returns the organization's AI Governance models in one lifecycle state, active unless state is set. Each model lists the Coder Agents configurations that serve it and that the caller can read.\nprovider_id and model select one model and must be provided together.",
+				"produces": ["application/json"],
+				"tags": ["Enterprise"],
+				"summary": "List AI Governance models",
+				"operationId": "list-organization-ai-models",
+				"parameters": [
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "Organization ID",
+						"name": "organization",
+						"in": "path",
+						"required": true
+					},
+					{
+						"enum": ["active", "retired"],
+						"type": "string",
+						"description": "Lifecycle state",
+						"name": "state",
+						"in": "query"
+					},
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "Provider ID",
+						"name": "provider_id",
+						"in": "query"
+					},
+					{
+						"type": "string",
+						"description": "Model identifier",
+						"name": "model",
+						"in": "query"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"type": "array",
+							"items": {
+								"$ref": "#/definitions/codersdk.AIModel"
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				],
+				"x-apidocgen": {
+					"skip": true
+				}
+			}
+		},
+		"/api/experimental/organizations/{organization}/ai/models/{aimodel}": {
+			"get": {
+				"description": "Returns one of the organization's AI Governance models, in any lifecycle state, with the Coder Agents configurations that serve it and that the caller can read.",
+				"produces": ["application/json"],
+				"tags": ["Enterprise"],
+				"summary": "Get AI Governance model",
+				"operationId": "get-organization-ai-model",
+				"parameters": [
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "Organization ID",
+						"name": "organization",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "AI Governance model ID",
+						"name": "aimodel",
+						"in": "path",
+						"required": true
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.AIModel"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				],
+				"x-apidocgen": {
+					"skip": true
+				}
+			}
+		},
 		"/api/experimental/organizations/{organization}/ai/spend": {
 			"get": {
 				"description": "Returns the AI spend of the organization in the period, read from the daily spend aggregate: the number of users with spend, the total spend of all users, the median spend across users with spend, the daily spend as one interval per UTC day in the period (omitting days after the current day, and with the current day only including the spend recorded so far), and one page of users, most spend first, with the groups their spend was attributed to. The count, totals, and daily spend cover every user with spend.\nThe optional period_start and period_end query parameters set the period. They must be provided together, be at 00:00:00 UTC, and span at most 31 days. When both are omitted, the current budget period is used.\nUnknown query parameters are rejected.\nRequires organization-level administrator permissions.",
@@ -18485,6 +18586,86 @@
 				}
 			}
 		},
+		"codersdk.AIModel": {
+			"type": "object",
+			"properties": {
+				"coder_agents_configurations": {
+					"description": "CoderAgentsConfigurations lists the Coder Agents configurations that\nserve the model, limited to those the caller can read.",
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/codersdk.ChatModel"
+					}
+				},
+				"created_at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"display_name": {
+					"description": "DisplayName is empty when the model has none.",
+					"type": "string"
+				},
+				"id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"model": {
+					"type": "string"
+				},
+				"org_price": {
+					"description": "OrgPrice is the organization's price. When every price is nil, the\nsite-wide price applies.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.AIModelTokenPrices"
+						}
+					]
+				},
+				"org_price_id": {
+					"description": "OrgPriceID identifies the organization price in effect. It is nil when\nthe organization never set a price for the model.",
+					"type": "string",
+					"format": "uuid"
+				},
+				"organization_id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"price_source": {
+					"description": "PriceSource is where the price in effect for the model comes from.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.AIModelEffectivePriceSource"
+						}
+					]
+				},
+				"provider": {
+					"$ref": "#/definitions/codersdk.AIModelProvider"
+				},
+				"site_wide_price": {
+					"description": "SiteWidePrice is the site-wide price for the provider's type, preferring\na custom price over the price book. It applies when the organization sets\nno price, and it is nil when there is none.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.AIModelTokenPrices"
+						}
+					]
+				},
+				"state": {
+					"$ref": "#/definitions/codersdk.AIModelState"
+				},
+				"updated_at": {
+					"type": "string",
+					"format": "date-time"
+				}
+			}
+		},
+		"codersdk.AIModelEffectivePriceSource": {
+			"type": "string",
+			"enum": ["organization", "custom", "default", "none"],
+			"x-enum-varnames": [
+				"AIModelEffectivePriceSourceOrganization",
+				"AIModelEffectivePriceSourceCustom",
+				"AIModelEffectivePriceSourceDefault",
+				"AIModelEffectivePriceSourceNone"
+			]
+		},
 		"codersdk.AIModelPrice": {
 			"type": "object",
 			"properties": {
@@ -18547,6 +18728,52 @@
 				},
 				"provider": {
 					"type": "string"
+				}
+			}
+		},
+		"codersdk.AIModelProvider": {
+			"type": "object",
+			"properties": {
+				"deleted": {
+					"description": "Deleted is true when the provider is deleted. Its models stay listed.",
+					"type": "boolean"
+				},
+				"display_name": {
+					"description": "DisplayName is empty when the provider has none.",
+					"type": "string"
+				},
+				"id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"name": {
+					"description": "Name is unique among providers that are not deleted.",
+					"type": "string"
+				},
+				"type": {
+					"$ref": "#/definitions/codersdk.AIProviderType"
+				}
+			}
+		},
+		"codersdk.AIModelState": {
+			"type": "string",
+			"enum": ["active", "retired"],
+			"x-enum-varnames": ["AIModelStateActive", "AIModelStateRetired"]
+		},
+		"codersdk.AIModelTokenPrices": {
+			"type": "object",
+			"properties": {
+				"cache_read_price": {
+					"type": "integer"
+				},
+				"cache_write_price": {
+					"type": "integer"
+				},
+				"input_price": {
+					"type": "integer"
+				},
+				"output_price": {
+					"type": "integer"
 				}
 			}
 		},
