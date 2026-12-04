@@ -16,6 +16,7 @@ repo="$tmp/repo"
 mkdir -p "$repo/scripts/githooks" "$repo/scripts" "$repo/coderd" "$repo/site/src" "$tmp/bin"
 cp "$root/scripts/githooks/pre-commit" "$repo/scripts/githooks/pre-commit"
 cp "$root/scripts/githooks/pre-push" "$repo/scripts/githooks/pre-push"
+cp "$root/scripts/format_files.sh" "$repo/scripts/format_files.sh"
 
 for tool in make pnpm shfmt shellcheck terraform go; do
 	cat >"$tmp/bin/$tool" <<'SH'
@@ -85,7 +86,24 @@ printf 'export const value = 1;\n' >"$repo/site/src/example.ts"
 git -C "$repo" add site/src/example.ts
 : >"$CHECK_LOG"
 run_hook
-printf 'pnpm:exec biome format --no-errors-on-unmatched --write ../site/src/example.ts\nmake:lint/emdash\n' >"$tmp/expected"
+printf 'make:-s site/node_modules/.installed\npnpm:exec biome format --no-errors-on-unmatched --write ../site/src/example.ts\nmake:lint/emdash\n' >"$tmp/expected"
+assert_calls
+commit_fixture
+
+# A mixed staged batch keeps distinct path arguments intact and runs each tool once.
+go_name="coderd/with 'quote' and "'$'".go"
+ts_name="site/src/with 'quote' and "'$'".tsx"
+printf 'package coderd\n' >"$repo/$go_name"
+printf 'package coderd\n' >"$repo/coderd/other.go"
+printf 'export const value = 2;\n' >"$repo/$ts_name"
+printf 'export const value = 3;\n' >"$repo/site/src/other.ts"
+printf '#!/bin/sh\ntrue\n' >"$repo/scripts/check.sh"
+printf 'locals {}\n' >"$repo/example.tf"
+printf '| A |\n' >"$repo/notes.md"
+git -C "$repo" add "$go_name" coderd/other.go "$ts_name" site/src/other.ts scripts/check.sh example.tf notes.md
+: >"$CHECK_LOG"
+run_hook
+printf 'format-go:coderd/other.go %s\nmake:-s site/node_modules/.installed\npnpm:exec biome format --no-errors-on-unmatched --write ../site/src/other.ts ../%s\nshfmt:-w scripts/check.sh\nshellcheck:--external-sources scripts/check.sh\nterraform:fmt example.tf\nmake:-s node_modules/.installed\npnpm:exec markdown-table-formatter notes.md\nmake:lint/emdash\n' "$go_name" "$ts_name" >"$tmp/expected"
 assert_calls
 commit_fixture
 

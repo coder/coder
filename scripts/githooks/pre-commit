@@ -77,36 +77,13 @@ if [[ ${#staged[@]} -eq 0 ]]; then
 	exit 0
 fi
 
-go_files=()
+./scripts/format_files.sh --hook "${staged[@]}"
 generate=false
 for file in "${staged[@]}"; do
 	case "$file" in
-	*.go)
-		if [[ -f $file ]] && ! grep -q '^// Code generated .* DO NOT EDIT\.$' "$file"; then
-			go_files+=("$file")
-		fi
-		;;
-	site/*.ts | site/*.tsx | site/*.js | site/*.jsx)
-		(cd site && pnpm exec biome format --no-errors-on-unmatched --write "../$file")
-		;;
-	*.sh | scripts/githooks/*)
-		shfmt -w "$file"
-		shellcheck --external-sources "$file"
-		;;
-	*.tf | *.tfvars)
-		terraform fmt "$file"
-		;;
-	*.sql | *.proto)
-		generate=true
-		;;
-	*.md)
-		pnpm exec markdown-table-formatter "$file"
-		;;
+	*.sql | *.proto) generate=true ;;
 	esac
 done
-if [[ ${#go_files[@]} -gt 0 ]]; then
-	./scripts/format_go_file.sh "${go_files[@]}"
-fi
 if $generate; then
 	make gen
 fi
