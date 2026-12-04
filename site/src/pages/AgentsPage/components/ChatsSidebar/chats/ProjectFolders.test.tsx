@@ -64,6 +64,7 @@ const projectFoldersElement = (
 			chatsByProjectId={new Map()}
 			pinnedChatsByProjectId={new Map()}
 			chatListInput={{}}
+			showUnreadCounts
 			expandedProjectIds={{}}
 			onToggle={vi.fn()}
 			onOpenProjectDialog={vi.fn()}
@@ -114,6 +115,7 @@ describe("ProjectFolders", () => {
 					chatsByProjectId={new Map()}
 					pinnedChatsByProjectId={new Map()}
 					chatListInput={{}}
+					showUnreadCounts
 					expandedProjectIds={{}}
 					onToggle={onToggle}
 					onOpenProjectDialog={vi.fn()}
@@ -281,6 +283,7 @@ describe("ProjectFolders", () => {
 					chatsByProjectId={new Map()}
 					pinnedChatsByProjectId={new Map()}
 					chatListInput={{}}
+					showUnreadCounts
 					expandedProjectIds={{}}
 					onToggle={onToggle}
 					onOpenProjectDialog={vi.fn()}

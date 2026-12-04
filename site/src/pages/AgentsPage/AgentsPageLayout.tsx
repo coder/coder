@@ -197,7 +197,7 @@ const AgentsPageLayout: React.FC = () => {
 	>(undefined);
 	// Batches watch events into at most one summaries request per second. A
 	// debounce would postpone it for as long as events keep arriving.
-	const invalidateProjectSummariesSoon = () => {
+	const invalidateProjectSummariesSoon = useEffectEvent(() => {
 		if (summariesRefreshTimeoutRef.current !== undefined) {
 			return;
 		}
@@ -205,7 +205,7 @@ const AgentsPageLayout: React.FC = () => {
 			summariesRefreshTimeoutRef.current = undefined;
 			void queryClient.invalidateQueries({ queryKey: chatProjectSummariesKey });
 		}, 1000);
-	};
+	});
 	useEffect(() => () => clearTimeout(summariesRefreshTimeoutRef.current), []);
 	const navigate = useNavigate();
 	const location = useLocation();
@@ -384,7 +384,7 @@ const AgentsPageLayout: React.FC = () => {
 		void invalidateChatSearches(queryClient);
 		// Opening the chat marks it read, which changes its project's unread count.
 		invalidateProjectSummariesSoon();
-	}, [agentId, queryClient, invalidateProjectSummariesSoon]);
+	}, [agentId, queryClient]);
 	useEffect(() => {
 		return createReconnectingWebSocket({
 			connect() {
@@ -547,7 +547,7 @@ const AgentsPageLayout: React.FC = () => {
 				}
 			},
 		});
-	}, [queryClient, invalidateProjectSummariesSoon, user.id]);
+	}, [queryClient, user.id]);
 
 	useAgentsPageKeybindings({
 		onNewAgent: handleNewAgent,
