@@ -235,6 +235,61 @@ func TestStreamProcessorToolCallIndices(t *testing.T) {
 				{Name: "read_file", Args: `{"path":"a"}`},
 			},
 		},
+		{
+			name: "index-less empty-id call after revisiting an indexed call",
+			chunks: []string{
+				`{"id":"chatcmpl-revisit","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"f0","arguments":"{\"a\":"}}]}}]}`,
+				`{"id":"chatcmpl-revisit","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_b","function":{"name":"f1","arguments":"{\"b\":1}"}}]}}]}`,
+				`{"id":"chatcmpl-revisit","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"1}"}}]}}]}`,
+				`{"id":"chatcmpl-revisit","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"name":"f2","arguments":"{\"c\":2}"}}]}}]}`,
+				`{"id":"chatcmpl-revisit","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_a", Name: "f0", Args: `{"a":1}`},
+				{ID: "call_b", Name: "f1", Args: `{"b":1}`},
+				{Name: "f2", Args: `{"c":2}`},
+			},
+		},
+		{
+			name: "index-less same-id fragment after revisiting an indexed call",
+			chunks: []string{
+				`{"id":"chatcmpl-revisit-id","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"f0","arguments":"{\"a\":"}}]}}]}`,
+				`{"id":"chatcmpl-revisit-id","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_b","function":{"name":"f1","arguments":"{\"b\":1}"}}]}}]}`,
+				`{"id":"chatcmpl-revisit-id","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"1"}}]}}]}`,
+				`{"id":"chatcmpl-revisit-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_a","function":{"name":"f0","arguments":"}"}}]}}]}`,
+				`{"id":"chatcmpl-revisit-id","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_a", Name: "f0", Args: `{"a":1}`},
+				{ID: "call_b", Name: "f1", Args: `{"b":1}`},
+			},
+		},
+		{
+			name: "index-less call after a negative index",
+			chunks: []string{
+				`{"id":"chatcmpl-negative-next","choices":[{"index":0,"delta":{"tool_calls":[{"index":-1,"id":"call_1","function":{"name":"f1","arguments":"{\"x\":1}"}}]}}]}`,
+				`{"id":"chatcmpl-negative-next","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"name":"f2","arguments":"{\"y\":2}"}}]}}]}`,
+				`{"id":"chatcmpl-negative-next","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1", Name: "f1", Args: `{"x":1}`},
+				{Name: "f2", Args: `{"y":2}`},
+			},
+		},
+		{
+			name: "empty indexed delta does not move the latest call",
+			chunks: []string{
+				`{"id":"chatcmpl-empty-delta","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"a","arguments":"{\"x\":"}}]}}]}`,
+				`{"id":"chatcmpl-empty-delta","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_b","function":{"name":"b","arguments":"{\"y\":"}}]}}]}`,
+				`{"id":"chatcmpl-empty-delta","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-empty-delta","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"2}"}}]}}]}`,
+				`{"id":"chatcmpl-empty-delta","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_a", Name: "a", Args: `{"x":`},
+				{ID: "call_b", Name: "b", Args: `{"y":2}`},
+			},
+		},
 	}
 
 	for _, tt := range tests {
