@@ -34,7 +34,7 @@ import {
 	getPRIconConfig,
 } from "./ChatsSidebar/tree/statusConfig";
 import { DiffStatBadge } from "./DiffViewer/DiffStats";
-import type { DiffStats } from "./GitPanel/gitViews";
+import { type DiffStats, type GitView, viewIdFor } from "./GitPanel/gitViews";
 
 const OVERVIEW_MAX_LIST_ROWS = 3;
 /**
@@ -43,10 +43,19 @@ const OVERVIEW_MAX_LIST_ROWS = 3;
  */
 const OVERVIEW_MAX_SUBAGENT_ROWS = 5;
 
-/** Where a card row leads: the right panel tab that holds its details. */
-export type OverviewTarget = { tabId: "summary" } | { tabId: "git" };
+/** Where a card row leads: a right panel tab, and for Git its view. */
+export type OverviewTarget =
+	| { tabId: "summary" }
+	| { tabId: "git"; view: GitView };
 
 type OverviewSubagent = Pick<Chat, "id" | "title" | "status">;
+
+type OverviewPullRequest = {
+	number: string;
+	status: ChatDiffStatus;
+	/** Whether the Git panel can open this pull request's diff. */
+	isSelectable: boolean;
+};
 
 type OverviewRepo = DiffStats & {
 	root: string;
@@ -68,7 +77,7 @@ export type ChatOverview = {
 	/** The cost covers the parent chat and its other subagents too. */
 	isSubagent: boolean;
 	repos: OverviewRepo[];
-	pullRequests: Array<{ number: string; status: ChatDiffStatus }>;
+	pullRequests: OverviewPullRequest[];
 	/** Child chats, with their live status. The card lists the non-idle ones. */
 	subagents: OverviewSubagent[];
 	/** Files in the chat's messages, newest first. */
@@ -90,7 +99,7 @@ type ChatOverviewCardViewProps = {
 
 /**
  * A repository without changes is plain text, because the Git panel has
- * nothing to show for it.
+ * nothing to show for it. So is a pull request the Git panel cannot select.
  */
 export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	id,
@@ -144,7 +153,11 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 						detail={<RepoDiffStat {...repo} />}
 						onClick={
 							hasChanges(repo)
-								? () => onOpenTarget({ tabId: "git" })
+								? () =>
+										onOpenTarget({
+											tabId: "git",
+											view: { type: "local", repoRoot: repo.root },
+										})
 								: undefined
 						}
 					/>
@@ -154,7 +167,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 			<OverviewListSection
 				title="Pull requests"
 				items={overview.pullRequests}
-				render={({ number, status }) => {
+				render={({ number, status, isSelectable }) => {
 					const iconConfig = getPRIconConfig(status);
 					return (
 						<OverviewRow
@@ -169,7 +182,15 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 									deletions={status.deletions}
 								/>
 							}
-							onClick={() => onOpenTarget({ tabId: "git" })}
+							onClick={
+								isSelectable
+									? () =>
+											onOpenTarget({
+												tabId: "git",
+												view: { type: "remote", refId: viewIdFor(status) },
+											})
+									: undefined
+							}
 						/>
 					);
 				}}
