@@ -550,6 +550,7 @@ export function useChatDraftAttachments(
 		for (const view of previousViews) {
 			revokeBlobPreview(view);
 		}
+		// oxlint-disable-next-line react-you-might-not-need-an-effect/no-derived-state -- Rehydrates draft attachments from external storage and resubscribes to active uploads when the chat scope changes.
 		setViews(nextViews);
 		queueTextContentReads(
 			nextViews,
