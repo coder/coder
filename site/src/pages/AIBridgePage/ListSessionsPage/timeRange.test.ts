@@ -85,8 +85,12 @@ describe("queryWithTimeRange", () => {
 describe("toSessionsAPIQuery", () => {
 	it("renames only the user key to initiator", () => {
 		expect(
-			toSessionsAPIQuery('user:me model:"user:x" username:bob user:"a b"'),
-		).toBe('initiator:me model:"user:x" username:bob initiator:"a b"');
+			toSessionsAPIQuery(
+				'User:me model:"user:x" username:bob user:"a b" user:a"b c"',
+			),
+		).toBe(
+			'initiator:me model:"user:x" username:bob initiator:"a b" initiator:a"b c"',
+		);
 	});
 });
 

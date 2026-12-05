@@ -36,7 +36,7 @@ describe("parseFilterQuery", () => {
 	});
 
 	it("parses unquoted and quoted pairs", () => {
-		expect(parseFilterQuery('initiator:me session_id:"abc def"')).toEqual({
+		expect(parseFilterQuery('Initiator:me "session_id":"abc def"')).toEqual({
 			initiator: "me",
 			session_id: "abc def",
 		});

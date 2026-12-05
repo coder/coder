@@ -60,8 +60,19 @@ describe("filterQuery", () => {
 			"has-agent:connected",
 		);
 		// Quoted values are kept intact.
-		expect(extractFreeText('name:"my box" owner:me', CHIP_KEYS)).toBe(
-			'name:"my box"',
+		expect(extractFreeText('name:"my  box" owner:me', CHIP_KEYS)).toBe(
+			'name:"my  box"',
+		);
+	});
+
+	it("tokenizes the query the way the backend does", () => {
+		// The backend unquotes keys, rejects a second colon, and a quote opened
+		// mid-word runs to the next quote, so `owner:me"` below is part of a
+		// name search.
+		const query = '"Owner":me foo"bar owner:me" owner:a:b';
+		expect(queryToChips(query, CHIP_KEYS)).toEqual(["owner:me"]);
+		expect(extractFreeText(query, CHIP_KEYS)).toBe(
+			'foo"bar owner:me" owner:a:b',
 		);
 	});
 
