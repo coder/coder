@@ -81,10 +81,11 @@ func (c *responseCache) load(key string) (etag string, body []byte, ok bool) {
 
 // store records the ETag and body for key, evicting the
 // least-recently-used entry when the cache is full. Empty ETags and
-// bodies larger than maxCachedBodyBytes are not stored.
-func (c *responseCache) store(key, etag string, body []byte) {
+// bodies larger than maxCachedBodyBytes are not stored. It reports
+// whether an entry was evicted.
+func (c *responseCache) store(key, etag string, body []byte) (evicted bool) {
 	if etag == "" || len(body) > maxCachedBodyBytes {
-		return
+		return false
 	}
 
 	stored := bytes.Clone(body)
@@ -100,7 +101,7 @@ func (c *responseCache) store(key, etag string, body []byte) {
 		// reference to the old slice while json.Unmarshal is reading
 		// it.
 		cr.body = stored
-		return
+		return false
 	}
 
 	elem := c.ll.PushFront(&cachedResponse{key: key, etag: etag, body: stored})
@@ -108,7 +109,9 @@ func (c *responseCache) store(key, etag string, body []byte) {
 
 	if c.ll.Len() > c.maxSize {
 		c.evictOldest()
+		return true
 	}
+	return false
 }
 
 // evictOldest removes the least-recently-used entry. The caller must

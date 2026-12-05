@@ -131,6 +131,11 @@ type Config struct {
 	// the first successful Git() call; later assignments have no
 	// effect because the provider is memoized.
 	HTTPClient *http.Client
+	// GitProviderMetrics records response cache metrics for the
+	// provider returned by Git, labeled with ID. If nil, no metrics
+	// are recorded. Like HTTPClient, it is read once at the first
+	// successful Git() call.
+	GitProviderMetrics *gitprovider.Metrics
 	// AppInstallURL is for GitHub App's (and hopefully others eventually)
 	// to provide a link to install the app. There's installation
 	// of the application, and user authentication. It's possible
@@ -212,7 +217,10 @@ func (c *Config) Git() (gitprovider.Provider, error) {
 	if c.gitProvider != nil {
 		return c.gitProvider, nil
 	}
-	p, err := gitprovider.New(norm, c.APIBaseURL, c.HTTPClient, gitprovider.WithLogger(c.Logger.Named("gitprovider")))
+	p, err := gitprovider.New(norm, c.APIBaseURL, c.HTTPClient,
+		gitprovider.WithLogger(c.Logger.Named("gitprovider")),
+		gitprovider.WithMetrics(c.GitProviderMetrics, c.ID),
+	)
 	if err != nil {
 		return nil, err
 	}
