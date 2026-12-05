@@ -192,21 +192,18 @@ describe("theme CSS variables", () => {
 		});
 	});
 
-	for (const themeName of CONCRETE_THEMES) {
-		const selector = `.${themeName}`;
-		describe(selector, () => {
-			const block = extractBlock(css, selector);
-			const effectiveBlock = extractEffectiveBlock(css, selector);
+	describe.each(CONCRETE_THEMES.map((name) => `.${name}`))("%s", (selector) => {
+		const block = extractBlock(css, selector);
+		const effectiveBlock = extractEffectiveBlock(css, selector);
 
-			it("has a rule block in index.css", () => {
-				expect(block).not.toBeNull();
-			});
-
-			it.each(THEME_VARIABLES)("resolves %s", (variable) => {
-				expect(extractVariable(effectiveBlock ?? "", variable)).not.toBeNull();
-			});
+		it("has a rule block in index.css", () => {
+			expect(block).not.toBeNull();
 		});
-	}
+
+		it.each(THEME_VARIABLES)("resolves %s", (variable) => {
+			expect(extractVariable(effectiveBlock ?? "", variable)).not.toBeNull();
+		});
+	});
 
 	for (const selector of COLORBLIND_THEME_CLASSES) {
 		describe(`${selector} semantic separation`, () => {

@@ -1,7 +1,6 @@
 package chatprovider
 
 import (
-	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -25,7 +24,6 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatopenai"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatutil"
 	"github.com/coder/coder/v2/coderd/x/chatfiles"
-	"github.com/coder/coder/v2/coderd/x/googleopenai"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -426,29 +424,6 @@ func setResolvedProviderAPIKey(keys *ProviderAPIKeys, provider string, apiKey st
 	}
 }
 
-// PruneDisabledProviderKeys removes keys and base URLs for disabled providers,
-// including the legacy OpenAI and Anthropic key fields.
-func PruneDisabledProviderKeys(keys *ProviderAPIKeys, enabledProviders map[string]struct{}) {
-	for provider := range keys.ByProvider {
-		if _, ok := enabledProviders[provider]; ok {
-			continue
-		}
-		delete(keys.ByProvider, provider)
-	}
-	for provider := range keys.BaseURLByProvider {
-		if _, ok := enabledProviders[provider]; ok {
-			continue
-		}
-		delete(keys.BaseURLByProvider, provider)
-	}
-	if _, ok := enabledProviders[NormalizeProvider("openai")]; !ok {
-		keys.OpenAI = ""
-	}
-	if _, ok := enabledProviders[NormalizeProvider("anthropic")]; !ok {
-		keys.Anthropic = ""
-	}
-}
-
 // NormalizeProvider canonicalizes a provider name.
 func NormalizeProvider(provider string) string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
@@ -773,9 +748,6 @@ func effectiveOpenAIConfig(callConfig *codersdk.ChatModelCallConfig) *codersdk.C
 // HTTP headers on every request. httpClient, when non-nil, is used for
 // all provider HTTP requests. callConfig carries the model's client-scoped
 // OpenAI settings applied here: the transport override and reasoning mode.
-// upstreamBaseURL is the provider endpoint that requests reach when the
-// client's base URL points at AI Gateway. Empty means the client's base URL
-// is the upstream.
 func ModelFromConfig(
 	providerHint string,
 	modelName string,
@@ -784,7 +756,6 @@ func ModelFromConfig(
 	extraHeaders map[string]string,
 	httpClient *http.Client,
 	callConfig *codersdk.ChatModelCallConfig,
-	upstreamBaseURL string,
 ) (Model, error) {
 	provider, modelID, err := ResolveModelWithProviderHint(modelName, providerHint)
 	if err != nil {
@@ -849,11 +820,7 @@ func ModelFromConfig(
 		}
 		providerClient, err = fantasyopenai.New(options...)
 	case fantasyopenaicompat.Name:
-		// Behind AI Gateway, only the gateway's upstream decides whether Google
-		// receives the request, so ask the predicate the gateway uses for its
-		// own Google patches.
-		googleUpstream := googleopenai.ShouldPatchGoogleUpstreamRequest(cmp.Or(upstreamBaseURL, baseURL))
-		httpClient = withOpenAICompatRequestPatches(httpClient, googleUpstream)
+		httpClient = withOpenAICompatRequestPatches(httpClient)
 		options := []fantasyopenaicompat.Option{
 			fantasyopenaicompat.WithAPIKey(apiKey),
 			fantasyopenaicompat.WithUserAgent(userAgent),
@@ -866,6 +833,12 @@ func ModelFromConfig(
 		}
 		if httpClient != nil {
 			options = append(options, fantasyopenaicompat.WithHTTPClient(httpClient))
+		}
+		if openAIConfig != nil && openAIConfig.ReasoningModel != nil {
+			reasoningModel := *openAIConfig.ReasoningModel
+			options = append(options, fantasyopenaicompat.WithLanguageModelOptions(
+				fantasyopenai.WithLanguageModelReasoningModelFunc(func(string) bool { return reasoningModel }),
+			))
 		}
 		providerClient, err = fantasyopenaicompat.New(options...)
 	default:

@@ -7687,7 +7687,7 @@ func TestActiveServer_AnthropicUsageMatchesFinalDelta(t *testing.T) {
 	require.Equal(t, database.ChatMessageRoleAssistant, last.Role)
 	require.Equal(t, sql.NullInt64{Int64: 200, Valid: true}, last.InputTokens)
 	require.Equal(t, sql.NullInt64{Int64: 75, Valid: true}, last.OutputTokens)
-	require.Equal(t, sql.NullInt64{Int64: 275, Valid: true}, last.TotalTokens)
+	require.Equal(t, sql.NullInt64{Int64: 455, Valid: true}, last.TotalTokens)
 	require.Equal(t, sql.NullInt64{Int64: 30, Valid: true}, last.CacheCreationTokens)
 	require.Equal(t, sql.NullInt64{Int64: 150, Valid: true}, last.CacheReadTokens)
 }
@@ -7728,7 +7728,7 @@ func TestActiveServer_AnthropicPersistsPerRequestUsage(t *testing.T) {
 	require.Equal(t, sql.NullInt64{Int64: 7770, Valid: true}, last.CacheCreationTokens)
 	require.Equal(t, sql.NullInt64{Int64: 2, Valid: true}, last.InputTokens)
 	require.Equal(t, sql.NullInt64{Int64: 4996, Valid: true}, last.OutputTokens)
-	require.Equal(t, sql.NullInt64{Int64: 4998, Valid: true}, last.TotalTokens)
+	require.Equal(t, sql.NullInt64{Int64: 152724, Valid: true}, last.TotalTokens)
 }
 
 func TestActiveServer_ChatTurnDebugRunRecordsStreamStep(t *testing.T) {

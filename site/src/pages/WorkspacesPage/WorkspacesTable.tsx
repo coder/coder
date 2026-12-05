@@ -143,7 +143,10 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 									<div className="flex">
 										<SelectableTableSelectAll
 											aria-label="Select all workspaces"
-											className="my-0"
+											// The invisible ::after widens the hit area to 48px. It is
+											// 40px tall so it stays inside the shorter header row and
+											// does not overlap the first workspace row.
+											className="my-0 after:absolute after:-inset-x-4 after:-inset-y-3 after:content-['']"
 										/>
 									</div>
 								</TooltipTrigger>
@@ -197,6 +200,9 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 									<SelectableTableCheckbox
 										data-testid={`checkbox-${workspace.id}`}
 										aria-label={`Select workspace ${workspace.name}`}
+										// The invisible ::after makes a 48x48 hit area without
+										// changing the checkbox's size or the layout.
+										className="after:absolute after:-inset-4 after:content-['']"
 									/>
 								</div>
 							</TableCell>

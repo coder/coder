@@ -12,7 +12,7 @@ const renderSummary = (currentStep: number, maxReachedStep: number) =>
 		/>,
 	);
 
-describe(SelectionSummary.name, () => {
+describe("SelectionSummary", () => {
 	it("marks only the current step with aria-current", () => {
 		renderSummary(2, 3);
 
