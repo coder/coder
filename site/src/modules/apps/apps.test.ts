@@ -13,6 +13,7 @@ import {
 	isSessionTokenDestinationTrusted,
 	isWorkspaceAppEmbeddable,
 	openAppInNewWindow,
+	parseBareOrigin,
 	SESSION_TOKEN_PLACEHOLDER,
 } from "./apps";
 import sessionTokenDestinationCases from "./sessionTokenDestinationCases.json";
@@ -287,6 +288,27 @@ describe("isSessionTokenDestinationTrusted", () => {
 	it("allows links to the current origin", () => {
 		const url = `vscode://coder.coder-remote/open?url=${location.origin}&token=${SESSION_TOKEN_PLACEHOLDER}`;
 		expect(isSessionTokenDestinationTrusted(url, undefined)).toBe(true);
+	});
+});
+
+describe("parseBareOrigin", () => {
+	it.each([
+		["https://coder.example.com", "https://coder.example.com"],
+		["http://localhost:3000/", "http://localhost:3000"],
+	])("parses %s", (url, origin) => {
+		expect(parseBareOrigin(url)?.origin).toBe(origin);
+	});
+
+	it.each([
+		"https://coder.example.com/@o/w.a/apps/x/",
+		"https://attacker.example@coder.example.com",
+		"https://coder.example.com/?x=1",
+		"https://coder.example.com/#x",
+		"https://coder.example.com/.",
+		"https://coder.example.com ",
+		"not-a-url",
+	])("rejects %s", (url) => {
+		expect(parseBareOrigin(url)).toBeUndefined();
 	});
 });
 
