@@ -1,0 +1,3046 @@
+{
+  "000001": [
+    {"kind":"CREATE TABLE","table":"users"},
+    {"kind":"CREATE INDEX","table":"users"},
+    {"kind":"CREATE INDEX","table":"users"},
+    {"kind":"CREATE INDEX","table":"users"},
+    {"kind":"CREATE INDEX","table":"users"},
+    {"kind":"CREATE TABLE","table":"organizations"},
+    {"kind":"CREATE INDEX","table":"organizations"},
+    {"kind":"CREATE INDEX","table":"organizations"},
+    {"kind":"CREATE INDEX","table":"organizations"},
+    {"kind":"CREATE TABLE","table":"organization_members"},
+    {"kind":"CREATE INDEX","table":"organization_members"},
+    {"kind":"CREATE INDEX","table":"organization_members"},
+    {"kind":"CREATE INDEX","table":"organization_members"},
+    {"kind":"ALTER TABLE","table":"organization_members"},
+    {"kind":"ALTER TABLE","table":"organization_members"},
+    {"kind":"CREATE TABLE","table":"api_keys"},
+    {"kind":"CREATE INDEX","table":"api_keys"},
+    {"kind":"CREATE INDEX","table":"api_keys"},
+    {"kind":"ALTER TABLE","table":"api_keys"},
+    {"kind":"CREATE TABLE","table":"licenses"},
+    {"kind":"CREATE INDEX","table":"licenses"}
+  ],
+  "000002": [
+    {"kind":"CREATE TABLE","table":"files"},
+    {"kind":"CREATE INDEX","table":"files"},
+    {"kind":"CREATE TABLE","table":"templates"},
+    {"kind":"CREATE INDEX","table":"templates"},
+    {"kind":"CREATE INDEX","table":"templates"},
+    {"kind":"ALTER TABLE","table":"templates"},
+    {"kind":"CREATE INDEX","table":"templates"},
+    {"kind":"CREATE INDEX","table":"templates"},
+    {"kind":"CREATE TABLE","table":"template_versions"},
+    {"kind":"CREATE INDEX","table":"template_versions"},
+    {"kind":"CREATE INDEX","table":"template_versions"},
+    {"kind":"ALTER TABLE","table":"template_versions"}
+  ],
+  "000003": [
+    {"kind":"CREATE TABLE","table":"workspaces"},
+    {"kind":"CREATE INDEX","table":"workspaces"},
+    {"kind":"ALTER TABLE","table":"workspaces"},
+    {"kind":"CREATE INDEX","table":"workspaces"}
+  ],
+  "000004": [
+    {"kind":"CREATE TABLE","table":"provisioner_daemons"},
+    {"kind":"CREATE INDEX","table":"provisioner_daemons"},
+    {"kind":"CREATE INDEX","table":"provisioner_daemons"},
+    {"kind":"CREATE TABLE","table":"provisioner_jobs"},
+    {"kind":"CREATE INDEX","table":"provisioner_jobs"},
+    {"kind":"ALTER TABLE","table":"provisioner_jobs"},
+    {"kind":"CREATE TABLE","table":"provisioner_job_logs"},
+    {"kind":"CREATE INDEX","table":"provisioner_job_logs"},
+    {"kind":"ALTER TABLE","table":"provisioner_job_logs"},
+    {"kind":"CREATE TABLE","table":"workspace_resources"},
+    {"kind":"CREATE INDEX","table":"workspace_resources"},
+    {"kind":"ALTER TABLE","table":"workspace_resources"},
+    {"kind":"CREATE TABLE","table":"workspace_agents"},
+    {"kind":"CREATE INDEX","table":"workspace_agents"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"CREATE TABLE","table":"parameter_schemas"},
+    {"kind":"CREATE INDEX","table":"parameter_schemas"},
+    {"kind":"CREATE INDEX","table":"parameter_schemas"},
+    {"kind":"ALTER TABLE","table":"parameter_schemas"},
+    {"kind":"CREATE TABLE","table":"parameter_values"},
+    {"kind":"CREATE INDEX","table":"parameter_values"},
+    {"kind":"CREATE INDEX","table":"parameter_values"},
+    {"kind":"CREATE TABLE","table":"workspace_builds"},
+    {"kind":"CREATE INDEX","table":"workspace_builds"},
+    {"kind":"CREATE INDEX","table":"workspace_builds"},
+    {"kind":"CREATE INDEX","table":"workspace_builds"},
+    {"kind":"CREATE INDEX","table":"workspace_builds"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"}
+  ],
+  "000005": [
+    {"kind":"CREATE TABLE","table":"gitsshkeys"},
+    {"kind":"CREATE INDEX","table":"gitsshkeys"},
+    {"kind":"ALTER TABLE","table":"gitsshkeys"}
+  ],
+  "000006": [
+    {"kind":"ALTER TABLE","table":"workspaces"}
+  ],
+  "000007": [
+    {"kind":"ALTER TABLE","table":"users"}
+  ],
+  "000008": [
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"UPDATE","table":"users"},
+    {"kind":"UPDATE","table":"users"}
+  ],
+  "000009": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000010": [
+    {"kind":"CREATE TABLE","table":"audit_logs"},
+    {"kind":"CREATE INDEX","table":"audit_logs"},
+    {"kind":"CREATE INDEX","table":"audit_logs"},
+    {"kind":"CREATE INDEX","table":"audit_logs"},
+    {"kind":"CREATE INDEX","table":"audit_logs"},
+    {"kind":"CREATE INDEX","table":"audit_logs"}
+  ],
+  "000011": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000012": [
+    {"kind":"RENAME COLUMN","table":"template_versions","column":"readme"}
+  ],
+  "000013": [
+    {"kind":"DROP COLUMN","table":"workspaces","column":"autostop_schedule"},
+    {"kind":"ALTER TABLE","table":"workspaces"},
+    {"kind":"ALTER TABLE","table":"workspaces"}
+  ],
+  "000014": [
+    {"kind":"DROP COLUMN","table":"provisioner_daemons","column":"organization_id"},
+    {"kind":"ALTER TABLE","table":"provisioner_daemons"}
+  ],
+  "000015": [
+    {"kind":"ALTER TABLE","table":"workspace_builds"}
+  ],
+  "000016": [
+    {"kind":"ALTER TABLE","table":"api_keys"}
+  ],
+  "000017": [
+    {"kind":"UPDATE","table":"users"},
+    {"kind":"UPDATE","table":"organization_members"}
+  ],
+  "000018": [
+    {"kind":"REWRITE","table":"provisioner_jobs"},
+    {"kind":"ALTER TABLE","table":"provisioner_jobs"}
+  ],
+  "000019": [
+    {"kind":"DELETE","table":"parameter_values"},
+    {"kind":"REWRITE","table":"parameter_values"},
+    {"kind":"ALTER TABLE","table":"parameter_values"}
+  ],
+  "000020": [
+    {"kind":"CREATE TABLE","table":"workspace_apps"},
+    {"kind":"CREATE INDEX","table":"workspace_apps"},
+    {"kind":"CREATE INDEX","table":"workspace_apps"},
+    {"kind":"ALTER TABLE","table":"workspace_apps"}
+  ],
+  "000021": [
+    {"kind":"ALTER TABLE","table":"templates"},
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000022": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000023": [
+    {"kind":"UPDATE","table":"templates"},
+    {"kind":"ALTER TABLE","table":"templates"},
+    {"kind":"SCAN","table":"templates"}
+  ],
+  "000024": [
+    {"kind":"CREATE TABLE","table":"site_configs"},
+    {"kind":"CREATE INDEX","table":"site_configs"}
+  ],
+  "000025": [
+    {"kind":"ALTER TABLE","table":"workspace_builds"}
+  ],
+  "000026": [
+    {"kind":"CREATE INDEX","table":"templates"},
+    {"kind":"SCAN","table":"templates"},
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000027": [
+    {"kind":"ALTER TABLE","table":"api_keys"}
+  ],
+  "000028": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000029": [
+    {"kind":"ALTER TABLE","table":"parameter_schemas"},
+    {"kind":"UPDATE","table":"parameter_schemas"},
+    {"kind":"ALTER TABLE","table":"parameter_schemas"},
+    {"kind":"SCAN","table":"parameter_schemas"}
+  ],
+  "000030": [
+    {"kind":"ALTER TABLE","table":"template_versions"},
+    {"kind":"UPDATE","table":"template_versions"}
+  ],
+  "000031": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000032": [
+    {"kind":"REWRITE","table":"api_keys"},
+    {"kind":"ALTER TABLE","table":"api_keys"}
+  ],
+  "000033": [
+    {"kind":"CREATE TABLE","table":"workspace_resource_metadata"},
+    {"kind":"CREATE INDEX","table":"workspace_resource_metadata"},
+    {"kind":"ALTER TABLE","table":"workspace_resource_metadata"}
+  ],
+  "000034": [
+    {"kind":"UPDATE","table":"users"},
+    {"kind":"UPDATE","table":"users"}
+  ],
+  "000035": [
+    {"kind":"CREATE TABLE","table":"user_links"},
+    {"kind":"CREATE INDEX","table":"user_links"},
+    {"kind":"ALTER TABLE","table":"user_links"},
+    {"kind":"INSERT","table":"user_links"},
+    {"kind":"DROP COLUMN","table":"api_keys","column":"oauth_expiry"},
+    {"kind":"DROP COLUMN","table":"api_keys","column":"oauth_id_token"},
+    {"kind":"DROP COLUMN","table":"api_keys","column":"oauth_refresh_token"},
+    {"kind":"DROP COLUMN","table":"api_keys","column":"oauth_access_token"},
+    {"kind":"ALTER TABLE","table":"api_keys"},
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"UPDATE","table":"users"}
+  ],
+  "000036": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000037": [
+    {"kind":"DELETE","table":"licenses"},
+    {"kind":"DROP COLUMN","table":"licenses","column":"license"},
+    {"kind":"ALTER TABLE","table":"licenses"},
+    {"kind":"RENAME COLUMN","table":"licenses","column":"uploaded_at"},
+    {"kind":"ALTER TABLE","table":"licenses"},
+    {"kind":"SCAN","table":"licenses"},
+    {"kind":"ALTER TABLE","table":"licenses"},
+    {"kind":"SCAN","table":"licenses"},
+    {"kind":"ALTER TABLE","table":"licenses"},
+    {"kind":"SCAN","table":"licenses"}
+  ],
+  "000038": [
+    {"kind":"UPDATE","table":"templates"}
+  ],
+  "000039": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000040": [
+    {"kind":"ALTER TABLE","table":"audit_logs"},
+    {"kind":"ALTER TABLE","table":"audit_logs"}
+  ],
+  "000041": [
+    {"kind":"DROP COLUMN","table":"workspace_agents","column":"wireguard_node_ipv6"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"DROP COLUMN","table":"workspace_agents","column":"wireguard_node_public_key"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"DROP COLUMN","table":"workspace_agents","column":"wireguard_disco_public_key"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000042": [
+    {"kind":"CREATE TABLE","table":"agent_stats"},
+    {"kind":"CREATE INDEX","table":"agent_stats"},
+    {"kind":"CREATE INDEX","table":"agent_stats"},
+    {"kind":"CREATE INDEX","table":"agent_stats"}
+  ],
+  "000043": [
+    {"kind":"ALTER TABLE","table":"workspaces"}
+  ],
+  "000044": [
+    {"kind":"ALTER TABLE","table":"users"}
+  ],
+  "000045": [
+    {"kind":"DROP COLUMN","table":"workspace_builds","column":"name"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"}
+  ],
+  "000046": [
+    {"kind":"REWRITE","table":"audit_logs"},
+    {"kind":"ALTER TABLE","table":"audit_logs"}
+  ],
+  "000047": [
+    {"kind":"ALTER TABLE","table":"workspace_resources"}
+  ],
+  "000048": [
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"CREATE INDEX","table":"users"},
+    {"kind":"SCAN","table":"users"},
+    {"kind":"CREATE INDEX","table":"users"},
+    {"kind":"SCAN","table":"users"},
+    {"kind":"CREATE INDEX","table":"users"},
+    {"kind":"SCAN","table":"users"}
+  ],
+  "000049": [
+    {"kind":"ALTER TABLE","table":"workspace_resources"}
+  ],
+  "000050": [
+    {"kind":"ALTER TABLE","table":"api_keys"}
+  ],
+  "000052": [
+    {"kind":"ALTER TABLE","table":"workspace_apps"}
+  ],
+  "000053": [
+    {"kind":"ALTER TABLE","table":"users"}
+  ],
+  "000054": [
+    {"kind":"CREATE INDEX","table":"users"},
+    {"kind":"SCAN","table":"users"}
+  ],
+  "000055": [
+    {"kind":"ALTER TABLE","table":"workspace_apps"},
+    {"kind":"UPDATE","table":"workspace_apps"},
+    {"kind":"DROP COLUMN","table":"workspace_apps","column":"relative_path"},
+    {"kind":"ALTER TABLE","table":"workspace_apps"}
+  ],
+  "000056": [
+    {"kind":"UPDATE","table":"workspace_apps"}
+  ],
+  "000057": [
+    {"kind":"REWRITE","table":"users"},
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"REWRITE","table":"user_links"},
+    {"kind":"ALTER TABLE","table":"user_links"},
+    {"kind":"REWRITE","table":"api_keys"},
+    {"kind":"ALTER TABLE","table":"api_keys"}
+  ],
+  "000058": [
+    {"kind":"ALTER TABLE","table":"templates"},
+    {"kind":"ALTER TABLE","table":"templates"},
+    {"kind":"CREATE TABLE","table":"groups"},
+    {"kind":"CREATE INDEX","table":"groups"},
+    {"kind":"CREATE INDEX","table":"groups"},
+    {"kind":"ALTER TABLE","table":"groups"},
+    {"kind":"CREATE TABLE","table":"group_members"},
+    {"kind":"CREATE INDEX","table":"group_members"},
+    {"kind":"ALTER TABLE","table":"group_members"},
+    {"kind":"INSERT","table":"groups"},
+    {"kind":"UPDATE","table":"templates"}
+  ],
+  "000059": [
+    {"kind":"ALTER TABLE","table":"files"},
+    {"kind":"REWRITE","table":"files"},
+    {"kind":"ALTER TABLE","table":"files"},
+    {"kind":"ALTER TABLE","table":"files"},
+    {"kind":"SCAN","table":"files"},
+    {"kind":"ALTER TABLE","table":"provisioner_jobs"},
+    {"kind":"UPDATE","table":"provisioner_jobs"},
+    {"kind":"ALTER TABLE","table":"provisioner_jobs"},
+    {"kind":"SCAN","table":"provisioner_jobs"},
+    {"kind":"DROP COLUMN","table":"provisioner_jobs","column":"storage_source"},
+    {"kind":"ALTER TABLE","table":"provisioner_jobs"}
+  ],
+  "000060": [
+    {"kind":"ALTER TABLE","table":"workspace_apps"}
+  ],
+  "000061": [
+    {"kind":"CREATE TABLE","table":"replicas"},
+    {"kind":"ALTER TABLE","table":"provisioner_daemons"}
+  ],
+  "000062": [
+    {"kind":"ALTER TABLE","table":"groups"}
+  ],
+  "000064": [
+    {"kind":"CREATE TABLE","table":"git_auth_links"},
+    {"kind":"CREATE INDEX","table":"git_auth_links"}
+  ],
+  "000065": [
+    {"kind":"REWRITE","table":"audit_logs"},
+    {"kind":"ALTER TABLE","table":"audit_logs"}
+  ],
+  "000066": [
+    {"kind":"ALTER TABLE","table":"workspace_apps"},
+    {"kind":"UPDATE","table":"workspace_apps"},
+    {"kind":"ALTER TABLE","table":"workspace_apps"},
+    {"kind":"SCAN","table":"workspace_apps"},
+    {"kind":"ALTER TABLE","table":"workspace_apps"},
+    {"kind":"ALTER TABLE","table":"workspace_apps"},
+    {"kind":"SCAN","table":"workspace_apps"}
+  ],
+  "000067": [
+    {"kind":"RENAME COLUMN","table":"workspace_apps","column":"display_name"},
+    {"kind":"ALTER TABLE","table":"workspace_apps"}
+  ],
+  "000068": [
+    {"kind":"UPDATE","table":"template_versions"},
+    {"kind":"ALTER TABLE","table":"template_versions"},
+    {"kind":"SCAN","table":"template_versions"}
+  ],
+  "000069": [
+    {"kind":"ALTER TABLE","table":"workspace_resources"}
+  ],
+  "000070": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000071": [
+    {"kind":"DROP COLUMN","table":"provisioner_job_logs","column":"id"},
+    {"kind":"ALTER TABLE","table":"provisioner_job_logs"},
+    {"kind":"REWRITE","table":"provisioner_job_logs"},
+    {"kind":"ALTER TABLE","table":"provisioner_job_logs"}
+  ],
+  "000072": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000073": [
+    {"kind":"DROP COLUMN","table":"templates","column":"min_autostart_interval"},
+    {"kind":"ALTER TABLE","table":"templates"},
+    {"kind":"RENAME COLUMN","table":"templates","column":"default_ttl"}
+  ],
+  "000074": [
+    {"kind":"CREATE INDEX","table":"workspace_resources"},
+    {"kind":"SCAN","table":"workspace_resources"}
+  ],
+  "000075": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000076": [
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"ALTER TABLE","table":"workspace_resources"},
+    {"kind":"ALTER TABLE","table":"groups"}
+  ],
+  "000077": [
+    {"kind":"CREATE INDEX","table":"provisioner_job_logs"},
+    {"kind":"SCAN","table":"provisioner_job_logs"}
+  ],
+  "000078": [
+    {"kind":"CREATE INDEX","table":"workspace_agents"},
+    {"kind":"SCAN","table":"workspace_agents"}
+  ],
+  "000079": [
+    {"kind":"ALTER TABLE","table":"provisioner_daemons"},
+    {"kind":"ALTER TABLE","table":"provisioner_jobs"}
+  ],
+  "000080": [
+    {"kind":"ALTER TABLE","table":"licenses"}
+  ],
+  "000081": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000082": [
+    {"kind":"ALTER TABLE","table":"audit_logs"},
+    {"kind":"ALTER TABLE","table":"audit_logs"}
+  ],
+  "000083": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000084": [
+    {"kind":"CREATE INDEX","table":"workspace_agents"},
+    {"kind":"SCAN","table":"workspace_agents"}
+  ],
+  "000085": [
+    {"kind":"CREATE INDEX","table":"provisioner_jobs"},
+    {"kind":"SCAN","table":"provisioner_jobs"}
+  ],
+  "000086": [
+    {"kind":"UPDATE","table":"organization_members"}
+  ],
+  "000087": [
+    {"kind":"ALTER TABLE","table":"workspace_resource_metadata"},
+    {"kind":"REWRITE","table":"workspace_resource_metadata"},
+    {"kind":"ALTER TABLE","table":"workspace_resource_metadata"},
+    {"kind":"ALTER TABLE","table":"workspace_resource_metadata"},
+    {"kind":"SCAN","table":"workspace_resource_metadata"}
+  ],
+  "000088": [
+    {"kind":"ALTER TABLE","table":"workspace_apps"}
+  ],
+  "000089": [
+    {"kind":"CREATE TABLE","table":"template_version_parameters"},
+    {"kind":"CREATE INDEX","table":"template_version_parameters"},
+    {"kind":"ALTER TABLE","table":"template_version_parameters"},
+    {"kind":"CREATE TABLE","table":"workspace_build_parameters"},
+    {"kind":"CREATE INDEX","table":"workspace_build_parameters"},
+    {"kind":"ALTER TABLE","table":"workspace_build_parameters"}
+  ],
+  "000090": [
+    {"kind":"UPDATE","table":"parameter_schemas"},
+    {"kind":"ALTER TABLE","table":"parameter_schemas"},
+    {"kind":"SCAN","table":"parameter_schemas"},
+    {"kind":"UPDATE","table":"parameter_schemas"},
+    {"kind":"ALTER TABLE","table":"parameter_schemas"},
+    {"kind":"SCAN","table":"parameter_schemas"}
+  ],
+  "000091": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000092": [
+    {"kind":"ALTER TABLE","table":"template_version_parameters"}
+  ],
+  "000093": [
+    {"kind":"RENAME COLUMN","table":"workspace_agents","column":"login_before_ready"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"UPDATE","table":"workspace_agents"}
+  ],
+  "000095": [
+    {"kind":"ALTER TABLE","table":"template_version_parameters"},
+    {"kind":"ALTER TABLE","table":"template_version_parameters"},
+    {"kind":"SCAN","table":"template_version_parameters"}
+  ],
+  "000096": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000097": [
+    {"kind":"UPDATE","table":"licenses"},
+    {"kind":"ALTER TABLE","table":"licenses"},
+    {"kind":"SCAN","table":"licenses"}
+  ],
+  "000099": [
+    {"kind":"CREATE TABLE","table":"template_version_variables"},
+    {"kind":"CREATE INDEX","table":"template_version_variables"},
+    {"kind":"ALTER TABLE","table":"template_version_variables"}
+  ],
+  "000100": [
+    {"kind":"ALTER TABLE","table":"template_versions"}
+  ],
+  "000101": [
+    {"kind":"RENAME TABLE","table":"agent_stats","new_table":"workspace_agent_stats"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"},
+    {"kind":"UPDATE","table":"workspace_agent_stats"},
+    {"kind":"DROP COLUMN","table":"workspace_agent_stats","column":"payload"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"}
+  ],
+  "000102": [
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"}
+  ],
+  "000103": [
+    {"kind":"ALTER TABLE","table":"api_keys"},
+    {"kind":"UPDATE","table":"api_keys"},
+    {"kind":"CREATE INDEX","table":"api_keys"},
+    {"kind":"SCAN","table":"api_keys"}
+  ],
+  "000104": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000105": [
+    {"kind":"ALTER TABLE","table":"template_version_parameters"}
+  ],
+  "000106": [
+    {"kind":"ALTER TABLE","table":"templates"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"}
+  ],
+  "000107": [
+    {"kind":"ALTER TABLE","table":"provisioner_jobs"}
+  ],
+  "000108": [
+    {"kind":"REWRITE","table":"workspace_agent_stats"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"}
+  ],
+  "000109": [
+    {"kind":"ALTER TABLE","table":"template_version_parameters"}
+  ],
+  "000110": [
+    {"kind":"CREATE TABLE","table":"workspace_agent_startup_logs"},
+    {"kind":"CREATE INDEX","table":"workspace_agent_startup_logs"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_startup_logs"},
+    {"kind":"CREATE INDEX","table":"workspace_agent_startup_logs"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"SCAN","table":"workspace_agents"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000111": [
+    {"kind":"CREATE TABLE","table":"workspace_agent_metadata"},
+    {"kind":"CREATE INDEX","table":"workspace_agent_metadata"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_metadata"}
+  ],
+  "000112": [
+    {"kind":"ALTER TABLE","table":"template_version_parameters"}
+  ],
+  "000113": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000114": [
+    {"kind":"CREATE TABLE","table":"workspace_proxies"},
+    {"kind":"CREATE INDEX","table":"workspace_proxies"},
+    {"kind":"CREATE INDEX","table":"workspace_proxies"}
+  ],
+  "000116": [
+    {"kind":"ALTER TABLE","table":"workspace_agent_startup_logs"}
+  ],
+  "000118": [
+    {"kind":"DELETE","table":"workspace_proxies"},
+    {"kind":"ALTER TABLE","table":"workspace_proxies"},
+    {"kind":"SCAN","table":"workspace_proxies"}
+  ],
+  "000119": [
+    {"kind":"DELETE","table":"workspace_proxies"},
+    {"kind":"CREATE INDEX","table":"workspace_proxies"},
+    {"kind":"SCAN","table":"workspace_proxies"}
+  ],
+  "000120": [
+    {"kind":"DELETE","table":"api_keys"},
+    {"kind":"CREATE TRIGGER","table":"users"},
+    {"kind":"CREATE TRIGGER","table":"api_keys"}
+  ],
+  "000121": [
+    {"kind":"ALTER TABLE","table":"provisioner_jobs"}
+  ],
+  "000122": [
+    {"kind":"ALTER TABLE","table":"templates"},
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000123": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000124": [
+    {"kind":"ALTER TABLE","table":"template_version_parameters"},
+    {"kind":"ALTER TABLE","table":"template_version_parameters"},
+    {"kind":"UPDATE","table":"template_version_parameters"},
+    {"kind":"UPDATE","table":"template_version_parameters"}
+  ],
+  "000125": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"UPDATE","table":"workspace_agents"},
+    {"kind":"DROP COLUMN","table":"workspace_agents","column":"login_before_ready"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000126": [
+    {"kind":"REWRITE","table":"users"},
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"REWRITE","table":"api_keys"},
+    {"kind":"ALTER TABLE","table":"api_keys"},
+    {"kind":"CREATE INDEX","table":"api_keys"},
+    {"kind":"SCAN","table":"api_keys"},
+    {"kind":"REWRITE","table":"user_links"},
+    {"kind":"ALTER TABLE","table":"user_links"}
+  ],
+  "000127": [
+    {"kind":"ALTER TABLE","table":"workspace_agent_startup_logs"}
+  ],
+  "000128": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000129": [
+    {"kind":"DELETE","table":"workspace_agent_startup_logs"},
+    {"kind":"DROP COLUMN","table":"workspace_agent_startup_logs","column":"eof"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_startup_logs"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000130": [
+    {"kind":"CREATE TABLE","table":"tailnet_coordinators"},
+    {"kind":"CREATE INDEX","table":"tailnet_coordinators"},
+    {"kind":"CREATE TABLE","table":"tailnet_clients"},
+    {"kind":"CREATE INDEX","table":"tailnet_clients"},
+    {"kind":"ALTER TABLE","table":"tailnet_clients"},
+    {"kind":"CREATE INDEX","table":"tailnet_clients"},
+    {"kind":"CREATE INDEX","table":"tailnet_clients"},
+    {"kind":"CREATE TABLE","table":"tailnet_agents"},
+    {"kind":"CREATE INDEX","table":"tailnet_agents"},
+    {"kind":"ALTER TABLE","table":"tailnet_agents"},
+    {"kind":"CREATE INDEX","table":"tailnet_agents"},
+    {"kind":"CREATE TRIGGER","table":"tailnet_clients"},
+    {"kind":"CREATE TRIGGER","table":"tailnet_agents"},
+    {"kind":"CREATE TRIGGER","table":"tailnet_coordinators"}
+  ],
+  "000131": [
+    {"kind":"ALTER TABLE","table":"workspaces"}
+  ],
+  "000132": [
+    {"kind":"ALTER TABLE","table":"template_version_parameters"}
+  ],
+  "000135": [
+    {"kind":"DROP COLUMN","table":"template_version_parameters","column":"legacy_variable_name"},
+    {"kind":"ALTER TABLE","table":"template_version_parameters"}
+  ],
+  "000136": [
+    {"kind":"ALTER TABLE","table":"template_version_parameters"}
+  ],
+  "000137": [
+    {"kind":"ALTER TABLE","table":"template_versions"}
+  ],
+  "000139": [
+    {"kind":"ALTER TABLE","table":"templates"},
+    {"kind":"ALTER TABLE","table":"users"}
+  ],
+  "000140": [
+    {"kind":"ALTER TABLE","table":"workspaces"}
+  ],
+  "000142": [
+    {"kind":"ALTER TABLE","table":"replicas"},
+    {"kind":"REWRITE","table":"workspace_proxies"},
+    {"kind":"ALTER TABLE","table":"workspace_proxies"}
+  ],
+  "000143": [
+    {"kind":"RENAME TABLE","table":"workspace_agent_startup_logs","new_table":"workspace_agent_logs"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_logs"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_logs"},
+    {"kind":"RENAME COLUMN","table":"workspace_agents","column":"logs_overflowed"},
+    {"kind":"RENAME COLUMN","table":"workspace_agents","column":"logs_length"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000144": [
+    {"kind":"REWRITE","table":"users"},
+    {"kind":"ALTER TABLE","table":"users"}
+  ],
+  "000145": [
+    {"kind":"ALTER TABLE","table":"users"}
+  ],
+  "000146": [
+    {"kind":"ALTER TABLE","table":"workspace_proxies"}
+  ],
+  "000147": [
+    {"kind":"ALTER TABLE","table":"groups"}
+  ],
+  "000148": [
+    {"kind":"ALTER TABLE","table":"groups"}
+  ],
+  "000149": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"SCAN","table":"workspace_agents"},
+    {"kind":"UPDATE","table":"workspace_agents"},
+    {"kind":"DROP COLUMN","table":"workspace_agents","column":"subsystem"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000150": [
+    {"kind":"CREATE TABLE","table":"workspace_app_stats"},
+    {"kind":"CREATE INDEX","table":"workspace_app_stats"},
+    {"kind":"CREATE INDEX","table":"workspace_app_stats"},
+    {"kind":"ALTER TABLE","table":"workspace_app_stats"},
+    {"kind":"CREATE INDEX","table":"workspace_app_stats"}
+  ],
+  "000151": [
+    {"kind":"RENAME COLUMN","table":"templates","column":"time_til_dormant"},
+    {"kind":"RENAME COLUMN","table":"templates","column":"time_til_dormant_autodelete"},
+    {"kind":"RENAME COLUMN","table":"workspaces","column":"dormant_at"}
+  ],
+  "000152": [
+    {"kind":"RENAME COLUMN","table":"templates","column":"autostop_requirement_days_of_week"},
+    {"kind":"RENAME COLUMN","table":"templates","column":"autostop_requirement_weeks"}
+  ],
+  "000153": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000154": [
+    {"kind":"CREATE TABLE","table":"dbcrypt_keys"},
+    {"kind":"CREATE INDEX","table":"dbcrypt_keys"},
+    {"kind":"CREATE INDEX","table":"dbcrypt_keys"},
+    {"kind":"CREATE INDEX","table":"dbcrypt_keys"},
+    {"kind":"ALTER TABLE","table":"git_auth_links"},
+    {"kind":"ALTER TABLE","table":"user_links"}
+  ],
+  "000155": [
+    {"kind":"REWRITE","table":"workspaces"},
+    {"kind":"ALTER TABLE","table":"workspaces"}
+  ],
+  "000156": [
+    {"kind":"CREATE TABLE","table":"tailnet_client_subscriptions"},
+    {"kind":"CREATE INDEX","table":"tailnet_client_subscriptions"},
+    {"kind":"ALTER TABLE","table":"tailnet_client_subscriptions"},
+    {"kind":"CREATE TRIGGER","table":"tailnet_client_subscriptions"},
+    {"kind":"DROP COLUMN","table":"tailnet_clients","column":"agent_id"},
+    {"kind":"ALTER TABLE","table":"tailnet_clients"}
+  ],
+  "000157": [
+    {"kind":"CREATE TABLE","table":"workspace_agent_log_sources"},
+    {"kind":"CREATE INDEX","table":"workspace_agent_log_sources"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_log_sources"},
+    {"kind":"CREATE TABLE","table":"workspace_agent_scripts"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_scripts"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_logs"},
+    {"kind":"DROP COLUMN","table":"workspace_agent_logs","column":"source"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_logs"},
+    {"kind":"DROP COLUMN","table":"workspace_agents","column":"startup_script_timeout_seconds"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"DROP COLUMN","table":"workspace_agents","column":"shutdown_script"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"DROP COLUMN","table":"workspace_agents","column":"shutdown_script_timeout_seconds"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"DROP COLUMN","table":"workspace_agents","column":"startup_script_behavior"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"DROP COLUMN","table":"workspace_agents","column":"startup_script"},
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"REWRITE","table":"workspace_agent_logs"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_logs"}
+  ],
+  "000158": [
+    {"kind":"RENAME COLUMN","table":"template_versions","column":"external_auth_providers"},
+    {"kind":"RENAME TABLE","table":"git_auth_links","new_table":"external_auth_links"},
+    {"kind":"ALTER TABLE","table":"external_auth_links"}
+  ],
+  "000159": [
+    {"kind":"CREATE INDEX","table":"workspace_agent_stats"},
+    {"kind":"SCAN","table":"workspace_agent_stats"}
+  ],
+  "000160": [
+    {"kind":"REWRITE","table":"provisioner_jobs"},
+    {"kind":"ALTER TABLE","table":"provisioner_jobs"}
+  ],
+  "000161": [
+    {"kind":"CREATE INDEX","table":"workspace_agent_stats"},
+    {"kind":"SCAN","table":"workspace_agent_stats"}
+  ],
+  "000162": [
+    {"kind":"ALTER TABLE","table":"workspaces"}
+  ],
+  "000163": [
+    {"kind":"ALTER TABLE","table":"external_auth_links"}
+  ],
+  "000164": [
+    {"kind":"ALTER TABLE","table":"template_versions"}
+  ],
+  "000165": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000166": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000167": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000168": [
+    {"kind":"CREATE TABLE","table":"tailnet_peers"},
+    {"kind":"CREATE INDEX","table":"tailnet_peers"},
+    {"kind":"ALTER TABLE","table":"tailnet_peers"},
+    {"kind":"CREATE INDEX","table":"tailnet_peers"},
+    {"kind":"CREATE TRIGGER","table":"tailnet_peers"},
+    {"kind":"CREATE TABLE","table":"tailnet_tunnels"},
+    {"kind":"CREATE INDEX","table":"tailnet_tunnels"},
+    {"kind":"ALTER TABLE","table":"tailnet_tunnels"},
+    {"kind":"CREATE TRIGGER","table":"tailnet_tunnels"}
+  ],
+  "000169": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000170": [
+    {"kind":"ALTER TABLE","table":"workspace_proxies"}
+  ],
+  "000171": [
+    {"kind":"ALTER TABLE","table":"user_links"}
+  ],
+  "000173": [
+    {"kind":"ALTER TABLE","table":"provisioner_daemons"}
+  ],
+  "000175": [
+    {"kind":"ALTER TABLE","table":"users"}
+  ],
+  "000176": [
+    {"kind":"UPDATE","table":"users"},
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"SCAN","table":"users"}
+  ],
+  "000177": [
+    {"kind":"DROP COLUMN","table":"provisioner_daemons","column":"updated_at"},
+    {"kind":"ALTER TABLE","table":"provisioner_daemons"}
+  ],
+  "000178": [
+    {"kind":"ALTER TABLE","table":"provisioner_daemons"},
+    {"kind":"CREATE INDEX","table":"provisioner_daemons"},
+    {"kind":"SCAN","table":"provisioner_daemons"}
+  ],
+  "000179": [
+    {"kind":"ALTER TABLE","table":"provisioner_daemons"}
+  ],
+  "000180": [
+    {"kind":"ALTER TABLE","table":"templates"},
+    {"kind":"UPDATE","table":"templates"},
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000181": [
+    {"kind":"CREATE INDEX","table":"provisioner_daemons"},
+    {"kind":"SCAN","table":"provisioner_daemons"}
+  ],
+  "000182": [
+    {"kind":"CREATE TABLE","table":"oauth2_provider_apps"},
+    {"kind":"CREATE INDEX","table":"oauth2_provider_apps"},
+    {"kind":"CREATE INDEX","table":"oauth2_provider_apps"},
+    {"kind":"CREATE TABLE","table":"oauth2_provider_app_secrets"},
+    {"kind":"CREATE INDEX","table":"oauth2_provider_app_secrets"},
+    {"kind":"CREATE INDEX","table":"oauth2_provider_app_secrets"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_secrets"}
+  ],
+  "000183": [
+    {"kind":"ALTER TABLE","table":"provisioner_daemons"},
+    {"kind":"UPDATE","table":"provisioner_daemons"}
+  ],
+  "000184": [
+    {"kind":"ALTER TABLE","table":"provisioner_daemons"},
+    {"kind":"UPDATE","table":"provisioner_daemons"}
+  ],
+  "000185": [
+    {"kind":"ALTER TABLE","table":"users"}
+  ],
+  "000186": [
+    {"kind":"ALTER TABLE","table":"workspaces"}
+  ],
+  "000187": [
+    {"kind":"CREATE TABLE","table":"jfrog_xray_scans"},
+    {"kind":"CREATE INDEX","table":"jfrog_xray_scans"},
+    {"kind":"ALTER TABLE","table":"jfrog_xray_scans"}
+  ],
+  "000188": [
+    {"kind":"ALTER TABLE","table":"workspace_agent_metadata"}
+  ],
+  "000189": [
+    {"kind":"ALTER TABLE","table":"workspace_apps"}
+  ],
+  "000190": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000191": [
+    {"kind":"CREATE TABLE","table":"workspace_agent_port_share"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_port_share"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_port_share"},
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000192": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000193": [
+    {"kind":"ALTER TABLE","table":"organizations"},
+    {"kind":"CREATE INDEX","table":"organizations"},
+    {"kind":"SCAN","table":"organizations"},
+    {"kind":"UPDATE","table":"organizations"}
+  ],
+  "000194": [
+    {"kind":"DELETE","table":"user_links"},
+    {"kind":"CREATE TRIGGER","table":"users"},
+    {"kind":"CREATE TRIGGER","table":"user_links"}
+  ],
+  "000195": [
+    {"kind":"CREATE TABLE","table":"oauth2_provider_app_codes"},
+    {"kind":"CREATE INDEX","table":"oauth2_provider_app_codes"},
+    {"kind":"CREATE INDEX","table":"oauth2_provider_app_codes"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_codes"},
+    {"kind":"CREATE TABLE","table":"oauth2_provider_app_tokens"},
+    {"kind":"CREATE INDEX","table":"oauth2_provider_app_tokens"},
+    {"kind":"CREATE INDEX","table":"oauth2_provider_app_tokens"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_tokens"},
+    {"kind":"CREATE TRIGGER","table":"oauth2_provider_app_tokens"},
+    {"kind":"REWRITE","table":"users"},
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"REWRITE","table":"api_keys"},
+    {"kind":"ALTER TABLE","table":"api_keys"},
+    {"kind":"CREATE INDEX","table":"api_keys"},
+    {"kind":"SCAN","table":"api_keys"},
+    {"kind":"REWRITE","table":"user_links"},
+    {"kind":"ALTER TABLE","table":"user_links"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_secrets"},
+    {"kind":"UPDATE","table":"oauth2_provider_app_secrets"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_secrets"},
+    {"kind":"SCAN","table":"oauth2_provider_app_secrets"}
+  ],
+  "000196": [
+    {"kind":"REWRITE","table":"template_versions"},
+    {"kind":"ALTER TABLE","table":"template_versions"},
+    {"kind":"UPDATE","table":"template_versions"},
+    {"kind":"ALTER TABLE","table":"template_versions"},
+    {"kind":"ALTER TABLE","table":"template_versions"},
+    {"kind":"SCAN","table":"template_versions"}
+  ],
+  "000198": [
+    {"kind":"INSERT","table":"organizations"}
+  ],
+  "000199": [
+    {"kind":"ALTER TABLE","table":"workspace_agent_port_share"}
+  ],
+  "000200": [
+    {"kind":"ALTER TABLE","table":"provisioner_daemons"},
+    {"kind":"UPDATE","table":"provisioner_daemons"},
+    {"kind":"ALTER TABLE","table":"provisioner_daemons"},
+    {"kind":"SCAN","table":"provisioner_daemons"}
+  ],
+  "000201": [
+    {"kind":"INSERT","table":"groups"}
+  ],
+  "000202": [
+    {"kind":"DROP COLUMN","table":"templates","column":"max_ttl"},
+    {"kind":"ALTER TABLE","table":"templates"},
+    {"kind":"DROP COLUMN","table":"templates","column":"use_max_ttl"},
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000203": [
+    {"kind":"CREATE TABLE","table":"template_usage_stats"},
+    {"kind":"CREATE INDEX","table":"template_usage_stats"},
+    {"kind":"CREATE INDEX","table":"template_usage_stats"},
+    {"kind":"CREATE INDEX","table":"template_usage_stats"}
+  ],
+  "000204": [
+    {"kind":"CREATE INDEX","table":"workspace_agent_scripts"},
+    {"kind":"SCAN","table":"workspace_agent_scripts"}
+  ],
+  "000205": [
+    {"kind":"UPDATE","table":"user_links"},
+    {"kind":"CREATE INDEX","table":"user_links"},
+    {"kind":"SCAN","table":"user_links"}
+  ],
+  "000206": [
+    {"kind":"CREATE INDEX","table":"tailnet_tunnels"},
+    {"kind":"SCAN","table":"tailnet_tunnels"},
+    {"kind":"CREATE INDEX","table":"tailnet_tunnels"},
+    {"kind":"SCAN","table":"tailnet_tunnels"}
+  ],
+  "000207": [
+    {"kind":"ALTER TABLE","table":"site_configs"}
+  ],
+  "000208": [
+    {"kind":"UPDATE","table":"site_configs"}
+  ],
+  "000209": [
+    {"kind":"CREATE TABLE","table":"custom_roles"},
+    {"kind":"CREATE INDEX","table":"custom_roles"},
+    {"kind":"CREATE INDEX","table":"custom_roles"}
+  ],
+  "000210": [
+    {"kind":"ALTER TABLE","table":"organizations"},
+    {"kind":"SCAN","table":"organizations"}
+  ],
+  "000211": [
+    {"kind":"CREATE TABLE","table":"template_version_workspace_tags"},
+    {"kind":"CREATE INDEX","table":"template_version_workspace_tags"},
+    {"kind":"ALTER TABLE","table":"template_version_workspace_tags"}
+  ],
+  "000212": [
+    {"kind":"ALTER TABLE","table":"custom_roles"}
+  ],
+  "000213": [
+    {"kind":"UPDATE","table":"site_configs"}
+  ],
+  "000214": [
+    {"kind":"UPDATE","table":"custom_roles"}
+  ],
+  "000215": [
+    {"kind":"ALTER TABLE","table":"organization_members"},
+    {"kind":"UPDATE","table":"organization_members"}
+  ],
+  "000216": [
+    {"kind":"ALTER TABLE","table":"organizations"},
+    {"kind":"UPDATE","table":"organizations"},
+    {"kind":"ALTER TABLE","table":"organizations"}
+  ],
+  "000218": [
+    {"kind":"REWRITE","table":"custom_roles"},
+    {"kind":"ALTER TABLE","table":"custom_roles"},
+    {"kind":"CREATE INDEX","table":"custom_roles"},
+    {"kind":"SCAN","table":"custom_roles"}
+  ],
+  "000219": [
+    {"kind":"ALTER TABLE","table":"organizations"}
+  ],
+  "000221": [
+    {"kind":"CREATE TABLE","table":"notification_templates"},
+    {"kind":"CREATE INDEX","table":"notification_templates"},
+    {"kind":"CREATE INDEX","table":"notification_templates"},
+    {"kind":"CREATE TABLE","table":"notification_messages"},
+    {"kind":"CREATE INDEX","table":"notification_messages"},
+    {"kind":"ALTER TABLE","table":"notification_messages"},
+    {"kind":"CREATE INDEX","table":"notification_messages"},
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000225": [
+    {"kind":"ALTER TABLE","table":"notification_messages"}
+  ],
+  "000226": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000227": [
+    {"kind":"CREATE TABLE","table":"provisioner_keys"},
+    {"kind":"CREATE INDEX","table":"provisioner_keys"},
+    {"kind":"ALTER TABLE","table":"provisioner_keys"},
+    {"kind":"CREATE INDEX","table":"provisioner_keys"}
+  ],
+  "000228": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000229": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000230": [
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000231": [
+    {"kind":"ALTER TABLE","table":"provisioner_keys"},
+    {"kind":"ALTER TABLE","table":"provisioner_keys"}
+  ],
+  "000232": [
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000233": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000234": [
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000235": [
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000236": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000237": [
+    {"kind":"ALTER TABLE","table":"users"}
+  ],
+  "000238": [
+    {"kind":"CREATE TABLE","table":"notification_preferences"},
+    {"kind":"CREATE INDEX","table":"notification_preferences"},
+    {"kind":"ALTER TABLE","table":"notification_preferences"},
+    {"kind":"ALTER TABLE","table":"notification_templates"},
+    {"kind":"CREATE TRIGGER","table":"notification_messages"}
+  ],
+  "000239": [
+    {"kind":"CREATE INDEX","table":"provisioner_daemons"},
+    {"kind":"SCAN","table":"provisioner_daemons"}
+  ],
+  "000240": [
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000241": [
+    {"kind":"CREATE TRIGGER","table":"custom_roles"}
+  ],
+  "000243": [
+    {"kind":"ALTER TABLE","table":"custom_roles"},
+    {"kind":"ALTER TABLE","table":"custom_roles"},
+    {"kind":"SCAN","table":"custom_roles"}
+  ],
+  "000244": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000245": [
+    {"kind":"ALTER TABLE","table":"notification_messages"},
+    {"kind":"CREATE INDEX","table":"notification_messages"},
+    {"kind":"SCAN","table":"notification_messages"},
+    {"kind":"CREATE TRIGGER","table":"notification_messages"}
+  ],
+  "000246": [
+    {"kind":"CREATE TABLE","table":"provisioner_job_timings"},
+    {"kind":"ALTER TABLE","table":"provisioner_job_timings"}
+  ],
+  "000247": [
+    {"kind":"INSERT","table":"notification_templates"},
+    {"kind":"INSERT","table":"notification_templates"},
+    {"kind":"INSERT","table":"notification_templates"},
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000248": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000249": [
+    {"kind":"ALTER TABLE","table":"workspace_apps"}
+  ],
+  "000250": [
+    {"kind":"INSERT","table":"provisioner_keys"},
+    {"kind":"INSERT","table":"provisioner_keys"},
+    {"kind":"INSERT","table":"provisioner_keys"},
+    {"kind":"ALTER TABLE","table":"provisioner_daemons"},
+    {"kind":"SCAN","table":"provisioner_daemons"},
+    {"kind":"ALTER TABLE","table":"provisioner_daemons"}
+  ],
+  "000251": [
+    {"kind":"CREATE TABLE","table":"crypto_keys"},
+    {"kind":"CREATE INDEX","table":"crypto_keys"},
+    {"kind":"ALTER TABLE","table":"crypto_keys"}
+  ],
+  "000252": [
+    {"kind":"CREATE TRIGGER","table":"organization_members"}
+  ],
+  "000253": [
+    {"kind":"INSERT","table":"notification_templates"},
+    {"kind":"CREATE TABLE","table":"notification_report_generator_logs"},
+    {"kind":"CREATE INDEX","table":"notification_report_generator_logs"}
+  ],
+  "000254": [
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000255": [
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"}
+  ],
+  "000256": [
+    {"kind":"ALTER TABLE","table":"workspace_agent_scripts"},
+    {"kind":"UPDATE","table":"workspace_agent_scripts"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_scripts"},
+    {"kind":"SCAN","table":"workspace_agent_scripts"}
+  ],
+  "000257": [
+    {"kind":"REWRITE","table":"workspace_agent_scripts"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_scripts"},
+    {"kind":"CREATE TABLE","table":"workspace_agent_script_timings"},
+    {"kind":"CREATE INDEX","table":"workspace_agent_script_timings"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_script_timings"}
+  ],
+  "000258": [
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"SCAN","table":"users"},
+    {"kind":"ALTER TABLE","table":"users"}
+  ],
+  "000259": [
+    {"kind":"UPDATE","table":"organizations"}
+  ],
+  "000260": [
+    {"kind":"UPDATE","table":"users"}
+  ],
+  "000261": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000262": [
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000263": [
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000264": [
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000265": [
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000266": [
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000267": [
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000270": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000271": [
+    {"kind":"DELETE","table":"crypto_keys"},
+    {"kind":"REWRITE","table":"crypto_keys"},
+    {"kind":"ALTER TABLE","table":"crypto_keys"}
+  ],
+  "000272": [
+    {"kind":"DROP COLUMN","table":"users","column":"must_reset_password"},
+    {"kind":"ALTER TABLE","table":"users"}
+  ],
+  "000274": [
+    {"kind":"RENAME COLUMN","table":"user_links","column":"claims"}
+  ],
+  "000276": [
+    {"kind":"ALTER TABLE","table":"workspace_resources"},
+    {"kind":"CREATE TABLE","table":"workspace_modules"},
+    {"kind":"ALTER TABLE","table":"workspace_modules"},
+    {"kind":"CREATE INDEX","table":"workspace_modules"}
+  ],
+  "000277": [
+    {"kind":"ALTER TABLE","table":"template_versions"}
+  ],
+  "000278": [
+    {"kind":"ALTER TABLE","table":"workspaces"},
+    {"kind":"CREATE INDEX","table":"workspaces"},
+    {"kind":"SCAN","table":"workspaces"},
+    {"kind":"CREATE INDEX","table":"workspaces"},
+    {"kind":"SCAN","table":"workspaces"},
+    {"kind":"CREATE TRIGGER","table":"workspaces"}
+  ],
+  "000279": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000280": [
+    {"kind":"INSERT","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000282": [
+    {"kind":"ALTER TABLE","table":"workspace_apps"}
+  ],
+  "000283": [
+    {"kind":"CREATE TABLE","table":"user_status_changes"},
+    {"kind":"CREATE INDEX","table":"user_status_changes"},
+    {"kind":"ALTER TABLE","table":"user_status_changes"},
+    {"kind":"CREATE INDEX","table":"user_status_changes"},
+    {"kind":"INSERT","table":"user_status_changes"},
+    {"kind":"CREATE TABLE","table":"user_deleted"},
+    {"kind":"CREATE INDEX","table":"user_deleted"},
+    {"kind":"ALTER TABLE","table":"user_deleted"},
+    {"kind":"CREATE INDEX","table":"user_deleted"},
+    {"kind":"INSERT","table":"user_deleted"},
+    {"kind":"CREATE TRIGGER","table":"users"}
+  ],
+  "000284": [
+    {"kind":"ALTER TABLE","table":"notification_templates"}
+  ],
+  "000285": [
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000287": [
+    {"kind":"UPDATE","table":"templates"}
+  ],
+  "000288": [
+    {"kind":"CREATE TABLE","table":"telemetry_items"},
+    {"kind":"CREATE INDEX","table":"telemetry_items"}
+  ],
+  "000289": [
+    {"kind":"CREATE TABLE","table":"workspace_agent_memory_resource_monitors"},
+    {"kind":"CREATE INDEX","table":"workspace_agent_memory_resource_monitors"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_memory_resource_monitors"},
+    {"kind":"CREATE TABLE","table":"workspace_agent_volume_resource_monitors"},
+    {"kind":"CREATE INDEX","table":"workspace_agent_volume_resource_monitors"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_volume_resource_monitors"}
+  ],
+  "000290": [
+    {"kind":"INSERT","table":"notification_templates"},
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000291": [
+    {"kind":"CREATE TABLE","table":"template_version_presets"},
+    {"kind":"CREATE INDEX","table":"template_version_presets"},
+    {"kind":"ALTER TABLE","table":"template_version_presets"},
+    {"kind":"CREATE TABLE","table":"template_version_preset_parameters"},
+    {"kind":"CREATE INDEX","table":"template_version_preset_parameters"},
+    {"kind":"ALTER TABLE","table":"template_version_preset_parameters"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"SCAN","table":"workspace_builds"}
+  ],
+  "000292": [
+    {"kind":"ALTER TABLE","table":"template_version_presets"},
+    {"kind":"ALTER TABLE","table":"template_version_preset_parameters"}
+  ],
+  "000294": [
+    {"kind":"ALTER TABLE","table":"workspace_agent_memory_resource_monitors"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_volume_resource_monitors"}
+  ],
+  "000295": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000296": [
+    {"kind":"ALTER TABLE","table":"organizations"},
+    {"kind":"CREATE INDEX","table":"organizations"},
+    {"kind":"SCAN","table":"organizations"},
+    {"kind":"ALTER TABLE","table":"organizations"},
+    {"kind":"CREATE TRIGGER","table":"organizations"}
+  ],
+  "000297": [
+    {"kind":"CREATE TABLE","table":"inbox_notifications"},
+    {"kind":"CREATE INDEX","table":"inbox_notifications"},
+    {"kind":"ALTER TABLE","table":"inbox_notifications"},
+    {"kind":"CREATE INDEX","table":"inbox_notifications"},
+    {"kind":"CREATE INDEX","table":"inbox_notifications"}
+  ],
+  "000298": [
+    {"kind":"CREATE INDEX","table":"provisioner_jobs"},
+    {"kind":"SCAN","table":"provisioner_jobs"}
+  ],
+  "000299": [
+    {"kind":"CREATE TABLE","table":"user_configs"},
+    {"kind":"CREATE INDEX","table":"user_configs"},
+    {"kind":"ALTER TABLE","table":"user_configs"},
+    {"kind":"INSERT","table":"user_configs"},
+    {"kind":"DROP COLUMN","table":"users","column":"theme_preference"},
+    {"kind":"ALTER TABLE","table":"users"}
+  ],
+  "000301": [
+    {"kind":"CREATE TABLE","table":"workspace_app_audit_sessions"},
+    {"kind":"CREATE INDEX","table":"workspace_app_audit_sessions"},
+    {"kind":"ALTER TABLE","table":"workspace_app_audit_sessions"},
+    {"kind":"CREATE INDEX","table":"workspace_app_audit_sessions"}
+  ],
+  "000302": [
+    {"kind":"REWRITE","table":"workspace_app_audit_sessions"},
+    {"kind":"ALTER TABLE","table":"workspace_app_audit_sessions"},
+    {"kind":"ALTER TABLE","table":"workspace_app_audit_sessions"}
+  ],
+  "000303": [
+    {"kind":"CREATE TABLE","table":"workspace_agent_devcontainers"},
+    {"kind":"CREATE INDEX","table":"workspace_agent_devcontainers"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_devcontainers"},
+    {"kind":"CREATE INDEX","table":"workspace_agent_devcontainers"}
+  ],
+  "000305": [
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000306": [
+    {"kind":"CREATE TABLE","table":"template_version_terraform_values"},
+    {"kind":"CREATE INDEX","table":"template_version_terraform_values"},
+    {"kind":"ALTER TABLE","table":"template_version_terraform_values"}
+  ],
+  "000307": [
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000308": [
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"INSERT","table":"user_status_changes"},
+    {"kind":"INSERT","table":"users"},
+    {"kind":"INSERT","table":"organization_members"}
+  ],
+  "000309": [
+    {"kind":"ALTER TABLE","table":"workspace_agent_devcontainers"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_devcontainers"}
+  ],
+  "000310": [
+    {"kind":"CREATE TRIGGER","table":"organizations"}
+  ],
+  "000311": [
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000312": [
+    {"kind":"CREATE TABLE","table":"webpush_subscriptions"},
+    {"kind":"CREATE INDEX","table":"webpush_subscriptions"},
+    {"kind":"ALTER TABLE","table":"webpush_subscriptions"}
+  ],
+  "000313": [
+    {"kind":"CREATE TABLE","table":"workspace_app_statuses"},
+    {"kind":"CREATE INDEX","table":"workspace_app_statuses"},
+    {"kind":"ALTER TABLE","table":"workspace_app_statuses"},
+    {"kind":"CREATE INDEX","table":"workspace_app_statuses"}
+  ],
+  "000315": [
+    {"kind":"ALTER TABLE","table":"template_version_presets"},
+    {"kind":"UPDATE","table":"template_version_presets"},
+    {"kind":"CREATE INDEX","table":"template_version_presets"},
+    {"kind":"SCAN","table":"template_version_presets"}
+  ],
+  "000316": [
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000317": [
+    {"kind":"DROP COLUMN","table":"workspace_app_statuses","column":"icon"},
+    {"kind":"DROP COLUMN","table":"workspace_app_statuses","column":"needs_user_attention"},
+    {"kind":"ALTER TABLE","table":"workspace_app_statuses"}
+  ],
+  "000318": [
+    {"kind":"CREATE TRIGGER","table":"organizations"}
+  ],
+  "000319": [
+    {"kind":"CREATE TABLE","table":"chats"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"CREATE TABLE","table":"chat_messages"},
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"ALTER TABLE","table":"chat_messages"}
+  ],
+  "000320": [
+    {"kind":"ALTER TABLE","table":"template_version_terraform_values"}
+  ],
+  "000321": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000322": [
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000324": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000325": [
+    {"kind":"ALTER TABLE","table":"template_version_terraform_values"}
+  ],
+  "000326": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"}
+  ],
+  "000327": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000328": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000329": [
+    {"kind":"ALTER TABLE","table":"template_version_presets"}
+  ],
+  "000331": [
+    {"kind":"ALTER TABLE","table":"workspace_apps"}
+  ],
+  "000332": [
+    {"kind":"CREATE TRIGGER","table":"workspace_agents"}
+  ],
+  "000333": [
+    {"kind":"ALTER TABLE","table":"template_version_parameters"}
+  ],
+  "000334": [
+    {"kind":"ALTER TABLE","table":"templates"},
+    {"kind":"UPDATE","table":"templates"}
+  ],
+  "000335": [
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"SCAN","table":"workspace_builds"},
+    {"kind":"ALTER TABLE","table":"template_versions"},
+    {"kind":"CREATE INDEX","table":"template_versions"},
+    {"kind":"SCAN","table":"template_versions"}
+  ],
+  "000336": [
+    {"kind":"REWRITE","table":"workspace_agent_port_share"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_port_share"},
+    {"kind":"REWRITE","table":"workspace_apps"},
+    {"kind":"ALTER TABLE","table":"workspace_apps"},
+    {"kind":"REWRITE","table":"templates"},
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000337": [
+    {"kind":"ALTER TABLE","table":"template_versions"},
+    {"kind":"ALTER TABLE","table":"template_versions"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"}
+  ],
+  "000338": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"CREATE TRIGGER","table":"workspace_agents"}
+  ],
+  "000339": [
+    {"kind":"ALTER TABLE","table":"template_version_presets"},
+    {"kind":"CREATE TABLE","table":"template_version_preset_prebuild_schedules"},
+    {"kind":"CREATE INDEX","table":"template_version_preset_prebuild_schedules"},
+    {"kind":"ALTER TABLE","table":"template_version_preset_prebuild_schedules"}
+  ],
+  "000341": [
+    {"kind":"ALTER TABLE","table":"template_version_presets"},
+    {"kind":"CREATE INDEX","table":"template_version_presets"},
+    {"kind":"SCAN","table":"template_version_presets"}
+  ],
+  "000342": [
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"RENAME COLUMN","table":"workspace_builds","column":"ai_task_sidebar_app_id"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"SCAN","table":"workspace_builds"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"SCAN","table":"workspace_builds"}
+  ],
+  "000343": [
+    {"kind":"DROP TABLE","table":"chat_messages"},
+    {"kind":"DROP TABLE","table":"chats"}
+  ],
+  "000344": [
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_codes"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_codes"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_tokens"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_apps"},
+    {"kind":"UPDATE","table":"oauth2_provider_apps"}
+  ],
+  "000346": [
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_tokens"},
+    {"kind":"UPDATE","table":"oauth2_provider_app_tokens"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_tokens"},
+    {"kind":"SCAN","table":"oauth2_provider_app_tokens"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_tokens"},
+    {"kind":"SCAN","table":"oauth2_provider_app_tokens"}
+  ],
+  "000347": [
+    {"kind":"ALTER TABLE","table":"oauth2_provider_apps"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_apps"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_apps"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_apps"},
+    {"kind":"UPDATE","table":"oauth2_provider_apps"}
+  ],
+  "000348": [
+    {"kind":"ALTER TABLE","table":"oauth2_provider_apps"}
+  ],
+  "000349": [
+    {"kind":"CREATE TABLE","table":"connection_logs"},
+    {"kind":"CREATE INDEX","table":"connection_logs"},
+    {"kind":"ALTER TABLE","table":"connection_logs"},
+    {"kind":"CREATE INDEX","table":"connection_logs"},
+    {"kind":"CREATE INDEX","table":"connection_logs"},
+    {"kind":"CREATE INDEX","table":"connection_logs"},
+    {"kind":"CREATE INDEX","table":"connection_logs"},
+    {"kind":"CREATE INDEX","table":"connection_logs"}
+  ],
+  "000351": [
+    {"kind":"ALTER TABLE","table":"template_version_presets"}
+  ],
+  "000352": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000353": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000354": [
+    {"kind":"ALTER TABLE","table":"workspaces"}
+  ],
+  "000355": [
+    {"kind":"ALTER TABLE","table":"provisioner_jobs"},
+    {"kind":"SCAN","table":"provisioner_jobs"},
+    {"kind":"ALTER TABLE","table":"provisioner_jobs"}
+  ],
+  "000356": [
+    {"kind":"UPDATE","table":"workspace_builds"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"SCAN","table":"workspace_builds"}
+  ],
+  "000357": [
+    {"kind":"CREATE TABLE","table":"user_secrets"},
+    {"kind":"CREATE INDEX","table":"user_secrets"},
+    {"kind":"ALTER TABLE","table":"user_secrets"},
+    {"kind":"CREATE INDEX","table":"user_secrets"},
+    {"kind":"CREATE INDEX","table":"user_secrets"},
+    {"kind":"CREATE INDEX","table":"user_secrets"}
+  ],
+  "000358": [
+    {"kind":"ALTER TABLE","table":"external_auth_links"}
+  ],
+  "000359": [
+    {"kind":"CREATE TABLE","table":"usage_events"},
+    {"kind":"CREATE INDEX","table":"usage_events"},
+    {"kind":"CREATE INDEX","table":"usage_events"}
+  ],
+  "000360": [
+    {"kind":"ALTER TABLE","table":"template_versions"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"}
+  ],
+  "000361": [
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"SCAN","table":"users"}
+  ],
+  "000362": [
+    {"kind":"CREATE TABLE","table":"usage_events_daily"},
+    {"kind":"CREATE INDEX","table":"usage_events_daily"},
+    {"kind":"CREATE TRIGGER","table":"usage_events"},
+    {"kind":"UPDATE","table":"usage_events_daily"},
+    {"kind":"INSERT","table":"usage_events_daily"}
+  ],
+  "000363": [
+    {"kind":"CREATE INDEX","table":"workspace_builds"},
+    {"kind":"SCAN","table":"workspace_builds"}
+  ],
+  "000364": [
+    {"kind":"CREATE INDEX","table":"provisioner_jobs"},
+    {"kind":"SCAN","table":"provisioner_jobs"}
+  ],
+  "000365": [
+    {"kind":"CREATE INDEX","table":"api_keys"},
+    {"kind":"SCAN","table":"api_keys"}
+  ],
+  "000366": [
+    {"kind":"CREATE TABLE","table":"tasks"},
+    {"kind":"CREATE INDEX","table":"tasks"},
+    {"kind":"ALTER TABLE","table":"tasks"},
+    {"kind":"CREATE TABLE","table":"task_workspace_apps"},
+    {"kind":"ALTER TABLE","table":"task_workspace_apps"}
+  ],
+  "000367": [
+    {"kind":"ALTER TABLE","table":"workspace_apps"}
+  ],
+  "000368": [
+    {"kind":"REWRITE","table":"notification_templates"},
+    {"kind":"ALTER TABLE","table":"notification_templates"},
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000369": [
+    {"kind":"ALTER TABLE","table":"connection_logs"}
+  ],
+  "000370": [
+    {"kind":"CREATE TABLE","table":"aibridge_interceptions"},
+    {"kind":"CREATE INDEX","table":"aibridge_interceptions"},
+    {"kind":"CREATE INDEX","table":"aibridge_interceptions"},
+    {"kind":"CREATE TABLE","table":"aibridge_token_usages"},
+    {"kind":"CREATE INDEX","table":"aibridge_token_usages"},
+    {"kind":"CREATE INDEX","table":"aibridge_token_usages"},
+    {"kind":"CREATE INDEX","table":"aibridge_token_usages"},
+    {"kind":"CREATE TABLE","table":"aibridge_user_prompts"},
+    {"kind":"CREATE INDEX","table":"aibridge_user_prompts"},
+    {"kind":"CREATE INDEX","table":"aibridge_user_prompts"},
+    {"kind":"CREATE INDEX","table":"aibridge_user_prompts"},
+    {"kind":"CREATE TABLE","table":"aibridge_tool_usages"},
+    {"kind":"CREATE INDEX","table":"aibridge_tool_usages"},
+    {"kind":"CREATE INDEX","table":"aibridge_tool_usages"},
+    {"kind":"CREATE INDEX","table":"aibridge_tool_usages"}
+  ],
+  "000371": [
+    {"kind":"DELETE","table":"api_keys"},
+    {"kind":"ALTER TABLE","table":"api_keys"},
+    {"kind":"ALTER TABLE","table":"api_keys"},
+    {"kind":"UPDATE","table":"api_keys"},
+    {"kind":"ALTER TABLE","table":"api_keys"},
+    {"kind":"SCAN","table":"api_keys"},
+    {"kind":"ALTER TABLE","table":"api_keys"},
+    {"kind":"SCAN","table":"api_keys"},
+    {"kind":"DROP COLUMN","table":"api_keys","column":"scope"},
+    {"kind":"ALTER TABLE","table":"api_keys"}
+  ],
+  "000372": [
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"}
+  ],
+  "000374": [
+    {"kind":"CREATE INDEX","table":"aibridge_interceptions"},
+    {"kind":"SCAN","table":"aibridge_interceptions"},
+    {"kind":"CREATE INDEX","table":"aibridge_interceptions"},
+    {"kind":"SCAN","table":"aibridge_interceptions"},
+    {"kind":"CREATE INDEX","table":"aibridge_interceptions"},
+    {"kind":"SCAN","table":"aibridge_interceptions"}
+  ],
+  "000376": [
+    {"kind":"INSERT","table":"notification_templates"},
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000379": [
+    {"kind":"ALTER TABLE","table":"task_workspace_apps"},
+    {"kind":"UPDATE","table":"task_workspace_apps"},
+    {"kind":"DELETE","table":"task_workspace_apps"},
+    {"kind":"DROP COLUMN","table":"task_workspace_apps","column":"workspace_build_id"},
+    {"kind":"ALTER TABLE","table":"task_workspace_apps"},
+    {"kind":"SCAN","table":"task_workspace_apps"},
+    {"kind":"CREATE INDEX","table":"tasks"},
+    {"kind":"SCAN","table":"tasks"},
+    {"kind":"CREATE INDEX","table":"tasks"},
+    {"kind":"SCAN","table":"tasks"},
+    {"kind":"CREATE INDEX","table":"tasks"},
+    {"kind":"SCAN","table":"tasks"}
+  ],
+  "000380": [
+    {"kind":"CREATE INDEX","table":"tasks"},
+    {"kind":"SCAN","table":"tasks"}
+  ],
+  "000383": [
+    {"kind":"INSERT","table":"notification_templates"},
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000385": [
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"},
+    {"kind":"DELETE","table":"aibridge_interceptions"},
+    {"kind":"DELETE","table":"aibridge_token_usages"},
+    {"kind":"DELETE","table":"aibridge_user_prompts"},
+    {"kind":"DELETE","table":"aibridge_tool_usages"},
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"},
+    {"kind":"SCAN","table":"aibridge_interceptions"}
+  ],
+  "000386": [
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"}
+  ],
+  "000387": [
+    {"kind":"INSERT","table":"tasks"},
+    {"kind":"INSERT","table":"task_workspace_apps"}
+  ],
+  "000388": [
+    {"kind":"REWRITE","table":"oauth2_provider_apps"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_apps"}
+  ],
+  "000389": [
+    {"kind":"UPDATE","table":"api_keys"},
+    {"kind":"ALTER TABLE","table":"api_keys"},
+    {"kind":"SCAN","table":"api_keys"}
+  ],
+  "000390": [
+    {"kind":"CREATE TABLE","table":"telemetry_locks"},
+    {"kind":"CREATE INDEX","table":"telemetry_locks"},
+    {"kind":"CREATE INDEX","table":"telemetry_locks"}
+  ],
+  "000392": [
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000394": [
+    {"kind":"ALTER TABLE","table":"workspace_builds"}
+  ],
+  "000395": [
+    {"kind":"DROP COLUMN","table":"workspace_builds","column":"ai_task_sidebar_app_id"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"}
+  ],
+  "000396": [
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"}
+  ],
+  "000397": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000399": [
+    {"kind":"ALTER TABLE","table":"template_version_presets"}
+  ],
+  "000400": [
+    {"kind":"ALTER TABLE","table":"tasks"},
+    {"kind":"UPDATE","table":"tasks"}
+  ],
+  "000401": [
+    {"kind":"CREATE INDEX","table":"workspace_agents"},
+    {"kind":"SCAN","table":"workspace_agents"}
+  ],
+  "000402": [
+    {"kind":"CREATE INDEX","table":"workspace_app_statuses"},
+    {"kind":"SCAN","table":"workspace_app_statuses"}
+  ],
+  "000404": [
+    {"kind":"UPDATE","table":"custom_roles"},
+    {"kind":"ALTER TABLE","table":"custom_roles"},
+    {"kind":"SCAN","table":"custom_roles"},
+    {"kind":"CREATE INDEX","table":"custom_roles"},
+    {"kind":"SCAN","table":"custom_roles"}
+  ],
+  "000405": [
+    {"kind":"DROP COLUMN","table":"templates","column":"use_terraform_workspace_cache"},
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000406": [
+    {"kind":"ALTER TABLE","table":"custom_roles"},
+    {"kind":"ALTER TABLE","table":"custom_roles"}
+  ],
+  "000407": [
+    {"kind":"ALTER TABLE","table":"organizations"}
+  ],
+  "000408": [
+    {"kind":"DELETE","table":"custom_roles"},
+    {"kind":"INSERT","table":"custom_roles"},
+    {"kind":"CREATE TRIGGER","table":"organizations"}
+  ],
+  "000409": [
+    {"kind":"CREATE TABLE","table":"task_snapshots"},
+    {"kind":"CREATE INDEX","table":"task_snapshots"},
+    {"kind":"ALTER TABLE","table":"task_snapshots"}
+  ],
+  "000410": [
+    {"kind":"DROP TABLE","table":"tailnet_client_subscriptions"},
+    {"kind":"DROP TABLE","table":"tailnet_agents"},
+    {"kind":"DROP TABLE","table":"tailnet_clients"}
+  ],
+  "000411": [
+    {"kind":"CREATE TABLE","table":"boundary_usage_stats"},
+    {"kind":"CREATE INDEX","table":"boundary_usage_stats"},
+    {"kind":"ALTER TABLE","table":"telemetry_locks"},
+    {"kind":"ALTER TABLE","table":"telemetry_locks"},
+    {"kind":"SCAN","table":"telemetry_locks"}
+  ],
+  "000412": [
+    {"kind":"REWRITE","table":"tailnet_tunnels"},
+    {"kind":"ALTER TABLE","table":"tailnet_tunnels"},
+    {"kind":"REWRITE","table":"tailnet_peers"},
+    {"kind":"ALTER TABLE","table":"tailnet_peers"},
+    {"kind":"REWRITE","table":"tailnet_coordinators"},
+    {"kind":"ALTER TABLE","table":"tailnet_coordinators"}
+  ],
+  "000413": [
+    {"kind":"ALTER TABLE","table":"workspace_agent_devcontainers"}
+  ],
+  "000416": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000417": [
+    {"kind":"UPDATE","table":"workspaces"},
+    {"kind":"UPDATE","table":"workspaces"},
+    {"kind":"ALTER TABLE","table":"workspaces"},
+    {"kind":"SCAN","table":"workspaces"}
+  ],
+  "000418": [
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"},
+    {"kind":"CREATE INDEX","table":"aibridge_interceptions"},
+    {"kind":"SCAN","table":"aibridge_interceptions"}
+  ],
+  "000419": [
+    {"kind":"INSERT","table":"notification_templates"},
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000420": [
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_codes"}
+  ],
+  "000422": [
+    {"kind":"CREATE TABLE","table":"chats"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"CREATE TABLE","table":"chat_messages"},
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"CREATE TABLE","table":"chat_diff_statuses"},
+    {"kind":"CREATE INDEX","table":"chat_diff_statuses"},
+    {"kind":"ALTER TABLE","table":"chat_diff_statuses"},
+    {"kind":"CREATE INDEX","table":"chat_diff_statuses"},
+    {"kind":"CREATE TABLE","table":"chat_providers"},
+    {"kind":"CREATE INDEX","table":"chat_providers"},
+    {"kind":"CREATE INDEX","table":"chat_providers"},
+    {"kind":"ALTER TABLE","table":"chat_providers"},
+    {"kind":"CREATE INDEX","table":"chat_providers"},
+    {"kind":"CREATE TABLE","table":"chat_model_configs"},
+    {"kind":"CREATE INDEX","table":"chat_model_configs"},
+    {"kind":"ALTER TABLE","table":"chat_model_configs"},
+    {"kind":"CREATE INDEX","table":"chat_model_configs"},
+    {"kind":"CREATE INDEX","table":"chat_model_configs"},
+    {"kind":"CREATE INDEX","table":"chat_model_configs"},
+    {"kind":"CREATE INDEX","table":"chat_model_configs"},
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"CREATE TABLE","table":"chat_queued_messages"},
+    {"kind":"CREATE INDEX","table":"chat_queued_messages"},
+    {"kind":"ALTER TABLE","table":"chat_queued_messages"},
+    {"kind":"CREATE INDEX","table":"chat_queued_messages"}
+  ],
+  "000423": [
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000424": [
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000425": [
+    {"kind":"DROP COLUMN","table":"chats","column":"workspace_agent_id"},
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000426": [
+    {"kind":"ALTER TABLE","table":"aibridge_tool_usages"},
+    {"kind":"CREATE INDEX","table":"aibridge_tool_usages"},
+    {"kind":"SCAN","table":"aibridge_tool_usages"},
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"},
+    {"kind":"CREATE INDEX","table":"aibridge_interceptions"},
+    {"kind":"SCAN","table":"aibridge_interceptions"},
+    {"kind":"CREATE INDEX","table":"aibridge_interceptions"},
+    {"kind":"SCAN","table":"aibridge_interceptions"}
+  ],
+  "000428": [
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"},
+    {"kind":"CREATE INDEX","table":"aibridge_interceptions"},
+    {"kind":"SCAN","table":"aibridge_interceptions"}
+  ],
+  "000429": [
+    {"kind":"CREATE TABLE","table":"chat_files"},
+    {"kind":"CREATE INDEX","table":"chat_files"},
+    {"kind":"ALTER TABLE","table":"chat_files"},
+    {"kind":"CREATE INDEX","table":"chat_files"},
+    {"kind":"CREATE INDEX","table":"chat_files"}
+  ],
+  "000430": [
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"SCAN","table":"chats"}
+  ],
+  "000431": [
+    {"kind":"ALTER TABLE","table":"chat_messages"}
+  ],
+  "000432": [
+    {"kind":"ALTER TABLE","table":"chat_diff_statuses"},
+    {"kind":"ALTER TABLE","table":"chat_diff_statuses"}
+  ],
+  "000433": [
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"SCAN","table":"users"},
+    {"kind":"UPDATE","table":"users"},
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"SCAN","table":"users"},
+    {"kind":"CREATE INDEX","table":"users"},
+    {"kind":"SCAN","table":"users"},
+    {"kind":"CREATE INDEX","table":"users"},
+    {"kind":"SCAN","table":"users"}
+  ],
+  "000434": [
+    {"kind":"REWRITE","table":"chat_messages"},
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"SCAN","table":"chat_messages"},
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"ALTER TABLE","table":"chat_messages"}
+  ],
+  "000435": [
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"UPDATE","table":"chat_messages"},
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"SCAN","table":"chat_messages"}
+  ],
+  "000436": [
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000437": [
+    {"kind":"ALTER TABLE","table":"chat_diff_statuses"},
+    {"kind":"ALTER TABLE","table":"chat_diff_statuses"},
+    {"kind":"ALTER TABLE","table":"chat_diff_statuses"},
+    {"kind":"ALTER TABLE","table":"chat_diff_statuses"},
+    {"kind":"ALTER TABLE","table":"chat_diff_statuses"},
+    {"kind":"ALTER TABLE","table":"chat_diff_statuses"},
+    {"kind":"ALTER TABLE","table":"chat_diff_statuses"}
+  ],
+  "000438": [
+    {"kind":"ALTER TABLE","table":"chat_diff_statuses"}
+  ],
+  "000439": [
+    {"kind":"CREATE TABLE","table":"ai_seat_state"},
+    {"kind":"CREATE INDEX","table":"ai_seat_state"},
+    {"kind":"ALTER TABLE","table":"ai_seat_state"}
+  ],
+  "000441": [
+    {"kind":"CREATE TABLE","table":"chat_usage_limit_config"},
+    {"kind":"CREATE INDEX","table":"chat_usage_limit_config"},
+    {"kind":"CREATE INDEX","table":"chat_usage_limit_config"},
+    {"kind":"INSERT","table":"chat_usage_limit_config"},
+    {"kind":"ALTER TABLE","table":"users"},
+    {"kind":"SCAN","table":"users"},
+    {"kind":"ALTER TABLE","table":"groups"},
+    {"kind":"SCAN","table":"groups"},
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"SCAN","table":"chat_messages"}
+  ],
+  "000442": [
+    {"kind":"CREATE TABLE","table":"aibridge_model_thoughts"},
+    {"kind":"CREATE INDEX","table":"aibridge_model_thoughts"}
+  ],
+  "000443": [
+    {"kind":"ALTER TABLE","table":"organizations"},
+    {"kind":"UPDATE","table":"organizations"},
+    {"kind":"DROP COLUMN","table":"organizations","column":"workspace_sharing_disabled"},
+    {"kind":"ALTER TABLE","table":"organizations"},
+    {"kind":"UPDATE","table":"custom_roles"},
+    {"kind":"INSERT","table":"custom_roles"},
+    {"kind":"CREATE TRIGGER","table":"organizations"}
+  ],
+  "000444": [
+    {"kind":"ALTER TABLE","table":"usage_events"},
+    {"kind":"SCAN","table":"usage_events"},
+    {"kind":"CREATE INDEX","table":"usage_events"},
+    {"kind":"SCAN","table":"usage_events"}
+  ],
+  "000445": [
+    {"kind":"ALTER TABLE","table":"chat_messages"}
+  ],
+  "000446": [
+    {"kind":"ALTER TABLE","table":"chat_messages"}
+  ],
+  "000447": [
+    {"kind":"CREATE TABLE","table":"mcp_server_configs"},
+    {"kind":"CREATE INDEX","table":"mcp_server_configs"},
+    {"kind":"CREATE INDEX","table":"mcp_server_configs"},
+    {"kind":"ALTER TABLE","table":"mcp_server_configs"},
+    {"kind":"CREATE TABLE","table":"mcp_server_user_tokens"},
+    {"kind":"CREATE INDEX","table":"mcp_server_user_tokens"},
+    {"kind":"CREATE INDEX","table":"mcp_server_user_tokens"},
+    {"kind":"ALTER TABLE","table":"mcp_server_user_tokens"},
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"CREATE INDEX","table":"mcp_server_configs"},
+    {"kind":"CREATE INDEX","table":"mcp_server_configs"},
+    {"kind":"CREATE INDEX","table":"mcp_server_user_tokens"}
+  ],
+  "000449": [
+    {"kind":"REWRITE","table":"aibridge_interceptions"},
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"},
+    {"kind":"CREATE INDEX","table":"aibridge_interceptions"},
+    {"kind":"SCAN","table":"aibridge_interceptions"},
+    {"kind":"CREATE INDEX","table":"aibridge_interceptions"},
+    {"kind":"SCAN","table":"aibridge_interceptions"},
+    {"kind":"CREATE INDEX","table":"aibridge_user_prompts"},
+    {"kind":"SCAN","table":"aibridge_user_prompts"}
+  ],
+  "000450": [
+    {"kind":"ALTER TABLE","table":"chat_messages"}
+  ],
+  "000451": [
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"SCAN","table":"chats"}
+  ],
+  "000452": [
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000453": [
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000454": [
+    {"kind":"ALTER TABLE","table":"mcp_server_configs"}
+  ],
+  "000455": [
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"UPDATE","table":"chats"}
+  ],
+  "000456": [
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000457": [
+    {"kind":"UPDATE","table":"users"}
+  ],
+  "000458": [
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"},
+    {"kind":"UPDATE","table":"aibridge_interceptions"}
+  ],
+  "000459": [
+    {"kind":"ALTER TABLE","table":"chat_providers"},
+    {"kind":"ALTER TABLE","table":"chat_providers"},
+    {"kind":"SCAN","table":"chat_providers"},
+    {"kind":"CREATE TABLE","table":"user_chat_provider_keys"},
+    {"kind":"CREATE INDEX","table":"user_chat_provider_keys"},
+    {"kind":"CREATE INDEX","table":"user_chat_provider_keys"},
+    {"kind":"ALTER TABLE","table":"user_chat_provider_keys"}
+  ],
+  "000460": [
+    {"kind":"ALTER TABLE","table":"user_secrets"},
+    {"kind":"ALTER TABLE","table":"user_secrets"},
+    {"kind":"SCAN","table":"user_secrets"}
+  ],
+  "000461": [
+    {"kind":"ALTER TABLE","table":"aibridge_token_usages"},
+    {"kind":"UPDATE","table":"aibridge_token_usages"}
+  ],
+  "000462": [
+    {"kind":"CREATE TABLE","table":"chat_file_links"},
+    {"kind":"CREATE INDEX","table":"chat_file_links"},
+    {"kind":"CREATE INDEX","table":"chat_file_links"},
+    {"kind":"ALTER TABLE","table":"chat_file_links"},
+    {"kind":"ALTER TABLE","table":"chat_file_links"},
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000463": [
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000464": [
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"}
+  ],
+  "000465": [
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"SCAN","table":"chats"}
+  ],
+  "000467": [
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"UPDATE","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"SCAN","table":"chats"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"SCAN","table":"chats"}
+  ],
+  "000468": [
+    {"kind":"CREATE TABLE","table":"chat_debug_runs"},
+    {"kind":"CREATE INDEX","table":"chat_debug_runs"},
+    {"kind":"ALTER TABLE","table":"chat_debug_runs"},
+    {"kind":"CREATE INDEX","table":"chat_debug_runs"},
+    {"kind":"CREATE INDEX","table":"chat_debug_runs"},
+    {"kind":"CREATE TABLE","table":"chat_debug_steps"},
+    {"kind":"CREATE INDEX","table":"chat_debug_steps"},
+    {"kind":"ALTER TABLE","table":"chat_debug_steps"},
+    {"kind":"CREATE INDEX","table":"chat_debug_steps"},
+    {"kind":"CREATE INDEX","table":"chat_debug_steps"},
+    {"kind":"CREATE INDEX","table":"chat_debug_steps"},
+    {"kind":"CREATE INDEX","table":"chat_debug_runs"},
+    {"kind":"CREATE INDEX","table":"chat_debug_steps"}
+  ],
+  "000469": [
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000470": [
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"UPDATE","table":"chats"}
+  ],
+  "000473": [
+    {"kind":"ALTER TABLE","table":"mcp_server_configs"}
+  ],
+  "000474": [
+    {"kind":"ALTER TABLE","table":"chat_model_configs"}
+  ],
+  "000475": [
+    {"kind":"UPDATE","table":"organization_members"},
+    {"kind":"UPDATE","table":"users"}
+  ],
+  "000476": [
+    {"kind":"UPDATE","table":"chats"},
+    {"kind":"UPDATE","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"SCAN","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"SCAN","table":"chats"}
+  ],
+  "000477": [
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"SCAN","table":"chats"}
+  ],
+  "000478": [
+    {"kind":"ALTER TABLE","table":"chat_queued_messages"},
+    {"kind":"UPDATE","table":"chat_queued_messages"}
+  ],
+  "000479": [
+    {"kind":"DELETE","table":"webpush_subscriptions"},
+    {"kind":"CREATE INDEX","table":"webpush_subscriptions"},
+    {"kind":"SCAN","table":"webpush_subscriptions"}
+  ],
+  "000480": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000484": [
+    {"kind":"ALTER TABLE","table":"mcp_server_configs"},
+    {"kind":"ALTER TABLE","table":"mcp_server_configs"},
+    {"kind":"SCAN","table":"mcp_server_configs"}
+  ],
+  "000485": [
+    {"kind":"REWRITE","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000486": [
+    {"kind":"ALTER TABLE","table":"telemetry_locks"},
+    {"kind":"ALTER TABLE","table":"telemetry_locks"},
+    {"kind":"SCAN","table":"telemetry_locks"}
+  ],
+  "000487": [
+    {"kind":"CREATE INDEX","table":"chat_debug_runs"},
+    {"kind":"SCAN","table":"chat_debug_runs"}
+  ],
+  "000488": [
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000489": [
+    {"kind":"CREATE TABLE","table":"ai_model_prices"},
+    {"kind":"CREATE INDEX","table":"ai_model_prices"}
+  ],
+  "000490": [
+    {"kind":"DELETE","table":"user_secrets"},
+    {"kind":"CREATE TRIGGER","table":"user_secrets"}
+  ],
+  "000491": [
+    {"kind":"ALTER TABLE","table":"mcp_server_configs"}
+  ],
+  "000492": [
+    {"kind":"DELETE","table":"organization_members"}
+  ],
+  "000493": [
+    {"kind":"CREATE INDEX","table":"chat_diff_statuses"},
+    {"kind":"SCAN","table":"chat_diff_statuses"}
+  ],
+  "000494": [
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"SCAN","table":"chat_messages"}
+  ],
+  "000495": [
+    {"kind":"CREATE TABLE","table":"ai_providers"},
+    {"kind":"CREATE INDEX","table":"ai_providers"},
+    {"kind":"ALTER TABLE","table":"ai_providers"},
+    {"kind":"CREATE INDEX","table":"ai_providers"},
+    {"kind":"CREATE INDEX","table":"ai_providers"},
+    {"kind":"CREATE TABLE","table":"ai_provider_keys"},
+    {"kind":"CREATE INDEX","table":"ai_provider_keys"},
+    {"kind":"ALTER TABLE","table":"ai_provider_keys"},
+    {"kind":"CREATE INDEX","table":"ai_provider_keys"}
+  ],
+  "000497": [
+    {"kind":"CREATE TABLE","table":"group_ai_budgets"},
+    {"kind":"CREATE INDEX","table":"group_ai_budgets"},
+    {"kind":"ALTER TABLE","table":"group_ai_budgets"}
+  ],
+  "000498": [
+    {"kind":"UPDATE","table":"workspace_agents"},
+    {"kind":"UPDATE","table":"workspace_agents"}
+  ],
+  "000499": [
+    {"kind":"REWRITE","table":"ai_providers"},
+    {"kind":"ALTER TABLE","table":"ai_providers"}
+  ],
+  "000501": [
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"SCAN","table":"chats"}
+  ],
+  "000502": [
+    {"kind":"CREATE TABLE","table":"user_skills"},
+    {"kind":"CREATE INDEX","table":"user_skills"},
+    {"kind":"ALTER TABLE","table":"user_skills"},
+    {"kind":"CREATE INDEX","table":"user_skills"},
+    {"kind":"CREATE TRIGGER","table":"user_skills"},
+    {"kind":"DELETE","table":"user_skills"},
+    {"kind":"CREATE TRIGGER","table":"user_skills"}
+  ],
+  "000503": [
+    {"kind":"CREATE TABLE","table":"user_ai_provider_keys"},
+    {"kind":"CREATE INDEX","table":"user_ai_provider_keys"},
+    {"kind":"CREATE INDEX","table":"user_ai_provider_keys"},
+    {"kind":"ALTER TABLE","table":"user_ai_provider_keys"},
+    {"kind":"CREATE INDEX","table":"user_ai_provider_keys"},
+    {"kind":"ALTER TABLE","table":"chat_model_configs"},
+    {"kind":"CREATE INDEX","table":"chat_model_configs"},
+    {"kind":"SCAN","table":"chat_model_configs"}
+  ],
+  "000504": [
+    {"kind":"UPDATE","table":"ai_providers"},
+    {"kind":"INSERT","table":"ai_providers"},
+    {"kind":"INSERT","table":"ai_provider_keys"},
+    {"kind":"INSERT","table":"user_ai_provider_keys"},
+    {"kind":"UPDATE","table":"chat_model_configs"}
+  ],
+  "000505": [
+    {"kind":"INSERT","table":"ai_providers"},
+    {"kind":"UPDATE","table":"ai_providers"},
+    {"kind":"DELETE","table":"ai_provider_keys"},
+    {"kind":"UPDATE","table":"ai_provider_keys"},
+    {"kind":"INSERT","table":"ai_provider_keys"},
+    {"kind":"UPDATE","table":"user_ai_provider_keys"},
+    {"kind":"INSERT","table":"user_ai_provider_keys"},
+    {"kind":"UPDATE","table":"chat_model_configs"},
+    {"kind":"ALTER TABLE","table":"chat_model_configs"},
+    {"kind":"SCAN","table":"chat_model_configs"},
+    {"kind":"DROP TABLE","table":"user_chat_provider_keys"},
+    {"kind":"DROP TABLE","table":"chat_providers"}
+  ],
+  "000507": [
+    {"kind":"CREATE TABLE","table":"boundary_sessions"},
+    {"kind":"CREATE INDEX","table":"boundary_sessions"},
+    {"kind":"ALTER TABLE","table":"boundary_sessions"},
+    {"kind":"CREATE TABLE","table":"boundary_logs"},
+    {"kind":"CREATE INDEX","table":"boundary_logs"},
+    {"kind":"ALTER TABLE","table":"boundary_logs"},
+    {"kind":"CREATE INDEX","table":"boundary_logs"},
+    {"kind":"CREATE INDEX","table":"boundary_logs"}
+  ],
+  "000508": [
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"ALTER TABLE","table":"chat_queued_messages"}
+  ],
+  "000509": [
+    {"kind":"CREATE TRIGGER","table":"user_secrets"}
+  ],
+  "000510": [
+    {"kind":"UPDATE","table":"chats"},
+    {"kind":"CREATE TRIGGER","table":"mcp_server_configs"}
+  ],
+  "000512": [
+    {"kind":"ALTER TABLE","table":"boundary_sessions"},
+    {"kind":"UPDATE","table":"boundary_sessions"},
+    {"kind":"DELETE","table":"boundary_sessions"},
+    {"kind":"ALTER TABLE","table":"boundary_sessions"},
+    {"kind":"SCAN","table":"boundary_sessions"}
+  ],
+  "000513": [
+    {"kind":"CREATE TABLE","table":"user_ai_budget_overrides"},
+    {"kind":"CREATE INDEX","table":"user_ai_budget_overrides"},
+    {"kind":"ALTER TABLE","table":"user_ai_budget_overrides"},
+    {"kind":"CREATE TRIGGER","table":"user_ai_budget_overrides"},
+    {"kind":"CREATE TRIGGER","table":"group_members"},
+    {"kind":"CREATE TRIGGER","table":"organization_members"}
+  ],
+  "000514": [
+    {"kind":"CREATE TABLE","table":"ai_gateway_keys"},
+    {"kind":"CREATE INDEX","table":"ai_gateway_keys"},
+    {"kind":"CREATE INDEX","table":"ai_gateway_keys"},
+    {"kind":"CREATE INDEX","table":"ai_gateway_keys"},
+    {"kind":"CREATE INDEX","table":"ai_gateway_keys"}
+  ],
+  "000515": [
+    {"kind":"ALTER TABLE","table":"gitsshkeys"},
+    {"kind":"ALTER TABLE","table":"gitsshkeys"},
+    {"kind":"SCAN","table":"gitsshkeys"}
+  ],
+  "000516": [
+    {"kind":"ALTER TABLE","table":"organizations"},
+    {"kind":"UPDATE","table":"organizations"},
+    {"kind":"ALTER TABLE","table":"organizations"},
+    {"kind":"SCAN","table":"organizations"}
+  ],
+  "000518": [
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000519": [
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"UPDATE","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chat_queued_messages"},
+    {"kind":"UPDATE","table":"chat_queued_messages"},
+    {"kind":"UPDATE","table":"chat_queued_messages"},
+    {"kind":"ALTER TABLE","table":"chat_queued_messages"},
+    {"kind":"SCAN","table":"chat_queued_messages"},
+    {"kind":"ALTER TABLE","table":"chat_queued_messages"},
+    {"kind":"UPDATE","table":"chats"},
+    {"kind":"CREATE TABLE","table":"chat_heartbeats"},
+    {"kind":"CREATE INDEX","table":"chat_heartbeats"},
+    {"kind":"ALTER TABLE","table":"chat_heartbeats"},
+    {"kind":"CREATE INDEX","table":"chat_heartbeats"},
+    {"kind":"CREATE TRIGGER","table":"chat_messages"},
+    {"kind":"CREATE TRIGGER","table":"chat_messages"},
+    {"kind":"CREATE TRIGGER","table":"chat_messages"},
+    {"kind":"CREATE TRIGGER","table":"chat_messages"},
+    {"kind":"CREATE TRIGGER","table":"chat_queued_messages"},
+    {"kind":"CREATE TRIGGER","table":"chat_queued_messages"},
+    {"kind":"CREATE TRIGGER","table":"chat_queued_messages"},
+    {"kind":"CREATE TRIGGER","table":"chats"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"SCAN","table":"chats"}
+  ],
+  "000520": [
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"},
+    {"kind":"CREATE INDEX","table":"aibridge_interceptions"},
+    {"kind":"SCAN","table":"aibridge_interceptions"}
+  ],
+  "000521": [
+    {"kind":"ALTER TABLE","table":"boundary_logs"}
+  ],
+  "000522": [
+    {"kind":"CREATE TABLE","table":"workspace_agent_context_snapshots"},
+    {"kind":"CREATE INDEX","table":"workspace_agent_context_snapshots"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_context_snapshots"},
+    {"kind":"CREATE TABLE","table":"workspace_agent_context_resources"},
+    {"kind":"CREATE INDEX","table":"workspace_agent_context_resources"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_context_resources"}
+  ],
+  "000523": [
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000524": [
+    {"kind":"ALTER TABLE","table":"aibridge_token_usages"},
+    {"kind":"SCAN","table":"aibridge_token_usages"}
+  ],
+  "000525": [
+    {"kind":"CREATE TABLE","table":"chat_context_resources"},
+    {"kind":"CREATE INDEX","table":"chat_context_resources"},
+    {"kind":"ALTER TABLE","table":"chat_context_resources"}
+  ],
+  "000526": [
+    {"kind":"ALTER TABLE","table":"boundary_logs"},
+    {"kind":"UPDATE","table":"boundary_logs"},
+    {"kind":"ALTER TABLE","table":"boundary_logs"},
+    {"kind":"SCAN","table":"boundary_logs"}
+  ],
+  "000527": [
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000528": [
+    {"kind":"ALTER TABLE","table":"templates"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000529": [
+    {"kind":"DROP COLUMN","table":"chats","column":"last_injected_context"},
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000530": [
+    {"kind":"ALTER TABLE","table":"replicas"},
+    {"kind":"ALTER TABLE","table":"replicas"},
+    {"kind":"SCAN","table":"replicas"}
+  ],
+  "000532": [
+    {"kind":"RENAME COLUMN","table":"ai_gateway_keys","column":"last_heartbeat_at"}
+  ],
+  "000534": [
+    {"kind":"DROP COLUMN","table":"chat_model_configs","column":"provider"},
+    {"kind":"ALTER TABLE","table":"chat_model_configs"}
+  ],
+  "000535": [
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000536": [
+    {"kind":"CREATE TABLE","table":"ai_user_daily_spend"},
+    {"kind":"CREATE INDEX","table":"ai_user_daily_spend"},
+    {"kind":"CREATE INDEX","table":"ai_user_daily_spend"}
+  ],
+  "000537": [
+    {"kind":"ALTER TABLE","table":"aibridge_tool_usages"}
+  ],
+  "000538": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000539": [
+    {"kind":"ALTER TABLE","table":"ai_providers"}
+  ],
+  "000540": [
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"SCAN","table":"workspace_builds"},
+    {"kind":"ALTER TABLE","table":"template_version_presets"},
+    {"kind":"SCAN","table":"template_version_presets"},
+    {"kind":"CREATE TABLE","table":"workspace_build_orchestrations"},
+    {"kind":"CREATE INDEX","table":"workspace_build_orchestrations"},
+    {"kind":"CREATE INDEX","table":"workspace_build_orchestrations"},
+    {"kind":"CREATE INDEX","table":"workspace_build_orchestrations"},
+    {"kind":"ALTER TABLE","table":"workspace_build_orchestrations"},
+    {"kind":"CREATE INDEX","table":"workspace_build_orchestrations"}
+  ],
+  "000541": [
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"}
+  ],
+  "000542": [
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"ALTER TABLE","table":"chat_queued_messages"},
+    {"kind":"UPDATE","table":"chat_model_configs"}
+  ],
+  "000543": [
+    {"kind":"UPDATE","table":"chats"},
+    {"kind":"UPDATE","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"REWRITE","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000544": [
+    {"kind":"ALTER TABLE","table":"mcp_server_user_tokens"}
+  ],
+  "000545": [
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"SCAN","table":"chat_messages"},
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"SCAN","table":"chat_messages"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"SCAN","table":"chats"},
+    {"kind":"CREATE INDEX","table":"chat_diff_statuses"},
+    {"kind":"SCAN","table":"chat_diff_statuses"}
+  ],
+  "000546": [
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"ALTER TABLE","table":"chat_queued_messages"}
+  ],
+  "000547": [
+    {"kind":"ALTER TABLE","table":"mcp_server_configs"}
+  ],
+  "000548": [
+    {"kind":"DROP COLUMN","table":"chat_messages","column":"api_key_id"},
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"DROP COLUMN","table":"chat_queued_messages","column":"api_key_id"},
+    {"kind":"ALTER TABLE","table":"chat_queued_messages"}
+  ],
+  "000549": [
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000550": [
+    {"kind":"CREATE INDEX","table":"aibridge_interceptions"},
+    {"kind":"SCAN","table":"aibridge_interceptions"},
+    {"kind":"CREATE INDEX","table":"boundary_logs"},
+    {"kind":"SCAN","table":"boundary_logs"}
+  ],
+  "000551": [
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000552": [
+    {"kind":"INSERT","table":"notification_templates"},
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000553": [
+    {"kind":"INSERT","table":"notification_templates"},
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000554": [
+    {"kind":"CREATE INDEX","table":"aibridge_token_usages"},
+    {"kind":"SCAN","table":"aibridge_token_usages"}
+  ],
+  "000555": [
+    {"kind":"UPDATE","table":"users"}
+  ],
+  "000556": [
+    {"kind":"ALTER TABLE","table":"user_secrets"},
+    {"kind":"UPDATE","table":"user_secrets"},
+    {"kind":"ALTER TABLE","table":"user_secrets"},
+    {"kind":"SCAN","table":"user_secrets"}
+  ],
+  "000559": [
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"SCAN","table":"chat_messages"}
+  ],
+  "000560": [
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"SCAN","table":"chat_messages"}
+  ],
+  "000561": [
+    {"kind":"ALTER TABLE","table":"usage_events"},
+    {"kind":"SCAN","table":"usage_events"},
+    {"kind":"CREATE INDEX","table":"usage_events"},
+    {"kind":"SCAN","table":"usage_events"}
+  ],
+  "000562": [
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_tokens"},
+    {"kind":"UPDATE","table":"oauth2_provider_app_tokens"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_tokens"},
+    {"kind":"SCAN","table":"oauth2_provider_app_tokens"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_tokens"},
+    {"kind":"SCAN","table":"oauth2_provider_app_tokens"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_tokens"}
+  ],
+  "000563": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000564": [
+    {"kind":"DELETE","table":"site_configs"}
+  ],
+  "000565": [
+    {"kind":"UPDATE","table":"oauth2_provider_apps"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_apps"},
+    {"kind":"SCAN","table":"oauth2_provider_apps"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_apps"},
+    {"kind":"SCAN","table":"oauth2_provider_apps"}
+  ],
+  "000566": [
+    {"kind":"UPDATE","table":"oauth2_provider_apps"},
+    {"kind":"UPDATE","table":"oauth2_provider_apps"}
+  ],
+  "000567": [
+    {"kind":"CREATE INDEX","table":"chat_file_links"},
+    {"kind":"SCAN","table":"chat_file_links"},
+    {"kind":"CREATE INDEX","table":"chat_files"},
+    {"kind":"SCAN","table":"chat_files"}
+  ],
+  "000568": [
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000569": [
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_codes"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_tokens"},
+    {"kind":"UPDATE","table":"oauth2_provider_app_codes"},
+    {"kind":"UPDATE","table":"oauth2_provider_app_tokens"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_codes"},
+    {"kind":"SCAN","table":"oauth2_provider_app_codes"},
+    {"kind":"ALTER TABLE","table":"oauth2_provider_app_tokens"},
+    {"kind":"SCAN","table":"oauth2_provider_app_tokens"}
+  ],
+  "000570": [
+    {"kind":"ALTER TABLE","table":"usage_events"},
+    {"kind":"SCAN","table":"usage_events"},
+    {"kind":"CREATE INDEX","table":"usage_events"},
+    {"kind":"SCAN","table":"usage_events"}
+  ],
+  "000571": [
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"SCAN","table":"chats"}
+  ],
+  "000574": [
+    {"kind":"ALTER TABLE","table":"mcp_server_configs"},
+    {"kind":"UPDATE","table":"mcp_server_configs"},
+    {"kind":"ALTER TABLE","table":"mcp_server_configs"},
+    {"kind":"SCAN","table":"mcp_server_configs"},
+    {"kind":"CREATE INDEX","table":"mcp_server_configs"},
+    {"kind":"SCAN","table":"mcp_server_configs"}
+  ],
+  "000576": [
+    {"kind":"ALTER TABLE","table":"mcp_server_configs"},
+    {"kind":"SCAN","table":"mcp_server_configs"},
+    {"kind":"UPDATE","table":"mcp_server_configs"}
+  ],
+  "000577": [
+    {"kind":"ALTER TABLE","table":"external_auth_links"}
+  ],
+  "000578": [
+    {"kind":"ALTER TABLE","table":"ai_model_prices"},
+    {"kind":"UPDATE","table":"ai_model_prices"},
+    {"kind":"ALTER TABLE","table":"ai_model_prices"},
+    {"kind":"SCAN","table":"ai_model_prices"},
+    {"kind":"ALTER TABLE","table":"ai_model_prices"},
+    {"kind":"ALTER TABLE","table":"ai_model_prices"},
+    {"kind":"SCAN","table":"ai_model_prices"}
+  ],
+  "000579": [
+    {"kind":"UPDATE","table":"notification_templates"},
+    {"kind":"UPDATE","table":"notification_templates"}
+  ],
+  "000580": [
+    {"kind":"ALTER TABLE","table":"chat_model_configs"},
+    {"kind":"UPDATE","table":"chat_model_configs"},
+    {"kind":"ALTER TABLE","table":"chat_model_configs"},
+    {"kind":"SCAN","table":"chat_model_configs"},
+    {"kind":"CREATE INDEX","table":"chat_model_configs"},
+    {"kind":"SCAN","table":"chat_model_configs"},
+    {"kind":"CREATE INDEX","table":"chat_model_configs"},
+    {"kind":"SCAN","table":"chat_model_configs"},
+    {"kind":"ALTER TABLE","table":"chat_model_configs"},
+    {"kind":"SCAN","table":"chat_model_configs"},
+    {"kind":"UPDATE","table":"chat_model_configs"}
+  ],
+  "000583": [
+    {"kind":"ALTER TABLE","table":"chat_model_configs"},
+    {"kind":"SCAN","table":"chat_model_configs"},
+    {"kind":"CREATE TABLE","table":"chat_organization_model_overrides"},
+    {"kind":"CREATE INDEX","table":"chat_organization_model_overrides"},
+    {"kind":"CREATE INDEX","table":"chat_organization_model_overrides"},
+    {"kind":"ALTER TABLE","table":"chat_organization_model_overrides"},
+    {"kind":"CREATE TABLE","table":"chat_user_model_overrides"},
+    {"kind":"CREATE INDEX","table":"chat_user_model_overrides"},
+    {"kind":"CREATE INDEX","table":"chat_user_model_overrides"},
+    {"kind":"ALTER TABLE","table":"chat_user_model_overrides"},
+    {"kind":"DELETE","table":"site_configs"},
+    {"kind":"DELETE","table":"user_configs"}
+  ],
+  "000585": [
+    {"kind":"ALTER TABLE","table":"chat_messages"}
+  ],
+  "000586": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000587": [
+    {"kind":"UPDATE","table":"users"},
+    {"kind":"UPDATE","table":"organization_members"},
+    {"kind":"UPDATE","table":"organizations"}
+  ],
+  "000588": [
+    {"kind":"INSERT","table":"notification_templates"}
+  ],
+  "000589": [
+    {"kind":"SCAN","table":"template_version_terraform_values"},
+    {"kind":"UPDATE","table":"template_version_terraform_values"},
+    {"kind":"DELETE","table":"files"}
+  ],
+  "000590": [
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"},
+    {"kind":"UPDATE","table":"workspace_agent_stats"},
+    {"kind":"DROP COLUMN","table":"workspace_agent_stats","column":"session_count_ssh"},
+    {"kind":"DROP COLUMN","table":"workspace_agent_stats","column":"session_count_reconnecting_pty"},
+    {"kind":"DROP COLUMN","table":"workspace_agent_stats","column":"session_count_jetbrains"},
+    {"kind":"DROP COLUMN","table":"workspace_agent_stats","column":"session_count_vscode"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_stats"},
+    {"kind":"CREATE INDEX","table":"workspace_agent_stats"},
+    {"kind":"SCAN","table":"workspace_agent_stats"}
+  ],
+  "000591": [
+    {"kind":"DELETE","table":"chat_file_links"},
+    {"kind":"ALTER TABLE","table":"chat_file_links"},
+    {"kind":"SCAN","table":"chat_file_links"}
+  ],
+  "000592": [
+    {"kind":"DELETE","table":"notification_templates"},
+    {"kind":"DELETE","table":"notification_messages"},
+    {"kind":"DELETE","table":"notification_preferences"},
+    {"kind":"DELETE","table":"inbox_notifications"},
+    {"kind":"DELETE","table":"user_configs"}
+  ],
+  "000593": [
+    {"kind":"DROP COLUMN","table":"template_versions","column":"has_ai_task"},
+    {"kind":"ALTER TABLE","table":"template_versions"},
+    {"kind":"DROP COLUMN","table":"workspace_builds","column":"has_ai_task"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"UPDATE","table":"workspace_builds"},
+    {"kind":"UPDATE","table":"workspace_builds"},
+    {"kind":"UPDATE","table":"workspace_build_orchestrations"},
+    {"kind":"UPDATE","table":"workspace_build_orchestrations"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"REWRITE","table":"workspace_builds"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"ALTER TABLE","table":"workspace_builds"},
+    {"kind":"REWRITE","table":"workspace_build_orchestrations"},
+    {"kind":"ALTER TABLE","table":"workspace_build_orchestrations"}
+  ],
+  "000594": [
+    {"kind":"DROP TABLE","table":"task_snapshots"},
+    {"kind":"DROP TABLE","table":"task_workspace_apps"},
+    {"kind":"DROP TABLE","table":"tasks"}
+  ],
+  "000595": [
+    {"kind":"UPDATE","table":"custom_roles"},
+    {"kind":"UPDATE","table":"custom_roles"},
+    {"kind":"UPDATE","table":"custom_roles"},
+    {"kind":"UPDATE","table":"custom_roles"},
+    {"kind":"DELETE","table":"api_keys"},
+    {"kind":"UPDATE","table":"api_keys"},
+    {"kind":"DELETE","table":"api_keys"},
+    {"kind":"UPDATE","table":"api_keys"},
+    {"kind":"DELETE","table":"oauth2_provider_app_codes"},
+    {"kind":"UPDATE","table":"oauth2_provider_app_codes"},
+    {"kind":"DELETE","table":"oauth2_provider_app_tokens"},
+    {"kind":"UPDATE","table":"oauth2_provider_app_tokens"},
+    {"kind":"UPDATE","table":"oauth2_provider_apps"},
+    {"kind":"UPDATE","table":"oauth2_provider_apps"},
+    {"kind":"REWRITE","table":"api_keys"},
+    {"kind":"ALTER TABLE","table":"api_keys"}
+  ],
+  "000596": [
+    {"kind":"CREATE TABLE","table":"template_usage_stats_session_apps"},
+    {"kind":"CREATE INDEX","table":"template_usage_stats_session_apps"},
+    {"kind":"ALTER TABLE","table":"template_usage_stats_session_apps"},
+    {"kind":"INSERT","table":"template_usage_stats_session_apps"},
+    {"kind":"DROP COLUMN","table":"template_usage_stats","column":"jetbrains_mins"},
+    {"kind":"DROP COLUMN","table":"template_usage_stats","column":"vscode_mins"},
+    {"kind":"DROP COLUMN","table":"template_usage_stats","column":"reconnecting_pty_mins"},
+    {"kind":"DROP COLUMN","table":"template_usage_stats","column":"sftp_mins"},
+    {"kind":"DROP COLUMN","table":"template_usage_stats","column":"ssh_mins"},
+    {"kind":"ALTER TABLE","table":"template_usage_stats"}
+  ],
+  "000597": [
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"}
+  ],
+  "000598": [
+    {"kind":"ALTER TABLE","table":"mcp_server_configs"}
+  ],
+  "000599": [
+    {"kind":"UPDATE","table":"oauth2_provider_apps"}
+  ],
+  "000600": [
+    {"kind":"ALTER TABLE","table":"chat_messages"}
+  ],
+  "000601": [
+    {"kind":"CREATE TABLE","table":"chat_mcp_servers"},
+    {"kind":"CREATE INDEX","table":"chat_mcp_servers"},
+    {"kind":"CREATE INDEX","table":"chat_mcp_servers"},
+    {"kind":"ALTER TABLE","table":"chat_mcp_servers"}
+  ],
+  "000602": [
+    {"kind":"DELETE","table":"custom_roles"},
+    {"kind":"UPDATE","table":"organizations"}
+  ],
+  "000603": [
+    {"kind":"ALTER TABLE","table":"connection_logs"},
+    {"kind":"SCAN","table":"connection_logs"}
+  ],
+  "000605": [
+    {"kind":"ALTER TABLE","table":"aibridge_token_usages"}
+  ],
+  "000606": [
+    {"kind":"UPDATE","table":"chat_diff_statuses"},
+    {"kind":"ALTER TABLE","table":"chat_diff_statuses"},
+    {"kind":"ALTER TABLE","table":"chat_diff_statuses"},
+    {"kind":"SCAN","table":"chat_diff_statuses"}
+  ],
+  "000607": [
+    {"kind":"CREATE TABLE","table":"chat_projects"},
+    {"kind":"CREATE INDEX","table":"chat_projects"},
+    {"kind":"ALTER TABLE","table":"chat_projects"},
+    {"kind":"CREATE INDEX","table":"chat_projects"},
+    {"kind":"CREATE INDEX","table":"chat_projects"},
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"SCAN","table":"chats"}
+  ],
+  "000608": [
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000609": [
+    {"kind":"CREATE TABLE","table":"chat_automations"},
+    {"kind":"CREATE INDEX","table":"chat_automations"},
+    {"kind":"ALTER TABLE","table":"chat_automations"},
+    {"kind":"CREATE TRIGGER","table":"chat_automations"},
+    {"kind":"CREATE INDEX","table":"chat_automations"},
+    {"kind":"CREATE INDEX","table":"chat_automations"},
+    {"kind":"CREATE INDEX","table":"chat_automations"},
+    {"kind":"CREATE INDEX","table":"chat_automations"},
+    {"kind":"CREATE INDEX","table":"chat_automations"},
+    {"kind":"ALTER TABLE","table":"chat_queued_messages"},
+    {"kind":"SCAN","table":"chat_queued_messages"},
+    {"kind":"CREATE INDEX","table":"chat_queued_messages"},
+    {"kind":"SCAN","table":"chat_queued_messages"},
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"SCAN","table":"chat_messages"},
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"SCAN","table":"chats"}
+  ],
+  "000611": [
+    {"kind":"ALTER TABLE","table":"chats"}
+  ],
+  "000612": [
+    {"kind":"CREATE TABLE","table":"chat_project_memories"},
+    {"kind":"CREATE INDEX","table":"chat_project_memories"},
+    {"kind":"ALTER TABLE","table":"chat_project_memories"},
+    {"kind":"CREATE INDEX","table":"chat_project_memories"}
+  ],
+  "000613": [
+    {"kind":"CREATE TABLE","table":"chat_organization_system_prompts"},
+    {"kind":"CREATE INDEX","table":"chat_organization_system_prompts"},
+    {"kind":"ALTER TABLE","table":"chat_organization_system_prompts"}
+  ],
+  "000614": [
+    {"kind":"CREATE INDEX","table":"chat_messages"},
+    {"kind":"SCAN","table":"chat_messages"}
+  ],
+  "000615": [
+    {"kind":"DELETE","table":"chat_queued_messages"},
+    {"kind":"DROP COLUMN","table":"chats","column":"automation_id"},
+    {"kind":"DROP COLUMN","table":"chats","column":"manage_automations_enabled"},
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"DROP COLUMN","table":"chat_messages","column":"automation_id"},
+    {"kind":"DROP COLUMN","table":"chat_messages","column":"input_id"},
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"DROP COLUMN","table":"chat_queued_messages","column":"automation_id"},
+    {"kind":"DROP COLUMN","table":"chat_queued_messages","column":"input_id"},
+    {"kind":"DROP COLUMN","table":"chat_queued_messages","column":"queue_generation"},
+    {"kind":"ALTER TABLE","table":"chat_queued_messages"},
+    {"kind":"DROP TABLE","table":"chat_automations"}
+  ],
+  "000616": [
+    {"kind":"UPDATE","table":"custom_roles"},
+    {"kind":"UPDATE","table":"custom_roles"},
+    {"kind":"UPDATE","table":"custom_roles"},
+    {"kind":"UPDATE","table":"custom_roles"},
+    {"kind":"DELETE","table":"api_keys"},
+    {"kind":"UPDATE","table":"api_keys"},
+    {"kind":"DELETE","table":"api_keys"},
+    {"kind":"UPDATE","table":"api_keys"},
+    {"kind":"DELETE","table":"oauth2_provider_app_codes"},
+    {"kind":"UPDATE","table":"oauth2_provider_app_codes"},
+    {"kind":"DELETE","table":"oauth2_provider_app_tokens"},
+    {"kind":"UPDATE","table":"oauth2_provider_app_tokens"},
+    {"kind":"UPDATE","table":"oauth2_provider_apps"},
+    {"kind":"UPDATE","table":"oauth2_provider_apps"},
+    {"kind":"DELETE","table":"site_configs"},
+    {"kind":"REWRITE","table":"api_keys"},
+    {"kind":"ALTER TABLE","table":"api_keys"}
+  ],
+  "000617": [
+    {"kind":"REWRITE","table":"connection_logs"},
+    {"kind":"ALTER TABLE","table":"connection_logs"},
+    {"kind":"RENAME COLUMN","table":"connection_logs","column":"connection_method"},
+    {"kind":"RENAME COLUMN","table":"connection_logs","column":"app_name_or_port"}
+  ],
+  "000618": [
+    {"kind":"ALTER TABLE","table":"workspace_agent_scripts"},
+    {"kind":"SCAN","table":"workspace_agent_scripts"}
+  ],
+  "000619": [
+    {"kind":"CREATE TABLE","table":"chat_project_instructions"},
+    {"kind":"CREATE INDEX","table":"chat_project_instructions"},
+    {"kind":"ALTER TABLE","table":"chat_project_instructions"}
+  ],
+  "000621": [
+    {"kind":"RENAME TABLE","table":"user_skills","new_table":"skills"},
+    {"kind":"ALTER TABLE","table":"skills"},
+    {"kind":"ALTER TABLE","table":"skills"},
+    {"kind":"ALTER TABLE","table":"skills"},
+    {"kind":"ALTER TABLE","table":"skills"},
+    {"kind":"ALTER TABLE","table":"skills"},
+    {"kind":"ALTER TABLE","table":"skills"},
+    {"kind":"ALTER TABLE","table":"skills"},
+    {"kind":"ALTER INDEX","table":"skills"},
+    {"kind":"ALTER TABLE","table":"skills"},
+    {"kind":"SCAN","table":"skills"},
+    {"kind":"CREATE INDEX","table":"skills"},
+    {"kind":"SCAN","table":"skills"},
+    {"kind":"CREATE INDEX","table":"skills"},
+    {"kind":"SCAN","table":"skills"},
+    {"kind":"CREATE TRIGGER","table":"skills"},
+    {"kind":"CREATE TRIGGER","table":"skills"},
+    {"kind":"CREATE TRIGGER","table":"organization_members"}
+  ],
+  "000622": [
+    {"kind":"ALTER TABLE","table":"mcp_server_configs"}
+  ],
+  "000623": [
+    {"kind":"ALTER TABLE","table":"chat_projects"},
+    {"kind":"ALTER TABLE","table":"chat_projects"},
+    {"kind":"SCAN","table":"chat_projects"},
+    {"kind":"CREATE INDEX","table":"chat_projects"},
+    {"kind":"SCAN","table":"chat_projects"},
+    {"kind":"CREATE INDEX","table":"chat_projects"},
+    {"kind":"SCAN","table":"chat_projects"}
+  ],
+  "000624": [
+    {"kind":"CREATE TABLE","table":"workspace_secrets"},
+    {"kind":"CREATE INDEX","table":"workspace_secrets"},
+    {"kind":"ALTER TABLE","table":"workspace_secrets"},
+    {"kind":"CREATE INDEX","table":"workspace_secrets"},
+    {"kind":"CREATE INDEX","table":"workspace_secrets"},
+    {"kind":"CREATE INDEX","table":"workspace_secrets"},
+    {"kind":"CREATE INDEX","table":"workspace_secrets"},
+    {"kind":"CREATE TRIGGER","table":"workspace_secrets"}
+  ],
+  "000625": [
+    {"kind":"ALTER TABLE","table":"template_versions"},
+    {"kind":"SCAN","table":"template_versions"},
+    {"kind":"ALTER TABLE","table":"telemetry_locks"},
+    {"kind":"ALTER TABLE","table":"telemetry_locks"},
+    {"kind":"SCAN","table":"telemetry_locks"}
+  ],
+  "000626": [
+    {"kind":"ALTER TABLE","table":"connection_logs"}
+  ],
+  "000629": [
+    {"kind":"CREATE TRIGGER","table":"organization_members"},
+    {"kind":"UPDATE","table":"chat_projects"}
+  ],
+  "000630": [
+    {"kind":"CREATE TABLE","table":"ai_model_configs"},
+    {"kind":"CREATE INDEX","table":"ai_model_configs"},
+    {"kind":"ALTER TABLE","table":"ai_model_configs"},
+    {"kind":"CREATE INDEX","table":"ai_model_configs"},
+    {"kind":"CREATE INDEX","table":"ai_model_configs"}
+  ],
+  "000633": [
+    {"kind":"ALTER TABLE","table":"skills"},
+    {"kind":"SCAN","table":"skills"}
+  ],
+  "000634": [
+    {"kind":"ALTER TABLE","table":"aibridge_interceptions"},
+    {"kind":"SCAN","table":"aibridge_interceptions"},
+    {"kind":"CREATE INDEX","table":"aibridge_interceptions"},
+    {"kind":"SCAN","table":"aibridge_interceptions"}
+  ],
+  "000635": [
+    {"kind":"ALTER TABLE","table":"chat_organization_model_overrides"},
+    {"kind":"ALTER TABLE","table":"chat_organization_model_overrides"},
+    {"kind":"SCAN","table":"chat_organization_model_overrides"},
+    {"kind":"DELETE","table":"site_configs"}
+  ],
+  "000636": [
+    {"kind":"ALTER TABLE","table":"organizations"},
+    {"kind":"CREATE TABLE","table":"organization_member_skill_settings"},
+    {"kind":"CREATE INDEX","table":"organization_member_skill_settings"},
+    {"kind":"ALTER TABLE","table":"organization_member_skill_settings"},
+    {"kind":"CREATE TABLE","table":"organization_member_disabled_skills"},
+    {"kind":"CREATE INDEX","table":"organization_member_disabled_skills"},
+    {"kind":"ALTER TABLE","table":"organization_member_disabled_skills"},
+    {"kind":"CREATE INDEX","table":"organization_member_disabled_skills"}
+  ],
+  "000637": [
+    {"kind":"DELETE","table":"site_configs"}
+  ],
+  "000638": [
+    {"kind":"ALTER TABLE","table":"chat_queued_messages"},
+    {"kind":"CREATE INDEX","table":"chat_queued_messages"},
+    {"kind":"SCAN","table":"chat_queued_messages"},
+    {"kind":"CREATE TRIGGER","table":"chat_queued_messages"}
+  ],
+  "000639": [
+    {"kind":"ALTER TABLE","table":"mcp_server_configs"},
+    {"kind":"SCAN","table":"mcp_server_configs"}
+  ],
+  "000640": [
+    {"kind":"ALTER TABLE","table":"chat_queued_messages"}
+  ],
+  "000641": [
+    {"kind":"CREATE INDEX","table":"workspace_app_stats"},
+    {"kind":"SCAN","table":"workspace_app_stats"}
+  ],
+  "000642": [
+    {"kind":"ALTER TABLE","table":"workspace_agent_context_resources"},
+    {"kind":"ALTER TABLE","table":"chat_context_resources"}
+  ],
+  "000643": [
+    {"kind":"ALTER TABLE","table":"skills"},
+    {"kind":"SCAN","table":"skills"}
+  ],
+  "000644": [
+    {"kind":"CREATE TABLE","table":"chat_project_templates"},
+    {"kind":"CREATE INDEX","table":"chat_project_templates"},
+    {"kind":"ALTER TABLE","table":"chat_project_templates"},
+    {"kind":"ALTER TABLE","table":"chat_projects"},
+    {"kind":"SCAN","table":"chat_projects"}
+  ],
+  "000645": [
+    {"kind":"ALTER TABLE","table":"external_auth_links"}
+  ],
+  "000646": [
+    {"kind":"ALTER TABLE","table":"templates"}
+  ],
+  "000648": [
+    {"kind":"DELETE","table":"chat_diff_statuses"},
+    {"kind":"INSERT","table":"chat_diff_statuses"}
+  ],
+  "000649": [
+    {"kind":"CREATE TABLE","table":"chat_project_pins"},
+    {"kind":"CREATE INDEX","table":"chat_project_pins"},
+    {"kind":"ALTER TABLE","table":"chat_project_pins"},
+    {"kind":"CREATE INDEX","table":"chat_project_pins"},
+    {"kind":"INSERT","table":"chat_project_pins"}
+  ]
+}
