@@ -86,7 +86,15 @@ export const LabeledSelectTrigger: React.FC<LabeledSelectTriggerProps> = ({
 					{label}
 				</span>
 			)}
-			<span id={`${id}-value`} className={showValue ? "mr-auto" : "sr-only"}>
+			{/**
+			 * `*:flex` is needed here because without it, the text to the right of the
+			 * status indicator dot would be pushed up / vertically misaligned with the
+				* label, since the bottom of the dot would be used as the text baseline
+			 */}
+			<span
+				id={`${id}-value`}
+				className={showValue ? "mr-auto *:flex" : "sr-only"}
+			>
 				<SelectPrimitive.Value placeholder={placeholder} />
 			</span>
 		</SelectTrigger>
