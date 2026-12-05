@@ -126,7 +126,7 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 			aria-description={
 				hideHeaders
 					? undefined
-					: "Use the Up and Down arrow keys to move between workspaces."
+					: "Use the up and down arrow keys to move between workspaces."
 			}
 			rows={(workspaces ?? []).map((workspace) => ({
 				id: workspace.id,
