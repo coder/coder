@@ -29,6 +29,7 @@ import { DeleteDialog } from "#/components/Dialog/DeleteDialog/DeleteDialog";
 import {
 	Dialog,
 	DialogContent,
+	DialogDescription,
 	DialogFooter,
 	DialogTitle,
 } from "#/components/Dialog/Dialog";
@@ -136,6 +137,7 @@ const GroupPage: React.FC = () => {
 						{!isEveryoneGroup(groupData) && (
 							<AddUsersDialog
 								organizationId={groupData.organization_id}
+								groupId={groupData.id}
 								onSubmit={async (users) => {
 									await addMembersMutation.mutateAsync({
 										groupId: groupData.id,
@@ -249,11 +251,13 @@ const GroupPage: React.FC = () => {
 type AddUsersDialogProps = {
 	onSubmit: (users: OrganizationMemberWithUserData[]) => Promise<void>;
 	organizationId: string;
+	groupId: string;
 };
 
 const AddUsersDialog: React.FC<AddUsersDialogProps> = ({
 	onSubmit,
 	organizationId,
+	groupId,
 }) => {
 	const [addUserDialogOpen, setAddUserDialogOpen] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
@@ -288,15 +292,26 @@ const AddUsersDialog: React.FC<AddUsersDialogProps> = ({
 					<DialogTitle className="font-semibold text-content-primary">
 						Add user(s)
 					</DialogTitle>
+					<DialogDescription className="m-0">
+						Only organization members who are not already in this group are
+						shown.
+					</DialogDescription>
 					<MultiMemberSelect
 						organizationId={organizationId}
+						excludeGroupId={groupId}
 						filter={filter}
 						setFilter={setFilter}
 						onChange={(user, checked) => {
 							if (checked) {
-								setSelected([...selected, user]);
+								setSelected((current) =>
+									current.some((s) => s.user_id === user.user_id)
+										? current
+										: [...current, user],
+								);
 							} else {
-								setSelected(selected.filter((s) => s.user_id !== user.user_id));
+								setSelected((current) =>
+									current.filter((s) => s.user_id !== user.user_id),
+								);
 							}
 						}}
 						selected={selected}
