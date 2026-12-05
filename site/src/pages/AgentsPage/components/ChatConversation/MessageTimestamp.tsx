@@ -47,7 +47,8 @@ type MessageTimestampProps = {
 	createdAt: string;
 	/**
 	 * When false, the time shows on hover or keyboard focus within the nearest
-	 * `group/time` ancestor, and always on devices that cannot hover.
+	 * `group/time` ancestor, and always on devices that cannot hover. While
+	 * hidden it is out of the tab order and the accessibility tree.
 	 */
 	alwaysVisible: boolean;
 	className?: string;
@@ -74,8 +75,12 @@ export const MessageTimestamp: React.FC<MessageTimestampProps> = ({
 					// whatever the time reads.
 					"w-7 shrink-0 cursor-default rounded-sm text-left text-xs tabular-nums text-content-secondary",
 					"focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-content-link",
-					!alwaysVisible &&
-						"opacity-0 transition-opacity group-hover/time:opacity-100 group-has-focus-visible/time:opacity-100 [@media(hover:none)]:opacity-100",
+					!alwaysVisible && [
+						"invisible group-hover/time:visible group-has-focus-visible/time:visible [@media(hover:none)]:visible",
+						// Hiding lags, so Tab from Copy can land here: the browser
+						// skips a stop that is already hidden when Copy loses focus.
+						"transition-[visibility] duration-150",
+					],
 					className,
 				)}
 			>

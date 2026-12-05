@@ -1885,10 +1885,9 @@ export const OlderMessageTimeOnCopyFocus: Story = {
 export const MessageTimeFullDate: Story = {
 	...MessageTimes,
 	play: async ({ canvasElement }) => {
-		const [, newestTime] = within(canvasElement).getAllByRole("button", {
-			name: /^5m/,
-		});
-		await userEvent.hover(newestTime);
+		await userEvent.hover(
+			within(canvasElement).getByRole("button", { name: /^5m/ }),
+		);
 		await screen.findByRole("tooltip");
 	},
 };
