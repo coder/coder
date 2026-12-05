@@ -13,6 +13,7 @@ import {
 } from "#/testHelpers/chatEntities";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
+	MockSharedWorkspace,
 	MockUserChatCompactionThresholds,
 	MockUserPreferenceSettings,
 	MockWorkspace,
@@ -241,6 +242,32 @@ beforeEach(() => {
 afterEach(() => {
 	vi.restoreAllMocks();
 	Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+});
+
+describe("ChatPageInput workspace picker", () => {
+	it("attaches a shared workspace to an existing chat", async () => {
+		vi.spyOn(API, "getWorkspaces").mockImplementation(async ({ q }) => {
+			const workspaces = q?.includes("owner:me")
+				? [MockWorkspace]
+				: [MockWorkspace, MockSharedWorkspace];
+			return { workspaces, count: workspaces.length };
+		});
+		const onWorkspaceChange = vi.fn();
+		const user = userEvent.setup();
+		renderChatPageInput(createChatStore(), { onWorkspaceChange });
+
+		await user.click(
+			await screen.findByRole("button", { name: "More options" }),
+		);
+		await user.click(
+			await screen.findByRole("button", { name: "Attach workspace" }),
+		);
+		await user.click(
+			await screen.findByRole("option", { name: MockSharedWorkspace.name }),
+		);
+
+		expect(onWorkspaceChange).toHaveBeenCalledWith(MockSharedWorkspace.id);
+	});
 });
 
 describe("ChatPageTimeline", () => {

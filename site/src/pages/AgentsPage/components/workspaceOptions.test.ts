@@ -3,7 +3,7 @@ import { MockUserOwner, MockWorkspace } from "#/testHelpers/entities";
 import { getWorkspaceOptionsWithLinkedWorkspace } from "./workspaceOptions";
 
 describe("getWorkspaceOptionsWithLinkedWorkspace", () => {
-	it("includes a missing linked workspace only when the current user owns it", () => {
+	it("includes owned and shared linked workspaces missing from the list", () => {
 		const existingWorkspace = {
 			...MockWorkspace,
 			id: "existing-workspace",
@@ -19,7 +19,6 @@ describe("getWorkspaceOptionsWithLinkedWorkspace", () => {
 			getWorkspaceOptionsWithLinkedWorkspace(
 				ownerWorkspaceOptions,
 				linkedWorkspace,
-				MockUserOwner.id,
 			),
 		).toEqual([linkedWorkspace, existingWorkspace]);
 
@@ -32,8 +31,7 @@ describe("getWorkspaceOptionsWithLinkedWorkspace", () => {
 			getWorkspaceOptionsWithLinkedWorkspace(
 				ownerWorkspaceOptions,
 				sharedWorkspace,
-				MockUserOwner.id,
 			),
-		).toBe(ownerWorkspaceOptions);
+		).toEqual([sharedWorkspace, existingWorkspace]);
 	});
 });
