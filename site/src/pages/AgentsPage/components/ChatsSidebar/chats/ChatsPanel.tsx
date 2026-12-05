@@ -37,7 +37,10 @@ import {
 } from "#/components/Tooltip/Tooltip";
 import { getOSKey, isMac } from "#/utils/platform";
 import {
-	AGENT_CHAT_STATUS_GROUP_ORDER,
+	useListInteraction,
+	useStableOrder,
+} from "../../../hooks/useStableOrder";
+import {
 	AGENT_CHAT_STATUS_ORDER,
 	type AgentSidebarFilters,
 	DEFAULT_AGENT_SIDEBAR_FILTERS,
@@ -45,7 +48,6 @@ import {
 } from "../../../utils/agentSidebarFilters";
 import { focusFirstVisible } from "../../../utils/focus";
 import { getOwnPinnedChats, isOwnPinnedChat } from "../../../utils/pinnedChats";
-import { getTimeGroup, TIME_GROUPS } from "../../../utils/timeGroups";
 import { canManageChat } from "../../ChatActionsMenuItems";
 import { useMoveChatToProject } from "../../MoveToProjectMenuItems";
 import { FilterPopover } from "../filters/FilterPopover";
@@ -65,7 +67,6 @@ import {
 	ChatDragPreview,
 	DraggableChatTreeNode,
 } from "../tree/DraggableChatTreeNode";
-import { getChatStatusDisplay } from "../tree/statusConfig";
 import { ChatDragAnnouncer } from "./ChatDragAnnouncer";
 import { ChatDropArea } from "./ChatDropArea";
 import {
@@ -73,6 +74,12 @@ import {
 	getSectionToggleTestId,
 	PINNED_SECTION_KEY,
 } from "./ChatSectionHeader";
+import {
+	chatsInSection,
+	SHARED_WITH_YOU_SECTION_KEY,
+	toChatSections,
+	toSectionedChatIds,
+} from "./chatSections";
 import { LoadMoreSentinel } from "./LoadMoreSentinel";
 import { PinnedSection } from "./PinnedSection";
 import { type ProjectAction, projectLabelOf } from "./ProjectFolders";
@@ -90,8 +97,6 @@ import { getOrganizationLabels, groupChatsByProject } from "./projectGrouping";
 import { SectionSwitcher } from "./SectionSwitcher";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { UserSidebarFooter } from "./UserSidebarFooter";
-
-const SHARED_WITH_YOU_SECTION_KEY = "Shared with you";
 
 // The chat link is the drag handle, so a click and Enter must still open the
 // chat: a mouse drag starts after 5 pixels, and only Space starts a keyboard
@@ -198,6 +203,15 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	const [projectFolderOverrides, setProjectFolderOverrides] = useState<
 		Record<string, boolean>
 	>({});
+	// Rows keep their order and section while the user points at, keyboard
+	// navigates, or drags in the list, so a watch event or refetch cannot move
+	// a row out from under the cursor. The list reorders once they leave.
+	const {
+		isInteracting: isInteractingWithList,
+		listProps: listInteractionProps,
+	} = useListInteraction();
+	const [isDraggingChat, setIsDraggingChat] = useState(false);
+	const isOrderFrozen = isInteractingWithList || isDraggingChat;
 
 	const chatTree = buildChatTree(chats);
 	const chatById = chatTree.chatById;
@@ -299,6 +313,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	};
 
 	const handleDragEnd = (event: DragEndEvent) => {
+		setIsDraggingChat(false);
 		const { source, target } = event.operation;
 		if (event.canceled) {
 			return;
@@ -440,24 +455,34 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		projectLabelById,
 	};
 
-	const chatSections = (
-		sidebarFilters.groupBy === "chat_status"
-			? AGENT_CHAT_STATUS_GROUP_ORDER.map((status) => {
-					const label = getChatStatusDisplay(status).label;
-					return {
-						key: label,
-						label,
-						chats: unfiledOwnedChats.filter((chat) => chat.status === status),
-					};
-				})
-			: TIME_GROUPS.map((group) => ({
-					key: group,
-					label: group,
-					chats: unfiledOwnedChats.filter(
-						(chat) => getTimeGroup(chat.updated_at) === group,
-					),
-				}))
-	).filter((section) => section.chats.length > 0);
+	const sectionedChatIds = useStableOrder(
+		toSectionedChatIds(
+			unfiledOwnedChats,
+			sharedWithYouChats,
+			sidebarFilters.groupBy,
+		),
+		{
+			getId: (entry) => entry.id,
+			frozen: isOrderFrozen,
+			keep: (frozenEntry, entry) => ({
+				...entry,
+				sectionKey: frozenEntry.sectionKey,
+			}),
+			// New filters fetch a new list, which shows in its own order.
+			resetKey: JSON.stringify(sidebarFilters),
+		},
+	);
+	const chatSections = toChatSections(
+		sectionedChatIds,
+		sidebarFilters.groupBy,
+		chatById,
+	);
+	const stableSharedWithYouChats = chatsInSection(
+		sectionedChatIds,
+		SHARED_WITH_YOU_SECTION_KEY,
+		chatById,
+	);
+
 	// Project chats live only in their folders, so a Chats section whose
 	// chats are all filed is empty. While projects load, chats with a project
 	// are held back, so the section is not known to be empty yet.
@@ -632,6 +657,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 					// scrollbar, onto the row controls (actions menu, timestamp,
 					// indicators). Disable it so those controls stay clickable.
 					scrollThumbClassName="before:hidden"
+					{...listInteractionProps}
 					viewportClassName={cn(
 						"mask-[linear-gradient(to_bottom,transparent_0,black_20px,black_calc(100%-20px),transparent_100%)]",
 						"[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,black_20px,black_calc(100%-20px),transparent_100%)]",
@@ -648,6 +674,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 							SyncDragTargetOnScroll,
 						]}
 						modifiers={[RestrictToVerticalAxis]}
+						onDragStart={() => setIsDraggingChat(true)}
 						onDragOver={(_event, manager) => refocusKeyboardPinDrag(manager)}
 						onDragMove={moveKeyboardChatDrag}
 						onDragEnd={handleDragEnd}
@@ -709,6 +736,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 																	organizations,
 																	chatsByProjectId,
 																	pinnedChatsByProjectId,
+																	isOrderFrozen,
 																	chatListInput:
 																		getSidebarChatListInput(sidebarFilters),
 																	showUnreadCounts:
@@ -769,7 +797,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 																SHARED_WITH_YOU_SECTION_KEY
 															] && (
 																<div className="flex flex-col gap-0.5">
-																	{sharedWithYouChats.map((chat) => (
+																	{stableSharedWithYouChats.map((chat) => (
 																		<ChatTreeNode key={chat.id} chat={chat} />
 																	))}
 																</div>
