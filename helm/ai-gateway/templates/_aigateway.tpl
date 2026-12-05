@@ -107,7 +107,7 @@ User additions follow chart defaults so they may reference or override them.
 {{- end }}
 ports:
 - name: http
-  containerPort: 4001
+  containerPort: {{ include "coder-ai-gateway.containerPort" . }}
   protocol: TCP
 - name: metrics
   containerPort: 2112
