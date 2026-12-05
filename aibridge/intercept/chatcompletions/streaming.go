@@ -264,16 +264,6 @@ func (i *StreamingInterception) ProcessRequest(w http.ResponseWriter, r *http.Re
 		if toolCall != nil {
 			// Builtin tools are not intercepted.
 			if i.getInjectedToolByName(toolCall.Name) == nil {
-				_ = i.recorder.RecordToolUsage(streamCtx, &recorder.ToolUsageRecord{
-					CreatedAt:      time.Now().UTC(),
-					InterceptionID: i.ID().String(),
-					MsgID:          processor.getMsgID(),
-					ToolCallID:     toolCall.ID,
-					Tool:           toolCall.Name,
-					Args:           i.unmarshalArgs(toolCall.Arguments),
-					Injected:       false,
-				})
-
 				toolCall = nil
 			} else if stream.Err() == nil {
 				// When the provider responds with only tool calls (no text content),
@@ -284,6 +274,15 @@ func (i *StreamingInterception) ProcessRequest(w http.ResponseWriter, r *http.Re
 				// an HTTP error response instead of starting an SSE stream.
 				events.InitiateStream(w)
 			}
+		}
+
+		// Skip tool usage recording if relaying failed or the request context
+		// was canceled before the upstream stream ended. This check runs before
+		// EventStream drains queued chunks, so downstream write failures during
+		// drain are not observed here, and prompt and token usage are recorded
+		// either way.
+		if lastErr == nil && ctx.Err() == nil {
+			i.recordClientToolCalls(streamCtx, processor)
 		}
 
 		if prompt != nil {
@@ -439,6 +438,37 @@ func (i *StreamingInterception) getInjectedToolByName(name string) *mcp.Tool {
 	return i.mcpProxy.GetTool(name)
 }
 
+// recordClientToolCalls records every non-injected tool call whose chunks were
+// allowed through for relay.
+func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor) {
+	for index, tc := range processor.recordedToolCalls() {
+		// Skip calls withheld from the client after an injected call is
+		// detected.
+		if !processor.toolCallRelayed(index) {
+			continue
+		}
+		// Drop relayed deltas that carried neither an ID nor a name.
+		if tc.ID == "" && tc.Function.Name == "" {
+			continue
+		}
+		if i.getInjectedToolByName(tc.Function.Name) != nil {
+			continue
+		}
+
+		if err := i.recorder.RecordToolUsage(ctx, &recorder.ToolUsageRecord{
+			CreatedAt:      time.Now().UTC(),
+			InterceptionID: i.ID().String(),
+			MsgID:          processor.getMsgID(),
+			ToolCallID:     tc.ID,
+			Tool:           tc.Function.Name,
+			Args:           i.unmarshalArgs(tc.Function.Arguments),
+			Injected:       false,
+		}); err != nil {
+			i.logger.Warn(ctx, "failed to record tool usage", slog.Error(err), slog.F("tool", tc.Function.Name))
+		}
+	}
+}
+
 // sjson is used instead of normal struct marshaling so forwarded data
 // is as close to the original as possible. Structs from openai library lack
 // `omitzero/omitempty` annotations which adds additional empty fields
@@ -528,6 +558,95 @@ type streamProcessor struct {
 	lastUsage   openai.CompletionUsage
 	hasUsage    bool
 	serviceTier string
+
+	// recordingAcc accumulates only chunks with tool call deltas, after
+	// index normalization, for tool usage recording. A separate accumulator
+	// keeps acc, injected-tool detection, and the injected tool loop seeing
+	// the unmodified upstream chunks. relayedToolCalls marks recordingAcc
+	// indices whose chunks were allowed through for relay, before the
+	// downstream write.
+	recordingAcc     openai.ChatCompletionAccumulator
+	toolCallIndexer  toolCallIndexer
+	relayedToolCalls map[int64]bool
+}
+
+// toolCallIndexer assigns synthetic indices to tool call deltas that omit
+// tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
+// index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
+// one.
+//
+// Indexed deltas keep their index and update slot tracking. For an index-less
+// delta: a non-empty ID already seen in this stream (indexed or index-less)
+// routes to the first slot it appeared in; a delta with no function name
+// continues the latest slot (or gets next when none exists); a named delta gets
+// next. In real streams a call's opener carries its name and ID and later
+// deltas carry neither, so a name opens a call, an ID identifies one, and a
+// nameless delta continues one. The indexer supplies only the missing index;
+// ChatCompletionAccumulator merges ID, name, and arguments. Limit: ID-less
+// fragments that repeat the function name on every chunk split into separate
+// calls.
+type toolCallIndexer struct {
+	next int64
+
+	// latest is the slot of the most recent delta that carried a name or
+	// arguments (ID-only and empty deltas never move it). slots maps each
+	// non-empty call ID to the first slot it appeared in. State lives here
+	// rather than in recordingAcc so indexing does not depend on AddChunk
+	// accepting a chunk.
+	latest    int64
+	hasLatest bool
+	slots     map[string]int64
+}
+
+// indexed returns a copy of chunk with synthetic indices assigned to index-less
+// tool call deltas, leaving the caller's chunk unmodified.
+func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatCompletionChunk {
+	if len(chunk.Choices) == 0 || len(chunk.Choices[0].Delta.ToolCalls) == 0 {
+		return chunk
+	}
+
+	toolCalls := slices.Clone(chunk.Choices[0].Delta.ToolCalls)
+	chunk.Choices = slices.Clone(chunk.Choices)
+	chunk.Choices[0].Delta.ToolCalls = toolCalls
+
+	for j := range toolCalls {
+		tc := &toolCalls[j]
+		// Key state by ChatCompletionAccumulator's slot, which clamps negative
+		// indices to 0, without altering an indexed delta's Index.
+		slot := max(tc.Index, 0)
+		if !tc.JSON.Index.Valid() {
+			slot = x.indexFor(tc)
+			tc.Index = slot
+		}
+		x.track(slot, tc)
+	}
+	return chunk
+}
+
+func (x *toolCallIndexer) indexFor(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) int64 {
+	if slot, ok := x.slots[tc.ID]; ok && tc.ID != "" {
+		return slot
+	}
+	if tc.Function.Name == "" && x.hasLatest {
+		return x.latest
+	}
+	return x.next
+}
+
+func (x *toolCallIndexer) track(slot int64, tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
+	if tc.ID != "" {
+		if x.slots == nil {
+			x.slots = make(map[string]int64)
+		}
+		if _, ok := x.slots[tc.ID]; !ok {
+			x.slots[tc.ID] = slot
+		}
+	}
+	if tc.Function.Name != "" || tc.Function.Arguments != "" {
+		x.latest = slot
+		x.hasLatest = true
+	}
+	x.next = max(x.next, slot+1)
 }
 
 func newStreamProcessor(ctx context.Context, logger slog.Logger, isToolInjectedFunc func(string) *mcp.Tool) *streamProcessor {
@@ -536,12 +655,41 @@ func newStreamProcessor(ctx context.Context, logger slog.Logger, isToolInjectedF
 		logger: logger,
 
 		getInjectedToolFunc: isToolInjectedFunc,
+		relayedToolCalls:    make(map[int64]bool),
 	}
 }
 
 // process receives a completion chunk and returns a bool indicating whether it should be
 // relayed to the client.
 func (s *streamProcessor) process(chunk openai.ChatCompletionChunk) bool {
+	relay := s.processUpstream(chunk)
+	toolCalls := s.accumulateForRecording(chunk)
+	if relay {
+		for _, tc := range toolCalls {
+			// Mirror ChatCompletionAccumulator's clamp of negative indices.
+			s.relayedToolCalls[max(tc.Index, 0)] = true
+		}
+	}
+	return relay
+}
+
+// accumulateForRecording indexes tool call deltas into recordingAcc and returns
+// them, or nil when chunk has no tool calls or recordingAcc rejects it.
+func (s *streamProcessor) accumulateForRecording(chunk openai.ChatCompletionChunk) []openai.ChatCompletionChunkChoiceDeltaToolCall {
+	if len(chunk.Choices) == 0 || len(chunk.Choices[0].Delta.ToolCalls) == 0 {
+		return nil
+	}
+
+	indexed := s.toolCallIndexer.indexed(chunk)
+	// recordingAcc rejects chunks on the same message-ID mismatch that
+	// processUpstream already logs for acc.
+	if !s.recordingAcc.AddChunk(indexed) {
+		return nil
+	}
+	return indexed.Choices[0].Delta.ToolCalls
+}
+
+func (s *streamProcessor) processUpstream(chunk openai.ChatCompletionChunk) bool {
 	if !s.acc.AddChunk(chunk) {
 		s.logger.Debug(s.ctx, "failed to accumulate chunk", slog.F("chunk", chunk.RawJSON()))
 		// Potentially not fatal, move along in best effort...
@@ -640,6 +788,18 @@ func (s *streamProcessor) getToolCall() *openai.FinishedChatCompletionToolCall {
 	}
 
 	return &tc
+}
+
+func (s *streamProcessor) recordedToolCalls() []openai.ChatCompletionMessageToolCallUnion {
+	if len(s.recordingAcc.Choices) == 0 {
+		return nil
+	}
+
+	return s.recordingAcc.Choices[0].Message.ToolCalls
+}
+
+func (s *streamProcessor) toolCallRelayed(index int) bool {
+	return s.relayedToolCalls[int64(index)]
 }
 
 func (s *streamProcessor) getLastCompletion() *openai.ChatCompletionMessage {
