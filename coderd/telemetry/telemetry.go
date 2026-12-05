@@ -750,6 +750,28 @@ func (r *remoteReporter) createSnapshot() (*Snapshot, error) {
 		return nil
 	})
 	eg.Go(func() error {
+		attempts, err := r.options.Database.GetDatabaseMigrationAttempts(ctx)
+		if err != nil {
+			return xerrors.Errorf("get database migration attempts: %w", err)
+		}
+		snapshot.DatabaseMigrationAttempts = make([]DatabaseMigrationAttempt, 0, len(attempts))
+		for _, attempt := range attempts {
+			snapshot.DatabaseMigrationAttempts = append(snapshot.DatabaseMigrationAttempts, ConvertDatabaseMigrationAttempt(attempt))
+		}
+		return nil
+	})
+	eg.Go(func() error {
+		versions, err := r.options.Database.GetDatabaseMigrationVersions(ctx)
+		if err != nil {
+			return xerrors.Errorf("get database migration versions: %w", err)
+		}
+		snapshot.DatabaseMigrationVersions = make([]DatabaseMigrationVersion, 0, len(versions))
+		for _, version := range versions {
+			snapshot.DatabaseMigrationVersions = append(snapshot.DatabaseMigrationVersions, ConvertDatabaseMigrationVersion(version))
+		}
+		return nil
+	})
+	eg.Go(func() error {
 		metrics, err := r.options.Database.GetPrebuildMetrics(ctx)
 		if err != nil {
 			return xerrors.Errorf("get prebuild metrics: %w", err)
@@ -1525,6 +1547,45 @@ func ConvertTelemetryItem(item database.TelemetryItem) TelemetryItem {
 	}
 }
 
+// ConvertDatabaseMigrationAttempt converts a migration attempt. The
+// transaction ID is left out: it is only used to resolve interrupted attempts.
+func ConvertDatabaseMigrationAttempt(attempt database.DatabaseMigrationAttempt) DatabaseMigrationAttempt {
+	a := DatabaseMigrationAttempt{
+		ID:                   attempt.ID,
+		CoderVersion:         attempt.CoderVersion,
+		InitialSchemaVersion: attempt.InitialSchemaVersion,
+		TargetSchemaVersion:  attempt.TargetSchemaVersion,
+		StartedAt:            attempt.StartedAt,
+		LockWaitMS:           attempt.LockWaitMs,
+		Applied:              attempt.Applied,
+	}
+	if attempt.FinalSchemaVersion.Valid {
+		a.FinalSchemaVersion = &attempt.FinalSchemaVersion.Int64
+	}
+	if attempt.FinishedAt.Valid {
+		a.FinishedAt = &attempt.FinishedAt.Time
+	}
+	if attempt.FailedVersion.Valid {
+		a.FailedVersion = &attempt.FailedVersion.Int64
+	}
+	if attempt.FailedSqlstate.Valid {
+		a.FailedSQLState = &attempt.FailedSqlstate.String
+	}
+	if attempt.TransactionStatus.Valid {
+		a.TransactionStatus = &attempt.TransactionStatus.String
+	}
+	return a
+}
+
+func ConvertDatabaseMigrationVersion(version database.DatabaseMigrationVersion) DatabaseMigrationVersion {
+	return DatabaseMigrationVersion{
+		AttemptID:  version.AttemptID,
+		Version:    version.Version,
+		Name:       version.Name,
+		DurationMS: version.DurationMs,
+	}
+}
+
 // Snapshot represents a point-in-time anonymized database dump.
 // Data is aggregated by latest on the server-side, so partial data
 // can be sent without issue.
@@ -1569,6 +1630,8 @@ type Snapshot struct {
 	TemplateBuilderSessions              []TemplateBuilderSession              `json:"template_builder_sessions"`
 	PremiumFunnelEvents                  []PremiumFunnelEvent                  `json:"premium_funnel_events"`
 	WorkspaceBuildDebugEvents            []WorkspaceBuildDebugEvent            `json:"workspace_build_debug_events"`
+	DatabaseMigrationAttempts            []DatabaseMigrationAttempt            `json:"database_migration_attempts"`
+	DatabaseMigrationVersions            []DatabaseMigrationVersion            `json:"database_migration_versions"`
 }
 
 // Deployment contains information about the host running Coder.
@@ -2371,6 +2434,32 @@ type TelemetryItem struct {
 	Value     string    `json:"value"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// DatabaseMigrationAttempt is one Coder start that applied database
+// migrations.
+type DatabaseMigrationAttempt struct {
+	ID                   uuid.UUID  `json:"id"`
+	CoderVersion         string     `json:"coder_version"`
+	InitialSchemaVersion int64      `json:"initial_schema_version"`
+	TargetSchemaVersion  int64      `json:"target_schema_version"`
+	FinalSchemaVersion   *int64     `json:"final_schema_version"`
+	StartedAt            time.Time  `json:"started_at"`
+	FinishedAt           *time.Time `json:"finished_at"`
+	LockWaitMS           int64      `json:"lock_wait_ms"`
+	Applied              int32      `json:"applied"`
+	FailedVersion        *int64     `json:"failed_version"`
+	FailedSQLState       *string    `json:"failed_sqlstate"`
+	TransactionStatus    *string    `json:"transaction_status"`
+}
+
+// DatabaseMigrationVersion is the duration of one migration that an attempt
+// committed.
+type DatabaseMigrationVersion struct {
+	AttemptID  uuid.UUID `json:"attempt_id"`
+	Version    int64     `json:"version"`
+	Name       string    `json:"name"`
+	DurationMS int64     `json:"duration_ms"`
 }
 
 type UserTailnetConnection struct {
