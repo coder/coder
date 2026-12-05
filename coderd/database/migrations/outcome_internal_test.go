@@ -197,7 +197,7 @@ func newOutcomeReporter(t *testing.T, logger slog.Logger, observer *outcomeObser
 	r.targetVersion = 3
 	r.total = 2
 	r.xid = "42"
-	r.applied = 1
+	r.steps = make([]stepTime, 1) // one migration applied
 	return r
 }
 
