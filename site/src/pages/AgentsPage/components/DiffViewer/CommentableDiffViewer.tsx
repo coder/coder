@@ -16,7 +16,7 @@ import {
 	selectedLinesForBox,
 } from "../../utils/diffCommentSelection";
 import type { ChatMessageInputRef } from "../AgentChatInput";
-import type { DiffStyle } from "../DiffViewer/DiffViewer";
+import type { DiffStyle, GetFileQuery } from "../DiffViewer/DiffViewer";
 import { DiffViewer } from "../DiffViewer/DiffViewer";
 
 // -------------------------------------------------------------------
@@ -42,6 +42,12 @@ export function extractDiffContent(
 	if (!file) return "";
 
 	const lines = side === "additions" ? file.additionLines : file.deletionLines;
+	// @pierre/diffs 1.5.1 hydrates the caller's FileDiffMetadata in place
+	// when it loads context, so comments on expanded lines depend on that.
+	// Re-check this on upgrade.
+	if (!file.isPartial) {
+		return lines.slice(startLine - 1, endLine).join("\n");
+	}
 	const collected: string[] = [];
 	for (const hunk of file.hunks) {
 		let addLine = hunk.additionStart;
@@ -190,6 +196,7 @@ type CommentableDiffViewerProps = {
 	scrollToFile?: string | null;
 	/** Called after scrollToFile has been processed. */
 	onScrollToFileComplete?: () => void;
+	getFileQuery?: GetFileQuery;
 };
 
 /**

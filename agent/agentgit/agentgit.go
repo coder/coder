@@ -403,6 +403,16 @@ func getRepoChanges(ctx context.Context, logger slog.Logger, execer agentexec.Ex
 	return result, nil
 }
 
+// No diff flag overrides diff.suppressBlankEmpty, so it is set with -c
+// before the subcommand.
+func gitDiffArgs(repoRoot string, diffArgs ...string) []string {
+	args := []string{
+		"-C", repoRoot, "-c", "diff.suppressBlankEmpty=false", "diff",
+		"--no-color", "--no-ext-diff", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/",
+	}
+	return append(args, diffArgs...)
+}
+
 // computeGitDiff produces a unified diff string for the repository by
 // combining `git diff HEAD` (staged + unstaged changes) with diffs
 // for untracked files.
@@ -419,7 +429,7 @@ func computeGitDiff(ctx context.Context, logger slog.Logger, execer agentexec.Ex
 	if hasCommits {
 		// `git diff HEAD` captures both staged and unstaged changes
 		// relative to HEAD in a single unified diff.
-		cmd := execer.CommandContext(ctx, gitBin, "-C", repoRoot, "diff", "HEAD")
+		cmd := execer.CommandContext(ctx, gitBin, gitDiffArgs(repoRoot, "HEAD")...)
 		out, err := cmd.Output()
 		if err != nil {
 			return "", xerrors.Errorf("git diff HEAD: %w", err)
@@ -448,7 +458,7 @@ func computeGitDiff(ctx context.Context, logger slog.Logger, execer agentexec.Ex
 		// Use `git diff --no-index /dev/null <file>` to generate
 		// a unified diff for untracked files.
 		var stdout bytes.Buffer
-		untrackedCmd := execer.CommandContext(ctx, gitBin, "-C", repoRoot, "diff", "--no-index", "--", "/dev/null", f)
+		untrackedCmd := execer.CommandContext(ctx, gitBin, gitDiffArgs(repoRoot, "--no-index", "--", "/dev/null", f)...)
 		untrackedCmd.Stdout = &stdout
 		// git diff --no-index exits with 1 when files differ,
 		// which is expected. We ignore the error and check for
