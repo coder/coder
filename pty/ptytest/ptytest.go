@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/pty"
+	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/coder/v2/testutil/expecter"
 	"github.com/coder/serpent"
 )
@@ -25,7 +26,7 @@ func New(t *testing.T, opts ...pty.Option) *PTY {
 		PTY:      ptty,
 	}
 	// Ensure pty is cleaned up at the end of test.
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = r.Close()
 	})
 	return r
@@ -38,7 +39,7 @@ func Start(t *testing.T, cmd *pty.Cmd, opts ...pty.StartOption) (*PTYCmd, pty.Pr
 
 	ptty, ps, err := pty.Start(cmd, opts...)
 	require.NoError(t, err)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = ps.Kill()
 		_ = ps.Wait()
 	})
@@ -49,7 +50,7 @@ func Start(t *testing.T, cmd *pty.Cmd, opts ...pty.StartOption) (*PTYCmd, pty.Pr
 		PTYCmd:   ptty,
 		t:        t,
 	}
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = r.Close()
 	})
 	return r, ps

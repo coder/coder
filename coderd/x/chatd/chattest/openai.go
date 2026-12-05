@@ -17,6 +17,8 @@ import (
 
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
+
+	"github.com/coder/coder/v2/testutil"
 )
 
 // OpenAIHandler handles OpenAI API requests and returns a response.
@@ -267,7 +269,7 @@ func NewOpenAI(t testing.TB, handler OpenAIHandler) string {
 	mux.HandleFunc("POST /responses", s.handleResponses)
 
 	server := httptest.NewServer(mux)
-	t.Cleanup(server.Close)
+	testutil.Cleanup(t, server.Close)
 	return server.URL
 }
 
