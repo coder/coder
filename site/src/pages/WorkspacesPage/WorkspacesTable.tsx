@@ -122,6 +122,9 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 	return (
 		<SelectableTable
 			aria-label="Workspaces"
+			data-skip-link-target
+			tabIndex={-1}
+			className="focus:outline-hidden"
 			rows={(workspaces ?? []).map((workspace) => ({
 				id: workspace.id,
 				disabled: cantBeChecked(workspace),

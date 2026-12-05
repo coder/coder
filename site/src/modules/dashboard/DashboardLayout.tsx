@@ -26,7 +26,12 @@ export const DashboardLayout: React.FC = () => {
 					onClick={(e) => {
 						e.preventDefault();
 						const main = document.getElementById("main-content");
-						main?.focus();
+						// Pages can mark their primary content, such as a table, to
+						// skip past page headers and filters as well as the navbar.
+						(
+							main?.querySelector<HTMLElement>("[data-skip-link-target]") ??
+							main
+						)?.focus();
 					}}
 					className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-50 focus-visible:p-4 focus-visible:bg-surface-primary focus-visible:text-content-primary"
 				>
