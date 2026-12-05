@@ -3153,5 +3153,11 @@
     {"kind":"SCAN","table":"chat_model_configs"},
     {"kind":"ALTER TABLE","table":"ai_models"},
     {"kind":"SCAN","table":"ai_models"}
+  ],
+  "000664": [
+    {"kind":"ALTER TABLE","table":"workspace_agents"},
+    {"kind":"UPDATE","table":"workspace_agents"},
+    {"kind":"REWRITE","table":"workspace_agent_logs"},
+    {"kind":"ALTER TABLE","table":"workspace_agent_logs"}
   ]
 }
