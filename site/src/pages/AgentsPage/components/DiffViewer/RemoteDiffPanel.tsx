@@ -1,7 +1,7 @@
 import { ArrowLeftIcon, CopyIcon, GitBranchIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useQuery } from "react-query";
-import { chatDiffContents } from "#/api/queries/chats";
+import { chatDiffContents, chatDiffFile } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import { CheckIcon } from "#/components/AnimatedIcons/Check";
 import { CopiedStatus } from "#/components/CopyButton/CopyButton";
@@ -15,7 +15,7 @@ import { parsePullRequestUrl } from "../../utils/pullRequest";
 import type { ChatMessageInputRef } from "../AgentChatInput";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import { DiffStatBadge } from "../DiffViewer/DiffStats";
-import type { DiffStyle } from "../DiffViewer/DiffViewer";
+import type { DiffStyle, GetFileQuery } from "../DiffViewer/DiffViewer";
 import { parseDiffString } from "../DiffViewer/parseDiff";
 
 export { InlinePromptInput } from "../DiffViewer/CommentableDiffViewer";
@@ -50,6 +50,14 @@ const BranchCopyButton: React.FC<{ branch: string }> = ({ branch }) => {
 			<CopiedStatus show={showCopiedSuccess} />
 		</>
 	);
+};
+
+const remoteDiffFileQuery = (
+	chatId: string,
+	ref: TypesGen.DiffStatusRef | undefined,
+	headSha: string,
+): GetFileQuery => {
+	return (path) => chatDiffFile(chatId, { ref, sha: headSha, path });
 };
 
 // -------------------------------------------------------------------
@@ -87,6 +95,7 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 	const diffContent = diffContentsQuery.data?.diff;
 
 	const parsedFiles = parseDiffString(diffContent);
+	const headSha = diffContentsQuery.data?.head_sha;
 
 	// ---------------------------------------------------------------
 	// Scroll-to-file from chat input chip clicks
@@ -166,6 +175,9 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 				chatInputRef={chatInputRef}
 				scrollToFile={scrollTarget}
 				onScrollToFileComplete={handleScrollComplete}
+				getFileQuery={
+					headSha ? remoteDiffFileQuery(chatId, remoteRef, headSha) : undefined
+				}
 			/>
 		</div>
 	);

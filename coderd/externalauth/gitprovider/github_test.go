@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
+	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/quartz"
 )
 
 func TestGitHubParseRepositoryOrigin(t *testing.T) {
@@ -428,11 +430,12 @@ func TestNewUnsupportedProvider(t *testing.T) {
 	assert.Nil(t, gp, "unsupported provider type should return nil")
 }
 
-func TestGitHubRatelimit_403WithResetHeader(t *testing.T) {
+func TestGitHubRatelimit_403WithZeroRemaining(t *testing.T) {
 	t.Parallel()
 
 	resetTime := time.Now().Add(60 * time.Second)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Ratelimit-Remaining", "0")
 		w.Header().Set("X-Ratelimit-Reset", fmt.Sprintf("%d", resetTime.Unix()))
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"message": "API rate limit exceeded"}`))
@@ -453,6 +456,143 @@ func TestGitHubRatelimit_403WithResetHeader(t *testing.T) {
 	var rlErr *gitprovider.RateLimitError
 	require.True(t, errors.As(err, &rlErr), "error should be *RateLimitError, got: %T", err)
 	assert.WithinDuration(t, resetTime.Add(gitprovider.RateLimitPadding), rlErr.RetryAfter, 2*time.Second)
+}
+
+func TestGitHubRatelimit_Wait(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		status    int
+		remaining string
+		reset     time.Duration
+		header    http.Header
+		body      string
+		retryWait time.Duration
+		estimated bool
+	}{
+		{
+			name:      "403RetryAfter",
+			status:    http.StatusForbidden,
+			remaining: "4999",
+			reset:     time.Hour,
+			header:    http.Header{"Retry-After": {"60"}},
+			body:      `{"message": "Forbidden"}`,
+			retryWait: 60 * time.Second,
+		},
+		{
+			name:      "403RetryAfterExhausted",
+			status:    http.StatusForbidden,
+			remaining: "0",
+			reset:     time.Hour,
+			header:    http.Header{"Retry-After": {"60"}},
+			retryWait: 60 * time.Second,
+		},
+		{
+			name:      "403RetryAfterZeroExhausted",
+			status:    http.StatusForbidden,
+			remaining: "0",
+			reset:     time.Hour,
+			header:    http.Header{"Retry-After": {"0"}},
+			retryWait: time.Hour,
+		},
+		{
+			name:      "403SecondaryLimitBody",
+			status:    http.StatusForbidden,
+			remaining: "4999",
+			reset:     time.Hour,
+			body:      `{"message": "You have exceeded a secondary rate limit."}`,
+			retryWait: time.Minute,
+			estimated: true,
+		},
+		{
+			name:      "429RequestsRemaining",
+			status:    http.StatusTooManyRequests,
+			remaining: "4000",
+			reset:     50 * time.Minute,
+			body:      `{"message": "You have exceeded a secondary rate limit."}`,
+			retryWait: time.Minute,
+			estimated: true,
+		},
+		{
+			name:      "429RetryAfterDate",
+			status:    http.StatusTooManyRequests,
+			remaining: "4000",
+			reset:     50 * time.Minute,
+			header:    http.Header{"Retry-After": {"Wed, 21 Oct 2026 07:28:00 GMT"}},
+			retryWait: time.Minute,
+			estimated: true,
+		},
+		{
+			name:      "429NoHeaders",
+			status:    http.StatusTooManyRequests,
+			retryWait: time.Minute,
+			estimated: true,
+		},
+		{
+			name:      "403ResetPassed",
+			status:    http.StatusForbidden,
+			remaining: "0",
+			reset:     -2 * time.Second,
+			body:      `{"message": "API rate limit exceeded"}`,
+			retryWait: time.Minute,
+			estimated: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			mClock := quartz.NewMock(t)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				for k, v := range tc.header {
+					w.Header()[k] = v
+				}
+				if tc.remaining != "" {
+					w.Header().Set("X-Ratelimit-Remaining", tc.remaining)
+					w.Header().Set("X-Ratelimit-Reset", fmt.Sprintf("%d", mClock.Now().Add(tc.reset).Unix()))
+				}
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+
+			gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client(), gitprovider.WithClock(mClock))
+			require.NoError(t, err)
+
+			_, err = gp.FetchPullRequestStatus(
+				t.Context(),
+				"test-token",
+				gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
+			)
+			rlErr, ok := errors.AsType[*gitprovider.RateLimitError](err)
+			require.True(t, ok, "error should be *RateLimitError, got: %v", err)
+			require.Equal(t, mClock.Now().Add(tc.retryWait+gitprovider.RateLimitPadding), rlErr.RetryAfter)
+			require.Equal(t, tc.estimated, rlErr.Estimated)
+		})
+	}
+}
+
+func TestGitHubRatelimit_TruncatedBody(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"API rate limit exceeded`))
+	}))
+	defer srv.Close()
+
+	gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
+	require.NoError(t, err)
+
+	_, err = gp.FetchPullRequestStatus(
+		t.Context(),
+		"test-token",
+		gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
+	)
+	_, ok := errors.AsType[*gitprovider.RateLimitError](err)
+	require.True(t, ok, "error should be *RateLimitError, got: %v", err)
 }
 
 func TestGitHubRatelimit_429WithRetryAfter(t *testing.T) {
@@ -507,6 +647,7 @@ func TestGitHubRatelimit_403NormalError(t *testing.T) {
 	var rlErr *gitprovider.RateLimitError
 	assert.False(t, errors.As(err, &rlErr), "error should NOT be *RateLimitError")
 	assert.Contains(t, err.Error(), "403")
+	assert.Contains(t, err.Error(), "Bad credentials")
 }
 
 func TestGitHubFetchPullRequestDiff(t *testing.T) {
@@ -517,11 +658,7 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 	t.Run("OK", func(t *testing.T) {
 		t.Parallel()
 
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = w.Write([]byte(smallDiff))
-		}))
-		defer srv.Close()
+		srv := newGitHubPullDiffServer(t, smallDiff)
 
 		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
 		require.NoError(t, err)
@@ -534,18 +671,15 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 			gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
 		)
 		require.NoError(t, err)
-		assert.Equal(t, smallDiff, diff)
+		assert.Equal(t, smallDiff, diff.Contents)
+		assert.Equal(t, testHeadSHA, diff.HeadSHA)
 	})
 
 	t.Run("ExactlyMaxSize", func(t *testing.T) {
 		t.Parallel()
 
 		exactDiff := string(make([]byte, gitprovider.MaxDiffSize))
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = w.Write([]byte(exactDiff))
-		}))
-		defer srv.Close()
+		srv := newGitHubPullDiffServer(t, exactDiff)
 
 		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
 		require.NoError(t, err)
@@ -558,18 +692,14 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 			gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
 		)
 		require.NoError(t, err)
-		assert.Len(t, diff, gitprovider.MaxDiffSize)
+		assert.Len(t, diff.Contents, gitprovider.MaxDiffSize)
 	})
 
 	t.Run("TooLarge", func(t *testing.T) {
 		t.Parallel()
 
 		oversizeDiff := string(make([]byte, gitprovider.MaxDiffSize+1024))
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = w.Write([]byte(oversizeDiff))
-		}))
-		defer srv.Close()
+		srv := newGitHubPullDiffServer(t, oversizeDiff)
 
 		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
 		require.NoError(t, err)
@@ -583,12 +713,65 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 		)
 		assert.ErrorIs(t, err, gitprovider.ErrDiffTooLarge)
 	})
+
+	for name, pull := range map[string]string{
+		"MissingHeadSHA": `{}`,
+		"InvalidHeadSHA": `{"head":{"sha":"main"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Accept") == "application/vnd.github.diff" {
+					_, _ = w.Write([]byte(smallDiff))
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(pull))
+			}))
+			t.Cleanup(srv.Close)
+
+			gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
+			require.NoError(t, err)
+
+			diff, err := gp.FetchPullRequestDiff(
+				testutil.Context(t, testutil.WaitShort),
+				"test-token",
+				gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
+			)
+			require.NoError(t, err)
+			assert.Equal(t, smallDiff, diff.Contents)
+			assert.Empty(t, diff.HeadSHA)
+		})
+	}
+}
+
+const testHeadSHA = "0123456789abcdef0123456789abcdef01234567"
+
+func newGitHubPullDiffServer(t *testing.T, diff string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept") == "application/vnd.github.diff" {
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte(diff))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"head":{"sha":"` + testHeadSHA + `"}}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
 }
 
 func TestFetchPullRequestDiff_Ratelimit(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept") != "application/vnd.github.diff" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"head":{"sha":"` + testHeadSHA + `"}}`))
+			return
+		}
 		w.Header().Set("Retry-After", "60")
 		w.WriteHeader(http.StatusTooManyRequests)
 		_, _ = w.Write([]byte(`{"message": "rate limit"}`))
@@ -616,8 +799,11 @@ func TestFetchBranchDiff_Ratelimit(t *testing.T) {
 	t.Parallel()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/commits/") {
+			_, _ = w.Write([]byte(testHeadSHA))
+			return
+		}
 		if strings.Contains(r.URL.Path, "/compare/") {
-			// Second request: compare endpoint returns 429.
 			w.Header().Set("Retry-After", "60")
 			w.WriteHeader(http.StatusTooManyRequests)
 			_, _ = w.Write([]byte(`{"message": "rate limit"}`))
@@ -886,7 +1072,14 @@ func TestFetchBranchDiff(t *testing.T) {
 		t.Parallel()
 
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "/commits/") {
+				assert.Equal(t, "application/vnd.github.sha", r.Header.Get("Accept"))
+				assert.Equal(t, "/api/v3/repos/org/repo/commits/feat", r.URL.Path)
+				_, _ = w.Write([]byte(testHeadSHA))
+				return
+			}
 			if strings.Contains(r.URL.Path, "/compare/") {
+				assert.Equal(t, "/api/v3/repos/org/repo/compare/main..."+testHeadSHA, r.URL.Path)
 				w.Header().Set("Content-Type", "text/plain")
 				_, _ = w.Write([]byte(smallDiff))
 				return
@@ -908,7 +1101,8 @@ func TestFetchBranchDiff(t *testing.T) {
 			gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feat"},
 		)
 		require.NoError(t, err)
-		assert.Equal(t, smallDiff, diff)
+		assert.Equal(t, smallDiff, diff.Contents)
+		assert.Equal(t, testHeadSHA, diff.HeadSHA)
 	})
 
 	t.Run("EmptyDefaultBranch", func(t *testing.T) {
@@ -939,6 +1133,10 @@ func TestFetchBranchDiff(t *testing.T) {
 
 		oversizeDiff := string(make([]byte, gitprovider.MaxDiffSize+1024))
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "/commits/") {
+				_, _ = w.Write([]byte(testHeadSHA))
+				return
+			}
 			if strings.Contains(r.URL.Path, "/compare/") {
 				w.Header().Set("Content-Type", "text/plain")
 				_, _ = w.Write([]byte(oversizeDiff))
@@ -960,6 +1158,124 @@ func TestFetchBranchDiff(t *testing.T) {
 			gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feat"},
 		)
 		assert.ErrorIs(t, err, gitprovider.ErrDiffTooLarge)
+	})
+
+	t.Run("CommitResponseNotSHA", func(t *testing.T) {
+		t.Parallel()
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "/commits/") {
+				_, _ = w.Write([]byte("not-a-sha"))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"default_branch":"main"}`))
+		}))
+		defer srv.Close()
+
+		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
+		require.NoError(t, err)
+
+		_, err = gp.FetchBranchDiff(
+			testutil.Context(t, testutil.WaitShort),
+			"test-token",
+			gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feat"},
+		)
+		require.ErrorContains(t, err, "not a SHA")
+	})
+}
+
+func TestGitHubFetchFileContents(t *testing.T) {
+	t.Parallel()
+
+	newProvider := func(t *testing.T, handler http.HandlerFunc) gitprovider.Provider {
+		t.Helper()
+		srv := httptest.NewServer(handler)
+		t.Cleanup(srv.Close)
+		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
+		require.NoError(t, err)
+		return gp
+	}
+	ref := gitprovider.FileRef{Owner: "org", Repo: "repo", SHA: testHeadSHA, Path: "dir/my file#1.go"}
+
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+
+		gp := newProvider(t, func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "/api/v3/repos/org/repo/contents/dir/my%20file%231.go", r.URL.EscapedPath())
+			assert.Equal(t, testHeadSHA, r.URL.Query().Get("ref"))
+			assert.Equal(t, "application/vnd.github.raw", r.Header.Get("Accept"))
+			assert.Equal(t, "Bearer test-token", r.Header.Get("Authorization"))
+			// GitHub serves JSON files with the raw media type, unlike
+			// submodule metadata.
+			w.Header().Set("Content-Type", "application/vnd.github.raw; charset=utf-8")
+			_, _ = w.Write([]byte(`{"name": "pkg"}`))
+		})
+
+		contents, err := gp.FetchFileContents(t.Context(), "test-token", ref)
+		require.NoError(t, err)
+		assert.Equal(t, `{"name": "pkg"}`, string(contents))
+	})
+
+	t.Run("NotFound", func(t *testing.T) {
+		t.Parallel()
+
+		gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+		})
+
+		_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
+		require.ErrorIs(t, err, gitprovider.ErrFileNotFound)
+	})
+
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+
+			gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+				// GitHub sends rate limit headers on every response.
+				w.Header().Set("X-Ratelimit-Remaining", "4999")
+				w.Header().Set("X-Ratelimit-Reset", fmt.Sprintf("%d", time.Now().Add(time.Hour).Unix()))
+				w.WriteHeader(status)
+			})
+
+			_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
+			require.ErrorIs(t, err, gitprovider.ErrUnauthorized)
+		})
+	}
+
+	t.Run("Submodule", func(t *testing.T) {
+		t.Parallel()
+
+		gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_, _ = w.Write([]byte(`{"type": "submodule", "submodule_git_url": "https://github.com/org/lib.git"}`))
+		})
+
+		_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
+		require.ErrorIs(t, err, gitprovider.ErrNotRegularFile)
+	})
+
+	t.Run("TooLarge", func(t *testing.T) {
+		t.Parallel()
+
+		gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(make([]byte, gitprovider.MaxFileSize+1))
+		})
+
+		_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
+		require.ErrorIs(t, err, gitprovider.ErrFileTooLarge)
+	})
+
+	t.Run("LFSPointer", func(t *testing.T) {
+		t.Parallel()
+
+		gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 12\n"))
+		})
+
+		_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
+		require.ErrorIs(t, err, gitprovider.ErrFileStoredInLFS)
 	})
 }
 
