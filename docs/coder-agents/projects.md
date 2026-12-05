@@ -9,9 +9,10 @@ title: Projects
 Projects group related Coder Agents chats.
 Every chat in a project gets the project's instructions, skills, and memory, so you don't repeat the same context in each chat.
 Select **Projects** below **New chat** in the **Agents** page sidebar to see your projects as cards.
+On a small screen, open the **More options** menu at the top of the page and select **Projects**.
 The **Your projects** tab lists the projects you own.
 The **Shared with you** tab lists projects that other users own and you can use.
-Each card shows whether one of your chats in the project needs attention or is running, or else how many of your chats are unread or read.
+Each card shows **Needs attention** or **Thinking** if one of your chats in the project is in that state, or else how many of your chats are unread or read.
 It also shows who the project is shared with, such as **2 members, 1 group**, counting the owner as a member, and starts with **Everyone** when the project is shared with the whole organization.
 Last, it shows when your chats in the project last changed.
 [Pinned projects](#pin-a-project) also appear in the sidebar.
@@ -36,8 +37,11 @@ Each user can own up to 100 projects across all organizations.
 Only the owner can use a project until they share it.
 Project sharing is experimental: your deployment administrator must include `chat-project-sharing` in the `CODER_EXPERIMENTS` environment variable or the `coder server --experiments` list.
 The owner can then share the project with users and groups in its organization, and it appears on the **Shared with you** tab for them.
-If your administrator later removes the experiment, owners can no longer change who a project is shared with, but existing shares keep working.
-[Disabling chat sharing](./chat-sharing.md#disable-chat-sharing) also turns off project sharing.
+To share a project, select **Manage access** in the project's **Details** panel.
+A **Member** can view the project and start chats in it, and an **Admin** can also edit the project, its instructions, and its skills, and manage who it's shared with.
+If your administrator later removes the experiment, existing shares keep working, but nobody can view or change who a project is shared with.
+Project cards then label every project **Only you**, even shared ones.
+[Turning off chat sharing](./chat-sharing.md#disable-chat-sharing) also turns off project sharing, and existing project shares stop working.
 Coder records project, instruction, skill, and memory changes in the [audit log](../admin/security/audit-logs.md).
 
 ## Create a project
@@ -52,7 +56,7 @@ The project page shows a **Details** panel with the project owner, creation date
 
 To rename or delete a project, open the project's menu on its page, on its card, or in the sidebar and select **Edit** or **Delete**.
 Deleting a project deletes its instructions, skills, and memories.
-Its chats are kept and move back to your chat list.
+Its chats are kept and move back to each owner's chat list, including chats started by people the project is shared with.
 
 ## Add chats to a project
 
@@ -64,7 +68,7 @@ Its chats are kept and move back to your chat list.
   Select **Remove from project** to take it out.
 - Drag a chat in the sidebar onto a pinned project.
   Only pinned projects appear in the sidebar, so use **Move to project** to move a chat into an unpinned project.
-  If that move takes the chat out of the sidebar, a dialog explains that the sidebar lists the project's chats only while the project is pinned, and offers **Pin project** and **Go to project**.
+  If that move takes the chat out of the sidebar, a message says the chat appears in the sidebar only while the project is pinned, and offers **Pin project**.
   This happens when the chat isn't pinned and was listed in the sidebar before the move.
 
 You can move only top-level chats that you own, that aren't archived, and that aren't running.
@@ -80,14 +84,15 @@ Set `project_id` to the nil universally unique identifier (UUID) (`00000000-0000
   The project appears at the end of the **Pinned** area of the sidebar, below your pinned chats.
 - To unpin a project, select the pin icon on its card.
 - You can also open the project's menu on its card or in the sidebar and select **Unpin**.
-- To reorder pinned projects, drag them in the **Pinned** area of the sidebar.
+- To reorder pinned projects, drag them in the **Pinned** area of the sidebar, or open a project's menu in the sidebar and select **Move up** or **Move down**.
 
 Pins are personal and change only your own sidebar.
-Projects you create start pinned at the end of the **Pinned** area, and projects that other users share with you start unpinned.
+Projects that other users share with you start unpinned.
 When you upgrade to a release with pinning, Coder pins every project you already own, so your sidebar doesn't lose any projects.
 
-The sidebar lists a chat in an unpinned project only if you pin the chat itself.
-Every chat stays available from the project's page.
+The sidebar lists a chat you own in an unpinned project only if you pin the chat itself.
+Chats that other users share with you stay under **Shared with you** in the sidebar, even when their project is unpinned.
+Every unarchived chat stays available from the project's page.
 Chats you own in a project that you can no longer open, for example after the owner stops sharing it, stay in the sidebar.
 
 The API equivalents are `PUT` and `DELETE` on `/api/experimental/organizations/{organization}/chats/projects/{project}/pin`.
