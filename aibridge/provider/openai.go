@@ -156,9 +156,14 @@ func (p *OpenAI) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trace
 	return interceptor, nil
 }
 
-// CreateExtractor returns nil. The chat completions and responses routes have
+// CreateExtractor serves the chat completions route. The responses route has
 // no extractor yet.
-func (*OpenAI) CreateExtractor(string) extractors.Extractor { return nil }
+func (p *OpenAI) CreateExtractor(path string) extractors.Extractor {
+	if path == p.RoutePrefix()+routeChatCompletions {
+		return extractors.NewChatCompletions()
+	}
+	return nil
+}
 
 // ResolveCredential determines the upstream credential for a request.
 // Coder authentication credentials must already have been removed from it.

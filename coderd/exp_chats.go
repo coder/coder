@@ -8605,18 +8605,10 @@ func (e *chatModelConfigProviderModelError) Error() string {
 	return e.Response.Message
 }
 
-func validateChatModelConfigProviderModel(aiProvider database.AIProvider, model string, config *codersdk.ChatModelCallConfig) *chatModelConfigProviderModelError {
+func validateChatModelConfigProviderModel(aiProvider database.AIProvider, config *codersdk.ChatModelCallConfig) *chatModelConfigProviderModelError {
 	if err := chatopenai.ValidateReasoningMode(string(aiProvider.Type), config); err != nil {
 		return &chatModelConfigProviderModelError{
 			Response: codersdk.Response{Message: "Invalid model config.", Detail: err.Error()},
-		}
-	}
-	if err := chatd.ValidateAIGatewayProviderModel(aiProvider, model); err != nil {
-		return &chatModelConfigProviderModelError{
-			Response: codersdk.Response{
-				Message: "OpenRouter-like provider configured as type openai does not support slash-namespaced models.",
-				Detail:  "Change the AI provider type to openrouter or openai-compat. Slash-namespaced model IDs on OpenRouter-like gateways require one of those provider types.",
-			},
 		}
 	}
 	return nil
@@ -8845,7 +8837,7 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		if !lockedAIProvider.Enabled {
 			return errChatProviderDisabled
 		}
-		if err := validateChatModelConfigProviderModel(lockedAIProvider, insertParams.Model, req.ModelConfig); err != nil {
+		if err := validateChatModelConfigProviderModel(lockedAIProvider, req.ModelConfig); err != nil {
 			return err
 		}
 		providerType = lockedAIProvider.Type
@@ -9038,7 +9030,7 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			if revalidateProviderModel && !aiProvider.Enabled {
 				return errChatProviderDisabled
 			}
-			if err := validateChatModelConfigProviderModel(aiProvider, updateParams.Model, unmarshalChatModelCallConfig(modelConfigRaw)); err != nil {
+			if err := validateChatModelConfigProviderModel(aiProvider, unmarshalChatModelCallConfig(modelConfigRaw)); err != nil {
 				return err
 			}
 		}
