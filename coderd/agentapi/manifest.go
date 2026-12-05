@@ -96,6 +96,15 @@ func (a *ManifestAPI) GetManifest(ctx context.Context, _ *agentproto.GetManifest
 		return nil, xerrors.Errorf("fetching workspace agent data: %w", err)
 	}
 
+	// workspace_agent_metadata is UNLOGGED, so a Postgres failover wipes it.
+	// Rebuild any missing rows from the durable definitions on the agent before
+	// handing the manifest to the agent. The agent then reports values against
+	// rows that exist again instead of silently updating nothing.
+	metadata, err = a.restoreMetadataDefinitions(ctx, workspaceAgent, metadata)
+	if err != nil {
+		return nil, err
+	}
+
 	// Fetch user secrets for injection into the agent manifest.
 	// This runs after the errgroup because it needs workspace.OwnerID.
 	//nolint:gocritic // System context needed to read secrets for the workspace owner.
@@ -176,6 +185,67 @@ func (a *ManifestAPI) GetManifest(ctx context.Context, _ *agentproto.GetManifest
 		Devcontainers: dbAgentDevcontainersToProto(devcontainers),
 		Secrets:       dbSecretsToProto(userSecrets, workspaceSecrets, secretFilePathPolicy),
 	}, nil
+}
+
+// restoreMetadataDefinitions recreates metadata rows lost when Postgres
+// truncates the UNLOGGED workspace_agent_metadata table during a failover or
+// switchover. Definitions are stored on the logged workspace_agents row when
+// the workspace is built, so no rebuild is needed. Values are deliberately not
+// restored: the agent refreshes them on its next metadata report.
+func (a *ManifestAPI) restoreMetadataDefinitions(
+	ctx context.Context,
+	agent database.WorkspaceAgent,
+	current []database.WorkspaceAgentMetadatum,
+) ([]database.WorkspaceAgentMetadatum, error) {
+	definitions, err := database.DecodeWorkspaceAgentMetadataDefinitions(agent.MetadataDefinitions.RawMessage)
+	if err != nil || len(definitions) == 0 {
+		// Agents built before the durable copy existed have no definitions to
+		// restore. A decode failure must not prevent the agent from connecting.
+		return current, nil
+	}
+
+	existing := make(map[string]struct{}, len(current))
+	for _, metadatum := range current {
+		existing[metadatum.Key] = struct{}{}
+	}
+
+	restored := false
+	//nolint:gocritic // Inserting metadata requires system-level authorization.
+	systemCtx := dbauthz.AsSystemRestricted(ctx)
+	for _, definition := range definitions {
+		if _, ok := existing[definition.Key]; ok {
+			continue
+		}
+		err := a.Database.InsertWorkspaceAgentMetadata(systemCtx, database.InsertWorkspaceAgentMetadataParams{
+			WorkspaceAgentID: agent.ID,
+			DisplayName:      definition.DisplayName,
+			Key:              definition.Key,
+			Script:           definition.Script,
+			Timeout:          definition.Timeout,
+			Interval:         definition.Interval,
+			DisplayOrder:     definition.DisplayOrder,
+		})
+		if err != nil {
+			// Two agents reconnecting at the same time can race to restore the
+			// same row. The race is harmless as long as one insert wins.
+			if database.IsUniqueViolation(err) {
+				continue
+			}
+			return current, xerrors.Errorf("restore metadata definition %q: %w", definition.Key, err)
+		}
+		restored = true
+	}
+	if !restored {
+		return current, nil
+	}
+
+	metadata, err := a.Database.GetWorkspaceAgentMetadata(ctx, database.GetWorkspaceAgentMetadataParams{
+		WorkspaceAgentID: agent.ID,
+	})
+	if err != nil {
+		return nil, xerrors.Errorf("read restored workspace agent metadata: %w", err)
+	}
+	return metadata, nil
 }
 
 func vscodeProxyURI(app appurl.ApplicationURL, accessURL *url.URL, appHost string) string {
