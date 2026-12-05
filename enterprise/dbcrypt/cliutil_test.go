@@ -1849,12 +1849,10 @@ func TestDeleteUserAIProviderKeys(t *testing.T) {
 // populated together, closer to how an operator actually runs these
 // commands back to back, instead of one table at a time.
 //
-// This intentionally excludes crypto_keys, mcp_server_configs, and
-// mcp_server_user_tokens. Rotate/Decrypt don't clear those tables at all
-// (see issue #25381), so seeding them here would fail this test for a
-// reason unrelated to what it's meant to cover: whether the 7 tables
-// cliutil.go already handles stay consistent with each other across a full
-// rotate-decrypt-delete sequence.
+// This covers the tables with Store-level dbcrypt wrappers. The remaining
+// tables with a foreign key to dbcrypt_keys are covered by
+// TestDBCryptFKCoverage, which discovers them from the live schema so that
+// a newly added encrypted column cannot be missed.
 func TestFullLifecycleAllHandledTables(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitLong)
