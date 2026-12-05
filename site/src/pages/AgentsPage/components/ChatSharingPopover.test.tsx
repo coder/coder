@@ -42,7 +42,9 @@ describe("ChatSharingPopover", () => {
 
 		await user.click(await screen.findByRole("button", { name: "Share" }));
 		await user.click(
-			await screen.findByRole("button", { name: "Search for user or group" }),
+			await screen.findByRole("button", {
+				name: "User or group Search for user or group",
+			}),
 		);
 		await user.click(
 			await screen.findByRole("option", { name: /banana emoji Design/ }),

@@ -19,30 +19,30 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 	errors := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: "coderd",
 		Subsystem: "scaletest",
-		Name:      "bridge_errors_total",
-		Help:      "Total number of bridge errors",
+		Name:      "ai_gateway_errors_total",
+		Help:      "Total number of AI Gateway errors",
 	}, []string{"action"})
 
 	requests := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: "coderd",
 		Subsystem: "scaletest",
-		Name:      "bridge_requests_total",
-		Help:      "Total number of bridge requests",
+		Name:      "ai_gateway_requests_total",
+		Help:      "Total number of AI Gateway requests",
 	}, []string{"status"})
 
 	duration := prometheus.NewHistogram(prometheus.HistogramOpts{
 		Namespace: "coderd",
 		Subsystem: "scaletest",
-		Name:      "bridge_request_duration_seconds",
-		Help:      "Duration of bridge requests in seconds",
+		Name:      "ai_gateway_request_duration_seconds",
+		Help:      "Duration of AI Gateway requests in seconds",
 		Buckets:   prometheus.DefBuckets,
 	})
 
 	tokens := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: "coderd",
 		Subsystem: "scaletest",
-		Name:      "bridge_response_tokens_total",
-		Help:      "Total number of tokens in bridge responses",
+		Name:      "ai_gateway_response_tokens_total",
+		Help:      "Total number of tokens in AI Gateway responses",
 	}, []string{"type"})
 
 	reg.MustRegister(errors, requests, duration, tokens)

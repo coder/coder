@@ -274,7 +274,9 @@ export const BuiltinGroupAvatars: Story = {
 	play: async ({ canvasElement }) => {
 		const body = await openChatSharing(canvasElement);
 		await userEvent.click(
-			await body.findByRole("button", { name: "Search for user or group" }),
+			await body.findByRole("button", {
+				name: "User or group Search for user or group",
+			}),
 		);
 	},
 };
