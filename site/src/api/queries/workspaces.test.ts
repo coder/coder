@@ -1,5 +1,6 @@
 import { QueryClient } from "react-query";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { API } from "#/api/api";
 import type { WorkspacesResponse } from "#/api/typesGenerated";
 import { MockWorkspace } from "#/testHelpers/entities";
 import { getWorkspaceQuotaQueryKey } from "./workspaceQuota";
@@ -165,6 +166,10 @@ describe("setOptimisticWorkspaceListBuildStatus", () => {
 });
 
 describe("workspace creation mutations", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
 	it("use narrowed list invalidation for manual workspace creation", async () => {
 		const queryClient = createTestQueryClient();
 		const { listKeys, nonListKeys } = seedWorkspaceFamilyQueries(queryClient);
@@ -191,5 +196,26 @@ describe("workspace creation mutations", () => {
 		for (const key of nonListKeys) {
 			expect(queryClient.getQueryState(key)?.isInvalidated).not.toBe(true);
 		}
+	});
+
+	it.each([
+		"template:other",
+		'"template":other',
+		'include_agent_metadata:y" k:"z template:other"',
+	])("rejects a match value that widens the search: %s", async (match) => {
+		const getWorkspaces = vi
+			.spyOn(API, "getWorkspaces")
+			.mockResolvedValue(workspacesResponse);
+		const { mutationFn } = autoCreateWorkspace(createTestQueryClient());
+
+		await expect(
+			mutationFn({
+				organizationId: "org",
+				templateName: "docker",
+				workspaceName: "ws",
+				match,
+			}),
+		).rejects.toThrow("Invalid match value");
+		expect(getWorkspaces).not.toHaveBeenCalled();
 	});
 });
