@@ -41,16 +41,16 @@ func TestSearchWorkspace(t *testing.T) {
 			Name:  "Owner/Name",
 			Query: "Foo/Bar",
 			Expected: database.GetWorkspacesParams{
-				OwnerUsername: "foo",
-				Name:          "bar",
+				OwnerUsernames: []string{"foo"},
+				Name:           "bar",
 			},
 		},
 		{
 			Name:  "Owner/NameWithSpaces",
 			Query: "     Foo/Bar     ",
 			Expected: database.GetWorkspacesParams{
-				OwnerUsername: "foo",
-				Name:          "bar",
+				OwnerUsernames: []string{"foo"},
+				Name:           "bar",
 			},
 		},
 		{
@@ -72,27 +72,27 @@ func TestSearchWorkspace(t *testing.T) {
 			Name:  "OnlyParams",
 			Query: "name:workspace-name template:docker OWNER:Alice",
 			Expected: database.GetWorkspacesParams{
-				Name:          "workspace-name",
-				TemplateNames: []string{"docker"},
-				OwnerUsername: "alice",
+				Name:           "workspace-name",
+				TemplateNames:  []string{"docker"},
+				OwnerUsernames: []string{"alice"},
 			},
 		},
 		{
 			Name:  "QuotedParam",
 			Query: `name:workspace-name template:"docker template" owner:alice`,
 			Expected: database.GetWorkspacesParams{
-				Name:          "workspace-name",
-				TemplateNames: []string{"docker template"},
-				OwnerUsername: "alice",
+				Name:           "workspace-name",
+				TemplateNames:  []string{"docker template"},
+				OwnerUsernames: []string{"alice"},
 			},
 		},
 		{
 			Name:  "QuotedKey",
 			Query: `"name":baz "template":foo "owner":bar`,
 			Expected: database.GetWorkspacesParams{
-				Name:          "baz",
-				TemplateNames: []string{"foo"},
-				OwnerUsername: "bar",
+				Name:           "baz",
+				TemplateNames:  []string{"foo"},
+				OwnerUsernames: []string{"bar"},
 			},
 		},
 		{
@@ -104,10 +104,26 @@ func TestSearchWorkspace(t *testing.T) {
 		},
 		{
 			Name:  "MultipleValuesCSV",
-			Query: "template:docker,k8s status:running,stopped",
+			Query: "template:docker,k8s status:running,stopped owner:alice,me",
 			Expected: database.GetWorkspacesParams{
-				TemplateNames: []string{"docker", "k8s"},
-				Statuses:      []string{"running", "stopped"},
+				TemplateNames:  []string{"docker", "k8s"},
+				Statuses:       []string{"running", "stopped"},
+				OwnerUsernames: []string{"alice", "me"},
+			},
+		},
+		{
+			Name:  "MultipleOwners",
+			Query: "owner:alice owner:Bob",
+			Expected: database.GetWorkspacesParams{
+				OwnerUsernames: []string{"alice", "bob"},
+			},
+		},
+		{
+			Name:  "OwnerShorthandWithOwner",
+			Query: "owner:bob alice/ws",
+			Expected: database.GetWorkspacesParams{
+				Name:           "ws",
+				OwnerUsernames: []string{"bob", "alice"},
 			},
 		},
 		{
@@ -143,8 +159,8 @@ func TestSearchWorkspace(t *testing.T) {
 			Name:  "QuotedOwner/Name",
 			Query: `"foo"/"bar"`,
 			Expected: database.GetWorkspacesParams{
-				Name:          "bar",
-				OwnerUsername: "foo",
+				Name:           "bar",
+				OwnerUsernames: []string{"foo"},
 			},
 		},
 		{
