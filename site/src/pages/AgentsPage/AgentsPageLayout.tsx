@@ -574,7 +574,9 @@ const AgentsPageLayout: React.FC = () => {
 	const isSettingsPanel = isSettingsView(sidebarView);
 	const isSettingsIndex = isSettingsPanel && !sidebarView.section;
 	const isSettingsDetail = isSettingsPanel && Boolean(sidebarView.section);
-	const isProjectPage = !isSettingsPanel && sidebarView.projectId !== undefined;
+	const isProjectsRoute =
+		!isSettingsPanel &&
+		(sidebarView.projectId !== undefined || Boolean(sidebarView.projectsPage));
 
 	// The sidebar expects plain string error messages, but the outlet
 	// context carries structured ChatDetailError objects.
@@ -616,7 +618,7 @@ const AgentsPageLayout: React.FC = () => {
 					"sm:h-full sm:min-h-0 sm:border-b-0",
 					agentId
 						? "hidden sm:block shrink-0 h-[42dvh] min-h-60 border-b"
-						: isSettingsDetail || isProjectPage
+						: isSettingsDetail || isProjectsRoute
 							? "hidden sm:block shrink-0"
 							: "order-2 sm:order-0 flex-1 min-h-60 border-b sm:flex-none sm:border-t-0 sm:border-b-0",
 					isSidebarCollapsed && "sm:hidden",
@@ -660,7 +662,7 @@ const AgentsPageLayout: React.FC = () => {
 					"relative min-h-0 min-w-0 flex-1 flex-col bg-surface-primary",
 					isSettingsIndex ? "hidden sm:flex" : "flex",
 					!agentId &&
-						!isProjectPage &&
+						!isProjectsRoute &&
 						!isSettingsDetail &&
 						sidebarView.panel === "chats" &&
 						"contents sm:flex sm:flex-1 sm:flex-col",
