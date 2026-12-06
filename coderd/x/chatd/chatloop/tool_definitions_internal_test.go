@@ -94,3 +94,134 @@ func TestBuildToolDefinitionsPreservesFunctionToolOptions(t *testing.T) {
 	require.Equal(t, "test_tool", function.Name)
 	require.Equal(t, providerOptions, function.ProviderOptions)
 }
+
+type customSchemaTool struct {
+	staticParametersTool
+	schema map[string]any
+}
+
+func (t customSchemaTool) InputSchema() map[string]any {
+	return t.schema
+}
+
+func TestBuildToolDefinitionsPreservesCustomInputSchemaWithDraftAndDefs(t *testing.T) {
+	t.Parallel()
+
+	originalSchema := map[string]any{
+		"$schema": "http://json-schema.org/draft-07/schema#",
+		"$defs": map[string]any{
+			"Coordinate": map[string]any{
+				"type": "number",
+			},
+		},
+		"type": "object",
+		"properties": map[string]any{
+			"range": map[string]any{
+				"type": "array",
+				"items": []any{
+					map[string]any{"type": "number"},
+					map[string]any{"type": "number"},
+				},
+			},
+		},
+		"required": []string{"range"},
+	}
+
+	tool := customSchemaTool{
+		staticParametersTool: staticParametersTool{
+			info: fantasy.ToolInfo{
+				Name:        "geo_range",
+				Description: "Query a coordinate range",
+			},
+		},
+		schema: originalSchema,
+	}
+
+	defs := BuildToolDefinitions([]fantasy.AgentTool{tool}, nil, nil)
+	require.Len(t, defs, 1)
+
+	ft, ok := defs[0].(fantasy.FunctionTool)
+	require.True(t, ok)
+	require.Equal(t, "geo_range", ft.Name)
+	require.Equal(t, "http://json-schema.org/draft-07/schema#", ft.InputSchema["$schema"])
+	require.NotNil(t, ft.InputSchema["$defs"])
+	require.Equal(t, "object", ft.InputSchema["type"])
+
+	props, ok := ft.InputSchema["properties"].(map[string]any)
+	require.True(t, ok)
+	rangeProp, ok := props["range"].(map[string]any)
+	require.True(t, ok)
+	items, ok := rangeProp["items"].([]any)
+	require.True(t, ok)
+	require.Len(t, items, 2)
+
+	// Verify deep clone prevents mutating original schema
+	ft.InputSchema["$schema"] = "mutated"
+	require.Equal(t, "http://json-schema.org/draft-07/schema#", originalSchema["$schema"])
+}
+
+// TestBuildToolDefinitionsNormalizesJSONRequired verifies that a schema
+// decoded from JSON, where "required" is []any rather than []string, is
+// normalized to []string. MCP and dynamic tool schemas arrive via JSON
+// unmarshal, and the Anthropic provider in fantasy only accepts
+// "required" as []string, silently sending an empty list otherwise.
+func TestBuildToolDefinitionsNormalizesJSONRequired(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		schema   string
+		expected []string
+	}{
+		{
+			name:     "JSONRequiredBecomesStringSlice",
+			schema:   `{"type":"object","properties":{"range":{"type":"array"}},"required":["range"]}`,
+			expected: []string{"range"},
+		},
+		{
+			name:     "NonStringEntriesAreSkipped",
+			schema:   `{"type":"object","properties":{"range":{"type":"array"}},"required":["range",42,true,"label"]}`,
+			expected: []string{"range", "label"},
+		},
+		{
+			name:     "EmptyRequiredIsOmitted",
+			schema:   `{"type":"object","properties":{},"required":[]}`,
+			expected: nil,
+		},
+		{
+			name:     "AllNonStringRequiredIsOmitted",
+			schema:   `{"type":"object","properties":{},"required":[42]}`,
+			expected: nil,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var schema map[string]any
+			require.NoError(t, json.Unmarshal([]byte(tc.schema), &schema))
+			// Production schemas arrive JSON-unmarshalled, so
+			// "required" starts out as []any, not []string.
+			require.IsType(t, []any{}, schema["required"])
+
+			tool := customSchemaTool{
+				staticParametersTool: staticParametersTool{
+					info: fantasy.ToolInfo{Name: "geo_range"},
+				},
+				schema: schema,
+			}
+			defs := BuildToolDefinitions([]fantasy.AgentTool{tool}, nil, nil)
+			require.Len(t, defs, 1)
+			ft, ok := defs[0].(fantasy.FunctionTool)
+			require.True(t, ok)
+
+			if tc.expected == nil {
+				require.NotContains(t, ft.InputSchema, "required")
+			} else {
+				require.Equal(t, tc.expected, ft.InputSchema["required"])
+			}
+			// Normalization must not rewrite the caller's schema.
+			require.IsType(t, []any{}, schema["required"])
+		})
+	}
+}
