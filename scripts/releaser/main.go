@@ -30,6 +30,9 @@ func main() {
 		Handler: func(inv *serpent.Invocation) error {
 			return Run(inv, dryRun)
 		},
+		Children: []*serpent.Command{
+			ledgerCommand(&dryRun),
+		},
 	}
 
 	err := cmd.Invoke().WithOS().Run()
