@@ -53,24 +53,24 @@ type row struct {
 }
 
 func main() {
-	sourcesDir := flag.String("manifest-sources", filepath.Join("docs", docgenenv.ManifestSourcesDir), "directory of the docs sidebar sources that supply the page metadata")
+	docsDir := flag.String("docs", "docs", "docs directory whose sidebar.yml files supply the page metadata")
 	out := flag.String("out", filepath.Join("docs", "reference", "workspace-related-data.md"), "path to write the generated reference page")
 	flag.Parse()
 
-	if err := run(*sourcesDir, *out); err != nil {
+	if err := run(*docsDir, *out); err != nil {
 		flog.Fatalf("%v", err)
 	}
 	flog.Successf("wrote %s", *out)
 }
 
-func run(sourcesDir, out string) error {
-	manifest, err := docgenenv.LoadManifestSources(sourcesDir)
+func run(docsDir, out string) error {
+	manifest, err := docgenenv.LoadManifestSources(docsDir)
 	if err != nil {
 		return err
 	}
 	route := manifest.FindRoute(routeTitles...)
 	if route == nil {
-		return xerrors.Errorf("sidebar sources %q have no route %q", sourcesDir, strings.Join(routeTitles, " > "))
+		return xerrors.Errorf("sidebar sources under %q have no route %q", docsDir, strings.Join(routeTitles, " > "))
 	}
 
 	content, err := render(*route)
