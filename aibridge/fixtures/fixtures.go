@@ -82,6 +82,9 @@ var (
 
 	//go:embed openai/chatcompletions/streaming_cumulative_usage_injected_tool.txtar
 	OaiChatStreamingCumulativeUsageInjectedTool []byte
+
+	//go:embed openai/chatcompletions/streaming_parallel_tool_calls_no_index.txtar
+	OaiChatStreamingParallelToolCallsNoIndex []byte
 )
 
 var (
