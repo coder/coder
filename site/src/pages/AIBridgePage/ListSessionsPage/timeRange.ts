@@ -3,10 +3,11 @@ import utc from "dayjs/plugin/utc";
 import type { DateTimeRangeValue } from "#/components/DateTimeRangePicker/dateTimeRange";
 import { extractFreeText } from "#/components/Filter/FilterCombobox/filterQuery";
 import {
-	FILTER_TOKEN_RE,
 	parseFilterQuery,
+	parseFilterTokens,
 	stringifyFilter,
 } from "#/components/Filter/filterQuery";
+import { splitSearchQuery } from "#/utils/filters";
 
 dayjs.extend(utc);
 
@@ -60,12 +61,18 @@ export const withDefaultTimeRange = (
 };
 
 /** Renames the page's `user` filter to the API's `initiator` key. */
-export const toSessionsAPIQuery = (query: string): string =>
-	query.replace(FILTER_TOKEN_RE, (match, quotedKey, _quoted, bareKey) =>
-		(quotedKey ?? bareKey) === "user"
-			? `initiator${match.slice("user".length)}`
-			: match,
-	);
+export const toSessionsAPIQuery = (query: string): string => {
+	const tokens = parseFilterTokens(query);
+	return tokens
+		.map(({ text, key }) => {
+			if (key !== "user") {
+				return text;
+			}
+			const [, ...value] = splitSearchQuery(text, ":", { keepQuotes: true });
+			return `initiator:${value.join(":")}`;
+		})
+		.join(" ");
+};
 
 /** Removes the time bounds from a filter query. */
 export const withoutTimeRange = (query: string): string => {

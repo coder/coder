@@ -1,5 +1,4 @@
 import {
-	FILTER_TOKEN_RE,
 	needsQuotes,
 	parseFilterTokens,
 } from "#/components/Filter/filterQuery";
@@ -98,10 +97,10 @@ export const queryToChips = (
 	chipKeys: readonly string[],
 ): string[] => {
 	const pairs: { key: string; value: string }[] = [];
-	for (const { key, value } of parseFilterTokens(query)) {
-		const normalizedKey = key.toLowerCase();
-		if (chipKeys.includes(normalizedKey)) {
-			pairs.push({ key: normalizedKey, value });
+	const tokens = parseFilterTokens(query);
+	for (const { key, value } of tokens) {
+		if (key && chipKeys.includes(key)) {
+			pairs.push({ key, value });
 		}
 	}
 	return dedupeInOrder(pairs);
@@ -137,13 +136,11 @@ export const extractFreeText = (
 	query: string,
 	chipKeys: readonly string[],
 ): string => {
-	return query
-		.replace(FILTER_TOKEN_RE, (match, quotedKey, _quoted, bareKey) => {
-			const key = (quotedKey ?? bareKey)?.toLowerCase();
-			return key && chipKeys.includes(key) ? " " : match;
-		})
-		.replace(/\s+/g, " ")
-		.trim();
+	const tokens = parseFilterTokens(query);
+	return tokens
+		.filter(({ key }) => !(key && chipKeys.includes(key)))
+		.map(({ text }) => text)
+		.join(" ");
 };
 
 /**

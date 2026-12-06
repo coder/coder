@@ -42,3 +42,7 @@ export const splitSearchQuery = (
 	}
 	return keepQuotes ? parts : parts.map((p) => p.replace(/^"+|"+$/g, ""));
 };
+
+/** Whether a free-text search term is the backend's `owner/name` workspace shorthand. */
+export const isOwnerNameShorthand = (term: string): boolean =>
+	splitSearchQuery(term, "/").length > 1;
