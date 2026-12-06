@@ -1397,7 +1397,6 @@ func (api *API) mcpOAuth2CallbackFlow(r *http.Request, configID uuid.UUID) (mcpO
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) mcpServerOAuth2Callback(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	apiKey := httpmw.APIKey(r)
 
 	mcpServerID, ok := parseMCPServerConfigID(rw, r)
 	if !ok {
@@ -1470,16 +1469,9 @@ func (api *API) mcpServerOAuth2Callback(rw http.ResponseWriter, r *http.Request)
 		SameSite: http.SameSiteLaxMode,
 	}))
 
-	if flow.StartedBy != apiKey.UserID {
-		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
-			Message: "This OAuth2 flow was started by another user.",
-		})
-		return
-	}
-
 	// Authorization codes are one-time credentials. Do not consume one when
 	// the resulting token cannot be persisted.
-	if !api.authorizeConnectionAccount(rw, r, flow.AccountID) {
+	if !api.authorizeConnectionCallback(rw, r, flow.StartedBy, flow.AccountID) {
 		return
 	}
 
@@ -1653,23 +1645,8 @@ func (api *API) mcpServerOAuth2Disconnect(rw http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	query := r.URL.Query()
-	parser := httpapi.NewQueryParamParser()
-	// An empty value must not fall back to the caller.
-	if query.Has("user") {
-		parser.RequiredNotEmpty("user")
-	}
-	accountID := parser.UUID(query, httpmw.APIKey(r).UserID, "user")
-	if len(parser.Errors) > 0 {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message:     "Query parameters have invalid values.",
-			Validations: parser.Errors,
-		})
-		return
-	}
-
-	if !api.Authorize(r, policy.ActionUpdatePersonal, rbac.ResourceUserObject(accountID)) {
-		httpapi.Forbidden(rw)
+	accountID, ok := api.authorizeDisconnectionAccount(rw, r)
+	if !ok {
 		return
 	}
 

@@ -61,6 +61,7 @@ const (
 	ResourceTypeChatModelConfig      ResourceType = "chat_model_config"
 	//nolint:gosec // This is not a secret.
 	ResourceTypeMCPServerUserToken ResourceType = "mcp_server_user_token"
+	ResourceTypeExternalAuthLink   ResourceType = "external_auth_link"
 	// ResourceTypeChatAutomation is retained for audit logs recorded before
 	// the chat automations experiment was removed.
 	ResourceTypeChatAutomation               ResourceType = "chat_automation"
@@ -155,6 +156,8 @@ func (r ResourceType) FriendlyString() string {
 		return "mcp server config"
 	case ResourceTypeMCPServerUserToken:
 		return "mcp server user token"
+	case ResourceTypeExternalAuthLink:
+		return "external auth link"
 	case ResourceTypeChatModelConfig:
 		return "chat model config"
 	case ResourceTypeChatAutomation:

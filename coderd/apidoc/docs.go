@@ -6494,6 +6494,51 @@ const docTemplate = `{
                     }
                 ]
             },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Start external auth connect by ID",
+                "operationId": "start-external-auth-connect-by-id",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "string",
+                        "description": "Git Provider ID",
+                        "name": "externalauth",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Connect request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ExternalAuthConnectRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ExternalAuthConnectResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            },
             "delete": {
                 "produces": [
                     "application/json"
@@ -6511,6 +6556,13 @@ const docTemplate = `{
                         "name": "externalauth",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "ID of the user whose link is deleted. Defaults to the authenticated user.",
+                        "name": "user",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -6563,6 +6615,9 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "consumes": [
+                    "application/json"
+                ],
                 "tags": [
                     "Git"
                 ],
@@ -6576,6 +6631,15 @@ const docTemplate = `{
                         "name": "externalauth",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "description": "Device exchange request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ExternalAuthDeviceExchange"
+                        }
                     }
                 ],
                 "responses": {
@@ -26445,6 +26509,7 @@ const docTemplate = `{
                 "oidc_convert",
                 "chat_files_token",
                 "mcp_oauth2_connect",
+                "external_auth_connect",
                 "tailnet_resume",
                 "nats_ca"
             ],
@@ -26454,6 +26519,7 @@ const docTemplate = `{
                 "CryptoKeyFeatureOIDCConvert",
                 "CryptoKeyFeatureChatFilesToken",
                 "CryptoKeyFeatureMCPOAuth2Connect",
+                "CryptoKeyFeatureExternalAuthConnect",
                 "CryptoKeyFeatureTailnetResume",
                 "CryptoKeyFeatureNATSCA"
             ]
@@ -27509,6 +27575,31 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.ExternalAuthConnectRequest": {
+            "type": "object",
+            "required": [
+                "user_id"
+            ],
+            "properties": {
+                "redirect": {
+                    "description": "Redirect is the dashboard path the callback redirects to, \"/\" by default.",
+                    "type": "string"
+                },
+                "user_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "codersdk.ExternalAuthConnectResponse": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "description": "URL is the provider's authorization URL. The browser that visits it\nmust hold the cookies set by this response.",
+                    "type": "string"
+                }
+            }
+        },
         "codersdk.ExternalAuthDevice": {
             "type": "object",
             "properties": {
@@ -27526,6 +27617,19 @@ const docTemplate = `{
                 },
                 "verification_uri": {
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.ExternalAuthDeviceExchange": {
+            "type": "object",
+            "properties": {
+                "device_code": {
+                    "type": "string"
+                },
+                "user_id": {
+                    "description": "UserID defaults to the authenticated user.",
+                    "type": "string",
+                    "format": "uuid"
                 }
             }
         },
@@ -31988,6 +32092,7 @@ const docTemplate = `{
                 "mcp_server_config",
                 "chat_model_config",
                 "mcp_server_user_token",
+                "external_auth_link",
                 "chat_automation",
                 "user_secret",
                 "user_skill",
@@ -32039,6 +32144,7 @@ const docTemplate = `{
                 "ResourceTypeMCPServerConfig",
                 "ResourceTypeChatModelConfig",
                 "ResourceTypeMCPServerUserToken",
+                "ResourceTypeExternalAuthLink",
                 "ResourceTypeChatAutomation",
                 "ResourceTypeUserSecret",
                 "ResourceTypeUserSkill",
