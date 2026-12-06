@@ -167,6 +167,8 @@ func ResourceTarget[T Auditable](tgt T) string {
 		// Updates can persist an empty display name; fall back to the slug, or
 		// the ID if both are empty, so the audit entry stays identifiable.
 		return cmp.Or(typed.DisplayName, typed.Slug, typed.ID.String())
+	case database.MCPServerUserToken:
+		return typed.UserID.String()
 	case database.UserSecret:
 		return typed.Name
 	case database.Skill:
@@ -291,6 +293,8 @@ func ResourceID[T Auditable](tgt T) uuid.UUID {
 		return typed.ID
 	case database.MCPServerConfig:
 		return typed.ID
+	case database.MCPServerUserToken:
+		return typed.ID
 	case database.UserSecret:
 		return typed.ID
 	case database.Skill:
@@ -391,6 +395,8 @@ func ResourceType[T Auditable](tgt T) database.ResourceType {
 		return database.ResourceTypeChatModelConfig
 	case database.MCPServerConfig:
 		return database.ResourceTypeMCPServerConfig
+	case database.MCPServerUserToken:
+		return database.ResourceTypeMCPServerUserToken
 	case database.UserSecret:
 		return database.ResourceTypeUserSecret
 	case database.Skill:
@@ -501,6 +507,9 @@ func ResourceRequiresOrgID[T Auditable]() bool {
 		return true
 	case database.MCPServerConfig:
 		// MCP server configs always carry a non-null organization_id.
+		return true
+	case database.MCPServerUserToken:
+		// Entries carry the organization of the token's MCP server config.
 		return true
 	case database.UserSecret:
 		// User secrets are global to the user across organizations.

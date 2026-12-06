@@ -44,6 +44,7 @@ type Auditable interface {
 		database.AuditableChatProjectTemplates |
 		database.ChatModelConfig |
 		database.MCPServerConfig |
+		database.MCPServerUserToken |
 		database.AuditableGroupAIBudget |
 		database.AuditableUserAIBudgetOverride |
 		database.UserSecret |

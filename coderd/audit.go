@@ -348,6 +348,17 @@ func auditLogDescription(alog database.GetAuditLogsOffsetRow) string {
 		_, _ = b.WriteString(" to")
 	}
 
+	// The target is the user the token belongs to, so the description has
+	// to name the server.
+	if alog.AuditLog.ResourceType == database.ResourceTypeMCPServerUserToken {
+		var fields mcpServerUserTokenAuditFields
+		if err := json.Unmarshal(alog.AuditLog.AdditionalFields, &fields); err == nil && fields.MCPServerConfigSlug != "" {
+			_, _ = b.WriteString(" for server ")
+			_, _ = b.WriteString(fields.MCPServerConfigSlug)
+			_, _ = b.WriteString(", user")
+		}
+	}
+
 	_, _ = b.WriteString(" {target}")
 
 	return b.String()
