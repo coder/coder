@@ -104,9 +104,17 @@ func TestSearchWorkspace(t *testing.T) {
 		},
 		{
 			Name:  "MultipleValuesCSV",
-			Query: "template:docker,k8s",
+			Query: "template:docker,k8s status:running,stopped",
 			Expected: database.GetWorkspacesParams{
 				TemplateNames: []string{"docker", "k8s"},
+				Statuses:      []string{"running", "stopped"},
+			},
+		},
+		{
+			Name:  "MultipleStatuses",
+			Query: "status:Running status:stopped",
+			Expected: database.GetWorkspacesParams{
+				Statuses: []string{"running", "stopped"},
 			},
 		},
 		{
@@ -494,6 +502,11 @@ func TestSearchWorkspace(t *testing.T) {
 			Name:                  "Double",
 			Query:                 `name:foo name:bar`,
 			ExpectedErrorContains: "provided more than once",
+		},
+		{
+			Name:                  "InvalidStatusInList",
+			Query:                 `status:running,bogus`,
+			ExpectedErrorContains: `"bogus" is not a valid value`,
 		},
 		{
 			Name:                  "ExtraSlashes",
