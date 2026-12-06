@@ -693,6 +693,105 @@ func TestConnectAll_PreservesDraftSchemaAndDefs(t *testing.T) {
 	assert.Contains(t, props, "range")
 }
 
+// TestConnectAll_PreservesDraftSchemaAndDefs_ModelIntent verifies that the
+// modelIntent branch of InputSchema also carries "$schema", "$defs", and
+// "definitions" over, wrapping the original parameters under "properties".
+func TestConnectAll_PreservesDraftSchemaAndDefs_ModelIntent(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+
+	draft7Tool := testTool{
+		tool: &mcp.Tool{
+			Name:        "tuple_tool",
+			Description: "A tool with draft-07 tuple schema and $defs",
+			InputSchema: map[string]any{
+				"$schema": "http://json-schema.org/draft-07/schema#",
+				"$defs": map[string]any{
+					"Coordinate": map[string]any{"type": "number"},
+				},
+				"definitions": map[string]any{
+					"Legacy": map[string]any{"type": "string"},
+				},
+				"type": "object",
+				"properties": map[string]any{
+					"range": map[string]any{
+						"type": "array",
+						"items": []any{
+							map[string]any{"type": "number"},
+						},
+					},
+				},
+				"required": []any{"range"},
+			},
+		},
+		handler: func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return textToolResult("ok"), nil
+		},
+	}
+	plainTool := testTool{
+		tool: &mcp.Tool{
+			Name:        "plain_tool",
+			Description: "A tool without required fields",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"input": map[string]any{"type": "string"},
+				},
+			},
+		},
+		handler: func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return textToolResult("ok"), nil
+		},
+	}
+
+	ts := newTestMCPServer(t, draft7Tool, plainTool)
+	cfg := makeConfig("srv", ts.URL)
+	cfg.ModelIntent = true
+	tools, _, cleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, testMCPHTTPClient(nil))
+	t.Cleanup(cleanup)
+	require.Len(t, tools, 2)
+
+	byName := make(map[string]fantasy.AgentTool, len(tools))
+	for _, tool := range tools {
+		byName[tool.Info().Name] = tool
+	}
+
+	schemaOf := func(name string) map[string]any {
+		isp, ok := byName[name].(interface{ InputSchema() map[string]any })
+		require.True(t, ok, "tool %s must implement InputSchema() map[string]any", name)
+		schema := isp.InputSchema()
+		require.NotNil(t, schema)
+		return schema
+	}
+	innerOf := func(schema map[string]any) map[string]any {
+		props, ok := schema["properties"].(map[string]any)
+		require.True(t, ok)
+		_, hasModelIntent := props["model_intent"]
+		assert.True(t, hasModelIntent, "schema should contain model_intent")
+		inner, ok := props["properties"].(map[string]any)
+		require.True(t, ok)
+		return inner
+	}
+
+	schema := schemaOf("srv__tuple_tool")
+	assert.Equal(t, "http://json-schema.org/draft-07/schema#", schema["$schema"])
+	assert.NotNil(t, schema["$defs"])
+	assert.NotNil(t, schema["definitions"])
+	assert.Equal(t, []string{"model_intent", "properties"}, schema["required"])
+	inner := innerOf(schema)
+	assert.Equal(t, []string{"range"}, inner["required"])
+	innerProps, ok := inner["properties"].(map[string]any)
+	require.True(t, ok)
+	assert.Contains(t, innerProps, "range")
+
+	// A tool without required fields must not serialize nested required
+	// as null.
+	plainSchema := schemaOf("srv__plain_tool")
+	plainInner := innerOf(plainSchema)
+	assert.Equal(t, []string{}, plainInner["required"])
+}
+
 // TestConnectAll_APIKeyAuth verifies that api_key auth sends the
 // configured header and value on every request.
 func TestConnectAll_APIKeyAuth(t *testing.T) {

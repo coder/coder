@@ -159,3 +159,69 @@ func TestBuildToolDefinitionsPreservesCustomInputSchemaWithDraftAndDefs(t *testi
 	ft.InputSchema["$schema"] = "mutated"
 	require.Equal(t, "http://json-schema.org/draft-07/schema#", originalSchema["$schema"])
 }
+
+// TestBuildToolDefinitionsNormalizesJSONRequired verifies that a schema
+// decoded from JSON, where "required" is []any rather than []string, is
+// normalized to []string. MCP and dynamic tool schemas arrive via JSON
+// unmarshal, and the Anthropic provider in fantasy only accepts
+// "required" as []string, silently sending an empty list otherwise.
+func TestBuildToolDefinitionsNormalizesJSONRequired(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		schema   string
+		expected []string
+	}{
+		{
+			name:     "JSONRequiredBecomesStringSlice",
+			schema:   `{"type":"object","properties":{"range":{"type":"array"}},"required":["range"]}`,
+			expected: []string{"range"},
+		},
+		{
+			name:     "NonStringEntriesAreSkipped",
+			schema:   `{"type":"object","properties":{"range":{"type":"array"}},"required":["range",42,true,"label"]}`,
+			expected: []string{"range", "label"},
+		},
+		{
+			name:     "EmptyRequiredIsOmitted",
+			schema:   `{"type":"object","properties":{},"required":[]}`,
+			expected: nil,
+		},
+		{
+			name:     "AllNonStringRequiredIsOmitted",
+			schema:   `{"type":"object","properties":{},"required":[42]}`,
+			expected: nil,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var schema map[string]any
+			require.NoError(t, json.Unmarshal([]byte(tc.schema), &schema))
+			// Production schemas arrive JSON-unmarshalled, so
+			// "required" starts out as []any, not []string.
+			require.IsType(t, []any{}, schema["required"])
+
+			tool := customSchemaTool{
+				staticParametersTool: staticParametersTool{
+					info: fantasy.ToolInfo{Name: "geo_range"},
+				},
+				schema: schema,
+			}
+			defs := BuildToolDefinitions([]fantasy.AgentTool{tool}, nil, nil)
+			require.Len(t, defs, 1)
+			ft, ok := defs[0].(fantasy.FunctionTool)
+			require.True(t, ok)
+
+			if tc.expected == nil {
+				require.NotContains(t, ft.InputSchema, "required")
+			} else {
+				require.Equal(t, tc.expected, ft.InputSchema["required"])
+			}
+			// Normalization must not rewrite the caller's schema.
+			require.IsType(t, []any{}, schema["required"])
+		})
+	}
+}

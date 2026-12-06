@@ -1,6 +1,8 @@
 package chatloop
 
 import (
+	"slices"
+
 	"charm.land/fantasy"
 	"charm.land/fantasy/schema"
 )
@@ -57,6 +59,18 @@ func BuildToolDefinitions(tools []fantasy.AgentTool, activeTools []string, provi
 			if _, ok := inputSchema["type"]; !ok {
 				inputSchema["type"] = "object"
 			}
+			// Schemas decoded from JSON carry "required" as
+			// []any, but fantasy's Anthropic provider only
+			// accepts []string and silently drops anything
+			// else. Normalize here so MCP and dynamic tools
+			// keep their required fields on that path.
+			// Non-string entries are skipped, matching
+			// splitInputSchema in mcpclient.
+			if required := normalizeRequired(inputSchema["required"]); len(required) > 0 {
+				inputSchema["required"] = required
+			} else {
+				delete(inputSchema, "required")
+			}
 		}
 		schema.Normalize(inputSchema)
 		prepared = append(prepared, fantasy.FunctionTool{
@@ -95,5 +109,26 @@ func cloneSchemaValue(v any) any {
 		return s
 	default:
 		return val
+	}
+}
+
+// normalizeRequired converts a JSON schema "required" value to a
+// []string, skipping any non-string entries. It returns nil for
+// values that are neither []string nor []any and for slices with
+// no string entries.
+func normalizeRequired(value any) []string {
+	switch required := value.(type) {
+	case []string:
+		return slices.Clone(required)
+	case []any:
+		out := make([]string, 0, len(required))
+		for _, item := range required {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	default:
+		return nil
 	}
 }

@@ -1335,6 +1335,10 @@ func (t *mcpToolWrapper) InputSchema() map[string]any {
 		return nil
 	}
 
+	required := t.required
+	if required == nil {
+		required = []string{}
+	}
 	wrapped := map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -1352,7 +1356,7 @@ func (t *mcpToolWrapper) InputSchema() map[string]any {
 			"properties": map[string]any{
 				"type":       "object",
 				"properties": t.parameters,
-				"required":   t.required,
+				"required":   required,
 			},
 		},
 		"required": []string{"model_intent", "properties"},
