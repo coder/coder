@@ -130,7 +130,7 @@ func NewWithAPI(t *testing.T, options *Options) (
 		provisionerCloser = coderdtest.NewProvisionerDaemon(t, coderAPI.AGPL)
 	}
 
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		cancelFunc()
 		_ = provisionerCloser.Close()
 		_ = coderAPI.Close()
@@ -357,7 +357,7 @@ func CreateOrganization(t *testing.T, client *codersdk.Client, opts CreateOrgani
 
 	if opts.IncludeProvisionerDaemon {
 		closer := NewExternalProvisionerDaemon(t, client, org.ID, map[string]string{})
-		t.Cleanup(func() {
+		testutil.Cleanup(t, func() {
 			_ = closer.Close()
 		})
 	}
@@ -405,7 +405,7 @@ func newExternalProvisionerDaemon(t testing.TB, client *codersdk.Client, org uui
 	provisionerClient, provisionerSrv := drpcsdk.MemTransportPipe()
 	ctx, cancelFunc := context.WithCancel(context.Background())
 	serveDone := make(chan struct{})
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = provisionerClient.Close()
 		_ = provisionerSrv.Close()
 		cancelFunc()
@@ -461,7 +461,7 @@ func newExternalProvisionerDaemon(t testing.TB, client *codersdk.Client, org uui
 		},
 	})
 	closer := coderdtest.NewProvisionerDaemonCloser(daemon)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = closer.Close()
 	})
 

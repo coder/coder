@@ -68,7 +68,7 @@ func NewWorkspaceProxyReplica(t *testing.T, coderdAPI *coderd.API, owner *coders
 	t.Helper()
 
 	ctx, cancelFunc := context.WithCancel(context.Background())
-	t.Cleanup(cancelFunc)
+	testutil.Cleanup(t, cancelFunc)
 
 	if options == nil {
 		options = &ProxyOptions{}
@@ -101,7 +101,7 @@ func NewWorkspaceProxyReplica(t *testing.T, coderdAPI *coderd.API, owner *coders
 	} else {
 		srv.Start()
 	}
-	t.Cleanup(srv.Close)
+	testutil.Cleanup(t, srv.Close)
 
 	tcpAddr, ok := srv.Listener.Addr().(*net.TCPAddr)
 	require.True(t, ok)
@@ -174,7 +174,7 @@ func NewWorkspaceProxyReplica(t *testing.T, coderdAPI *coderd.API, owner *coders
 		BlockDirect:            options.BlockDirect,
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		err := wssrv.Close()
 		assert.NoError(t, err)
 	})
