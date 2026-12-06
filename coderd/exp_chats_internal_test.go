@@ -856,6 +856,64 @@ func TestWriteWorkspaceAgentUploadError(t *testing.T) {
 	})
 }
 
+func TestWriteChatDiffLocalFileReadError(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		err     error
+		status  int
+		message string
+	}{
+		{
+			name: "OutdatedAgent",
+			err: codersdk.NewError(http.StatusBadRequest, codersdk.Response{
+				Message:     "Query parameters have invalid values.",
+				Validations: []codersdk.ValidationError{{Field: "root", Detail: "Query param \"root\" is not a valid query param"}},
+			}),
+			status:  http.StatusConflict,
+			message: "Restart the workspace",
+		},
+		{
+			name:    "FileNotFound",
+			err:     codersdk.NewError(http.StatusNotFound, codersdk.Response{Message: "openat main.go: no such file or directory"}),
+			status:  http.StatusNotFound,
+			message: "File no longer exists in the workspace.",
+		},
+		{
+			name:    "AgentInternalError",
+			err:     codersdk.NewError(http.StatusInternalServerError, codersdk.Response{Message: "read failed"}),
+			status:  http.StatusInternalServerError,
+			message: "read failed",
+		},
+		{
+			name:    "AgentUnauthorized",
+			err:     codersdk.NewError(http.StatusUnauthorized, codersdk.Response{Message: "agent says unauthorized"}),
+			status:  http.StatusBadGateway,
+			message: "Failed to read workspace file.",
+		},
+		{
+			name:    "TransportError",
+			err:     xerrors.New("dial failed"),
+			status:  http.StatusBadGateway,
+			message: "Failed to read workspace file.",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			rw := httptest.NewRecorder()
+
+			writeChatDiffLocalFileReadError(context.Background(), rw, tc.err)
+
+			require.Equal(t, tc.status, rw.Code)
+			require.Contains(t, rw.Body.String(), tc.message)
+			require.NotContains(t, rw.Body.String(), "dial failed")
+		})
+	}
+}
+
 func TestChatWorkspaceUploadAgent(t *testing.T) {
 	t.Parallel()
 
