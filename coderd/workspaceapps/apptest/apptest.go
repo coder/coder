@@ -1919,7 +1919,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			})
 
 			ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
-			t.Cleanup(cancel)
+			testutil.Cleanup(t, cancel)
 
 			// Create a template-admin user in the same org. We don't use an owner
 			// since they have access to everything.
@@ -2225,7 +2225,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 				}()
 			}
 		}()
-		t.Cleanup(func() {
+		testutil.Cleanup(t, func() {
 			_ = ln.Close()
 		})
 		tcpAddr, ok := ln.Addr().(*net.TCPAddr)
