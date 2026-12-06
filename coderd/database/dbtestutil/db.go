@@ -79,6 +79,20 @@ func NewDBWithSQLDB(t testing.TB, opts ...Option) (database.Store, pubsub.Pubsub
 
 var DefaultTimezone = "America/St_Johns"
 
+// maxIdleConns is how many idle connections the *sql.DB of a test keeps.
+// database/sql keeps two by default and closes any other connection as soon
+// as a query returns it. A coderd under test runs more than two queries at
+// a time, so with the default it opens and closes connections all through
+// the test, and each one starts a new PostgreSQL backend. More than eight
+// made no difference to the CPU time of the coderd tests.
+const maxIdleConns = 8
+
+// connMaxIdleTime closes the connections that a test is not using. Many
+// tests hold a database while they wait, for example for their subtests,
+// and all test packages share one PostgreSQL server and its
+// max_connections.
+const connMaxIdleTime = time.Second
+
 // NowInDefaultTimezone returns the current time rounded to the nearest microsecond in the default timezone
 // used by postgres in tests. Useful for object equality checks.
 func NowInDefaultTimezone() time.Time {
@@ -124,6 +138,8 @@ func NewDB(t testing.TB, opts ...Option) (database.Store, pubsub.Pubsub) {
 
 	sqlDB, err := sql.Open("postgres", connectionURL)
 	require.NoError(t, err)
+	sqlDB.SetMaxIdleConns(maxIdleConns)
+	sqlDB.SetConnMaxIdleTime(connMaxIdleTime)
 	testutil.Cleanup(t, func() {
 		_ = sqlDB.Close()
 	})

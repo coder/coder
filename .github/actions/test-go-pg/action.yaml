@@ -82,6 +82,9 @@ runs:
       env:
         POSTGRES_VERSION: ${{ inputs.postgres-version }}
         TEST_POSTGRES_LOG_STATEMENT: none
+        # The runner's Docker engine runs on the runner itself, so the
+        # container can share its network. See the Makefile.
+        TEST_POSTGRES_DOCKER_NETWORK: host
       run: make test-postgres-docker
 
     - name: Start I/O sampler (Linux)
