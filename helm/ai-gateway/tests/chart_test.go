@@ -185,6 +185,20 @@ var testCases = []testCase{
 		fixture:       "fails_nodeport_with_clusterip",
 		expectedError: "service.nodePort requires service.type to be NodePort or LoadBalancer.",
 	},
+	{
+		// The listener address and container port follow aigateway.containerPort.
+		// Probes, the Service, and the NetworkPolicy use the named port.
+		name:    "custom_port",
+		fixture: "custom_port",
+		mustNotContain: []string{
+			"4001",
+		},
+	},
+	{
+		name:          "container_port_conflicts_with_metrics",
+		fixture:       "fails_container_port_conflicts_with_metrics",
+		expectedError: "aigateway.containerPort must differ from the Prometheus metrics port.",
+	},
 }
 
 type testCase struct {
