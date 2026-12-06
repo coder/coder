@@ -1715,7 +1715,16 @@ RACE_PARALLEL_TESTS := $(or $(TEST_NUM_PARALLEL_TESTS),4)
 # of the CI runner stopping the process with no output. Override via
 # TEST_TIMEOUT for lanes where setup takes a large share of the job.
 GOTEST_TIMEOUT := $(or $(TEST_TIMEOUT),25m)
-GOTEST_FLAGS = -tags=testsmallbatch -v -timeout $(GOTEST_TIMEOUT) -p $(TEST_PARALLEL_PACKAGES) -parallel=$(TEST_PARALLEL_TESTS)
+# -ldflags=-w leaves DWARF debug information out of the test binaries.
+# Linking them is a large share of a test run's CPU time, and a test run
+# does not read DWARF; only a debugger does.
+GOTEST_FLAGS = -tags=testsmallbatch -ldflags=-w -v -timeout $(GOTEST_TIMEOUT) -p $(TEST_PARALLEL_PACKAGES) -parallel=$(TEST_PARALLEL_TESTS)
+
+# Test binaries are built without cgo, like release binaries (see
+# scripts/build_go.sh), which makes them faster to link. The race detector
+# needs cgo, so test-race leaves it on. Set TEST_CGO_ENABLED=1 to build
+# the tests with cgo.
+GOTEST_CGO_ENABLED := $(or $(TEST_CGO_ENABLED),0)
 
 # The most common use is to set TEST_COUNT=1 to avoid Go's test cache.
 ifdef TEST_COUNT
@@ -1749,7 +1758,7 @@ endif
 TEST_PACKAGES ?= ./...
 
 test:
-	$(GIT_FLAGS) gotestsum --format standard-quiet \
+	CGO_ENABLED=$(GOTEST_CGO_ENABLED) $(GIT_FLAGS) gotestsum --format standard-quiet \
 		$(GOTESTSUM_RETRY_FLAGS) \
 		--packages="$(TEST_PACKAGES)" \
 		-- \
@@ -1915,7 +1924,7 @@ test-timings:
 	@tmp_json="$$(mktemp)"; \
 	trap 'rm -f "$$tmp_json"' EXIT; \
 	set +e; \
-	GOTESTSUM_JSONFILE="$$tmp_json" $(GIT_FLAGS) gotestsum --format standard-quiet \
+	GOTESTSUM_JSONFILE="$$tmp_json" CGO_ENABLED=$(GOTEST_CGO_ENABLED) $(GIT_FLAGS) gotestsum --format standard-quiet \
 		$(GOTESTSUM_RETRY_FLAGS) \
 		--packages="$(TEST_PACKAGES)" \
 		-- \
