@@ -4,13 +4,12 @@
 -- the workspace was to autostart from a stopped state.
 --
 -- Max deadline is respected, and the deadline will never be bumped past it.
--- The deadline will never decrease.
+-- The deadline will never decrease. A bump that moves it records the reason and
+-- sources; other bumps are skipped.
 -- name: ActivityBumpWorkspace :exec
 WITH latest AS (
 	SELECT
 		workspace_builds.id::uuid AS build_id,
-		workspace_builds.deadline::timestamp with time zone AS build_deadline,
-		workspace_builds.max_deadline::timestamp with time zone AS build_max_deadline,
 		workspace_builds.transition AS build_transition,
 		provisioner_jobs.completed_at::timestamp with time zone AS job_completed_at,
 		templates.activity_bump AS activity_bump,
@@ -64,14 +63,18 @@ UPDATE
 	workspace_builds wb
 SET
 	updated_at = NOW(),
-	deadline = CASE
-		WHEN l.build_max_deadline = '0001-01-01 00:00:00+00'
-		-- Never reduce the deadline from activity.
-		THEN GREATEST(wb.deadline, NOW() + l.ttl_interval)
-		ELSE LEAST(GREATEST(wb.deadline, NOW() + l.ttl_interval), l.build_max_deadline)
-	END
+	-- Cap at wb.max_deadline (zero means no cap); LEAST ignores NULL from NULLIF.
+	-- Evaluated against the locked wb row so concurrent deadline/max_deadline
+	-- writes cannot race with a stale CTE snapshot.
+	deadline = LEAST(NOW() + l.ttl_interval, NULLIF(wb.max_deadline, '0001-01-01 00:00:00+00')),
+	deadline_reason = (@deadline_reason::workspace_build_deadline_writer_reason)::text::workspace_build_deadline_reason,
+	deadline_changed_at = NOW(),
+	deadline_changed_by = NULL,
+	deadline_sources = @deadline_sources
 FROM latest l
 WHERE wb.id = l.build_id
+-- We only bump if the deadline moves forward.
+AND LEAST(NOW() + l.ttl_interval, NULLIF(wb.max_deadline, '0001-01-01 00:00:00+00')) > wb.deadline
 AND l.job_completed_at IS NOT NULL
 -- We only bump if the template has an activity bump duration set.
 AND l.activity_bump > 0
@@ -79,7 +82,7 @@ AND l.build_transition = 'start'
 -- We only bump if the raw interval is positive and non-zero.
 AND l.ttl_interval > '0 seconds'::interval
 -- We only bump if workspace shutdown is manual.
-AND l.build_deadline != '0001-01-01 00:00:00+00'
+AND wb.deadline != '0001-01-01 00:00:00+00'
 -- We only bump when 5% of the deadline has elapsed.
-AND l.build_deadline - (l.ttl_interval * 0.95) < NOW()
+AND wb.deadline - (l.ttl_interval * 0.95) < NOW()
 ;
