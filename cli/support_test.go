@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +35,7 @@ import (
 	"github.com/coder/coder/v2/coderd/healthcheck"
 	"github.com/coder/coder/v2/coderd/healthcheck/derphealth"
 	"github.com/coder/coder/v2/coderd/healthcheck/health"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/coder/v2/codersdk/healthsdk"
@@ -63,6 +65,8 @@ func TestSupportBundle(t *testing.T) {
 	// sufficient.
 	client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
 		DeploymentValues: dc.Values,
+		// Enable rate limiting so the server validates the bypass header.
+		APIRateLimit: 100000,
 		HealthcheckFunc: func(_ context.Context, _ string, _ *healthcheck.Progress) *healthsdk.HealthcheckReport {
 			return &healthsdk.HealthcheckReport{
 				Time:     time.Now(),
@@ -75,6 +79,7 @@ func TestSupportBundle(t *testing.T) {
 	t.Cleanup(func() { closer.Close() })
 	owner := coderdtest.CreateFirstUser(t, client)
 	memberClient, member := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	auditorClient, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleAuditor())
 
 	// Set up test fixtures
 	setupCtx := testutil.Context(t, testutil.WaitLong)
@@ -295,6 +300,18 @@ func TestSupportBundle(t *testing.T) {
 		}
 	})
 
+	// Auditors can read deployment config but cannot bypass rate limits.
+	t.Run("AuditorCanGenerateBundle", func(t *testing.T) {
+		t.Parallel()
+
+		d := t.TempDir()
+		path := filepath.Join(d, "bundle.zip")
+		inv, root := clitest.New(t, "support", "bundle", "--output-file", path, "--yes")
+		clitest.SetupConfig(t, auditorClient, root)
+		err := inv.Run()
+		require.NoError(t, err)
+	})
+
 	// This ensures that the CLI does not panic when trying to generate a support bundle
 	// against a fake server that returns an empty response for all requests. This essentially
 	// ensures that (almost) all of the support bundle generating code paths get a zero value.
@@ -342,6 +359,55 @@ func TestSupportBundle(t *testing.T) {
 				clitest.SetupConfig(t, client, root)
 				err = inv.Run()
 				require.NoError(t, err)
+			})
+		}
+	})
+
+	// The server rejects the rate limit bypass header for non-owners, even
+	// if they can read deployment config.
+	t.Run("RateLimitBypassOnlyForOwner", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name       string
+			role       string
+			wantBypass bool
+		}{
+			{name: "Owner", role: codersdk.RoleOwner, wantBypass: true},
+			{name: "Auditor", role: codersdk.RoleAuditor},
+			{name: "CustomRole", role: "deployment-config-reader"},
+			{name: "Member", role: codersdk.RoleMember},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				var sawBypass atomic.Bool
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Header.Get(codersdk.BypassRatelimitHeader) != "" {
+						sawBypass.Store(true)
+					}
+					switch r.URL.Path {
+					case "/api/v2/users/me":
+						resp := codersdk.User{Roles: []codersdk.SlimRole{{Name: tc.role}}}
+						assert.NoError(t, json.NewEncoder(w).Encode(resp))
+					case "/api/v2/authcheck":
+						resp := codersdk.AuthorizationResponse{
+							"Read DeploymentValues": tc.role != codersdk.RoleMember,
+						}
+						assert.NoError(t, json.NewEncoder(w).Encode(resp))
+					}
+				}))
+				defer srv.Close()
+				u, err := url.Parse(srv.URL)
+				require.NoError(t, err)
+				client := codersdk.New(u)
+
+				d := t.TempDir()
+				path := filepath.Join(d, "bundle.zip")
+				inv, root := clitest.New(t, "support", "bundle", "--output-file", path, "--yes")
+				clitest.SetupConfig(t, client, root)
+				err = inv.Run()
+				require.NoError(t, err)
+				require.Equal(t, tc.wantBypass, sawBypass.Load())
 			})
 		}
 	})
