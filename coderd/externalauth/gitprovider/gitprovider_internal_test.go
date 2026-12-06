@@ -159,14 +159,14 @@ func TestResponseCacheStore(t *testing.T) {
 		t.Parallel()
 
 		cache := newResponseCache(2)
-		cache.store("a", `"etag-a"`, []byte(`{"k":"a"}`))
-		cache.store("b", `"etag-b"`, []byte(`{"k":"b"}`))
+		assert.False(t, cache.store("a", `"etag-a"`, []byte(`{"k":"a"}`)))
+		assert.False(t, cache.store("b", `"etag-b"`, []byte(`{"k":"b"}`)))
 		// Access "a" so "b" becomes the least-recently-used entry.
 		_, _, ok := cache.load("a")
 		require.True(t, ok)
 		// This third store exceeds maxSize and must evict "b",
 		// not the older "a".
-		cache.store("c", `"etag-c"`, []byte(`{"k":"c"}`))
+		assert.True(t, cache.store("c", `"etag-c"`, []byte(`{"k":"c"}`)), "store must report the eviction")
 
 		_, _, ok = cache.load("b")
 		assert.False(t, ok, "least-recently-used entry must be evicted")
