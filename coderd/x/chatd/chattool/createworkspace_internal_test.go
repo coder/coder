@@ -930,7 +930,7 @@ func TestCreateWorkspace_ExternalAuthRequiredGuidance(t *testing.T) {
 	tests := []struct {
 		name               string
 		validations        []codersdk.ValidationError
-		wantActionRequired bool
+		wantActionRequired string
 	}{
 		{
 			name: "ExternalAuth",
@@ -938,7 +938,15 @@ func TestCreateWorkspace_ExternalAuthRequiredGuidance(t *testing.T) {
 				Field:  "external_auth",
 				Detail: "github",
 			}},
-			wantActionRequired: true,
+			wantActionRequired: externalAuthRequiredMessage,
+		},
+		{
+			name: "ExternalAuthServiceAccount",
+			validations: []codersdk.ValidationError{{
+				Field:  "external_auth_service_account",
+				Detail: "github",
+			}},
+			wantActionRequired: externalAuthServiceAccountMessage,
 		},
 		{
 			name: "OtherValidation",
@@ -946,7 +954,6 @@ func TestCreateWorkspace_ExternalAuthRequiredGuidance(t *testing.T) {
 				Field:  "region",
 				Detail: "region must be set",
 			}},
-			wantActionRequired: false,
 		},
 	}
 
@@ -1024,11 +1031,7 @@ func TestCreateWorkspace_ExternalAuthRequiredGuidance(t *testing.T) {
 			require.Equal(t, detail, result.Detail)
 			require.Contains(t, result.Detail, authenticateURL)
 			require.Equal(t, tt.validations, result.Validations)
-			if tt.wantActionRequired {
-				require.Equal(t, externalAuthRequiredMessage, result.ActionRequired)
-			} else {
-				require.Empty(t, result.ActionRequired)
-			}
+			require.Equal(t, tt.wantActionRequired, result.ActionRequired)
 		})
 	}
 }
