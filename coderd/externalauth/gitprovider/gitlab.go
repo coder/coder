@@ -229,6 +229,18 @@ func (g *gitlabProvider) FetchPullRequestDiff(
 	ctx context.Context,
 	token string,
 	ref PRRef,
+) (Diff, error) {
+	contents, err := g.fetchMergeRequestDiff(ctx, token, ref)
+	if err != nil {
+		return Diff{}, err
+	}
+	return Diff{Contents: contents}, nil
+}
+
+func (g *gitlabProvider) fetchMergeRequestDiff(
+	ctx context.Context,
+	token string,
+	ref PRRef,
 ) (string, error) {
 	pid := gitLabPID(ref.Owner, ref.Repo)
 
@@ -253,10 +265,10 @@ func (g *gitlabProvider) FetchPullRequestDiff(
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		if rlErr := checkRateLimitError(resp, g.clock, "RateLimit-Reset"); rlErr != nil {
+		if rlErr := checkRateLimitError(resp, g.clock, gitlabRateLimitHeaders); rlErr != nil {
 			return "", rlErr
 		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
 		if readErr != nil {
 			return "", g.wrapError(
 				xerrors.Errorf("unexpected status %d", resp.StatusCode),
@@ -297,6 +309,22 @@ type compareResponse struct {
 }
 
 func (g *gitlabProvider) FetchBranchDiff(
+	ctx context.Context,
+	token string,
+	ref BranchRef,
+) (Diff, error) {
+	contents, err := g.compareBranchDiff(ctx, token, ref)
+	if err != nil {
+		return Diff{}, err
+	}
+	return Diff{Contents: contents}, nil
+}
+
+func (*gitlabProvider) FetchFileContents(context.Context, string, FileRef) ([]byte, error) {
+	return nil, ErrFileContentsUnsupported
+}
+
+func (g *gitlabProvider) compareBranchDiff(
 	ctx context.Context,
 	token string,
 	ref BranchRef,
@@ -342,10 +370,10 @@ func (g *gitlabProvider) FetchBranchDiff(
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		if rlErr := checkRateLimitError(resp, g.clock, "RateLimit-Reset"); rlErr != nil {
+		if rlErr := checkRateLimitError(resp, g.clock, gitlabRateLimitHeaders); rlErr != nil {
 			return "", rlErr
 		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
 		if readErr != nil {
 			return "", g.wrapError(
 				xerrors.Errorf("unexpected status %d", resp.StatusCode),
@@ -586,7 +614,7 @@ func (g *gitlabProvider) BuildPullRequestURL(ref PRRef) string {
 // wrapError converts library errors to our domain errors (e.g. rate limits).
 func (g *gitlabProvider) wrapError(err error, action string) error {
 	if errResp, ok := errors.AsType[*gitlab.ErrorResponse](err); ok {
-		if rlErr := checkRateLimitError(errResp.Response, g.clock, "RateLimit-Reset"); rlErr != nil {
+		if rlErr := checkRateLimitError(errResp.Response, g.clock, gitlabRateLimitHeaders); rlErr != nil {
 			return rlErr
 		}
 	}
