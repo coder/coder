@@ -1,4 +1,4 @@
-import { roles } from "#/api/queries/roles";
+import { organizationRoles, roles } from "#/api/queries/roles";
 import type { UserStatus } from "#/api/typesGenerated";
 import type { FilterOption } from "#/components/Filter/FilterCombobox/types";
 import { StatusIndicatorDot } from "#/components/StatusIndicator/StatusIndicator";
@@ -36,9 +36,12 @@ export const getStatusFilterOptions = async (
 export const getRoleFilterOptions = async (
 	query: string,
 	queryClient: OptionsQueryClient,
+	organization?: string,
 ): Promise<FilterOption[]> => {
-	const siteRoles = await queryClient.fetchQuery(roles());
-	return siteRoles
+	const availableRoles = organization
+		? await queryClient.fetchQuery(organizationRoles(organization))
+		: await queryClient.fetchQuery(roles());
+	return availableRoles
 		.map(
 			(role): FilterOption => ({
 				label: role.display_name || role.name,
