@@ -64,26 +64,23 @@ func AgentsSupportsProvider(provider string) bool {
 	return NormalizeProvider(provider) != ""
 }
 
-// UnsupportedProviders returns the configured providers the Agents harness
-// cannot use, deduplicated by provider type.
-func UnsupportedProviders(configured []ConfiguredProvider) []codersdk.ChatUnsupportedProvider {
-	seen := make(map[string]struct{}, len(configured))
+// UnsupportedProviders returns the provider types the Agents harness cannot
+// use, deduplicated.
+func UnsupportedProviders(providerTypes []database.AIProviderType) []codersdk.ChatUnsupportedProvider {
+	seen := make(map[string]struct{}, len(providerTypes))
 	unsupported := make([]codersdk.ChatUnsupportedProvider, 0)
-	for _, provider := range configured {
-		if AgentsSupportsProvider(provider.Provider) {
+	for _, providerType := range providerTypes {
+		provider := string(providerType)
+		if AgentsSupportsProvider(provider) {
 			continue
 		}
-		key := strings.ToLower(strings.TrimSpace(provider.Provider))
-		if key == "" {
+		if _, ok := seen[provider]; ok {
 			continue
 		}
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
+		seen[provider] = struct{}{}
 		unsupported = append(unsupported, codersdk.ChatUnsupportedProvider{
-			Provider:    key,
-			DisplayName: ProviderDisplayName(provider.Provider),
+			Provider:    provider,
+			DisplayName: ProviderDisplayName(provider),
 		})
 	}
 	slices.SortFunc(unsupported, func(a, b codersdk.ChatUnsupportedProvider) int {
