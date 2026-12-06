@@ -32,6 +32,7 @@ import {
 	type WorkspacePermissions,
 	workspaceChecks,
 } from "#/modules/workspaces/permissions";
+import { splitSearchQuery } from "#/utils/filters";
 import { checkAuthorization } from "./authCheck";
 import { disabledRefetchOptions } from "./util";
 import { workspaceBuildsKey } from "./workspaceBuilds";
@@ -169,6 +170,12 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 			match,
 		}: AutoCreateWorkspaceOptions) => {
 			if (match) {
+				if (matchSetsReservedKey(match)) {
+					throw new DetailedError(
+						"Invalid match value",
+						"The match value cannot set the template.",
+					);
+				}
 				const matchWorkspace = await findMatchWorkspace(
 					`owner:me template:${templateName} ${match}`,
 				);
@@ -201,6 +208,16 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 		},
 	};
 };
+
+// Keys the reuse search sets itself. match cannot set them, since a repeated
+// key would match workspaces outside the link's template.
+const reservedMatchKeys = new Set(["template"]);
+
+const matchSetsReservedKey = (match: string): boolean =>
+	splitSearchQuery(match, " ", { keepQuotes: true }).some((element) => {
+		const [key, ...value] = splitSearchQuery(element, ":");
+		return value.length > 0 && reservedMatchKeys.has(key.toLowerCase());
+	});
 
 async function findMatchWorkspace(q: string): Promise<Workspace | undefined> {
 	try {
