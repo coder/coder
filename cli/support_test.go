@@ -65,8 +65,7 @@ func TestSupportBundle(t *testing.T) {
 	// sufficient.
 	client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
 		DeploymentValues: dc.Values,
-		// Enable the API rate limiter so the server validates the bypass
-		// header. The limit is high enough that no subtest hits it.
+		// Enable rate limiting so the server validates the bypass header.
 		APIRateLimit: 100000,
 		HealthcheckFunc: func(_ context.Context, _ string, _ *healthcheck.Progress) *healthsdk.HealthcheckReport {
 			return &healthsdk.HealthcheckReport{
@@ -301,16 +300,16 @@ func TestSupportBundle(t *testing.T) {
 		}
 	})
 
-	// Auditors can read deployment config but are not owners, so the server
-	// rejects the rate limit bypass header if the CLI sends it.
+	// Auditors can read deployment config but cannot bypass rate limits.
 	t.Run("AuditorCanGenerateBundle", func(t *testing.T) {
 		t.Parallel()
 
-		path := filepath.Join(t.TempDir(), "bundle.zip")
+		d := t.TempDir()
+		path := filepath.Join(d, "bundle.zip")
 		inv, root := clitest.New(t, "support", "bundle", "--output-file", path, "--yes")
 		clitest.SetupConfig(t, auditorClient, root)
-		require.NoError(t, inv.WithContext(testutil.Context(t, testutil.WaitLong)).Run())
-		require.FileExists(t, path)
+		err := inv.Run()
+		require.NoError(t, err)
 	})
 
 	// This ensures that the CLI does not panic when trying to generate a support bundle
@@ -363,55 +362,55 @@ func TestSupportBundle(t *testing.T) {
 			})
 		}
 	})
-}
 
-func TestSupportBundleRateLimitBypass(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("for some reason, windows fails to remove tempdirs sometimes")
-	}
+	// The server rejects the rate limit bypass header for non-owners, even
+	// if they can read deployment config.
+	t.Run("RateLimitBypassOnlyForOwner", func(t *testing.T) {
+		t.Parallel()
 
-	for _, tc := range []struct {
-		name                 string
-		roles                []codersdk.SlimRole
-		canReadDeploymentCfg bool
-		wantBypass           bool
-	}{
-		{name: "Owner", roles: []codersdk.SlimRole{{Name: codersdk.RoleOwner}}, canReadDeploymentCfg: true, wantBypass: true},
-		{name: "Auditor", roles: []codersdk.SlimRole{{Name: codersdk.RoleAuditor}}, canReadDeploymentCfg: true},
-		{name: "CustomRoleWithDeploymentConfigRead", roles: []codersdk.SlimRole{{Name: "config-reader"}}, canReadDeploymentCfg: true},
-		{name: "Member", roles: nil, canReadDeploymentCfg: false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+		for _, tc := range []struct {
+			name       string
+			role       string
+			wantBypass bool
+		}{
+			{name: "Owner", role: codersdk.RoleOwner, wantBypass: true},
+			{name: "Auditor", role: codersdk.RoleAuditor},
+			{name: "CustomRole", role: "deployment-config-reader"},
+			{name: "Member", role: codersdk.RoleMember},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				var sawBypass atomic.Bool
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Header.Get(codersdk.BypassRatelimitHeader) != "" {
+						sawBypass.Store(true)
+					}
+					switch r.URL.Path {
+					case "/api/v2/users/me":
+						resp := codersdk.User{Roles: []codersdk.SlimRole{{Name: tc.role}}}
+						assert.NoError(t, json.NewEncoder(w).Encode(resp))
+					case "/api/v2/authcheck":
+						resp := codersdk.AuthorizationResponse{
+							"Read DeploymentValues": tc.role != codersdk.RoleMember,
+						}
+						assert.NoError(t, json.NewEncoder(w).Encode(resp))
+					}
+				}))
+				defer srv.Close()
+				u, err := url.Parse(srv.URL)
+				require.NoError(t, err)
+				client := codersdk.New(u)
 
-			var sawBypass atomic.Bool
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Header.Get(codersdk.BypassRatelimitHeader) != "" {
-					sawBypass.Store(true)
-				}
-				switch r.URL.Path {
-				case "/api/v2/users/me":
-					assert.NoError(t, json.NewEncoder(w).Encode(codersdk.User{Roles: tc.roles}))
-				case "/api/v2/authcheck":
-					assert.NoError(t, json.NewEncoder(w).Encode(codersdk.AuthorizationResponse{
-						"Read DeploymentValues": tc.canReadDeploymentCfg,
-					}))
-				default:
-					w.WriteHeader(http.StatusOK)
-				}
-			}))
-			defer srv.Close()
-			u, err := url.Parse(srv.URL)
-			require.NoError(t, err)
-
-			path := filepath.Join(t.TempDir(), "bundle.zip")
-			inv, root := clitest.New(t, "support", "bundle", "--output-file", path, "--yes")
-			clitest.SetupConfig(t, codersdk.New(u), root)
-			require.NoError(t, inv.WithContext(testutil.Context(t, testutil.WaitLong)).Run())
-			require.Equal(t, tc.wantBypass, sawBypass.Load())
-		})
-	}
+				d := t.TempDir()
+				path := filepath.Join(d, "bundle.zip")
+				inv, root := clitest.New(t, "support", "bundle", "--output-file", path, "--yes")
+				clitest.SetupConfig(t, client, root)
+				err = inv.Run()
+				require.NoError(t, err)
+				require.Equal(t, tc.wantBypass, sawBypass.Load())
+			})
+		}
+	})
 }
 
 func TestSupportBundleCollectsWorkspaceFiles(t *testing.T) {

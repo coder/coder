@@ -134,10 +134,9 @@ func (r *RootCmd) supportBundle() *serpent.Command {
 				return xerrors.Errorf("fetch current user: %w", err)
 			}
 			// Bypass rate limiting for support bundle collection since it makes many API calls.
-			// The server rejects the header for anyone without the site-wide owner role, even
-			// if they can read deployment config, so check the role rather than permissions.
+			// Note: the server only allows this for the owner role.
 			if slices.ContainsFunc(me.Roles, func(r codersdk.SlimRole) bool { return r.Name == codersdk.RoleOwner }) {
-				cliLog.Debug(inv.Context(), "running as owner, bypassing rate limits")
+				cliLog.Debug(inv.Context(), "running as owner")
 				client.HTTPClient.Transport = &codersdk.HeaderTransport{
 					Transport: client.HTTPClient.Transport,
 					Provider:  codersdk.StaticHeaderProvider{Header: http.Header{codersdk.BypassRatelimitHeader: {"true"}}},
@@ -146,7 +145,7 @@ func (r *RootCmd) supportBundle() *serpent.Command {
 			if ok, err := support.CanGenerateFull(inv.Context(), client); err != nil {
 				cliLog.Error(inv.Context(), "failed to check permissions", slog.Error(err))
 			} else if !ok {
-				cliLog.Warn(inv.Context(), "cannot read deployment config, not all information available")
+				cliLog.Warn(inv.Context(), "insufficient permissions, not all information available")
 			}
 
 			// Check if we're running inside a workspace

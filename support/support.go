@@ -1147,7 +1147,7 @@ func Run(ctx context.Context, d *Deps) (*Bundle, error) {
 		}
 		me = &u
 	}
-	d.Log.Info(ctx, "running as user", slog.F("me", *me))
+	d.Log.Info(ctx, "running as user", slog.F("me", me))
 
 	totalCap := d.WorkspacesTotalCap
 	dialTimeout := d.AgentDialTimeout
