@@ -164,6 +164,42 @@ curl "${CODER_URL}/api/v2/ai-gateway/${PROVIDER_NAME}/v1/messages" \
   -d '{"model": "anthropic.claude-sonnet-5","max_tokens": 1024,"messages": [{"role": "user", "content": "Hello, Claude"}]}'
 ```
 
+##### Mantle permissions
+
+Mantle authorizes requests with `bedrock-mantle` IAM actions, not the `bedrock:InvokeModel` actions that InvokeModel uses.
+Grant the AWS identity that AI Gateway signs with these actions on the Mantle project:
+
+| Action                                                    | Routes                                                  |
+|-----------------------------------------------------------|---------------------------------------------------------|
+| `bedrock-mantle:CreateInference`                          | `/v1/messages`, `/v1/chat/completions`, `/v1/responses` |
+| `bedrock-mantle:ListModels` and `bedrock-mantle:GetModel` | `/v1/models` and `/v1/models/<model>`                   |
+| `bedrock-mantle:CountTokens`                              | `/v1/messages/count_tokens`                             |
+
+The project resource has the form `arn:aws:bedrock-mantle:<region>:<account-id>:project/<project-id>`.
+The default project's ID is `default`:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "bedrock-mantle:CreateInference",
+        "bedrock-mantle:ListModels",
+        "bedrock-mantle:GetModel",
+        "bedrock-mantle:CountTokens"
+      ],
+      "Resource": "arn:aws:bedrock-mantle:<region>:<account-id>:project/default"
+    }
+  ]
+}
+```
+
+If your users authenticate with personal Amazon Bedrock API keys, grant each key's IAM identity the actions for the routes it uses.
+In a separate statement, grant [`bedrock-mantle:CallWithBearerToken`](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-permissions.html) with `"Resource": "*"`.
+Refer to the [Amazon Bedrock Powered by AWS Mantle service authorization reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_bedrock-mantle.html) for the full list of actions.
+
 #### AWS credentials
 
 Do not attach API keys to a Bedrock provider.
@@ -178,7 +214,7 @@ AI Gateway resolves AWS credentials one of three ways:
 - **AWS SDK default credential chain (recommended).**
   When no explicit credentials are configured, the AWS SDK resolves them automatically from the environment: IAM Roles (instance profiles, IAM Roles for Service Accounts (IRSA), Amazon Elastic Container Service (ECS) task roles), shared config files, environment variables, single sign-on (SSO), and more.
   Attaching an IAM Role to the compute running Coder follows [AWS best practices](https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html) for temporary credentials.
-  The role must permit `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` for the configured models.
+  The role must permit `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` for the configured models with InvokeModel, or the [Mantle permissions](#mantle-permissions) with Mantle.
 - **Static credentials.**
   Provide an access key and secret for an IAM user with the same Bedrock permissions.
 - **Assumed IAM role.**
@@ -221,7 +257,7 @@ To use role assumption:
 
 1. **Create the IAM role** in the target account.
 
-   Grant it `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` for the configured models.
+   Grant it `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` for the configured models with InvokeModel, or the [Mantle permissions](#mantle-permissions) with Mantle.
    The base identity does not need Bedrock permissions itself.
    The assumed role does.
 
