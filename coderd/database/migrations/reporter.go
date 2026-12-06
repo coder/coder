@@ -9,6 +9,7 @@ import (
 
 	"github.com/golang-migrate/migrate/v4/database"
 	"github.com/golang-migrate/migrate/v4/source"
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 
 	"cdr.dev/slog/v3"
@@ -44,6 +45,7 @@ const (
 	msgStillApplying    = "still applying database migration"
 	msgApplied          = "database migration applied, pending commit"
 	msgObserverFailed   = "database migration progress details unavailable"
+	msgRecordFailed     = "could not save database migration record"
 
 	msgOutcomeNoChange               = "database migration outcome: no change"
 	msgOutcomeCommitted              = "committed database migrations"
@@ -64,7 +66,8 @@ type migrationRef struct {
 // separate connection and never change what the driver executes.
 //
 // The driver calls it one call at a time, so it has no mutex. Only heartbeats
-// run concurrently, and they share nothing but observerFailed. A Lock that
+// and record writes run concurrently. Heartbeats share nothing but
+// observerFailed; record writes get a copy of the record. A Lock that
 // golang-migrate abandoned after LockTimeout can still call it after Up
 // returns; cancel stops that Lock's heartbeat too.
 type reporter struct {
@@ -74,6 +77,13 @@ type reporter struct {
 	interval   time.Duration
 	observerDB *sql.DB
 	source     source.Driver
+
+	// record is set by Up, so only upgrades leave a record.
+	record bool
+	// attemptID identifies this run's record. It is set once migrations
+	// are known to be pending.
+	attemptID uuid.UUID
+	lockWait  time.Duration
 
 	// cancel is called once the run has returned. It stops every heartbeat of
 	// the run, including one an abandoned Lock starts later, without waiting.
@@ -103,9 +113,9 @@ type reporter struct {
 	total       int
 	position    int
 	stepVersion int
-	// applied counts the migrations that ran in the transaction. They are
-	// only saved if it commits.
-	applied int
+	// steps are the migrations that ran in the transaction, with their
+	// durations. They are only saved if it commits.
+	steps []stepTime
 	// failed is the migration whose statement failed, if any.
 	failed *failedMigration
 
@@ -179,6 +189,7 @@ func (r *reporter) lockWaitStarted(phase string) {
 // lockAcquired is called after Lock acquired the migration lock.
 func (r *reporter) lockAcquired(phase string) {
 	waited := r.stopHeartbeat()
+	r.lockWait += waited
 	r.logger.Debug(r.runCtx, msgAcquiredLock,
 		slog.F("phase", phase),
 		slog.F("waited_ms", waited.Milliseconds()))
@@ -210,6 +221,7 @@ func (r *reporter) versionRead(version int) {
 	r.names = names
 	r.total = len(pending)
 	r.position = 0
+	r.startRecord()
 
 	if len(pending) == 0 {
 		// Debug level: most starts have nothing to migrate, and they should
@@ -244,7 +256,10 @@ func (r *reporter) stepApplied(version int) {
 		return
 	}
 	duration := r.stopHeartbeat()
-	r.applied++
+	r.steps = append(r.steps, stepTime{
+		migrationRef: migrationRef{version: version, name: r.names[version]},
+		duration:     duration,
+	})
 
 	fields := append(r.stepFields(version), slog.F("duration_ms", duration.Milliseconds()))
 	r.logStep(msgApplied, fields...)
