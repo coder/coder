@@ -43,6 +43,7 @@ describe("getVSCodeHref", () => {
 			url: location.origin,
 			token: "user-session-token",
 			openRecent: "true",
+			windowId: "_blank",
 			agent: MockWorkspaceAgent.name,
 			folder,
 			chatId: "chat-123",
@@ -63,6 +64,7 @@ describe("getVSCodeHref", () => {
 			url: location.origin,
 			token: "user-session-token",
 			openRecent: "true",
+			windowId: "_blank",
 		});
 
 		expect(href).toBe(`cursor://coder.coder-remote/open?${query}`);
