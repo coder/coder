@@ -94,7 +94,7 @@ const WorkspacesPage: React.FC = () => {
 	}, [templatesQuery.data, workspacePermissionsQuery.data]);
 
 	const filter = useFilter({
-		fallbackFilter: "user:me",
+		fallbackFilter: "owner:me",
 		searchParams,
 		onSearchParamsChange: setSearchParams,
 		onUpdate: () => {
