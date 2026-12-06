@@ -827,7 +827,6 @@ var (
 				Identifier:  rbac.RoleIdentifier{Name: "chatd"},
 				DisplayName: "Chat Daemon",
 				Site: rbac.Permissions(map[string][]policy.Action{
-					rbac.ResourceAIProvider.Type:        {policy.ActionRead, policy.ActionReadSecret},
 					rbac.ResourceChat.Type:              {policy.ActionCreate, policy.ActionRead, policy.ActionUpdate, policy.ActionDelete},
 					rbac.ResourceChatProject.Type:       {policy.ActionRead},
 					rbac.ResourceChatProjectMemory.Type: {policy.ActionCreate, policy.ActionRead, policy.ActionDelete},
@@ -3134,13 +3133,6 @@ func (q *querier) GetAIProviderByID(ctx context.Context, id uuid.UUID) (database
 	return q.db.GetAIProviderByID(ctx, id)
 }
 
-func (q *querier) GetAIProviderByIDForReferenceLock(ctx context.Context, id uuid.UUID) (database.AIProvider, error) {
-	if err := q.authorizeContext(ctx, policy.ActionReadSecret, rbac.ResourceAIProvider); err != nil {
-		return database.AIProvider{}, err
-	}
-	return q.db.GetAIProviderByIDForReferenceLock(ctx, id)
-}
-
 func (q *querier) GetAIProviderByName(ctx context.Context, name string) (database.AIProvider, error) {
 	if err := q.authorizeContext(ctx, policy.ActionReadSecret, rbac.ResourceAIProvider); err != nil {
 		return database.AIProvider{}, err
@@ -3192,6 +3184,13 @@ func (q *querier) GetAIProviderSummaryByID(ctx context.Context, id uuid.UUID) (d
 		return database.AIProviderSummary{}, err
 	}
 	return q.db.GetAIProviderSummaryByID(ctx, id)
+}
+
+func (q *querier) GetAIProviderSummaryByIDForReferenceLock(ctx context.Context, id uuid.UUID) (database.AIProviderSummary, error) {
+	if err := q.authorizeAIProviderMetadata(ctx); err != nil {
+		return database.AIProviderSummary{}, err
+	}
+	return q.db.GetAIProviderSummaryByIDForReferenceLock(ctx, id)
 }
 
 func (q *querier) GetAIProviders(ctx context.Context, arg database.GetAIProvidersParams) ([]database.AIProvider, error) {

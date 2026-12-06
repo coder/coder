@@ -13,7 +13,6 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/util/ptr"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -104,7 +103,7 @@ func TestResolveModelOverride(t *testing.T) {
 			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, providerID uuid.UUID, spec modelOverrideSpec) {
 				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
 				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-				db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(database.AIProvider{ID: providerID, Type: database.AIProviderTypeOpenai}, nil)
+				expectAIProvider(db, database.AIProviderSummary{ID: providerID, Type: database.AIProviderTypeOpenai})
 			},
 			wantErr: ifFailIfUnavailable,
 			wantSet: true,
@@ -114,7 +113,7 @@ func TestResolveModelOverride(t *testing.T) {
 			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, providerID uuid.UUID, spec modelOverrideSpec) {
 				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
 				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-				db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(database.AIProvider{ID: providerID, Type: database.AIProviderType("invalid"), Enabled: true}, nil)
+				expectAIProvider(db, database.AIProviderSummary{ID: providerID, Type: database.AIProviderType("invalid"), Enabled: true})
 			},
 			wantErr: ifFailIfUnavailable,
 			wantSet: true,
@@ -124,7 +123,7 @@ func TestResolveModelOverride(t *testing.T) {
 			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, providerID uuid.UUID, spec modelOverrideSpec) {
 				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
 				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-				db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(database.AIProvider{}, sql.ErrConnDone)
+				db.EXPECT().GetAIProviderSummaryByID(gomock.Any(), providerID).Return(database.AIProviderSummary{}, sql.ErrConnDone)
 			},
 			wantErr: always,
 			wantSet: true,
@@ -134,8 +133,7 @@ func TestResolveModelOverride(t *testing.T) {
 			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, providerID uuid.UUID, spec modelOverrideSpec) {
 				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
 				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-				db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil).AnyTimes()
-				db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return(nil, nil)
+				expectAIProvider(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
 			},
 			wantErr: func(spec modelOverrideSpec) bool { return spec.failIfNoProviderKey },
 			wantSet: true,
@@ -145,8 +143,7 @@ func TestResolveModelOverride(t *testing.T) {
 			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, providerID uuid.UUID, spec modelOverrideSpec) {
 				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
 				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-				db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil).AnyTimes()
-				db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{ProviderID: providerID, APIKey: "test-key"}}, nil)
+				expectAIProviderWithKey(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
 			},
 			wantSet:   true,
 			wantModel: true,
@@ -190,18 +187,6 @@ func TestResolveModelOverride(t *testing.T) {
 			})
 		}
 	}
-}
-
-func TestUserCanUseProviderKeys_AmbientCredentials(t *testing.T) {
-	t.Parallel()
-
-	keys := chatprovider.ProviderAPIKeys{ByProvider: map[string]string{"bedrock": ""}}
-	require.True(t, userCanUseProviderKeys(keys, "bedrock"))
-
-	keys = chatprovider.ProviderAPIKeys{ByProvider: map[string]string{"anthropic": ""}}
-	require.True(t, userCanUseProviderKeys(keys, "anthropic"))
-
-	require.False(t, userCanUseProviderKeys(chatprovider.ProviderAPIKeys{}, "anthropic"))
 }
 
 func modelOverrideParams(chat database.Chat, context string) database.GetChatOrganizationModelOverrideParams {
