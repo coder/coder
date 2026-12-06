@@ -3,6 +3,7 @@ package coderd_test
 import (
 	"context"
 	"database/sql"
+	"net/http"
 	"testing"
 
 	"github.com/google/uuid"
@@ -176,6 +177,99 @@ func TestGetOrgMembersPagination(t *testing.T) {
 		}
 		return reduced, res.Count
 	})
+}
+
+func TestGetOrgMembersExcludeGroup(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, nil)
+	first := coderdtest.CreateFirstUser(t, client)
+	group := dbgen.Group(t, db, database.Group{OrganizationID: first.OrganizationID})
+	dbgen.GroupMember(t, db, database.GroupMemberTable{GroupID: group.ID, UserID: first.UserID})
+
+	suffix := uuid.NewString()[:8]
+	var users []database.User
+	for _, prefix := range []string{"a-existing-", "b-eligible-", "c-eligible-"} {
+		user := dbgen.User(t, db, database.User{Username: prefix + suffix})
+		dbgen.OrganizationMember(t, db, database.OrganizationMember{
+			OrganizationID: first.OrganizationID,
+			UserID:         user.ID,
+		})
+		users = append(users, user)
+	}
+	dbgen.GroupMember(t, db, database.GroupMemberTable{GroupID: group.ID, UserID: users[0].ID})
+
+	otherOrg := dbgen.Organization(t, db, database.Organization{})
+	otherGroup := dbgen.Group(t, db, database.Group{OrganizationID: otherOrg.ID})
+	otherUser := dbgen.User(t, db, database.User{Username: "a-other-org-" + suffix})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{OrganizationID: otherOrg.ID, UserID: otherUser.ID})
+
+	for _, tc := range []struct {
+		name         string
+		excludeGroup string
+		request      codersdk.UsersRequest
+		wantIDs      []uuid.UUID
+		wantCount    int
+		wantStatus   int
+	}{
+		{
+			name:         "ExcludesBeforeLimitAndCount",
+			excludeGroup: group.ID.String(),
+			request:      codersdk.UsersRequest{Pagination: codersdk.Pagination{Limit: 1}},
+			wantIDs:      []uuid.UUID{users[1].ID},
+			wantCount:    2,
+		},
+		{
+			name:         "ExcludesBeforeOffset",
+			excludeGroup: group.ID.String(),
+			request:      codersdk.UsersRequest{Pagination: codersdk.Pagination{Limit: 1, Offset: 1}},
+			wantIDs:      []uuid.UUID{users[2].ID},
+			wantCount:    2,
+		},
+		{
+			name:         "SearchExistingMember",
+			excludeGroup: group.ID.String(),
+			request:      codersdk.UsersRequest{SearchQuery: users[0].Username},
+			wantIDs:      []uuid.UUID{},
+		},
+		{
+			name:         "EveryoneGroup",
+			excludeGroup: first.OrganizationID.String(),
+			wantIDs:      []uuid.UUID{},
+		},
+		{
+			name:         "OtherOrganization",
+			excludeGroup: otherGroup.ID.String(),
+			wantStatus:   http.StatusNotFound,
+		},
+		{
+			name:         "MissingGroup",
+			excludeGroup: uuid.NewString(),
+			wantStatus:   http.StatusNotFound,
+		},
+		{
+			name:         "InvalidGroupID",
+			excludeGroup: "not-a-uuid",
+			wantStatus:   http.StatusBadRequest,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitShort)
+			res, err := client.OrganizationMembersPaginated(ctx, first.OrganizationID, tc.request,
+				codersdk.WithQueryParam("exclude_group", tc.excludeGroup))
+			if tc.wantStatus != 0 {
+				var apiErr *codersdk.Error
+				require.ErrorAs(t, err, &apiErr)
+				require.Equal(t, tc.wantStatus, apiErr.StatusCode())
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantIDs, slice.List(res.Members, onlyIDs))
+			require.Equal(t, tc.wantCount, res.Count)
+		})
+	}
 }
 
 func onlyIDs(u codersdk.OrganizationMemberWithUserData) uuid.UUID {

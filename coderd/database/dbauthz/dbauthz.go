@@ -7722,6 +7722,20 @@ func (q *querier) PaginatedOrganizationMembers(ctx context.Context, arg database
 	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceOrganizationMember.InOrg(arg.OrganizationID)); err != nil {
 		return nil, err
 	}
+	if arg.ExcludeGroupID != uuid.Nil {
+		group, err := q.GetGroupByID(ctx, arg.ExcludeGroupID)
+		if err != nil {
+			return nil, xerrors.Errorf("get excluded group: %w", err)
+		}
+		if group.OrganizationID != arg.OrganizationID {
+			return nil, sql.ErrNoRows
+		}
+		// Excluding members reveals their membership, so require access to
+		// all group memberships in the organization.
+		if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceGroupMember.InOrg(arg.OrganizationID)); err != nil {
+			return nil, err
+		}
+	}
 	return q.db.PaginatedOrganizationMembers(ctx, arg)
 }
 

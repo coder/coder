@@ -58,11 +58,13 @@ type MemberAutocompleteProps =
 	CommonMultiSelectProps<OrganizationMemberWithUserData> & {
 		filter: string;
 		organizationId: string;
+		excludeGroupId?: string;
 	};
 
 export const MultiMemberSelect: React.FC<MemberAutocompleteProps> = ({
 	filter,
 	organizationId,
+	excludeGroupId,
 	setFilter,
 	...props
 }) => {
@@ -70,6 +72,7 @@ export const MultiMemberSelect: React.FC<MemberAutocompleteProps> = ({
 		...organizationMembers(organizationId, {
 			q: prepareQuery(filter ?? ""),
 			limit: 25,
+			exclude_group: excludeGroupId,
 		}),
 		placeholderData: keepPreviousData,
 	});

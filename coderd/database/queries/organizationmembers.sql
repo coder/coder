@@ -137,6 +137,16 @@ WHERE
 			organization_id = @organization_id
 		ELSE true
 	END
+	AND CASE
+		WHEN @exclude_group_id :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
+			NOT EXISTS (
+				SELECT 1
+				FROM group_members_expanded
+				WHERE group_id = @exclude_group_id
+					AND user_id = organization_members.user_id
+			)
+		ELSE true
+	END
 	-- Filter by email, username, or name (display name)
 	AND CASE
 		WHEN @search :: text != '' THEN (
