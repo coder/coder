@@ -132,6 +132,18 @@ func TestReadExternalAuthProvidersFromEnv(t *testing.T) {
 			assert.Equal(t, fmt.Sprintf("type-%d", i), providers[i].Type)
 		}
 	})
+
+	t.Run("IgnoresNonNumberedDeploymentOptions", func(t *testing.T) {
+		t.Parallel()
+		providers, err := cli.ReadExternalAuthProvidersFromEnv([]string{
+			"CODER_EXTERNAL_AUTH_GITHUB_DEFAULT_PROVIDER_ENABLE=false",
+			"CODER_EXTERNAL_AUTH_0_ID=github",
+			"CODER_EXTERNAL_AUTH_0_TYPE=github",
+		})
+		require.NoError(t, err)
+		require.Len(t, providers, 1)
+		assert.Equal(t, "github", providers[0].ID)
+	})
 }
 
 func TestReadExternalAuthProvidersFromEnv_APIBaseURL(t *testing.T) {

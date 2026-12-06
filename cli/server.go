@@ -3120,7 +3120,8 @@ func parseExternalAuthProvidersFromEnv(prefix string, environ []string) ([]coder
 
 		providerNum, err := strconv.Atoi(tokens[0])
 		if err != nil {
-			return nil, xerrors.Errorf("parse number: %s", v.Name)
+			// Other deployment options share the prefix but are not numbered providers.
+			continue
 		}
 
 		var provider codersdk.ExternalAuthConfig
