@@ -1,82 +1,84 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "react-query";
 import { templateVersionExternalAuth } from "#/api/queries/templates";
+import type { TemplateVersionExternalAuth } from "#/api/typesGenerated";
 
 export type ExternalAuthPollingState = "idle" | "polling" | "abandoned";
+
+const POLLING_TIMEOUT_MS = 60_000;
+const POLLING_INTERVAL_MS = 1_000;
+
+const getPollingStates = (
+	pollingStartedAt: Record<string, number>,
+	externalAuth: readonly TemplateVersionExternalAuth[] | undefined,
+	now: number,
+): Record<string, ExternalAuthPollingState> => {
+	const authenticatedIds = new Set(
+		externalAuth?.filter((auth) => auth.authenticated).map((auth) => auth.id),
+	);
+
+	const states: Record<string, ExternalAuthPollingState> = {};
+	for (const [id, startedAt] of Object.entries(pollingStartedAt)) {
+		if (authenticatedIds.has(id)) {
+			states[id] = "idle";
+		} else if (now - startedAt >= POLLING_TIMEOUT_MS) {
+			states[id] = "abandoned";
+		} else {
+			states[id] = "polling";
+		}
+	}
+	return states;
+};
 
 export const useExternalAuth = (
 	versionId: string | undefined,
 	userId: string,
 ) => {
-	const [pollingState, setPollingState] = useState<
-		Record<string, ExternalAuthPollingState>
+	const [pollingStartedAt, setPollingStartedAt] = useState<
+		Record<string, number>
 	>({});
 
-	const startPollingExternalAuth = useCallback((providerId: string) => {
-		setPollingState((prev) => ({ ...prev, [providerId]: "polling" }));
-	}, []);
-
-	const isAnyPolling = Object.values(pollingState).some((s) => s === "polling");
+	const startPollingExternalAuth = (providerId: string) => {
+		setPollingStartedAt((prev) => ({ ...prev, [providerId]: Date.now() }));
+	};
 
 	const {
 		data: externalAuth,
 		isPending: isLoadingExternalAuth,
 		error,
+		dataUpdatedAt,
+		errorUpdatedAt,
 	} = useQuery({
 		...templateVersionExternalAuth(versionId ?? "", userId),
 		enabled: Boolean(versionId),
-		refetchInterval: isAnyPolling ? 1000 : false,
+		refetchInterval: (query) => {
+			const now = Math.max(
+				query.state.dataUpdatedAt,
+				query.state.errorUpdatedAt,
+			);
+			const states = getPollingStates(pollingStartedAt, query.state.data, now);
+			if (Object.values(states).includes("polling")) {
+				return POLLING_INTERVAL_MS;
+			}
+			return false;
+		},
 	});
 
-	// Stop polling individual providers once they authenticate.
-	useEffect(() => {
-		if (!externalAuth) {
-			return;
-		}
-		setPollingState((prev) => {
-			let changed = false;
-			const next = { ...prev };
-			for (const auth of externalAuth) {
-				if (auth.authenticated && next[auth.id] === "polling") {
-					next[auth.id] = "idle";
-					changed = true;
-				}
-			}
-			return changed ? next : prev;
-		});
-	}, [externalAuth]);
-
-	// Per-provider 60-second timeout.
-	useEffect(() => {
-		const pollingIds = Object.entries(pollingState)
-			.filter(([, authPollingState]) => authPollingState === "polling")
-			.map(([id]) => id);
-
-		if (pollingIds.length === 0) {
-			return;
-		}
-
-		const timers = pollingIds.map((id) =>
-			setTimeout(() => {
-				setPollingState((prev) =>
-					prev[id] === "polling" ? { ...prev, [id]: "abandoned" } : prev,
-				);
-			}, 60_000),
-		);
-
-		return () => {
-			for (const t of timers) {
-				clearTimeout(t);
-			}
-		};
-	}, [pollingState]);
+	const externalAuthPollingState = getPollingStates(
+		pollingStartedAt,
+		externalAuth,
+		Math.max(dataUpdatedAt, errorUpdatedAt),
+	);
+	const isPollingExternalAuth = Object.values(
+		externalAuthPollingState,
+	).includes("polling");
 
 	return {
 		startPollingExternalAuth,
 		externalAuth,
-		externalAuthPollingState: pollingState,
+		externalAuthPollingState,
 		isLoadingExternalAuth,
 		externalAuthError: error,
-		isPollingExternalAuth: isAnyPolling,
+		isPollingExternalAuth,
 	};
 };
