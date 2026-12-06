@@ -95,7 +95,8 @@ RUN mkdir -p /opt/terraform/plugins/registry.terraform.io
 ADD filesystem-mirror-example.tfrc /home/coder/.terraformrc
 
 # Optionally, we can "seed" the filesystem mirror with common providers.
-# Comment out lines 40-49 if you plan on only using a volume or network mirror:
+# Comment out the ARG and RUN lines below, through the AWS provider
+# download, if you plan on only using a volume or network mirror:
 WORKDIR /opt/terraform/plugins/registry.terraform.io
 ARG CODER_PROVIDER_VERSION=2.2.0
 RUN echo "Adding coder/coder v${CODER_PROVIDER_VERSION}" \
@@ -119,7 +120,7 @@ WORKDIR /home/coder
 
 # Option 2) Use a network mirror.
 #  https://developer.hashicorp.com/terraform/cli/config/config-file#network_mirror
-#  Be sure uncomment line 60 and edit network-mirror-example.tfrc to
+#  Be sure to uncomment the ADD line below and edit network-mirror-example.tfrc to
 #  specify the HTTPS base URL of your mirror.
 
 # ADD network-mirror-example.tfrc /home/coder/.terraformrc
