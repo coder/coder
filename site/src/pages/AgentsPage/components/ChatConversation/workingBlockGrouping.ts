@@ -384,8 +384,9 @@ const hasNewestTurnEnded = (
 };
 
 /**
- * Files and deduplicated citations, keyed by each completed turn's last
- * eligible assistant row.
+ * Files, deduplicated citations, and the finish time, keyed by each completed
+ * turn's last eligible assistant row. latestCompletedRowKey names the newest
+ * completed turn's row.
  */
 export const getTurnPillsByRow = (
 	rows: readonly TimelineRow[],
@@ -393,10 +394,14 @@ export const getTurnPillsByRow = (
 ): {
 	attachmentsByRow: ReadonlyMap<string, readonly MessageAttachment[]>;
 	sourcesByRow: ReadonlyMap<string, SourceLink[]>;
+	completedAtByRow: ReadonlyMap<string, string>;
+	latestCompletedRowKey: string | undefined;
 } => {
 	const turns = splitIntoTurns(rows);
 	const attachmentsByRow = new Map<string, readonly MessageAttachment[]>();
 	const sourcesByRow = new Map<string, SourceLink[]>();
+	const completedAtByRow = new Map<string, string>();
+	let latestCompletedRowKey: string | undefined;
 	for (const [turnIndex, turnRows] of turns.entries()) {
 		const pillRowIndex = turnRows.findLastIndex((row) =>
 			canHostPill(row, options.hidesAttachmentRows),
@@ -425,6 +430,11 @@ export const getTurnPillsByRow = (
 		}
 
 		const rowKey = turnRows[pillRowIndex].key;
+		completedAtByRow.set(
+			rowKey,
+			turnRows[pillRowIndex].entry.message.created_at,
+		);
+		latestCompletedRowKey = rowKey;
 		if (attachments.length > 0) {
 			attachmentsByRow.set(rowKey, attachments);
 		}
@@ -432,7 +442,12 @@ export const getTurnPillsByRow = (
 			sourcesByRow.set(rowKey, [...sources.values()]);
 		}
 	}
-	return { attachmentsByRow, sourcesByRow };
+	return {
+		attachmentsByRow,
+		sourcesByRow,
+		completedAtByRow,
+		latestCompletedRowKey,
+	};
 };
 
 const sliceEndsRow = (
@@ -455,11 +470,20 @@ export const getBlockTurnAttachments = (
 	rows: readonly TimelineRow[],
 	turnAttachmentsByRow: ReadonlyMap<string, readonly MessageAttachment[]>,
 ): readonly MessageAttachment[] | undefined => {
+	const rowKey = getBlockTurnRowKey(block, rows, turnAttachmentsByRow);
+	return rowKey === undefined ? undefined : turnAttachmentsByRow.get(rowKey);
+};
+
+/** The key of a row in byRow that ends inside the block. */
+export const getBlockTurnRowKey = (
+	block: WorkingBlock,
+	rows: readonly TimelineRow[],
+	byRow: ReadonlyMap<string, unknown>,
+): string | undefined => {
 	for (const slice of block.slices) {
 		const row = rows[slice.rowIndex];
-		const attachments = turnAttachmentsByRow.get(row.key);
-		if (attachments && sliceEndsRow(row, slice)) {
-			return attachments;
+		if (byRow.has(row.key) && sliceEndsRow(row, slice)) {
+			return row.key;
 		}
 	}
 	return undefined;
