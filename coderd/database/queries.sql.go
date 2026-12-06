@@ -43920,21 +43920,29 @@ WHERE
 			END) = ANY($5 :: text[])
 		ELSE true
 	END
-	-- Filter by owner_id
+	-- Filter by owner_id or owner_usernames (lowercase). When both are set, a
+	-- workspace owned by any of them matches.
 	AND CASE
-		WHEN $6 :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
+		-- Plain equality keeps the planner's row estimate for owner:me.
+		WHEN $6 :: uuid != '00000000-0000-0000-0000-000000000000'::uuid
+			AND array_length($7 :: text[], 1) IS NULL THEN
 			workspaces.owner_id = $6
+		WHEN array_length($7 :: text[], 1) > 0 THEN
+			workspaces.owner_id = ANY(array_append(
+				ARRAY(SELECT id FROM users WHERE lower(users.username) = ANY($7) AND deleted = false),
+				$6
+			))
 		ELSE true
 	END
   	-- Filter by organization_id
   	AND CASE
-		  WHEN $7 :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
-			  workspaces.organization_id = $7
+		  WHEN $8 :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
+			  workspaces.organization_id = $8
 		  ELSE true
 	END
 	-- Filter by build parameter
    	-- @has_param will match any build that includes the parameter.
-	AND CASE WHEN array_length($8 :: text[], 1) > 0  THEN
+	AND CASE WHEN array_length($9 :: text[], 1) > 0  THEN
 		EXISTS (
 			SELECT
 				1
@@ -43943,7 +43951,7 @@ WHERE
 			WHERE
 				workspace_build_parameters.workspace_build_id = latest_build.id AND
 				-- ILIKE is case insensitive
-				workspace_build_parameters.name ILIKE ANY($8)
+				workspace_build_parameters.name ILIKE ANY($9)
 		)
 		ELSE true
 	END
@@ -43966,12 +43974,6 @@ WHERE
 		ELSE true
 	END
 
-	-- Filter by owner_name
-	AND CASE
-		WHEN $9 :: text != '' THEN
-			workspaces.owner_id = (SELECT id FROM users WHERE lower(users.username) = lower($9) AND deleted = false)
-		ELSE true
-	END
 	-- Filter by template_names (lowercase)
 	-- There can be more than 1 template with the same name across organizations.
 	-- Use the organization filter to restrict to 1 org if needed.
@@ -44253,9 +44255,9 @@ type GetWorkspacesParams struct {
 	Deleted                               bool         `db:"deleted" json:"deleted"`
 	Statuses                              []string     `db:"statuses" json:"statuses"`
 	OwnerID                               uuid.UUID    `db:"owner_id" json:"owner_id"`
+	OwnerUsernames                        []string     `db:"owner_usernames" json:"owner_usernames"`
 	OrganizationID                        uuid.UUID    `db:"organization_id" json:"organization_id"`
 	HasParam                              []string     `db:"has_param" json:"has_param"`
-	OwnerUsername                         string       `db:"owner_username" json:"owner_username"`
 	TemplateNames                         []string     `db:"template_names" json:"template_names"`
 	TemplateIDs                           []uuid.UUID  `db:"template_ids" json:"template_ids"`
 	WorkspaceIds                          []uuid.UUID  `db:"workspace_ids" json:"workspace_ids"`
@@ -44333,9 +44335,9 @@ func (q *sqlQuerier) GetWorkspaces(ctx context.Context, arg GetWorkspacesParams)
 		arg.Deleted,
 		pq.Array(arg.Statuses),
 		arg.OwnerID,
+		pq.Array(arg.OwnerUsernames),
 		arg.OrganizationID,
 		pq.Array(arg.HasParam),
-		arg.OwnerUsername,
 		pq.Array(arg.TemplateNames),
 		pq.Array(arg.TemplateIDs),
 		pq.Array(arg.WorkspaceIds),

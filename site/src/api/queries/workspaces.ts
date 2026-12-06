@@ -173,7 +173,7 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 				if (matchSetsReservedKey(match)) {
 					throw new DetailedError(
 						"Invalid match value",
-						"The match value cannot set the template.",
+						"The match value cannot set the owner or template.",
 					);
 				}
 				const matchWorkspace = await findMatchWorkspace(
@@ -210,13 +210,16 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 };
 
 // Keys the reuse search sets itself. match cannot set them, since a repeated
-// key would match workspaces outside the link's template.
-const reservedMatchKeys = new Set(["template"]);
+// key would match workspaces outside the link's owner or template. The
+// `owner/name` shorthand sets owner too.
+const reservedMatchKeys = new Set(["owner", "template"]);
 
 const matchSetsReservedKey = (match: string): boolean =>
 	splitSearchQuery(match, " ", { keepQuotes: true }).some((element) => {
 		const [key, ...value] = splitSearchQuery(element, ":");
-		return value.length > 0 && reservedMatchKeys.has(key.toLowerCase());
+		return value.length > 0
+			? reservedMatchKeys.has(key.toLowerCase())
+			: splitSearchQuery(element, "/").length > 1;
 	});
 
 async function findMatchWorkspace(q: string): Promise<Workspace | undefined> {

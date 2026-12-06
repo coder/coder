@@ -188,10 +188,18 @@ WHERE
 			END) = ANY(@statuses :: text[])
 		ELSE true
 	END
-	-- Filter by owner_id
+	-- Filter by owner_id or owner_usernames (lowercase). When both are set, a
+	-- workspace owned by any of them matches.
 	AND CASE
-		WHEN @owner_id :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
+		-- Plain equality keeps the planner's row estimate for owner:me.
+		WHEN @owner_id :: uuid != '00000000-0000-0000-0000-000000000000'::uuid
+			AND array_length(@owner_usernames :: text[], 1) IS NULL THEN
 			workspaces.owner_id = @owner_id
+		WHEN array_length(@owner_usernames :: text[], 1) > 0 THEN
+			workspaces.owner_id = ANY(array_append(
+				ARRAY(SELECT id FROM users WHERE lower(users.username) = ANY(@owner_usernames) AND deleted = false),
+				@owner_id
+			))
 		ELSE true
 	END
   	-- Filter by organization_id
@@ -234,12 +242,6 @@ WHERE
 		ELSE true
 	END
 
-	-- Filter by owner_name
-	AND CASE
-		WHEN @owner_username :: text != '' THEN
-			workspaces.owner_id = (SELECT id FROM users WHERE lower(users.username) = lower(@owner_username) AND deleted = false)
-		ELSE true
-	END
 	-- Filter by template_names (lowercase)
 	-- There can be more than 1 template with the same name across organizations.
 	-- Use the organization filter to restrict to 1 org if needed.
