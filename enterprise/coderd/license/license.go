@@ -1043,6 +1043,10 @@ var (
 	ErrMultipleIssues        = xerrors.New("license has multiple issues; contact support")
 	ErrMissingAccountType    = xerrors.New("license must contain valid account type")
 	ErrMissingAccountID      = xerrors.New("license must contain valid account ID")
+	// ErrUsagePublishingConflict is returned for licenses that enable both
+	// online usage publishing and offline usage bundles. A deployment must
+	// report usage one way only, otherwise usage could be billed twice.
+	ErrUsagePublishingConflict = xerrors.New("license cannot enable both publish_usage_data and usage_bundles; contact support")
 )
 
 type Features map[codersdk.FeatureName]int64
@@ -1168,6 +1172,10 @@ type Claims struct {
 	Addons           []codersdk.Addon `json:"addons,omitempty"`
 	RequireTelemetry bool             `json:"require_telemetry,omitempty"`
 	PublishUsageData bool             `json:"publish_usage_data,omitempty"`
+	// UsageBundles enables offline usage reporting for airgapped deployments:
+	// usage is rolled up into signed bundles that an admin uploads to Tallyman
+	// by hand. It is mutually exclusive with PublishUsageData.
+	UsageBundles bool `json:"usage_bundles,omitempty"`
 }
 
 // ParseRaw consumes a license and returns the claims.
@@ -1228,6 +1236,9 @@ func validateClaims(claims *Claims) (*Claims, error) {
 	}
 	if claims.AccountID == "" {
 		return nil, ErrMissingAccountID
+	}
+	if claims.PublishUsageData && claims.UsageBundles {
+		return nil, ErrUsagePublishingConflict
 	}
 	return claims, nil
 }
