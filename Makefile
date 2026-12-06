@@ -178,6 +178,10 @@ _gen/bin/check-scopes: $(wildcard scripts/check-scopes/*.go) $(RBAC_GO_FILES) | 
 	@mkdir -p _gen/bin
 	go build -o $@ ./scripts/check-scopes
 
+_gen/bin/scopecoverage: $(wildcard scripts/scopecoverage/*.go) $(wildcard scripts/scopecoverage/*.tmpl) $(wildcard scripts/scopecoverage/static/*.go) $(wildcard coderd/coderdtest/authzcov/*.go) $(RBAC_GO_FILES) | _gen
+	@mkdir -p _gen/bin
+	go build -o $@ ./scripts/scopecoverage
+
 # clidocgen reflects over the full CLI tree, so it must rebuild when its
 # command definitions, flag types, or embedded template change.
 _gen/bin/clidocgen: $(CLIDOCGEN_INPUTS) | _gen
@@ -968,6 +972,37 @@ lint/docs-gen-filter:
 lint/check-scopes: coderd/database/dump.sql | _gen/bin/check-scopes
 	_gen/bin/check-scopes
 .PHONY: lint/check-scopes
+
+# Scoped API key coverage matrix: which RBAC pairs each REST operation
+# requires, and whether an API key scope grants them. Internal report, written
+# to $(SCOPE_COVERAGE_DIR)/out as matrix.json, report.md, and index.html.
+#
+# scope-coverage/record runs the coderd test suites with authorization
+# recording on and needs the test database (make test-postgres-docker). The
+# coderd test binary holds several GiB, so packages run one at a time under a
+# Go memory limit. A failing test does not invalidate the recordings of the
+# others, so scope-coverage reports on whatever was recorded and falls back
+# to static analysis for the rest.
+SCOPE_COVERAGE_DIR ?= _gen/scope-coverage
+SCOPE_COVERAGE_PACKAGES ?= ./coderd/... ./enterprise/coderd/...
+SCOPE_COVERAGE_GOMEMLIMIT ?= 6GiB
+
+scope-coverage/record:
+	rm -rf "$(SCOPE_COVERAGE_DIR)/recorded"
+	GOMEMLIMIT=$(SCOPE_COVERAGE_GOMEMLIMIT) CODER_AUTHZ_COVERAGE_DIR="$(abspath $(SCOPE_COVERAGE_DIR))/recorded" \
+		go test -tags=testsmallbatch -p 1 -parallel 4 -count=1 -timeout 120m $(SCOPE_COVERAGE_PACKAGES)
+.PHONY: scope-coverage/record
+
+scope-coverage: | _gen/bin/scopecoverage
+	mkdir -p "$(SCOPE_COVERAGE_DIR)/out"
+	_gen/bin/scopecoverage static -out "$(SCOPE_COVERAGE_DIR)/static.json"
+	_gen/bin/scopecoverage report \
+		-swagger coderd/apidoc/swagger.json \
+		-recorded-dir "$(SCOPE_COVERAGE_DIR)/recorded" \
+		-static "$(SCOPE_COVERAGE_DIR)/static.json" \
+		-out-dir "$(SCOPE_COVERAGE_DIR)/out" \
+		-commit "$$(git rev-parse --short HEAD)"
+.PHONY: scope-coverage
 
 # Verify migrations do not hardcode the public schema, that no two migrations
 # share a number, and that coderd/database/migrations/LATEST names the newest
