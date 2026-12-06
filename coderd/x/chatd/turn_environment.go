@@ -156,6 +156,12 @@ func (p *Server) buildTurnEnvironment(
 		}
 	}()
 
+	owner, err := loadChatOwner(ctx, p.db, chat.OwnerID)
+	if err != nil {
+		return turnEnvironment{}, xerrors.Errorf("load chat owner: %w", err)
+	}
+	ctx = withChatOwner(ctx, owner)
+
 	var (
 		promptRows       []database.ChatMessage
 		mcpConfigs       []database.MCPServerConfig
@@ -300,6 +306,7 @@ func (p *Server) buildTurnEnvironment(
 		advisorRuntime, advisorErr = p.newAdvisorRuntime(
 			ctx,
 			chat,
+			resolved.modelCallSource,
 			advisorCfg,
 			advisorUses,
 			modelOpts,
@@ -408,7 +415,6 @@ func (p *Server) buildTurnEnvironment(
 		workspaceSkills     []chattool.SkillMeta
 		personalSkills      []skillspkg.Skill
 		orgSkills           []skillspkg.Skill
-		orgSkillReader      rbac.Subject
 		projectSkills       []skillspkg.Skill
 		usableProjectID     uuid.NullUUID
 		resolvedUserPrompt  string
@@ -436,7 +442,7 @@ func (p *Server) buildTurnEnvironment(
 	// sanitizer only rewrites assistant rows.
 	pendingRowsStart := pendingUserSegmentStart(promptRows)
 	reasoningSource.Epoch = currentReasoningEpoch(promptRows[:pendingRowsStart], reasoningSource)
-	sanitizedHead, err := p.sanitizeForeignProviderStateRows(ctx, logger, promptRows[:pendingRowsStart], chat.OwnerID, reasoningSource)
+	sanitizedHead, err := p.sanitizeForeignProviderStateRows(ctx, logger, promptRows[:pendingRowsStart], chat.OwnerID, reasoningSource, resolved.modelCallSource)
 	if err != nil {
 		return turnEnvironment{}, err
 	}
@@ -523,11 +529,7 @@ func (p *Server) buildTurnEnvironment(
 	})
 	g2.Go(func() error {
 		var err error
-		orgSkillReader, err = p.chatOwnerSubject(ctx, chat.OwnerID)
-		if err != nil {
-			return err
-		}
-		orgSkills, err = p.fetchOrganizationSkillMetadata(ctx, orgSkillReader, chat.OwnerID, chat.OrganizationID)
+		orgSkills, err = p.fetchOrganizationSkillMetadata(ctx, owner, chat.OwnerID, chat.OrganizationID)
 		return err
 	})
 	g2.Go(func() error {
@@ -780,7 +782,7 @@ func (p *Server) buildTurnEnvironment(
 		LoadStoredSkillBody: func(ctx context.Context, skill skillspkg.Skill) (skillspkg.ParsedSkill, error) {
 			switch skill.Source {
 			case skillspkg.SourceOrganization:
-				return p.loadOrganizationSkillBody(ctx, orgSkillReader, chat.OwnerID, chat.OrganizationID, skill.Name, skillLoaderModel)
+				return p.loadOrganizationSkillBody(ctx, owner, chat.OwnerID, chat.OrganizationID, skill.Name, skillLoaderModel)
 			case skillspkg.SourceProject:
 				return p.loadProjectSkillBody(ctx, usableProjectID.UUID, skill.Name, skillLoaderModel)
 			default:
