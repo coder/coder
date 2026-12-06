@@ -1,10 +1,42 @@
 package codersdk
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestAllowedSSHConfigOptionsListsEveryConstant(t *testing.T) {
+	t.Parallel()
+
+	file, err := parser.ParseFile(token.NewFileSet(), "deployment.go", nil, 0)
+	require.NoError(t, err)
+	var constants []AllowedSSHConfigOption
+	ast.Inspect(file, func(n ast.Node) bool {
+		spec, ok := n.(*ast.ValueSpec)
+		if !ok {
+			return true
+		}
+		if typ, ok := spec.Type.(*ast.Ident); !ok || typ.Name != "AllowedSSHConfigOption" {
+			return true
+		}
+		for _, value := range spec.Values {
+			lit, ok := value.(*ast.BasicLit)
+			require.True(t, ok, "AllowedSSHConfigOption constants must be string literals")
+			option, err := strconv.Unquote(lit.Value)
+			require.NoError(t, err)
+			require.Equal(t, strings.ToLower(option), option, "FilterSSHConfigOptions compares lowercase keys")
+			constants = append(constants, AllowedSSHConfigOption(option))
+		}
+		return true
+	})
+	require.ElementsMatch(t, constants, allowedSSHConfigOptions)
+}
 
 func TestRemoveTrailingVersionInfo(t *testing.T) {
 	t.Parallel()
