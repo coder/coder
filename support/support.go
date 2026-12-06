@@ -139,6 +139,8 @@ const (
 type Deps struct {
 	// Source from which to obtain information.
 	Client *codersdk.Client
+	// Me is the optional current user. If nil, Run fetches it from Client.
+	Me *codersdk.User
 	// Log is where to log any informational or warning messages.
 	Log slog.Logger
 	// WorkspaceID is the optional workspace against which to run connection tests.
@@ -1137,11 +1139,15 @@ func Run(ctx context.Context, d *Deps) (*Bundle, error) {
 	}()
 
 	// No point running without auth as minimal information available.
-	me, err := d.Client.User(ctx, codersdk.Me)
-	if err != nil {
-		return nil, err
+	me := d.Me
+	if me == nil {
+		u, err := d.Client.User(ctx, codersdk.Me)
+		if err != nil {
+			return nil, err
+		}
+		me = &u
 	}
-	d.Log.Info(ctx, "running as user", slog.F("me", me))
+	d.Log.Info(ctx, "running as user", slog.F("me", *me))
 
 	totalCap := d.WorkspacesTotalCap
 	dialTimeout := d.AgentDialTimeout

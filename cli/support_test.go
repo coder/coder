@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +35,7 @@ import (
 	"github.com/coder/coder/v2/coderd/healthcheck"
 	"github.com/coder/coder/v2/coderd/healthcheck/derphealth"
 	"github.com/coder/coder/v2/coderd/healthcheck/health"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/coder/v2/codersdk/healthsdk"
@@ -63,6 +65,9 @@ func TestSupportBundle(t *testing.T) {
 	// sufficient.
 	client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
 		DeploymentValues: dc.Values,
+		// Enable the API rate limiter so the server validates the bypass
+		// header. The limit is high enough that no subtest hits it.
+		APIRateLimit: 100000,
 		HealthcheckFunc: func(_ context.Context, _ string, _ *healthcheck.Progress) *healthsdk.HealthcheckReport {
 			return &healthsdk.HealthcheckReport{
 				Time:     time.Now(),
@@ -75,6 +80,7 @@ func TestSupportBundle(t *testing.T) {
 	t.Cleanup(func() { closer.Close() })
 	owner := coderdtest.CreateFirstUser(t, client)
 	memberClient, member := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	auditorClient, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleAuditor())
 
 	// Set up test fixtures
 	setupCtx := testutil.Context(t, testutil.WaitLong)
@@ -295,6 +301,18 @@ func TestSupportBundle(t *testing.T) {
 		}
 	})
 
+	// Auditors can read deployment config but are not owners, so the server
+	// rejects the rate limit bypass header if the CLI sends it.
+	t.Run("AuditorCanGenerateBundle", func(t *testing.T) {
+		t.Parallel()
+
+		path := filepath.Join(t.TempDir(), "bundle.zip")
+		inv, root := clitest.New(t, "support", "bundle", "--output-file", path, "--yes")
+		clitest.SetupConfig(t, auditorClient, root)
+		require.NoError(t, inv.WithContext(testutil.Context(t, testutil.WaitLong)).Run())
+		require.FileExists(t, path)
+	})
+
 	// This ensures that the CLI does not panic when trying to generate a support bundle
 	// against a fake server that returns an empty response for all requests. This essentially
 	// ensures that (almost) all of the support bundle generating code paths get a zero value.
@@ -345,6 +363,55 @@ func TestSupportBundle(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestSupportBundleRateLimitBypass(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("for some reason, windows fails to remove tempdirs sometimes")
+	}
+
+	for _, tc := range []struct {
+		name                 string
+		roles                []codersdk.SlimRole
+		canReadDeploymentCfg bool
+		wantBypass           bool
+	}{
+		{name: "Owner", roles: []codersdk.SlimRole{{Name: codersdk.RoleOwner}}, canReadDeploymentCfg: true, wantBypass: true},
+		{name: "Auditor", roles: []codersdk.SlimRole{{Name: codersdk.RoleAuditor}}, canReadDeploymentCfg: true},
+		{name: "CustomRoleWithDeploymentConfigRead", roles: []codersdk.SlimRole{{Name: "config-reader"}}, canReadDeploymentCfg: true},
+		{name: "Member", roles: nil, canReadDeploymentCfg: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var sawBypass atomic.Bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get(codersdk.BypassRatelimitHeader) != "" {
+					sawBypass.Store(true)
+				}
+				switch r.URL.Path {
+				case "/api/v2/users/me":
+					assert.NoError(t, json.NewEncoder(w).Encode(codersdk.User{Roles: tc.roles}))
+				case "/api/v2/authcheck":
+					assert.NoError(t, json.NewEncoder(w).Encode(codersdk.AuthorizationResponse{
+						"Read DeploymentValues": tc.canReadDeploymentCfg,
+					}))
+				default:
+					w.WriteHeader(http.StatusOK)
+				}
+			}))
+			defer srv.Close()
+			u, err := url.Parse(srv.URL)
+			require.NoError(t, err)
+
+			path := filepath.Join(t.TempDir(), "bundle.zip")
+			inv, root := clitest.New(t, "support", "bundle", "--output-file", path, "--yes")
+			clitest.SetupConfig(t, codersdk.New(u), root)
+			require.NoError(t, inv.WithContext(testutil.Context(t, testutil.WaitLong)).Run())
+			require.Equal(t, tc.wantBypass, sawBypass.Load())
+		})
+	}
 }
 
 func TestSupportBundleCollectsWorkspaceFiles(t *testing.T) {
