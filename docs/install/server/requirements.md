@@ -1,5 +1,6 @@
 ---
 title: Installation requirements
+description: Check the compute, database, platform, and network requirements for installing the Coder control plane.
 ---
 
 This page lists what a Coder deployment administrator needs before installing the Coder control plane.
