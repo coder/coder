@@ -1,7 +1,9 @@
 package chatcompletions
 
 // ToolCallDelta holds the fields of one streamed tool_calls entry that
-// ToolCallIndexer reads. Index is ignored when HasIndex is false.
+// ToolCallIndexer reads. HasIndex reports whether the entry carried a non-null
+// index (a raw-JSON caller must not treat "index": null as present); Index is
+// ignored when HasIndex is false.
 type ToolCallDelta struct {
 	Index     int64
 	HasIndex  bool
@@ -13,7 +15,8 @@ type ToolCallDelta struct {
 // ToolCallIndexer assigns non-negative slots to streamed tool call deltas,
 // including deltas that omit tool_calls[].index, such as those from Google's
 // OpenAI-compatible endpoint. Without an index, an index-keyed accumulator
-// defaults to 0 and merges parallel calls into one.
+// defaults to 0 and merges parallel calls into one. The zero value is ready for
+// use; keep one per stream and feed deltas in stream order.
 //
 // Indexed deltas keep their index (clamped to 0 when negative) and update slot
 // tracking. For an index-less delta: a non-empty ID already seen in this stream
