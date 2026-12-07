@@ -24,7 +24,6 @@ import (
 	"github.com/coder/coder/v2/coderd/x/agenthooks/dispatch"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatautomation"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
@@ -326,7 +325,7 @@ func TestBuildTurnEnvironmentManageAutomations(t *testing.T) {
 				InitialMessages: []chatstate.Message{{Role: database.ChatMessageRoleUser, Content: mustMarshalText(t, "hi"), Visibility: database.ChatMessageVisibilityBoth, ModelConfigID: uuid.NullUUID{UUID: modelConfig.ID, Valid: true}, CreatedBy: uuid.NullUUID{UUID: user.ID, Valid: true}, ContentVersion: chatprompt.CurrentContentVersion}},
 			})
 			require.NoError(t, err)
-			server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{}, withInternalTestServerTransportFactory(&aibridgeTestFactory{}))
+			server := newInternalTestServer(t, db, ps, withInternalTestServerTransportFactory(&aibridgeTestFactory{}))
 			server.automationsEnabled = func(_ context.Context, ownerID uuid.UUID) bool { return tc.experiment && ownerID == user.ID }
 			chat := created.Chat
 			chat.Archived = tc.archived

@@ -378,7 +378,7 @@ func (api *API) createMCPServerConfig(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		registration, err = api.registerMCPOAuth2Client(ctx, prev.ID, w.registerFor)
+		registration, err = api.registerMCPOAuth2Client(ctx, prev.ID, w.registerFor, codersdk.MCPServerOAuth2ClientRegistration(w.next.OAuth2ClientRegistration))
 		if err != nil {
 			writeMCPOAuth2RegistrationFailed(ctx, rw, err)
 			return
@@ -653,7 +653,7 @@ func (api *API) updateMCPServerConfig(rw http.ResponseWriter, r *http.Request) {
 	}
 	var registration *mcpOAuth2Discovery
 	if w.registerFor != "" {
-		registration, err = api.registerMCPOAuth2Client(ctx, existing.ID, w.registerFor)
+		registration, err = api.registerMCPOAuth2Client(ctx, existing.ID, w.registerFor, codersdk.MCPServerOAuth2ClientRegistration(w.next.OAuth2ClientRegistration))
 		if err != nil {
 			writeMCPOAuth2RegistrationFailed(ctx, rw, err)
 			return
@@ -894,8 +894,9 @@ type mcpServerConfigWrite struct {
 	// next is the config to store, without the client that a pending
 	// registration adds.
 	next database.MCPServerConfig
-	// registerFor is the server URL that a new dynamic OAuth2 client must
-	// be registered for, or "" when the write needs no registration.
+	// registerFor is the server URL that a new automatic OAuth2 client
+	// must be registered for with the method of next, or "" when the
+	// write needs no registration.
 	registerFor string
 }
 
@@ -906,7 +907,7 @@ func (w mcpServerConfigWrite) withRegistration(prev database.MCPServerConfig, re
 	if registration != nil {
 		registeredFor = registration.serverURL
 	}
-	if registeredFor != w.registerFor {
+	if registeredFor != w.registerFor || (registration != nil && string(registration.method) != w.next.OAuth2ClientRegistration) {
 		return database.MCPServerConfig{}, errMCPConfigChangedDuringRegistration
 	}
 	if registration == nil {
@@ -931,6 +932,11 @@ func writeInvalidMCPServerAuth(ctx context.Context, rw http.ResponseWriter, err 
 }
 
 func writeMCPOAuth2RegistrationFailed(ctx context.Context, rw http.ResponseWriter, err error) {
+	var invalid invalidMCPServerAuthError
+	if errors.As(err, &invalid) {
+		writeInvalidMCPServerAuth(ctx, rw, invalid)
+		return
+	}
 	httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 		Message: "OAuth2 auto-discovery failed. Set oauth2_client_registration to manual and provide oauth2_client_id, oauth2_auth_url, and oauth2_token_url, or ensure the MCP server supports RFC 9728 (Protected Resource Metadata), RFC 8414 (Authorization Server Metadata), and RFC 7591 (Dynamic Client Registration) or OAuth Client ID Metadata Documents.",
 		Detail:  err.Error(),
@@ -938,7 +944,7 @@ func writeMCPOAuth2RegistrationFailed(ctx context.Context, rw http.ResponseWrite
 }
 
 // planMCPServerConfigWrite applies req to prev and decides whether the
-// result needs a new dynamic OAuth2 client. The client registration
+// result needs a new automatic OAuth2 client. The client registration
 // method and the auth checks apply only when req sets an auth field, so
 // that a request such as an enabled toggle still works on a config with
 // invalid auth fields.
@@ -952,6 +958,8 @@ func planMCPServerConfigWrite(prev database.MCPServerConfig, req codersdk.Update
 		switch {
 		case req.OAuth2ClientRegistration != nil:
 			next.OAuth2ClientRegistration = string(*req.OAuth2ClientRegistration)
+		case isAutomaticOAuth2Registration(next.OAuth2ClientRegistration):
+			// An automatic config keeps its method unless req sets one.
 		case next.OAuth2ClientID == "" && next.OAuth2AuthURL == "" && next.OAuth2TokenURL == "":
 			next.OAuth2ClientRegistration = string(codersdk.MCPServerOAuth2ClientRegistrationDynamic)
 		case next.OAuth2ClientRegistration == "":
@@ -963,11 +971,6 @@ func planMCPServerConfigWrite(prev database.MCPServerConfig, req codersdk.Update
 					message: "Set oauth2_client_registration to manual to edit the OAuth2 client ID, client secret, auth URL, or token URL.",
 				}
 			}
-			// Discovery picks the method of a new client, so an automatic
-			// config keeps the method its current client was made with.
-			if isAutomaticOAuth2Registration(prev.OAuth2ClientRegistration) {
-				next.OAuth2ClientRegistration = prev.OAuth2ClientRegistration
-			}
 			// Coder owns the client of an automatic config. A new registration
 			// replaces it; otherwise the registered client stays.
 			next.OAuth2ClientID = prev.OAuth2ClientID
@@ -978,8 +981,9 @@ func planMCPServerConfigWrite(prev database.MCPServerConfig, req codersdk.Update
 		}
 	}
 
+	// A new server URL or a new method needs a new client.
 	registerFor := oauth2RegistrationKey(next)
-	if registerFor == oauth2RegistrationKey(prev) {
+	if registerFor == oauth2RegistrationKey(prev) && next.OAuth2ClientRegistration == prev.OAuth2ClientRegistration {
 		registerFor = ""
 	}
 	if registerFor == "" {
@@ -1079,7 +1083,6 @@ func applyOAuth2Registration(prev, next database.MCPServerConfig, req codersdk.U
 		return discovered
 	}
 
-	next.OAuth2ClientRegistration = string(registration.method)
 	next.OAuth2ClientID = registration.clientID
 	next.OAuth2ClientSecret = registration.clientSecret
 	next.OAuth2ClientSecretKeyID = sql.NullString{}
@@ -2126,8 +2129,8 @@ func withTrailingSlash(path string) string {
 // mcpOAuth2Discovery holds the result of MCP OAuth2 auto-discovery
 // and client registration.
 type mcpOAuth2Discovery struct {
-	serverURL     string // the MCP server URL the client is registered for
-	method        codersdk.MCPServerOAuth2ClientRegistration
+	serverURL     string                                     // the MCP server URL the client is registered for
+	method        codersdk.MCPServerOAuth2ClientRegistration // the requested method
 	clientID      string
 	clientSecret  string
 	authURL       string
@@ -2426,11 +2429,11 @@ func registerOAuth2Client(
 }
 
 // registerMCPOAuth2Client discovers the authorization server of the MCP
-// server at serverURL and registers an OAuth2 client whose redirect URI
-// is the callback of the config configID. A discovered revocation
-// endpoint that fails the HTTPS policy is dropped instead of failing
-// the registration.
-func (api *API) registerMCPOAuth2Client(ctx context.Context, configID uuid.UUID, serverURL string) (*mcpOAuth2Discovery, error) {
+// server at serverURL and gets an OAuth2 client with method, whose
+// redirect URI is the callback of the config configID. A discovered
+// revocation endpoint that fails the HTTPS policy is dropped instead of
+// failing the registration.
+func (api *API) registerMCPOAuth2Client(ctx context.Context, configID uuid.UUID, serverURL string, method codersdk.MCPServerOAuth2ClientRegistration) (*mcpOAuth2Discovery, error) {
 	callbackURL := api.AccessURL.String() + mcpServerOAuth2CallbackPath(configID)
 	// An authorization server can fetch a client ID metadata document
 	// only from a public https URL (draft-ietf-oauth-client-id-metadata-document-00
@@ -2447,7 +2450,7 @@ func (api *API) registerMCPOAuth2Client(ctx context.Context, configID uuid.UUID,
 	if httpClient.Timeout == 0 {
 		httpClient.Timeout = 30 * time.Second
 	}
-	result, err := discoverAndRegisterMCPOAuth2(ctx, &httpClient, serverURL, callbackURL, clientMetadataURL)
+	result, err := discoverAndRegisterMCPOAuth2(ctx, &httpClient, serverURL, callbackURL, clientMetadataURL, method)
 	if err != nil {
 		api.Logger.Warn(ctx, "mcp oauth2 auto-discovery failed",
 			slog.F("url", serverURL),
@@ -2465,6 +2468,7 @@ func (api *API) registerMCPOAuth2Client(ctx context.Context, configID uuid.UUID,
 		}
 	}
 	result.serverURL = serverURL
+	result.method = method
 	return result, nil
 }
 
@@ -2474,14 +2478,16 @@ func (api *API) registerMCPOAuth2Client(ctx context.Context, configID uuid.UUID,
 //  1. Discover the authorization server via Protected Resource
 //     Metadata (RFC 9728).
 //  2. Fetch Authorization Server Metadata (RFC 8414).
-//  3. Register a client via Dynamic Client Registration (RFC 7591)
-//     when the authorization server offers it, else use
-//     clientMetadataURL as the client ID when the server supports
-//     Client ID Metadata Documents. clientMetadataURL is "" when the
-//     access URL is not public https. MCP authorization 2025-11-25
-//     recommends the other order, but the document works only when
-//     the authorization server can reach the access URL, which Coder
-//     cannot check, so DCR comes first wherever it works.
+//  3. With method metadata_document, use clientMetadataURL as the
+//     client ID, and fail when the server does not support Client ID
+//     Metadata Documents. With dynamic, register a client via Dynamic
+//     Client Registration (RFC 7591) when the authorization server
+//     offers it, else use the document when the server supports it.
+//     clientMetadataURL is "" when the access URL is not public https.
+//     MCP authorization 2025-11-25 recommends the document first, but
+//     the document works only when the authorization server can reach
+//     the access URL, which Coder cannot check, so dynamic puts DCR
+//     first wherever it works.
 //  4. Return the discovered endpoints and credentials.
 //
 // Unlike a root-only approach, this implementation follows the
@@ -2489,7 +2495,14 @@ func (api *API) registerMCPOAuth2Client(ctx context.Context, configID uuid.UUID,
 // §3.1 and RFC 8414 §3.1, which is required for servers that
 // serve metadata at path-specific URLs (e.g.
 // https://api.githubcopilot.com/mcp/).
-func discoverAndRegisterMCPOAuth2(ctx context.Context, httpClient *http.Client, mcpServerURL, callbackURL, clientMetadataURL string) (*mcpOAuth2Discovery, error) {
+func discoverAndRegisterMCPOAuth2(ctx context.Context, httpClient *http.Client, mcpServerURL, callbackURL, clientMetadataURL string, method codersdk.MCPServerOAuth2ClientRegistration) (*mcpOAuth2Discovery, error) {
+	wantsDocument := method == codersdk.MCPServerOAuth2ClientRegistrationMetadataDocument
+	if wantsDocument && clientMetadataURL == "" {
+		return nil, invalidMCPServerAuthError{
+			message: "OAuth2 client registration metadata_document requires a public https Coder access URL, because the authorization server fetches the client ID metadata document from it.",
+		}
+	}
+
 	// Parse the MCP server URL into origin and path.
 	parsed, err := url.Parse(mcpServerURL)
 	if err != nil {
@@ -2522,9 +2535,14 @@ func discoverAndRegisterMCPOAuth2(ctx context.Context, httpClient *http.Client, 
 
 	// Step 3: discoverAuthServerMetadata already validates that
 	// AuthorizationEndpoint and TokenEndpoint are present.
-	method := codersdk.MCPServerOAuth2ClientRegistrationDynamic
 	var clientID, clientSecret string
 	switch {
+	case wantsDocument && asMeta.ClientIDMetadataDocumentSupported:
+		clientID = clientMetadataURL
+	case wantsDocument:
+		return nil, invalidMCPServerAuthError{
+			message: "The authorization server does not advertise client_id_metadata_document_supported. Set oauth2_client_registration to dynamic or manual.",
+		}
 	case asMeta.RegistrationEndpoint != "":
 		clientID, clientSecret, err = registerOAuth2Client(
 			ctx, httpClient, asMeta.RegistrationEndpoint, callbackURL, "Coder",
@@ -2535,7 +2553,6 @@ func discoverAndRegisterMCPOAuth2(ctx context.Context, httpClient *http.Client, 
 			)
 		}
 	case asMeta.ClientIDMetadataDocumentSupported && clientMetadataURL != "":
-		method = codersdk.MCPServerOAuth2ClientRegistrationMetadataDocument
 		clientID = clientMetadataURL
 	case asMeta.ClientIDMetadataDocumentSupported:
 		return nil, xerrors.New(
@@ -2553,7 +2570,6 @@ func discoverAndRegisterMCPOAuth2(ctx context.Context, httpClient *http.Client, 
 	scopes := strings.Join(asMeta.ScopesSupported, " ")
 
 	return &mcpOAuth2Discovery{
-		method:        method,
 		clientID:      clientID,
 		clientSecret:  clientSecret,
 		authURL:       asMeta.AuthorizationEndpoint,

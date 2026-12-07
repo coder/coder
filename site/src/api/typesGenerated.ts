@@ -5047,12 +5047,9 @@ export interface CreateMCPServerConfigRequest {
 	readonly custom_headers?: Record<string, string>;
 	/**
 	 * OAuth2ClientRegistration selects how Coder gets the OAuth2 client.
-	 * "dynamic" and "metadata_document" both register automatically, so
-	 * the client ID, client secret, auth URL, and token URL must be empty;
-	 * the stored value names the method Coder used. With "manual", the
-	 * client ID, auth URL, and token URL are required. When empty, Coder
-	 * registers automatically if those three fields are empty, and uses
-	 * "manual" otherwise.
+	 * "manual" requires the client ID, auth URL, and token URL; the other
+	 * methods require all client fields empty. When empty, Coder uses
+	 * "dynamic" if those three fields are empty, and "manual" otherwise.
 	 */
 	readonly oauth2_client_registration?: MCPServerOAuth2ClientRegistration;
 	readonly tool_allow_list?: readonly string[];
@@ -6247,6 +6244,7 @@ export type Experiment =
 	| "mcp-server-http"
 	| "no_nats_pubsub"
 	| "notifications"
+	| "open-preview"
 	| "workspace-build-updates"
 	| "workspace-capable-licensing"
 	| "workspace-usage";
@@ -6328,6 +6326,7 @@ export const Experiments: Experiment[] = [
 	"mcp-server-http",
 	"no_nats_pubsub",
 	"notifications",
+	"open-preview",
 	"workspace-build-updates",
 	"workspace-capable-licensing",
 	"workspace-usage",
@@ -9419,6 +9418,14 @@ export interface PreviewParameterValidation {
 	readonly validation_monotonic: string | null;
 }
 
+// From codersdk/client.go
+/**
+ * PreviewSessionTokenCookie is the name of the host-only cookie that
+ * stores an application-scoped API token on one preview host.
+ *nolint:gosec // G101: cookie name, not a hardcoded credential.
+ */
+export const PreviewSessionTokenCookie = "coder_preview_session_token";
+
 // From codersdk/deployment.go
 export interface PrometheusConfig {
 	readonly enable: boolean;
@@ -12023,15 +12030,13 @@ export interface UpdateMCPServerConfigRequest {
 	readonly custom_headers?: Record<string, string>;
 	/**
 	 * OAuth2ClientRegistration changes how Coder gets the OAuth2 client.
-	 * "dynamic" and "metadata_document" both select automatic
-	 * registration; an automatic config keeps its stored method. When a
-	 * request that sets the URL or an auth field omits it, Coder registers
-	 * automatically if the resulting config has no client ID, auth URL,
-	 * and token URL, and keeps the stored value otherwise. A new client,
-	 * made when the config becomes automatic or the URL of an automatic
-	 * config changes, deletes the stored user tokens. An automatic config
-	 * ignores empty and unchanged client fields; other values fail unless
-	 * the request also sets "manual".
+	 * When omitted, the stored value stays, except that "manual" with no
+	 * client ID, auth URL, and token URL becomes "dynamic". A change to
+	 * "dynamic" or "metadata_document", or a new URL for such a config,
+	 * gets a new client and deletes the stored user tokens, unless the
+	 * new client ID is the same as the old one. Such a config
+	 * ignores empty and unchanged client fields and rejects other values
+	 * unless the request also sets "manual".
 	 */
 	readonly oauth2_client_registration?: MCPServerOAuth2ClientRegistration;
 	readonly tool_allow_list?: string[];

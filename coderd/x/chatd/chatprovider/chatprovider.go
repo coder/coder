@@ -424,29 +424,6 @@ func setResolvedProviderAPIKey(keys *ProviderAPIKeys, provider string, apiKey st
 	}
 }
 
-// PruneDisabledProviderKeys removes keys and base URLs for disabled providers,
-// including the legacy OpenAI and Anthropic key fields.
-func PruneDisabledProviderKeys(keys *ProviderAPIKeys, enabledProviders map[string]struct{}) {
-	for provider := range keys.ByProvider {
-		if _, ok := enabledProviders[provider]; ok {
-			continue
-		}
-		delete(keys.ByProvider, provider)
-	}
-	for provider := range keys.BaseURLByProvider {
-		if _, ok := enabledProviders[provider]; ok {
-			continue
-		}
-		delete(keys.BaseURLByProvider, provider)
-	}
-	if _, ok := enabledProviders[NormalizeProvider("openai")]; !ok {
-		keys.OpenAI = ""
-	}
-	if _, ok := enabledProviders[NormalizeProvider("anthropic")]; !ok {
-		keys.Anthropic = ""
-	}
-}
-
 // NormalizeProvider canonicalizes a provider name.
 func NormalizeProvider(provider string) string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
