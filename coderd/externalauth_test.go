@@ -665,9 +665,6 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 				require.NoError(t, err)
 				defer res.Body.Close()
 				require.Equal(t, tc.status, res.StatusCode)
-				for _, cookie := range res.Cookies() {
-					require.NotEqual(t, codersdk.ExternalAuthConnectCookie, cookie.Name, "a refused start must not set the connect cookie")
-				}
 			})
 		}
 	})

@@ -26,6 +26,8 @@ import (
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/jwtutils"
+	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/cryptorand"
@@ -210,7 +212,8 @@ func (api *API) deleteExternalAuthByID(w http.ResponseWriter, r *http.Request) {
 // @Router /api/v2/users/{user}/external-auth/{externalauth} [delete]
 func (api *API) deleteUserExternalAuth(w http.ResponseWriter, r *http.Request) {
 	user := httpmw.UserParam(r)
-	if !api.authorizeConnectionAccount(w, r, user.ID) {
+	if !api.Authorize(r, policy.ActionUpdatePersonal, rbac.ResourceUserObject(user.ID)) {
+		httpapi.Forbidden(w)
 		return
 	}
 	api.deleteExternalAuthLink(w, r, user.ID)
