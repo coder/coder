@@ -1,30 +1,27 @@
 import type {
 	CodeViewHandle,
 	ControlledCodeViewProps,
-	FileDiffMetadata,
 } from "@pierre/diffs/react";
 import { HttpResponse, http } from "msw";
 import { useImperativeHandle, useState } from "react";
 import { QueryClientProvider } from "react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chatDiffLocalFile } from "#/api/queries/chats";
 import { toast } from "#/components/Toaster/toast";
 import {
 	createTestQueryClient,
 	renderComponent,
 } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
-import { DiffViewer } from "./DiffViewer";
-import { parseDiffString } from "./parseDiff";
+import { LocalDiffPanel } from "./LocalDiffPanel";
 import { DiffMismatchError } from "./restoreDiffFiles";
 
 // jsdom's stylesheet parser throws on CodeView's shadow-DOM styles, so
-// stub its loader options and item lookup.
+// capture its loader and supply the item lookup used to check freshness.
 type MockCodeViewProps = Pick<
 	ControlledCodeViewProps<string, undefined>,
 	"items" | "options"
 > & { ref: React.Ref<Pick<CodeViewHandle<string, undefined>, "getItem">> };
-const codeViewOptions = vi.hoisted<{ current?: MockCodeViewProps["options"] }>(
+const codeView = vi.hoisted<{ current?: Omit<MockCodeViewProps, "ref"> }>(
 	() => ({}),
 );
 vi.mock("@pierre/diffs/react", () => ({
@@ -36,7 +33,7 @@ vi.mock("@pierre/diffs/react", () => ({
 			}),
 			[items],
 		);
-		codeViewOptions.current = options;
+		codeView.current = { items, options };
 		return null;
 	},
 }));
@@ -53,42 +50,38 @@ const patch = [
 	" line 22",
 	"",
 ].join("\n");
-const [file] = parseDiffString(patch);
 
 const chatId = "chat-1";
 const repoRoot = "/home/coder/project";
 const localFileEndpoint = `/api/v2/chats/${chatId}/diff/local-file`;
 
-const TestDiffViewer = ({
-	file,
-	version,
-}: {
-	file: FileDiffMetadata;
-	version: number;
-}) => {
+const TestLocalDiffPanel = ({ patch }: { patch: string }) => {
 	const [queryClient] = useState(createTestQueryClient);
 	return (
 		<QueryClientProvider client={queryClient}>
-			<DiffViewer
-				parsedFiles={[file]}
-				version={version}
+			<LocalDiffPanel
+				chatId={chatId}
+				repo={{ repo_root: repoRoot, branch: "main", unified_diff: patch }}
 				isExpanded={false}
 				diffStyle="unified"
-				onLineNumberClick={vi.fn()}
-				onLineSelected={vi.fn()}
-				onLineSelectionChange={vi.fn()}
-				getLineAnnotations={() => []}
-				getSelectedLines={() => null}
-				getFileQuery={(path, objectId) =>
-					chatDiffLocalFile(chatId, repoRoot, path, objectId)
-				}
+				chatInputRef={{ current: null }}
 			/>
 		</QueryClientProvider>
 	);
 };
 
-describe("DiffViewer", () => {
+function loadFirstDiff() {
+	const item = codeView.current?.items[0];
+	const loadDiffFiles = codeView.current?.options?.loadDiffFiles;
+	if (item?.type !== "diff" || !loadDiffFiles) {
+		throw new Error("Expected a diff item with a context loader");
+	}
+	return loadDiffFiles(item.fileDiff);
+}
+
+describe("Local diff context loading", () => {
 	afterEach(() => {
+		codeView.current = undefined;
 		vi.restoreAllMocks();
 	});
 
@@ -119,11 +112,9 @@ describe("DiffViewer", () => {
 		async ({ response, thrown, message, description }) => {
 			server.use(http.get(localFileEndpoint, response));
 			const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
-			renderComponent(<TestDiffViewer file={file} version={0} />);
+			renderComponent(<TestLocalDiffPanel patch={patch} />);
 
-			await expect(
-				codeViewOptions.current?.loadDiffFiles?.(file),
-			).rejects.toThrow(thrown);
+			await expect(loadFirstDiff()).rejects.toThrow(thrown);
 			expect(toastError).toHaveBeenCalledWith(message, { description });
 		},
 	);
@@ -148,17 +139,15 @@ describe("DiffViewer", () => {
 		);
 		const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
 
-		const { rerender } = renderComponent(
-			<TestDiffViewer file={file} version={0} />,
-		);
-		const oldLoad = codeViewOptions.current?.loadDiffFiles?.(file);
+		const { rerender } = renderComponent(<TestLocalDiffPanel patch={patch} />);
+		const oldLoad = loadFirstDiff();
 		await firstReadStarted.promise;
 
-		const [newer] = parseDiffString(
-			patch.replace("2222222", "3333333").replace("+new", "+updated"),
-		);
-		rerender(<TestDiffViewer file={newer} version={1} />);
-		const newLoad = codeViewOptions.current?.loadDiffFiles?.(newer);
+		const newerPatch = patch
+			.replace("2222222", "3333333")
+			.replace("+new", "+updated");
+		rerender(<TestLocalDiffPanel patch={newerPatch} />);
+		const newLoad = loadFirstDiff();
 		finishFirstRead.resolve(undefined);
 
 		await expect(oldLoad).rejects.toThrow(DiffMismatchError);
@@ -179,24 +168,21 @@ describe("DiffViewer", () => {
 			}),
 		);
 		const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
-		const [link] = parseDiffString(
-			[
-				"diff --git a/link b/link",
-				"index 1111111..2222222 120000",
-				"--- a/link",
-				"+++ b/link",
-				"@@ -1 +1 @@",
-				"-old-target",
-				"\\ No newline at end of file",
-				"+new-target",
-				"\\ No newline at end of file",
-				"",
-			].join("\n"),
-		);
-		expect(link.mode).toBe("120000");
-		renderComponent(<TestDiffViewer file={link} version={0} />);
+		const linkPatch = [
+			"diff --git a/link b/link",
+			"index 1111111..2222222 120000",
+			"--- a/link",
+			"+++ b/link",
+			"@@ -1 +1 @@",
+			"-old-target",
+			"\\ No newline at end of file",
+			"+new-target",
+			"\\ No newline at end of file",
+			"",
+		].join("\n");
+		renderComponent(<TestLocalDiffPanel patch={linkPatch} />);
 
-		const files = await codeViewOptions.current?.loadDiffFiles?.(link);
+		const files = await loadFirstDiff();
 		expect(files?.oldFile?.contents).toBe("old-target");
 		expect(files?.newFile?.contents).toBe("new-target");
 		expect(requests).toBe(0);

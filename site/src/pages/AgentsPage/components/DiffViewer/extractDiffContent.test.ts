@@ -195,6 +195,6 @@ describe("extractDiffContent", () => {
 			"additions",
 		);
 
-		expect(contentLines(result)).toEqual(["line 5;", "line 6;"]);
+		expect(result).toBe("line 5;\nline 6;\n");
 	});
 });
