@@ -160,6 +160,10 @@ func TestApplyDefaultScheduleToExistingWorkspaces(t *testing.T) {
 	req.ExcludedWorkspaceIDs = []uuid.UUID{excluded.ID}
 	_, err = member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, req)
 	require.NoError(t, err)
+	saved, err := member.UserDefaultWorkspaceSchedule(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.True(t, saved.ApplyToExistingWorkspaces)
+	require.Equal(t, req.ExcludedWorkspaceIDs, saved.ExcludedWorkspaceIDs)
 
 	got, err = member.Workspace(ctx, applied.ID)
 	require.NoError(t, err)

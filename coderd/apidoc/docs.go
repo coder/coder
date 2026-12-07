@@ -35813,7 +35813,6 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "apply_to_existing_workspaces": {
-                    "description": "ApplyToExistingWorkspaces also copies the schedule onto the user's\nexisting workspaces, except those in excluded_workspace_ids. Only the\nschedule is saved; this option and the exclusions apply to this request.",
                     "type": "boolean"
                 },
                 "autostart_schedule": {
@@ -36460,9 +36459,20 @@ const docTemplate = `{
         "codersdk.UserDefaultWorkspaceSchedule": {
             "type": "object",
             "properties": {
+                "apply_to_existing_workspaces": {
+                    "description": "ApplyToExistingWorkspaces keeps the user's existing workspaces on this\nschedule: every save copies it onto them, except those in\nExcludedWorkspaceIDs.",
+                    "type": "boolean"
+                },
                 "autostart_schedule": {
                     "description": "AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.\nEmpty means autostart is off.",
                     "type": "string"
+                },
+                "excluded_workspace_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
+                    }
                 },
                 "ttl_ms": {
                     "description": "TTLMillis is how long a workspace runs after it starts. Zero or nil\nmeans the workspace uses the template's default TTL.",
