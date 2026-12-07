@@ -15,7 +15,7 @@ import { parsePullRequestUrl } from "../../utils/pullRequest";
 import type { ChatMessageInputRef } from "../AgentChatInput";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import { DiffStatBadge } from "../DiffViewer/DiffStats";
-import type { DiffStyle, GetFileQuery } from "../DiffViewer/DiffViewer";
+import type { DiffStyle } from "../DiffViewer/DiffViewer";
 import { parseDiffString } from "../DiffViewer/parseDiff";
 
 export { InlinePromptInput } from "../DiffViewer/CommentableDiffViewer";
@@ -50,14 +50,6 @@ const BranchCopyButton: React.FC<{ branch: string }> = ({ branch }) => {
 			<CopiedStatus show={showCopiedSuccess} />
 		</>
 	);
-};
-
-const remoteDiffFileQuery = (
-	chatId: string,
-	ref: TypesGen.DiffStatusRef | undefined,
-	headSha: string,
-): GetFileQuery => {
-	return (path) => chatDiffFile(chatId, { ref, sha: headSha, path });
 };
 
 // -------------------------------------------------------------------
@@ -176,7 +168,9 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 				scrollToFile={scrollTarget}
 				onScrollToFileComplete={handleScrollComplete}
 				getFileQuery={
-					headSha ? remoteDiffFileQuery(chatId, remoteRef, headSha) : undefined
+					headSha
+						? (path) => chatDiffFile(chatId, { ref: remoteRef, sha: headSha, path })
+						: undefined
 				}
 			/>
 		</div>

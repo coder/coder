@@ -2647,8 +2647,7 @@ export const chatDiffFile = (
 	],
 	queryFn: ({ signal }) =>
 		API.experimental.getChatDiffFile(chatId, file, signal),
-	// A file at a commit never changes. Unlike Infinity, "static" stops
-	// invalidation of the diff contents key from refetching it.
+	// Unlike Infinity, "static" prevents refetches when the diff key is invalidated.
 	staleTime: "static",
 });
 

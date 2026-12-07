@@ -84,11 +84,9 @@ These gaps are tracked internally and might be refined in future releases.
 
 ### Diff context expansion
 
-In the diff viewer, you can expand the unchanged lines between hunks in a GitHub or GitHub Enterprise diff for a pull request or branch.
-Coder reads each file at the diff's head commit with your own external auth token, even in a chat that someone shared with you.
-To expand context, link your account to the repository's external auth provider.
-You can't expand context in files larger than 1&nbsp;MiB, in files stored in Git Large File Storage (LFS), or in submodules.
-You can't expand context in GitLab diffs.
+You can expand unchanged lines in GitHub and GitHub Enterprise pull request and branch diffs, but not in GitLab diffs.
+Link your account to the repository's external auth provider: Coder reads files at the diff's head commit with your token, even in shared chats.
+Context expansion doesn't support files larger than 1&nbsp;MiB, Git Large File Storage (LFS) files, or submodules.
 
 ## Troubleshooting
 
