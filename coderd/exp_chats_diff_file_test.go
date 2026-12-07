@@ -2,6 +2,7 @@ package coderd_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -33,6 +34,7 @@ func TestGetChatRemoteDiff(t *testing.T) {
 		ownerToken        = "owner-git-token"
 		headSHA           = "0123456789abcdef0123456789abcdef01234567"
 		rateLimitedBranch = "feature/limited"
+		diffContents      = "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n"
 	)
 
 	githubServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -53,7 +55,7 @@ func TestGetChatRemoteDiff(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(headSHA))
 		case strings.Contains(r.URL.Path, "/compare/"):
-			_, _ = w.Write([]byte("diff --git a/main.go b/main.go\n"))
+			_, _ = w.Write([]byte(diffContents))
 		default:
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"default_branch": "main"}`))
@@ -131,7 +133,7 @@ func TestGetChatRemoteDiff(t *testing.T) {
 
 		diff, err := client.GetChatDiffContents(ctx, chat.ID, codersdk.WithChatDiffStatusRef(ref))
 		require.NoError(t, err)
-		require.NotEmpty(t, diff.Diff)
+		require.Equal(t, diffContents, diff.Diff)
 		require.Equal(t, headSHA, diff.HeadSHA)
 	})
 
@@ -139,7 +141,14 @@ func TestGetChatRemoteDiff(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
-		_, err := client.GetChatDiffContents(ctx, chat.ID, codersdk.WithChatDiffStatusRef(limitedRef))
-		requireSDKError(t, err, http.StatusTooManyRequests)
+		resp, err := client.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chat.ID), nil,
+			codersdk.WithChatDiffStatusRef(limitedRef),
+		)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
+		retryAfter, err := strconv.Atoi(resp.Header.Get("Retry-After"))
+		require.NoError(t, err)
+		require.InDelta(t, 60, retryAfter, 5)
 	})
 }
