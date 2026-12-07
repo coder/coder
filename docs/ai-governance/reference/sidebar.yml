@@ -1,0 +1,7 @@
+title: Reference
+path: ./index.md
+children:
+  - title: MCP tools injection
+    path: ./mcp.md
+  - title: Rebranding migration
+    path: ./rebranding-migration.md
