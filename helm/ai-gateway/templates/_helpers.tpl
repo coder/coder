@@ -4,7 +4,7 @@ these entries, including when a name is duplicated.
 */}}
 {{- define "coder-ai-gateway.defaultEnv" -}}
 - name: CODER_AI_GATEWAY_HTTP_ADDRESS
-  value: 0.0.0.0:{{ .Values.aigateway.containerPort | int }}
+  value: 0.0.0.0:{{ .Values.aigateway.containerPorts.http | int }}
 {{- if .Values.aigateway.keySecret.name }}
 - name: CODER_AI_GATEWAY_KEY_FILE
   value: /etc/coder/ai-gateway-auth/key
@@ -33,11 +33,12 @@ these entries, including when a name is duplicated.
 
 {{/*
 Data-plane listener port. CODER_AI_GATEWAY_HTTP_ADDRESS in coder.env takes
-precedence over aigateway.containerPort because user variables render after
-chart defaults. A variable supplied through valueFrom or envFrom is not seen.
+precedence over aigateway.containerPorts.http because user variables render
+after chart defaults. A variable supplied through valueFrom or envFrom is not
+seen.
 */}}
 {{- define "coder-ai-gateway.containerPort" -}}
-{{- $port := toString (int .Values.aigateway.containerPort) -}}
+{{- $port := toString (int .Values.aigateway.containerPorts.http) -}}
 {{- range .Values.coder.env -}}
 {{- if and (eq .name "CODER_AI_GATEWAY_HTTP_ADDRESS") .value -}}
 {{- $port = toString .value | splitList ":" | last -}}
@@ -91,6 +92,6 @@ message is asserted verbatim in tests/chart_test.go.
 {{- end }}
 {{- /* The metrics containerPort is always 2112, even when CODER_PROMETHEUS_ADDRESS moves the listener. */}}
 {{- if has $containerPort (list "2112" (include "libcoder.prometheusPort" (list . true))) }}
-{{- fail "aigateway.containerPort must differ from the Prometheus metrics port." }}
+{{- fail "aigateway.containerPorts.http must differ from the Prometheus metrics port." }}
 {{- end }}
 {{- end -}}

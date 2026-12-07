@@ -88,7 +88,10 @@
           "type": "object", "additionalProperties": false, "required": ["name", "certKey", "keyKey"],
           "properties": {"name": {"type": "string"}, "certKey": {"type": "string"}, "keyKey": {"type": "string"}}
         },
-        "containerPort": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "containerPorts": {
+          "type": "object", "additionalProperties": false,
+          "properties": {"http": {"type": "integer", "minimum": 1, "maximum": 65535}}
+        },
         "terminationGracePeriodSeconds": {"type": "integer", "minimum": 0}
       }
     },

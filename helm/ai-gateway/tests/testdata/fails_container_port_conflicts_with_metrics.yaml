@@ -4,4 +4,5 @@ coder:
 aigateway:
   keySecret:
     name: ai-gateway-key
-  containerPort: 2112
+  containerPorts:
+    http: 2112

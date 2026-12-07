@@ -10,6 +10,7 @@ coder:
 aigateway:
   keySecret:
     name: ai-gateway-key
-  containerPort: 8000
+  containerPorts:
+    http: 8000
 networkPolicy:
   enable: true
