@@ -5431,36 +5431,11 @@ func (api *API) resolveChatGitAccessToken(
 
 		//nolint:gocritic // System access needed to read external auth
 		// links when called from the gitsync worker (chatd context).
-		link, err := api.Database.GetExternalAuthLink(
-			dbauthz.AsSystemRestricted(ctx),
-			database.GetExternalAuthLinkParams{
-				ProviderID: providerID,
-				UserID:     userID,
-			},
-		)
+		token, err := api.resolveChatGitAccessTokenForConfig(dbauthz.AsSystemRestricted(ctx), configs[providerID], userID)
 		if err != nil {
 			continue
 		}
-
-		cfg, hasConfig := configs[providerID]
-		if hasConfig && !link.OAuthToken().Valid() {
-			//nolint:gocritic // System context carried through for token refresh.
-			refreshed, refreshErr := cfg.RefreshToken(dbauthz.AsSystemRestricted(ctx), api.Database, link)
-			if refreshErr != nil {
-				api.Logger.Debug(ctx, "failed to refresh external auth token for chat diff",
-					slog.F("provider_id", providerID),
-					slog.F("user_id", userID),
-					slog.Error(refreshErr),
-				)
-			} else {
-				link = refreshed
-			}
-		}
-
-		token := strings.TrimSpace(link.OAuthAccessToken)
-		if token != "" {
-			return new(token), nil
-		}
+		return new(token), nil
 	}
 
 	return nil, gitsync.ErrNoTokenAvailable

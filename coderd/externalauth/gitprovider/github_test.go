@@ -494,6 +494,13 @@ func TestGitHubRatelimit_Wait(t *testing.T) {
 			estimated: true,
 		},
 		{
+			name:      "429RetryAfterSeconds",
+			status:    http.StatusTooManyRequests,
+			header:    http.Header{"Retry-After": {"120"}},
+			body:      `{"message": "secondary rate limit"}`,
+			retryWait: 120 * time.Second,
+		},
+		{
 			name:      "429RetryAfterDate",
 			status:    http.StatusTooManyRequests,
 			remaining: "4000",
@@ -588,35 +595,6 @@ func TestGitHubRatelimit_TruncatedBody(t *testing.T) {
 	)
 	_, ok := errors.AsType[*gitprovider.RateLimitError](err)
 	require.True(t, ok, "error should be *RateLimitError, got: %v", err)
-}
-
-func TestGitHubRatelimit_429WithRetryAfter(t *testing.T) {
-	t.Parallel()
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Retry-After", "120")
-		w.WriteHeader(http.StatusTooManyRequests)
-		_, _ = w.Write([]byte(`{"message": "secondary rate limit"}`))
-	}))
-	defer srv.Close()
-
-	gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
-	require.NoError(t, err)
-	require.NotNil(t, gp)
-
-	_, err = gp.FetchPullRequestStatus(
-		context.Background(),
-		"test-token",
-		gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
-	)
-	require.Error(t, err)
-
-	var rlErr *gitprovider.RateLimitError
-	require.True(t, errors.As(err, &rlErr), "error should be *RateLimitError, got: %T", err)
-
-	// Retry-After: 120 means ~120s from now.
-	expected := time.Now().Add(120 * time.Second)
-	assert.WithinDuration(t, expected.Add(gitprovider.RateLimitPadding), rlErr.RetryAfter, 5*time.Second)
 }
 
 func TestGitHubRatelimit_403NormalError(t *testing.T) {

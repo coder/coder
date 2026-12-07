@@ -29,8 +29,6 @@ import (
 type mockProvider struct {
 	fetchPullRequestStatus  func(ctx context.Context, token string, ref gitprovider.PRRef) (*gitprovider.PRStatus, error)
 	resolveBranchPR         func(ctx context.Context, token string, ref gitprovider.BranchRef) (*gitprovider.PRRef, error)
-	fetchPullRequestDiff    func(ctx context.Context, token string, ref gitprovider.PRRef) (gitprovider.Diff, error)
-	fetchBranchDiff         func(ctx context.Context, token string, ref gitprovider.BranchRef) (gitprovider.Diff, error)
 	parseRepositoryOrigin   func(raw string) (string, string, string, bool)
 	parsePullRequestURL     func(raw string) (gitprovider.PRRef, bool)
 	normalizePullRequestURL func(raw string) string
@@ -53,18 +51,12 @@ func (m *mockProvider) ResolveBranchPullRequest(ctx context.Context, token strin
 	return m.resolveBranchPR(ctx, token, ref)
 }
 
-func (m *mockProvider) FetchPullRequestDiff(ctx context.Context, token string, ref gitprovider.PRRef) (gitprovider.Diff, error) {
-	if m.fetchPullRequestDiff == nil {
-		panic("unexpected call to FetchPullRequestDiff")
-	}
-	return m.fetchPullRequestDiff(ctx, token, ref)
+func (*mockProvider) FetchPullRequestDiff(context.Context, string, gitprovider.PRRef) (gitprovider.Diff, error) {
+	panic("unexpected call to FetchPullRequestDiff")
 }
 
-func (m *mockProvider) FetchBranchDiff(ctx context.Context, token string, ref gitprovider.BranchRef) (gitprovider.Diff, error) {
-	if m.fetchBranchDiff == nil {
-		panic("unexpected call to FetchBranchDiff")
-	}
-	return m.fetchBranchDiff(ctx, token, ref)
+func (*mockProvider) FetchBranchDiff(context.Context, string, gitprovider.BranchRef) (gitprovider.Diff, error) {
+	panic("unexpected call to FetchBranchDiff")
 }
 
 func (*mockProvider) FetchFileContents(context.Context, string, gitprovider.FileRef) ([]byte, error) {

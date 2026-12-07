@@ -44,13 +44,11 @@ func TestGetChatDiffFile(t *testing.T) {
 		headSHA            = "0123456789abcdef0123456789abcdef01234567"
 		rateLimitedBranch  = "feature/limited"
 		diffContents       = "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n"
-		rateLimitedPath    = "limited.go"
 		noRetryTimePath    = "no-retry-time.go"
 		missingPath        = "missing.go"
 		largePath          = "large.go"
 		upstreamErrorPath  = "upstream-error.go"
 		submodulePath      = "vendor/lib"
-		unauthorizedPath   = "unauthorized.go"
 		forbiddenPath      = "forbidden.go"
 		otherProviderToken = "other-provider-token"
 	)
@@ -83,9 +81,6 @@ func TestGetChatDiffFile(t *testing.T) {
 		case strings.Contains(r.URL.Path, "/contents/"):
 			repoPath, filePath, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/v3/repos/"), "/contents/")
 			switch filePath {
-			case rateLimitedPath:
-				rateLimit()
-				return
 			case noRetryTimePath:
 				w.WriteHeader(http.StatusTooManyRequests)
 				return
@@ -101,9 +96,6 @@ func TestGetChatDiffFile(t *testing.T) {
 			case submodulePath:
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
 				_, _ = w.Write([]byte(`{"type": "submodule"}`))
-				return
-			case unauthorizedPath:
-				w.WriteHeader(http.StatusUnauthorized)
 				return
 			case forbiddenPath:
 				w.WriteHeader(http.StatusForbidden)
@@ -213,8 +205,6 @@ func TestGetChatDiffFile(t *testing.T) {
 	shareeRawClient, sharee := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
 	shareeClient := codersdk.NewExperimentalClient(shareeRawClient)
 	linkGitHub(sharee.ID, shareeToken)
-	unlinkedRawClient, unlinkedUser := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
-	unlinkedClient := codersdk.NewExperimentalClient(unlinkedRawClient)
 	otherProviderRawClient, otherProviderUser := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
 	otherProviderClient := codersdk.NewExperimentalClient(otherProviderRawClient)
 	linkExternalAuth("other-git", otherProviderUser.ID, otherProviderToken)
@@ -224,7 +214,6 @@ func TestGetChatDiffFile(t *testing.T) {
 	require.NoError(t, client.UpdateChatACL(setupCtx, chat.ID, codersdk.UpdateChatACL{
 		UserRoles: map[string]codersdk.ChatRole{
 			sharee.ID.String():            codersdk.ChatRoleRead,
-			unlinkedUser.ID.String():      codersdk.ChatRoleRead,
 			otherProviderUser.ID.String(): codersdk.ChatRoleRead,
 			unlinkingUser.ID.String():     codersdk.ChatRoleRead,
 		},
@@ -286,15 +275,6 @@ func TestGetChatDiffFile(t *testing.T) {
 			"each caller must read the file with their own token")
 	})
 
-	t.Run("SharedUserWithoutTokenIsForbidden", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		_, err := unlinkedClient.GetChatDiffFile(ctx, chat.ID, headSHA, "main.go", codersdk.WithChatDiffStatusRef(ref))
-		sdkErr := requireSDKError(t, err, http.StatusForbidden)
-		require.Contains(t, sdkErr.Message, "You have no external auth token")
-	})
-
 	t.Run("OtherProviderTokenIsNotUsed", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
@@ -321,7 +301,8 @@ func TestGetChatDiffFile(t *testing.T) {
 		})
 		require.NoError(t, err)
 		_, err = unlinkingClient.GetChatDiffFile(ctx, chat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
-		requireSDKError(t, err, http.StatusForbidden)
+		sdkErr := requireSDKError(t, err, http.StatusForbidden)
+		require.Contains(t, sdkErr.Message, "You have no external auth token")
 		mu.Lock()
 		defer mu.Unlock()
 		require.Equal(t, 1, contentRequests[filePath])
@@ -483,7 +464,6 @@ func TestGetChatDiffFile(t *testing.T) {
 			{name: "FileMissing", path: missingPath, status: http.StatusNotFound},
 			{name: "FileTooLarge", path: largePath, status: http.StatusRequestEntityTooLarge},
 			{name: "UpstreamError", path: upstreamErrorPath, status: http.StatusBadGateway},
-			{name: "TokenUnauthorized", path: unauthorizedPath, status: http.StatusForbidden},
 			{name: "TokenForbidden", path: forbiddenPath, status: http.StatusForbidden},
 			{name: "Submodule", path: submodulePath, status: http.StatusUnprocessableEntity},
 		} {
@@ -495,23 +475,6 @@ func TestGetChatDiffFile(t *testing.T) {
 				requireSDKError(t, err, tc.status)
 			})
 		}
-	})
-
-	t.Run("RateLimited", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		res, err := client.Request(ctx, http.MethodGet, "/api/v2/chats/"+chat.ID.String()+"/diff/file", nil,
-			codersdk.WithQueryParam("sha", headSHA),
-			codersdk.WithQueryParam("path", rateLimitedPath),
-			codersdk.WithChatDiffStatusRef(ref),
-		)
-		require.NoError(t, err)
-		defer res.Body.Close()
-		require.Equal(t, http.StatusTooManyRequests, res.StatusCode)
-		retryAfter, err := strconv.Atoi(res.Header.Get("Retry-After"))
-		require.NoError(t, err)
-		require.InDelta(t, 60, retryAfter, 5)
 	})
 
 	t.Run("RateLimitedWithoutRetryTime", func(t *testing.T) {

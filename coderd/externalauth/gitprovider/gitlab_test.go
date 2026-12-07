@@ -120,10 +120,7 @@ func TestGitLabFetchBranchDiff(t *testing.T) {
 			gitprovider.BranchRef{Owner: "owner", Repo: "repo", Branch: "feat"},
 		)
 		require.NoError(t, err)
-		diff := result.Contents
-		// Must end with newline even though the API response did not.
-		assert.True(t, len(diff) > 0 && diff[len(diff)-1] == '\n')
-		assert.Equal(t, "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n", diff)
+		assert.Equal(t, "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n", result.Contents)
 	})
 
 	t.Run("EmptyDefaultBranch", func(t *testing.T) {

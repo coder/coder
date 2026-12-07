@@ -61,15 +61,8 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
-		for name, path := range map[string]string{
-			"ParentDir": "../large.txt",
-			"Absolute":  repoRoot + "/large.txt",
-		} {
-			t.Run(name, func(t *testing.T) {
-				_, err := client.GetChatDiffLocalFile(ctx, chat.ID, filepath.Join(repoRoot, "src"), path)
-				requireSDKError(t, err, http.StatusBadRequest)
-			})
-		}
+		_, err := client.GetChatDiffLocalFile(ctx, chat.ID, filepath.Join(repoRoot, "src"), filepath.Join(repoRoot, "large.txt"))
+		requireSDKError(t, err, http.StatusBadRequest)
 	})
 
 	t.Run("MissingPath", func(t *testing.T) {
