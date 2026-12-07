@@ -1,13 +1,18 @@
 package chatd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
+	"cel.dev/cel-go/common/types"
+	"cel.dev/cel-go/common/types/ref"
 	"charm.land/fantasy"
 	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
@@ -575,7 +580,7 @@ func TestFlowCheck(t *testing.T) {
 				`nodes.b.prompt: a {{ has no closing }}`,
 				`nodes.b.title {{ input.( }}: 1:7: Syntax error`,
 				`nodes.c.prompt {{ item }}: 1:1: undeclared reference to 'item'`,
-				`output: nodes.a.valu: a node has only value and values`,
+				`output: nodes.a.valu: a node has only value, values, items, item_value, item_values`,
 			},
 		},
 		{
@@ -612,7 +617,7 @@ func TestFlowTemplate(t *testing.T) {
 	require.NoError(t, err)
 	state := &flowState{
 		input:  map[string]any{"name": "a<b", "n": 3.0, "files": []any{"a.go", "bb.go"}},
-		values: map[string][]any{"a": {}},
+		visits: map[string][]flowVisit{"a": nil},
 	}
 	got, err := program.nodes["a"].prompt.render(context.Background(), state.vars())
 	require.NoError(t, err)
@@ -752,6 +757,27 @@ func TestFlowLoop(t *testing.T) {
 	})
 }
 
+// evalFlowOutput compiles src as the output of a flow with a node for each
+// key of visits, and evaluates it against input and visits.
+func evalFlowOutput(t *testing.T, src string, input any, visits map[string][]flowVisit) (ref.Val, error) {
+	t.Helper()
+	ids := slices.Sorted(maps.Keys(visits))
+	nodes := map[string]any{}
+	edges := []any{}
+	for i, id := range ids {
+		nodes[id] = map[string]any{"prompt": "x"}
+		if i > 0 {
+			edges = append(edges, map[string]any{"from": ids[i-1], "to": id})
+		}
+	}
+	raw, err := json.Marshal(map[string]any{"start": ids[0], "nodes": nodes, "edges": edges, "output": src})
+	require.NoError(t, err)
+	program, err := compileFlow(raw)
+	require.NoError(t, err)
+	state := &flowState{input: input, visits: visits}
+	return program.output.eval(context.Background(), state.vars())
+}
+
 // The examples in the run_flow description must pass the checks, since a
 // model copies them.
 func TestFlowDescriptionExamples(t *testing.T) {
@@ -771,4 +797,208 @@ func TestFlowDescriptionExamples(t *testing.T) {
 			"schema": {"type": "object", "required": ["score"], "properties": {"score": {"type": "number"}}}}},
 		` + runFlowDescription[start:end] + `}`))
 	require.NoError(t, err)
+
+	t.Run("EdgesAreOptional", func(t *testing.T) {
+		t.Parallel()
+		require.Contains(t, runFlowDescription, "edges (optional)")
+		_, err := compileFlow([]byte(`{"start": "a", "nodes": {"a": {"prompt": "x"}}}`))
+		require.NoError(t, err)
+	})
+
+	// Each CEL form in the description must compile and give the result
+	// that the description claims. A form with placeholders gets values
+	// for them: list is [1.0, 2.0, 3.0] and pred keeps 2.0 and 3.0.
+	fill := strings.NewReplacer("list.", "input.l.", "pred", "v > 1.0", "expr", "v * 2.0",
+		"{key: value}", "{'k' + string(i): v}", "== x", "== 2.0")
+	input := map[string]any{"l": []any{1.0, 2.0, 3.0}, "files": []any{"a.go", "b.go"}}
+	visits := map[string][]flowVisit{"review": {{value: []any{map[string]any{"bugs": []any{"x"}}, map[string]any{"bugs": []any{}}}}}}
+	for _, tc := range []struct {
+		form string // the text in the description
+		expr string // default: form with its placeholders filled
+		want string // CEL that the result must equal
+	}{
+		{form: "list.filter(v, pred)", want: "[2.0, 3.0]"},
+		{form: "list.map(v, expr)", want: "[2.0, 4.0, 6.0]"},
+		{form: "list.map(v, pred, expr)", want: "[4.0, 6.0]"},
+		{form: "list.all(v, pred)", want: "false"},
+		{form: "list.exists(v, pred)", want: "true"},
+		{form: "list.exists_one(v, pred)", want: "false"},
+		{form: "list.all(i, v, pred)", want: "false"},
+		{form: "list.exists(i, v, pred)", want: "true"},
+		{form: "list.existsOne(i, v, pred)", want: "false"},
+		{form: "list.transformList(i, v, expr)", want: "[2.0, 4.0, 6.0]"},
+		{form: "list.transformList(i, v, pred, expr)", want: "[4.0, 6.0]"},
+		{form: "list.transformMap(i, v, expr)", want: "{0: 2.0, 1: 4.0, 2: 6.0}"},
+		{form: "list.transformMap(i, v, pred, expr)", want: "{1: 4.0, 2: 6.0}"},
+		{form: "list.transformMapEntry(i, v, {key: value})", want: "{'k0': 1.0, 'k1': 2.0, 'k2': 3.0}"},
+		{form: "list.transformMapEntry(i, v, pred, {key: value})", want: "{'k1': 2.0, 'k2': 3.0}"},
+		{form: "list.transformList(i, v, v == x, i)", want: "[1]"},
+		{form: "size()", expr: "input.l.size()", want: "3"},
+		{form: "in", expr: "2.0 in input.l", want: "true"},
+		{form: "+", expr: "input.l + [4.0]", want: "[1.0, 2.0, 3.0, 4.0]"},
+		{form: "distinct()", expr: "[1.0, 1.0, 2.0].distinct()", want: "[1.0, 2.0]"},
+		{form: "flatten()", expr: "[[1.0], [2.0, [3.0]]].flatten()", want: "[1.0, 2.0, [3.0]]"},
+		{form: "reverse()", expr: "input.l.reverse()", want: "[3.0, 2.0, 1.0]"},
+		{form: "slice(from, to)", expr: "input.l.slice(1, 3)", want: "[2.0, 3.0]"},
+		{form: "sort()", expr: "[2.0, 1.0].sort()", want: "[1.0, 2.0]"},
+		{form: "sortBy(v, key)", expr: "input.l.sortBy(v, -v)", want: "[3.0, 2.0, 1.0]"},
+		{form: "first()", expr: "input.l.first()", want: "optional.of(1.0)"},
+		{form: "last()", expr: "input.l.last()", want: "optional.of(3.0)"},
+		{form: "lists.range(n)", expr: "lists.range(2)", want: "[0, 1]"},
+		{
+			form: "input.files.transformMapEntry(i, f, {f: nodes.review.value[i].bugs})",
+			want: "{'a.go': ['x'], 'b.go': []}",
+		},
+		{
+			form: "cel.bind(done, nodes.review.value.filter(r, r != null), {'count': done.size(), 'bugs': done.map(r, r.bugs).flatten()})",
+			want: "{'count': 2, 'bugs': ['x']}",
+		},
+	} {
+		require.Contains(t, runFlowDescription, tc.form)
+		expr := cmp.Or(tc.expr, fill.Replace(tc.form))
+		out, err := evalFlowOutput(t, fmt.Sprintf("(%s) == %s", expr, tc.want), input, visits)
+		require.NoError(t, err, expr)
+		assert.Equal(t, types.True, out, "%s must equal %s", expr, tc.want)
+	}
+
+	// The description says that these forms do not exist.
+	require.Contains(t, runFlowDescription, "filter and map have no two-variable form")
+	require.Contains(t, runFlowDescription, "Lists have no indexOf")
+	for _, expr := range []string{"input.l.filter(i, v, v > 1.0)", "input.l.map(i, v, v)", "input.l.indexOf(1.0)"} {
+		_, err := compileFlow([]byte(fmt.Sprintf(`{"start": "a", "nodes": {"a": {"prompt": "x"}}, "output": %q}`, expr)))
+		require.Error(t, err, expr)
+	}
+}
+
+func TestFlowItems(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowFixture(t)
+
+	t.Run("TwoVisitsOfAFilteredForEach", func(t *testing.T) {
+		t.Parallel()
+		ctx := chatdTestContext(t)
+		parent := f.parent(ctx, t, database.ChatStatusRunning)
+		// work runs every file, then runs again the files that scored below 8.
+		run := f.startFlow(ctx, t, parent, runFlowArgs{
+			Flow: map[string]any{
+				"start": "work",
+				"nodes": map[string]any{"work": map[string]any{
+					"for_each":   "nodes.work.values.size() == 0 ? input.files : nodes.work.items.filter(f, nodes.work.item_value[f].score < 8.0)",
+					"prompt":     "Do {{ item }}. Before: {{ nodes.work.items }} {{ nodes.work.item_value }}",
+					"schema":     json.RawMessage(`{"type":"object","required":["score"],"properties":{"score":{"type":"number"}}}`),
+					"max_visits": 2,
+				}},
+				"edges":  []any{map[string]any{"from": "work", "to": "work", "when": "value.exists(v, v != null && v.score < 8.0)"}},
+				"output": "{'items': nodes.work.items, 'item_value': nodes.work.item_value, 'item_values': nodes.work.item_values}",
+			},
+			Args: map[string]any{"files": []string{"a.go", "b.go", "c.go"}},
+		})
+		steps := f.steps(ctx, t, run, 3)
+		// The visit that runs does not see its own items.
+		assert.Contains(t, f.userTexts(ctx, t, uuid.MustParse(steps[0].ChatID)), "Do a.go. Before: [] {}")
+		f.report(ctx, t, steps[0].ChatID, `{"score":9}`)
+		f.report(ctx, t, steps[1].ChatID, `{"score":3}`)
+		f.report(ctx, t, steps[2].ChatID, `{"score":5}`)
+
+		// The second visit runs b.go and c.go. c.go fails.
+		steps = f.steps(ctx, t, run, 5)
+		assert.Equal(t, []string{"work [0] #2", "work [1] #2"}, []string{steps[3].Title, steps[4].Title})
+		assert.Contains(t, f.userTexts(ctx, t, uuid.MustParse(steps[3].ChatID)),
+			`Do b.go. Before: ["a.go","b.go","c.go"] {"a.go":{"score":9},"b.go":{"score":3},"c.go":{"score":5}}`)
+		f.report(ctx, t, steps[3].ChatID, `{"score":9}`)
+		f.stopWithoutReport(ctx, t, steps[4].ChatID)
+		testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+			return strings.Contains(strings.Join(f.userTexts(ctx, t, uuid.MustParse(steps[4].ChatID)), "\n"), workflowReminder)
+		}, testutil.IntervalFast)
+		f.stopWithoutReport(ctx, t, steps[4].ChatID)
+
+		res := run.await(ctx, testutil.WaitLong)
+		require.Equal(t, workflowStatusCompleted, res.Status, res.Error)
+		assert.JSONEq(t, `{"items": ["b.go", "c.go"],
+			"item_value": {"a.go": {"score": 9}, "b.go": {"score": 9}, "c.go": null},
+			"item_values": {"a.go": [{"score": 9}], "b.go": [{"score": 3}, {"score": 9}], "c.go": [{"score": 5}, null]}}`,
+			string(res.Result))
+	})
+
+	t.Run("NodeWithoutForEach", func(t *testing.T) {
+		t.Parallel()
+		out, err := evalFlowOutput(t, "[nodes.a.items, nodes.a.item_value, nodes.a.item_values, nodes.b.items, nodes.b.value, nodes.b.values]",
+			map[string]any{}, map[string][]flowVisit{"a": {{value: map[string]any{"text": "x"}}}, "b": nil})
+		require.NoError(t, err)
+		raw, err := celToJSON(out)
+		require.NoError(t, err)
+		assert.JSONEq(t, `[[], {}, {}, [], null, []]`, string(raw))
+	})
+
+	t.Run("KeysOfItemsThatAreNotStrings", func(t *testing.T) {
+		t.Parallel()
+		out, err := evalFlowOutput(t, "nodes.a.item_value", map[string]any{}, map[string][]flowVisit{"a": {{
+			value: []any{"one", "two"},
+			items: types.DefaultTypeAdapter.NativeToValue([]any{map[string]any{"n": 1.0}, 2.0}),
+			keys:  []string{`{"n":1}`, "2"},
+		}}})
+		require.NoError(t, err)
+		raw, err := celToJSON(out)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"{\"n\":1}": "one", "2": "two"}`, string(raw))
+		for _, item := range []any{map[string]any{"n": 1.0}, 2.0, "a.go"} {
+			key, err := flowItemKey(types.DefaultTypeAdapter.NativeToValue(item))
+			require.NoError(t, err)
+			assert.Contains(t, []string{`{"n":1}`, "2", "a.go"}, key)
+		}
+	})
+}
+
+func TestFlowRuntimeErrors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Output", func(t *testing.T) {
+		t.Parallel()
+		input := map[string]any{"planets": []any{"mars", "venus"}, "n": "x"}
+		visits := map[string][]flowVisit{"facts": {{value: []any{nil, map[string]any{"facts": []any{"red"}}}}}}
+		for _, tc := range []struct{ expr, want string }{
+			// The filter of the four-argument form is planet, a string.
+			{"input.planets.transformMap(i, planet, planet, nodes.facts.value[i].facts)", "output: 1:39: the filter of transformMap must return bool, got string"},
+			{"input.planets.all(p, p)", "output: 1:22: the predicate of all must return bool, got string"},
+			{"input.n.map(p, p)", "output: 1:6: map needs a list or a map, got string"},
+			// The first fact failed. The next iteration does not hide the place.
+			{"nodes.facts.value.map(f, f.facts)", "output: 1:27: null.facts: no such key: facts"},
+			{"input.n + 1", "output: 1:9: string + int: no such overload"},
+			{"input.planets[2]", "output: 1:14: list[int]: index out of bounds: 2"},
+			{"input.n ? 1 : 2", "output: 1:9: the condition of ?: must be bool, got string"},
+			{"cel.bind(p, input.planets, p.map(x, x / 2))", "output: 1:39: string / int: no such overload"},
+		} {
+			_, err := evalFlowOutput(t, tc.expr, input, visits)
+			require.Error(t, err, tc.expr)
+			assert.Equal(t, tc.want, err.Error(), tc.expr)
+		}
+	})
+
+	t.Run("ForEachTemplateAndWhen", func(t *testing.T) {
+		t.Parallel()
+		f := newWorkflowFixture(t)
+		ctx := chatdTestContext(t)
+		args := map[string]any{"files": []string{"a.go"}, "n": "x"}
+		for _, tc := range []struct {
+			node   map[string]any
+			report bool // the node runs one step before the error
+			when   string
+			want   string
+		}{
+			{node: map[string]any{"for_each": "input.files.map(f, f.name)", "prompt": "x"}, want: "nodes.a.for_each: 1:21: string.name: no such key: name"},
+			{node: map[string]any{"prompt": "Count {{ input.n + 1 }}."}, want: "nodes.a.prompt {{ input.n + 1 }}: 1:9: string + int: no such overload"},
+			{node: map[string]any{"prompt": "x"}, report: true, when: "value.text - 1 > 0", want: "edges[0].when: 1:12: string - int: no such overload"},
+		} {
+			parent := f.parent(ctx, t, database.ChatStatusRunning)
+			flow := map[string]any{"start": "a", "nodes": map[string]any{"a": tc.node, "b": map[string]any{"prompt": "y"}},
+				"edges": []any{map[string]any{"from": "a", "to": "b", "when": cmp.Or(tc.when, "true")}}}
+			run := f.startFlow(ctx, t, parent, runFlowArgs{Flow: flow, Args: args})
+			if tc.report {
+				f.report(ctx, t, f.steps(ctx, t, run, 1)[0].ChatID, `{"text":"hi"}`)
+			}
+			res := run.await(ctx, testutil.WaitLong)
+			require.Equal(t, workflowStatusFailed, res.Status)
+			assert.Equal(t, tc.want, res.Error)
+		}
+	})
 }
