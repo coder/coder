@@ -186,7 +186,7 @@ var testCases = []testCase{
 		expectedError: "service.nodePort requires service.type to be NodePort or LoadBalancer.",
 	},
 	{
-		// The listener address and container port follow aigateway.containerPort.
+		// The listener address and container port follow aigateway.containerPorts.http.
 		// Probes, the Service, and the NetworkPolicy use the named port.
 		name:    "custom_port",
 		fixture: "custom_port",
@@ -197,7 +197,7 @@ var testCases = []testCase{
 	{
 		name:          "container_port_conflicts_with_metrics",
 		fixture:       "fails_container_port_conflicts_with_metrics",
-		expectedError: "aigateway.containerPort must differ from the Prometheus metrics port.",
+		expectedError: "aigateway.containerPorts.http must differ from the Prometheus metrics port.",
 	},
 }
 

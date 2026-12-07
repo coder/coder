@@ -129,27 +129,28 @@ external entry point through a `LoadBalancer` Service.
 
 ### Listener port
 
-The gateway listens on port 4001 by default. Set `aigateway.containerPort` to
-change it. The listener address, the named `http` container port, the probes,
-the Service `targetPort`, and the network policy all use this value. The
-Service port (`service.port`) does not change.
+The gateway listens on port 4001 by default. Set
+`aigateway.containerPorts.http` to change it. The listener address, the named
+`http` container port, the probes, the Service `targetPort`, and the network
+policy all use this value. The Service port (`service.port`) does not change.
 
 ```yaml
 aigateway:
-  containerPort: 8000
+  containerPorts:
+    http: 8000
 ```
 
 If `coder.env` sets `CODER_AI_GATEWAY_HTTP_ADDRESS`, the port in that address
 takes precedence. The chart cannot read a value supplied through `valueFrom` or
-`coder.envFrom`, so use `aigateway.containerPort` instead. The container runs
-as a non-root user, so ports below 1024 may require the `NET_BIND_SERVICE`
-capability. The port must differ from the metrics port.
+`coder.envFrom`, so use `aigateway.containerPorts.http` instead. The container
+runs as a non-root user, so ports below 1024 may require the
+`NET_BIND_SERVICE` capability. The port must differ from the metrics port.
 
 ### Network policy
 
 Set `networkPolicy.enable` to create a `NetworkPolicy` for the gateway pods.
 Your CNI must enforce NetworkPolicy for it to have any effect. Ingress is limited
-to the data-plane port (`aigateway.containerPort`), from the peers in
+to the data-plane port (`aigateway.containerPorts.http`), from the peers in
 `networkPolicy.ingress.from` (any source if empty). Prometheus metrics are also
 allowed, unless you set `CODER_PROMETHEUS_ENABLE` to `false` in `coder.env`.
 Restrict who can scrape with `networkPolicy.prometheus.from`. Open other ports
