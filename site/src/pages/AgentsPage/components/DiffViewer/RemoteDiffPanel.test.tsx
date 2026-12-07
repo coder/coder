@@ -3,7 +3,7 @@ import { waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { QueryClientProvider } from "react-query";
 import { describe, expect, it, vi } from "vitest";
-import type { ChatDiffContents, DiffStatusRef } from "#/api/typesGenerated";
+import type { DiffStatusRef } from "#/api/typesGenerated";
 import {
 	createTestQueryClient,
 	renderComponent,
@@ -42,16 +42,12 @@ const diff = [
 	"+new",
 	"",
 ].join("\n");
-const mockChatDiffContents: ChatDiffContents = { chat_id: chatId, diff };
-const mockGitHubChatDiffContents: ChatDiffContents = {
-	...mockChatDiffContents,
-	head_sha: headSha,
-};
-
-const renderPanel = (contents: ChatDiffContents) => {
+const renderPanel = (revision?: string) => {
 	codeView.current = undefined;
 	server.use(
-		http.get(`/api/v2/chats/${chatId}/diff`, () => HttpResponse.json(contents)),
+		http.get(`/api/v2/chats/${chatId}/diff`, () =>
+			HttpResponse.json({ chat_id: chatId, diff, head_sha: revision }),
+		),
 	);
 	const queryClient = createTestQueryClient();
 	renderComponent(
@@ -88,7 +84,7 @@ describe("RemoteDiffPanel", () => {
 				return HttpResponse.json({ contents: newContents });
 			}),
 		);
-		renderPanel(mockGitHubChatDiffContents);
+		renderPanel(headSha);
 
 		const { file, loadDiffFiles } = await waitForRenderedDiff();
 		const files = await loadDiffFiles?.(file);
@@ -108,7 +104,7 @@ describe("RemoteDiffPanel", () => {
 	});
 
 	it("does not expand context when the diff has no head commit", async () => {
-		renderPanel(mockChatDiffContents);
+		renderPanel();
 
 		const { loadDiffFiles } = await waitForRenderedDiff();
 

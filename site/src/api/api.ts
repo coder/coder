@@ -3803,10 +3803,11 @@ class ExperimentalApiMethods {
 		signal?: AbortSignal,
 	): Promise<TypesGen.ChatDiffFileContents> => {
 		const response = await this.axios.get<TypesGen.ChatDiffFileContents>(
-			`/api/v2/chats/${chatId}/diff/file`,
+			`/api/v2/chats/${encodePathSegment(chatId)}/diff/file`,
 			{
 				params: {
-					...(ref ? { origin: ref.remote_origin, branch: ref.git_branch } : {}),
+					origin: ref?.remote_origin,
+					branch: ref?.git_branch,
 					sha,
 					path,
 				},
