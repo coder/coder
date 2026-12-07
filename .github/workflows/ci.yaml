@@ -113,6 +113,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          ./.github/scripts/retry.sh --timeout 120 -- go mod download
           m=github.com/coder/coder/v2
           list=$(
             {
