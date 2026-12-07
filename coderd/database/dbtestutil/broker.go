@@ -89,6 +89,11 @@ func (b *Broker) Create(t TBSubset, opts ...OpenOption) (ConnectionParams, error
 		_, _ = fmt.Fprintf(os.Stderr, "Connect to the database for %s using: psql '%s'\n", t.Name(), testDBParams.DSN())
 	}
 	testutil.Cleanup(t, b.clean(t, dbName))
+	if openOptions.timezone != "" {
+		if err = applyDBSettings(b.coderTestingDB, dbName, openOptions.timezone); err != nil {
+			return ConnectionParams{}, xerrors.Errorf("apply database settings: %w", err)
+		}
+	}
 	return testDBParams, nil
 }
 
