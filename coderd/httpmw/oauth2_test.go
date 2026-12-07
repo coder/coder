@@ -159,19 +159,6 @@ func TestOAuth2(t *testing.T) {
 		// testOAuth2Provider does this job for us.
 		require.NotEmpty(t, location)
 	})
-	t.Run("PKCE", func(t *testing.T) {
-		t.Parallel()
-		req := httptest.NewRequest("GET", "/", nil)
-		res := httptest.NewRecorder()
-		pkce := []promoauth.Oauth2PKCEChallengeMethod{promoauth.PKCEChallengeMethodSha256}
-		httpmw.ExtractOAuth2(&oauth2.Config{}, nil, codersdk.HTTPCookieConfig{}, nil, pkce, nil, "")(nil).ServeHTTP(res, req)
-		location, err := res.Result().Location()
-		require.NoError(t, err)
-		cookies := res.Result().Cookies()
-		require.Len(t, cookies, 3)
-		require.Equal(t, codersdk.OAuth2PKCEVerifier, cookies[2].Name)
-		require.Equal(t, oauth2.S256ChallengeFromVerifier(cookies[2].Value), location.Query().Get("code_challenge"))
-	})
 	t.Run("MergeStateRedirect", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {

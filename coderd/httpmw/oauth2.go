@@ -94,45 +94,6 @@ func OAuth2(r *http.Request) OAuth2State {
 	return oauth
 }
 
-// Only S256 PKCE is currently supported.
-func pkceS256Supported(methods []promoauth.Oauth2PKCEChallengeMethod) bool {
-	return slices.Contains(methods, promoauth.PKCEChallengeMethodSha256)
-}
-
-// StartOAuth2 sets the cookies of an authorization code flow and returns the
-// provider URL to send the user to. redirect must already be a safe path.
-func StartOAuth2(rw http.ResponseWriter, config promoauth.OAuth2Config, cookieCfg codersdk.HTTPCookieConfig, pkceMethods []promoauth.Oauth2PKCEChallengeMethod, state, redirect string, opts ...oauth2.AuthCodeOption) string {
-	http.SetCookie(rw, cookieCfg.Apply(&http.Cookie{
-		Name:     codersdk.OAuth2StateCookie,
-		Value:    state,
-		Path:     "/",
-		HttpOnly: true,
-	}))
-	// Redirect must always be specified, otherwise
-	// an old redirect could apply!
-	http.SetCookie(rw, cookieCfg.Apply(&http.Cookie{
-		Name:     codersdk.OAuth2RedirectCookie,
-		Value:    redirect,
-		Path:     "/",
-		HttpOnly: true,
-	}))
-
-	authOpts := append([]oauth2.AuthCodeOption{oauth2.AccessTypeOffline}, opts...)
-	if pkceS256Supported(pkceMethods) {
-		verifier := oauth2.GenerateVerifier()
-		authOpts = append(authOpts, oauth2.S256ChallengeOption(verifier))
-
-		http.SetCookie(rw, cookieCfg.Apply(&http.Cookie{
-			Name:     codersdk.OAuth2PKCEVerifier,
-			Value:    verifier,
-			Path:     "/",
-			HttpOnly: true,
-		}))
-	}
-
-	return config.AuthCodeURL(state, authOpts...)
-}
-
 // ExtractOAuth2 is a middleware for automatically redirecting to OAuth
 // URLs, and handling the exchange inbound. Any route that does not have
 // a "code" URL parameter will be redirected.
@@ -169,7 +130,8 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 		opt(&o)
 	}
 
-	opts := make([]oauth2.AuthCodeOption, 0, len(authURLOpts))
+	opts := make([]oauth2.AuthCodeOption, 0, len(authURLOpts)+1)
+	opts = append(opts, oauth2.AccessTypeOffline)
 	for k, v := range authURLOpts {
 		opts = append(opts, oauth2.SetAuthURLParam(k, v))
 	}
@@ -186,7 +148,8 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 	}
 	dynamicRedirectEnabled := len(normalizedAllowedHosts) > 0
 
-	sha256PKCESupported := pkceS256Supported(pkceMethods)
+	// Only S256 PKCE is currently supported.
+	sha256PKCESupported := slices.Contains(pkceMethods, promoauth.PKCEChallengeMethodSha256)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
@@ -284,16 +247,37 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 					}
 				}
 
-				// Inject the dynamic redirect_uri so the IdP sends the user
-				// back to the same domain they started on.
-				authOpts := opts
-				if dynamicRedirectURI != "" {
-					authOpts = append(slices.Clone(opts), oauth2.SetAuthURLParam("redirect_uri", dynamicRedirectURI))
-				}
-				authURL := StartOAuth2(rw, config, cookieCfg, pkceMethods, state, redirect, authOpts...)
+				http.SetCookie(rw, cookieCfg.Apply(&http.Cookie{
+					Name:     codersdk.OAuth2StateCookie,
+					Value:    state,
+					Path:     "/",
+					HttpOnly: true,
+				}))
+				// Redirect must always be specified, otherwise
+				// an old redirect could apply!
+				http.SetCookie(rw, cookieCfg.Apply(&http.Cookie{
+					Name:     codersdk.OAuth2RedirectCookie,
+					Value:    redirect,
+					Path:     "/",
+					HttpOnly: true,
+				}))
 
-				// Persist the dynamic redirect_uri so the token exchange below
-				// uses the matching value.
+				authOpts := slices.Clone(opts)
+				if sha256PKCESupported {
+					verifier := oauth2.GenerateVerifier()
+					authOpts = append(authOpts, oauth2.S256ChallengeOption(verifier))
+
+					http.SetCookie(rw, cookieCfg.Apply(&http.Cookie{
+						Name:     codersdk.OAuth2PKCEVerifier,
+						Value:    verifier,
+						Path:     "/",
+						HttpOnly: true,
+					}))
+				}
+
+				// Persist and inject the dynamic redirect_uri so the IdP
+				// sends the user back to the same domain they started on,
+				// and so the token exchange below uses the matching value.
 				if dynamicRedirectURI != "" {
 					http.SetCookie(rw, cookieCfg.Apply(&http.Cookie{
 						Name:     codersdk.OAuth2RedirectURICookie,
@@ -301,9 +285,10 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 						Path:     "/",
 						HttpOnly: true,
 					}))
+					authOpts = append(authOpts, oauth2.SetAuthURLParam("redirect_uri", dynamicRedirectURI))
 				}
 
-				http.Redirect(rw, r, authURL, http.StatusTemporaryRedirect)
+				http.Redirect(rw, r, config.AuthCodeURL(state, authOpts...), http.StatusTemporaryRedirect)
 				return
 			}
 

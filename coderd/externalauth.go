@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -171,8 +172,18 @@ func (api *API) postUserExternalAuthConnect(rw http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	redirect := httpapi.SafeRedirectPath(req.Redirect)
-	authURL := httpmw.StartOAuth2(rw, config, api.DeploymentValues.HTTPCookies, config.CodeChallengeMethodsSupported, state, redirect)
+	startURL, err := api.AccessURL.Parse(fmt.Sprintf("/external-auth/%s/callback", config.ID))
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Failed to parse access URL.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	startURL.RawQuery = url.Values{
+		"oidc_merge_state": {state},
+		"redirect":         {httpapi.SafeRedirectPath(req.Redirect)},
+	}.Encode()
 	http.SetCookie(rw, api.DeploymentValues.HTTPCookies.Apply(&http.Cookie{
 		Name:     codersdk.ExternalAuthConnectCookie,
 		Value:    token,
@@ -181,7 +192,7 @@ func (api *API) postUserExternalAuthConnect(rw http.ResponseWriter, r *http.Requ
 		HttpOnly: true,
 	}))
 
-	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ExternalAuthConnectResponse{URL: authURL})
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ExternalAuthConnectResponse{URL: startURL.String()})
 }
 
 // deleteExternalAuthByID only deletes the link on the Coder side, does not revoke the token on the provider side.

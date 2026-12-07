@@ -138,13 +138,13 @@ type ExternalAuthConnectRequest struct {
 }
 
 type ExternalAuthConnectResponse struct {
-	// URL is the provider's authorization URL. The browser that visits it
-	// must hold the cookies set by this response.
+	// URL starts the flow. The browser that visits it must hold the cookie
+	// set by this response.
 	URL string `json:"url"`
 }
 
 // UserExternalAuthConnect starts the OAuth2 flow that connects an external
-// auth provider for the user. The callback needs the cookies that the
+// auth provider for the user. The callback needs the cookie that the
 // response sets, so the HTTP client must have a cookie jar.
 func (c *Client) UserExternalAuthConnect(ctx context.Context, user, provider string, req ExternalAuthConnectRequest) (ExternalAuthConnectResponse, error) {
 	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/users/%s/external-auth/%s/connect", user, provider), req)
