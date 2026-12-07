@@ -3552,10 +3552,10 @@ func (c *Client) GetChatDiffContents(
 	return requestJSON[ChatDiffContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chatID), http.StatusOK, nil, opts...)
 }
 
-// GetChatDiffFile returns a file at the head commit of the chat's remote
-// diff. sha is ChatDiffContents.HeadSHA and path is relative to the
-// repository root. Pass WithChatDiffStatusRef to select a ref other than
-// the primary one.
+// GetChatDiffFile returns path at commit sha in the chat's repository. The
+// path is relative to the repository root. To expand a diff, pass
+// ChatDiffContents.HeadSHA as sha. Pass WithChatDiffStatusRef to select a ref
+// other than the primary one.
 func (c *Client) GetChatDiffFile(
 	ctx context.Context,
 	chatID uuid.UUID,

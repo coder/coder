@@ -2666,12 +2666,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff/file?sha=string&pa
 
 `GET /api/v2/chats/{chat}/diff/file`
 
-Reads the file at the diff's head commit using the caller's external auth token.
-Returns 400 for invalid parameters and 403 for missing or rejected tokens or insufficient API key permissions.
-Returns 404 for untracked refs and files absent or hidden from the caller.
-Returns 413 for files larger than 1 MiB and 422 for Git LFS files, submodules, directories,
-unsupported providers, or an unresolved repository.
-Returns 429 with Retry-After for provider rate limits and 502 for other provider read failures.
+Reads path at commit sha in the chat's repository using the caller's external auth token.
+To expand the diff, pass the diff's head_sha as sha.
+Rate limit responses include a Retry-After header.
 
 ### Parameters
 
@@ -2680,7 +2677,7 @@ Returns 429 with Retry-After for provider rate limits and 502 for other provider
 | `chat`   | path  | string(uuid) | true     | Chat ID                                   |
 | `origin` | query | string       | false    | Remote origin selecting the ref           |
 | `branch` | query | string       | false    | Git branch selecting the ref              |
-| `sha`    | query | string       | true     | Commit SHA from the diff's head_sha       |
+| `sha`    | query | string       | true     | Full lowercase hex commit SHA             |
 | `path`   | query | string       | true     | File path relative to the repository root |
 
 ### Example responses
@@ -2695,9 +2692,17 @@ Returns 429 with Retry-After for provider rate limits and 502 for other provider
 
 ### Responses
 
-| Status | Meaning                                                 | Description | Schema                                                                   |
-|--------|---------------------------------------------------------|-------------|--------------------------------------------------------------------------|
-| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatDiffFileContents](schemas.md#codersdkchatdifffilecontents) |
+| Status | Meaning                                                                    | Description                                                                        | Schema                                                                   |
+|--------|----------------------------------------------------------------------------|------------------------------------------------------------------------------------|--------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)                    | OK                                                                                 | [codersdk.ChatDiffFileContents](schemas.md#codersdkchatdifffilecontents) |
+| 400    | [Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1)           | Invalid query parameters                                                           | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 403    | [Forbidden](https://tools.ietf.org/html/rfc7231#section-6.5.3)             | Missing or rejected external auth token, or insufficient API key permissions       | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 404    | [Not Found](https://tools.ietf.org/html/rfc7231#section-6.5.4)             | Untracked ref, or file absent or hidden from the caller                            | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 413    | [Payload Too Large](https://tools.ietf.org/html/rfc7231#section-6.5.11)    | File larger than 1 MiB                                                             | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 422    | [Unprocessable Entity](https://tools.ietf.org/html/rfc2518#section-10.3)   | Git LFS file, submodule, directory, unsupported provider, or unresolved repository | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 429    | [Too Many Requests](https://tools.ietf.org/html/rfc6585#section-4)         | Git provider rate limited the request                                              | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 500    | [Internal Server Error](https://tools.ietf.org/html/rfc7231#section-6.6.1) | Internal server error                                                              | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 502    | [Bad Gateway](https://tools.ietf.org/html/rfc7231#section-6.6.3)           | Other git provider read failure                                                    | [codersdk.Response](schemas.md#codersdkresponse)                         |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 

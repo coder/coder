@@ -4726,16 +4726,21 @@ func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, []byte] {
 // @Param chat path string true "Chat ID" format(uuid)
 // @Param origin query string false "Remote origin selecting the ref"
 // @Param branch query string false "Git branch selecting the ref"
-// @Param sha query string true "Commit SHA from the diff's head_sha"
+// @Param sha query string true "Full lowercase hex commit SHA"
 // @Param path query string true "File path relative to the repository root"
 // @Success 200 {object} codersdk.ChatDiffFileContents
+// @Failure 400 {object} codersdk.Response "Invalid query parameters"
+// @Failure 403 {object} codersdk.Response "Missing or rejected external auth token, or insufficient API key permissions"
+// @Failure 404 {object} codersdk.Response "Untracked ref, or file absent or hidden from the caller"
+// @Failure 413 {object} codersdk.Response "File larger than 1 MiB"
+// @Failure 422 {object} codersdk.Response "Git LFS file, submodule, directory, unsupported provider, or unresolved repository"
+// @Failure 429 {object} codersdk.Response "Git provider rate limited the request"
+// @Failure 500 {object} codersdk.Response "Internal server error"
+// @Failure 502 {object} codersdk.Response "Other git provider read failure"
 // @Router /api/v2/chats/{chat}/diff/file [get]
-// @Description Reads the file at the diff's head commit using the caller's external auth token.
-// @Description Returns 400 for invalid parameters and 403 for missing or rejected tokens or insufficient API key permissions.
-// @Description Returns 404 for untracked refs and files absent or hidden from the caller.
-// @Description Returns 413 for files larger than 1 MiB and 422 for Git LFS files, submodules, directories,
-// @Description unsupported providers, or an unresolved repository.
-// @Description Returns 429 with Retry-After for provider rate limits and 502 for other provider read failures.
+// @Description Reads path at commit sha in the chat's repository using the caller's external auth token.
+// @Description To expand the diff, pass the diff's head_sha as sha.
+// @Description Rate limit responses include a Retry-After header.
 func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	chat := httpmw.ChatParam(r)
@@ -4810,6 +4815,10 @@ func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 		response := codersdk.Response{Message: message}
 		if reference.RepositoryRef != nil {
 			response.Detail = reference.RepositoryRef.RemoteOrigin
+		} else if origin := strings.TrimSpace(status.GitRemoteOrigin); origin != "" {
+			response.Detail = origin
+		} else {
+			response.Detail = reference.PullRequestURL
 		}
 		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, response)
 		return
@@ -5227,7 +5236,7 @@ func (api *API) chatDiffReferenceFromStatus(ctx context.Context, status database
 	}
 	// If we have a PR URL but no repo ref (e.g. the agent hasn't
 	// reported branch/origin yet), derive a partial ref from the
-	// PR URL so the caller can still show provider/owner/repo.
+	// PR URL so callers can resolve the provider and repository.
 	if reference.RepositoryRef == nil && reference.PullRequestURL != "" {
 		for _, extAuth := range api.ExternalAuthConfigs {
 			gp, err := extAuth.Git()
@@ -5441,6 +5450,9 @@ func (api *API) resolveChatGitAccessToken(
 	return nil, gitsync.ErrNoTokenAvailable
 }
 
+// resolveChatGitAccessTokenForConfig uses the actor in ctx to authorize the
+// link read and any refresh writes. It returns gitsync.ErrNoTokenAvailable
+// for a missing link or empty token. If refresh fails, it uses the stored token.
 func (api *API) resolveChatGitAccessTokenForConfig(ctx context.Context, config *externalauth.Config, userID uuid.UUID) (string, error) {
 	link, err := api.Database.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
 		ProviderID: config.ID,
