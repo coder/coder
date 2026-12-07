@@ -74,9 +74,7 @@ export type GetFileQuery = (
 	objectId: string | undefined,
 ) => FetchQueryOptions<ChatDiffFileContents>;
 
-// Symlinks and submodules diff as a single line that the hunk already
-// holds, and the file API would read through a symlink or fail on a
-// submodule, so their contents come from the diff.
+// Read symlink targets and submodule IDs from the patch, not the file API.
 const SINGLE_LINE_MODES = new Set(["120000", "160000"]);
 
 export type DiffStyle = "unified" | "split";
@@ -429,10 +427,8 @@ function DiffViewerSkeleton() {
 	);
 }
 
-// CodeView only logs a failed load, so tell the user why the context did
-// not expand. Rethrowing keeps the hunk collapsed so a later click retries.
-// A load for a file that a newer diff already replaced fails silently,
-// since CodeView discards its result.
+// CodeView only logs load failures. Notify users for the current diff,
+// then rethrow so CodeView keeps the hunk collapsed and retryable.
 const loadDiffFiles = async (
 	fileDiff: FileDiffMetadata,
 	queryClient: QueryClient,
