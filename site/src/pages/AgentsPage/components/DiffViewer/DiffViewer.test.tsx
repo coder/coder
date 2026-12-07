@@ -51,6 +51,8 @@ const patch = [
 	"",
 ].join("\n");
 
+const fileContents = `${"hidden context\n".repeat(19)}line 20\nnew\nline 22\n`;
+
 const chatId = "chat-1";
 const repoRoot = "/home/coder/project";
 const localFileEndpoint = `/api/v2/chats/${chatId}/diff/local-file`;
@@ -87,11 +89,30 @@ describe("Local diff context loading", () => {
 
 	it.each([
 		{
-			name: "the file no longer matches the patch",
-			response: () => HttpResponse.json({ contents: "not the patched file\n" }),
+			name: "verified contents match the hunks only after CRLF conversion",
+			response: () =>
+				HttpResponse.json({ contents: fileContents.replaceAll("\n", "\r\n") }),
 			thrown: DiffMismatchError,
 			message: new DiffMismatchError().message,
 			description: new DiffMismatchError().detail,
+		},
+		{
+			name: "the server rejects a blob mismatch",
+			response: ({ request }: { request: Request }) => {
+				if (!new URL(request.url).searchParams.has("object_id")) {
+					return HttpResponse.json({ contents: fileContents });
+				}
+				return HttpResponse.json(
+					{
+						message: "The file does not match this diff.",
+						detail: "Refresh to load the latest changes.",
+					},
+					{ status: 409 },
+				);
+			},
+			thrown: "status code 409",
+			message: "The file does not match this diff.",
+			description: "Refresh to load the latest changes.",
 		},
 		{
 			name: "the server cannot read the file",
@@ -122,7 +143,7 @@ describe("Local diff context loading", () => {
 	it("loads the new revision without toasting for a superseded request", async () => {
 		const firstReadStarted = Promise.withResolvers<undefined>();
 		const finishFirstRead = Promise.withResolvers<undefined>();
-		const context = `${"hidden context\n".repeat(19)}line 20\nupdated\nline 22\n`;
+		const context = fileContents.replace("\nnew\n", "\nupdated\n");
 		let firstRead = true;
 		let query: URLSearchParams | undefined;
 		server.use(
@@ -157,6 +178,25 @@ describe("Local diff context loading", () => {
 		expect(toastError).not.toHaveBeenCalled();
 		expect(query?.get("repo_root")).toBe(repoRoot);
 		expect(query?.get("path")).toBe("a.ts");
+		expect(query?.get("object_id")).toBe("3333333");
+	});
+
+	it("does not read a local file without a blob ID", async () => {
+		const readFile = vi.fn(() => HttpResponse.json({ contents: fileContents }));
+		server.use(http.get(localFileEndpoint, readFile));
+		const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
+		renderComponent(
+			<TestLocalDiffPanel patch={patch.replace(/^index .*\n/m, "")} />,
+		);
+
+		await expect(loadFirstDiff()).rejects.toThrow("Cannot verify this file");
+		expect(readFile).not.toHaveBeenCalled();
+		expect(toastError).toHaveBeenCalledWith(
+			"Cannot verify this file against the diff.",
+			{
+				description: "Refresh to load the latest changes.",
+			},
+		);
 	});
 
 	it("takes symbolic links from the diff instead of reading them", async () => {
