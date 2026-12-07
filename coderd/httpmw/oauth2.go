@@ -26,6 +26,28 @@ import (
 
 type oauth2StateKey struct{}
 
+// OAuth2MergeStatePrefix marks an OAuth2 state that converts a password
+// account to an OAuth2 login type. Generated states are alphanumeric, so they
+// never carry this prefix.
+const OAuth2MergeStatePrefix = "convert-"
+
+// ExtractOAuth2Option configures ExtractOAuth2.
+type ExtractOAuth2Option func(*extractOAuth2Options)
+
+type extractOAuth2Options struct {
+	allowMergeState bool
+}
+
+// WithOAuth2MergeState lets the oidc_merge_state query parameter supply the
+// OAuth2 state, which the login type conversion flow needs. Only values with
+// OAuth2MergeStatePrefix are accepted. Use it only on callbacks whose handler
+// verifies the signed conversion cookie for merge states.
+func WithOAuth2MergeState() ExtractOAuth2Option {
+	return func(o *extractOAuth2Options) {
+		o.allowMergeState = true
+	}
+}
+
 type OAuth2State struct {
 	Token       *oauth2.Token
 	Redirect    string
@@ -67,7 +89,16 @@ func OAuth2(r *http.Request) OAuth2State {
 // rejects. Callers must always supply this when redirectAllowedHosts is
 // non-empty; an empty value would yield an invalid redirect_uri without
 // a scheme.
-func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg codersdk.HTTPCookieConfig, authURLOpts map[string]string, pkceMethods []promoauth.Oauth2PKCEChallengeMethod, redirectAllowedHosts []string, redirectDefaultScheme string) func(http.Handler) http.Handler {
+//
+// By default the middleware always generates the OAuth2 state and rejects
+// callbacks whose state carries OAuth2MergeStatePrefix. WithOAuth2MergeState
+// changes both.
+func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg codersdk.HTTPCookieConfig, authURLOpts map[string]string, pkceMethods []promoauth.Oauth2PKCEChallengeMethod, redirectAllowedHosts []string, redirectDefaultScheme string, extractOpts ...ExtractOAuth2Option) func(http.Handler) http.Handler {
+	var o extractOAuth2Options
+	for _, opt := range extractOpts {
+		opt(&o)
+	}
+
 	opts := make([]oauth2.AuthCodeOption, 0, len(authURLOpts)+1)
 	opts = append(opts, oauth2.AccessTypeOffline)
 	for k, v := range authURLOpts {
@@ -166,12 +197,12 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 			if code == "" {
 				// If the code isn't provided, we'll redirect!
 				var state string
-				// If this url param is provided, then a user is trying to merge
-				// their account with an OIDC account. Their password would have
-				// been required to get to this point, so we do not need to verify
-				// their password again.
+				// A user converting their password account to OAuth2 passes
+				// the state from the convert-login endpoint. The callback
+				// handler verifies the signed conversion cookie before using
+				// a merge state.
 				oidcMergeState := r.URL.Query().Get("oidc_merge_state")
-				if oidcMergeState != "" {
+				if o.allowMergeState && strings.HasPrefix(oidcMergeState, OAuth2MergeStatePrefix) {
 					state = oidcMergeState
 				} else {
 					var err error
@@ -233,6 +264,15 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 			if state == "" {
 				httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 					Message: "State must be provided.",
+				})
+				return
+			}
+
+			// Every OAuth2 route shares the state cookie. Merge states are
+			// valid only on routes that verify the conversion cookie.
+			if !o.allowMergeState && strings.HasPrefix(state, OAuth2MergeStatePrefix) {
+				httpapi.Write(ctx, rw, http.StatusUnauthorized, codersdk.Response{
+					Message: "State is not valid for this callback.",
 				})
 				return
 			}

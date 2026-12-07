@@ -58,7 +58,7 @@ var (
 const (
 	userAuthLoggerName      = "userauth"
 	OAuthConvertCookieValue = "coder_oauth_convert_jwt"
-	mergeStateStringPrefix  = "convert-"
+	mergeStateStringPrefix  = httpmw.OAuth2MergeStatePrefix
 )
 
 type OAuthConvertStateClaims struct {

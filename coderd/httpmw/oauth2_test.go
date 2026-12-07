@@ -157,27 +157,95 @@ func TestOAuth2(t *testing.T) {
 		// testOAuth2Provider does this job for us.
 		require.NotEmpty(t, location)
 	})
-	t.Run("PresetConvertState", func(t *testing.T) {
+	t.Run("MergeStateRedirect", func(t *testing.T) {
 		t.Parallel()
-		customState := testutil.GetRandomName(t)
-		req := httptest.NewRequest("GET", "/?oidc_merge_state="+customState+"&redirect="+url.QueryEscape("/dashboard"), nil)
-		res := httptest.NewRecorder()
-		tp := newTestOAuth2Provider(t, oauth2.AccessTypeOffline)
-		httpmw.ExtractOAuth2(tp, nil, codersdk.HTTPCookieConfig{
-			Secure:   true,
-			SameSite: "none",
-		}, nil, nil, nil, "")(nil).ServeHTTP(res, req)
+		for _, tc := range []struct {
+			name       string
+			mergeState string
+			opts       []httpmw.ExtractOAuth2Option
+			wantState  bool
+		}{
+			{
+				name:       "Allowed",
+				mergeState: httpmw.OAuth2MergeStatePrefix + testutil.GetRandomName(t),
+				opts:       []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2MergeState()},
+				wantState:  true,
+			},
+			{
+				name:       "AllowedMissingPrefix",
+				mergeState: testutil.GetRandomName(t),
+				opts:       []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2MergeState()},
+			},
+			{
+				name:       "NotAllowed",
+				mergeState: httpmw.OAuth2MergeStatePrefix + testutil.GetRandomName(t),
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				req := httptest.NewRequest("GET", "/?oidc_merge_state="+url.QueryEscape(tc.mergeState)+"&redirect="+url.QueryEscape("/dashboard"), nil)
+				res := httptest.NewRecorder()
+				tp := newTestOAuth2Provider(t, oauth2.AccessTypeOffline)
+				httpmw.ExtractOAuth2(tp, nil, codersdk.HTTPCookieConfig{
+					Secure:   true,
+					SameSite: "none",
+				}, nil, nil, nil, "", tc.opts...)(nil).ServeHTTP(res, req)
+				require.Equal(t, http.StatusTemporaryRedirect, res.Result().StatusCode)
 
-		found := false
-		for _, cookie := range res.Result().Cookies() {
-			if cookie.Name == codersdk.OAuth2StateCookie {
-				require.Equal(t, cookie.Value, customState, "expected state")
-				require.Equal(t, true, cookie.Secure, "cookie set to secure")
-				require.Equal(t, http.SameSiteNoneMode, cookie.SameSite, "same-site = none")
-				found = true
-			}
+				var stateCookie *http.Cookie
+				for _, cookie := range res.Result().Cookies() {
+					if cookie.Name == codersdk.OAuth2StateCookie {
+						stateCookie = cookie
+					}
+				}
+				require.NotNil(t, stateCookie, "expected state cookie")
+				require.True(t, stateCookie.Secure, "cookie set to secure")
+				require.Equal(t, http.SameSiteNoneMode, stateCookie.SameSite, "same-site = none")
+				if tc.wantState {
+					require.Equal(t, tc.mergeState, stateCookie.Value)
+				} else {
+					require.NotEqual(t, tc.mergeState, stateCookie.Value)
+					require.NotEmpty(t, stateCookie.Value)
+				}
+			})
 		}
-		require.True(t, found, "expected state cookie")
+	})
+	// The state cookie is shared by every OAuth2 route, so a callback can
+	// receive a merge state with a matching cookie set by another route.
+	t.Run("MergeStateCallback", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name     string
+			opts     []httpmw.ExtractOAuth2Option
+			wantCode int
+		}{
+			{
+				name:     "Allowed",
+				opts:     []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2MergeState()},
+				wantCode: http.StatusOK,
+			},
+			{
+				name:     "NotAllowed",
+				wantCode: http.StatusUnauthorized,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				state := httpmw.OAuth2MergeStatePrefix + testutil.GetRandomName(t)
+				req := httptest.NewRequest("GET", "/?code=test&state="+url.QueryEscape(state), nil)
+				req.AddCookie(&http.Cookie{
+					Name:  codersdk.OAuth2StateCookie,
+					Value: state,
+				})
+				res := httptest.NewRecorder()
+				tp := newTestOAuth2Provider(t, oauth2.AccessTypeOffline)
+				httpmw.ExtractOAuth2(tp, nil, codersdk.HTTPCookieConfig{}, nil, nil, nil, "", tc.opts...)(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+					require.Equal(t, state, httpmw.OAuth2(r).StateString)
+					rw.WriteHeader(http.StatusOK)
+				})).ServeHTTP(res, req)
+				require.Equal(t, tc.wantCode, res.Result().StatusCode)
+			})
+		}
 	})
 }
 

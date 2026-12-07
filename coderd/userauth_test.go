@@ -40,6 +40,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
@@ -239,6 +240,59 @@ func TestUserOAuth2Github(t *testing.T) {
 
 	stateActive := "active"
 	statePending := "pending"
+
+	t.Run("ConvertFromPassword", func(t *testing.T) {
+		t.Parallel()
+		var userEmail string
+		client := coderdtest.New(t, &coderdtest.Options{
+			GithubOAuth2Config: &coderd.GithubOAuth2Config{
+				OAuth2Config:  &testutil.OAuth2Config{},
+				AllowEveryone: true,
+				ListOrganizationMemberships: func(_ context.Context, _ *http.Client) ([]*github.Membership, error) {
+					return []*github.Membership{}, nil
+				},
+				TeamMembership: func(_ context.Context, _ *http.Client, _, _, _ string) (*github.Membership, error) {
+					return nil, xerrors.New("no teams")
+				},
+				AuthenticatedUser: func(_ context.Context, _ *http.Client) (*github.User, error) {
+					return &github.User{
+						ID:    github.Int64(4343),
+						Login: github.String("converted"),
+					}, nil
+				},
+				ListEmails: func(_ context.Context, _ *http.Client) ([]*github.UserEmail, error) {
+					return []*github.UserEmail{{
+						Email:    github.String(userEmail),
+						Verified: github.Bool(true),
+						Primary:  github.Bool(true),
+					}}, nil
+				},
+			},
+		})
+		owner := coderdtest.CreateFirstUser(t, client)
+		user, userData := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+		userEmail = userData.Email
+
+		// The convert-login response sets the signed conversion cookie, which
+		// the browser carries through the OAuth2 flow.
+		user.HTTPClient = newOAuth2Browser(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		convertResponse, err := user.ConvertLoginType(ctx, codersdk.ConvertLoginRequest{
+			ToType:   codersdk.LoginTypeGithub,
+			Password: "SomeSecurePassword!",
+		})
+		require.NoError(t, err)
+
+		const callbackPath = "/api/v2/users/oauth2/github/callback"
+		res := oauth2BrowserGet(t, user.HTTPClient, client, callbackPath, url.Values{"oidc_merge_state": {convertResponse.StateString}}, "")
+		require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
+		res = oauth2BrowserGet(t, user.HTTPClient, client, callbackPath, url.Values{"code": {"code"}, "state": {convertResponse.StateString}}, "")
+		require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
+
+		info, err := client.User(ctx, userData.ID.String())
+		require.NoError(t, err)
+		require.Equal(t, codersdk.LoginTypeGithub, info.LoginType)
+	})
 
 	t.Run("NotInAllowedOrganization", func(t *testing.T) {
 		t.Parallel()
@@ -3254,6 +3308,131 @@ func oauth2Callback(t *testing.T, client *codersdk.Client, opts ...func(*http.Re
 		_ = res.Body.Close()
 	})
 	return res
+}
+
+// newOAuth2Browser returns an HTTP client that keeps cookies across requests
+// and does not follow redirects, standing in for a user's browser.
+func newOAuth2Browser(t *testing.T) *http.Client {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	return &http.Client{
+		Jar: jar,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+// oauth2BrowserGet sends a GET from browser to path on the deployment behind
+// client. A non-empty sessionToken authenticates the request.
+func oauth2BrowserGet(t *testing.T, browser *http.Client, client *codersdk.Client, path string, query url.Values, sessionToken string) *http.Response {
+	t.Helper()
+	u, err := client.URL.Parse(path)
+	require.NoError(t, err)
+	u.RawQuery = query.Encode()
+	req, err := http.NewRequestWithContext(testutil.Context(t, testutil.WaitShort), http.MethodGet, u.String(), nil)
+	require.NoError(t, err)
+	if sessionToken != "" {
+		req.Header.Set(codersdk.SessionTokenHeader, sessionToken)
+	}
+	res, err := browser.Do(req)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = res.Body.Close()
+	})
+	return res
+}
+
+// TestUserOIDCMergeStateParam covers how the OIDC login callback handles an
+// oidc_merge_state value when the browser has no conversion cookie. PKCE is
+// off, so the callback relies on the state check alone.
+//
+//nolint:bodyclose // oauth2BrowserGet closes response bodies in t.Cleanup.
+func TestUserOIDCMergeStateParam(t *testing.T) {
+	t.Parallel()
+
+	const callbackPath = "/api/v2/users/oidc/callback"
+
+	// setup starts a deployment whose OIDC provider signs in as email.
+	setup := func(t *testing.T, email string) (*codersdk.Client, *coderd.OIDCConfig, codersdk.CreateFirstUserResponse) {
+		t.Helper()
+		fake := oidctest.NewFakeIDP(t,
+			oidctest.WithServing(),
+			oidctest.WithDefaultIDClaims(map[string]any{
+				"email":          email,
+				"email_verified": true,
+				"sub":            uuid.NewString(),
+			}),
+		)
+		cfg := fake.OIDCConfig(t, nil, func(cfg *coderd.OIDCConfig) {
+			cfg.AllowSignups = true
+		})
+		client := coderdtest.New(t, &coderdtest.Options{OIDCConfig: cfg})
+		owner := coderdtest.CreateFirstUser(t, client)
+		callbackURL, err := client.URL.Parse(callbackPath)
+		require.NoError(t, err)
+		fake.SetRedirect(t, callbackURL.String())
+		return client, cfg, owner
+	}
+
+	// loginWithMergeState starts a login with oidc_merge_state set to state,
+	// then calls the callback with that state. The code comes from a separate
+	// browser, so the first request is the only one that set the state cookie.
+	loginWithMergeState := func(t *testing.T, client *codersdk.Client, cfg *coderd.OIDCConfig, state string) (*http.Response, string) {
+		t.Helper()
+		browser := newOAuth2Browser(t)
+		res := oauth2BrowserGet(t, browser, client, callbackPath, url.Values{"oidc_merge_state": {state}}, "")
+		require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
+
+		code, err := oidctest.OAuth2GetCode(cfg.AuthCodeURL(state), newOAuth2Browser(t).Do)
+		require.NoError(t, err)
+
+		res = oauth2BrowserGet(t, browser, client, callbackPath, url.Values{"code": {code}, "state": {state}}, "")
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		require.Empty(t, authCookieValue(res.Cookies()), "no session cookie")
+		return res, string(body)
+	}
+
+	// The login route ignores a state without the merge prefix and
+	// generates its own, so the callback state no longer matches the cookie.
+	t.Run("UnprefixedIgnored", func(t *testing.T) {
+		t.Parallel()
+		email := "unprefixed@coder.com"
+		client, cfg, _ := setup(t, email)
+
+		res, body := loginWithMergeState(t, client, cfg, "state-"+uuid.NewString())
+		require.Equal(t, http.StatusUnauthorized, res.StatusCode)
+		require.Contains(t, body, "State mismatched.")
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		users, err := client.Users(ctx, codersdk.UsersRequest{Search: email})
+		require.NoError(t, err)
+		require.Empty(t, users.Users, "account must not be created")
+	})
+
+	// The login route accepts a prefixed state, and the handler then
+	// requires the signed conversion cookie. The IdP identity maps to an
+	// existing password account so the request reaches the conversion
+	// check instead of failing earlier on the email check.
+	t.Run("PrefixedRequiresConvertCookie", func(t *testing.T) {
+		t.Parallel()
+		email := "prefixed@coder.com"
+		client, cfg, owner := setup(t, email)
+		_, user := coderdtest.CreateAnotherUserMutators(t, client, owner.OrganizationID, nil, func(r *codersdk.CreateUserRequestWithOrgs) {
+			r.Email = email
+		})
+
+		res, body := loginWithMergeState(t, client, cfg, httpmw.OAuth2MergeStatePrefix+uuid.NewString())
+		require.Equal(t, http.StatusBadRequest, res.StatusCode)
+		require.Contains(t, body, "Convert to oauth cookie not found")
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		info, err := client.User(ctx, user.ID.String())
+		require.NoError(t, err)
+		require.Equal(t, codersdk.LoginTypePassword, info.LoginType, "login type must not change")
+	})
 }
 
 func authCookieValue(cookies []*http.Cookie) string {
