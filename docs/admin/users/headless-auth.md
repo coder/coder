@@ -38,3 +38,14 @@ Navigate to **Deployment** > **Users** > **New user**, then select **Service acc
 ## Authenticate as a service account
 
 To make API or CLI requests on behalf of the headless user, learn how to [generate API tokens on behalf of a user](./sessions-tokens.md#generate-a-long-lived-api-token-on-behalf-of-another-user).
+
+## Connect external authentication for a service account
+
+A service account cannot log in to the web UI, so it cannot connect an [external authentication](../external-auth.md) provider itself.
+A user with the User Admin role or above connects the provider for it through the API:
+
+- For a provider that uses the device flow, get a code from `GET /api/v2/external-auth/{externalauth}/device`, enter its `user_code` at its `verification_uri`, then send its `device_code` to `POST /api/v2/users/{user}/external-auth/{externalauth}/device`.
+- For any other provider, `POST /api/v2/users/{user}/external-auth/{externalauth}/connect` returns the provider's authorization URL.
+  Open the URL in the browser session that sent the request, because the callback needs the cookies that the response set.
+
+To remove the connection, send `DELETE /api/v2/users/{user}/external-auth/{externalauth}`.
