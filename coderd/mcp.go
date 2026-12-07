@@ -1225,7 +1225,7 @@ func (api *API) deleteMCPServerConfig(rw http.ResponseWriter, r *http.Request) {
 // @Param mcpserverconfig path string true "MCP server config ID" format(uuid)
 // @Success 307
 // @Router /api/v2/organizations/{organization}/mcp-servers/{mcpserverconfig}/oauth2/connect [get]
-// @Deprecated Use the POST method of this route.
+// @Deprecated Use /organizations/{organization}/members/{user}/mcp-servers/{mcpserverconfig}/oauth2/connect [post] instead.
 // @x-apidocgen {"skip": true}
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
@@ -1240,31 +1240,23 @@ func (api *API) mcpServerOAuth2Connect(rw http.ResponseWriter, r *http.Request) 
 // Starts the OAuth2 flow that connects an MCP server for a user and returns
 // the MCP server's OAuth2 authorization URL.
 //
-// @Summary Start MCP server OAuth2 connect
-// @ID start-mcp-server-oauth2-connect
+// @Summary Start MCP server OAuth2 connect for user
+// @ID start-mcp-server-oauth2-connect-for-user
 // @Security CoderSessionToken
-// @Accept json
 // @Produce json
 // @Tags MCP
 // @Param organization path string true "Organization name or ID"
+// @Param user path string true "User ID, name, or me"
 // @Param mcpserverconfig path string true "MCP server config ID" format(uuid)
-// @Param request body codersdk.MCPServerOAuth2ConnectRequest true "Connect request"
 // @Success 200 {object} codersdk.MCPServerOAuth2ConnectResponse
-// @Router /api/v2/organizations/{organization}/mcp-servers/{mcpserverconfig}/oauth2/connect [post]
+// @Router /api/v2/organizations/{organization}/members/{user}/mcp-servers/{mcpserverconfig}/oauth2/connect [post]
 // @x-apidocgen {"skip": true}
-func (api *API) postMCPServerOAuth2Connect(rw http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-
-	var req codersdk.MCPServerOAuth2ConnectRequest
-	if !httpapi.Read(ctx, rw, r, &req) {
-		return
-	}
-
-	authURL, ok := api.startMCPServerOAuth2Connect(rw, r, req.UserID)
+func (api *API) userMCPServerOAuth2Connect(rw http.ResponseWriter, r *http.Request) {
+	authURL, ok := api.startMCPServerOAuth2Connect(rw, r, httpmw.OrganizationMemberParam(r).UserID)
 	if !ok {
 		return
 	}
-	httpapi.Write(ctx, rw, http.StatusOK, codersdk.MCPServerOAuth2ConnectResponse{URL: authURL})
+	httpapi.Write(r.Context(), rw, http.StatusOK, codersdk.MCPServerOAuth2ConnectResponse{URL: authURL})
 }
 
 // startMCPServerOAuth2Connect starts an OAuth2 flow whose token is stored for
@@ -1674,37 +1666,52 @@ func (api *API) auditMCPServerUserToken(rw http.ResponseWriter, r *http.Request,
 // @Tags MCP
 // @Produce json
 // @Param mcpServer path string true "MCP server config ID" format(uuid)
-// @Param user query string false "ID of the user whose token is removed. Defaults to the authenticated user." format(uuid)
 // @Success 200 {object} codersdk.MCPServerOAuth2DisconnectResponse
 // @Router /api/v2/mcp/servers/{mcpServer}/oauth2/disconnect [delete]
 // @x-apidocgen {"skip": true}
 func (api *API) mcpServerOAuth2Disconnect(rw http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	apiKey := httpmw.APIKey(r)
 
 	configID, parsed := httpmw.ParseUUIDParam(rw, r, "mcpServer")
 	if !parsed {
 		return
 	}
 
-	query := r.URL.Query()
-	parser := httpapi.NewQueryParamParser()
-	// An empty value must not fall back to the caller.
-	if query.Has("user") {
-		parser.RequiredNotEmpty("user")
-	}
-	accountID := parser.UUID(query, httpmw.APIKey(r).UserID, "user")
-	if len(parser.Errors) > 0 {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message:     "Query parameters have invalid values.",
-			Validations: parser.Errors,
-		})
+	if !api.Authorize(r, policy.ActionUpdatePersonal, rbac.ResourceUserObject(apiKey.UserID)) {
+		httpapi.Forbidden(rw)
 		return
 	}
+
+	api.disconnectMCPServerOAuth2(rw, r, configID, apiKey.UserID)
+}
+
+// Removes a user's stored OAuth2 token for an MCP server.
+// Provider revocation is best-effort and cannot block local deletion.
+//
+// @Summary Disconnect MCP server OAuth2 token for user
+// @ID disconnect-mcp-server-oauth2-token-for-user
+// @Security CoderSessionToken
+// @Tags MCP
+// @Produce json
+// @Param organization path string true "Organization name or ID"
+// @Param user path string true "User ID, name, or me"
+// @Param mcpserverconfig path string true "MCP server config ID" format(uuid)
+// @Success 200 {object} codersdk.MCPServerOAuth2DisconnectResponse
+// @Router /api/v2/organizations/{organization}/members/{user}/mcp-servers/{mcpserverconfig}/oauth2/disconnect [delete]
+// @x-apidocgen {"skip": true}
+func (api *API) userMCPServerOAuth2Disconnect(rw http.ResponseWriter, r *http.Request) {
+	accountID := httpmw.OrganizationMemberParam(r).UserID
 
 	if !api.Authorize(r, policy.ActionUpdatePersonal, rbac.ResourceUserObject(accountID)) {
 		httpapi.Forbidden(rw)
 		return
 	}
+
+	api.disconnectMCPServerOAuth2(rw, r, httpmw.MCPServerConfigParam(r).ID, accountID)
+}
+
+func (api *API) disconnectMCPServerOAuth2(rw http.ResponseWriter, r *http.Request, configID, accountID uuid.UUID) {
+	ctx := r.Context()
 
 	var (
 		config database.MCPServerConfig

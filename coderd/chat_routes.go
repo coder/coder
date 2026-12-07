@@ -230,8 +230,6 @@ func (api *API) registerOrganizationChatRoutes(r chi.Router) {
 				policy.ActionShare)).Get("/acl/available", api.mcpServerConfigACLAvailable)
 			r.With(httpmw.ExtractMCPServerConfigParam(api.Database, api.HTTPAuth.Authorize,
 				policy.ActionRead)).Get("/oauth2/connect", api.mcpServerOAuth2Connect)
-			r.With(httpmw.ExtractMCPServerConfigParam(api.Database, api.HTTPAuth.Authorize,
-				policy.ActionRead)).Post("/oauth2/connect", api.postMCPServerOAuth2Connect)
 		})
 	})
 	r.Route("/chats/config/system-prompt", func(r chi.Router) {
@@ -263,5 +261,10 @@ func (api *API) registerOrganizationMemberChatRoutes(r chi.Router) {
 	r.Route("/chats/model-overrides", func(r chi.Router) {
 		r.Get("/", api.getUserChatPersonalModelOverrides)
 		r.Put("/{context}", api.putUserChatPersonalModelOverride)
+	})
+	r.Route("/mcp-servers/{mcpserverconfig}/oauth2", func(r chi.Router) {
+		r.Use(httpmw.ExtractMCPServerConfigParam(api.Database, api.HTTPAuth.Authorize, policy.ActionRead))
+		r.Post("/connect", api.userMCPServerOAuth2Connect)
+		r.Delete("/disconnect", api.userMCPServerOAuth2Disconnect)
 	})
 }

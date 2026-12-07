@@ -158,8 +158,8 @@ describe("AgentSettingsMCPConnectionsPage", () => {
 		await waitFor(() =>
 			expect(connect).toHaveBeenCalledWith(
 				MockDefaultOrganization.id,
+				MockUserMember.id,
 				mockGitHubMCP.id,
-				{ user_id: MockUserMember.id },
 			),
 		);
 

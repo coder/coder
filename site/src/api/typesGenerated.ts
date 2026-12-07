@@ -7566,15 +7566,6 @@ export const MCPServerOAuth2ClientRegistrations: MCPServerOAuth2ClientRegistrati
 	["dynamic", "manual", "metadata_document"];
 
 // From codersdk/mcp.go
-/**
- * MCPServerOAuth2ConnectRequest names the user an MCP server is
- * connected for.
- */
-export interface MCPServerOAuth2ConnectRequest {
-	readonly user_id: string;
-}
-
-// From codersdk/mcp.go
 export interface MCPServerOAuth2ConnectResponse {
 	/**
 	 * URL is the provider's authorization URL. The browser that visits it

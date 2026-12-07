@@ -405,8 +405,12 @@ const mcpServerConfigACLPath = (organization: string, id: string) =>
 	`${mcpServerConfigPath(organization, id)}/acl`;
 const mcpServerConfigACLAvailablePath = (organization: string, id: string) =>
 	`/api/v2/organizations/${encodePathSegment(organization)}/mcp-servers/${encodePathSegment(id)}/acl/available`;
-const mcpServerOAuth2ConnectPath = (organization: string, id: string) =>
-	`${mcpServerConfigPath(organization, id)}/oauth2/connect`;
+const mcpServerOAuth2ConnectPath = (
+	organization: string,
+	user: string,
+	id: string,
+) =>
+	`/api/v2/organizations/${encodePathSegment(organization)}/members/${encodePathSegment(user)}/mcp-servers/${encodePathSegment(id)}/oauth2/connect`;
 const mcpServerOAuth2DisconnectPath = (id: string) =>
 	`/api/v2/mcp/servers/${encodePathSegment(id)}/oauth2/disconnect`;
 
@@ -4523,13 +4527,12 @@ class ExperimentalApiMethods {
 
 	connectMCPServerOAuth2 = async (
 		organization: string,
+		user: string,
 		id: string,
-		req: TypesGen.MCPServerOAuth2ConnectRequest,
 	): Promise<TypesGen.MCPServerOAuth2ConnectResponse> => {
 		const response =
 			await this.axios.post<TypesGen.MCPServerOAuth2ConnectResponse>(
-				mcpServerOAuth2ConnectPath(organization, id),
-				req,
+				mcpServerOAuth2ConnectPath(organization, user, id),
 			);
 		return response.data;
 	};

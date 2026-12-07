@@ -1623,8 +1623,7 @@ func StartMCPServerOAuth2Connect(t testing.TB, client *codersdk.Client, organiza
 	t.Helper()
 
 	res, err := client.Request(context.Background(), http.MethodPost,
-		fmt.Sprintf("/api/v2/organizations/%s/mcp-servers/%s/oauth2/connect", organizationID, configID),
-		codersdk.MCPServerOAuth2ConnectRequest{UserID: userID})
+		fmt.Sprintf("/api/v2/organizations/%s/members/%s/mcp-servers/%s/oauth2/connect", organizationID, userID, configID), nil)
 	require.NoError(t, err)
 	defer res.Body.Close()
 	require.Equal(t, http.StatusOK, res.StatusCode)
