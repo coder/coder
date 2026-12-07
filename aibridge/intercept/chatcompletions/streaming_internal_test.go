@@ -308,10 +308,8 @@ func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
 			},
 		},
 		{
-			// PROSE: stale, a call cut off mid-arguments is now recorded with its
-			// arguments as a raw string.
-			// Mid-call interruption policy: every accumulated call is
-			// recorded, and a call cut off mid-arguments gets nil args.
+			// Mid-call interruption policy: every accumulated call is recorded,
+			// with cut-off arguments preserved as the raw string received.
 			name: "stream interrupted mid-call",
 			chunks: []string{
 				`{"id":"chatcmpl-interrupted","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}}]}}]}`,
@@ -370,12 +368,9 @@ func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
 	}
 }
 
-// PROSE: stale, the test now checks that a client disconnect on the first
-// downstream write still records the relayed call as received, with its
-// truncated arguments as a raw string.
-// TestStreamingInterceptionSkipsToolCallsAfterClientDisconnect verifies that a
-// client disconnect on the first downstream write, before the tool call
-// completes, records no tool usage.
+// TestStreamingInterceptionRecordsCutShortToolCallsAfterClientDisconnect
+// verifies that a client disconnect on the first downstream write still records
+// the relayed call as received, with truncated arguments kept as a raw string.
 func TestStreamingInterceptionRecordsCutShortToolCallsAfterClientDisconnect(t *testing.T) {
 	t.Parallel()
 
@@ -388,8 +383,7 @@ func TestStreamingInterceptionRecordsCutShortToolCallsAfterClientDisconnect(t *t
 		_, _ = w.Write([]byte(`data: {"id":"chatcmpl-disconnect","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"pa"}}]}}]}` + "\n\n"))
 		w.(http.Flusher).Flush()
 
-		// PROSE: the upstream sends nothing after the disconnect, so the turn
-		// ends with the call cut off mid-arguments.
+		// Send nothing after the disconnect so the call ends mid-arguments.
 		<-r.Context().Done()
 	}))
 	t.Cleanup(upstream.Close)

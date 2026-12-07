@@ -276,9 +276,8 @@ func (i *StreamingInterception) ProcessRequest(w http.ResponseWriter, r *http.Re
 			}
 		}
 
-		// PROSE: tool usage is recorded from what upstream sent, even when the
-		// turn was cut short, as in proxy mode; the interception end record
-		// carries the error.
+		// Record tool usage from what upstream sent even when the turn was
+		// cut short; the interception end record carries any error.
 		i.recordClientToolCalls(streamCtx, processor, toolCall)
 
 		if prompt != nil {
@@ -434,15 +433,14 @@ func (i *StreamingInterception) getInjectedToolByName(name string) *mcp.Tool {
 	return i.mcpProxy.GetTool(name)
 }
 
-// PROSE: stale, it also warns about injected calls the loop will not invoke
-// (invoked is the call the loop runs next, or nil); no usage row is written
-// for them.
 // recordClientToolCalls records every non-injected tool call whose chunks were
-// allowed through for relay.
+// allowed through for relay. It logs a warning without recording a usage row
+// for any injected tool call other than invoked, which is the call the injected
+// tool loop runs next (or nil when none will run).
 func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor, invoked *openai.FinishedChatCompletionToolCall) {
 	for index, tc := range processor.recordedToolCalls() {
-		// PROSE: injected calls are checked before the relay filter because they
-		// are withheld from the client, so the warning would otherwise never fire.
+		// Check injected calls before the relay filter because injected calls
+		// are withheld from the client.
 		if tc.Function.Name != "" && i.getInjectedToolByName(tc.Function.Name) != nil {
 			if invoked == nil || invoked.ID != tc.ID {
 				i.logger.Warn(ctx, "injected tool call not invoked", slog.F("tool", tc.Function.Name), slog.F("tool_call_id", tc.ID))
@@ -473,9 +471,9 @@ func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, proce
 	}
 }
 
-// PROSE: arguments that are not valid JSON (a call cut off mid-stream) are
-// recorded as received, as a raw string, like the messages interceptor does;
-// empty arguments stay nil.
+// clientToolCallArgs parses arguments as JSON, falling back to the raw string
+// when arguments are non-empty invalid JSON (such as a cut-short stream). Empty
+// arguments remain nil.
 func (i *StreamingInterception) clientToolCallArgs(arguments string) recorder.ToolArgs {
 	if strings.TrimSpace(arguments) != "" && !json.Valid([]byte(arguments)) {
 		return arguments
