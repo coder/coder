@@ -146,7 +146,7 @@ type ExternalAuthConnectResponse struct {
 // UserExternalAuthConnect starts the OAuth2 flow that connects an external
 // auth provider for the user. The callback needs the cookies that the
 // response sets, so the HTTP client must have a cookie jar.
-func (c *Client) UserExternalAuthConnect(ctx context.Context, user string, provider string, req ExternalAuthConnectRequest) (ExternalAuthConnectResponse, error) {
+func (c *Client) UserExternalAuthConnect(ctx context.Context, user, provider string, req ExternalAuthConnectRequest) (ExternalAuthConnectResponse, error) {
 	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/users/%s/external-auth/%s/connect", user, provider), req)
 	if err != nil {
 		return ExternalAuthConnectResponse{}, err
@@ -187,7 +187,7 @@ func (c *Client) ExternalAuthDeviceExchange(ctx context.Context, provider string
 
 // UserExternalAuthDeviceExchange exchanges a device code for an external auth
 // token of the user.
-func (c *Client) UserExternalAuthDeviceExchange(ctx context.Context, user string, provider string, req ExternalAuthDeviceExchange) error {
+func (c *Client) UserExternalAuthDeviceExchange(ctx context.Context, user, provider string, req ExternalAuthDeviceExchange) error {
 	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/users/%s/external-auth/%s/device", user, provider), req)
 	if err != nil {
 		return err
@@ -235,7 +235,7 @@ func (c *Client) UnlinkExternalAuthByID(ctx context.Context, provider string) (D
 
 // UnlinkUserExternalAuthByID deletes the external auth link of the user for
 // the given provider.
-func (c *Client) UnlinkUserExternalAuthByID(ctx context.Context, user string, provider string) (DeleteExternalAuthByIDResponse, error) {
+func (c *Client) UnlinkUserExternalAuthByID(ctx context.Context, user, provider string) (DeleteExternalAuthByIDResponse, error) {
 	res, err := c.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/v2/users/%s/external-auth/%s", user, provider), nil)
 	if err != nil {
 		return DeleteExternalAuthByIDResponse{}, err
