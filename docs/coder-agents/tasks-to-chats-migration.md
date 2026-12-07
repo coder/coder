@@ -66,7 +66,7 @@ With Coder Agents, credentials are configured once in the control plane:
 1. Navigate to **Admin settings** > **AI** and select **Providers**.
 1. Add or update a provider with its credentials and upstream endpoint, then save it.
 1. Navigate to **Admin settings** > **AI** > **Models**.
-1. Select the correct organization.
+1. If the list has an **Organization** filter, filter the list to the organization to add the model to.
 1. Add at least one model, and set it as the default.
 
 You no longer pass API keys in template variables or workspace environment.
