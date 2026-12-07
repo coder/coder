@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ammario/tlru"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
@@ -730,6 +731,7 @@ func New(options *Options) *API {
 		Experiments:                 experiments,
 		WebpushDispatcher:           options.WebPushDispatcher,
 		healthCheckGroup:            &singleflight.Group[string, *healthsdk.HealthcheckReport]{},
+		chatDiffFileCache:           newChatDiffFileCache(),
 		Acquirer:                    acquirer,
 		dbRolluper:                  options.DatabaseRolluper,
 		ProfileCollector:            defaultProfileCollector{},
@@ -2368,6 +2370,8 @@ type API struct {
 	healthCheckGroup    *singleflight.Group[string, *healthsdk.HealthcheckReport]
 	healthCheckCache    atomic.Pointer[healthsdk.HealthcheckReport]
 	healthCheckProgress healthcheck.Progress
+
+	chatDiffFileCache *tlru.Cache[chatDiffFileCacheKey, []byte]
 
 	statsReporter            *workspacestats.Reporter
 	metadataBatcher          *metadatabatcher.Batcher
