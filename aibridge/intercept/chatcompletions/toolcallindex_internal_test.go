@@ -168,8 +168,8 @@ func TestToolCallIndexerSlot(t *testing.T) {
 			want: []int64{0, 1},
 		},
 		{
-			// PROSE: pins the documented limit: ID-less fragments that repeat
-			// the function name on every chunk split into separate calls.
+			// Documented limit: ID-less fragments that repeat the function name
+			// on every chunk split into separate calls.
 			name: "id-less fragments repeating the name split",
 			deltas: []ToolCallDelta{
 				indexless("", "read_file", `{"path":`),

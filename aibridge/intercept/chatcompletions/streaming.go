@@ -570,10 +570,10 @@ type streamProcessor struct {
 	relayedToolCalls map[int64]bool
 }
 
-// PROSE: indexToolCalls returns a copy of chunk with synthetic indices
-// assigned to index-less tool call deltas, leaving the caller's chunk
-// unmodified; state lives in the indexer rather than in recordingAcc so
-// indexing does not depend on AddChunk accepting a chunk.
+// indexToolCalls returns a copy of chunk with synthetic indices assigned to
+// index-less tool call deltas, leaving the caller's chunk unmodified. Tracking
+// state in x rather than reading recordingAcc keeps indexing independent of
+// whether AddChunk accepts a chunk.
 func indexToolCalls(x *ToolCallIndexer, chunk openai.ChatCompletionChunk) openai.ChatCompletionChunk {
 	if len(chunk.Choices) == 0 || len(chunk.Choices[0].Delta.ToolCalls) == 0 {
 		return chunk
