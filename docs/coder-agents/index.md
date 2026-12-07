@@ -183,6 +183,7 @@ The card does not appear when the chat uses the full width.
 
 In the Git panel, open a file in the **Working** diff and select an expand control between changes to show unchanged lines.
 To expand context, you need SSH access to the workspace, and the file must be 1&nbsp;MiB or smaller.
+Expand controls do not show a loading indicator while Coder reads the workspace file.
 
 ## Security benefits of the control plane architecture
 
