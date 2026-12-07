@@ -58,7 +58,7 @@ fi
 # (Makefile default: origin/main). CI checkouts are shallow and have no
 # origin/main, which makes it report the whole tree, so mirror ci.yaml:
 # PRs check out the merge commit, whose first parent is the base branch
-# tip; other events compare HEAD with itself, so the pass reports nothing.
+# tip; other events would compare HEAD with itself, so lint skips the pass.
 if [[ -z "${GO_LINT_NEW_CODE_BASE:-}" && -n "${GITHUB_ACTIONS:-}" ]]; then
 	if [[ "${GITHUB_EVENT_NAME:-}" == "pull_request" ]]; then
 		GO_LINT_NEW_CODE_BASE=HEAD^1
