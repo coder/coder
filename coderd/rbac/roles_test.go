@@ -2,6 +2,7 @@ package rbac_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"testing"
@@ -1852,6 +1853,25 @@ func TestListRoles(t *testing.T) {
 		fmt.Sprintf("organization-workspace-creation-ban:%s", orgID.String()),
 	},
 		orgRoleNames)
+}
+
+func TestOrganizationRolesEncodeDeterministically(t *testing.T) {
+	t.Parallel()
+
+	encode := func(role rbac.Role) string {
+		out, err := json.Marshal(role)
+		require.NoError(t, err)
+		return string(out)
+	}
+
+	orgID := uuid.New()
+	want := rbac.OrganizationRoles(orgID)
+	// Map iteration order is random, so a single rebuild can match by chance.
+	for range 20 {
+		for i, got := range rbac.OrganizationRoles(orgID) {
+			require.Equal(t, encode(want[i]), encode(got), "role %q", got.Identifier.Name)
+		}
+	}
 }
 
 func TestChangeSet(t *testing.T) {

@@ -1,6 +1,7 @@
 package rbac
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -1107,9 +1108,13 @@ func Permissions(perms map[string][]policy.Action) []Permission {
 			})
 		}
 	}
-	// Deterministic ordering of permissions
+	// The authorization cache keys on the encoded role, so the order must be
+	// total: the map and the action lists can arrive in any order.
 	slices.SortFunc(list, func(a, b Permission) int {
-		return strings.Compare(a.ResourceType, b.ResourceType)
+		return cmp.Or(
+			strings.Compare(a.ResourceType, b.ResourceType),
+			strings.Compare(string(a.Action), string(b.Action)),
+		)
 	})
 	return list
 }
