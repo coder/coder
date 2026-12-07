@@ -2778,6 +2778,21 @@ export interface ChatDiffContents {
 
 // From codersdk/chats.go
 /**
+ * ChatDiffFileContents holds the contents returned by a chat diff file endpoint.
+ */
+export interface ChatDiffFileContents {
+	readonly contents: string;
+}
+
+// From codersdk/chats.go
+/**
+ * ChatDiffFileMaxSize is the largest file size, in bytes, that the chat
+ * diff file endpoints return.
+ */
+export const ChatDiffFileMaxSize = 1048576;
+
+// From codersdk/chats.go
+/**
  * ChatDiffStatus represents cached diff status for a chat. The URL
  * may point to a pull request or a branch page depending on whether
  * a PR has been opened.
@@ -2925,10 +2940,8 @@ export interface ChatFileReferencePart {
 
 // From codersdk/chats.go
 /**
- * Chat git watch error messages. These are the user-visible messages
- * the server returns in 400 responses from
- * /api/v2/chats/{id}/stream/git when the chat cannot be
- * observed through a workspace agent.
+ * Chat workspace error messages. The server returns them when a chat
+ * cannot reach a workspace agent.
  * ChatGitWatchAgentStatePrefix is the common prefix of the
  * message produced by ChatGitWatchAgentStateMessage.
  */
@@ -2936,29 +2949,31 @@ export const ChatGitWatchAgentStatePrefix = "Agent state is ";
 
 // From codersdk/chats.go
 /**
- * Chat git watch error messages. These are the user-visible messages
- * the server returns in 400 responses from
- * /api/v2/chats/{id}/stream/git when the chat cannot be
- * observed through a workspace agent.
+ * Chat workspace error messages. The server returns them when a chat
+ * cannot reach a workspace agent.
+ * ChatGitWatchNoEligibleAgentMessage is returned by /stream/git,
+ * /stream/desktop, and /diff/local-file when the workspace has no
+ * agent the chat can use.
  */
 export const ChatGitWatchNoEligibleAgentMessage =
 	"No eligible agent found for chat workspace.";
 
 // From codersdk/chats.go
 /**
- * Chat git watch error messages. These are the user-visible messages
- * the server returns in 400 responses from
- * /api/v2/chats/{id}/stream/git when the chat cannot be
- * observed through a workspace agent.
+ * Chat workspace error messages. The server returns them when a chat
+ * cannot reach a workspace agent.
+ * ChatGitWatchNoWorkspaceMessage is returned by /stream/git when the
+ * chat has no workspace.
  */
 export const ChatGitWatchNoWorkspaceMessage = "Chat has no workspace to watch.";
 
 // From codersdk/chats.go
 /**
- * Chat git watch error messages. These are the user-visible messages
- * the server returns in 400 responses from
- * /api/v2/chats/{id}/stream/git when the chat cannot be
- * observed through a workspace agent.
+ * Chat workspace error messages. The server returns them when a chat
+ * cannot reach a workspace agent.
+ * ChatGitWatchWorkspaceNotFoundMessage is returned by /stream/git,
+ * /stream/desktop, and /diff/local-file when the chat's workspace no
+ * longer exists.
  */
 export const ChatGitWatchWorkspaceNotFoundMessage = "Chat workspace not found.";
 

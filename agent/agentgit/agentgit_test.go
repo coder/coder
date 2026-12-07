@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -211,7 +212,7 @@ func TestWithExecerRunsGit(t *testing.T) {
 	git := gitPath(t)
 	commands := execer.recorded()
 	require.Contains(t, commands, git+" rev-parse --show-toplevel")
-	require.Contains(t, commands, git+" -C "+repoDir+" diff HEAD")
+	require.Contains(t, commands, git+" -C "+repoDir+" -c diff.suppressBlankEmpty=false diff --no-color --no-ext-diff --submodule=short --src-prefix=a/ --dst-prefix=b/ HEAD")
 	require.Contains(t, commands, git+" -C "+repoDir+" ls-files --others --exclude-standard")
 }
 
@@ -741,8 +742,11 @@ func dialGitWatch(t *testing.T, opts ...agentgit.Option) *wsjson.Stream[
 	t.Cleanup(srv.Close)
 
 	wsURL := "ws" + srv.URL[len("http"):] + "/watch"
-	conn, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	conn, connResp, err := websocket.Dial(context.Background(), wsURL, nil)
 	require.NoError(t, err)
+	if connResp != nil && connResp.Body != nil {
+		_ = connResp.Body.Close()
+	}
 	t.Cleanup(func() { _ = conn.Close(websocket.StatusNormalClosure, "") })
 
 	return wsjson.NewStream[
@@ -771,8 +775,11 @@ func dialGitWatchWithPathStore(
 	t.Cleanup(srv.Close)
 
 	wsURL := "ws" + srv.URL[len("http"):] + "/watch?chat_id=" + chatID.String()
-	conn, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	conn, connResp, err := websocket.Dial(context.Background(), wsURL, nil)
 	require.NoError(t, err)
+	if connResp != nil && connResp.Body != nil {
+		_ = connResp.Body.Close()
+	}
 	t.Cleanup(func() { _ = conn.Close(websocket.StatusNormalClosure, "") })
 
 	return wsjson.NewStream[
@@ -1082,12 +1089,18 @@ func TestMultipleConcurrentConnections(t *testing.T) {
 	wsURL := "ws" + srv.URL[len("http"):] + "/watch?chat_id=" + chatID.String()
 
 	// Create two independent connections.
-	conn1, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	conn1, conn1Resp, err := websocket.Dial(context.Background(), wsURL, nil)
 	require.NoError(t, err)
+	if conn1Resp != nil && conn1Resp.Body != nil {
+		_ = conn1Resp.Body.Close()
+	}
 	t.Cleanup(func() { _ = conn1.Close(websocket.StatusNormalClosure, "") })
 
-	conn2, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	conn2, conn2Resp, err := websocket.Dial(context.Background(), wsURL, nil)
 	require.NoError(t, err)
+	if conn2Resp != nil && conn2Resp.Body != nil {
+		_ = conn2Resp.Body.Close()
+	}
 	t.Cleanup(func() { _ = conn2.Close(websocket.StatusNormalClosure, "") })
 
 	stream1 := wsjson.NewStream[
@@ -1792,4 +1805,42 @@ func TestFallbackPollSkipsWhenRecentlyScanned(t *testing.T) {
 
 	msg3 := recvMsg(ctx, t, ch)
 	require.Equal(t, codersdk.WorkspaceAgentGitServerMessageTypeChanges, msg3.Type)
+}
+
+func TestScanPinsDiffPrefixes(t *testing.T) {
+	t.Parallel()
+
+	repoDir := initTestRepo(t)
+	gitCmd(t, repoDir, "config", "diff.noprefix", "true")
+	gitCmd(t, repoDir, "config", "diff.mnemonicPrefix", "true")
+	gitCmd(t, repoDir, "config", "color.ui", "always")
+	gitCmd(t, repoDir, "config", "diff.suppressBlankEmpty", "true")
+	gitCmd(t, repoDir, "config", "diff.submodule", "log")
+	if runtime.GOOS != "windows" {
+		gitCmd(t, repoDir, "config", "diff.external", "false")
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "blank.txt"), []byte("a\n\nb\n"), 0o600))
+	gitCmd(t, repoDir, "add", "blank.txt")
+	// A gitlink stands in for a submodule. It has no checkout, so the
+	// diff shows it as deleted.
+	gitCmd(t, repoDir, "update-index", "--add", "--cacheinfo", "160000,1111111111111111111111111111111111111111,sub")
+	gitCmd(t, repoDir, "commit", "-m", "add blank.txt and sub")
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "blank.txt"), []byte("a\n\nc\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# Changed\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "new.txt"), []byte("new\n"), 0o600))
+
+	h := agentgit.NewHandler(slogtest.Make(t, nil))
+	h.Subscribe([]string{filepath.Join(repoDir, "README.md")})
+	msg := h.Scan(testutil.Context(t, testutil.WaitLong))
+	require.NotNil(t, msg)
+	require.Len(t, msg.Repositories, 1)
+	diff := msg.Repositories[0].UnifiedDiff
+	require.Contains(t, diff, "diff --git a/README.md b/README.md\n")
+	require.Contains(t, diff, "+++ b/README.md\n")
+	require.Contains(t, diff, "diff --git a/new.txt b/new.txt\n")
+	require.Contains(t, diff, "+++ b/new.txt\n")
+	require.NotContains(t, diff, "\x1b[", "diff must not contain color codes")
+	require.Contains(t, diff, " a\n \n-b\n+c\n", "blank context lines must keep their leading space")
+	require.Contains(t, diff, "diff --git a/sub b/sub\n", "submodules must keep the short format")
+	require.Contains(t, diff, "-Subproject commit 1111111111111111111111111111111111111111\n")
 }

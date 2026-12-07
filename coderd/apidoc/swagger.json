@@ -4522,6 +4522,94 @@
 				]
 			}
 		},
+		"/api/v2/chats/{chat}/diff/local-file": {
+			"get": {
+				"description": "Returns a file from the chat's workspace, read from disk\nunder repo_root. Paths that leave repo_root, symlinks included, are\nrefused, but repo_root is the caller's choice, so SSH access\nis the only limit on what can be read. The endpoint returns\nwhole files, more than the context lines of /stream/git, so\nit requires SSH access to the workspace.",
+				"produces": ["application/json"],
+				"tags": ["Chats"],
+				"summary": "Get a file from a chat's workspace",
+				"operationId": "get-a-file-from-a-chats-workspace",
+				"parameters": [
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "Chat ID",
+						"name": "chat",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "Absolute repository root from the chat's git watch",
+						"name": "repo_root",
+						"in": "query",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "File path relative to repo_root",
+						"name": "path",
+						"in": "query",
+						"required": true
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.ChatDiffFileContents"
+						}
+					},
+					"400": {
+						"description": "Bad Request",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"403": {
+						"description": "Forbidden",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"404": {
+						"description": "Not Found",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"409": {
+						"description": "Conflict",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"413": {
+						"description": "Request Entity Too Large",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"500": {
+						"description": "Internal Server Error",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"502": {
+						"description": "Bad Gateway",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				]
+			}
+		},
 		"/api/v2/chats/{chat}/interrupt": {
 			"post": {
 				"description": "Interrupts the active turn of a chat.\nIf the chat has nothing to interrupt, for example because its turn already ended, the endpoint returns the chat unchanged.",
@@ -20662,6 +20750,14 @@
 					"type": "string"
 				},
 				"remote_origin": {
+					"type": "string"
+				}
+			}
+		},
+		"codersdk.ChatDiffFileContents": {
+			"type": "object",
+			"properties": {
+				"contents": {
 					"type": "string"
 				}
 			}
