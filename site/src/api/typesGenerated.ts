@@ -4855,12 +4855,9 @@ export interface CreateMCPServerConfigRequest {
 	readonly custom_headers?: Record<string, string>;
 	/**
 	 * OAuth2ClientRegistration selects how Coder gets the OAuth2 client.
-	 * "dynamic" and "metadata_document" both register automatically, so
-	 * the client ID, client secret, auth URL, and token URL must be empty;
-	 * the stored value names the method Coder used. With "manual", the
-	 * client ID, auth URL, and token URL are required. When empty, Coder
-	 * registers automatically if those three fields are empty, and uses
-	 * "manual" otherwise.
+	 * "manual" requires the client ID, auth URL, and token URL; the other
+	 * methods require all client fields empty. When empty, Coder uses
+	 * "dynamic" if those three fields are empty, and "manual" otherwise.
 	 */
 	readonly oauth2_client_registration?: MCPServerOAuth2ClientRegistration;
 	readonly tool_allow_list?: readonly string[];
@@ -11818,15 +11815,12 @@ export interface UpdateMCPServerConfigRequest {
 	readonly custom_headers?: Record<string, string>;
 	/**
 	 * OAuth2ClientRegistration changes how Coder gets the OAuth2 client.
-	 * "dynamic" and "metadata_document" both select automatic
-	 * registration; an automatic config keeps its stored method. When a
-	 * request that sets the URL or an auth field omits it, Coder registers
-	 * automatically if the resulting config has no client ID, auth URL,
-	 * and token URL, and keeps the stored value otherwise. A new client,
-	 * made when the config becomes automatic or the URL of an automatic
-	 * config changes, deletes the stored user tokens. An automatic config
-	 * ignores empty and unchanged client fields; other values fail unless
-	 * the request also sets "manual".
+	 * When omitted, the stored value stays, except that "manual" with no
+	 * client ID, auth URL, and token URL becomes "dynamic". A change to
+	 * "dynamic" or "metadata_document", or a new URL for such a config,
+	 * gets a new client and deletes the stored user tokens. Such a config
+	 * ignores empty and unchanged client fields and rejects other values
+	 * unless the request also sets "manual".
 	 */
 	readonly oauth2_client_registration?: MCPServerOAuth2ClientRegistration;
 	readonly tool_allow_list?: string[];

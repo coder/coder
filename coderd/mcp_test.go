@@ -175,7 +175,9 @@ func newMCPDiscoveryServer(t testing.TB, beforeRegister func(), methods ...coder
 // replays the responses of giantswarm/mcp-oauth v1.22.0 with Client ID
 // Metadata Documents on and dynamic client registration off. The files
 // in testdata/mcp-oauth-cimd hold {{origin}} where the recording had the
-// server's origin.
+// server's origin. The replay adds a registration_endpoint that the
+// recording lacks, so that the server advertises both methods; requests
+// to it fail with 404.
 func newRecordedMCPDiscoveryServer(t testing.TB) *mcpDiscoveryServer {
 	t.Helper()
 
@@ -195,6 +197,9 @@ func newRecordedMCPDiscoveryServer(t testing.TB) *mcpDiscoveryServer {
 		if !assert.NoError(t, err) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
+		}
+		if name == "oauth-authorization-server.json" {
+			recorded = bytes.Replace(recorded, []byte(`"issuer"`), []byte(`"registration_endpoint": "{{origin}}/register", "issuer"`), 1)
 		}
 		recorded = bytes.ReplaceAll(recorded, []byte("{{origin}}"), []byte("http://"+r.Host))
 		if filepath.Ext(name) == ".txt" {
@@ -3461,20 +3466,31 @@ func TestMCPServerConfigsOAuth2ClientMetadataDocument(t *testing.T) {
 		dynamic          = codersdk.MCPServerOAuth2ClientRegistrationDynamic
 		metadataDocument = codersdk.MCPServerOAuth2ClientRegistrationMetadataDocument
 	)
+	both := []codersdk.MCPServerOAuth2ClientRegistration{dynamic, metadataDocument}
 	cases := []struct {
 		name      string
 		accessURL string
 		supports  []codersdk.MCPServerOAuth2ClientRegistration
 		// recorded replays a real authorization server instead of supports.
 		recorded bool
-		// want is the stored method, or "" when the create must fail.
-		want codersdk.MCPServerOAuth2ClientRegistration
+		// request is the method that the create asks for. With
+		// fromDynamic, the create asks for dynamic and an update then
+		// asks for request.
+		request     codersdk.MCPServerOAuth2ClientRegistration
+		fromDynamic bool
+		// wantDocument is whether the client ID is the document URL.
+		wantDocument bool
+		// wantFail is whether the request for request fails with 400.
+		wantFail bool
 	}{
-		// The access URL may be private behind its DNS name, so DCR wins.
-		{name: "PrefersDynamic", accessURL: "https://coder.example.com", supports: []codersdk.MCPServerOAuth2ClientRegistration{dynamic, metadataDocument}, want: dynamic},
-		{name: "MetadataDocumentOnly", accessURL: "https://coder.example.com/", supports: []codersdk.MCPServerOAuth2ClientRegistration{metadataDocument}, want: metadataDocument},
-		{name: "MetadataDocumentNeedsPublicAccessURL", accessURL: "http://coder.example.com", supports: []codersdk.MCPServerOAuth2ClientRegistration{metadataDocument}},
-		{name: "RecordedAuthorizationServer", accessURL: "https://coder.example.com", recorded: true, want: metadataDocument},
+		// The access URL may be private behind its DNS name, so dynamic prefers DCR.
+		{name: "PrefersDynamic", accessURL: "https://coder.example.com", supports: both, request: dynamic},
+		{name: "MetadataDocumentOnly", accessURL: "https://coder.example.com/", supports: []codersdk.MCPServerOAuth2ClientRegistration{metadataDocument}, request: dynamic, wantDocument: true},
+		{name: "MetadataDocumentRequested", accessURL: "https://coder.example.com", supports: both, request: metadataDocument, wantDocument: true},
+		{name: "DynamicToMetadataDocument", accessURL: "https://coder.example.com", supports: both, request: metadataDocument, fromDynamic: true, wantDocument: true},
+		{name: "MetadataDocumentNeedsSupport", accessURL: "https://coder.example.com", supports: []codersdk.MCPServerOAuth2ClientRegistration{dynamic}, request: metadataDocument, wantFail: true},
+		{name: "MetadataDocumentNeedsPublicAccessURL", accessURL: "http://coder.example.com", supports: both, request: metadataDocument, wantFail: true},
+		{name: "RecordedAuthorizationServer", accessURL: "https://coder.example.com", recorded: true, request: metadataDocument, wantDocument: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -3492,30 +3508,41 @@ func TestMCPServerConfigsOAuth2ClientMetadataDocument(t *testing.T) {
 				discovery = newMCPDiscoveryServer(t, nil, tc.supports...)
 			}
 
+			create := tc.request
+			if tc.fromDynamic {
+				create = dynamic
+			}
 			config, err := client.CreateMCPServerConfig(ctx, firstUser.OrganizationID, codersdk.CreateMCPServerConfigRequest{
-				DisplayName: "Metadata Document",
-				Slug:        "metadata-document",
-				Transport:   "streamable_http",
-				URL:         discovery.url,
-				AuthType:    "oauth2",
-				// Selects automatic registration; discovery picks the method.
-				OAuth2ClientRegistration: metadataDocument,
+				DisplayName:              "Metadata Document",
+				Slug:                     "metadata-document",
+				Transport:                "streamable_http",
+				URL:                      discovery.url,
+				AuthType:                 "oauth2",
+				OAuth2ClientRegistration: create,
 				Availability:             "default_on",
 				Enabled:                  true,
 			})
-			if tc.want == "" {
+			registrationsBefore := 0
+			if tc.fromDynamic {
+				require.NoError(t, err)
+				registrationsBefore = len(discovery.registrations())
+				config, err = client.UpdateMCPServerConfig(ctx, firstUser.OrganizationID, config.ID, codersdk.UpdateMCPServerConfigRequest{
+					OAuth2ClientRegistration: ptr.Ref(tc.request),
+				})
+			}
+			if tc.wantFail {
 				var sdkErr *codersdk.Error
 				require.ErrorAs(t, err, &sdkErr)
 				require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
-				require.Contains(t, sdkErr.Detail, "access URL")
+				require.Empty(t, discovery.registrations())
 				return
 			}
 			require.NoError(t, err)
-			require.Equal(t, tc.want, config.OAuth2ClientRegistration)
+			require.Equal(t, tc.request, config.OAuth2ClientRegistration)
 
 			documentPath := "/api/experimental/mcp/servers/" + config.ID.String() + "/oauth2/client-metadata.json"
 			callbackURL := tc.accessURL + "/api/experimental/mcp/servers/" + config.ID.String() + "/oauth2/callback"
-			if tc.want == metadataDocument {
+			if tc.wantDocument {
 				// A switch to manual keeps the client, so its document must stay.
 				_, err = client.UpdateMCPServerConfig(ctx, firstUser.OrganizationID, config.ID, codersdk.UpdateMCPServerConfigRequest{
 					OAuth2ClientRegistration: ptr.Ref(codersdk.MCPServerOAuth2ClientRegistrationManual),
@@ -3528,13 +3555,13 @@ func TestMCPServerConfigsOAuth2ClientMetadataDocument(t *testing.T) {
 			resp, err := http.DefaultClient.Do(req)
 			require.NoError(t, err)
 			defer resp.Body.Close()
-			if tc.want == dynamic {
+			if !tc.wantDocument {
 				require.Equal(t, [][]string{{callbackURL}}, discovery.registrations())
 				require.Equal(t, http.StatusNotFound, resp.StatusCode)
 				return
 			}
 
-			require.Empty(t, discovery.registrations())
+			require.Len(t, discovery.registrations(), registrationsBefore)
 			require.Equal(t, strings.TrimSuffix(tc.accessURL, "/")+documentPath, config.OAuth2ClientID)
 			require.False(t, config.HasOAuth2Secret)
 			require.Equal(t, http.StatusOK, resp.StatusCode)

@@ -71,16 +71,16 @@ The administrator configures the OAuth2 client, and each user independently comp
 
 The `oauth2_client_registration` field sets how Coder gets the OAuth2 client:
 
-| Value               | Description                                                                                                                                                                             |
-|---------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `dynamic`           | Coder discovers the provider and registers a client for the MCP server URL with Dynamic Client Registration. Coder sets the client ID, client secret, authorization URL, and token URL. |
-| `metadata_document` | Coder discovers the provider and identifies itself with an OAuth Client ID Metadata Document. The client ID is the URL of the document, and the client has no secret.                   |
-| `manual`            | You register a client with the provider and enter its details.                                                                                                                          |
+| Value               | Description                                                                                                                                                                                                                                                             |
+|---------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `dynamic`           | Coder discovers the provider and registers a client for the MCP server URL with Dynamic Client Registration, or uses a Client ID Metadata Document when the provider offers no registration. Coder sets the client ID, client secret, authorization URL, and token URL. |
+| `metadata_document` | Coder discovers the provider and identifies itself with an OAuth Client ID Metadata Document, also when the provider offers Dynamic Client Registration. The client ID is the URL of the document, and the client has no secret.                                        |
+| `manual`            | You register a client with the provider and enter its details.                                                                                                                                                                                                          |
 
-In a request, `dynamic` and `metadata_document` both select automatic registration.
-Coder picks the method when it registers a client, and the stored value names the method it used.
-When a request sets the server URL or an authentication field but omits `oauth2_client_registration`, Coder uses automatic registration if `oauth2_client_id`, `oauth2_auth_url`, and `oauth2_token_url` are all empty.
-Otherwise, Coder keeps the current value, or uses `manual` for a new server.
+`dynamic` and `metadata_document` are the automatic methods.
+The stored value is the method you chose, so a later registration, such as after a server URL change, uses the same method.
+When a request sets the server URL or an authentication field but omits `oauth2_client_registration`, an automatic configuration keeps its method.
+Otherwise, Coder uses `dynamic` if `oauth2_client_id`, `oauth2_auth_url`, and `oauth2_token_url` are all empty, and keeps the current value, or uses `manual` for a new server.
 
 **Manual registration**: provide all three fields together:
 
@@ -114,10 +114,12 @@ Coder discovers the provider and gets a client in this order:
 1. RFC 8414: Authorization Server Metadata
 1. RFC 7591: Dynamic Client Registration, or a Client ID Metadata Document
 
-Coder uses Dynamic Client Registration when the authorization server metadata has a `registration_endpoint`.
+With `dynamic`, Coder uses Dynamic Client Registration when the authorization server metadata has a `registration_endpoint`.
 Otherwise, Coder uses a Client ID Metadata Document when the metadata sets `client_id_metadata_document_supported` and the Coder access URL is a public HTTPS URL, which means its host is not `localhost` or an IP address in a private, loopback, link-local, or other special-use range.
+With `metadata_document`, Coder uses the document whenever the metadata sets `client_id_metadata_document_supported`, even if the metadata also has a `registration_endpoint`.
+If the metadata doesn't set it, or the access URL isn't a public HTTPS URL, the request fails with `400 Bad Request` and Coder doesn't fall back to Dynamic Client Registration.
 Coder doesn't resolve the access URL host name.
-If the authorization server can't reach that host, for example on a private network, users can't connect, so register a client manually.
+If the authorization server can't reach that host, for example on a private network, users can't connect, so use `dynamic` with a provider that offers Dynamic Client Registration, or register a client manually.
 Coder serves the document without authentication at `<access URL>/api/experimental/mcp/servers/<server ID>/oauth2/client-metadata.json`, which is also the client ID.
 It serves the document as long as the client ID of the configuration is that URL, also after you change the configuration to `manual`.
 An authorization server that supports only Client ID Metadata Documents fails registration when the access URL is not a public HTTPS URL.
@@ -129,12 +131,13 @@ When none matches, it uses the server URL with the scheme and host lowercased an
 When a request registers a client, a new, non-empty value for `oauth2_scopes`, `oauth2_revocation_url`, or `oauth2_resource` in the same request overrides the discovered value.
 A value that the request repeats unchanged doesn't override it.
 
-Coder registers a new client when you save an automatic configuration that has no client for its server URL.
+Coder registers a new client when you save an automatic configuration that has no client for its server URL and method.
 Registration happens when you:
 
 - Create the server.
 - Change the auth type to OAuth2.
-- Change `oauth2_client_registration` from `manual` to `dynamic` or `metadata_document`.
+- Change `oauth2_client_registration` to `dynamic` or `metadata_document` from another value.
+  A change from `dynamic` to `metadata_document` drops the registered client ID and client secret.
 - Change the server URL.
 
 If discovery or registration fails, the request fails and the server doesn't change.
