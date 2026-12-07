@@ -4454,6 +4454,66 @@ func (q *sqlQuerier) InsertAIModelOrgPrice(ctx context.Context, arg InsertAIMode
 	return i, err
 }
 
+const insertActiveAIModelOrgPrice = `-- name: InsertActiveAIModelOrgPrice :one
+INSERT INTO ai_model_org_prices (
+	ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by
+)
+SELECT
+	ai_models.id,
+	$1::bigint,
+	$2::bigint,
+	$3::bigint,
+	$4::bigint,
+	$5::uuid
+FROM ai_models
+JOIN ai_providers ON ai_providers.id = ai_models.provider_id
+WHERE ai_models.id = $6::uuid
+	AND ai_models.organization_id = $7::uuid
+	AND ai_models.state = 'active'
+	AND NOT ai_providers.deleted
+FOR SHARE OF ai_models, ai_providers
+RETURNING id, ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by, created_at
+`
+
+type InsertActiveAIModelOrgPriceParams struct {
+	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
+	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
+	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	CreatedBy       uuid.NullUUID `db:"created_by" json:"created_by"`
+	AIModelID       uuid.UUID     `db:"ai_model_id" json:"ai_model_id"`
+	OrganizationID  uuid.UUID     `db:"organization_id" json:"organization_id"`
+}
+
+// Sets the organization price of an active model in the organization whose
+// provider is not deleted, as InsertAIModelOrgPrice does. Returns no rows
+// otherwise. The model and provider rows are locked so that a concurrent
+// retirement or provider deletion either waits for this insert or is seen by
+// it.
+func (q *sqlQuerier) InsertActiveAIModelOrgPrice(ctx context.Context, arg InsertActiveAIModelOrgPriceParams) (AIModelOrgPrice, error) {
+	row := q.db.QueryRowContext(ctx, insertActiveAIModelOrgPrice,
+		arg.InputPrice,
+		arg.OutputPrice,
+		arg.CacheReadPrice,
+		arg.CacheWritePrice,
+		arg.CreatedBy,
+		arg.AIModelID,
+		arg.OrganizationID,
+	)
+	var i AIModelOrgPrice
+	err := row.Scan(
+		&i.ID,
+		&i.AIModelID,
+		&i.InputPrice,
+		&i.OutputPrice,
+		&i.CacheReadPrice,
+		&i.CacheWritePrice,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const listOrganizationAISpendPerUser = `-- name: ListOrganizationAISpendPerUser :many
 WITH group_spend AS (
 	SELECT

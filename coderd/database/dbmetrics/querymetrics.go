@@ -4672,6 +4672,14 @@ func (m queryMetricsStore) InsertAPIKey(ctx context.Context, arg database.Insert
 	return r0, r1
 }
 
+func (m queryMetricsStore) InsertActiveAIModelOrgPrice(ctx context.Context, arg database.InsertActiveAIModelOrgPriceParams) (database.AIModelOrgPrice, error) {
+	start := time.Now()
+	r0, r1 := m.s.InsertActiveAIModelOrgPrice(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertActiveAIModelOrgPrice").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertActiveAIModelOrgPrice").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) InsertAgentContextResourcesIntoChat(ctx context.Context, arg database.InsertAgentContextResourcesIntoChatParams) error {
 	start := time.Now()
 	r0 := m.s.InsertAgentContextResourcesIntoChat(ctx, arg)
