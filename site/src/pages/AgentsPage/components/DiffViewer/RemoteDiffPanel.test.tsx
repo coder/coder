@@ -115,7 +115,7 @@ describe("RemoteDiffPanel", () => {
 		});
 	});
 
-	it("retains loaded context only for unchanged files after a refresh", async () => {
+	it("retains loaded context only when the refreshed file is unchanged and verified", async () => {
 		server.use(
 			http.get(`/api/v2/chats/${chatId}/diff/file`, () =>
 				HttpResponse.json({ contents: newContents }),
@@ -129,11 +129,12 @@ describe("RemoteDiffPanel", () => {
 			hydratePartialDiff("merge", file, await loadDiffFiles(file));
 		}
 
+		const refreshedPatch = diff + secondPatch.replace("2222222", "3333333");
 		server.use(
 			http.get(`/api/v2/chats/${chatId}/diff`, () =>
 				HttpResponse.json({
 					chat_id: chatId,
-					diff: diff + secondPatch.replace("2222222", "3333333"),
+					diff: refreshedPatch,
 					head_sha: "fedcba9876543210fedcba9876543210fedcba98",
 				}),
 			),
@@ -151,6 +152,22 @@ describe("RemoteDiffPanel", () => {
 			expect(
 				files?.find((file) => file.name === "a.ts")?.additionLines,
 			).toContain("line 1\n");
+		});
+
+		server.use(
+			http.get(`/api/v2/chats/${chatId}/diff`, () =>
+				HttpResponse.json({ chat_id: chatId, diff: refreshedPatch }),
+			),
+		);
+		await invalidateChatDiffContents(queryClient, chatId);
+
+		await waitFor(() => {
+			const view = codeView.current;
+			expect(view?.options.loadDiffFiles).toBeUndefined();
+			const item = view?.items.find((item) => item.id === "a.ts");
+			expect(item?.type === "diff" && item.fileDiff.additionLines).toEqual([
+				"new\n",
+			]);
 		});
 	});
 

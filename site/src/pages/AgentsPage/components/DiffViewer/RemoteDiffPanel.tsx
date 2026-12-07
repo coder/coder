@@ -84,8 +84,10 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 		enabled: hasPrUrl || hasRefSelector,
 	});
 
-	const parsedFiles = useParsedDiff(diffContentsQuery.data?.diff);
 	const headSha = diffContentsQuery.data?.head_sha;
+	const parsedFiles = useParsedDiff(diffContentsQuery.data?.diff, {
+		canExpand: Boolean(headSha),
+	});
 
 	// ---------------------------------------------------------------
 	// Scroll-to-file from chat input chip clicks
