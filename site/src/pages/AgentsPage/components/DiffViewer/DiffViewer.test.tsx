@@ -26,20 +26,19 @@ vi.mock("@pierre/diffs/react", () => ({
 	},
 }));
 
-const [file] = parseDiffString(
-	[
-		"diff --git a/a.ts b/a.ts",
-		"index 1111111..2222222 100644",
-		"--- a/a.ts",
-		"+++ b/a.ts",
-		"@@ -20,3 +20,3 @@",
-		" line 20",
-		"-old",
-		"+new",
-		" line 22",
-		"",
-	].join("\n"),
-);
+const patch = [
+	"diff --git a/a.ts b/a.ts",
+	"index 1111111..2222222 100644",
+	"--- a/a.ts",
+	"+++ b/a.ts",
+	"@@ -20,3 +20,3 @@",
+	" line 20",
+	"-old",
+	"+new",
+	" line 22",
+	"",
+].join("\n");
+const [file] = parseDiffString(patch);
 
 const chatId = "chat-1";
 const repoRoot = "/home/coder/project";
@@ -111,11 +110,21 @@ describe("DiffViewer", () => {
 		},
 	);
 
-	it("does not toast for a file a newer diff replaced", async () => {
+	it("loads the new revision without toasting for a superseded request", async () => {
+		const firstReadStarted = Promise.withResolvers<undefined>();
+		const finishFirstRead = Promise.withResolvers<undefined>();
+		const context = `${"hidden context\n".repeat(19)}line 20\nnew\nline 22\n`;
+		let firstRead = true;
 		server.use(
-			http.get(`/api/v2/chats/${chatId}/diff/local-file`, () =>
-				HttpResponse.json({ contents: "not the patched file\n" }),
-			),
+			http.get(`/api/v2/chats/${chatId}/diff/local-file`, async () => {
+				if (firstRead) {
+					firstRead = false;
+					firstReadStarted.resolve(undefined);
+					await finishFirstRead.promise;
+					return HttpResponse.json({ contents: "not the patched file\n" });
+				}
+				return HttpResponse.json({ contents: context });
+			}),
 		);
 		const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
 		const queryClient = createTestQueryClient();
@@ -139,53 +148,19 @@ describe("DiffViewer", () => {
 		);
 
 		const { rerender } = renderComponent(viewer([file]));
-		rerender(viewer([{ ...file }]));
-
-		await expect(
-			codeViewOptions.current?.loadDiffFiles?.(file),
-		).rejects.toThrow(DiffMismatchError);
-		expect(toastError).not.toHaveBeenCalled();
-	});
-
-	it("reads the file again for a newer version of it", async () => {
-		let requests = 0;
-		server.use(
-			http.get(`/api/v2/chats/${chatId}/diff/local-file`, async () => {
-				requests++;
-				await new Promise((resolve) => setTimeout(resolve, 50));
-				return HttpResponse.json({ contents: "not the patched file\n" });
-			}),
-		);
-		vi.spyOn(toast, "error").mockImplementation(() => "");
-		const queryClient = createTestQueryClient();
-		const viewer = (parsedFiles: readonly FileDiffMetadata[]) => (
-			<QueryClientProvider client={queryClient}>
-				<DiffViewer
-					parsedFiles={parsedFiles}
-					version={0}
-					isExpanded={false}
-					diffStyle="unified"
-					onLineNumberClick={vi.fn()}
-					onLineSelected={vi.fn()}
-					onLineSelectionChange={vi.fn()}
-					getLineAnnotations={() => []}
-					getSelectedLines={() => null}
-					getFileQuery={(path, objectId) =>
-						chatDiffLocalFile(chatId, repoRoot, path, objectId)
-					}
-				/>
-			</QueryClientProvider>
-		);
-
-		const { rerender } = renderComponent(viewer([file]));
 		const oldLoad = codeViewOptions.current?.loadDiffFiles?.(file);
-		const newer = { ...file, newObjectId: "3333333" };
+		await firstReadStarted.promise;
+
+		const [newer] = parseDiffString(patch.replace("2222222", "3333333"));
 		rerender(viewer([newer]));
 		const newLoad = codeViewOptions.current?.loadDiffFiles?.(newer);
+		finishFirstRead.resolve(undefined);
 
 		await expect(oldLoad).rejects.toThrow(DiffMismatchError);
-		await expect(newLoad).rejects.toThrow(DiffMismatchError);
-		expect(requests).toBe(2);
+		await expect(newLoad).resolves.toMatchObject({
+			newFile: { name: "a.ts", contents: context },
+		});
+		expect(toastError).not.toHaveBeenCalled();
 	});
 
 	it("takes symbolic links from the diff instead of reading them", async () => {

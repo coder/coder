@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -42,6 +43,7 @@ func TestGetChatDiffFile(t *testing.T) {
 		shareeToken        = "sharee-git-token"
 		headSHA            = "0123456789abcdef0123456789abcdef01234567"
 		rateLimitedBranch  = "feature/limited"
+		diffContents       = "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n"
 		rateLimitedPath    = "limited.go"
 		noRetryTimePath    = "no-retry-time.go"
 		missingPath        = "missing.go"
@@ -77,7 +79,7 @@ func TestGetChatDiffFile(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(headSHA))
 		case strings.Contains(r.URL.Path, "/compare/"):
-			_, _ = w.Write([]byte("diff --git a/main.go b/main.go\n"))
+			_, _ = w.Write([]byte(diffContents))
 		case strings.Contains(r.URL.Path, "/contents/"):
 			repoPath, filePath, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/v3/repos/"), "/contents/")
 			switch filePath {
@@ -234,7 +236,7 @@ func TestGetChatDiffFile(t *testing.T) {
 
 		diff, err := client.GetChatDiffContents(ctx, chat.ID, codersdk.WithChatDiffStatusRef(ref))
 		require.NoError(t, err)
-		require.NotEmpty(t, diff.Diff)
+		require.Equal(t, diffContents, diff.Diff)
 		require.Equal(t, headSHA, diff.HeadSHA)
 	})
 
@@ -242,8 +244,15 @@ func TestGetChatDiffFile(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
-		_, err := client.GetChatDiffContents(ctx, chat.ID, codersdk.WithChatDiffStatusRef(limitedRef))
-		requireSDKError(t, err, http.StatusTooManyRequests)
+		resp, err := client.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chat.ID), nil,
+			codersdk.WithChatDiffStatusRef(limitedRef),
+		)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
+		retryAfter, err := strconv.Atoi(resp.Header.Get("Retry-After"))
+		require.NoError(t, err)
+		require.InDelta(t, 60, retryAfter, 5)
 	})
 
 	t.Run("CachesContents", func(t *testing.T) {
