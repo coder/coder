@@ -105,19 +105,25 @@ func (api *API) externalAuthByID(w http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, w, http.StatusOK, res)
 }
 
-// @Summary Start external auth connect by ID
-// @ID start-external-auth-connect-by-id
+// @Summary Connect external auth for user
+// @ID connect-external-auth-for-user
 // @Security CoderSessionToken
 // @Accept json
 // @Produce json
 // @Tags Git
+// @Param user path string true "User ID, name, or me"
 // @Param externalauth path string true "Git Provider ID" format(string)
 // @Param request body codersdk.ExternalAuthConnectRequest true "Connect request"
 // @Success 200 {object} codersdk.ExternalAuthConnectResponse
-// @Router /api/v2/external-auth/{externalauth} [post]
-func (api *API) postExternalAuthByID(rw http.ResponseWriter, r *http.Request) {
+// @Router /api/v2/users/{user}/external-auth/{externalauth}/connect [post]
+func (api *API) postUserExternalAuthConnect(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	config := httpmw.ExternalAuthParam(r)
+	user := httpmw.UserParam(r)
+
+	if !api.authorizeConnectionAccount(rw, r, user.ID) {
+		return
+	}
 
 	var req codersdk.ExternalAuthConnectRequest
 	if !httpapi.Read(ctx, rw, r, &req) {
@@ -128,10 +134,6 @@ func (api *API) postExternalAuthByID(rw http.ResponseWriter, r *http.Request) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "Git auth provider uses the device flow.",
 		})
-		return
-	}
-
-	if !api.authorizeConnectionAccount(rw, r, req.UserID) {
 		return
 	}
 
@@ -154,7 +156,7 @@ func (api *API) postExternalAuthByID(rw http.ResponseWriter, r *http.Request) {
 			IssuedAt:  jwt.NewNumericDate(now),
 			ID:        uuid.NewString(),
 		},
-		AccountID:  req.UserID,
+		AccountID:  user.ID,
 		StartedBy:  httpmw.APIKey(r).UserID,
 		ProviderID: config.ID,
 		State:      state,
@@ -191,21 +193,36 @@ func (api *API) postExternalAuthByID(rw http.ResponseWriter, r *http.Request) {
 // @Tags Git
 // @Produce json
 // @Param externalauth path string true "ID of the external authentication provider, as configured for the deployment." format(string)
-// @Param user query string false "ID of the user whose link is deleted. Defaults to the authenticated user." format(uuid)
 // @Success 200 {object} codersdk.DeleteExternalAuthByIDResponse
 // @Router /api/v2/external-auth/{externalauth} [delete]
 func (api *API) deleteExternalAuthByID(w http.ResponseWriter, r *http.Request) {
+	api.deleteExternalAuthLink(w, r, httpmw.APIKey(r).UserID)
+}
+
+// @Summary Delete external auth link for user
+// @ID delete-external-auth-link-for-user
+// @Security CoderSessionToken
+// @Tags Git
+// @Produce json
+// @Param user path string true "User ID, name, or me"
+// @Param externalauth path string true "Git Provider ID" format(string)
+// @Success 200 {object} codersdk.DeleteExternalAuthByIDResponse
+// @Router /api/v2/users/{user}/external-auth/{externalauth} [delete]
+func (api *API) deleteUserExternalAuth(w http.ResponseWriter, r *http.Request) {
+	user := httpmw.UserParam(r)
+	if !api.authorizeConnectionAccount(w, r, user.ID) {
+		return
+	}
+	api.deleteExternalAuthLink(w, r, user.ID)
+}
+
+func (api *API) deleteExternalAuthLink(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
 	config := httpmw.ExternalAuthParam(r)
 	ctx := r.Context()
 
-	accountID, ok := api.authorizeDisconnectionAccount(w, r)
-	if !ok {
-		return
-	}
-
 	link, err := api.Database.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
 		ProviderID: config.ID,
-		UserID:     accountID,
+		UserID:     userID,
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -221,7 +238,7 @@ func (api *API) deleteExternalAuthByID(w http.ResponseWriter, r *http.Request) {
 
 	err = api.Database.DeleteExternalAuthLink(ctx, database.DeleteExternalAuthLinkParams{
 		ProviderID: config.ID,
-		UserID:     accountID,
+		UserID:     userID,
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -237,8 +254,8 @@ func (api *API) deleteExternalAuthByID(w http.ResponseWriter, r *http.Request) {
 	commitAudit := api.auditExternalAuthLink(w, r, database.AuditActionDelete, link, database.ExternalAuthLink{})
 	defer commitAudit()
 
-	revoked, err := config.RevokeToken(ctx, link)
-	resp := codersdk.DeleteExternalAuthByIDResponse{TokenRevoked: revoked}
+	ok, err := config.RevokeToken(ctx, link)
+	resp := codersdk.DeleteExternalAuthByIDResponse{TokenRevoked: ok}
 
 	if err != nil {
 		resp.TokenRevocationError = err.Error()
@@ -252,15 +269,34 @@ func (api *API) deleteExternalAuthByID(w http.ResponseWriter, r *http.Request) {
 // @Description Returns `400` if the provider rejects the code, for example because authorization is still pending, or doesn't support the device flow.
 // @ID post-external-auth-device-by-id
 // @Security CoderSessionToken
-// @Accept json
 // @Tags Git
 // @Param externalauth path string true "ID of the external authentication provider, as configured for the deployment." format(string)
-// @Param request body codersdk.ExternalAuthDeviceExchange true "Device exchange request"
 // @Success 204
 // @Router /api/v2/external-auth/{externalauth}/device [post]
 func (api *API) postExternalAuthDeviceByID(rw http.ResponseWriter, r *http.Request) {
+	api.exchangeExternalAuthDevice(rw, r, httpmw.APIKey(r).UserID)
+}
+
+// @Summary Post external auth device for user
+// @ID post-external-auth-device-for-user
+// @Security CoderSessionToken
+// @Accept json
+// @Tags Git
+// @Param user path string true "User ID, name, or me"
+// @Param externalauth path string true "Git Provider ID" format(string)
+// @Param request body codersdk.ExternalAuthDeviceExchange true "Device exchange request"
+// @Success 204
+// @Router /api/v2/users/{user}/external-auth/{externalauth}/device [post]
+func (api *API) postUserExternalAuthDevice(rw http.ResponseWriter, r *http.Request) {
+	user := httpmw.UserParam(r)
+	if !api.authorizeConnectionAccount(rw, r, user.ID) {
+		return
+	}
+	api.exchangeExternalAuthDevice(rw, r, user.ID)
+}
+
+func (api *API) exchangeExternalAuthDevice(rw http.ResponseWriter, r *http.Request, userID uuid.UUID) {
 	ctx := r.Context()
-	apiKey := httpmw.APIKey(r)
 	config := httpmw.ExternalAuthParam(r)
 
 	var req codersdk.ExternalAuthDeviceExchange
@@ -275,12 +311,6 @@ func (api *API) postExternalAuthDeviceByID(rw http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// A refused request must not spend the device code.
-	accountID := cmp.Or(req.UserID, apiKey.UserID)
-	if !api.authorizeConnectionAccount(rw, r, accountID) {
-		return
-	}
-
 	token, err := config.DeviceAuth.ExchangeDeviceCode(ctx, req.DeviceCode)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
@@ -291,7 +321,7 @@ func (api *API) postExternalAuthDeviceByID(rw http.ResponseWriter, r *http.Reque
 	}
 
 	// No extra data from device auth!
-	commitAudit, ok := api.saveExternalAuthLink(rw, r, config.ID, accountID, token, pqtype.NullRawMessage{})
+	commitAudit, ok := api.saveExternalAuthLink(rw, r, config.ID, userID, token, pqtype.NullRawMessage{})
 	if !ok {
 		return
 	}
