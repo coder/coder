@@ -377,6 +377,10 @@ func applyPageMetadata(docsDir string, routes []Route, crumb []string, errs *[]e
 		page := filepath.Join(docsDir, filepath.FromSlash(r.Path))
 		info, err := os.Stat(page)
 		switch {
+		case isRenderedAPIPage(r.Path):
+			if err == nil {
+				*errs = append(*errs, xerrors.Errorf("%s: the docs site renders %q from coderd/apidoc/swagger.json and never shows the file under %s; delete the file", breadcrumb(c), r.Path, docsDir))
+			}
 		case err != nil || !info.Mode().IsRegular():
 			*errs = append(*errs, xerrors.Errorf("%s: path %q does not exist under %s", breadcrumb(c), r.Path, docsDir))
 		case strings.HasSuffix(page, ".md"):
