@@ -566,41 +566,15 @@ type streamProcessor struct {
 	// indices whose chunks were allowed through for relay, before the
 	// downstream write.
 	recordingAcc     openai.ChatCompletionAccumulator
-	toolCallIndexer  toolCallIndexer
+	toolCallIndexer  ToolCallIndexer
 	relayedToolCalls map[int64]bool
 }
 
-// toolCallIndexer assigns synthetic indices to tool call deltas that omit
-// tool_calls[].index, such as Google's OpenAI-compatible stream. Without an
-// index, ChatCompletionAccumulator defaults to 0 and merges parallel calls into
-// one.
-//
-// Indexed deltas keep their index and update slot tracking. For an index-less
-// delta: a non-empty ID already seen in this stream (indexed or index-less)
-// routes to the first slot it appeared in; a delta with no function name
-// continues the latest slot (or gets next when none exists); a named delta gets
-// next. In real streams a call's opener carries its name and ID and later
-// deltas carry neither, so a name opens a call, an ID identifies one, and a
-// nameless delta continues one. The indexer supplies only the missing index;
-// ChatCompletionAccumulator merges ID, name, and arguments. Limit: ID-less
-// fragments that repeat the function name on every chunk split into separate
-// calls.
-type toolCallIndexer struct {
-	next int64
-
-	// latest is the slot of the most recent delta that carried a name or
-	// arguments (ID-only and empty deltas never move it). slots maps each
-	// non-empty call ID to the first slot it appeared in. State lives here
-	// rather than in recordingAcc so indexing does not depend on AddChunk
-	// accepting a chunk.
-	latest    int64
-	hasLatest bool
-	slots     map[string]int64
-}
-
-// indexed returns a copy of chunk with synthetic indices assigned to index-less
-// tool call deltas, leaving the caller's chunk unmodified.
-func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatCompletionChunk {
+// PROSE: indexToolCalls returns a copy of chunk with synthetic indices
+// assigned to index-less tool call deltas, leaving the caller's chunk
+// unmodified; state lives in the indexer rather than in recordingAcc so
+// indexing does not depend on AddChunk accepting a chunk.
+func indexToolCalls(x *ToolCallIndexer, chunk openai.ChatCompletionChunk) openai.ChatCompletionChunk {
 	if len(chunk.Choices) == 0 || len(chunk.Choices[0].Delta.ToolCalls) == 0 {
 		return chunk
 	}
@@ -611,42 +585,19 @@ func (x *toolCallIndexer) indexed(chunk openai.ChatCompletionChunk) openai.ChatC
 
 	for j := range toolCalls {
 		tc := &toolCalls[j]
-		// Key state by ChatCompletionAccumulator's slot, which clamps negative
-		// indices to 0, without altering an indexed delta's Index.
-		slot := max(tc.Index, 0)
-		if !tc.JSON.Index.Valid() {
-			slot = x.indexFor(tc)
+		hasIndex := tc.JSON.Index.Valid()
+		slot := x.Slot(ToolCallDelta{
+			Index:     tc.Index,
+			HasIndex:  hasIndex,
+			ID:        tc.ID,
+			Name:      tc.Function.Name,
+			Arguments: tc.Function.Arguments,
+		})
+		if !hasIndex {
 			tc.Index = slot
 		}
-		x.track(slot, tc)
 	}
 	return chunk
-}
-
-func (x *toolCallIndexer) indexFor(tc *openai.ChatCompletionChunkChoiceDeltaToolCall) int64 {
-	if slot, ok := x.slots[tc.ID]; ok && tc.ID != "" {
-		return slot
-	}
-	if tc.Function.Name == "" && x.hasLatest {
-		return x.latest
-	}
-	return x.next
-}
-
-func (x *toolCallIndexer) track(slot int64, tc *openai.ChatCompletionChunkChoiceDeltaToolCall) {
-	if tc.ID != "" {
-		if x.slots == nil {
-			x.slots = make(map[string]int64)
-		}
-		if _, ok := x.slots[tc.ID]; !ok {
-			x.slots[tc.ID] = slot
-		}
-	}
-	if tc.Function.Name != "" || tc.Function.Arguments != "" {
-		x.latest = slot
-		x.hasLatest = true
-	}
-	x.next = max(x.next, slot+1)
 }
 
 func newStreamProcessor(ctx context.Context, logger slog.Logger, isToolInjectedFunc func(string) *mcp.Tool) *streamProcessor {
@@ -680,7 +631,7 @@ func (s *streamProcessor) accumulateForRecording(chunk openai.ChatCompletionChun
 		return nil
 	}
 
-	indexed := s.toolCallIndexer.indexed(chunk)
+	indexed := indexToolCalls(&s.toolCallIndexer, chunk)
 	// recordingAcc rejects chunks on the same message-ID mismatch that
 	// processUpstream already logs for acc.
 	if !s.recordingAcc.AddChunk(indexed) {
