@@ -543,9 +543,9 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		}
 		return browser
 	}
-	postStart := func(ctx context.Context, t *testing.T, browser *codersdk.Client, providerID string, userID uuid.UUID) string {
+	postStart := func(ctx context.Context, t *testing.T, browser *codersdk.Client, providerID, user string) string {
 		t.Helper()
-		resp, err := browser.ExternalAuthConnect(ctx, providerID, codersdk.ExternalAuthConnectRequest{UserID: userID, Redirect: redirect})
+		resp, err := browser.UserExternalAuthConnect(ctx, user, providerID, codersdk.ExternalAuthConnectRequest{Redirect: redirect})
 		require.NoError(t, err)
 		authURL, err := url.Parse(resp.URL)
 		require.NoError(t, err)
@@ -571,18 +571,17 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		defer res.Body.Close()
 		return res.StatusCode, res.Header.Get("Location")
 	}
-	connectBrowser := func(ctx context.Context, t *testing.T, starter *codersdk.Client, userID uuid.UUID) {
+	connectBrowser := func(ctx context.Context, t *testing.T, starter *codersdk.Client, user string) {
 		t.Helper()
 		browser := newBrowser(t, starter)
-		status, location := callback(ctx, t, browser, browserID, postStart(ctx, t, browser, browserID, userID))
+		status, location := callback(ctx, t, browser, browserID, postStart(ctx, t, browser, browserID, user))
 		require.Equal(t, http.StatusTemporaryRedirect, status)
 		require.Equal(t, redirect, location)
 	}
-	connectDevice := func(ctx context.Context, t *testing.T, starter *codersdk.Client, userID uuid.UUID) {
+	connectDevice := func(ctx context.Context, t *testing.T, starter *codersdk.Client, user string) {
 		t.Helper()
-		require.NoError(t, starter.ExternalAuthDeviceExchange(ctx, deviceID, codersdk.ExternalAuthDeviceExchange{
+		require.NoError(t, starter.UserExternalAuthDeviceExchange(ctx, user, deviceID, codersdk.ExternalAuthDeviceExchange{
 			DeviceCode: uuid.NewString(),
-			UserID:     userID,
 		}))
 	}
 	connected := func(ctx context.Context, t *testing.T, client *codersdk.Client, providerID string) bool {
@@ -599,7 +598,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 			name       string
 			starter    *codersdk.Client
 			providerID string
-			connect    func(ctx context.Context, t *testing.T, starter *codersdk.Client, userID uuid.UUID)
+			connect    func(ctx context.Context, t *testing.T, starter *codersdk.Client, user string)
 		}{
 			{"OwnerBrowser", ownerClient, browserID, connectBrowser},
 			{"UserAdminBrowser", userAdminClient, browserID, connectBrowser},
@@ -611,13 +610,21 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 
 				ctx := testutil.Context(t, testutil.WaitLong)
 				accountClient, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
-				tc.connect(ctx, t, tc.starter, account.ID)
+				tc.connect(ctx, t, tc.starter, account.ID.String())
 
 				require.True(t, connected(ctx, t, accountClient, tc.providerID))
 				require.False(t, connected(ctx, t, tc.starter, tc.providerID),
 					"the user who connects for another user must not get the link")
 			})
 		}
+
+		t.Run("MemberForItself", func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			connectBrowser(ctx, t, memberClient, codersdk.Me)
+			require.True(t, connected(ctx, t, memberClient, browserID))
+		})
 	})
 
 	t.Run("StartWithoutRedirect", func(t *testing.T) {
@@ -626,7 +633,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		_, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
 		browser := newBrowser(t, ownerClient)
-		resp, err := browser.ExternalAuthConnect(ctx, browserID, codersdk.ExternalAuthConnectRequest{UserID: account.ID})
+		resp, err := browser.UserExternalAuthConnect(ctx, account.ID.String(), browserID, codersdk.ExternalAuthConnectRequest{})
 		require.NoError(t, err)
 		authURL, err := url.Parse(resp.URL)
 		require.NoError(t, err)
@@ -643,24 +650,24 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 			name       string
 			client     *codersdk.Client
 			providerID string
-			userID     uuid.UUID
 			status     int
 		}{
-			{"MemberForAnotherUser", memberClient, browserID, account.ID, http.StatusForbidden},
-			{"OrgAdminForAnotherUser", orgAdminClient, browserID, account.ID, http.StatusForbidden},
-			{"MemberWithoutUser", memberClient, browserID, uuid.Nil, http.StatusBadRequest},
-			{"OwnerForMissingUser", ownerClient, browserID, uuid.New(), http.StatusBadRequest},
-			{"OwnerOnDeviceProvider", ownerClient, deviceID, account.ID, http.StatusBadRequest},
+			{"OrgAdminForAnotherUser", orgAdminClient, browserID, http.StatusForbidden},
+			{"OwnerOnDeviceProvider", ownerClient, deviceID, http.StatusBadRequest},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 
 				ctx := testutil.Context(t, testutil.WaitLong)
-				res, err := tc.client.Request(ctx, http.MethodPost, "/api/v2/external-auth/"+tc.providerID,
-					codersdk.ExternalAuthConnectRequest{UserID: tc.userID})
+				res, err := tc.client.Request(ctx, http.MethodPost,
+					fmt.Sprintf("/api/v2/users/%s/external-auth/%s/connect", account.ID, tc.providerID),
+					codersdk.ExternalAuthConnectRequest{})
 				require.NoError(t, err)
 				defer res.Body.Close()
 				require.Equal(t, tc.status, res.StatusCode)
+				for _, cookie := range res.Cookies() {
+					require.NotEqual(t, codersdk.ExternalAuthConnectCookie, cookie.Name, "a refused start must not set the connect cookie")
+				}
 			})
 		}
 	})
@@ -668,34 +675,18 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 	t.Run("DeviceRejected", func(t *testing.T) {
 		t.Parallel()
 
+		ctx := testutil.Context(t, testutil.WaitLong)
 		accountClient, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
-		for _, tc := range []struct {
-			name   string
-			client *codersdk.Client
-			userID uuid.UUID
-			status int
-		}{
-			{"MemberForAnotherUser", memberClient, account.ID, http.StatusForbidden},
-			{"OrgAdminForAnotherUser", orgAdminClient, account.ID, http.StatusForbidden},
-			{"OwnerForMissingUser", ownerClient, uuid.New(), http.StatusBadRequest},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-
-				ctx := testutil.Context(t, testutil.WaitLong)
-				deviceCode := uuid.NewString()
-				err := tc.client.ExternalAuthDeviceExchange(ctx, deviceID, codersdk.ExternalAuthDeviceExchange{
-					DeviceCode: deviceCode,
-					UserID:     tc.userID,
-				})
-				var sdkErr *codersdk.Error
-				require.ErrorAs(t, err, &sdkErr)
-				require.Equal(t, tc.status, sdkErr.StatusCode())
-				_, exchanged := exchangedDeviceCodes.Load(deviceCode)
-				require.False(t, exchanged, "a refused request must not spend the device code")
-				require.False(t, connected(ctx, t, accountClient, deviceID))
-			})
-		}
+		deviceCode := uuid.NewString()
+		err := orgAdminClient.UserExternalAuthDeviceExchange(ctx, account.ID.String(), deviceID, codersdk.ExternalAuthDeviceExchange{
+			DeviceCode: deviceCode,
+		})
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr)
+		require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
+		_, exchanged := exchangedDeviceCodes.Load(deviceCode)
+		require.False(t, exchanged, "a refused request must not spend the device code")
+		require.False(t, connected(ctx, t, accountClient, deviceID))
 	})
 
 	t.Run("CallbackRejected", func(t *testing.T) {
@@ -718,7 +709,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 				return getStart(ctx, t, f.browser, forgedState())
 			}, http.StatusBadRequest},
 			{"AlteredCookie", func(ctx context.Context, t *testing.T, f *flow) string {
-				state := postStart(ctx, t, f.browser, browserID, f.starter.ID)
+				state := postStart(ctx, t, f.browser, browserID, f.starter.ID.String())
 				for _, cookie := range f.browser.HTTPClient.Jar.Cookies(f.browser.URL) {
 					if cookie.Name != codersdk.ExternalAuthConnectCookie {
 						continue
@@ -736,25 +727,25 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 				return state
 			}, http.StatusBadRequest},
 			{"CookieOfAnotherProvider", func(ctx context.Context, t *testing.T, f *flow) string {
-				return postStart(ctx, t, f.browser, otherID, f.account.ID)
+				return postStart(ctx, t, f.browser, otherID, f.account.ID.String())
 			}, http.StatusBadRequest},
 			{"CookieOfAnotherState", func(ctx context.Context, t *testing.T, f *flow) string {
-				postStart(ctx, t, f.browser, browserID, f.account.ID)
+				postStart(ctx, t, f.browser, browserID, f.account.ID.String())
 				return getStart(ctx, t, f.browser, forgedState())
 			}, http.StatusBadRequest},
 			{"AnotherUserSignedIn", func(ctx context.Context, t *testing.T, f *flow) string {
-				state := postStart(ctx, t, f.browser, browserID, f.account.ID)
+				state := postStart(ctx, t, f.browser, browserID, f.account.ID.String())
 				f.browser.SetSessionToken(ownerClient.SessionToken())
 				return state
 			}, http.StatusForbidden},
 			{"StarterLostPermission", func(ctx context.Context, t *testing.T, f *flow) string {
-				state := postStart(ctx, t, f.browser, browserID, f.account.ID)
+				state := postStart(ctx, t, f.browser, browserID, f.account.ID.String())
 				_, err := ownerClient.UpdateUserRoles(ctx, f.starter.ID.String(), codersdk.UpdateRoles{Roles: []string{}})
 				require.NoError(t, err)
 				return state
 			}, http.StatusForbidden},
 			{"AccountDeleted", func(ctx context.Context, t *testing.T, f *flow) string {
-				state := postStart(ctx, t, f.browser, browserID, f.account.ID)
+				state := postStart(ctx, t, f.browser, browserID, f.account.ID.String())
 				require.NoError(t, ownerClient.DeleteUser(ctx, f.account.ID))
 				return state
 			}, http.StatusBadRequest},
@@ -794,7 +785,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		})
 		firstUser := coderdtest.CreateFirstUser(t, client)
 		browser := newBrowser(t, client)
-		state := postStart(ctx, t, browser, browserID, firstUser.UserID)
+		state := postStart(ctx, t, browser, browserID, firstUser.UserID.String())
 
 		// Token validation allows one minute of leeway after the expiry.
 		clock.Advance(cryptokeys.ExternalAuthConnectTokenDuration + 2*time.Minute)
@@ -810,7 +801,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		callerClient, _ := coderdtest.CreateAnotherUser(t, ownerClient, orgID, rbac.RoleUserAdmin())
 		accountClient, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
 		browser := newBrowser(t, callerClient)
-		postStart(ctx, t, browser, browserID, account.ID)
+		postStart(ctx, t, browser, browserID, account.ID.String())
 
 		state := getStart(ctx, t, browser,
 			codersdk.WithQueryParam("state", statePrefix+uuid.NewString()),
@@ -830,25 +821,19 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		adminClient, admin := coderdtest.CreateAnotherUser(t, ownerClient, orgID, rbac.RoleOwner())
 		accountClient, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
 		_, unlinked := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
-		connectDevice(ctx, t, adminClient, admin.ID)
-		connectDevice(ctx, t, adminClient, account.ID)
+		connectDevice(ctx, t, adminClient, admin.ID.String())
+		connectDevice(ctx, t, adminClient, account.ID.String())
 
 		// A caller without permission must not learn whether a link exists.
 		for _, userID := range []uuid.UUID{account.ID, unlinked.ID} {
-			_, err := memberClient.UnlinkExternalAuthByID(ctx, deviceID, codersdk.WithQueryParam("user", userID.String()))
+			_, err := orgAdminClient.UnlinkUserExternalAuthByID(ctx, userID.String(), deviceID)
 			var sdkErr *codersdk.Error
 			require.ErrorAs(t, err, &sdkErr)
 			require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
 		}
 		require.True(t, connected(ctx, t, accountClient, deviceID))
 
-		// An empty value must not fall back to the caller.
-		res, err := adminClient.Request(ctx, http.MethodDelete, "/api/v2/external-auth/"+deviceID+"?user=", nil)
-		require.NoError(t, err)
-		defer res.Body.Close()
-		require.Equal(t, http.StatusBadRequest, res.StatusCode)
-
-		_, err = adminClient.UnlinkExternalAuthByID(ctx, deviceID, codersdk.WithQueryParam("user", account.ID.String()))
+		_, err := adminClient.UnlinkUserExternalAuthByID(ctx, account.ID.String(), deviceID)
 		require.NoError(t, err)
 		require.False(t, connected(ctx, t, accountClient, deviceID))
 		require.True(t, connected(ctx, t, adminClient, deviceID))
@@ -859,12 +844,11 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 
 		ctx := testutil.Context(t, testutil.WaitLong)
 		accountClient, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
-		forAccount := codersdk.WithQueryParam("user", account.ID.String())
 
-		connectBrowser(ctx, t, ownerClient, account.ID)
-		connectBrowser(ctx, t, ownerClient, account.ID)
-		connectDevice(ctx, t, ownerClient, account.ID)
-		_, err := ownerClient.UnlinkExternalAuthByID(ctx, browserID, forAccount)
+		connectBrowser(ctx, t, ownerClient, account.ID.String())
+		connectBrowser(ctx, t, ownerClient, account.ID.String())
+		connectDevice(ctx, t, ownerClient, account.ID.String())
+		_, err := ownerClient.UnlinkUserExternalAuthByID(ctx, account.ID.String(), browserID)
 		require.NoError(t, err)
 		accountBrowser := newBrowser(t, accountClient)
 		status, _ := callback(ctx, t, accountBrowser, browserID, getStart(ctx, t, accountBrowser))

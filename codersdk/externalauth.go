@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 // EnhancedExternalAuthProvider is a constant that represents enhanced
@@ -132,14 +130,9 @@ type ExternalAuthDevice struct {
 
 type ExternalAuthDeviceExchange struct {
 	DeviceCode string `json:"device_code"`
-	// UserID defaults to the authenticated user.
-	UserID uuid.UUID `json:"user_id,omitempty" format:"uuid"`
 }
 
-// ExternalAuthConnectRequest names the user an external auth provider is
-// connected for.
 type ExternalAuthConnectRequest struct {
-	UserID uuid.UUID `json:"user_id" format:"uuid" validate:"required"`
 	// Redirect is the dashboard path the callback redirects to, "/" by default.
 	Redirect string `json:"redirect,omitempty"`
 }
@@ -150,11 +143,11 @@ type ExternalAuthConnectResponse struct {
 	URL string `json:"url"`
 }
 
-// ExternalAuthConnect starts the OAuth2 flow that connects an external auth
-// provider for the user in the request. The callback needs the cookies that
-// the response sets, so the HTTP client must have a cookie jar.
-func (c *Client) ExternalAuthConnect(ctx context.Context, provider string, req ExternalAuthConnectRequest) (ExternalAuthConnectResponse, error) {
-	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/external-auth/%s", provider), req)
+// UserExternalAuthConnect starts the OAuth2 flow that connects an external
+// auth provider for the user. The callback needs the cookies that the
+// response sets, so the HTTP client must have a cookie jar.
+func (c *Client) UserExternalAuthConnect(ctx context.Context, user string, provider string, req ExternalAuthConnectRequest) (ExternalAuthConnectResponse, error) {
+	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/users/%s/external-auth/%s/connect", user, provider), req)
 	if err != nil {
 		return ExternalAuthConnectResponse{}, err
 	}
@@ -192,6 +185,20 @@ func (c *Client) ExternalAuthDeviceExchange(ctx context.Context, provider string
 	return nil
 }
 
+// UserExternalAuthDeviceExchange exchanges a device code for an external auth
+// token of the user.
+func (c *Client) UserExternalAuthDeviceExchange(ctx context.Context, user string, provider string, req ExternalAuthDeviceExchange) error {
+	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/users/%s/external-auth/%s/device", user, provider), req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		return ReadBodyAsError(res)
+	}
+	return nil
+}
+
 // ExternalAuthByID returns the external auth for the given provider by ID.
 func (c *Client) ExternalAuthByID(ctx context.Context, provider string) (ExternalAuth, error) {
 	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/external-auth/%s", provider), nil)
@@ -208,10 +215,9 @@ func (c *Client) ExternalAuthByID(ctx context.Context, provider string) (Externa
 
 // UnlinkExternalAuthByID deletes the external auth for the given provider by ID
 // for the user. This does not revoke the token from the IDP.
-// Pass WithQueryParam("user", id) to delete another user's link.
-func (c *Client) UnlinkExternalAuthByID(ctx context.Context, provider string, opts ...RequestOption) (DeleteExternalAuthByIDResponse, error) {
+func (c *Client) UnlinkExternalAuthByID(ctx context.Context, provider string) (DeleteExternalAuthByIDResponse, error) {
 	noRevoke := DeleteExternalAuthByIDResponse{TokenRevoked: false}
-	res, err := c.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/v2/external-auth/%s", provider), nil, opts...)
+	res, err := c.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/v2/external-auth/%s", provider), nil)
 	if err != nil {
 		return noRevoke, err
 	}
@@ -225,6 +231,21 @@ func (c *Client) UnlinkExternalAuthByID(ctx context.Context, provider string, op
 		return noRevoke, err
 	}
 	return resp, nil
+}
+
+// UnlinkUserExternalAuthByID deletes the external auth link of the user for
+// the given provider.
+func (c *Client) UnlinkUserExternalAuthByID(ctx context.Context, user string, provider string) (DeleteExternalAuthByIDResponse, error) {
+	res, err := c.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/v2/users/%s/external-auth/%s", user, provider), nil)
+	if err != nil {
+		return DeleteExternalAuthByIDResponse{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return DeleteExternalAuthByIDResponse{}, ReadBodyAsError(res)
+	}
+	var resp DeleteExternalAuthByIDResponse
+	return resp, ReadBodyAsJSON(res, &resp)
 }
 
 // ListExternalAuths returns the available external auth providers and the user's
