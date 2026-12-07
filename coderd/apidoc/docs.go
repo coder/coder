@@ -21759,7 +21759,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "price_source": {
-                    "description": "PriceSource is where the price in effect for the model comes from.",
+                    "description": "PriceSource is where the price in effect for the model comes from. It\nis none when the provider is deleted, whatever prices are recorded.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AIModelEffectivePriceSource"
