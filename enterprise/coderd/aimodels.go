@@ -231,6 +231,11 @@ func convertAIModel(row database.GetAIModelsRow, configs []database.ChatModelCon
 	if row.InputPrice.Valid || row.OutputPrice.Valid || row.CacheReadPrice.Valid || row.CacheWritePrice.Valid {
 		model.PriceSource = codersdk.AIModelEffectivePriceSourceOrganization
 	}
+	// A deleted provider serves no requests, so none of its prices apply.
+	// The recorded prices are still returned.
+	if row.ProviderDeleted {
+		model.PriceSource = codersdk.AIModelEffectivePriceSourceNone
+	}
 	for _, config := range configs {
 		model.CoderAgentsConfigurations = append(model.CoderAgentsConfigurations,
 			agplcoderd.ChatModelConfigToSDK(config, row.ProviderType))

@@ -118,9 +118,11 @@ func TestListOrganizationAIModels(t *testing.T) {
 		Model:          "claude-agents",
 	})
 	s.insertSiteWidePrice(t, "claude-agents", database.AIModelPriceSourceDefault, 1_000_000)
-	// Models of deleted providers stay listed.
+	// Models of deleted providers stay listed, with their recorded price but
+	// no price in effect.
 	deletedProvider := dbgen.AIProvider(t, s.db, database.AIProvider{Name: "anthropic-old", Type: database.AIProviderTypeAnthropic})
-	s.insertModel(t, s.orgID, deletedProvider.ID, "claude-none")
+	deletedModel := s.insertModel(t, s.orgID, deletedProvider.ID, "claude-none")
+	deletedPrice := s.insertOrgPrice(t, deletedModel.ID, price(4_000_000))
 	require.NoError(t, s.db.DeleteAIProviderByID(ctx, deletedProvider.ID))
 	// Retired models are listed only on request.
 	retired := s.insertModel(t, s.orgID, s.provider.ID, "claude-retired")
@@ -162,6 +164,8 @@ func TestListOrganizationAIModels(t *testing.T) {
 
 	got = byModel["claude-none"]
 	require.Equal(t, codersdk.AIModelEffectivePriceSourceNone, got.PriceSource)
+	require.Equal(t, &deletedPrice.ID, got.OrgPriceID)
+	require.Equal(t, ptr.Ref[int64](4_000_000), got.OrgPrice.InputPrice)
 	require.Nil(t, got.SiteWidePrice)
 	require.True(t, got.Provider.Deleted)
 
