@@ -51,6 +51,28 @@ import (
 	"github.com/coder/quartz"
 )
 
+func TestChatDiffFileCacheEvictsEmptyFiles(t *testing.T) {
+	t.Parallel()
+
+	cache := newChatDiffFileCache()
+	first := chatDiffFileCacheKey{path: "first"}
+	cache.Set(first, first.entry(nil), chatDiffFileCacheTTL)
+
+	// Reuse the fixture string in memory, but charge the retained key of
+	// every entry. None of these empty files contributes any content bytes.
+	repositoryURL := strings.Repeat("a", 1<<20)
+	var last chatDiffFileCacheKey
+	for range 64 {
+		last = chatDiffFileCacheKey{userID: uuid.New(), repositoryURL: repositoryURL, path: "empty"}
+		cache.Set(last, last.entry(nil), chatDiffFileCacheTTL)
+	}
+
+	_, _, found := cache.Get(first)
+	require.False(t, found, "key and entry costs should evict the oldest empty file")
+	_, _, found = cache.Get(last)
+	require.True(t, found, "the most recent empty file should still be cached")
+}
+
 func TestResolveChatGitAccessToken(t *testing.T) {
 	t.Parallel()
 

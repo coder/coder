@@ -2371,7 +2371,7 @@ type API struct {
 	healthCheckCache    atomic.Pointer[healthsdk.HealthcheckReport]
 	healthCheckProgress healthcheck.Progress
 
-	chatDiffFileCache *tlru.Cache[chatDiffFileCacheKey, []byte]
+	chatDiffFileCache *tlru.Cache[chatDiffFileCacheKey, chatDiffFileCacheEntry]
 
 	statsReporter            *workspacestats.Reporter
 	metadataBatcher          *metadatabatcher.Batcher

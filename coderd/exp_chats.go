@@ -4700,7 +4700,8 @@ func writeGitProviderRateLimited(
 
 const (
 	chatDiffFileCacheBytes = 64 << 20
-	chatDiffFileCacheTTL   = 24 * time.Hour
+	// Cached reads do not recheck provider permissions during this window.
+	chatDiffFileCacheTTL = 5 * time.Minute
 )
 
 type chatDiffFileCacheKey struct {
@@ -4710,10 +4711,22 @@ type chatDiffFileCacheKey struct {
 	path          string
 }
 
-func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, []byte] {
-	return tlru.New[chatDiffFileCacheKey](func(contents []byte) int {
-		return len(contents)
-	}, chatDiffFileCacheBytes)
+type chatDiffFileCacheEntry struct {
+	contents []byte
+	cost     int
+}
+
+func (key chatDiffFileCacheKey) entry(contents []byte) chatDiffFileCacheEntry {
+	// Account for cache bookkeeping as well as the retained key and buffer.
+	const entryOverhead = 512
+	return chatDiffFileCacheEntry{
+		contents: contents,
+		cost:     entryOverhead + len(key.repositoryURL) + len(key.sha) + len(key.path) + cap(contents),
+	}
+}
+
+func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, chatDiffFileCacheEntry] {
+	return tlru.New[chatDiffFileCacheKey](func(entry chatDiffFileCacheEntry) int { return entry.cost }, chatDiffFileCacheBytes)
 }
 
 // EXPERIMENTAL: this endpoint is experimental and is subject to change.
@@ -4740,6 +4753,7 @@ func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, []byte] {
 // @Router /api/v2/chats/{chat}/diff/file [get]
 // @Description Reads path at commit sha in the chat's repository using the caller's external auth token.
 // @Description To expand the diff, pass the diff's head_sha as sha.
+// @Description Successful reads may be cached per user for up to five minutes without rechecking provider permissions.
 // @Description Rate limit responses include a Retry-After header.
 func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -4850,9 +4864,9 @@ func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 		sha:           sha,
 		path:          filePath,
 	}
-	contents, _, cached := api.chatDiffFileCache.Get(cacheKey)
+	entry, _, cached := api.chatDiffFileCache.Get(cacheKey)
 	if !cached {
-		contents, err = repository.Provider.FetchFileContents(ctx, token, gitprovider.FileRef{
+		contents, err := repository.Provider.FetchFileContents(ctx, token, gitprovider.FileRef{
 			Owner: repository.Owner,
 			Repo:  repository.Repo,
 			SHA:   sha,
@@ -4862,14 +4876,15 @@ func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 			writeChatDiffFileError(ctx, rw, err, externalAuthName)
 			return
 		}
-		api.chatDiffFileCache.Set(cacheKey, contents, chatDiffFileCacheTTL)
+		entry = cacheKey.entry(contents)
+		api.chatDiffFileCache.Set(cacheKey, entry, chatDiffFileCacheTTL)
 	}
 
 	// The browser cache is not keyed by user, so a cached response could
 	// reach a later user of the same browser without a token check. The
 	// per-user server cache above serves repeat reads instead.
 	rw.Header().Set("Cache-Control", "no-store")
-	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(entry.contents)})
 }
 
 func writeChatDiffFileError(ctx context.Context, rw http.ResponseWriter, err error, externalAuthName string) {

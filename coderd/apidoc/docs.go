@@ -5050,7 +5050,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff/file": {
             "get": {
-                "description": "Reads path at commit sha in the chat's repository using the caller's external auth token.\nTo expand the diff, pass the diff's head_sha as sha.\nRate limit responses include a Retry-After header.",
+                "description": "Reads path at commit sha in the chat's repository using the caller's external auth token.\nTo expand the diff, pass the diff's head_sha as sha.\nSuccessful reads may be cached per user for up to five minutes without rechecking provider permissions.\nRate limit responses include a Retry-After header.",
                 "produces": [
                     "application/json"
                 ],
