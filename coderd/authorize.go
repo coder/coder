@@ -62,8 +62,7 @@ func (api *API) Authorize(r *http.Request, action policy.Action, object rbac.Obj
 // of that user. It writes the response when it returns false.
 func (api *API) authorizeConnectionCallback(rw http.ResponseWriter, r *http.Request, startedBy, accountID uuid.UUID) (string, bool) {
 	ctx := r.Context()
-	caller := httpmw.APIKey(r).UserID
-	if startedBy != caller {
+	if startedBy != httpmw.APIKey(r).UserID {
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
 			Message: "This OAuth2 flow was started by another user.",
 		})
@@ -73,14 +72,8 @@ func (api *API) authorizeConnectionCallback(rw http.ResponseWriter, r *http.Requ
 		httpapi.Forbidden(rw)
 		return "", false
 	}
-	if accountID == caller {
-		return httpmw.UserAuthorization(ctx).FriendlyName, true
-	}
-	account, err := api.Database.GetUserByID(ctx, accountID)
-	if httpapi.Is404Error(err) {
-		httpapi.Forbidden(rw)
-		return "", false
-	}
+	//nolint:gocritic // Update permission permits this audit read.
+	account, err := api.Database.GetUserByID(dbauthz.AsSystemRestricted(ctx), accountID)
 	if err != nil {
 		httpapi.InternalServerError(rw, err)
 		return "", false
