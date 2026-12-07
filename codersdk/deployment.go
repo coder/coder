@@ -939,8 +939,7 @@ const (
 	AllowedSSHConfigOptionVisualHostKey                    AllowedSSHConfigOption = "visualhostkey"
 )
 
-// allowedSSHConfigOptions lists every AllowedSSHConfigOption constant; a test
-// keeps the two in step.
+// allowedSSHConfigOptions lists every AllowedSSHConfigOption constant.
 var allowedSSHConfigOptions = []AllowedSSHConfigOption{
 	AllowedSSHConfigOptionAddressFamily,
 	AllowedSSHConfigOptionBatchMode,
