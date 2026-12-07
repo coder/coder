@@ -306,7 +306,7 @@ export const ModelFormFields: React.FC<{
 					{organizationField}
 				</div>
 
-				<div className="overflow-hidden rounded-lg border">
+				<div className="rounded-lg border">
 					<CollapsibleSection
 						title="Cost estimate"
 						description={

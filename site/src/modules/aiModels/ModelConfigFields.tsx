@@ -19,6 +19,7 @@ import {
 	InputGroupInput,
 } from "#/components/InputGroup/InputGroup";
 import { Label } from "#/components/Label/Label";
+import { MultiSelectCombobox } from "#/components/MultiSelectCombobox/MultiSelectCombobox";
 import {
 	Select,
 	SelectContent,
@@ -47,6 +48,8 @@ import {
 	isVisibleWhenSatisfied,
 	type ModelConfigFormBuildResult,
 	type ModelFormValues,
+	parseMultiSelectFormValue,
+	toMultiSelectFormValue,
 } from "./modelConfigFormLogic";
 
 const booleanFieldOptions = (unsetLabel = "Default") => [
@@ -153,7 +156,7 @@ type FieldRenderContext = {
 
 /** Label with an optional info tooltip for field descriptions. */
 const FieldLabel: React.FC<{
-	htmlFor: string;
+	htmlFor?: string;
 	label: string;
 	description?: string;
 }> = ({ htmlFor, label, description }) => (
@@ -396,6 +399,61 @@ const SegmentedField: React.FC<
 	);
 };
 
+const toMultiSelectOption = (value: string) => ({
+	value,
+	label: capitalize(value),
+});
+
+const MultiSelectField: React.FC<
+	Pick<FieldRenderContext, "form" | "disabled"> & {
+		fieldKey: string;
+		label: string;
+		description?: string;
+		options: readonly string[];
+		placeholderLabel?: string;
+	}
+> = ({
+	form,
+	disabled,
+	fieldKey,
+	label,
+	description,
+	options,
+	placeholderLabel = "Default",
+}) => {
+	const selected = parseMultiSelectFormValue(
+		getIn(form.values, fieldKey) as string,
+	).map(toMultiSelectOption);
+	return (
+		<div className="flex min-w-0 flex-col gap-1.5">
+			<FieldLabel label={label} description={description} />
+			<MultiSelectCombobox
+				commandProps={{ label }}
+				className="has-[input:disabled]:[&_svg]:text-content-disabled"
+				inputProps={{ className: disabledControlClassName }}
+				// The combobox reads `value` only when it changes, so the stored
+				// selection must also be its initial state.
+				defaultOptions={selected}
+				value={selected}
+				options={options.map(toMultiSelectOption)}
+				onChange={(picked) =>
+					void form.setFieldValue(
+						fieldKey,
+						toMultiSelectFormValue(
+							picked.map((option) => option.value),
+							options,
+						),
+					)
+				}
+				placeholder={placeholderLabel}
+				hidePlaceholderWhenSelected
+				emptyIndicator="No more options"
+				disabled={disabled}
+			/>
+		</div>
+	);
+};
+
 const JSONField: React.FC<
 	FieldRenderContext & {
 		fieldKey: string;
@@ -513,6 +571,18 @@ const SchemaField: React.FC<SchemaFieldProps> = ({
 				/>
 			);
 		}
+		case "multiselect":
+			return (
+				<MultiSelectField
+					form={form}
+					disabled={disabled}
+					fieldKey={fieldKey}
+					label={label}
+					description={field.description}
+					options={field.enum ?? []}
+					placeholderLabel={field.unset_label}
+				/>
+			);
 		case "json":
 			return (
 				<JSONField
@@ -690,6 +760,9 @@ export const GeneralModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 							"min-w-0",
 							colSpanClass[colSpan(field)],
 							isSegmented && "col-span-2 sm:col-span-1",
+							// Selected values render as a row of badges, which needs
+							// more than one column at every width.
+							field.input_type === "multiselect" && "col-span-2",
 						)}
 					>
 						<SchemaField
