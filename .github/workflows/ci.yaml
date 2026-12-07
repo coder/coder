@@ -403,8 +403,8 @@ jobs:
         env:
           # lint/go/new-code only checks lines changed since this revision.
           # Pull requests check out the merge commit, whose first parent is
-          # the base branch tip (kept by fetch-depth: 2). Other events compare
-          # HEAD with itself, so the pass reports nothing.
+          # the base branch tip (kept by fetch-depth: 2). Other events would
+          # compare HEAD with itself and check nothing, so lint skips the pass.
           GO_LINT_NEW_CODE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}
 
       - name: Save golangci-lint cache
