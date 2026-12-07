@@ -1733,16 +1733,19 @@ func TestCreateWorkspaceExternalAuth(t *testing.T) {
 			Name:       coderdtest.RandomUsername(t),
 		}
 		// Each create loads the owner in another way before the check.
-		creates := map[string]func() error{
-			"UserRoute": func() error {
+		creates := []struct {
+			name   string
+			create func() error
+		}{
+			{"UserRoute", func() error {
 				_, err := client.CreateUserWorkspace(ctx, account.Username, req)
 				return err
-			},
-			"UserRouteWithoutUserRead": func() error {
+			}},
+			{"UserRouteWithoutUserRead", func() error {
 				_, err := memberOnlyClient.CreateUserWorkspace(ctx, account.Username, req)
 				return err
-			},
-			"OrganizationRoute": func() error {
+			}},
+			{"OrganizationRoute", func() error {
 				res, err := client.Request(ctx, http.MethodPost, fmt.Sprintf(
 					"/api/v2/organizations/%s/members/%s/workspaces", first.OrganizationID, account.Username,
 				), req)
@@ -1751,23 +1754,26 @@ func TestCreateWorkspaceExternalAuth(t *testing.T) {
 				}
 				defer res.Body.Close()
 				return codersdk.ReadBodyAsError(res)
-			},
+			}},
 		}
-		for name, create := range creates {
-			var apiErr *codersdk.Error
-			require.ErrorAs(t, create(), &apiErr, name)
-			assert.Equal(t, http.StatusForbidden, apiErr.StatusCode(), name)
-			// Nobody can sign in as a service account, so the response has no
-			// link that a person would open for their own account.
-			assert.Equal(t, codersdk.Response{
-				Message: externalAuthRequiredMessage,
-				Detail: "The workspace owner is a service account and cannot sign in. " +
-					"An administrator must connect the following external auth providers for it: GitHub.",
-				Validations: []codersdk.ValidationError{{
-					Field:  "external_auth_service_account",
-					Detail: "github",
-				}},
-			}, apiErr.Response, name)
+		for _, tc := range creates {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				var apiErr *codersdk.Error
+				require.ErrorAs(t, tc.create(), &apiErr)
+				assert.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+				// Nobody can sign in as a service account, so the response has no
+				// link that a person would open for their own account.
+				assert.Equal(t, codersdk.Response{
+					Message: externalAuthRequiredMessage,
+					Detail: "The workspace owner is a service account and cannot sign in. " +
+						"An administrator must connect the following external auth providers for it: GitHub.",
+					Validations: []codersdk.ValidationError{{
+						Field:  "external_auth_service_account",
+						Detail: "github",
+					}},
+				}, apiErr.Response)
+			})
 		}
 	})
 
