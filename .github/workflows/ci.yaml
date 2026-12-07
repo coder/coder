@@ -882,7 +882,9 @@ jobs:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
   test-go-race-pg:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
+    # make sure to adjust the test parallelism below when changing runner
+    # sizes
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-64' || 'ubuntu-latest' }}
     needs: changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     # This timeout must be greater than the timeout set by `go test` in
@@ -942,18 +944,19 @@ jobs:
           source scripts/normalize_path.sh
           normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
 
-      # We run race tests with reduced parallelism because they use more CPU and we were finding
-      # instances where tests appear to hang for multiple seconds, resulting in flaky tests when
-      # short timeouts are used.
+      # Race detection uses about twice the CPU of a normal test run. When
+      # the runner has no idle CPU, tests appear to hang for multiple
+      # seconds and the ones with short timeouts flake.
       # c.f. discussion on https://github.com/coder/coder/pull/15106
-      # Our Linux runners have 16 cores, but we reduce parallelism since race detection adds a lot of overhead.
-      # We aim to have parallelism match CPU count (4*4=16) to avoid making flakes worse.
+      # Keep idle CPU on the runner when changing these: 16 packages of 16
+      # tests use up to 90% of 64 cores, and all of 32 cores.
+      # Other repository owners run on smaller GitHub-hosted runners.
       - name: Run Tests
         uses: ./.github/actions/test-go-pg
         with:
           postgres-version: "17"
-          test-parallelism-packages: "4"
-          test-parallelism-tests: "4"
+          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '4' }}
+          test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '4' }}
           race-detection: "true"
           gotestsum-json-file: default
 
