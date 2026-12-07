@@ -2156,9 +2156,8 @@ type ChatDiffContents struct {
 	Branch         *string   `json:"branch,omitempty"`
 	PullRequestURL *string   `json:"pull_request_url,omitempty"`
 	Diff           string    `json:"diff,omitempty"`
-	// HeadSHA is the head commit of the diff. Pass it as the `sha` query
-	// parameter of `GET /api/v2/chats/{chat}/diff/file`. It is empty when
-	// the provider does not report it, as with GitLab.
+	// HeadSHA is the head commit of the diff. It is empty when the provider
+	// does not report it, as with GitLab.
 	HeadSHA string `json:"head_sha,omitempty"`
 }
 
@@ -2171,19 +2170,13 @@ type ChatDiffFileContents struct {
 	Contents string `json:"contents"`
 }
 
-// Chat workspace error messages. The server returns them when a chat
-// cannot reach a workspace agent.
+// Chat workspace agent errors.
 const (
-	// ChatGitWatchNoWorkspaceMessage is returned by /stream/git when the
-	// chat has no workspace.
+	// ChatGitWatchNoWorkspaceMessage indicates the chat has no workspace.
 	ChatGitWatchNoWorkspaceMessage = "Chat has no workspace to watch."
-	// ChatGitWatchWorkspaceNotFoundMessage is returned by /stream/git,
-	// /stream/desktop, and /diff/local-file when the chat's workspace no
-	// longer exists.
+	// ChatGitWatchWorkspaceNotFoundMessage indicates the workspace no longer exists.
 	ChatGitWatchWorkspaceNotFoundMessage = "Chat workspace not found."
-	// ChatGitWatchNoEligibleAgentMessage is returned by /stream/git,
-	// /stream/desktop, and /diff/local-file when the workspace has no
-	// agent the chat can use.
+	// ChatGitWatchNoEligibleAgentMessage indicates the workspace has no usable agent.
 	ChatGitWatchNoEligibleAgentMessage = "No eligible agent found for chat workspace."
 	// ChatGitWatchAgentStatePrefix is the common prefix of the
 	// message produced by ChatGitWatchAgentStateMessage.

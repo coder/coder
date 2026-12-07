@@ -347,11 +347,8 @@ export const SEPARATOR_CSS = [
 	"  background: hsl(var(--border-default)) !important;",
 	"}",
 
-	// In split view each column draws its separator from the gutter, where
-	// the library sizes it to the gutter. Span the column on both sides so
-	// they line up. The deletions side keeps the library's grid, which
-	// stacks the up and down buttons on long gaps. The additions side has
-	// no buttons and is display: block there, so center it with flex.
+	// Span each split column, but preserve the library's left-side grid
+	// so the two expand buttons stay stacked.
 	"[data-diff-type='split'] [data-gutter] [data-separator='line-info'] [data-separator-wrapper] {",
 	"  width: 100cqi !important;",
 	"  padding-inline: 0 !important;",

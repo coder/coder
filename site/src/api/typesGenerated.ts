@@ -2775,9 +2775,8 @@ export interface ChatDiffContents {
 	readonly pull_request_url?: string;
 	readonly diff?: string;
 	/**
-	 * HeadSHA is the head commit of the diff. Pass it as the `sha` query
-	 * parameter of `GET /api/v2/chats/{chat}/diff/file`. It is empty when
-	 * the provider does not report it, as with GitLab.
+	 * HeadSHA is the head commit of the diff. It is empty when the provider
+	 * does not report it, as with GitLab.
 	 */
 	readonly head_sha?: string;
 }
@@ -2946,8 +2945,7 @@ export interface ChatFileReferencePart {
 
 // From codersdk/chats.go
 /**
- * Chat workspace error messages. The server returns them when a chat
- * cannot reach a workspace agent.
+ * Chat workspace agent errors.
  * ChatGitWatchAgentStatePrefix is the common prefix of the
  * message produced by ChatGitWatchAgentStateMessage.
  */
@@ -2955,31 +2953,23 @@ export const ChatGitWatchAgentStatePrefix = "Agent state is ";
 
 // From codersdk/chats.go
 /**
- * Chat workspace error messages. The server returns them when a chat
- * cannot reach a workspace agent.
- * ChatGitWatchNoEligibleAgentMessage is returned by /stream/git,
- * /stream/desktop, and /diff/local-file when the workspace has no
- * agent the chat can use.
+ * Chat workspace agent errors.
+ * ChatGitWatchNoEligibleAgentMessage indicates the workspace has no usable agent.
  */
 export const ChatGitWatchNoEligibleAgentMessage =
 	"No eligible agent found for chat workspace.";
 
 // From codersdk/chats.go
 /**
- * Chat workspace error messages. The server returns them when a chat
- * cannot reach a workspace agent.
- * ChatGitWatchNoWorkspaceMessage is returned by /stream/git when the
- * chat has no workspace.
+ * Chat workspace agent errors.
+ * ChatGitWatchNoWorkspaceMessage indicates the chat has no workspace.
  */
 export const ChatGitWatchNoWorkspaceMessage = "Chat has no workspace to watch.";
 
 // From codersdk/chats.go
 /**
- * Chat workspace error messages. The server returns them when a chat
- * cannot reach a workspace agent.
- * ChatGitWatchWorkspaceNotFoundMessage is returned by /stream/git,
- * /stream/desktop, and /diff/local-file when the chat's workspace no
- * longer exists.
+ * Chat workspace agent errors.
+ * ChatGitWatchWorkspaceNotFoundMessage indicates the workspace no longer exists.
  */
 export const ChatGitWatchWorkspaceNotFoundMessage = "Chat workspace not found.";
 

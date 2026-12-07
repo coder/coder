@@ -27,10 +27,8 @@ export function dedupeFilesByName(
 	return unique;
 }
 
-// The viewer mutates files when it loads hidden context, cacheKey
-// included, so reparseDiffString compares the keys from parse time. The
-// key covers the git header too: a file whose hunks are unchanged can
-// still have new blob contents outside them.
+// CodeView mutates cacheKey when context loads. Keep the original key
+// and blob IDs to detect changes even when the hunks are unchanged.
 const parsedPatchKeys = new WeakMap<FileDiffMetadata, string>();
 
 const patchKey = (file: FileDiffMetadata, cacheKey: string): string =>
@@ -60,10 +58,8 @@ export function parseDiffString(
 }
 
 /**
- * Parses diffString like parseDiffString, but returns the file from
- * previous for each file whose patch, git header included, is
- * unchanged. The viewer then keeps that file's expanded context.
- * Returns previous itself when no file changed.
+ * Reuses metadata for unchanged patches so the viewer retains expanded
+ * context. Returns the previous array when no file changed.
  */
 export function reparseDiffString(
 	previous: readonly FileDiffMetadata[],
