@@ -1,14 +1,17 @@
 package coderd
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha1" //#nosec // Required for Git blob IDs.
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"mime"
 	"net/http"
@@ -2550,6 +2553,7 @@ func chatDiffFileTooLargeDetail() string {
 // @Param chat path string true "Chat ID" format(uuid)
 // @Param repo_root query string true "Caller-selected absolute directory in the workspace"
 // @Param path query string true "File path relative to repo_root"
+// @Param object_id query string false "Expected Git blob ID or lowercase hex prefix (4 to 64 characters); returns 409 if the text does not match"
 // @Success 200 {object} codersdk.ChatDiffFileContents
 // @Failure 400 {object} codersdk.Response
 // @Failure 403 {object} codersdk.Response
@@ -2566,10 +2570,20 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 	ctx := r.Context()
 	chat := httpmw.ChatParam(r)
 
-	query := r.URL.Query()
+	query, queryErr := url.ParseQuery(r.URL.RawQuery)
 	parser := httpapi.NewQueryParamParser().RequiredNotEmpty("repo_root", "path")
 	repoRoot := parser.String(query, "", "repo_root")
 	filePath := parser.String(query, "", "path")
+	if query.Has("object_id") {
+		parser.RequiredNotEmpty("object_id")
+	}
+	objectID := parser.String(query, "", "object_id")
+	if objectID != "" && (len(objectID) < 4 || len(objectID) > 2*sha256.Size || strings.Trim(objectID, "0123456789abcdef") != "") {
+		parser.Errors = append(parser.Errors, codersdk.ValidationError{Field: "object_id", Detail: "Must be 4 to 64 lowercase hexadecimal characters."})
+	}
+	if queryErr != nil {
+		parser.Errors = append(parser.Errors, codersdk.ValidationError{Field: "query", Detail: "Query parameters must use valid URL encoding."})
+	}
 	parser.ErrorExcessParams(query)
 	if len(parser.Errors) > 0 {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
@@ -2641,8 +2655,35 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if objectID != "" {
+		validText := utf8.Valid(contents)
+		matched := validText && gitBlobMatches(contents, objectID)
+		if validText && !matched && bytes.Contains(contents, []byte("\r\n")) {
+			// Git can normalize CRLF in working-tree files before diffing them.
+			contents = bytes.ReplaceAll(contents, []byte("\r\n"), []byte("\n"))
+			matched = gitBlobMatches(contents, objectID)
+		}
+		if !matched {
+			httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{Message: "Workspace file no longer matches the text in the diff."})
+			return
+		}
+	}
+
 	rw.Header().Set("Cache-Control", "no-store")
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
+}
+
+func gitBlobMatches(contents []byte, objectID string) bool {
+	header := fmt.Sprintf("blob %d\x00", len(contents))
+	matches := func(h hash.Hash) bool {
+		if _, err := io.WriteString(h, header); err != nil {
+			return false
+		}
+		_, err := h.Write(contents)
+		return err == nil && strings.HasPrefix(hex.EncodeToString(h.Sum(nil)), objectID)
+	}
+	// A short prefix could come from either hash algorithm.
+	return (len(objectID) <= 2*sha1.Size && matches(sha1.New())) || matches(sha256.New()) //nolint:gosec // Git SHA-1 IDs require SHA-1.
 }
 
 func writeChatDiffLocalFileReadTimeout(ctx context.Context, rw http.ResponseWriter) {
