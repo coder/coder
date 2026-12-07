@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>coder/coder CI speed map</title>
+<style>
+:root{--bg:#0b0b0d;--card:#151519;--line:#26262c;--fg:#f4f4f5;--mut:#9a9aa3;--yak:#f59e0b;--climb:#22d3ee;--run:#a78bfa;--rel:#f43f5e;--ok:#34d399}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:28px 20px 80px}
+h1{font-size:30px;margin:0 0 4px;letter-spacing:-.02em}h2{font-size:22px;margin:56px 0 6px;letter-spacing:-.01em}
+.sub{color:var(--mut);margin:0 0 18px}.mut{color:var(--mut)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:22px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.big{font-size:40px;font-weight:750;letter-spacing:-.03em;line-height:1.05}.lab{color:var(--mut);font-size:13px;margin-top:6px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:12px;overflow:hidden}
+svg{display:block;width:100%;height:auto}svg text{fill:var(--fg);font:12px ui-sans-serif,system-ui,sans-serif}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mut);margin:8px 0 0}
+.sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:999px;padding:6px 12px;cursor:pointer;font:inherit;font-size:13px}
+.chip[aria-pressed=true]{border-color:var(--fg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.op{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--c);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:6px}
+.op .n{font-size:28px;font-weight:750;letter-spacing:-.02em;color:var(--c);line-height:1.1}
+.op .t{font-weight:650}.op .m{font-size:12.5px;color:var(--mut)}
+.op code{font-size:11.5px;color:#c9c9d1;word-break:break-all}
+.pill{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:6px;padding:1px 6px;margin-right:4px;color:var(--mut)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:12px}
+.no{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.no div{background:var(--card);border:1px dashed var(--line);border-radius:12px;padding:12px;color:var(--mut)}
+.no b{color:var(--fg);display:block}
+.fix{border:1px solid var(--climb);background:#0c2328;border-radius:12px;padding:12px 16px;margin-top:16px;font-size:14px}.fix ul{margin:6px 0 0;padding-left:18px}
+.callout{border:1px solid var(--rel);background:#2a0f16;border-radius:12px;padding:14px 16px;margin-top:14px}
+details{margin-top:40px;color:var(--mut)}summary{cursor:pointer;color:var(--fg)}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+</style></head><body><main>
+<h1>coder/coder CI speed map</h1>
+<p class="sub">142 first-attempt green PR runs of ci.yaml, Dec 4–7 2026. Sources: GitHub API, about 50 job logs, 4 analyst agents. Numbers are measured unless tagged.</p>
+<div class="fix"><b>Corrected after an adversarial review by 3 models (Fable, Opus, Gemini).</b> I reran every finding before changing this page.<ul>
+<li>#33051 (8×4) made the race job <b>faster</b>: it finishes 2 to 2.7 min sooner at each cache level. I had recommended reverting it, and that card is gone.</li>
+<li>"Heavy packages first" has been on main since #29491 (Oct 5).</li>
+<li>The what-if baseline now models 8×4. Each card now shows that fix's own saving, not its share of a stack.</li>
+<li>The wait stats now use only first-attempt runs, because reruns had produced fake short waits. The Gantt now uses only PR runs.</li>
+<li>Cost now uses the 16-core setup in place since #33021. The 41% red rate now names its denominator, and the merge-gate hole is now tagged inferred.</li></ul></div>
+
+<div class="tiles">
+ <div class="tile"><div class="big">10.2<span style="font-size:20px"> min</span></div><div class="lab">PR wait for <b>required</b>, p50 (p90 16.5). Counting reruns: 10.6 / 19.1</div></div>
+ <div class="tile"><div class="big">4.8<span style="font-size:20px"> h</span></div><div class="lab">green → merge, median. But for 26% of merged PRs, CI was the last gate (merged 5 min after green)</div></div>
+ <div class="tile"><div class="big" style="color:var(--rel)">41%</div><div class="lab">of completed main runs red (12/29; 31% of all 39). No commit broke main: flakes (up since #33021) + Pixel 500s</div></div>
+ <div class="tile"><div class="big">26%</div><div class="lab">of each run's 54 runner‑min goes to anything but the main work steps: boot, harden, checkout, setup</div></div>
+ <div class="tile"><div class="big">~$2.13</div><div class="lab">per PR run at Depot list price since #33021 (16‑core Go). Before: $1.74</div></div>
+</div>
+
+<h2>One PR run, job by job</h2>
+<p class="sub">PR runs only, first attempt. Bar = p50, whisker = p90. Red = macOS queue p90, drawn before its run. Badge = how often the job finished last among <b>required</b> jobs (n=142).</p>
+<div class="panel"><svg id="gantt"></svg>
+<div class="legend"><span><i class="sw" style="background:#e4e4e7"></i>required</span><span><i class="sw" style="background:#52525b"></i>not required</span><span><i class="sw" style="background:#7f1d1d"></i>macOS queue p90</span></div></div>
+
+<div class="two">
+ <div class="panel"><b>Wait for required, PR runs</b><svg id="hist"></svg><div class="legend">minutes · n=142 first attempts</div></div>
+ <div class="panel"><b>Who finishes last</b><svg id="last"></svg><div class="legend">e2e and race are tied: speeding up one alone moves p50 less than 1 min</div></div>
+</div>
+
+<h2>What‑if: stack the fixes</h2>
+<p class="sub">Modeled, not run (inferred). First, 2.4 min comes off each full race run from before #33051, to stand in for today's 8×4. Then each fix's estimate comes off the 142 real job end times.</p>
+<div class="panel"><svg id="whatif"></svg><div class="legend"><span><i class="sw" style="background:var(--ok)"></i>p50</span><span><i class="sw" style="background:#3f6b5a"></i>p90</span></div></div>
+
+<h2>Opportunity map</h2>
+<p class="sub">Up = p50 minutes saved on the wait for required, for that fix alone (modeled). Right = more effort. Size = $ saved per PR run at Depot list price. Hover a dot for its name; all of them are listed in the cards below.</p>
+<div class="panel"><svg id="scatter"></svg>
+<div class="legend"><span><i class="sw" style="background:var(--yak)"></i>yak shave</span><span><i class="sw" style="background:var(--climb)"></i>hill climb</span><span><i class="sw" style="background:var(--run)"></i>runners &amp; cost</span><span><i class="sw" style="background:var(--rel)"></i>reliability</span></div></div>
+
+<div class="callout"><b>Possible merge‑gate hole (inferred).</b> A branch's <code>create</code> event runs ci.yaml with every job skipped, so <code>required</code> posts success on the head SHA (<code>ci.yaml:14, 33, 1307, 1333</code>; seen on 7c89ef4 and 1b756b5). The PR page doesn't show that check: its status rollup holds only the PR run's checks. Nobody has tested whether the ruleset accepts the stray success. 0 of 46 merged PRs merged before their own <code>required</code> passed.</div>
+
+<div class="chips" id="chips"></div>
+<div class="grid" id="ops"></div>
+
+<h2>Deep dives</h2>
+<div class="two">
+ <div class="panel"><b>Race job: 8×4 finishes sooner, though <code>coderd</code> itself slows</b><svg id="race"></svg><div class="legend"><span><i class="sw" style="background:#52525b"></i>4×4</span><span><i class="sw" style="background:#22d3ee"></i>8×4</span> gotestsum DONE median (s) from the Dec 7 race-job logs, grouped by the -p each log shows and by cached package count. The coderd package itself: 305 s → 506 s</div></div>
+ <div class="panel"><b>Storybook: time per screenshot slot</b><svg id="pixel"></svg><div class="legend"><span><i class="sw" style="background:#a1a1aa"></i>taking screenshot</span><span><i class="sw" style="background:var(--rel)"></i>waiting on Pixel report</span></div></div>
+ <div class="panel"><b>Flakes behind reruns and red main</b><svg id="flakes"></svg><div class="legend">hits in 3.5 days · fix PR open for top 3 · the top 2 never failed at -p 8</div></div>
+ <div class="panel"><b>Runner $ per PR run, since #33021</b><svg id="cost"></svg><div class="legend">Depot list price × measured minutes, n=24 PR runs (documented price, not Coder's contract)</div></div>
+</div>
+
+<h2>Hill‑climb harnesses</h2>
+<p class="sub">Knobs with a clear metric. Each needs a frozen harness that alternates A and B, with at least 5 runs per side. Compare total job time grouped by cache level, never one package or a before/after split by date.</p>
+<div class="grid" id="climbs"></div>
+
+<h2>Not worth it</h2>
+<div class="no">
+ <div><b>Merge queue</b>0 of 12 main failures were merge skew. It would add 11–19 min before each merge.</div>
+ <div><b>Reverting 8×4</b>It would make the race job 2–2.7 min slower.</div>
+ <div><b>Cancellations</b>Cancelled runs use 5% of job‑minutes and die in about 0.3 min.</div>
+ <div><b>test‑js speed</b>It finished last in 0 of 142 first-attempt runs.</div>
+ <div><b>tailnet integration</b>The whole job takes 2 min.</div>
+ <div><b>Playwright browser cache</b>The install takes 4–6 s.</div>
+</div>
+
+<details><summary>Method, limits, sources</summary>
+<table>
+<tr><th>Data</th><td>400 ci.yaml runs (Dec 4 08:40 to Dec 7 17:53 UTC). Jobs and steps for 210 of them (4 fetches returned API errors). About 50 job logs, plus the rulesets API. The wait is measured from run start to the end of the last required job, on first attempts only: reruns reset run_started_at.</td></tr>
+<tr><th>Caveat</th><td>#33021 (16×16 Go jobs) and #33051 (race 8×4) landed today. Most samples predate them, and only 17–36 runs per job come after.</td></tr>
+<tr><th>No per-test timing in CI</th><td>gotestsum prints package lines only, and <code>go-test.json</code> is uploaded only on failure. The slowest-test list comes from one local run on 8 cores without race.</td></tr>
+<tr><th>Third‑party tags</th><td>Depot GOCACHEPROG: observed. Depot macOS capacity limits: documented. Pixel client's per-slot report wait: observed in its npm source. Pixel server behavior: assumed. Required check = <code>required</code> only, no merge queue: observed.</td></tr>
+<tr><th>Review</th><td>Three adversaries (Fable 5.2, Opus 5.5, Gemini 4 Neon) tried to break this page. I reran each finding, and 12 were confirmed and fixed here. Lessons: read the effective -p from each log, not the merge time. Compare total job time grouped by cache level. Keep PR and push runs apart. Apply a what-if only to runs that lack the change.</td></tr>
+<tr><th>Benchmark checklist</th><td>The limiter is named for every job. Errors were counted (failures classified). The what-if is a model, not a run. Saving estimates tagged guess need an A/B before anyone ships them.</td></tr>
+</table></details>
+</main>
+<script>
+const C={yak:'var(--yak)',climb:'var(--climb)',run:'var(--run)',rel:'var(--rel)'};
+const NS='http://www.w3.org/2000/svg';
+function el(t,a,p){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e}
+function txt(p,x,y,s,a={}){const t=el('text',Object.assign({x,y},a),p);t.textContent=s;return t}
+
+// Gantt
+const G=[["test-go-race-pg",10.78,15.18,1,55],["Storybook",7.7,12.72,0,0],["test-e2e",7.6,9.37,1,56],["test-go-pg linux",7.07,9.2,1,0],["test-go-pg-17",6.93,8.93,1,1],["test-go-pg windows",6.07,7.55,1,0],["test-go-pg macOS",4.3,5.17,1,20,11.88],["test-js",3.87,6.08,1,0],["offlinedocs",3.72,4.93,1,7],["lint",3.13,5.37,1,1],["gen",2.68,3.82,1,2],["check-build",2.6,3.48,1,0],["lint-docs",1.93,2.18,1,0],["tailnet-integration",1.89,2.45,0,0],["lint-actions",1.38,1.68,1,0],["sqlc-vet",1.35,1.87,1,0],["fmt",1.2,1.53,1,0]];
+(()=>{const s=document.getElementById('gantt'),W=1000,L=170,R=70,rh=26,H=G.length*rh+30,max=18;s.setAttribute('viewBox',`0 0 ${W} ${H}`);
+const x=m=>L+(m)/max*(W-L-R);
+for(let m=0;m<=18;m+=2){el('line',{x1:x(m),x2:x(m),y1:0,y2:H-22,stroke:'#26262c'},s);txt(s,x(m),H-6,m+'m',{'text-anchor':'middle',fill:'#9a9aa3'})}
+G.forEach((g,i)=>{const y=i*rh+4,st=.38;txt(s,L-8,y+15,g[0],{'text-anchor':'end'});
+ let s0=st; if(g[5]){el('rect',{x:x(st),y:y+4,width:x(st+g[5])-x(st),height:rh-10,fill:'#7f1d1d',rx:3},s);s0=st+g[5]}
+ el('rect',{x:x(s0),y:y+4,width:x(s0+g[1])-x(s0),height:rh-10,rx:4,fill:g[3]?'#e4e4e7':'#52525b'},s);
+ el('line',{x1:x(s0+g[1]),x2:x(s0+g[2]),y1:y+rh/2-1,y2:y+rh/2-1,stroke:g[3]?'#e4e4e7':'#71717a','stroke-width':2},s);
+ el('line',{x1:x(s0+g[2]),x2:x(s0+g[2]),y1:y+6,y2:y+rh-8,stroke:g[3]?'#e4e4e7':'#71717a','stroke-width':2},s);
+ if(g[4]){const pct=Math.round(g[4]/142*100);const bx=W-R+8;el('rect',{x:bx,y:y+3,width:56,height:rh-8,rx:9,fill:pct>20?'#f43f5e':'#3f3f46'},s);txt(s,bx+28,y+17,pct+'% last',{'text-anchor':'middle','font-weight':700})}
+});})();
+
+// Histogram
+(()=>{const b=[0,0,1,1,7,0,0,25,19,12,12,6,11,4,9,13,9,4,2,2,1,0,0,0,4],s=document.getElementById('hist'),W=480,H=200,mx=26;s.setAttribute('viewBox',`0 0 ${W} ${H}`);
+const bw=(W-20)/b.length;b.forEach((v,i)=>{const h=v/mx*(H-40);el('rect',{x:10+i*bw,y:H-24-h,width:bw-2,height:h,rx:2,fill:i>=16?'#f43f5e':i>=10?'#e4e4e7':'#34d399'},s);if(i%4==0)txt(s,10+i*bw+bw/2,H-8,i===24?'24+':i,{'text-anchor':'middle',fill:'#9a9aa3'})});
+txt(s,10+10*bw,20,'p50 10.2',{'font-weight':700});txt(s,10+16*bw,40,'p90 16.5',{'font-weight':700,fill:'#f43f5e'});})();
+
+// Last finisher
+(()=>{const d=[["e2e",56],["race",55],["macOS",20],["offlinedocs",7],["other",4]],s=document.getElementById('last'),W=480,H=200;s.setAttribute('viewBox',`0 0 ${W} ${H}`);
+d.forEach((r,i)=>{const y=10+i*37,w=r[1]/60*(W-150);txt(s,90,y+20,r[0],{'text-anchor':'end'});el('rect',{x:100,y,width:w,height:28,rx:5,fill:i<2?'#f43f5e':i==2?'#a78bfa':'#52525b'},s);txt(s,108+w,y+20,Math.round(r[1]/142*100)+'%',{'font-weight':700})});})();
+
+// What-if
+const WF=[["Today, 8×4 race applied",9.6,16.3],["+ e2e mark‑fresh fix",8.8,16.3],["+ macOS off the gate",8.3,13.1],["+ offlinedocs, PG overlap, small fixes",7.9,12.5],["+ coderd own runner (guess −3 min)",7.7,9.5],["+ e2e 3 workers (guess −2 min)",6.7,9.5]];
+(()=>{const s=document.getElementById('whatif'),W=1000,L=290,rh=44,H=WF.length*rh+10,mx=19;s.setAttribute('viewBox',`0 0 ${W} ${H}`);const x=m=>L+m/mx*(W-L-30);
+WF.forEach((r,i)=>{const y=i*rh+4;txt(s,L-10,y+24,r[0],{'text-anchor':'end','font-size':14});el('rect',{x:L,y:y+4,width:x(r[2])-L,height:32,rx:6,fill:'#3f6b5a'},s);el('rect',{x:L,y:y+4,width:x(r[1])-L,height:32,rx:6,fill:'#34d399'},s);
+txt(s,x(r[1])-8,y+26,r[1]+'',{'text-anchor':'end',fill:'#0b0b0d','font-weight':800,'font-size':15});txt(s,x(r[2])+6,y+26,r[2]+' p90',{fill:'#9a9aa3','font-size':13})});})();
+
+// Opportunities
+const O=[
+['climb','Sweep race -p beyond 8×4','untested',0.2,0,1,'low','guess','ci.yaml:958','8×4 already saved 2–2.7 min per cache level (#33051). 6/10/12 untested'],
+['climb','Give coderd its own race runner','−0.4 p50 · −0.9 p90',0.4,0,2,'med','modeled','ci.yaml:886-980','coderd runs 500 s at 8×4 and finishes last. Gate gain is capped by e2e (tied)'],
+['run','Bigger race runner (32/64 vCPU)','race −3 to −5 min',0.4,0,1,'low','measured','ci.yaml:887','#33051 log: 345–374 s on 32 vCPU, 241–326 s on 64. Costs 1.5–2× the core‑min'],
+['yak','e2e rebuilds types + site twice','−0.8 p50',0.8,0.012,1,'low','measured','Makefile:1253-1258','mark‑fresh touches typesGenerated.ts before its inputs → 40 s regen + 20 s vite'],
+['climb','Playwright --workers 1 → 2–3','−1.4 p50',1.4,0,2,'med','guess','ci.yaml:1119, 1050','36 tests run one at a time: 263 s, 58% of the job'],
+['run','macOS off the merge gate','−3.2 p90 · −0.8 p50',0.8,0,1,'med','modeled','ci.yaml:564-583','Queue p90 11.9 min, max 33. Last in 14% of runs. p90 −1.0 on pre‑8×4 data'],
+['yak','offlinedocs regenerates all docs','−1.9 min job',0.05,0.046,1,'low','measured','ci.yaml:1279 · Makefile:660','106–116 s of the Build step is make gen; no gen/mark-fresh'],
+['yak','No‑op apt-get install zstd','−34 s',0.05,0.013,1,'low','measured','build-coder/action.yml:180-188','"0 newly installed" after 33–35 s, every check-build'],
+['yak','fetch-depth: 0 just for version.sh','−18 s ×2',0.05,0.014,1,'low','measured','ci.yaml:1245, 1357','23 s checkout vs 5 s elsewhere. Set CODER_FORCE_VERSION'],
+['yak','golangci-lint cache is 4 KB','−30–60 s lint',0.05,0.018,2,'low','observed','ci.yaml:371-419 · Makefile:827','Restores an empty cache. Also skip lint/go/new-code on main (66 s)'],
+['yak','Pull Postgres while Go compiles','−22 s ×4 jobs',0.1,0.06,1,'low','measured','test-go-pg/action.yaml:75-85','Docker pull + start runs before compile in every Linux Go job + gen'],
+['run','Drop test-go-pg-17 on PRs only','−7 min of 16‑core',0,0.34,1,'low‑med','measured','ci.yaml:792-884','Race covers PG 17 on PRs. Keep it on main: -count=1 there, race runs cached'],
+['rel','Back off 16×16 in test-go-pg / pg-17','pg‑17 flakes 4% → 23%',0,0.23,1,'low','measured','ci.yaml:567, 706, 793, 860','Since #33021: run queue 80 on 16 vCPU. 5 of 7 Go‑red main runs came after it'],
+['run','Harden Runner in audit mode','−15 s ×16 jobs',0.1,0.06,1,'sec call','measured','ci.yaml:337 (16 of 17 jobs)','egress-policy: audit blocks nothing; Post step 10 s on Depot'],
+['run','fmt / sqlc-vet / lint-actions: merge or 4 vCPU','−2 runner‑min',0,0.025,1,'low','measured','ci.yaml:523, 1368, 429','fmt job 73 s, make fmt 5 s'],
+['yak','GOMODCACHE not cached','−5–10 s ×8',0.05,0.024,1,'low','guess','ci.yaml:182, 398, 490, 555, 1016, 1094, 1262, 1392','go mod download in every Go job, 7–20 s'],
+['yak','lint-docs: drop tj-actions/changed-files','−32 s',0,0,1,'low','measured','ci.yaml:198-205','Shallow‑clone history fetch; also a 2025 supply‑chain incident'],
+['rel','Merge flake fixes #33050 #33055 #32607','main red 41% → 28%',0,0,1,'low','measured','enterprise/coderd · coderd · codersdk/workspacesdk','4 Go‑only red main runs go green. 8 others include Pixel failures'],
+['rel','Pixel 500s fail Storybook on main','8 of 8 main fails',0,0,1,'low','measured','site/scripts/pixelStorybookCi.mjs:20-24','reportSnapshot HTTP 500 → exit 1. Not real UI breakage'],
+['rel','Pixel auto‑review makes main Storybook 15 min','−9 min per main run',0,0,2,'Pixel side','measured','ci.yaml:1221 · pixel-storybook shots.js:272','Report wait 4.9–7.1 s per slot on main vs ~0 on PRs. About $0.43 per main run'],
+['rel','Main concurrency skips 26% of merges','10 of 39 untested',0,0,1,'low','observed','ci.yaml:24-26','Pending run is superseded in merge bursts. Use a per‑SHA group on main'],
+['rel','create event posts required: success','possible gate hole',0,0,1,'correctness','inferred','ci.yaml:14, 33, 1307, 1333','On the SHA via check-runs; not in the PR rollup. Ruleset behavior untested'],
+['rel','Auto‑retry Go test failures once','~4 reruns/day',0,0,1,'hides flakes','inferred','Makefile:1701 (TEST_RETRIES)','gotestsum --rerun-fails is wired but never set. Reruns push waits to 13–219 min'],
+['rel','Flaky story nerd-font-glyph-chart','7 of 9 PR fails',0,0,1,'low','measured','site (Terminal story)','Play function times out at ~10.9 s'],
+['rel','Dead and red workflows','98% cancelled',0,0,1,'none','observed','test-go-pg-self-hosted.yaml:18','No coder-large runner. docs-pr-preview 0/18 green, docs-publish 0/5'],
+['climb','Upload go-test.json on success','per‑test timings',0,0,1,'none','observed','test-go-pg/action.yaml','No per‑test durations survive green runs. Needed before any Go hill climb'],
+['climb','coderd per‑test setup cost','L',0.3,0.2,3,'med','guess','coderdtest.New · TEST_CPUPROFILE','6,049 leaf tests, median 0.16 s. Tests ≥5 s are only 13% of time (local run)'],
+];
+const CAT={all:'All',yak:'Yak shave',climb:'Hill climb',run:'Runners & cost',rel:'Reliability'};let cur='all';
+function renderOps(){const g=document.getElementById('ops');g.innerHTML='';O.filter(o=>cur=='all'||o[0]==cur).forEach(o=>{const d=document.createElement('div');d.className='op';d.style.setProperty('--c',C[o[0]]);
+d.innerHTML=`<div class="n">${o[2]}</div><div class="t">${o[1]}</div><div class="m">${o[9]}</div><div><span class="pill">effort ${'SML'[o[5]-1]}</span><span class="pill">risk ${o[6]}</span><span class="pill">${o[7]}</span></div><code>${o[8]}</code>`;g.appendChild(d)})}
+(()=>{const c=document.getElementById('chips');for(const k in CAT){const b=document.createElement('button');b.className='chip';b.textContent=CAT[k]+(k=='all'?` (${O.length})`:` (${O.filter(o=>o[0]==k).length})`);b.setAttribute('aria-pressed',k==cur);b.onclick=()=>{cur=k;[...c.children].forEach(x=>x.setAttribute('aria-pressed',x===b));renderOps()};c.appendChild(b)}renderOps()})();
+
+// Scatter
+(()=>{const s=document.getElementById('scatter'),W=1000,H=470,L=60,B=46;s.setAttribute('viewBox',`0 0 ${W} ${H}`);const y=v=>H-B-(v+.6)/2.4*(H-B-24),x=e=>L+(e-.5)/3*(W-L-20);
+[0,.5,1,1.5].forEach(v=>{el('line',{x1:L,x2:W-10,y1:y(v),y2:y(v),stroke:'#26262c'},s);txt(s,L-8,y(v)+4,v+'m',{'text-anchor':'end',fill:'#9a9aa3'})});
+el('rect',{x:L,y:y(-.1),width:W-L-10,height:y(-.6)-y(-.1)-4,fill:'#1c1c21',rx:8},s);txt(s,L+8,y(-.1)+14,'under 0.2 min on the p50 wait: saves $, reruns or main signal',{fill:'#9a9aa3','font-size':11});
+['S','M','L'].forEach((t,i)=>txt(s,x(i+1),H-10,'effort '+t,{'text-anchor':'middle',fill:'#9a9aa3'}));
+txt(s,L,14,'p50 minutes saved on the wait for required, fix alone (modeled)',{fill:'#9a9aa3'});
+const seen={};O.forEach(o=>{const lo=o[3]<0.2;const k=o[5]+':'+(lo?'z':Math.round(o[3]*5));const n=seen[k]=(seen[k]||0)+1;
+const r=Math.min(18,5+Math.sqrt(Math.max(0,o[4]))*22);
+const cx=x(o[5])+(lo?((n-1)%8-3.5)*34:0),cy=lo?y(-.35)+(Math.floor((n-1)/8))*14:y(o[3])+(n-1)*18;
+const c=el('circle',{cx,cy,r,fill:C[o[0]],'fill-opacity':.8,stroke:'#0b0b0d'},s);el('title',{},c).textContent=o[1]+' · '+o[2];
+if(!lo){const lab=o[1].length>30?o[1].slice(0,28)+'…':o[1];o[5]==3?txt(s,cx-r-4,cy+4,lab,{'font-size':12,'text-anchor':'end'}):txt(s,cx+r+4,cy+4,lab,{'font-size':12})}});})();
+
+// bars helper
+function bars(id,d,unit,colorFn,max,W=480){const s=document.getElementById(id),rh=34,H=d.length*rh+8,L=170;s.setAttribute('viewBox',`0 0 ${W} ${H}`);d.forEach((r,i)=>{const y=i*rh+4,w=r[1]/max*(W-L-60);txt(s,L-8,y+19,r[0],{'text-anchor':'end'});el('rect',{x:L,y,width:w,height:26,rx:5,fill:colorFn(r,i)},s);txt(s,L+w+6,y+19,unit==='$'?'$'+r[1].toFixed(2):r[1]+unit,{'font-weight':700})})}
+bars('race',[["few cached · 4×4",818],["few cached · 8×4",652],["mid cached · 4×4",736],["mid cached · 8×4",592],["most cached · 4×4",609],["most cached · 8×4",487]],' s',(r,i)=>i%2?'#22d3ee':'#52525b',830);
+bars('flakes',[["TestDynamicParameterBuild",6],["TestChatProjectPins…",4],["TestAgentConnBounds…",4],["TestServerTailnet_DERP",2],["5 others",5]],'',(r,i)=>i<3?'#f43f5e':'#52525b',7);
+bars('cost',[["linux‑16 (Go tests)",0.69],["linux‑8 (most jobs)",0.51],["24.04‑16 Storybook",0.30],["windows‑16",0.27],["macOS",0.26],["linux‑4 e2e",0.10]],'$',()=> '#a78bfa',0.72);
+// pixel stacked
+(()=>{const d=[["PR 07:14",2.44,0.03],["main 09:37",2.11,0.44],["PR 14:46",2.45,1.92],["main 15:38",2.05,4.92],["main 18:15",1.16,6.68],["main 06:21 ✗",1.19,7.09]],s=document.getElementById('pixel'),W=480,rh=34,L=110,H=d.length*rh+8,mx=8.5;s.setAttribute('viewBox',`0 0 ${W} ${H}`);
+d.forEach((r,i)=>{const y=i*rh+4,a=r[1]/mx*(W-L-50),b=r[2]/mx*(W-L-50);txt(s,L-8,y+19,r[0],{'text-anchor':'end'});el('rect',{x:L,y,width:a,height:26,rx:4,fill:'#a1a1aa'},s);el('rect',{x:L+a,y,width:b,height:26,rx:4,fill:'#f43f5e'},s);txt(s,L+a+b+6,y+19,(r[1]+r[2]).toFixed(1)+' s',{'font-weight':700})});})();
+
+// Climbs
+const CL=[["test-go-race-pg wall","-p 6/8/10/12 × -parallel × runner size","gotestsum DONE grouped by cached package count, -p read from each log"],["test-e2e wall","--workers 1/2/3 × runner 4/8 vCPU","flake count + wall; 36 non‑premium tests"],["test-go-pg flake rate","-p/-parallel at 8 vs 16 vCPU","failures per 100 runs and core‑min, not wall"],["Storybook shots/min","Pixel report pool size, retries, auto‑review","shots/min and HTTP 500 count, main vs PR"],["coderd test setup","coderdtest.New and DB per test","CPU profile (TEST_CPUPROFILE), ns per test"],["lint wall","golangci-lint cache path under GOCACHEPROG","cache size after run, lint/go seconds"]];
+(()=>{const g=document.getElementById('climbs');CL.forEach(c=>{const d=document.createElement('div');d.className='op';d.style.setProperty('--c','var(--climb)');d.innerHTML=`<div class="t" style="font-size:17px">${c[0]}</div><div class="m"><b style="color:var(--fg)">knob</b> ${c[1]}</div><div class="m"><b style="color:var(--fg)">metric</b> ${c[2]}</div>`;g.appendChild(d)})})();
+</script></body></html>
