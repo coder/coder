@@ -59,7 +59,8 @@ if (buildStatus !== "complete") {
 		results.every((r) => r.outcome === "pass" && (r.ok || r.serverError)) &&
 		[...uploads.values()].every(Boolean);
 	if (autoReview && onlyServerErrors) {
-		// Workflow commands decode these escapes, as in actions/toolkit.
+		// Escape data the way escapeData does in
+		// https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts.
 		const message =
 			`Pixel answered HTTP 5xx for ${unreported.length} of ${shots.length} snapshots, so it may keep older baselines for: ${unreported.join(", ")}`
 				.replace(/%/g, "%25")
