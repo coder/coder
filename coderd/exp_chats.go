@@ -5435,7 +5435,7 @@ func (api *API) resolveChatGitAccessToken(
 		if err != nil {
 			continue
 		}
-		return new(token), nil
+		return &token, nil
 	}
 
 	return nil, gitsync.ErrNoTokenAvailable
