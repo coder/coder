@@ -1186,8 +1186,8 @@ func newChatAgentTestServer(
 		ID:          chatID,
 		OwnerID:     uuid.New(),
 		WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-	}, nil)
-	mDB.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(database.Workspace{ID: workspaceID}, nil)
+	}, nil).AnyTimes()
+	mDB.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(database.Workspace{ID: workspaceID}, nil).AnyTimes()
 	mDB.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
 		Return([]database.WorkspaceAgent{{
 			ID:               agentID,
@@ -1195,8 +1195,8 @@ func newChatAgentTestServer(
 			LifecycleState:   database.WorkspaceAgentLifecycleStateReady,
 			FirstConnectedAt: sql.NullTime{Valid: true, Time: dbtime.Now()},
 			LastConnectedAt:  sql.NullTime{Valid: true, Time: dbtime.Now()},
-		}}, nil)
-	mCoordinator.EXPECT().Node(gomock.Any()).Return(nil)
+		}}, nil).AnyTimes()
+	mCoordinator.EXPECT().Node(gomock.Any()).Return(nil).AnyTimes()
 
 	r.With(injectSystemActor, httpmw.ExtractChatParam(mDB)).Route("/chats/{chat}", func(r chi.Router) {
 		r.Get("/stream/git", api.watchChatGit)
@@ -1229,27 +1229,76 @@ func TestChatWorkspaceAgentFailures(t *testing.T) {
 		require.NotContains(t, string(body), "fd7a")
 	})
 
-	t.Run("LocalFileBodyReadFails", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		mAgentConn := agentconnmock.NewMockAgentConn(gomock.NewController(t))
-		mAgentConn.EXPECT().ReadFileInRoot(gomock.Any(), "/repo", "main.go", int64(0), codersdk.ChatDiffFileMaxSize+1).
-			Return(io.NopCloser(iotest.ErrReader(xerrors.New("stream reset"))), "text/plain", nil)
-		srvURL, chatID := newChatAgentTestServer(t, func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			return mAgentConn, func() {}, nil
+	for _, tc := range []struct {
+		name       string
+		readErr    error
+		bodyErr    error
+		status     int
+		wantText   string
+		hiddenText string
+	}{
+		{
+			name: "OutdatedAgent",
+			readErr: codersdk.NewError(http.StatusBadRequest, codersdk.Response{
+				Message:     "Query parameters have invalid values.",
+				Validations: []codersdk.ValidationError{{Field: "root", Detail: "Query param \"root\" is not a valid query param"}},
+			}),
+			status:   http.StatusConflict,
+			wantText: "Restart the workspace",
+		},
+		{
+			name:     "AgentInternalError",
+			readErr:  codersdk.NewError(http.StatusInternalServerError, codersdk.Response{Message: "read failed"}),
+			status:   http.StatusInternalServerError,
+			wantText: "read failed",
+		},
+		{
+			name:     "AgentUnauthorized",
+			readErr:  codersdk.NewError(http.StatusUnauthorized, codersdk.Response{Message: "agent says unauthorized"}),
+			status:   http.StatusBadGateway,
+			wantText: "Failed to read workspace file.",
+		},
+		{
+			name:       "TransportError",
+			readErr:    xerrors.New("dial failed"),
+			status:     http.StatusBadGateway,
+			wantText:   "Failed to read workspace file.",
+			hiddenText: "dial failed",
+		},
+		{
+			name:       "BodyReadFails",
+			bodyErr:    xerrors.New("stream reset"),
+			status:     http.StatusBadGateway,
+			wantText:   "Failed to read workspace file.",
+			hiddenText: "stream reset",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			mAgentConn := agentconnmock.NewMockAgentConn(gomock.NewController(t))
+			var body io.ReadCloser
+			if tc.bodyErr != nil {
+				body = io.NopCloser(iotest.ErrReader(tc.bodyErr))
+			}
+			mAgentConn.EXPECT().ReadFileInRoot(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+				Return(body, "text/plain", tc.readErr).AnyTimes()
+			srvURL, chatID := newChatAgentTestServer(t, func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+				return mAgentConn, func() {}, nil
+			})
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+				fmt.Sprintf("%s/chats/%s/diff/local-file?repo_root=/repo&path=main.go", srvURL, chatID), nil)
+			require.NoError(t, err)
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			var sdkResp codersdk.Response
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&sdkResp))
+			require.Equal(t, tc.status, resp.StatusCode)
+			require.Contains(t, sdkResp.Message+sdkResp.Detail, tc.wantText)
+			if tc.hiddenText != "" {
+				require.NotContains(t, sdkResp.Message+sdkResp.Detail, tc.hiddenText)
+			}
 		})
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-			fmt.Sprintf("%s/chats/%s/diff/local-file?repo_root=/repo&path=main.go", srvURL, chatID), nil)
-		require.NoError(t, err)
-		resp, err := http.DefaultClient.Do(req)
-		require.NoError(t, err)
-		defer resp.Body.Close()
-		var sdkResp codersdk.Response
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&sdkResp))
-
-		require.Equal(t, http.StatusBadGateway, resp.StatusCode)
-		require.Equal(t, chatWorkspaceAgentUnreachableDetail, sdkResp.Detail)
-		require.NotContains(t, sdkResp.Message+sdkResp.Detail, "stream reset")
-	})
+	}
 }
