@@ -207,6 +207,18 @@ runs:
           make test
         fi
 
+    # Keep per-test timings from every run, green ones included, so slow
+    # tests can be found without Datadog. A week covers the runs a CI
+    # tuning change compares against.
+    - name: Upload gotestsum JSON
+      if: always() && inputs.gotestsum-json-file != ''
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: go-test-json-${{ github.job }}-${{ runner.os }}-${{ github.run_attempt }}
+        path: ${{ inputs.gotestsum-json-file == 'default' && format('{0}/go-test.json', runner.temp) || inputs.gotestsum-json-file }}
+        if-no-files-found: ignore
+        retention-days: 7
+
     # Upload steps below use `always() && !success()` instead of
     # `failure()` so they still run when the job timeout cancels the
     # test step.
