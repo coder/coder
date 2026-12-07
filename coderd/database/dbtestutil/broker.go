@@ -16,6 +16,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/cryptorand"
+	"github.com/coder/coder/v2/testutil"
 )
 
 const CoderTestingDBName = "coder_testing"
@@ -87,7 +88,7 @@ func (b *Broker) Create(t TBSubset, opts ...OpenOption) (ConnectionParams, error
 	if openOptions.LogDSN {
 		_, _ = fmt.Fprintf(os.Stderr, "Connect to the database for %s using: psql '%s'\n", t.Name(), testDBParams.DSN())
 	}
-	t.Cleanup(b.clean(t, dbName))
+	testutil.Cleanup(t, b.clean(t, dbName))
 	return testDBParams, nil
 }
 
@@ -111,7 +112,7 @@ func (b *Broker) init(t TBSubset) error {
 	if b.coderTestingDB != nil {
 		// already initialized
 		b.refCount++
-		t.Cleanup(b.decRef)
+		testutil.Cleanup(t, b.decRef)
 		return nil
 	}
 
@@ -150,7 +151,7 @@ func (b *Broker) init(t TBSubset) error {
 	}
 	b.coderTestingDB = coderTestingDB
 	b.refCount++
-	t.Cleanup(b.decRef)
+	testutil.Cleanup(t, b.decRef)
 
 	if b.uuid == uuid.Nil {
 		b.uuid = uuid.New()

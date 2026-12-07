@@ -47,7 +47,7 @@ To find it, connect to the instance over SSH and read the Coder service logs:
 journalctl -u coder.service -b
 ```
 
-Copy the token from the line that starts with `Setup token:`.
+Copy the token from the `Setup token:` line.
 
 That's all!
 Use the UI to create your first user, template, and workspace.
