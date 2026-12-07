@@ -475,7 +475,7 @@ func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, proce
 // when arguments are non-empty invalid JSON (such as a cut-short stream). Empty
 // arguments remain nil.
 func (i *StreamingInterception) clientToolCallArgs(arguments string) recorder.ToolArgs {
-	if strings.TrimSpace(arguments) != "" && !json.Valid([]byte(arguments)) {
+	if arguments != "" && !json.Valid([]byte(arguments)) {
 		return arguments
 	}
 	return i.unmarshalArgs(arguments)

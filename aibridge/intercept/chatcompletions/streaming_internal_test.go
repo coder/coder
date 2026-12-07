@@ -320,6 +320,15 @@ func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
 				{ID: "call_2", Name: "read_file", Args: `{"pa`},
 			},
 		},
+		{
+			name: "stream interrupted after a whitespace-only argument fragment",
+			chunks: []string{
+				`{"id":"chatcmpl-interrupted-space","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":" "}}]}}]}`,
+			},
+			want: []toolUsage{
+				{ID: "call_1", Name: "read_file", Args: " "},
+			},
+		},
 	}
 
 	for _, tt := range tests {
