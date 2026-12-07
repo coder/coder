@@ -85,7 +85,7 @@ func newTestRefresher(t *testing.T, clk quartz.Clock, opts ...testRefresherOpt) 
 	}
 
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-	return gitsync.NewRefresher(providers, tokens, logger, clk)
+	return newRefresherWithFakes(providers, tokens, logger, clk)
 }
 
 // makeAcquiredRowWithBranch returns an AcquireStaleChatDiffStatusesRow with
@@ -1483,7 +1483,7 @@ func TestWorker_NoTokenBackoff(t *testing.T) {
 	}
 
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-	refresher := gitsync.NewRefresher(providers, tokens, logger, mClock)
+	refresher := newRefresherWithFakes(providers, tokens, logger, mClock)
 	worker := gitsync.NewWorker(store, refresher, nil, mClock, logger)
 
 	tickOnce(ctx, t, mClock, worker, tickDone)

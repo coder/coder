@@ -2161,32 +2161,29 @@ type ChatDiffContents struct {
 	HeadSHA string `json:"head_sha,omitempty"`
 }
 
-// ChatDiffFileMaxSize is the largest file size, in bytes, that the chat
-// diff file endpoints return.
+// ChatDiffFileMaxSize is the largest file size, in bytes, returned by
+// GetChatDiffLocalFile and used in chat diff file size errors.
 const ChatDiffFileMaxSize int64 = 1 << 20
 
-// ChatDiffFileContents holds the contents returned by a chat diff file endpoint.
+// ChatDiffFileContents is the response for local workspace and remote
+// repository file reads used to expand a chat diff.
 type ChatDiffFileContents struct {
 	Contents string `json:"contents"`
 }
 
-// Chat workspace agent errors.
+// User-visible messages in HTTP 400 responses from chat endpoints that
+// reach the workspace agent.
 const (
-	// ChatGitWatchNoWorkspaceMessage indicates the chat has no workspace.
-	ChatGitWatchNoWorkspaceMessage = "Chat has no workspace to watch."
-	// ChatGitWatchWorkspaceNotFoundMessage indicates the workspace no longer exists.
+	ChatGitWatchNoWorkspaceMessage       = "Chat has no workspace to watch."
 	ChatGitWatchWorkspaceNotFoundMessage = "Chat workspace not found."
-	// ChatGitWatchNoEligibleAgentMessage indicates the workspace has no usable agent.
-	ChatGitWatchNoEligibleAgentMessage = "No eligible agent found for chat workspace."
+	ChatGitWatchNoEligibleAgentMessage   = "No eligible agent found for chat workspace."
 	// ChatGitWatchAgentStatePrefix is the common prefix of the
 	// message produced by ChatGitWatchAgentStateMessage.
 	ChatGitWatchAgentStatePrefix = "Agent state is "
 )
 
-// ChatGitWatchAgentStateMessage is the user-visible error message
-// returned from /api/v2/chats/{id}/stream/git and
-// /api/v2/chats/{id}/diff/local-file when the chat workspace's agent is
-// not in the connected state.
+// ChatGitWatchAgentStateMessage returns the HTTP 400 response message
+// for chat endpoints that require a connected workspace agent.
 func ChatGitWatchAgentStateMessage(actual WorkspaceAgentStatus) string {
 	return fmt.Sprintf("%s%q, it must be in the %q state.", ChatGitWatchAgentStatePrefix, actual, WorkspaceAgentConnected)
 }
@@ -3552,10 +3549,10 @@ func (c *Client) GetChatDiffContents(
 	return requestJSON[ChatDiffContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chatID), http.StatusOK, nil, opts...)
 }
 
-// GetChatDiffFile returns a file at the head commit of the chat's remote
-// diff. sha is ChatDiffContents.HeadSHA and path is relative to the
-// repository root. Pass WithChatDiffStatusRef to select a ref other than
-// the primary one.
+// GetChatDiffFile returns path at commit sha in the chat's repository. The
+// path is relative to the repository root. To expand a diff, pass
+// ChatDiffContents.HeadSHA as sha. Pass WithChatDiffStatusRef to select a ref
+// other than the primary one.
 func (c *Client) GetChatDiffFile(
 	ctx context.Context,
 	chatID uuid.UUID,
@@ -3580,9 +3577,9 @@ func WithChatDiffStatusRef(ref DiffStatusRef) RequestOption {
 	}
 }
 
-// GetChatDiffLocalFile returns a file from the chat's workspace. path is
-// relative to repoRoot, the absolute repository root from the git
-// watcher. Paths that leave repoRoot are refused.
+// GetChatDiffLocalFile returns a file from the chat's workspace and requires
+// SSH access to the workspace. repoRoot is a caller-selected absolute
+// directory. path is relative to repoRoot and must not leave it.
 func (c *Client) GetChatDiffLocalFile(ctx context.Context, chatID uuid.UUID, repoRoot, path string) (ChatDiffFileContents, error) {
 	return requestJSON[ChatDiffFileContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff/local-file", chatID), http.StatusOK, nil,
 		WithQueryParam("repo_root", repoRoot),

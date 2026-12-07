@@ -67,6 +67,25 @@ func TestGitLabFetchPullRequestStatus(t *testing.T) {
 func TestGitLabFetchPullRequestDiff(t *testing.T) {
 	t.Parallel()
 
+	t.Run("NoHeadSHA", func(t *testing.T) {
+		t.Parallel()
+
+		const rawDiff = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n"
+		mux := http.NewServeMux()
+		mux.HandleFunc("/api/v4/projects/org%2Frepo/merge_requests/1/raw_diffs", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(rawDiff))
+		})
+		srv := httptest.NewServer(mux)
+		defer srv.Close()
+
+		gp, err := gitprovider.New("gitlab", srv.URL, srv.Client())
+		require.NoError(t, err)
+		diff, err := gp.FetchPullRequestDiff(t.Context(), "test-token", gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1})
+		require.NoError(t, err)
+		assert.Equal(t, rawDiff, diff.Contents)
+		assert.Empty(t, diff.HeadSHA)
+	})
+
 	t.Run("TooLarge", func(t *testing.T) {
 		t.Parallel()
 
@@ -121,6 +140,7 @@ func TestGitLabFetchBranchDiff(t *testing.T) {
 		)
 		require.NoError(t, err)
 		assert.Equal(t, "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n", result.Contents)
+		assert.Empty(t, result.HeadSHA)
 	})
 
 	t.Run("EmptyDefaultBranch", func(t *testing.T) {
@@ -367,10 +387,12 @@ func TestGitLabRateLimit(t *testing.T) {
 		assert.Equal(t, expected, rlErr.RetryAfter)
 	})
 
-	t.Run("403WithoutRateLimitHeaders", func(t *testing.T) {
+	t.Run("403WithRemainingQuota", func(t *testing.T) {
 		t.Parallel()
 
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("RateLimit-Remaining", "4999")
+			w.Header().Set("RateLimit-Reset", fmt.Sprint(time.Now().Add(time.Hour).Unix()))
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"message":"forbidden"}`))
 		}))

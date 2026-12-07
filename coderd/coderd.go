@@ -1002,8 +1002,7 @@ func New(options *Options) *API {
 		}
 		gitSyncLogger := options.Logger.Named("gitsync")
 		refresher := gitsync.NewRefresher(
-			api.resolveGitProvider,
-			api.resolveChatGitAccessToken,
+			api.resolveChatGitAccess,
 			gitSyncLogger.Named("refresher"),
 			quartz.NewReal(),
 		)
@@ -2371,7 +2370,7 @@ type API struct {
 	healthCheckCache    atomic.Pointer[healthsdk.HealthcheckReport]
 	healthCheckProgress healthcheck.Progress
 
-	chatDiffFileCache *tlru.Cache[chatDiffFileCacheKey, []byte]
+	chatDiffFileCache *tlru.Cache[chatDiffFileCacheKey, chatDiffFileCacheEntry]
 
 	statsReporter            *workspacestats.Reporter
 	metadataBatcher          *metadatabatcher.Batcher

@@ -49,20 +49,35 @@ func TestGetChatDiffFile(t *testing.T) {
 		largePath          = "large.go"
 		upstreamErrorPath  = "upstream-error.go"
 		submodulePath      = "vendor/lib"
+		lfsPath            = "asset.bin"
 		forbiddenPath      = "forbidden.go"
 		otherProviderToken = "other-provider-token"
+		secondProviderID   = "github-second"
+		secondToken        = "second-provider-test-token"
+		unlinkedRepo       = "unlinked-project"
 	)
 
 	var (
 		mu              sync.Mutex
 		contentRequests = map[string]int{}
 		contentTokens   = map[string][]string{}
+		unlinkedCalls   int
 		githubServer    *httptest.Server
 	)
 	githubServer = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// GitHub sends rate limit headers on every response.
 		w.Header().Set("X-Ratelimit-Remaining", "4999")
 		w.Header().Set("X-Ratelimit-Reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+		apiPath, marker := r.URL.Path, ""
+		if strings.HasPrefix(apiPath, "/second/") {
+			apiPath = strings.TrimPrefix(apiPath, "/second")
+			marker = "second provider: "
+		}
+		if strings.Contains(apiPath, "/"+unlinkedRepo) {
+			mu.Lock()
+			unlinkedCalls++
+			mu.Unlock()
+		}
 		rateLimit := func() {
 			w.Header().Set("Retry-After", "60")
 			w.WriteHeader(http.StatusTooManyRequests)
@@ -77,9 +92,9 @@ func TestGetChatDiffFile(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(headSHA))
 		case strings.Contains(r.URL.Path, "/compare/"):
-			_, _ = w.Write([]byte(diffContents))
+			_, _ = w.Write([]byte(marker + diffContents))
 		case strings.Contains(r.URL.Path, "/contents/"):
-			repoPath, filePath, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/v3/repos/"), "/contents/")
+			repoPath, filePath, _ := strings.Cut(strings.TrimPrefix(apiPath, "/api/v3/repos/"), "/contents/")
 			switch filePath {
 			case noRetryTimePath:
 				w.WriteHeader(http.StatusTooManyRequests)
@@ -97,6 +112,9 @@ func TestGetChatDiffFile(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
 				_, _ = w.Write([]byte(`{"type": "submodule"}`))
 				return
+			case lfsPath:
+				_, _ = io.WriteString(w, "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 12\n")
+				return
 			case forbiddenPath:
 				w.WriteHeader(http.StatusForbidden)
 				return
@@ -105,7 +123,7 @@ func TestGetChatDiffFile(t *testing.T) {
 			contentRequests[filePath]++
 			contentTokens[filePath] = append(contentTokens[filePath], strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 			mu.Unlock()
-			_, _ = w.Write([]byte("contents of " + repoPath + "/" + filePath + " at " + r.URL.Query().Get("ref")))
+			_, _ = w.Write([]byte(marker + "contents of " + repoPath + "/" + filePath + " at " + r.URL.Query().Get("ref")))
 		default:
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"default_branch": "main"}`))
@@ -137,6 +155,15 @@ func TestGetChatDiffFile(t *testing.T) {
 				APIBaseURL:               githubServer.URL + "/api/v3",
 				HTTPClient:               githubServer.Client(),
 				RefreshGroup:             new(singleflight.Group),
+			},
+			{
+				ID:           secondProviderID,
+				Type:         "github",
+				DisplayName:  "Second GitHub",
+				Regex:        regexp.MustCompile(`^https?://` + regexp.QuoteMeta(host) + `/.*\.git$`),
+				APIBaseURL:   githubServer.URL + "/second/api/v3",
+				HTTPClient:   githubServer.Client(),
+				RefreshGroup: new(singleflight.Group),
 			},
 			{
 				ID:           "other-git",
@@ -198,6 +225,7 @@ func TestGetChatDiffFile(t *testing.T) {
 	limitedRef := codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: rateLimitedBranch}
 	forkRef := codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: "feature/fork"}
 	linkGitHub(user.UserID, ownerToken)
+	linkExternalAuth(secondProviderID, user.UserID, secondToken)
 	chat := newChat(t, setupCtx, user.UserID, map[codersdk.DiffStatusRef]string{
 		forkRef: "https://" + host + "/upstream/project/pull/7",
 	}, ref, limitedRef, forkRef)
@@ -205,6 +233,9 @@ func TestGetChatDiffFile(t *testing.T) {
 	shareeRawClient, sharee := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
 	shareeClient := codersdk.NewExperimentalClient(shareeRawClient)
 	linkGitHub(sharee.ID, shareeToken)
+	secondRawClient, secondUser := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
+	secondClient := codersdk.NewExperimentalClient(secondRawClient)
+	linkExternalAuth(secondProviderID, secondUser.ID, secondToken)
 	otherProviderRawClient, otherProviderUser := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
 	otherProviderClient := codersdk.NewExperimentalClient(otherProviderRawClient)
 	linkExternalAuth("other-git", otherProviderUser.ID, otherProviderToken)
@@ -214,6 +245,7 @@ func TestGetChatDiffFile(t *testing.T) {
 	require.NoError(t, client.UpdateChatACL(setupCtx, chat.ID, codersdk.UpdateChatACL{
 		UserRoles: map[string]codersdk.ChatRole{
 			sharee.ID.String():            codersdk.ChatRoleRead,
+			secondUser.ID.String():        codersdk.ChatRoleRead,
 			otherProviderUser.ID.String(): codersdk.ChatRoleRead,
 			unlinkingUser.ID.String():     codersdk.ChatRoleRead,
 		},
@@ -249,14 +281,25 @@ func TestGetChatDiffFile(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		const filePath = "src/cached file.go"
-		for range 2 {
-			file, err := client.GetChatDiffFile(ctx, chat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
-			require.NoError(t, err)
-			require.Equal(t, "contents of acme/project/"+filePath+" at "+headSHA, file.Contents)
+		const otherSHA = "abcdef0123456789abcdef0123456789abcdef01"
+		for _, tc := range []struct {
+			ref  codersdk.DiffStatusRef
+			sha  string
+			repo string
+		}{
+			{ref: ref, sha: headSHA, repo: "acme/project"},
+			{ref: ref, sha: otherSHA, repo: "acme/project"},
+			{ref: forkRef, sha: headSHA, repo: "upstream/project"},
+		} {
+			for range 2 {
+				file, err := client.GetChatDiffFile(ctx, chat.ID, tc.sha, filePath, codersdk.WithChatDiffStatusRef(tc.ref))
+				require.NoError(t, err)
+				require.Equal(t, "contents of "+tc.repo+"/"+filePath+" at "+tc.sha, file.Contents)
+			}
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		require.Equal(t, 1, contentRequests[filePath], "the second read must be served from the cache")
+		require.Equal(t, 3, contentRequests[filePath], "each distinct file version should be fetched once")
 	})
 
 	t.Run("SharedUserReadsWithOwnToken", func(t *testing.T) {
@@ -275,6 +318,23 @@ func TestGetChatDiffFile(t *testing.T) {
 			"each caller must read the file with their own token")
 	})
 
+	t.Run("UsesNextMatchingProvider", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		const filePath = "second-provider.go"
+		file, err := secondClient.GetChatDiffFile(ctx, chat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
+		require.NoError(t, err)
+		require.Equal(t, "second provider: contents of acme/project/"+filePath+" at "+headSHA, file.Contents)
+		secondChat := newChat(t, ctx, secondUser.ID, nil, ref)
+		diff, err := secondClient.GetChatDiffContents(ctx, secondChat.ID, codersdk.WithChatDiffStatusRef(ref))
+		require.NoError(t, err)
+		require.Equal(t, "second provider: "+diffContents, diff.Diff)
+		mu.Lock()
+		defer mu.Unlock()
+		require.Equal(t, []string{secondToken}, contentTokens[filePath])
+	})
+
 	t.Run("OtherProviderTokenIsNotUsed", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
@@ -283,9 +343,16 @@ func TestGetChatDiffFile(t *testing.T) {
 		_, err := otherProviderClient.GetChatDiffFile(ctx, chat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
 		sdkErr := requireSDKError(t, err, http.StatusForbidden)
 		require.Contains(t, sdkErr.Message, "You have no external auth token")
+
+		unlinkedRef := codersdk.DiffStatusRef{RemoteOrigin: "https://" + host + "/acme/" + unlinkedRepo + ".git", GitBranch: ref.GitBranch}
+		otherChat := newChat(t, ctx, otherProviderUser.ID, nil, unlinkedRef)
+		diff, err := otherProviderClient.GetChatDiffContents(ctx, otherChat.ID, codersdk.WithChatDiffStatusRef(unlinkedRef))
+		require.NoError(t, err)
+		require.Empty(t, diff.Diff, "an unrelated token must not yield diff contents")
 		mu.Lock()
 		defer mu.Unlock()
 		require.Empty(t, contentTokens[filePath], "a token for another provider must not reach GitHub")
+		require.Zero(t, unlinkedCalls, "no provider should be contacted for the unlinked repository")
 	})
 
 	t.Run("UnlinkingStopsCacheHits", func(t *testing.T) {
@@ -323,7 +390,7 @@ func TestGetChatDiffFile(t *testing.T) {
 		require.Equal(t, "no-store", res.Header.Get("Cache-Control"))
 	})
 
-	t.Run("RepositoryURLWithoutRepo", func(t *testing.T) {
+	t.Run("UnresolvedRepository", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
@@ -333,6 +400,13 @@ func TestGetChatDiffFile(t *testing.T) {
 		sdkErr := requireSDKError(t, err, http.StatusUnprocessableEntity)
 		require.Contains(t, sdkErr.Message, "does not name an owner and repository")
 		require.Equal(t, ownerOnlyRef.RemoteOrigin, sdkErr.Detail)
+
+		unconfiguredRef := codersdk.DiffStatusRef{RemoteOrigin: "https://unconfigured.example.net/acme/project.git", GitBranch: "main"}
+		unconfiguredChat := newChat(t, ctx, user.UserID, nil, unconfiguredRef)
+		_, err = client.GetChatDiffFile(ctx, unconfiguredChat.ID, headSHA, "main.go", codersdk.WithChatDiffStatusRef(unconfiguredRef))
+		sdkErr = requireSDKError(t, err, http.StatusUnprocessableEntity)
+		require.Contains(t, sdkErr.Message, "No git provider is configured")
+		require.Equal(t, unconfiguredRef.RemoteOrigin, sdkErr.Detail)
 	})
 
 	t.Run("ChatReadScopedToken", func(t *testing.T) {
@@ -407,15 +481,6 @@ func TestGetChatDiffFile(t *testing.T) {
 		}
 	})
 
-	t.Run("ReadsPullRequestRepository", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		file, err := client.GetChatDiffFile(ctx, chat.ID, headSHA, "fork.go", codersdk.WithChatDiffStatusRef(forkRef))
-		require.NoError(t, err)
-		require.Equal(t, "contents of upstream/project/fork.go at "+headSHA, file.Contents)
-	})
-
 	t.Run("UntrackedRefIsNotFound", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
@@ -424,7 +489,13 @@ func TestGetChatDiffFile(t *testing.T) {
 			RemoteOrigin: "https://" + host + "/other/repo.git",
 			GitBranch:    ref.GitBranch,
 		}))
-		requireSDKError(t, err, http.StatusNotFound)
+		sdkErr := requireSDKError(t, err, http.StatusNotFound)
+		require.Contains(t, sdkErr.Message, "does not track that ref")
+
+		emptyChat := newChat(t, ctx, user.UserID, nil)
+		_, err = client.GetChatDiffFile(ctx, emptyChat.ID, headSHA, "main.go")
+		sdkErr = requireSDKError(t, err, http.StatusNotFound)
+		require.Contains(t, sdkErr.Message, "does not track any git ref")
 	})
 
 	t.Run("OriginWithoutBranchIsRejected", func(t *testing.T) {
@@ -465,6 +536,7 @@ func TestGetChatDiffFile(t *testing.T) {
 			{name: "FileTooLarge", path: largePath, status: http.StatusRequestEntityTooLarge},
 			{name: "UpstreamError", path: upstreamErrorPath, status: http.StatusBadGateway},
 			{name: "TokenForbidden", path: forbiddenPath, status: http.StatusForbidden},
+			{name: "LFS", path: lfsPath, status: http.StatusUnprocessableEntity},
 			{name: "Submodule", path: submodulePath, status: http.StatusUnprocessableEntity},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -472,7 +544,11 @@ func TestGetChatDiffFile(t *testing.T) {
 				ctx := testutil.Context(t, testutil.WaitLong)
 
 				_, err := client.GetChatDiffFile(ctx, chat.ID, headSHA, tc.path, codersdk.WithChatDiffStatusRef(ref))
-				requireSDKError(t, err, tc.status)
+				sdkErr := requireSDKError(t, err, tc.status)
+				if tc.path == forbiddenPath {
+					require.Contains(t, sdkErr.Message, "denied access to the file")
+					require.Contains(t, sdkErr.Message, "has access to the repository")
+				}
 			})
 		}
 	})

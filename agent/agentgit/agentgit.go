@@ -410,12 +410,15 @@ func getRepoChanges(ctx context.Context, logger slog.Logger, execer agentexec.Ex
 	return result, nil
 }
 
-// No diff flag overrides diff.suppressBlankEmpty, so it is set with -c
-// before the subcommand.
+// gitDiffArgs pins formatting the client depends on instead of inheriting
+// conflicting user or repository Git settings. Disabling textconv keeps
+// hunks aligned with the raw file used to expand context. No diff flag
+// overrides diff.suppressBlankEmpty, so it is set with -c before the
+// subcommand.
 func gitDiffArgs(repoRoot string, diffArgs ...string) []string {
 	args := []string{
 		"-C", repoRoot, "-c", "diff.suppressBlankEmpty=false", "diff",
-		"--no-color", "--no-ext-diff", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/",
+		"--no-color", "--no-ext-diff", "--no-textconv", "--full-index", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/",
 	}
 	return append(args, diffArgs...)
 }

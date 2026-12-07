@@ -1,5 +1,4 @@
 import {
-	type FetchQueryOptions,
 	type InfiniteData,
 	infiniteQueryOptions,
 	type QueryClient,
@@ -12,7 +11,11 @@ import {
 	type ChatPlanModeOrClear,
 	type CreateChatMessageRequestWithClearablePlanMode,
 } from "#/api/api";
-import { getErrorStatus, isWorkspaceNotFound } from "#/api/errors";
+import {
+	DetailedError,
+	getErrorStatus,
+	isWorkspaceNotFound,
+} from "#/api/errors";
 import type * as TypesGen from "#/api/typesGenerated";
 import { ChatListSources } from "#/api/typesGenerated";
 import { authorizationKey } from "./authCheck";
@@ -2634,11 +2637,16 @@ export const chatDiffContents = (
 			API.experimental.getChatDiffContents(chatId, ref, signal),
 	});
 
+/** Diff file data with client-side metadata about the content verification. */
+export type ChatDiffFileQueryData = TypesGen.ChatDiffFileContents & {
+	blobVerified?: boolean;
+};
+
 /** Reads a file at the head commit of a chat's remote diff. */
 export const chatDiffFile = (
 	chatId: string,
 	file: { ref?: TypesGen.DiffStatusRef; sha: string; path: string },
-): FetchQueryOptions<TypesGen.ChatDiffFileContents> => ({
+): FetchQueryOptions<ChatDiffFileQueryData> => ({
 	queryKey: [
 		...chatDiffContentsKey(chatId, file.ref),
 		"file",
@@ -2652,25 +2660,40 @@ export const chatDiffFile = (
 });
 
 /**
- * `objectId` is the file's blob ID from the diff. It only keys the query,
- * so a read made for one version of the file is never reused for another.
+ * Reads the file at the diff's new-side blob ID, which also separates cache
+ * entries for different revisions.
  */
 export const chatDiffLocalFile = (
 	chatId: string,
 	repoRoot: string,
 	path: string,
 	objectId: string | undefined,
-): FetchQueryOptions<TypesGen.ChatDiffFileContents> => ({
-	queryKey: [
-		...chatEntityKey(chatId),
-		"diff-local-file",
-		repoRoot,
-		path,
-		objectId,
-	],
-	queryFn: ({ signal }) =>
-		API.experimental.getChatDiffLocalFile(chatId, repoRoot, path, signal),
-});
+) =>
+	queryOptions<ChatDiffFileQueryData>({
+		queryKey: [
+			...chatEntityKey(chatId),
+			"diff-local-file",
+			repoRoot,
+			path,
+			objectId,
+		],
+		queryFn: async ({ signal }) => {
+			if (!objectId) {
+				throw new DetailedError(
+					"Cannot verify this file against the diff.",
+					"Refresh to load the latest changes.",
+				);
+			}
+			const file = await API.experimental.getChatDiffLocalFile(
+				chatId,
+				repoRoot,
+				path,
+				objectId,
+				signal,
+			);
+			return { ...file, blobVerified: true };
+		},
+	});
 
 const chatSystemPromptKey = [...chatConfigKey, "system-prompt"] as const;
 

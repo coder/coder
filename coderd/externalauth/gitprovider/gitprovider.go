@@ -172,8 +172,8 @@ var (
 	// requested commit. Providers also report not found when the
 	// token cannot read the repository.
 	ErrFileNotFound = xerrors.New("file not found")
-	// ErrUnauthorized is returned when the provider rejects the token.
-	ErrUnauthorized = xerrors.New("provider rejected the token")
+	// ErrUnauthorized is returned when the provider denies access.
+	ErrUnauthorized = xerrors.New("provider denied access")
 	// ErrFileStoredInLFS is returned when a file is a Git LFS
 	// pointer.
 	ErrFileStoredInLFS = xerrors.New("file is stored in Git LFS")
@@ -216,7 +216,7 @@ type Provider interface {
 	// FetchFileContents returns the contents of a file at a commit.
 	// Returns ErrFileNotFound if the file does not exist or the token
 	// cannot read the repository, ErrUnauthorized if the provider
-	// rejects the token, ErrFileTooLarge if it exceeds MaxFileSize,
+	// denies access, ErrFileTooLarge if it exceeds MaxFileSize,
 	// ErrFileStoredInLFS for Git LFS pointers, ErrNotRegularFile if the
 	// path is a submodule or directory, and ErrFileContentsUnsupported
 	// if the provider cannot read files.
@@ -321,7 +321,7 @@ func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimi
 	switch resp.StatusCode {
 	case http.StatusTooManyRequests:
 	case http.StatusForbidden:
-		if !hasRetryAfter && !exhausted && !bodyMentionsRateLimit(resp) {
+		if !hasRetryAfter && !exhausted && !peekBodyMentionsRateLimit(resp) {
 			return nil
 		}
 	default:
@@ -339,7 +339,9 @@ func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimi
 	return &RateLimitError{RetryAfter: clk.Now().Add(wait + RateLimitPadding)}
 }
 
-func bodyMentionsRateLimit(resp *http.Response) bool {
+// peekBodyMentionsRateLimit replaces resp.Body with a reader that replays the
+// prefix and closes the original body when closed.
+func peekBodyMentionsRateLimit(resp *http.Response) bool {
 	head, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
 	var rest io.Reader = resp.Body
 	if err != nil {
@@ -383,9 +385,10 @@ func countDiffLines(diff string) (additions, deletions int32) {
 
 // RateLimitError indicates the git provider's API rate limit was hit.
 type RateLimitError struct {
+	// RetryAfter is the earliest retry time, including RateLimitPadding.
 	RetryAfter time.Time
 	// Estimated is set when the provider sent no usable retry time and
-	// RetryAfter is the documented minimum wait.
+	// RetryAfter is based on minRateLimitWait.
 	Estimated bool
 }
 

@@ -4525,7 +4525,7 @@
 		},
 		"/api/v2/chats/{chat}/diff/file": {
 			"get": {
-				"description": "Reads the file at the diff's head commit using the caller's external auth token.\nReturns 400 for invalid parameters and 403 for missing or rejected tokens or insufficient API key permissions.\nReturns 404 for untracked refs and files absent or hidden from the caller.\nReturns 413 for files larger than 1 MiB and 422 for Git LFS files, submodules, directories,\nunsupported providers, or an unresolved repository.\nReturns 429 with Retry-After for provider rate limits and 502 for other provider read failures.",
+				"description": "Reads path at commit sha in the chat's repository using the caller's external auth token.\nTo expand the diff, pass the diff's head_sha as sha.\nSuccessful reads may be cached per user for up to five minutes without rechecking provider permissions.\nRate limit responses include a Retry-After header.",
 				"produces": ["application/json"],
 				"tags": ["Chats"],
 				"summary": "Get a file from a chat's remote diff",
@@ -4553,7 +4553,7 @@
 					},
 					{
 						"type": "string",
-						"description": "Commit SHA from the diff's head_sha",
+						"description": "Full lowercase hex commit SHA",
 						"name": "sha",
 						"in": "query",
 						"required": true
@@ -4572,6 +4572,54 @@
 						"schema": {
 							"$ref": "#/definitions/codersdk.ChatDiffFileContents"
 						}
+					},
+					"400": {
+						"description": "Invalid query parameters",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"403": {
+						"description": "Missing external auth token, git provider denied access, or insufficient API key permissions",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"404": {
+						"description": "Untracked ref, or file absent or hidden from the caller",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"413": {
+						"description": "File larger than 1 MiB",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"422": {
+						"description": "Git LFS file, submodule, directory, unsupported provider, or unresolved repository",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"429": {
+						"description": "Git provider rate limited the request",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"502": {
+						"description": "Other git provider read failure",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
 					}
 				},
 				"security": [
@@ -4583,7 +4631,7 @@
 		},
 		"/api/v2/chats/{chat}/diff/local-file": {
 			"get": {
-				"description": "Reads a workspace file under the caller-selected repo_root.\nPaths and symlinks that leave repo_root are refused.\nReading full files requires SSH access to the workspace.",
+				"description": "Reads a workspace file under the caller-selected repo_root.\nPaths and symlinks that leave repo_root are refused.\nRequires SSH access to the workspace.",
 				"produces": ["application/json"],
 				"tags": ["Chats"],
 				"summary": "Get a file from a chat's workspace",
@@ -4599,7 +4647,7 @@
 					},
 					{
 						"type": "string",
-						"description": "Absolute repository root from the chat's git watch",
+						"description": "Caller-selected absolute directory in the workspace",
 						"name": "repo_root",
 						"in": "query",
 						"required": true
@@ -4610,6 +4658,12 @@
 						"name": "path",
 						"in": "query",
 						"required": true
+					},
+					{
+						"type": "string",
+						"description": "Expected Git blob ID or lowercase hex prefix (4 to 64 characters); returns 409 if the text does not match",
+						"name": "object_id",
+						"in": "query"
 					}
 				],
 				"responses": {
