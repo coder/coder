@@ -290,6 +290,25 @@ export const DuplicatedScriptTiming: Story = {
 	},
 };
 
+// A script on a cron schedule runs long after the build. Its timing must not
+// stretch the total in the header, or hide the start script of the same name.
+export const CronScript: Story = {
+	args: {
+		agentScriptTimings: [
+			...WorkspaceTimingsResponse.agent_script_timings,
+			{
+				...WorkspaceTimingsResponse.agent_script_timings[0],
+				stage: "cron",
+				started_at: "2024-10-14T17:30:00Z",
+				ended_at: "2024-10-14T17:30:05Z",
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		await openStartupScripts(canvasElement);
+	},
+};
+
 // Loading when agent script timings are empty
 // Test case for https://github.com/coder/coder/issues/15273
 export const LoadingWhenAgentScriptTimingsAreEmpty: Story = {
