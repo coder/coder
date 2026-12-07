@@ -279,7 +279,7 @@ func (i *StreamingInterception) ProcessRequest(w http.ResponseWriter, r *http.Re
 		// PROSE: tool usage is recorded from what upstream sent, even when the
 		// turn was cut short, as in proxy mode; the interception end record
 		// carries the error.
-		i.recordClientToolCalls(streamCtx, processor)
+		i.recordClientToolCalls(streamCtx, processor, toolCall)
 
 		if prompt != nil {
 			_ = i.recorder.RecordPromptUsage(streamCtx, &recorder.PromptUsageRecord{
@@ -434,10 +434,21 @@ func (i *StreamingInterception) getInjectedToolByName(name string) *mcp.Tool {
 	return i.mcpProxy.GetTool(name)
 }
 
+// PROSE: stale, it also warns about injected calls the loop will not invoke
+// (invoked is the call the loop runs next, or nil); no usage row is written
+// for them.
 // recordClientToolCalls records every non-injected tool call whose chunks were
 // allowed through for relay.
-func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor) {
+func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, processor *streamProcessor, invoked *openai.FinishedChatCompletionToolCall) {
 	for index, tc := range processor.recordedToolCalls() {
+		// PROSE: injected calls are checked before the relay filter because they
+		// are withheld from the client, so the warning would otherwise never fire.
+		if tc.Function.Name != "" && i.getInjectedToolByName(tc.Function.Name) != nil {
+			if invoked == nil || invoked.ID != tc.ID {
+				i.logger.Warn(ctx, "injected tool call not invoked", slog.F("tool", tc.Function.Name), slog.F("tool_call_id", tc.ID))
+			}
+			continue
+		}
 		// Skip calls withheld from the client after an injected call is
 		// detected.
 		if !processor.toolCallRelayed(index) {
@@ -445,9 +456,6 @@ func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, proce
 		}
 		// Drop relayed deltas that carried neither an ID nor a name.
 		if tc.ID == "" && tc.Function.Name == "" {
-			continue
-		}
-		if i.getInjectedToolByName(tc.Function.Name) != nil {
 			continue
 		}
 
