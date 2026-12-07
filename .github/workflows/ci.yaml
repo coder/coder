@@ -944,17 +944,18 @@ jobs:
           source scripts/normalize_path.sh
           normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
 
-      # We run race tests with reduced parallelism because they use more CPU and we were finding
-      # instances where tests appear to hang for multiple seconds, resulting in flaky tests when
-      # short timeouts are used.
+      # Race detection uses a lot more CPU, and tests that are starved of CPU
+      # appear to hang for multiple seconds, which makes tests with short
+      # timeouts flaky. So each package runs 4 tests at a time instead of 8.
       # c.f. discussion on https://github.com/coder/coder/pull/15106
-      # Our Linux runners have 16 cores, but we reduce parallelism since race detection adds a lot of overhead.
-      # We aim to have parallelism match CPU count (4*4=16) to avoid making flakes worse.
+      # Packages run 8 at a time on the 16 cores of our Linux runners. Only
+      # the three largest packages keep their 4 tests busy for minutes, so
+      # with 4 packages at a time half of the cores were idle.
       - name: Run Tests
         uses: ./.github/actions/test-go-pg
         with:
           postgres-version: "17"
-          test-parallelism-packages: "4"
+          test-parallelism-packages: "8"
           test-parallelism-tests: "4"
           race-detection: "true"
           gotestsum-json-file: default
