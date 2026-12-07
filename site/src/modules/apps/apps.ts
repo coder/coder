@@ -63,6 +63,7 @@ export const getVSCodeHref = (
 		url: location.origin,
 		token,
 		openRecent: "true",
+		windowId: "_blank",
 	});
 	if (agent) {
 		query.set("agent", agent);

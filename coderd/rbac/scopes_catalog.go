@@ -121,6 +121,16 @@ var externalLowLevel = map[ScopeName]struct{}{
 	// Organization members
 	"organization_member:read": {},
 
+	// Groups
+	"group:read":   {},
+	"group:create": {},
+	"group:update": {},
+	"group:delete": {},
+	"group:*":      {},
+
+	// Group members
+	"group_member:read": {},
+
 	// Assignable roles
 	"assign_role:read": {},
 }
