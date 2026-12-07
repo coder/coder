@@ -1,5 +1,6 @@
 ---
 title: Federate Coder's control plane to Azure
+description: Federate Coder's control plane to Azure so it can authenticate to Azure services.
 ---
 
 This guide will walkthrough how to authenticate a Coder Provisioner to Microsoft Azure, using a Service Principal with a client certificate.

@@ -1,5 +1,6 @@
 ---
 title: Island browser integration
+description: Integrate Coder with the Island Enterprise Browser for secure, policy-controlled workspace access.
 ---
 
 [Island](https://www.island.io/) is an enterprise-grade browser, offering a Chromium-based experience similar to popular web browsers like Chrome and Edge.

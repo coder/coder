@@ -1,5 +1,6 @@
 ---
 title: Cloning Git repositories
+description: Learn how to automatically clone Git repositories into your Coder workspaces on startup.
 ---
 
 When starting to work on a project, engineers usually need to clone a Git repository.

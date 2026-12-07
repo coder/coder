@@ -1,5 +1,6 @@
 ---
 title: Federate a Google Cloud service account to AWS
+description: Federate a Google Cloud service account to AWS so Coder can authenticate across clouds.
 ---
 
 This guide will walkthrough how to use a Google Cloud service account to authenticate the Coder control plane to AWS and create an Amazon Elastic Compute Cloud (EC2) workspace.

@@ -1,5 +1,6 @@
 ---
 title: Integrate HashiCorp Vault with Coder
+description: Integrate Coder with HashiCorp Vault to inject secrets securely into your workspaces.
 ---
 
 This guide describes the process of integrating [HashiCorp Vault](https://www.vaultproject.io/) into Coder workspaces.
