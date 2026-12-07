@@ -9,6 +9,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/testutil"
 )
 
 type DBTx struct {
@@ -98,7 +99,7 @@ func StartRolledBackTx(t testing.TB, db database.Store) database.Store {
 	case err := <-errC:
 		require.NoError(t, err, "start transaction")
 	}
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		close(done)
 		assert.ErrorIs(t, <-errC, errRollbackTestTx)
 	})

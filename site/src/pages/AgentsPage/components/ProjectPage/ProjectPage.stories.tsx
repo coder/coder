@@ -6,7 +6,7 @@ import {
 	chatProjectInstructionsKey,
 } from "#/api/queries/chatProjects";
 import { chatCostTreeKey, projectChatsKey } from "#/api/queries/chats";
-import type { Chat, ChatProjectACL } from "#/api/typesGenerated";
+import type { Chat, ChatProject, ChatProjectACL } from "#/api/typesGenerated";
 import { MockChat, mockChatCost } from "#/testHelpers/chatEntities";
 import {
 	MockChatProject,
@@ -39,6 +39,17 @@ const chatQueries = (chats: Chat[]) => [
 ];
 
 const mockACL: ChatProjectACL = { ...MockChatProjectACL, groups: [] };
+
+const mockProjectWithoutDescription: ChatProject = {
+	...MockChatProject,
+	description: "",
+};
+
+const mockProjectWithLongNameAndDescription: ChatProject = {
+	...MockChatProject,
+	name: "N".repeat(64),
+	description: "d".repeat(1024),
+};
 
 const meta: Meta<typeof ProjectPage> = {
 	title: "pages/AgentsPage/ProjectPage/ProjectPage",
@@ -91,7 +102,24 @@ type Story = StoryObj<typeof ProjectPage>;
 
 export const Desktop: Story = {};
 
-/** Enough chats to overflow a phone screen, so the page scrolls. */
+export const WithoutDescription: Story = {
+	parameters: {
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
+	},
+	args: { project: mockProjectWithoutDescription },
+};
+
+export const LongNameAndDescription: Story = {
+	parameters: {
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
+	},
+	args: { project: mockProjectWithLongNameAndDescription },
+};
+
+/**
+ * Enough chats to overflow a phone screen, scrolled to the last one, so the
+ * screenshot shows the header staying in place above the scrolled content.
+ */
 export const Mobile: Story = {
 	parameters: {
 		viewport: { defaultViewport: "mobile1" },
@@ -114,6 +142,11 @@ export const Mobile: Story = {
 			},
 			{ key: chatProjectACLKey(MockChatProject.id), data: mockACL },
 		],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const lastChat = await canvas.findByText("Chat 12");
+		lastChat.scrollIntoView({ block: "end", behavior: "instant" });
 	},
 };
 
