@@ -16,7 +16,7 @@ import type { ChatMessageInputRef } from "../AgentChatInput";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import { DiffStatBadge } from "../DiffViewer/DiffStats";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
-import { parseDiffString } from "../DiffViewer/parseDiff";
+import { useParsedDiff } from "./useParsedDiff";
 
 export { InlinePromptInput } from "../DiffViewer/CommentableDiffViewer";
 
@@ -84,9 +84,7 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 		enabled: hasPrUrl || hasRefSelector,
 	});
 
-	const diffContent = diffContentsQuery.data?.diff;
-
-	const parsedFiles = parseDiffString(diffContent);
+	const parsedFiles = useParsedDiff(diffContentsQuery.data?.diff);
 	const headSha = diffContentsQuery.data?.head_sha;
 
 	// ---------------------------------------------------------------
@@ -168,6 +166,7 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 				scrollToFile={scrollTarget}
 				onScrollToFileComplete={handleScrollComplete}
 				getFileQuery={
+					// Expansion must read from the patch's head commit, not a moving branch.
 					headSha
 						? (path) =>
 								chatDiffFile(chatId, { ref: remoteRef, sha: headSha, path })

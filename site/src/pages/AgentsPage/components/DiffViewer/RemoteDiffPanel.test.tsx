@@ -1,8 +1,13 @@
-import type { CodeViewItem, FileDiffContentsLoader } from "@pierre/diffs";
+import {
+	type CodeViewItem,
+	type FileDiffContentsLoader,
+	hydratePartialDiff,
+} from "@pierre/diffs";
 import { waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { QueryClientProvider } from "react-query";
 import { describe, expect, it, vi } from "vitest";
+import { invalidateChatDiffContents } from "#/api/queries/chats";
 import type { DiffStatusRef } from "#/api/typesGenerated";
 import {
 	createTestQueryClient,
@@ -42,11 +47,17 @@ const diff = [
 	"+new",
 	"",
 ].join("\n");
-const renderPanel = (revision?: string) => {
+const renderPanel = ({
+	headSha,
+	patch = diff,
+}: {
+	headSha?: string;
+	patch?: string;
+} = {}) => {
 	codeView.current = undefined;
 	server.use(
 		http.get(`/api/v2/chats/${chatId}/diff`, () =>
-			HttpResponse.json({ chat_id: chatId, diff, head_sha: revision }),
+			HttpResponse.json({ chat_id: chatId, diff: patch, head_sha: headSha }),
 		),
 	);
 	const queryClient = createTestQueryClient();
@@ -61,12 +72,13 @@ const renderPanel = (revision?: string) => {
 			/>
 		</QueryClientProvider>,
 	);
+	return queryClient;
 };
 
-const waitForRenderedDiff = () =>
+const waitForRenderedDiff = (path = "a.ts") =>
 	waitFor(() => {
 		const view = codeView.current;
-		const item = view?.items[0];
+		const item = view?.items.find((item) => item.id === path);
 		if (!view || item?.type !== "diff") {
 			throw new Error("CodeView has not received a diff");
 		}
@@ -84,7 +96,7 @@ describe("RemoteDiffPanel", () => {
 				return HttpResponse.json({ contents: newContents });
 			}),
 		);
-		renderPanel(headSha);
+		renderPanel({ headSha });
 
 		const { file, loadDiffFiles } = await waitForRenderedDiff();
 		const files = await loadDiffFiles?.(file);
@@ -100,6 +112,45 @@ describe("RemoteDiffPanel", () => {
 		expect(files).toEqual({
 			oldFile: { name: "a.ts", contents: "line 1\nline 2\nold\nline 4\n" },
 			newFile: { name: "a.ts", contents: newContents },
+		});
+	});
+
+	it("retains loaded context only for unchanged files after a refresh", async () => {
+		server.use(
+			http.get(`/api/v2/chats/${chatId}/diff/file`, () =>
+				HttpResponse.json({ contents: newContents }),
+			),
+		);
+		const secondPatch = diff.replaceAll("a.ts", "b.ts");
+		const queryClient = renderPanel({ headSha, patch: diff + secondPatch });
+		for (const path of ["a.ts", "b.ts"]) {
+			const { file, loadDiffFiles } = await waitForRenderedDiff(path);
+			if (!loadDiffFiles) throw new Error("CodeView has no context loader");
+			hydratePartialDiff("merge", file, await loadDiffFiles(file));
+		}
+
+		server.use(
+			http.get(`/api/v2/chats/${chatId}/diff`, () =>
+				HttpResponse.json({
+					chat_id: chatId,
+					diff: diff + secondPatch.replace("2222222", "3333333"),
+					head_sha: "fedcba9876543210fedcba9876543210fedcba98",
+				}),
+			),
+		);
+		await invalidateChatDiffContents(queryClient, chatId);
+
+		await waitFor(() => {
+			const files = codeView.current?.items.flatMap((item) =>
+				item.type === "diff" ? [item.fileDiff] : [],
+			);
+			expect(files?.find((file) => file.name === "b.ts")).toMatchObject({
+				newObjectId: "3333333",
+				additionLines: ["new\n"],
+			});
+			expect(
+				files?.find((file) => file.name === "a.ts")?.additionLines,
+			).toContain("line 1\n");
 		});
 	});
 
