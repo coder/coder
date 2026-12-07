@@ -1802,9 +1802,13 @@ type ChatModel struct {
 	ContextLimit         int64                `json:"context_limit"`
 	CompressionThreshold int32                `json:"compression_threshold"`
 	ModelConfig          *ChatModelCallConfig `json:"model_config,omitempty"`
-	// Lists selectable reasoning effort values through the model's configured
-	// maximum.
+	// Lists the reasoning effort levels a user can select: the levels the model
+	// accepts, up to the model's configured maximum. When every accepted level is
+	// above the maximum, it lists the lowest accepted level alone.
 	ReasoningEfforts []string `json:"reasoning_efforts,omitempty"`
+	// The level a request uses when the user selects no level. It is one of
+	// `reasoning_efforts`.
+	DefaultReasoningEffort string `json:"default_reasoning_effort,omitempty"`
 	// Names the computer use tool that Coder sends for this model. It is omitted
 	// when computer use can't run on the model.
 	ComputerUseProvider ChatComputerUseProvider `json:"computer_use_provider,omitempty"`

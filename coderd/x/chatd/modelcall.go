@@ -167,9 +167,10 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 	debugSvc := p.debugService()
 	out.debugEnabled = debugSvc != nil && debugSvc.IsEnabled(ctx, spec.chat.ID, spec.chat.OwnerID)
 
-	// Coder-scale effort, before provider mapping can change or drop it.
-	if effectiveEffort := chatprovider.ResolveReasoningEffort(spec.requestedEffort, out.callConfig.ReasoningEffort); effectiveEffort != nil {
-		out.resolvedEffort = *effectiveEffort
+	// The level the call sends, on Coder's scale.
+	efforts := chatprovider.ReasoningEffortsForModel(out.route.Provider.Type, modelName, out.callConfig)
+	if effort := efforts.Resolve(spec.requestedEffort); effort != nil {
+		out.resolvedEffort = *effort
 	}
 
 	buildOpts := spec.buildOptions

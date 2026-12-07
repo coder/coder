@@ -11,6 +11,7 @@ import (
 	fantasyopenai "charm.land/fantasy/providers/openai"
 	fantasyopenaicompat "charm.land/fantasy/providers/openaicompat"
 
+	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -32,66 +33,122 @@ func ReasoningEffortLessOrEqual(a, b string) bool {
 	return aOK && bOK && aRank <= bRank
 }
 
-// ResolveReasoningEffort computes the effective reasoning effort for a
-// generation. The requested per-turn value wins over the config's default,
-// and the result is clamped to the config's max on the global scale. Returns
-// nil when the model config has no reasoning effort configured, no usable
-// value remains, or the max is unknown.
-func ResolveReasoningEffort(
-	requested *string,
-	config *codersdk.ChatModelReasoningEffortConfig,
-) *string {
-	if config == nil {
-		return nil
-	}
-
-	effective := requested
-	var rank int
-	var ok bool
-	if effective != nil {
-		rank, ok = reasoningEffortRank(*effective)
-	}
-	if !ok {
-		effective = config.Default
-		if effective != nil {
-			rank, ok = reasoningEffortRank(*effective)
-		}
-	}
-	if !ok {
-		return nil
-	}
-	if config.Max != nil {
-		maxRank, ok := reasoningEffortRank(*config.Max)
-		if !ok {
-			return nil
-		}
-		if rank > maxRank {
-			return config.Max
-		}
-	}
-	return effective
+// ReasoningEfforts is the reasoning effort setting of one model, as calls
+// use it.
+type ReasoningEfforts struct {
+	// Selectable lists the levels a user may select, lowest first: the
+	// levels the model accepts, through the configured maximum.
+	Selectable []string
+	// Default is the level a call sends when the user selects no level. It
+	// is one of Selectable.
+	Default string
 }
 
-func SelectableReasoningEfforts(callConfig codersdk.ChatModelCallConfig) []string {
-	config := DropReasoningSettingsWhenOff(callConfig).ReasoningEffort
-	if config == nil || config.Max == nil {
+// ReasoningEffortsForModel returns the reasoning effort setting of a model on
+// an AI provider of the given type. The setting is empty, and calls send no
+// effort, unless the config sets a default and a maximum and leaves reasoning
+// on.
+func ReasoningEffortsForModel(
+	providerType database.AIProviderType,
+	model string,
+	config codersdk.ChatModelCallConfig,
+) ReasoningEfforts {
+	return reasoningEfforts(ClientProvider(providerType, model), model, config)
+}
+
+func reasoningEfforts(provider, modelID string, config codersdk.ChatModelCallConfig) ReasoningEfforts {
+	bounds := DropReasoningSettingsWhenOff(config).ReasoningEffort
+	if bounds == nil || bounds.Default == nil || bounds.Max == nil ||
+		!IsValidReasoningEffort(*bounds.Default) || !IsValidReasoningEffort(*bounds.Max) {
+		return ReasoningEfforts{}
+	}
+	accepted := detectedReasoningEfforts(provider, modelID, config.Capabilities.Reasoning)
+	selectable := slices.DeleteFunc(slices.Clone(accepted), func(effort string) bool {
+		return !ReasoningEffortLessOrEqual(effort, *bounds.Max)
+	})
+	if len(selectable) == 0 {
+		// A call must send a level the model accepts, so the lowest one
+		// passes a maximum that sits below all of them.
+		selectable = accepted[:1]
+	}
+	return ReasoningEfforts{
+		Selectable: selectable,
+		Default:    nearestReasoningEffort(*bounds.Default, selectable),
+	}
+}
+
+// Resolve returns the level a call sends: the requested level, else the
+// default, moved to the nearest selectable level. It returns nil when the
+// model has no reasoning effort setting.
+func (e ReasoningEfforts) Resolve(requested *string) *string {
+	if len(e.Selectable) == 0 {
 		return nil
 	}
-	maxRank, ok := reasoningEffortRank(*config.Max)
-	if !ok {
-		return nil
+	effort := e.Default
+	if requested != nil && IsValidReasoningEffort(*requested) {
+		effort = nearestReasoningEffort(*requested, e.Selectable)
 	}
-	values := codersdk.ChatModelReasoningEffortValues()
-	return values[:maxRank+1]
+	return &effort
+}
+
+// nearestReasoningEffort returns the lowest of levels at or above effort, else
+// the highest, so a level the model refuses keeps at least the depth asked
+// for where it can. levels is ascending and not empty.
+func nearestReasoningEffort(effort string, levels []string) string {
+	for _, level := range levels {
+		if ReasoningEffortLessOrEqual(effort, level) {
+			return level
+		}
+	}
+	return levels[len(levels)-1]
+}
+
+// openAILowFloorPrefixes lists the OpenAI models that reject none and minimal
+// with HTTP 400, so they start at low. Each entry is a lowercase model ID
+// prefix, which also matches the model's dated snapshots.
+var openAILowFloorPrefixes = []string{
+	"gpt-6-astra",
+	"gpt-6.1-sol",
+	"gpt-6.2-astra",
+	"gpt-6.2-sol",
+}
+
+// detectedReasoningEfforts returns the levels a model is known to accept on
+// the client chatd builds for it, lowest first. A model that no rule names
+// takes the whole scale.
+func detectedReasoningEfforts(provider, modelID string, reasoning *bool) []string {
+	scale := codersdk.ChatModelReasoningEffortValues()
+	fromLow := scale[slices.Index(scale, codersdk.ChatModelReasoningEffortLow):]
+	id := strings.ToLower(modelID)
+	switch provider {
+	case fantasyopenai.Name:
+		if slices.ContainsFunc(openAILowFloorPrefixes, func(prefix string) bool {
+			return strings.HasPrefix(id, prefix)
+		}) {
+			return fromLow
+		}
+	case fantasyanthropic.Name:
+		// Claude Opus 5.5 and Sonnet 5.5 always run adaptive thinking and
+		// reject the thinking: {type: "disabled"} that fantasy sends for
+		// none with HTTP 400. Anthropic has no minimal: fantasy sends it
+		// as low.
+		if strings.Contains(id, "claude-opus-5-5") || strings.Contains(id, "claude-sonnet-5-5") {
+			return fromLow
+		}
+	case fantasyopenaicompat.Name:
+		if efforts, ok := googleCompatReasoningEfforts(modelID, reasoning); ok {
+			return efforts
+		}
+	}
+	return scale
 }
 
 func applyReasoningEffort(
 	model Model,
 	options fantasy.ProviderOptions,
-	reasoning *bool,
 	effort *string,
 ) fantasy.ProviderOptions {
-	if effort == nil || !model.Valid() {
+	if effort == nil {
 		return options
 	}
 	if options == nil {
@@ -100,7 +157,7 @@ func applyReasoningEffort(
 
 	switch NormalizeProvider(model.Provider()) {
 	case fantasyopenai.Name:
-		providerEffort := fantasyopenai.ReasoningEffort(openAIReasoningEffort(model.ModelID(), *effort))
+		providerEffort := fantasyopenai.ReasoningEffort(*effort)
 		switch opts := options[fantasyopenai.Name].(type) {
 		case *fantasyopenai.ResponsesProviderOptions:
 			opts.ReasoningEffort = &providerEffort
@@ -118,105 +175,49 @@ func applyReasoningEffort(
 			}
 		}
 	case fantasyanthropic.Name:
-		providerEffort := fantasyanthropic.Effort(anthropicReasoningEffort(model.ModelID(), *effort))
+		providerEffort := fantasyanthropic.Effort(*effort)
 		providerOptions := ensureProviderOptions[fantasyanthropic.ProviderOptions](options, fantasyanthropic.Name)
 		providerOptions.Effort = &providerEffort
 	case fantasyopenaicompat.Name:
 		providerEffort := fantasyopenai.ReasoningEffort(*effort)
-		if compatEffort, ok := googleCompatReasoningEffort(model.ModelID(), reasoning, *effort); ok {
-			providerEffort = fantasyopenai.ReasoningEffort(compatEffort)
-		}
 		providerOptions := ensureProviderOptions[fantasyopenaicompat.ProviderOptions](options, fantasyopenaicompat.Name)
 		providerOptions.ReasoningEffort = &providerEffort
 	}
 	return options
 }
 
-// openAILowFloorPrefixes lists the OpenAI models that reject none and minimal
-// with HTTP 400, so they start at low. Each entry is a lowercase model ID
-// prefix, which also matches the model's dated snapshots.
-var openAILowFloorPrefixes = []string{
-	"gpt-6-astra",
-	"gpt-6.1-sol",
-	"gpt-6.2-astra",
-	"gpt-6.2-sol",
-}
-
-// openAIReasoningEffort maps the global reasoning effort scale onto what an
-// OpenAI model accepts.
-func openAIReasoningEffort(modelID, effort string) string {
-	id := strings.ToLower(modelID)
-	startsAtLow := slices.ContainsFunc(openAILowFloorPrefixes, func(prefix string) bool {
-		return strings.HasPrefix(id, prefix)
-	})
-	if !startsAtLow {
-		return effort
-	}
-	switch effort {
-	case codersdk.ChatModelReasoningEffortNone, codersdk.ChatModelReasoningEffortMinimal:
-		return codersdk.ChatModelReasoningEffortLow
-	}
-	return effort
-}
-
-// anthropicReasoningEffort maps the global reasoning effort scale onto what an
-// Anthropic model accepts. Claude Opus 5.5 and Sonnet 5.5 always run adaptive
-// thinking and reject the thinking: {type: "disabled"} that fantasy sends for
-// none with HTTP 400, so none starts at low.
-func anthropicReasoningEffort(modelID, effort string) string {
-	if effort != codersdk.ChatModelReasoningEffortNone {
-		return effort
-	}
-	id := strings.ToLower(modelID)
-	if strings.Contains(id, "claude-opus-5-5") || strings.Contains(id, "claude-sonnet-5-5") {
-		return codersdk.ChatModelReasoningEffortLow
-	}
-	return effort
-}
-
-// googleCompatReasoningEffort maps the global reasoning effort scale onto the
-// reasoning_effort values a Gemini model accepts behind an OpenAI-compatible
-// endpoint, reporting ok=false for non-Gemini model IDs. Google's compat
-// layer translates reasoning_effort into the model's thinking configuration
-// but validates instead of clamping, so values the model does not accept
-// (such as Coder's max) fail the whole request with HTTP 400.
-func googleCompatReasoningEffort(modelID string, reasoning *bool, effort string) (string, bool) {
+// googleCompatReasoningEfforts returns the reasoning_effort values a Gemini
+// model accepts behind an OpenAI-compatible endpoint, reporting ok=false for
+// non-Gemini model IDs. Google's compat layer translates reasoning_effort into
+// the model's thinking configuration but validates instead of clamping, so a
+// value the model does not accept (such as Coder's max) fails the whole
+// request with HTTP 400.
+func googleCompatReasoningEfforts(modelID string, reasoning *bool) ([]string, bool) {
 	normalized := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(modelID)), "models/")
 	normalized = strings.TrimPrefix(normalized, "google/")
 	if !strings.HasPrefix(normalized, "gemini-") {
-		return "", false
+		return nil, false
 	}
-	if supported := googleCompatThinkingLevels(normalized, reasoning); len(supported) > 0 {
-		level := clampGoogleThinkingLevel(googleThinkingLevel(effort), supported)
-		return strings.ToLower(level), true
+	if levels := googleCompatThinkingLevels(normalized, reasoning); len(levels) > 0 {
+		efforts := make([]string, len(levels))
+		for i, level := range levels {
+			efforts[i] = strings.ToLower(level)
+		}
+		return efforts, true
 	}
 	// Pre-Gemini-3 models translate reasoning_effort into a thinking budget
 	// and accept only none/low/medium/high. Pro models cannot disable
-	// thinking, so "none" is rejected for them and clamps up to low.
-	isPro := slices.Contains(strings.Split(strings.TrimPrefix(normalized, "gemini-"), "-"), "pro")
-	switch effort {
-	case codersdk.ChatModelReasoningEffortNone:
-		if isPro {
-			return codersdk.ChatModelReasoningEffortLow, true
-		}
-		return codersdk.ChatModelReasoningEffortNone, true
-	case codersdk.ChatModelReasoningEffortMinimal, codersdk.ChatModelReasoningEffortLow:
-		return codersdk.ChatModelReasoningEffortLow, true
-	case codersdk.ChatModelReasoningEffortMedium:
-		return codersdk.ChatModelReasoningEffortMedium, true
-	default:
-		return codersdk.ChatModelReasoningEffortHigh, true
+	// thinking, so they reject none.
+	efforts := []string{
+		codersdk.ChatModelReasoningEffortNone,
+		codersdk.ChatModelReasoningEffortLow,
+		codersdk.ChatModelReasoningEffortMedium,
+		codersdk.ChatModelReasoningEffortHigh,
 	}
-}
-
-// googleThinkingLevelsAscending orders Google thinking levels from least to
-// most thinking, for clamping into a model's supported subset.
-var googleThinkingLevelsAscending = []fantasygoogle.ThinkingLevel{
-	fantasygoogle.ThinkingLevelMinimal,
-	fantasygoogle.ThinkingLevelLow,
-	fantasygoogle.ThinkingLevelMedium,
-	fantasygoogle.ThinkingLevelHigh,
-	fantasygoogle.ThinkingLevelXHigh,
+	if slices.Contains(strings.Split(strings.TrimPrefix(normalized, "gemini-"), "-"), "pro") {
+		efforts = efforts[1:]
+	}
+	return efforts, true
 }
 
 // googleSupportedThinkingLevels returns the thinking_level values Coder sends
@@ -328,22 +329,6 @@ func parseGoogleModelVersion(segment string) (major, minor int, ok bool) {
 		}
 	}
 	return major, minor, true
-}
-
-// clampGoogleThinkingLevel snaps the desired level into the model's supported
-// subset: the lowest supported level at or above the desired one, so at least
-// the requested reasoning depth is preserved, else the highest supported.
-func clampGoogleThinkingLevel(
-	desired fantasygoogle.ThinkingLevel,
-	supported []fantasygoogle.ThinkingLevel,
-) fantasygoogle.ThinkingLevel {
-	desiredRank := slices.Index(googleThinkingLevelsAscending, desired)
-	for _, candidate := range supported {
-		if slices.Index(googleThinkingLevelsAscending, candidate) >= desiredRank {
-			return candidate
-		}
-	}
-	return supported[len(supported)-1]
 }
 
 // googleThinkingLevel maps the global reasoning effort scale to Google

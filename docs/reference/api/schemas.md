@@ -4004,6 +4004,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "computer_use_provider": "anthropic",
   "context_limit": 0,
   "created_at": "2019-08-24T14:15:22Z",
+  "default_reasoning_effort": "string",
   "display_name": "string",
   "enabled": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
@@ -4177,22 +4178,23 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ### Properties
 
-| Name                    | Type                                                                 | Required | Restrictions | Description                                                                                                          |
-|-------------------------|----------------------------------------------------------------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------|
-| `ai_provider_id`        | string                                                               | false    |              |                                                                                                                      |
-| `compression_threshold` | integer                                                              | false    |              |                                                                                                                      |
-| `computer_use_provider` | [codersdk.ChatComputerUseProvider](#codersdkchatcomputeruseprovider) | false    |              | Names the computer use tool that Coder sends for this model. It is omitted when computer use can't run on the model. |
-| `context_limit`         | integer                                                              | false    |              |                                                                                                                      |
-| `created_at`            | string                                                               | false    |              |                                                                                                                      |
-| `display_name`          | string                                                               | false    |              |                                                                                                                      |
-| `enabled`               | boolean                                                              | false    |              |                                                                                                                      |
-| `id`                    | string                                                               | false    |              |                                                                                                                      |
-| `is_default`            | boolean                                                              | false    |              |                                                                                                                      |
-| `model`                 | string                                                               | false    |              |                                                                                                                      |
-| `model_config`          | [codersdk.ChatModelCallConfig](#codersdkchatmodelcallconfig)         | false    |              |                                                                                                                      |
-| `organization_id`       | string                                                               | false    |              |                                                                                                                      |
-| `reasoning_efforts`     | array of string                                                      | false    |              | Lists selectable reasoning effort values through the model's configured maximum.                                     |
-| `updated_at`            | string                                                               | false    |              |                                                                                                                      |
+| Name                       | Type                                                                 | Required | Restrictions | Description                                                                                                                                                                                                        |
+|----------------------------|----------------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ai_provider_id`           | string                                                               | false    |              |                                                                                                                                                                                                                    |
+| `compression_threshold`    | integer                                                              | false    |              |                                                                                                                                                                                                                    |
+| `computer_use_provider`    | [codersdk.ChatComputerUseProvider](#codersdkchatcomputeruseprovider) | false    |              | Names the computer use tool that Coder sends for this model. It is omitted when computer use can't run on the model.                                                                                               |
+| `context_limit`            | integer                                                              | false    |              |                                                                                                                                                                                                                    |
+| `created_at`               | string                                                               | false    |              |                                                                                                                                                                                                                    |
+| `default_reasoning_effort` | string                                                               | false    |              | The level a request uses when the user selects no level. It is one of `reasoning_efforts`.                                                                                                                         |
+| `display_name`             | string                                                               | false    |              |                                                                                                                                                                                                                    |
+| `enabled`                  | boolean                                                              | false    |              |                                                                                                                                                                                                                    |
+| `id`                       | string                                                               | false    |              |                                                                                                                                                                                                                    |
+| `is_default`               | boolean                                                              | false    |              |                                                                                                                                                                                                                    |
+| `model`                    | string                                                               | false    |              |                                                                                                                                                                                                                    |
+| `model_config`             | [codersdk.ChatModelCallConfig](#codersdkchatmodelcallconfig)         | false    |              |                                                                                                                                                                                                                    |
+| `organization_id`          | string                                                               | false    |              |                                                                                                                                                                                                                    |
+| `reasoning_efforts`        | array of string                                                      | false    |              | Lists the reasoning effort levels a user can select: the levels the model accepts, up to the model's configured maximum. When every accepted level is above the maximum, it lists the lowest accepted level alone. |
+| `updated_at`               | string                                                               | false    |              |                                                                                                                                                                                                                    |
 
 ## codersdk.ChatModelACL
 
@@ -13238,6 +13240,7 @@ Deprecated: Use `mapping` instead.|
       "computer_use_provider": "anthropic",
       "context_limit": 0,
       "created_at": "2019-08-24T14:15:22Z",
+      "default_reasoning_effort": "string",
       "display_name": "string",
       "enabled": true,
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",

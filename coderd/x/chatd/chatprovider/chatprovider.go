@@ -936,16 +936,20 @@ func missingProviderAPIKeyError(provider string) error {
 // ProviderOptionsForCall builds the provider options for one inference call.
 // Config conversion and reasoning effort both create OpenAI option structs, so
 // owning them together is what keeps their type aligned with the model's
-// transport. requestedEffort is the caller's per-turn choice, which the
-// config's bounds clamp.
+// transport. requestedEffort is the caller's per-turn choice, which moves to
+// the nearest level the model's reasoning effort setting allows.
 func ProviderOptionsForCall(
 	model Model,
 	config codersdk.ChatModelCallConfig,
 	requestedEffort *string,
 ) fantasy.ProviderOptions {
 	options := providerOptionsFromChatModelConfig(model, config.ProviderOptions)
-	effort := ResolveReasoningEffort(requestedEffort, config.ReasoningEffort)
-	options = applyReasoningEffort(model, options, config.Capabilities.Reasoning, effort)
+	if !model.Valid() {
+		return options
+	}
+	efforts := reasoningEfforts(NormalizeProvider(model.Provider()), model.ModelID(), config)
+	effort := efforts.Resolve(requestedEffort)
+	options = applyReasoningEffort(model, options, effort)
 	options = applyGoogleCompatThinkingConfig(model, options, config, effort)
 	return ensureOpenAIResponsesIncludes(model, options)
 }
@@ -958,7 +962,7 @@ func ensureOpenAIResponsesIncludes(
 	model Model,
 	options fantasy.ProviderOptions,
 ) fantasy.ProviderOptions {
-	if !model.Valid() || !model.transport.UsesResponses() {
+	if !model.transport.UsesResponses() {
 		return options
 	}
 	if options == nil {

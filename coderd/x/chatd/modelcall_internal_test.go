@@ -122,6 +122,7 @@ func TestResolveModelCallStageModel(t *testing.T) {
 	tests := []struct {
 		name            string
 		providerType    database.AIProviderType
+		model           string
 		reasoning       *bool
 		reasoningEffort *codersdk.ChatModelReasoningEffortConfig
 		requestedEffort *string
@@ -143,15 +144,24 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			name:            "EmptyWhenReasoningOff",
 			providerType:    database.AIProviderTypeOpenai,
 			reasoning:       ptr.Ref(false),
-			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low")},
+			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low"), Max: ptr.Ref("medium")},
 			wantEffort:      "",
+		},
+		{
+			// This model rejects none and minimal on the OpenAI client.
+			name:            "MovesToAcceptedLevel",
+			providerType:    database.AIProviderTypeOpenai,
+			model:           "gpt-6-astra",
+			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low"), Max: ptr.Ref("max")},
+			requestedEffort: ptr.Ref("minimal"),
+			wantEffort:      "low",
 		},
 		{
 			// gpt-5 infers openai, so the provider type must come from the
 			// configured provider.
 			name:            "CopilotProviderType",
 			providerType:    database.AIProviderTypeCopilot,
-			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low")},
+			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low"), Max: ptr.Ref("medium")},
 			wantEffort:      "low",
 		},
 	}
@@ -165,7 +175,11 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
 			chat, _ := titleOverrideTestChatAndMessages(t)
 			providerID := uuid.New()
-			config := titleOverrideModelConfig("gpt-5", true)
+			modelName := tt.model
+			if modelName == "" {
+				modelName = "gpt-5"
+			}
+			config := titleOverrideModelConfig(modelName, true)
 			config.AIProviderID = uuid.NullUUID{UUID: providerID, Valid: true}
 			options, err := json.Marshal(codersdk.ChatModelCallConfig{
 				Capabilities:    codersdk.ChatModelCapabilities{Reasoning: tt.reasoning},
@@ -203,7 +217,7 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tt.wantEffort, resolved.resolvedEffort)
 			require.NotEmpty(t, resolved.model.Provider())
-			wantStageModel := chatloop.StageModel{Provider: resolved.model.Provider(), ProviderType: string(tt.providerType), Model: "gpt-5", Effort: tt.wantEffort}
+			wantStageModel := chatloop.StageModel{Provider: resolved.model.Provider(), ProviderType: string(tt.providerType), Model: modelName, Effort: tt.wantEffort}
 			require.Equal(t, wantStageModel, resolved.stageModel())
 			if tt.providerType == database.AIProviderTypeOpenai && tt.wantEffort != "" {
 				requireOpenAIReasoningEffort(t, resolved.providerOptions, tt.wantEffort)

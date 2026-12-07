@@ -1811,7 +1811,7 @@ func TestListSubagentModels(t *testing.T) {
 		db,
 		org.ID,
 		"openai",
-		"gpt-effort-"+uuid.NewString(),
+		"gpt-6-astra-"+uuid.NewString(),
 		true,
 		json.RawMessage(`{"reasoning_effort":{"default":"medium","max":"high"}}`),
 	)
@@ -1880,9 +1880,10 @@ func TestListSubagentModels(t *testing.T) {
 
 	effortEntry := byID[effortModel.ID.String()]
 	require.False(t, effortEntry.IsDefault)
+	// This model rejects none and minimal on the OpenAI client.
 	require.Equal(
 		t,
-		[]string{"none", "minimal", "low", "medium", "high"},
+		[]string{"low", "medium", "high"},
 		effortEntry.ReasoningEfforts,
 	)
 }
