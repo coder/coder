@@ -11,7 +11,7 @@ import { CodeView } from "@pierre/diffs/react";
 import type { FileTreeSortComparator, GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { cn } from "cn";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
 	type FetchQueryOptions,
 	type QueryClient,
@@ -477,12 +477,6 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 	const codeViewRef = useRef<CodeViewHandle<string, undefined>>(null);
 	const isDark = theme.mode === "dark";
 	const [activeFile, setActiveFile] = useState<string | null>(null);
-	const parsedFilesRef = useRef(parsedFiles);
-	// CodeView switches files in a layout effect, so update the ref in one
-	// too, before a superseded load can settle.
-	useLayoutEffect(() => {
-		parsedFilesRef.current = parsedFiles;
-	}, [parsedFiles]);
 
 	// Measure the diff container so the file tree only appears when there is
 	// enough horizontal room, rather than keying off the viewport width.
@@ -521,9 +515,10 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 		loadDiffFiles:
 			getFileQuery &&
 			((fileDiff) =>
-				loadDiffFiles(fileDiff, queryClient, getFileQuery, (file) =>
-					parsedFilesRef.current.includes(file),
-				)),
+				loadDiffFiles(fileDiff, queryClient, getFileQuery, (file) => {
+					const item = codeViewRef.current?.getItem(file.name);
+					return item?.type === "diff" && item.fileDiff === file;
+				})),
 		onLineNumberClick: (props, item) => {
 			if (item.type === "diff" && props.type === "diff-line") {
 				onLineNumberClick(item.item.id, props);
