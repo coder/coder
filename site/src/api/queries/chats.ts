@@ -2634,6 +2634,24 @@ export const chatDiffContents = (
 			API.experimental.getChatDiffContents(chatId, ref, signal),
 	});
 
+/** Reads a file at the head commit of a chat's remote diff. */
+export const chatDiffFile = (
+	chatId: string,
+	file: { ref?: TypesGen.DiffStatusRef; sha: string; path: string },
+): FetchQueryOptions<TypesGen.ChatDiffFileContents> => ({
+	queryKey: [
+		...chatDiffContentsKey(chatId, file.ref),
+		"file",
+		file.sha,
+		file.path,
+	],
+	queryFn: ({ signal }) =>
+		API.experimental.getChatDiffFile(chatId, file, signal),
+	// A file at a commit never changes. Unlike Infinity, "static" stops
+	// invalidation of the diff contents key from refetching it.
+	staleTime: "static",
+});
+
 /**
  * `objectId` is the file's blob ID from the diff. It only keys the query,
  * so a read made for one version of the file is never reused for another.
