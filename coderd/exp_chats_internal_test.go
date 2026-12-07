@@ -45,6 +45,7 @@ import (
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
+	"github.com/coder/coder/v2/coderd/x/gitsync"
 	"github.com/coder/coder/v2/codersdk"
 	provisionerdproto "github.com/coder/coder/v2/provisionerd/proto"
 	"github.com/coder/coder/v2/testutil"
@@ -73,10 +74,26 @@ func TestChatDiffFileCacheEvictsEmptyFiles(t *testing.T) {
 	require.True(t, found, "the most recent empty file should still be cached")
 }
 
-func TestResolveChatGitAccessToken(t *testing.T) {
+func TestResolveChatGitAccess(t *testing.T) {
 	t.Parallel()
 
 	db, _ := dbtestutil.NewDB(t)
+
+	t.Run("KnownOriginDoesNotFallback", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		fixture := newChatGitAuthFixture(ctx, t, db, time.Hour)
+		fixture.api.ExternalAuthConfigs = append(fixture.api.ExternalAuthConfigs, &externalauth.Config{
+			ID:         "unlinked-provider",
+			Type:       "github",
+			Regex:      regexp.MustCompile(`^https://unlinked\.example\.com/`),
+			APIBaseURL: fixture.config.APIBaseURL,
+		})
+		provider, token, err := fixture.api.resolveChatGitAccess(ctx, fixture.link.UserID, "https://unlinked.example.com/org/repo")
+		require.ErrorIs(t, err, gitsync.ErrNoTokenAvailable)
+		require.Nil(t, provider)
+		require.Empty(t, token)
+	})
 
 	for _, lookup := range []struct {
 		name   string
@@ -106,18 +123,20 @@ func TestResolveChatGitAccessToken(t *testing.T) {
 					ctx := testutil.Context(t, testutil.WaitLong)
 					fixture := newChatGitAuthFixture(ctx, t, db, tc.expiresIn)
 
-					token, err := fixture.api.resolveChatGitAccessToken(ctx, fixture.link.UserID, lookup.origin)
+					provider, token, err := fixture.api.resolveChatGitAccess(ctx, fixture.link.UserID, lookup.origin)
 					require.NoError(t, err)
-					require.NotNil(t, token)
+					wantProvider, err := fixture.config.Git()
+					require.NoError(t, err)
+					require.Same(t, wantProvider, provider)
 
 					if !tc.wantTokenRefresh {
-						assert.Equal(t, fixture.link.OAuthAccessToken, *token)
+						assert.Equal(t, fixture.link.OAuthAccessToken, token)
 						assert.Zero(t, fixture.tokenRefreshRequests.Load())
 						assert.Zero(t, fixture.providerValidationRequests.Load())
 						return
 					}
 
-					assert.Equal(t, "refreshed-access-token", *token)
+					assert.Equal(t, "refreshed-access-token", token)
 					assert.EqualValues(t, 1, fixture.tokenRefreshRequests.Load())
 
 					stored, err := db.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
@@ -137,10 +156,12 @@ func TestResolveChatGitAccessToken(t *testing.T) {
 				fixture := newChatGitAuthFixture(ctx, t, db, -time.Hour)
 				fixture.rejectTokenRefresh.Store(true)
 
-				token, err := fixture.api.resolveChatGitAccessToken(ctx, fixture.link.UserID, lookup.origin)
+				provider, token, err := fixture.api.resolveChatGitAccess(ctx, fixture.link.UserID, lookup.origin)
 				require.NoError(t, err)
-				require.NotNil(t, token)
-				assert.Equal(t, fixture.link.OAuthAccessToken, *token)
+				wantProvider, err := fixture.config.Git()
+				require.NoError(t, err)
+				require.Same(t, wantProvider, provider)
+				assert.Equal(t, fixture.link.OAuthAccessToken, token)
 				assert.EqualValues(t, 1, fixture.tokenRefreshRequests.Load())
 				assert.Zero(t, fixture.providerValidationRequests.Load())
 
@@ -158,6 +179,7 @@ func TestResolveChatGitAccessToken(t *testing.T) {
 
 type chatGitAuthFixture struct {
 	api                        *API
+	config                     *externalauth.Config
 	link                       database.ExternalAuthLink
 	rejectTokenRefresh         atomic.Bool
 	tokenRefreshRequests       atomic.Int64
@@ -217,6 +239,7 @@ func newChatGitAuthFixture(
 	config := &externalauth.Config{
 		ID:                       "git-test",
 		Type:                     "github",
+		APIBaseURL:               idp.URL + "/api/v3",
 		InstrumentedOAuth2Config: factory.New("git-test", oauthConfig),
 		Regex:                    regexp.MustCompile(`^https://git\.example\.com/`),
 		ValidateURL:              idp.URL + "/validate",
@@ -241,10 +264,19 @@ func newChatGitAuthFixture(
 	require.NoError(t, err)
 
 	fixture.link = link
+	fixture.config = config
 	fixture.api = &API{Options: &Options{
-		Database:            db,
-		ExternalAuthConfigs: []*externalauth.Config{config},
-		Logger:              testutil.Logger(t),
+		Database: db,
+		ExternalAuthConfigs: []*externalauth.Config{
+			{
+				ID:         "first-unlinked",
+				Type:       "github",
+				Regex:      config.Regex,
+				APIBaseURL: idp.URL + "/first/api/v3",
+			},
+			config,
+		},
+		Logger: testutil.Logger(t),
 	}}
 	return fixture
 }
