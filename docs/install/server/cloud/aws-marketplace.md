@@ -1,5 +1,6 @@
 ---
 title: Amazon Web Services
+description: Install Coder on Amazon EKS with Helm, or launch a proof of concept from the AWS Marketplace.
 ---
 
 This guide is for a Coder deployment administrator who installs Coder on Amazon Web Services (AWS).
