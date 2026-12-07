@@ -16,12 +16,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arm:
-          - { name: w1-c4, workers: 1, runner: depot-ubuntu-22.04-4 }
-          - { name: w2-c4, workers: 2, runner: depot-ubuntu-22.04-4 }
-          - { name: w3-c4, workers: 3, runner: depot-ubuntu-22.04-4 }
-          - { name: w2-c8, workers: 2, runner: depot-ubuntu-22.04-8 }
-          - { name: w3-c8, workers: 3, runner: depot-ubuntu-22.04-8 }
+        # The probe arm runs only the three specs that start a workspace
+        # agent, three at a time, so their agents run concurrently. A head
+        # commit message containing [probe-only] runs only that arm.
+        arm: ${{ fromJSON(contains(github.event.head_commit.message, '[probe-only]') && '[{"name":"probe","workers":3,"runner":"depot-ubuntu-22.04-4"}]' || '[{"name":"w1-c4","workers":1,"runner":"depot-ubuntu-22.04-4"},{"name":"w2-c4","workers":2,"runner":"depot-ubuntu-22.04-4"},{"name":"w3-c4","workers":3,"runner":"depot-ubuntu-22.04-4"},{"name":"w2-c8","workers":2,"runner":"depot-ubuntu-22.04-8"},{"name":"w3-c8","workers":3,"runner":"depot-ubuntu-22.04-8"},{"name":"probe","workers":3,"runner":"depot-ubuntu-22.04-4"}]') }}
     timeout-minutes: 20
     name: e2e-${{ matrix.arm.name }}
     steps:
@@ -78,8 +76,14 @@ jobs:
           nohup top -b -c -d 5 -w 512 > /tmp/top.log 2>&1 &
 
       - name: Run Playwright
-        run: pnpm playwright:test --forbid-only --workers "$PW_WORKERS"
+        run: |
+          if [[ "$PW_ARM" == probe ]]; then
+            pnpm playwright:test --forbid-only --workers "$PW_WORKERS" --repeat-each 3 tests/app.spec.ts tests/webTerminal.spec.ts tests/outdatedCLI.spec.ts
+          else
+            pnpm playwright:test --forbid-only --workers "$PW_WORKERS"
+          fi
         env:
+          PW_ARM: ${{ matrix.arm.name }}
           DEBUG: pw:api
           PW_WORKERS: ${{ matrix.arm.workers }}
         working-directory: site
