@@ -2529,20 +2529,6 @@ proxyLoop:
 	_ = clientStream.Close(websocket.StatusGoingAway)
 }
 
-// EXPERIMENTAL: this endpoint is experimental and is subject to change.
-//
-// @Summary Connect to chat workspace desktop via WebSockets
-// @ID connect-to-chat-workspace-desktop-via-websockets
-// @Security CoderSessionToken
-// @Tags Chats
-// @Produce application/octet-stream
-// @Param chat path string true "Chat ID" format(uuid)
-// @Success 101
-// @Router /api/experimental/chats/{chat}/stream/desktop [get]
-// @Description Raw binary WebSocket stream of the chat workspace desktop.
-// @Description Experimental: this endpoint is subject to change.
-//
-//nolint:revive // HTTP handler writes to ResponseWriter.
 const (
 	chatDiffLocalFileNoWorkspaceMessage = "Chat has no workspace to read files from."
 	chatDiffFileTooLargeMessage         = "File is too large to expand."
@@ -2693,6 +2679,20 @@ func writeChatDiffLocalFileReadError(ctx context.Context, rw http.ResponseWriter
 	})
 }
 
+// EXPERIMENTAL: this endpoint is experimental and is subject to change.
+//
+// @Summary Connect to chat workspace desktop via WebSockets
+// @ID connect-to-chat-workspace-desktop-via-websockets
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce application/octet-stream
+// @Param chat path string true "Chat ID" format(uuid)
+// @Success 101
+// @Router /api/experimental/chats/{chat}/stream/desktop [get]
+// @Description Raw binary WebSocket stream of the chat workspace desktop.
+// @Description Experimental: this endpoint is subject to change.
+//
+//nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) watchChatDesktop(rw http.ResponseWriter, r *http.Request) {
 	var (
 		ctx    = r.Context()
