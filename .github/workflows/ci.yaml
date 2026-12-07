@@ -108,7 +108,7 @@ jobs:
         uses: ./.github/actions/test-go-pg
         with:
           postgres-version: "17"
-          test-parallelism-packages: "8"
+          test-parallelism-packages: "10"
           test-parallelism-tests: "4"
           race-detection: "true"
           gotestsum-json-file: default
