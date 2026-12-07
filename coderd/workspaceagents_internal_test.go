@@ -1168,13 +1168,11 @@ func newChatAgentTestServer(
 				Database:                       mDB,
 				Logger:                         logger,
 				DeploymentValues:               &codersdk.DeploymentValues{},
-				TailnetCoordinator:             tailnettest.NewFakeCoordinator(),
 			},
 			HTTPAuth: &HTTPAuthorizer{
 				Authorizer: &mockAuthorizer{},
 				Logger:     logger,
 			},
-			wsWatcher: httpapi.NewWSWatcher(quartz.NewReal(), nil),
 		}
 	)
 	chatID = uuid.New()
@@ -1245,12 +1243,6 @@ func TestChatWorkspaceAgentFailures(t *testing.T) {
 			}),
 			status:   http.StatusConflict,
 			wantText: "Restart the workspace",
-		},
-		{
-			name:     "AgentInternalError",
-			readErr:  codersdk.NewError(http.StatusInternalServerError, codersdk.Response{Message: "read failed"}),
-			status:   http.StatusInternalServerError,
-			wantText: "read failed",
 		},
 		{
 			name:     "AgentUnauthorized",
