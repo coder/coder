@@ -4388,7 +4388,7 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 
 		var actions []database.AuditAction
 		for _, log := range mAudit.AuditLogs() {
-			if log.ResourceType != database.ResourceTypeMCPServerUserToken || log.ResourceTarget != audited.ID.String() {
+			if log.ResourceType != database.ResourceTypeMCPServerUserToken || log.ResourceTarget != audited.Username {
 				continue
 			}
 			actions = append(actions, log.Action)

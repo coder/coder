@@ -57,6 +57,37 @@ func (api *API) Authorize(r *http.Request, action policy.Action, object rbac.Obj
 	return api.HTTPAuth.Authorize(r, action, object)
 }
 
+// authorizeConnectionCallback reports whether the caller may finish a connect
+// flow that startedBy started for the user accountID, and returns the username
+// of that user. It writes the response when it returns false.
+func (api *API) authorizeConnectionCallback(rw http.ResponseWriter, r *http.Request, startedBy, accountID uuid.UUID) (string, bool) {
+	ctx := r.Context()
+	caller := httpmw.APIKey(r).UserID
+	if startedBy != caller {
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "This OAuth2 flow was started by another user.",
+		})
+		return "", false
+	}
+	if !api.Authorize(r, policy.ActionUpdatePersonal, rbac.ResourceUserObject(accountID)) {
+		httpapi.Forbidden(rw)
+		return "", false
+	}
+	if accountID == caller {
+		return httpmw.UserAuthorization(ctx).FriendlyName, true
+	}
+	account, err := api.Database.GetUserByID(ctx, accountID)
+	if httpapi.Is404Error(err) {
+		httpapi.Forbidden(rw)
+		return "", false
+	}
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return "", false
+	}
+	return account.Username, true
+}
+
 // Authorize will return false if the user is not authorized to do the action.
 // This function will log appropriately, but the caller must return an
 // error to the api client.

@@ -41,7 +41,7 @@ var AuditActionMap = map[string][]codersdk.AuditAction{
 	"AuditableChatProjectTemplates":    {codersdk.AuditActionWrite},
 	"ChatModelConfig":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"MCPServerConfig":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"MCPServerUserToken":               {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"AuditableMCPServerUserToken":      {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"UserSecret":                       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"Skill":                            {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"AuditableOrganizationSkill":       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
@@ -638,7 +638,8 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"oauth2_client_registration":  ActionTrack,
 		"organization_id":             ActionIgnore,
 	},
-	&database.MCPServerUserToken{}: {
+	&database.AuditableMCPServerUserToken{}: {
+		"username":                     ActionTrack,
 		"id":                           ActionIgnore, // Conveyed by resource_id, not useful in a diff.
 		"mcp_server_config_id":         ActionTrack,
 		"user_id":                      ActionTrack,

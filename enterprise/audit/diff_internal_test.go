@@ -650,7 +650,7 @@ func Test_diff(t *testing.T) {
 	runDiffTests(t, []diffTest{
 		{
 			name: "Create",
-			left: audit.Empty[database.MCPServerUserToken](),
+			left: audit.Empty[database.AuditableMCPServerUserToken](),
 			right: database.MCPServerUserToken{
 				ID:                uuid.UUID{1},
 				MCPServerConfigID: uuid.UUID{2},
@@ -658,8 +658,9 @@ func Test_diff(t *testing.T) {
 				AccessToken:       "plaintext-access-token",
 				RefreshToken:      "plaintext-refresh-token",
 				TokenType:         "Bearer",
-			},
+			}.Auditable("bot"),
 			exp: audit.Map{
+				"username":             audit.OldNew{Old: "", New: "bot"},
 				"mcp_server_config_id": audit.OldNew{Old: "", New: uuid.UUID{2}.String()},
 				"user_id":              audit.OldNew{Old: "", New: uuid.UUID{3}.String()},
 				"access_token":         audit.OldNew{Old: "", New: "", Secret: true},

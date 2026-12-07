@@ -1418,7 +1418,6 @@ func (api *API) mcpOAuth2CallbackFlow(r *http.Request, configID uuid.UUID) (mcpO
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) mcpServerOAuth2Callback(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	apiKey := httpmw.APIKey(r)
 
 	mcpServerID, ok := parseMCPServerConfigID(rw, r)
 	if !ok {
@@ -1491,17 +1490,10 @@ func (api *API) mcpServerOAuth2Callback(rw http.ResponseWriter, r *http.Request)
 		SameSite: http.SameSiteLaxMode,
 	}))
 
-	if flow.StartedBy != apiKey.UserID {
-		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
-			Message: "This OAuth2 flow was started by another user.",
-		})
-		return
-	}
-
 	// Authorization codes are one-time credentials. Do not consume one when
 	// the resulting token cannot be persisted.
-	if !api.Authorize(r, policy.ActionUpdatePersonal, rbac.ResourceUserObject(flow.AccountID)) {
-		httpapi.Forbidden(rw)
+	username, ok := api.authorizeConnectionCallback(rw, r, flow.StartedBy, flow.AccountID)
+	if !ok {
 		return
 	}
 
@@ -1610,14 +1602,13 @@ func (api *API) mcpServerOAuth2Callback(rw http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	action := database.AuditActionWrite
-	if oldToken.ID == uuid.Nil {
-		action = database.AuditActionCreate
-	}
-	aReq, commitAudit := api.auditMCPServerUserToken(rw, r, action, config)
+	aReq, commitAudit := api.auditMCPServerUserToken(rw, r, database.AuditActionCreate, config)
 	defer commitAudit()
-	aReq.Old = oldToken
-	aReq.New = newToken
+	if oldToken.ID != uuid.Nil {
+		aReq.Action = database.AuditActionWrite
+		aReq.Old = oldToken.Auditable(username)
+	}
+	aReq.New = newToken.Auditable(username)
 
 	// Respond with a simple HTML page that closes the popup window.
 	rw.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'")
@@ -1645,8 +1636,8 @@ type mcpServerUserTokenAuditFields struct {
 	MCPServerConfigSlug string    `json:"mcp_server_config_slug"`
 }
 
-func (api *API) auditMCPServerUserToken(rw http.ResponseWriter, r *http.Request, action database.AuditAction, config database.MCPServerConfig) (*audit.Request[database.MCPServerUserToken], func()) {
-	return audit.InitRequest[database.MCPServerUserToken](rw, &audit.RequestParams{
+func (api *API) auditMCPServerUserToken(rw http.ResponseWriter, r *http.Request, action database.AuditAction, config database.MCPServerConfig) (*audit.Request[database.AuditableMCPServerUserToken], func()) {
+	return audit.InitRequest[database.AuditableMCPServerUserToken](rw, &audit.RequestParams{
 		Audit:          *api.Auditor.Load(),
 		Log:            api.Logger,
 		OrganizationID: config.OrganizationID,
@@ -1684,7 +1675,7 @@ func (api *API) mcpServerOAuth2Disconnect(rw http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	api.disconnectMCPServerOAuth2(rw, r, configID, apiKey.UserID)
+	api.disconnectMCPServerOAuth2(rw, r, configID, apiKey.UserID, httpmw.UserAuthorization(r.Context()).FriendlyName)
 }
 
 // Removes a user's stored OAuth2 token for an MCP server.
@@ -1702,17 +1693,17 @@ func (api *API) mcpServerOAuth2Disconnect(rw http.ResponseWriter, r *http.Reques
 // @Router /api/v2/organizations/{organization}/members/{user}/mcp-servers/{mcpserverconfig}/oauth2/disconnect [delete]
 // @x-apidocgen {"skip": true}
 func (api *API) userMCPServerOAuth2Disconnect(rw http.ResponseWriter, r *http.Request) {
-	accountID := httpmw.OrganizationMemberParam(r).UserID
+	account := httpmw.OrganizationMemberParam(r)
 
-	if !api.Authorize(r, policy.ActionUpdatePersonal, rbac.ResourceUserObject(accountID)) {
+	if !api.Authorize(r, policy.ActionUpdatePersonal, rbac.ResourceUserObject(account.UserID)) {
 		httpapi.Forbidden(rw)
 		return
 	}
 
-	api.disconnectMCPServerOAuth2(rw, r, httpmw.MCPServerConfigParam(r).ID, accountID)
+	api.disconnectMCPServerOAuth2(rw, r, httpmw.MCPServerConfigParam(r).ID, account.UserID, account.Username)
 }
 
-func (api *API) disconnectMCPServerOAuth2(rw http.ResponseWriter, r *http.Request, configID, accountID uuid.UUID) {
+func (api *API) disconnectMCPServerOAuth2(rw http.ResponseWriter, r *http.Request, configID, accountID uuid.UUID, username string) {
 	ctx := r.Context()
 
 	var (
@@ -1769,7 +1760,7 @@ func (api *API) disconnectMCPServerOAuth2(rw http.ResponseWriter, r *http.Reques
 
 	aReq, commitAudit := api.auditMCPServerUserToken(rw, r, database.AuditActionDelete, config)
 	defer commitAudit()
-	aReq.Old = token
+	aReq.Old = token.Auditable(username)
 
 	resp := codersdk.MCPServerOAuth2DisconnectResponse{}
 	if config.AuthType == "oauth2" {
