@@ -3789,8 +3789,8 @@ class ExperimentalApiMethods {
 	};
 
 	/**
-	 * Reads a file from the chat's workspace. `path` is relative to
-	 * `repoRoot`, the absolute repository root from the git watcher.
+	 * Requires workspace SSH access. `repoRoot` is a caller-selected absolute
+	 * directory; `path` is relative to and must stay within it.
 	 */
 	getChatDiffLocalFile = async (
 		chatId: string,

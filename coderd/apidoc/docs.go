@@ -5049,7 +5049,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff/local-file": {
             "get": {
-                "description": "Reads a workspace file under the caller-selected repo_root.\nPaths and symlinks that leave repo_root are refused.\nReading full files requires SSH access to the workspace.",
+                "description": "Reads a workspace file under the caller-selected repo_root.\nPaths and symlinks that leave repo_root are refused.\nRequires SSH access to the workspace.",
                 "produces": [
                     "application/json"
                 ],
@@ -5069,7 +5069,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Absolute repository root from the chat's git watch",
+                        "description": "Caller-selected absolute directory in the workspace",
                         "name": "repo_root",
                         "in": "query",
                         "required": true
