@@ -60,16 +60,19 @@ jobs:
         with:
           key-prefix: test-go-race-pg-${{ runner.os }}-${{ runner.arch }}
 
-      # Experiment harness: a new value each run makes Go rebuild and retest
-      # every package that depends on coderd/database, like a pull request
-      # that touches that package, while other packages stay cached.
+      # Experiment harness: a new value each run changes the init code of
+      # coderd/database, so every test binary that links it differs from the
+      # last run and is retested, like a pull request that touches that
+      # package. The original ci.yaml is restored for
+      # scripts/docsgenfiltercheck, which reads it.
       - name: Write per-run nonce (experiment)
         shell: bash
         env:
           NONCE: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          printf 'package database\n\n// CIExperimentNonce changes every run.\nvar CIExperimentNonce = "%s"\n' "$NONCE" > coderd/database/zz_ci_experiment_nonce.go
+          printf 'package database\n\nimport "os"\n\nfunc init() {\n\t_ = os.Setenv("CODER_CI_EXPERIMENT_NONCE", "%s")\n}\n' "$NONCE" > coderd/database/zz_ci_experiment_nonce.go
           cat coderd/database/zz_ci_experiment_nonce.go
+          cp .github/race-exp/ci.orig.yaml .github/workflows/ci.yaml
 
       - name: Normalize File and Directory Timestamps
         shell: bash
@@ -202,16 +205,19 @@ jobs:
         with:
           key-prefix: test-go-race-pg-${{ runner.os }}-${{ runner.arch }}
 
-      # Experiment harness: a new value each run makes Go rebuild and retest
-      # every package that depends on coderd/database, like a pull request
-      # that touches that package, while other packages stay cached.
+      # Experiment harness: a new value each run changes the init code of
+      # coderd/database, so every test binary that links it differs from the
+      # last run and is retested, like a pull request that touches that
+      # package. The original ci.yaml is restored for
+      # scripts/docsgenfiltercheck, which reads it.
       - name: Write per-run nonce (experiment)
         shell: bash
         env:
           NONCE: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          printf 'package database\n\n// CIExperimentNonce changes every run.\nvar CIExperimentNonce = "%s"\n' "$NONCE" > coderd/database/zz_ci_experiment_nonce.go
+          printf 'package database\n\nimport "os"\n\nfunc init() {\n\t_ = os.Setenv("CODER_CI_EXPERIMENT_NONCE", "%s")\n}\n' "$NONCE" > coderd/database/zz_ci_experiment_nonce.go
           cat coderd/database/zz_ci_experiment_nonce.go
+          cp .github/race-exp/ci.orig.yaml .github/workflows/ci.yaml
 
       - name: Normalize File and Directory Timestamps
         shell: bash
