@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,7 +16,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/oauth2"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/coder/coder/v2/coderd/aibridgedtest"
@@ -25,6 +28,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/externalauth"
+	"github.com/coder/coder/v2/coderd/promoauth"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -33,6 +37,7 @@ func TestGetChatDiffFile(t *testing.T) {
 	t.Parallel()
 
 	const (
+		refreshedToken     = "refreshed-git-token"
 		ownerToken         = "owner-git-token"
 		shareeToken        = "sharee-git-token"
 		headSHA            = "0123456789abcdef0123456789abcdef01234567"
@@ -116,17 +121,28 @@ func TestGetChatDiffFile(t *testing.T) {
 	host := strings.TrimPrefix(githubServer.URL, "https://")
 	origin := "https://" + host + "/acme/project.git"
 
+	oauthServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"access_token":"`+refreshedToken+`","token_type":"Bearer","expires_in":3600}`)
+	}))
+	t.Cleanup(oauthServer.Close)
+	oauthConfig := promoauth.NewFactory(prometheus.NewRegistry()).New("github-test", &oauth2.Config{
+		ClientID: "github-test",
+		Endpoint: oauth2.Endpoint{TokenURL: oauthServer.URL, AuthStyle: oauth2.AuthStyleInParams},
+	})
+
 	rawClient, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
 		DeploymentValues: coderdtest.DeploymentValues(t),
 		ExternalAuthConfigs: []*externalauth.Config{
 			{
-				ID:           "github-test",
-				Type:         "github",
-				DisplayName:  "GitHub",
-				Regex:        regexp.MustCompile(`^https?://` + regexp.QuoteMeta(host) + `(/.*)?$`),
-				APIBaseURL:   githubServer.URL + "/api/v3",
-				HTTPClient:   githubServer.Client(),
-				RefreshGroup: new(singleflight.Group),
+				InstrumentedOAuth2Config: oauthConfig,
+				ID:                       "github-test",
+				Type:                     "github",
+				DisplayName:              "GitHub",
+				Regex:                    regexp.MustCompile(`^https?://` + regexp.QuoteMeta(host) + `(/.*)?$`),
+				APIBaseURL:               githubServer.URL + "/api/v3",
+				HTTPClient:               githubServer.Client(),
+				RefreshGroup:             new(singleflight.Group),
 			},
 			{
 				ID:           "other-git",
@@ -341,6 +357,64 @@ func TestGetChatDiffFile(t *testing.T) {
 		_, err = scopedClient.GetChatDiffFile(ctx, chat.ID, headSHA, "main.go", codersdk.WithChatDiffStatusRef(ref))
 		sdkErr := requireSDKError(t, err, http.StatusForbidden)
 		require.Contains(t, sdkErr.Message, "allow list")
+	})
+
+	t.Run("RefreshUsesCallerPermissions", func(t *testing.T) {
+		t.Parallel()
+
+		const expiredToken = "expired-git-token"
+		for _, tc := range []struct {
+			name      string
+			scopes    []codersdk.APIKeyScope
+			wantToken string
+		}{
+			{name: "FullAccess", wantToken: refreshedToken},
+			{
+				name:      "ReadOnlyScope",
+				scopes:    []codersdk.APIKeyScope{codersdk.APIKeyScopeChatRead, codersdk.APIKeyScopeUserReadPersonal},
+				wantToken: expiredToken,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
+				caller, callerUser := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
+				callerChat := newChat(t, ctx, callerUser.ID, nil, ref)
+				systemCtx := dbauthz.AsSystemRestricted(ctx)
+				now := dbtime.Now()
+				_, err := db.InsertExternalAuthLink(systemCtx, database.InsertExternalAuthLinkParams{
+					ProviderID:        "github-test",
+					UserID:            callerUser.ID,
+					OAuthAccessToken:  expiredToken,
+					OAuthRefreshToken: "stored-refresh-token",
+					OAuthExpiry:       now.Add(-time.Hour),
+					CreatedAt:         now,
+					UpdatedAt:         now,
+				})
+				require.NoError(t, err)
+				if len(tc.scopes) > 0 {
+					key, err := caller.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{Scopes: tc.scopes})
+					require.NoError(t, err)
+					caller = codersdk.New(caller.URL, codersdk.WithSessionToken(key.Key))
+				}
+
+				filePath := "refresh-" + tc.name + ".go"
+				_, err = codersdk.NewExperimentalClient(caller).GetChatDiffFile(ctx, callerChat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
+				require.NoError(t, err)
+				stored, err := db.GetExternalAuthLink(systemCtx, database.GetExternalAuthLinkParams{
+					ProviderID: "github-test",
+					UserID:     callerUser.ID,
+				})
+				require.NoError(t, err)
+				require.Equal(t, tc.wantToken, stored.OAuthAccessToken)
+				mu.Lock()
+				defer mu.Unlock()
+				require.NotEmpty(t, contentTokens[filePath])
+				for _, token := range contentTokens[filePath] {
+					require.Equal(t, tc.wantToken, token)
+				}
+			})
+		}
 	})
 
 	t.Run("ReadsPullRequestRepository", func(t *testing.T) {
