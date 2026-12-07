@@ -1851,16 +1851,19 @@ test-postgres-docker:
 	}
 
 	# Make sure to not overallocate work_mem and max_connections as each
-	# connection will be allowed to use this much memory. Try adjusting
-	# shared_buffers instead, if needed.
+	# connection will be allowed to use this much memory.
 	#
 	# - work_mem=8MB * max_connections=1000 = 8GB
-	# - shared_buffers=2GB + effective_cache_size=1GB = 3GB
 	#
-	# This leaves 5GB for the rest of the system _and_ storing the
-	# database in memory (--tmpfs).
+	# This leaves about 8GB of the container's memory for everything else,
+	# which includes the database itself (--tmpfs).
 	#
 	# https://www.postgresql.org/docs/current/runtime-config-resource.html#GUC-WORK-MEM
+	#
+	# shared_buffers is small on purpose. Most tests create a database and
+	# drop it, and every CREATE DATABASE, DROP DATABASE, and checkpoint
+	# scans all of shared_buffers. The test databases are small and already
+	# in memory, so a larger buffer pool only makes those scans slower.
 	docker run \
 		--env POSTGRES_PASSWORD=postgres \
 		--env POSTGRES_USER=postgres \
@@ -1873,7 +1876,7 @@ test-postgres-docker:
 		--detach \
 		--memory 16GB \
 		${POSTGRES_IMAGE} \
-		-c shared_buffers=2GB \
+		-c shared_buffers=128MB \
 		-c effective_cache_size=1GB \
 		-c work_mem=8MB \
 		-c max_connections=1000 \
