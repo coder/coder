@@ -1823,16 +1823,6 @@ test-migrations: test-postgres-docker
 	go run ./scripts/migrate-test/main.go --from="$$COMMIT_FROM" --to="$$COMMIT_TO" --postgres-url="postgresql://postgres:postgres@localhost:5432/migrate_test_$${COMMIT_FROM}?sslmode=disable"
 .PHONY: test-migrations
 
-# TEST_POSTGRES_DOCKER_NETWORK chooses how the tests reach the PostgreSQL
-# container. By default the container publishes port 5432. That works with
-# every Docker setup, but Docker then passes every query and every result
-# through its userland proxy. Set it to "host" where the Docker engine runs
-# on the test machine itself, as it does on CI: the container then shares
-# the machine's network and no proxy is involved. Docker Desktop and
-# rootless Docker run containers on another network, so "host" does not
-# work there.
-TEST_POSTGRES_DOCKER_NETWORK ?= publish
-
 # NOTE: we set --memory to the same size as a GitHub runner.
 test-postgres-docker:
 	# If our container is already running, nothing to do.
@@ -1880,7 +1870,7 @@ test-postgres-docker:
 		--env POSTGRES_DB=postgres \
 		--env PGDATA=/tmp \
 		--tmpfs /tmp \
-		$(if $(filter host,$(TEST_POSTGRES_DOCKER_NETWORK)),--network host,--publish 5432:5432) \
+		--publish 5432:5432 \
 		--name test-postgres-docker-${POSTGRES_VERSION} \
 		--restart no \
 		--detach \

@@ -27,6 +27,12 @@ import (
 
 const postgresImage = "us-docker.pkg.dev/coder-v2-images-public/public/postgres"
 
+// postgresHostEnv names the environment variable that holds the host of the
+// PostgreSQL server for the tests, for a server that does not listen on
+// 127.0.0.1. CI sets it to the address of its PostgreSQL container, so that
+// connections do not pass through Docker's userland proxy.
+const postgresHostEnv = "CODER_TEST_POSTGRES_HOST"
+
 type ConnectionParams struct {
 	Username string
 	Password string
@@ -55,8 +61,9 @@ var (
 )
 
 // initDefaultConnection initializes the default postgres connection parameters.
-// It first checks if the database is running at localhost:5432. If it is, it will
-// use that database. If it's not, it will start a new container and use that.
+// It first checks if the database is running at localhost:5432, or on port
+// 5432 of the host named by postgresHostEnv. If it is, it will use that
+// database. If it's not, it will start a new container and use that.
 func initDefaultConnection(t TBSubset) error {
 	params := ConnectionParams{
 		Username: "postgres",
@@ -64,6 +71,9 @@ func initDefaultConnection(t TBSubset) error {
 		Host:     "127.0.0.1",
 		Port:     "5432",
 		DBName:   "postgres",
+	}
+	if host := os.Getenv(postgresHostEnv); host != "" {
+		params.Host = host
 	}
 	dsn := params.DSN()
 
