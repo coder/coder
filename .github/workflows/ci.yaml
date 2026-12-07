@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   test-go-race-pg:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
     if: github.event_name == 'workflow_dispatch'
     # This timeout must be greater than the timeout set by `go test` in
     # `make test-race` to ensure we receive a trace of running goroutines.
