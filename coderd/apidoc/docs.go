@@ -24874,6 +24874,13 @@ const docTemplate = `{
             "properties": {
                 "reasoning": {
                     "type": "boolean"
+                },
+                "reasoning_efforts": {
+                    "description": "Lists the reasoning effort levels the model accepts. When the list is\nempty, Coder detects them from the model identifier.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

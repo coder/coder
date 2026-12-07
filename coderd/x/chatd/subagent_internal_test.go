@@ -1745,6 +1745,15 @@ func TestListSubagentModels(t *testing.T) {
 		true,
 		json.RawMessage(`{"reasoning_effort":{"default":"medium","max":"high"}}`),
 	)
+	adminListModel := insertInternalChatModelConfigWithOptions(
+		t,
+		db,
+		org.ID,
+		"openai",
+		"gpt-listed-"+uuid.NewString(),
+		true,
+		json.RawMessage(`{"reasoning_effort":{"default":"medium","max":"high"},"capabilities":{"reasoning_efforts":["low","high","max"]}}`),
+	)
 	disabledModel := insertInternalChatModelConfig(
 		t, db, org.ID, "list-disabled-"+uuid.NewString(), false,
 	)
@@ -1815,6 +1824,11 @@ func TestListSubagentModels(t *testing.T) {
 		t,
 		[]string{"low", "medium", "high"},
 		effortEntry.ReasoningEfforts,
+	)
+	require.Equal(
+		t,
+		[]string{"low", "high"},
+		byID[adminListModel.ID.String()].ReasoningEfforts,
 	)
 }
 
