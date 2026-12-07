@@ -2156,9 +2156,8 @@ type ChatDiffContents struct {
 	Branch         *string   `json:"branch,omitempty"`
 	PullRequestURL *string   `json:"pull_request_url,omitempty"`
 	Diff           string    `json:"diff,omitempty"`
-	// HeadSHA is the head commit of the diff. Pass it as the `sha` query
-	// parameter of `GET /api/v2/chats/{chat}/diff/file`. It is empty when
-	// the provider does not report it, as with GitLab.
+	// HeadSHA is the head commit of the diff. It is empty when the provider
+	// does not report it, as with GitLab.
 	HeadSHA string `json:"head_sha,omitempty"`
 }
 

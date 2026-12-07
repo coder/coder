@@ -5050,7 +5050,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff/file": {
             "get": {
-                "description": "Returns the contents of a file at a commit in the\nrepository of the chat's remote diff. The origin and branch\nselect a ref that the chat tracks, as in the diff endpoint.\nThe server reads the file with the caller's external auth\ntoken. Returns 403 when the caller has no external auth\ntoken for the repository, when the API key's scopes or\nallow list do not permit reading external auth tokens, or\nwhen the provider rejects the token. Returns 400 for\ninvalid query parameters. Returns 404 when the chat does\nnot track the ref, or the file does not exist at that\ncommit or the caller's token cannot read it. Returns 413\nfor files larger than 1 MiB. Returns 422 for Git LFS files,\nsubmodules and directories, for providers that cannot read\nfiles, when no git provider serves the repository, and when\nthe repository URL names no owner and repository. Returns\n429 when the provider rate limits the request. Returns 502\nwhen the provider fails to return the file.",
+                "description": "Reads the file at the diff's head commit using the caller's external auth token.\nReturns 400 for invalid parameters and 403 for missing or rejected tokens or insufficient API key permissions.\nReturns 404 for untracked refs and files absent or hidden from the caller.\nReturns 413 for files larger than 1 MiB and 422 for Git LFS files, submodules, directories,\nunsupported providers, or an unresolved repository.\nReturns 429 with Retry-After for provider rate limits and 502 for other provider read failures.",
                 "produces": [
                     "application/json"
                 ],
@@ -23034,7 +23034,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "head_sha": {
-                    "description": "HeadSHA is the head commit of the diff. Pass it as the ` + "`" + `sha` + "`" + ` query\nparameter of ` + "`" + `GET /api/v2/chats/{chat}/diff/file` + "`" + `. It is empty when\nthe provider does not report it, as with GitLab.",
+                    "description": "HeadSHA is the head commit of the diff. It is empty when the provider\ndoes not report it, as with GitLab.",
                     "type": "string"
                 },
                 "provider": {

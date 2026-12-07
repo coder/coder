@@ -2775,9 +2775,8 @@ export interface ChatDiffContents {
 	readonly pull_request_url?: string;
 	readonly diff?: string;
 	/**
-	 * HeadSHA is the head commit of the diff. Pass it as the `sha` query
-	 * parameter of `GET /api/v2/chats/{chat}/diff/file`. It is empty when
-	 * the provider does not report it, as with GitLab.
+	 * HeadSHA is the head commit of the diff. It is empty when the provider
+	 * does not report it, as with GitLab.
 	 */
 	readonly head_sha?: string;
 }
