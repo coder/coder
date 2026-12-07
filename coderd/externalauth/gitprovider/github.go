@@ -241,7 +241,7 @@ func (g *githubProvider) ResolveBranchPullRequest(
 		Number  int    `json:"number"`
 	}
 
-	if err := g.decodeJSON(ctx, requestURL, token, &pulls); err != nil {
+	if err := g.decodeJSON(ctx, requestURL, token, &pulls, defaultCache); err != nil {
 		return nil, err
 	}
 	if len(pulls) == 0 {
@@ -290,7 +290,7 @@ func (g *githubProvider) FetchPullRequestStatus(
 			Ref string `json:"ref"`
 		} `json:"base"`
 	}
-	if err := g.decodeJSON(ctx, pullEndpoint, token, &pull); err != nil {
+	if err := g.decodeJSON(ctx, pullEndpoint, token, &pull, defaultCache); err != nil {
 		return nil, err
 	}
 
@@ -310,6 +310,7 @@ func (g *githubProvider) FetchPullRequestStatus(
 		pullEndpoint+"/reviews?per_page=100",
 		token,
 		&reviews,
+		defaultCache,
 	); err != nil {
 		return nil, err
 	}
@@ -357,27 +358,30 @@ func (g *githubProvider) FetchPullRequestDiff(
 		ref.Number,
 	)
 
-	// Read the head SHA before the diff. If a push lands in between,
-	// the diff is newer than the SHA. Clients detect most such pushes
-	// because the file at the SHA no longer matches the diff's hunks.
-	var pull struct {
-		Head struct {
-			SHA string `json:"sha"`
-		} `json:"head"`
+	type commit struct {
+		SHA string `json:"sha"`
 	}
-	if err := g.decodeJSON(ctx, requestURL, token, &pull); err != nil {
+	type snapshot struct {
+		Base commit `json:"base"`
+		Head commit `json:"head"`
+	}
+	var before, after snapshot
+	if err := g.decodeJSON(ctx, requestURL, token, &before, revalidateCache); err != nil {
 		return Diff{}, err
 	}
-
-	contents, err := g.fetchDiff(ctx, requestURL, token)
+	contents, err := g.fetchDiff(ctx, requestURL, token, revalidateCache)
 	if err != nil {
 		return Diff{}, err
 	}
-	headSHA := pull.Head.SHA
-	if !IsCommitSHA(headSHA) {
-		headSHA = ""
+
+	// The PR diff is not pinned to a commit. Only enable file expansion
+	// when both commits still match after reading the diff.
+	result := Diff{Contents: contents}
+	if err := g.decodeJSON(ctx, requestURL, token, &after, revalidateCache); err == nil &&
+		before == after && IsCommitSHA(before.Base.SHA) && IsCommitSHA(before.Head.SHA) {
+		result.HeadSHA = before.Head.SHA
 	}
-	return Diff{Contents: contents, HeadSHA: headSHA}, nil
+	return result, nil
 }
 
 func (g *githubProvider) FetchBranchDiff(
@@ -399,7 +403,7 @@ func (g *githubProvider) FetchBranchDiff(
 		url.PathEscape(ref.Owner),
 		url.PathEscape(ref.Repo),
 	)
-	if err := g.decodeJSON(ctx, repositoryURL, token, &repository); err != nil {
+	if err := g.decodeJSON(ctx, repositoryURL, token, &repository, defaultCache); err != nil {
 		return Diff{}, err
 	}
 	defaultBranch := strings.TrimSpace(repository.DefaultBranch)
@@ -421,6 +425,7 @@ func (g *githubProvider) FetchBranchDiff(
 		token,
 		"application/vnd.github.sha",
 		maxCommitSHASize,
+		defaultCache,
 	)
 	if err != nil {
 		if xerrors.Is(err, errResponseTooLarge) {
@@ -442,7 +447,7 @@ func (g *githubProvider) FetchBranchDiff(
 		headSHA,
 	)
 
-	contents, err := g.fetchDiff(ctx, requestURL, token)
+	contents, err := g.fetchDiff(ctx, requestURL, token, defaultCache)
 	if err != nil {
 		return Diff{}, err
 	}
@@ -470,7 +475,7 @@ func (g *githubProvider) FetchFileContents(
 		url.QueryEscape(ref.SHA),
 	)
 
-	contents, contentType, err := g.fetchBody(ctx, requestURL, token, "application/vnd.github.raw", MaxFileSize)
+	contents, contentType, err := g.fetchBody(ctx, requestURL, token, "application/vnd.github.raw", MaxFileSize, defaultCache)
 	if err != nil {
 		if xerrors.Is(err, errResponseTooLarge) {
 			return nil, ErrFileTooLarge
@@ -497,11 +502,19 @@ func (g *githubProvider) FetchFileContents(
 	return contents, nil
 }
 
+type githubCacheMode bool
+
+const (
+	defaultCache    githubCacheMode = false
+	revalidateCache githubCacheMode = true
+)
+
 func (g *githubProvider) decodeJSON(
 	ctx context.Context,
 	requestURL string,
 	token string,
 	dest any,
+	cacheMode githubCacheMode,
 ) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
@@ -509,6 +522,9 @@ func (g *githubProvider) decodeJSON(
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if cacheMode == revalidateCache {
+		req.Header.Set("Cache-Control", "no-cache")
+	}
 	req.Header.Set("User-Agent", "coder-chat-diff-status")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -579,8 +595,9 @@ func (g *githubProvider) fetchDiff(
 	ctx context.Context,
 	requestURL string,
 	token string,
+	cacheMode githubCacheMode,
 ) (string, error) {
-	buf, _, err := g.fetchBody(ctx, requestURL, token, "application/vnd.github.diff", MaxDiffSize)
+	buf, _, err := g.fetchBody(ctx, requestURL, token, "application/vnd.github.diff", MaxDiffSize, cacheMode)
 	if err != nil {
 		if xerrors.Is(err, errResponseTooLarge) {
 			return "", ErrDiffTooLarge
@@ -596,6 +613,7 @@ func (g *githubProvider) fetchBody(
 	token string,
 	accept string,
 	maxSize int64,
+	cacheMode githubCacheMode,
 ) ([]byte, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
@@ -603,6 +621,9 @@ func (g *githubProvider) fetchBody(
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if cacheMode == revalidateCache {
+		req.Header.Set("Cache-Control", "no-cache")
+	}
 	req.Header.Set("User-Agent", "coder-chat-diff")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
-	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
 
@@ -630,113 +630,77 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 
 	const smallDiff = "diff --git a/file.go b/file.go\n--- a/file.go\n+++ b/file.go\n@@ -1 +1 @@\n-old\n+new\n"
 
-	t.Run("OK", func(t *testing.T) {
-		t.Parallel()
-
-		srv := newGitHubPullDiffServer(t, smallDiff)
-
-		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
-		require.NoError(t, err)
-
-		require.NotNil(t, gp)
-
-		diff, err := gp.FetchPullRequestDiff(
-			context.Background(),
-			"test-token",
-			gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
-		)
-		require.NoError(t, err)
-		assert.Equal(t, smallDiff, diff.Contents)
-		assert.Equal(t, testHeadSHA, diff.HeadSHA)
-	})
-
-	t.Run("ExactlyMaxSize", func(t *testing.T) {
-		t.Parallel()
-
-		exactDiff := string(make([]byte, gitprovider.MaxDiffSize))
-		srv := newGitHubPullDiffServer(t, exactDiff)
-
-		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
-		require.NoError(t, err)
-
-		require.NotNil(t, gp)
-
-		diff, err := gp.FetchPullRequestDiff(
-			context.Background(),
-			"test-token",
-			gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
-		)
-		require.NoError(t, err)
-		assert.Len(t, diff.Contents, gitprovider.MaxDiffSize)
-	})
-
-	t.Run("TooLarge", func(t *testing.T) {
-		t.Parallel()
-
-		oversizeDiff := string(make([]byte, gitprovider.MaxDiffSize+1024))
-		srv := newGitHubPullDiffServer(t, oversizeDiff)
-
-		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
-		require.NoError(t, err)
-
-		require.NotNil(t, gp)
-
-		_, err = gp.FetchPullRequestDiff(
-			context.Background(),
-			"test-token",
-			gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
-		)
-		assert.ErrorIs(t, err, gitprovider.ErrDiffTooLarge)
-	})
-
-	for name, pull := range map[string]string{
-		"MissingHeadSHA": `{}`,
-		"InvalidHeadSHA": `{"head":{"sha":"main"}}`,
+	for _, tt := range []struct {
+		name, before, after string
+		afterStatus         int
+		wantSHA             string
+		size                int
+	}{
+		{"Stable", testPullSnapshot, testPullSnapshot, http.StatusOK, testHeadSHA, 0},
+		{"NotModified", testPullSnapshot, "", http.StatusNotModified, testHeadSHA, 0},
+		{"HeadChanged", testPullSnapshot, strings.ReplaceAll(testPullSnapshot, testHeadSHA, testBaseSHA), http.StatusOK, "", 0},
+		{"BaseChanged", testPullSnapshot, strings.ReplaceAll(testPullSnapshot, testBaseSHA, testHeadSHA), http.StatusOK, "", 0},
+		{"MissingHeadSHA", `{"base":{"sha":"` + testBaseSHA + `"}}`, `{"base":{"sha":"` + testBaseSHA + `"}}`, http.StatusOK, "", 0},
+		{"InvalidHeadSHA", strings.ReplaceAll(testPullSnapshot, testHeadSHA, "main"), strings.ReplaceAll(testPullSnapshot, testHeadSHA, "main"), http.StatusOK, "", 0},
+		{"InvalidBaseSHA", strings.ReplaceAll(testPullSnapshot, testBaseSHA, "main"), strings.ReplaceAll(testPullSnapshot, testBaseSHA, "main"), http.StatusOK, "", 0},
+		{"PostReadFailed", testPullSnapshot, "", http.StatusServiceUnavailable, "", 0},
+		{"MalformedPostRead", testPullSnapshot, strings.Replace(testPullSnapshot, `"sha":"`+testHeadSHA+`"`, `"sha":"`+testHeadSHA+`","sha":123`, 1), http.StatusOK, "", 0},
+		{"ExactlyMaxSize", testPullSnapshot, testPullSnapshot, http.StatusOK, testHeadSHA, gitprovider.MaxDiffSize},
+		{"TooLarge", testPullSnapshot, "", 0, "", gitprovider.MaxDiffSize + 1},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			rawDiff := smallDiff
+			if tt.size > 0 {
+				rawDiff = strings.Repeat("x", tt.size)
+			}
+			var requests atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Header.Get("Accept") == "application/vnd.github.diff" {
-					_, _ = w.Write([]byte(smallDiff))
-					return
+				assert.Equal(t, "/api/v3/repos/org/repo/pulls/1", r.URL.Path)
+				assert.Equal(t, "no-cache", r.Header.Get("Cache-Control"))
+				switch requests.Add(1) {
+				case 1:
+					assert.Equal(t, "application/vnd.github+json", r.Header.Get("Accept"))
+					w.Header().Set("ETag", `"before"`)
+					_, _ = w.Write([]byte(tt.before))
+				case 2:
+					assert.Equal(t, "application/vnd.github.diff", r.Header.Get("Accept"))
+					_, _ = w.Write([]byte(rawDiff))
+				case 3:
+					assert.Equal(t, "application/vnd.github+json", r.Header.Get("Accept"))
+					assert.Equal(t, `"before"`, r.Header.Get("If-None-Match"))
+					w.WriteHeader(tt.afterStatus)
+					if tt.after != "" {
+						_, _ = w.Write([]byte(tt.after))
+					}
+				default:
+					assert.Fail(t, "unexpected request")
 				}
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(pull))
 			}))
 			t.Cleanup(srv.Close)
 
 			gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
 			require.NoError(t, err)
-
-			diff, err := gp.FetchPullRequestDiff(
-				testutil.Context(t, testutil.WaitShort),
-				"test-token",
-				gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
-			)
+			diff, err := gp.FetchPullRequestDiff(t.Context(), "test-token", gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1})
+			if tt.size > gitprovider.MaxDiffSize {
+				require.ErrorIs(t, err, gitprovider.ErrDiffTooLarge)
+				assert.EqualValues(t, 2, requests.Load())
+				return
+			}
 			require.NoError(t, err)
-			assert.Equal(t, smallDiff, diff.Contents)
-			assert.Empty(t, diff.HeadSHA)
+			assert.Equal(t, rawDiff, diff.Contents)
+			assert.Equal(t, tt.wantSHA, diff.HeadSHA)
+			assert.EqualValues(t, 3, requests.Load())
 		})
 	}
 }
 
-const testHeadSHA = "0123456789abcdef0123456789abcdef01234567"
-
-func newGitHubPullDiffServer(t *testing.T, diff string) *httptest.Server {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Accept") == "application/vnd.github.diff" {
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = w.Write([]byte(diff))
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"head":{"sha":"` + testHeadSHA + `"}}`))
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
+const (
+	testHeadSHA      = "0123456789abcdef0123456789abcdef01234567"
+	testBaseSHA      = "123456789abcdef0123456789abcdef012345678"
+	testPullSnapshot = `{"base":{"sha":"` + testBaseSHA + `"},"head":{"sha":"` + testHeadSHA + `"}}`
+)
 
 func TestFetchPullRequestDiff_Ratelimit(t *testing.T) {
 	t.Parallel()
@@ -744,7 +708,7 @@ func TestFetchPullRequestDiff_Ratelimit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Accept") != "application/vnd.github.diff" {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"head":{"sha":"` + testHeadSHA + `"}}`))
+			_, _ = w.Write([]byte(testPullSnapshot))
 			return
 		}
 		w.Header().Set("Retry-After", "60")
@@ -1135,48 +1099,34 @@ func TestFetchBranchDiff(t *testing.T) {
 		assert.ErrorIs(t, err, gitprovider.ErrDiffTooLarge)
 	})
 
-	t.Run("BranchCommitNotFound", func(t *testing.T) {
-		t.Parallel()
+	for _, tt := range []struct {
+		name, body, wantErr string
+		status              int
+	}{
+		{"BranchCommitNotFound", "", `resolve head commit of branch "feat": github request failed with status 404`, http.StatusNotFound},
+		{"CommitResponseNotSHA", "not-a-sha", "not a SHA", http.StatusOK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		mux := http.NewServeMux()
-		mux.HandleFunc("/api/v3/repos/org/repo", func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"default_branch":"main"}`))
+			mux := http.NewServeMux()
+			mux.HandleFunc("/api/v3/repos/org/repo", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"default_branch":"main"}`))
+			})
+			mux.HandleFunc("/api/v3/repos/org/repo/commits/feat", func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			})
+			srv := httptest.NewServer(mux)
+			defer srv.Close()
+
+			gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
+			require.NoError(t, err)
+			_, err = gp.FetchBranchDiff(t.Context(), "test-token", gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feat"})
+			require.ErrorContains(t, err, tt.wantErr)
 		})
-		mux.HandleFunc("/api/v3/repos/org/repo/commits/feat", http.NotFound)
-		srv := httptest.NewServer(mux)
-		defer srv.Close()
-
-		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
-		require.NoError(t, err)
-		_, err = gp.FetchBranchDiff(t.Context(), "test-token", gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feat"})
-		require.ErrorContains(t, err, `resolve head commit of branch "feat"`)
-		assert.ErrorContains(t, err, "404")
-	})
-
-	t.Run("CommitResponseNotSHA", func(t *testing.T) {
-		t.Parallel()
-
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if strings.Contains(r.URL.Path, "/commits/") {
-				_, _ = w.Write([]byte("not-a-sha"))
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"default_branch":"main"}`))
-		}))
-		defer srv.Close()
-
-		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
-		require.NoError(t, err)
-
-		_, err = gp.FetchBranchDiff(
-			testutil.Context(t, testutil.WaitShort),
-			"test-token",
-			gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feat"},
-		)
-		require.ErrorContains(t, err, "not a SHA")
-	})
+	}
 }
 
 func TestGitHubFetchFileContents(t *testing.T) {
