@@ -79,6 +79,18 @@ func (m OrganizationMember) Auditable(username string) AuditableOrganizationMemb
 	}
 }
 
+type AuditableExternalAuthLink struct {
+	ExternalAuthLink
+	Username string `json:"username"`
+}
+
+func (u ExternalAuthLink) Auditable(username string) AuditableExternalAuthLink {
+	return AuditableExternalAuthLink{
+		ExternalAuthLink: u,
+		Username:         username,
+	}
+}
+
 type AuditableMCPServerUserToken struct {
 	MCPServerUserToken
 	Username string `json:"username"`

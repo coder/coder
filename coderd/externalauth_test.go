@@ -863,7 +863,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		}
 		var entries []entry
 		for _, log := range mAudit.AuditLogs() {
-			if log.ResourceType != database.ResourceTypeExternalAuthLink || log.ResourceTarget != account.ID.String() {
+			if log.ResourceType != database.ResourceTypeExternalAuthLink || log.ResourceTarget != account.Username {
 				continue
 			}
 			var fields struct {

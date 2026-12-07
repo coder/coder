@@ -42,7 +42,7 @@ var AuditActionMap = map[string][]codersdk.AuditAction{
 	"ChatModelConfig":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"MCPServerConfig":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"AuditableMCPServerUserToken":      {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"ExternalAuthLink":                 {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
+	"AuditableExternalAuthLink":        {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"UserSecret":                       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"Skill":                            {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"AuditableOrganizationSkill":       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
@@ -654,7 +654,8 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"updated_at":                   ActionIgnore,
 		"oauth_refresh_failure_reason": ActionIgnore, // Provider error text, never returned through the API.
 	},
-	&database.ExternalAuthLink{}: {
+	&database.AuditableExternalAuthLink{}: {
+		"username":                     ActionTrack,
 		"provider_id":                  ActionTrack,
 		"user_id":                      ActionTrack,
 		"created_at":                   ActionIgnore,

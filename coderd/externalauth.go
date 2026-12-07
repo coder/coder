@@ -208,7 +208,7 @@ func (api *API) postUserExternalAuthConnect(rw http.ResponseWriter, r *http.Requ
 // @Success 200 {object} codersdk.DeleteExternalAuthByIDResponse
 // @Router /api/v2/external-auth/{externalauth} [delete]
 func (api *API) deleteExternalAuthByID(w http.ResponseWriter, r *http.Request) {
-	api.deleteExternalAuthLink(w, r, httpmw.APIKey(r).UserID)
+	api.deleteExternalAuthLink(w, r, httpmw.APIKey(r).UserID, httpmw.UserAuthorization(r.Context()).FriendlyName)
 }
 
 // @Summary Delete external auth link for user
@@ -226,10 +226,10 @@ func (api *API) deleteUserExternalAuth(w http.ResponseWriter, r *http.Request) {
 		httpapi.Forbidden(w)
 		return
 	}
-	api.deleteExternalAuthLink(w, r, user.ID)
+	api.deleteExternalAuthLink(w, r, user.ID, user.Username)
 }
 
-func (api *API) deleteExternalAuthLink(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+func (api *API) deleteExternalAuthLink(w http.ResponseWriter, r *http.Request, userID uuid.UUID, username string) {
 	config := httpmw.ExternalAuthParam(r)
 	ctx := r.Context()
 	aReq, commitAudit := api.auditExternalAuthLink(w, r, database.AuditActionDelete, config.ID)
@@ -250,7 +250,7 @@ func (api *API) deleteExternalAuthLink(w http.ResponseWriter, r *http.Request, u
 		})
 		return
 	}
-	aReq.Old = link
+	aReq.Old = link.Auditable(username)
 
 	err = api.Database.DeleteExternalAuthLink(ctx, database.DeleteExternalAuthLinkParams{
 		ProviderID: config.ID,
@@ -288,7 +288,7 @@ func (api *API) deleteExternalAuthLink(w http.ResponseWriter, r *http.Request, u
 // @Success 204
 // @Router /api/v2/external-auth/{externalauth}/device [post]
 func (api *API) postExternalAuthDeviceByID(rw http.ResponseWriter, r *http.Request) {
-	api.exchangeExternalAuthDevice(rw, r, httpmw.APIKey(r).UserID)
+	api.exchangeExternalAuthDevice(rw, r, httpmw.APIKey(r).UserID, httpmw.UserAuthorization(r.Context()).FriendlyName)
 }
 
 // @Summary Post external auth device for user
@@ -307,10 +307,10 @@ func (api *API) postUserExternalAuthDevice(rw http.ResponseWriter, r *http.Reque
 		httpapi.Forbidden(rw)
 		return
 	}
-	api.exchangeExternalAuthDevice(rw, r, user.ID)
+	api.exchangeExternalAuthDevice(rw, r, user.ID, user.Username)
 }
 
-func (api *API) exchangeExternalAuthDevice(rw http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+func (api *API) exchangeExternalAuthDevice(rw http.ResponseWriter, r *http.Request, userID uuid.UUID, username string) {
 	ctx := r.Context()
 	config := httpmw.ExternalAuthParam(r)
 	aReq, commitAudit := api.auditExternalAuthLink(rw, r, database.AuditActionWrite, config.ID)
@@ -338,7 +338,7 @@ func (api *API) exchangeExternalAuthDevice(rw http.ResponseWriter, r *http.Reque
 	}
 
 	// No extra data from device auth!
-	if !api.saveExternalAuthLink(rw, r, aReq, config.ID, userID, token, pqtype.NullRawMessage{}) {
+	if !api.saveExternalAuthLink(rw, r, aReq, config.ID, userID, username, token, pqtype.NullRawMessage{}) {
 		return
 	}
 	rw.WriteHeader(http.StatusNoContent)
@@ -387,7 +387,7 @@ func (api *API) externalAuthCallback(externalAuthConfig *externalauth.Config) ht
 		aReq, commitAudit := api.auditExternalAuthLink(rw, r, database.AuditActionWrite, externalAuthConfig.ID)
 		defer commitAudit()
 
-		accountID, ok := api.externalAuthCallbackAccount(rw, r, externalAuthConfig.ID, state.StateString)
+		accountID, username, ok := api.externalAuthCallbackAccount(rw, r, externalAuthConfig.ID, state.StateString)
 		if !ok {
 			return
 		}
@@ -400,7 +400,7 @@ func (api *API) externalAuthCallback(externalAuthConfig *externalauth.Config) ht
 			})
 			return
 		}
-		if !api.saveExternalAuthLink(rw, r, aReq, externalAuthConfig.ID, accountID, state.Token, extra) {
+		if !api.saveExternalAuthLink(rw, r, aReq, externalAuthConfig.ID, accountID, username, state.Token, extra) {
 			return
 		}
 
@@ -417,13 +417,13 @@ func (api *API) externalAuthCallback(externalAuthConfig *externalauth.Config) ht
 
 // externalAuthCallbackAccount returns the user the callback saves the link
 // for. It writes the response when it returns false.
-func (api *API) externalAuthCallbackAccount(rw http.ResponseWriter, r *http.Request, providerID, state string) (uuid.UUID, bool) {
+func (api *API) externalAuthCallbackAccount(rw http.ResponseWriter, r *http.Request, providerID, state string) (uuid.UUID, string, bool) {
 	ctx := r.Context()
 	// Only a state with the prefix may name another user, and only through
 	// the signed cookie of the POST that started the flow. A cookie left by
 	// an abandoned flow must not redirect a flow without the prefix.
 	if !strings.HasPrefix(state, externalAuthConnectStatePrefix) {
-		return httpmw.APIKey(r).UserID, true
+		return httpmw.APIKey(r).UserID, httpmw.UserAuthorization(ctx).FriendlyName, true
 	}
 
 	cookie, err := r.Cookie(codersdk.ExternalAuthConnectCookie)
@@ -448,23 +448,20 @@ func (api *API) externalAuthCallbackAccount(rw http.ResponseWriter, r *http.Requ
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "This external auth flow is missing or expired. Start it again.",
 		})
-		return uuid.Nil, false
+		return uuid.Nil, "", false
 	}
-	if !api.authorizeConnectionCallback(rw, r, claims.StartedBy, claims.AccountID) {
-		return uuid.Nil, false
-	}
-	return claims.AccountID, true
+	username, ok := api.authorizeConnectionCallback(rw, r, claims.StartedBy, claims.AccountID)
+	return claims.AccountID, username, ok
 }
 
 // saveExternalAuthLink saves the token as the link of the user. It writes the
 // response when it returns false.
-func (api *API) saveExternalAuthLink(rw http.ResponseWriter, r *http.Request, aReq *audit.Request[database.ExternalAuthLink], providerID string, userID uuid.UUID, token *oauth2.Token, extra pqtype.NullRawMessage) bool {
+func (api *API) saveExternalAuthLink(rw http.ResponseWriter, r *http.Request, aReq *audit.Request[database.AuditableExternalAuthLink], providerID string, userID uuid.UUID, username string, token *oauth2.Token, extra pqtype.NullRawMessage) bool {
 	ctx := r.Context()
 	oldLink, err := api.Database.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
 		ProviderID: providerID,
 		UserID:     userID,
 	})
-	aReq.Old = oldLink
 	var newLink database.ExternalAuthLink
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -497,6 +494,7 @@ func (api *API) saveExternalAuthLink(rw http.ResponseWriter, r *http.Request, aR
 			return false
 		}
 	} else {
+		aReq.Old = oldLink.Auditable(username)
 		newLink, err = api.Database.UpdateExternalAuthLink(ctx, database.UpdateExternalAuthLinkParams{
 			ProviderID:                providerID,
 			UserID:                    userID,
@@ -519,7 +517,7 @@ func (api *API) saveExternalAuthLink(rw http.ResponseWriter, r *http.Request, aR
 			return false
 		}
 	}
-	aReq.New = newLink
+	aReq.New = newLink.Auditable(username)
 	return true
 }
 
@@ -527,8 +525,8 @@ type externalAuthLinkAuditFields struct {
 	ProviderID string `json:"provider_id"`
 }
 
-func (api *API) auditExternalAuthLink(rw http.ResponseWriter, r *http.Request, action database.AuditAction, providerID string) (*audit.Request[database.ExternalAuthLink], func()) {
-	return audit.InitRequest[database.ExternalAuthLink](rw, &audit.RequestParams{
+func (api *API) auditExternalAuthLink(rw http.ResponseWriter, r *http.Request, action database.AuditAction, providerID string) (*audit.Request[database.AuditableExternalAuthLink], func()) {
+	return audit.InitRequest[database.AuditableExternalAuthLink](rw, &audit.RequestParams{
 		Audit:            *api.Auditor.Load(),
 		Log:              api.Logger,
 		Request:          r,
