@@ -163,7 +163,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          # "Detect changed Markdown" needs the last commit's parent outside
+          # pull requests.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 1 || 2 }}
           persist-credentials: false
 
       - name: Set up mise tools
@@ -199,8 +201,10 @@ jobs:
       # Pull requests list their files through the GitHub API, so the
       # shallow checkout needs no more history. On other events `base`
       # names the checked-out branch: a push compares with the commit
-      # before it, and any other event uses the last commit. The action
-      # warns when `base` is set on a pull request, so it stays empty there.
+      # before it, and any other event uses the last commit, which is why
+      # the checkout above fetches its parent (with depth 1 every file
+      # would count as added). The action warns when `base` is set on a
+      # pull request, so it stays empty there.
       # Deleted files and the old path of a rename are left out because
       # Vale cannot lint a missing file.
       - name: Detect changed Markdown
