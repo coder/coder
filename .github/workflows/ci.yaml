@@ -20,9 +20,11 @@ permissions:
   contents: read
 
 # Cancel in-progress runs for pull requests when developers push
-# additional changes
+# additional changes. Main gets one group per commit: a group holds at
+# most one pending run, so a shared main group would cancel queued runs
+# during a merge burst and leave those commits without CI.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
