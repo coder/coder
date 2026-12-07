@@ -114,13 +114,12 @@ jobs:
         run: |
           set -euo pipefail
           ./.github/scripts/retry.sh --timeout 120 -- go mod download
-          m=github.com/coder/coder/v2
+          # Packages over 50 s in the race job start right after the two
+          # largest, instead of in alphabetical order at the end of the run.
           list=$(
-            {
-              echo "$m/enterprise/coderd"
-              echo "$m/cli"
-              go list ./... | grep -vxF -e "$m/coderd" -e "$m/enterprise/coderd" -e "$m/cli"
-            } | tr '\n' ' '
+            go list ./enterprise/coderd ./cli ./coderd/x/chatd ./enterprise/cli \
+              ./enterprise/wsproxy ./enterprise ./codersdk/toolsdk ./... |
+              grep -vxF github.com/coder/coder/v2/coderd | tr '\n' ' '
           )
           echo "count=$(wc -w <<< "$list")"
           echo "list=${list}" >> "${GITHUB_OUTPUT}"
