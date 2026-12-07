@@ -34182,7 +34182,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "oauth2_client_registration": {
-                    "description": "OAuth2ClientRegistration changes how Coder gets the OAuth2 client.\nWhen omitted, the stored value stays, except that \"manual\" with no\nclient ID, auth URL, and token URL becomes \"dynamic\". A change to\n\"dynamic\" or \"metadata_document\", or a new URL for such a config,\ngets a new client and deletes the stored user tokens. Such a config\nignores empty and unchanged client fields and rejects other values\nunless the request also sets \"manual\".",
+                    "description": "OAuth2ClientRegistration changes how Coder gets the OAuth2 client.\nWhen omitted, the stored value stays, except that \"manual\" with no\nclient ID, auth URL, and token URL becomes \"dynamic\". A change to\n\"dynamic\" or \"metadata_document\", or a new URL for such a config,\ngets a new client and deletes the stored user tokens, unless the\nnew client ID is the same as the old one. Such a config\nignores empty and unchanged client fields and rejects other values\nunless the request also sets \"manual\".",
                     "enum": [
                         "manual",
                         "dynamic",

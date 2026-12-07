@@ -245,7 +245,8 @@ type UpdateMCPServerConfigRequest struct {
 	// When omitted, the stored value stays, except that "manual" with no
 	// client ID, auth URL, and token URL becomes "dynamic". A change to
 	// "dynamic" or "metadata_document", or a new URL for such a config,
-	// gets a new client and deletes the stored user tokens. Such a config
+	// gets a new client and deletes the stored user tokens, unless the
+	// new client ID is the same as the old one. Such a config
 	// ignores empty and unchanged client fields and rejects other values
 	// unless the request also sets "manual".
 	OAuth2ClientRegistration *MCPServerOAuth2ClientRegistration `json:"oauth2_client_registration,omitempty" validate:"omitempty,oneof=manual dynamic metadata_document"`
