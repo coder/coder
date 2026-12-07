@@ -9432,6 +9432,11 @@ func validateChatModelCallConfig(modelConfig *codersdk.ChatModelCallConfig) erro
 	if err := validateChatModelReasoningEffortConfig(modelConfig); err != nil {
 		return err
 	}
+	for _, effort := range modelConfig.Capabilities.ReasoningEfforts {
+		if !chatprovider.IsValidReasoningEffort(effort) {
+			return xerrors.Errorf("capabilities.reasoning_efforts value %q must be one of %s", effort, allowedReasoningEffortValues)
+		}
+	}
 
 	return validateChatModelProviderOptions(modelConfig.ProviderOptions)
 }
@@ -9516,7 +9521,8 @@ func isZeroChatModelCallConfig(config *codersdk.ChatModelCallConfig) bool {
 		config.PresencePenalty == nil &&
 		config.FrequencyPenalty == nil &&
 		config.ReasoningEffort == nil &&
-		config.Capabilities == (codersdk.ChatModelCapabilities{}) &&
+		config.Capabilities.Reasoning == nil &&
+		len(config.Capabilities.ReasoningEfforts) == 0 &&
 		isZeroChatModelOpenAIConfig(config.OpenAIConfig) &&
 		isZeroChatModelProviderOptions(config.ProviderOptions)
 }

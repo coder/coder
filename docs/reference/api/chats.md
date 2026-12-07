@@ -5082,7 +5082,10 @@ Requests that use a scoped API token need the `chat_model_config:read` scope. Pr
       "model": "string",
       "model_config": {
         "capabilities": {
-          "reasoning": true
+          "reasoning": true,
+          "reasoning_efforts": [
+            "string"
+          ]
         },
         "frequency_penalty": 0,
         "max_output_tokens": 0,
@@ -5307,7 +5310,10 @@ Requires permission to create chat model configurations in the organization. The
   "model": "string",
   "model_config": {
     "capabilities": {
-      "reasoning": true
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
     },
     "frequency_penalty": 0,
     "max_output_tokens": 0,
@@ -5492,7 +5498,10 @@ Requires permission to create chat model configurations in the organization. The
   "model": "string",
   "model_config": {
     "capabilities": {
-      "reasoning": true
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
     },
     "frequency_penalty": 0,
     "max_output_tokens": 0,

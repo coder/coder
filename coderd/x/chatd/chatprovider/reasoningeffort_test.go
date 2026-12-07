@@ -80,6 +80,37 @@ func TestReasoningEffortsForModel(t *testing.T) {
 				Default:    "low",
 			},
 		},
+		{
+			name:         "ListReplacesDetection",
+			providerType: database.AIProviderTypeGoogle,
+			model:        "gemini-3-pro-preview",
+			bounds:       effortConfig("medium", "max"),
+			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"low", "medium", "high"}},
+			want: chatprovider.ReasoningEfforts{
+				Selectable: []string{"low", "medium", "high"},
+				Default:    "medium",
+			},
+		},
+		{
+			name:         "ListWithNoKnownLevelKeepsDetection",
+			providerType: database.AIProviderTypeGoogle,
+			model:        "gemini-3-pro-preview",
+			bounds:       effortConfig("medium", "max"),
+			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"ultra"}},
+			want: chatprovider.ReasoningEfforts{
+				Selectable: []string{"low", "high"},
+				Default:    "high",
+			},
+		},
+		{
+			name:         "ListInScaleOrder",
+			bounds:       effortConfig("none", "max"),
+			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"high", "low", "high"}},
+			want: chatprovider.ReasoningEfforts{
+				Selectable: []string{"low", "high"},
+				Default:    "low",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -100,7 +131,7 @@ func TestReasoningEffortsForModel(t *testing.T) {
 }
 
 // TestReasoningEffortsForModel_Detected covers the levels Coder detects from
-// the model ID.
+// the model ID when capabilities.reasoning_efforts is empty.
 func TestReasoningEffortsForModel_Detected(t *testing.T) {
 	t.Parallel()
 

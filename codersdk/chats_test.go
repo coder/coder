@@ -396,15 +396,20 @@ func TestChatMessagePart_StripInternal(t *testing.T) {
 	})
 }
 
-func TestChatModelReasoningEffortConfigEnumTags(t *testing.T) {
+func TestChatModelReasoningEffortEnumTags(t *testing.T) {
 	t.Parallel()
 
 	want := strings.Join(codersdk.ChatModelReasoningEffortValues(), ",")
-	typ := reflect.TypeOf(codersdk.ChatModelReasoningEffortConfig{})
-	for _, fieldName := range []string{"Default", "Max"} {
-		field, ok := typ.FieldByName(fieldName)
-		require.True(t, ok)
-		require.Equal(t, want, field.Tag.Get("enum"))
+	fields := map[reflect.Type][]string{
+		reflect.TypeFor[codersdk.ChatModelReasoningEffortConfig](): {"Default", "Max"},
+		reflect.TypeFor[codersdk.ChatModelCapabilities]():          {"ReasoningEfforts"},
+	}
+	for typ, fieldNames := range fields {
+		for _, fieldName := range fieldNames {
+			field, ok := typ.FieldByName(fieldName)
+			require.True(t, ok)
+			require.Equal(t, want, field.Tag.Get("enum"), "%s.%s", typ.Name(), fieldName)
+		}
 	}
 }
 

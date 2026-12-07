@@ -4878,19 +4878,47 @@ func TestCreateChatModelConfig(t *testing.T) {
 
 		aiProvider := createAIProviderForTest(t, client, "openai", "test-api-key")
 
-		// This model rejects none and minimal on the OpenAI client.
 		contextLimit := int64(4096)
-		model, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
-			AIProviderID: &aiProvider.ID,
-			Model:        "gpt-6-astra",
-			ContextLimit: &contextLimit,
-			ModelConfig: &codersdk.ChatModelCallConfig{
-				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("none"), Max: ptr.Ref("high")},
-			},
-		})
+		create := func(bounds *codersdk.ChatModelReasoningEffortConfig, accepted ...string) (codersdk.ChatModel, error) {
+			return client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
+				AIProviderID: &aiProvider.ID,
+				Model:        "gpt-6-astra",
+				ContextLimit: &contextLimit,
+				ModelConfig: &codersdk.ChatModelCallConfig{
+					ReasoningEffort: bounds,
+					Capabilities:    codersdk.ChatModelCapabilities{ReasoningEfforts: accepted},
+				},
+			})
+		}
+		bounds := &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("none"), Max: ptr.Ref("high")}
+
+		// This model rejects none and minimal on the OpenAI client.
+		detected, err := create(bounds)
 		require.NoError(t, err)
-		require.Equal(t, []string{"low", "medium", "high"}, model.ReasoningEfforts)
-		require.Equal(t, "low", model.DefaultReasoningEffort)
+		require.Equal(t, []string{"low", "medium", "high"}, detected.ReasoningEfforts)
+		require.Equal(t, "low", detected.DefaultReasoningEffort)
+
+		_, err = create(bounds, "low", "ultra")
+		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+		require.Equal(t, "Invalid model config.", sdkErr.Message)
+		require.Equal(
+			t,
+			`capabilities.reasoning_efforts value "ultra" must be one of none, minimal, low, medium, high, xhigh, max`,
+			sdkErr.Detail,
+		)
+
+		// The list replaces the levels Coder detects for this model.
+		listed, err := create(bounds, "high", "none")
+		require.NoError(t, err)
+		require.Equal(t, []string{"none", "high"}, listed.ReasoningEfforts)
+		require.Equal(t, "none", listed.DefaultReasoningEffort)
+
+		// The list is stored while the model has no effort setting.
+		unused, err := create(nil, "none", "high")
+		require.NoError(t, err)
+		require.NotNil(t, unused.ModelConfig)
+		require.Equal(t, []string{"none", "high"}, unused.ModelConfig.Capabilities.ReasoningEfforts)
+		require.Empty(t, unused.ReasoningEfforts)
 	})
 
 	t.Run("MissingContextLimit", func(t *testing.T) {
