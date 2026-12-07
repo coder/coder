@@ -471,6 +471,36 @@ describe("WorkspacePage", () => {
 			screen.getByRole("button", { name: "Resources", pressed: false });
 		});
 
+		it("lets keyboard users reach and operate the sidebar rail", async () => {
+			const user = userEvent.setup();
+			await renderWorkspacePage(MockWorkspace);
+
+			const resourcesButton = screen.getByRole("button", { name: "Resources" });
+			const historyButton = screen.getByRole("button", { name: "History" });
+			const skipLink = screen.getByRole("link", {
+				name: "Skip to workspace sidebar",
+			});
+			skipLink.focus();
+			await user.keyboard("{Enter}");
+			expect(resourcesButton).toHaveFocus();
+
+			// The rail is a single tab stop, so Tab skips the other button.
+			await user.tab();
+			expect(resourcesButton).not.toHaveFocus();
+			expect(historyButton).not.toHaveFocus();
+
+			skipLink.focus();
+			await user.keyboard("{Enter}");
+			await user.keyboard("{ArrowDown}");
+			expect(historyButton).toHaveFocus();
+			await user.keyboard("{Enter}");
+			await screen.findByRole(
+				"button",
+				{ name: "History", pressed: true },
+				pageRender,
+			);
+		});
+
 		it("marks only the selected resource as current", async () => {
 			const user = userEvent.setup();
 			// Unit tests load no Tailwind CSS, so the stacked name and type spans

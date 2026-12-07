@@ -1,4 +1,6 @@
 import { BlocksIcon, HistoryIcon } from "lucide-react";
+import { Toolbar } from "radix-ui";
+import { useId, useRef } from "react";
 import type * as TypesGen from "#/api/typesGenerated";
 import { SidebarIconButton } from "#/components/FullPageLayout/Sidebar";
 import { useSearchParamsKey } from "#/hooks/useSearchParamsKey";
@@ -83,6 +85,12 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 			sidebarOption.setValue(newOption);
 		}
 	};
+	const sidebarId = useId();
+	const sidebarToolbarRef = useRef<HTMLDivElement>(null);
+	const sidebarPanelId = useId();
+	const isSidebarPanelOpen =
+		sidebarOption.value === "resources" || sidebarOption.value === "history";
+	const openSidebarPanelId = isSidebarPanelOpen ? sidebarPanelId : undefined;
 
 	const resources = [...workspace.latest_build.resources].sort(
 		(a, b) => countAgents(b) - countAgents(a),
@@ -104,6 +112,17 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 
 	return (
 		<div className="flex flex-col flex-1 min-h-0">
+			<a
+				href={`#${sidebarId}`}
+				onClick={(e) => {
+					e.preventDefault();
+					// Focusing the toolbar moves focus to its current button.
+					sidebarToolbarRef.current?.focus();
+				}}
+				className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-50 focus-visible:p-4 focus-visible:bg-surface-primary focus-visible:text-content-primary"
+			>
+				Skip to workspace sidebar
+			</a>
 			<WorkspaceTopbar
 				workspace={workspace}
 				template={template}
@@ -123,40 +142,55 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 			/>
 
 			<div className="flex flex-1 min-h-0">
-				<div className="flex">
-					<div className="flex flex-col h-full overflow-y-auto border-r border-r-border">
-						<SidebarIconButton
-							isActive={sidebarOption.value === "resources"}
-							onClick={() => {
-								setSidebarOption("resources");
-							}}
-						>
-							<BlocksIcon className="size-icon-sm" />
-							<span className="sr-only">Resources</span>
-						</SidebarIconButton>
-						<SidebarIconButton
-							isActive={sidebarOption.value === "history"}
-							onClick={() => {
-								setSidebarOption("history");
-							}}
-						>
-							<HistoryIcon className="size-icon-sm" />
-							<span className="sr-only">History</span>
-						</SidebarIconButton>
-					</div>
+				<section id={sidebarId} aria-label="Workspace sidebar" className="flex">
+					<Toolbar.Root
+						ref={sidebarToolbarRef}
+						orientation="vertical"
+						aria-label="Sidebar panels"
+						className="flex flex-col h-full overflow-y-auto border-r border-r-border"
+					>
+						<Toolbar.Button asChild>
+							<SidebarIconButton
+								isActive={sidebarOption.value === "resources"}
+								aria-controls={openSidebarPanelId}
+								onClick={() => {
+									setSidebarOption("resources");
+								}}
+							>
+								<BlocksIcon className="size-icon-sm" />
+								<span className="sr-only">Resources</span>
+							</SidebarIconButton>
+						</Toolbar.Button>
+						<Toolbar.Button asChild>
+							<SidebarIconButton
+								isActive={sidebarOption.value === "history"}
+								aria-controls={openSidebarPanelId}
+								onClick={() => {
+									setSidebarOption("history");
+								}}
+							>
+								<HistoryIcon className="size-icon-sm" />
+								<span className="sr-only">History</span>
+							</SidebarIconButton>
+						</Toolbar.Button>
+					</Toolbar.Root>
 
-					{sidebarOption.value === "resources" && (
-						<ResourcesSidebar
-							failed={workspace.latest_build.status === "failed"}
-							resources={resources}
-							isSelected={resourcesNav.isSelected}
-							onChange={resourcesNav.select}
-						/>
+					{isSidebarPanelOpen && (
+						<div id={sidebarPanelId} className="flex">
+							{sidebarOption.value === "resources" && (
+								<ResourcesSidebar
+									failed={workspace.latest_build.status === "failed"}
+									resources={resources}
+									isSelected={resourcesNav.isSelected}
+									onChange={resourcesNav.select}
+								/>
+							)}
+							{sidebarOption.value === "history" && (
+								<HistorySidebar workspace={workspace} />
+							)}
+						</div>
 					)}
-					{sidebarOption.value === "history" && (
-						<HistorySidebar workspace={workspace} />
-					)}
-				</div>
+				</section>
 
 				<div className="relative w-full overflow-y-auto bg-[radial-gradient(circle_at_1px_1px,hsl(var(--content-disabled))_0,transparent_1px)] bg-position-[-2px_-2px] bg-size-[16px_16px] p-4 md:p-8">
 					<div className="absolute top-0 left-0 right-0 h-32 bg-linear-to-b from-surface-primary to-transparent"></div>
