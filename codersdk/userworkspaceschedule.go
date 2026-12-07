@@ -18,16 +18,18 @@ type UserDefaultWorkspaceSchedule struct {
 	// TTLMillis is how long a workspace runs after it starts. Zero or nil
 	// means the workspace uses the template's default TTL.
 	TTLMillis *int64 `json:"ttl_ms,omitempty"`
+	// ApplyToExistingWorkspaces keeps the user's existing workspaces on this
+	// schedule: every save copies it onto them, except those in
+	// ExcludedWorkspaceIDs.
+	ApplyToExistingWorkspaces bool        `json:"apply_to_existing_workspaces,omitempty"`
+	ExcludedWorkspaceIDs      []uuid.UUID `json:"excluded_workspace_ids,omitempty" format:"uuid"`
 }
 
 // UpdateUserDefaultWorkspaceScheduleRequest saves a user's default workspace
-// schedule. Both fields follow UserDefaultWorkspaceSchedule.
+// schedule. All fields follow UserDefaultWorkspaceSchedule, and all are saved.
 type UpdateUserDefaultWorkspaceScheduleRequest struct {
-	AutostartSchedule string `json:"autostart_schedule"`
-	TTLMillis         *int64 `json:"ttl_ms,omitempty"`
-	// ApplyToExistingWorkspaces also copies the schedule onto the user's
-	// existing workspaces, except those in excluded_workspace_ids. Only the
-	// schedule is saved; this option and the exclusions apply to this request.
+	AutostartSchedule         string      `json:"autostart_schedule"`
+	TTLMillis                 *int64      `json:"ttl_ms,omitempty"`
 	ApplyToExistingWorkspaces bool        `json:"apply_to_existing_workspaces,omitempty"`
 	ExcludedWorkspaceIDs      []uuid.UUID `json:"excluded_workspace_ids,omitempty" format:"uuid"`
 }
