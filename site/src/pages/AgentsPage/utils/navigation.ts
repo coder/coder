@@ -1,5 +1,4 @@
-const safeChatIdPattern = /^[A-Za-z0-9._~-]+$/;
-const recoverableChatIdPrefixPattern = /^([A-Za-z0-9._~-]+)[?\s]/;
+import { isUUID } from "#/utils/uuid";
 
 export const buildAgentChatPath = ({
 	chatId,
@@ -17,22 +16,19 @@ export const buildAgentProjectPath = ({
 	return `/agents/projects/${encodeURIComponent(projectId)}`;
 };
 
+/**
+ * The path to the chat that a tool call names, or null unless the ID, or the
+ * part of it before a "?" or whitespace, is a UUID.
+ */
 export const safeBuildAgentChatPath = ({
 	chatId,
 }: Readonly<{
 	chatId: string;
 }>): string | null => {
-	const trimmedChatId = chatId.trim();
-	if (safeChatIdPattern.test(trimmedChatId)) {
-		return buildAgentChatPath({ chatId: trimmedChatId });
-	}
-
-	const recoverableChatIdPrefix = trimmedChatId.match(
-		recoverableChatIdPrefixPattern,
-	)?.[1];
-	if (!recoverableChatIdPrefix) {
+	const [candidateChatId] = chatId.trim().split(/[?\s]/);
+	if (!isUUID(candidateChatId)) {
 		return null;
 	}
 
-	return buildAgentChatPath({ chatId: recoverableChatIdPrefix });
+	return buildAgentChatPath({ chatId: candidateChatId });
 };
