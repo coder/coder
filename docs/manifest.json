@@ -1,7 +1,5 @@
 {
-	"versions": [
-		"main"
-	],
+	"versions": ["main"],
 	"routes": [
 		{
 			"title": "Home",
@@ -249,9 +247,7 @@
 							"description": "Run external provisioner daemons to isolate builds and scale workspace provisioning.",
 							"path": "./install/operate/provisioners/index.md",
 							"icon_path": "./images/icons/key.svg",
-							"state": [
-								"premium"
-							],
+							"state": ["premium"],
 							"children": [
 								{
 									"title": "Manage provisioner jobs",
@@ -373,10 +369,7 @@
 							"title": "External workspaces",
 							"description": "Connect externally managed servers and machines to Coder as external workspaces.",
 							"path": "./templates/managing-templates/external-workspaces.md",
-							"state": [
-								"premium",
-								"early access"
-							]
+							"state": ["premium", "early access"]
 						}
 					]
 				},
@@ -414,9 +407,7 @@
 									"title": "Identity-aware parameters",
 									"description": "Change parameters based on the roles and groups of the user creating the workspace.",
 									"path": "./templates/extending-templates/parameters/identity-aware-parameters.md",
-									"state": [
-										"premium"
-									]
+									"state": ["premium"]
 								},
 								{
 									"title": "Workspace presets",
@@ -439,9 +430,7 @@
 							"title": "Prebuilt workspaces",
 							"description": "Pre-provision a ready-to-deploy workspace with a defined set of parameters.",
 							"path": "./templates/extending-templates/prebuilt-workspaces.md",
-							"state": [
-								"premium"
-							]
+							"state": ["premium"]
 						},
 						{
 							"title": "Icons",
@@ -532,25 +521,19 @@
 							"title": "Workspace process logging",
 							"description": "Log all system-level process activity inside workspaces for security and auditing.",
 							"path": "./templates/extending-templates/process-logging.md",
-							"state": [
-								"premium"
-							]
+							"state": ["premium"]
 						},
 						{
 							"title": "Script ordering",
 							"description": "Declare startup and shutdown script dependencies in Terraform, including ordering across modules and required outcomes.",
 							"path": "./templates/extending-templates/script-ordering.md",
-							"state": [
-								"beta"
-							]
+							"state": ["beta"]
 						},
 						{
 							"title": "Workspace startup coordination",
 							"description": "Coordinate units of work within startup scripts using experimental coder exp sync commands.",
 							"path": "./templates/startup-coordination/index.md",
-							"state": [
-								"early access"
-							],
+							"state": ["early access"],
 							"children": [
 								{
 									"title": "Usage",
@@ -580,9 +563,7 @@
 					"title": "Permissions",
 					"description": "Control which users and groups can use, edit, and administer each Coder template.",
 					"path": "./templates/template-permissions.md",
-					"state": [
-						"premium"
-					]
+					"state": ["premium"]
 				},
 				{
 					"title": "Test templates through CI/CD",
@@ -726,9 +707,7 @@
 					"title": "Persistent shared workspaces",
 					"description": "Set up long-lived shared workspaces with service accounts and workspace sharing.",
 					"path": "./workspaces/persistent-shared-workspaces.md",
-					"state": [
-						"premium"
-					]
+					"state": ["premium"]
 				},
 				{
 					"title": "Manage workspace schedules",
@@ -824,9 +803,7 @@
 							"title": "Network isolation",
 							"description": "Run Coder Agents in a separate sandbox with a two-Pod Kubernetes template.",
 							"path": "./coder-agents/platform-controls/agent-isolation.md",
-							"state": [
-								"early access"
-							]
+							"state": ["early access"]
 						},
 						{
 							"title": "MCP servers",
@@ -837,9 +814,7 @@
 							"title": "Spend management",
 							"description": "Cap Coder Agents spend with AI Gateway budgets and track the resulting spend.",
 							"path": "./coder-agents/platform-controls/spend-management.md",
-							"state": [
-								"premium"
-							]
+							"state": ["premium"]
 						},
 						{
 							"title": "Git providers",
@@ -865,17 +840,13 @@
 							"title": "Advisor",
 							"description": "Provide strategic, high-level guidance to root Coder Agents chats with the Advisor.",
 							"path": "./coder-agents/platform-controls/advisor.md",
-							"state": [
-								"beta"
-							]
+							"state": ["beta"]
 						},
 						{
 							"title": "Virtual desktop",
 							"description": "Give Coder Agents a graphical virtual desktop inside workspaces for GUI-based tasks.",
 							"path": "./coder-agents/platform-controls/virtual-desktop.md",
-							"state": [
-								"early access"
-							]
+							"state": ["early access"]
 						},
 						{
 							"title": "Chat debug logging",
@@ -903,9 +874,7 @@
 					"title": "ACP subagents",
 					"description": "Configure external coding agents in your workspace and delegate Coder Agents tasks to them through ACP.",
 					"path": "./coder-agents/acp-subagents.md",
-					"state": [
-						"early access"
-					]
+					"state": ["early access"]
 				},
 				{
 					"title": "Models",
@@ -926,9 +895,7 @@
 					"title": "Projects",
 					"description": "Group Coder Agents chats into projects with shared instructions, skills, and memory.",
 					"path": "./coder-agents/projects.md",
-					"state": [
-						"early access"
-					]
+					"state": ["early access"]
 				},
 				{
 					"title": "Conversation search syntax",
@@ -952,9 +919,7 @@
 			"description": "Govern AI usage at scale with AI Governance: AI Gateway, Agent Firewall, and reporting.",
 			"path": "./ai-governance/index.md",
 			"icon_path": "./images/icons/ai_intelligence.svg",
-			"state": [
-				"premium"
-			],
+			"state": ["premium"],
 			"children": [
 				{
 					"title": "AI Gateway",
@@ -1154,10 +1119,7 @@
 			"description": "Connect supported cloud-hosted AI agents to self-hosted Coder workspaces with Agent Relay.",
 			"path": "./agent-relay/index.md",
 			"icon_path": "./images/icons/link.svg",
-			"state": [
-				"premium",
-				"beta"
-			],
+			"state": ["premium", "beta"],
 			"children": [
 				{
 					"title": "Set up",
@@ -1208,9 +1170,7 @@
 			"description": "Connect external AI coding agents to Coder using its built-in Model Context Protocol server.",
 			"path": "./mcp-server.md",
 			"icon_path": "./images/icons/plug.svg",
-			"state": [
-				"beta"
-			]
+			"state": ["beta"]
 		},
 		{
 			"title": "Administration",
@@ -1228,9 +1188,7 @@
 							"title": "Appearance",
 							"description": "Customize your Coder deployment's appearance, including the logo, service banner, and application name.",
 							"path": "./admin/setup/appearance.md",
-							"state": [
-								"premium"
-							]
+							"state": ["premium"]
 						},
 						{
 							"title": "Configuration reference",
@@ -1246,9 +1204,7 @@
 							"title": "Chat lifecycle hooks",
 							"description": "Configure an external policy service for chat agent lifecycle events.",
 							"path": "./admin/setup/chat-lifecycle-hooks.md",
-							"state": [
-								"early access"
-							]
+							"state": ["early access"]
 						},
 						{
 							"title": "Data retention",
@@ -1304,33 +1260,25 @@
 							"title": "Headless authentication",
 							"description": "Create and manage headless service accounts for automated systems and API integrations.",
 							"path": "./admin/users/headless-auth.md",
-							"state": [
-								"premium"
-							]
+							"state": ["premium"]
 						},
 						{
 							"title": "Groups and roles",
 							"description": "Manage access control with user groups and role-based permissions for Coder resources.",
 							"path": "./admin/users/groups-roles.md",
-							"state": [
-								"premium"
-							]
+							"state": ["premium"]
 						},
 						{
 							"title": "IdP sync",
 							"description": "Synchronize user groups, roles, and organizations from your identity provider to Coder.",
 							"path": "./admin/users/idp-sync.md",
-							"state": [
-								"premium"
-							]
+							"state": ["premium"]
 						},
 						{
 							"title": "Organizations",
 							"description": "Segment and isolate resources by creating separate organizations for different teams or projects.",
 							"path": "./admin/users/organizations.md",
-							"state": [
-								"premium"
-							]
+							"state": ["premium"]
 						},
 						{
 							"title": "Organizations - best practices",
@@ -1341,9 +1289,7 @@
 							"title": "Quotas",
 							"description": "Control resource usage by implementing workspace budgets and credit-based cost management.",
 							"path": "./admin/users/quotas.md",
-							"state": [
-								"premium"
-							]
+							"state": ["premium"]
 						},
 						{
 							"title": "API & session tokens",
@@ -1485,9 +1431,7 @@
 							"description": "Define reproducible environments with Nix flakes, with or without NixOS.",
 							"path": "./admin/integrations/nix.md",
 							"icon_path": "./images/icons/nix.svg",
-							"state": [
-								"early access"
-							]
+							"state": ["early access"]
 						}
 					]
 				},
@@ -1516,17 +1460,13 @@
 							"title": "Workspace proxies",
 							"description": "Run geo-distributed workspace proxies to give distributed teams low-latency workspace access.",
 							"path": "./admin/networking/workspace-proxies.md",
-							"state": [
-								"premium"
-							]
+							"state": ["premium"]
 						},
 						{
 							"title": "High availability",
 							"description": "Configure Coder in high availability (HA) mode for horizontal scalability and failover.",
 							"path": "./admin/networking/high-availability.md",
-							"state": [
-								"premium"
-							]
+							"state": ["premium"]
 						},
 						{
 							"title": "Wildcard access URLs",
@@ -1580,9 +1520,7 @@
 							"title": "Connection logs",
 							"description": "Monitor SSH, app, and agent connections to your workspaces with the connection log.",
 							"path": "./admin/monitoring/connection-logs.md",
-							"state": [
-								"premium"
-							]
+							"state": ["premium"]
 						},
 						{
 							"title": "Trace workspace connections",
@@ -1618,9 +1556,7 @@
 							"title": "Audit logs",
 							"description": "Track user and administrator actions across your Coder deployment with audit logs.",
 							"path": "./admin/security/audit-logs.md",
-							"state": [
-								"premium"
-							]
+							"state": ["premium"]
 						},
 						{
 							"title": "Secrets",
@@ -1631,9 +1567,7 @@
 							"title": "Database encryption",
 							"description": "Encrypt sensitive values in the Coder database to protect tokens and secrets at rest.",
 							"path": "./admin/security/database-encryption.md",
-							"state": [
-								"premium"
-							]
+							"state": ["premium"]
 						},
 						{
 							"title": "Incident response",
