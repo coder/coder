@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -4639,6 +4640,8 @@ func (api *API) proposeChatTitle(rw http.ResponseWriter, r *http.Request) {
 // @Param branch query string false "Git branch selecting the ref to diff"
 // @Success 200 {object} codersdk.ChatDiffContents
 // @Router /api/v2/chats/{chat}/diff [get]
+// @Description Returns 429 with a Retry-After header when the git
+// @Description provider rate limits the request.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) getChatDiffContents(rw http.ResponseWriter, r *http.Request) {
@@ -4665,6 +4668,10 @@ func (api *API) getChatDiffContents(rw http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		if rateLimitErr, ok := errors.AsType[*gitprovider.RateLimitError](err); ok {
+			writeGitProviderRateLimited(ctx, rw, rateLimitErr, "Failed to get chat diff.")
+			return
+		}
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Failed to get chat diff.",
 			Detail:  err.Error(),
@@ -4673,6 +4680,25 @@ func (api *API) getChatDiffContents(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	httpapi.Write(ctx, rw, http.StatusOK, diff)
+}
+
+func writeGitProviderRateLimited(
+	ctx context.Context,
+	rw http.ResponseWriter,
+	rateLimitErr *gitprovider.RateLimitError,
+	message string,
+) {
+	resetAt := rateLimitErr.RetryAfter.Add(-gitprovider.RateLimitPadding)
+	retryAfter := int(math.Ceil(time.Until(resetAt).Seconds()))
+	rw.Header().Set("Retry-After", strconv.Itoa(max(retryAfter, 1)))
+	detail := "The git provider rate limits requests until " + resetAt.UTC().Format(time.RFC3339) + "."
+	if rateLimitErr.Estimated {
+		detail = "The git provider sent no usable retry time. Try again in at least a minute."
+	}
+	httpapi.Write(ctx, rw, http.StatusTooManyRequests, codersdk.Response{
+		Message: message,
+		Detail:  detail,
+	})
 }
 
 // chatRenderTemplateParameters evaluates a template version's parameters
@@ -4927,7 +4953,8 @@ func (api *API) resolveChatDiffContents(
 		if err != nil {
 			return result, err
 		}
-		result.Diff = diff
+		result.Diff = diff.Contents
+		result.HeadSHA = diff.HeadSHA
 		return result, nil
 	}
 	diff, err := gp.FetchBranchDiff(ctx, *token, gitprovider.BranchRef{
@@ -4938,7 +4965,8 @@ func (api *API) resolveChatDiffContents(
 	if err != nil {
 		return result, err
 	}
-	result.Diff = diff
+	result.Diff = diff.Contents
+	result.HeadSHA = diff.HeadSHA
 	return result, nil
 }
 

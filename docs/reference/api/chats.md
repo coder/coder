@@ -2618,6 +2618,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff \
 
 `GET /api/v2/chats/{chat}/diff`
 
+Returns 429 with a Retry-After header when the git
+provider rate limits the request.
+
 ### Parameters
 
 | Name     | In    | Type         | Required | Description                             |
@@ -2635,6 +2638,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff \
   "branch": "string",
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "diff": "string",
+  "head_sha": "string",
   "provider": "string",
   "pull_request_url": "string",
   "remote_origin": "string"

@@ -2774,6 +2774,11 @@ export interface ChatDiffContents {
 	readonly branch?: string;
 	readonly pull_request_url?: string;
 	readonly diff?: string;
+	/**
+	 * HeadSHA is the head commit of the diff. It is empty when the provider
+	 * does not report it, as with GitLab.
+	 */
+	readonly head_sha?: string;
 }
 
 // From codersdk/chats.go

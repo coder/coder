@@ -2156,6 +2156,9 @@ type ChatDiffContents struct {
 	Branch         *string   `json:"branch,omitempty"`
 	PullRequestURL *string   `json:"pull_request_url,omitempty"`
 	Diff           string    `json:"diff,omitempty"`
+	// HeadSHA is the head commit of the diff. It is empty when the provider
+	// does not report it, as with GitLab.
+	HeadSHA string `json:"head_sha,omitempty"`
 }
 
 // ChatDiffFileMaxSize is the largest file size, in bytes, that the chat

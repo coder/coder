@@ -5002,6 +5002,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff": {
             "get": {
+                "description": "Returns 429 with a Retry-After header when the git\nprovider rate limits the request.",
                 "produces": [
                     "application/json"
                 ],
@@ -22968,6 +22969,10 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "diff": {
+                    "type": "string"
+                },
+                "head_sha": {
+                    "description": "HeadSHA is the head commit of the diff. It is empty when the provider\ndoes not report it, as with GitLab.",
                     "type": "string"
                 },
                 "provider": {
