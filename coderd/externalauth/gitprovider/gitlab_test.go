@@ -312,12 +312,11 @@ func TestGitLabRateLimit(t *testing.T) {
 
 		mClock := quartz.NewMock(t)
 
-		resetTime := mClock.Now().Add(60 * time.Second)
+		resetTime := mClock.Now().Add(90 * time.Second)
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("RateLimit-Remaining", "0")
 			w.Header().Set("RateLimit-Reset", fmt.Sprintf("%d", resetTime.Unix()))
 			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"message":"rate limit exceeded"}`))
 		}))
 		defer srv.Close()
 

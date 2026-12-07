@@ -1,15 +1,10 @@
 package gitprovider
 
 import (
-	"net/http"
-	"strconv"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/coder/quartz"
 )
 
 func TestCountDiffLines(t *testing.T) {
@@ -56,65 +51,6 @@ func TestCountDiffLines(t *testing.T) {
 			assert.Equal(t, tt.deletions, deletions)
 		})
 	}
-}
-
-func TestParseRetryAfter(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name  string
-		value string
-		want  time.Duration
-	}{
-		{name: "Seconds", value: "120", want: 120 * time.Second},
-		{name: "Missing", value: "", want: 0},
-		{name: "InvalidValue", value: "not-a-number", want: 0},
-		{name: "HTTPDate", value: "Wed, 21 Oct 2026 07:28:00 GMT", want: 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			h := http.Header{}
-			if tc.value != "" {
-				h.Set("Retry-After", tc.value)
-			}
-			assert.Equal(t, tc.want, parseRetryAfter(h))
-		})
-	}
-}
-
-func TestParseRateLimitReset(t *testing.T) {
-	t.Parallel()
-
-	clk := quartz.NewMock(t)
-	clk.Set(time.Date(2026, 5, 25, 12, 0, 0, 0, time.UTC))
-
-	t.Run("GitHubResetHeader", func(t *testing.T) {
-		t.Parallel()
-		future := clk.Now().Add(90 * time.Second)
-		h := http.Header{}
-		h.Set("X-Ratelimit-Reset", strconv.FormatInt(future.Unix(), 10))
-		assert.Equal(t, 90*time.Second, parseRateLimitReset(h, "X-Ratelimit-Reset", clk))
-	})
-
-	t.Run("GitLabResetHeader", func(t *testing.T) {
-		t.Parallel()
-		future := clk.Now().Add(45 * time.Second)
-		h := http.Header{}
-		h.Set("RateLimit-Reset", strconv.FormatInt(future.Unix(), 10))
-		assert.Equal(t, 45*time.Second, parseRateLimitReset(h, "RateLimit-Reset", clk))
-	})
-
-	t.Run("PastReset", func(t *testing.T) {
-		t.Parallel()
-		h := http.Header{}
-		h.Set("X-Ratelimit-Reset", strconv.FormatInt(clk.Now().Add(-2*time.Second).Unix(), 10))
-		assert.Negative(t, parseRateLimitReset(h, "X-Ratelimit-Reset", clk))
-	})
-
-	t.Run("Missing", func(t *testing.T) {
-		t.Parallel()
-		assert.Equal(t, time.Duration(0), parseRateLimitReset(http.Header{}, "X-Ratelimit-Reset", clk))
-	})
 }
 
 func TestResponseCacheStore(t *testing.T) {

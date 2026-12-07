@@ -430,34 +430,6 @@ func TestNewUnsupportedProvider(t *testing.T) {
 	assert.Nil(t, gp, "unsupported provider type should return nil")
 }
 
-func TestGitHubRatelimit_403WithZeroRemaining(t *testing.T) {
-	t.Parallel()
-
-	resetTime := time.Now().Add(60 * time.Second)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("X-Ratelimit-Remaining", "0")
-		w.Header().Set("X-Ratelimit-Reset", fmt.Sprintf("%d", resetTime.Unix()))
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"message": "API rate limit exceeded"}`))
-	}))
-	defer srv.Close()
-
-	gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
-	require.NoError(t, err)
-	require.NotNil(t, gp)
-
-	_, err = gp.FetchPullRequestStatus(
-		context.Background(),
-		"test-token",
-		gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
-	)
-	require.Error(t, err)
-
-	var rlErr *gitprovider.RateLimitError
-	require.True(t, errors.As(err, &rlErr), "error should be *RateLimitError, got: %T", err)
-	assert.WithinDuration(t, resetTime.Add(gitprovider.RateLimitPadding), rlErr.RetryAfter, 2*time.Second)
-}
-
 func TestGitHubRatelimit_Wait(t *testing.T) {
 	t.Parallel()
 
@@ -487,6 +459,13 @@ func TestGitHubRatelimit_Wait(t *testing.T) {
 			reset:     time.Hour,
 			header:    http.Header{"Retry-After": {"60"}},
 			retryWait: 60 * time.Second,
+		},
+		{
+			name:      "403PrimaryQuotaExhausted",
+			status:    http.StatusForbidden,
+			remaining: "0",
+			reset:     90 * time.Second,
+			retryWait: 90 * time.Second,
 		},
 		{
 			name:      "403RetryAfterZeroExhausted",
@@ -524,6 +503,20 @@ func TestGitHubRatelimit_Wait(t *testing.T) {
 			estimated: true,
 		},
 		{
+			name:      "429MalformedRetryAfter",
+			status:    http.StatusTooManyRequests,
+			header:    http.Header{"Retry-After": {"not-a-number"}},
+			retryWait: time.Minute,
+			estimated: true,
+		},
+		{
+			name:      "403ExhaustedWithoutReset",
+			status:    http.StatusForbidden,
+			remaining: "0",
+			retryWait: time.Minute,
+			estimated: true,
+		},
+		{
 			name:      "429NoHeaders",
 			status:    http.StatusTooManyRequests,
 			retryWait: time.Minute,
@@ -550,6 +543,8 @@ func TestGitHubRatelimit_Wait(t *testing.T) {
 				}
 				if tc.remaining != "" {
 					w.Header().Set("X-Ratelimit-Remaining", tc.remaining)
+				}
+				if tc.reset != 0 {
 					w.Header().Set("X-Ratelimit-Reset", fmt.Sprintf("%d", mClock.Now().Add(tc.reset).Unix()))
 				}
 				w.WriteHeader(tc.status)
