@@ -1,0 +1,1 @@
+Scratch file so a workflow_dispatch run of this branch runs the lint job. Not for merge.
