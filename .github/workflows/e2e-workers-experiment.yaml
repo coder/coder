@@ -1,0 +1,99 @@
+# Temporary experiment: measures Playwright worker counts and runner sizes for
+# the test-e2e job. Lives only on the tk/ci-e2e-workers-exp branch.
+name: e2e-workers-experiment
+
+on:
+  push:
+    branches:
+      - tk/ci-e2e-workers-exp
+
+permissions:
+  contents: read
+
+jobs:
+  test-e2e:
+    runs-on: ${{ matrix.arm.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arm:
+          - { name: w1-c4, workers: 1, runner: depot-ubuntu-22.04-4 }
+          - { name: w2-c4, workers: 2, runner: depot-ubuntu-22.04-4 }
+          - { name: w3-c4, workers: 3, runner: depot-ubuntu-22.04-4 }
+          - { name: w2-c8, workers: 2, runner: depot-ubuntu-22.04-8 }
+          - { name: w3-c8, workers: 3, runner: depot-ubuntu-22.04-8 }
+    timeout-minutes: 20
+    name: e2e-${{ matrix.arm.name }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go node pnpm"
+
+      - name: Install pnpm dependencies
+        uses: ./.github/actions/pnpm-install
+
+      # Assume that the checked-in versions are up-to-date
+      - run: make gen/mark-fresh
+        name: make gen
+
+      - run: pnpm build
+        env:
+          NODE_OPTIONS: --max_old_space_size=8192
+        working-directory: site
+
+      - name: Download Go modules
+        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
+
+      - run: make site/e2e/bin/coder
+        name: make coder
+
+      - run: pnpm exec playwright install chromium
+        working-directory: site
+
+      - name: Restore e2e Coder release binary cache
+        id: coder-e2e-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/coder-e2e-cache
+          key: coder-e2e-cache-${{ runner.os }}-${{ hashFiles('site/e2e/constants.ts') }}
+          restore-keys: |
+            coder-e2e-cache-${{ runner.os }}-
+
+      - name: Start resource sampler
+        run: |
+          nproc
+          free -m
+          nohup top -b -c -d 5 -w 512 > /tmp/top.log 2>&1 &
+
+      - name: Run Playwright
+        run: pnpm playwright:test --forbid-only --workers "$PW_WORKERS"
+        env:
+          DEBUG: pw:api
+          PW_WORKERS: ${{ matrix.arm.workers }}
+        working-directory: site
+
+      - name: Summarize resources
+        if: always()
+        run: python3 .github/scripts/e2e-top-summary.py /tmp/top.log
+
+      - name: Upload Playwright results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-results-${{ matrix.arm.name }}-${{ github.run_attempt }}
+          path: |
+            ./site/test-results/results.json
+            /tmp/top.log
+          retention-days: 7
