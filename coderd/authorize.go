@@ -57,34 +57,6 @@ func (api *API) Authorize(r *http.Request, action policy.Action, object rbac.Obj
 	return api.HTTPAuth.Authorize(r, action, object)
 }
 
-// authorizeConnectionAccount reports whether the caller may connect an
-// external service for the user with the given ID. It writes the response
-// when it returns false.
-func (api *API) authorizeConnectionAccount(rw http.ResponseWriter, r *http.Request, userID uuid.UUID) bool {
-	ctx := r.Context()
-	if !api.Authorize(r, policy.ActionUpdatePersonal, rbac.ResourceUserObject(userID)) {
-		httpapi.Forbidden(rw)
-		return false
-	}
-	// The caller exists, and a scoped API key may not be able to read
-	// its own user.
-	if userID == httpmw.APIKey(r).UserID {
-		return true
-	}
-	user, err := api.Database.GetUserByID(ctx, userID)
-	if httpapi.Is404Error(err) || (err == nil && user.Deleted) {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: "User not found.",
-		})
-		return false
-	}
-	if err != nil {
-		httpapi.InternalServerError(rw, err)
-		return false
-	}
-	return true
-}
-
 // Authorize will return false if the user is not authorized to do the action.
 // This function will log appropriately, but the caller must return an
 // error to the api client.
