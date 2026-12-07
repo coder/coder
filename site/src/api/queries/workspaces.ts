@@ -7,7 +7,7 @@ import type {
 	UseQueryOptions,
 } from "react-query";
 import { API, type DeleteWorkspaceOptions } from "#/api/api";
-import { DetailedError, isApiValidationError } from "#/api/errors";
+import { DetailedError, isWorkspaceNotFound } from "#/api/errors";
 import type {
 	CreateWorkspaceRequest,
 	ProvisionerLogLevel,
@@ -32,7 +32,7 @@ import {
 	type WorkspacePermissions,
 	workspaceChecks,
 } from "#/modules/workspaces/permissions";
-import { splitSearchQuery } from "#/utils/filters";
+import { nameValidator } from "#/utils/formUtils";
 import { checkAuthorization } from "./authCheck";
 import { disabledRefetchOptions } from "./util";
 import { workspaceBuildsKey } from "./workspaceBuilds";
@@ -146,11 +146,9 @@ type AutoCreateWorkspaceOptions = {
 	templateName: string;
 	workspaceName: string;
 	/**
-	 * If provided, the auto-create workspace feature will attempt to find a
-	 * matching workspace. If found, it will return the existing workspace instead
-	 * of creating a new one. Its value supports [advanced filtering queries for
-	 * workspaces](https://coder.com/docs/user-guides/workspace-management#workspace-filtering). If
-	 * multiple values are returned, the first one will be returned.
+	 * If provided, auto-create reuses the caller's workspace with this name
+	 * instead of creating a new one, when it uses the same template. Accepts
+	 * `name:<name>` or a bare `<name>`.
 	 */
 	match: string | null;
 	templateVersionId?: string;
@@ -170,14 +168,17 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 			match,
 		}: AutoCreateWorkspaceOptions) => {
 			if (match) {
-				if (matchSetsReservedKey(match)) {
+				const name = matchWorkspaceName(match);
+				if (!name) {
 					throw new DetailedError(
 						"Invalid match value",
-						"The match value cannot set the template.",
+						"The match URL parameter must be a workspace name, such as my-workspace or name:my-workspace.",
 					);
 				}
 				const matchWorkspace = await findMatchWorkspace(
-					`owner:me template:${templateName} ${match}`,
+					name,
+					templateName,
+					organizationId,
 				);
 				if (matchWorkspace) {
 					return matchWorkspace;
@@ -209,33 +210,29 @@ export const autoCreateWorkspace = (queryClient: QueryClient) => {
 	};
 };
 
-// Keys the reuse search sets itself. match cannot set them, since a repeated
-// key would match workspaces outside the link's template.
-const reservedMatchKeys = new Set(["template"]);
+const workspaceNameSchema = nameValidator("Workspace name");
 
-const matchSetsReservedKey = (match: string): boolean =>
-	splitSearchQuery(match, " ", { keepQuotes: true }).some((element) => {
-		const [key, ...value] = splitSearchQuery(element, ":");
-		return value.length > 0 && reservedMatchKeys.has(key.toLowerCase());
-	});
+const matchWorkspaceName = (match: string): string | undefined => {
+	const name = match.startsWith("name:") ? match.slice("name:".length) : match;
+	const isValidName = workspaceNameSchema.isValidSync(name);
+	return isValidName ? name : undefined;
+};
 
-async function findMatchWorkspace(q: string): Promise<Workspace | undefined> {
+async function findMatchWorkspace(
+	name: string,
+	templateName: string,
+	organizationId: string,
+): Promise<Workspace | undefined> {
 	try {
-		const { workspaces } = await API.getWorkspaces({ q, limit: 1 });
-		const matchWorkspace = workspaces.at(0);
-		if (matchWorkspace) {
-			return matchWorkspace;
-		}
+		const workspace = await API.getWorkspaceByOwnerAndName("me", name);
+		const sameTemplate =
+			workspace.template_name.toLowerCase() === templateName.toLowerCase() &&
+			workspace.organization_id === organizationId;
+		return sameTemplate ? workspace : undefined;
 	} catch (err) {
-		if (isApiValidationError(err)) {
-			const firstValidationErrorDetail =
-				err.response.data.validations?.[0].detail;
-			throw new DetailedError(
-				"Invalid match value",
-				firstValidationErrorDetail,
-			);
+		if (isWorkspaceNotFound(err)) {
+			return undefined;
 		}
-
 		throw err;
 	}
 }
