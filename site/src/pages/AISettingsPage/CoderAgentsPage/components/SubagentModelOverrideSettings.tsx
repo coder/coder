@@ -8,7 +8,7 @@ import {
 	type ProviderInfo,
 	toEnabledModelSelectorOptions,
 } from "#/pages/AgentsPage/utils/modelOptions";
-import { pickReasoningEffort } from "#/pages/AgentsPage/utils/reasoningEffort";
+import { resolveReasoningEffort } from "#/pages/AgentsPage/utils/reasoningEffort";
 import { AgentSettingLayout } from "./AgentSettingLayout";
 
 export type MutationCallbacks = {
@@ -106,9 +106,9 @@ export const SubagentModelOverrideSettings: React.FC<
 		(option) => option.id === form.values.model_config_id,
 	);
 	const selectedReasoningEffort = selectedModelOption
-		? pickReasoningEffort(
+		? resolveReasoningEffort(
 				form.values.reasoning_effort,
-				selectedModelOption.reasoningEfforts ?? [],
+				selectedModelOption.reasoningEfforts,
 				selectedModelOption.reasoningEffortDefault,
 			)
 		: undefined;
@@ -147,9 +147,9 @@ export const SubagentModelOverrideSettings: React.FC<
 							void form.setValues({
 								model_config_id: value,
 								reasoning_effort:
-									pickReasoningEffort(
-										"",
-										option?.reasoningEfforts ?? [],
+									resolveReasoningEffort(
+										undefined,
+										option?.reasoningEfforts,
 										option?.reasoningEffortDefault,
 									) ?? "",
 							});

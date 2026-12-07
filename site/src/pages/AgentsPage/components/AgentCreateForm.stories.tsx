@@ -615,6 +615,7 @@ const effortModelConfigs: TypesGen.ChatModel[] = [
 			"xhigh",
 			"max",
 		],
+		default_reasoning_effort: "medium",
 	}),
 	buildModelConfig({
 		id: claudeModelConfigID,
@@ -624,23 +625,13 @@ const effortModelConfigs: TypesGen.ChatModel[] = [
 		context_limit: 200_000,
 		model_config: { reasoning_effort: { default: "low" } },
 		reasoning_efforts: ["low", "medium"],
+		default_reasoning_effort: "low",
 	}),
 ];
 
 const effortModelCatalog: TypesGen.OrganizationChatModelsResponse = {
 	...defaultModelCatalog,
 	models: effortModelConfigs,
-};
-
-const limitedEffortModelCatalog: TypesGen.OrganizationChatModelsResponse = {
-	...defaultModelCatalog,
-	models: [
-		buildModelConfig({
-			is_default: true,
-			model_config: { reasoning_effort: { default: "low" } },
-			reasoning_efforts: ["low", "medium"],
-		}),
-	],
 };
 
 export const RemembersReasoningEffortByModel: Story = {
@@ -809,59 +800,6 @@ export const ManualReselectKeepsRootOverrideEffort: Story = {
 			"4",
 		);
 		await userEvent.keyboard("{Escape}");
-	},
-};
-
-export const StalePersistedEffortFallsThroughToRootOverride: Story = {
-	args: {
-		...defaultArgs,
-		onCreateChat: fn().mockResolvedValue(undefined),
-	},
-	parameters: {
-		queries: [
-			{
-				key: organizationChatModelsKey(MockDefaultOrganization.id),
-				data: limitedEffortModelCatalog,
-			},
-			{
-				key: userChatProviderConfigsKey,
-				data: defaultUserProviderConfigs,
-			},
-			{
-				key: userChatPersonalModelOverrides(MockDefaultOrganization.id)
-					.queryKey,
-				data: buildPersonalModelOverridesResponse(
-					buildRootPersonalModelOverride({
-						mode: "model",
-						model_config_id: modelID,
-						reasoning_effort: "medium",
-					}),
-				),
-			},
-		],
-	},
-	beforeEach: () => {
-		localStorage.clear();
-		saveReasoningEffortForModel(modelID, "max");
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-
-		// The stored "max" is no longer valid for this model, so the
-		// root override's "medium" applies instead of the default "low".
-		await userEvent.click(canvas.getByRole("combobox", { name: "GPT-4o" }));
-		expect(await body.findByRole("slider")).toHaveAttribute(
-			"aria-valuenow",
-			"1",
-		);
-		await userEvent.keyboard("{Escape}");
-
-		await submitMessage(canvasElement, "create with stale persisted effort");
-		await waitFor(() => {
-			expect(args.onCreateChat).toHaveBeenCalled();
-		});
-		expect(getCreateOptions(args.onCreateChat).reasoningEffort).toBe("medium");
 	},
 };
 

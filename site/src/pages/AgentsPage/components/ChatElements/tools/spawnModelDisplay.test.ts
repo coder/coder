@@ -12,9 +12,8 @@ const sonnet = config({
 	id: "cfg-sonnet",
 	model: "claude-sonnet-4-6",
 	display_name: "Claude Sonnet 4.6",
-	model_config: {
-		reasoning_effort: { default: "medium", max: "high" },
-	},
+	reasoning_efforts: ["low", "medium", "xhigh"],
+	default_reasoning_effort: "medium",
 });
 
 const noEffortModel = config({
@@ -30,33 +29,17 @@ describe("resolveSpawnModelDisplay", () => {
 		).toEqual({});
 	});
 
-	it("resolves model and explicit effort", () => {
+	it("labels the effort the server runs the spawn at", () => {
 		expect(
 			resolveSpawnModelDisplay({
 				models: [sonnet],
 				modelId: "cfg-sonnet",
-				reasoningEffort: "low",
+				reasoningEffort: "high",
 			}),
-		).toEqual({ modelLabel: "Claude Sonnet 4.6", effortLabel: "low" });
-	});
-
-	it("falls back to the config default effort when not requested", () => {
+		).toEqual({ modelLabel: "Claude Sonnet 4.6", effortLabel: "xhigh" });
 		expect(
-			resolveSpawnModelDisplay({
-				models: [sonnet],
-				modelId: "cfg-sonnet",
-			}),
+			resolveSpawnModelDisplay({ models: [sonnet], modelId: "cfg-sonnet" }),
 		).toEqual({ modelLabel: "Claude Sonnet 4.6", effortLabel: "medium" });
-	});
-
-	it("clamps a requested effort above the config max", () => {
-		expect(
-			resolveSpawnModelDisplay({
-				models: [sonnet],
-				modelId: "cfg-sonnet",
-				reasoningEffort: "max",
-			}),
-		).toEqual({ modelLabel: "Claude Sonnet 4.6", effortLabel: "high" });
 	});
 
 	it("omits effort for models without effort settings", () => {
@@ -89,32 +72,21 @@ describe("resolveSpawnModelDisplay", () => {
 	});
 
 	it("omits an effective effort of none", () => {
-		expect(
-			resolveSpawnModelDisplay({
-				models: [sonnet],
-				modelId: "cfg-sonnet",
-				reasoningEffort: "none",
-			}),
-		).toEqual({ modelLabel: "Claude Sonnet 4.6" });
-		expect(
-			resolveSpawnModelDisplay({
-				models: [sonnet],
-				reasoningEffort: "none",
-			}),
-		).toEqual({});
-	});
-
-	it("ignores values outside the global scale", () => {
-		expect(
-			resolveSpawnModelDisplay({
-				models: [sonnet],
-				modelId: "cfg-sonnet",
-				reasoningEffort: "ultra",
-			}),
-		).toEqual({ modelLabel: "Claude Sonnet 4.6", effortLabel: "medium" });
-		expect(
-			resolveSpawnModelDisplay({ models: [sonnet], reasoningEffort: "ultra" }),
-		).toEqual({});
+		const offersNone = config({
+			id: "cfg-none",
+			display_name: "GPT-5",
+			reasoning_efforts: ["none", "low", "high"],
+			default_reasoning_effort: "none",
+		});
+		for (const reasoningEffort of ["none", undefined]) {
+			expect(
+				resolveSpawnModelDisplay({
+					models: [offersNone],
+					modelId: "cfg-none",
+					reasoningEffort,
+				}),
+			).toEqual({ modelLabel: "GPT-5" });
+		}
 	});
 
 	it("falls back to the model id when display name is blank", () => {
