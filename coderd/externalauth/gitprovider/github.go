@@ -453,16 +453,12 @@ func (g *githubProvider) FetchFileContents(
 	token string,
 	ref FileRef,
 ) ([]byte, error) {
-	segments := strings.Split(ref.Path, "/")
-	for i, segment := range segments {
-		segments[i] = url.PathEscape(segment)
-	}
 	requestURL := fmt.Sprintf(
 		"%s/repos/%s/%s/contents/%s?ref=%s",
 		g.apiBaseURL,
 		url.PathEscape(ref.Owner),
 		url.PathEscape(ref.Repo),
-		strings.Join(segments, "/"),
+		escapePathPreserveSlashes(ref.Path),
 		url.QueryEscape(ref.SHA),
 	)
 
