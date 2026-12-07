@@ -9,7 +9,7 @@ overrides:
   semver: 7.8.5
   esbuild: 0.28.2
   prismjs: 1.30.0
-  dompurify: 3.4.17
+  dompurify: 3.5.0
   qs: 6.16.1
   brace-expansion@<2: 1.1.21
   minimatch@>=10: 11.0.1
