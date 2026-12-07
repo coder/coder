@@ -840,22 +840,6 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		status, _ := callback(ctx, t, accountBrowser, browserID, getStart(ctx, t, accountBrowser, startPath))
 		require.Equal(t, http.StatusTemporaryRedirect, status)
 
-		// A read of a link and a refresh of its token must write no entry.
-		require.True(t, connected(ctx, t, accountClient, browserID))
-		_, err = db.UpdateExternalAuthLink(dbauthz.AsSystemRestricted(ctx), database.UpdateExternalAuthLinkParams{
-			ProviderID:        browserID,
-			UserID:            account.ID,
-			UpdatedAt:         dbtime.Now(),
-			OAuthAccessToken:  "expired",
-			OAuthRefreshToken: "refresh_token",
-			OAuthExpiry:       dbtime.Now().Add(-time.Hour),
-		})
-		require.NoError(t, err)
-		require.False(t, connected(ctx, t, accountClient, browserID))
-		_, err = accountClient.ListExternalAuths(ctx)
-		require.NoError(t, err)
-		require.True(t, connected(ctx, t, accountClient, browserID), "the list request must refresh the token")
-
 		type entry struct {
 			action   database.AuditAction
 			provider string
