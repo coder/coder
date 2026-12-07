@@ -29,6 +29,13 @@ inputs:
     description: "Packages to test (default: heaviest first, then ./...)"
     required: false
     default: "./coderd ./enterprise/coderd ./cli ./..."
+  skip-packages:
+    # go test has no flag to leave packages out, so the test step expands
+    # test-packages with go list and drops these. go list keeps the order of
+    # test-packages, so the heaviest packages still start first.
+    description: "Packages to leave out of test-packages (for example, ones another job tests)"
+    required: false
+    default: ""
   run-regex:
     description: "Go test name regex passed via RUN"
     required: false
@@ -164,6 +171,7 @@ runs:
         TEST_SHUFFLE: ${{ inputs.test-shuffle }}
         TEST_TIMEOUT: ${{ inputs.test-timeout }}
         TEST_PACKAGES: ${{ inputs.test-packages }}
+        SKIP_PACKAGES: ${{ inputs.skip-packages }}
         RACE_DETECTION: ${{ inputs.race-detection }}
         GOTESTSUM_JSONFILE_INPUT: ${{ inputs.gotestsum-json-file }}
         EMBEDDED_PG_PATH: ${{ steps.postgres-path.outputs.path || inputs.embedded-pg-path }}
@@ -190,6 +198,12 @@ runs:
           else
             export GOTESTSUM_JSONFILE="${GOTESTSUM_JSONFILE_INPUT}"
           fi
+        fi
+
+        if [[ -n "${SKIP_PACKAGES}" ]]; then
+          # shellcheck disable=SC2086 # Both lists split on spaces.
+          TEST_PACKAGES=$(go list ${TEST_PACKAGES} | grep -vxF -f <(go list ${SKIP_PACKAGES}) | tr '\n' ' ')
+          export TEST_PACKAGES
         fi
 
         if [[ ${RUNNER_OS} == Windows ]]; then
