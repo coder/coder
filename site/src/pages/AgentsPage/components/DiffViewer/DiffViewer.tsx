@@ -18,7 +18,7 @@ import {
 	useQueryClient,
 } from "react-query";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
-import type { ChatDiffFileContents } from "#/api/typesGenerated";
+import type { ChatDiffFileQueryData } from "#/api/queries/chats";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import {
@@ -72,7 +72,7 @@ type DiffViewerProps = {
 export type GetFileQuery = (
 	path: string,
 	objectId: string | undefined,
-) => FetchQueryOptions<ChatDiffFileContents>;
+) => FetchQueryOptions<ChatDiffFileQueryData>;
 
 // Read symlink targets and submodule IDs from the patch, not the file API.
 const SINGLE_LINE_MODES = new Set(["120000", "160000"]);
@@ -442,7 +442,7 @@ const loadDiffFiles = async (
 		const file = await queryClient.fetchQuery(
 			getFileQuery(fileDiff.name, fileDiff.newObjectId),
 		);
-		return restoreDiffFiles(fileDiff, file.contents);
+		return restoreDiffFiles(fileDiff, file.contents, file.blobVerified);
 	} catch (error) {
 		if (!isCurrent(fileDiff)) {
 			throw error;

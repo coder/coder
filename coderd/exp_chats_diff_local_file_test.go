@@ -2,7 +2,9 @@ package coderd_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +49,41 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "package main\n\nfunc main() {}\n", file.Contents)
 	})
+
+	const lf = "hunk\n1\n2\n3\n4\nnew tail\n"
+	crlf := strings.ReplaceAll(lf, "\n", "\r\n")
+	require.NoError(t, os.WriteFile(filepath.Join(repoRoot, "crlf.txt"), []byte(crlf), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repoRoot, "invalid.txt"), []byte{0xff}, 0o600))
+	// Object IDs are from git hash-object in SHA-1 and SHA-256 repositories.
+	const sha256ID = "35f5bbae8301b876c6b1f4864c53e90cf34a0033df742078403dc27cb1ac4669"
+	for _, tc := range []struct {
+		name, path, objectID, want string
+		status                     int
+	}{
+		{"RawCRLF", "crlf.txt", "137844cd70839ce7084bb9947804c11124290a67", crlf, http.StatusOK},
+		{"NormalizedSHA1Prefix", "crlf.txt", "6436b80", lf, http.StatusOK},
+		{"NormalizedSHA256", "crlf.txt", sha256ID, lf, http.StatusOK},
+		{"AmbiguousSHA256Prefix", "crlf.txt", sha256ID[:40], lf, http.StatusOK},
+		{"ChangedOutsideHunk", "crlf.txt", "596172e8307d20edcd9f29102d15820f934d3a08", "", http.StatusConflict},
+		{"InvalidUTF8", "invalid.txt", "ce542efaa5124a0437f0c4db329d7ec4b7ba70a7", "", http.StatusConflict},
+		{"MalformedID", "crlf.txt", "6436B80", "", http.StatusBadRequest},
+		{"EmptyID", "crlf.txt", "", "", http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			res, err := client.Request(ctx, http.MethodGet, "/api/v2/chats/"+chat.ID.String()+"/diff/local-file?object_id="+url.QueryEscape(tc.objectID), nil,
+				codersdk.WithQueryParam("repo_root", repoRoot), codersdk.WithQueryParam("path", tc.path))
+			require.NoError(t, err)
+			defer res.Body.Close()
+			require.Equal(t, tc.status, res.StatusCode)
+			if tc.status == http.StatusOK {
+				var file codersdk.ChatDiffFileContents
+				require.NoError(t, json.NewDecoder(res.Body).Decode(&file))
+				require.Equal(t, tc.want, file.Contents)
+			}
+		})
+	}
 
 	t.Run("NotFound", func(t *testing.T) {
 		t.Parallel()

@@ -5081,6 +5081,12 @@ const docTemplate = `{
                         "name": "path",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Expected Git blob ID or lowercase hex prefix (4 to 64 characters); returns 409 if the text does not match",
+                        "name": "object_id",
+                        "in": "query"
                     }
                 ],
                 "responses": {
