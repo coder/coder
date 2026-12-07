@@ -280,6 +280,39 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/chats/{chat}/stream/desktop": {
+            "get": {
+                "description": "Raw binary WebSocket stream of the chat workspace desktop.\nExperimental: this endpoint is subject to change.",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Connect to chat workspace desktop via WebSockets",
+                "operationId": "connect-to-chat-workspace-desktop-via-websockets",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat ID",
+                        "name": "chat",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "101": {
+                        "description": "Switching Protocols"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/experimental/experiments/rules": {
             "get": {
                 "produces": [
