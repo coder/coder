@@ -873,7 +873,7 @@ func TestResolveModelCallReasoningCapability(t *testing.T) {
 			// answer makes it think. It must not change the sampling shape.
 			name:               "ReasoningOnUnknownGemini",
 			providerType:       database.AIProviderTypeGoogle,
-			model:              "gemini-4-helium",
+			model:              "gemini-robotics-er-2-preview",
 			options:            `{"capabilities":{"reasoning":true},"reasoning_effort":{"default":"none","max":"high"}}`,
 			wantEffort:         "low",
 			wantThinkingConfig: map[string]any{"include_thoughts": true, "thinking_level": "low"},
