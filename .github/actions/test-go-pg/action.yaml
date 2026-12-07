@@ -77,29 +77,12 @@ runs:
       run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
     - name: Start PostgreSQL Docker container (Linux)
-      id: postgres
       if: runner.os == 'Linux'
       shell: bash
       env:
         POSTGRES_VERSION: ${{ inputs.postgres-version }}
         TEST_POSTGRES_LOG_STATEMENT: none
-      run: |
-        make test-postgres-docker
-        # The tests connect to the container's own address. Connections to
-        # the port that it publishes on 127.0.0.1 pass through Docker's
-        # userland proxy, which copies every query and every result.
-        #
-        # The container stays on Docker's bridge network on purpose. With no
-        # container attached, the bridge loses its carrier, and it would then
-        # change state whenever a test starts or stops a container. Every
-        # tailnet in a running test rebinds when a network interface with
-        # an address changes state.
-        host="$(docker inspect --format '{{ range .NetworkSettings.Networks }}{{ .IPAddress }}{{ end }}' "test-postgres-docker-${POSTGRES_VERSION}")"
-        if [[ -z "${host}" ]]; then
-          echo "::error::could not find the address of the PostgreSQL container"
-          exit 1
-        fi
-        echo "host=${host}" >> "${GITHUB_OUTPUT}"
+      run: make test-postgres-docker
 
     - name: Start I/O sampler (Linux)
       if: runner.os == 'Linux'
@@ -182,8 +165,6 @@ runs:
         TEST_TIMEOUT: ${{ inputs.test-timeout }}
         TEST_PACKAGES: ${{ inputs.test-packages }}
         RACE_DETECTION: ${{ inputs.race-detection }}
-        # Empty on Windows and macOS, where PostgreSQL runs on the runner.
-        CODER_TEST_POSTGRES_HOST: ${{ steps.postgres.outputs.host }}
         GOTESTSUM_JSONFILE_INPUT: ${{ inputs.gotestsum-json-file }}
         EMBEDDED_PG_PATH: ${{ steps.postgres-path.outputs.path || inputs.embedded-pg-path }}
         # This limit assumes make's -tags=testsmallbatch. See testutil.MemoryLimitEnv.
