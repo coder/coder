@@ -321,7 +321,7 @@ func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimi
 	switch resp.StatusCode {
 	case http.StatusTooManyRequests:
 	case http.StatusForbidden:
-		if !hasRetryAfter && !exhausted && !bodyMentionsRateLimit(resp) {
+		if !hasRetryAfter && !exhausted && !peekBodyMentionsRateLimit(resp) {
 			return nil
 		}
 	default:
@@ -339,7 +339,9 @@ func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimi
 	return &RateLimitError{RetryAfter: clk.Now().Add(wait + RateLimitPadding)}
 }
 
-func bodyMentionsRateLimit(resp *http.Response) bool {
+// peekBodyMentionsRateLimit replaces resp.Body with a reader that replays the
+// prefix and closes the original body when closed.
+func peekBodyMentionsRateLimit(resp *http.Response) bool {
 	head, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
 	var rest io.Reader = resp.Body
 	if err != nil {
@@ -383,9 +385,10 @@ func countDiffLines(diff string) (additions, deletions int32) {
 
 // RateLimitError indicates the git provider's API rate limit was hit.
 type RateLimitError struct {
+	// RetryAfter is the earliest retry time, including RateLimitPadding.
 	RetryAfter time.Time
 	// Estimated is set when the provider sent no usable retry time and
-	// RetryAfter is the documented minimum wait.
+	// RetryAfter is based on minRateLimitWait.
 	Estimated bool
 }
 
