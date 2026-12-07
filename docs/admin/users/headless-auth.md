@@ -45,7 +45,5 @@ A service account cannot log in to the web UI, so it cannot connect an [external
 A user with the User Admin role or above connects the provider for it through the API:
 
 - For a provider that uses the device flow, get a code from `GET /api/v2/external-auth/{externalauth}/device`, enter its `user_code` at its `verification_uri`, then send its `device_code` to `POST /api/v2/users/{user}/external-auth/{externalauth}/device`.
-- For any other provider, `POST /api/v2/users/{user}/external-auth/{externalauth}/connect` returns a URL that starts the provider's flow.
-  Open the URL in the browser session that sent the request, because the callback needs the cookie that the response set.
 
 To remove the connection, send `DELETE /api/v2/users/{user}/external-auth/{externalauth}`.
