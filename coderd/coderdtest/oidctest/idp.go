@@ -559,9 +559,9 @@ func (f *FakeIDP) realServer(t testing.TB) *httptest.Server {
 		return ctx
 	}
 	srv.Start()
-	t.Cleanup(srv.CloseClientConnections)
-	t.Cleanup(srv.Close)
-	t.Cleanup(cancel)
+	testutil.Cleanup(t, srv.CloseClientConnections)
+	testutil.Cleanup(t, srv.Close)
+	testutil.Cleanup(t, cancel)
 
 	f.updateIssuerURL(t, srv.URL)
 	return srv
@@ -678,7 +678,7 @@ func (f *FakeIDP) LoginWithClient(t testing.TB, client *codersdk.Client, idToken
 		}
 	}
 
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		if res.Body != nil {
 			_ = res.Body.Close()
 		}
@@ -704,7 +704,7 @@ func (f *FakeIDP) ExternalLogin(t testing.TB, client *codersdk.Client, opts ...c
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
+	testutil.Cleanup(t, cancel)
 	req, err := http.NewRequestWithContext(ctx, "GET", coderOauthURL.String(), nil)
 	require.NoError(t, err)
 	// External auth flow requires the user be authenticated.
@@ -795,7 +795,7 @@ func (f *FakeIDP) OIDCCallback(t testing.TB, state string, idTokenClaims map[str
 	resp, err := cli.Do(req.WithContext(context.Background()))
 	require.NoError(t, err)
 
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		if resp.Body != nil {
 			_ = resp.Body.Close()
 		}

@@ -120,7 +120,7 @@ func TestOpenAILastUserPrompt(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			result, err := tt.wrapper.lastUserPrompt()
+			result, err := tt.wrapper.LastUserPrompt()
 
 			if tt.expectError {
 				require.Error(t, err)

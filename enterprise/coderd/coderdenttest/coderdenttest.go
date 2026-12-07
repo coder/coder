@@ -130,7 +130,7 @@ func NewWithAPI(t *testing.T, options *Options) (
 		provisionerCloser = coderdtest.NewProvisionerDaemon(t, coderAPI.AGPL)
 	}
 
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		cancelFunc()
 		_ = provisionerCloser.Close()
 		_ = coderAPI.Close()
@@ -357,7 +357,7 @@ func CreateOrganization(t *testing.T, client *codersdk.Client, opts CreateOrgani
 
 	if opts.IncludeProvisionerDaemon {
 		closer := NewExternalProvisionerDaemon(t, client, org.ID, map[string]string{})
-		t.Cleanup(func() {
+		testutil.Cleanup(t, func() {
 			_ = closer.Close()
 		})
 	}
@@ -372,20 +372,25 @@ func CreateOrganization(t *testing.T, client *codersdk.Client, opts CreateOrgani
 // NewExternalProvisionerDaemonTerraform instead.
 func NewExternalProvisionerDaemon(t testing.TB, client *codersdk.Client, org uuid.UUID, tags map[string]string) io.Closer {
 	t.Helper()
-	return newExternalProvisionerDaemon(t, client, org, tags, codersdk.ProvisionerTypeEcho)
+	return newExternalProvisionerDaemon(t, client, org, tags, codersdk.ProvisionerTypeEcho, "")
 }
 
 // NewExternalProvisionerDaemonTerraform runs an external provisioner daemon in
 // a goroutine and returns a closer to stop it. The terraform provisioner is
 // used here. Avoid using this unless you need to test terraform-specific
 // behaviors!
-func NewExternalProvisionerDaemonTerraform(t testing.TB, client *codersdk.Client, org uuid.UUID, tags map[string]string) io.Closer {
+//
+// cliConfigPath is the Terraform CLI config file that the provisioner gives
+// to Terraform. When it is empty, Terraform uses its default config. Pass the
+// path here instead of setting TF_CLI_CONFIG_FILE with t.Setenv, which stops
+// the test from running in parallel.
+func NewExternalProvisionerDaemonTerraform(t testing.TB, client *codersdk.Client, org uuid.UUID, tags map[string]string, cliConfigPath string) io.Closer {
 	t.Helper()
-	return newExternalProvisionerDaemon(t, client, org, tags, codersdk.ProvisionerTypeTerraform)
+	return newExternalProvisionerDaemon(t, client, org, tags, codersdk.ProvisionerTypeTerraform, cliConfigPath)
 }
 
 // nolint // This function is a helper for tests and should not be linted.
-func newExternalProvisionerDaemon(t testing.TB, client *codersdk.Client, org uuid.UUID, tags map[string]string, provisionerType codersdk.ProvisionerType) io.Closer {
+func newExternalProvisionerDaemon(t testing.TB, client *codersdk.Client, org uuid.UUID, tags map[string]string, provisionerType codersdk.ProvisionerType, cliConfigPath string) io.Closer {
 	t.Helper()
 
 	entitlements, err := client.Entitlements(context.Background())
@@ -405,7 +410,7 @@ func newExternalProvisionerDaemon(t testing.TB, client *codersdk.Client, org uui
 	provisionerClient, provisionerSrv := drpcsdk.MemTransportPipe()
 	ctx, cancelFunc := context.WithCancel(context.Background())
 	serveDone := make(chan struct{})
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = provisionerClient.Close()
 		_ = provisionerSrv.Close()
 		cancelFunc()
@@ -423,8 +428,9 @@ func newExternalProvisionerDaemon(t testing.TB, client *codersdk.Client, org uui
 		go func() {
 			defer close(serveDone)
 			assert.NoError(t, terraform.Serve(ctx, &terraform.ServeOptions{
-				BinaryPath: terraformPath,
-				CachePath:  t.TempDir(),
+				BinaryPath:    terraformPath,
+				CachePath:     t.TempDir(),
+				CliConfigPath: cliConfigPath,
 				ServeOptions: &provisionersdk.ServeOptions{
 					Listener:      provisionerSrv,
 					WorkDirectory: t.TempDir(),
@@ -461,7 +467,7 @@ func newExternalProvisionerDaemon(t testing.TB, client *codersdk.Client, org uui
 		},
 	})
 	closer := coderdtest.NewProvisionerDaemonCloser(daemon)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = closer.Close()
 	})
 
