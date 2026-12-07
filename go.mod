@@ -147,8 +147,10 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    chatgpt-5 get max_completion_tokens. The oss and computer-use
 //    markers are now gpt-oss and a leading computer-use, so they no
 //    longer match third-party model IDs.
-// See: https://github.com/coder/fantasy/commits/228679140f4d
-replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261202091558-228679140f4d
+// 22) coder/fantasy#90, add ThinkingLevelXHigh ("XHIGH") to
+//    providers/google for Gemini 4 Neon and Hydrogen.
+// See: https://github.com/coder/fantasy/commits/6ea03cea587e
+replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261204091725-6ea03cea587e
 
 // coder/coder uses a fork of charmbracelet's fork of the Anthropic Go SDK
 // with performance improvements and Bedrock header cleanup.

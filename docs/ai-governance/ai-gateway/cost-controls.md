@@ -141,7 +141,10 @@ AI Gateway checks each request before forwarding it upstream.
 The check compares the user's spend in the current budget period with the budget that applies to the request:
 
 - Spend below the budget: the request proceeds.
-- Spend at or above the budget: AI Gateway returns `403 Forbidden` with a message that describes the issue.
+- Spend at or above the budget: AI Gateway rejects the request with a message that describes the issue, in the error format of the provider API the client calls, with the error code `budget_exceeded`.
+  Requests to the Anthropic Messages API get `402 Payment Required` with the error type `billing_error`.
+  Requests to OpenAI-compatible APIs get `429 Too Many Requests` with the error type `insufficient_quota`.
+  Both responses set `X-Should-Retry: false`, so clients don't retry a request that can't succeed until the budget changes.
 
 Users without a budget have **unlimited spend**, so their requests proceed without enforcement.
 A blocked user's access resumes when the budget period resets, when an administrator raises the budget, or when an override is added for a group in the request's organization.

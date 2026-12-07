@@ -79,9 +79,10 @@ jobs:
             # check inputs.
             docs-gen:
               - "docs/manifest.json"
-              - "docs/manifest/**"
+              - "docs/**/sidebar.yml"
               - "docs/reference/api/**"
               - "docs/reference/api-key-scopes.md"
+              - "docs/reference/workspace-related-data.md"
               - "docs/reference/cli/**"
               - "docs/admin/integrations/prometheus.md"
               - "docs/admin/security/audit-logs.md"
