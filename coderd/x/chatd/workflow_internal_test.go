@@ -525,6 +525,124 @@ def main(args):
 	})
 }
 
+func TestWorkflowWaitAny(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowFixture(t)
+	// remindedTimes counts the reminders that a step got.
+	remindedTimes := func(ctx context.Context, t *testing.T, chatID string) int {
+		n := 0
+		for _, text := range f.userTexts(ctx, t, uuid.MustParse(chatID)) {
+			if strings.Contains(text, workflowReminder) {
+				n++
+			}
+		}
+		return n
+	}
+
+	t.Run("LaterStepFinishesFirst", func(t *testing.T) {
+		t.Parallel()
+		ctx := chatdTestContext(t)
+		parent := f.parent(ctx, t, database.ChatStatusRunning)
+		run := f.start(ctx, t, parent, runWorkflowArgs{Script: `
+def main(args):
+    i, value = wait_any([spawn("A.", title = "a"), spawn("B.", title = "b")])
+    return {"index": i, "value": value}
+`})
+		steps := f.steps(ctx, t, run, 2)
+		f.report(ctx, t, steps[1].ChatID, `{"text":"b"}`)
+
+		res := run.await(ctx, testutil.WaitLong)
+		require.Equal(t, workflowStatusCompleted, res.Status, res.Error)
+		assert.JSONEq(t, `{"index": 1, "value": {"text": "b"}}`, string(res.Result))
+		// The run ended while a still ran. The end of its wait does not
+		// fail it.
+		require.Len(t, res.Steps, 2)
+		assert.Equal(t, stepStatusRunning, res.Steps[0].Status)
+		assert.Empty(t, res.Steps[0].Error)
+	})
+
+	t.Run("FailedStepGivesNoneAndLowestIndexWins", func(t *testing.T) {
+		t.Parallel()
+		ctx := chatdTestContext(t)
+		parent := f.parent(ctx, t, database.ChatStatusRunning)
+		run := f.start(ctx, t, parent, runWorkflowArgs{Script: `
+def main(args):
+    a = spawn("A.", title = "a")
+    b = spawn("B.", title = "b")
+    wait([a, b])
+    return [wait_any([a, b]), wait_any([b, a])]
+`})
+		steps := f.steps(ctx, t, run, 2)
+		f.report(ctx, t, steps[1].ChatID, `{"text":"b"}`)
+		f.stopWithoutReport(ctx, t, steps[0].ChatID)
+		testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+			return remindedTimes(ctx, t, steps[0].ChatID) == 1
+		}, testutil.IntervalFast)
+		f.stopWithoutReport(ctx, t, steps[0].ChatID)
+
+		res := run.await(ctx, testutil.WaitLong)
+		require.Equal(t, workflowStatusCompleted, res.Status, res.Error)
+		assert.JSONEq(t, `[[0, null], [0, {"text": "b"}]]`, string(res.Result))
+		assert.Equal(t, stepStatusFailed, res.Steps[0].Status)
+	})
+
+	t.Run("ReturnsWhileAnotherStepWaitsForItsReminder", func(t *testing.T) {
+		t.Parallel()
+		ctx := chatdTestContext(t)
+		parent := f.parent(ctx, t, database.ChatStatusRunning)
+		run := f.start(ctx, t, parent, runWorkflowArgs{Script: `
+def main(args):
+    a = spawn("A.", title = "a")
+    b = spawn("B.", title = "b")
+    first = wait_any([a, b])
+    log("first %d" % first[0])
+    return [first, wait_any([a])]
+`})
+		steps := f.steps(ctx, t, run, 2)
+		// a stops without a report and gets its reminder. b reports while
+		// a has not answered it.
+		f.stopWithoutReport(ctx, t, steps[0].ChatID)
+		testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+			return remindedTimes(ctx, t, steps[0].ChatID) == 1
+		}, testutil.IntervalFast)
+		f.report(ctx, t, steps[1].ChatID, `{"text":"b"}`)
+		testutil.Eventually(ctx, t, func(context.Context) bool {
+			return slices.Contains(run.snapshot().Logs, "first 1")
+		}, testutil.IntervalFast)
+		f.report(ctx, t, steps[0].ChatID, `{"text":"a"}`)
+
+		res := run.await(ctx, testutil.WaitLong)
+		require.Equal(t, workflowStatusCompleted, res.Status, res.Error)
+		assert.JSONEq(t, `[[1, {"text": "b"}], [0, {"text": "a"}]]`, string(res.Result))
+		assert.Equal(t, 1, remindedTimes(ctx, t, steps[0].ChatID), "a step gets one reminder")
+	})
+
+	t.Run("EmptyListIsAnError", func(t *testing.T) {
+		t.Parallel()
+		ctx := chatdTestContext(t)
+		parent := f.parent(ctx, t, database.ChatStatusRunning)
+		run := f.start(ctx, t, parent, runWorkflowArgs{Script: `
+def main(args):
+    return wait_any([])
+`})
+		res := run.await(ctx, testutil.WaitLong)
+		require.Equal(t, workflowStatusFailed, res.Status)
+		assert.Contains(t, res.Error, "wait_any: the list of handles is empty")
+	})
+
+	// The pattern in the run_workflow description must compile, since a
+	// model copies it.
+	t.Run("DescriptionPattern", func(t *testing.T) {
+		t.Parallel()
+		start := strings.Index(runWorkflowDescription, "    pending = ")
+		end := strings.Index(runWorkflowDescription, "\n- log(")
+		require.True(t, start >= 0 && end > start)
+		_, err := compileWorkflow("", "def main(args):\n    prompts = args[\"prompts\"]\n"+
+			runWorkflowDescription[start:end]+"\n    return None\n")
+		require.NoError(t, err)
+	})
+}
+
 func TestFlowCheck(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -656,8 +774,8 @@ func TestFlowForEach(t *testing.T) {
 	assert.Contains(t, f.userTexts(ctx, t, uuid.MustParse(steps[1].ChatID)), "Review b.go (1).")
 
 	// The steps finish out of order. b.go stops twice without a report,
-	// so it fails. The run waits for the items in order, so b.go gets its
-	// reminder after a.go is done.
+	// so it fails. Each step has its own waiter, so b.go gets its reminder
+	// when it stops, whatever item the run waits for.
 	f.report(ctx, t, steps[2].ChatID, `{"bugs":["y"]}`)
 	f.report(ctx, t, steps[0].ChatID, `{"bugs":["x"]}`)
 	f.stopWithoutReport(ctx, t, steps[1].ChatID)

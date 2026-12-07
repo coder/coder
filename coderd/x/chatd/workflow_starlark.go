@@ -20,7 +20,7 @@ const workflowFileName = "workflow.star"
 // fails because the thread has no Load function.
 var workflowFileOptions = &syntax.FileOptions{While: true}
 
-var workflowBuiltinNames = []string{"agent", "spawn", "wait", "log", "json"}
+var workflowBuiltinNames = []string{"agent", "spawn", "wait", "wait_any", "log", "json"}
 
 // workflowProgram is a compiled script. The host API, Universe and the
 // json module are the only names a script can reach. Universe has no
@@ -140,11 +140,12 @@ type workflowHost struct {
 
 func (h *workflowHost) predeclared() starlark.StringDict {
 	return starlark.StringDict{
-		"agent": starlark.NewBuiltin("agent", h.agent),
-		"spawn": starlark.NewBuiltin("spawn", h.spawn),
-		"wait":  starlark.NewBuiltin("wait", h.wait),
-		"log":   starlark.NewBuiltin("log", h.log),
-		"json":  starlarkjson.Module,
+		"agent":    starlark.NewBuiltin("agent", h.agent),
+		"spawn":    starlark.NewBuiltin("spawn", h.spawn),
+		"wait":     starlark.NewBuiltin("wait", h.wait),
+		"wait_any": starlark.NewBuiltin("wait_any", h.waitAny),
+		"log":      starlark.NewBuiltin("log", h.log),
+		"json":     starlarkjson.Module,
 	}
 }
 
@@ -218,20 +219,9 @@ func (h *workflowHost) wait(
 	if handle, ok := target.(*workflowHandle); ok {
 		return h.waitOne(thread, handle)
 	}
-	iterable, ok := target.(starlark.Iterable)
-	if !ok {
-		return nil, xerrors.Errorf("wait: got %s, want a step handle or a list of handles", target.Type())
-	}
-	var handles []*workflowHandle
-	iter := iterable.Iterate()
-	defer iter.Done()
-	var x starlark.Value
-	for iter.Next(&x) {
-		handle, ok := x.(*workflowHandle)
-		if !ok {
-			return nil, xerrors.Errorf("wait: element %d is %s, want a step handle", len(handles), x.Type())
-		}
-		handles = append(handles, handle)
+	handles, err := handleList(b.Name(), target)
+	if err != nil {
+		return nil, err
 	}
 	values := make([]starlark.Value, 0, len(handles))
 	for _, handle := range handles {
@@ -242,6 +232,58 @@ func (h *workflowHost) wait(
 		values = append(values, value)
 	}
 	return starlark.NewList(values), nil
+}
+
+// waitAny takes a non-empty list of handles and returns (index, value)
+// for the first step that finishes. When several have finished, it takes
+// the lowest index.
+func (h *workflowHost) waitAny(
+	thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple,
+) (starlark.Value, error) {
+	var target starlark.Value
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &target); err != nil {
+		return nil, err
+	}
+	handles, err := handleList(b.Name(), target)
+	if err != nil {
+		return nil, err
+	}
+	if len(handles) == 0 {
+		return nil, xerrors.Errorf("%s: the list of handles is empty", b.Name())
+	}
+	steps := make([]*workflowStep, 0, len(handles))
+	for _, handle := range handles {
+		steps = append(steps, handle.step)
+	}
+	i, err := h.run.waitAny(h.ctx, steps)
+	if err != nil {
+		return nil, err
+	}
+	value, err := h.waitOne(thread, handles[i])
+	if err != nil {
+		return nil, err
+	}
+	return starlark.Tuple{starlark.MakeInt(i), value}, nil
+}
+
+// handleList returns the handles of an iterable of handles.
+func handleList(name string, target starlark.Value) ([]*workflowHandle, error) {
+	iterable, ok := target.(starlark.Iterable)
+	if !ok {
+		return nil, xerrors.Errorf("%s: got %s, want a list of step handles", name, target.Type())
+	}
+	var handles []*workflowHandle
+	iter := iterable.Iterate()
+	defer iter.Done()
+	var x starlark.Value
+	for iter.Next(&x) {
+		handle, ok := x.(*workflowHandle)
+		if !ok {
+			return nil, xerrors.Errorf("%s: element %d is %s, want a step handle", name, len(handles), x.Type())
+		}
+		handles = append(handles, handle)
+	}
+	return handles, nil
 }
 
 // waitOne gives None for a failed step.

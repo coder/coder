@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -71,6 +72,16 @@ Built-ins:
 - agent(prompt, type="general", schema=None, title="") starts one step, waits for it, and returns its value. A failed step fails the script.
 - spawn(prompt, type="general", schema=None, title="") starts one step and returns a handle at once.
 - wait(handles) waits for one handle or a list of handles. It returns the value, or a list of values in input order. A failed step gives None.
+- wait_any(handles) takes a non-empty list of handles and waits until at least one of them has finished. ` +
+	`It returns a tuple (index, value) for that handle, with the lowest index when several have finished. A failed step gives None. ` +
+	`Use it to handle each step as soon as it ends, instead of waiting for the slowest one:
+    pending = [spawn(p) for p in prompts]
+    tags = list(prompts)
+    while pending:
+        i, value = wait_any(pending)
+        pending.pop(i)
+        tag = tags.pop(i)
+        # Use value and tag. To go on with this work, append a new spawn() to pending and its tag to tags.
 - log(message) adds a line to the run log. print() does the same.
 - json.encode(value) and json.decode(text).
 
@@ -82,7 +93,9 @@ Rules: the script has no load(), no clock, no file access and no network. while 
 	`Each step is a child chat of this chat. chatd limits how many sub-agent chats run at the same time. Extra steps wait in a queue.
 
 Resume: a run lives in the memory of one coderd replica. If await_workflow says that the run is not found, for example after a restart, ` +
-	`call run_workflow again with the same script (or script_path), the same args and resume_run_id. Finished steps are reused and do not run again.`
+	`call run_workflow again with the same script (or script_path), the same args and resume_run_id. Finished steps are reused and do not run again. ` +
+	`After a resume, finished steps return at once, so wait_any can see another finish order than in the first run. ` +
+	`A step is reused when the script starts it with the same prompt, type and schema, so keep the finish order out of the specs that the script starts.`
 
 const awaitWorkflowDescription = `Wait for a workflow run that run_workflow or run_flow started. ` +
 	`It returns when the run ends, or after wait_seconds (default 600, at most 780). ` +
@@ -350,6 +363,10 @@ type workflowStep struct {
 	chatID uuid.UUID
 	title  string
 	reused bool
+	// done closes when the waiter of the step returns. waitErr is set
+	// before that and is read only after it.
+	done    chan struct{}
+	waitErr error
 	// The fields below are guarded by workflowRun.mu.
 	status string
 	value  json.RawMessage
@@ -372,6 +389,8 @@ type workflowRun struct {
 
 	// seen is owned by the script goroutine.
 	seen map[string]int
+	// waiters runs one watchStep per step. execute waits for them.
+	waiters sync.WaitGroup
 
 	mu           sync.Mutex
 	steps        []*workflowStep
@@ -451,9 +470,13 @@ func (p *Server) startWorkflowRun(
 	return run, nil
 }
 
-// execute runs the engine and builds the final result.
+// execute runs the engine and builds the final result. The step waiters
+// stop when the engine returns, so a run leaves no goroutine behind.
 func (r *workflowRun) execute(ctx context.Context) runWorkflowResult {
+	ctx, cancel := context.WithCancel(ctx)
 	value, err := r.engine.run(ctx, r)
+	cancel()
+	r.waiters.Wait()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	res := r.snapshotLocked()
@@ -615,7 +638,8 @@ func (r *workflowRun) appendLogLocked(msg string) {
 }
 
 // startStep reuses the child chat of a step that an earlier runner started,
-// or it creates the child chat.
+// or it creates the child chat. It starts the waiter of the step, which
+// runs until the step ends or ctx, the context of engine.run, ends.
 func (r *workflowRun) startStep(ctx context.Context, spec stepSpec) (*workflowStep, error) {
 	switch spec.Type {
 	case "":
@@ -660,10 +684,14 @@ func (r *workflowRun) startStep(ctx context.Context, spec stepSpec) (*workflowSt
 	if child.ParentChatID.UUID != r.parent.ID {
 		return nil, xerrors.Errorf("step chat %s belongs to another chat", id)
 	}
-	step := &workflowStep{chatID: child.ID, title: child.Title, reused: reused, status: stepStatusRunning}
+	step := &workflowStep{chatID: child.ID, title: child.Title, reused: reused, status: stepStatusRunning, done: make(chan struct{})}
 	r.mu.Lock()
 	r.steps = append(r.steps, step)
 	r.mu.Unlock()
+	r.waiters.Go(func() {
+		step.waitErr = r.watchStep(ctx, step)
+		close(step.done)
+	})
 	return step, nil
 }
 
@@ -693,9 +721,42 @@ func (r *workflowRun) createStepChat(ctx context.Context, id uuid.UUID, spec ste
 	return r.p.createChildSubagentChatWithOptions(ctx, parent, spec.Prompt, spec.Title, options)
 }
 
-// waitStep blocks until the step has a value or fails. A child that stops
-// without a value gets one reminder.
-func (r *workflowRun) waitStep(ctx context.Context, step *workflowStep) error {
+// waitStep blocks until the step has a value or fails.
+func (*workflowRun) waitStep(ctx context.Context, step *workflowStep) error {
+	select {
+	case <-step.done:
+		return step.waitErr
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// waitAny blocks until one of steps has a value or fails. It returns the
+// lowest index of a finished step.
+func (*workflowRun) waitAny(ctx context.Context, steps []*workflowStep) (int, error) {
+	cases := make([]reflect.SelectCase, 0, len(steps)+1)
+	cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(ctx.Done())})
+	for _, step := range steps {
+		cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(step.done)})
+	}
+	for {
+		for i, step := range steps {
+			select {
+			case <-step.done:
+				return i, step.waitErr
+			default:
+			}
+		}
+		if chosen, _, _ := reflect.Select(cases); chosen == 0 {
+			return 0, ctx.Err()
+		}
+	}
+}
+
+// watchStep is the waiter of a step. It blocks until the step has a value
+// or fails. A child that stops without a value gets one reminder. An end
+// of ctx leaves the step status as it is.
+func (r *workflowRun) watchStep(ctx context.Context, step *workflowStep) error {
 	deadline := r.p.clock.Now().Add(workflowStepTimeout)
 	for {
 		r.mu.Lock()
@@ -735,6 +796,9 @@ func (r *workflowRun) waitStep(ctx context.Context, step *workflowStep) error {
 		case !reminded:
 			if _, err := r.p.sendSubagentMessage(ctx, r.parent.ID, step.chatID,
 				workflowReminder, SendMessageBusyBehaviorQueue); err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
 				r.failStep(step, "send reminder: "+err.Error())
 				return nil
 			}
