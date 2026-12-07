@@ -35,6 +35,7 @@ import {
 	MockOpenAIProviderState,
 	mockClaude,
 	mockGPT5,
+	mockGPT5WithAcceptedEfforts,
 	mockOpenAICompatModel,
 	mockProviderDisabledModel,
 } from "../testFixtures";
@@ -598,6 +599,34 @@ export const ReasoningEffortValidationError: Story = {
 				"Default reasoning effort must not exceed the max reasoning effort.",
 			),
 		).toBeVisible();
+	},
+};
+
+export const AcceptedReasoningEfforts: Story = {
+	args: {
+		editingModel: mockGPT5WithAcceptedEfforts,
+	},
+	parameters: {
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /advanced/i }));
+		await userEvent.click(
+			canvas.getByRole("combobox", { name: /accepted reasoning efforts/i }),
+		);
+	},
+};
+
+export const AcceptedReasoningEffortsReadOnly: Story = {
+	args: {
+		editingModel: mockGPT5WithAcceptedEfforts,
+		canUpdateModel: false,
+		canShareModel: false,
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /advanced/i }));
 	},
 };
 

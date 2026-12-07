@@ -13,52 +13,58 @@ import {
 	MockAnthropicProviderState,
 	MockOpenAIProviderState,
 	mockGPT5,
+	mockGPT5WithAcceptedEfforts,
 } from "../testFixtures";
 import { ModelForm } from "./ModelForm";
 
+const renderEditForm = (editingModel: TypesGen.ChatModel) => {
+	const onUpdateModel = vi.fn(
+		async (
+			_modelId: string,
+			_req: TypesGen.UpdateChatModelRequest,
+		): Promise<unknown> => undefined,
+	);
+	const path = `/ai/settings/models/${editingModel.id}`;
+	renderWithRouter(
+		createMemoryRouter(
+			[
+				{
+					path,
+					element: (
+						<OrganizationModelsContext.Provider
+							value={{
+								organization: MockDefaultOrganization,
+								accessibleOrganizations: [MockDefaultOrganization],
+								permissions: MockOrganizationPermissions,
+								requestedOrganizationDenied: false,
+							}}
+						>
+							<ModelForm
+								editingModel={editingModel}
+								providerStates={[
+									MockOpenAIProviderState,
+									MockAnthropicProviderState,
+								]}
+								selectedProviderState={MockOpenAIProviderState}
+								onProviderChange={vi.fn()}
+								isSaving={false}
+								isDeleting={false}
+								onCreateModel={vi.fn(async () => undefined)}
+								onUpdateModel={onUpdateModel}
+							/>
+						</OrganizationModelsContext.Provider>
+					),
+				},
+			],
+			{ initialEntries: [path] },
+		),
+	);
+	return onUpdateModel;
+};
+
 describe("ModelForm", () => {
 	it("submits a selected OpenAI reasoning mode", async () => {
-		const onUpdateModel = vi.fn(
-			async (
-				_modelId: string,
-				_req: TypesGen.UpdateChatModelRequest,
-			): Promise<unknown> => undefined,
-		);
-		const path = `/ai/settings/models/${mockGPT5.id}`;
-		renderWithRouter(
-			createMemoryRouter(
-				[
-					{
-						path,
-						element: (
-							<OrganizationModelsContext.Provider
-								value={{
-									organization: MockDefaultOrganization,
-									accessibleOrganizations: [MockDefaultOrganization],
-									permissions: MockOrganizationPermissions,
-									requestedOrganizationDenied: false,
-								}}
-							>
-								<ModelForm
-									editingModel={mockGPT5}
-									providerStates={[
-										MockOpenAIProviderState,
-										MockAnthropicProviderState,
-									]}
-									selectedProviderState={MockOpenAIProviderState}
-									onProviderChange={vi.fn()}
-									isSaving={false}
-									isDeleting={false}
-									onCreateModel={vi.fn(async () => undefined)}
-									onUpdateModel={onUpdateModel}
-								/>
-							</OrganizationModelsContext.Provider>
-						),
-					},
-				],
-				{ initialEntries: [path] },
-			),
-		);
+		const onUpdateModel = renderEditForm(mockGPT5);
 		const user = userEvent.setup();
 
 		await user.click(
@@ -76,6 +82,66 @@ describe("ModelForm", () => {
 						provider_options: { openai: { reasoning_mode: "pro" } },
 					},
 				}),
+			),
+		);
+	});
+
+	it("saves the accepted reasoning efforts lowest first, whatever order they were picked in", async () => {
+		const onUpdateModel = renderEditForm(mockGPT5);
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: /advanced/i }));
+		await user.click(
+			screen.getByRole("combobox", { name: /accepted reasoning efforts/i }),
+		);
+		await user.click(await screen.findByRole("option", { name: "High" }));
+		await user.click(await screen.findByRole("option", { name: "Low" }));
+		await user.click(screen.getByRole("button", { name: /update model/i }));
+
+		await waitFor(() =>
+			expect(onUpdateModel).toHaveBeenCalledWith(
+				mockGPT5.id,
+				expect.objectContaining({
+					model_config: {
+						capabilities: { reasoning_efforts: ["low", "high"] },
+					},
+				}),
+			),
+		);
+	});
+
+	it("keeps the stored accepted reasoning efforts that the admin does not remove", async () => {
+		const onUpdateModel = renderEditForm(mockGPT5WithAcceptedEfforts);
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: /advanced/i }));
+		await user.click(screen.getByRole("button", { name: "Remove Medium" }));
+		await user.click(screen.getByRole("button", { name: /update model/i }));
+
+		await waitFor(() =>
+			expect(onUpdateModel).toHaveBeenCalledWith(
+				mockGPT5.id,
+				expect.objectContaining({
+					model_config: {
+						capabilities: { reasoning_efforts: ["low", "high"] },
+					},
+				}),
+			),
+		);
+	});
+
+	it("saves no accepted reasoning efforts once the admin clears them", async () => {
+		const onUpdateModel = renderEditForm(mockGPT5WithAcceptedEfforts);
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: /advanced/i }));
+		await user.click(screen.getByRole("button", { name: "Clear all" }));
+		await user.click(screen.getByRole("button", { name: /update model/i }));
+
+		await waitFor(() =>
+			expect(onUpdateModel).toHaveBeenCalledWith(
+				mockGPT5.id,
+				expect.objectContaining({ model_config: {} }),
 			),
 		);
 	});
