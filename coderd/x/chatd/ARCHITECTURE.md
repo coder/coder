@@ -573,6 +573,8 @@ Provider configuration remains deployment-scoped and is read under Chatd's restr
 
 ### Model configuration write serialization
 
+<!-- TODO(AIGOV-771): the enterprise `POST /api/experimental/organizations/{organization}/ai/models` handler also creates model configs under this lock, through `WithChatModelConfigWriteLock` and `CreateChatModelConfigInTx`. The PR author updates this section. -->
+
 Model configuration writes are serialized per organization by `inChatModelConfigWriteTx`. The helper opens a `ReadCommitted` transaction and takes a Postgres advisory lock keyed by the organization ID before re-reading or changing model configs. `ReadCommitted` is required so reads after acquiring the lock observe writes committed by the previous lock holder.
 
 The write paths maintain exactly one default whenever an organization has at least one live model config. The partial unique index permits at most one default per organization, while the locked write logic self-promotes the first config, unsets an old default before replacing it, and elects a replacement when the current default is demoted or deleted. Election prefers an enabled config whose provider is enabled, then falls back to another live config. If the only config is explicitly demoted, it is promoted again to preserve the invariant.

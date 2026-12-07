@@ -95,6 +95,31 @@ const (
 	AIModelEffectivePriceSourceNone AIModelEffectivePriceSource = "none"
 )
 
+// CreateAIModelRequest creates an AI Governance model, its organization price
+// and its Coder Agents configurations in one save. Nothing is saved if any
+// part fails.
+type CreateAIModelRequest struct {
+	ProviderID  uuid.UUID `json:"provider_id" format:"uuid"`
+	Model       string    `json:"model"`
+	DisplayName string    `json:"display_name,omitempty"`
+	// Price is optional. Omit it, or leave every price nil, to use the
+	// site-wide price.
+	Price                     *AIModelTokenPrices                     `json:"price,omitempty"`
+	CoderAgentsConfigurations []CreateAIModelCoderAgentsConfiguration `json:"coder_agents_configurations,omitempty"`
+}
+
+// CreateAIModelCoderAgentsConfiguration is one Coder Agents configuration to
+// create with an AI Governance model. It takes the provider and model from the
+// AI Governance model.
+type CreateAIModelCoderAgentsConfiguration struct {
+	// DisplayName falls back to the AI Governance model's display name.
+	DisplayName          string               `json:"display_name,omitempty"`
+	Enabled              *bool                `json:"enabled,omitempty"`
+	ContextLimit         *int64               `json:"context_limit,omitempty"`
+	CompressionThreshold *int32               `json:"compression_threshold,omitempty"`
+	ModelConfig          *ChatModelCallConfig `json:"model_config,omitempty"`
+}
+
 // AIModelsFilter narrows the AI Governance models listed. ProviderID and
 // Model select one model and must be set together. State selects the
 // lifecycle state, and the zero value lists active models.
@@ -120,6 +145,24 @@ func (f AIModelsFilter) asRequestOption() RequestOption {
 		}
 		r.URL.RawQuery = q.Encode()
 	}
+}
+
+// CreateAIModel creates an AI Governance model in the organization, with its
+// price and Coder Agents configurations.
+func (c *ExperimentalClient) CreateAIModel(ctx context.Context, organization uuid.UUID, req CreateAIModelRequest) (AIModel, error) {
+	res, err := c.Request(ctx, http.MethodPost,
+		fmt.Sprintf("/api/experimental/organizations/%s/ai/models", organization.String()),
+		req,
+	)
+	if err != nil {
+		return AIModel{}, xerrors.Errorf("make request: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusCreated {
+		return AIModel{}, ReadBodyAsError(res)
+	}
+	var model AIModel
+	return model, ReadBodyAsJSON(res, &model)
 }
 
 // AIModels returns the organization's AI Governance models that match the

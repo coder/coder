@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
@@ -23,22 +24,25 @@ import (
 )
 
 type aiModelsTest struct {
-	db          database.Store
-	ownerClient *codersdk.Client
-	owner       *codersdk.ExperimentalClient
-	orgID       uuid.UUID
-	otherOrgID  uuid.UUID
-	provider    database.AIProvider
+	db               database.Store
+	auditor          *audit.MockAuditor
+	ownerClient      *codersdk.Client
+	owner            *codersdk.ExperimentalClient
+	orgID            uuid.UUID
+	otherOrgID       uuid.UUID
+	provider         database.AIProvider
+	disabledProvider database.AIProvider
 }
 
 // setupAIModelsTest starts a deployment entitled to AI Governance, with an
-// Anthropic provider and a second organization.
+// enabled and a disabled Anthropic provider and a second organization.
 func setupAIModelsTest(t *testing.T) aiModelsTest {
 	t.Helper()
 
 	db, ps := dbtestutil.NewDB(t)
+	auditor := audit.NewMock()
 	ownerClient, owner := coderdenttest.New(t, &coderdenttest.Options{
-		Options: &coderdtest.Options{Database: db, Pubsub: ps},
+		Options: &coderdtest.Options{Database: db, Pubsub: ps, Auditor: auditor},
 		LicenseOptions: &coderdenttest.LicenseOptions{
 			Features: license.Features{
 				codersdk.FeatureTemplateRBAC:          1,
@@ -50,14 +54,29 @@ func setupAIModelsTest(t *testing.T) aiModelsTest {
 	})
 	otherOrg := coderdenttest.CreateOrganization(t, ownerClient, coderdenttest.CreateOrganizationOptions{})
 	provider := dbgen.AIProvider(t, db, database.AIProvider{Name: "anthropic-prod", Type: database.AIProviderTypeAnthropic})
+	disabledProvider := dbgen.AIProvider(t, db, database.AIProvider{Name: "anthropic-off", Type: database.AIProviderTypeAnthropic})
+	// dbgen treats Enabled: false as unset, so disable it afterwards.
+	disabledProvider, err := db.UpdateAIProvider(testutil.Context(t, testutil.WaitShort), database.UpdateAIProviderParams{
+		ID:            disabledProvider.ID,
+		Type:          disabledProvider.Type,
+		DisplayName:   disabledProvider.DisplayName,
+		Icon:          disabledProvider.Icon,
+		BaseUrl:       disabledProvider.BaseUrl,
+		Settings:      disabledProvider.Settings,
+		SettingsKeyID: disabledProvider.SettingsKeyID,
+		Enabled:       false,
+	})
+	require.NoError(t, err)
 
 	return aiModelsTest{
-		db:          db,
-		ownerClient: ownerClient,
-		owner:       codersdk.NewExperimentalClient(ownerClient),
-		orgID:       owner.OrganizationID,
-		otherOrgID:  otherOrg.ID,
-		provider:    provider,
+		db:               db,
+		auditor:          auditor,
+		ownerClient:      ownerClient,
+		owner:            codersdk.NewExperimentalClient(ownerClient),
+		orgID:            owner.OrganizationID,
+		otherOrgID:       otherOrg.ID,
+		provider:         provider,
+		disabledProvider: disabledProvider,
 	}
 }
 
@@ -234,9 +253,24 @@ func requireAIModelStatus(t *testing.T, err error, wantStatus int) {
 		require.NoError(t, err)
 		return
 	}
+	requireAIModelError(t, err, wantStatus)
+}
+
+// requireAIModelError checks the status and the validation field paths of a
+// failed request.
+func requireAIModelError(t *testing.T, err error, wantStatus int, wantFields ...string) {
+	t.Helper()
 	var sdkErr *codersdk.Error
 	require.ErrorAs(t, err, &sdkErr)
 	require.Equal(t, wantStatus, sdkErr.StatusCode())
+	if len(wantFields) == 0 {
+		return
+	}
+	fields := make([]string, 0, len(sdkErr.Validations))
+	for _, v := range sdkErr.Validations {
+		fields = append(fields, v.Field)
+	}
+	require.Equal(t, wantFields, fields)
 }
 
 func TestListOrganizationAIModelsRoleAccess(t *testing.T) {
@@ -326,4 +360,198 @@ func TestListOrganizationAIModelsRequiresLicense(t *testing.T) {
 	ctx := testutil.Context(t, testutil.WaitLong)
 	_, err := codersdk.NewExperimentalClient(ownerClient).AIModels(ctx, owner.OrganizationID, codersdk.AIModelsFilter{})
 	requireAIModelStatus(t, err, http.StatusForbidden)
+}
+
+func TestCreateOrganizationAIModel(t *testing.T) {
+	t.Parallel()
+	s := setupAIModelsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	got, err := s.owner.CreateAIModel(ctx, s.orgID, codersdk.CreateAIModelRequest{
+		ProviderID:  s.provider.ID,
+		Model:       "claude-full",
+		DisplayName: "Claude",
+		// Only input is priced; the rest must stay unset, not become 0.
+		Price: &codersdk.AIModelTokenPrices{InputPrice: ptr.Ref[int64](3_000_000)},
+		CoderAgentsConfigurations: []codersdk.CreateAIModelCoderAgentsConfiguration{
+			{ContextLimit: ptr.Ref[int64](200_000)},
+			{DisplayName: "Claude (large)", ContextLimit: ptr.Ref[int64](1_000_000)},
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "Claude", got.DisplayName)
+	require.Equal(t, codersdk.AIModelStateActive, got.State)
+	require.Equal(t, codersdk.AIModelTokenPrices{InputPrice: ptr.Ref[int64](3_000_000)}, got.OrgPrice)
+	require.NotNil(t, got.OrgPriceID)
+	require.Equal(t, codersdk.AIModelEffectivePriceSourceOrganization, got.PriceSource)
+	// Configurations are listed by ai_model_id, so this also checks that
+	// both link to the new model.
+	require.Len(t, got.CoderAgentsConfigurations, 2)
+	names := []string{got.CoderAgentsConfigurations[0].DisplayName, got.CoderAgentsConfigurations[1].DisplayName}
+	require.ElementsMatch(t, []string{"Claude", "Claude (large)"}, names, "a blank configuration name falls back to the model's")
+
+	found, err := s.owner.AIModel(ctx, s.orgID, got.ID)
+	require.NoError(t, err)
+	require.Equal(t, got, found)
+
+	created := map[uuid.UUID]database.ResourceType{}
+	for _, l := range s.auditor.AuditLogs() {
+		if l.Action == database.AuditActionCreate {
+			created[l.ResourceID] = l.ResourceType
+		}
+	}
+	require.Equal(t, database.ResourceTypeAIModel, created[got.ID], "the AI Governance model is audited")
+	for _, config := range got.CoderAgentsConfigurations {
+		require.Equal(t, database.ResourceTypeChatModelConfig, created[config.ID])
+	}
+}
+
+// A model saved without a price has no organization price row, so the
+// site-wide price applies.
+func TestCreateOrganizationAIModelWithoutPrice(t *testing.T) {
+	t.Parallel()
+	s := setupAIModelsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	s.insertSiteWidePrice(t, "claude-unpriced", database.AIModelPriceSourceDefault, 1_000_000)
+
+	got, err := s.owner.CreateAIModel(ctx, s.orgID, codersdk.CreateAIModelRequest{
+		ProviderID: s.provider.ID,
+		Model:      "claude-unpriced",
+		Price:      &codersdk.AIModelTokenPrices{},
+	})
+	require.NoError(t, err)
+	require.Nil(t, got.OrgPriceID)
+	require.Equal(t, codersdk.AIModelEffectivePriceSourceDefault, got.PriceSource)
+	require.Empty(t, got.CoderAgentsConfigurations)
+}
+
+// A configuration that fails inside the transaction undoes the AI Governance
+// model, its price and the configurations created before it.
+func TestCreateOrganizationAIModelRollback(t *testing.T) {
+	t.Parallel()
+	s := setupAIModelsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	_, err := s.owner.CreateAIModel(ctx, s.orgID, codersdk.CreateAIModelRequest{
+		ProviderID: s.provider.ID,
+		Model:      "claude-rollback",
+		Price:      &codersdk.AIModelTokenPrices{InputPrice: ptr.Ref[int64](1)},
+		CoderAgentsConfigurations: []codersdk.CreateAIModelCoderAgentsConfiguration{
+			{ContextLimit: ptr.Ref[int64](200_000)},
+			{
+				ContextLimit: ptr.Ref[int64](200_000),
+				// Valid on its own, but not for an Anthropic provider.
+				ModelConfig: &codersdk.ChatModelCallConfig{ProviderOptions: &codersdk.ChatModelProviderOptions{
+					OpenAI: &codersdk.ChatModelOpenAIProviderOptions{ReasoningMode: ptr.Ref("pro")},
+				}},
+			},
+		},
+	})
+	requireAIModelError(t, err, http.StatusBadRequest, "coder_agents_configurations[1]")
+
+	found, err := s.owner.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{ProviderID: s.provider.ID, Model: "claude-rollback"})
+	require.NoError(t, err)
+	require.Empty(t, found)
+	configs, err := s.db.GetChatModelConfigsByOrganization(ctx, s.orgID)
+	require.NoError(t, err)
+	require.Empty(t, configs)
+}
+
+func TestCreateOrganizationAIModelDuplicate(t *testing.T) {
+	t.Parallel()
+	s := setupAIModelsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	req := codersdk.CreateAIModelRequest{ProviderID: s.provider.ID, Model: "claude-dup"}
+	_, err := s.owner.CreateAIModel(ctx, s.orgID, req)
+	require.NoError(t, err)
+
+	_, err = s.owner.CreateAIModel(ctx, s.orgID, req)
+	requireAIModelError(t, err, http.StatusConflict, "model")
+}
+
+func TestCreateOrganizationAIModelInvalid(t *testing.T) {
+	t.Parallel()
+	s := setupAIModelsTest(t)
+
+	cases := []struct {
+		name       string
+		req        codersdk.CreateAIModelRequest
+		wantFields []string
+	}{
+		{
+			name:       "EmptyModelAndProvider",
+			req:        codersdk.CreateAIModelRequest{Model: "  "},
+			wantFields: []string{"provider_id", "model"},
+		},
+		{
+			name: "NegativePriceAndBadConfiguration",
+			req: codersdk.CreateAIModelRequest{
+				ProviderID: s.provider.ID,
+				Model:      "claude-invalid",
+				Price:      &codersdk.AIModelTokenPrices{OutputPrice: ptr.Ref[int64](-1)},
+				CoderAgentsConfigurations: []codersdk.CreateAIModelCoderAgentsConfiguration{
+					{ContextLimit: ptr.Ref[int64](200_000)},
+					{},
+				},
+			},
+			wantFields: []string{"price.output_price", "coder_agents_configurations[1].context_limit"},
+		},
+		{
+			name:       "UnknownProvider",
+			req:        codersdk.CreateAIModelRequest{ProviderID: uuid.New(), Model: "claude-unknown"},
+			wantFields: []string{"provider_id"},
+		},
+		{
+			name: "DisabledProviderWithConfiguration",
+			req: codersdk.CreateAIModelRequest{
+				ProviderID:                s.disabledProvider.ID,
+				Model:                     "claude-disabled",
+				CoderAgentsConfigurations: []codersdk.CreateAIModelCoderAgentsConfiguration{{ContextLimit: ptr.Ref[int64](200_000)}},
+			},
+			wantFields: []string{"provider_id"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			_, err := s.owner.CreateAIModel(ctx, s.orgID, tc.req)
+			requireAIModelError(t, err, http.StatusBadRequest, tc.wantFields...)
+		})
+	}
+}
+
+func TestCreateOrganizationAIModelRoleAccess(t *testing.T) {
+	t.Parallel()
+	s := setupAIModelsTest(t)
+	orgAdminClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.orgID, rbac.ScopedRoleOrgAdmin(s.orgID))
+	orgAuditorClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.orgID, rbac.ScopedRoleOrgAuditor(s.orgID))
+	memberClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.orgID)
+	otherOrgAdminClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.otherOrgID, rbac.ScopedRoleOrgAdmin(s.otherOrgID))
+
+	cases := []struct {
+		name           string
+		client         *codersdk.Client
+		wantStatus     int // zero means the request succeeds
+		configurations []codersdk.CreateAIModelCoderAgentsConfiguration
+	}{
+		{name: "OrgAdmin", client: orgAdminClient, configurations: []codersdk.CreateAIModelCoderAgentsConfiguration{{ContextLimit: ptr.Ref[int64](200_000)}}},
+		{name: "OrgAuditor", client: orgAuditorClient, wantStatus: http.StatusForbidden},
+		{name: "Member", client: memberClient, wantStatus: http.StatusForbidden},
+		// An admin of another organization cannot see this one, so it is not found.
+		{name: "OtherOrgAdmin", client: otherOrgAdminClient, wantStatus: http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			_, err := codersdk.NewExperimentalClient(tc.client).CreateAIModel(ctx, s.orgID, codersdk.CreateAIModelRequest{
+				ProviderID:                s.provider.ID,
+				Model:                     "claude-role-" + tc.name,
+				CoderAgentsConfigurations: tc.configurations,
+			})
+			requireAIModelStatus(t, err, tc.wantStatus)
+		})
+	}
 }
