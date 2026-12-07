@@ -45,6 +45,15 @@ inputs:
     description: "Optional Linux path for gotestsum --jsonfile output. Use default for RUNNER_TEMP/go-test.json."
     required: false
     default: ""
+  go-tmp-size:
+    # go test starts a package only after the package before it on the
+    # command line has started, and the first one, ./coderd, takes the
+    # longest to build. Every test binary linked in the meantime waits in
+    # GOTMPDIR. With 16 packages in parallel and a cold build cache, the
+    # race detector's binaries filled 16 GB.
+    description: "Size of the tmpfs for GOTMPDIR (Linux only)"
+    required: false
+    default: "16g"
   embedded-pg-path:
     description: "Path for embedded postgres data (Windows/macOS only)"
     required: false
@@ -60,6 +69,8 @@ runs:
     - name: Mount tmpfs for Go temp dir (Linux)
       if: runner.os == 'Linux'
       shell: bash
+      env:
+        GO_TMP_SIZE: ${{ inputs.go-tmp-size }}
       run: | # zizmor: ignore[github-env] GOTMPDIR uses only runner-provided paths.
         # GOTMPDIR holds test binaries and t.TempDir() output. Keep them off
         # the EBS-backed root disk like the Windows and macOS RAM disks do.
@@ -70,7 +81,7 @@ runs:
           echo "GOTMPDIR=${GOTMPDIR}" >> "${GITHUB_ENV}"
         fi
         mkdir -p "${GOTMPDIR}"
-        sudo mount -t tmpfs -o size=16g tmpfs "${GOTMPDIR}"
+        sudo mount -t tmpfs -o "size=${GO_TMP_SIZE}" tmpfs "${GOTMPDIR}"
 
     - name: Download Go modules
       shell: bash
@@ -82,7 +93,17 @@ runs:
       env:
         POSTGRES_VERSION: ${{ inputs.postgres-version }}
         TEST_POSTGRES_LOG_STATEMENT: none
-      run: make test-postgres-docker
+      run: |
+        # Docker forwards the published port with one connection of its own
+        # to the container per client connection. Those all share a source
+        # address, a destination address, and a destination port, so they
+        # can only differ in the 28,232 local ports, and a closed one keeps
+        # its port for a minute. Tests that open more connections than that
+        # in a minute get them reset. This lets a new connection take a port
+        # that has been closed for a second. The default applies that to
+        # loopback connections only.
+        sudo sysctl -w net.ipv4.tcp_tw_reuse=1
+        make test-postgres-docker
 
     - name: Start I/O sampler (Linux)
       if: runner.os == 'Linux'

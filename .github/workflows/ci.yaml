@@ -958,6 +958,9 @@ jobs:
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '4' }}
           test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '4' }}
           race-detection: "true"
+          # A quarter of the memory of the smaller of the two machine types
+          # Depot uses for this runner.
+          go-tmp-size: ${{ github.repository_owner == 'coder' && '64g' || '16g' }}
           gotestsum-json-file: default
 
       - name: Publish Go test failure report
