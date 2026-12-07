@@ -174,7 +174,7 @@ jobs:
           cache-key: ${{ steps.download-cache.outputs.cache-key }}
 
   test-go-race-pg-coderd:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
     if: github.event_name == 'workflow_dispatch'
     # This timeout must be greater than the timeout set by `go test` in
     # `make test-race` to ensure we receive a trace of running goroutines.
@@ -258,7 +258,7 @@ jobs:
         uses: ./.github/actions/test-go-pg
         with:
           postgres-version: "17"
-          test-parallelism-packages: "16"
+          test-parallelism-packages: "8"
           test-parallelism-tests: "8"
           test-packages: "./coderd"
           race-detection: "true"
