@@ -328,6 +328,8 @@ links */}}
         var scopeDisclaimer = document.getElementById("scope-disclaimer");
         var appIcon = document.querySelector(".app-icon");
 
+        // Mirrors defaultParametersForBuiltinIcons in
+        // site/src/theme/externalImages.ts; a test there keeps them in sync.
         var builtinIconModes = {
           "/icon/amp.svg": "monochrome",
           "/icon/apple.svg": "monochrome",
@@ -359,6 +361,7 @@ links */}}
           "/icon/memory.svg": "monochrome",
           "/icon/mux.svg": "monochrome",
           "/icon/nexus-repository.svg": "blackWithColor",
+          "/icon/nixos-trans.svg": "whiteWithColor",
           "/icon/okta.svg": "monochrome",
           "/icon/openai-codex.svg": "monochrome",
           "/icon/openai.svg": "monochrome",
@@ -376,16 +379,16 @@ links */}}
           "/icon/zed.svg": "monochrome",
         };
 
+        var iconUrl = null;
         if (appIcon) {
-          var url = null;
           try {
-            url = new URL(appIcon.getAttribute("src"), location.origin);
+            iconUrl = new URL(appIcon.getAttribute("src"), location.origin);
           } catch (e) {}
         }
-        if (url) {
-          var search = url.search;
-          if (!search && url.origin === location.origin) {
-            search = builtinIconModes[url.pathname] || "";
+        if (iconUrl) {
+          var search = iconUrl.search;
+          if (!search && iconUrl.origin === location.origin) {
+            search = builtinIconModes[iconUrl.pathname] || "";
           }
           var params = new URLSearchParams(search);
           var mode = ["monochrome", "whiteWithColor", "blackWithColor"].find(
