@@ -1,0 +1,5 @@
+title: AI Gateway Proxy
+path: ./index.md
+children:
+  - title: Setup
+    path: ./setup.md

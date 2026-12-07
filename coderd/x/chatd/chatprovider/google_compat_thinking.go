@@ -10,12 +10,13 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 )
 
-// rewriteGoogleCompatThinkingConfig swaps reasoning_effort for an explicit
-// Google thinking_config on requests for thinking-capable Gemini models.
-// Google's OpenAI-compatible endpoint rejects requests carrying both fields,
-// and it never emits thought text unless include_thoughts is requested
-// through thinking_config, so this is the only way to surface Gemini
-// reasoning in the chat UI on this path. Models without known thinking
+// rewriteGoogleCompatThinkingConfig states the request's reasoning_effort a second
+// time as a Google thinking_config, for thinking-capable Gemini models.
+// Google's OpenAI-compatible endpoint never emits thought text unless
+// include_thoughts is requested through thinking_config, and it rejects a
+// request carrying both fields. Only AI Gateway knows the upstream: it
+// forwards extra_body to Google alone and drops reasoning_effort there, so
+// other upstreams still receive the effort. Models without known thinking
 // support (pre-2.5 or unrecognized Gemini variants) keep their previous
 // request shape untouched.
 func rewriteGoogleCompatThinkingConfig(payload map[string]any) bool {
@@ -50,8 +51,7 @@ func rewriteGoogleCompatThinkingConfig(payload map[string]any) bool {
 		extraBody["google"] = google
 	}
 	// A pinned thinking_budget wins over effort; effort overrides a pinned
-	// thinking_level. Google rejects reasoning_effort alongside thinking_config,
-	// so remove reasoning_effort even when a pinned budget wins.
+	// thinking_level.
 	if pinned, ok := google["thinking_config"].(map[string]any); ok {
 		if _, hasBudget := pinned["thinking_budget"]; !hasBudget {
 			if level, ok := thinkingConfig["thinking_level"]; ok {
@@ -63,7 +63,6 @@ func rewriteGoogleCompatThinkingConfig(payload map[string]any) bool {
 	} else {
 		google["thinking_config"] = thinkingConfig
 	}
-	delete(payload, "reasoning_effort")
 	return true
 }
 

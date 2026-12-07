@@ -650,7 +650,7 @@ const ImportSecretsError: React.FC<ImportSecretsErrorProps> = ({ error }) => {
 				{getErrorMessage(error, "Failed to import secrets.")}
 			</AlertTitle>
 			<AlertDescription>
-				<ul className="m-0 flex list-disc flex-col gap-1 pl-5">
+				<ul className="flex list-disc flex-col gap-1 pl-5">
 					{validations.map((validation) => (
 						<li key={validation.field}>
 							<span className="font-semibold">{validation.field}</span>

@@ -1,5 +1,8 @@
 ---
 title: External provisioners
+description: Run external provisioner daemons to isolate builds and scale workspace provisioning.
+icon_path: ./images/icons/key.svg
+state: [premium]
 ---
 
 By default, the control plane runs [built-in provisioner daemons](../../../reference/cli/server/index.md#--provisioner-daemons), which execute `terraform` during workspace and template builds.
@@ -307,19 +310,25 @@ Coder provides a Helm chart for running external provisioner daemons, which you 
 
 ## Example: Running an external provisioner on a VM
 
+Replace `<your-provisioner-key>` with a [scoped key](#scoped-key-recommended) from `coder provisioner keys create`.
+To authenticate with a [user token](#user-tokens) instead, set `CODER_SESSION_TOKEN` in place of `CODER_PROVISIONER_DAEMON_KEY`.
+
 ```sh
 curl -fsSL https://coder.com/install.sh | sh
 export CODER_URL=https://coder.example.com
-export CODER_SESSION_TOKEN=your_token
+export CODER_PROVISIONER_DAEMON_KEY=<your-provisioner-key>
 coder provisioner start
 ```
 
 ## Example: Running an external provisioner via Docker
 
+Replace `<your-provisioner-key>` with a [scoped key](#scoped-key-recommended) from `coder provisioner keys create`.
+To authenticate with a [user token](#user-tokens) instead, set `CODER_SESSION_TOKEN` in place of `CODER_PROVISIONER_DAEMON_KEY`.
+
 ```sh
 docker run --rm -it \
   -e CODER_URL=https://coder.example.com/ \
-  -e CODER_SESSION_TOKEN=your_token \
+  -e CODER_PROVISIONER_DAEMON_KEY=<your-provisioner-key> \
   --entrypoint /opt/coder \
   ghcr.io/coder/coder:latest \
   provisioner start

@@ -1,5 +1,7 @@
 ---
 title: Manage workspaces
+description: Create, start, stop, update, and delete your Coder workspaces from the dashboard or CLI.
+icon_path: ./images/icons/generic.svg
 ---
 
 A workspace is the environment where a developer or a coding agent works.
@@ -136,6 +138,8 @@ Bulk start will only apply to selected workspaces that are currently stopped, an
 For update, delete, and stop, the admin applying the operation is prompted for confirmation before any action is taken. The owners of the selected workspaces are not prompted.
 
 ![Bulk workspace actions](../images/user-guides/workspace-bulk-actions.png)
+
+To use bulk update to roll out a patched image to every workspace of a template, refer to [Roll out a security update to every workspace](../templates/managing-templates/roll-out-security-updates.md).
 
 <a id="starting-and-stopping-workspaces"></a>
 

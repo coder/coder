@@ -8,12 +8,11 @@ import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import { EmptyState } from "#/components/EmptyState/EmptyState";
 import {
+	LabeledSelectTrigger,
 	Select,
 	SelectContent,
 	SelectGroup,
 	SelectItem,
-	SelectTrigger,
-	SelectValue,
 } from "#/components/Select/Select";
 import {
 	SettingsHeader,
@@ -150,9 +149,12 @@ const OrganizationProvisionerJobsPageView: React.FC<
 							});
 						}}
 					>
-						<SelectTrigger className="w-45" data-testid="status-filter">
-							<SelectValue placeholder="All statuses" />
-						</SelectTrigger>
+						<LabeledSelectTrigger
+							label="Status"
+							placeholder="All"
+							showValue={Boolean(filter.status)}
+							className="w-52"
+						/>
 						<SelectContent>
 							<SelectGroup>
 								{StatusFilters.map((status) => (
