@@ -12,7 +12,7 @@ inputs:
   cache-key-prefix:
     description: Prefix for mise tool cache keys.
     required: false
-    default: mise-ci-v1
+    default: mise-ci-v2
   mise-version:
     description: mise version to install.
     required: false
@@ -179,10 +179,25 @@ runs:
         # fail to resolve native executables in subprocesses spawned by tests.
         env: false
 
-    - name: Add Git usr/bin to PATH (Windows)
+    - name: Add Git to PATH (Windows)
       if: runner.os == 'Windows'
       shell: bash
-      # GITHUB_PATH is the casing-safe channel and keeps the entry short.
+      # GITHUB_PATH is the casing-safe channel and keeps the entries short.
       # cmd.exe subprocesses spawned by Go tests need MSYS coreutils such as
-      # printf, which live here.
-      run: echo "C:\Program Files\Git\usr\bin" >> "$GITHUB_PATH"
+      # printf, which live in usr/bin. git.exe lives in cmd, which the runner
+      # image puts near the end of PATH. Without this entry a process
+      # searches about 60 directories each time it looks for git.
+      run: |
+        echo "C:\Program Files\Git\usr\bin" >> "$GITHUB_PATH"
+        echo "C:\Program Files\Git\cmd" >> "$GITHUB_PATH"
+
+    - name: Disable mise exec auto-install (Windows)
+      if: runner.os == 'Windows'
+      shell: bash
+      # A mise shim on Windows is a wrapper around `mise x`, which installs
+      # every tool in mise.toml that is missing before it runs the tool.
+      # Without this setting the first shim that runs installs the tools the
+      # job did not ask for, and the mise go shim prepends the directory of
+      # every installed tool to PATH. Jobs install the tools they use with
+      # install-args or `mise install`.
+      run: echo "MISE_EXEC_AUTO_INSTALL=false" >> "$GITHUB_ENV" # zizmor: ignore[github-env] The value is a constant.
