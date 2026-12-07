@@ -1,4 +1,5 @@
 import {
+	type FetchQueryOptions,
 	type InfiniteData,
 	infiniteQueryOptions,
 	type QueryClient,
