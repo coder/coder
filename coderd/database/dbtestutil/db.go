@@ -124,14 +124,14 @@ func NewDB(t testing.TB, opts ...Option) (database.Store, pubsub.Pubsub) {
 
 	sqlDB, err := sql.Open("postgres", connectionURL)
 	require.NoError(t, err)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = sqlDB.Close()
 	})
 	if o.returnSQLDB != nil {
 		o.returnSQLDB(sqlDB)
 	}
 	if o.dumpOnFailure {
-		t.Cleanup(func() { DumpOnFailure(t, connectionURL) })
+		testutil.Cleanup(t, func() { DumpOnFailure(t, connectionURL) })
 	}
 	// Unit tests should not retry serial transaction failures. Transactions
 	// that set TxOptions.SerialMaxAttempts (for example, CommitQuota) bypass
@@ -140,7 +140,7 @@ func NewDB(t testing.TB, opts ...Option) (database.Store, pubsub.Pubsub) {
 
 	ps, err = pubsub.New(context.Background(), o.logger, sqlDB, connectionURL, nil)
 	require.NoError(t, err)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = ps.Close()
 	})
 

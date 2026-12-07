@@ -21,6 +21,7 @@ export const AUTH_TYPE_LABELS = Object.fromEntries(
 
 export const OAUTH2_CLIENT_REGISTRATION_OPTIONS = [
 	{ value: "dynamic", label: "Automatic" },
+	{ value: "metadata_document", label: "Client ID metadata document" },
 	{ value: "manual", label: "Manual" },
 ] as const satisfies ReadonlyArray<{
 	value: TypesGen.MCPServerOAuth2ClientRegistration;
@@ -144,7 +145,7 @@ const hasAPIKeyCredentials = (values: MCPServerFormValues): boolean => {
 };
 
 const hasRequiredOAuth2Fields = (values: MCPServerFormValues): boolean =>
-	values.oauth2ClientRegistration === "dynamic" ||
+	values.oauth2ClientRegistration !== "manual" ||
 	(values.oauth2ClientID.trim() !== "" &&
 		values.oauth2AuthURL.trim() !== "" &&
 		values.oauth2TokenURL.trim() !== "");
@@ -201,8 +202,8 @@ export const buildCreateMCPServerConfigRequest = (
 			oauth2_resource: values.oauth2Resource.trim() || undefined,
 			oauth2_scopes: values.oauth2Scopes.trim() || undefined,
 		};
-		// Coder owns the client fields of a dynamic registration and rejects changes to them.
-		if (values.oauth2ClientRegistration === "dynamic") {
+		// Coder owns the client fields of an automatic registration and rejects changes to them.
+		if (values.oauth2ClientRegistration !== "manual") {
 			return oauth2Request;
 		}
 
