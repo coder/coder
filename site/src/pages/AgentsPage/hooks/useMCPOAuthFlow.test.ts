@@ -131,15 +131,14 @@ describe("useMCPOAuthFlow", () => {
 
 	it("does not send the popup to a URL that is not http or https", async () => {
 		const { popup } = createPopup();
-		// jsdom runs a javascript: URL that a window is sent to, unless the
-		// window closes first. With close as a no-op, alert tells whether
-		// the hook sent the popup to the URL.
-		const close = vi.spyOn(popup, "close").mockImplementation(() => {});
+		// jsdom runs a javascript: URL that a window is sent to, so alert
+		// tells whether the hook sent the popup to the URL.
+		const close = vi.spyOn(popup, "close");
 		const alert = vi.spyOn(popup, "alert").mockImplementation(() => {});
 		vi.spyOn(window, "open").mockReturnValue(popup);
 		vi.spyOn(API.experimental, "connectMCPServerOAuth2").mockResolvedValue({
 			// oxlint-disable-next-line eslint/no-script-url -- Deliberately unsafe input exercises URL rejection.
-			url: "javascript:alert(document.domain)",
+			url: "javascript:alert(1)",
 		});
 		const { result, onStartError } = renderFlow();
 

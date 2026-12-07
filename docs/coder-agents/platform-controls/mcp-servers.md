@@ -288,7 +288,7 @@ Enable it only for first-party or trusted internal MCP servers.
 | Manage ACLs               | Organization admin                |
 
 Disconnect only needs a valid session: users removed from the ACL or the organization can still delete their stored token and revoke the provider grant.
-An Owner or a User Admin can remove an organization member's stored token for a server they can view through the API: `DELETE /api/v2/organizations/{organization}/members/{user}/mcp-servers/{id}/oauth2/disconnect`.
+An Owner, or a User Admin who can view the server, can remove an organization member's stored token through the API: `DELETE /api/v2/organizations/{organization}/members/{user}/mcp-servers/{id}/oauth2/disconnect`.
 
 Members only see enabled servers in their own organizations.
 Sensitive fields such as API keys and client secrets are redacted in API responses.
