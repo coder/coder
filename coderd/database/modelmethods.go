@@ -135,6 +135,52 @@ func (o UserAIBudgetOverride) Auditable(username, groupName string) AuditableUse
 	}
 }
 
+// AuditableAIModelOrgPrice is the audit-log representation of an AI
+// Governance model's organization price. It names the model by provider and
+// model identifier, and shows each price in dollars per million tokens. An
+// empty price is not set.
+type AuditableAIModelOrgPrice struct {
+	AIModelID       uuid.UUID `json:"ai_model_id"`
+	OrganizationID  uuid.UUID `json:"organization_id"`
+	ProviderName    string    `json:"provider_name"`
+	Model           string    `json:"model"`
+	DisplayName     string    `json:"display_name"`
+	InputPrice      string    `json:"input_price"`
+	OutputPrice     string    `json:"output_price"`
+	CacheReadPrice  string    `json:"cache_read_price"`
+	CacheWritePrice string    `json:"cache_write_price"`
+}
+
+// AuditableOrgPrice returns the audit-log representation of the model's
+// organization price, given in micro-units per million tokens.
+func (m AIModel) AuditableOrgPrice(providerName string, inputPrice, outputPrice, cacheReadPrice, cacheWritePrice sql.NullInt64) AuditableAIModelOrgPrice {
+	return AuditableAIModelOrgPrice{
+		AIModelID:       m.ID,
+		OrganizationID:  m.OrganizationID,
+		ProviderName:    providerName,
+		Model:           m.Model,
+		DisplayName:     m.DisplayName,
+		InputPrice:      formatMicroDollars(inputPrice),
+		OutputPrice:     formatMicroDollars(outputPrice),
+		CacheReadPrice:  formatMicroDollars(cacheReadPrice),
+		CacheWritePrice: formatMicroDollars(cacheWritePrice),
+	}
+}
+
+// formatMicroDollars formats a non-negative amount in micro-dollars as
+// dollars, with at least two and at most six decimal places, for example
+// "$0.075". It returns an empty string when the amount is not set.
+func formatMicroDollars(v sql.NullInt64) string {
+	if !v.Valid {
+		return ""
+	}
+	fraction := strings.TrimRight(fmt.Sprintf("%06d", v.Int64%1_000_000), "0")
+	for len(fraction) < 2 {
+		fraction += "0"
+	}
+	return fmt.Sprintf("$%d.%s", v.Int64/1_000_000, fraction)
+}
+
 // AuditableChatProjectInstructions is the audit-log representation of
 // ChatProjectInstruction. It adds the project's name so audit entries name
 // the project instead of only its UUID.

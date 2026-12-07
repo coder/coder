@@ -50,6 +50,13 @@ func LockIDChatOrganizationSystemPrompt(organizationID uuid.UUID) int64 {
 	return GenLockID("chat_organization_system_prompt:" + organizationID.String())
 }
 
+// LockIDAIModelOrgPrice returns the advisory lock ID that serializes
+// changes to one AI Governance model's organization price, so each change
+// reads the price it replaces.
+func LockIDAIModelOrgPrice(aiModelID uuid.UUID) int64 {
+	return GenLockID("ai_model_org_price:" + aiModelID.String())
+}
+
 // LockIDChatDebugRunSteps returns the advisory lock ID that serializes
 // step numbering within one chat debug run.
 func LockIDChatDebugRunSteps(runID uuid.UUID) int64 {

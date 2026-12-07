@@ -372,6 +372,8 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 			)
 			r.Get("/", api.listOrganizationAIModels)
 			r.Get("/{aimodel}", api.organizationAIModel)
+			r.Put("/{aimodel}/price", api.putOrganizationAIModelPrice)
+			r.Delete("/{aimodel}/price", api.deleteOrganizationAIModelPrice)
 		})
 		r.Route("/organizations/{organization}/ai/spend", func(r chi.Router) {
 			// AI cost controls are a paid feature (AI Governance).

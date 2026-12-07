@@ -3,6 +3,7 @@ package coderd
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	agplcoderd "github.com/coder/coder/v2/coderd"
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/httpapi"
@@ -143,6 +145,243 @@ func (api *API) organizationAIModel(rw http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		logger.Error(ctx, "failed to get ai model", slog.Error(err))
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+	if len(models) == 0 {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, models[0])
+}
+
+// EXPERIMENTAL: this endpoint is experimental and is subject to change.
+//
+// @Summary Set AI Governance model organization price
+// @Description Sets the organization's price for an active model whose provider is not deleted. The price replaces any site-wide price for the model in the organization, and is used as a whole: a price left unset is not filled in from the site-wide price. At least one price must be set; remove the price with DELETE instead.
+// @ID set-organization-ai-model-price
+// @Security CoderSessionToken
+// @Accept json
+// @Produce json
+// @Tags Enterprise
+// @Param organization path string true "Organization ID" format(uuid)
+// @Param aimodel path string true "AI Governance model ID" format(uuid)
+// @Param request body codersdk.AIModelTokenPrices true "Organization price"
+// @Success 200 {object} codersdk.AIModel
+// @Router /api/experimental/organizations/{organization}/ai/models/{aimodel}/price [put]
+// @x-apidocgen {"skip": true}
+func (api *API) putOrganizationAIModelPrice(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	org, id, ok := api.authorizeAIModelPriceChange(rw, r)
+	if !ok {
+		return
+	}
+	var req codersdk.AIModelTokenPrices
+	if !httpapi.Read(ctx, rw, r, &req) {
+		return
+	}
+	if validations := validateAIModelOrgPrice(req); len(validations) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Invalid organization price.",
+			Validations: validations,
+		})
+		return
+	}
+	api.changeOrganizationAIModelPrice(rw, r, org, id, database.AuditActionWrite, req)
+}
+
+// EXPERIMENTAL: this endpoint is experimental and is subject to change.
+//
+// @Summary Remove AI Governance model organization price
+// @Description Removes the organization's price for an active model whose provider is not deleted, so the site-wide price applies again. The model is kept. Removing a price that is not set succeeds without a change.
+// @ID delete-organization-ai-model-price
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Enterprise
+// @Param organization path string true "Organization ID" format(uuid)
+// @Param aimodel path string true "AI Governance model ID" format(uuid)
+// @Success 200 {object} codersdk.AIModel
+// @Router /api/experimental/organizations/{organization}/ai/models/{aimodel}/price [delete]
+// @x-apidocgen {"skip": true}
+func (api *API) deleteOrganizationAIModelPrice(rw http.ResponseWriter, r *http.Request) {
+	org, id, ok := api.authorizeAIModelPriceChange(rw, r)
+	if !ok {
+		return
+	}
+	// Prices are insert-only, so removing one stores a price with every
+	// field unset.
+	api.changeOrganizationAIModelPrice(rw, r, org, id, database.AuditActionDelete, codersdk.AIModelTokenPrices{})
+}
+
+// authorizeAIModelPriceChange checks that the caller can read and update the
+// organization's AI Governance models, and returns the organization and the
+// model ID from the path. The response holds the model, so read is needed
+// as well as update.
+func (api *API) authorizeAIModelPriceChange(rw http.ResponseWriter, r *http.Request) (database.Organization, uuid.UUID, bool) {
+	org := httpmw.OrganizationParam(r)
+	object := rbac.ResourceAIModelConfig.InOrg(org.ID)
+	if !api.Authorize(r, policy.ActionRead, object) || !api.Authorize(r, policy.ActionUpdate, object) {
+		httpapi.Forbidden(rw)
+		return database.Organization{}, uuid.Nil, false
+	}
+	id, ok := httpmw.ParseUUIDParam(rw, r, "aimodel")
+	if !ok {
+		return database.Organization{}, uuid.Nil, false
+	}
+	return org, id, true
+}
+
+// validateAIModelOrgPrice checks that no price is negative and that at least
+// one is set.
+func validateAIModelOrgPrice(prices codersdk.AIModelTokenPrices) []codersdk.ValidationError {
+	var validations []codersdk.ValidationError
+	set := false
+	for _, p := range []struct {
+		field string
+		value *int64
+	}{
+		{"input_price", prices.InputPrice},
+		{"output_price", prices.OutputPrice},
+		{"cache_read_price", prices.CacheReadPrice},
+		{"cache_write_price", prices.CacheWritePrice},
+	} {
+		if p.value == nil {
+			continue
+		}
+		set = true
+		if *p.value < 0 {
+			validations = append(validations, codersdk.ValidationError{
+				Field:  p.field,
+				Detail: "Price must not be negative.",
+			})
+		}
+	}
+	if !set {
+		validations = append(validations, codersdk.ValidationError{
+			Field:  "input_price",
+			Detail: "Set at least one price. To remove the organization price, use DELETE.",
+		})
+	}
+	return validations
+}
+
+// errAIModelNotPriceable means the model is not an active model of the
+// organization with a provider that is not deleted.
+var errAIModelNotPriceable = xerrors.New("ai model cannot be priced")
+
+// changeOrganizationAIModelPrice stores prices as the model's organization
+// price, audits the change and responds with the model. Storing the price
+// in effect again is not a change, so it stores and audits nothing.
+func (api *API) changeOrganizationAIModelPrice(
+	rw http.ResponseWriter,
+	r *http.Request,
+	org database.Organization,
+	id uuid.UUID,
+	action database.AuditAction,
+	prices codersdk.AIModelTokenPrices,
+) {
+	ctx := r.Context()
+	apiKey := httpmw.APIKey(r)
+	logger := api.Logger.With(slog.F("organization_id", org.ID), slog.F("ai_model_id", id))
+	aReq, commitAudit := audit.InitRequestWithCancel[database.AuditableAIModelOrgPrice](rw, &audit.RequestParams{
+		Audit:          *api.AGPL.Auditor.Load(),
+		Log:            api.Logger,
+		Request:        r,
+		Action:         action,
+		OrganizationID: org.ID,
+	})
+	defer commitAudit(true)
+
+	nullPrice := func(v *int64) sql.NullInt64 {
+		if v == nil {
+			return sql.NullInt64{}
+		}
+		return sql.NullInt64{Int64: *v, Valid: true}
+	}
+	input, output := nullPrice(prices.InputPrice), nullPrice(prices.OutputPrice)
+	cacheRead, cacheWrite := nullPrice(prices.CacheReadPrice), nullPrice(prices.CacheWritePrice)
+
+	// The audit diff is set only after the transaction commits, so a
+	// rolled-back change is not audited.
+	var (
+		changed           bool
+		previous, updated database.AuditableAIModelOrgPrice
+	)
+	err := api.Database.InTx(func(tx database.Store) error {
+		changed = false
+		// The per-model lock serializes reading the price being replaced
+		// with storing its replacement.
+		if err := tx.AcquireLock(ctx, database.LockIDAIModelOrgPrice(id)); err != nil {
+			return xerrors.Errorf("acquire ai model org price lock: %w", err)
+		}
+		rows, err := tx.GetAIModels(ctx, database.GetAIModelsParams{
+			OrganizationID: org.ID,
+			States:         []string{string(codersdk.AIModelStateActive)},
+			ID:             uuid.NullUUID{UUID: id, Valid: true},
+			ProviderID:     uuid.NullUUID{},
+			Model:          sql.NullString{},
+		})
+		if err != nil {
+			return xerrors.Errorf("get ai model: %w", err)
+		}
+		if len(rows) == 0 || rows[0].ProviderDeleted {
+			return errAIModelNotPriceable
+		}
+		row := rows[0]
+		previous = row.AIModel.AuditableOrgPrice(row.ProviderName, row.InputPrice, row.OutputPrice, row.CacheReadPrice, row.CacheWritePrice)
+		if row.InputPrice == input && row.OutputPrice == output && row.CacheReadPrice == cacheRead && row.CacheWritePrice == cacheWrite {
+			return nil
+		}
+		// The insert checks the model and its provider again, under row
+		// locks, in case either changed since the read above.
+		inserted, err := tx.InsertActiveAIModelOrgPrice(ctx, database.InsertActiveAIModelOrgPriceParams{
+			InputPrice:      input,
+			OutputPrice:     output,
+			CacheReadPrice:  cacheRead,
+			CacheWritePrice: cacheWrite,
+			CreatedBy:       uuid.NullUUID{UUID: apiKey.UserID, Valid: true},
+			AIModelID:       id,
+			OrganizationID:  org.ID,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			return errAIModelNotPriceable
+		}
+		if err != nil {
+			return xerrors.Errorf("insert ai model org price: %w", err)
+		}
+		updated = row.AIModel.AuditableOrgPrice(row.ProviderName, inserted.InputPrice, inserted.OutputPrice, inserted.CacheReadPrice, inserted.CacheWritePrice)
+		changed = true
+		return nil
+	}, nil)
+	if errors.Is(err, errAIModelNotPriceable) {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
+	if dbauthz.IsNotAuthorizedError(err) {
+		httpapi.Forbidden(rw)
+		return
+	}
+	if err != nil {
+		logger.Error(ctx, "failed to change ai model org price", slog.Error(err))
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+	if changed {
+		aReq.Old = previous
+		aReq.New = updated
+	} else {
+		commitAudit(false)
+	}
+
+	models, err := api.organizationAIModels(ctx, database.GetAIModelsParams{
+		OrganizationID: org.ID,
+		States:         []string{string(codersdk.AIModelStateActive), string(codersdk.AIModelStateRetired)},
+		ID:             uuid.NullUUID{UUID: id, Valid: true},
+		ProviderID:     uuid.NullUUID{},
+		Model:          sql.NullString{},
+	})
+	if err != nil {
+		logger.Error(ctx, "failed to get ai model after changing its org price", slog.Error(err))
 		httpapi.InternalServerError(rw, err)
 		return
 	}
