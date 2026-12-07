@@ -2666,12 +2666,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff/local-file?repo_ro
 
 `GET /api/v2/chats/{chat}/diff/local-file`
 
-Returns a file from the chat's workspace, read from disk
-under repo_root. Paths that leave repo_root, symlinks included, are
-refused, but repo_root is the caller's choice, so SSH access
-is the only limit on what can be read. The endpoint returns
-whole files, more than the context lines of /stream/git, so
-it requires SSH access to the workspace.
+Reads a workspace file under the caller-selected repo_root.
+Paths and symlinks that leave repo_root are refused.
+Reading full files requires SSH access to the workspace.
 
 ### Parameters
 

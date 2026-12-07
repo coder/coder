@@ -5050,7 +5050,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff/local-file": {
             "get": {
-                "description": "Returns a file from the chat's workspace, read from disk\nunder repo_root. Paths that leave repo_root, symlinks included, are\nrefused, but repo_root is the caller's choice, so SSH access\nis the only limit on what can be read. The endpoint returns\nwhole files, more than the context lines of /stream/git, so\nit requires SSH access to the workspace.",
+                "description": "Reads a workspace file under the caller-selected repo_root.\nPaths and symlinks that leave repo_root are refused.\nReading full files requires SSH access to the workspace.",
                 "produces": [
                     "application/json"
                 ],

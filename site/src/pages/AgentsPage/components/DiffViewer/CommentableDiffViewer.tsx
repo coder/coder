@@ -44,7 +44,6 @@ export function extractDiffContent(
 	const lines = side === "additions" ? file.additionLines : file.deletionLines;
 	// @pierre/diffs 1.5.1 hydrates the caller's FileDiffMetadata in place
 	// when it loads context, so comments on expanded lines depend on that.
-	// Re-check this on upgrade.
 	if (!file.isPartial) {
 		return lines.slice(startLine - 1, endLine).join("\n");
 	}

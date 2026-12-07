@@ -19,22 +19,12 @@ export class DiffMismatchError extends DetailedError {
 	}
 }
 
-// This does not use jsdiff's applyPatch. When a hunk does not fit at its
-// header position, applyPatch searches nearby lines, so it accepts a file
-// that changed after the diff was produced. Pinning hunks to their
-// positions needs a custom compareLine and a conversion to jsdiff's patch
-// format, which parsePatchFiles does not keep. Walking the hunks directly
-// is less code.
+// Match hunks at their exact positions: jsdiff's applyPatch searches
+// nearby lines and can accept a stale file.
 /**
- * Returns both sides of a patch-parsed diff from the new file alone. Lines
- * outside the hunks match on both sides, so reversing each hunk in the new
- * file gives the old file. Throws DiffMismatchError if the new file
- * matches the hunks neither as read nor with CRLF endings read as LF. In
- * the second case, the returned new file has LF endings.
- *
- * The CRLF retry exists because git diffs a file after its line-ending
- * conversion (core.autocrlf or an eol attribute), so a file checked out
- * with CRLF endings can show LF endings in the diff.
+ * Reconstructs the old file by reversing the hunks against the new file.
+ * If exact matching fails, retries with LF because Git can normalize CRLF
+ * checkouts. Throws DiffMismatchError if neither form matches.
  */
 export const restoreDiffFiles = (
 	fileDiff: FileDiffMetadata,
