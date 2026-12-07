@@ -280,39 +280,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/api/experimental/chats/{chat}/stream/desktop": {
-            "get": {
-                "description": "Raw binary WebSocket stream of the chat workspace desktop.\nExperimental: this endpoint is subject to change.",
-                "produces": [
-                    "application/octet-stream"
-                ],
-                "tags": [
-                    "Chats"
-                ],
-                "summary": "Connect to chat workspace desktop via WebSockets",
-                "operationId": "connect-to-chat-workspace-desktop-via-websockets",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "format": "uuid",
-                        "description": "Chat ID",
-                        "name": "chat",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "101": {
-                        "description": "Switching Protocols"
-                    }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
-            }
-        },
         "/api/experimental/experiments/rules": {
             "get": {
                 "produces": [
@@ -5049,7 +5016,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff/local-file": {
             "get": {
-                "description": "Returns a file from the chat's workspace, read from disk\nunder repo_root. Paths that leave repo_root, symlinks included, are\nrefused, but repo_root is the caller's choice, so SSH access\nis the only limit on what can be read. The endpoint returns\nwhole files, more than the context lines of /stream/git, so\nit requires SSH access to the workspace.",
+                "description": "Reads a workspace file under the caller-selected repo_root.\nPaths and symlinks that leave repo_root are refused.\nReading full files requires SSH access to the workspace.",
                 "produces": [
                     "application/json"
                 ],

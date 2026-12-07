@@ -8,35 +8,6 @@ description: "REST endpoints for Coder Agents Chats API (programmatic agent sess
 
 Programmatic API for Coder Agents (the user-facing "Coder Agents" / "Chats" product). Use these endpoints to create, list, and manage AI coding agent sessions.
 
-## Connect to chat workspace desktop via WebSockets
-
-### Code samples
-
-```sh
-# Example request using curl
-curl -X GET http://coder-server:8080/api/experimental/chats/{chat}/stream/desktop \
-  -H 'Coder-Session-Token: API_KEY'
-```
-
-`GET /api/experimental/chats/{chat}/stream/desktop`
-
-Raw binary WebSocket stream of the chat workspace desktop.
-Experimental: this endpoint is subject to change.
-
-### Parameters
-
-| Name   | In   | Type         | Required | Description |
-|--------|------|--------------|----------|-------------|
-| `chat` | path | string(uuid) | true     | Chat ID     |
-
-### Responses
-
-| Status | Meaning                                                                  | Description         | Schema |
-|--------|--------------------------------------------------------------------------|---------------------|--------|
-| 101    | [Switching Protocols](https://tools.ietf.org/html/rfc7231#section-6.2.2) | Switching Protocols |        |
-
-To perform this operation, you must be authenticated. [Learn more](authentication.md).
-
 ## List chats
 
 ### Code samples
@@ -2662,12 +2633,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff/local-file?repo_ro
 
 `GET /api/v2/chats/{chat}/diff/local-file`
 
-Returns a file from the chat's workspace, read from disk
-under repo_root. Paths that leave repo_root, symlinks included, are
-refused, but repo_root is the caller's choice, so SSH access
-is the only limit on what can be read. The endpoint returns
-whole files, more than the context lines of /stream/git, so
-it requires SSH access to the workspace.
+Reads a workspace file under the caller-selected repo_root.
+Paths and symlinks that leave repo_root are refused.
+Reading full files requires SSH access to the workspace.
 
 ### Parameters
 
