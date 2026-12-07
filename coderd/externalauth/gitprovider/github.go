@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime"
 	"net/http"
 	"net/url"
@@ -425,7 +426,7 @@ func (g *githubProvider) FetchBranchDiff(
 		if xerrors.Is(err, errResponseTooLarge) {
 			return Diff{}, xerrors.New("github branch commit response is not a SHA")
 		}
-		return Diff{}, err
+		return Diff{}, xerrors.Errorf("resolve head commit of branch %q: %w", ref.Branch, err)
 	}
 	headSHA := strings.TrimSpace(string(shaBody))
 	if !IsCommitSHA(headSHA) {
@@ -453,6 +454,13 @@ func (g *githubProvider) FetchFileContents(
 	token string,
 	ref FileRef,
 ) ([]byte, error) {
+	if !fs.ValidPath(ref.Path) || ref.Path == "." {
+		return nil, xerrors.New("invalid repository file path")
+	}
+	if !IsCommitSHA(ref.SHA) {
+		return nil, xerrors.New("invalid commit SHA")
+	}
+
 	requestURL := fmt.Sprintf(
 		"%s/repos/%s/%s/contents/%s?ref=%s",
 		g.apiBaseURL,

@@ -601,6 +601,8 @@ func TestGitHubRatelimit_403NormalError(t *testing.T) {
 	t.Parallel()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Ratelimit-Remaining", "4999")
+		w.Header().Set("X-Ratelimit-Reset", fmt.Sprint(time.Now().Add(time.Hour).Unix()))
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"message": "Bad credentials"}`))
 	}))
@@ -1133,6 +1135,25 @@ func TestFetchBranchDiff(t *testing.T) {
 		assert.ErrorIs(t, err, gitprovider.ErrDiffTooLarge)
 	})
 
+	t.Run("BranchCommitNotFound", func(t *testing.T) {
+		t.Parallel()
+
+		mux := http.NewServeMux()
+		mux.HandleFunc("/api/v3/repos/org/repo", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"default_branch":"main"}`))
+		})
+		mux.HandleFunc("/api/v3/repos/org/repo/commits/feat", http.NotFound)
+		srv := httptest.NewServer(mux)
+		defer srv.Close()
+
+		gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
+		require.NoError(t, err)
+		_, err = gp.FetchBranchDiff(t.Context(), "test-token", gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feat"})
+		require.ErrorContains(t, err, `resolve head commit of branch "feat"`)
+		assert.ErrorContains(t, err, "404")
+	})
+
 	t.Run("CommitResponseNotSHA", func(t *testing.T) {
 		t.Parallel()
 
@@ -1170,6 +1191,27 @@ func TestGitHubFetchFileContents(t *testing.T) {
 		return gp
 	}
 	ref := gitprovider.FileRef{Owner: "org", Repo: "repo", SHA: testHeadSHA, Path: "dir/my file#1.go"}
+
+	for _, tt := range []struct {
+		name, path, sha, wantErr string
+	}{
+		{"RepositoryRoot", ".", testHeadSHA, "invalid repository file path"},
+		{"EmptyPathSegment", "dir//file.go", testHeadSHA, "invalid repository file path"},
+		{"MissingSHA", ref.Path, "", "invalid commit SHA"},
+		{"BranchInsteadOfSHA", ref.Path, "main", "invalid commit SHA"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			gp := newProvider(t, func(_ http.ResponseWriter, _ *http.Request) {
+				assert.Fail(t, "invalid file ref must not make an HTTP request")
+			})
+			invalidRef := ref
+			invalidRef.Path, invalidRef.SHA = tt.path, tt.sha
+			_, err := gp.FetchFileContents(t.Context(), "test-token", invalidRef)
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
 
 	t.Run("OK", func(t *testing.T) {
 		t.Parallel()
