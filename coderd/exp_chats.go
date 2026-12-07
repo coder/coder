@@ -5239,9 +5239,7 @@ func (api *API) resolveChatDiffReference(
 func (api *API) chatDiffReferenceFromStatus(ctx context.Context, status database.ChatDiffStatus) chatDiffReference {
 	reference := chatDiffReference{
 		PullRequestURL: strings.TrimSpace(status.Url.String),
-		// Build the repository ref from the stored git branch/origin
-		// that the agent reported.
-		RepositoryRef: api.buildChatRepositoryRefFromStatus(ctx, status),
+		RepositoryRef:  api.buildChatRepositoryRefFromStatus(ctx, status),
 	}
 	// If we have a PR URL but no repo ref (e.g. the agent hasn't
 	// reported branch/origin yet), derive a partial ref from the
