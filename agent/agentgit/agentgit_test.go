@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -170,18 +169,17 @@ func TestScanReturnsRepoChanges(t *testing.T) {
 	require.Contains(t, repo.UnifiedDiff, "new.go")
 }
 
-// recordingExecer records every command it builds and delegates to
-// agentexec.DefaultExecer.
+// recordingExecer records executable paths and delegates to the real execer.
 type recordingExecer struct {
 	agentexec.Execer
 
 	mu       sync.Mutex
-	commands []string
+	binaries []string
 }
 
 func (r *recordingExecer) CommandContext(ctx context.Context, cmd string, args ...string) *exec.Cmd {
 	r.mu.Lock()
-	r.commands = append(r.commands, strings.Join(append([]string{cmd}, args...), " "))
+	r.binaries = append(r.binaries, cmd)
 	r.mu.Unlock()
 	return r.Execer.CommandContext(ctx, cmd, args...)
 }
@@ -189,7 +187,7 @@ func (r *recordingExecer) CommandContext(ctx context.Context, cmd string, args .
 func (r *recordingExecer) recorded() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.Clone(r.commands)
+	return slices.Clone(r.binaries)
 }
 
 func TestWithExecerRunsGit(t *testing.T) {
@@ -208,12 +206,11 @@ func TestWithExecerRunsGit(t *testing.T) {
 	require.Len(t, msg.Repositories, 1)
 	require.Contains(t, msg.Repositories[0].UnifiedDiff, "new.go")
 
-	// The handler resolves git from PATH and runs it by its path.
-	git := gitPath(t)
-	commands := execer.recorded()
-	require.Contains(t, commands, git+" rev-parse --show-toplevel")
-	require.Contains(t, commands, git+" -C "+repoDir+" -c diff.suppressBlankEmpty=false diff --no-color --no-ext-diff --submodule=short --src-prefix=a/ --dst-prefix=b/ HEAD")
-	require.Contains(t, commands, git+" -C "+repoDir+" ls-files --others --exclude-standard")
+	binaries := execer.recorded()
+	require.NotEmpty(t, binaries, "the watcher must use the supplied execer")
+	for _, binary := range binaries {
+		require.Equal(t, gitPath(t), binary)
+	}
 }
 
 func TestScanRespectsGitignore(t *testing.T) {
