@@ -2664,15 +2664,15 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff/local-file?repo_ro
 
 Reads a workspace file under the caller-selected repo_root.
 Paths and symlinks that leave repo_root are refused.
-Reading full files requires SSH access to the workspace.
+Requires SSH access to the workspace.
 
 ### Parameters
 
-| Name        | In    | Type         | Required | Description                                        |
-|-------------|-------|--------------|----------|----------------------------------------------------|
-| `chat`      | path  | string(uuid) | true     | Chat ID                                            |
-| `repo_root` | query | string       | true     | Absolute repository root from the chat's git watch |
-| `path`      | query | string       | true     | File path relative to repo_root                    |
+| Name        | In    | Type         | Required | Description                                         |
+|-------------|-------|--------------|----------|-----------------------------------------------------|
+| `chat`      | path  | string(uuid) | true     | Chat ID                                             |
+| `repo_root` | query | string       | true     | Caller-selected absolute directory in the workspace |
+| `path`      | query | string       | true     | File path relative to repo_root                     |
 
 ### Example responses
 

@@ -2778,7 +2778,8 @@ export interface ChatDiffContents {
 
 // From codersdk/chats.go
 /**
- * ChatDiffFileContents holds the contents returned by a chat diff file endpoint.
+ * ChatDiffFileContents is the response for local workspace and remote
+ * repository file reads used to expand a chat diff.
  */
 export interface ChatDiffFileContents {
 	readonly contents: string;
@@ -2786,8 +2787,8 @@ export interface ChatDiffFileContents {
 
 // From codersdk/chats.go
 /**
- * ChatDiffFileMaxSize is the largest file size, in bytes, that the chat
- * diff file endpoints return.
+ * ChatDiffFileMaxSize is the largest file size, in bytes, returned by
+ * GetChatDiffLocalFile and used in chat diff file size errors.
  */
 export const ChatDiffFileMaxSize = 1048576;
 
@@ -2940,7 +2941,8 @@ export interface ChatFileReferencePart {
 
 // From codersdk/chats.go
 /**
- * Chat workspace agent errors.
+ * User-visible messages in HTTP 400 responses from chat endpoints that
+ * reach the workspace agent.
  * ChatGitWatchAgentStatePrefix is the common prefix of the
  * message produced by ChatGitWatchAgentStateMessage.
  */
@@ -2948,23 +2950,23 @@ export const ChatGitWatchAgentStatePrefix = "Agent state is ";
 
 // From codersdk/chats.go
 /**
- * Chat workspace agent errors.
- * ChatGitWatchNoEligibleAgentMessage indicates the workspace has no usable agent.
+ * User-visible messages in HTTP 400 responses from chat endpoints that
+ * reach the workspace agent.
  */
 export const ChatGitWatchNoEligibleAgentMessage =
 	"No eligible agent found for chat workspace.";
 
 // From codersdk/chats.go
 /**
- * Chat workspace agent errors.
- * ChatGitWatchNoWorkspaceMessage indicates the chat has no workspace.
+ * User-visible messages in HTTP 400 responses from chat endpoints that
+ * reach the workspace agent.
  */
 export const ChatGitWatchNoWorkspaceMessage = "Chat has no workspace to watch.";
 
 // From codersdk/chats.go
 /**
- * Chat workspace agent errors.
- * ChatGitWatchWorkspaceNotFoundMessage indicates the workspace no longer exists.
+ * User-visible messages in HTTP 400 responses from chat endpoints that
+ * reach the workspace agent.
  */
 export const ChatGitWatchWorkspaceNotFoundMessage = "Chat workspace not found.";
 
