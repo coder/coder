@@ -1289,10 +1289,15 @@ gen/mark-fresh:
 			echo "File '$$file' does not exist"
 			exit 1
 		fi
-
-		# touch sets the mtime of the file to the current time
-		touch "$$file"
 	done
+
+	# Give every file the same mtime. Touching the files one at a time
+	# leaves each one newer than the files before it, so make regenerates
+	# any file listed before a generated file it depends on, such as
+	# site/src/api/typesGenerated.ts before codersdk/rbacresources_gen.go.
+	now=$$(mktemp)
+	touch -r "$$now" $$files
+	rm "$$now"
 .PHONY: gen/mark-fresh
 
 # Runs migrations to output a dump of the database schema after migrations are
