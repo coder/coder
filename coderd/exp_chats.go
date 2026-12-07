@@ -2314,7 +2314,7 @@ func (api *API) authorizeChatWorkspaceExec(
 // authorizeChatWorkspaceExecWithStatus is authorizeChatWorkspaceExec
 // with caller-chosen statuses and messages for the no-workspace and
 // workspace-not-found failures. The workspace upload endpoint reports
-// these as 409 conflicts while the stream and diff endpoints use 400.
+// these as 409 conflicts.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) authorizeChatWorkspaceExecWithStatus(
@@ -2549,7 +2549,7 @@ func chatDiffFileTooLargeDetail() string {
 // @Tags Chats
 // @Produce json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Param repo_root query string true "Absolute repository root from the chat's git watch"
+// @Param repo_root query string true "Caller-selected absolute directory in the workspace"
 // @Param path query string true "File path relative to repo_root"
 // @Success 200 {object} codersdk.ChatDiffFileContents
 // @Failure 400 {object} codersdk.Response
@@ -2562,7 +2562,7 @@ func chatDiffFileTooLargeDetail() string {
 // @Router /api/v2/chats/{chat}/diff/local-file [get]
 // @Description Reads a workspace file under the caller-selected repo_root.
 // @Description Paths and symlinks that leave repo_root are refused.
-// @Description Reading full files requires SSH access to the workspace.
+// @Description Requires SSH access to the workspace.
 func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	chat := httpmw.ChatParam(r)
@@ -2584,6 +2584,8 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	// Containment is relative to a caller-selected root, not a watched
+	// repository. ApplicationConnect alone must not grant filesystem access.
 	if !api.Authorize(r, policy.ActionSSH, workspace) {
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
 			Message: "Reading workspace files requires SSH access to the workspace.",
