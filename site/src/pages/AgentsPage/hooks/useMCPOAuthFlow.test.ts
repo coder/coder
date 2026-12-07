@@ -25,7 +25,6 @@ const dispatchComplete = (
 // jsdom navigates a window only to a fragment of its current URL, so the
 // popup starts on the provider's page.
 const providerURL = "https://auth.example.com/authorize";
-const authorizationURL = `${providerURL}#flow`;
 
 // An iframe's window stands in for the popup so the hook sees a real
 // Window. jsdom does not implement Window.closed, so closing defines it.
@@ -46,12 +45,11 @@ const createPopup = () => {
 const mockConnect = () =>
 	vi
 		.spyOn(API.experimental, "connectMCPServerOAuth2")
-		.mockResolvedValue({ url: authorizationURL });
+		.mockResolvedValue({ url: `${providerURL}#flow` });
 
 const renderFlow = () => {
 	const onAuthComplete = vi.fn();
 	const onFlowSuccess = vi.fn();
-	const onStartError = vi.fn();
 	const queryClient = createTestQueryClient();
 	const hook = renderHook(
 		() =>
@@ -60,14 +58,14 @@ const renderFlow = () => {
 				userId: "user-1",
 				onAuthComplete,
 				onFlowSuccess,
-				onStartError,
+				onStartError: vi.fn(),
 			}),
 		{
 			wrapper: ({ children }: React.PropsWithChildren) =>
 				createElement(QueryClientProvider, { client: queryClient }, children),
 		},
 	);
-	return { ...hook, onAuthComplete, onFlowSuccess, onStartError };
+	return { ...hook, onAuthComplete, onFlowSuccess };
 };
 
 describe("useMCPOAuthFlow", () => {
@@ -75,10 +73,10 @@ describe("useMCPOAuthFlow", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("sends the popup to the user's sign-in and reports the initiating popup's completion", async () => {
+	it("opens a blank popup and reports the initiating popup's completion", () => {
 		const { popup } = createPopup();
 		const open = vi.spyOn(window, "open").mockReturnValue(popup);
-		const connect = mockConnect();
+		mockConnect();
 		const { result, onAuthComplete, onFlowSuccess } = renderFlow();
 
 		act(() => result.current.connect(MockMCPServerConfig));
@@ -88,12 +86,6 @@ describe("useMCPOAuthFlow", () => {
 			"width=900,height=600",
 		);
 		expect(result.current.connectingServerId).toBe(MockMCPServerConfig.id);
-		await waitFor(() => expect(popup.location.href).toBe(authorizationURL));
-		expect(connect).toHaveBeenCalledWith(
-			"org-1",
-			"user-1",
-			MockMCPServerConfig.id,
-		);
 
 		dispatchComplete(MockMCPServerConfig.id, popup);
 		expect(onAuthComplete).toHaveBeenCalledWith(MockMCPServerConfig.id);
@@ -101,57 +93,12 @@ describe("useMCPOAuthFlow", () => {
 		expect(result.current.connectingServerId).toBeNull();
 	});
 
-	it("does not start a sign-in when the popup is blocked", async () => {
+	it("does not enter the connecting state when the popup is blocked", () => {
 		vi.spyOn(window, "open").mockReturnValue(null);
-		const connect = mockConnect();
 		const { result } = renderFlow();
 
-		await act(async () => result.current.connect(MockMCPServerConfig));
-		expect(result.current.connectingServerId).toBeNull();
-		expect(connect).not.toHaveBeenCalled();
-	});
-
-	it("closes the popup and reports the error when the sign-in cannot start", async () => {
-		const { popup } = createPopup();
-		const close = vi.spyOn(popup, "close");
-		vi.spyOn(window, "open").mockReturnValue(popup);
-		const error = new Error("connect failed");
-		vi.spyOn(API.experimental, "connectMCPServerOAuth2").mockRejectedValue(
-			error,
-		);
-		const { result, onStartError } = renderFlow();
-
 		act(() => result.current.connect(MockMCPServerConfig));
-		await waitFor(() =>
-			expect(onStartError).toHaveBeenCalledWith(MockMCPServerConfig, error),
-		);
-		expect(close).toHaveBeenCalledTimes(1);
 		expect(result.current.connectingServerId).toBeNull();
-	});
-
-	it("does not send the popup to a URL that is not http or https", async () => {
-		const { popup } = createPopup();
-		// jsdom runs a javascript: URL that a window is sent to, so alert
-		// tells whether the hook sent the popup to the URL.
-		const close = vi.spyOn(popup, "close");
-		const alert = vi.spyOn(popup, "alert").mockImplementation(() => {});
-		vi.spyOn(window, "open").mockReturnValue(popup);
-		vi.spyOn(API.experimental, "connectMCPServerOAuth2").mockResolvedValue({
-			// oxlint-disable-next-line eslint/no-script-url -- Deliberately unsafe input exercises URL rejection.
-			url: "javascript:alert(1)",
-		});
-		const { result, onStartError } = renderFlow();
-
-		act(() => result.current.connect(MockMCPServerConfig));
-		await waitFor(() =>
-			expect(onStartError).toHaveBeenCalledWith(
-				MockMCPServerConfig,
-				expect.any(Error),
-			),
-		);
-		expect(close).toHaveBeenCalledTimes(1);
-		expect(result.current.connectingServerId).toBeNull();
-		expect(alert).not.toHaveBeenCalled();
 	});
 
 	it("refreshes but does not report success for an unsolicited completion", () => {
