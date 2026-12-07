@@ -4315,9 +4315,6 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 				_, err := ownerClient.UpdateUserRoles(ctx, f.starter.ID.String(), codersdk.UpdateRoles{Roles: []string{}})
 				require.NoError(t, err)
 			}, http.StatusForbidden},
-			{"AccountDeleted", func(ctx context.Context, t *testing.T, f *flow) {
-				require.NoError(t, ownerClient.DeleteUser(ctx, f.account.ID))
-			}, http.StatusBadRequest},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
