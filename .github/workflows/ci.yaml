@@ -138,6 +138,7 @@ jobs:
         if: always()
         shell: bash
         run: |
+          echo "CPU_MODEL $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | xargs) nproc=$(nproc)"
           python3 - "${RUNNER_TEMP}/vmstat.log" <<'EOF'
           import json, sys
           rows, idx = [], None
@@ -266,6 +267,7 @@ jobs:
         if: always()
         shell: bash
         run: |
+          echo "CPU_MODEL $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | xargs) nproc=$(nproc)"
           python3 - "${RUNNER_TEMP}/vmstat.log" <<'EOF'
           import json, sys
           rows, idx = [], None
