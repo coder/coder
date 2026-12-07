@@ -898,7 +898,7 @@ jobs:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
   test-go-pg-17:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
     needs:
       - changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
@@ -907,11 +907,16 @@ jobs:
     # Setting this to the timeout +5m should work quite well even if
     # some of the preceding steps are slow.
     timeout-minutes: 30
+    env:
+      POSTGRES_VERSION: "17"
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
+
+      - name: Pull PostgreSQL image during checkout and tool setup
+        run: nohup docker pull "us-docker.pkg.dev/coder-v2-images-public/public/postgres:$POSTGRES_VERSION" > "$RUNNER_TEMP/postgres-pull.log" 2>&1 < /dev/null &
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -932,8 +937,20 @@ jobs:
         with:
           install-args: "go terraform"
 
-      - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
+      - name: Prepare PostgreSQL and Go test dependencies
+        env:
+          CODER_TEST_PG_SOCKET_DIR: ${{ runner.temp }}/pg17-socket
+          TEST_POSTGRES_LOG_STATEMENT: none
+        run: |
+          make test-postgres-docker &
+          postgres_pid=$!
+          ./.github/scripts/retry.sh --timeout 120 -- go mod download &
+          modules_pid=$!
+          status=0
+          ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum || status=$?
+          wait "$modules_pid" || status=$?
+          wait "$postgres_pid" || status=$?
+          exit "$status"
 
       - name: Download Test Cache
         id: download-cache
@@ -941,43 +958,23 @@ jobs:
         with:
           key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Normalize File and Directory Timestamps
-        shell: bash
-        # Normalize file modification timestamps so that go test can use the
-        # cache from the previous CI run. See https://github.com/golang/go/issues/58571
-        # for more details. Without this, packages that read files (testdata,
-        # golden files, etc.) never hit the test cache in this job.
-        #
-        # mtimehash only optimizes cache hits, so a missing binary must not
-        # fail the job before any tests run (coder/internal#1630).
-        run: |
-          if command -v mtimehash >/dev/null 2>&1; then
-            find . -type f ! -path ./.git/\*\* | mtimehash
-          else
-            echo "::warning::mtimehash not found; skipping file timestamp normalization (Go test cache may be cold)"
-          fi
-          find . -type d ! -path ./.git/\*\* -exec touch -t 200601010000 {} +
-
-      - name: Normalize Terraform Path for Caching
-        shell: bash
-        # Terraform gets installed in a random directory, so we need to normalize
-        # the path or many cached tests will be invalidated.
-        run: |
-          mkdir -p "$RUNNER_TEMP/sym"
-          source scripts/normalize_path.sh
-          normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
-
       - name: Test with PostgreSQL Database
         uses: ./.github/actions/test-go-pg
+        env:
+          CODER_TEST_PG_SOCKET_DIR: ${{ runner.temp }}/pg17-socket
+          GOTESTSUM_JUNITFILE: gotests.xml
         with:
-          postgres-version: "17"
-          # Our Linux runners have 16 cores. Other repository owners run on
-          # smaller GitHub-hosted runners.
-          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
-          test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
-          # By default, run tests with cache for improved speed (possibly at the expense of correctness).
-          # On main, run tests without cache for the inverse.
-          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
+          postgres-version: ${{ env.POSTGRES_VERSION }}
+          dependencies-prepared: "true"
+          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
+          test-parallelism-tests: "8"
+          test-count: "1"
+          test-packages: >-
+            ./coderd ./cli ./enterprise/coderd ./coderd/database/migrations
+            ./coderd/database/pubsub ./tailnet ./scaletest/workspacebuild
+            ./provisioner/terraform ./coderd/x/chatd ./codersdk/toolsdk
+            ./enterprise/cli ./enterprise/wsproxy ./support ./scaletest/dashboard
+            ./enterprise/tailnet ./provisionersdk ./...
           gotestsum-json-file: default
 
       - name: Publish Go test failure report

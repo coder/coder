@@ -1829,7 +1829,12 @@ test-postgres-docker:
 	# drop it, and every CREATE DATABASE, DROP DATABASE, and checkpoint
 	# scans all of shared_buffers. The test databases are small and already
 	# in memory, so a larger buffer pool only makes those scans slower.
-	docker run \
+	socket_args=()
+	if [[ -n "$${CODER_TEST_PG_SOCKET_DIR:-}" ]]; then
+		mkdir -p "$$CODER_TEST_PG_SOCKET_DIR"
+		socket_args=(--mount "type=bind,src=$$CODER_TEST_PG_SOCKET_DIR,dst=/var/run/postgresql" --env POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256)
+	fi
+	docker run "$${socket_args[@]}" \
 		--env POSTGRES_PASSWORD=postgres \
 		--env POSTGRES_USER=postgres \
 		--env POSTGRES_DB=postgres \
