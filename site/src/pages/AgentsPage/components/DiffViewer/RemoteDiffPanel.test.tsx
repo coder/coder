@@ -1,25 +1,26 @@
-import type { FileDiffContentsLoader } from "@pierre/diffs";
+import type { CodeViewItem, FileDiffContentsLoader } from "@pierre/diffs";
 import { waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { QueryClientProvider } from "react-query";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { API } from "#/api/api";
+import { describe, expect, it, vi } from "vitest";
 import type { ChatDiffContents, DiffStatusRef } from "#/api/typesGenerated";
 import {
 	createTestQueryClient,
 	renderComponent,
 } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
-import { parseDiffString } from "./parseDiff";
 import { RemoteDiffPanel } from "./RemoteDiffPanel";
 
-// jsdom's stylesheet parser throws on CodeView's shadow-DOM styles, so
-// capture the options the diff viewer hands to it instead.
-type CapturedOptions = { loadDiffFiles?: FileDiffContentsLoader };
-const codeViewOptions = vi.hoisted((): { current?: CapturedOptions } => ({}));
+// jsdom cannot render CodeView's shadow-DOM styles. Capture the renderer inputs
+// so the test can request context for the actual file supplied by the panel.
+type CapturedView = {
+	items: readonly CodeViewItem<string>[];
+	options: { loadDiffFiles?: FileDiffContentsLoader };
+};
+const codeView = vi.hoisted((): { current?: CapturedView } => ({}));
 vi.mock("@pierre/diffs/react", () => ({
-	CodeView: ({ options }: { options: CapturedOptions }) => {
-		codeViewOptions.current = options;
+	CodeView: ({ items, options }: CapturedView) => {
+		codeView.current = { items, options };
 		return null;
 	},
 }));
@@ -41,7 +42,6 @@ const diff = [
 	"+new",
 	"",
 ].join("\n");
-const [file] = parseDiffString(diff);
 const mockChatDiffContents: ChatDiffContents = { chat_id: chatId, diff };
 const mockGitHubChatDiffContents: ChatDiffContents = {
 	...mockChatDiffContents,
@@ -49,8 +49,10 @@ const mockGitHubChatDiffContents: ChatDiffContents = {
 };
 
 const renderPanel = (contents: ChatDiffContents) => {
-	codeViewOptions.current = undefined;
-	vi.spyOn(API.experimental, "getChatDiffContents").mockResolvedValue(contents);
+	codeView.current = undefined;
+	server.use(
+		http.get(`/api/v2/chats/${chatId}/diff`, () => HttpResponse.json(contents)),
+	);
 	const queryClient = createTestQueryClient();
 	renderComponent(
 		<QueryClientProvider client={queryClient}>
@@ -65,19 +67,17 @@ const renderPanel = (contents: ChatDiffContents) => {
 	);
 };
 
-const waitForCodeView = () =>
+const waitForRenderedDiff = () =>
 	waitFor(() => {
-		if (!codeViewOptions.current) {
-			throw new Error("CodeView has not rendered");
+		const view = codeView.current;
+		const item = view?.items[0];
+		if (!view || item?.type !== "diff") {
+			throw new Error("CodeView has not received a diff");
 		}
-		return codeViewOptions.current;
+		return { file: item.fileDiff, loadDiffFiles: view.options.loadDiffFiles };
 	});
 
 describe("RemoteDiffPanel", () => {
-	afterEach(() => {
-		vi.restoreAllMocks();
-	});
-
 	it("expands context with files read at the diff's head commit", async () => {
 		const requestedParams: Record<string, string>[] = [];
 		server.use(
@@ -90,8 +90,8 @@ describe("RemoteDiffPanel", () => {
 		);
 		renderPanel(mockGitHubChatDiffContents);
 
-		const options = await waitForCodeView();
-		const files = await options.loadDiffFiles?.(file);
+		const { file, loadDiffFiles } = await waitForRenderedDiff();
+		const files = await loadDiffFiles?.(file);
 
 		expect(requestedParams).toEqual([
 			{
@@ -101,14 +101,17 @@ describe("RemoteDiffPanel", () => {
 				path: "a.ts",
 			},
 		]);
-		expect(files?.newFile?.contents).toBe(newContents);
+		expect(files).toEqual({
+			oldFile: { name: "a.ts", contents: "line 1\nline 2\nold\nline 4\n" },
+			newFile: { name: "a.ts", contents: newContents },
+		});
 	});
 
 	it("does not expand context when the diff has no head commit", async () => {
 		renderPanel(mockChatDiffContents);
 
-		const options = await waitForCodeView();
+		const { loadDiffFiles } = await waitForRenderedDiff();
 
-		expect(options.loadDiffFiles).toBeUndefined();
+		expect(loadDiffFiles).toBeUndefined();
 	});
 });
