@@ -1,6 +1,9 @@
 import { useQueries, useQuery } from "react-query";
 import { useSearchParams } from "react-router";
-import { aiProvidersIncludingDeleted } from "#/api/queries/aiProviders";
+import {
+	aiModels,
+	aiProvidersIncludingDeleted,
+} from "#/api/queries/aiProviders";
 import { chatModels } from "#/api/queries/chats";
 import type { ChatModelProviderDescriptor } from "#/api/typesGenerated";
 import { useFilter } from "#/components/Filter/Filter";
@@ -10,7 +13,7 @@ import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
 import { ORGANIZATION_FILTER_KEY } from "./components/ModelsFilter";
 import ModelsPageView, { MODELS_PAGE_PARAM } from "./ModelsPageView";
-import { parseModelsFilter, sortModels } from "./modelsList";
+import { parseModelsFilter, sortAIModels, sortModels } from "./modelsList";
 import {
 	creatableModelOrganizations,
 	useOrganizationModels,
@@ -35,15 +38,24 @@ const ModelsPage: React.FC = () => {
 			setSearchParams(next, { replace: true });
 		},
 	});
+	const parsedFilter = parseModelsFilter(filter.query);
 	const organizationFilter = showOrganizations
-		? parseModelsFilter(filter.query).organizations
+		? parsedFilter.organizations
 		: [];
+	const { state } = parsedFilter;
 	const selectedOrganizations =
 		organizationFilter.length === 0
 			? accessibleOrganizations
 			: accessibleOrganizations.filter((org) =>
 					organizationFilter.includes(org.name.toLowerCase()),
 				);
+	// The admin view needs AI Governance read access in every listed
+	// organization, so one table never mixes the two kinds of rows.
+	const isAdminView =
+		selectedOrganizations.length > 0 &&
+		selectedOrganizations.every(
+			(org) => permissionsByOrganization?.[org.id]?.viewAIModelConfigs,
+		);
 	// Add model targets a listed organization: the active one when it is
 	// listed and allows it, otherwise the first listed one that does.
 	const addModelOrganization =
@@ -56,6 +68,11 @@ const ModelsPage: React.FC = () => {
 				)[0];
 	const modelQueries = useQueries({
 		queries: selectedOrganizations.map((org) => chatModels(org.id)),
+	});
+	const aiModelQueries = useQueries({
+		queries: isAdminView
+			? selectedOrganizations.map((org) => aiModels(org.id, state))
+			: [],
 	});
 	// The chat models response has provider IDs but not names, which the
 	// provider filter commits.
@@ -80,16 +97,18 @@ const ModelsPage: React.FC = () => {
 		selectedOrganizations,
 		providerTypeByID,
 	);
+	const aiModelList = sortAIModels(
+		aiModelQueries.flatMap((query) => query.data ?? []),
+		selectedOrganizations,
+	);
 	const providerStates = deriveProviderStates(models, providers);
 
 	// The layout reports failed organizations above the page, so the page only
 	// reports the providers request.
-	const hasData = modelQueries.some(
-		(modelQuery) => modelQuery.data !== undefined,
-	);
+	const listQueries = isAdminView ? aiModelQueries : modelQueries;
+	const hasData = listQueries.some((query) => query.data !== undefined);
 	const loadError = hasData ? null : providersQuery.error;
-	const modelsFailed =
-		!hasData && modelQueries.some((modelQuery) => modelQuery.error);
+	const modelsFailed = !hasData && listQueries.some((query) => query.error);
 
 	return (
 		<>
@@ -99,15 +118,15 @@ const ModelsPage: React.FC = () => {
 				filter={filter}
 				showOrganizations={showOrganizations}
 				isLoading={
-					modelQueries.some((modelQuery) => modelQuery.isLoading) ||
+					listQueries.some((query) => query.isLoading) ||
 					providersQuery.isLoading
 				}
 				loadError={loadError}
 				modelsFailed={modelsFailed}
 				partialError={loadError ? null : providersQuery.error}
 				models={models}
-				isAdminView={false}
-				aiModels={[]}
+				isAdminView={isAdminView}
+				aiModels={aiModelList}
 				providerStates={providerStates}
 				providerTypeByID={providerTypeByID}
 				providerNameByID={providerNameByID}

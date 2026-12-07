@@ -22,6 +22,7 @@ import {
 	MockAnthropicProviderState,
 	MockModelAIProviders,
 	MockOpenAIProviderState,
+	mockAIModelGPT5,
 	mockClaude,
 	mockGPT5,
 	mockSecondOrganizationClaude,
@@ -48,11 +49,17 @@ const mockChatModelsByOrganization: Record<
 	},
 };
 
+/** Full permissions without AI Governance access, so the page lists Coder Agents models. */
+const MockMemberPermissions: OrganizationPermissions = {
+	...MockOrganizationPermissions,
+	viewAIModelConfigs: false,
+};
+
 const renderModelsPage = (
 	initialEntry = "/ai/settings/models",
 	permissionsByOrganization: Record<string, OrganizationPermissions> = {
-		[MockDefaultOrganization.id]: MockOrganizationPermissions,
-		[MockOrganization2.id]: MockOrganizationPermissions,
+		[MockDefaultOrganization.id]: MockMemberPermissions,
+		[MockOrganization2.id]: MockMemberPermissions,
 	},
 ) => {
 	const element = (
@@ -146,6 +153,29 @@ describe("ModelsPage", () => {
 				MockOrganization2.id,
 			]),
 		);
+	});
+
+	it("lists AI Governance models for organization admins", async () => {
+		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+			async (organizationId) => mockChatModelsByOrganization[organizationId],
+		);
+		vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([
+			mockAIModelGPT5,
+		]);
+		renderModelsPage("/ai/settings/models", {
+			[MockDefaultOrganization.id]: MockOrganizationPermissions,
+			[MockOrganization2.id]: MockOrganizationPermissions,
+		});
+
+		await waitFor(() =>
+			expect(API.experimental.getAIModels).toHaveBeenCalledWith(
+				MockDefaultOrganization.id,
+				"active",
+			),
+		);
+		expect(
+			await screen.findByText(mockAIModelGPT5.display_name),
+		).toBeInTheDocument();
 	});
 
 	it.each([

@@ -27,7 +27,12 @@ describe("OrganizationModelsLayout", () => {
 	it("settles instead of reloading when one organization fails", async () => {
 		vi.spyOn(API, "getAIProviders").mockResolvedValue(MockModelAIProviders);
 		vi.spyOn(API, "checkAuthorization").mockImplementation(async ({ checks }) =>
-			Object.fromEntries(Object.keys(checks).map((key) => [key, true])),
+			Object.fromEntries(
+				Object.keys(checks).map((key) => [
+					key,
+					!key.endsWith(".viewAIModelConfigs"),
+				]),
+			),
 		);
 		const getChatModels = vi
 			.spyOn(API.experimental, "getChatModels")
