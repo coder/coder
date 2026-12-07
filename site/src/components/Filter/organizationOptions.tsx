@@ -6,7 +6,7 @@ import { filterOptionsByText } from "./FilterCombobox/filterQuery";
 import type { FilterOption } from "./FilterCombobox/types";
 
 /** Filter options for organizations, labelled by display name and keyed by name. */
-const toOrganizationFilterOptions = (
+export const toOrganizationFilterOptions = (
 	organizations: readonly Organization[],
 ): FilterOption[] =>
 	organizations.map((organization) => ({
