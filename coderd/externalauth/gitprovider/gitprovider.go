@@ -151,8 +151,7 @@ const MaxDiffSize = 4 << 20 // 4 MiB
 // against over-consumption of request quotas.
 const RateLimitPadding = 5 * time.Minute
 
-// MaxFileSize is the largest file, in bytes, that FetchFileContents
-// returns.
+// MaxFileSize is the largest file FetchFileContents returns, in bytes.
 const MaxFileSize = codersdk.ChatDiffFileMaxSize
 
 var commitSHAPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)

@@ -486,8 +486,7 @@ func (g *githubProvider) FetchFileContents(
 	if mediaType, _, err := mime.ParseMediaType(contentType); err == nil && mediaType == "application/json" {
 		return nil, ErrNotRegularFile
 	}
-	// The contents API returns LFS pointers instead of the stored
-	// object. Expanding context in LFS files is not supported.
+	// The contents API returns LFS pointers instead of the stored object.
 	if bytes.HasPrefix(contents, []byte(lfsPointerPrefix)) {
 		return nil, ErrFileStoredInLFS
 	}
@@ -625,9 +624,7 @@ func (g *githubProvider) fetchBody(
 		}
 	}
 
-	// Read one extra byte beyond maxSize so we can detect whether
-	// the body exceeds the limit. LimitReader stops us allocating
-	// an arbitrarily large buffer by accident.
+	// Read one extra byte to detect an oversized body without buffering it all.
 	buf, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
 	if err != nil {
 		return nil, "", xerrors.Errorf("read github response: %w", err)
