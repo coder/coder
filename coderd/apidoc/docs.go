@@ -28931,7 +28931,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "url": {
-                    "description": "URL is the provider's authorization URL. The browser that visits it\nmust hold the cookies set by this response.",
+                    "description": "URL starts the flow. The browser that visits it must hold the cookie\nset by this response.",
                     "type": "string"
                 }
             }

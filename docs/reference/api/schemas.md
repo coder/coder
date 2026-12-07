@@ -10860,9 +10860,9 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 ### Properties
 
-| Name  | Type   | Required | Restrictions | Description                                                                                                     |
-|-------|--------|----------|--------------|-----------------------------------------------------------------------------------------------------------------|
-| `url` | string | false    |              | URL is the provider's authorization URL. The browser that visits it must hold the cookies set by this response. |
+| Name  | Type   | Required | Restrictions | Description                                                                                |
+|-------|--------|----------|--------------|--------------------------------------------------------------------------------------------|
+| `url` | string | false    |              | URL starts the flow. The browser that visits it must hold the cookie set by this response. |
 
 ## codersdk.ExternalAuthDevice
 

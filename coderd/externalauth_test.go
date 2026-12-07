@@ -500,6 +500,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		deviceID    = "device"
 		statePrefix = "account-"
 		redirect    = "/settings/account"
+		startPath   = "/external-auth/" + browserID + "/callback"
 	)
 
 	var exchangedDeviceCodes sync.Map
@@ -543,23 +544,21 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		}
 		return browser
 	}
-	postStart := func(ctx context.Context, t *testing.T, browser *codersdk.Client, providerID, user string) string {
+	getStart := func(ctx context.Context, t *testing.T, browser *codersdk.Client, startURL string, opts ...codersdk.RequestOption) string {
 		t.Helper()
-		resp, err := browser.UserExternalAuthConnect(ctx, user, providerID, codersdk.ExternalAuthConnectRequest{Redirect: redirect})
-		require.NoError(t, err)
-		authURL, err := url.Parse(resp.URL)
-		require.NoError(t, err)
-		return authURL.Query().Get("state")
-	}
-	getStart := func(ctx context.Context, t *testing.T, browser *codersdk.Client, opts ...codersdk.RequestOption) string {
-		t.Helper()
-		res, err := browser.Request(ctx, http.MethodGet, "/external-auth/"+browserID+"/callback", nil, opts...)
+		res, err := browser.Request(ctx, http.MethodGet, startURL, nil, opts...)
 		require.NoError(t, err)
 		defer res.Body.Close()
 		require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
 		authURL, err := res.Location()
 		require.NoError(t, err)
 		return authURL.Query().Get("state")
+	}
+	postStart := func(ctx context.Context, t *testing.T, browser *codersdk.Client, providerID, user string) string {
+		t.Helper()
+		resp, err := browser.UserExternalAuthConnect(ctx, user, providerID, codersdk.ExternalAuthConnectRequest{Redirect: redirect})
+		require.NoError(t, err)
+		return getStart(ctx, t, browser, resp.URL)
 	}
 	callback := func(ctx context.Context, t *testing.T, browser *codersdk.Client, providerID, state string) (int, string) {
 		t.Helper()
@@ -635,9 +634,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		browser := newBrowser(t, ownerClient)
 		resp, err := browser.UserExternalAuthConnect(ctx, account.ID.String(), browserID, codersdk.ExternalAuthConnectRequest{})
 		require.NoError(t, err)
-		authURL, err := url.Parse(resp.URL)
-		require.NoError(t, err)
-		status, location := callback(ctx, t, browser, browserID, authURL.Query().Get("state"))
+		status, location := callback(ctx, t, browser, browserID, getStart(ctx, t, browser, resp.URL))
 		require.Equal(t, http.StatusTemporaryRedirect, status)
 		require.Equal(t, "/", location)
 	})
@@ -703,7 +700,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 			status int
 		}{
 			{"NoCookie", func(ctx context.Context, t *testing.T, f *flow) string {
-				return getStart(ctx, t, f.browser, forgedState())
+				return getStart(ctx, t, f.browser, startPath, forgedState())
 			}, http.StatusBadRequest},
 			{"AlteredCookie", func(ctx context.Context, t *testing.T, f *flow) string {
 				state := postStart(ctx, t, f.browser, browserID, f.starter.ID.String())
@@ -728,7 +725,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 			}, http.StatusBadRequest},
 			{"CookieOfAnotherState", func(ctx context.Context, t *testing.T, f *flow) string {
 				postStart(ctx, t, f.browser, browserID, f.account.ID.String())
-				return getStart(ctx, t, f.browser, forgedState())
+				return getStart(ctx, t, f.browser, startPath, forgedState())
 			}, http.StatusBadRequest},
 			{"AnotherUserSignedIn", func(ctx context.Context, t *testing.T, f *flow) string {
 				state := postStart(ctx, t, f.browser, browserID, f.account.ID.String())
@@ -795,7 +792,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		browser := newBrowser(t, callerClient)
 		postStart(ctx, t, browser, browserID, account.ID.String())
 
-		state := getStart(ctx, t, browser)
+		state := getStart(ctx, t, browser, startPath)
 		require.False(t, strings.HasPrefix(state, statePrefix))
 		status, _ := callback(ctx, t, browser, browserID, state)
 		require.Equal(t, http.StatusTemporaryRedirect, status)
@@ -840,7 +837,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		_, err := ownerClient.UnlinkUserExternalAuthByID(ctx, account.ID.String(), browserID)
 		require.NoError(t, err)
 		accountBrowser := newBrowser(t, accountClient)
-		status, _ := callback(ctx, t, accountBrowser, browserID, getStart(ctx, t, accountBrowser))
+		status, _ := callback(ctx, t, accountBrowser, browserID, getStart(ctx, t, accountBrowser, startPath))
 		require.Equal(t, http.StatusTemporaryRedirect, status)
 
 		// A read of a link and a refresh of its token must write no entry.

@@ -6611,8 +6611,8 @@ export interface ExternalAuthConnectRequest {
 // From codersdk/externalauth.go
 export interface ExternalAuthConnectResponse {
 	/**
-	 * URL is the provider's authorization URL. The browser that visits it
-	 * must hold the cookies set by this response.
+	 * URL starts the flow. The browser that visits it must hold the cookie
+	 * set by this response.
 	 */
 	readonly url: string;
 }
