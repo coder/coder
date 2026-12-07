@@ -1,8 +1,9 @@
-import type { FileDiffMetadata } from "@pierre/diffs";
+import { type FileDiffMetadata, hydratePartialDiff } from "@pierre/diffs";
 import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { WorkspaceAgentRepoChanges } from "#/api/typesGenerated";
 import { LocalDiffPanel } from "./LocalDiffPanel";
+import { restoreDiffFiles } from "./restoreDiffFiles";
 
 const viewerFiles = vi.hoisted(() => ({
 	current: [] as readonly FileDiffMetadata[],
@@ -35,7 +36,7 @@ const repo = (unifiedDiff: string): WorkspaceAgentRepoChanges => ({
 });
 
 describe("LocalDiffPanel", () => {
-	it("keeps the parsed file of an unchanged patch after a git watch update", () => {
+	it("keeps expanded context for unchanged files after a git watch update", () => {
 		const props = {
 			chatId: "chat-1",
 			isExpanded: false,
@@ -52,7 +53,9 @@ describe("LocalDiffPanel", () => {
 				)}
 			/>,
 		);
-		const [kept, changed] = viewerFiles.current;
+		const [kept] = viewerFiles.current;
+		const files = restoreDiffFiles(kept, "same\nexpanded context\n");
+		hydratePartialDiff("merge", kept, files);
 
 		rerender(
 			<LocalDiffPanel
@@ -65,7 +68,10 @@ describe("LocalDiffPanel", () => {
 			/>,
 		);
 
-		expect(viewerFiles.current[0]).toBe(kept);
-		expect(viewerFiles.current[1]).not.toBe(changed);
+		const [updatedKept, updatedChanged] = viewerFiles.current;
+		expect(updatedKept.additionLines).toContain("expanded context\n");
+		expect(updatedChanged.additionLines.join("").trimEnd()).toBe("b");
+		// CodeView also uses the file reference to finish in-flight expansion.
+		expect(updatedKept).toBe(kept);
 	});
 });

@@ -244,7 +244,6 @@ describe("reparseDiffString", () => {
 			"added.ts",
 		]);
 		expect(next[0]).toBe(previous[0]);
-		expect(next[1]).not.toBe(previous[1]);
 		expect(next[1].additionLines).toEqual(["after\n"]);
 	});
 
@@ -265,12 +264,5 @@ describe("reparseDiffString", () => {
 
 		expect(next[0]).not.toBe(previous[0]);
 		expect(next[0].newObjectId).toBe("3333333");
-	});
-
-	it("returns the previous array when no file changed", () => {
-		const diff = filePatch("kept.ts", "same");
-		const previous = parseDiffString(diff);
-
-		expect(reparseDiffString(previous, diff)).toBe(previous);
 	});
 });
