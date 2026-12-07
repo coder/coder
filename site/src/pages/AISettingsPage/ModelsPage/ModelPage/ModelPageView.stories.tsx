@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { fn, screen, userEvent } from "storybook/test";
 import {
 	MockDefaultOrganization,
 	MockOrganizationPermissions,
@@ -6,7 +7,16 @@ import {
 } from "#/testHelpers/entities";
 import { OrganizationModelsContext } from "../organizationModels";
 import { mockAIModel, mockAIModelWithSiteWidePrice } from "../testFixtures";
+import type { ModelPriceEditing } from "./components/ModelPricingSection";
 import ModelPageView from "./ModelPageView";
+
+const mockPriceEditing: ModelPriceEditing = {
+	onSave: fn(),
+	onRemove: fn(),
+	isSaving: false,
+	isRemoving: false,
+	error: undefined,
+};
 
 const meta: Meta<typeof ModelPageView> = {
 	title: "pages/AISettingsPage/ModelsPage/ModelPageView",
@@ -93,4 +103,50 @@ export const LoadError: Story = {
 
 export const NotFound: Story = {
 	args: { state: "notFound" },
+};
+
+export const EditableOrganizationPrice: Story = {
+	args: { priceEditing: mockPriceEditing },
+};
+
+export const EditableSiteWidePrice: Story = {
+	args: { model: mockAIModelWithSiteWidePrice, priceEditing: mockPriceEditing },
+};
+
+export const EditableNoPrice: Story = {
+	args: {
+		model: {
+			...mockAIModelWithSiteWidePrice,
+			price_source: "none",
+			site_wide_price: null,
+		},
+		priceEditing: mockPriceEditing,
+	},
+};
+
+export const InvalidPrice: Story = {
+	args: { priceEditing: mockPriceEditing },
+	play: async () => {
+		const input = screen.getByLabelText("Input");
+		await userEvent.clear(input);
+		await userEvent.type(input, "-1");
+		await userEvent.tab();
+	},
+};
+
+export const SavingPrice: Story = {
+	args: { priceEditing: { ...mockPriceEditing, isSaving: true } },
+};
+
+export const RemovingPrice: Story = {
+	args: { priceEditing: { ...mockPriceEditing, isRemoving: true } },
+};
+
+export const SavePriceError: Story = {
+	args: {
+		priceEditing: {
+			...mockPriceEditing,
+			error: mockApiError({ message: "Failed to save the price." }),
+		},
+	},
 };

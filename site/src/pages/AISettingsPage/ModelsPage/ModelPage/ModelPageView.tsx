@@ -9,7 +9,10 @@ import { pageTitle } from "#/utils/page";
 import { ModelFormBackLink } from "../components/ModelFormHeader";
 import { ModelConfigurationsSection } from "./components/ModelConfigurationsSection";
 import { ModelDetailsSection } from "./components/ModelDetailsSection";
-import { ModelPricingSection } from "./components/ModelPricingSection";
+import {
+	type ModelPriceEditing,
+	ModelPricingSection,
+} from "./components/ModelPricingSection";
 import { getModelPricing } from "./modelPricing";
 
 type ModelPageViewProps =
@@ -20,6 +23,8 @@ type ModelPageViewProps =
 			model: AIModel;
 			organizationName: string;
 			refetchError?: unknown;
+			/** Omitted when the user can't change the organization price. */
+			priceEditing?: ModelPriceEditing;
 	  };
 
 /** A refetchError is shown above the last loaded model, which stays on screen. */
@@ -37,7 +42,7 @@ const ModelPageView: React.FC<ModelPageViewProps> = (props) => {
 		return <NotFoundPage />;
 	}
 
-	const { model, organizationName, refetchError } = props;
+	const { model, organizationName, refetchError, priceEditing } = props;
 	const title = model.display_name || model.model;
 	const pricing = getModelPricing(model);
 
@@ -78,7 +83,7 @@ const ModelPageView: React.FC<ModelPageViewProps> = (props) => {
 					model={model}
 					organizationName={organizationName}
 				/>
-				<ModelPricingSection pricing={pricing} />
+				<ModelPricingSection pricing={pricing} priceEditing={priceEditing} />
 				<ModelConfigurationsSection
 					configurations={model.coder_agents_configurations}
 				/>
