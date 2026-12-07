@@ -6601,12 +6601,7 @@ export interface ExternalAuthConfig {
 export const ExternalAuthConnectCookie = "coder_external_auth_connect_jwt";
 
 // From codersdk/externalauth.go
-/**
- * ExternalAuthConnectRequest names the user an external auth provider is
- * connected for.
- */
 export interface ExternalAuthConnectRequest {
-	readonly user_id: string;
 	/**
 	 * Redirect is the dashboard path the callback redirects to, "/" by default.
 	 */
@@ -6638,10 +6633,6 @@ export interface ExternalAuthDevice {
 // From codersdk/externalauth.go
 export interface ExternalAuthDeviceExchange {
 	readonly device_code: string;
-	/**
-	 * UserID defaults to the authenticated user.
-	 */
-	readonly user_id?: string;
 }
 
 // From codersdk/externalauth.go

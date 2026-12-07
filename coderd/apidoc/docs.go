@@ -6998,51 +6998,6 @@ const docTemplate = `{
                     }
                 ]
             },
-            "post": {
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Git"
-                ],
-                "summary": "Start external auth connect by ID",
-                "operationId": "start-external-auth-connect-by-id",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "format": "string",
-                        "description": "Git Provider ID",
-                        "name": "externalauth",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "Connect request",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/codersdk.ExternalAuthConnectRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/codersdk.ExternalAuthConnectResponse"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
-            },
             "delete": {
                 "description": "Deletes your link to an external authentication provider.\nCoder then tries to revoke the token at the provider, and ` + "`" + `token_revoked` + "`" + ` says whether that worked.\nReturns ` + "`" + `404` + "`" + ` if you have no link to the provider.",
                 "produces": [
@@ -7061,13 +7016,6 @@ const docTemplate = `{
                         "name": "externalauth",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "type": "string",
-                        "format": "uuid",
-                        "description": "ID of the user whose link is deleted. Defaults to the authenticated user.",
-                        "name": "user",
-                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -7122,9 +7070,6 @@ const docTemplate = `{
             },
             "post": {
                 "description": "Finishes the device flow by exchanging the ` + "`" + `device_code` + "`" + ` for a token and linking it to your account, which creates the link or replaces the existing one.\nCall it after the person has entered the ` + "`" + `user_code` + "`" + ` at the provider, and poll no faster than the ` + "`" + `interval` + "`" + `, in seconds, that ` + "`" + `GET /api/v2/external-auth/{externalauth}/device` + "`" + ` returned.\nReturns ` + "`" + `400` + "`" + ` if the provider rejects the code, for example because authorization is still pending, or doesn't support the device flow.",
-                "consumes": [
-                    "application/json"
-                ],
                 "tags": [
                     "Git"
                 ],
@@ -7138,15 +7083,6 @@ const docTemplate = `{
                         "name": "externalauth",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "description": "Device exchange request",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/codersdk.ExternalAuthDeviceExchange"
-                        }
                     }
                 ],
                 "responses": {
@@ -15640,6 +15576,150 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/codersdk.OAuthConversionResponse"
                         }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/users/{user}/external-auth/{externalauth}": {
+            "delete": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Delete external auth link for user",
+                "operationId": "delete-external-auth-link-for-user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "string",
+                        "description": "Git Provider ID",
+                        "name": "externalauth",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.DeleteExternalAuthByIDResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/users/{user}/external-auth/{externalauth}/connect": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Connect external auth for user",
+                "operationId": "connect-external-auth-for-user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "string",
+                        "description": "Git Provider ID",
+                        "name": "externalauth",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Connect request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ExternalAuthConnectRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ExternalAuthConnectResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/users/{user}/external-auth/{externalauth}/device": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Post external auth device for user",
+                "operationId": "post-external-auth-device-for-user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "string",
+                        "description": "Git Provider ID",
+                        "name": "externalauth",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Device exchange request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ExternalAuthDeviceExchange"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
                     }
                 },
                 "security": [
@@ -28840,17 +28920,10 @@ const docTemplate = `{
         },
         "codersdk.ExternalAuthConnectRequest": {
             "type": "object",
-            "required": [
-                "user_id"
-            ],
             "properties": {
                 "redirect": {
                     "description": "Redirect is the dashboard path the callback redirects to, \"/\" by default.",
                     "type": "string"
-                },
-                "user_id": {
-                    "type": "string",
-                    "format": "uuid"
                 }
             }
         },
@@ -28888,11 +28961,6 @@ const docTemplate = `{
             "properties": {
                 "device_code": {
                     "type": "string"
-                },
-                "user_id": {
-                    "description": "UserID defaults to the authenticated user.",
-                    "type": "string",
-                    "format": "uuid"
                 }
             }
         },

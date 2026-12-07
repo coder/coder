@@ -96,31 +96,6 @@ func (api *API) authorizeConnectionCallback(rw http.ResponseWriter, r *http.Requ
 	return api.authorizeConnectionAccount(rw, r, accountID)
 }
 
-// authorizeDisconnectionAccount returns the user the caller disconnects an
-// external service for: the "user" query parameter, or the caller without
-// one. It writes the response when it returns false.
-func (api *API) authorizeDisconnectionAccount(rw http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
-	query := r.URL.Query()
-	parser := httpapi.NewQueryParamParser()
-	// An empty value must not fall back to the caller.
-	if query.Has("user") {
-		parser.RequiredNotEmpty("user")
-	}
-	accountID := parser.UUID(query, httpmw.APIKey(r).UserID, "user")
-	if len(parser.Errors) > 0 {
-		httpapi.Write(r.Context(), rw, http.StatusBadRequest, codersdk.Response{
-			Message:     "Query parameters have invalid values.",
-			Validations: parser.Errors,
-		})
-		return uuid.Nil, false
-	}
-	if !api.Authorize(r, policy.ActionUpdatePersonal, rbac.ResourceUserObject(accountID)) {
-		httpapi.Forbidden(rw)
-		return uuid.Nil, false
-	}
-	return accountID, true
-}
-
 // Authorize will return false if the user is not authorized to do the action.
 // This function will log appropriately, but the caller must return an
 // error to the api client.

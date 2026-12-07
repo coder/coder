@@ -10840,8 +10840,7 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 ```json
 {
-  "redirect": "string",
-  "user_id": "a169451c-8525-4352-b8ca-070dd449a1a5"
+  "redirect": "string"
 }
 ```
 
@@ -10850,7 +10849,6 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 | Name       | Type   | Required | Restrictions | Description                                                               |
 |------------|--------|----------|--------------|---------------------------------------------------------------------------|
 | `redirect` | string | false    |              | Redirect is the dashboard path the callback redirects to, "/" by default. |
-| `user_id`  | string | true     |              |                                                                           |
 
 ## codersdk.ExternalAuthConnectResponse
 
@@ -10892,17 +10890,15 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 ```json
 {
-  "device_code": "string",
-  "user_id": "a169451c-8525-4352-b8ca-070dd449a1a5"
+  "device_code": "string"
 }
 ```
 
 ### Properties
 
-| Name          | Type   | Required | Restrictions | Description                                 |
-|---------------|--------|----------|--------------|---------------------------------------------|
-| `device_code` | string | false    |              |                                             |
-| `user_id`     | string | false    |              | User ID defaults to the authenticated user. |
+| Name          | Type   | Required | Restrictions | Description |
+|---------------|--------|----------|--------------|-------------|
+| `device_code` | string | false    |              |             |
 
 ## codersdk.ExternalAuthLink
 
