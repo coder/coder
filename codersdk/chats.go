@@ -2167,19 +2167,13 @@ type ChatDiffFileContents struct {
 	Contents string `json:"contents"`
 }
 
-// Chat workspace error messages. The server returns them when a chat
-// cannot reach a workspace agent.
+// Chat workspace agent errors.
 const (
-	// ChatGitWatchNoWorkspaceMessage is returned by /stream/git when the
-	// chat has no workspace.
+	// ChatGitWatchNoWorkspaceMessage indicates the chat has no workspace.
 	ChatGitWatchNoWorkspaceMessage = "Chat has no workspace to watch."
-	// ChatGitWatchWorkspaceNotFoundMessage is returned by /stream/git,
-	// /stream/desktop, and /diff/local-file when the chat's workspace no
-	// longer exists.
+	// ChatGitWatchWorkspaceNotFoundMessage indicates the workspace no longer exists.
 	ChatGitWatchWorkspaceNotFoundMessage = "Chat workspace not found."
-	// ChatGitWatchNoEligibleAgentMessage is returned by /stream/git,
-	// /stream/desktop, and /diff/local-file when the workspace has no
-	// agent the chat can use.
+	// ChatGitWatchNoEligibleAgentMessage indicates the workspace has no usable agent.
 	ChatGitWatchNoEligibleAgentMessage = "No eligible agent found for chat workspace."
 	// ChatGitWatchAgentStatePrefix is the common prefix of the
 	// message produced by ChatGitWatchAgentStateMessage.
