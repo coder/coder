@@ -63,7 +63,7 @@ type testLogWriter struct {
 
 func NewTestLogWriter(t testing.TB) io.Writer {
 	w := &testLogWriter{t: t}
-	t.Cleanup(func() {
+	Cleanup(t, func() {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		w.testOver = true

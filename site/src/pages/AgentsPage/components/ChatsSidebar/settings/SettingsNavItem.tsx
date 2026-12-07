@@ -92,7 +92,7 @@ export const SettingsNavItem: React.FC<SettingsNavItemProps> = ({
 	ref,
 	...rest
 }) => {
-	if (rest.to != null) {
+	if (rest.to !== undefined) {
 		return (
 			<Link
 				ref={ref}

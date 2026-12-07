@@ -10,6 +10,9 @@ import {
 	TabsList,
 	TabsTrigger,
 } from "#/components/Tabs/Tabs";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
+import { AgentPageTitleBar } from "../components/AgentPageTitleBar";
 import { buildAgentProjectPath } from "../utils/navigation";
 import { ProjectCard } from "./ProjectCard";
 
@@ -55,6 +58,7 @@ export const ProjectsPageView: React.FC<ProjectsPageViewProps> = ({
 	onEdit,
 	onDelete,
 }) => {
+	const isMobile = useMediaQuery(mobileViewportMediaQuery);
 	const summaries = projects?.[tab];
 	let body: React.ReactNode = null;
 	if (summaries && summaries.length > 0) {
@@ -112,22 +116,26 @@ export const ProjectsPageView: React.FC<ProjectsPageViewProps> = ({
 	}
 
 	return (
-		<div className="order-last flex min-h-0 flex-1 flex-col overflow-auto px-4 pt-6 sm:order-0 sm:px-[85.5px]">
-			<div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-8 @container">
-				<header className="flex items-center justify-between gap-4">
+		// On mobile the header stays in place as a top bar, as on a project
+		// page, and only the tabs under it scroll.
+		<div className="flex min-h-0 flex-1 flex-col overflow-hidden sm:overflow-auto sm:px-[85.5px] sm:pt-6">
+			<div className="mx-auto flex w-full max-w-6xl flex-col @container max-sm:min-h-0 max-sm:flex-1 sm:gap-6 sm:pb-8">
+				<AgentPageTitleBar className="flex items-center justify-between gap-4">
 					<h1 className="m-0 text-2xl font-semibold text-content-primary">
 						Projects
 					</h1>
 					<Button
 						ref={newProjectButtonRef}
 						variant="outline"
+						size={isMobile ? "sm" : "lg"}
 						onClick={onCreateProject}
 					>
 						<PlusIcon />
 						New project
 					</Button>
-				</header>
+				</AgentPageTitleBar>
 				<Tabs
+					className="max-sm:flex-1 max-sm:overflow-auto max-sm:px-4 max-sm:pt-2 max-sm:pb-8"
 					value={tab}
 					// Tab changes push history entries, so arrow-key focus must not.
 					activationMode="manual"
