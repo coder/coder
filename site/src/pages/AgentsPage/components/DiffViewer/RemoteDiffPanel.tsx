@@ -169,7 +169,8 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 				onScrollToFileComplete={handleScrollComplete}
 				getFileQuery={
 					headSha
-						? (path) => chatDiffFile(chatId, { ref: remoteRef, sha: headSha, path })
+						? (path) =>
+								chatDiffFile(chatId, { ref: remoteRef, sha: headSha, path })
 						: undefined
 				}
 			/>
