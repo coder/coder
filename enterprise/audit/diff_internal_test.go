@@ -673,15 +673,16 @@ func Test_diff(t *testing.T) {
 	runDiffTests(t, []diffTest{
 		{
 			name: "Create",
-			left: audit.Empty[database.ExternalAuthLink](),
+			left: audit.Empty[database.AuditableExternalAuthLink](),
 			right: database.ExternalAuthLink{
 				ProviderID:        "github",
 				UserID:            uuid.UUID{1},
 				OAuthAccessToken:  "plaintext-access-token",
 				OAuthRefreshToken: "plaintext-refresh-token",
 				OAuthExtra:        pqtype.NullRawMessage{RawMessage: []byte(`{"token":"plaintext"}`), Valid: true},
-			},
+			}.Auditable("bot"),
 			exp: audit.Map{
+				"username":            audit.OldNew{Old: "", New: "bot"},
 				"provider_id":         audit.OldNew{Old: "", New: "github"},
 				"user_id":             audit.OldNew{Old: "", New: uuid.UUID{1}.String()},
 				"oauth_access_token":  audit.OldNew{Old: "", New: "", Secret: true},
