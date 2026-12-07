@@ -169,25 +169,24 @@ func TestScanReturnsRepoChanges(t *testing.T) {
 	require.Contains(t, repo.UnifiedDiff, "new.go")
 }
 
-// recordingExecer records executable paths and delegates to the real execer.
 type recordingExecer struct {
 	agentexec.Execer
 
 	mu       sync.Mutex
-	binaries []string
+	commands [][]string
 }
 
 func (r *recordingExecer) CommandContext(ctx context.Context, cmd string, args ...string) *exec.Cmd {
 	r.mu.Lock()
-	r.binaries = append(r.binaries, cmd)
+	r.commands = append(r.commands, append([]string{cmd}, args...))
 	r.mu.Unlock()
 	return r.Execer.CommandContext(ctx, cmd, args...)
 }
 
-func (r *recordingExecer) recorded() []string {
+func (r *recordingExecer) recorded() [][]string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.Clone(r.binaries)
+	return slices.Clone(r.commands)
 }
 
 func TestWithExecerRunsGit(t *testing.T) {
@@ -199,6 +198,7 @@ func TestWithExecerRunsGit(t *testing.T) {
 
 	h := agentgit.NewHandler(logger, agentgit.WithExecer(execer))
 
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# Updated\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "new.go"), []byte("package main\n"), 0o600))
 	require.True(t, h.Subscribe([]string{filepath.Join(repoDir, "new.go")}))
 	msg := h.Scan(context.Background())
@@ -206,11 +206,23 @@ func TestWithExecerRunsGit(t *testing.T) {
 	require.Len(t, msg.Repositories, 1)
 	require.Contains(t, msg.Repositories[0].UnifiedDiff, "new.go")
 
-	binaries := execer.recorded()
-	require.NotEmpty(t, binaries, "the watcher must use the supplied execer")
-	for _, binary := range binaries {
-		require.Equal(t, gitPath(t), binary)
+	var trackedDiff, untrackedList, untrackedDiff bool
+	git := gitPath(t)
+	for _, command := range execer.recorded() {
+		require.Equal(t, git, command[0])
+		args := command[1:]
+		switch {
+		case slices.Contains(args, "diff") && slices.Contains(args, "HEAD"):
+			trackedDiff = true
+		case slices.Contains(args, "ls-files") && slices.Contains(args, "--others"):
+			untrackedList = true
+		case slices.Contains(args, "diff") && slices.Contains(args, "--no-index"):
+			untrackedDiff = true
+		}
 	}
+	require.True(t, trackedDiff, "the supplied execer must run the tracked diff")
+	require.True(t, untrackedList, "the supplied execer must list untracked files")
+	require.True(t, untrackedDiff, "the supplied execer must run the untracked diff")
 }
 
 func TestScanRespectsGitignore(t *testing.T) {
@@ -1804,8 +1816,10 @@ func TestScanPinsDiffFormat(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		gitCmd(t, repoDir, "config", "diff.external", "false")
 	}
+	gitCmd(t, repoDir, "config", "diff.uppercase.textconv", "tr a-z A-Z <")
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, ".gitattributes"), []byte("*.txt diff=uppercase\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "blank.txt"), []byte("a\n\nb\n"), 0o600))
-	gitCmd(t, repoDir, "add", "blank.txt")
+	gitCmd(t, repoDir, "add", "blank.txt", ".gitattributes")
 	// A gitlink stands in for a submodule. It has no checkout, so the
 	// diff shows it as deleted.
 	gitCmd(t, repoDir, "update-index", "--add", "--cacheinfo", "160000,1111111111111111111111111111111111111111,sub")
@@ -1824,8 +1838,9 @@ func TestScanPinsDiffFormat(t *testing.T) {
 	require.Contains(t, diff, "+++ b/README.md\n")
 	require.Contains(t, diff, "diff --git a/new.txt b/new.txt\n")
 	require.Contains(t, diff, "+++ b/new.txt\n")
+	require.Contains(t, diff, "\n+new\n", "the untracked diff must keep raw file contents")
 	require.NotContains(t, diff, "\x1b[", "diff must not contain color codes")
-	require.Contains(t, diff, " a\n \n-b\n+c\n", "blank context lines must keep their leading space")
+	require.Contains(t, diff, " a\n \n-b\n+c\n", "the tracked diff must keep raw contents and leading context spaces")
 	require.Contains(t, diff, "diff --git a/sub b/sub\n", "submodules must keep the short format")
 	require.Contains(t, diff, "-Subproject commit 1111111111111111111111111111111111111111\n")
 }

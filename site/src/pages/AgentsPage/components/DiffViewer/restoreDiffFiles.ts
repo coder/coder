@@ -23,17 +23,19 @@ export class DiffMismatchError extends DetailedError {
 // nearby lines and can accept a stale file.
 /**
  * Reconstructs the old file by reversing the hunks against the new file.
- * If exact matching fails, retries with LF because Git can normalize CRLF
- * checkouts. Throws DiffMismatchError if neither form matches.
+ * Retries with LF for unverified contents because Git can normalize CRLF
+ * checkouts. Verified contents must match the hunks without further changes.
  */
 export const restoreDiffFiles = (
 	fileDiff: FileDiffMetadata,
 	newContents: string,
+	blobVerified = false,
 ): FileDiffLoadedFiles => {
 	try {
 		return restoreExact(fileDiff, newContents);
 	} catch (error) {
 		if (
+			blobVerified ||
 			!(error instanceof DiffMismatchError) ||
 			!newContents.includes("\r\n")
 		) {
