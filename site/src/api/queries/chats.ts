@@ -3409,9 +3409,7 @@ export const connectMCPServerOAuth2 = () => ({
 		serverId,
 		userId,
 	}: ConnectMCPServerOAuth2Variables) =>
-		API.experimental.connectMCPServerOAuth2(organizationId, serverId, {
-			user_id: userId,
-		}),
+		API.experimental.connectMCPServerOAuth2(organizationId, userId, serverId),
 });
 
 export const disconnectMCPServerOAuth2 = (queryClient: QueryClient) => ({

@@ -2000,7 +2000,12 @@ func TestMCPServerConfigsOAuth2ScopedKeyAuthorization(t *testing.T) {
 			},
 		})
 		client := codersdk.New(adminClient.URL, codersdk.WithSessionToken(token))
-		coderdtest.StartMCPServerOAuth2Connect(t, client, created.OrganizationID, created.ID, firstUser.UserID)
+		client.HTTPClient.CheckRedirect = scopedClient.HTTPClient.CheckRedirect
+		ctx := testutil.Context(t, testutil.WaitLong)
+		res, err := client.Request(ctx, http.MethodGet, client.MCPServerOAuth2ConnectURL(created.OrganizationID, created.ID), nil)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
 	})
 
 	t.Run("CallbackRequiresPersonalTokenUpdateBeforeExchange", func(t *testing.T) {
@@ -2609,24 +2614,12 @@ func TestMCPServerConfigsOAuth2Disconnect(t *testing.T) {
 		seedToken(t, db, config.ID, owner.UserID)
 		seedToken(t, db, config.ID, member.ID)
 
-		// A caller without permission on the user learns nothing about
-		// the token or the server.
+		_, err := memberClient.UserMCPServerOAuth2Disconnect(ctx, owner.OrganizationID, owner.UserID.String(), config.ID)
 		var sdkErr *codersdk.Error
-		for _, configID := range []uuid.UUID{config.ID, uuid.New()} {
-			err := memberClient.MCPServerOAuth2Disconnect(ctx, configID, codersdk.WithQueryParam("user", owner.UserID.String()))
-			require.ErrorAs(t, err, &sdkErr)
-			require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
-		}
-		// An empty value must not fall back to the caller.
-		for _, query := range []string{"user=not-a-uuid", "user="} {
-			err := ownerClient.MCPServerOAuth2Disconnect(ctx, config.ID, func(r *http.Request) {
-				r.URL.RawQuery = query
-			})
-			require.ErrorAs(t, err, &sdkErr)
-			require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
-		}
+		require.ErrorAs(t, err, &sdkErr)
+		require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
 
-		err := ownerClient.MCPServerOAuth2Disconnect(ctx, config.ID, codersdk.WithQueryParam("user", member.ID.String()))
+		_, err = ownerClient.UserMCPServerOAuth2Disconnect(ctx, owner.OrganizationID, member.ID.String(), config.ID)
 		require.NoError(t, err)
 		requireTokenDeleted(t, db, config.ID, member.ID)
 		//nolint:gocritic // Verifying persisted state requires system access.
@@ -2634,7 +2627,7 @@ func TestMCPServerConfigsOAuth2Disconnect(t *testing.T) {
 			MCPServerConfigID: config.ID,
 			UserID:            owner.UserID,
 		})
-		require.NoError(t, err, "the caller's own token must remain")
+		require.NoError(t, err, "the owner's token must remain")
 	})
 
 	t.Run("OnlyDisconnectsCallingUser", func(t *testing.T) {
@@ -4133,7 +4126,7 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 	orgID := owner.OrganizationID
 	userAdminClient, _ := coderdtest.CreateAnotherUser(t, ownerClient, orgID, rbac.RoleUserAdmin())
 	orgAdminClient, _ := coderdtest.CreateAnotherUser(t, ownerClient, orgID, rbac.ScopedRoleOrgAdmin(orgID))
-	memberClient, member := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
+	memberClient, _ := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
 	accountClient, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
 
 	createConfig := func(ctx context.Context, t *testing.T, adminClient *codersdk.Client, organizationID uuid.UUID, slug string) codersdk.MCPServerConfig {
@@ -4155,8 +4148,8 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 		require.NoError(t, err)
 		return created
 	}
-	connectPath := func(config codersdk.MCPServerConfig) string {
-		return "/api/v2/organizations/" + config.OrganizationID.String() + "/mcp-servers/" + config.ID.String() + "/oauth2/connect"
+	connectPath := func(config codersdk.MCPServerConfig, user string) string {
+		return "/api/v2/organizations/" + config.OrganizationID.String() + "/members/" + user + "/mcp-servers/" + config.ID.String() + "/oauth2/connect"
 	}
 	// callback sends the provider's redirect for state as client, with the
 	// code "code-<state>".
@@ -4189,11 +4182,11 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 			name          string
 			starter       *codersdk.Client
 			accountClient *codersdk.Client
-			accountID     uuid.UUID
+			account       string
 		}{
-			{"OwnerForAnotherUser", ownerClient, accountClient, account.ID},
-			{"UserAdminForAnotherUser", userAdminClient, accountClient, account.ID},
-			{"MemberForSelf", memberClient, memberClient, member.ID},
+			{"OwnerForAnotherUser", ownerClient, accountClient, account.ID.String()},
+			{"UserAdminForAnotherUser", userAdminClient, accountClient, account.Username},
+			{"MemberForSelf", memberClient, memberClient, codersdk.Me},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -4204,7 +4197,7 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 				require.NoError(t, err)
 				browser := codersdk.New(ownerClient.URL, codersdk.WithSessionToken(tc.starter.SessionToken()))
 				browser.HTTPClient.Jar = jar
-				resp, err := browser.MCPServerOAuth2Connect(ctx, orgID, config.ID, codersdk.MCPServerOAuth2ConnectRequest{UserID: tc.accountID})
+				resp, err := browser.UserMCPServerOAuth2Connect(ctx, orgID, tc.account, config.ID)
 				require.NoError(t, err)
 				authURL, err := url.Parse(resp.URL)
 				require.NoError(t, err)
@@ -4227,9 +4220,9 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 		require.NoError(t, err)
 		browser := codersdk.New(ownerClient.URL, codersdk.WithSessionToken(ownerClient.SessionToken()))
 		browser.HTTPClient.Jar = jar
-		_, err = browser.MCPServerOAuth2Connect(ctx, orgID, config.ID, codersdk.MCPServerOAuth2ConnectRequest{UserID: account.ID})
+		_, err = browser.UserMCPServerOAuth2Connect(ctx, orgID, account.ID.String(), config.ID)
 		require.NoError(t, err)
-		resp, err := browser.MCPServerOAuth2Connect(ctx, orgID, config.ID, codersdk.MCPServerOAuth2ConnectRequest{UserID: owner.UserID})
+		resp, err := browser.UserMCPServerOAuth2Connect(ctx, orgID, codersdk.Me, config.ID)
 		require.NoError(t, err)
 		authURL, err := url.Parse(resp.URL)
 		require.NoError(t, err)
@@ -4240,67 +4233,28 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 		require.False(t, connected(ctx, t, accountClient, config))
 	})
 
-	t.Run("GetIgnoresUserInRequest", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		config := createConfig(ctx, t, ownerClient, orgID, "get-ignores-user")
-		res, err := ownerClient.Request(ctx, http.MethodGet, connectPath(config),
-			codersdk.MCPServerOAuth2ConnectRequest{UserID: account.ID},
-			codersdk.WithQueryParam("user_id", account.ID.String()),
-		)
-		require.NoError(t, err)
-		defer res.Body.Close()
-		require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
-		authURL, err := res.Location()
-		require.NoError(t, err)
-		flowCookies := mcpOAuth2Cookies(res)
-		require.Len(t, flowCookies, 1)
-
-		status, _ := callback(ctx, t, ownerClient, config, authURL.Query().Get("state"), flowCookies[0])
-		require.Equal(t, http.StatusOK, status)
-		require.True(t, connected(ctx, t, ownerClient, config))
-		require.False(t, connected(ctx, t, accountClient, config))
-	})
-
 	t.Run("StartRejected", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
 		config := createConfig(ctx, t, ownerClient, orgID, "start-rejected")
-		_, deleted := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
-		require.NoError(t, ownerClient.DeleteUser(ctx, deleted.ID))
 
 		for _, tc := range []struct {
 			name   string
 			client *codersdk.Client
-			userID uuid.UUID
-			status int
 		}{
-			{"MemberForAnotherUser", memberClient, account.ID, http.StatusForbidden},
-			{"OrgAdminForAnotherUser", orgAdminClient, account.ID, http.StatusForbidden},
-			{"MemberForMissingUser", memberClient, uuid.New(), http.StatusForbidden},
-			{"MemberForDeletedUser", memberClient, deleted.ID, http.StatusForbidden},
-			{"MemberWithoutUser", memberClient, uuid.Nil, http.StatusBadRequest},
-			{"OwnerForMissingUser", ownerClient, uuid.New(), http.StatusBadRequest},
-			{"OwnerForDeletedUser", ownerClient, deleted.ID, http.StatusBadRequest},
+			{"MemberForAnotherUser", memberClient},
+			{"OrgAdminForAnotherUser", orgAdminClient},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 
 				ctx := testutil.Context(t, testutil.WaitLong)
-				res, err := tc.client.Request(ctx, http.MethodPost, connectPath(config), codersdk.MCPServerOAuth2ConnectRequest{UserID: tc.userID})
+				res, err := tc.client.Request(ctx, http.MethodPost, connectPath(config, account.ID.String()), nil)
 				require.NoError(t, err)
 				defer res.Body.Close()
-				require.Equal(t, tc.status, res.StatusCode)
+				require.Equal(t, http.StatusForbidden, res.StatusCode)
 				require.Empty(t, mcpOAuth2Cookies(res))
-
-				var resp codersdk.Response
-				require.NoError(t, json.NewDecoder(res.Body).Decode(&resp))
-				if tc.status == http.StatusBadRequest {
-					require.Len(t, resp.Validations, 1)
-					require.Equal(t, "user_id", resp.Validations[0].Field)
-				}
 			})
 		}
 	})
@@ -4315,7 +4269,7 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		res, err := ownerClient.Request(ctx, http.MethodPost, connectPath(config), codersdk.MCPServerOAuth2ConnectRequest{UserID: owner.UserID})
+		res, err := ownerClient.Request(ctx, http.MethodPost, connectPath(config, codersdk.Me), nil)
 		require.NoError(t, err)
 		defer res.Body.Close()
 		require.Equal(t, http.StatusBadRequest, res.StatusCode)
@@ -4423,16 +4377,17 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		_, audited := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
 		config := createConfig(ctx, t, ownerClient, orgID, "audit")
-		forAudited := codersdk.WithQueryParam("user", audited.ID.String())
 
 		for range 2 {
 			authURL, flowCookie := coderdtest.StartMCPServerOAuth2Connect(t, ownerClient, orgID, config.ID, audited.ID)
 			status, _ := callback(ctx, t, ownerClient, config, authURL.Query().Get("state"), flowCookie)
 			require.Equal(t, http.StatusOK, status)
 		}
-		require.NoError(t, ownerClient.MCPServerOAuth2Disconnect(ctx, config.ID, forAudited))
+		_, err := ownerClient.UserMCPServerOAuth2Disconnect(ctx, orgID, audited.ID.String(), config.ID)
+		require.NoError(t, err)
 		// No token is left, so this disconnect changes nothing.
-		require.NoError(t, ownerClient.MCPServerOAuth2Disconnect(ctx, config.ID, forAudited))
+		_, err = ownerClient.UserMCPServerOAuth2Disconnect(ctx, orgID, audited.ID.String(), config.ID)
+		require.NoError(t, err)
 
 		var actions []database.AuditAction
 		for _, log := range mAudit.AuditLogs() {

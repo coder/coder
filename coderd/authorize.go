@@ -75,10 +75,6 @@ func (api *API) authorizeConnectionAccount(rw http.ResponseWriter, r *http.Reque
 	if httpapi.Is404Error(err) || (err == nil && user.Deleted) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "User not found.",
-			Validations: []codersdk.ValidationError{{
-				Field:  "user_id",
-				Detail: "No user exists with this ID.",
-			}},
 		})
 		return false
 	}

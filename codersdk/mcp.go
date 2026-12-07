@@ -15,15 +15,9 @@ const MCPEndpoint = "/api/experimental/mcp/http"
 // MCPServerOAuth2ConnectURL returns the URL the user should visit to
 // start the OAuth2 flow for an MCP server.
 //
-// Deprecated: Use MCPServerOAuth2Connect.
+// Deprecated: Use UserMCPServerOAuth2Connect.
 func (c *Client) MCPServerOAuth2ConnectURL(organizationID, id uuid.UUID) string {
 	return fmt.Sprintf("%s/api/v2/organizations/%s/mcp-servers/%s/oauth2/connect", c.URL.String(), organizationID, id)
-}
-
-// MCPServerOAuth2ConnectRequest names the user an MCP server is
-// connected for.
-type MCPServerOAuth2ConnectRequest struct {
-	UserID uuid.UUID `json:"user_id" format:"uuid" validate:"required"`
 }
 
 type MCPServerOAuth2ConnectResponse struct {
@@ -32,11 +26,11 @@ type MCPServerOAuth2ConnectResponse struct {
 	URL string `json:"url"`
 }
 
-// MCPServerOAuth2Connect starts the OAuth2 flow that connects an MCP
-// server for the user in the request. The callback needs the cookie that
-// the response sets, so the HTTP client must have a cookie jar.
-func (c *Client) MCPServerOAuth2Connect(ctx context.Context, organizationID, id uuid.UUID, req MCPServerOAuth2ConnectRequest) (MCPServerOAuth2ConnectResponse, error) {
-	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/organizations/%s/mcp-servers/%s/oauth2/connect", organizationID, id), req)
+// UserMCPServerOAuth2Connect starts the OAuth2 flow that connects an MCP
+// server for user. The callback needs the cookie that the response sets,
+// so the HTTP client must have a cookie jar.
+func (c *Client) UserMCPServerOAuth2Connect(ctx context.Context, organizationID uuid.UUID, user string, id uuid.UUID) (MCPServerOAuth2ConnectResponse, error) {
+	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/organizations/%s/members/%s/mcp-servers/%s/oauth2/connect", organizationID, user, id), nil)
 	if err != nil {
 		return MCPServerOAuth2ConnectResponse{}, err
 	}
@@ -58,16 +52,15 @@ type MCPServerOAuth2DisconnectResponse struct {
 // MCPServerOAuth2Disconnect removes the user's OAuth2 token for an
 // MCP server. Use MCPServerOAuth2DisconnectWithResponse for the
 // provider revocation outcome.
-func (c *Client) MCPServerOAuth2Disconnect(ctx context.Context, id uuid.UUID, opts ...RequestOption) error {
-	_, err := c.MCPServerOAuth2DisconnectWithResponse(ctx, id, opts...)
+func (c *Client) MCPServerOAuth2Disconnect(ctx context.Context, id uuid.UUID) error {
+	_, err := c.MCPServerOAuth2DisconnectWithResponse(ctx, id)
 	return err
 }
 
 // MCPServerOAuth2DisconnectWithResponse removes the user's OAuth2
 // token for an MCP server and reports the provider revocation outcome.
-// Pass WithQueryParam("user", id) to remove another user's token.
-func (c *Client) MCPServerOAuth2DisconnectWithResponse(ctx context.Context, id uuid.UUID, opts ...RequestOption) (MCPServerOAuth2DisconnectResponse, error) {
-	res, err := c.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/v2/mcp/servers/%s/oauth2/disconnect", id), nil, opts...)
+func (c *Client) MCPServerOAuth2DisconnectWithResponse(ctx context.Context, id uuid.UUID) (MCPServerOAuth2DisconnectResponse, error) {
+	res, err := c.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/v2/mcp/servers/%s/oauth2/disconnect", id), nil)
 	if err != nil {
 		return MCPServerOAuth2DisconnectResponse{}, err
 	}
@@ -76,6 +69,21 @@ func (c *Client) MCPServerOAuth2DisconnectWithResponse(ctx context.Context, id u
 	if res.StatusCode == http.StatusNoContent {
 		return MCPServerOAuth2DisconnectResponse{}, nil
 	}
+	if res.StatusCode != http.StatusOK {
+		return MCPServerOAuth2DisconnectResponse{}, ReadBodyAsError(res)
+	}
+	var resp MCPServerOAuth2DisconnectResponse
+	return resp, ReadBodyAsJSON(res, &resp)
+}
+
+// UserMCPServerOAuth2Disconnect removes user's OAuth2 token for an MCP
+// server and reports the provider revocation outcome.
+func (c *Client) UserMCPServerOAuth2Disconnect(ctx context.Context, organizationID uuid.UUID, user string, id uuid.UUID) (MCPServerOAuth2DisconnectResponse, error) {
+	res, err := c.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/v2/organizations/%s/members/%s/mcp-servers/%s/oauth2/disconnect", organizationID, user, id), nil)
+	if err != nil {
+		return MCPServerOAuth2DisconnectResponse{}, err
+	}
+	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		return MCPServerOAuth2DisconnectResponse{}, ReadBodyAsError(res)
 	}

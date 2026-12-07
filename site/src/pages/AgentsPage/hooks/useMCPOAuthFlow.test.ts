@@ -89,9 +89,11 @@ describe("useMCPOAuthFlow", () => {
 		);
 		expect(result.current.connectingServerId).toBe(MockMCPServerConfig.id);
 		await waitFor(() => expect(popup.location.href).toBe(authorizationURL));
-		expect(connect).toHaveBeenCalledWith("org-1", MockMCPServerConfig.id, {
-			user_id: "user-1",
-		});
+		expect(connect).toHaveBeenCalledWith(
+			"org-1",
+			"user-1",
+			MockMCPServerConfig.id,
+		);
 
 		dispatchComplete(MockMCPServerConfig.id, popup);
 		expect(onAuthComplete).toHaveBeenCalledWith(MockMCPServerConfig.id);
