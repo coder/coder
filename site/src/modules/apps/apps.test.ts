@@ -10,10 +10,10 @@ import {
 	getVSCodeHref,
 	isAppBlockedByMissingWildcard,
 	isAppUrlValid,
-	isBareOrigin,
 	isSessionTokenDestinationTrusted,
 	isWorkspaceAppEmbeddable,
 	openAppInNewWindow,
+	parseBareOrigin,
 	SESSION_TOKEN_PLACEHOLDER,
 } from "./apps";
 import sessionTokenDestinationCases from "./sessionTokenDestinationCases.json";
@@ -293,13 +293,13 @@ describe("isSessionTokenDestinationTrusted", () => {
 	});
 });
 
-describe("isBareOrigin", () => {
-	it.each(["https://coder.example.com", "http://localhost:3000/"])(
-		"allows %s",
-		(url) => {
-			expect(isBareOrigin(url)).toBe(true);
-		},
-	);
+describe("parseBareOrigin", () => {
+	it.each([
+		["https://coder.example.com", "https://coder.example.com"],
+		["http://localhost:3000/", "http://localhost:3000"],
+	])("parses %s", (url, origin) => {
+		expect(parseBareOrigin(url)?.origin).toBe(origin);
+	});
 
 	it.each([
 		"https://coder.example.com/@o/w.a/apps/x/",
@@ -310,7 +310,7 @@ describe("isBareOrigin", () => {
 		"https://coder.example.com ",
 		"not-a-url",
 	])("rejects %s", (url) => {
-		expect(isBareOrigin(url)).toBe(false);
+		expect(parseBareOrigin(url)).toBeUndefined();
 	});
 });
 
