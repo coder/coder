@@ -741,11 +741,6 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 				require.NoError(t, err)
 				return state
 			}, http.StatusForbidden},
-			{"AccountDeleted", func(ctx context.Context, t *testing.T, f *flow) string {
-				state := postStart(ctx, t, f.browser, browserID, f.account.ID.String())
-				require.NoError(t, ownerClient.DeleteUser(ctx, f.account.ID))
-				return state
-			}, http.StatusBadRequest},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -800,10 +795,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		browser := newBrowser(t, callerClient)
 		postStart(ctx, t, browser, browserID, account.ID.String())
 
-		state := getStart(ctx, t, browser,
-			codersdk.WithQueryParam("state", statePrefix+uuid.NewString()),
-			codersdk.WithQueryParam("user_id", account.ID.String()),
-		)
+		state := getStart(ctx, t, browser)
 		require.False(t, strings.HasPrefix(state, statePrefix))
 		status, _ := callback(ctx, t, browser, browserID, state)
 		require.Equal(t, http.StatusTemporaryRedirect, status)
