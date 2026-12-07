@@ -276,14 +276,10 @@ func (i *StreamingInterception) ProcessRequest(w http.ResponseWriter, r *http.Re
 			}
 		}
 
-		// Skip tool usage recording if relaying failed or the request context
-		// was canceled before the upstream stream ended. This check runs before
-		// EventStream drains queued chunks, so downstream write failures during
-		// drain are not observed here, and prompt and token usage are recorded
-		// either way.
-		if lastErr == nil && ctx.Err() == nil {
-			i.recordClientToolCalls(streamCtx, processor)
-		}
+		// PROSE: tool usage is recorded from what upstream sent, even when the
+		// turn was cut short, as in proxy mode; the interception end record
+		// carries the error.
+		i.recordClientToolCalls(streamCtx, processor)
 
 		if prompt != nil {
 			_ = i.recorder.RecordPromptUsage(streamCtx, &recorder.PromptUsageRecord{
@@ -461,12 +457,22 @@ func (i *StreamingInterception) recordClientToolCalls(ctx context.Context, proce
 			MsgID:          processor.getMsgID(),
 			ToolCallID:     tc.ID,
 			Tool:           tc.Function.Name,
-			Args:           i.unmarshalArgs(tc.Function.Arguments),
+			Args:           i.clientToolCallArgs(tc.Function.Arguments),
 			Injected:       false,
 		}); err != nil {
 			i.logger.Warn(ctx, "failed to record tool usage", slog.Error(err), slog.F("tool", tc.Function.Name))
 		}
 	}
+}
+
+// PROSE: arguments that are not valid JSON (a call cut off mid-stream) are
+// recorded as received, as a raw string, like the messages interceptor does;
+// empty arguments stay nil.
+func (i *StreamingInterception) clientToolCallArgs(arguments string) recorder.ToolArgs {
+	if strings.TrimSpace(arguments) != "" && !json.Valid([]byte(arguments)) {
+		return arguments
+	}
+	return i.unmarshalArgs(arguments)
 }
 
 // sjson is used instead of normal struct marshaling so forwarded data

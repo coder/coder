@@ -308,6 +308,8 @@ func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
 			},
 		},
 		{
+			// PROSE: stale, a call cut off mid-arguments is now recorded with its
+			// arguments as a raw string.
 			// Mid-call interruption policy: every accumulated call is
 			// recorded, and a call cut off mid-arguments gets nil args.
 			name: "stream interrupted mid-call",
@@ -317,7 +319,7 @@ func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
 			},
 			want: []toolUsage{
 				{ID: "call_1", Name: "read_file", Args: map[string]any{"path": "a"}},
-				{ID: "call_2", Name: "read_file", Args: nil},
+				{ID: "call_2", Name: "read_file", Args: `{"pa`},
 			},
 		},
 	}
@@ -368,35 +370,27 @@ func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
 	}
 }
 
+// PROSE: stale, the test now checks that a client disconnect on the first
+// downstream write still records the relayed call as received, with its
+// truncated arguments as a raw string.
 // TestStreamingInterceptionSkipsToolCallsAfterClientDisconnect verifies that a
 // client disconnect on the first downstream write, before the tool call
 // completes, records no tool usage.
-func TestStreamingInterceptionSkipsToolCallsAfterClientDisconnect(t *testing.T) {
+func TestStreamingInterceptionRecordsCutShortToolCallsAfterClientDisconnect(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	disconnected := make(chan struct{})
-	var disconnectOnce sync.Once
-	disconnect := func() {
-		disconnectOnce.Do(func() {
-			cancel()
-			close(disconnected)
-		})
-	}
+	disconnect := sync.OnceFunc(cancel)
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte(`data: {"id":"chatcmpl-disconnect","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}` + "\n\n"))
+		_, _ = w.Write([]byte(`data: {"id":"chatcmpl-disconnect","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"pa"}}]}}]}` + "\n\n"))
 		w.(http.Flusher).Flush()
 
-		select {
-		case <-disconnected:
-		case <-r.Context().Done():
-		}
-		_, _ = w.Write([]byte(`data: {"id":"chatcmpl-disconnect","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\":\"a\"}"}}]}}]}` + "\n\n"))
-		_, _ = w.Write([]byte(`data: {"id":"chatcmpl-disconnect","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+		// PROSE: the upstream sends nothing after the disconnect, so the turn
+		// ends with the call cut off mid-arguments.
+		<-r.Context().Done()
 	}))
 	t.Cleanup(upstream.Close)
 
@@ -424,7 +418,12 @@ func TestStreamingInterceptionSkipsToolCallsAfterClientDisconnect(t *testing.T) 
 
 	_ = interceptor.ProcessRequest(&disconnectingWriter{header: http.Header{}, disconnect: disconnect}, httpReq)
 
-	assert.Empty(t, rec.RecordedToolUsages())
+	usages := rec.RecordedToolUsages()
+	require.Len(t, usages, 1)
+	assert.Equal(t, "call_1", usages[0].ToolCallID)
+	assert.Equal(t, "read_file", usages[0].Tool)
+	assert.Equal(t, recorder.ToolArgs(`{"pa`), usages[0].Args)
+	assert.False(t, usages[0].Injected)
 }
 
 type disconnectingWriter struct {
