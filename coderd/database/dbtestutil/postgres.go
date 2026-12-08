@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -36,6 +37,9 @@ type ConnectionParams struct {
 }
 
 func (p ConnectionParams) DSN() string {
+	if strings.HasPrefix(p.Host, "/") {
+		return fmt.Sprintf("postgres://%s:%s@/%s?host=%s&port=%s&sslmode=disable", p.Username, p.Password, p.DBName, url.QueryEscape(p.Host), p.Port)
+	}
 	return fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", p.Username, p.Password, p.Host, p.Port, p.DBName)
 }
 
@@ -55,8 +59,8 @@ var (
 )
 
 // initDefaultConnection initializes the default postgres connection parameters.
-// It first checks if the database is running at localhost:5432. If it is, it will
-// use that database. If it's not, it will start a new container and use that.
+// An explicit socket directory selects a preconfigured PostgreSQL server.
+// Otherwise it tries localhost:5432 and starts a container if needed.
 func initDefaultConnection(t TBSubset) error {
 	params := ConnectionParams{
 		Username: "postgres",
@@ -64,6 +68,22 @@ func initDefaultConnection(t TBSubset) error {
 		Host:     "127.0.0.1",
 		Port:     "5432",
 		DBName:   "postgres",
+	}
+	socketDir := os.Getenv("CODER_TEST_PG_SOCKET_DIR")
+	if root := os.Getenv("PG17_SOCKETS"); socketDir == "" && root != "" {
+		// A plain go test invocation can reuse cached results. Spread its
+		// package processes across the servers without a go test -exec wrapper.
+		count, err := strconv.Atoi(os.Getenv("PG17_WORKERS"))
+		if err != nil || count < 1 {
+			return xerrors.New("PG17_WORKERS must be a positive integer")
+		}
+		socketDir = filepath.Join(root, strconv.Itoa(os.Getpid()%count))
+	}
+	if socketDir != "" {
+		if !strings.HasPrefix(socketDir, "/") {
+			return xerrors.New("CODER_TEST_PG_SOCKET_DIR must be an absolute Unix socket directory")
+		}
+		params.Host = socketDir
 	}
 	dsn := params.DSN()
 
@@ -97,7 +117,7 @@ func initDefaultConnection(t TBSubset) error {
 	}
 
 	// After the loop dbErr is the last connection error (if any).
-	if dbErr != nil && containsAnySubstring(dbErr.Error(), noPostgresRunningErrSubstrings) {
+	if dbErr != nil && socketDir == "" && containsAnySubstring(dbErr.Error(), noPostgresRunningErrSubstrings) {
 		// If there's no database running on the default port, we'll start a
 		// postgres container. We won't be cleaning it up so it can be reused
 		// by subsequent tests. It'll keep on running until the user terminates
