@@ -41,6 +41,7 @@ import { Popover, PopoverTrigger } from "#/components/Popover/Popover";
 import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
+import { clearPersistedCollapsedOverviewSections } from "../utils/overviewCardStorage";
 import { prNumber } from "../utils/pullRequest";
 import { clearPersistedRightPanelState } from "../utils/rightPanelTabStorage";
 import { clearPersistedSidebarTabId } from "../utils/sidebarTabStorage";
@@ -183,6 +184,7 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 			archiveOptions.onSuccess(data, chatId);
 			clearPersistedSidebarTabId(chatId);
 			clearPersistedRightPanelState(chatId);
+			clearPersistedCollapsedOverviewSections(chatId);
 			clearChatErrorReason?.(chatId);
 		},
 		onError: (error, chatId, context) => {

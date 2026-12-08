@@ -14,6 +14,10 @@ import {
 	MockWorkspaceBuildDelete,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
+import {
+	getPersistedCollapsedOverviewSections,
+	savePersistedCollapsedOverviewSections,
+} from "../utils/overviewCardStorage";
 import { rightPanelTabStorageKeyPrefix } from "../utils/rightPanelTabStorage";
 import {
 	getPersistedSidebarTabId,
@@ -152,6 +156,7 @@ describe("ChatTopBar archive state", () => {
 		savePersistedSidebarTabId(chat.id, "terminal");
 		const panelKey = `${rightPanelTabStorageKeyPrefix}${chat.id}`;
 		localStorage.setItem(panelKey, "saved panel");
+		savePersistedCollapsedOverviewSections(chat.id, ["subagents"]);
 
 		await user.click(
 			await screen.findByRole("button", { name: "Open agent actions" }),
@@ -173,6 +178,9 @@ describe("ChatTopBar archive state", () => {
 		);
 		expect(localStorage.getItem(panelKey)).toBe(
 			archived ? "saved panel" : null,
+		);
+		expect(getPersistedCollapsedOverviewSections(chat.id)).toEqual(
+			archived ? ["subagents"] : [],
 		);
 	});
 

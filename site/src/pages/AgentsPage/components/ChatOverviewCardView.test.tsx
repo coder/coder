@@ -4,6 +4,7 @@ import type { ChatStatus } from "#/api/typesGenerated";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { render } from "#/testHelpers/renderHelpers";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
+import type { OverviewSectionId } from "../utils/overviewCardStorage";
 import {
 	type ChatOverview,
 	ChatOverviewCardView,
@@ -74,12 +75,22 @@ const stubTextWidths = () => {
 	};
 };
 
-const renderCard = (overview = mockChatOverview) => {
+const renderCard = (
+	overview = mockChatOverview,
+	props: Partial<React.ComponentProps<typeof ChatOverviewCardView>> = {},
+) => {
 	const onOpenTarget = vi.fn<(target: OverviewTarget) => void>();
+	const onToggleSection = vi.fn<(section: OverviewSectionId) => void>();
 	const { router } = render(
-		<ChatOverviewCardView overview={overview} onOpenTarget={onOpenTarget} />,
+		<ChatOverviewCardView
+			overview={overview}
+			collapsedSections={[]}
+			onToggleSection={onToggleSection}
+			onOpenTarget={onOpenTarget}
+			{...props}
+		/>,
 	);
-	return { onOpenTarget, router };
+	return { onOpenTarget, onToggleSection, router };
 };
 
 const withSubagentStatuses = (statuses: ChatStatus[]): ChatOverview => ({
@@ -193,10 +204,10 @@ describe("ChatOverviewCardView", () => {
 		});
 
 		await user.tab();
+		expect(screen.getByRole("button", { name: "Repositories" })).toHaveFocus();
 
-		expect(
-			screen.getByRole("button", { name: /#123 Queue jobs/ }),
-		).toHaveFocus();
+		await user.tab();
+		expect(screen.getByRole("button", { name: "Pull requests" })).toHaveFocus();
 	});
 
 	it("opens a truncated subagent row's tooltip from the keyboard", async () => {
@@ -215,20 +226,31 @@ describe("ChatOverviewCardView", () => {
 	it("shows a failed earlier attachments request with a retry", async () => {
 		const user = userEvent.setup();
 		const retry = vi.fn();
-		render(
-			<ChatOverviewCardView
-				overview={{ ...mockChatOverview, attachments: [] }}
-				earlierAttachmentsRequest={{
+		renderCard(
+			{ ...mockChatOverview, attachments: [] },
+			{
+				earlierAttachmentsRequest: {
 					error: new Error("Failed to get chat attachments."),
 					isRetrying: false,
 					retry,
-				}}
-				onOpenTarget={vi.fn()}
-			/>,
+				},
+			},
 		);
 
 		const section = screen.getByRole("region", { name: "Attachments" });
 		await user.click(within(section).getByRole("button", { name: "Retry" }));
 		expect(retry).toHaveBeenCalledOnce();
+	});
+
+	it("toggles a collapsed section from its heading", async () => {
+		const user = userEvent.setup();
+		const { onToggleSection } = renderCard(mockChatOverview, {
+			collapsedSections: ["pull_requests"],
+		});
+
+		await user.click(
+			screen.getByRole("button", { name: "Pull requests", expanded: false }),
+		);
+		expect(onToggleSection).toHaveBeenCalledExactlyOnceWith("pull_requests");
 	});
 });

@@ -1,6 +1,7 @@
 import { cn } from "cn";
 import dayjs, { type Dayjs } from "dayjs";
 import { ListIcon } from "lucide-react";
+import { useState } from "react";
 import { type UseQueryResult, useQuery } from "react-query";
 import { useOutletContext } from "react-router";
 import { chatCost } from "#/api/queries/chats";
@@ -21,6 +22,11 @@ import { useTime } from "#/hooks/useTime";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
+import {
+	getPersistedCollapsedOverviewSections,
+	type OverviewSectionId,
+	savePersistedCollapsedOverviewSections,
+} from "../utils/overviewCardStorage";
 import { getOverviewWorkspaceStatus } from "../utils/overviewWorkspaceStatus";
 import { prNumber } from "../utils/pullRequest";
 import { getChatCostTreeID } from "./ChatConversation/chatHelpers";
@@ -113,6 +119,16 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	);
 	const isWorkspacePending =
 		Boolean(chat.workspace_id) && overviewWorkspace === undefined;
+	const [collapsedSections, setCollapsedSections] = useState(() =>
+		getPersistedCollapsedOverviewSections(chat.id),
+	);
+	const toggleSection = (section: OverviewSectionId) => {
+		const next = collapsedSections.includes(section)
+			? collapsedSections.filter((id) => id !== section)
+			: [...collapsedSections, section];
+		savePersistedCollapsedOverviewSections(chat.id, next);
+		setCollapsedSections(next);
+	};
 	const showCost = Boolean(useFeatureVisibility().aibridge);
 	const costQuery = useQuery({
 		...chatCost(getChatCostTreeID(chat) ?? chat.id),
@@ -163,6 +179,8 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 				earlierAttachmentsRequest.isLoading
 			}
 			earlierAttachmentsRequest={earlierAttachmentsRequest}
+			collapsedSections={collapsedSections}
+			onToggleSection={toggleSection}
 			onOpenTarget={onOpenTarget}
 			className={chatOverviewCardPositionClassName}
 		/>

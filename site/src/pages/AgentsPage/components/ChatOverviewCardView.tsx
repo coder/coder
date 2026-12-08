@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import {
+	ChevronDownIcon,
 	FileIcon,
 	FolderGit2Icon,
 	GitBranchIcon,
@@ -9,12 +10,18 @@ import { useId, useState } from "react";
 import { Link } from "react-router";
 import type { Chat, ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
 import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "#/components/Collapsible/Collapsible";
+import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import type { EarlierAttachmentsRequest } from "../hooks/useChatAttachments";
 import { buildAgentChatPath } from "../utils/navigation";
+import type { OverviewSectionId } from "../utils/overviewCardStorage";
 import { AttachmentsErrorAlert } from "./AttachmentsErrorAlert";
 import { getAttachmentDisplayName } from "./ChatConversation/AttachmentBlocks";
 import type { MessageAttachment } from "./ChatConversation/messageHelpers";
@@ -82,6 +89,9 @@ type ChatOverviewCardViewProps = {
 		EarlierAttachmentsRequest,
 		"error" | "isRetrying" | "retry"
 	>;
+	/** Sections not listed here are expanded. */
+	collapsedSections: readonly OverviewSectionId[];
+	onToggleSection: (section: OverviewSectionId) => void;
 	onOpenTarget: (target: OverviewTarget) => void;
 	className?: string;
 };
@@ -95,9 +105,15 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	overview,
 	isLoading = false,
 	earlierAttachmentsRequest,
+	collapsedSections,
+	onToggleSection,
 	onOpenTarget,
 	className,
 }) => {
+	const collapseProps = (section: OverviewSectionId): SectionCollapseProps => ({
+		isCollapsed: collapsedSections.includes(section),
+		onToggle: () => onToggleSection(section),
+	});
 	const isEmpty =
 		overview.cost === undefined &&
 		overview.workspace === undefined &&
@@ -121,6 +137,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 
 			<OverviewListSection
 				title="Repositories"
+				{...collapseProps("repositories")}
 				items={overview.repos}
 				render={(repo) => (
 					<OverviewRow
@@ -140,6 +157,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 
 			<OverviewListSection
 				title="Pull requests"
+				{...collapseProps("pull_requests")}
 				items={overview.pullRequests}
 				render={({ number, status }) => {
 					const iconConfig = getPRIconConfig(status);
@@ -162,10 +180,14 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 				}}
 			/>
 
-			<SubagentsSection subagents={overview.subagents} />
+			<SubagentsSection
+				subagents={overview.subagents}
+				{...collapseProps("subagents")}
+			/>
 
 			<OverviewListSection
 				title="Attachments"
+				{...collapseProps("attachments")}
 				items={overview.attachments}
 				render={(attachment) => (
 					<OverviewRow
@@ -188,14 +210,21 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	);
 };
 
-type SubagentsSectionProps = { subagents: readonly OverviewSubagent[] };
+type SectionCollapseProps = { isCollapsed: boolean; onToggle: () => void };
+
+type SubagentsSectionProps = SectionCollapseProps & {
+	subagents: readonly OverviewSubagent[];
+};
 
 /**
  * Up to five non-idle subagents, with the ones that need the user first so
  * the cap hides them last. The heading counts every subagent, so a chat
  * whose subagents are all idle still shows the count.
  */
-const SubagentsSection: React.FC<SubagentsSectionProps> = ({ subagents }) => {
+const SubagentsSection: React.FC<SubagentsSectionProps> = ({
+	subagents,
+	...collapseProps
+}) => {
 	if (subagents.length === 0) {
 		return null;
 	}
@@ -207,6 +236,7 @@ const SubagentsSection: React.FC<SubagentsSectionProps> = ({ subagents }) => {
 	return (
 		<OverviewSection
 			title={`Subagents · ${nonIdle.length} of ${subagents.length} not idle`}
+			{...collapseProps}
 		>
 			{nonIdle.slice(0, OVERVIEW_MAX_SUBAGENT_ROWS).map((subagent) => {
 				const display = getChatStatusDisplay(subagent.status);
@@ -261,44 +291,68 @@ const RepoDiffStat: React.FC<DiffStats> = (changes) =>
 		</span>
 	);
 
-type OverviewSectionProps = React.PropsWithChildren<{ title: string }>;
+type OverviewSectionProps = React.PropsWithChildren<
+	SectionCollapseProps & { title: string }
+>;
 
+/** The heading collapses and expands the section's rows. */
 const OverviewSection: React.FC<OverviewSectionProps> = ({
 	title,
+	isCollapsed,
+	onToggle,
 	children,
 }) => {
 	const headingId = useId();
 	return (
-		<section aria-labelledby={headingId} className="flex flex-col px-2.5 py-2">
-			<h3
-				id={headingId}
-				className="m-0 px-1.5 py-1 text-sm font-normal text-content-secondary"
+		<Collapsible asChild open={!isCollapsed} onOpenChange={onToggle}>
+			<section
+				aria-labelledby={headingId}
+				className="flex flex-col px-2.5 py-2"
 			>
-				{title}
-			</h3>
-			{children}
-		</section>
+				<h3 id={headingId} className="m-0 flex text-sm font-normal">
+					<CollapsibleTrigger
+						className={cn(
+							"group flex items-center gap-1 rounded-md px-1.5 py-1 text-left",
+							"text-content-secondary hover:text-content-primary",
+							"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
+						)}
+					>
+						{title}
+						<ChevronDownIcon
+							aria-hidden
+							className="size-4 shrink-0 transition-transform group-data-[state=closed]:-rotate-90"
+						/>
+					</CollapsibleTrigger>
+				</h3>
+				<CollapsibleContent className="flex flex-col">
+					{children}
+				</CollapsibleContent>
+			</section>
+		</Collapsible>
 	);
 };
 
-type OverviewListSectionProps<T> = React.PropsWithChildren<{
-	title: string;
-	items: readonly T[];
-	render: (item: T) => React.ReactNode;
-}>;
+type OverviewListSectionProps<T> = React.PropsWithChildren<
+	SectionCollapseProps & {
+		title: string;
+		items: readonly T[];
+		render: (item: T) => React.ReactNode;
+	}
+>;
 
 /**
  * A titled list, or nothing when the list and `children` are empty. It
- * shows the first rows and a toggle for the rest, then `children`. The toggle
- * stays rendered in both states, so keyboard focus stays on it. Its label
- * names the section, so a screen reader's list of buttons tells the toggles
- * apart.
+ * shows the first rows and a "Show all" toggle for the rest, then
+ * `children`. That toggle stays rendered in both states, so keyboard focus
+ * stays on it. Its label names the section, so a screen reader's list of
+ * buttons tells the toggles apart.
  */
 const OverviewListSection = <T,>({
 	title,
 	items,
 	render,
 	children,
+	...collapseProps
 }: OverviewListSectionProps<T>) => {
 	const [expanded, setExpanded] = useState(false);
 	if (items.length === 0 && !children) {
@@ -306,7 +360,7 @@ const OverviewListSection = <T,>({
 	}
 	const hiddenCount = items.length - OVERVIEW_MAX_LIST_ROWS;
 	return (
-		<OverviewSection title={title}>
+		<OverviewSection title={title} {...collapseProps}>
 			{(expanded ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS)).map(render)}
 			{hiddenCount > 0 && (
 				<button

@@ -182,6 +182,9 @@ A repository without uncommitted changes shows zero added and zero deleted lines
 Select the cost or a row to open the matching tab in the right panel, or select a subagent to open its chat.
 The card returns when you close the right panel.
 
+Select the heading of the repositories, pull requests, subagents, or attachments section to collapse or expand it.
+Your browser remembers which sections you collapse, separately for each chat.
+
 The card shows by default.
 To hide or show it, select **Toggle overview** (the list icon) in the chat top bar.
 Your browser remembers the choice for every chat.

@@ -21,6 +21,7 @@ import { toast } from "#/components/Toaster/toast";
 import { formatCostMicros } from "#/utils/currency";
 import type { AgentsPageOutletContext } from "../../AgentsPageLayout";
 import { buildAgentChatPath } from "../../utils/navigation";
+import { clearPersistedCollapsedOverviewSections } from "../../utils/overviewCardStorage";
 import { clearPersistedRightPanelState } from "../../utils/rightPanelTabStorage";
 import { clearPersistedSidebarTabId } from "../../utils/sidebarTabStorage";
 import {
@@ -120,6 +121,7 @@ export const ProjectChatRow: React.FC<ProjectChatRowProps> = ({
 			archiveOptions.onSuccess(data, chatId);
 			clearPersistedSidebarTabId(chatId);
 			clearPersistedRightPanelState(chatId);
+			clearPersistedCollapsedOverviewSections(chatId);
 			actions?.clearChatErrorReason(chatId);
 		},
 		onError: (error, chatId, context) => {

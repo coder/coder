@@ -94,6 +94,8 @@ const meta: Meta<typeof ChatOverviewCardView> = {
 	component: ChatOverviewCardView,
 	args: {
 		overview: mockChatOverview,
+		collapsedSections: [],
+		onToggleSection: fn(),
 		onOpenTarget: fn(),
 	},
 	decorators: [
@@ -109,6 +111,10 @@ export default meta;
 type Story = StoryObj<typeof ChatOverviewCardView>;
 
 export const Full: Story = {};
+
+export const CollapsedSections: Story = {
+	args: { collapsedSections: ["repositories", "subagents"] },
+};
 
 export const Empty: Story = {
 	args: { overview: mockEmptyChatOverview },
@@ -241,8 +247,9 @@ export const TruncatedRowTooltip: Story = {
 export const TruncatedRowKeyboardFocus: Story = {
 	args: { overview: mockLongChatOverview },
 	play: async () => {
-		// Cost and the workspace come first, then the row with the truncated
-		// branch.
+		// Cost, the workspace and the Repositories heading come first, then
+		// the row with the truncated branch.
+		await userEvent.tab();
 		await userEvent.tab();
 		await userEvent.tab();
 		await userEvent.tab();

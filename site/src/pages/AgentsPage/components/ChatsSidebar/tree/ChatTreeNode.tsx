@@ -26,6 +26,7 @@ import { preventRowContextMenuProps } from "#/components/ContextMenu/ContextMenu
 import { Spinner } from "#/components/Spinner/Spinner";
 import { toast } from "#/components/Toaster/toast";
 import { shortRelativeTime } from "#/utils/time";
+import { clearPersistedCollapsedOverviewSections } from "../../../utils/overviewCardStorage";
 import { clearPersistedRightPanelState } from "../../../utils/rightPanelTabStorage";
 import { clearPersistedSidebarTabId } from "../../../utils/sidebarTabStorage";
 import {
@@ -216,6 +217,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 			archiveOptions.onSuccess(data, chatId);
 			clearPersistedSidebarTabId(chatId);
 			clearPersistedRightPanelState(chatId);
+			clearPersistedCollapsedOverviewSections(chatId);
 			onArchiveSuccess?.(chatId);
 		},
 		onError: (error, chatId, context) => {

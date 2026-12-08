@@ -324,6 +324,29 @@ describe("AgentChatPage", () => {
 		});
 	});
 
+	it("keeps a collapsed overview section collapsed when the chat opens again", async () => {
+		const chat = { ...MockChat, diff_statuses: [MockChatDiffStatus] };
+		mockChatPageApi(chat);
+		const user = userEvent.setup();
+		const firstPage = renderChatPage(chat);
+		await waitForLoadedChat();
+
+		await user.click(
+			await screen.findByRole("button", {
+				name: "Pull requests",
+				expanded: true,
+			}),
+		);
+
+		firstPage.unmount();
+		renderChatPage(chat);
+		await waitForLoadedChat();
+		await screen.findByRole("button", {
+			name: "Pull requests",
+			expanded: false,
+		});
+	});
+
 	it("focuses a row's panel tab and hides the overview card while the panel is open", async () => {
 		const chat = { ...MockChat, diff_statuses: [MockChatDiffStatus] };
 		mockChatPageApi(chat);

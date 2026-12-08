@@ -53,6 +53,7 @@ import {
 	notifyArchiveAndDeleteFailed,
 	notifyDeleteQueueState,
 } from "../utils/agentWorkspaceUtils";
+import { clearPersistedCollapsedOverviewSections } from "../utils/overviewCardStorage";
 import { clearPersistedRightPanelState } from "../utils/rightPanelTabStorage";
 import { clearPersistedSidebarTabId } from "../utils/sidebarTabStorage";
 import { ArchiveAndDeleteWorkspaceDialog } from "./ArchiveAndDeleteWorkspaceDialog";
@@ -200,6 +201,7 @@ export const ChatActionsMenu: React.FC<ChatActionsMenuProps> = ({
 			options.onSuccess(result, variables);
 			clearPersistedSidebarTabId(variables.chatId);
 			clearPersistedRightPanelState(variables.chatId);
+			clearPersistedCollapsedOverviewSections(variables.chatId);
 			if (variables.workspaceId) {
 				notifyDeleteQueueState(
 					queryClient.getQueryData<TypesGen.Workspace>(
