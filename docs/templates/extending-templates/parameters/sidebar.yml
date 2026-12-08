@@ -1,0 +1,17 @@
+title: Parameters
+path: ./index.md
+children:
+  - title: Form types and styling
+    path: ./form-types.md
+  - title: Validation
+    path: ./validation.md
+  - title: Conditional parameters
+    path: ./conditional-parameters.md
+  - title: Identity-aware parameters
+    path: ./identity-aware-parameters.md
+  - title: Workspace presets
+    path: ./workspace-presets.md
+  - title: Compatibility mode
+    path: ./compatibility-mode.md
+  - title: Troubleshooting
+    path: ./troubleshooting.md

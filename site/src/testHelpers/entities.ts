@@ -575,9 +575,22 @@ export const MockChatProject: TypesGen.ChatProject = {
 	limit_templates: false,
 	templates: [],
 	hidden_template_count: 0,
+	member_count: 1,
+	group_count: 0,
+	shared_with_everyone: false,
 	created_at: "2026-09-01T12:00:00Z",
 	updated_at: "2026-09-02T12:00:00Z",
 	permissions: { update: true, delete: true, share: true },
+};
+
+export const MockChatProjectSummary: TypesGen.ChatProjectSummary = {
+	project_id: MockChatProject.id,
+	pinned: true,
+	pin_order: 1,
+	own_chat_count: 0,
+	own_unread_count: 0,
+	own_running: false,
+	own_needs_attention: false,
 };
 
 export const MockChatProjectInstructions: TypesGen.ChatProjectInstructions = {

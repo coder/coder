@@ -15,31 +15,19 @@ import (
 // and, for Gemini endpoints, the response body at the transport boundary so
 // higher-level generation code can stay provider agnostic.
 
-func withOpenAICompatRequestPatches(
-	client *http.Client,
-	baseURL string,
-	modelID string,
-) *http.Client {
+func withOpenAICompatRequestPatches(client *http.Client) *http.Client {
 	if client == nil {
 		client = &http.Client{}
 	} else {
 		clone := *client
 		client = &clone
 	}
-	client.Transport = &openAICompatRequestPatchTransport{
-		Base:    client.Transport,
-		BaseURL: baseURL,
-		ModelID: modelID,
-	}
+	client.Transport = &openAICompatRequestPatchTransport{Base: client.Transport}
 	return client
 }
 
 type openAICompatRequestPatchTransport struct {
 	Base http.RoundTripper
-	// BaseURL is the configured provider base URL, used to detect direct Gemini endpoints.
-	BaseURL string
-	// ModelID is the configured model ID, used to detect Gemini routes through Coder AI Bridge.
-	ModelID string
 }
 
 func (t *openAICompatRequestPatchTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -57,7 +45,7 @@ func (t *openAICompatRequestPatchTransport) RoundTrip(req *http.Request) (*http.
 		return nil, closeErr
 	}
 
-	patched := patchOpenAICompatChatCompletionsBody(body, t.BaseURL, t.ModelID)
+	patched := patchChatCompletionsBody(body)
 	patchedReq := req.Clone(req.Context())
 	patchedReq.Body = io.NopCloser(bytes.NewReader(patched))
 	patchedReq.ContentLength = int64(len(patched))
@@ -66,7 +54,7 @@ func (t *openAICompatRequestPatchTransport) RoundTrip(req *http.Request) (*http.
 	}
 
 	resp, err := base.RoundTrip(patchedReq)
-	if err == nil && googleopenai.ShouldPatchOpenAICompatRequest(t.BaseURL, t.ModelID) {
+	if err == nil {
 		googleopenai.RewriteThoughtResponse(resp)
 	}
 	return resp, err
@@ -86,17 +74,14 @@ func shouldPatchOpenAICompatRequest(req *http.Request) bool {
 		strings.HasSuffix(req.URL.Path, "/chat/completions")
 }
 
-func patchOpenAICompatChatCompletionsBody(body []byte, baseURL string, modelID string) []byte {
+func patchChatCompletionsBody(body []byte) []byte {
 	var payload map[string]any
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return body
 	}
 
 	changed := rewriteOpenAICompatSingleToolChoice(payload)
-	if googleopenai.ShouldPatchOpenAICompatRequest(baseURL, modelID) {
-		changed = googleopenai.AddThoughtSignaturesToLatestTurn(payload) || changed
-		changed = rewriteGoogleCompatThinkingConfig(payload) || changed
-	}
+	changed = rewriteGoogleCompatThinkingConfig(payload) || changed
 	if !changed {
 		return body
 	}

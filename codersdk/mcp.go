@@ -53,7 +53,7 @@ func (c *Client) MCPServerOAuth2DisconnectWithResponse(ctx context.Context, id u
 	return resp, ReadBodyAsJSON(res, &resp)
 }
 
-// MCPServerOAuth2ClientRegistration is how Coder got the OAuth2 client of
+// MCPServerOAuth2ClientRegistration is how Coder gets the OAuth2 client of
 // an MCP server config.
 type MCPServerOAuth2ClientRegistration string
 
@@ -61,10 +61,18 @@ const (
 	// MCPServerOAuth2ClientRegistrationManual means an admin registered the
 	// client and entered its credentials and endpoints.
 	MCPServerOAuth2ClientRegistrationManual MCPServerOAuth2ClientRegistration = "manual"
-	// MCPServerOAuth2ClientRegistrationDynamic means Coder discovered the
-	// endpoints and registered the client with RFC 7591 Dynamic Client
-	// Registration.
+	// MCPServerOAuth2ClientRegistrationDynamic means Coder discovers the
+	// endpoints and registers a client with RFC 7591 Dynamic Client
+	// Registration, or uses an OAuth Client ID Metadata Document when the
+	// authorization server offers no registration endpoint.
 	MCPServerOAuth2ClientRegistrationDynamic MCPServerOAuth2ClientRegistration = "dynamic"
+	// MCPServerOAuth2ClientRegistrationMetadataDocument means Coder
+	// discovers the endpoints and identifies itself with an OAuth Client
+	// ID Metadata Document that it serves at the client ID URL, also when
+	// the authorization server offers registration. It needs a public
+	// https access URL and an authorization server that advertises
+	// client_id_metadata_document_supported.
+	MCPServerOAuth2ClientRegistrationMetadataDocument MCPServerOAuth2ClientRegistration = "metadata_document"
 )
 
 // MCPServerConfig represents an admin-configured MCP server.
@@ -187,12 +195,10 @@ type CreateMCPServerConfigRequest struct {
 	APIKeyValue    string            `json:"api_key_value,omitempty"`
 	CustomHeaders  map[string]string `json:"custom_headers,omitempty"`
 	// OAuth2ClientRegistration selects how Coder gets the OAuth2 client.
-	// With "dynamic", Coder discovers the authorization server of URL and
-	// registers a client (RFC 7591), so the client ID, client secret, auth
-	// URL, and token URL must be empty. With "manual", the client ID, auth
-	// URL, and token URL are required. When empty, Coder uses "dynamic" if
-	// those three fields are empty, and "manual" otherwise.
-	OAuth2ClientRegistration MCPServerOAuth2ClientRegistration `json:"oauth2_client_registration,omitempty" validate:"omitempty,oneof=manual dynamic"`
+	// "manual" requires the client ID, auth URL, and token URL; the other
+	// methods require all client fields empty. When empty, Coder uses
+	// "dynamic" if those three fields are empty, and "manual" otherwise.
+	OAuth2ClientRegistration MCPServerOAuth2ClientRegistration `json:"oauth2_client_registration,omitempty" validate:"omitempty,oneof=manual dynamic metadata_document"`
 
 	ToolAllowList []string `json:"tool_allow_list,omitempty"`
 	ToolDenyList  []string `json:"tool_deny_list,omitempty"`
@@ -236,15 +242,14 @@ type UpdateMCPServerConfigRequest struct {
 	APIKeyValue    *string            `json:"api_key_value,omitempty"`
 	CustomHeaders  *map[string]string `json:"custom_headers,omitempty"`
 	// OAuth2ClientRegistration changes how Coder gets the OAuth2 client.
-	// When a request that sets the URL or an auth field omits it, Coder
-	// uses "dynamic" if the resulting config has no client ID, auth URL,
-	// and token URL, and keeps the stored value otherwise. Coder registers
-	// a new client when the config becomes "dynamic" or when the URL of a
-	// "dynamic" config changes. A new client deletes the stored user
-	// tokens. A "dynamic" config ignores empty and unchanged values for
-	// the client ID, client secret, auth URL, and token URL. Other values
-	// fail unless the request also sets "manual".
-	OAuth2ClientRegistration *MCPServerOAuth2ClientRegistration `json:"oauth2_client_registration,omitempty" validate:"omitempty,oneof=manual dynamic"`
+	// When omitted, the stored value stays, except that "manual" with no
+	// client ID, auth URL, and token URL becomes "dynamic". A change to
+	// "dynamic" or "metadata_document", or a new URL for such a config,
+	// gets a new client and deletes the stored user tokens, unless the
+	// new client ID is the same as the old one. Such a config
+	// ignores empty and unchanged client fields and rejects other values
+	// unless the request also sets "manual".
+	OAuth2ClientRegistration *MCPServerOAuth2ClientRegistration `json:"oauth2_client_registration,omitempty" validate:"omitempty,oneof=manual dynamic metadata_document"`
 
 	ToolAllowList *[]string `json:"tool_allow_list,omitempty"`
 	ToolDenyList  *[]string `json:"tool_deny_list,omitempty"`

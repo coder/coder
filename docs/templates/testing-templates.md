@@ -1,14 +1,6 @@
 ---
 title: Test and publish Coder templates through CI/CD
----
-
-<div>
-  <a href="https://github.com/matifali" style="text-decoration: none; color: inherit;">
-    <span style="vertical-align:middle;">Muhammad Atif Ali</span>
-  </a>
-</div>
-November 15, 2024
-
+description: Test and publish your Coder templates automatically through a CI/CD pipeline.
 ---
 
 ## What this guide covers

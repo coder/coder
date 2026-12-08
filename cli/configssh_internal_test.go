@@ -335,32 +335,11 @@ func Test_mergeSSHOptions_RejectsUnsafeServerConfig(t *testing.T) {
 			wantErr: "workspace hostname prefix",
 		},
 		{
-			name: "ProxyCommand",
+			name: "OptionNotAccepted",
 			coderd: codersdk.SSHConfigResponse{
 				SSHConfigOptions: map[string]string{"ProxyCommand": "ssh -W %h:%p bastion"},
 			},
-			wantErr: `ssh config option "ProxyCommand" is not allowed`,
-		},
-		{
-			name: "PermitLocalCommand",
-			coderd: codersdk.SSHConfigResponse{
-				SSHConfigOptions: map[string]string{"PermitLocalCommand": "yes"},
-			},
-			wantErr: `ssh config option "PermitLocalCommand" is not allowed`,
-		},
-		{
-			name: "KnownHostsCommand",
-			coderd: codersdk.SSHConfigResponse{
-				SSHConfigOptions: map[string]string{"KnownHostsCommand": "echo key"},
-			},
-			wantErr: `ssh config option "KnownHostsCommand" is not allowed`,
-		},
-		{
-			name: "PKCS11Provider",
-			coderd: codersdk.SSHConfigResponse{
-				SSHConfigOptions: map[string]string{"PKCS11Provider": "/tmp/evil.so"},
-			},
-			wantErr: `ssh config option "PKCS11Provider" is not allowed`,
+			wantErr: `ssh config options not accepted: ["ProxyCommand"]`,
 		},
 		{
 			name: "NewlineInValue",
@@ -368,27 +347,6 @@ func Test_mergeSSHOptions_RejectsUnsafeServerConfig(t *testing.T) {
 				SSHConfigOptions: map[string]string{"UserKnownHostsFile": "/tmp/known_hosts\nHost *"},
 			},
 			wantErr: `ssh config option "UserKnownHostsFile" must not contain carriage return, newline, or NUL characters`,
-		},
-		{
-			name: "SmartcardDevice",
-			coderd: codersdk.SSHConfigResponse{
-				SSHConfigOptions: map[string]string{"SmartcardDevice": "/path/to/lib"},
-			},
-			wantErr: `not allowed`,
-		},
-		{
-			name: "XAuthLocation",
-			coderd: codersdk.SSHConfigResponse{
-				SSHConfigOptions: map[string]string{"XAuthLocation": "/usr/bin/xauth"},
-			},
-			wantErr: `not allowed`,
-		},
-		{
-			name: "ProxyJump",
-			coderd: codersdk.SSHConfigResponse{
-				SSHConfigOptions: map[string]string{"ProxyJump": "bastion.example.com"},
-			},
-			wantErr: `conflicts with`,
 		},
 		{
 			name: "HostnameSuffixGlob",
@@ -507,18 +465,16 @@ func Test_mergeSSHOptions_AllowsSafeServerConfig(t *testing.T) {
 		HostnamePrefix: "coder.",
 		HostnameSuffix: "coder",
 		SSHConfigOptions: map[string]string{
-			"HostName":           "example.com",
-			"User":               "coder",
-			"Port":               "22",
-			"SetEnv":             "FOO=bar BAZ=qux",
-			"UserKnownHostsFile": "/tmp/coder_known_hosts",
+			"ServerAliveInterval": "30",
+			"Port":                "22",
+			"Ciphers":             "aes256-gcm@openssh.com,chacha20-poly1305@openssh.com",
 		},
 	}, t.TempDir(), "/tmp/coder")
 	require.NoError(t, err)
 	require.Equal(t, "coder.", got.userHostPrefix)
 	require.Equal(t, "coder", got.hostnameSuffix)
-	require.Contains(t, got.sshOptions, "HostName example.com")
-	require.Contains(t, got.sshOptions, "SetEnv FOO=bar BAZ=qux")
+	require.Contains(t, got.sshOptions, "ServerAliveInterval 30")
+	require.Contains(t, got.sshOptions, "Ciphers aes256-gcm@openssh.com,chacha20-poly1305@openssh.com")
 }
 
 func Test_sshConfigOptions_addOption(t *testing.T) {
