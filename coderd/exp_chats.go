@@ -4897,7 +4897,7 @@ func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 	var repository chatDiffRepository
 	var token string
 	if reference.RepositoryRef != nil && reference.Origin != "" {
-		repository, token, err = api.resolveChatGitRepositoryAccess(ctx, callerID, reference.Origin, reference.PullRequestURL, true)
+		repository, token, err = api.resolveChatGitRepositoryAccess(ctx, callerID, reference.Origin, reference.PullRequestURL, gitAccessForFile)
 	}
 	if errors.Is(err, gitprovider.ErrFileContentsUnsupported) {
 		writeChatDiffFileError(ctx, rw, err, "")
@@ -5384,7 +5384,7 @@ func (api *API) resolveChatDiffAccess(ctx context.Context, userID uuid.UUID, ref
 	if reference.RepositoryRef == nil || reference.Origin == "" {
 		return chatDiffRepository{}, "", gitsync.ErrNoTokenAvailable
 	}
-	repository, token, err := api.resolveChatGitRepositoryAccess(ctx, userID, reference.Origin, reference.PullRequestURL, false)
+	repository, token, err := api.resolveChatGitRepositoryAccess(ctx, userID, reference.Origin, reference.PullRequestURL, gitAccessForDiff)
 	if errors.Is(err, errChatGitOriginUnparsable) {
 		// An unresolved repository leaves diff metadata available without a fetch.
 		err = gitsync.ErrNoTokenAvailable
@@ -5393,6 +5393,13 @@ func (api *API) resolveChatDiffAccess(ctx context.Context, userID uuid.UUID, ref
 }
 
 var errChatGitOriginUnparsable = xerrors.New("no matching Git provider can parse the repository origin")
+
+type chatGitAccessKind uint8
+
+const (
+	gitAccessForDiff chatGitAccessKind = iota
+	gitAccessForFile
+)
 
 // resolveChatGitRepositoryAccess tries Git providers in deployment order,
 // using the actor in ctx to look up tokens. For a non-empty origin, it tries
@@ -5406,7 +5413,7 @@ var errChatGitOriginUnparsable = xerrors.New("no matching Git provider can parse
 // it returns errChatGitOriginUnparsable. Otherwise, if no token is available,
 // it returns ErrNoTokenAvailable with the first repository for which it looked
 // up a token, or a nil Provider if none qualified.
-func (api *API) resolveChatGitRepositoryAccess(ctx context.Context, userID uuid.UUID, origin, pullRequestURL string, forFile bool) (chatDiffRepository, string, error) {
+func (api *API) resolveChatGitRepositoryAccess(ctx context.Context, userID uuid.UUID, origin, pullRequestURL string, kind chatGitAccessKind) (chatDiffRepository, string, error) {
 	origin = strings.TrimSpace(origin)
 	var first chatDiffRepository
 	var originRejected, fileUnsupported bool
@@ -5429,7 +5436,7 @@ func (api *API) resolveChatGitRepositoryAccess(ctx context.Context, userID uuid.
 			}
 			repo.Owner, repo.Repo, repo.RepositoryURL = owner, name, repositoryURL
 		}
-		if forFile && strings.EqualFold(config.Type, string(codersdk.EnhancedExternalAuthProviderGitLab)) {
+		if kind == gitAccessForFile && strings.EqualFold(config.Type, string(codersdk.EnhancedExternalAuthProviderGitLab)) {
 			fileUnsupported = true
 			continue
 		}
@@ -5526,7 +5533,7 @@ func (api *API) gitProvidersForOrigin(ctx context.Context, origin string) iter.S
 // first one with a token, without parsing a repository.
 func (api *API) resolveChatGitAccess(ctx context.Context, userID uuid.UUID, origin string) (gitprovider.Provider, string, error) {
 	//nolint:gocritic // System access is needed to read the chat owner's link from the worker.
-	repository, token, err := api.resolveChatGitRepositoryAccess(dbauthz.AsSystemRestricted(ctx), userID, origin, "", false)
+	repository, token, err := api.resolveChatGitRepositoryAccess(dbauthz.AsSystemRestricted(ctx), userID, origin, "", gitAccessForDiff)
 	if errors.Is(err, gitsync.ErrNoTokenAvailable) && repository.Provider == nil {
 		return nil, "", xerrors.Errorf("no provider for origin %q", origin)
 	}
