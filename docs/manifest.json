@@ -1180,6 +1180,11 @@
 					]
 				},
 				{
+					"title": "Scale testing",
+					"description": "How Coder scale-tests Agent Relay, and the results of recent tests.",
+					"path": "./agent-relay/scale-testing.md"
+				},
+				{
 					"title": "Troubleshoot",
 					"description": "Diagnose Agent Relay startup, pool, build, session, and Slack problems for Claude Code and Cursor.",
 					"path": "./agent-relay/troubleshooting.md"
