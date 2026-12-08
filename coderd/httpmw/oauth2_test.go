@@ -250,8 +250,6 @@ func TestOAuth2(t *testing.T) {
 	})
 }
 
-// nolint:bodyclose
-// callbackProvider returns err from Exchange, or a token when err is nil.
 type callbackProvider struct {
 	err error
 }
@@ -365,6 +363,7 @@ func TestOAuth2CallbackFlowCookies(t *testing.T) {
 	}
 }
 
+// nolint:bodyclose
 func TestOAuth2DynamicRedirect(t *testing.T) {
 	t.Parallel()
 

@@ -238,10 +238,8 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 			if code == "" {
 				// If the code isn't provided, we'll redirect!
 				var state string
-				// A user converting their password account to OAuth2 passes
-				// the state from the convert-login endpoint. The callback
-				// handler verifies the signed conversion cookie before using
-				// a merge state.
+				// oidc_merge_state carries the state that the convert-login
+				// endpoint returned.
 				oidcMergeState := r.URL.Query().Get("oidc_merge_state")
 				if o.allowMergeState && strings.HasPrefix(oidcMergeState, OAuth2MergeStatePrefix) {
 					state = oidcMergeState
@@ -302,9 +300,8 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 				return
 			}
 
-			// This is a callback. Every outcome except a device flow error
-			// ends the authorization flow, so its cookies are cleared before
-			// the response is written, whether the callback succeeds or not.
+			// Every callback outcome except a device flow error ends the
+			// authorization flow and clears its cookies.
 			writeCallbackError := func(status int, resp codersdk.Response) {
 				clearOAuth2FlowCookies(rw, cookieCfg)
 				httpapi.Write(ctx, rw, status, resp)
@@ -317,8 +314,7 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 				return
 			}
 
-			// Every OAuth2 route shares the state cookie. Merge states are
-			// valid only on routes that verify the conversion cookie.
+			// Every OAuth2 route shares the state cookie.
 			if !o.allowMergeState && strings.HasPrefix(state, OAuth2MergeStatePrefix) {
 				writeCallbackError(http.StatusUnauthorized, codersdk.Response{
 					Message: "State is not valid for this callback.",

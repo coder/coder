@@ -3310,8 +3310,6 @@ func oauth2Callback(t *testing.T, client *codersdk.Client, opts ...func(*http.Re
 	return res
 }
 
-// newOAuth2Browser returns an HTTP client that keeps cookies across requests
-// and does not follow redirects, standing in for a user's browser.
 func newOAuth2Browser(t *testing.T) *http.Client {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
@@ -3324,8 +3322,7 @@ func newOAuth2Browser(t *testing.T) *http.Client {
 	}
 }
 
-// oauth2BrowserGet sends a GET from browser to path on the deployment behind
-// client. A non-empty sessionToken authenticates the request.
+// oauth2BrowserGet closes the response body in t.Cleanup.
 func oauth2BrowserGet(t *testing.T, browser *http.Client, client *codersdk.Client, path string, query url.Values, sessionToken string) *http.Response {
 	t.Helper()
 	u, err := client.URL.Parse(path)
@@ -3354,7 +3351,6 @@ func TestUserOIDCMergeStateParam(t *testing.T) {
 
 	const callbackPath = "/api/v2/users/oidc/callback"
 
-	// setup starts a deployment whose OIDC provider signs in as email.
 	setup := func(t *testing.T, email string) (*codersdk.Client, *coderd.OIDCConfig, codersdk.CreateFirstUserResponse) {
 		t.Helper()
 		fake := oidctest.NewFakeIDP(t,
@@ -3376,9 +3372,8 @@ func TestUserOIDCMergeStateParam(t *testing.T) {
 		return client, cfg, owner
 	}
 
-	// loginWithMergeState starts a login with oidc_merge_state set to state,
-	// then calls the callback with that state. The code comes from a separate
-	// browser, so the first request is the only one that set the state cookie.
+	// The code comes from a separate browser, so only the first request sets
+	// the state cookie.
 	loginWithMergeState := func(t *testing.T, client *codersdk.Client, cfg *coderd.OIDCConfig, state string) (*http.Response, string) {
 		t.Helper()
 		browser := newOAuth2Browser(t)
