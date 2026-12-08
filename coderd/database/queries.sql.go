@@ -28829,26 +28829,35 @@ unique_daemon_tags AS (
 	  AND pd.last_seen_at >= (NOW() - ($2::bigint || ' ms')::interval)
 ),
 relevant_daemon_tags AS (
-	SELECT udt.tags
+	-- tag_set numbers the tag sets, so that jobs can be partitioned by a
+	-- number instead of by jsonb.
+	SELECT udt.tags, DENSE_RANK() OVER (ORDER BY udt.tags) AS tag_set
 	FROM unique_daemon_tags udt
 	WHERE EXISTS (
 		SELECT 1 FROM filtered_provisioner_jobs fpj
 		WHERE provisioner_tagset_contains(udt.tags, fpj.tags)
 	)
 ),
-ranked_jobs AS (
-	-- Step 3: Rank only pending jobs based on provisioner availability
+tag_matched_jobs AS (
+	-- Match pending jobs against each tag set.
 	SELECT
-		pj.id,
-		pj.created_at,
-		ROW_NUMBER() OVER (PARTITION BY rdt.tags ORDER BY pj.initiator_id = 'c42fdf75-3097-471c-8c33-fb52454d81c0'::uuid ASC, pj.created_at ASC) AS queue_position,
-		COUNT(*) OVER (PARTITION BY rdt.tags) AS queue_size
+		pj.id, pj.initiator_id, pj.created_at, rdt.tag_set
 	FROM
 		pending_jobs pj
 	INNER JOIN
 		relevant_daemon_tags rdt
 	ON
 		provisioner_tagset_contains(rdt.tags, pj.tags)
+),
+ranked_jobs AS (
+	-- Step 3: Rank only pending jobs based on provisioner availability
+	SELECT
+		tmj.id,
+		tmj.created_at,
+		ROW_NUMBER() OVER (PARTITION BY tmj.tag_set ORDER BY tmj.initiator_id = 'c42fdf75-3097-471c-8c33-fb52454d81c0'::uuid ASC, tmj.created_at ASC) AS queue_position,
+		COUNT(*) OVER (PARTITION BY tmj.tag_set) AS queue_size
+	FROM
+		tag_matched_jobs tmj
 ),
 final_jobs AS (
 	-- Step 4: Compute best queue position and max queue size per job
