@@ -2,8 +2,11 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/xerrors"
 )
 
 // Release channels.
@@ -22,6 +25,9 @@ const (
 		"> This is a mainline Coder release. We advise enterprise customers without a staging environment to install our [latest stable release](https://github.com/coder/coder/releases/latest) while we refine this version. Learn more about our [Release Schedule](https://coder.com/docs/reference/releases)."
 
 	changelogHeading = "## Changelog"
+
+	// imageRepo is the repository of the Coder container image.
+	imageRepo = "ghcr.io/coder/coder"
 )
 
 // noteSections lists the release note sections in display order.
@@ -85,6 +91,55 @@ func channelNote(channel string, mainlineSeries bool) string {
 // the latest release.
 func isMainlineSeries(latest *version, v version) bool {
 	return latest != nil && v.Minor == latest.Minor
+}
+
+// mainlineOnceReleased reports whether v is in the mainline series
+// once it is released. Counting v among the releases gives the same
+// answer before and after its tag exists.
+func mainlineOnceReleased(v version, allTags []version) bool {
+	latest := latestRelease(allTags)
+	if latest == nil || v.GreaterThan(*latest) {
+		latest = &v
+	}
+	return isMainlineSeries(latest, v)
+}
+
+// untaggedChangelogBase returns the ref the changelog starts from when
+// head reaches no tag of the major.minor series: the merge-base with
+// the previous release branch (isMergeBase is true), or else the
+// latest reachable tag of an earlier minor. It returns "" when there
+// is neither.
+func untaggedChangelogBase(head string, mergedTags []version, major, minor int) (ref string, isMergeBase bool) {
+	prevReleaseBranch := releaseBranch(major, minor-1)
+	if mb, err := gitOutput("merge-base", head, "origin/"+prevReleaseBranch); err == nil && mb != "" {
+		return mb, true
+	}
+	if t := latestBeforeSeries(mergedTags, major, minor); t != nil {
+		return t.String(), false
+	}
+	return "", false
+}
+
+// changelogBaseVersion returns the tag the changelog of release v
+// starts from, or nil when the release commit reaches no tag of the
+// series. mergedTags holds the tags reachable from the release commit
+// and allTags every tag, both sorted descending.
+//
+// Candidates are skipped: the first release of a series starts from
+// the last release of an earlier series, and a patch from the last
+// release of its own series.
+func changelogBaseVersion(v version, mergedTags, allTags []version) *version {
+	prev := latestInSeries(mergedTags, v.Major, v.Minor)
+	if prev == nil || !prev.IsRC() {
+		return prev
+	}
+	if v.Patch > 0 {
+		return latestInSeries(releaseTags(mergedTags), v.Major, v.Minor)
+	}
+	if lastStable := latestBeforeSeries(releaseTags(allTags), v.Major, v.Minor); lastStable != nil {
+		return lastStable
+	}
+	return prev
 }
 
 // changelogRange returns the git range that holds the changes of a
@@ -180,7 +235,7 @@ func renderReleaseNotes(p releaseNotesParams) string {
 	// Container image.
 	// The release workflow tags the image via scripts/image_tag.sh, which
 	// always prefixes the version with "v" (ghcr.io/coder/coder:v2.37.5).
-	imageTag := fmt.Sprintf("ghcr.io/coder/coder:%s", p.Version.String())
+	imageTag := fmt.Sprintf("%s:%s", imageRepo, p.Version.String())
 	_, _ = fmt.Fprintf(&notes, "\n## Container image\n\n- `docker pull %s`\n", imageTag)
 
 	// Install/upgrade links.
@@ -188,4 +243,93 @@ func renderReleaseNotes(p releaseNotesParams) string {
 	_, _ = fmt.Fprintln(&notes, "\nRefer to our docs to [install](https://coder.com/docs/install) or [upgrade](https://coder.com/docs/install/operate/upgrade) Coder, or use a release asset below.")
 
 	return notes.String()
+}
+
+// candidateReleaseNotes renders the notes published on a candidate:
+// the notes of its release, with the release candidate advisory and
+// with the compare link and the container image at the candidate tag.
+func candidateReleaseNotes(candidate version, prevVersion *version, changelogBaseRef string, entries map[string][]string) string {
+	return renderReleaseNotes(releaseNotesParams{
+		Version:          candidate,
+		Channel:          channelRC,
+		PrevVersion:      prevVersion,
+		ChangelogBaseRef: changelogBaseRef,
+		Entries:          entries,
+	})
+}
+
+// promotionNotes turns the notes published on a candidate into the
+// notes of its release: the release candidate advisory is removed, the
+// text of the channel takes its place, and the compare link and the
+// container image move to the release tag.
+func promotionNotes(published string, req promotionRequest, mainlineSeries bool, now time.Time) (string, error) {
+	if req.Channel != channelMainline && req.Channel != channelStable {
+		return "", xerrors.Errorf("unhandled channel %q", req.Channel)
+	}
+	// Notes edited on GitHub come back with CRLF line endings.
+	lines := strings.Split(strings.ReplaceAll(published, "\r\n", "\n"), "\n")
+	lines = removeRCAdvisory(lines)
+	if note := channelNote(req.Channel, mainlineSeries); note != "" {
+		lines = insertChannelNote(lines, note)
+	}
+	lines = retagNotes(lines, req.Candidate, req.Version)
+	notes := strings.Join(lines, "\n")
+	if req.Channel == channelStable {
+		notes = stableHeader(now) + notes
+	}
+	return notes, nil
+}
+
+// retagNotes moves the compare link and the container image from the
+// candidate tag to the release tag. Other lines are kept as they are.
+func retagNotes(lines []string, candidate, release version) []string {
+	image := imageRepo + ":" + release.String()
+	retagged := make([]string, 0, len(lines))
+	for _, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "Compare: "):
+			line = strings.ReplaceAll(line, "..."+candidate.String(), "..."+release.String())
+		case strings.HasPrefix(line, "- `docker pull "):
+			line = strings.ReplaceAll(line, imageRepo+":"+candidate.String(), image)
+			// Older notes name the image without the leading "v".
+			line = strings.ReplaceAll(line, imageRepo+":"+strings.TrimPrefix(candidate.String(), "v"), image)
+		}
+		retagged = append(retagged, line)
+	}
+	return retagged
+}
+
+// removeRCAdvisory drops the release candidate advisory and the blank
+// line before it. Other notes are kept.
+func removeRCAdvisory(lines []string) []string {
+	for start, line := range lines {
+		if !strings.HasPrefix(strings.TrimSpace(line), "> [!NOTE]") {
+			continue
+		}
+		end := start + 1
+		for end < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[end]), ">") {
+			end++
+		}
+		note := strings.ToLower(strings.Join(lines[start:end], "\n"))
+		if !strings.Contains(note, "release candidate") {
+			continue
+		}
+		if start > 0 && strings.TrimSpace(lines[start-1]) == "" {
+			start--
+		}
+		return slices.Concat(lines[:start], lines[end:])
+	}
+	return lines
+}
+
+// insertChannelNote places note under the changelog heading, or at the
+// top when the heading is missing.
+func insertChannelNote(lines []string, note string) []string {
+	noteLines := append([]string{""}, strings.Split(note, "\n")...)
+	for i, line := range lines {
+		if strings.TrimSpace(line) == changelogHeading {
+			return slices.Concat(lines[:i+1], noteLines, lines[i+1:])
+		}
+	}
+	return slices.Concat(noteLines[1:], []string{""}, lines)
 }

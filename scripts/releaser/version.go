@@ -97,6 +97,58 @@ func sortVersionsDesc(tags []version) {
 	})
 }
 
+// releaseBranch returns the name of the release branch of the
+// major.minor series.
+func releaseBranch(major, minor int) string {
+	return fmt.Sprintf("release/%d.%d", major, minor)
+}
+
+// releaseTags returns the tags without a prerelease suffix, in the
+// order given.
+func releaseTags(tags []version) []version {
+	var releases []version
+	for _, t := range tags {
+		if t.Pre == "" {
+			releases = append(releases, t)
+		}
+	}
+	return releases
+}
+
+// latestRelease returns the first tag without a prerelease suffix, or
+// nil. With tags sorted descending that is the latest release.
+func latestRelease(tags []version) *version {
+	for _, t := range tags {
+		if t.Pre == "" {
+			return &t
+		}
+	}
+	return nil
+}
+
+// latestInSeries returns the first tag of the major.minor series, or
+// nil. With tags sorted descending that is the latest one.
+func latestInSeries(tags []version, major, minor int) *version {
+	for _, t := range tags {
+		if t.Major == major && t.Minor == minor {
+			return &t
+		}
+	}
+	return nil
+}
+
+// latestBeforeSeries returns the first tag of an earlier minor series
+// in the same major, or nil. With tags sorted descending that is the
+// latest one.
+func latestBeforeSeries(tags []version, major, minor int) *version {
+	for _, t := range tags {
+		if t.Major == major && t.Minor < minor {
+			return &t
+		}
+	}
+	return nil
+}
+
 // allSemverTags returns all semver tags sorted descending.
 func allSemverTags() ([]version, error) {
 	out, err := gitOutput("tag", "--sort=-v:refname")
@@ -116,10 +168,10 @@ func allSemverTags() ([]version, error) {
 	return tags, nil
 }
 
-// mergedSemverTags returns semver tags reachable from HEAD, sorted
+// mergedSemverTags returns semver tags reachable from ref, sorted
 // descending.
-func mergedSemverTags() ([]version, error) {
-	out, err := gitOutput("tag", "--merged", "HEAD", "--sort=-v:refname")
+func mergedSemverTags(ref string) ([]version, error) {
+	out, err := gitOutput("tag", "--merged", ref, "--sort=-v:refname")
 	if err != nil {
 		return nil, err
 	}

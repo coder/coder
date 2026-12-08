@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -180,6 +181,180 @@ func TestChangelogRange(t *testing.T) {
 			t.Parallel()
 			if got := changelogRange(tt.prevVersion, tt.changelogBaseRef, "HEAD"); got != tt.want {
 				t.Fatalf("changelogRange() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestChangelogBaseVersion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		release string
+		merged  []string
+		all     []string
+		want    string // "" when no tag of the series is reachable.
+	}{
+		{
+			name:    "patch starts from the previous release",
+			release: "v2.41.1",
+			merged:  []string{"v2.41.0", "v2.41.0-rc.1", "v2.41.0-rc.0"},
+			all:     []string{"v2.41.0", "v2.41.0-rc.1", "v2.41.0-rc.0", "v2.40.3"},
+			want:    "v2.41.0",
+		},
+		{
+			name:    "patch skips its own earlier candidate",
+			release: "v2.41.1",
+			merged:  []string{"v2.41.1-rc.0", "v2.41.0", "v2.41.0-rc.1"},
+			all:     []string{"v2.41.1-rc.0", "v2.41.0", "v2.41.0-rc.1", "v2.40.3"},
+			want:    "v2.41.0",
+		},
+		{
+			// The last release of the earlier series is on another
+			// branch, so it is not among the merged tags.
+			name:    "first release starts from the last release of the earlier series",
+			release: "v2.41.0",
+			merged:  []string{"v2.41.0-rc.1", "v2.41.0-rc.0", "v2.40.0-rc.0"},
+			all:     []string{"v2.41.0-rc.1", "v2.41.0-rc.0", "v2.40.3", "v2.40.2", "v2.40.0-rc.0", "v2.39.9"},
+			want:    "v2.40.3",
+		},
+		{
+			name:    "no tag of the series is reachable",
+			release: "v2.41.0",
+			merged:  []string{"v2.40.0-rc.0", "v2.39.0"},
+			all:     []string{"v2.40.3", "v2.40.0-rc.0", "v2.39.0"},
+			want:    "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			release := parseTags(t, tt.release)[0]
+			got := changelogBaseVersion(release, parseTags(t, tt.merged...), parseTags(t, tt.all...))
+			gotStr := ""
+			if got != nil {
+				gotStr = got.String()
+			}
+			if gotStr != tt.want {
+				t.Fatalf("changelogBaseVersion(%s) = %q, want %q", tt.release, gotStr, tt.want)
+			}
+		})
+	}
+}
+
+func TestMainlineOnceReleased(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		release string
+		tags    []string
+		want    bool
+	}{
+		{name: "first release of a new series", release: "v2.41.0", tags: []string{"v2.41.0-rc.0", "v2.40.3", "v2.39.9"}, want: true},
+		{name: "first release of a new series, already tagged", release: "v2.41.0", tags: []string{"v2.41.0", "v2.41.0-rc.0", "v2.40.3"}, want: true},
+		{name: "patch of the latest series", release: "v2.41.1", tags: []string{"v2.41.1-rc.0", "v2.41.0", "v2.40.3"}, want: true},
+		{name: "patch of an older series", release: "v2.40.4", tags: []string{"v2.41.0", "v2.40.4-rc.0", "v2.40.3"}, want: false},
+		{name: "no release yet", release: "v2.41.0", tags: []string{"v2.41.0-rc.0"}, want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			release := parseTags(t, tt.release)[0]
+			if got := mainlineOnceReleased(release, parseTags(t, tt.tags...)); got != tt.want {
+				t.Fatalf("mainlineOnceReleased(%s) = %v, want %v", tt.release, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPromotionNotes(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.December, 8, 0, 0, 0, 0, time.UTC)
+	request := func(channel string) promotionRequest {
+		return promotionRequest{
+			Version:   version{2, 41, 0, ""},
+			Candidate: version{2, 41, 0, "rc.1"},
+			Channel:   channel,
+		}
+	}
+	published := notesFixture(rcAdvisoryBlock, "v2.40.3", "v2.41.0-rc.1")
+	// A note added by hand under the advisory. It names the candidate.
+	const handNote = "\n> [!NOTE]\n> Tested as v2.41.0-rc.1 on our own deployment.\n"
+	withHandNote := func(notes string) string {
+		return strings.Replace(notes, "\n### BREAKING CHANGES\n", handNote+"\n### BREAKING CHANGES\n", 1)
+	}
+
+	tests := []struct {
+		name           string
+		published      string
+		channel        string
+		mainlineSeries bool
+		want           string
+	}{
+		{
+			name:           "mainline",
+			published:      published,
+			channel:        "mainline",
+			mainlineSeries: true,
+			want:           notesFixture(mainlineNoteBlock, "v2.40.3", "v2.41.0"),
+		},
+		{
+			name:      "mainline channel on an older series",
+			published: published,
+			channel:   "mainline",
+			want:      notesFixture("", "v2.40.3", "v2.41.0"),
+		},
+		{
+			name:           "stable",
+			published:      published,
+			channel:        "stable",
+			mainlineSeries: true,
+			want:           stableHeaderBlock + notesFixture("", "v2.40.3", "v2.41.0"),
+		},
+		{
+			name:           "notes edited on GitHub",
+			published:      strings.ReplaceAll(withHandNote(published), "\n", "\r\n"),
+			channel:        "mainline",
+			mainlineSeries: true,
+			want:           withHandNote(notesFixture(mainlineNoteBlock, "v2.40.3", "v2.41.0")),
+		},
+		{
+			name:           "advisory already removed by hand",
+			published:      withHandNote(notesFixture("", "v2.40.3", "v2.41.0-rc.1")),
+			channel:        "mainline",
+			mainlineSeries: true,
+			want:           withHandNote(notesFixture(mainlineNoteBlock, "v2.40.3", "v2.41.0")),
+		},
+		{
+			name:           "image named without the leading v",
+			published:      strings.Replace(published, "coder:v2.41.0-rc.1", "coder:2.41.0-rc.1", 1),
+			channel:        "mainline",
+			mainlineSeries: true,
+			want:           notesFixture(mainlineNoteBlock, "v2.40.3", "v2.41.0"),
+		},
+		{
+			name:           "notes without the changelog heading",
+			published:      "### Features\n\n- Add a page (#10, aaa1111)\n",
+			channel:        "mainline",
+			mainlineSeries: true,
+			want:           strings.TrimPrefix(mainlineNoteBlock, "\n") + "\n### Features\n\n- Add a page (#10, aaa1111)\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := promotionNotes(tt.published, request(tt.channel), tt.mainlineSeries, now)
+			if err != nil {
+				t.Fatalf("promotionNotes() error = %v", err)
+			}
+			if got != tt.want {
+				t.Fatalf("promotionNotes() mismatch\n--- got\n%s\n--- want\n%s", got, tt.want)
 			}
 		})
 	}
