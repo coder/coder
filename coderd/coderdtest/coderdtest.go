@@ -299,11 +299,9 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 		usageInserter.Store(&options.UsageInserter)
 	}
 	if options.Database == nil {
-		var ps pubsub.Pubsub
-		options.Database, ps = dbtestutil.NewDB(t)
-		var ok bool
-		options.ReplicaSyncPubsub, ok = ps.(*pubsub.PGPubsub)
-		require.True(t, ok)
+		// Only enterprise coderd uses ReplicaSyncPubsub, so its PostgreSQL
+		// connection starts when something first subscribes or publishes.
+		options.Database, options.ReplicaSyncPubsub = dbtestutil.NewDB(t, dbtestutil.WithLazyPubsub())
 	}
 	if options.ReplicaSyncPubsub == nil {
 		// To get here, the database must have been passed in, but not the ReplicSyncPubsub. We can't create a PGPubsub

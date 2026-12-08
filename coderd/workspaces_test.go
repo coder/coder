@@ -2079,18 +2079,34 @@ func TestWorkspaceFilterAllStatus(t *testing.T) {
 	}
 
 	// Now test the filter
+	workspaceIDs := func(ws []codersdk.Workspace) []uuid.UUID {
+		return slice.List(ws, func(w codersdk.Workspace) uuid.UUID { return w.ID })
+	}
+	idsWithStatus := func(statuses ...codersdk.WorkspaceStatus) []uuid.UUID {
+		return workspaceIDs(slice.Filter(workspaces.Workspaces, func(w codersdk.Workspace) bool {
+			return slices.Contains(statuses, w.LatestBuild.Status)
+		}))
+	}
 	for _, status := range statuses {
 		ctx, cancel := context.WithTimeout(ctx, testutil.WaitShort)
 
-		workspaces, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{
+		filtered, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{
 			Status: string(status),
 		})
 		require.NoErrorf(t, err, "fetch with status: %s", status)
-		for _, workspace := range workspaces.Workspaces {
-			assert.Equal(t, status, workspace.LatestBuild.Status, "expect matching status to filter")
-		}
+		require.ElementsMatchf(t, idsWithStatus(status), workspaceIDs(filtered.Workspaces), "fetch with status: %s", status)
 		cancel()
 	}
+
+	// Multiple statuses match any of them.
+	expectedIDs := idsWithStatus(codersdk.WorkspaceStatusRunning, codersdk.WorkspaceStatusStopped, codersdk.WorkspaceStatusFailed)
+	require.Len(t, expectedIDs, 4, "running, stopped, and two failed workspaces")
+
+	multiCtx, multiCancel := context.WithTimeout(ctx, testutil.WaitShort)
+	defer multiCancel()
+	filtered, err := client.Workspaces(multiCtx, codersdk.WorkspaceFilter{FilterQuery: "status:running status:stopped status:failed"})
+	require.NoError(t, err)
+	require.ElementsMatch(t, expectedIDs, workspaceIDs(filtered.Workspaces))
 }
 
 // TestWorkspaceFilterManual runs some specific setups with basic checks.
@@ -2151,12 +2167,14 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
 		user := coderdtest.CreateFirstUser(t, client)
 		otherUser, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleOwner())
+		thirdUser, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleOwner())
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
 
-		// Add a non-matching workspace
-		coderdtest.CreateWorkspace(t, otherUser, template.ID)
+		// Workspaces owned by other users
+		otherWorkspace := coderdtest.CreateWorkspace(t, otherUser, template.ID)
+		_ = coderdtest.CreateWorkspace(t, thirdUser, template.ID)
 
 		workspaces := []codersdk.Workspace{
 			coderdtest.CreateWorkspace(t, client, template.ID),
@@ -2178,6 +2196,36 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		for _, found := range res.Workspaces {
 			require.Equal(t, found.OwnerName, sdkUser.Username)
 		}
+
+		otherSDKUser, err := otherUser.User(ctx, codersdk.Me)
+		require.NoError(t, err)
+		expected := append(slices.Clone(workspaces), otherWorkspace)
+
+		// multiple owners, repeated key
+		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
+			FilterQuery: fmt.Sprintf("owner:%s owner:%s", sdkUser.Username, otherSDKUser.Username),
+		})
+		require.NoError(t, err)
+		expectIDs(t, expected, res.Workspaces)
+
+		// multiple owners, comma separated with "me"
+		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
+			FilterQuery: fmt.Sprintf("owner:me,%s", otherSDKUser.Username),
+		})
+		require.NoError(t, err)
+		expectIDs(t, expected, res.Workspaces)
+
+		// "me" with a token that cannot read users
+		token, err := otherUser.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+			Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeCoderWorkspacesAccess},
+		})
+		require.NoError(t, err)
+		scopedClient := codersdk.New(client.URL, codersdk.WithSessionToken(token.Key))
+		res, err = scopedClient.Workspaces(ctx, codersdk.WorkspaceFilter{
+			Owner: codersdk.Me,
+		})
+		require.NoError(t, err)
+		expectIDs(t, []codersdk.Workspace{otherWorkspace}, res.Workspaces)
 	})
 	t.Run("IDs", func(t *testing.T) {
 		t.Parallel()
@@ -2218,12 +2266,16 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		version2 := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+		version3 := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version2.ID)
+		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version3.ID)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
 		template2 := coderdtest.CreateTemplate(t, client, user.OrganizationID, version2.ID)
+		template3 := coderdtest.CreateTemplate(t, client, user.OrganizationID, version3.ID)
 		workspace := coderdtest.CreateWorkspace(t, client, template.ID)
 		_ = coderdtest.CreateWorkspace(t, client, template2.ID)
+		workspace3 := coderdtest.CreateWorkspace(t, client, template3.ID)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -2231,7 +2283,7 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		// empty
 		res, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{})
 		require.NoError(t, err)
-		require.Len(t, res.Workspaces, 2)
+		require.Len(t, res.Workspaces, 3)
 
 		// single template
 		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
@@ -2240,6 +2292,13 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, res.Workspaces, 1)
 		require.Equal(t, workspace.ID, res.Workspaces[0].ID)
+
+		// multiple templates
+		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
+			FilterQuery: fmt.Sprintf("template:%s template:%s", template.Name, template3.Name),
+		})
+		require.NoError(t, err)
+		expectIDs(t, []codersdk.Workspace{workspace, workspace3}, res.Workspaces)
 	})
 	t.Run("Status", func(t *testing.T) {
 		t.Parallel()

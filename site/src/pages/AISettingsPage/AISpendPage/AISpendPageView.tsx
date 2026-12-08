@@ -156,7 +156,7 @@ export const AISpendPageView: React.FC<AISpendPageViewProps> = ({
 					The AI Gateway data retention is shorter than a day, so spend can't be
 					shown by day.{" "}
 					<Link
-						href={docs("/ai-governance/ai-gateway/setup#data-retention")}
+						href={docs("/ai-governance/connect/setup#data-retention")}
 						target="_blank"
 					>
 						Learn more about data retention

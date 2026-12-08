@@ -107,12 +107,19 @@
 
 - Add swagger annotations when introducing new HTTP endpoints. Do this in
   the same change as the handler so the docs do not get missed before
-  release.
+  release. Every published route needs a `@Description`, directly after
+  `@Summary`, that says what the route does and when to use it.
+  `TestEndpointsDocumented` and `TestEnterpriseEndpointsDocumented` fail
+  without one.
 - For user-scoped or resource-scoped routes, prefer path parameters over
   query parameters when that matches existing route patterns.
 - For experimental or unstable API paths, skip public doc generation with
   `// @x-apidocgen {"skip": true}` after the `@Router` annotation. This
   keeps them out of the published API reference until they stabilize.
+- Write field comments on API types (`codersdk` and the other packages that
+  feed the API reference) so they describe the value without opening with the
+  Go field name. The API reference and TypeScript types show them under the
+  JSON name.
 
 ## Testing Workflows
 
