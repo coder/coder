@@ -991,15 +991,22 @@ jobs:
         uses: ./.github/actions/test-go-pg
         env:
           PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
+          GOTESTSUM_JUNITFILE: gotests.xml
           TEST_EXEC: ${{ github.workspace }}/.github/scripts/pg17-test-exec.py
         with:
           postgres-version: "17"
           dependencies-prepared: "true"
-          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
-          test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
+          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
+          test-parallelism-tests: ${{ github.ref == 'refs/heads/main' && '3' || (github.repository_owner == 'coder' && '16' || '8') }}
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
           test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
+          test-packages: >-
+            ./coderd ./enterprise/coderd ./cli ./enterprise/wsproxy ./coderd/database/migrations
+            ./coderd/database/pubsub ./tailnet ./scaletest/workspacebuild
+            ./provisioner/terraform ./coderd/x/chatd ./codersdk/toolsdk
+            ./enterprise/cli ./support ./scaletest/dashboard
+            ./enterprise/tailnet ./provisionersdk ./...
           gotestsum-json-file: default
 
       - name: Publish Go test failure report
