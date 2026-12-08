@@ -443,7 +443,7 @@ func (g *githubProvider) FetchFileContents(ctx context.Context, token string, re
 		return nil, err
 	}
 	// GitHub may return metadata instead of raw bytes for non-file entries.
-	if mediaType, _, _ := mime.ParseMediaType(contentType); mediaType == "application/json" {
+	if mediaType, _, err := mime.ParseMediaType(contentType); err == nil && mediaType == "application/json" {
 		return nil, ErrNotRegularFile
 	}
 	if bytes.HasPrefix(contents, []byte("version https://git-lfs.github.com/spec/v1")) {
