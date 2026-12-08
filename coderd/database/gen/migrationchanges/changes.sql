@@ -1,5 +1,10 @@
 -- Triggers that record each migration's table changes. main.go loads this file,
 -- runs migrations.Up and reads migrationchanges.changes.
+--
+-- The database here is empty, so the result says only what each migration
+-- does to which table. Before an upgrade, the entries of the pending
+-- migrations are shown with the size and row count of each table in the
+-- deployment's database.
 
 -- Objects in this schema are never reported.
 CREATE SCHEMA migrationchanges;
@@ -65,7 +70,8 @@ $$;
 
 -- snapshot_scans saves each table's seq_scan count before a schema command.
 -- report_command compares the counts after the command to find the tables
--- that the command read in full.
+-- that the command read in full. seq_scan counts reads, not rows, so this
+-- works on the empty database.
 CREATE FUNCTION migrationchanges.snapshot_scans() RETURNS event_trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -147,7 +153,9 @@ BEGIN
 	-- rewriting it, for example to check SET NOT NULL. Such a table's seq_scan
 	-- count is higher than the one snapshot_scans saved; a table that the
 	-- command created has no saved count, so it counts from 0. A rewrite also
-	-- reads the whole table, but it is already reported as REWRITE.
+	-- reads the whole table, but it is already reported as REWRITE. Not
+	-- recorded: a new foreign key's check may also read the referenced table,
+	-- depending on its data.
 	FOR scanned IN
 		SELECT s.relid, s.relname
 		FROM pg_stat_xact_user_tables s
