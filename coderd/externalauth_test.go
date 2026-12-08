@@ -31,6 +31,7 @@ import (
 	"github.com/coder/coder/v2/coderd/cryptokeys"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/externalauth"
 	"github.com/coder/coder/v2/coderd/httpapi"
@@ -531,7 +532,15 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 	orgID := owner.OrganizationID
 	userAdminClient, _ := coderdtest.CreateAnotherUser(t, ownerClient, orgID, rbac.RoleUserAdmin())
 	orgAdminClient, _ := coderdtest.CreateAnotherUser(t, ownerClient, orgID, rbac.ScopedRoleOrgAdmin(orgID))
-	memberClient, _ := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
+	memberClient, member := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
+	// The API creates a service account only with a license.
+	newServiceAccount := func(t *testing.T) (*codersdk.Client, database.User) {
+		t.Helper()
+		serviceAccount := dbgen.User(t, db, database.User{IsServiceAccount: true})
+		dbgen.OrganizationMember(t, db, database.OrganizationMember{OrganizationID: orgID, UserID: serviceAccount.ID})
+		_, token := dbgen.APIKey(t, db, database.APIKey{UserID: serviceAccount.ID})
+		return codersdk.New(ownerClient.URL, codersdk.WithSessionToken(token)), serviceAccount
+	}
 
 	newBrowser := func(t *testing.T, client *codersdk.Client) *codersdk.Client {
 		t.Helper()
@@ -608,12 +617,12 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 				t.Parallel()
 
 				ctx := testutil.Context(t, testutil.WaitLong)
-				accountClient, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
+				accountClient, account := newServiceAccount(t)
 				tc.connect(ctx, t, tc.starter, account.ID.String())
 
 				require.True(t, connected(ctx, t, accountClient, tc.providerID))
 				require.False(t, connected(ctx, t, tc.starter, tc.providerID),
-					"the user who connects for another user must not get the link")
+					"the user who connects for a service account must not get the link")
 			})
 		}
 
@@ -630,7 +639,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		_, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
+		_, account := newServiceAccount(t)
 		browser := newBrowser(t, ownerClient)
 		resp, err := browser.UserExternalAuthConnect(ctx, account.ID.String(), browserID, codersdk.ExternalAuthConnectRequest{})
 		require.NoError(t, err)
@@ -642,22 +651,24 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 	t.Run("StartRejected", func(t *testing.T) {
 		t.Parallel()
 
-		_, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
+		_, account := newServiceAccount(t)
 		for _, tc := range []struct {
 			name       string
 			client     *codersdk.Client
+			account    uuid.UUID
 			providerID string
 			status     int
 		}{
-			{"OrgAdminForAnotherUser", orgAdminClient, browserID, http.StatusForbidden},
-			{"OwnerOnDeviceProvider", ownerClient, deviceID, http.StatusBadRequest},
+			{"OrgAdminForServiceAccount", orgAdminClient, account.ID, browserID, http.StatusForbidden},
+			{"OwnerForAnotherPerson", ownerClient, member.ID, browserID, http.StatusBadRequest},
+			{"OwnerOnDeviceProvider", ownerClient, account.ID, deviceID, http.StatusBadRequest},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 
 				ctx := testutil.Context(t, testutil.WaitLong)
 				res, err := tc.client.Request(ctx, http.MethodPost,
-					fmt.Sprintf("/api/v2/users/%s/external-auth/%s/connect", account.ID, tc.providerID),
+					fmt.Sprintf("/api/v2/users/%s/external-auth/%s/connect", tc.account, tc.providerID),
 					codersdk.ExternalAuthConnectRequest{})
 				require.NoError(t, err)
 				defer res.Body.Close()
@@ -669,18 +680,34 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 	t.Run("DeviceRejected", func(t *testing.T) {
 		t.Parallel()
 
-		ctx := testutil.Context(t, testutil.WaitLong)
-		accountClient, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
-		deviceCode := uuid.NewString()
-		err := orgAdminClient.UserExternalAuthDeviceExchange(ctx, account.ID.String(), deviceID, codersdk.ExternalAuthDeviceExchange{
-			DeviceCode: deviceCode,
-		})
-		var sdkErr *codersdk.Error
-		require.ErrorAs(t, err, &sdkErr)
-		require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
-		_, exchanged := exchangedDeviceCodes.Load(deviceCode)
-		require.False(t, exchanged, "a refused request must not spend the device code")
-		require.False(t, connected(ctx, t, accountClient, deviceID))
+		accountClient, account := newServiceAccount(t)
+		personClient, person := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
+		for _, tc := range []struct {
+			name          string
+			client        *codersdk.Client
+			accountClient *codersdk.Client
+			account       uuid.UUID
+			status        int
+		}{
+			{"OrgAdminForServiceAccount", orgAdminClient, accountClient, account.ID, http.StatusForbidden},
+			{"OwnerForAnotherPerson", ownerClient, personClient, person.ID, http.StatusBadRequest},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				ctx := testutil.Context(t, testutil.WaitLong)
+				deviceCode := uuid.NewString()
+				err := tc.client.UserExternalAuthDeviceExchange(ctx, tc.account.String(), deviceID, codersdk.ExternalAuthDeviceExchange{
+					DeviceCode: deviceCode,
+				})
+				var sdkErr *codersdk.Error
+				require.ErrorAs(t, err, &sdkErr)
+				require.Equal(t, tc.status, sdkErr.StatusCode())
+				_, exchanged := exchangedDeviceCodes.Load(deviceCode)
+				require.False(t, exchanged, "a refused request must not spend the device code")
+				require.False(t, connected(ctx, t, tc.accountClient, deviceID))
+			})
+		}
 	})
 
 	t.Run("CallbackRejected", func(t *testing.T) {
@@ -688,7 +715,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 
 		type flow struct {
 			starter codersdk.User
-			account codersdk.User
+			account database.User
 			browser *codersdk.Client
 		}
 		forgedState := func() codersdk.RequestOption {
@@ -744,7 +771,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 
 				ctx := testutil.Context(t, testutil.WaitLong)
 				starterClient, starter := coderdtest.CreateAnotherUser(t, ownerClient, orgID, rbac.RoleUserAdmin())
-				_, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
+				_, account := newServiceAccount(t)
 				f := &flow{starter: starter, account: account, browser: newBrowser(t, starterClient)}
 				state := tc.start(ctx, t, f)
 
@@ -788,7 +815,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 
 		ctx := testutil.Context(t, testutil.WaitLong)
 		callerClient, _ := coderdtest.CreateAnotherUser(t, ownerClient, orgID, rbac.RoleUserAdmin())
-		accountClient, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
+		accountClient, account := newServiceAccount(t)
 		browser := newBrowser(t, callerClient)
 		postStart(ctx, t, browser, browserID, account.ID.String())
 
@@ -808,7 +835,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		accountClient, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
 		_, unlinked := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
 		connectDevice(ctx, t, adminClient, admin.ID.String())
-		connectDevice(ctx, t, adminClient, account.ID.String())
+		connectDevice(ctx, t, accountClient, codersdk.Me)
 
 		// A caller without permission must not learn whether a link exists.
 		for _, userID := range []uuid.UUID{account.ID, unlinked.ID} {
@@ -829,7 +856,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		accountClient, account := coderdtest.CreateAnotherUser(t, ownerClient, orgID)
+		accountClient, account := newServiceAccount(t)
 
 		connectBrowser(ctx, t, ownerClient, account.ID.String())
 		connectBrowser(ctx, t, ownerClient, account.ID.String())

@@ -144,8 +144,9 @@ type ExternalAuthConnectResponse struct {
 }
 
 // UserExternalAuthConnect starts the OAuth2 flow that connects an external
-// auth provider for the user. The callback needs the cookie that the
-// response sets, so the HTTP client must have a cookie jar.
+// auth provider for the user, who must be the caller or a service account.
+// The callback needs the cookie that the response sets, so the HTTP client
+// must have a cookie jar.
 func (c *Client) UserExternalAuthConnect(ctx context.Context, user, provider string, req ExternalAuthConnectRequest) (ExternalAuthConnectResponse, error) {
 	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/users/%s/external-auth/%s/connect", user, provider), req)
 	if err != nil {
@@ -186,7 +187,7 @@ func (c *Client) ExternalAuthDeviceExchange(ctx context.Context, provider string
 }
 
 // UserExternalAuthDeviceExchange exchanges a device code for an external auth
-// token of the user.
+// token of the user, who must be the caller or a service account.
 func (c *Client) UserExternalAuthDeviceExchange(ctx context.Context, user, provider string, req ExternalAuthDeviceExchange) error {
 	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/users/%s/external-auth/%s/device", user, provider), req)
 	if err != nil {
