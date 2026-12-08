@@ -40,7 +40,10 @@ jobs:
           set -euo pipefail
           trap 'echo $? > "$PG17_CLUSTERS/bench-status"' EXIT
           start=$(date +%s%3N)
-          ./.github/scripts/start-pg17-workers.sh
+          source=.github/scripts/start-pg17-workers.sh
+          start_script="$PG17_CLUSTERS/start-server.sh"
+          sed 's/-c shared_buffers/-c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.max=60000 -c shared_buffers/' "$source" > "$start_script"
+          bash "$start_script"
           echo "db_ready_ms=$(( $(date +%s%3N) - start ))"
           BENCH
           nohup bash "$PG17_CLUSTERS/bench-start.sh" > "$PG17_CLUSTERS/setup.log" 2>&1 < /dev/null &
@@ -71,6 +74,30 @@ jobs:
           done
           cat "$dir/setup.log"
           test "$(cat "$dir/bench-status")" = 0
+
+      - name: Record PostgreSQL configuration
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+          SELECT version(), current_setting('data_directory'), pg_postmaster_start_time();
+          SELECT name,setting FROM pg_config WHERE name IN ('CONFIGURE','CFLAGS','CC');
+          SELECT name,setting FROM pg_settings WHERE name IN ('jit','huge_pages','ssl','wal_level','wal_compression','data_checksums','shared_buffers','max_connections','checkpoint_timeout','max_wal_size','password_encryption','lc_collate','log_checkpoints','dynamic_shared_memory_type','track_activities','track_counts','fsync','synchronous_commit','full_page_writes','wal_sync_method','autovacuum');
+          SELECT type, address, auth_method FROM pg_hba_file_rules;
+          SELECT count(*) AS pg_collations FROM pg_collation;
+          SQL
+
+          cat > "$RUNNER_TEMP/pg-active.sql" <<'SQL'
+          SELECT 'activity', CASE WHEN query ~* '^CREATE DATABASE ' THEN 'create-db' WHEN query ~* '^DROP DATABASE ' THEN 'drop-db' ELSE 'other' END, COALESCE(wait_event_type,'running'), COALESCE(wait_event,'running'), count(*)
+          FROM pg_stat_activity WHERE backend_type='client backend' AND state='active' AND pid<>pg_backend_pid() GROUP BY 2,3,4;
+          \watch 0.4
+          SQL
+          nohup psql -qXAt -f "$RUNNER_TEMP/pg-active.sql" > "$RUNNER_TEMP/pg-active.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/pg-active.pid"
 
       - name: Normalize File and Directory Timestamps
         shell: bash
@@ -111,6 +138,299 @@ jobs:
           # On main, run tests without cache for the inverse.
           test-count: "1"
           gotestsum-json-file: default
+
+      - name: Measure database work
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          SELECT num_requested, num_timed, write_time, sync_time, buffers_written FROM pg_stat_checkpointer;
+          SELECT wal_records, wal_bytes, wal_fpi FROM pg_stat_wal;
+          WITH labeled AS (
+           SELECT CASE WHEN query ~* '^CREATE DATABASE ' THEN 'clone-db'
+                       WHEN query ~* '^DROP DATABASE ' THEN 'drop-db'
+                       WHEN query ~* '^(BEGIN|COMMIT|ROLLBACK)' THEN 'transaction'
+                       ELSE 'other' END AS kind, calls, total_exec_time, jit_generation_time, jit_emission_time
+           FROM pg_stat_statements)
+          SELECT kind, sum(calls) AS calls, round(sum(total_exec_time)::numeric/1000,2) AS summed_seconds, round(sum(jit_generation_time+jit_emission_time)::numeric/1000,2) AS jit_seconds FROM labeled GROUP BY kind ORDER BY kind;
+          SELECT datname, pg_database_size(datname) AS bytes, (SELECT count(*) FROM pg_ls_dir('base/'||d.oid::text)) AS files FROM pg_database d WHERE datname ~ '^tpl_' OR datname='template1';
+          SQL
+          kill "$(cat "$RUNNER_TEMP/pg-active.pid")" || true
+          awk -F'|' '/^activity[|]/ { samples[$2" "$3" "$4] += $5 } END {for (key in samples) print samples[key],key}' "$RUNNER_TEMP/pg-active.log" | sort -rn | head -30
+
+      - name: Isolate connection and fixture costs
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: |
+          cat > "$RUNNER_TEMP/pg-cost.go" <<'GO'
+          package main
+          import ("context"; "database/sql"; "fmt"; "os"; "sync"; "time"; _ "github.com/lib/pq")
+          func check(err error) { if err != nil { panic(err) } }
+          func main() {
+            db,e:=sql.Open("postgres","host=127.0.0.1 user=postgres dbname=postgres password=postgres sslmode=disable"); check(e); defer db.Close()
+            var template string
+            check(db.QueryRow("select datname from pg_database where datname ~ '^tpl_[a-z0-9]+$' order by pg_database_size(datname) desc limit 1").Scan(&template))
+            ctx:=context.Background()
+            for _,mode:=range []string{"persistent","connect","clone"} {
+              for trial:=0;trial<3;trial++ {
+                count:=100; if mode=="clone" {count=24}
+                const clients=8
+                db.SetMaxIdleConns(clients); if mode=="connect" {db.SetMaxIdleConns(0)}
+                start:=time.Now(); var wg sync.WaitGroup
+                for i:=0;i<clients;i++ { wg.Add(1); go func(i int) {defer wg.Done()
+                  for j:=0;j<count;j++ { c,e:=db.Conn(ctx); check(e)
+                    if mode=="clone" {
+                      name:=fmt.Sprintf("bench_client_%d",i)
+                      _,e=c.ExecContext(ctx,"CREATE DATABASE "+name+" TEMPLATE "+template+" STRATEGY FILE_COPY"); check(e)
+                      _,e=c.ExecContext(ctx,"DROP DATABASE "+name); check(e)
+                    } else { var n int; check(c.QueryRowContext(ctx,"SELECT 1").Scan(&n)) }
+                    check(c.Close())
+                  }
+                }(i) }; wg.Wait()
+                fmt.Fprintf(os.Stdout,"case=%s trial=%d operations=%d elapsed_ms=%d\n",mode,trial+1,count*clients,time.Since(start).Milliseconds())
+              }
+            }
+          }
+          GO
+          go run "$RUNNER_TEMP/pg-cost.go"
+
+      - name: Publish Go test failure report
+        if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
+        uses: ./.github/actions/go-test-failure-report
+        with:
+          artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
+
+      - name: Upload Test Cache
+        uses: ./.github/actions/test-cache/upload
+        with:
+          cache-key: ${{ steps.download-cache.outputs.cache-key }}
+
+      - name: Upload test stats to Datadog
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: ./.github/actions/upload-datadog
+        if: success() || failure()
+        with:
+          api-key: ${{ secrets.DATADOG_API_KEY }}
+
+  pg17-boxed:
+    permissions:
+      contents: read
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
+    # This timeout must be greater than the timeout set by `go test` in
+    # `make test` to ensure we receive a trace of running goroutines.
+    # Setting this to the timeout +5m should work quite well even if
+    # some of the preceding steps are slow.
+    timeout-minutes: 30
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: a3bf609ccd4a0b1cd36fe9ddcd2d11150f6f2e23
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Start PostgreSQL during tool setup
+        env:
+          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
+          PG17_CLUSTERS: ${{ runner.temp }}/pg17-clusters
+        run: |
+          set -euo pipefail
+          mkdir -p "$PG17_CLUSTERS"
+          sudo mount -t tmpfs -o "size=12g,mode=0700,uid=$(id -u)" tmpfs "$PG17_CLUSTERS"
+          cat > "$PG17_CLUSTERS/bench-start.sh" <<'BENCH'
+          set -euo pipefail
+          trap 'echo $? > "$PG17_CLUSTERS/bench-status"' EXIT
+          start=$(date +%s%3N)
+          source=.github/scripts/start-pg17-workers.sh
+          start_script="$PG17_CLUSTERS/start-server.sh"
+          cat > "$PG17_CLUSTERS/container-prefix" <<'BOX'
+          # Assemble a runtime from the runner's own shared libraries. Only the database
+          # directories are writable, and postgres runs as the job's unprivileged UID.
+          mkdir -p "$PG17_CLUSTERS/runtime/etc"
+          getent passwd "$(id -u)" > "$PG17_CLUSTERS/runtime/etc/passwd"
+          getent group "$(id -g)" > "$PG17_CLUSTERS/runtime/etc/group"
+          tar -C "$PG17_CLUSTERS/runtime" -cf - etc | docker import - local/pg17-same-binary:bench
+          docker_args=(docker run --rm --name pg17-same --network host --shm-size 1g --tmpfs /tmp --user "$(id -u):$(id -g)")
+          for path in /lib /lib64 /usr/lib /usr/share/locale /usr/share/zoneinfo; do
+            docker_args+=(--volume "$path:$path:ro")
+          done
+          docker_args+=(--volume "$clusters:$clusters" --volume "$sockets:$sockets" local/pg17-same-binary:bench)
+          BOX
+          while IFS= read -r line; do
+            if [[ $line == '"$clusters/bin/postgres" -D '* ]]; then
+              cat "$PG17_CLUSTERS/container-prefix"
+              printf '%s ' '"${docker_args[@]}"'
+            fi
+            printf '%s\n' "$line"
+          done < "$source" | sed 's/-c shared_buffers/-c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.max=60000 -c shared_buffers/' > "$start_script"
+          bash "$start_script"
+          echo "db_ready_ms=$(( $(date +%s%3N) - start ))"
+          BENCH
+          nohup bash "$PG17_CLUSTERS/bench-start.sh" > "$PG17_CLUSTERS/setup.log" 2>&1 < /dev/null &
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go terraform"
+
+      - name: Install Go mise tools
+        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
+
+      - name: Download Test Cache
+        id: download-cache
+        uses: ./.github/actions/test-cache/download
+        with:
+          key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Download Go modules
+        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
+
+      - name: Verify PostgreSQL startup
+        run: |
+          dir="$RUNNER_TEMP/pg17-clusters"
+          until [[ -s "$dir/bench-status" ]]; do
+            if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
+            sleep 0.1
+          done
+          cat "$dir/setup.log"
+          test "$(cat "$dir/bench-status")" = 0
+
+      - name: Record PostgreSQL configuration
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+          SELECT version(), current_setting('data_directory'), pg_postmaster_start_time();
+          SELECT name,setting FROM pg_config WHERE name IN ('CONFIGURE','CFLAGS','CC');
+          SELECT name,setting FROM pg_settings WHERE name IN ('jit','huge_pages','ssl','wal_level','wal_compression','data_checksums','shared_buffers','max_connections','checkpoint_timeout','max_wal_size','password_encryption','lc_collate','log_checkpoints','dynamic_shared_memory_type','track_activities','track_counts','fsync','synchronous_commit','full_page_writes','wal_sync_method','autovacuum');
+          SELECT type, address, auth_method FROM pg_hba_file_rules;
+          SELECT count(*) AS pg_collations FROM pg_collation;
+          SQL
+
+          cat > "$RUNNER_TEMP/pg-active.sql" <<'SQL'
+          SELECT 'activity', CASE WHEN query ~* '^CREATE DATABASE ' THEN 'create-db' WHEN query ~* '^DROP DATABASE ' THEN 'drop-db' ELSE 'other' END, COALESCE(wait_event_type,'running'), COALESCE(wait_event,'running'), count(*)
+          FROM pg_stat_activity WHERE backend_type='client backend' AND state='active' AND pid<>pg_backend_pid() GROUP BY 2,3,4;
+          \watch 0.4
+          SQL
+          nohup psql -qXAt -f "$RUNNER_TEMP/pg-active.sql" > "$RUNNER_TEMP/pg-active.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/pg-active.pid"
+
+      - name: Normalize File and Directory Timestamps
+        shell: bash
+        # Normalize file modification timestamps so that go test can use the
+        # cache from the previous CI run. See https://github.com/golang/go/issues/58571
+        # for more details. Without this, packages that read files (testdata,
+        # golden files, etc.) never hit the test cache in this job.
+        #
+        # mtimehash only optimizes cache hits, so a missing binary must not
+        # fail the job before any tests run (coder/internal#1630).
+        run: |
+          if command -v mtimehash >/dev/null 2>&1; then
+            find . -type f ! -path ./.git/\*\* | mtimehash
+          else
+            echo "::warning::mtimehash not found; skipping file timestamp normalization (Go test cache may be cold)"
+          fi
+          find . -type d ! -path ./.git/\*\* -exec touch -t 200601010000 {} +
+
+      - name: Normalize Terraform Path for Caching
+        shell: bash
+        # Terraform gets installed in a random directory, so we need to normalize
+        # the path or many cached tests will be invalidated.
+        run: |
+          mkdir -p "$RUNNER_TEMP/sym"
+          source scripts/normalize_path.sh
+          normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
+
+      - name: Test with PostgreSQL Database
+        uses: ./.github/actions/test-go-pg
+        env:
+          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
+        with:
+          postgres-version: "17"
+          dependencies-prepared: "true"
+          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
+          test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
+          # By default, run tests with cache for improved speed (possibly at the expense of correctness).
+          # On main, run tests without cache for the inverse.
+          test-count: "1"
+          gotestsum-json-file: default
+
+      - name: Measure database work
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          SELECT num_requested, num_timed, write_time, sync_time, buffers_written FROM pg_stat_checkpointer;
+          SELECT wal_records, wal_bytes, wal_fpi FROM pg_stat_wal;
+          WITH labeled AS (
+           SELECT CASE WHEN query ~* '^CREATE DATABASE ' THEN 'clone-db'
+                       WHEN query ~* '^DROP DATABASE ' THEN 'drop-db'
+                       WHEN query ~* '^(BEGIN|COMMIT|ROLLBACK)' THEN 'transaction'
+                       ELSE 'other' END AS kind, calls, total_exec_time, jit_generation_time, jit_emission_time
+           FROM pg_stat_statements)
+          SELECT kind, sum(calls) AS calls, round(sum(total_exec_time)::numeric/1000,2) AS summed_seconds, round(sum(jit_generation_time+jit_emission_time)::numeric/1000,2) AS jit_seconds FROM labeled GROUP BY kind ORDER BY kind;
+          SELECT datname, pg_database_size(datname) AS bytes, (SELECT count(*) FROM pg_ls_dir('base/'||d.oid::text)) AS files FROM pg_database d WHERE datname ~ '^tpl_' OR datname='template1';
+          SQL
+          kill "$(cat "$RUNNER_TEMP/pg-active.pid")" || true
+          awk -F'|' '/^activity[|]/ { samples[$2" "$3" "$4] += $5 } END {for (key in samples) print samples[key],key}' "$RUNNER_TEMP/pg-active.log" | sort -rn | head -30
+
+      - name: Isolate connection and fixture costs
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: |
+          cat > "$RUNNER_TEMP/pg-cost.go" <<'GO'
+          package main
+          import ("context"; "database/sql"; "fmt"; "os"; "sync"; "time"; _ "github.com/lib/pq")
+          func check(err error) { if err != nil { panic(err) } }
+          func main() {
+            db,e:=sql.Open("postgres","host=127.0.0.1 user=postgres dbname=postgres password=postgres sslmode=disable"); check(e); defer db.Close()
+            var template string
+            check(db.QueryRow("select datname from pg_database where datname ~ '^tpl_[a-z0-9]+$' order by pg_database_size(datname) desc limit 1").Scan(&template))
+            ctx:=context.Background()
+            for _,mode:=range []string{"persistent","connect","clone"} {
+              for trial:=0;trial<3;trial++ {
+                count:=100; if mode=="clone" {count=24}
+                const clients=8
+                db.SetMaxIdleConns(clients); if mode=="connect" {db.SetMaxIdleConns(0)}
+                start:=time.Now(); var wg sync.WaitGroup
+                for i:=0;i<clients;i++ { wg.Add(1); go func(i int) {defer wg.Done()
+                  for j:=0;j<count;j++ { c,e:=db.Conn(ctx); check(e)
+                    if mode=="clone" {
+                      name:=fmt.Sprintf("bench_client_%d",i)
+                      _,e=c.ExecContext(ctx,"CREATE DATABASE "+name+" TEMPLATE "+template+" STRATEGY FILE_COPY"); check(e)
+                      _,e=c.ExecContext(ctx,"DROP DATABASE "+name); check(e)
+                    } else { var n int; check(c.QueryRowContext(ctx,"SELECT 1").Scan(&n)) }
+                    check(c.Close())
+                  }
+                }(i) }; wg.Wait()
+                fmt.Fprintf(os.Stdout,"case=%s trial=%d operations=%d elapsed_ms=%d\n",mode,trial+1,count*clients,time.Since(start).Milliseconds())
+              }
+            }
+          }
+          GO
+          go run "$RUNNER_TEMP/pg-cost.go"
 
       - name: Publish Go test failure report
         if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
@@ -175,7 +495,7 @@ jobs:
             --tmpfs /var/lib/postgresql/data:rw,size=12g \
             -e POSTGRES_PASSWORD=postgres -e POSTGRES_USER=postgres -e POSTGRES_DB=postgres \
             -e 'POSTGRES_INITDB_ARGS=--locale=en_US.UTF-8 --auth-host=scram-sha-256 --no-sync' \
-            "$image" -c listen_addresses=localhost -c shared_buffers=32MB -c work_mem=8MB \
+            "$image" -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.max=60000 -c listen_addresses=localhost -c shared_buffers=32MB -c work_mem=8MB \
             -c max_connections=1000 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           until [[ $(PGPASSWORD=postgres PGCONNECT_TIMEOUT=1 psql -XAt -h 127.0.0.1 -U postgres -d postgres \
               -c "SELECT current_setting('server_version_num')::int / 10000" 2>/dev/null) == 17 ]]; do
@@ -215,6 +535,30 @@ jobs:
           done
           cat "$dir/setup.log"
           test "$(cat "$dir/bench-status")" = 0
+
+      - name: Record PostgreSQL configuration
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+          SELECT version(), current_setting('data_directory'), pg_postmaster_start_time();
+          SELECT name,setting FROM pg_config WHERE name IN ('CONFIGURE','CFLAGS','CC');
+          SELECT name,setting FROM pg_settings WHERE name IN ('jit','huge_pages','ssl','wal_level','wal_compression','data_checksums','shared_buffers','max_connections','checkpoint_timeout','max_wal_size','password_encryption','lc_collate','log_checkpoints','dynamic_shared_memory_type','track_activities','track_counts','fsync','synchronous_commit','full_page_writes','wal_sync_method','autovacuum');
+          SELECT type, address, auth_method FROM pg_hba_file_rules;
+          SELECT count(*) AS pg_collations FROM pg_collation;
+          SQL
+
+          cat > "$RUNNER_TEMP/pg-active.sql" <<'SQL'
+          SELECT 'activity', CASE WHEN query ~* '^CREATE DATABASE ' THEN 'create-db' WHEN query ~* '^DROP DATABASE ' THEN 'drop-db' ELSE 'other' END, COALESCE(wait_event_type,'running'), COALESCE(wait_event,'running'), count(*)
+          FROM pg_stat_activity WHERE backend_type='client backend' AND state='active' AND pid<>pg_backend_pid() GROUP BY 2,3,4;
+          \watch 0.4
+          SQL
+          nohup psql -qXAt -f "$RUNNER_TEMP/pg-active.sql" > "$RUNNER_TEMP/pg-active.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/pg-active.pid"
 
       - name: Normalize File and Directory Timestamps
         shell: bash
@@ -259,6 +603,67 @@ jobs:
       - name: Collect Alpine PostgreSQL logs
         if: failure()
         run: docker logs pg17-alpine 2>&1 | tail -100
+
+      - name: Measure database work
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          SELECT num_requested, num_timed, write_time, sync_time, buffers_written FROM pg_stat_checkpointer;
+          SELECT wal_records, wal_bytes, wal_fpi FROM pg_stat_wal;
+          WITH labeled AS (
+           SELECT CASE WHEN query ~* '^CREATE DATABASE ' THEN 'clone-db'
+                       WHEN query ~* '^DROP DATABASE ' THEN 'drop-db'
+                       WHEN query ~* '^(BEGIN|COMMIT|ROLLBACK)' THEN 'transaction'
+                       ELSE 'other' END AS kind, calls, total_exec_time, jit_generation_time, jit_emission_time
+           FROM pg_stat_statements)
+          SELECT kind, sum(calls) AS calls, round(sum(total_exec_time)::numeric/1000,2) AS summed_seconds, round(sum(jit_generation_time+jit_emission_time)::numeric/1000,2) AS jit_seconds FROM labeled GROUP BY kind ORDER BY kind;
+          SELECT datname, pg_database_size(datname) AS bytes, (SELECT count(*) FROM pg_ls_dir('base/'||d.oid::text)) AS files FROM pg_database d WHERE datname ~ '^tpl_' OR datname='template1';
+          SQL
+          kill "$(cat "$RUNNER_TEMP/pg-active.pid")" || true
+          awk -F'|' '/^activity[|]/ { samples[$2" "$3" "$4] += $5 } END {for (key in samples) print samples[key],key}' "$RUNNER_TEMP/pg-active.log" | sort -rn | head -30
+
+      - name: Isolate connection and fixture costs
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: |
+          cat > "$RUNNER_TEMP/pg-cost.go" <<'GO'
+          package main
+          import ("context"; "database/sql"; "fmt"; "os"; "sync"; "time"; _ "github.com/lib/pq")
+          func check(err error) { if err != nil { panic(err) } }
+          func main() {
+            db,e:=sql.Open("postgres","host=127.0.0.1 user=postgres dbname=postgres password=postgres sslmode=disable"); check(e); defer db.Close()
+            var template string
+            check(db.QueryRow("select datname from pg_database where datname ~ '^tpl_[a-z0-9]+$' order by pg_database_size(datname) desc limit 1").Scan(&template))
+            ctx:=context.Background()
+            for _,mode:=range []string{"persistent","connect","clone"} {
+              for trial:=0;trial<3;trial++ {
+                count:=100; if mode=="clone" {count=24}
+                const clients=8
+                db.SetMaxIdleConns(clients); if mode=="connect" {db.SetMaxIdleConns(0)}
+                start:=time.Now(); var wg sync.WaitGroup
+                for i:=0;i<clients;i++ { wg.Add(1); go func(i int) {defer wg.Done()
+                  for j:=0;j<count;j++ { c,e:=db.Conn(ctx); check(e)
+                    if mode=="clone" {
+                      name:=fmt.Sprintf("bench_client_%d",i)
+                      _,e=c.ExecContext(ctx,"CREATE DATABASE "+name+" TEMPLATE "+template+" STRATEGY FILE_COPY"); check(e)
+                      _,e=c.ExecContext(ctx,"DROP DATABASE "+name); check(e)
+                    } else { var n int; check(c.QueryRowContext(ctx,"SELECT 1").Scan(&n)) }
+                    check(c.Close())
+                  }
+                }(i) }; wg.Wait()
+                fmt.Fprintf(os.Stdout,"case=%s trial=%d operations=%d elapsed_ms=%d\n",mode,trial+1,count*clients,time.Since(start).Milliseconds())
+              }
+            }
+          }
+          GO
+          go run "$RUNNER_TEMP/pg-cost.go"
 
       - name: Publish Go test failure report
         if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
