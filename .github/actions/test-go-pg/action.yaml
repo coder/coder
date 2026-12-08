@@ -3,7 +3,7 @@ description: "Run Go tests with PostgreSQL database"
 
 inputs:
   postgres-version:
-    description: "Embedded PostgreSQL version for Windows and macOS"
+    description: "PostgreSQL version to use"
     required: false
     default: "13"
   test-parallelism-packages:
@@ -83,10 +83,12 @@ runs:
       shell: bash
       run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
-    - name: Verify PostgreSQL startup (Linux)
+    - name: Start native PostgreSQL (Linux)
       if: runner.os == 'Linux'
       shell: bash
-      run: ./.github/scripts/postgres-background.sh wait
+      env:
+        POSTGRES_VERSION: ${{ inputs.postgres-version }}
+      run: ./.github/scripts/start-postgres.sh "$POSTGRES_VERSION"
 
     - name: Start I/O sampler (Linux)
       if: runner.os == 'Linux'
