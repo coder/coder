@@ -130,6 +130,7 @@ jobs:
               - "scripts/Dockerfile.base"
               - "scripts/helm.sh"
             ci:
+              - ".github/scripts/pg17-test-exec.py"
               - ".github/scripts/start-postgres.sh"
               - ".github/actions/**"
               - ".github/workflows/**"
@@ -862,6 +863,8 @@ jobs:
     # Setting this to the timeout +5m should work quite well even if
     # some of the preceding steps are slow.
     timeout-minutes: 30
+    env:
+      PG17_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -911,6 +914,9 @@ jobs:
 
       - name: Test with PostgreSQL Database
         uses: ./.github/actions/test-go-pg
+        env:
+          PG17_SOCKETS: ${{ runner.temp }}/pg-sockets
+          TEST_EXEC: ${{ github.workspace }}/.github/scripts/pg17-test-exec.py
         with:
           postgres-version: "17"
           # Our Linux runners have 16 cores. Other repository owners run on

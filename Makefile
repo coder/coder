@@ -1685,6 +1685,10 @@ GOTEST_FLAGS = -tags=testsmallbatch -v -timeout $(GOTEST_TIMEOUT) -p $(TEST_PARA
 # The most common use is to set TEST_COUNT=1 to avoid Go's test cache.
 ifdef TEST_COUNT
 GOTEST_FLAGS += -count=$(TEST_COUNT)
+# Go does not record cache inputs for binaries run through -exec.
+ifdef TEST_EXEC
+GOTEST_FLAGS += -exec "$(TEST_EXEC)"
+endif
 endif
 
 ifdef TEST_SHORT
