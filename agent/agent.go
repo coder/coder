@@ -523,7 +523,6 @@ func (a *agent) init() {
 		}
 	}()
 
-	// Close must join in-flight network initialization before returning.
 	a.closeWaitGroup.Go(a.runLoop)
 }
 
