@@ -45,17 +45,14 @@ export const ChatOverviewCardShell: React.FC<ChatOverviewCardShellProps> = ({
 			aria-labelledby={headingId}
 			aria-busy={isLoading}
 			className={cn(
-				"flex w-64 flex-col divide-y divide-solid divide-border overflow-y-auto rounded-lg border border-solid border-border bg-surface-primary px-1.5 text-sm shadow-md",
+				"flex w-64 flex-col divide-y divide-solid divide-border overflow-y-auto rounded-lg border border-solid border-border bg-surface-secondary text-sm shadow-md",
 				className,
 			)}
 			style={{
 				maxHeight: `min(${OVERVIEW_CARD_MAX_HEIGHT}, ${OVERVIEW_CARD_VIEWPORT_MAX_HEIGHT})`,
 			}}
 		>
-			<h2
-				id={headingId}
-				className="m-0 px-1.5 py-2 text-xs font-medium text-content-secondary"
-			>
+			<h2 id={headingId} className="sr-only">
 				Overview
 			</h2>
 			{children}
@@ -65,7 +62,7 @@ export const ChatOverviewCardShell: React.FC<ChatOverviewCardShellProps> = ({
 
 /** Placeholder rows while the card has no data to show yet. */
 export const ChatOverviewCardLoadingRows: React.FC = () => (
-	<div role="status" className="flex flex-col gap-2 px-1.5 py-2">
+	<div role="status" className="flex flex-col gap-2 px-3 py-2">
 		<span className="sr-only">Loading overview</span>
 		{[0, 1, 2].map((row) => (
 			<div key={row} aria-hidden className="flex items-center gap-2">

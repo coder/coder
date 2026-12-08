@@ -107,6 +107,8 @@ type AgentChatPageViewProps = {
 	persistedError: ChatDetailError | undefined;
 	workspaceAgent?: TypesGen.WorkspaceAgent;
 	workspace?: TypesGen.Workspace;
+	/** The chat's workspace request failed, so `workspace` stays empty. */
+	isWorkspaceUnavailable?: boolean;
 
 	// Store handle.
 	store: ChatStoreHandle;
@@ -187,6 +189,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	persistedError,
 	workspaceAgent,
 	workspace,
+	isWorkspaceUnavailable = false,
 	store,
 	editing,
 	effectiveSelectedModel,
@@ -656,6 +659,9 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									id={overviewCardId}
 									chat={chat}
 									store={store}
+									workspace={workspace}
+									workspaceAgent={workspaceAgent}
+									isWorkspaceUnavailable={isWorkspaceUnavailable}
 									repositories={gitWatcher.repositories}
 									hasMoreMessages={hasMoreMessages}
 									onOpenTarget={openOverviewTarget}

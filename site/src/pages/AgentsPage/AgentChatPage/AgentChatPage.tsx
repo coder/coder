@@ -854,6 +854,7 @@ const AgentChatPage: React.FC = () => {
 					persistedError={persistedError}
 					workspace={workspace}
 					workspaceAgent={workspaceAgent}
+					isWorkspaceUnavailable={workspaceQuery.isError}
 					store={store}
 					editing={{ ...editing, handleBeginHistoryEdit, handleCancelEdit }}
 					effectiveSelectedModel={effectiveSelectedModel}
