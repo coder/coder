@@ -913,11 +913,6 @@ jobs:
       POSTGRES_VERSION: "17"
       PG17_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       # The pubsub disconnect test starts its own minimum-version (PG13) server.
       - name: Prefetch PostgreSQL 13 during checkout
         run: nohup docker pull us-docker.pkg.dev/coder-v2-images-public/public/postgres:13 > "$RUNNER_TEMP/postgres-pull-13.log" 2>&1 < /dev/null &
