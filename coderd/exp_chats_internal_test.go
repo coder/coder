@@ -60,10 +60,9 @@ func TestChatDiffFileCacheEvictsEmptyFiles(t *testing.T) {
 	first := chatDiffFileCacheKey{path: "first"}
 	cache.Set(first, first.entry(nil), chatDiffFileCacheTTL)
 
-	// Share the large URL in memory so a few dozen entries can approach
-	// the cache limit. Both per-entry overhead and the last empty slice's
-	// retained backing array are needed to push the total above the limit.
-	repositoryURL := strings.Repeat("a", mebibyte-16)
+	// Keys and the final buffer stay under the limit without entry overhead.
+	const keyShortfall = 16
+	repositoryURL := strings.Repeat("a", mebibyte-keyShortfall)
 	const path = "empty"
 	for range chatDiffFileCacheBytes/mebibyte - 1 {
 		key := chatDiffFileCacheKey{userID: uuid.New(), repositoryURL: repositoryURL, path: path}
