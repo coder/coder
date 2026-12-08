@@ -86,9 +86,9 @@ type FileRef struct {
 // Diff is a unified diff and its head commit.
 type Diff struct {
 	Contents string
-	// HeadSHA is the head commit of the diff. Callers read the new side
-	// of each file at this commit. It is empty when the provider does
-	// not report it.
+	// HeadSHA is the head commit of the diff. It is empty if the provider
+	// cannot identify it for this diff, for example if the pull request
+	// changed during the read or could not be revalidated.
 	HeadSHA string
 }
 
@@ -215,6 +215,7 @@ type Provider interface {
 	FetchBranchDiff(ctx context.Context, token string, ref BranchRef) (Diff, error)
 
 	// FetchFileContents returns the contents of a file at a commit.
+	// GitHub may return the target file's contents for a symlink.
 	// Returns ErrFileNotFound for HTTP 404, including when the provider
 	// hides a repository the token cannot read, ErrUnauthorized for
 	// HTTP 401 or 403 unless rate limited, ErrFileTooLarge if the file

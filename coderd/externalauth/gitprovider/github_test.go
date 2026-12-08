@@ -635,18 +635,21 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 		afterStatus         int
 		wantSHA             string
 		size                int
+		rateLimitAt         int32
 	}{
-		{"Stable", testPullSnapshot, testPullSnapshot, http.StatusOK, testHeadSHA, 0},
-		{"NotModified", testPullSnapshot, "", http.StatusNotModified, testHeadSHA, 0},
-		{"HeadChanged", testPullSnapshot, strings.ReplaceAll(testPullSnapshot, testHeadSHA, testBaseSHA), http.StatusOK, "", 0},
-		{"BaseChanged", testPullSnapshot, strings.ReplaceAll(testPullSnapshot, testBaseSHA, testHeadSHA), http.StatusOK, "", 0},
-		{"MissingHeadSHA", `{"base":{"sha":"` + testBaseSHA + `"}}`, `{"base":{"sha":"` + testBaseSHA + `"}}`, http.StatusOK, "", 0},
-		{"InvalidHeadSHA", strings.ReplaceAll(testPullSnapshot, testHeadSHA, "main"), strings.ReplaceAll(testPullSnapshot, testHeadSHA, "main"), http.StatusOK, "", 0},
-		{"InvalidBaseSHA", strings.ReplaceAll(testPullSnapshot, testBaseSHA, "main"), strings.ReplaceAll(testPullSnapshot, testBaseSHA, "main"), http.StatusOK, "", 0},
-		{"PostReadFailed", testPullSnapshot, "", http.StatusServiceUnavailable, "", 0},
-		{"MalformedPostRead", testPullSnapshot, strings.Replace(testPullSnapshot, `"sha":"`+testHeadSHA+`"`, `"sha":"`+testHeadSHA+`","sha":123`, 1), http.StatusOK, "", 0},
-		{"ExactlyMaxSize", testPullSnapshot, testPullSnapshot, http.StatusOK, testHeadSHA, gitprovider.MaxDiffSize},
-		{"TooLarge", testPullSnapshot, "", 0, "", gitprovider.MaxDiffSize + 1},
+		{"Stable", testPullSnapshot, testPullSnapshot, http.StatusOK, testHeadSHA, 0, 0},
+		{"NotModified", testPullSnapshot, "", http.StatusNotModified, testHeadSHA, 0, 0},
+		{"HeadChanged", testPullSnapshot, strings.ReplaceAll(testPullSnapshot, testHeadSHA, testBaseSHA), http.StatusOK, "", 0, 0},
+		{"BaseChanged", testPullSnapshot, strings.ReplaceAll(testPullSnapshot, testBaseSHA, testHeadSHA), http.StatusOK, "", 0, 0},
+		{"MissingHeadSHA", `{"base":{"sha":"` + testBaseSHA + `"}}`, `{"base":{"sha":"` + testBaseSHA + `"}}`, http.StatusOK, "", 0, 0},
+		{"InvalidHeadSHA", strings.ReplaceAll(testPullSnapshot, testHeadSHA, "main"), strings.ReplaceAll(testPullSnapshot, testHeadSHA, "main"), http.StatusOK, "", 0, 0},
+		{"InvalidBaseSHA", strings.ReplaceAll(testPullSnapshot, testBaseSHA, "main"), strings.ReplaceAll(testPullSnapshot, testBaseSHA, "main"), http.StatusOK, "", 0, 0},
+		{"PostReadFailed", testPullSnapshot, "", http.StatusServiceUnavailable, "", 0, 0},
+		{"MalformedPostRead", testPullSnapshot, strings.Replace(testPullSnapshot, `"sha":"`+testHeadSHA+`"`, `"sha":"`+testHeadSHA+`","sha":123`, 1), http.StatusOK, "", 0, 0},
+		{"ExactlyMaxSize", testPullSnapshot, testPullSnapshot, http.StatusOK, testHeadSHA, gitprovider.MaxDiffSize, 0},
+		{"TooLarge", testPullSnapshot, "", 0, "", gitprovider.MaxDiffSize + 1, 0},
+		{"FirstMetadataRateLimited", "", "", 0, "", 0, 1},
+		{"DiffRateLimited", testPullSnapshot, "", 0, "", 0, 2},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -659,16 +662,25 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				assert.Equal(t, "/api/v3/repos/org/repo/pulls/1", r.URL.Path)
 				assert.Equal(t, "no-cache", r.Header.Get("Cache-Control"))
-				switch requests.Add(1) {
+				request := requests.Add(1)
+				accept := "application/vnd.github+json"
+				if request == 2 {
+					accept = "application/vnd.github.diff"
+				}
+				assert.Equal(t, accept, r.Header.Get("Accept"))
+				if request == tt.rateLimitAt {
+					w.Header().Set("Retry-After", "60")
+					w.WriteHeader(http.StatusTooManyRequests)
+					_, _ = w.Write([]byte(`{"message": "rate limit"}`))
+					return
+				}
+				switch request {
 				case 1:
-					assert.Equal(t, "application/vnd.github+json", r.Header.Get("Accept"))
 					w.Header().Set("ETag", `"before"`)
 					_, _ = w.Write([]byte(tt.before))
 				case 2:
-					assert.Equal(t, "application/vnd.github.diff", r.Header.Get("Accept"))
 					_, _ = w.Write([]byte(rawDiff))
 				case 3:
-					assert.Equal(t, "application/vnd.github+json", r.Header.Get("Accept"))
 					assert.Equal(t, `"before"`, r.Header.Get("If-None-Match"))
 					w.WriteHeader(tt.afterStatus)
 					if tt.after != "" {
@@ -680,9 +692,17 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
+			clock := quartz.NewMock(t)
+			gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client(), gitprovider.WithClock(clock))
 			require.NoError(t, err)
 			diff, err := gp.FetchPullRequestDiff(t.Context(), "test-token", gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1})
+			if tt.rateLimitAt != 0 {
+				var rlErr *gitprovider.RateLimitError
+				require.ErrorAs(t, err, &rlErr)
+				assert.Equal(t, clock.Now().Add(time.Minute+gitprovider.RateLimitPadding), rlErr.RetryAfter)
+				assert.Equal(t, tt.rateLimitAt, requests.Load())
+				return
+			}
 			if tt.size > gitprovider.MaxDiffSize {
 				require.ErrorIs(t, err, gitprovider.ErrDiffTooLarge)
 				assert.EqualValues(t, 2, requests.Load())
@@ -701,38 +721,6 @@ const (
 	testBaseSHA      = "123456789abcdef0123456789abcdef012345678"
 	testPullSnapshot = `{"base":{"sha":"` + testBaseSHA + `"},"head":{"sha":"` + testHeadSHA + `"}}`
 )
-
-func TestFetchPullRequestDiff_Ratelimit(t *testing.T) {
-	t.Parallel()
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Accept") != "application/vnd.github.diff" {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(testPullSnapshot))
-			return
-		}
-		w.Header().Set("Retry-After", "60")
-		w.WriteHeader(http.StatusTooManyRequests)
-		_, _ = w.Write([]byte(`{"message": "rate limit"}`))
-	}))
-	defer srv.Close()
-
-	gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
-	require.NoError(t, err)
-	require.NotNil(t, gp)
-
-	_, err = gp.FetchPullRequestDiff(
-		context.Background(),
-		"test-token",
-		gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
-	)
-	require.Error(t, err)
-
-	var rlErr *gitprovider.RateLimitError
-	require.True(t, errors.As(err, &rlErr), "error should be *RateLimitError, got: %T", err)
-	expected := time.Now().Add(60 * time.Second)
-	assert.WithinDuration(t, expected.Add(gitprovider.RateLimitPadding), rlErr.RetryAfter, 5*time.Second)
-}
 
 func TestFetchBranchDiff_Ratelimit(t *testing.T) {
 	t.Parallel()
@@ -1146,6 +1134,10 @@ func TestGitHubFetchFileContents(t *testing.T) {
 		name, path, sha, wantErr string
 	}{
 		{"RepositoryRoot", ".", testHeadSHA, "invalid repository file path"},
+		{"LeadingParentSegment", "../file.go", testHeadSHA, "invalid repository file path"},
+		{"EmbeddedParentSegment", "dir/../file.go", testHeadSHA, "invalid repository file path"},
+		{"EmbeddedCurrentSegment", "dir/./file.go", testHeadSHA, "invalid repository file path"},
+		{"AbsolutePath", "/dir/file.go", testHeadSHA, "invalid repository file path"},
 		{"EmptyPathSegment", "dir//file.go", testHeadSHA, "invalid repository file path"},
 		{"MissingSHA", ref.Path, "", "invalid commit SHA"},
 		{"BranchInsteadOfSHA", ref.Path, "main", "invalid commit SHA"},
@@ -1182,66 +1174,35 @@ func TestGitHubFetchFileContents(t *testing.T) {
 		assert.Equal(t, `{"name": "pkg"}`, string(contents))
 	})
 
-	t.Run("NotFound", func(t *testing.T) {
-		t.Parallel()
-
-		gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusNotFound)
-		})
-
-		_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
-		require.ErrorIs(t, err, gitprovider.ErrFileNotFound)
-	})
-
-	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
-		t.Run(http.StatusText(status), func(t *testing.T) {
+	for _, tt := range []struct {
+		name, contentType, body string
+		status                  int
+		wantErr                 error
+	}{
+		{"NotFound", "", "", http.StatusNotFound, gitprovider.ErrFileNotFound},
+		{"Unauthorized", "", "", http.StatusUnauthorized, gitprovider.ErrUnauthorized},
+		{"Forbidden", "", "", http.StatusForbidden, gitprovider.ErrUnauthorized},
+		{"Submodule", "application/json; charset=utf-8", `{"type": "submodule", "submodule_git_url": "https://github.com/org/lib.git"}`, http.StatusOK, gitprovider.ErrNotRegularFile},
+		{"TooLarge", "", strings.Repeat("x", int(gitprovider.MaxFileSize)+1), http.StatusOK, gitprovider.ErrFileTooLarge},
+		{"LFSPointer", "", "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 12\n", http.StatusOK, gitprovider.ErrFileStoredInLFS},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
 				// GitHub sends rate limit headers on every response.
 				w.Header().Set("X-Ratelimit-Remaining", "4999")
 				w.Header().Set("X-Ratelimit-Reset", fmt.Sprintf("%d", time.Now().Add(time.Hour).Unix()))
-				w.WriteHeader(status)
+				if tt.contentType != "" {
+					w.Header().Set("Content-Type", tt.contentType)
+				}
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
 			})
-
 			_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
-			require.ErrorIs(t, err, gitprovider.ErrUnauthorized)
+			require.ErrorIs(t, err, tt.wantErr)
 		})
 	}
-
-	t.Run("Submodule", func(t *testing.T) {
-		t.Parallel()
-
-		gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			_, _ = w.Write([]byte(`{"type": "submodule", "submodule_git_url": "https://github.com/org/lib.git"}`))
-		})
-
-		_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
-		require.ErrorIs(t, err, gitprovider.ErrNotRegularFile)
-	})
-
-	t.Run("TooLarge", func(t *testing.T) {
-		t.Parallel()
-
-		gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write(make([]byte, gitprovider.MaxFileSize+1))
-		})
-
-		_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
-		require.ErrorIs(t, err, gitprovider.ErrFileTooLarge)
-	})
-
-	t.Run("LFSPointer", func(t *testing.T) {
-		t.Parallel()
-
-		gp := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write([]byte("version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 12\n"))
-		})
-
-		_, err := gp.FetchFileContents(t.Context(), "test-token", ref)
-		require.ErrorIs(t, err, gitprovider.ErrFileStoredInLFS)
-	})
 }
 
 func TestEscapePathPreserveSlashes(t *testing.T) {
