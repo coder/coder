@@ -1735,17 +1735,17 @@ func TestCreateWorkspaceExternalAuth(t *testing.T) {
 		// Each create loads the owner in another way before the check.
 		creates := []struct {
 			name   string
-			create func() error
+			create func(ctx context.Context) error
 		}{
-			{"UserRoute", func() error {
+			{"UserRoute", func(ctx context.Context) error {
 				_, err := client.CreateUserWorkspace(ctx, account.Username, req)
 				return err
 			}},
-			{"UserRouteWithoutUserRead", func() error {
+			{"UserRouteWithoutUserRead", func(ctx context.Context) error {
 				_, err := memberOnlyClient.CreateUserWorkspace(ctx, account.Username, req)
 				return err
 			}},
-			{"OrganizationRoute", func() error {
+			{"OrganizationRoute", func(ctx context.Context) error {
 				res, err := client.Request(ctx, http.MethodPost, fmt.Sprintf(
 					"/api/v2/organizations/%s/members/%s/workspaces", first.OrganizationID, account.Username,
 				), req)
@@ -1759,8 +1759,9 @@ func TestCreateWorkspaceExternalAuth(t *testing.T) {
 		for _, tc := range creates {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
 				var apiErr *codersdk.Error
-				require.ErrorAs(t, tc.create(), &apiErr)
+				require.ErrorAs(t, tc.create(ctx), &apiErr)
 				assert.Equal(t, http.StatusForbidden, apiErr.StatusCode())
 				// Nobody can sign in as a service account, so the response has no
 				// link that a person would open for their own account.
