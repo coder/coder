@@ -13,6 +13,12 @@ import "net/http"
 // responses as well. GitHub can return 403 with positive remaining and no
 // Retry-After; those require body inspection and are not detected.
 func IsRateLimited(resp *http.Response) bool {
+	return IsRateLimitedWithRemainingHeaders(resp, "X-RateLimit-Remaining", "RateLimit-Remaining")
+}
+
+// IsRateLimitedWithRemainingHeaders uses the supplied quota header names.
+// Like IsRateLimited, it does not inspect the response body.
+func IsRateLimitedWithRemainingHeaders(resp *http.Response, remainingHeaders ...string) bool {
 	if resp == nil {
 		return false
 	}
@@ -20,10 +26,14 @@ func IsRateLimited(resp *http.Response) bool {
 	case http.StatusTooManyRequests:
 		return true
 	case http.StatusForbidden:
-		return resp.Header.Get("Retry-After") != "" ||
-			resp.Header.Get("X-RateLimit-Remaining") == "0" ||
-			resp.Header.Get("RateLimit-Remaining") == "0"
-	default:
-		return false
+		if resp.Header.Get("Retry-After") != "" {
+			return true
+		}
+		for _, header := range remainingHeaders {
+			if resp.Header.Get(header) == "0" {
+				return true
+			}
+		}
 	}
+	return false
 }

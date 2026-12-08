@@ -1198,7 +1198,7 @@ func newChatAgentTestHandler(
 
 	r.With(injectSystemActor, httpmw.ExtractChatParam(mDB)).Route("/chats/{chat}", func(r chi.Router) {
 		r.Get("/stream/git", api.watchChatGit)
-		r.Get("/diff/local-file", api.serveChatDiffLocalFile)
+		r.Get("/diff/local-file", api.getChatDiffLocalFile)
 	})
 	return r, "/chats/" + chatID.String()
 }
@@ -1214,6 +1214,7 @@ func TestChatWorkspaceAgentFailures(t *testing.T) {
 		warn, inBody, dial bool
 	}{
 		{name: "DialFailureHidesError", err: xerrors.New("dial tcp [fd7a:115c:a1e0::1]:4"), status: http.StatusBadGateway, dial: true},
+		{name: "DialCanceled", err: context.Canceled, dial: true},
 		{name: "OutdatedAgent", err: codersdk.NewError(http.StatusBadRequest, codersdk.Response{
 			Message:     "Query parameters have invalid values.",
 			Validations: []codersdk.ValidationError{{Field: "root", Detail: "Query param \"root\" is not a valid query param"}},
@@ -1256,6 +1257,9 @@ func TestChatWorkspaceAgentFailures(t *testing.T) {
 				}
 				h, path := newChatAgentTestHandler(t, sink.Logger(slog.LevelDebug), func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
 					if tc.dial {
+						if errors.Is(tc.err, context.Canceled) {
+							cancel()
+						}
 						return nil, nil, tc.err
 					}
 					return mAgentConn, func() {}, nil
@@ -1275,7 +1279,9 @@ func TestChatWorkspaceAgentFailures(t *testing.T) {
 				if tc.warn {
 					require.Contains(t, rw.Body.String(), "Failed to read workspace file.")
 				}
-				if !tc.dial {
+				if tc.dial {
+					require.Equal(t, tc.status != 0, len(loggedEntries(sink, slog.LevelError)) > 0)
+				} else {
 					require.Equal(t, tc.warn, len(loggedEntries(sink, slog.LevelWarn)) > 0)
 				}
 			})

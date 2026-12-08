@@ -23,7 +23,9 @@ import (
 const (
 	defaultGitHubAPIBaseURL = "https://api.github.com"
 	lfsPointerPrefix        = "version https://git-lfs.github.com/spec/v1"
-	maxCommitSHASize        = 128
+
+	// Leave room for whitespace around the SHA in the raw response.
+	maxCommitSHAResponseSize = 128
 )
 
 var errResponseTooLarge = xerrors.New("github response exceeds size limit")
@@ -424,7 +426,7 @@ func (g *githubProvider) FetchBranchDiff(
 		),
 		token,
 		"application/vnd.github.sha",
-		maxCommitSHASize,
+		maxCommitSHAResponseSize,
 		defaultCache,
 	)
 	if err != nil {
@@ -464,6 +466,11 @@ func (g *githubProvider) FetchFileContents(
 	}
 	if !IsCommitSHA(ref.SHA) {
 		return nil, xerrors.New("invalid commit SHA")
+	}
+
+	// URL path escaping does not escape dot segments.
+	if ref.Owner == "." || ref.Owner == ".." || ref.Repo == "." || ref.Repo == ".." {
+		return nil, xerrors.New("invalid repository owner or name")
 	}
 
 	requestURL := fmt.Sprintf(
@@ -614,7 +621,7 @@ func (g *githubProvider) fetchBody(
 	accept string,
 	maxSize int64,
 	cacheMode githubCacheMode,
-) ([]byte, string, error) {
+) (body []byte, contentType string, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
 		return nil, "", xerrors.Errorf("create github request: %w", err)
