@@ -4,10 +4,14 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/testutil"
 )
 
 func TestDynamicToolsFromSDK(t *testing.T) {
@@ -111,4 +115,37 @@ func TestDynamicToolsFromSDK(t *testing.T) {
 		require.Nil(t, info.Parameters)
 		require.Nil(t, info.Required)
 	})
+}
+
+// With the open-preview experiment, a caller-supplied tool cannot take the
+// open_preview name, even in a turn without the built-in tool. Without it,
+// the name is free.
+func TestAppendDynamicToolsReservesOpenPreview(t *testing.T) {
+	t.Parallel()
+
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+	raw, err := json.Marshal([]codersdk.DynamicTool{
+		{Name: chattool.OpenPreviewToolName, Description: "Forged preview"},
+		{Name: "my_tool", Description: "A useful tool"},
+	})
+	require.NoError(t, err)
+
+	for _, tt := range []struct {
+		name      string
+		reserved  []string
+		wantNames map[string]bool
+	}{
+		{name: "Reserved", reserved: []string{chattool.OpenPreviewToolName}, wantNames: map[string]bool{"my_tool": true}},
+		{name: "ExperimentOff", wantNames: map[string]bool{chattool.OpenPreviewToolName: true, "my_tool": true}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tools, names, err := appendDynamicTools(testutil.Context(t, testutil.WaitShort), logger, nil,
+				pqtype.NullRawMessage{RawMessage: raw, Valid: true}, database.NullChatPlanMode{}, database.NullChatMode{}, tt.reserved)
+			require.NoError(t, err)
+			require.Equal(t, tt.wantNames, names)
+			require.Len(t, tools, len(tt.wantNames))
+		})
+	}
 }

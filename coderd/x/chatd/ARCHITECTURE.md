@@ -1195,7 +1195,8 @@ The generation goroutine supports:
   <!-- TODO(f0ssel): add `consolidate_memory` to this tool list. -->
 - subagents (`spawn_agent`, `wait_agent`, `message_agent`, `interrupt_agent`, `list_agents`, `list_subagent_models`)
 - file links
-- workspace binding
+- workspace binding. `getWorkspaceConn` caches the agent row together with the connection. `getWorkspaceBinding` returns the connection, the agent row, and the workspace ID from one lock section.
+- workspace previews (`open_preview`), see [Workspace previews](#workspace-previews)
 - plan mode
 - respecting model configuration
 - provider-specific tools like web search and computer use
@@ -1228,6 +1229,16 @@ Only the owner and administrators with `chat_project` delete can delete a projec
 Memory tools, instruction loading and skill loading run as chatd, so `ChatProjectUsableBy` gates them. It allows the owner and users with an ACL read grant (direct, group, or Everyone). Role grants do not count, so an administrator cannot attach a chat to an unshared project. An administrator with `share` can still grant themselves access; this is accepted to keep access control simple.
 
 Chat creation checks `ChatProjectUsableBy` for the chat owner, and `resolveProjectMemory` check it on every turn. If the check fails, for example after the owner's grant is removed or for non-owner chats under `--disable-chat-sharing`, the chat stays in the project but its next turn gets no memory or instructions. Content already in the chat history stays.
+
+##### Workspace previews
+
+`open_preview` is a built-in chat tool behind the `open-preview` experiment. When the experiment is enabled, root chats outside plan mode get the tool, while subagents and plan mode do not. It opens a preview in the chat's right panel for either an HTTP server already running in the workspace (`port`) or static files the workspace agent publishes and serves through Coder (`path`, an HTML file or a directory with an `index.html`). An optional `url_path` opens the preview at a specific path and query. The tool does not start servers or wait for them.
+
+The tool fails closed rather than producing previews that cannot load. When the deployment cannot serve previews (no wildcard app hostname on the primary, or `--host-prefix-cookie` is off), it reports that previews are unavailable. Because a preview runs code the agent wrote as the user who opens it, previews open only for the workspace owner, and the tool refuses a chat whose workspace belongs to someone else. It also respects the template's port forwarding setting. When a workspace template hides port forwarding, `open_preview` does not open `port` previews and points the model to `path` previews instead. This is a tool-level policy, since coderd itself can still serve the port. More broadly, the tool validates its inputs and refuses previews whose address would not work, so the model gets an error it can act on instead of a card that fails when clicked.
+
+For a `path` preview, the workspace agent publishes the path under a stable ID derived from the path, so publishing the same path again gives the same preview. Publications last until the agent restarts. Rather than storing a URL, each tool result records what is needed to reopen the preview later: the workspace and agent, the `port` or `path`, and the preview's app slug. The dashboard renders `open_preview` results as preview cards and opens the preview when the user selects a card. Coderd resolves the preview's address and sign-in at that point, so results do not go stale when, for example, the user picks another region.
+
+While the `open-preview` experiment is enabled, the name `open_preview` is reserved for the built-in tool. Without that reservation, a dynamic tool with the same name would cause chatd to treat a built-in call as one the client runs. Creating a chat with a dynamic tool of that name fails while the experiment is enabled, and turns ignore any stored dynamic tool with that name. With the experiment off, the name is not reserved.
 
 ##### Reasoning effort
 
