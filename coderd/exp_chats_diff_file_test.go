@@ -83,6 +83,13 @@ func TestGetChatDiffFile(t *testing.T) {
 			w.WriteHeader(http.StatusTooManyRequests)
 		}
 		switch {
+		case apiPath == "/api/v3/repos/acme/project/pulls/7":
+			if r.Header.Get("Accept") == "application/vnd.github.diff" {
+				_, _ = io.WriteString(w, diffContents)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"base":{"sha":%q},"head":{"sha":%q}}`, strings.Repeat("a", 40), headSHA)
 		case strings.HasSuffix(r.URL.Path, "/pulls"):
 			_, _ = w.Write([]byte(`[]`))
 		case strings.Contains(r.URL.Path, "/commits/"):
@@ -259,6 +266,23 @@ func TestGetChatDiffFile(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, diffContents, diff.Diff)
 		require.Equal(t, headSHA, diff.HeadSHA)
+	})
+
+	t.Run("DiffWithStoredPullRequestURLOnly", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		prURL := "https://" + host + "/acme/project/pull/7#discussion"
+		emptyRef := codersdk.DiffStatusRef{}
+		chat := newChat(t, ctx, user.UserID, map[codersdk.DiffStatusRef]string{emptyRef: prURL}, emptyRef)
+
+		diff, err := client.GetChatDiffContents(ctx, chat.ID)
+		require.NoError(t, err)
+		require.Equal(t, diffContents, diff.Diff)
+		require.Equal(t, headSHA, diff.HeadSHA)
+		require.NotNil(t, diff.PullRequestURL)
+		require.Equal(t, prURL, *diff.PullRequestURL)
+		require.Nil(t, diff.Branch)
 	})
 
 	t.Run("DiffRateLimited", func(t *testing.T) {
@@ -547,7 +571,8 @@ func TestGetChatDiffFile(t *testing.T) {
 				sdkErr := requireSDKError(t, err, tc.status)
 				if tc.path == forbiddenPath {
 					require.Contains(t, sdkErr.Message, "denied access to the file")
-					require.Contains(t, sdkErr.Message, "has access to the repository")
+					require.Contains(t, sdkErr.Message, "your GitHub account has access to the repository")
+					require.Contains(t, sdkErr.Message, "relink GitHub under Account settings, External authentication")
 				}
 			})
 		}

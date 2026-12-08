@@ -5109,7 +5109,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Missing external auth token, git provider denied access, or insufficient API key permissions",
+                        "description": "Missing external auth token, git provider denied access (check repository permissions or relink external authentication), or insufficient API key permissions",
                         "schema": {
                             "$ref": "#/definitions/codersdk.Response"
                         }

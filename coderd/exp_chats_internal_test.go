@@ -56,17 +56,21 @@ func TestChatDiffFileCacheEvictsEmptyFiles(t *testing.T) {
 	t.Parallel()
 
 	cache := newChatDiffFileCache()
+	const mebibyte = 1 << 20
 	first := chatDiffFileCacheKey{path: "first"}
 	cache.Set(first, first.entry(nil), chatDiffFileCacheTTL)
 
-	// Reuse the fixture string in memory, but charge the retained key of
-	// every entry. None of these empty files contributes any content bytes.
-	repositoryURL := strings.Repeat("a", 1<<20)
-	var last chatDiffFileCacheKey
-	for range 64 {
-		last = chatDiffFileCacheKey{userID: uuid.New(), repositoryURL: repositoryURL, path: "empty"}
-		cache.Set(last, last.entry(nil), chatDiffFileCacheTTL)
+	// Share the large URL in memory so a few dozen entries can approach
+	// the cache limit. Both per-entry overhead and the last empty slice's
+	// retained backing array are needed to push the total above the limit.
+	repositoryURL := strings.Repeat("a", mebibyte-16)
+	const path = "empty"
+	for range chatDiffFileCacheBytes/mebibyte - 1 {
+		key := chatDiffFileCacheKey{userID: uuid.New(), repositoryURL: repositoryURL, path: path}
+		cache.Set(key, key.entry(nil), chatDiffFileCacheTTL)
 	}
+	last := chatDiffFileCacheKey{path: "last"}
+	cache.Set(last, last.entry(make([]byte, 0, mebibyte)), chatDiffFileCacheTTL)
 
 	_, _, found := cache.Get(first)
 	require.False(t, found, "key and entry costs should evict the oldest empty file")

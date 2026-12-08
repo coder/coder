@@ -124,6 +124,9 @@ type chatRepositoryRef struct {
 }
 
 type chatDiffReference struct {
+	// Origin is used for external auth matching. It is the trimmed stored
+	// origin, before provider normalization, or a repository URL derived
+	// from the stored pull request URL if no origin was stored.
 	Origin         string
 	PullRequestURL string
 	RepositoryRef  *chatRepositoryRef
@@ -4788,7 +4791,7 @@ func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, chatDiffFileCacheE
 // @Param path query string true "File path relative to the repository root"
 // @Success 200 {object} codersdk.ChatDiffFileContents
 // @Failure 400 {object} codersdk.Response "Invalid query parameters"
-// @Failure 403 {object} codersdk.Response "Missing external auth token, git provider denied access, or insufficient API key permissions"
+// @Failure 403 {object} codersdk.Response "Missing external auth token, git provider denied access (check repository permissions or relink external authentication), or insufficient API key permissions"
 // @Failure 404 {object} codersdk.Response "Untracked ref, or file absent or hidden from the caller"
 // @Failure 413 {object} codersdk.Response "File larger than 1 MiB"
 // @Failure 422 {object} codersdk.Response "Git LFS file, submodule, directory, unsupported provider, or unresolved repository"
@@ -4943,7 +4946,7 @@ func writeChatDiffFileError(ctx context.Context, rw http.ResponseWriter, err err
 		})
 	case errors.Is(err, gitprovider.ErrUnauthorized):
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
-			Message: fmt.Sprintf("The git provider denied access to the file. Check that your %s account has access to the repository and that its external authentication under Account settings is up to date.", externalAuthName),
+			Message: fmt.Sprintf("The git provider denied access to the file. Check that your %s account has access to the repository, or relink %s under Account settings, External authentication.", externalAuthName, externalAuthName),
 			Detail:  err.Error(),
 		})
 	case errors.Is(err, gitprovider.ErrFileTooLarge):
@@ -5325,9 +5328,11 @@ type chatDiffRepository struct {
 	PullRequest      *gitprovider.PRRef
 }
 
-// resolveChatDiffRepository tries matching providers in order using the actor
-// in ctx for token lookup. On a missing token it retains the first resolvable
-// repository for the caller's external authentication guidance.
+// resolveChatDiffRepository uses the actor in ctx to look up tokens for
+// matching providers in order. It skips repositories it cannot resolve and
+// continues past missing tokens, but returns other lookup errors immediately.
+// With ErrNoTokenAvailable, the repository is the first resolvable one, or
+// has a nil Provider if no repository could be resolved.
 func (api *API) resolveChatDiffRepository(ctx context.Context, userID uuid.UUID, reference chatDiffReference) (chatDiffRepository, string, error) {
 	var first chatDiffRepository
 	if reference.RepositoryRef == nil || reference.Origin == "" {
@@ -5467,6 +5472,8 @@ func (api *API) resolveChatGitAccess(ctx context.Context, userID uuid.UUID, orig
 // resolveChatGitAccessTokenForConfig uses the actor in ctx to authorize the
 // link read and any refresh writes. It returns gitsync.ErrNoTokenAvailable
 // for a missing link or empty token. If refresh fails, it uses the stored token.
+// A locally valid token skips provider validation because validation would
+// not change which token is returned.
 func (api *API) resolveChatGitAccessTokenForConfig(ctx context.Context, config *externalauth.Config, userID uuid.UUID) (string, error) {
 	link, err := api.Database.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
 		ProviderID: config.ID,

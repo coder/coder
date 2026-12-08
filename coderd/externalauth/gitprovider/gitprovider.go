@@ -172,7 +172,8 @@ var (
 	// requested commit. Providers also report not found when the
 	// token cannot read the repository.
 	ErrFileNotFound = xerrors.New("file not found")
-	// ErrUnauthorized is returned when the provider denies access.
+	// ErrUnauthorized is returned for HTTP 401 or 403 responses that do
+	// not indicate a rate limit.
 	ErrUnauthorized = xerrors.New("provider denied access")
 	// ErrFileStoredInLFS is returned when a file is a Git LFS
 	// pointer.
@@ -214,12 +215,12 @@ type Provider interface {
 	FetchBranchDiff(ctx context.Context, token string, ref BranchRef) (Diff, error)
 
 	// FetchFileContents returns the contents of a file at a commit.
-	// Returns ErrFileNotFound if the file does not exist or the token
-	// cannot read the repository, ErrUnauthorized if the provider
-	// denies access, ErrFileTooLarge if it exceeds MaxFileSize,
-	// ErrFileStoredInLFS for Git LFS pointers, ErrNotRegularFile if the
-	// path is a submodule or directory, and ErrFileContentsUnsupported
-	// if the provider cannot read files.
+	// Returns ErrFileNotFound for HTTP 404, including when the provider
+	// hides a repository the token cannot read, ErrUnauthorized for
+	// HTTP 401 or 403 unless rate limited, ErrFileTooLarge if the file
+	// exceeds MaxFileSize, ErrFileStoredInLFS for Git LFS pointers,
+	// ErrNotRegularFile if the path is a submodule or directory, and
+	// ErrFileContentsUnsupported if the provider cannot read files.
 	FetchFileContents(ctx context.Context, token string, ref FileRef) ([]byte, error)
 
 	// ParseRepositoryOrigin parses a remote origin URL (HTTPS

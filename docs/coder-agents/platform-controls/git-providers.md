@@ -97,4 +97,4 @@ The chat owner must have linked their account through the relevant external auth
 
 ### Check logs
 
-Look for gitsync warnings such as `no provider for origin` or `resolve token` errors.
+Look for gitsync warnings with `resolve git access` errors, such as `no provider for origin`.
