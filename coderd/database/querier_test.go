@@ -1749,15 +1749,11 @@ func TestGetChatsByIDs(t *testing.T) {
 		return out
 	}
 
-	sorted, err := db.GetChatsByIDs(ctx, database.GetChatsByIDsParams{IDs: requested, SortByID: true})
+	chats, err := db.GetChatsByIDs(ctx, requested)
 	require.NoError(t, err)
 	want := slices.Clone(ids)
 	slices.SortFunc(want, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
-	require.Equal(t, want, chatIDs(sorted))
-
-	unsorted, err := db.GetChatsByIDs(ctx, database.GetChatsByIDsParams{IDs: requested})
-	require.NoError(t, err)
-	require.ElementsMatch(t, ids, chatIDs(unsorted))
+	require.Equal(t, want, chatIDs(chats))
 }
 
 func TestChatContextHydration(t *testing.T) {

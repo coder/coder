@@ -12446,18 +12446,11 @@ const getChatsByIDs = `-- name: GetChatsByIDs :many
 SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
 FROM chats_expanded
 WHERE id = ANY($1::uuid[])
-ORDER BY CASE WHEN $2::boolean THEN id END ASC
+ORDER BY id ASC
 `
 
-type GetChatsByIDsParams struct {
-	IDs      []uuid.UUID `db:"ids" json:"ids"`
-	SortByID bool        `db:"sort_by_id" json:"sort_by_id"`
-}
-
-// sort_by_id orders the rows by id. Unsorted rows come back in whatever
-// order the plan produces.
-func (q *sqlQuerier) GetChatsByIDs(ctx context.Context, arg GetChatsByIDsParams) ([]Chat, error) {
-	rows, err := q.db.QueryContext(ctx, getChatsByIDs, pq.Array(arg.IDs), arg.SortByID)
+func (q *sqlQuerier) GetChatsByIDs(ctx context.Context, ids []uuid.UUID) ([]Chat, error) {
+	rows, err := q.db.QueryContext(ctx, getChatsByIDs, pq.Array(ids))
 	if err != nil {
 		return nil, err
 	}

@@ -2096,7 +2096,7 @@ func (m queryMetricsStore) GetChatsByChatFileID(ctx context.Context, fileID uuid
 	return r0, r1
 }
 
-func (m queryMetricsStore) GetChatsByIDs(ctx context.Context, ids database.GetChatsByIDsParams) ([]database.Chat, error) {
+func (m queryMetricsStore) GetChatsByIDs(ctx context.Context, ids []uuid.UUID) ([]database.Chat, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetChatsByIDs(ctx, ids)
 	m.queryLatencies.WithLabelValues("GetChatsByIDs").Observe(time.Since(start).Seconds())

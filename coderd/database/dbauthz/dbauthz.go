@@ -3507,7 +3507,7 @@ func (q *querier) GetChatDiffStatusesByChatIDs(ctx context.Context, chatIDs []uu
 
 	// Authorize read on each parent chat with a single fetch rather than
 	// one GetChatByID round trip per chat.
-	chats, err := q.GetChatsByIDs(ctx, database.GetChatsByIDsParams{IDs: chatIDs})
+	chats, err := q.GetChatsByIDs(ctx, chatIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -4073,8 +4073,8 @@ func (q *querier) GetChatsByChatFileID(ctx context.Context, fileID uuid.UUID) ([
 	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetChatsByChatFileID)(ctx, fileID)
 }
 
-func (q *querier) GetChatsByIDs(ctx context.Context, arg database.GetChatsByIDsParams) ([]database.Chat, error) {
-	chats, err := q.db.GetChatsByIDs(ctx, arg)
+func (q *querier) GetChatsByIDs(ctx context.Context, ids []uuid.UUID) ([]database.Chat, error) {
+	chats, err := q.db.GetChatsByIDs(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
