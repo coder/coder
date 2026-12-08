@@ -283,7 +283,7 @@ curl -X POST http://coder-server:8080/api/v2/users/{user}/external-auth/{externa
 
 `POST /api/v2/users/{user}/external-auth/{externalauth}/connect`
 
-Starts the OAuth2 flow that connects an external authentication provider for the user and returns the URL to open in a browser. Use it to connect a provider for a user who cannot log in to the dashboard, such as a service account. The response sets a cookie that the callback needs. For a provider that uses the device flow, the route returns a 400 status code: use the device route instead.
+Starts the OAuth2 flow that connects an external authentication provider for the user and returns the URL to open in a browser. The user must be you or a service account, which cannot log in to the dashboard to connect the provider itself. The response sets a cookie that the callback needs. For a provider that uses the device flow, the route returns a 400 status code: use the device route instead.
 
 > Body parameter
 
@@ -332,7 +332,7 @@ curl -X POST http://coder-server:8080/api/v2/users/{user}/external-auth/{externa
 
 `POST /api/v2/users/{user}/external-auth/{externalauth}/device`
 
-Exchanges a device code for a token of the external authentication provider and saves the token as the user's link to the provider. Use it to finish a device flow for another user, such as a service account, after you enter the user code at the provider. For a provider that does not use the device flow, the route returns a 400 status code.
+Exchanges a device code for a token of the external authentication provider and saves the token as the user's link to the provider. The user must be you or a service account. Use it to finish a device flow for a service account after you enter the user code at the provider. For a provider that does not use the device flow, the route returns a 400 status code.
 
 > Body parameter
 
