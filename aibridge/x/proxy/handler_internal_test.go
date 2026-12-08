@@ -1048,7 +1048,7 @@ func TestForwardingRecordsInterception(t *testing.T) {
 			body:        `{"error":{"message":"invalid model"}}`,
 			wantStatus:  http.StatusBadRequest,
 			wantError:   recorder.ErrorTypeBadRequest,
-			wantMessage: `{"error":{"message":"invalid model"}}`,
+			wantMessage: "invalid model",
 			wantHint:    utils.MaskSecret(userSecretKey),
 		},
 		{
@@ -1057,7 +1057,7 @@ func TestForwardingRecordsInterception(t *testing.T) {
 			body:        `{"error":{"message":"invalid api key"}}`,
 			wantStatus:  http.StatusUnauthorized,
 			wantError:   recorder.ErrorTypeUnauthorized,
-			wantMessage: `{"error":{"message":"invalid api key"}}`,
+			wantMessage: "invalid api key",
 			wantHint:    utils.MaskSecret(userSecretKey),
 		},
 		{
@@ -1066,7 +1066,7 @@ func TestForwardingRecordsInterception(t *testing.T) {
 			body:        `{"error":{"message":"rate limited"}}`,
 			wantStatus:  http.StatusTooManyRequests,
 			wantError:   recorder.ErrorTypeRateLimited,
-			wantMessage: `{"error":{"message":"rate limited"}}`,
+			wantMessage: "rate limited",
 			wantHint:    utils.MaskSecret(userSecretKey),
 		},
 		{
@@ -1079,14 +1079,12 @@ func TestForwardingRecordsInterception(t *testing.T) {
 			wantHint:    utils.MaskSecret(userSecretKey),
 		},
 		{
-			name:       "UpstreamOverloaded",
-			statuses:   []int{http.StatusServiceUnavailable},
-			body:       `{"error":{"message":"engine overloaded"}}`,
-			wantStatus: http.StatusServiceUnavailable,
-			// TODO: Interception mode records ErrorTypeOverloaded for OpenAI.
-			// https://linear.app/codercom/issue/AIGOV-811
-			wantError:   recorder.ErrorTypeServerError,
-			wantMessage: `{"error":{"message":"engine overloaded"}}`,
+			name:        "UpstreamOverloaded",
+			statuses:    []int{http.StatusServiceUnavailable},
+			body:        `{"error":{"message":"engine overloaded"}}`,
+			wantStatus:  http.StatusServiceUnavailable,
+			wantError:   recorder.ErrorTypeOverloaded,
+			wantMessage: "engine overloaded",
 			wantHint:    utils.MaskSecret(userSecretKey),
 		},
 		{
