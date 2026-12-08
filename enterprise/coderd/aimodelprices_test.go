@@ -369,6 +369,44 @@ func TestUpsertAIModelPrices(t *testing.T) {
 		require.Equal(t, "anthropic/my-model", prices[0].Model)
 		require.Equal(t, int64(100), *prices[0].InputPrice)
 	})
+	t.Run("FastBundleIsReplacedPreservedAndCleared", func(t *testing.T) {
+		t.Parallel()
+		client, _ := setupAIModelPricesTest(t)
+		exp := codersdk.NewExperimentalClient(client)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		price := newAIModelPrice("openai", "fast-override-model", 100)
+		price.CacheReadPrice = ptr.Ref(int64(10))
+		price.Fast = &codersdk.AIModelTokenPrices{
+			InputPrice: ptr.Ref(int64(300)), OutputPrice: ptr.Ref(int64(600)),
+			CacheReadPrice: ptr.Ref(int64(30)),
+		}
+		set := func() {
+			t.Helper()
+			require.NoError(t, exp.UpsertAIModelPrices(ctx, codersdk.UpsertAIModelPricesRequest{
+				Prices: []codersdk.AIModelPriceUpsert{price},
+			}))
+		}
+		get := func() codersdk.AIModelPrice {
+			t.Helper()
+			prices, err := exp.ListAIModelPrices(ctx, codersdk.AIModelPricesFilter{
+				Provider: price.Provider, Model: price.Model,
+			})
+			require.NoError(t, err)
+			require.Len(t, prices, 1)
+			return prices[0]
+		}
+
+		set()
+		require.Equal(t, price.Fast, get().Fast)
+		price.Fast = nil
+		price.InputPrice = ptr.Ref(int64(200))
+		set()
+		require.Equal(t, int64(200), *get().InputPrice)
+		require.Equal(t, int64(300), *get().Fast.InputPrice)
+		price.FastSet = true
+		set()
+		require.Nil(t, get().Fast)
+	})
 }
 
 func TestListAIModelPrices(t *testing.T) {

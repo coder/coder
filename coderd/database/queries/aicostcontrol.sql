@@ -1,13 +1,15 @@
 -- name: UpsertAIModelPrices :exec
 -- Upsert a batch of model prices from a JSON array, all recorded under the
--- given source. Each element must have provider, model, and the four price
--- fields, and null prices are written as SQL NULL.
+-- given source. Each element must have provider, model, and standard prices.
+-- A missing Fast bundle clears default prices but preserves custom Fast prices;
+-- an explicit JSON null clears either source.
 -- Each source keeps its own row, so the price book and a custom price never
 -- overwrite each other. A conflicting row is only rewritten when a price
 -- differs, so updated_at records when a price last changed. Prices are
 -- nullable and a NULL on either side counts as a difference.
 INSERT INTO ai_model_prices (
-	provider, model, input_price, output_price, cache_read_price, cache_write_price, source
+	provider, model, input_price, output_price, cache_read_price, cache_write_price,
+	fast_input_price, fast_output_price, fast_cache_read_price, fast_cache_write_price, source
 )
 SELECT
 	elem->>'provider',
@@ -16,6 +18,10 @@ SELECT
 	(elem->>'output_price')::bigint,
 	(elem->>'cache_read_price')::bigint,
 	(elem->>'cache_write_price')::bigint,
+	(elem->'fast'->>'input_price')::bigint,
+	(elem->'fast'->>'output_price')::bigint,
+	(elem->'fast'->>'cache_read_price')::bigint,
+	(elem->'fast'->>'cache_write_price')::bigint,
 	@source::ai_model_price_source
 FROM jsonb_array_elements(@seed::jsonb) AS elem
 ON CONFLICT (provider, model, source) DO UPDATE SET
@@ -23,6 +29,26 @@ ON CONFLICT (provider, model, source) DO UPDATE SET
 	output_price      = EXCLUDED.output_price,
 	cache_read_price  = EXCLUDED.cache_read_price,
 	cache_write_price = EXCLUDED.cache_write_price,
+	fast_input_price = CASE WHEN @source::text = 'custom' AND NOT EXISTS (
+		SELECT 1 FROM jsonb_array_elements(@seed::jsonb) AS requested
+		WHERE requested->>'provider' = EXCLUDED.provider AND requested->>'model' = EXCLUDED.model
+			AND requested ? 'fast'
+	) THEN ai_model_prices.fast_input_price ELSE EXCLUDED.fast_input_price END,
+	fast_output_price = CASE WHEN @source::text = 'custom' AND NOT EXISTS (
+		SELECT 1 FROM jsonb_array_elements(@seed::jsonb) AS requested
+		WHERE requested->>'provider' = EXCLUDED.provider AND requested->>'model' = EXCLUDED.model
+			AND requested ? 'fast'
+	) THEN ai_model_prices.fast_output_price ELSE EXCLUDED.fast_output_price END,
+	fast_cache_read_price = CASE WHEN @source::text = 'custom' AND NOT EXISTS (
+		SELECT 1 FROM jsonb_array_elements(@seed::jsonb) AS requested
+		WHERE requested->>'provider' = EXCLUDED.provider AND requested->>'model' = EXCLUDED.model
+			AND requested ? 'fast'
+	) THEN ai_model_prices.fast_cache_read_price ELSE EXCLUDED.fast_cache_read_price END,
+	fast_cache_write_price = CASE WHEN @source::text = 'custom' AND NOT EXISTS (
+		SELECT 1 FROM jsonb_array_elements(@seed::jsonb) AS requested
+		WHERE requested->>'provider' = EXCLUDED.provider AND requested->>'model' = EXCLUDED.model
+			AND requested ? 'fast'
+	) THEN ai_model_prices.fast_cache_write_price ELSE EXCLUDED.fast_cache_write_price END,
 	updated_at        = NOW()
 WHERE (
 	ai_model_prices.input_price,
@@ -34,7 +60,21 @@ WHERE (
 	EXCLUDED.output_price,
 	EXCLUDED.cache_read_price,
 	EXCLUDED.cache_write_price
-);
+) OR ((@source::text = 'default' OR EXISTS (
+	SELECT 1 FROM jsonb_array_elements(@seed::jsonb) AS requested
+	WHERE requested->>'provider' = EXCLUDED.provider AND requested->>'model' = EXCLUDED.model
+			AND requested ? 'fast'
+	)) AND (
+	ai_model_prices.fast_input_price,
+	ai_model_prices.fast_output_price,
+	ai_model_prices.fast_cache_read_price,
+	ai_model_prices.fast_cache_write_price
+	) IS DISTINCT FROM (
+	EXCLUDED.fast_input_price,
+	EXCLUDED.fast_output_price,
+	EXCLUDED.fast_cache_read_price,
+	EXCLUDED.fast_cache_write_price
+	));
 
 -- name: GetAIModelPriceForProvider :one
 -- Returns the price in effect for the model served by the configured provider.
@@ -44,40 +84,44 @@ WHERE (
 --   2. A site-wide custom price.
 --   3. The price book price.
 -- A NULL organization_id matches no organization price, so only site-wide
--- prices apply. Soft-deleted organization configs, and those that set no
--- price, are ignored. A matched price is used as a whole: its NULL prices are
--- not filled in from a less specific price. Each branch is a unique index
--- lookup.
+-- prices apply. With service_tier = 'fast', standard-only rows are skipped,
+-- never used as fallback. A matched tier is used as a whole: NULL cache
+-- prices are not filled in from a less specific price.
 WITH prices AS (
-	SELECT
-		CASE source WHEN 'custom' THEN 2 ELSE 3 END AS specificity,
-		model,
-		input_price,
-		output_price,
-		cache_read_price,
-		cache_write_price
+	SELECT CASE source WHEN 'custom' THEN 2 ELSE 3 END AS specificity,
+		model, input_price, output_price, cache_read_price, cache_write_price
 	FROM ai_model_prices
-	WHERE ai_model_prices.provider = @provider_type::text
-		AND ai_model_prices.model IN (@model::text, @provider_model::text)
+	WHERE provider = @provider_type::text
+		AND model IN (@model::text, @provider_model::text)
+		AND @service_tier::text != 'fast'
 	UNION ALL
-	SELECT
-		1,
-		model,
-		input_price,
-		output_price,
-		cache_read_price,
-		cache_write_price
+	SELECT CASE source WHEN 'custom' THEN 2 ELSE 3 END,
+		model, fast_input_price, fast_output_price, fast_cache_read_price, fast_cache_write_price
+	FROM ai_model_prices
+	WHERE provider = @provider_type::text
+		AND model IN (@model::text, @provider_model::text)
+		AND @service_tier::text = 'fast'
+		AND fast_input_price IS NOT NULL AND fast_output_price IS NOT NULL
+		AND (cache_read_price IS NULL OR fast_cache_read_price IS NOT NULL)
+		AND (cache_write_price IS NULL OR fast_cache_write_price IS NOT NULL)
+	UNION ALL
+	SELECT 1, model, input_price, output_price, cache_read_price, cache_write_price
 	FROM ai_model_configs
-	WHERE ai_model_configs.organization_id = sqlc.narg('organization_id')::uuid
-		AND ai_model_configs.provider_id = @provider_id::uuid
-		AND ai_model_configs.model IN (@model::text, @provider_model::text)
-		AND ai_model_configs.deleted = FALSE
-		AND COALESCE(
-			ai_model_configs.input_price,
-			ai_model_configs.output_price,
-			ai_model_configs.cache_read_price,
-			ai_model_configs.cache_write_price
-		) IS NOT NULL
+	WHERE organization_id = sqlc.narg('organization_id')::uuid
+		AND provider_id = @provider_id::uuid
+		AND model IN (@model::text, @provider_model::text)
+		AND deleted = FALSE AND @service_tier::text != 'fast'
+		AND COALESCE(input_price, output_price, cache_read_price, cache_write_price) IS NOT NULL
+	UNION ALL
+	SELECT 1, model, fast_input_price, fast_output_price, fast_cache_read_price, fast_cache_write_price
+	FROM ai_model_configs
+	WHERE organization_id = sqlc.narg('organization_id')::uuid
+		AND provider_id = @provider_id::uuid
+		AND model IN (@model::text, @provider_model::text)
+		AND deleted = FALSE AND @service_tier::text = 'fast'
+		AND fast_input_price IS NOT NULL AND fast_output_price IS NOT NULL
+		AND (cache_read_price IS NULL OR fast_cache_read_price IS NOT NULL)
+		AND (cache_write_price IS NULL OR fast_cache_write_price IS NOT NULL)
 )
 SELECT
 	prices.model,
@@ -107,15 +151,21 @@ WHERE organization_id = @organization_id
 -- differs, so updated_at records when a price last changed. Soft-deleted rows
 -- are left untouched, and a new live row is inserted beside them.
 INSERT INTO ai_model_configs (
-	organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price
+	organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price,
+	fast_input_price, fast_output_price, fast_cache_read_price, fast_cache_write_price
 ) VALUES (
-	@organization_id, @provider_id, @model, @input_price, @output_price, @cache_read_price, @cache_write_price
+	@organization_id, @provider_id, @model, @input_price, @output_price, @cache_read_price, @cache_write_price,
+	@fast_input_price, @fast_output_price, @fast_cache_read_price, @fast_cache_write_price
 )
 ON CONFLICT (organization_id, provider_id, model) WHERE deleted = FALSE DO UPDATE SET
 	input_price       = EXCLUDED.input_price,
 	output_price      = EXCLUDED.output_price,
 	cache_read_price  = EXCLUDED.cache_read_price,
 	cache_write_price = EXCLUDED.cache_write_price,
+	fast_input_price = CASE WHEN @set_fast_price::bool THEN EXCLUDED.fast_input_price ELSE ai_model_configs.fast_input_price END,
+	fast_output_price = CASE WHEN @set_fast_price::bool THEN EXCLUDED.fast_output_price ELSE ai_model_configs.fast_output_price END,
+	fast_cache_read_price = CASE WHEN @set_fast_price::bool THEN EXCLUDED.fast_cache_read_price ELSE ai_model_configs.fast_cache_read_price END,
+	fast_cache_write_price = CASE WHEN @set_fast_price::bool THEN EXCLUDED.fast_cache_write_price ELSE ai_model_configs.fast_cache_write_price END,
 	updated_at        = NOW()
 WHERE (
 	ai_model_configs.input_price,
@@ -127,7 +177,17 @@ WHERE (
 	EXCLUDED.output_price,
 	EXCLUDED.cache_read_price,
 	EXCLUDED.cache_write_price
-);
+) OR (@set_fast_price::bool AND (
+	ai_model_configs.fast_input_price,
+	ai_model_configs.fast_output_price,
+	ai_model_configs.fast_cache_read_price,
+	ai_model_configs.fast_cache_write_price
+	) IS DISTINCT FROM (
+	EXCLUDED.fast_input_price,
+	EXCLUDED.fast_output_price,
+	EXCLUDED.fast_cache_read_price,
+	EXCLUDED.fast_cache_write_price
+	));
 
 -- name: DeleteOrganizationAIProviderModelConfig :execrows
 -- Soft deletes the organization's live config for one model on one configured

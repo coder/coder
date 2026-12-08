@@ -104,6 +104,16 @@ func TestAIModelPricesUpdate(t *testing.T) {
 				wantErr: `want a whole number or 'null', got "abc"`,
 			},
 			{
+				name: "IncompleteFastFlags",
+				args: []string{
+					"exp", "ai-model-prices", "update", "--provider", "openai", "--model", "gpt",
+					"--input-price", "100", "--output-price", "200",
+					"--cache-read-price", "null", "--cache-write-price", "null",
+					"--fast-input-price", "300",
+				},
+				wantErr: "all Fast price flags are required",
+			},
+			{
 				name: "DocumentAndFlags",
 				args: []string{
 					"exp", "ai-model-prices", "update", "prices.json",
@@ -246,6 +256,42 @@ func TestAIModelPricesUpdate(t *testing.T) {
 		require.Nil(t, prices[0].CacheWritePrice)
 	})
 
+	t.Run("AppliesFastFlagsAndClearsWithJSON", func(t *testing.T) {
+		t.Parallel()
+		client := setupAIModelPricesCLI(t)
+		inv, conf := newCLI(t,
+			"exp", "ai-model-prices", "update",
+			"--provider", "openai", "--model", "fast-flags-model",
+			"--input-price", "100", "--output-price", "200",
+			"--cache-read-price", "20", "--cache-write-price", "null",
+			"--fast-input-price", "300", "--fast-output-price", "400",
+			"--fast-cache-read-price", "40", "--fast-cache-write-price", "null", "--yes",
+		)
+		clitest.SetupConfig(t, client, conf) //nolint:gocritic // requires owner
+		require.NoError(t, inv.Run())
+		ctx := testutil.Context(t, testutil.WaitLong)
+		exp := codersdk.NewExperimentalClient(client)
+		filter := codersdk.AIModelPricesFilter{Provider: "openai", Model: "fast-flags-model"}
+		prices, err := exp.ListAIModelPrices(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, prices, 1)
+		require.Equal(t, int64(300), *prices[0].Fast.InputPrice)
+		require.Equal(t, int64(40), *prices[0].Fast.CacheReadPrice)
+
+		clearFastPrices := `[{"provider":"openai","model":"fast-flags-model","input_price":100,"output_price":200,"cache_read_price":20,"cache_write_price":null,"fast":null}]`
+		inv, conf = newCLI(t, "exp", "ai-model-prices", "update")
+		clitest.SetupConfig(t, client, conf) //nolint:gocritic // requires owner
+		inv.Stdin = strings.NewReader(clearFastPrices)
+		var stdout bytes.Buffer
+		inv.Stdout = &stdout
+		require.NoError(t, inv.Run())
+		require.Contains(t, stdout.String(), "fast.input_price")
+		prices, err = exp.ListAIModelPrices(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, prices, 1)
+		require.Nil(t, prices[0].Fast)
+	})
+
 	t.Run("PreviewsAChangedPrice", func(t *testing.T) {
 		t.Parallel()
 
@@ -363,7 +409,7 @@ func TestAIModelPricesList(t *testing.T) {
 	t.Run("JSONCarriesRawMicros", func(t *testing.T) {
 		t.Parallel()
 
-		// Given: a model priced on three columns, with one left unknown.
+		// Given: a model with standard and Fast prices.
 		client := setupAIModelPricesCLI(t)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
@@ -375,6 +421,10 @@ func TestAIModelPricesList(t *testing.T) {
 					InputPrice:     new(int64(3_000_000)),
 					OutputPrice:    new(int64(15_000_000)),
 					CacheReadPrice: new(int64(300_000)),
+					Fast: &codersdk.AIModelTokenPrices{
+						InputPrice: new(int64(6_000_000)), OutputPrice: new(int64(30_000_000)),
+						CacheReadPrice: new(int64(600_000)), CacheWritePrice: new(int64(1_250_000)),
+					},
 				}},
 			}))
 
@@ -399,13 +449,18 @@ func TestAIModelPricesList(t *testing.T) {
 		require.Equal(t, int64(15_000_000), *prices[0].OutputPrice)
 		require.Equal(t, int64(300_000), *prices[0].CacheReadPrice)
 		require.Nil(t, prices[0].CacheWritePrice)
+		require.NotNil(t, prices[0].Fast)
+		require.Equal(t, int64(6_000_000), *prices[0].Fast.InputPrice)
+		require.Equal(t, int64(30_000_000), *prices[0].Fast.OutputPrice)
+		require.Equal(t, int64(600_000), *prices[0].Fast.CacheReadPrice)
+		require.Equal(t, int64(1_250_000), *prices[0].Fast.CacheWritePrice)
 	})
 
 	t.Run("TableRendersDollarsPerMillionTokens", func(t *testing.T) {
 		t.Parallel()
 
-		// Given: a model priced on three columns, one of them under a cent,
-		// with the fourth left unknown.
+		// Given: standard and Fast prices with distinct dollar values,
+		// including a sub-cent rate and an unknown standard cache write.
 		client := setupAIModelPricesCLI(t)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
@@ -417,6 +472,10 @@ func TestAIModelPricesList(t *testing.T) {
 					InputPrice:     new(int64(3_000_000)),
 					OutputPrice:    new(int64(15_000_000)),
 					CacheReadPrice: new(int64(3_600)),
+					Fast: &codersdk.AIModelTokenPrices{
+						InputPrice: new(int64(6_000_000)), OutputPrice: new(int64(27_000_000)),
+						CacheReadPrice: new(int64(7_200)), CacheWritePrice: new(int64(2_500_000)),
+					},
 				}},
 			}))
 
@@ -437,6 +496,14 @@ func TestAIModelPricesList(t *testing.T) {
 		require.Contains(t, stdout.String(), "$15.00")
 		require.Contains(t, stdout.String(), "$0.0036")
 		require.Contains(t, stdout.String(), "-")
+		require.Contains(t, stdout.String(), "FAST INPUT PRICE")
+		require.Contains(t, stdout.String(), "FAST OUTPUT PRICE")
+		require.Contains(t, stdout.String(), "FAST CACHE READ PRICE")
+		require.Contains(t, stdout.String(), "FAST CACHE WRITE PRICE")
+		require.Contains(t, stdout.String(), "$6.00")
+		require.Contains(t, stdout.String(), "$27.00")
+		require.Contains(t, stdout.String(), "$0.0072")
+		require.Contains(t, stdout.String(), "$2.50")
 		require.Contains(t, stdout.String(), "custom")
 	})
 

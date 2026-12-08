@@ -392,9 +392,16 @@ func (i *responsesInterceptionBase) recordTokenUsage(ctx context.Context, respon
 		usage.InputTokensDetails.CacheWriteTokens)
 
 	serviceTier := string(response.ServiceTier)
+	requestedTier := gjson.GetBytes(i.reqPayload, "service_tier").String()
 	var metadata recorder.Metadata
-	if serviceTier != "" {
-		metadata = recorder.Metadata{recorder.MetadataKeyServiceTier: serviceTier}
+	if serviceTier != "" || requestedTier != "" {
+		metadata = make(recorder.Metadata)
+		if serviceTier != "" {
+			metadata[recorder.MetadataKeyServiceTier] = serviceTier
+		}
+		if requestedTier != "" {
+			metadata[recorder.MetadataKeyRequestedServiceTier] = requestedTier
+		}
 	}
 
 	if err := i.recorder.RecordTokenUsage(ctx, &recorder.TokenUsageRecord{
