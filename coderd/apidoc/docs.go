@@ -23088,7 +23088,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "head_sha": {
-                    "description": "HeadSHA is the head commit of the diff. It is empty when the provider\ndoes not report it, as with GitLab.",
+                    "description": "HeadSHA is the head commit of the diff. It is empty if the provider\ncannot identify it for this diff, for example if the pull request\nchanged during the read or could not be revalidated.",
                     "type": "string"
                 },
                 "provider": {
