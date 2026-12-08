@@ -24,8 +24,7 @@ Three layers control whether it runs for a given chat:
 > [!IMPORTANT]
 > Debug logs can contain sensitive content from prompts, responses, tool calls, and errors.
 > Treat them with the same care as conversation history.
-> Only the chat owner (or a user with read access to the chat) can fetch a chat's debug runs through the API.
-> Administrators do not get blanket access to all users' debug data.
+> Anyone who can read a chat can fetch its debug runs through the API: the user who created it, users and groups the chat is [shared](../chat-sharing.md) with, Owners anywhere in the deployment, and Organization Admins in the chat's organization.
 
 When debug logging is active for a chat, a **Debug** tab appears in the right panel of the Agents page (alongside Git, Terminal, and Desktop) for that chat's owner.
 The tab lists recent debug runs and lets you expand a run into its per-step request, response, token usage, retry attempts, errors, and policy metadata.
