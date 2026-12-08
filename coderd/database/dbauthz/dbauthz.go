@@ -5713,6 +5713,17 @@ func (q *querier) GetUserChatDebugLoggingEnabled(ctx context.Context, userID uui
 	return q.db.GetUserChatDebugLoggingEnabled(ctx, userID)
 }
 
+func (q *querier) GetUserChatOverviewSectionOrder(ctx context.Context, userID uuid.UUID) (string, error) {
+	user, err := q.db.GetUserByID(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, user); err != nil {
+		return "", err
+	}
+	return q.db.GetUserChatOverviewSectionOrder(ctx, userID)
+}
+
 func (q *querier) GetUserCodeDiffDisplayMode(ctx context.Context, userID uuid.UUID) (string, error) {
 	user, err := q.db.GetUserByID(ctx, userID)
 	if err != nil {
@@ -8999,6 +9010,17 @@ func (q *querier) UpdateUserChatCustomPrompt(ctx context.Context, arg database.U
 		return database.UserConfig{}, err
 	}
 	return q.db.UpdateUserChatCustomPrompt(ctx, arg)
+}
+
+func (q *querier) UpdateUserChatOverviewSectionOrder(ctx context.Context, arg database.UpdateUserChatOverviewSectionOrderParams) (string, error) {
+	user, err := q.db.GetUserByID(ctx, arg.UserID)
+	if err != nil {
+		return "", err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdatePersonal, user); err != nil {
+		return "", err
+	}
+	return q.db.UpdateUserChatOverviewSectionOrder(ctx, arg)
 }
 
 func (q *querier) UpdateUserCodeDiffDisplayMode(ctx context.Context, arg database.UpdateUserCodeDiffDisplayModeParams) (string, error) {

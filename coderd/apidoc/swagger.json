@@ -32016,6 +32016,13 @@
 				"agent_chat_send_shortcut": {
 					"$ref": "#/definitions/codersdk.AgentChatSendShortcut"
 				},
+				"chat_overview_section_order": {
+					"description": "ChatOverviewSectionOrder replaces the stored order when set. Omitting\nit (a nil slice) leaves the order unchanged, and an empty list resets\nit to the default order.",
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
 				"code_diff_display_mode": {
 					"$ref": "#/definitions/codersdk.AgentDisplayMode"
 				},
@@ -32708,6 +32715,13 @@
 			"properties": {
 				"agent_chat_send_shortcut": {
 					"$ref": "#/definitions/codersdk.AgentChatSendShortcut"
+				},
+				"chat_overview_section_order": {
+					"description": "ChatOverviewSectionOrder lists the chat overview section IDs in the\nuser's display order. It is empty, never null, when the user keeps\nthe default order.",
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
 				},
 				"code_diff_display_mode": {
 					"$ref": "#/definitions/codersdk.AgentDisplayMode"

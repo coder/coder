@@ -1277,6 +1277,9 @@ curl -X GET http://coder-server:8080/api/v2/users/{user}/preferences \
 ```json
 {
   "agent_chat_send_shortcut": "enter",
+  "chat_overview_section_order": [
+    "string"
+  ],
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
   "shell_tool_display_mode": "auto",
@@ -1311,6 +1314,9 @@ curl -X PUT http://coder-server:8080/api/v2/users/{user}/preferences \
 ```json
 {
   "agent_chat_send_shortcut": "enter",
+  "chat_overview_section_order": [
+    "string"
+  ],
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
   "shell_tool_display_mode": "auto",
@@ -1332,6 +1338,9 @@ curl -X PUT http://coder-server:8080/api/v2/users/{user}/preferences \
 ```json
 {
   "agent_chat_send_shortcut": "enter",
+  "chat_overview_section_order": [
+    "string"
+  ],
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
   "shell_tool_display_mode": "auto",

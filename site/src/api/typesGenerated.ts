@@ -3696,6 +3696,20 @@ export interface ChatModelVercelProviderOptions {
 	readonly extra_body?: Record<string, unknown>;
 }
 
+// From codersdk/users.go
+/**
+ * ChatOverviewSectionIDMaxLength is the longest allowed section ID in a
+ * ChatOverviewSectionOrder.
+ */
+export const ChatOverviewSectionIDMaxLength = 32;
+
+// From codersdk/users.go
+/**
+ * ChatOverviewSectionOrderMaxEntries is the most section IDs a
+ * ChatOverviewSectionOrder can hold.
+ */
+export const ChatOverviewSectionOrderMaxEntries = 16;
+
 // From codersdk/chats.go
 /**
  * ChatPersonalModelOverride is a resolved user personal model override.
@@ -12265,6 +12279,12 @@ export interface UpdateUserPreferenceSettingsRequest {
 	readonly code_diff_display_mode?: AgentDisplayMode;
 	readonly collapse_assistant_steps?: boolean;
 	readonly agent_chat_send_shortcut?: AgentChatSendShortcut;
+	/**
+	 * ChatOverviewSectionOrder replaces the stored order when set. Omitting
+	 * it (a nil slice) leaves the order unchanged, and an empty list resets
+	 * it to the default order.
+	 */
+	readonly chat_overview_section_order?: readonly string[];
 }
 
 // From codersdk/users.go
@@ -12811,6 +12831,12 @@ export interface UserPreferenceSettings {
 	readonly code_diff_display_mode: AgentDisplayMode;
 	readonly collapse_assistant_steps: boolean;
 	readonly agent_chat_send_shortcut: AgentChatSendShortcut;
+	/**
+	 * ChatOverviewSectionOrder lists the chat overview section IDs in the
+	 * user's display order. It is empty, never null, when the user keeps
+	 * the default order.
+	 */
+	readonly chat_overview_section_order: readonly string[];
 }
 
 // From codersdk/deployment.go

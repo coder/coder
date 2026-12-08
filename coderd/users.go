@@ -3,9 +3,11 @@ package coderd
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -1498,12 +1500,22 @@ func (api *API) userPreferenceSettings(rw http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	chatOverviewSectionOrder, err := api.Database.GetUserChatOverviewSectionOrder(ctx, user.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Error reading user preference settings.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.UserPreferenceSettings{
-		ThinkingDisplayMode:    sanitizeThinkingDisplayMode(thinkingMode),
-		ShellToolDisplayMode:   sanitizeShellToolDisplayMode(shellToolMode),
-		CodeDiffDisplayMode:    sanitizeAgentDisplayMode(codeDiffMode),
-		CollapseAssistantSteps: collapseAssistantSteps,
-		AgentChatSendShortcut:  sanitizeAgentChatSendShortcut(agentChatSendShortcut),
+		ThinkingDisplayMode:      sanitizeThinkingDisplayMode(thinkingMode),
+		ShellToolDisplayMode:     sanitizeShellToolDisplayMode(shellToolMode),
+		CodeDiffDisplayMode:      sanitizeAgentDisplayMode(codeDiffMode),
+		CollapseAssistantSteps:   collapseAssistantSteps,
+		AgentChatSendShortcut:    sanitizeAgentChatSendShortcut(agentChatSendShortcut),
+		ChatOverviewSectionOrder: sanitizeChatOverviewSectionOrder(chatOverviewSectionOrder),
 	})
 }
 
@@ -1564,6 +1576,15 @@ func (api *API) putUserPreferenceSettings(rw http.ResponseWriter, r *http.Reques
 			Message: "Invalid agent chat send shortcut.",
 			Validations: []codersdk.ValidationError{
 				{Field: "agent_chat_send_shortcut", Detail: agentChatSendShortcutValidationDetail},
+			},
+		})
+		return
+	}
+	if !isValidChatOverviewSectionOrder(params.ChatOverviewSectionOrder) {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Invalid chat overview section order.",
+			Validations: []codersdk.ValidationError{
+				{Field: "chat_overview_section_order", Detail: chatOverviewSectionOrderValidationDetail},
 			},
 		})
 		return
@@ -1654,6 +1675,27 @@ func (api *API) putUserPreferenceSettings(rw http.ResponseWriter, r *http.Reques
 			}
 			settings.AgentChatSendShortcut = sanitizeAgentChatSendShortcut(stored)
 		}
+
+		if params.ChatOverviewSectionOrder != nil {
+			encoded, err := json.Marshal(params.ChatOverviewSectionOrder)
+			if err != nil {
+				return newUserPreferenceSettingsAPIError("Internal error encoding chat overview section order.", err)
+			}
+			updated, err := tx.UpdateUserChatOverviewSectionOrder(ctx, database.UpdateUserChatOverviewSectionOrderParams{
+				UserID:                   user.ID,
+				ChatOverviewSectionOrder: string(encoded),
+			})
+			if err != nil {
+				return newUserPreferenceSettingsAPIError("Internal error updating chat overview section order.", err)
+			}
+			settings.ChatOverviewSectionOrder = sanitizeChatOverviewSectionOrder(updated)
+		} else {
+			stored, err := tx.GetUserChatOverviewSectionOrder(ctx, user.ID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return newUserPreferenceSettingsAPIError("Error reading chat overview section order.", err)
+			}
+			settings.ChatOverviewSectionOrder = sanitizeChatOverviewSectionOrder(stored)
+		}
 		return nil
 	}, database.DefaultTXOptions().WithID("user_preference_settings"))
 	if err != nil {
@@ -1703,6 +1745,14 @@ const (
 	agentChatSendShortcutValidationDetail = "must be one of: enter, modifier_enter"
 )
 
+var (
+	chatOverviewSectionOrderValidationDetail = fmt.Sprintf(
+		"must list at most %d unique section IDs, each 1 to %d characters of lowercase letters, digits, or underscores",
+		codersdk.ChatOverviewSectionOrderMaxEntries, codersdk.ChatOverviewSectionIDMaxLength,
+	)
+	chatOverviewSectionIDRegex = regexp.MustCompile(`^[a-z0-9_]+$`)
+)
+
 func sanitizeThinkingDisplayMode(raw string) codersdk.ThinkingDisplayMode {
 	mode := codersdk.ThinkingDisplayMode(raw)
 	if slices.Contains(codersdk.ValidThinkingDisplayModes, mode) {
@@ -1733,6 +1783,36 @@ func sanitizeAgentChatSendShortcut(raw string) codersdk.AgentChatSendShortcut {
 		return shortcut
 	}
 	return codersdk.AgentChatSendShortcutEnter
+}
+
+// isValidChatOverviewSectionOrder reports whether order is a bounded list of
+// unique section IDs. The frontend owns the ID names, so only their shape is
+// checked.
+func isValidChatOverviewSectionOrder(order []string) bool {
+	if len(order) > codersdk.ChatOverviewSectionOrderMaxEntries {
+		return false
+	}
+	seen := make(map[string]struct{}, len(order))
+	for _, id := range order {
+		if len(id) > codersdk.ChatOverviewSectionIDMaxLength || !chatOverviewSectionIDRegex.MatchString(id) {
+			return false
+		}
+		if _, ok := seen[id]; ok {
+			return false
+		}
+		seen[id] = struct{}{}
+	}
+	return true
+}
+
+// sanitizeChatOverviewSectionOrder decodes a stored section order. A missing,
+// malformed, or invalid value yields an empty, non-nil list.
+func sanitizeChatOverviewSectionOrder(raw string) []string {
+	var order []string
+	if err := json.Unmarshal([]byte(raw), &order); err != nil || order == nil || !isValidChatOverviewSectionOrder(order) {
+		return []string{}
+	}
+	return order
 }
 
 func isValidFontName(font codersdk.TerminalFontName) bool {
