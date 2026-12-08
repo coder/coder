@@ -460,10 +460,34 @@ func (r *RootCmd) configSSH() *serpent.Command {
 			if err != nil {
 				return xerrors.Errorf("fetch coderd config failed: %w", err)
 			}
+			if err := codersdk.ValidateSSHConfigOptions(coderdConfig.SSHConfigOptions); err != nil {
+				return xerrors.Errorf("invalid ssh config from coderd: %w", err)
+			}
 			var droppedOptions []string
 			coderdConfig.SSHConfigOptions, droppedOptions = codersdk.FilterSSHConfigOptions(coderdConfig.SSHConfigOptions)
 			if len(droppedOptions) > 0 {
 				cliui.Warnf(inv.Stderr, "Ignoring SSH options from the deployment that config-ssh does not accept: %q", droppedOptions)
+			}
+			// Ask before writing the deployment's ForwardAgent yes, unless the
+			// user set ForwardAgent or an earlier run wrote it.
+			for key, value := range coderdConfig.SSHConfigOptions {
+				if dryRun || !strings.EqualFold(key, string(codersdk.CheckedSSHConfigOptionForwardAgent)) || !strings.EqualFold(value, "yes") ||
+					bytes.Contains(section, []byte("\t"+key+" "+value+"\n")) ||
+					slices.ContainsFunc(sshConfigOpts.sshOptions, func(opt string) bool {
+						k, _, err := codersdk.ParseSSHConfigOption(opt)
+						return err == nil && strings.EqualFold(k, key)
+					}) {
+					continue
+				}
+				_, err := cliui.Prompt(inv, cliui.PromptOptions{
+					Text:      "The deployment asks to forward your SSH agent to workspaces (ForwardAgent yes), which lets workspaces use your SSH keys while you are connected. Allow?",
+					IsConfirm: true,
+					Default:   cliui.ConfirmNo,
+				})
+				if err != nil {
+					delete(coderdConfig.SSHConfigOptions, key)
+					cliui.Warnf(inv.Stderr, "Not writing ForwardAgent from the deployment. To enable it, pass --ssh-option ForwardAgent=yes.")
+				}
 			}
 
 			configOptions, err := mergeSSHOptions(sshConfigOpts, coderdConfig, string(root), coderBinary)

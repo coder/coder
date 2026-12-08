@@ -4276,6 +4276,14 @@ export interface ChatWorkspaceTTLResponse {
 }
 
 // From codersdk/deployment.go
+export type CheckedSSHConfigOption = "forwardagent" | "setenv";
+
+export const CheckedSSHConfigOptions: CheckedSSHConfigOption[] = [
+	"forwardagent",
+	"setenv",
+];
+
+// From codersdk/deployment.go
 export interface ClusterConfig {
 	readonly host: string;
 }
