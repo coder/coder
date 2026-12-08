@@ -1,7 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, screen, userEvent, within } from "storybook/test";
+import { aiModelLookupKey } from "#/api/queries/aiModels";
+import { getKnownModelsForProvider } from "#/modules/aiModels/knownModels/catalog";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
-import { MockChatModelProviderDescriptor } from "#/testHelpers/chatModels";
+import {
+	MockAIModel,
+	MockChatModel,
+	MockChatModelProviderDescriptor,
+} from "#/testHelpers/chatModels";
 import {
 	MockDefaultOrganization,
 	MockOrganization2,
@@ -195,4 +201,121 @@ export const RefetchError: Story = {
 
 export const Loading: Story = {
 	args: { isLoading: true },
+};
+
+const aiModelCreation = {
+	chatModels: [],
+	canAddConfigurations: true,
+	onCreate: fn(async () => undefined),
+};
+
+const knownOpenAIModel = getKnownModelsForProvider("openai")[0];
+
+const mockKnownOpenAIChatModel = {
+	...MockChatModel,
+	ai_provider_id: MockOpenAIProviderState.providerDescriptor.id,
+	model: knownOpenAIModel.modelIdentifier,
+};
+
+const selectKnownOpenAIModel = async (canvasElement: HTMLElement) => {
+	await userEvent.click(
+		within(canvasElement).getByRole("combobox", { name: /model identifier/i }),
+	);
+	await userEvent.keyboard(knownOpenAIModel.modelIdentifier);
+	await userEvent.click(
+		await screen.findByRole("option", {
+			name: (name) => name.includes(knownOpenAIModel.modelIdentifier),
+		}),
+	);
+};
+
+export const CreateModel: Story = {
+	args: { aiModelCreation },
+};
+
+export const CreateModelWithoutConfigurationPermission: Story = {
+	args: {
+		aiModelCreation: { ...aiModelCreation, canAddConfigurations: false },
+	},
+};
+
+export const CreateModelWithConfiguration: Story = {
+	args: { aiModelCreation },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", {
+				name: /add configuration/i,
+			}),
+		);
+	},
+};
+
+export const CreateModelPartialPrice: Story = {
+	args: { aiModelCreation },
+	play: async ({ canvasElement }) => {
+		await userEvent.type(
+			within(canvasElement).getByLabelText(/^input/i),
+			"1.25",
+		);
+	},
+};
+
+export const CreateModelValidationErrors: Story = {
+	args: { aiModelCreation },
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.type(canvas.getByLabelText(/^output/i), "-1");
+		await userEvent.click(
+			canvas.getByRole("button", { name: /add configuration/i }),
+		);
+		await userEvent.click(
+			canvas.getByRole("button", { name: /create model/i }),
+		);
+		await canvas.findByText(/context limit is required/i);
+	},
+};
+
+export const CreateModelAlreadyExists: Story = {
+	args: { aiModelCreation },
+	parameters: {
+		queries: [
+			{
+				key: aiModelLookupKey(
+					MockDefaultOrganization.id,
+					MockOpenAIProviderState.providerDescriptor.id,
+					knownOpenAIModel.modelIdentifier,
+				),
+				data: [MockAIModel],
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		await selectKnownOpenAIModel(canvasElement);
+		await within(canvasElement).findByRole("alert");
+	},
+};
+
+export const CreateModelUsedByCoderAgents: Story = {
+	args: {
+		aiModelCreation: {
+			...aiModelCreation,
+			chatModels: [mockKnownOpenAIChatModel],
+		},
+	},
+	parameters: {
+		queries: [
+			{
+				key: aiModelLookupKey(
+					MockDefaultOrganization.id,
+					MockOpenAIProviderState.providerDescriptor.id,
+					knownOpenAIModel.modelIdentifier,
+				),
+				data: [],
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		await selectKnownOpenAIModel(canvasElement);
+		await within(canvasElement).findByRole("alert");
+	},
 };

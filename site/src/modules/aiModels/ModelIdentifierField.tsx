@@ -44,6 +44,8 @@ type ModelIdentifierFieldProps = {
 	selectedProvider: string | null;
 	disabled: boolean;
 	controlClassName?: string;
+	/** Where the help text sits relative to the input. Defaults to above. */
+	descriptionPosition?: "above" | "below";
 };
 
 type ModelIdentifierOption = {
@@ -83,6 +85,7 @@ const ProviderModelIdentifierField: React.FC<ModelIdentifierFieldProps> = ({
 	selectedProvider,
 	disabled,
 	controlClassName,
+	descriptionPosition = "above",
 }) => {
 	const [initialFormValues] = useState(
 		() => knownModelDefaultsForm?.initialValues,
@@ -397,6 +400,12 @@ const ProviderModelIdentifierField: React.FC<ModelIdentifierFieldProps> = ({
 		);
 	};
 
+	const description = (
+		<p className="m-0 text-xs text-content-secondary">
+			The model identifier sent to the provider API.
+		</p>
+	);
+
 	return (
 		<div
 			className="grid gap-1.5"
@@ -412,10 +421,9 @@ const ProviderModelIdentifierField: React.FC<ModelIdentifierFieldProps> = ({
 				Model identifier{" "}
 				<span className="text-xs font-bold text-content-destructive">*</span>
 			</Label>
-			<p className="m-0 text-xs text-content-secondary">
-				The model identifier sent to the provider API.
-			</p>
+			{descriptionPosition === "above" && description}
 			{renderControl()}
+			{descriptionPosition === "below" && description}
 			{hasError && (
 				<p id={errorId} className="m-0 text-xs text-content-destructive">
 					{modelField.helperText}

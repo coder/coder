@@ -1,26 +1,85 @@
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { useNavigate, useSearchParams } from "react-router";
+import {
+	type NavigateFunction,
+	useNavigate,
+	useSearchParams,
+} from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
+import {
+	type CreateAIModelMutationArgs,
+	createAIModel,
+} from "#/api/queries/aiModels";
 import {
 	chatModels,
 	createChatModel,
 	createChatModelWithAIModel,
 } from "#/api/queries/chats";
+import type * as TypesGen from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import {
 	canManageProviderModels,
 	deriveProviderStates,
 } from "#/modules/aiModels/providerStates";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
+import type { OrganizationPermissions } from "#/modules/permissions/organizations";
 import { RequirePermission } from "#/modules/permissions/RequirePermission";
 import { pageTitle } from "#/utils/page";
 import {
 	organizationAddModelPath,
 	organizationModelPath,
+	organizationModelsPath,
 	splitModelQueryErrors,
 	useOrganizationModels,
 } from "../organizationModels";
 import AddModelPageView from "./AddModelPageView";
+
+type AIModelCreationOptions = {
+	aibridgeEnabled: boolean;
+	permissions: OrganizationPermissions | undefined;
+	organization: TypesGen.Organization;
+	chatModels: readonly TypesGen.ChatModel[];
+	createModel: (args: CreateAIModelMutationArgs) => Promise<TypesGen.AIModel>;
+	navigate: NavigateFunction;
+};
+
+/**
+ * Props for the new model form, or undefined when the user lacks the aibridge
+ * feature or the AI model config create permission. The page then keeps the
+ * Coder Agents form.
+ */
+const aiModelCreationFor = ({
+	aibridgeEnabled,
+	permissions,
+	organization,
+	chatModels,
+	createModel,
+	navigate,
+}: AIModelCreationOptions) => {
+	if (!aibridgeEnabled || !permissions?.createAIModelConfigs) {
+		return undefined;
+	}
+	const onCreate = async (req: TypesGen.CreateAIModelRequest) => {
+		try {
+			const created = await createModel({
+				organizationId: organization.id,
+				req,
+			});
+			toast.success(
+				`Model "${created.display_name || created.model}" created.`,
+			);
+			await navigate(organizationModelsPath(organization));
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Failed to create model."), {
+				description: getErrorDetail(error),
+			});
+		}
+	};
+	return {
+		chatModels,
+		canAddConfigurations: permissions.createChatModelConfigs,
+		onCreate,
+	};
+};
 
 const AddModelPage: React.FC = () => {
 	const navigate = useNavigate();
@@ -36,10 +95,17 @@ const AddModelPage: React.FC = () => {
 	const createWithAIModelMutation = useMutation(
 		createChatModelWithAIModel(queryClient),
 	);
-	const createsAIModel =
-		Boolean(useFeatureVisibility().aibridge) &&
-		(permissions?.createAIModelConfigs ?? false);
+	const createAIModelMutation = useMutation(createAIModel(queryClient));
 	const models = organizationModelsQuery.data?.models ?? [];
+	const aiModelCreation = aiModelCreationFor({
+		aibridgeEnabled: Boolean(useFeatureVisibility().aibridge),
+		permissions,
+		organization,
+		chatModels: models,
+		createModel: createAIModelMutation.mutateAsync,
+		navigate,
+	});
+	const createsAIModel = aiModelCreation !== undefined;
 	const providerStates = deriveProviderStates(
 		models,
 		organizationModelsQuery.data?.providers ?? [],
@@ -70,7 +136,9 @@ const AddModelPage: React.FC = () => {
 			<title>{pageTitle("Add model", "AI settings")}</title>
 
 			<RequirePermission
-				isFeatureVisible={permissions?.createChatModelConfigs ?? false}
+				isFeatureVisible={
+					(permissions?.createChatModelConfigs ?? false) || createsAIModel
+				}
 			>
 				<AddModelPageView
 					isLoading={organizationModelsQuery.isLoading}
@@ -81,8 +149,11 @@ const AddModelPage: React.FC = () => {
 					duplicateSourceModel={duplicateSourceModel}
 					currentDefaultModel={currentDefaultModel}
 					isSaving={
-						createMutation.isPending || createWithAIModelMutation.isPending
+						createMutation.isPending ||
+						createWithAIModelMutation.isPending ||
+						createAIModelMutation.isPending
 					}
+					aiModelCreation={aiModelCreation}
 					onProviderChange={(key) => {
 						const next = new URLSearchParams(searchParams);
 						next.set("provider", key);

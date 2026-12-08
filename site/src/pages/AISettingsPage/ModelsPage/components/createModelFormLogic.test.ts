@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import { getKnownModelsForProvider } from "#/modules/aiModels/knownModels/catalog";
+import {
+	buildCreateAIModelRequest,
+	type CreateModelFormValues,
+	countUnpricedFields,
+	initialCreateModelFormValues,
+	newConfiguration,
+} from "./createModelFormLogic";
+
+const blankPrices = initialCreateModelFormValues.prices;
+
+const gpt5: CreateModelFormValues = {
+	...initialCreateModelFormValues,
+	model: "gpt-5",
+};
+const provider = { providerId: "p1", providerType: "openai" };
+
+describe("buildCreateAIModelRequest", () => {
+	it("leaves the price unset when every price field is blank", () => {
+		const req = buildCreateAIModelRequest(gpt5, provider);
+		expect(req).toEqual({ provider_id: "p1", model: "gpt-5" });
+	});
+
+	it("sends blank fields of a partial price as unpriced and keeps zero", () => {
+		const req = buildCreateAIModelRequest(
+			{ ...gpt5, prices: { ...blankPrices, input: "1.25", output: "0" } },
+			provider,
+		);
+		expect(req.price).toEqual({
+			input_price: 1_250_000,
+			output_price: 0,
+			cache_read_price: null,
+			cache_write_price: null,
+		});
+	});
+
+	it("sends each configuration and omits a blank configuration name", () => {
+		const req = buildCreateAIModelRequest(
+			{
+				...gpt5,
+				displayName: " GPT 5 ",
+				configurations: [
+					{
+						...newConfiguration("openai", "unknown-model"),
+						displayName: "  ",
+						contextLimit: "1000",
+						compressionThreshold: "70",
+					},
+					{
+						...newConfiguration("openai", "unknown-model"),
+						displayName: "Fast",
+						contextLimit: "2000",
+					},
+				],
+			},
+			provider,
+		);
+		expect(req.display_name).toBe("GPT 5");
+		expect(req.coder_agents_configurations).toEqual([
+			{ enabled: true, context_limit: 1000, compression_threshold: 70 },
+			{ enabled: true, display_name: "Fast", context_limit: 2000 },
+		]);
+	});
+});
+
+describe("countUnpricedFields", () => {
+	it.each([
+		{ name: "no price", prices: blankPrices, expected: 0 },
+		{
+			name: "one set field",
+			prices: { ...blankPrices, input: "1" },
+			expected: 3,
+		},
+		{
+			name: "a zero and a set field",
+			prices: { ...blankPrices, input: "0", output: "2" },
+			expected: 2,
+		},
+		{
+			name: "a full price",
+			prices: { input: "1", output: "1", cacheRead: "1", cacheWrite: "1" },
+			expected: 0,
+		},
+	])("counts the unpriced fields of $name", ({ prices, expected }) => {
+		expect(countUnpricedFields(prices)).toBe(expected);
+	});
+});
+
+describe("newConfiguration", () => {
+	it("fills a known model's context limit", () => {
+		const knownModel = getKnownModelsForProvider("openai")[0];
+		const configuration = newConfiguration(
+			"openai",
+			knownModel.modelIdentifier,
+		);
+		expect(configuration.contextLimit).not.toBe("");
+		expect(configuration.displayName).toBe("");
+	});
+
+	it("leaves the context limit blank for an unknown model", () => {
+		expect(newConfiguration("openai", "unknown-model").contextLimit).toBe("");
+	});
+});
