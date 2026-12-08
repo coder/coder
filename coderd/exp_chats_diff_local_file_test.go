@@ -55,8 +55,8 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		{"NormalizedSHA1Prefix", "crlf.txt", "6436b80", lf, http.StatusOK},
 		{"NormalizedSHA256", "crlf.txt", sha256ID, lf, http.StatusOK},
 		{"AmbiguousSHA256Prefix", "crlf.txt", sha256ID[:40], lf, http.StatusOK},
-		{"ChangedOutsideHunk", "crlf.txt", "596172e8307d20edcd9f29102d15820f934d3a08", "", http.StatusConflict},
-		{"InvalidUTF8", "invalid.txt", "ce542efaa5124a0437f0c4db329d7ec4b7ba70a7", "", http.StatusConflict},
+		{"ChangedOutsideHunk", "crlf.txt", "596172e8307d20edcd9f29102d15820f934d3a08", "", http.StatusPreconditionFailed},
+		{"InvalidUTF8", "invalid.txt", "ce542efaa5124a0437f0c4db329d7ec4b7ba70a7", "", http.StatusUnprocessableEntity},
 		{"MalformedID", "crlf.txt", "6436B80", "", http.StatusBadRequest},
 		{"EmptyID", "crlf.txt", "", "", http.StatusBadRequest},
 	} {
@@ -87,6 +87,7 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		{name: "MissingPath", root: repoRoot, status: http.StatusBadRequest},
 		{name: "MaxSize", root: repoRoot, path: "max.txt", size: int(codersdk.ChatDiffFileMaxSize)},
 		{name: "TooLarge", root: repoRoot, path: "large.txt", status: http.StatusRequestEntityTooLarge},
+		{name: "InvalidUTF8WithoutID", root: repoRoot, path: "invalid.txt", status: http.StatusUnprocessableEntity},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
