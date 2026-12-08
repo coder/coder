@@ -7,6 +7,8 @@ import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import {
 	buildInitialModelFormValues,
 	buildModelConfigFromForm,
+	compressionThresholdSchema,
+	contextLimitSchema,
 	type ModelFormValues,
 	parsePositiveInteger,
 	parseThresholdInteger,
@@ -30,18 +32,8 @@ const validationSchema = Yup.object({
 	model: Yup.string().trim().required("Model ID is required."),
 	displayName: Yup.string(),
 	enabled: Yup.boolean(),
-	contextLimit: Yup.string()
-		.required("Context limit is required.")
-		.test(
-			"positive-integer",
-			"Context limit must be a positive integer.",
-			(value) => !value?.trim() || parsePositiveInteger(value) !== null,
-		),
-	compressionThreshold: Yup.string().test(
-		"threshold-range",
-		"Compression threshold must be a number between 0 and 100.",
-		(value) => !value?.trim() || parseThresholdInteger(value) !== null,
-	),
+	contextLimit: contextLimitSchema,
+	compressionThreshold: compressionThresholdSchema,
 	isDefault: Yup.boolean(),
 });
 

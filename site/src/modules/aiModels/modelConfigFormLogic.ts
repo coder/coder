@@ -50,6 +50,22 @@ export const parseThresholdInteger = (value: string): number | null => {
 	return parsed;
 };
 
+/** Validates a required context limit, a positive integer. */
+export const contextLimitSchema = Yup.string()
+	.required("Context limit is required.")
+	.test(
+		"positive-integer",
+		"Context limit must be a positive integer.",
+		(value) => !value?.trim() || parsePositiveInteger(value) !== null,
+	);
+
+/** Validates an optional compression threshold, a percentage. */
+export const compressionThresholdSchema = Yup.string().test(
+	"threshold-range",
+	"Compression threshold must be a number between 0 and 100.",
+	(value) => !value?.trim() || parseThresholdInteger(value) !== null,
+);
+
 // ── Internal helpers ───────────────────────────────────────────
 
 /**
