@@ -895,7 +895,7 @@ jobs:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
   test-go-pg-17:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
     needs:
       - changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
@@ -960,8 +960,6 @@ jobs:
         uses: ./.github/actions/test-go-pg
         with:
           postgres-version: "17"
-          # Our Linux runners have 16 cores. Other repository owners run on
-          # smaller GitHub-hosted runners.
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
           test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
