@@ -564,7 +564,7 @@ jobs:
   test-go-pg:
     # make sure to adjust NUM_PARALLEL_PACKAGES and NUM_PARALLEL_TESTS below
     # when changing runner sizes
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || matrix.os && matrix.os == 'macos-latest' && github.repository_owner == 'coder' && 'depot-macos-latest' || matrix.os == 'windows-2022' && github.repository_owner == 'coder' && 'depot-windows-2022-16' || matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || matrix.os && matrix.os == 'macos-latest' && github.repository_owner == 'coder' && 'depot-macos-latest' || matrix.os == 'windows-2022' && github.repository_owner == 'coder' && 'depot-windows-2022-16' || matrix.os }}
     needs: changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     # This timeout must be greater than the timeout set by `go test` in
@@ -601,17 +601,14 @@ jobs:
           sudo mdutil -X /
           sudo launchctl bootout system /System/Library/LaunchDaemons/com.apple.metadata.mds.plist
 
-      # Set up RAM disks to speed up the rest of the job. This action is in
-      # a separate repository to allow its use before actions/checkout.
-      - name: Setup RAM Disks
-        if: runner.os == 'Windows'
-        uses: coder/setup-ramdisk-action@e1100847ab2d7bcd9d14bcda8f2d1b0f07b36f1b # v0.1.0
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
+
+      - name: Setup RAM Disks (Windows)
+        uses: ./.github/actions/setup-ramdisk
 
       - name: Setup Go Paths
         uses: ./.github/actions/setup-go-paths
@@ -701,9 +698,10 @@ jobs:
         uses: ./.github/actions/test-go-pg
         with:
           postgres-version: "13"
-          # Our Linux runners have 8 cores.
-          test-parallelism-packages: "8"
-          test-parallelism-tests: "8"
+          # Our Linux runners have 16 cores. Other repository owners run on
+          # smaller GitHub-hosted runners.
+          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
+          test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
           test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
@@ -789,7 +787,7 @@ jobs:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
   test-go-pg-17:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
     needs:
       - changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
@@ -854,9 +852,10 @@ jobs:
         uses: ./.github/actions/test-go-pg
         with:
           postgres-version: "17"
-          # Our Linux runners have 8 cores.
-          test-parallelism-packages: "8"
-          test-parallelism-tests: "8"
+          # Our Linux runners have 16 cores. Other repository owners run on
+          # smaller GitHub-hosted runners.
+          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
+          test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
           test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
@@ -942,17 +941,18 @@ jobs:
           source scripts/normalize_path.sh
           normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
 
-      # We run race tests with reduced parallelism because they use more CPU and we were finding
-      # instances where tests appear to hang for multiple seconds, resulting in flaky tests when
-      # short timeouts are used.
+      # Race detection uses a lot more CPU, and tests that are starved of CPU
+      # appear to hang for multiple seconds, which makes tests with short
+      # timeouts flaky. So each package runs 4 tests at a time instead of 8.
       # c.f. discussion on https://github.com/coder/coder/pull/15106
-      # Our Linux runners have 16 cores, but we reduce parallelism since race detection adds a lot of overhead.
-      # We aim to have parallelism match CPU count (4*4=16) to avoid making flakes worse.
+      # Packages run 8 at a time on the 16 cores of our Linux runners. Only
+      # the three largest packages keep their 4 tests busy for minutes, so
+      # with 4 packages at a time half of the cores were idle.
       - name: Run Tests
         uses: ./.github/actions/test-go-pg
         with:
           postgres-version: "17"
-          test-parallelism-packages: "4"
+          test-parallelism-packages: "8"
           test-parallelism-tests: "4"
           race-detection: "true"
           gotestsum-json-file: default
@@ -1005,10 +1005,6 @@ jobs:
         with:
           install-args: "go"
 
-      # Used by some integration tests.
-      - name: Install Nginx
-        run: sudo apt-get update && sudo apt-get install -y nginx
-
       - name: Download Go modules
         run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
@@ -1016,7 +1012,7 @@ jobs:
         run: make test-tailnet-integration
 
   test-js:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
     needs: changes
     if: needs.changes.outputs.site == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     timeout-minutes: 20
@@ -1263,6 +1259,11 @@ jobs:
           cd offlinedocs
           pnpm format:check
 
+      - name: Test
+        run: |
+          cd offlinedocs
+          pnpm test
+
       - name: Lint
         run: |
           cd offlinedocs
@@ -1386,46 +1387,3 @@ jobs:
       - name: Setup and run sqlc vet
         run: |
           make sqlc-vet
-
-  notify-slack-on-failure:
-    needs:
-      - required
-    runs-on: ubuntu-latest
-    environment: main
-    if: failure() && github.ref == 'refs/heads/main'
-
-    steps:
-      - name: Send Slack notification
-        run: |
-          ESCAPED_PROMPT=$(printf "%s" "<@U09LQ75AHKR> $BLINK_CI_FAILURE_PROMPT" | jq -Rsa .)
-          curl -X POST -H 'Content-type: application/json' \
-          --data '{
-            "blocks": [
-              {
-                "type": "header",
-                "text": {
-                  "type": "plain_text",
-                  "text": "❌ CI Failure in main",
-                  "emoji": true
-                }
-              },
-              {
-                "type": "section",
-                "text": {
-                  "type": "mrkdwn",
-                  "text": "*View failure:* <'"${RUN_URL}"'|Click here>"
-                }
-              },
-              {
-                "type": "section",
-                "text": {
-                  "type": "mrkdwn",
-                  "text": '"$ESCAPED_PROMPT"'
-                }
-              }
-            ]
-          }' "${SLACK_WEBHOOK}"
-        env:
-          SLACK_WEBHOOK: ${{ secrets.CI_FAILURE_SLACK_WEBHOOK }}
-          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          BLINK_CI_FAILURE_PROMPT: ${{ vars.BLINK_CI_FAILURE_PROMPT }}

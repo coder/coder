@@ -1,5 +1,7 @@
 ---
 title: Install Coder in your infrastructure
+description: Plan, prepare, install, validate, and operate a Coder deployment in your own infrastructure.
+icon_path: ./images/icons/download.svg
 ---
 
 This section is for a Coder deployment administrator who installs and runs the Coder control plane on infrastructure they control, including networks with no internet access.

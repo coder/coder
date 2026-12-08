@@ -51,40 +51,57 @@ voice or product names:
 ## Feature states
 
 A feature state, such as `premium`, `beta`, or `early access`, marks a page in the sidebar and under the page title.
-Set it with the `state` key on the page's route in the `sidebar.yml` file of the page's folder (the root is [`docs/sidebar.yml`](../docs/sidebar.yml)), not in the page title or H1.
+Set it with the `state` key in the page's front matter, not in the page title or H1.
+Pages whose state comes from a generator set it in that generator's `overlays.yml` under [`scripts/`](../scripts/) instead.
 
 A state on a route applies to that route and to every route beneath it.
 Follow these rules:
 
-1. Put the state on the highest route it applies to.
-   For a Premium feature with several pages, set `state: [premium]` on the feature's top-level route only.
+1. Put the state on the page for the highest route it applies to.
+   For a Premium feature with several pages, set `state: [premium]` in the front matter of the feature's top-level page only.
 2. Do not repeat an ancestor's state on a descendant.
    The descendant inherits it.
 3. Add a state to a descendant only when the descendant has a state that its ancestors lack, such as an early access subfeature inside a Premium feature.
    List only the new state; the inherited one still applies.
 
-`make lint/docs-manifest` fails when a route repeats a state that an ancestor already sets, and names the route and the ancestor.
+`make lint/docs-manifest` fails when a route repeats a state that an ancestor already sets, and names both pages and their routes.
 Folder entries count: an ancestor in another `sidebar.yml` still counts as an ancestor.
 The lint also fails when a route lists the same state twice.
 
 ### Example
 
-A Premium feature with an early access subfeature:
+A Premium feature with an early access subfeature.
+The folder's `sidebar.yml` sets only the titles, paths, and order:
 
 ```yaml
 # docs/admin/widgets/sidebar.yml
 title: Widgets
-description: Manage widgets across your deployment.
 path: ./index.md
-state: [premium]
 children:
   - title: Widget setup
-    description: Enable and configure widgets.
     path: ./setup.md
   - title: Widget sync
-    description: Sync widgets between deployments.
     path: ./sync.md
-    state: [early access]
+```
+
+The feature's top-level page, `docs/admin/widgets/index.md`, sets Premium in its front matter:
+
+```markdown
+---
+title: Widgets
+description: Manage widgets across your deployment.
+state: [premium]
+---
+```
+
+The subfeature's page, `docs/admin/widgets/sync.md`, adds only the state its ancestors lack:
+
+```markdown
+---
+title: Widget sync
+description: Sync widgets between deployments.
+state: [early access]
+---
 ```
 
 `Widget setup` sets no state and inherits Premium.
