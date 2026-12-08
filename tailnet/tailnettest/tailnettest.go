@@ -56,7 +56,7 @@ func RunDERPAndSTUN(t testing.TB, opts ...DERPAndStunOption) (*tailcfg.DERPMap, 
 	server.Config.ErrorLog = tslogger.StdLogger(logf)
 	server.Config.TLSNextProto = make(map[string]func(*http.Server, *tls.Conn, http.Handler))
 	server.StartTLS()
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		server.CloseClientConnections()
 		server.Close()
 		d.Close()
@@ -65,7 +65,7 @@ func RunDERPAndSTUN(t testing.TB, opts ...DERPAndStunOption) (*tailcfg.DERPMap, 
 	stunPort := -1
 	if !cfg.DisableSTUN {
 		stunAddr, stunCleanup := stuntest.ServeWithPacketListener(t, nettype.Std{})
-		t.Cleanup(func() {
+		testutil.Cleanup(t, func() {
 			stunCleanup()
 		})
 		stunPort = stunAddr.Port
@@ -123,7 +123,7 @@ func RunDERPOnlyWebSockets(t *testing.T) *tailcfg.DERPMap {
 	server.Config.ErrorLog = tslogger.StdLogger(logf)
 	server.Config.TLSNextProto = make(map[string]func(*http.Server, *tls.Conn, http.Handler))
 	server.StartTLS()
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		server.CloseClientConnections()
 		server.Close()
 		closeFunc()

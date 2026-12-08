@@ -142,6 +142,7 @@ const VSCodeButton: React.FC<VSCodeDevContainerButtonProps> = ({
 							devContainerFolder,
 							localWorkspaceFolder,
 							localConfigFile,
+							windowId: "_blank",
 						});
 						if (agentName) {
 							query.set("agent", agentName);
@@ -190,6 +191,7 @@ const VSCodeInsidersButton: React.FC<VSCodeDevContainerButtonProps> = ({
 							devContainerFolder,
 							localWorkspaceFolder,
 							localConfigFile,
+							windowId: "_blank",
 						});
 						if (agentName) {
 							query.set("agent", agentName);

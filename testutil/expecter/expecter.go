@@ -128,7 +128,7 @@ func NewAttachedToInvocation(t *testing.T, invocation *serpent.Invocation) *Expe
 	invocation.Stderr = w
 	e := New(t, r, "cmd")
 
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		// Serpent doesn't handle closing stdout after running the Invocation; normally the OS does that automatically when
 		// the process exits. Close it here at the end of the test to ensure we don't leak goroutines reading from the
 		// stdout/stderr.
@@ -142,7 +142,7 @@ func NewPiped(t *testing.T) (*Expecter, io.Writer) {
 	r, w := io.Pipe()
 	e := New(t, r, "cmd")
 
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		// Close writer here at the end of the test to ensure we don't leak goroutines reading from the pipe.
 		_ = w.Close()
 		e.Close("test end")
