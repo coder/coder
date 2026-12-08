@@ -40,7 +40,7 @@ The owner can then share the project with users and groups in its organization, 
 To share a project, select **Manage access** in the project's **Details** panel.
 A **Member** can view the project and start chats in it, and an **Admin** can also edit the project, its instructions, and its skills, and manage who it's shared with.
 If your administrator later removes the experiment, existing shares keep working, but nobody can view or change who a project is shared with.
-Project cards then label every project **Only you**, even shared ones.
+Project cards then show the owner-only lock icon on every project, even shared ones.
 [Turning off chat sharing](./chat-sharing.md#disable-chat-sharing) also turns off project sharing, and existing project shares stop working.
 Coder records project, instruction, skill, and memory changes in the [audit log](../admin/security/audit-logs.md).
 
