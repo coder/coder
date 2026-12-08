@@ -1,7 +1,6 @@
 package coderd_test
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
