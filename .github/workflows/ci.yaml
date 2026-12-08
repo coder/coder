@@ -920,7 +920,7 @@ jobs:
       # Warm Go's module cache while git fetches the full repository. The
       # checked-out module files and pinned Go toolchain remain authoritative.
       - name: Prefetch Go modules during checkout
-        if: github.server_url == 'https://github.com' && !github.event.repository.private
+        if: github.server_url == 'https://github.com' && github.event.repository.visibility == 'public'
         run: |
           (
             set -e
@@ -931,28 +931,41 @@ jobs:
             GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
           ) > "$RUNNER_TEMP/go-prefetch.log" 2>&1 < /dev/null &
 
+      - name: Fetch setup files for a public pull request
+        if: github.event_name == 'pull_request' && github.event.repository.visibility == 'public'
+        run: |
+          # GitHub supplies the exact merge commit. It is publicly readable.
+          git init --quiet
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --no-tags --depth=1 --filter=blob:none origin \
+            "+$GITHUB_SHA:refs/remotes/${GITHUB_REF#refs/}"
+          git sparse-checkout set --cone .github scripts
+          git checkout --quiet --detach "$GITHUB_SHA"
+
       - name: Checkout setup files
+        if: github.event_name != 'pull_request' || github.event.repository.visibility != 'public'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
+          # Private repositories need the checkout action's temporary credentials
+          # for the entire fetch. Public checkouts can finish anonymously.
           sparse-checkout: |
-            .github
-            scripts
+            ${{ github.event.repository.visibility == 'public' && '.github' || '' }}
+            ${{ github.event.repository.visibility == 'public' && 'scripts' || '' }}
 
       - name: Fetch the full checkout during setup
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           dir="$RUNNER_TEMP/pg17-checkout"
           mkdir "$dir"
           (
             set -e
             trap 'echo $? > "$dir/status"' EXIT
-            # Fetch one shallow pack instead of requesting every missing blob.
-            git -c credential.helper='!gh auth git-credential' fetch --quiet --refetch \
-              --no-filter --no-tags --depth=1 origin "$GITHUB_SHA"
-            git sparse-checkout disable
+            if [[ $(git config --bool core.sparseCheckout) == true ]]; then
+              # Fetch one shallow pack instead of requesting every missing blob.
+              git fetch --quiet --refetch --no-filter --no-tags --depth=1 origin "$GITHUB_SHA"
+              git sparse-checkout disable
+            fi
           ) > "$dir/setup.log" 2>&1 < /dev/null &
 
       - name: Start PostgreSQL workers during tool setup
