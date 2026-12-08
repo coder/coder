@@ -75,7 +75,7 @@ export const withDashboardProvider = (
 	);
 };
 
-type MessageEvent = Record<"data", string>;
+type MessageEvent = Record<"data", string | ArrayBuffer>;
 type CallbackFn = (ev?: MessageEvent) => void;
 
 // parameters.webSocket accepts two formats:
@@ -143,7 +143,13 @@ export const withWebSocket = (
 
 					if (callback) {
 						if (entry.event === "message") {
-							callback({ data: entry.data });
+							// Fixtures describe text content, not frame types.
+							callback({
+								data:
+									this.binaryType === "arraybuffer"
+										? new TextEncoder().encode(entry.data).buffer
+										: entry.data,
+							});
 						} else {
 							callback();
 						}

@@ -1,5 +1,6 @@
 ---
 title: Installation requirements
+description: Check the compute, database, platform, and network requirements for installing the Coder control plane.
 ---
 
 This page lists what a Coder deployment administrator needs before installing the Coder control plane.
@@ -18,7 +19,7 @@ On Kubernetes, the Helm chart requests and limits the Coder container to 2&nbsp;
 To try Coder on macOS or Windows, follow the [Quickstart](../../get-started/index.md) instead.
 
 To size a production deployment, refer to the [Coder Validated Architecture](../plan/sizing/index.md).
-Its reference architectures cover deployments of up to 1,000, 2,000, 3,000, and 10,000 users.
+Its reference architectures cover deployments of 600 to 20,000 concurrent running workspaces.
 
 ## Database
 

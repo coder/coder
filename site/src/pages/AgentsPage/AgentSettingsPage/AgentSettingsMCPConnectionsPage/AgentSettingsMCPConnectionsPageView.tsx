@@ -277,7 +277,7 @@ const AvailableConnectorsSection: React.FC<AvailableConnectorsSectionProps> = ({
 				badge={<Badge size="sm">{servers.length}</Badge>}
 				description="Servers your organization offers. Connect to one to add it to chat."
 			/>
-			<ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 @lg:grid-cols-2 @3xl:grid-cols-3">
+			<ul className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @3xl:grid-cols-3">
 				{servers.map((server) => (
 					<AvailableConnectorCard
 						key={server.id}

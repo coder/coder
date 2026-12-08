@@ -213,6 +213,73 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/chats/projects/pins/order": {
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Reorder pinned chat projects",
+                "operationId": "reorder-chat-project-pins",
+                "parameters": [
+                    {
+                        "description": "Reorder chat project pins request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ReorderChatProjectPinsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/chats/projects/summaries": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "List chat project summaries",
+                "operationId": "list-chat-project-summaries",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.ChatProjectSummary"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/chats/{chat}/stream/desktop": {
             "get": {
                 "description": "Raw binary WebSocket stream of the chat workspace desktop.\nExperimental: this endpoint is subject to change.",
@@ -380,6 +447,36 @@ const docTemplate = `{
                         "CoderSessionToken": []
                     }
                 ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/mcp/servers/{mcpServer}/oauth2/client-metadata.json": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MCP"
+                ],
+                "summary": "Get MCP server OAuth2 client metadata document",
+                "operationId": "get-mcp-server-oauth2-client-metadata-document",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "MCP server config ID",
+                        "name": "mcpServer",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    }
+                },
                 "x-apidocgen": {
                     "skip": true
                 }
@@ -1223,6 +1320,84 @@ const docTemplate = `{
                         "format": "uuid",
                         "description": "Chat project memory ID",
                         "name": "memory",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/chats/projects/{project}/pin": {
+            "put": {
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Pin chat project",
+                "operationId": "pin-chat-project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Unpin chat project",
+                "operationId": "unpin-chat-project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
                         "in": "path",
                         "required": true
                     }
@@ -2722,34 +2897,6 @@ const docTemplate = `{
                 ]
             }
         },
-        "/api/v2/ai-gateway/providers": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "AI Gateway"
-                ],
-                "summary": "List AI Gateway providers",
-                "operationId": "list-ai-gateway-providers",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/codersdk.AIBridgeProvider"
-                            }
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
-            }
-        },
         "/api/v2/ai-gateway/serve": {
             "get": {
                 "tags": [
@@ -2876,6 +3023,7 @@ const docTemplate = `{
         },
         "/api/v2/ai/providers": {
             "get": {
+                "description": "Lists AI providers, including disabled ones. The ` + "`" + `base_url` + "`" + `, ` + "`" + `api_keys` + "`" + `, ` + "`" + `settings` + "`" + `, and ` + "`" + `status` + "`" + ` fields are empty when the caller can't read AI provider configuration.",
                 "produces": [
                     "application/json"
                 ],
@@ -2884,6 +3032,14 @@ const docTemplate = `{
                 ],
                 "summary": "List AI providers",
                 "operationId": "list-ai-providers",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Include deleted providers, which are returned without configuration. Each name appears once: its live provider if one exists, otherwise the most recently updated deleted one.",
+                        "name": "include_deleted",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -3412,6 +3568,12 @@ const docTemplate = `{
                         "format": "uuid",
                         "description": "Only chats in this project.",
                         "name": "project_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Leave out the caller's own unpinned chats in projects the caller can use. Project pins do not change the result.",
+                        "name": "exclude_own_project_chats",
                         "in": "query"
                     }
                 ],
@@ -20166,23 +20328,6 @@ const docTemplate = `{
                 }
             }
         },
-        "codersdk.AIBridgeProvider": {
-            "type": "object",
-            "properties": {
-                "display_name": {
-                    "type": "string"
-                },
-                "icon": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "type": {
-                    "$ref": "#/definitions/codersdk.AIProviderType"
-                }
-            }
-        },
         "codersdk.AIBridgeProxyConfig": {
             "type": "object",
             "properties": {
@@ -20748,6 +20893,9 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "deleted": {
+                    "type": "boolean"
+                },
                 "display_name": {
                     "type": "string"
                 },
@@ -20983,6 +21131,7 @@ const docTemplate = `{
                 "ai_provider:create",
                 "ai_provider:delete",
                 "ai_provider:read",
+                "ai_provider:read_secret",
                 "ai_provider:update",
                 "ai_seat:*",
                 "ai_seat:create",
@@ -21251,6 +21400,7 @@ const docTemplate = `{
                 "APIKeyScopeAiProviderCreate",
                 "APIKeyScopeAiProviderDelete",
                 "APIKeyScopeAiProviderRead",
+                "APIKeyScopeAiProviderReadSecret",
                 "APIKeyScopeAiProviderUpdate",
                 "APIKeyScopeAiSeatAll",
                 "APIKeyScopeAiSeatCreate",
@@ -24066,6 +24216,10 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "group_count": {
+                    "description": "GroupCount is how many groups the project is shared with, as\nChatProjectACL lists them, including the Everyone group. It is 0 while\nchat sharing is unavailable.",
+                    "type": "integer"
+                },
                 "hidden_template_count": {
                     "description": "HiddenTemplateCount is the number of attached templates the caller\ncannot access. Nothing else about them is returned.",
                     "type": "integer"
@@ -24082,6 +24236,10 @@ const docTemplate = `{
                     "description": "LimitTemplates restricts the project's chats to its attached\ntemplates, and to none when nothing is attached. When false, the chats\ncan use every template their owner can use.",
                     "type": "boolean"
                 },
+                "member_count": {
+                    "description": "MemberCount is the owner plus the users the project is shared with\ndirectly, as ChatProjectACL lists them. Members of shared groups are\nnot counted. It is 1 while chat sharing is unavailable.",
+                    "type": "integer"
+                },
                 "name": {
                     "description": "Name is a display label and is not unique; ID identifies the project.",
                     "type": "string"
@@ -24096,6 +24254,10 @@ const docTemplate = `{
                 },
                 "permissions": {
                     "$ref": "#/definitions/codersdk.ChatProjectPermissions"
+                },
+                "shared_with_everyone": {
+                    "description": "SharedWithEveryone reports whether one of those groups is the Everyone\ngroup of the project's organization.",
+                    "type": "boolean"
                 },
                 "templates": {
                     "description": "Templates are the attached templates the caller can access. Deprecated\ntemplates and templates that do not allow agents are left out.",
@@ -24299,6 +24461,40 @@ const docTemplate = `{
                 "ChatProjectRoleAdmin",
                 "ChatProjectRoleDeleted"
             ]
+        },
+        "codersdk.ChatProjectSummary": {
+            "type": "object",
+            "properties": {
+                "last_activity_at": {
+                    "description": "LastActivityAt is the latest update to one of the caller's chats.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "own_chat_count": {
+                    "type": "integer"
+                },
+                "own_needs_attention": {
+                    "description": "OwnNeedsAttention reports a chat that requires action, failed, or is paused.",
+                    "type": "boolean"
+                },
+                "own_running": {
+                    "type": "boolean"
+                },
+                "own_unread_count": {
+                    "type": "integer"
+                },
+                "pin_order": {
+                    "description": "PinOrder sorts pinned projects, lowest first, with gaps. 0 means not pinned.",
+                    "type": "integer"
+                },
+                "pinned": {
+                    "type": "boolean"
+                },
+                "project_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
         },
         "codersdk.ChatProjectTemplate": {
             "type": "object",
@@ -25448,10 +25644,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "oauth2_client_registration": {
-                    "description": "OAuth2ClientRegistration selects how Coder gets the OAuth2 client.\nWith \"dynamic\", Coder discovers the authorization server of URL and\nregisters a client (RFC 7591), so the client ID, client secret, auth\nURL, and token URL must be empty. With \"manual\", the client ID, auth\nURL, and token URL are required. When empty, Coder uses \"dynamic\" if\nthose three fields are empty, and \"manual\" otherwise.",
+                    "description": "OAuth2ClientRegistration selects how Coder gets the OAuth2 client.\n\"manual\" requires the client ID, auth URL, and token URL; the other\nmethods require all client fields empty. When empty, Coder uses\n\"dynamic\" if those three fields are empty, and \"manual\" otherwise.",
                     "enum": [
                         "manual",
-                        "dynamic"
+                        "dynamic",
+                        "metadata_document"
                     ],
                     "allOf": [
                         {
@@ -26982,7 +27179,8 @@ const docTemplate = `{
                 "chat-stage-metrics",
                 "chat-acp-subagents",
                 "chat-automations",
-                "agent-plugins"
+                "agent-plugins",
+                "open-preview"
             ],
             "x-enum-comments": {
                 "ExperimentAIGatewayReverseProxy": "Uses stateless reverse proxy routing when MCP injection is not configured.",
@@ -27000,6 +27198,7 @@ const docTemplate = `{
                 "ExperimentMCPServerHTTP": "Enables the MCP HTTP server functionality.",
                 "ExperimentNoNATSPubsub": "Disables the embedded NATS pubsub, falling back to PostgreSQL pubsub.",
                 "ExperimentNotifications": "Sends notifications via SMTP and webhooks following certain events.",
+                "ExperimentOpenPreview": "Enables workspace previews in Coder Agents.",
                 "ExperimentWorkspaceBuildUpdates": "Enables publishing workspace build updates to the all builds pubsub channel.",
                 "ExperimentWorkspaceCapableLicensing": "Counts only users holding the workspace-create permission toward the license seat limit.",
                 "ExperimentWorkspaceUsage": "Enables the new workspace usage tracking."
@@ -27022,7 +27221,8 @@ const docTemplate = `{
                 "Exposes chat lifecycle stage durations as Prometheus metrics.",
                 "Enables workspace-local ACP subagent tools in root chats.",
                 "Enables webhook and scheduled automations that deliver prompts to agent chats.",
-                "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces."
+                "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
+                "Enables workspace previews in Coder Agents."
             ],
             "x-enum-varnames": [
                 "ExperimentExample",
@@ -27042,7 +27242,8 @@ const docTemplate = `{
                 "ExperimentChatStageMetrics",
                 "ExperimentChatACPSubagents",
                 "ExperimentChatAutomations",
-                "ExperimentAgentPlugins"
+                "ExperimentAgentPlugins",
+                "ExperimentOpenPreview"
             ]
         },
         "codersdk.ExperimentRule": {
@@ -28354,11 +28555,13 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "manual",
-                "dynamic"
+                "dynamic",
+                "metadata_document"
             ],
             "x-enum-varnames": [
                 "MCPServerOAuth2ClientRegistrationManual",
-                "MCPServerOAuth2ClientRegistrationDynamic"
+                "MCPServerOAuth2ClientRegistrationDynamic",
+                "MCPServerOAuth2ClientRegistrationMetadataDocument"
             ]
         },
         "codersdk.MCPServerOAuth2DisconnectResponse": {
@@ -29895,11 +30098,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "current_spend_micros": {
-                    "description": "CurrentSpendMicros is the user's spend on their effective group over\nthe current budget period.",
+                    "description": "CurrentSpendMicros is the user's spend on EffectiveGroupID over the\ncurrent budget period, the same value the budget check compares.",
                     "type": "integer"
                 },
                 "effective_budget": {
-                    "description": "EffectiveBudget is the spend limit that applies to the user in this\norganization. Null when no budget applies, leaving the user's spend\nunlimited.",
+                    "description": "EffectiveBudget is the spend limit that applies to the user in the\norganization. Null when no budget applies in the organization, leaving\nthe user's spend there unlimited.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AIBudgetLimit"
@@ -29907,7 +30110,7 @@ const docTemplate = `{
                     ]
                 },
                 "effective_group_id": {
-                    "description": "EffectiveGroupID is the group inside this organization that the spend\nis attributed to, falling back to the organization's Everyone group\nwhen no budget applies.",
+                    "description": "EffectiveGroupID is the group inside the organization that the user's\nspend is attributed to, falling back to the organization's Everyone\ngroup when no budget applies.",
                     "type": "string",
                     "format": "uuid"
                 },
@@ -31618,6 +31821,19 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.WorkspaceProxy"
+                    }
+                }
+            }
+        },
+        "codersdk.ReorderChatProjectPinsRequest": {
+            "type": "object",
+            "properties": {
+                "project_ids": {
+                    "description": "ProjectIDs are the pinned projects in their new order. Pins that are\nleft out follow the listed ones in their current order, and IDs the\ncaller has not pinned are ignored.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
                     }
                 }
             }
@@ -33974,10 +34190,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "oauth2_client_registration": {
-                    "description": "OAuth2ClientRegistration changes how Coder gets the OAuth2 client.\nWhen a request that sets the URL or an auth field omits it, Coder\nuses \"dynamic\" if the resulting config has no client ID, auth URL,\nand token URL, and keeps the stored value otherwise. Coder registers\na new client when the config becomes \"dynamic\" or when the URL of a\n\"dynamic\" config changes. A new client deletes the stored user\ntokens. A \"dynamic\" config ignores empty and unchanged values for\nthe client ID, client secret, auth URL, and token URL. Other values\nfail unless the request also sets \"manual\".",
+                    "description": "OAuth2ClientRegistration changes how Coder gets the OAuth2 client.\nWhen omitted, the stored value stays, except that \"manual\" with no\nclient ID, auth URL, and token URL becomes \"dynamic\". A change to\n\"dynamic\" or \"metadata_document\", or a new URL for such a config,\ngets a new client and deletes the stored user tokens, unless the\nnew client ID is the same as the old one. Such a config\nignores empty and unchanged client fields and rejects other values\nunless the request also sets \"manual\".",
                     "enum": [
                         "manual",
-                        "dynamic"
+                        "dynamic",
+                        "metadata_document"
                     ],
                     "allOf": [
                         {
@@ -35057,11 +35274,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "current_spend_micros": {
-                    "description": "CurrentSpendMicros is the spend on EffectiveGroupID over the current\nbudget period, the same value the budget check compares.",
+                    "description": "CurrentSpendMicros is the user's spend on EffectiveGroupID over the\ncurrent budget period, the same value the budget check compares.",
                     "type": "integer"
                 },
                 "effective_budget": {
-                    "description": "EffectiveBudget is null when no budget applies in Organization.",
+                    "description": "EffectiveBudget is the spend limit that applies to the user in the\norganization. Null when no budget applies in the organization, leaving\nthe user's spend there unlimited.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AIBudgetLimit"
@@ -35069,7 +35286,7 @@ const docTemplate = `{
                     ]
                 },
                 "effective_group_id": {
-                    "description": "EffectiveGroupID is the user's effective group inside Organization,\nfalling back to its Everyone group.",
+                    "description": "EffectiveGroupID is the group inside the organization that the user's\nspend is attributed to, falling back to the organization's Everyone\ngroup when no budget applies.",
                     "type": "string",
                     "format": "uuid"
                 },

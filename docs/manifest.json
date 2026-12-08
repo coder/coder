@@ -38,28 +38,38 @@
 						},
 						{
 							"title": "Coder Validated Architecture",
-							"description": "Reference designs and best practices for sizing a Coder deployment, from 1,000 to 10,000 users.",
+							"description": "Reference designs and best practices for sizing a Coder deployment, from 600 to 20,000 concurrent running workspaces.",
 							"path": "./install/plan/sizing/index.md",
 							"children": [
 								{
-									"title": "Up to 1,000 users",
-									"description": "Hardware specifications and architecture guidance for Coder deployments that support up to 1,000 users.",
-									"path": "./install/plan/sizing/1k-users.md"
+									"title": "Up to 600 workspaces",
+									"description": "Hardware specifications for Coder deployments that run up to 600 concurrent workspaces.",
+									"path": "./install/plan/sizing/600-workspaces.md"
 								},
 								{
-									"title": "Up to 2,000 users",
-									"description": "Hardware specifications and architecture guidance for Coder deployments that support up to 2,000 users.",
-									"path": "./install/plan/sizing/2k-users.md"
+									"title": "Up to 1,200 workspaces",
+									"description": "Hardware specifications for Coder deployments that run up to 1,200 concurrent workspaces.",
+									"path": "./install/plan/sizing/1200-workspaces.md"
 								},
 								{
-									"title": "Up to 3,000 users",
-									"description": "Enterprise-scale architecture recommendations for Coder deployments that support up to 3,000 users.",
-									"path": "./install/plan/sizing/3k-users.md"
+									"title": "Up to 1,800 workspaces",
+									"description": "Hardware specifications for Coder deployments that run up to 1,800 concurrent workspaces.",
+									"path": "./install/plan/sizing/1800-workspaces.md"
 								},
 								{
-									"title": "Up to 10,000 users",
-									"description": "Enterprise-scale architecture recommendations for Coder deployments that support up to 10,000 users.",
-									"path": "./install/plan/sizing/10k-users.md"
+									"title": "Up to 6,000 workspaces",
+									"description": "Hardware specifications for Coder deployments that run up to 6,000 concurrent workspaces.",
+									"path": "./install/plan/sizing/6000-workspaces.md"
+								},
+								{
+									"title": "Up to 10,000 workspaces",
+									"description": "Hardware specifications for Coder deployments that run up to 10,000 concurrent workspaces.",
+									"path": "./install/plan/sizing/10000-workspaces.md"
+								},
+								{
+									"title": "Up to 20,000 workspaces",
+									"description": "Hardware specifications for Coder deployments that run up to 20,000 concurrent workspaces.",
+									"path": "./install/plan/sizing/20000-workspaces.md"
 								}
 							]
 						},
@@ -168,7 +178,7 @@
 							"children": [
 								{
 									"title": "AWS Marketplace",
-									"description": "Deploy a Coder proof-of-concept on AWS using the listing available in the AWS Marketplace.",
+									"description": "Install Coder on Amazon EKS with Helm, or launch a proof of concept from the AWS Marketplace.",
 									"path": "./install/server/cloud/aws-marketplace.md"
 								},
 								{
@@ -266,6 +276,11 @@
 									"title": "Upgrade from ESR 2.29 to 2.34",
 									"description": "A step-by-step guide to upgrade a Coder deployment from Extended Support Release 2.29 to 2.34.",
 									"path": "./install/operate/upgrade/esr-2.29-2.34-upgrade.md"
+								},
+								{
+									"title": "Upgrade from ESR 2.34 to 2.40",
+									"description": "A step-by-step guide to upgrade a Coder deployment from Extended Support Release 2.34 to 2.40.",
+									"path": "./install/operate/upgrade/esr-2.34-2.40-upgrade.md"
 								}
 							]
 						},
@@ -1555,6 +1570,11 @@
 							"state": ["premium"]
 						},
 						{
+							"title": "Incident response",
+							"description": "Contain a security incident, cut off access to workspaces when needed, and restore access.",
+							"path": "./admin/security/incident-response.md"
+						},
+						{
 							"title": "Security - best practices",
 							"description": "Follow security best practices to harden your Coder deployment against common risks.",
 							"path": "./admin/security/security-best-practices.md"
@@ -2678,6 +2698,12 @@
 					"title": "API key scopes",
 					"description": "Reference for the scopes an API key can request, including the built-in, composite, and low-level scopes.",
 					"path": "./reference/api-key-scopes.md",
+					"icon_path": "./images/icons/api.svg"
+				},
+				{
+					"title": "Workspace related data",
+					"description": "Reference for the `include_related` query parameter, which selects the related data that workspace API responses return.",
+					"path": "./reference/workspace-related-data.md",
 					"icon_path": "./images/icons/api.svg"
 				},
 				{

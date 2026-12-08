@@ -235,9 +235,9 @@ func (c *Client) ConnectRPC29(ctx context.Context) (
 		_ = conn.Close()
 		_ = lis.Close()
 	}
-	c.t.Cleanup(c.LastWorkspaceAgent)
+	testutil.Cleanup(c.t, c.LastWorkspaceAgent)
 	serveCtx, cancel := context.WithCancel(ctx)
-	c.t.Cleanup(cancel)
+	testutil.Cleanup(c.t, cancel)
 	streamID := tailnet.StreamID{
 		Name: "agenttest",
 		ID:   c.agentID,

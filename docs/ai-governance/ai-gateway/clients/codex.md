@@ -1,5 +1,6 @@
 ---
 title: Codex CLI
+description: Configure the Codex CLI to route requests through AI Gateway with a custom model provider.
 ---
 
 > [!NOTE]
@@ -41,9 +42,15 @@ model_provider = "ai_gateway"
 name = "AI Gateway"
 base_url = "<your-deployment-url>/api/v2/ai-gateway/openai/v1"
 wire_api = "responses"
-requires_openai_auth = true
+env_key = "OPENAI_API_KEY"
 env_http_headers = { "X-Coder-AI-Governance-Token" = "CODER_API_TOKEN" }
 ```
+
+> [!NOTE]
+> `env_key` makes Codex send your personal OpenAI API key in the `Authorization` header.
+> Don't set `requires_openai_auth = true` for this flow.
+> With that setting, Codex ignores `OPENAI_API_KEY` and sends no personal key.
+> AI Gateway then falls back to the deployment's shared OpenAI key if one is configured, or the request fails if not.
 
 Set both environment variables:
 

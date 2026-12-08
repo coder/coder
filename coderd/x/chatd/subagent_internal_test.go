@@ -113,14 +113,13 @@ func experimentsOrDefault(experiments codersdk.Experiments) codersdk.Experiments
 	return experiments
 }
 
-// newInternalTestServer creates a passive Server for internal tests with
-// custom provider API keys. Pass withInternalTestServerWorker to start the
-// background chat worker for tests that need real execution.
+// newInternalTestServer creates a passive Server for internal tests. Pass
+// withInternalTestServerWorker to start the background chat worker for tests
+// that need real execution.
 func newInternalTestServer(
 	t *testing.T,
 	db database.Store,
 	ps pubsub.Pubsub,
-	keys chatprovider.ProviderAPIKeys,
 	opts ...internalTestServerOpt,
 ) *Server {
 	t.Helper()
@@ -140,7 +139,6 @@ func newInternalTestServer(
 		// Use a very long interval so the background loop
 		// does not interfere with test assertions.
 		PendingChatAcquireInterval: testutil.WaitLong,
-		ProviderAPIKeys:            keys,
 		Experiments:                experimentsOrDefault(cfg.experiments),
 		AIBridgeTransportFactory:   cfg.transportFactory,
 		Limits:                     cfg.limits,
@@ -436,7 +434,7 @@ func TestResolveUserProviderAPIKeys_AIProvider(t *testing.T) {
 		t.Parallel()
 
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 		ctx := chatdTestContext(t)
 		user, _, _ := seedInternalChatDeps(t, db)
 		provider := insertInternalAIProvider(t, db, database.AIProviderTypeOpenai, "provider-api-key", true)
@@ -462,7 +460,7 @@ func TestResolveUserProviderAPIKeys_AIProvider(t *testing.T) {
 		t.Parallel()
 
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 		server.allowBYOK = false
 		ctx := chatdTestContext(t)
 		user, _, _ := seedInternalChatDeps(t, db)
@@ -487,7 +485,7 @@ func TestResolveUserProviderAPIKeys_AIProvider(t *testing.T) {
 		t.Parallel()
 
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 		ctx := chatdTestContext(t)
 		user, _, _ := seedInternalChatDeps(t, db)
 		provider := insertInternalAIProvider(t, db, database.AIProviderTypeBedrock, "", true)
@@ -496,21 +494,6 @@ func TestResolveUserProviderAPIKeys_AIProvider(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, keys.HasProvider("bedrock"))
 		require.Empty(t, keys.APIKey("bedrock"))
-	})
-
-	t.Run("RejectsAmbiguousProviderTypeWithoutSelectedProvider", func(t *testing.T) {
-		t.Parallel()
-
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
-		ctx := chatdTestContext(t)
-		user, _, _ := seedInternalChatDeps(t, db)
-		insertInternalAIProvider(t, db, database.AIProviderTypeOpenai, "first-provider-api-key", true)
-		insertInternalAIProvider(t, db, database.AIProviderTypeOpenai, "second-provider-api-key", true)
-
-		keys, err := server.resolveUserProviderAPIKeys(ctx, user.ID, uuid.Nil)
-		require.ErrorContains(t, err, "multiple enabled AI providers use provider type")
-		require.Equal(t, chatprovider.ProviderAPIKeys{}, keys)
 	})
 }
 
@@ -529,7 +512,7 @@ func TestResolveModelConfig_DisabledProviderFallsBackToLocalDefault(t *testing.T
 			Valid: true,
 		},
 	})
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 	chat := dbgen.Chat(t, db, database.Chat{
 		OrganizationID:    org.ID,
 		OwnerID:           user.ID,
@@ -539,46 +522,6 @@ func TestResolveModelConfig_DisabledProviderFallsBackToLocalDefault(t *testing.T
 	config, err := server.resolveModelConfig(ctx, chat)
 	require.NoError(t, err)
 	require.Equal(t, localDefault.ID, config.ID)
-}
-
-func TestResolveUserProviderAPIKeys_PreservesAnthropicKeyFromDBProvider(t *testing.T) {
-	t.Parallel()
-
-	t.Run("PreservesDBProviderKeyWithoutFallback", func(t *testing.T) {
-		t.Parallel()
-
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
-
-		ctx := chatdTestContext(t)
-		user, _, _ := seedInternalChatDeps(t, db)
-		insertEnabledAnthropicProvider(t, db, user.ID)
-
-		keys, err := server.resolveUserProviderAPIKeys(ctx, user.ID, uuid.Nil)
-		require.NoError(t, err)
-		require.Equal(t, "test-anthropic-key", keys.Anthropic)
-		require.Equal(t, "test-anthropic-key", keys.APIKey("anthropic"))
-		require.Equal(t, "test-anthropic-key", keys.ByProvider["anthropic"])
-	})
-
-	t.Run("PrunesFallbackKeyWithoutEnabledProvider", func(t *testing.T) {
-		t.Parallel()
-
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{
-			Anthropic: "test-anthropic-key",
-		})
-
-		ctx := chatdTestContext(t)
-		user, _, _ := seedInternalChatDeps(t, db)
-
-		keys, err := server.resolveUserProviderAPIKeys(ctx, user.ID, uuid.Nil)
-		require.NoError(t, err)
-		require.Empty(t, keys.Anthropic)
-		require.Empty(t, keys.APIKey("anthropic"))
-		_, ok := keys.ByProvider["anthropic"]
-		require.False(t, ok)
-	})
 }
 
 func insertInternalChatModelConfig(
@@ -842,7 +785,7 @@ func TestCreateChildSubagentChatInheritsWorkspaceBinding(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -916,7 +859,7 @@ func TestCreateChildSubagentChatReturnsSystemPromptReadErrors(t *testing.T) {
 			t.Parallel()
 			db, ps := dbtestutil.NewDB(t)
 			store := &systemPromptReadFailStore{Store: db}
-			server := newInternalTestServer(t, store, ps, chatprovider.ProviderAPIKeys{})
+			server := newInternalTestServer(t, store, ps)
 			ctx := chatdTestContext(t)
 			user, org, model := seedInternalChatDeps(t, db)
 			parent := createInternalParentChat(ctx, t, server, db, org.ID, user.ID, model.ID, "prompt-read-"+name)
@@ -933,7 +876,7 @@ func TestCreateChildSubagentChatResolvesOrganizationSystemPrompt(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -1106,7 +1049,7 @@ func TestCreateChildSubagentChatCopiesPlanMode(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -1143,7 +1086,7 @@ func TestSpawnAgent_GeneralInheritsParentModelWhenOmitted(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -1169,7 +1112,7 @@ func TestSpawnAgent_GeneralUsesConfiguredModelOverride(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -1324,7 +1267,7 @@ func TestSpawnAgent_GeneralHonorsPersonalModelOverrides(t *testing.T) {
 			t.Parallel()
 
 			db, ps := dbtestutil.NewDB(t)
-			server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+			server := newInternalTestServer(t, db, ps)
 
 			ctx := chatdTestContext(t)
 			user, org, parentModel := seedInternalChatDeps(t, db)
@@ -1392,7 +1335,7 @@ func TestCreateChildSubagentChat_StoresReasoningEffortOverride(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -1417,7 +1360,7 @@ func TestCreateChildSubagentChat_OverrideWorksWhenParentHasNoModel(t *testing.T)
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -1453,7 +1396,7 @@ func TestSpawnAgent_ExplicitModelConfigID(t *testing.T) {
 			t.Parallel()
 
 			db, ps := dbtestutil.NewDB(t)
-			server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+			server := newInternalTestServer(t, db, ps)
 
 			ctx := chatdTestContext(t)
 			user, org, parentModel := seedInternalChatDeps(t, db)
@@ -1506,7 +1449,7 @@ func TestSpawnAgent_ExplicitModelSkipsConfiguredOverrides(t *testing.T) {
 
 			db, ps := dbtestutil.NewDB(t)
 			store := &personalOverrideErrorStore{Store: db}
-			server := newInternalTestServer(t, store, ps, chatprovider.ProviderAPIKeys{})
+			server := newInternalTestServer(t, store, ps)
 
 			ctx := chatdTestContext(t)
 			user, org, parentModel := seedInternalChatDeps(t, db)
@@ -1534,7 +1477,7 @@ func TestSpawnAgent_ExplicitModelBeatsConfiguredOverrides(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, parentModel := seedInternalChatDeps(t, db)
@@ -1594,7 +1537,7 @@ func TestSpawnAgent_ExplicitReasoningEffort(t *testing.T) {
 		t.Parallel()
 
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 
 		ctx := chatdTestContext(t)
 		user, org, parentModel := seedInternalChatDeps(t, db)
@@ -1621,7 +1564,7 @@ func TestSpawnAgent_ExplicitReasoningEffort(t *testing.T) {
 		t.Parallel()
 
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 
 		ctx := chatdTestContext(t)
 		user, org, parentModel := seedInternalChatDeps(t, db)
@@ -1652,7 +1595,7 @@ func TestSpawnAgent_ExplicitReasoningEffort(t *testing.T) {
 		t.Parallel()
 
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 
 		ctx := chatdTestContext(t)
 		user, org, parentModel := seedInternalChatDeps(t, db)
@@ -1774,7 +1717,7 @@ func TestSpawnAgent_ModelArgsRejections(t *testing.T) {
 			t.Parallel()
 
 			db, ps := dbtestutil.NewDB(t)
-			server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+			server := newInternalTestServer(t, db, ps)
 
 			ctx := chatdTestContext(t)
 			user, org, model := seedInternalChatDeps(t, db)
@@ -1826,7 +1769,7 @@ func TestSpawnAgent_ComputerUseRejectsModelArgs(t *testing.T) {
 			t.Parallel()
 
 			db, ps := dbtestutil.NewDB(t)
-			server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+			server := newInternalTestServer(t, db, ps)
 
 			ctx := chatdTestContext(t)
 			user, org, model := seedInternalChatDeps(t, db)
@@ -1859,7 +1802,7 @@ func TestListSubagentModels(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, defaultModel := seedInternalChatDeps(t, db)
@@ -1948,7 +1891,7 @@ func TestListSubagentModels_NotAvailableForChildChats(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -1975,7 +1918,7 @@ func TestSpawnAgent_ExploreUsesConfiguredModelOverride(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -2013,7 +1956,7 @@ func TestSpawnAgent_ExploreFallsBackToCurrentTurnModel(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, parentModel := seedInternalChatDeps(t, db)
@@ -2173,7 +2116,7 @@ func TestSpawnAgent_ExploreHonorsPersonalModelOverrides(t *testing.T) {
 			t.Parallel()
 
 			db, ps := dbtestutil.NewDB(t)
-			server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+			server := newInternalTestServer(t, db, ps)
 
 			ctx := chatdTestContext(t)
 			user, org, parentModel := seedInternalChatDeps(t, db)
@@ -2255,7 +2198,7 @@ func TestCreateChat_ExploreRootStartsWithoutMCPSnapshot(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -2282,7 +2225,7 @@ func TestResolveExploreToolSnapshot(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	user, org, _ := seedInternalChatDeps(t, db)
 	approvedMCP := insertInternalMCPServerConfig(
@@ -2372,7 +2315,7 @@ func TestCreateChildSubagentChatWithOptions_ExplorePersistsMCPSnapshot(t *testin
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -2409,7 +2352,7 @@ func TestSpawnAgent_ExploreSnapshotsTurnStateParentState(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -2491,9 +2434,7 @@ func TestSpawnAgent_DescriptionListsAllAvailableTypes(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{
-		Anthropic: "test-anthropic-key",
-	})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -2515,7 +2456,7 @@ func TestSpawnAgent_DescriptionSteersGeneralForSubstantialResearch(t *testing.T)
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -2540,7 +2481,7 @@ func TestSpawnAgent_DescriptionIncludesComputerUseWithMissingProviderKey(t *test
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -2562,9 +2503,7 @@ func TestSpawnAgent_PlanModeDescriptionOmitsComputerUse(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{
-		Anthropic: "test-anthropic-key",
-	})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -2602,9 +2541,7 @@ func TestSpawnAgent_PlanModeRejectsComputerUse(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{
-		Anthropic: "test-anthropic-key",
-	})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -2651,7 +2588,7 @@ func TestSpawnAgent_InvalidTypeAndCredentialErrorAreDistinct(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedComputerUseDeps(t, db, database.AIProviderTypeAnthropic, "", "claude-opus-5")
@@ -2722,7 +2659,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 	t.Run("DefaultModel", func(t *testing.T) {
 		t.Parallel()
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 		ctx := chatdTestContext(t)
 		user, org, model := seedInternalChatDeps(t, db)
 
@@ -2736,7 +2673,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 	t.Run("Override", func(t *testing.T) {
 		t.Parallel()
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 		user, org, _ := seedInternalChatDeps(t, db)
 		insertEnabledAnthropicProvider(t, db, user.ID)
 		override := insertInternalChatModelConfigForProvider(t, db, org.ID, "anthropic", "claude-opus-5", true)
@@ -2753,7 +2690,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 	t.Run("DisabledOverrideFallsBackToDefault", func(t *testing.T) {
 		t.Parallel()
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 		user, org, model := seedInternalChatDeps(t, db)
 		insertEnabledAnthropicProvider(t, db, user.ID)
 		disabled := insertInternalChatModelConfigForProvider(t, db, org.ID, "anthropic", "claude-opus-5", false)
@@ -2770,7 +2707,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 	t.Run("UnsupportedDefaultProviderType", func(t *testing.T) {
 		t.Parallel()
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 		user, org, _ := seedComputerUseDeps(t, db, database.AIProviderTypeGoogle, "test-key", "gemini-test")
 
 		ctx := chatdTestContext(t)
@@ -2783,7 +2720,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 	t.Run("BedrockClaudeDefaultModel", func(t *testing.T) {
 		t.Parallel()
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 		// Bedrock supports ambient credentials, so the provider has no key.
 		user, org, model := seedComputerUseDeps(t, db, database.AIProviderTypeBedrock, "", "us.anthropic.claude-opus-5-5")
 
@@ -2809,7 +2746,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				db, ps := dbtestutil.NewDB(t)
-				server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+				server := newInternalTestServer(t, db, ps)
 				user, org, model := seedInternalChatDeps(t, db)
 				insertInternalAIProvider(t, db, database.AIProviderTypeBedrock, "", true)
 				override := insertInternalChatModelConfigForProvider(t, db, org.ID, "bedrock", tt.model, true)
@@ -2831,7 +2768,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 	t.Run("UnsupportedOverrideProviderTypeFallsBackToDefault", func(t *testing.T) {
 		t.Parallel()
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 		user, org, model := seedInternalChatDeps(t, db)
 		insertInternalAIProvider(t, db, database.AIProviderTypeOpenrouter, "test-key", true)
 		// The override API rejects this model, but the model API can move a
@@ -2850,7 +2787,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 	t.Run("MissingCredentials", func(t *testing.T) {
 		t.Parallel()
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 		user, org, _ := seedComputerUseDeps(t, db, database.AIProviderTypeAnthropic, "", "claude-opus-5")
 
 		ctx := chatdTestContext(t)
@@ -2863,7 +2800,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 	t.Run("NoDefaultModel", func(t *testing.T) {
 		t.Parallel()
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 		user := dbgen.User(t, db, database.User{})
 		org := dbgen.Organization(t, db, database.Organization{})
 
@@ -2876,7 +2813,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 	t.Run("UnavailableOverrideWithoutDefaultModel", func(t *testing.T) {
 		t.Parallel()
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 		user := dbgen.User(t, db, database.User{})
 		org := dbgen.Organization(t, db, database.Organization{})
 		insertEnabledAnthropicProvider(t, db, user.ID)
@@ -2892,7 +2829,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 	t.Run("UnsupportedOverrideProviderTypeWithUnsupportedDefault", func(t *testing.T) {
 		t.Parallel()
 		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 		user, org, _ := seedComputerUseDeps(t, db, database.AIProviderTypeGoogle, "test-key", "gemini-test")
 		insertInternalAIProvider(t, db, database.AIProviderTypeOpenrouter, "test-key", true)
 		override := insertInternalChatModelConfigForProvider(t, db, org.ID, "openrouter", "openai/gpt-test", true)
@@ -2908,7 +2845,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 		t.Parallel()
 		db, ps := dbtestutil.NewDB(t)
 		authzDB := dbauthz.New(db, rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, nil), nil)
-		server := newInternalTestServer(t, authzDB, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, authzDB, ps)
 		org := dbgen.Organization(t, db, database.Organization{})
 		member := dbgen.User(t, db, database.User{})
 		outsider := dbgen.User(t, db, database.User{})
@@ -2943,7 +2880,7 @@ func TestSpawnAgent_ComputerUseUnavailableReasonListsModel(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 	ctx := chatdTestContext(t)
 	user, org, model := seedComputerUseDeps(t, db, database.AIProviderTypeGoogle, "test-key", "gemini-test")
 	parentChat := createInternalParentChat(
@@ -2970,9 +2907,7 @@ func TestSpawnAgent_ComputerUseRejectsDesktopDisabled(t *testing.T) {
 		slices.Clone(codersdk.ExperimentsKnown),
 		func(e codersdk.Experiment) bool { return e == codersdk.ExperimentChatVirtualDesktop },
 	)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{
-		Anthropic: "test-anthropic-key",
-	}, withInternalTestServerExperiments(experiments))
+	server := newInternalTestServer(t, db, ps, withInternalTestServerExperiments(experiments))
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -2992,9 +2927,7 @@ func TestSpawnAgent_BlankTypeReturnsValidOptions(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{
-		Anthropic: "test-anthropic-key",
-	})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -3033,9 +2966,7 @@ func TestSpawnAgent_NotAvailableForChildChats(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{
-		Anthropic: "test-anthropic-key",
-	})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -3064,7 +2995,7 @@ func TestSpawnAgent_NotAvailableForExploreChats(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -3101,7 +3032,7 @@ func TestSpawnAgent_NotAvailableForExploreChats(t *testing.T) {
 func TestSubagentToolRoundTrip(t *testing.T) {
 	t.Parallel()
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
 	parent := createInternalParentChat(ctx, t, server, db, org.ID, user.ID, model.ID, "parent-round-trip")
@@ -3128,7 +3059,7 @@ func TestSubagentLifecycleToolErrorsIncludePersistedSubagentType(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -3194,7 +3125,7 @@ func TestInterruptAgentReportsWhetherItInterrupted(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 	user, org, model := seedInternalChatDeps(t, db)
 
 	for _, tc := range []struct {
@@ -3234,7 +3165,7 @@ func TestMessageAgentSteersBusyChild(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -3266,7 +3197,7 @@ func TestSpawnAgent_ComputerUseRunsOnSelectedModel(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -3321,7 +3252,7 @@ func TestSpawnAgent_ComputerUseInheritsMCPServerIDs(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -3372,7 +3303,7 @@ func TestCreateChildSubagentChat_InheritsMCPServerIDs(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -3437,7 +3368,7 @@ func TestCreateChildSubagentChat_NoMCPServersStaysEmpty(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -3475,7 +3406,7 @@ func TestIsSubagentDescendant(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
@@ -3765,7 +3696,7 @@ func TestWaitAgentDoesNotRelayComputerUseSubagentAttachments(t *testing.T) {
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
 	workspace, _, agent := seedWorkspaceBinding(t, db, user.ID)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	parent, child := createComputerUseParentChild(
 		t, server, user, org, model, workspace, agent,
@@ -3820,7 +3751,7 @@ func TestWaitAgentDoesNotRelayRegularSubagentAttachments(t *testing.T) {
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
 	workspace, _, _ := seedWorkspaceBinding(t, db, user.ID)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	parent, child := createParentChildChats(ctx, t, server, user, org, model)
 	require.NoError(t, WaitUntilIdleForTest(ctx, server))
@@ -3872,7 +3803,7 @@ func TestAwaitSubagentCompletion(t *testing.T) {
 	// so they don't collide. Mock-clock subtests need their own
 	// DB and server so the wait loop's timers stay isolated.
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 	user, org, model := seedInternalChatDeps(t, db)
 
 	t.Run("NotDescendant", func(t *testing.T) {
@@ -3967,7 +3898,7 @@ func TestAwaitSubagentCompletion(t *testing.T) {
 		db, _ := dbtestutil.NewDB(t)
 		mClock := quartz.NewMock(t)
 		ps := subscribeFailingPubsub{Pubsub: pubsub.NewInMemory()}
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{}, withInternalTestServerClock(mClock))
+		server := newInternalTestServer(t, db, ps, withInternalTestServerClock(mClock))
 		ctx := chatdTestContext(t)
 		user, org, model := seedInternalChatDeps(t, db)
 
@@ -4016,7 +3947,7 @@ func TestAwaitSubagentCompletion(t *testing.T) {
 
 		db, ps := dbtestutil.NewDB(t)
 		mClock := quartz.NewMock(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{}, withInternalTestServerClock(mClock))
+		server := newInternalTestServer(t, db, ps, withInternalTestServerClock(mClock))
 		ctx := chatdTestContext(t)
 		user, org, model := seedInternalChatDeps(t, db)
 
@@ -4145,7 +4076,7 @@ func TestAwaitSubagentCompletion(t *testing.T) {
 
 				db, ps := dbtestutil.NewDB(t)
 				mClock := quartz.NewMock(t)
-				server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{}, withInternalTestServerClock(mClock))
+				server := newInternalTestServer(t, db, ps, withInternalTestServerClock(mClock))
 				ctx := chatdTestContext(t)
 				user, org, model := seedInternalChatDeps(t, db)
 
@@ -4214,7 +4145,7 @@ func TestAwaitSubagentCompletion(t *testing.T) {
 			return http.DefaultTransport.RoundTrip(cloned)
 		})}
 		server := newInternalTestServer(
-			t, db, ps, chatprovider.ProviderAPIKeys{},
+			t, db, ps,
 			withInternalTestServerWorker(),
 			withInternalTestServerTransportFactory(factory),
 		)
@@ -4251,7 +4182,7 @@ func TestUnbilledSubagentToolNamesMatchCatalog(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
 	parent, _ := createParentChildChats(ctx, t, server, user, org, model)
@@ -4269,7 +4200,7 @@ func TestWaitAgentToolSchema(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
 	parent, _ := createParentChildChats(ctx, t, server, user, org, model)
@@ -4369,7 +4300,7 @@ func TestAwaitSubagent(t *testing.T) {
 		t.Parallel()
 		db, ps := dbtestutil.NewDB(t)
 		clock := quartz.NewMock(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{}, withInternalTestServerClock(clock))
+		server := newInternalTestServer(t, db, ps, withInternalTestServerClock(clock))
 		ctx := chatdTestContext(t)
 		user, org, model := seedInternalChatDeps(t, db)
 		parent, child := createParentChildChats(ctx, t, server, user, org, model)
@@ -4401,7 +4332,7 @@ func TestAwaitSubagent(t *testing.T) {
 		t.Parallel()
 		db, ps := dbtestutil.NewDB(t)
 		clock := quartz.NewMock(t)
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{}, withInternalTestServerClock(clock))
+		server := newInternalTestServer(t, db, ps, withInternalTestServerClock(clock))
 		ctx := chatdTestContext(t)
 		user, org, model := seedInternalChatDeps(t, db)
 		parent, child := createParentChildChats(ctx, t, server, user, org, model)
@@ -4455,7 +4386,7 @@ func TestAwaitSubagent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			db, ps := dbtestutil.NewDB(t)
-			server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+			server := newInternalTestServer(t, db, ps)
 			ctx := chatdTestContext(t)
 			user, org, model := seedInternalChatDeps(t, db)
 			parent, child := createParentChildChats(ctx, t, server, user, org, model)
@@ -4500,7 +4431,7 @@ func TestAwaitSubagent(t *testing.T) {
 func TestSendAndInterruptSubagent(t *testing.T) {
 	t.Parallel()
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
 	parent, child := createParentChildChats(ctx, t, server, user, org, model)
@@ -4519,7 +4450,7 @@ func TestSendAndInterruptSubagent(t *testing.T) {
 func TestListAgents(t *testing.T) {
 	t.Parallel()
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 	ctx := chatdTestContext(t)
 	user, org, model := seedInternalChatDeps(t, db)
 	parent, err := server.CreateChat(ctx, CreateOptions{OrganizationID: org.ID, OwnerID: user.ID, Title: "list-agents", ModelConfigID: model.ID, InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")}})
@@ -4694,7 +4625,7 @@ func TestEnabledChatModelConfigsForOrganization(t *testing.T) {
 func TestListSubagentModels_NonDefaultOrgExcludesDefaultOrgConfigs(t *testing.T) {
 	t.Parallel()
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	user, org, localModel := seedInternalChatDeps(t, db)

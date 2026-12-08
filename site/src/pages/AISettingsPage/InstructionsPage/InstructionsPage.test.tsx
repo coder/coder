@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
+import type { Permissions } from "#/modules/permissions";
 import {
 	MockDefaultOrganization,
 	MockNoPermissions,
@@ -12,10 +13,14 @@ import {
 import { renderWithRouter } from "#/testHelpers/renderHelpers";
 import InstructionsPage from "./InstructionsPage";
 
+const mockPermissions = vi.hoisted((): { current: Partial<Permissions> } => ({
+	current: {},
+}));
+
 vi.mock("#/hooks/useAuthenticated", () => ({
 	useAuthenticated: () => ({
 		user: MockUserMember,
-		permissions: MockNoPermissions,
+		permissions: { ...MockNoPermissions, ...mockPermissions.current },
 	}),
 }));
 vi.mock("#/modules/dashboard/useDashboard", () => ({
@@ -25,6 +30,7 @@ vi.mock("#/modules/dashboard/useDashboard", () => ({
 }));
 
 afterEach(() => {
+	mockPermissions.current = {};
 	vi.restoreAllMocks();
 });
 
@@ -122,6 +128,39 @@ it("keeps the instructions read-only for viewers", async () => {
 	await user.type(field, " Edited.");
 
 	expect(field).toHaveValue("Default organization guidance.");
+});
+
+it("shows viewers the current deployment instructions read-only", async () => {
+	mockPermissions.current = { viewDeploymentConfig: true };
+	mockInstructionsApi({ readableOrganizations: [] });
+	const mockSystemPrompt = {
+		system_prompt: "Deployment guidance.",
+		include_default_system_prompt: true,
+		default_system_prompt: "You are Coder.",
+	};
+	const getSystemPrompt = vi
+		.spyOn(API.experimental, "getChatSystemPrompt")
+		.mockResolvedValue(mockSystemPrompt);
+	vi.spyOn(API.experimental, "getChatPlanModeInstructions").mockResolvedValue({
+		plan_mode_instructions: "",
+	});
+	const user = userEvent.setup();
+	const { queryClient } = renderPage();
+
+	const field = await screen.findByRole("textbox", {
+		name: "Additional system instructions",
+	});
+	await user.type(field, " Edited.");
+	expect(field).toHaveValue("Deployment guidance.");
+
+	getSystemPrompt.mockResolvedValue({
+		...mockSystemPrompt,
+		system_prompt: "Updated deployment guidance.",
+	});
+	await act(() => queryClient.invalidateQueries());
+	await waitFor(() =>
+		expect(field).toHaveValue("Updated deployment guidance."),
+	);
 });
 
 it("keeps an unsaved edit when background refetches fail", async () => {

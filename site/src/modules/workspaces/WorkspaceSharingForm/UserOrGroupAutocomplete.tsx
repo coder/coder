@@ -10,6 +10,7 @@ import type {
 import { Autocomplete } from "#/components/Autocomplete/Autocomplete";
 import { AvatarData } from "#/components/Avatar/AvatarData";
 import { getGroupSubtitle, isGroup } from "#/modules/groups";
+import { getBuiltinImageDescription } from "#/theme/builtinImages";
 
 type OrganizationMember = OrganizationMemberWithUserData & { id: string };
 type AutocompleteOption = OrganizationMember | Group;
@@ -22,13 +23,12 @@ type UserOrGroupAutocompleteProps = {
 	onChange: (value: UserOrGroupAutocompleteValue) => void;
 	organizationId: string;
 	exclude: ExcludableOption[];
+	label?: string;
 	className?: string;
 	id?: string;
 	triggerAriaLabelledBy?: string;
 	triggerRef?: React.Ref<HTMLButtonElement>;
 };
-
-const label = "Search for user or group";
 
 const normalizeMember = (
 	member: OrganizationMemberWithUserData,
@@ -44,6 +44,7 @@ export const UserOrGroupAutocomplete: React.FC<
 	onChange,
 	organizationId,
 	exclude,
+	label = "Search for user or group",
 	className = "w-full sm:w-80",
 	id,
 	triggerAriaLabelledBy,
@@ -142,6 +143,11 @@ export const UserOrGroupAutocomplete: React.FC<
 								isGroup(option) ? getGroupSubtitle(option) : option.email
 							}
 							src={option.avatar_url}
+							alt={
+								isGroup(option)
+									? (getBuiltinImageDescription(option.avatar_url) ?? "")
+									: ""
+							}
 						/>
 						{isSelected && <CheckIcon className="size-4 shrink-0" />}
 					</div>

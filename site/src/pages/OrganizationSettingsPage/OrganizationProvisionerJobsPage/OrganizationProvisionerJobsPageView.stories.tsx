@@ -110,7 +110,9 @@ export const OnFilter: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const statusFilter = canvas.getByTestId("status-filter");
+		const statusFilter = canvas.getByRole("combobox", {
+			name: "Status: pending",
+		});
 		await userEvent.click(statusFilter);
 
 		const body = within(canvasElement.ownerDocument.body);
