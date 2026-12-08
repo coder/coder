@@ -71,6 +71,12 @@ CODER_EXTERNAL_AUTH_0_REGEX=gitlab\.example\.com
 
 ## Known limitations
 
+### Multiple providers matching a repository
+
+Chat diffs and status checks use the first matching configuration in deployment order that can resolve the repository and supply a token for the user.
+If the Git provider denies access with that token, Coder does not retry with another configuration.
+Workspace Git authentication can use a different configuration because it considers providers declared by the workspace template.
+
 ### GitLab
 
 The GitLab provider has some semantic differences compared to the GitHub provider:

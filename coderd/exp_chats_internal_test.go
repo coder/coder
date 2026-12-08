@@ -91,13 +91,55 @@ func TestResolveChatGitAccess(t *testing.T) {
 			ID:         "unlinked-provider",
 			Type:       "github",
 			Regex:      regexp.MustCompile(`^https://unlinked\.example\.com/`),
-			APIBaseURL: fixture.config.APIBaseURL,
+			APIBaseURL: "https://unlinked.example.com/api/v3",
 		})
 		provider, token, err := fixture.api.resolveChatGitAccess(ctx, fixture.link.UserID, "https://unlinked.example.com/org/repo")
 		require.ErrorIs(t, err, gitsync.ErrNoTokenAvailable)
 		require.Nil(t, provider)
 		require.Empty(t, token)
 	})
+
+	for _, tc := range []struct {
+		name      string
+		firstHost string
+		lookupID  string
+		lookupErr error
+	}{
+		{name: "SkipsUnresolvableProvider", firstHost: "other.example.com", lookupID: "second"},
+		{name: "StopsOnLookupError", firstHost: "git.example.com", lookupID: "first", lookupErr: xerrors.New("link lookup failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			userID := uuid.New()
+			const origin = "https://git.example.com/owner/repo.git"
+			const wantToken = "stored-access-token"
+			match := regexp.MustCompile(`^https://git\.example\.com/`)
+			first := &externalauth.Config{ID: "first", Type: "github", Regex: match, APIBaseURL: "https://" + tc.firstHost + "/api/v3"}
+			second := &externalauth.Config{ID: "second", Type: "github", Regex: match, APIBaseURL: "https://git.example.com/second/api/v3"}
+			db := dbmock.NewMockStore(gomock.NewController(t))
+			db.EXPECT().GetExternalAuthLink(gomock.Any(), database.GetExternalAuthLinkParams{
+				ProviderID: tc.lookupID,
+				UserID:     userID,
+			}).Return(database.ExternalAuthLink{OAuthAccessToken: wantToken}, tc.lookupErr)
+			api := &API{Options: &Options{Database: db, ExternalAuthConfigs: []*externalauth.Config{first, second}, Logger: testutil.Logger(t)}}
+
+			provider, token, err := api.resolveChatGitAccess(ctx, userID, origin)
+			if tc.lookupErr != nil {
+				require.ErrorIs(t, err, tc.lookupErr)
+				require.NotErrorIs(t, err, gitsync.ErrNoTokenAvailable)
+				require.Nil(t, provider)
+				require.Empty(t, token)
+				return
+			}
+			require.NoError(t, err)
+			wantProvider, err := second.Git()
+			require.NoError(t, err)
+			require.Same(t, wantProvider, provider)
+			require.Equal(t, wantToken, token)
+		})
+	}
 
 	for _, lookup := range []struct {
 		name   string
@@ -243,7 +285,7 @@ func newChatGitAuthFixture(
 	config := &externalauth.Config{
 		ID:                       "git-test",
 		Type:                     "github",
-		APIBaseURL:               idp.URL + "/api/v3",
+		APIBaseURL:               "https://git.example.com/api/v3",
 		InstrumentedOAuth2Config: factory.New("git-test", oauthConfig),
 		Regex:                    regexp.MustCompile(`^https://git\.example\.com/`),
 		ValidateURL:              idp.URL + "/validate",
@@ -276,7 +318,7 @@ func newChatGitAuthFixture(
 				ID:         "first-unlinked",
 				Type:       "github",
 				Regex:      config.Regex,
-				APIBaseURL: idp.URL + "/first/api/v3",
+				APIBaseURL: "https://git.example.com/first/api/v3",
 			},
 			config,
 		},

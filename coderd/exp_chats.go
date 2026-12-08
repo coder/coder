@@ -5340,22 +5340,27 @@ type chatDiffRepository struct {
 // With ErrNoTokenAvailable, the repository is the first resolvable one, or
 // has a nil Provider if no repository could be resolved.
 func (api *API) resolveChatDiffRepository(ctx context.Context, userID uuid.UUID, reference chatDiffReference) (chatDiffRepository, string, error) {
-	var first chatDiffRepository
 	if reference.RepositoryRef == nil || reference.Origin == "" {
-		return first, "", gitsync.ErrNoTokenAvailable
+		return chatDiffRepository{}, "", gitsync.ErrNoTokenAvailable
 	}
-	for config, gp := range api.gitProvidersForOrigin(ctx, reference.Origin) {
+	return api.resolveChatGitRepositoryAccess(ctx, userID, reference.Origin, reference.PullRequestURL)
+}
+
+func (api *API) resolveChatGitRepositoryAccess(ctx context.Context, userID uuid.UUID, origin, pullRequestURL string) (chatDiffRepository, string, error) {
+	origin = strings.TrimSpace(origin)
+	var first chatDiffRepository
+	for config, gp := range api.gitProvidersForOrigin(ctx, origin) {
 		repo := chatDiffRepository{Provider: gp, ExternalAuthName: config.DisplayName}
-		if pr, ok := gp.ParsePullRequestURL(reference.PullRequestURL); ok {
+		if pr, ok := gp.ParsePullRequestURL(pullRequestURL); ok {
 			repo.Owner, repo.Repo = pr.Owner, pr.Repo
 			repo.RepositoryURL = gp.BuildRepositoryURL(pr.Owner, pr.Repo)
 			repo.PullRequest = &pr
-		} else {
-			owner, name, origin, ok := gp.ParseRepositoryOrigin(reference.Origin)
+		} else if origin != "" {
+			owner, name, repositoryURL, ok := gp.ParseRepositoryOrigin(origin)
 			if !ok {
 				continue
 			}
-			repo.Owner, repo.Repo, repo.RepositoryURL = owner, name, origin
+			repo.Owner, repo.Repo, repo.RepositoryURL = owner, name, repositoryURL
 		}
 		if first.Provider == nil {
 			first = repo
@@ -5460,19 +5465,19 @@ func (api *API) gitProvidersForOrigin(ctx context.Context, origin string) iter.S
 	}
 }
 
-// resolveChatGitAccess returns the provider and token from the same config for
-// the gitsync worker. Like the previous worker lookup, it uses system access.
+// resolveChatGitAccess uses system access for the gitsync worker, which groups
+// rows by origin rather than pull request URL. An empty origin retains the
+// fallback to the first linked Git provider without resolving a repository.
 func (api *API) resolveChatGitAccess(ctx context.Context, userID uuid.UUID, origin string) (gitprovider.Provider, string, error) {
-	err := xerrors.Errorf("no provider for origin %q", origin)
-	for config, gp := range api.gitProvidersForOrigin(ctx, origin) {
-		//nolint:gocritic // System access is needed to read the chat owner's link from the worker.
-		token, tokenErr := api.resolveChatGitAccessTokenForConfig(dbauthz.AsSystemRestricted(ctx), config, userID)
-		if tokenErr == nil {
-			return gp, token, nil
-		}
-		err = gitsync.ErrNoTokenAvailable
+	//nolint:gocritic // System access is needed to read the chat owner's link from the worker.
+	repository, token, err := api.resolveChatGitRepositoryAccess(dbauthz.AsSystemRestricted(ctx), userID, origin, "")
+	if errors.Is(err, gitsync.ErrNoTokenAvailable) && repository.Provider == nil {
+		return nil, "", xerrors.Errorf("no provider for origin %q", origin)
 	}
-	return nil, "", err
+	if err != nil {
+		return nil, "", err
+	}
+	return repository.Provider, token, nil
 }
 
 // resolveChatGitAccessTokenForConfig uses the actor in ctx to authorize the
