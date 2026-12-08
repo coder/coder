@@ -137,6 +137,7 @@ jobs:
             ci:
               - ".github/actions/**"
               - ".github/workflows/**"
+              - ".github/scripts/prepare-pg17-tools.py"
             offlinedocs:
               - "offlinedocs/**"
             tailnet-integration:
@@ -927,13 +928,24 @@ jobs:
           TEST_POSTGRES_LOG_STATEMENT: none
         run: ./.github/scripts/postgres-background.sh start
 
-      - name: Set up mise tools
-        uses: ./.github/actions/setup-mise
-        with:
-          install-args: "go terraform"
-
-      - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
+      - name: Prepare locked Go and Terraform tools during cache restore
+        run: | # zizmor: ignore[github-env] The bin directory is under runner.temp.
+          dir="$RUNNER_TEMP/pg17-tools"
+          mkdir -p "$dir/bin"
+          echo "$dir/bin" >> "$GITHUB_PATH"
+          (
+            set -e
+            trap 'echo $? > "$dir/status"' EXIT
+            # Python 3.11 added the standard library TOML parser.
+            for python in python3 "$RUNNER_TOOL_CACHE"/Python/3.1[1-9]*/x64/bin/python3; do
+              if "$python" -c 'import tomllib' 2>/dev/null; then
+                "$python" .github/scripts/prepare-pg17-tools.py
+                exit
+              fi
+            done
+            echo "Python 3.11 or later is required to read mise.lock" >&2
+            exit 1
+          ) > "$dir/setup.log" 2>&1 < /dev/null &
 
       - name: Download Test Cache
         id: download-cache
@@ -951,6 +963,15 @@ jobs:
         # mtimehash only optimizes cache hits, so a missing binary must not
         # fail the job before any tests run (coder/internal#1630).
         run: |
+          # Tool installation runs during the fixture cache restore.
+          dir="$RUNNER_TEMP/pg17-tools"
+          until [[ -s "$dir/status" ]]; do
+            if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
+            sleep 0.1
+          done
+          cat "$dir/setup.log"
+          test "$(cat "$dir/status")" = 0
+
           if command -v mtimehash >/dev/null 2>&1; then
             find . -type f ! -path ./.git/\*\* | mtimehash
           else
