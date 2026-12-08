@@ -2600,8 +2600,7 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	// Containment is relative to a caller-selected root, not a watched
-	// repository. ApplicationConnect alone must not grant filesystem access.
+	// repo_root is caller-selected, so ApplicationConnect alone must not grant filesystem access.
 	if !api.Authorize(r, policy.ActionSSH, workspace) {
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
 			Message: "Reading workspace files requires SSH access to the workspace.",

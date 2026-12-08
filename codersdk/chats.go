@@ -2162,8 +2162,7 @@ type ChatDiffContents struct {
 // GetChatDiffLocalFile and used in chat diff file size errors.
 const ChatDiffFileMaxSize int64 = 1 << 20
 
-// ChatDiffFileContents is the response for local workspace and remote
-// repository file reads used to expand a chat diff.
+// ChatDiffFileContents contains the text used to expand a chat diff.
 type ChatDiffFileContents struct {
 	Contents string `json:"contents"`
 }
