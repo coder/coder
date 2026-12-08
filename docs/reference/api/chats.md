@@ -2665,6 +2665,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff/file?sha=string&pa
 
 Reads path at commit sha in the chat's repository using the caller's external auth token.
 To expand the diff, pass the diff's head_sha as sha.
+Pass origin and branch together to select a tracked ref, or omit both to use the primary ref.
 File responses are not cached.
 Rate limit responses include a Retry-After header.
 

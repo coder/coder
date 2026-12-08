@@ -4766,6 +4766,7 @@ func (api *API) getChatDiffContents(rw http.ResponseWriter, r *http.Request) {
 // @Router /api/v2/chats/{chat}/diff/file [get]
 // @Description Reads path at commit sha in the chat's repository using the caller's external auth token.
 // @Description To expand the diff, pass the diff's head_sha as sha.
+// @Description Pass origin and branch together to select a tracked ref, or omit both to use the primary ref.
 // @Description File responses are not cached.
 // @Description Rate limit responses include a Retry-After header.
 func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {

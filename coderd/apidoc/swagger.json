@@ -4524,7 +4524,7 @@
 		},
 		"/api/v2/chats/{chat}/diff/file": {
 			"get": {
-				"description": "Reads path at commit sha in the chat's repository using the caller's external auth token.\nTo expand the diff, pass the diff's head_sha as sha.\nFile responses are not cached.\nRate limit responses include a Retry-After header.",
+				"description": "Reads path at commit sha in the chat's repository using the caller's external auth token.\nTo expand the diff, pass the diff's head_sha as sha.\nPass origin and branch together to select a tracked ref, or omit both to use the primary ref.\nFile responses are not cached.\nRate limit responses include a Retry-After header.",
 				"produces": ["application/json"],
 				"tags": ["Chats"],
 				"summary": "Get a file from a chat's remote diff",
