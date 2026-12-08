@@ -5349,14 +5349,14 @@ func (api *API) resolveChatDiffRepository(ctx context.Context, userID uuid.UUID,
 		return chatDiffRepository{}, "", gitsync.ErrNoTokenAvailable
 	}
 	repository, token, err := api.resolveChatGitRepositoryAccess(ctx, userID, reference.Origin, reference.PullRequestURL)
-	if errors.Is(err, errChatGitOriginUnparseable) {
+	if errors.Is(err, errChatGitOriginUnparsable) {
 		// An unresolved repository leaves diff metadata available without a fetch.
 		err = gitsync.ErrNoTokenAvailable
 	}
 	return repository, token, err
 }
 
-var errChatGitOriginUnparseable = xerrors.New("no matching Git provider can parse the repository origin")
+var errChatGitOriginUnparsable = xerrors.New("no matching Git provider can parse the repository origin")
 
 // resolveChatGitRepositoryAccess tries Git providers in deployment order,
 // using the actor in ctx to look up tokens. For a non-empty origin, it tries
@@ -5366,7 +5366,7 @@ var errChatGitOriginUnparseable = xerrors.New("no matching Git provider can pars
 // unset for providers that cannot parse the pull request URL.
 // Missing tokens allow the search to continue; other lookup errors stop it.
 // For a non-empty origin, if providers match but none can parse either input,
-// it returns errChatGitOriginUnparseable. Otherwise, if no token is available,
+// it returns errChatGitOriginUnparsable. Otherwise, if no token is available,
 // it returns ErrNoTokenAvailable with the first repository for which it looked
 // up a token, or a nil Provider if none qualified.
 func (api *API) resolveChatGitRepositoryAccess(ctx context.Context, userID uuid.UUID, origin, pullRequestURL string) (chatDiffRepository, string, error) {
@@ -5397,7 +5397,7 @@ func (api *API) resolveChatGitRepositoryAccess(ctx context.Context, userID uuid.
 		return repo, token, err
 	}
 	if originRejected && first.Provider == nil {
-		return chatDiffRepository{}, "", errChatGitOriginUnparseable
+		return chatDiffRepository{}, "", errChatGitOriginUnparsable
 	}
 	return first, "", gitsync.ErrNoTokenAvailable
 }
