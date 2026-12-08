@@ -3185,6 +3185,14 @@ export interface ChatWorkspaceTTLResponse {
 	readonly workspace_ttl_ms: number;
 }
 
+// From codersdk/deployment.go
+export type CheckedSSHConfigOption = "forwardagent" | "setenv";
+
+export const CheckedSSHConfigOptions: CheckedSSHConfigOption[] = [
+	"forwardagent",
+	"setenv",
+];
+
 // From codersdk/client.go
 /**
  * CoderDesktopTelemetryHeader contains a JSON-encoded representation of Desktop telemetry
