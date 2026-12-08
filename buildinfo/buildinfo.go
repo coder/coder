@@ -28,8 +28,9 @@ var (
 	site bool
 
 	// Injected with ldflags at build, see scripts/build_go.sh
-	tag  string
-	agpl string // either "true" or "false", ldflags does not support bools
+	tag              string
+	agpl             string // either "true" or "false", ldflags does not support bools
+	releaseCandidate string // for example "2.41.0-rc.1", may be empty
 )
 
 const (
@@ -67,6 +68,16 @@ func Version() string {
 		}
 	})
 	return version
+}
+
+// ReleaseCandidate returns the release candidate the build came from, for
+// example "v2.41.0-rc.1". It returns an empty string when the build did not
+// come from one.
+func ReleaseCandidate() string {
+	if releaseCandidate == "" {
+		return ""
+	}
+	return "v" + releaseCandidate
 }
 
 // VersionsMatch compares the two versions. It assumes the versions match if

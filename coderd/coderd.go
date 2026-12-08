@@ -786,6 +786,7 @@ func New(options *Options) *API {
 	buildInfo := codersdk.BuildInfoResponse{
 		ExternalURL:           buildinfo.ExternalURL(),
 		Version:               buildinfo.Version(),
+		ReleaseCandidate:      buildinfo.ReleaseCandidate(),
 		AgentAPIVersion:       AgentAPIVersionREST,
 		ProvisionerAPIVersion: proto.CurrentVersion.String(),
 		DashboardURL:          api.AccessURL.String(),

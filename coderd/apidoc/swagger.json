@@ -20073,6 +20073,10 @@
 					"description": "ProvisionerAPIVersion is the current version of the Provisioner API",
 					"type": "string"
 				},
+				"release_candidate": {
+					"description": "ReleaseCandidate is the release candidate the build came from, for\nexample \"v2.41.0-rc.1\". It is omitted when the build did not come from\none.",
+					"type": "string"
+				},
 				"telemetry": {
 					"description": "Telemetry is a boolean that indicates whether telemetry is enabled.",
 					"type": "boolean"
