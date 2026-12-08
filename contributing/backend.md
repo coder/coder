@@ -153,6 +153,14 @@ Both runs reported 38,775 passes and 56 skips across 405 packages. The
 Terraform-path normalization. Its timing measures those changes together.
 [Experiment details](https://github.com/coder/coder/pull/33081)
 
+A later dispatched benchmark used the public checkout path and kept both
+normalization steps. The combined changes took 146s, including 26s of runner
+startup, 97.183s in gotestsum and 22.817s of setup and teardown. The timing
+artifact matched all 38,831 outcomes on main with zero cached Go test results.
+The dispatch skipped the PR-only fixture cache restore. Its timing exceeded
+the 15s overhead target.
+[Combined run](https://github.com/coder/coder/actions/runs/48031511713/job/147357428690)
+
 ## Quiz
 
 Try to find answers to these questions before jumping into implementation work — having a solid understanding of how Coder works will save you time and help you contribute effectively.
