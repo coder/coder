@@ -2644,16 +2644,9 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff \
 
 ### Responses
 
-| Status | Meaning                                                            | Description                               | Schema                                                           |
-|--------|--------------------------------------------------------------------|-------------------------------------------|------------------------------------------------------------------|
-| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)            | OK                                        | [codersdk.ChatDiffContents](schemas.md#codersdkchatdiffcontents) |
-| 429    | [Too Many Requests](https://tools.ietf.org/html/rfc6585#section-4) | The Git provider rate limits the request. | [codersdk.Response](schemas.md#codersdkresponse)                 |
-
-### Response Headers
-
-| Status | Header      | Type    | Format | Description                      |
-|--------|-------------|---------|--------|----------------------------------|
-| 429    | Retry-After | integer |        | Seconds to wait before retrying. |
+| Status | Meaning                                                 | Description | Schema                                                           |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatDiffContents](schemas.md#codersdkchatdiffcontents) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
@@ -2672,7 +2665,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff/file?sha=string&pa
 
 Reads path at commit sha in the chat's repository using the caller's external auth token.
 To expand the diff, pass the diff's head_sha as sha.
-Successful reads may be cached per user for up to five minutes without rechecking provider permissions.
+File responses are not cached.
 Rate limit responses include a Retry-After header.
 
 ### Parameters
