@@ -61,7 +61,8 @@ A filter with multiple values matches any of them.
 The following filters are supported:
 
 - `owner` - Represents the `username` of the owner.
-  You can also use `me` as a convenient alias for the logged-in user, for example, `owner:me`
+  You can also use `me` as a convenient alias for the logged-in user, for example, `owner:me`.
+  Accepts multiple values and matches any of them, for example, `owner:me owner:alice` or `owner:me,alice`.
 - `user` - Workspaces a user owns, plus workspaces shared with them directly or through a group they belong to.
   Accepts a `username`, user ID, or `me`, for example, `user:me`
 - `name` - Name of the workspace.
