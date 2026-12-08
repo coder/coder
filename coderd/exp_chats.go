@@ -2324,7 +2324,7 @@ func (api *API) authorizeChatWorkspaceExec(
 // authorizeChatWorkspaceExecWithStatus is authorizeChatWorkspaceExec
 // with caller-chosen statuses and messages for the no-workspace and
 // workspace-not-found failures. The workspace upload endpoint reports
-// these as 409 conflicts.
+// these as 409 conflicts while the stream endpoints use 400.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) authorizeChatWorkspaceExecWithStatus(
@@ -2369,9 +2369,7 @@ func (api *API) authorizeChatWorkspaceExecWithStatus(
 	return workspace, true
 }
 
-// dialChatWorkspaceAgent selects and dials the connected chat agent. It responds
-// with 400 if no agent is eligible or the selected agent is not connected.
-// On any failure the response is written and ok=false is returned.
+// dialChatWorkspaceAgent writes the error response before returning ok=false.
 func (api *API) dialChatWorkspaceAgent(
 	rw http.ResponseWriter,
 	r *http.Request,
@@ -2544,11 +2542,8 @@ proxyLoop:
 }
 
 const (
-	chatDiffLocalFileNoWorkspaceMessage = "Chat has no workspace to read files from."
-	chatDiffFileTooLargeMessage         = "File is too large to expand."
-	chatDiffLocalFileReadLimit          = codersdk.ChatDiffFileMaxSize + 1
-
-	// The read deadline starts after the separate dial and covers the agent request and body transfer.
+	chatDiffFileTooLargeMessage  = "File is too large to expand."
+	chatDiffLocalFileReadLimit   = codersdk.ChatDiffFileMaxSize + 1
 	chatDiffLocalFileReadTimeout = 30 * time.Second
 )
 
@@ -2566,13 +2561,15 @@ func chatDiffFileTooLargeDetail() string {
 // @Param chat path string true "Chat ID" format(uuid)
 // @Param repo_root query string true "Caller-selected absolute directory in the workspace"
 // @Param path query string true "File path relative to repo_root"
-// @Param object_id query string false "Expected Git blob ID or lowercase hex prefix (4 to 64 characters); returns 409 if the text does not match"
+// @Param object_id query string false "Expected Git blob ID or lowercase hex prefix (4 to 64 characters); returns 412 if the text does not match"
 // @Success 200 {object} codersdk.ChatDiffFileContents
 // @Failure 400 {object} codersdk.Response
 // @Failure 403 {object} codersdk.Response
 // @Failure 404 {object} codersdk.Response
-// @Failure 409 {object} codersdk.Response
+// @Failure 409 {object} codersdk.Response "Workspace agent does not support rooted file reads"
+// @Failure 412 {object} codersdk.Response "File contents do not match object_id"
 // @Failure 413 {object} codersdk.Response
+// @Failure 422 {object} codersdk.Response "File contents are not valid UTF-8"
 // @Failure 500 {object} codersdk.Response
 // @Failure 502 {object} codersdk.Response
 // @Failure 504 {object} codersdk.Response
@@ -2604,12 +2601,11 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	workspace, ok := api.authorizeChatWorkspaceExec(rw, r, chat, chatDiffLocalFileNoWorkspaceMessage)
+	workspace, ok := api.authorizeChatWorkspaceExec(rw, r, chat, "Chat has no workspace to read files from.")
 	if !ok {
 		return
 	}
-	// Containment is relative to a caller-selected root, not a watched
-	// repository. ApplicationConnect alone must not grant filesystem access.
+	// repo_root is caller-selected, so ApplicationConnect alone must not grant filesystem access.
 	if !api.Authorize(r, policy.ActionSSH, workspace) {
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
 			Message: "Reading workspace files requires SSH access to the workspace.",
@@ -2679,18 +2675,21 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if !utf8.Valid(contents) {
+		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{Message: "File contents are not valid UTF-8."})
+		return
+	}
 	if objectID != "" {
-		validText := utf8.Valid(contents)
-		matched := validText && gitBlobMatches(contents, objectID)
-		if validText && !matched && bytes.Contains(contents, []byte("\r\n")) {
+		matched := gitBlobMatches(contents, objectID)
+		if !matched && bytes.Contains(contents, []byte("\r\n")) {
 			// Git can normalize CRLF in working-tree files before diffing them.
 			contents = bytes.ReplaceAll(contents, []byte("\r\n"), []byte("\n"))
 			matched = gitBlobMatches(contents, objectID)
 		}
 		if !matched {
-			httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+			httpapi.Write(ctx, rw, http.StatusPreconditionFailed, codersdk.Response{
 				Message: "Workspace file no longer matches the text in the diff.",
-				Detail:  "Refresh the diff and try again. Some Git clean filters and non-UTF-8 files are not supported.",
+				Detail:  "Refresh the diff and try again. Some Git clean filters are not supported.",
 			})
 			return
 		}
@@ -2713,8 +2712,6 @@ func gitBlobMatches(contents []byte, objectID string) bool {
 	return (len(objectID) <= 2*sha1.Size && matches(sha1.New())) || matches(sha256.New()) //nolint:gosec // Git SHA-1 IDs require SHA-1.
 }
 
-// Agents that predate the root query parameter reject it, so that
-// becomes 409.
 func writeChatDiffLocalFileReadError(ctx context.Context, rw http.ResponseWriter, err error) {
 	if agentErr, ok := errors.AsType[*codersdk.Error](err); ok {
 		if slices.ContainsFunc(agentErr.Validations, func(v codersdk.ValidationError) bool {
@@ -5346,21 +5343,36 @@ type chatDiffRepository struct {
 	PullRequest      *gitprovider.PRRef
 }
 
-// resolveChatDiffRepository uses the actor in ctx to look up tokens for
-// matching providers in order. It skips repositories it cannot resolve and
-// continues past missing tokens, but returns other lookup errors immediately.
-// With ErrNoTokenAvailable, the repository is the first resolvable one, or
-// has a nil Provider if no repository could be resolved.
+// resolveChatDiffRepository requires a repository reference and its origin.
 func (api *API) resolveChatDiffRepository(ctx context.Context, userID uuid.UUID, reference chatDiffReference) (chatDiffRepository, string, error) {
 	if reference.RepositoryRef == nil || reference.Origin == "" {
 		return chatDiffRepository{}, "", gitsync.ErrNoTokenAvailable
 	}
-	return api.resolveChatGitRepositoryAccess(ctx, userID, reference.Origin, reference.PullRequestURL)
+	repository, token, err := api.resolveChatGitRepositoryAccess(ctx, userID, reference.Origin, reference.PullRequestURL)
+	if errors.Is(err, errChatGitOriginUnparseable) {
+		// An unresolved repository leaves diff metadata available without a fetch.
+		err = gitsync.ErrNoTokenAvailable
+	}
+	return repository, token, err
 }
 
+var errChatGitOriginUnparseable = xerrors.New("no matching Git provider can parse the repository origin")
+
+// resolveChatGitRepositoryAccess tries Git providers in deployment order,
+// using the actor in ctx to look up tokens. For a non-empty origin, it tries
+// only matching configurations and skips providers that can parse neither the
+// pull request URL nor the origin. For an empty origin after trimming, it
+// tries Git providers regardless of their regex and leaves repository details
+// unset for providers that cannot parse the pull request URL.
+// Missing tokens allow the search to continue; other lookup errors stop it.
+// For a non-empty origin, if providers match but none can parse either input,
+// it returns errChatGitOriginUnparseable. Otherwise, if no token is available,
+// it returns ErrNoTokenAvailable with the first repository for which it looked
+// up a token, or a nil Provider if none qualified.
 func (api *API) resolveChatGitRepositoryAccess(ctx context.Context, userID uuid.UUID, origin, pullRequestURL string) (chatDiffRepository, string, error) {
 	origin = strings.TrimSpace(origin)
 	var first chatDiffRepository
+	var originRejected bool
 	for config, gp := range api.gitProvidersForOrigin(ctx, origin) {
 		repo := chatDiffRepository{Provider: gp, ExternalAuthName: config.DisplayName}
 		if pr, ok := gp.ParsePullRequestURL(pullRequestURL); ok {
@@ -5370,6 +5382,7 @@ func (api *API) resolveChatGitRepositoryAccess(ctx context.Context, userID uuid.
 		} else if origin != "" {
 			owner, name, repositoryURL, ok := gp.ParseRepositoryOrigin(origin)
 			if !ok {
+				originRejected = true
 				continue
 			}
 			repo.Owner, repo.Repo, repo.RepositoryURL = owner, name, repositoryURL
@@ -5382,6 +5395,9 @@ func (api *API) resolveChatGitRepositoryAccess(ctx context.Context, userID uuid.
 			continue
 		}
 		return repo, token, err
+	}
+	if originRejected && first.Provider == nil {
+		return chatDiffRepository{}, "", errChatGitOriginUnparseable
 	}
 	return first, "", gitsync.ErrNoTokenAvailable
 }
