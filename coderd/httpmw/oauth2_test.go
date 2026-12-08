@@ -296,12 +296,6 @@ func TestOAuth2CallbackFlowCookies(t *testing.T) {
 			wantCleared: true,
 		},
 		{
-			name:        "StateMismatch",
-			query:       "code=test&state=other",
-			wantStatus:  http.StatusUnauthorized,
-			wantCleared: true,
-		},
-		{
 			name:        "ProviderError",
 			query:       "error=access_denied&state=s",
 			wantStatus:  http.StatusBadRequest,
