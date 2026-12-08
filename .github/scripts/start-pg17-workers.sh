@@ -30,7 +30,19 @@ sockets=${PG17_SOCKETS:?}
 workers=${PG17_WORKERS:?}
 name=test-postgres-docker-17
 image=us-docker.pkg.dev/coder-v2-images-public/public/postgres:17
-mkdir -m 1777 "$sockets"
+if [[ ${1:-} != --start ]]; then
+	mkdir -m 1777 "$sockets"
+	# Acquire the lock before returning to the workflow. The background
+	# process inherits it, so Go can build while test binaries wait for PG.
+	exec 9>"$sockets/start.lock"
+	flock --exclusive 9
+	if [[ ${1:-} == --background ]]; then
+		nohup "$0" --start </dev/null >"$sockets/start.log" 2>&1 &
+		exit 0
+	fi
+fi
+./.github/scripts/retry.sh --timeout 120 -- go mod download &
+modules_pid=$!
 go build -o "${RUNNER_TEMP:?}/pg17-migrate" ./scripts/migrate-ci &
 build_pid=$!
 docker run -d --name "$name" --user postgres --publish 127.0.0.1:5432:5432 \
@@ -68,4 +80,5 @@ docker exec "$name" pg_ctl -D /clusters/seed -m fast -w stop
 for ((i = 0; i < workers; i++)); do
 	wait_for_database "$sockets/$i" "$template"
 done
+wait "$modules_pid"
 echo "$template" >"$sockets/template"

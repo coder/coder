@@ -135,6 +135,8 @@ jobs:
               - "scripts/Dockerfile.base"
               - "scripts/helm.sh"
             ci:
+              - ".github/scripts/pg17-test-exec.py"
+              - ".github/scripts/start-pg17-workers.sh"
               - ".github/actions/**"
               - ".github/workflows/**"
             offlinedocs:
@@ -942,19 +944,12 @@ jobs:
         with:
           install-args: "go terraform"
 
-      - name: Prepare PostgreSQL and Go test dependencies
+      - name: Start PostgreSQL workers and install gotestsum
         env:
           PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
         run: |
-          ./.github/scripts/start-pg17-workers.sh &
-          postgres_pid=$!
-          ./.github/scripts/retry.sh --timeout 120 -- go mod download &
-          modules_pid=$!
-          status=0
-          ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum || status=$?
-          wait "$modules_pid" || status=$?
-          wait "$postgres_pid" || status=$?
-          exit "$status"
+          ./.github/scripts/start-pg17-workers.sh --background
+          ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum
 
       - name: Download Test Cache
         id: download-cache
@@ -966,13 +961,12 @@ jobs:
         uses: ./.github/actions/test-go-pg
         env:
           PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
-          GO_TEST_TMPFS_SIZE: ${{ github.repository_owner == 'coder' && '32g' || '16g' }}
           TEST_EXEC: ${{ github.workspace }}/.github/scripts/pg17-test-exec.py
           GOTESTSUM_JUNITFILE: gotests.xml
         with:
           postgres-version: ${{ env.POSTGRES_VERSION }}
           dependencies-prepared: "true"
-          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '48' || '8' }}
+          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
           test-parallelism-tests: "3"
           test-count: "1"
           test-packages: >-

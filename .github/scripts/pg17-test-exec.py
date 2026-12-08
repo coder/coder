@@ -59,7 +59,6 @@ def worker():
                         "CODER_TEST_PG_SOCKET_DIR": str(root / str(index)),
                         "GOMAXPROCS": "2",
                         "GOGC": "200",
-                        "DB_FROM": (root / "template").read_text().strip(),
                     }
                     return
         time.sleep(0.05)
@@ -72,6 +71,13 @@ def run(flags, output):
 
 
 def main():
+    root = Path(os.environ["PG17_SOCKETS"])
+    with (root / "start.lock").open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        if not (root / "template").is_file():
+            sys.exit(f"PG17 setup failed. See {root / 'start.log'}")
+        os.environ["DB_FROM"] = (root / "template").read_text().strip()
+
     repo = Path(__file__).resolve().parents[2]
     package = str(Path.cwd().relative_to(repo))
     flags = selections(package)
@@ -83,7 +89,8 @@ def main():
     # child's output intact so subtest failures retain their original names.
     failed = False
     with tempfile.TemporaryDirectory(dir=os.getenv("GOTMPDIR")) as directory:
-        with ThreadPoolExecutor(max_workers=len(flags)) as pool:
+        # Leave slots for packages that Go has already linked and can run.
+        with ThreadPoolExecutor(max_workers=min(4, len(flags))) as pool:
             def batch(i, selection):
                 path = Path(directory) / str(i)
                 with path.open("wb") as out:

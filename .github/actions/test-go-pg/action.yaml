@@ -7,7 +7,7 @@ inputs:
     required: false
     default: "13"
   dependencies-prepared:
-    description: The caller already downloaded Go modules and started PostgreSQL
+    description: The caller manages Go module downloads and PostgreSQL startup
     required: false
     default: "false"
   test-parallelism-packages:
@@ -81,7 +81,7 @@ runs:
           echo "GOTMPDIR=${GOTMPDIR}" >> "${GITHUB_ENV}"
         fi
         mkdir -p "${GOTMPDIR}"
-        sudo mount -t tmpfs -o "size=${GO_TEST_TMPFS_SIZE:-16g}" tmpfs "${GOTMPDIR}"
+        sudo mount -t tmpfs -o size=16g tmpfs "${GOTMPDIR}"
 
     - name: Download Go modules
       if: inputs.dependencies-prepared != 'true'
@@ -279,7 +279,11 @@ runs:
       shell: bash
       env:
         POSTGRES_VERSION: ${{ inputs.postgres-version }}
-      run: make test-postgres-docker-logs > postgres.log 2>&1
+      run: |
+        if [[ -n "${PG17_SOCKETS:-}" && -f "$PG17_SOCKETS/start.log" ]]; then
+          cat "$PG17_SOCKETS/start.log" > postgres.log
+        fi
+        make test-postgres-docker-logs >> postgres.log 2>&1
 
     - name: Upload PostgreSQL logs (Linux)
       if: always() && !success() && runner.os == 'Linux'
