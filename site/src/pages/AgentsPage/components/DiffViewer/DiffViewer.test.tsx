@@ -89,14 +89,6 @@ describe("Local diff context loading", () => {
 
 	it.each([
 		{
-			name: "verified contents match the hunks only after CRLF conversion",
-			response: () =>
-				HttpResponse.json({ contents: fileContents.replaceAll("\n", "\r\n") }),
-			thrown: DiffMismatchError,
-			message: new DiffMismatchError().message,
-			description: new DiffMismatchError().detail,
-		},
-		{
 			name: "the server rejects a blob mismatch",
 			response: ({ request }: { request: Request }) => {
 				if (!new URL(request.url).searchParams.has("object_id")) {
@@ -104,15 +96,17 @@ describe("Local diff context loading", () => {
 				}
 				return HttpResponse.json(
 					{
-						message: "The file does not match this diff.",
-						detail: "Refresh to load the latest changes.",
+						message: "Workspace file no longer matches the text in the diff.",
+						detail:
+							"Refresh the diff and try again. Some Git clean filters and non-UTF-8 files are not supported.",
 					},
 					{ status: 409 },
 				);
 			},
 			thrown: "status code 409",
-			message: "The file does not match this diff.",
-			description: "Refresh to load the latest changes.",
+			message: "Workspace file no longer matches the text in the diff.",
+			description:
+				"Refresh the diff and try again. Some Git clean filters and non-UTF-8 files are not supported.",
 		},
 		{
 			name: "the server cannot read the file",

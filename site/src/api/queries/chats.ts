@@ -2637,14 +2637,15 @@ export const chatDiffContents = (
 			API.experimental.getChatDiffContents(chatId, ref, signal),
 	});
 
-/** Diff file data with client-side metadata about the content verification. */
+/** Diff file data with optional client-side metadata about blob verification. */
 export type ChatDiffFileQueryData = TypesGen.ChatDiffFileContents & {
+	/** When true, the server verified the returned text against the new-side blob ID. */
 	blobVerified?: boolean;
 };
 
 /**
- * Reads the file at the diff's new-side blob ID, which also separates cache
- * entries for different revisions.
+ * Reads the workspace file at `path` under `repoRoot`. The new-side blob ID
+ * keys the cache. A missing ID throws before the request. A mismatch returns 409.
  */
 export const chatDiffLocalFile = (
 	chatId: string,
