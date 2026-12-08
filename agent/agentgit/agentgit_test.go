@@ -1808,6 +1808,7 @@ func TestScanPinsDiffFormat(t *testing.T) {
 	t.Parallel()
 
 	repoDir := initTestRepo(t)
+	gitCmd(t, repoDir, "config", "core.abbrev", "7")
 	gitCmd(t, repoDir, "config", "diff.noprefix", "true")
 	gitCmd(t, repoDir, "config", "diff.mnemonicPrefix", "true")
 	gitCmd(t, repoDir, "config", "color.ui", "always")
@@ -1836,6 +1837,7 @@ func TestScanPinsDiffFormat(t *testing.T) {
 	diff := msg.Repositories[0].UnifiedDiff
 	require.Contains(t, diff, "diff --git a/README.md b/README.md\n")
 	require.Contains(t, diff, "+++ b/README.md\n")
+	require.Regexp(t, `(?m)^index [a-f0-9]{40}\.\.[a-f0-9]{40} 100644$`, diff)
 	require.Contains(t, diff, "diff --git a/new.txt b/new.txt\n")
 	require.Contains(t, diff, "+++ b/new.txt\n")
 	require.Contains(t, diff, "\n+new\n", "the untracked diff must keep raw file contents")
