@@ -231,7 +231,7 @@ func TestGetChatDiffFile(t *testing.T) {
 	limitedRef := codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: rateLimitedBranch}
 	forkRef := codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: "feature/fork"}
 	var prOnlyRef codersdk.DiffStatusRef
-	linkGitHub(user.UserID, ownerToken)
+	linkExternalAuth("github-test", user.UserID, ownerToken)
 	linkExternalAuth(secondProviderID, user.UserID, secondToken)
 	chat := newChat(t, setupCtx, user.UserID, map[codersdk.DiffStatusRef]string{
 		forkRef: "https://" + host + "/upstream/project/pull/7",
@@ -239,7 +239,7 @@ func TestGetChatDiffFile(t *testing.T) {
 
 	shareeRawClient, sharee := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
 	shareeClient := codersdk.NewExperimentalClient(shareeRawClient)
-	linkGitHub(sharee.ID, shareeToken)
+	linkExternalAuth("github-test", sharee.ID, shareeToken)
 	secondRawClient, secondUser := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
 	secondClient := codersdk.NewExperimentalClient(secondRawClient)
 	linkExternalAuth(secondProviderID, secondUser.ID, secondToken)
