@@ -19,7 +19,9 @@ export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
 	diffStyle,
 	chatInputRef,
 }) => {
-	const parsedFiles = useParsedDiff(repo.unified_diff);
+	const parsedFiles = useParsedDiff(repo.unified_diff, {
+		canExpand: Boolean(getFileQuery),
+	});
 
 	return (
 		<CommentableDiffViewer

@@ -22,8 +22,7 @@ export function useParsedDiff(
 
 	let files = parsed.files;
 	if (parsed.canExpand && !canExpand) {
-		// Without a confirmed remote snapshot, drop previously loaded context
-		// even for files whose patch did not change.
+		// Capability loss drops loaded context even for unchanged patches.
 		files = parseDiffString(diff);
 	} else if (parsed.diff !== diff) {
 		files = reparseDiffString(parsed.files, diff);

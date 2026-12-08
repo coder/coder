@@ -226,6 +226,10 @@ describe("Local diff context loading", () => {
 	it("keeps expansion disabled until the current workspace passes the SSH check", async () => {
 		const { rerender } = renderComponent(<TestLocalDiffPanel patch={patch} />);
 		await waitForLoader();
+		const item = codeView.current?.items[0];
+		if (item?.type !== "diff") throw new Error("Expected a diff item");
+		// The real renderer hydrates this metadata in place.
+		item.fileDiff.additionLines.push("previously loaded context\n");
 
 		const deny = Promise.withResolvers<undefined>();
 		server.use(
@@ -248,7 +252,12 @@ describe("Local diff context loading", () => {
 				queryClient.getQueriesData({ queryKey: authorizationKey }),
 			).toContainEqual([expect.anything(), { canReadFile: false }]),
 		);
-		expect(codeView.current?.items[0]).toMatchObject({ id: "a.ts" });
+		const deniedItem = codeView.current?.items[0];
+		if (deniedItem?.type !== "diff") throw new Error("Expected a diff item");
+		expect(deniedItem.fileDiff.additionLines).toContain("new\n");
+		expect(deniedItem.fileDiff.additionLines).not.toContain(
+			"previously loaded context\n",
+		);
 		expect(codeView.current?.options?.loadDiffFiles).toBeUndefined();
 	});
 
