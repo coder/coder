@@ -140,6 +140,7 @@ func TestStreamingInterceptionRecordsLatestUsageWithZeroCompletionTokens(t *test
 		},
 		Stream: true,
 	}
+	req.ServiceTier = openai.ChatCompletionNewParamsServiceTierPriority
 	httpReq := httptest.NewRequest(http.MethodPost, "/chat/completions", nil)
 	interceptor := NewStreamingInterceptor(
 		uuid.New(),
@@ -166,6 +167,7 @@ func TestStreamingInterceptionRecordsLatestUsageWithZeroCompletionTokens(t *test
 		CacheReadInputTokens:  10,
 		CacheWriteInputTokens: 5,
 		CreatedAt:             usages[0].CreatedAt,
+		Metadata:              recorder.Metadata{recorder.MetadataKeyRequestedServiceTier: "priority"},
 		ExtraTokenTypes: map[string]int64{
 			"prompt_audio":                   0,
 			"completion_accepted_prediction": 0,

@@ -3323,121 +3323,158 @@ func TestRecordTokenUsage(t *testing.T) {
 func TestRecordTokenUsageAuthorized(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitLong)
 	logger := testutil.Logger(t)
-
 	rawDB, _ := dbtestutil.NewDB(t)
 	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
 
-	// Seed prerequisites via the raw (unauthorized) store. The user belongs to a
-	// group with a budget, so the effective group resolves to that group.
-	org := dbgen.Organization(t, rawDB, database.Organization{})
-	user := dbgen.User(t, rawDB, database.User{})
-	dbgen.OrganizationMember(t, rawDB, database.OrganizationMember{OrganizationID: org.ID, UserID: user.ID})
-	group := dbgen.Group(t, rawDB, database.Group{OrganizationID: org.ID})
-	dbgen.GroupMember(t, rawDB, database.GroupMemberTable{UserID: user.ID, GroupID: group.ID})
+	for _, tc := range []struct {
+		name          string
+		serviceTier   string
+		requestedTier string
+		fastPrices    bool
+		wantFast      bool
+		wantUnknown   bool
+	}{
+		{name: "Standard", fastPrices: true},
+		{name: "Priority", serviceTier: "priority", fastPrices: true, wantFast: true},
+		{name: "Fast", serviceTier: "fast", fastPrices: true, wantFast: true},
+		{name: "Default", serviceTier: "default", requestedTier: "priority", fastPrices: true},
+		{name: "MissingActualPriority", requestedTier: "priority", fastPrices: true, wantFast: true},
+		{name: "MissingActualFast", requestedTier: "fast", fastPrices: true, wantFast: true},
+		{name: "UnpricedPriority", serviceTier: "priority", wantUnknown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
 
-	_, err := rawDB.UpsertGroupAIBudget(ctx, database.UpsertGroupAIBudgetParams{
-		GroupID:          group.ID,
-		SpendLimitMicros: 1_000_000_000,
-	})
-	require.NoError(t, err, "upsert group AI budget")
+			// Seed prerequisites via the raw (unauthorized) store. The user belongs to a
+			// group with a budget, so the effective group resolves to that group.
+			org := dbgen.Organization(t, rawDB, database.Organization{})
+			user := dbgen.User(t, rawDB, database.User{})
+			dbgen.OrganizationMember(t, rawDB, database.OrganizationMember{OrganizationID: org.ID, UserID: user.ID})
+			group := dbgen.Group(t, rawDB, database.Group{OrganizationID: org.ID})
+			dbgen.GroupMember(t, rawDB, database.GroupMemberTable{UserID: user.ID, GroupID: group.ID})
 
-	const provider, model = "anthropic", "claude-sonnet-4-6"
-	priceSeed, err := json.Marshal([]map[string]any{{
-		"provider":          provider,
-		"model":             model,
-		"input_price":       3_000_000,
-		"output_price":      6_000_000,
-		"cache_read_price":  300_000,
-		"cache_write_price": 4_000_000,
-	}})
-	require.NoError(t, err)
-	require.NoError(t, rawDB.UpsertAIModelPrices(ctx, database.UpsertAIModelPricesParams{Seed: priceSeed, Source: database.AIModelPriceSourceDefault}), "seed model prices")
+			_, err := rawDB.UpsertGroupAIBudget(ctx, database.UpsertGroupAIBudgetParams{
+				GroupID:          group.ID,
+				SpendLimitMicros: 1_000_000_000,
+			})
+			require.NoError(t, err, "upsert group AI budget")
 
-	// The interception's provider name resolves to this provider, whose type keys
-	// the price lookup.
-	aiProvider := dbgen.AIProvider(t, rawDB, database.AIProvider{
-		Name: "anthropic-eu",
-		Type: database.AIProviderTypeAnthropic,
-	})
+			const provider = "openai"
+			model := testutil.GetRandomName(t)
+			priceSeed, err := json.Marshal([]map[string]any{{
+				"provider":          provider,
+				"model":             model,
+				"input_price":       3_000_000,
+				"output_price":      6_000_000,
+				"cache_read_price":  300_000,
+				"cache_write_price": 4_000_000,
+			}})
+			require.NoError(t, err)
+			require.NoError(t, rawDB.UpsertAIModelPrices(ctx, database.UpsertAIModelPricesParams{Seed: priceSeed, Source: database.AIModelPriceSourceDefault}), "seed model prices")
 
-	// The organization's price overrides the site-wide one, so reading it
-	// needs the organization-scoped price permission.
-	require.NoError(t, rawDB.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
-		OrganizationID:  org.ID,
-		ProviderID:      aiProvider.ID,
-		Model:           model,
-		InputPrice:      sql.NullInt64{Int64: 5_000_000, Valid: true},
-		OutputPrice:     sql.NullInt64{Int64: 10_000_000, Valid: true},
-		CacheReadPrice:  sql.NullInt64{Int64: 500_000, Valid: true},
-		CacheWritePrice: sql.NullInt64{Int64: 2_000_000, Valid: true},
-	}), "set organization model price")
+			// The interception's provider name resolves to this provider, whose type keys
+			// the price lookup.
+			aiProvider := dbgen.AIProvider(t, rawDB, database.AIProvider{
+				Type: database.AIProviderTypeOpenai,
+			})
 
-	intc := dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
-		InitiatorID:    user.ID,
-		Provider:       provider,
-		ProviderName:   aiProvider.Name,
-		Model:          model,
-		OrganizationID: uuid.NullUUID{UUID: org.ID, Valid: true},
-		OrganizationSource: database.NullAIBridgeInterceptionOrganizationSource{
-			AIBridgeInterceptionOrganizationSource: database.AibridgeInterceptionOrganizationSourceWorkspace,
-			Valid:                                  true,
-		},
-	}, nil)
+			// The organization's price overrides the site-wide one, so reading it
+			// needs the organization-scoped price permission.
+			require.NoError(t, rawDB.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
+				OrganizationID:      org.ID,
+				ProviderID:          aiProvider.ID,
+				Model:               model,
+				InputPrice:          sql.NullInt64{Int64: 5_000_000, Valid: true},
+				OutputPrice:         sql.NullInt64{Int64: 10_000_000, Valid: true},
+				CacheReadPrice:      sql.NullInt64{Int64: 500_000, Valid: true},
+				CacheWritePrice:     sql.NullInt64{Int64: 2_000_000, Valid: true},
+				SetFastPrice:        true,
+				FastInputPrice:      sql.NullInt64{Int64: 8_000_000, Valid: tc.fastPrices},
+				FastOutputPrice:     sql.NullInt64{Int64: 25_000_000, Valid: tc.fastPrices},
+				FastCacheReadPrice:  sql.NullInt64{Int64: 700_000, Valid: tc.fastPrices},
+				FastCacheWritePrice: sql.NullInt64{Int64: 3_000_000, Valid: tc.fastPrices},
+			}), "set organization model price")
 
-	// Use fixed dates to keep the test deterministic.
-	now := time.Date(2026, 6, 25, 14, 30, 0, 0, time.UTC)
+			intc := dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
+				InitiatorID:    user.ID,
+				Provider:       provider,
+				ProviderName:   aiProvider.Name,
+				Model:          model,
+				OrganizationID: uuid.NullUUID{UUID: org.ID, Valid: true},
+				OrganizationSource: database.NullAIBridgeInterceptionOrganizationSource{
+					AIBridgeInterceptionOrganizationSource: database.AibridgeInterceptionOrganizationSourceWorkspace,
+					Valid:                                  true,
+				},
+			}, nil)
 
-	// The server runs every store call as subjectAibridged via the authzDB.
-	srv, err := aibridgedserver.NewServer(ctx, aibridgedserver.Options{
-		Store:         authzDB,
-		AISeatTracker: agplaiseats.Noop{},
-		AccessURL:     "/",
-		GatewayCfg:    codersdk.AIBridgeConfig{},
-		Experiments:   requiredExperiments,
-		Logger:        logger,
-		Clock:         quartz.NewReal(),
-	})
-	require.NoError(t, err)
+			// Use fixed dates to keep the test deterministic.
+			now := time.Date(2026, 6, 25, 14, 30, 0, 0, time.UTC)
 
-	_, err = srv.RecordTokenUsage(ctx, &proto.RecordTokenUsageRequest{
-		InterceptionId:        intc.ID.String(),
-		MsgId:                 "msg_e2e",
-		InputTokens:           100,
-		OutputTokens:          200,
-		CacheReadInputTokens:  50,
-		CacheWriteInputTokens: 10,
-		CreatedAt:             timestamppb.New(now),
-	})
-	require.NoError(t, err, "record token usage")
+			// The server runs every store call as subjectAibridged via the authzDB.
+			srv, err := aibridgedserver.NewServer(ctx, aibridgedserver.Options{
+				Store:         authzDB,
+				AISeatTracker: agplaiseats.Noop{},
+				AccessURL:     "/",
+				GatewayCfg:    codersdk.AIBridgeConfig{},
+				Experiments:   requiredExperiments,
+				Logger:        logger,
+				Clock:         quartz.NewReal(),
+			})
+			require.NoError(t, err)
 
-	// Read the persisted row back via the raw store and verify the snapshot.
-	tokenUsages, err := rawDB.GetAIBridgeTokenUsagesByInterceptionID(ctx, intc.ID)
-	require.NoError(t, err)
-	require.Len(t, tokenUsages, 1)
-	tokenUsage := tokenUsages[0]
+			_, err = srv.RecordTokenUsage(ctx, &proto.RecordTokenUsageRequest{
+				InterceptionId: intc.ID.String(),
+				MsgId:          "msg_e2e",
+				Metadata: map[string]*anypb.Any{
+					recorder.MetadataKeyServiceTier:          mustMarshalAny(t, structpb.NewStringValue(tc.serviceTier)),
+					recorder.MetadataKeyRequestedServiceTier: mustMarshalAny(t, structpb.NewStringValue(tc.requestedTier)),
+				},
+				InputTokens:           100,
+				OutputTokens:          200,
+				CacheReadInputTokens:  50,
+				CacheWriteInputTokens: 10,
+				CreatedAt:             timestamppb.New(now),
+			})
+			require.NoError(t, err, "record token usage")
 
-	require.Equal(t, uuid.NullUUID{UUID: group.ID, Valid: true}, tokenUsage.EffectiveGroupID, "effective group")
-	require.Equal(t, sql.NullInt64{Int64: 5_000_000, Valid: true}, tokenUsage.InputPriceMicros, "input price")
-	require.Equal(t, sql.NullInt64{Int64: 10_000_000, Valid: true}, tokenUsage.OutputPriceMicros, "output price")
-	require.Equal(t, sql.NullInt64{Int64: 500_000, Valid: true}, tokenUsage.CacheReadPriceMicros, "cache read price")
-	require.Equal(t, sql.NullInt64{Int64: 2_000_000, Valid: true}, tokenUsage.CacheWritePriceMicros, "cache write price")
-	const wantCost int64 = 2545 // 500 + 2000 + 25 + 20
-	require.Equal(t, sql.NullInt64{Int64: wantCost, Valid: true}, tokenUsage.CostMicros, "cost")
+			// Read the persisted row back via the raw store and verify the snapshot.
+			tokenUsages, err := rawDB.GetAIBridgeTokenUsagesByInterceptionID(ctx, intc.ID)
+			require.NoError(t, err)
+			require.Len(t, tokenUsages, 1)
+			tokenUsage := tokenUsages[0]
 
-	// The daily spend row was incremented for (user, group, today) by the same cost.
-	today := now.UTC().Truncate(24 * time.Hour)
-	spend, err := rawDB.GetUserAISpendSince(ctx, database.GetUserAISpendSinceParams{
-		UserID:           user.ID,
-		EffectiveGroupID: group.ID,
-		PeriodStart:      today,
-	})
-	require.NoError(t, err, "get user AI spend since")
-	require.Equal(t, user.ID, spend.UserID, "user ID")
-	require.Equal(t, group.ID, spend.EffectiveGroupID, "effective group ID")
-	require.True(t, today.Equal(spend.PeriodStart), "period start: want %s, got %s", today, spend.PeriodStart)
-	require.Equal(t, wantCost, spend.SpendMicros, "spend micros")
+			require.Equal(t, uuid.NullUUID{UUID: group.ID, Valid: true}, tokenUsage.EffectiveGroupID, "effective group")
+			wantPrices := []int64{5_000_000, 10_000_000, 500_000, 2_000_000}
+			wantCost := int64(2545) // 500 + 2000 + 25 + 20
+			if tc.wantFast {
+				wantPrices = []int64{8_000_000, 25_000_000, 700_000, 3_000_000}
+				wantCost = 5865 // 800 + 5000 + 35 + 30
+			}
+			if tc.wantUnknown {
+				wantPrices = []int64{0, 0, 0, 0}
+				wantCost = 0
+			}
+			for i, price := range []sql.NullInt64{tokenUsage.InputPriceMicros, tokenUsage.OutputPriceMicros, tokenUsage.CacheReadPriceMicros, tokenUsage.CacheWritePriceMicros} {
+				require.Equal(t, sql.NullInt64{Int64: wantPrices[i], Valid: !tc.wantUnknown}, price, "price category %d", i)
+			}
+			require.Equal(t, sql.NullInt64{Int64: wantCost, Valid: !tc.wantUnknown}, tokenUsage.CostMicros, "cost")
+
+			// The daily spend row was incremented for (user, group, today) by the same cost.
+			today := now.UTC().Truncate(24 * time.Hour)
+			spend, err := rawDB.GetUserAISpendSince(ctx, database.GetUserAISpendSinceParams{
+				UserID:           user.ID,
+				EffectiveGroupID: group.ID,
+				PeriodStart:      today,
+			})
+			require.NoError(t, err, "get user AI spend since")
+			require.Equal(t, user.ID, spend.UserID, "user ID")
+			require.Equal(t, group.ID, spend.EffectiveGroupID, "effective group ID")
+			require.True(t, today.Equal(spend.PeriodStart), "period start: want %s, got %s", today, spend.PeriodStart)
+			require.Equal(t, wantCost, spend.SpendMicros, "spend micros")
+		})
+	}
 }
 
 // TestRecordTokenUsageUsesStoredOrganization verifies that cost resolves the

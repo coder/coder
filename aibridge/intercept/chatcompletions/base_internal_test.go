@@ -2,6 +2,7 @@ package chatcompletions
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -37,10 +38,12 @@ func TestRecordTokenUsage(t *testing.T) {
 		providerModel string
 		usage         openai.CompletionUsage
 		serviceTier   string
+		request       string
 		expected      *recorder.TokenUsageRecord
 	}{
 		{
 			name:          "with_all_token_details",
+			request:       `{"model":"gpt-4","messages":[{"role":"user","content":"hi"}],"service_tier":"priority"}`,
 			msgID:         "cmpl_full",
 			providerModel: "provider-model",
 			serviceTier:   "default",
@@ -68,7 +71,10 @@ func TestRecordTokenUsage(t *testing.T) {
 				Output:                50,
 				CacheReadInputTokens:  40,
 				CacheWriteInputTokens: 25,
-				Metadata:              recorder.Metadata{recorder.MetadataKeyServiceTier: "default"},
+				Metadata: recorder.Metadata{
+					recorder.MetadataKeyServiceTier:          "default",
+					recorder.MetadataKeyRequestedServiceTier: "priority",
+				},
 				ExtraTokenTypes: map[string]int64{
 					"prompt_audio":                   3,
 					"completion_accepted_prediction": 7,
@@ -80,6 +86,7 @@ func TestRecordTokenUsage(t *testing.T) {
 		},
 		{
 			name:          "all_tokens_cached",
+			request:       `{"model":"gpt-4","messages":[{"role":"user","content":"hi"}],"service_tier":"priority"}`,
 			msgID:         "cmpl_cached",
 			providerModel: "provider-model",
 			usage: openai.CompletionUsage{
@@ -96,6 +103,7 @@ func TestRecordTokenUsage(t *testing.T) {
 				Input:                0, // 100 prompt - 100 cached
 				Output:               20,
 				CacheReadInputTokens: 100,
+				Metadata:             recorder.Metadata{recorder.MetadataKeyRequestedServiceTier: "priority"},
 				ExtraTokenTypes: map[string]int64{
 					"prompt_audio":                   0,
 					"completion_accepted_prediction": 0,
@@ -144,7 +152,12 @@ func TestRecordTokenUsage(t *testing.T) {
 			t.Parallel()
 
 			rec := &testutil.MockRecorder{}
+			var req ChatCompletionNewParamsWrapper
+			if tc.request != "" {
+				require.NoError(t, json.Unmarshal([]byte(tc.request), &req))
+			}
 			base := &interceptionBase{
+				req:      &req,
 				id:       id,
 				recorder: rec,
 				logger:   slog.Make(),

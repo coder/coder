@@ -33,9 +33,18 @@ type upstreamProvider struct {
 }
 
 type upstreamModel struct {
-	Name  string        `json:"name"`
-	Limit upstreamLimit `json:"limit"`
-	Cost  *upstreamCost `json:"cost"`
+	Name         string               `json:"name"`
+	Limit        upstreamLimit        `json:"limit"`
+	Cost         *upstreamCost        `json:"cost"`
+	Experimental upstreamExperimental `json:"experimental"`
+}
+
+type upstreamExperimental struct {
+	Modes struct {
+		Fast struct {
+			Cost *upstreamCost `json:"cost"`
+		} `json:"fast"`
+	} `json:"modes"`
 }
 
 // Pointer fields in upstreamLimit and upstreamCost distinguish "key absent"
@@ -158,6 +167,25 @@ func convert(upstream map[string]upstreamProvider, providerIDs []string) ([]pric
 			if !m.Cost.hasPricing() {
 				continue
 			}
+			var fast *pricebook.TokenPrices
+			if cost := m.Experimental.Modes.Fast.Cost; cost != nil {
+				if cost.Input == nil || cost.Output == nil ||
+					(m.Cost.CacheRead != nil && cost.CacheRead == nil) ||
+					(m.Cost.CacheWrite != nil && cost.CacheWrite == nil) {
+					return nil, xerrors.Errorf("%s/%s: incomplete Fast price", providerID, modelID)
+				}
+				fast = &pricebook.TokenPrices{
+					InputPrice:      toMicros(cost.Input),
+					OutputPrice:     toMicros(cost.Output),
+					CacheReadPrice:  toMicros(cost.CacheRead),
+					CacheWritePrice: toMicros(cost.CacheWrite),
+				}
+				if fast.InputPrice == nil || fast.OutputPrice == nil ||
+					(m.Cost.CacheRead != nil && fast.CacheReadPrice == nil) ||
+					(m.Cost.CacheWrite != nil && fast.CacheWritePrice == nil) {
+					return nil, xerrors.Errorf("%s/%s: invalid Fast price", providerID, modelID)
+				}
+			}
 			rows = append(rows, pricebook.Row{
 				Provider:        providerID,
 				Model:           modelID,
@@ -165,6 +193,7 @@ func convert(upstream map[string]upstreamProvider, providerIDs []string) ([]pric
 				OutputPrice:     toMicros(m.Cost.Output),
 				CacheReadPrice:  toMicros(m.Cost.CacheRead),
 				CacheWritePrice: toMicros(m.Cost.CacheWrite),
+				Fast:            fast,
 			})
 		}
 	}

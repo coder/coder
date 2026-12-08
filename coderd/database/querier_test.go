@@ -20936,6 +20936,96 @@ func TestGetAIModelPriceForProvider(t *testing.T) {
 	}
 }
 
+func TestGetAIModelPriceForProviderFast(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeOpenai})
+	lookup := database.GetAIModelPriceForProviderParams{
+		ProviderType:   string(provider.Type),
+		Model:          "fast-model",
+		ProviderID:     provider.ID,
+		OrganizationID: uuid.NullUUID{UUID: org.ID, Valid: true},
+		ServiceTier:    "fast",
+	}
+	seed := func(source database.AIModelPriceSource, model string, fast any) {
+		t.Helper()
+		row := map[string]any{
+			"provider": string(provider.Type), "model": model,
+			"input_price": 10, "output_price": 20,
+			"cache_read_price": 5, "cache_write_price": 6,
+		}
+		if fast != nil {
+			row["fast"] = fast
+		}
+		data, err := json.Marshal([]any{row})
+		require.NoError(t, err)
+		require.NoError(t, db.UpsertAIModelPrices(ctx, database.UpsertAIModelPricesParams{
+			Source: source, Seed: data,
+		}))
+	}
+	defaultFast := map[string]any{
+		"input_price": 100, "output_price": 200,
+		"cache_read_price": 50, "cache_write_price": 60,
+	}
+	seed(database.AIModelPriceSourceDefault, lookup.Model, nil)
+	_, err := db.GetAIModelPriceForProvider(ctx, lookup)
+	require.ErrorIs(t, err, sql.ErrNoRows, "Fast must not use standard prices")
+
+	seed(database.AIModelPriceSourceDefault, lookup.Model, defaultFast)
+	seed(database.AIModelPriceSourceCustom, lookup.Model, nil)
+	upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, lookup.Model, 1)
+	got, err := db.GetAIModelPriceForProvider(ctx, lookup)
+	require.NoError(t, err)
+	require.Equal(t, sql.NullInt64{Int64: 100, Valid: true}, got.InputPrice)
+	require.Equal(t, sql.NullInt64{Int64: 50, Valid: true}, got.CacheReadPrice)
+
+	seed(database.AIModelPriceSourceCustom, lookup.Model, map[string]any{
+		"input_price": 300, "output_price": 400,
+		"cache_read_price": 150, "cache_write_price": 160,
+	})
+	got, err = db.GetAIModelPriceForProvider(ctx, lookup)
+	require.NoError(t, err)
+	require.Equal(t, int64(300), got.InputPrice.Int64)
+
+	// Rewriting only standard prices preserves the custom Fast bundle.
+	seed(database.AIModelPriceSourceCustom, lookup.Model, nil)
+	got, err = db.GetAIModelPriceForProvider(ctx, lookup)
+	require.NoError(t, err)
+	require.Equal(t, int64(300), got.InputPrice.Int64)
+
+	// A Fast organization override takes precedence for this provider only.
+	require.NoError(t, db.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
+		OrganizationID: org.ID, ProviderID: provider.ID, Model: lookup.Model,
+		FastInputPrice:  sql.NullInt64{Int64: 700, Valid: true},
+		FastOutputPrice: sql.NullInt64{Int64: 800, Valid: true},
+		SetFastPrice:    true,
+	}))
+	got, err = db.GetAIModelPriceForProvider(ctx, lookup)
+	require.NoError(t, err)
+	require.Equal(t, int64(700), got.InputPrice.Int64)
+	require.False(t, got.CacheReadPrice.Valid)
+
+	// The requested model still wins over a more specific reported model.
+	lookup.Model = "unpriced-requested"
+	lookup.ProviderModel = "fast-model"
+	_, err = db.GetAIModelPriceForProvider(ctx, lookup)
+	require.NoError(t, err)
+	seed(database.AIModelPriceSourceDefault, lookup.Model, nil)
+	got, err = db.GetAIModelPriceForProvider(ctx, lookup)
+	require.NoError(t, err)
+	require.Equal(t, "fast-model", got.Model)
+
+	// A partial Fast bundle cannot mask a complete price from another source.
+	seed(database.AIModelPriceSourceCustom, "partial-fast", map[string]any{
+		"input_price": 100, "output_price": 200,
+	})
+	lookup.Model, lookup.ProviderModel = "partial-fast", ""
+	_, err = db.GetAIModelPriceForProvider(ctx, lookup)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+}
+
 // The requested model is preferred over the model reported by the provider
 // whatever the kind of price, and organization prices for the reported model
 // are still used when the requested model has none.
