@@ -2,6 +2,7 @@ package codersdk
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -18,15 +19,25 @@ import (
 // calculation treats the same as zero. Distinguish that from an explicit 0,
 // which declares the model free of charge.
 type AIModelPrice struct {
-	Provider        string             `json:"provider"`
-	Model           string             `json:"model"`
-	InputPrice      *int64             `json:"input_price"`
-	OutputPrice     *int64             `json:"output_price"`
-	CacheReadPrice  *int64             `json:"cache_read_price"`
-	CacheWritePrice *int64             `json:"cache_write_price"`
-	Source          AIModelPriceSource `json:"source"`
-	CreatedAt       time.Time          `json:"created_at" format:"date-time"`
-	UpdatedAt       time.Time          `json:"updated_at" format:"date-time"`
+	Provider        string              `json:"provider"`
+	Model           string              `json:"model"`
+	InputPrice      *int64              `json:"input_price"`
+	OutputPrice     *int64              `json:"output_price"`
+	CacheReadPrice  *int64              `json:"cache_read_price"`
+	CacheWritePrice *int64              `json:"cache_write_price"`
+	Fast            *AIModelTokenPrices `json:"fast,omitempty"`
+	Source          AIModelPriceSource  `json:"source"`
+	CreatedAt       time.Time           `json:"created_at" format:"date-time"`
+	UpdatedAt       time.Time           `json:"updated_at" format:"date-time"`
+}
+
+// AIModelTokenPrices is one processing tier's rates in micro-units per million
+// tokens. A nil cache price is unknown, not free.
+type AIModelTokenPrices struct {
+	InputPrice      *int64 `json:"input_price"`
+	OutputPrice     *int64 `json:"output_price"`
+	CacheReadPrice  *int64 `json:"cache_read_price"`
+	CacheWritePrice *int64 `json:"cache_write_price"`
 }
 
 // AIModelPriceSource is where a model price came from.
@@ -65,12 +76,44 @@ type UpsertAIModelPricesRequest struct {
 // AIModelPriceUpsert is one model's prices in an upsert request. It carries
 // only the writable fields of AIModelPrice.
 type AIModelPriceUpsert struct {
-	Provider        string `json:"provider"`
-	Model           string `json:"model"`
-	InputPrice      *int64 `json:"input_price"`
-	OutputPrice     *int64 `json:"output_price"`
-	CacheReadPrice  *int64 `json:"cache_read_price"`
-	CacheWritePrice *int64 `json:"cache_write_price"`
+	Provider        string              `json:"provider"`
+	Model           string              `json:"model"`
+	InputPrice      *int64              `json:"input_price"`
+	OutputPrice     *int64              `json:"output_price"`
+	CacheReadPrice  *int64              `json:"cache_read_price"`
+	CacheWritePrice *int64              `json:"cache_write_price"`
+	Fast            *AIModelTokenPrices `json:"fast,omitempty"`
+	// FastSet with a nil Fast clears a custom Fast override. Without FastSet,
+	// a nil Fast leaves an existing override unchanged.
+	FastSet bool `json:"-"`
+}
+
+// MarshalJSON preserves an explicit Fast clear in an upsert.
+func (p AIModelPriceUpsert) MarshalJSON() ([]byte, error) {
+	type plain AIModelPriceUpsert
+	if p.FastSet && p.Fast == nil {
+		return json.Marshal(struct {
+			plain
+			Fast *AIModelTokenPrices `json:"fast"`
+		}{plain: plain(p)})
+	}
+	return json.Marshal(plain(p))
+}
+
+// UnmarshalJSON distinguishes an omitted Fast override from an explicit clear.
+func (p *AIModelPriceUpsert) UnmarshalJSON(data []byte) error {
+	type plain AIModelPriceUpsert
+	var price plain
+	if err := json.Unmarshal(data, &price); err != nil {
+		return err
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(data, &keys); err != nil {
+		return err
+	}
+	*p = AIModelPriceUpsert(price)
+	_, p.FastSet = keys["fast"]
+	return nil
 }
 
 // AIModelPricesFilter narrows the listed model prices. An empty field does not

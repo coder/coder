@@ -20822,6 +20822,9 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "fast": {
+                    "$ref": "#/definitions/codersdk.AIModelTokenPrices"
+                },
                 "input_price": {
                     "type": "integer"
                 },
@@ -20863,6 +20866,9 @@ const docTemplate = `{
                 "cache_write_price": {
                     "type": "integer"
                 },
+                "fast": {
+                    "$ref": "#/definitions/codersdk.AIModelTokenPrices"
+                },
                 "input_price": {
                     "type": "integer"
                 },
@@ -20874,6 +20880,23 @@ const docTemplate = `{
                 },
                 "provider": {
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.AIModelTokenPrices": {
+            "type": "object",
+            "properties": {
+                "cache_read_price": {
+                    "type": "integer"
+                },
+                "cache_write_price": {
+                    "type": "integer"
+                },
+                "input_price": {
+                    "type": "integer"
+                },
+                "output_price": {
+                    "type": "integer"
                 }
             }
         },

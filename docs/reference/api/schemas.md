@@ -1335,6 +1335,12 @@ title: Schemas
   "cache_read_price": 0,
   "cache_write_price": 0,
   "created_at": "2019-08-24T14:15:22Z",
+  "fast": {
+    "cache_read_price": 0,
+    "cache_write_price": 0,
+    "input_price": 0,
+    "output_price": 0
+  },
   "input_price": 0,
   "model": "string",
   "output_price": 0,
@@ -1351,6 +1357,7 @@ title: Schemas
 | `cache_read_price`  | integer                                                    | false    |              |             |
 | `cache_write_price` | integer                                                    | false    |              |             |
 | `created_at`        | string                                                     | false    |              |             |
+| `fast`              | [codersdk.AIModelTokenPrices](#codersdkaimodeltokenprices) | false    |              |             |
 | `input_price`       | integer                                                    | false    |              |             |
 | `model`             | string                                                     | false    |              |             |
 | `output_price`      | integer                                                    | false    |              |             |
@@ -1378,10 +1385,39 @@ title: Schemas
 {
   "cache_read_price": 0,
   "cache_write_price": 0,
+  "fast": {
+    "cache_read_price": 0,
+    "cache_write_price": 0,
+    "input_price": 0,
+    "output_price": 0
+  },
   "input_price": 0,
   "model": "string",
   "output_price": 0,
   "provider": "string"
+}
+```
+
+### Properties
+
+| Name                | Type                                                       | Required | Restrictions | Description |
+|---------------------|------------------------------------------------------------|----------|--------------|-------------|
+| `cache_read_price`  | integer                                                    | false    |              |             |
+| `cache_write_price` | integer                                                    | false    |              |             |
+| `fast`              | [codersdk.AIModelTokenPrices](#codersdkaimodeltokenprices) | false    |              |             |
+| `input_price`       | integer                                                    | false    |              |             |
+| `model`             | string                                                     | false    |              |             |
+| `output_price`      | integer                                                    | false    |              |             |
+| `provider`          | string                                                     | false    |              |             |
+
+## codersdk.AIModelTokenPrices
+
+```json
+{
+  "cache_read_price": 0,
+  "cache_write_price": 0,
+  "input_price": 0,
+  "output_price": 0
 }
 ```
 
@@ -1392,9 +1428,7 @@ title: Schemas
 | `cache_read_price`  | integer | false    |              |             |
 | `cache_write_price` | integer | false    |              |             |
 | `input_price`       | integer | false    |              |             |
-| `model`             | string  | false    |              |             |
 | `output_price`      | integer | false    |              |             |
-| `provider`          | string  | false    |              |             |
 
 ## codersdk.AIProvider
 
@@ -18690,6 +18724,12 @@ If the schedule is empty, the user will be updated to use the default schedule.|
     {
       "cache_read_price": 0,
       "cache_write_price": 0,
+      "fast": {
+        "cache_read_price": 0,
+        "cache_write_price": 0,
+        "input_price": 0,
+        "output_price": 0
+      },
       "input_price": 0,
       "model": "string",
       "output_price": 0,

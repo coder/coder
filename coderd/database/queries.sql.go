@@ -3084,35 +3084,40 @@ func (q *sqlQuerier) ExportOrganizationAISpend(ctx context.Context, arg ExportOr
 
 const getAIModelPriceForProvider = `-- name: GetAIModelPriceForProvider :one
 WITH prices AS (
-	SELECT
-		CASE source WHEN 'custom' THEN 2 ELSE 3 END AS specificity,
-		model,
-		input_price,
-		output_price,
-		cache_read_price,
-		cache_write_price
+	SELECT CASE source WHEN 'custom' THEN 2 ELSE 3 END AS specificity,
+		model, input_price, output_price, cache_read_price, cache_write_price
 	FROM ai_model_prices
-	WHERE ai_model_prices.provider = $2::text
-		AND ai_model_prices.model IN ($1::text, $3::text)
+	WHERE provider = $2::text
+		AND model IN ($1::text, $3::text)
+		AND $4::text != 'fast'
 	UNION ALL
-	SELECT
-		1,
-		model,
-		input_price,
-		output_price,
-		cache_read_price,
-		cache_write_price
+	SELECT CASE source WHEN 'custom' THEN 2 ELSE 3 END,
+		model, fast_input_price, fast_output_price, fast_cache_read_price, fast_cache_write_price
+	FROM ai_model_prices
+	WHERE provider = $2::text
+		AND model IN ($1::text, $3::text)
+		AND $4::text = 'fast'
+		AND fast_input_price IS NOT NULL AND fast_output_price IS NOT NULL
+		AND (cache_read_price IS NULL OR fast_cache_read_price IS NOT NULL)
+		AND (cache_write_price IS NULL OR fast_cache_write_price IS NOT NULL)
+	UNION ALL
+	SELECT 1, model, input_price, output_price, cache_read_price, cache_write_price
 	FROM ai_model_configs
-	WHERE ai_model_configs.organization_id = $4::uuid
-		AND ai_model_configs.provider_id = $5::uuid
-		AND ai_model_configs.model IN ($1::text, $3::text)
-		AND ai_model_configs.deleted = FALSE
-		AND COALESCE(
-			ai_model_configs.input_price,
-			ai_model_configs.output_price,
-			ai_model_configs.cache_read_price,
-			ai_model_configs.cache_write_price
-		) IS NOT NULL
+	WHERE organization_id = $5::uuid
+		AND provider_id = $6::uuid
+		AND model IN ($1::text, $3::text)
+		AND deleted = FALSE AND $4::text != 'fast'
+		AND COALESCE(input_price, output_price, cache_read_price, cache_write_price) IS NOT NULL
+	UNION ALL
+	SELECT 1, model, fast_input_price, fast_output_price, fast_cache_read_price, fast_cache_write_price
+	FROM ai_model_configs
+	WHERE organization_id = $5::uuid
+		AND provider_id = $6::uuid
+		AND model IN ($1::text, $3::text)
+		AND deleted = FALSE AND $4::text = 'fast'
+		AND fast_input_price IS NOT NULL AND fast_output_price IS NOT NULL
+		AND (cache_read_price IS NULL OR fast_cache_read_price IS NOT NULL)
+		AND (cache_write_price IS NULL OR fast_cache_write_price IS NOT NULL)
 )
 SELECT
 	prices.model,
@@ -3131,6 +3136,7 @@ type GetAIModelPriceForProviderParams struct {
 	Model          string        `db:"model" json:"model"`
 	ProviderType   string        `db:"provider_type" json:"provider_type"`
 	ProviderModel  string        `db:"provider_model" json:"provider_model"`
+	ServiceTier    string        `db:"service_tier" json:"service_tier"`
 	OrganizationID uuid.NullUUID `db:"organization_id" json:"organization_id"`
 	ProviderID     uuid.UUID     `db:"provider_id" json:"provider_id"`
 }
@@ -3151,15 +3157,15 @@ type GetAIModelPriceForProviderRow struct {
 //  3. The price book price.
 //
 // A NULL organization_id matches no organization price, so only site-wide
-// prices apply. Soft-deleted organization configs, and those that set no
-// price, are ignored. A matched price is used as a whole: its NULL prices are
-// not filled in from a less specific price. Each branch is a unique index
-// lookup.
+// prices apply. With service_tier = 'fast', standard-only rows are skipped,
+// never used as fallback. A matched tier is used as a whole: NULL cache
+// prices are not filled in from a less specific price.
 func (q *sqlQuerier) GetAIModelPriceForProvider(ctx context.Context, arg GetAIModelPriceForProviderParams) (GetAIModelPriceForProviderRow, error) {
 	row := q.db.QueryRowContext(ctx, getAIModelPriceForProvider,
 		arg.Model,
 		arg.ProviderType,
 		arg.ProviderModel,
+		arg.ServiceTier,
 		arg.OrganizationID,
 		arg.ProviderID,
 	)
@@ -3179,7 +3185,7 @@ SELECT DISTINCT ON (
     provider,
     model,
     CASE WHEN $1::text = 'all' THEN source::text ELSE '' END
-) provider, model, input_price, output_price, cache_read_price, cache_write_price, created_at, updated_at, source
+) provider, model, input_price, output_price, cache_read_price, cache_write_price, created_at, updated_at, source, fast_input_price, fast_output_price, fast_cache_read_price, fast_cache_write_price
 FROM ai_model_prices
     -- Filter by provider
 WHERE CASE
@@ -3237,6 +3243,10 @@ func (q *sqlQuerier) GetAIModelPrices(ctx context.Context, arg GetAIModelPricesP
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Source,
+			&i.FastInputPrice,
+			&i.FastOutputPrice,
+			&i.FastCacheReadPrice,
+			&i.FastCacheWritePrice,
 		); err != nil {
 			return nil, err
 		}
@@ -3469,7 +3479,7 @@ func (q *sqlQuerier) GetHighestGroupAIBudgetByUser(ctx context.Context, arg GetH
 }
 
 const getOrganizationAIProviderModelConfig = `-- name: GetOrganizationAIProviderModelConfig :one
-SELECT id, organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price, created_at, updated_at, deleted
+SELECT id, organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price, created_at, updated_at, deleted, fast_input_price, fast_output_price, fast_cache_read_price, fast_cache_write_price
 FROM ai_model_configs
 WHERE organization_id = $1
 	AND provider_id = $2
@@ -3500,6 +3510,10 @@ func (q *sqlQuerier) GetOrganizationAIProviderModelConfig(ctx context.Context, a
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Deleted,
+		&i.FastInputPrice,
+		&i.FastOutputPrice,
+		&i.FastCacheReadPrice,
+		&i.FastCacheWritePrice,
 	)
 	return i, err
 }
@@ -4515,7 +4529,8 @@ func (q *sqlQuerier) ListOrganizationAISpendUsers(ctx context.Context, arg ListO
 
 const upsertAIModelPrices = `-- name: UpsertAIModelPrices :exec
 INSERT INTO ai_model_prices (
-	provider, model, input_price, output_price, cache_read_price, cache_write_price, source
+	provider, model, input_price, output_price, cache_read_price, cache_write_price,
+	fast_input_price, fast_output_price, fast_cache_read_price, fast_cache_write_price, source
 )
 SELECT
 	elem->>'provider',
@@ -4524,6 +4539,10 @@ SELECT
 	(elem->>'output_price')::bigint,
 	(elem->>'cache_read_price')::bigint,
 	(elem->>'cache_write_price')::bigint,
+	(elem->'fast'->>'input_price')::bigint,
+	(elem->'fast'->>'output_price')::bigint,
+	(elem->'fast'->>'cache_read_price')::bigint,
+	(elem->'fast'->>'cache_write_price')::bigint,
 	$1::ai_model_price_source
 FROM jsonb_array_elements($2::jsonb) AS elem
 ON CONFLICT (provider, model, source) DO UPDATE SET
@@ -4531,6 +4550,26 @@ ON CONFLICT (provider, model, source) DO UPDATE SET
 	output_price      = EXCLUDED.output_price,
 	cache_read_price  = EXCLUDED.cache_read_price,
 	cache_write_price = EXCLUDED.cache_write_price,
+	fast_input_price = CASE WHEN $1::text = 'custom' AND NOT EXISTS (
+		SELECT 1 FROM jsonb_array_elements($2::jsonb) AS requested
+		WHERE requested->>'provider' = EXCLUDED.provider AND requested->>'model' = EXCLUDED.model
+			AND requested ? 'fast'
+	) THEN ai_model_prices.fast_input_price ELSE EXCLUDED.fast_input_price END,
+	fast_output_price = CASE WHEN $1::text = 'custom' AND NOT EXISTS (
+		SELECT 1 FROM jsonb_array_elements($2::jsonb) AS requested
+		WHERE requested->>'provider' = EXCLUDED.provider AND requested->>'model' = EXCLUDED.model
+			AND requested ? 'fast'
+	) THEN ai_model_prices.fast_output_price ELSE EXCLUDED.fast_output_price END,
+	fast_cache_read_price = CASE WHEN $1::text = 'custom' AND NOT EXISTS (
+		SELECT 1 FROM jsonb_array_elements($2::jsonb) AS requested
+		WHERE requested->>'provider' = EXCLUDED.provider AND requested->>'model' = EXCLUDED.model
+			AND requested ? 'fast'
+	) THEN ai_model_prices.fast_cache_read_price ELSE EXCLUDED.fast_cache_read_price END,
+	fast_cache_write_price = CASE WHEN $1::text = 'custom' AND NOT EXISTS (
+		SELECT 1 FROM jsonb_array_elements($2::jsonb) AS requested
+		WHERE requested->>'provider' = EXCLUDED.provider AND requested->>'model' = EXCLUDED.model
+			AND requested ? 'fast'
+	) THEN ai_model_prices.fast_cache_write_price ELSE EXCLUDED.fast_cache_write_price END,
 	updated_at        = NOW()
 WHERE (
 	ai_model_prices.input_price,
@@ -4542,7 +4581,21 @@ WHERE (
 	EXCLUDED.output_price,
 	EXCLUDED.cache_read_price,
 	EXCLUDED.cache_write_price
-)
+) OR (($1::text = 'default' OR EXISTS (
+	SELECT 1 FROM jsonb_array_elements($2::jsonb) AS requested
+	WHERE requested->>'provider' = EXCLUDED.provider AND requested->>'model' = EXCLUDED.model
+			AND requested ? 'fast'
+	)) AND (
+	ai_model_prices.fast_input_price,
+	ai_model_prices.fast_output_price,
+	ai_model_prices.fast_cache_read_price,
+	ai_model_prices.fast_cache_write_price
+	) IS DISTINCT FROM (
+	EXCLUDED.fast_input_price,
+	EXCLUDED.fast_output_price,
+	EXCLUDED.fast_cache_read_price,
+	EXCLUDED.fast_cache_write_price
+	))
 `
 
 type UpsertAIModelPricesParams struct {
@@ -4551,8 +4604,9 @@ type UpsertAIModelPricesParams struct {
 }
 
 // Upsert a batch of model prices from a JSON array, all recorded under the
-// given source. Each element must have provider, model, and the four price
-// fields, and null prices are written as SQL NULL.
+// given source. Each element must have provider, model, and standard prices.
+// A missing Fast bundle clears default prices but preserves custom Fast prices;
+// an explicit JSON null clears either source.
 // Each source keeps its own row, so the price book and a custom price never
 // overwrite each other. A conflicting row is only rewritten when a price
 // differs, so updated_at records when a price last changed. Prices are
@@ -4590,15 +4644,21 @@ func (q *sqlQuerier) UpsertGroupAIBudget(ctx context.Context, arg UpsertGroupAIB
 
 const upsertOrganizationAIProviderModelConfig = `-- name: UpsertOrganizationAIProviderModelConfig :exec
 INSERT INTO ai_model_configs (
-	organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price
+	organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price,
+	fast_input_price, fast_output_price, fast_cache_read_price, fast_cache_write_price
 ) VALUES (
-	$1, $2, $3, $4, $5, $6, $7
+	$1, $2, $3, $4, $5, $6, $7,
+	$8, $9, $10, $11
 )
 ON CONFLICT (organization_id, provider_id, model) WHERE deleted = FALSE DO UPDATE SET
 	input_price       = EXCLUDED.input_price,
 	output_price      = EXCLUDED.output_price,
 	cache_read_price  = EXCLUDED.cache_read_price,
 	cache_write_price = EXCLUDED.cache_write_price,
+	fast_input_price = CASE WHEN $12::bool THEN EXCLUDED.fast_input_price ELSE ai_model_configs.fast_input_price END,
+	fast_output_price = CASE WHEN $12::bool THEN EXCLUDED.fast_output_price ELSE ai_model_configs.fast_output_price END,
+	fast_cache_read_price = CASE WHEN $12::bool THEN EXCLUDED.fast_cache_read_price ELSE ai_model_configs.fast_cache_read_price END,
+	fast_cache_write_price = CASE WHEN $12::bool THEN EXCLUDED.fast_cache_write_price ELSE ai_model_configs.fast_cache_write_price END,
 	updated_at        = NOW()
 WHERE (
 	ai_model_configs.input_price,
@@ -4610,17 +4670,32 @@ WHERE (
 	EXCLUDED.output_price,
 	EXCLUDED.cache_read_price,
 	EXCLUDED.cache_write_price
-)
+) OR ($12::bool AND (
+	ai_model_configs.fast_input_price,
+	ai_model_configs.fast_output_price,
+	ai_model_configs.fast_cache_read_price,
+	ai_model_configs.fast_cache_write_price
+	) IS DISTINCT FROM (
+	EXCLUDED.fast_input_price,
+	EXCLUDED.fast_output_price,
+	EXCLUDED.fast_cache_read_price,
+	EXCLUDED.fast_cache_write_price
+	))
 `
 
 type UpsertOrganizationAIProviderModelConfigParams struct {
-	OrganizationID  uuid.UUID     `db:"organization_id" json:"organization_id"`
-	ProviderID      uuid.UUID     `db:"provider_id" json:"provider_id"`
-	Model           string        `db:"model" json:"model"`
-	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
-	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
-	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
-	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	OrganizationID      uuid.UUID     `db:"organization_id" json:"organization_id"`
+	ProviderID          uuid.UUID     `db:"provider_id" json:"provider_id"`
+	Model               string        `db:"model" json:"model"`
+	InputPrice          sql.NullInt64 `db:"input_price" json:"input_price"`
+	OutputPrice         sql.NullInt64 `db:"output_price" json:"output_price"`
+	CacheReadPrice      sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice     sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	FastInputPrice      sql.NullInt64 `db:"fast_input_price" json:"fast_input_price"`
+	FastOutputPrice     sql.NullInt64 `db:"fast_output_price" json:"fast_output_price"`
+	FastCacheReadPrice  sql.NullInt64 `db:"fast_cache_read_price" json:"fast_cache_read_price"`
+	FastCacheWritePrice sql.NullInt64 `db:"fast_cache_write_price" json:"fast_cache_write_price"`
+	SetFastPrice        bool          `db:"set_fast_price" json:"set_fast_price"`
 }
 
 // Sets the organization's config for one model on one configured provider. A
@@ -4636,6 +4711,11 @@ func (q *sqlQuerier) UpsertOrganizationAIProviderModelConfig(ctx context.Context
 		arg.OutputPrice,
 		arg.CacheReadPrice,
 		arg.CacheWritePrice,
+		arg.FastInputPrice,
+		arg.FastOutputPrice,
+		arg.FastCacheReadPrice,
+		arg.FastCacheWritePrice,
+		arg.SetFastPrice,
 	)
 	return err
 }

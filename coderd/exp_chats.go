@@ -812,6 +812,17 @@ func (api *API) validateChatFastMode(ctx context.Context, organizationID, modelC
 	if provider.Type != database.AIProviderTypeOpenai {
 		return http.StatusBadRequest, unsupported
 	}
+	priced, err := chatd.FastModePriceAvailable(ctx, api.Database, organizationID, provider, config.Model)
+	if err != nil {
+		api.Logger.Error(ctx, "failed to validate Fast model pricing", slog.Error(err))
+		return http.StatusInternalServerError, &codersdk.Response{Message: "Failed to validate Fast model pricing."}
+	}
+	if !priced {
+		return http.StatusBadRequest, &codersdk.Response{
+			Message: "Fast mode is unavailable for this model.",
+			Detail:  "Ask an administrator to configure complete Fast pricing for this model and provider.",
+		}
+	}
 	return 0, nil
 }
 

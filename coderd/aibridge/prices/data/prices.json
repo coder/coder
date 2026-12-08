@@ -21,7 +21,13 @@
     "input_price": 8000000,
     "output_price": 40000000,
     "cache_read_price": 200000,
-    "cache_write_price": 10000000
+    "cache_write_price": 10000000,
+    "fast": {
+      "input_price": 16000000,
+      "output_price": 80000000,
+      "cache_read_price": 400000,
+      "cache_write_price": 20000000
+    }
   },
   {
     "provider": "anthropic",
@@ -109,7 +115,13 @@
     "input_price": 5000000,
     "output_price": 25000000,
     "cache_read_price": 500000,
-    "cache_write_price": 6250000
+    "cache_write_price": 6250000,
+    "fast": {
+      "input_price": 10000000,
+      "output_price": 50000000,
+      "cache_read_price": 1000000,
+      "cache_write_price": 12500000
+    }
   },
   {
     "provider": "anthropic",
@@ -117,7 +129,13 @@
     "input_price": 4000000,
     "output_price": 20000000,
     "cache_read_price": 200000,
-    "cache_write_price": 5000000
+    "cache_write_price": 5000000,
+    "fast": {
+      "input_price": 8000000,
+      "output_price": 40000000,
+      "cache_read_price": 400000,
+      "cache_write_price": 10000000
+    }
   },
   {
     "provider": "anthropic",
@@ -525,7 +543,13 @@
     "input_price": 1250000,
     "output_price": 10000000,
     "cache_read_price": 125000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 2500000,
+      "output_price": 20000000,
+      "cache_read_price": 250000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "azure",
@@ -557,7 +581,13 @@
     "input_price": 1750000,
     "output_price": 14000000,
     "cache_read_price": 175000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 3500000,
+      "output_price": 28000000,
+      "cache_read_price": 350000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "azure",
@@ -581,7 +611,13 @@
     "input_price": 2500000,
     "output_price": 15000000,
     "cache_read_price": 250000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 5000000,
+      "output_price": 30000000,
+      "cache_read_price": 500000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "azure",
@@ -589,7 +625,13 @@
     "input_price": 750000,
     "output_price": 4500000,
     "cache_read_price": 75000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 1500000,
+      "output_price": 9000000,
+      "cache_read_price": 150000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "azure",
@@ -613,7 +655,13 @@
     "input_price": 5000000,
     "output_price": 30000000,
     "cache_read_price": 500000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 12500000,
+      "output_price": 75000000,
+      "cache_read_price": 1250000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "azure",
@@ -629,7 +677,13 @@
     "input_price": 4000000,
     "output_price": 20000000,
     "cache_read_price": 400000,
-    "cache_write_price": 5000000
+    "cache_write_price": 5000000,
+    "fast": {
+      "input_price": 8000000,
+      "output_price": 40000000,
+      "cache_read_price": 800000,
+      "cache_write_price": 10000000
+    }
   },
   {
     "provider": "azure",
@@ -637,7 +691,13 @@
     "input_price": 2000000,
     "output_price": 12000000,
     "cache_read_price": 200000,
-    "cache_write_price": 2500000
+    "cache_write_price": 2500000,
+    "fast": {
+      "input_price": 4000000,
+      "output_price": 24000000,
+      "cache_read_price": 400000,
+      "cache_write_price": 5000000
+    }
   },
   {
     "provider": "azure",
@@ -3189,7 +3249,13 @@
     "input_price": 2000000,
     "output_price": 8000000,
     "cache_read_price": 500000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 3500000,
+      "output_price": 14000000,
+      "cache_read_price": 875000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -3197,7 +3263,13 @@
     "input_price": 400000,
     "output_price": 1600000,
     "cache_read_price": 100000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 700000,
+      "output_price": 2800000,
+      "cache_read_price": 175000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -3205,7 +3277,13 @@
     "input_price": 2500000,
     "output_price": 10000000,
     "cache_read_price": 1250000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 4250000,
+      "output_price": 17000000,
+      "cache_read_price": 2125000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -3229,7 +3307,13 @@
     "input_price": 150000,
     "output_price": 600000,
     "cache_read_price": 75000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 250000,
+      "output_price": 1000000,
+      "cache_read_price": 125000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -3237,7 +3321,13 @@
     "input_price": 1250000,
     "output_price": 10000000,
     "cache_read_price": 125000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 2500000,
+      "output_price": 20000000,
+      "cache_read_price": 250000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -3245,7 +3335,13 @@
     "input_price": 250000,
     "output_price": 2000000,
     "cache_read_price": 25000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 450000,
+      "output_price": 3600000,
+      "cache_read_price": 45000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -3269,7 +3365,13 @@
     "input_price": 1250000,
     "output_price": 10000000,
     "cache_read_price": 125000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 2500000,
+      "output_price": 20000000,
+      "cache_read_price": 250000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -3277,7 +3379,13 @@
     "input_price": 1750000,
     "output_price": 14000000,
     "cache_read_price": 175000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 3500000,
+      "output_price": 28000000,
+      "cache_read_price": 350000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -3293,7 +3401,13 @@
     "input_price": 1750000,
     "output_price": 14000000,
     "cache_read_price": 175000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 3500000,
+      "output_price": 28000000,
+      "cache_read_price": 350000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -3301,7 +3415,13 @@
     "input_price": 2500000,
     "output_price": 15000000,
     "cache_read_price": 250000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 5000000,
+      "output_price": 30000000,
+      "cache_read_price": 500000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -3309,7 +3429,13 @@
     "input_price": 750000,
     "output_price": 4500000,
     "cache_read_price": 75000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 1500000,
+      "output_price": 9000000,
+      "cache_read_price": 150000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -3333,7 +3459,13 @@
     "input_price": 5000000,
     "output_price": 30000000,
     "cache_read_price": 500000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 12500000,
+      "output_price": 75000000,
+      "cache_read_price": 1250000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -3349,7 +3481,13 @@
     "input_price": 5000000,
     "output_price": 30000000,
     "cache_read_price": 500000,
-    "cache_write_price": 6250000
+    "cache_write_price": 6250000,
+    "fast": {
+      "input_price": 10000000,
+      "output_price": 60000000,
+      "cache_read_price": 1000000,
+      "cache_write_price": 12500000
+    }
   },
   {
     "provider": "openai",
@@ -3357,7 +3495,13 @@
     "input_price": 200000,
     "output_price": 1200000,
     "cache_read_price": 20000,
-    "cache_write_price": 250000
+    "cache_write_price": 250000,
+    "fast": {
+      "input_price": 400000,
+      "output_price": 2400000,
+      "cache_read_price": 40000,
+      "cache_write_price": 500000
+    }
   },
   {
     "provider": "openai",
@@ -3365,7 +3509,13 @@
     "input_price": 5000000,
     "output_price": 30000000,
     "cache_read_price": 500000,
-    "cache_write_price": 6250000
+    "cache_write_price": 6250000,
+    "fast": {
+      "input_price": 10000000,
+      "output_price": 60000000,
+      "cache_read_price": 1000000,
+      "cache_write_price": 12500000
+    }
   },
   {
     "provider": "openai",
@@ -3373,7 +3523,13 @@
     "input_price": 2000000,
     "output_price": 12000000,
     "cache_read_price": 200000,
-    "cache_write_price": 2500000
+    "cache_write_price": 2500000,
+    "fast": {
+      "input_price": 4000000,
+      "output_price": 24000000,
+      "cache_read_price": 400000,
+      "cache_write_price": 5000000
+    }
   },
   {
     "provider": "openai",
@@ -3381,7 +3537,13 @@
     "input_price": 10000000,
     "output_price": 50000000,
     "cache_read_price": 1000000,
-    "cache_write_price": 12500000
+    "cache_write_price": 12500000,
+    "fast": {
+      "input_price": 20000000,
+      "output_price": 100000000,
+      "cache_read_price": 2000000,
+      "cache_write_price": 25000000
+    }
   },
   {
     "provider": "openai",
@@ -3389,7 +3551,13 @@
     "input_price": 10000000,
     "output_price": 50000000,
     "cache_read_price": 1000000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 20000000,
+      "output_price": 100000000,
+      "cache_read_price": 2000000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -3397,7 +3565,13 @@
     "input_price": 100000,
     "output_price": 500000,
     "cache_read_price": 10000,
-    "cache_write_price": 125000
+    "cache_write_price": 125000,
+    "fast": {
+      "input_price": 200000,
+      "output_price": 1000000,
+      "cache_read_price": 20000,
+      "cache_write_price": 250000
+    }
   },
   {
     "provider": "openai",
@@ -3405,7 +3579,13 @@
     "input_price": 2000000,
     "output_price": 10000000,
     "cache_read_price": 200000,
-    "cache_write_price": 2500000
+    "cache_write_price": 2500000,
+    "fast": {
+      "input_price": 4000000,
+      "output_price": 20000000,
+      "cache_read_price": 400000,
+      "cache_write_price": 5000000
+    }
   },
   {
     "provider": "openai",
@@ -3413,7 +3593,13 @@
     "input_price": 2000000,
     "output_price": 10000000,
     "cache_read_price": 100000,
-    "cache_write_price": 2500000
+    "cache_write_price": 2500000,
+    "fast": {
+      "input_price": 4000000,
+      "output_price": 20000000,
+      "cache_read_price": 200000,
+      "cache_write_price": 5000000
+    }
   },
   {
     "provider": "openai",
@@ -3421,7 +3607,13 @@
     "input_price": 2000000,
     "output_price": 10000000,
     "cache_read_price": 100000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 4000000,
+      "output_price": 20000000,
+      "cache_read_price": 200000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -3429,7 +3621,13 @@
     "input_price": 1000000,
     "output_price": 5000000,
     "cache_read_price": 50000,
-    "cache_write_price": 1250000
+    "cache_write_price": 1250000,
+    "fast": {
+      "input_price": 2000000,
+      "output_price": 10000000,
+      "cache_read_price": 100000,
+      "cache_write_price": 2500000
+    }
   },
   {
     "provider": "openai",
@@ -3437,7 +3635,13 @@
     "input_price": 8000000,
     "output_price": 40000000,
     "cache_read_price": 400000,
-    "cache_write_price": 10000000
+    "cache_write_price": 10000000,
+    "fast": {
+      "input_price": 16000000,
+      "output_price": 80000000,
+      "cache_read_price": 800000,
+      "cache_write_price": 20000000
+    }
   },
   {
     "provider": "openai",
@@ -3445,7 +3649,13 @@
     "input_price": 8000000,
     "output_price": 40000000,
     "cache_read_price": 400000,
-    "cache_write_price": 10000000
+    "cache_write_price": 10000000,
+    "fast": {
+      "input_price": 16000000,
+      "output_price": 80000000,
+      "cache_read_price": 800000,
+      "cache_write_price": 20000000
+    }
   },
   {
     "provider": "openai",
@@ -3453,7 +3663,13 @@
     "input_price": 2000000,
     "output_price": 10000000,
     "cache_read_price": 100000,
-    "cache_write_price": 2500000
+    "cache_write_price": 2500000,
+    "fast": {
+      "input_price": 4000000,
+      "output_price": 20000000,
+      "cache_read_price": 200000,
+      "cache_write_price": 5000000
+    }
   },
   {
     "provider": "openai",
@@ -3461,7 +3677,13 @@
     "input_price": 2000000,
     "output_price": 10000000,
     "cache_read_price": 100000,
-    "cache_write_price": 2500000
+    "cache_write_price": 2500000,
+    "fast": {
+      "input_price": 4000000,
+      "output_price": 20000000,
+      "cache_read_price": 200000,
+      "cache_write_price": 5000000
+    }
   },
   {
     "provider": "openai",
@@ -3485,7 +3707,13 @@
     "input_price": 2000000,
     "output_price": 8000000,
     "cache_read_price": 500000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 3500000,
+      "output_price": 14000000,
+      "cache_read_price": 875000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "openai",
@@ -7677,7 +7905,13 @@
     "input_price": 2000000,
     "output_price": 8000000,
     "cache_read_price": 500000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 3500000,
+      "output_price": 14000000,
+      "cache_read_price": 875000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "vercel",
@@ -7693,7 +7927,13 @@
     "input_price": 400000,
     "output_price": 1600000,
     "cache_read_price": 100000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 700000,
+      "output_price": 2800000,
+      "cache_read_price": 175000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "vercel",
@@ -7709,7 +7949,13 @@
     "input_price": 100000,
     "output_price": 400000,
     "cache_read_price": 30000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 200000,
+      "output_price": 800000,
+      "cache_read_price": 60000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "vercel",
@@ -7717,7 +7963,13 @@
     "input_price": 2500000,
     "output_price": 10000000,
     "cache_read_price": 1250000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 4250000,
+      "output_price": 17000000,
+      "cache_read_price": 2125000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "vercel",
@@ -7733,7 +7985,13 @@
     "input_price": 150000,
     "output_price": 600000,
     "cache_read_price": 75000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 250000,
+      "output_price": 1000000,
+      "cache_read_price": 125000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "vercel",
@@ -7765,7 +8023,13 @@
     "input_price": 1250000,
     "output_price": 10000000,
     "cache_read_price": 125000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 2500000,
+      "output_price": 20000000,
+      "cache_read_price": 250000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "vercel",
@@ -7789,7 +8053,13 @@
     "input_price": 250000,
     "output_price": 2000000,
     "cache_read_price": 25000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 450000,
+      "output_price": 3600000,
+      "cache_read_price": 45000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "vercel",
@@ -8213,7 +8483,13 @@
     "input_price": 2000000,
     "output_price": 8000000,
     "cache_read_price": 500000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 3500000,
+      "output_price": 14000000,
+      "cache_read_price": 875000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "vercel",
@@ -8245,7 +8521,13 @@
     "input_price": 1100000,
     "output_price": 4400000,
     "cache_read_price": 275000,
-    "cache_write_price": null
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 2000000,
+      "output_price": 8000000,
+      "cache_read_price": 500000,
+      "cache_write_price": null
+    }
   },
   {
     "provider": "vercel",

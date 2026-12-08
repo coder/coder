@@ -13,8 +13,17 @@ import (
 // so the tags here and that query must stay in sync. TestSeedFromBytes/
 // RowTagsMatchSQLColumns in the parent package guards that.
 type Row struct {
-	Provider        string `json:"provider"`
-	Model           string `json:"model"`
+	Provider        string       `json:"provider"`
+	Model           string       `json:"model"`
+	InputPrice      *int64       `json:"input_price"`
+	OutputPrice     *int64       `json:"output_price"`
+	CacheReadPrice  *int64       `json:"cache_read_price"`
+	CacheWritePrice *int64       `json:"cache_write_price"`
+	Fast            *TokenPrices `json:"fast,omitempty"`
+}
+
+// TokenPrices is a complete tier's rates in micro-units per million tokens.
+type TokenPrices struct {
 	InputPrice      *int64 `json:"input_price"`
 	OutputPrice     *int64 `json:"output_price"`
 	CacheReadPrice  *int64 `json:"cache_read_price"`
@@ -60,7 +69,18 @@ func (r Row) SamePrices(other Row) bool {
 	return equalPrice(r.InputPrice, other.InputPrice) &&
 		equalPrice(r.OutputPrice, other.OutputPrice) &&
 		equalPrice(r.CacheReadPrice, other.CacheReadPrice) &&
-		equalPrice(r.CacheWritePrice, other.CacheWritePrice)
+		equalPrice(r.CacheWritePrice, other.CacheWritePrice) &&
+		equalTokenPrices(r.Fast, other.Fast)
+}
+
+func equalTokenPrices(a, b *TokenPrices) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return equalPrice(a.InputPrice, b.InputPrice) &&
+		equalPrice(a.OutputPrice, b.OutputPrice) &&
+		equalPrice(a.CacheReadPrice, b.CacheReadPrice) &&
+		equalPrice(a.CacheWritePrice, b.CacheWritePrice)
 }
 
 func equalPrice(a, b *int64) bool {
