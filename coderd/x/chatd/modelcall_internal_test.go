@@ -3,6 +3,7 @@ package chatd
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/util/ptr"
+	"github.com/coder/coder/v2/coderd/x/chatd/chaterror"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
@@ -77,9 +79,13 @@ func TestResolvedModelCallFastModeWire(t *testing.T) {
 				name      string
 				allowed   bool
 				requested bool
+				priceErr  error
 				wantTier  string
+				wantErr   string
 			}{
 				{name: "enabled", allowed: true, requested: true, wantTier: "priority"},
+				{name: "missing price", allowed: true, requested: true, priceErr: sql.ErrNoRows, wantErr: "Fast pricing is not configured"},
+				{name: "price lookup failure", allowed: true, requested: true, priceErr: errors.New("catalog unavailable"), wantErr: "catalog unavailable"},
 				{name: "disabled", allowed: false, requested: true, wantTier: "flex"},
 				{name: "off", allowed: true, requested: false, wantTier: "flex"},
 			} {
@@ -103,6 +109,17 @@ func TestResolvedModelCallFastModeWire(t *testing.T) {
 					db.EXPECT().GetEnabledChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
 					db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil).AnyTimes()
 					db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{ProviderID: providerID, APIKey: "test-key"}}, nil).AnyTimes()
+					if tc.allowed && tc.requested {
+						db.EXPECT().GetAIModelPriceForProvider(gomock.Any(), database.GetAIModelPriceForProviderParams{
+							ProviderType: string(database.AIProviderTypeOpenai), ProviderID: providerID,
+							OrganizationID: uuid.NullUUID{UUID: chat.OrganizationID, Valid: true},
+							Model:          config.Model, ProviderModel: config.Model, ServiceTier: "fast",
+						}).Return(database.GetAIModelPriceForProviderRow{
+							Model:      config.Model,
+							InputPrice: sql.NullInt64{Int64: 2, Valid: true}, OutputPrice: sql.NullInt64{Int64: 8, Valid: true},
+							CacheReadPrice: sql.NullInt64{Int64: 1, Valid: true}, CacheWritePrice: sql.NullInt64{Int64: 1, Valid: true},
+						}, tc.priceErr)
+					}
 					var requestBody map[string]any
 					server := titleOverrideTestServer(db, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}))
 					server.aibridgeTransportFactory = aibridgeTestFactoryPointer(&aibridgeTestFactory{
@@ -119,6 +136,17 @@ func TestResolvedModelCallFastModeWire(t *testing.T) {
 						chat: chat, requestedFastMode: tc.requested,
 						buildOptions: modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
 					})
+					if tc.wantErr != "" {
+						require.ErrorContains(t, err, tc.wantErr)
+						require.Nil(t, requestBody)
+						if errors.Is(tc.priceErr, sql.ErrNoRows) {
+							classified := chaterror.Classify(err)
+							require.Equal(t, codersdk.ChatErrorKindConfig, classified.Kind)
+							require.False(t, classified.Retryable)
+							require.Contains(t, classified.Detail, "complete Fast pricing")
+						}
+						return
+					}
 					require.NoError(t, err)
 					call := resolved.newCall()
 					call.Prompt = []fantasy.Message{{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}}}}
