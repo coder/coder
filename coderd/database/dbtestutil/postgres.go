@@ -18,6 +18,7 @@ import (
 
 	"github.com/cenkalti/backoff/v4"
 	"github.com/gofrs/flock"
+	"github.com/natefinch/atomic"
 	"github.com/ory/dockertest/v3"
 	"github.com/ory/dockertest/v3/docker"
 	"golang.org/x/xerrors"
@@ -58,11 +59,8 @@ var (
 	DefaultBroker = Broker{}
 )
 
-// Keep the slot locked until the test process exits.
-var defaultPostgresWorker *flock.Flock
-
 // initDefaultConnection initializes the default postgres connection parameters.
-// It selects an explicit socket or leases one from the worker pool when configured.
+// It selects an explicit socket or assigns one from the worker pool when configured.
 // With no socket configuration, it tries localhost:5432 and starts a container if needed.
 func initDefaultConnection(t TBSubset) error {
 	params := ConnectionParams{
@@ -81,11 +79,10 @@ func initDefaultConnection(t TBSubset) error {
 		if err != nil || count < 1 {
 			return xerrors.New("PG_WORKERS must be a positive integer")
 		}
-		defaultPostgresWorker, err = lockPostgresWorker(root, count)
+		socketDir, err = nextPostgresSocket(root, count)
 		if err != nil {
 			return err
 		}
-		socketDir = filepath.Dir(defaultPostgresWorker.Path())
 	}
 	if socketDir != "" {
 		if !strings.HasPrefix(socketDir, "/") {
@@ -158,36 +155,43 @@ func initDefaultConnection(t TBSubset) error {
 			t.Logf("failed to connect to postgres after starting container, may retry: %s", connErr.Error())
 		}
 	} else if dbErr != nil {
-		if defaultPostgresWorker != nil {
-			dbErr = errors.Join(dbErr, defaultPostgresWorker.Close())
-			defaultPostgresWorker = nil
-		}
 		return xerrors.Errorf("open postgres connection: %w", dbErr)
 	}
 	defaultConnectionParams = params
 	return nil
 }
 
-func lockPostgresWorker(root string, count int) (*flock.Flock, error) {
-	start := os.Getpid() % count
-	for {
-		// Spread package processes across servers before sharing a server.
-		for slot := range 2 {
-			for offset := range count {
-				worker := (start + offset) % count
-				path := filepath.Join(root, strconv.Itoa(worker), fmt.Sprintf("slot-%d.lock", slot))
-				lock := flock.New(path)
-				locked, err := lock.TryLock()
-				if err != nil {
-					return nil, xerrors.Errorf("lock PostgreSQL worker %d slot %d: %w", worker, slot, err)
-				}
-				if locked {
-					return lock, nil
-				}
-			}
-		}
-		time.Sleep(50 * time.Millisecond)
+func nextPostgresSocket(root string, count int) (_ string, err error) {
+	counter := filepath.Join(root, "next-worker")
+	// Keep the lock on a separate file so replacing the counter does not
+	// change which file concurrent processes lock.
+	lock := flock.New(counter + ".lock")
+	if err := lock.Lock(); err != nil {
+		return "", xerrors.Errorf("lock PostgreSQL worker counter: %w", err)
 	}
+	defer func() {
+		if closeErr := lock.Close(); closeErr != nil {
+			err = errors.Join(err, xerrors.Errorf("unlock PostgreSQL worker counter: %w", closeErr))
+		}
+	}()
+
+	worker := 0
+	data, err := os.ReadFile(counter)
+	switch {
+	case err == nil:
+		worker, err = strconv.Atoi(string(data))
+		if err != nil || worker < 0 || worker >= count {
+			return "", xerrors.Errorf("invalid PostgreSQL worker index %q for %d workers", data, count)
+		}
+	case !errors.Is(err, os.ErrNotExist):
+		return "", xerrors.Errorf("read PostgreSQL worker counter: %w", err)
+	}
+
+	next := strconv.Itoa((worker + 1) % count)
+	if err := atomic.WriteFile(counter, strings.NewReader(next)); err != nil {
+		return "", xerrors.Errorf("write PostgreSQL worker counter: %w", err)
+	}
+	return filepath.Join(root, strconv.Itoa(worker)), nil
 }
 
 type OpenOptions struct {
