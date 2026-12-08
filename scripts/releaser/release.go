@@ -547,17 +547,7 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 	// --- Generate release notes ---
 	infof(w, "Generating release notes...")
 
-	var commitRange string
-	switch {
-	case prevVersion != nil:
-		commitRange = prevVersion.String() + "..HEAD"
-	case changelogBaseRef != "":
-		commitRange = changelogBaseRef + "..HEAD"
-	default:
-		commitRange = "HEAD"
-	}
-
-	commits, err := commitLog(commitRange)
+	commits, err := commitLog(changelogRange(prevVersion, changelogBaseRef, "HEAD"))
 	if err != nil {
 		return xerrors.Errorf("reading commit log: %w", err)
 	}
@@ -567,122 +557,15 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 		prMeta = loadPRMetadata(w, commits)
 	}
 
-	type section struct {
-		Key   string
-		Title string
-	}
-	sections := []section{
-		{"breaking", "BREAKING CHANGES"},
-		{"security", "SECURITY"},
-		{"feat", "Features"},
-		{"fix", "Bug fixes"},
-		{"docs", "Documentation"},
-		{"refactor", "Code refactoring"},
-		{"perf", "Performance improvements"},
-		{"test", "Tests"},
-		{"build", "Builds"},
-		{"ci", "Continuous integration"},
-		{"chore", "Chores"},
-		{"revert", "Reverts"},
-		{"other", "Other changes"},
-		{"experimental", "Experimental changes"},
-	}
-	sectionCommits := make(map[string][]string)
-
-	for _, c := range commits {
-		meta := prMeta.lookupCommit(c.FullSHA, c.PRCount)
-		// Skip dependabot commits.
-		if meta.Author == "dependabot" || meta.Author == "app/dependabot" {
-			continue
-		}
-		cat := categorizeCommit(c.Title, meta.Labels)
-		humanTitle := humanizeTitle(c.Title)
-		// Strip trailing PR ref from humanized title if present,
-		// so we can rebuild it with the SHA appended.
-		humanTitle = prNumRe.ReplaceAllString(humanTitle, "")
-		humanTitle = strings.TrimSpace(humanTitle)
-		// Build entry: - Title (#PR, SHA) (@author)
-		var entry string
-		if c.PRCount > 0 {
-			entry = fmt.Sprintf("- %s (#%d, %s)", humanTitle, c.PRCount, c.SHA)
-		} else {
-			entry = fmt.Sprintf("- %s (%s)", humanTitle, c.SHA)
-		}
-		if meta.Author != "" {
-			entry += fmt.Sprintf(" (@%s)", meta.Author)
-		}
-		sectionCommits[cat] = append(sectionCommits[cat], entry)
-	}
-
-	// Build release notes markdown matching the format from
-	// scripts/release/generate_release_notes.sh.
-	var notes strings.Builder
-
-	// Stable since header, mainline blurb, or RC advisory.
-	if channel == "stable" {
-		fmt.Fprintf(&notes, "> ## Stable (since %s)\n\n", time.Now().Format("January 02, 2006"))
-	}
-	fmt.Fprintln(&notes, "## Changelog")
-	switch channel {
-	case "rc":
-		fmt.Fprintln(&notes)
-		fmt.Fprintln(&notes, "> [!NOTE]")
-		fmt.Fprintln(&notes, "> This is a **release candidate** (RC) for testing purposes. It is not recommended for production use. Please report any issues you encounter. Learn more about our [Release Schedule](https://coder.com/docs/reference/releases).")
-	case "mainline":
-		// Only show the mainline blurb when the version is
-		// actually the current mainline series. Patches on
-		// older branches (e.g. ESR) are neither mainline nor
-		// stable, so we omit the note entirely.
-		if latestMainline != nil && newVersion.Minor == latestMainline.Minor {
-			fmt.Fprintln(&notes)
-			fmt.Fprintln(&notes, "> [!NOTE]")
-			fmt.Fprintln(&notes, "> This is a mainline Coder release. We advise enterprise customers without a staging environment to install our [latest stable release](https://github.com/coder/coder/releases/latest) while we refine this version. Learn more about our [Release Schedule](https://coder.com/docs/reference/releases).")
-		}
-	}
-
-	hasContent := false
-	for _, s := range sections {
-		if entries, ok := sectionCommits[s.Key]; ok && len(entries) > 0 {
-			fmt.Fprintf(&notes, "\n### %s\n\n", s.Title)
-			if s.Key == "experimental" {
-				fmt.Fprintln(&notes, "These changes are feature-flagged and can be enabled with the `--experiments` server flag. They may change or be removed in future releases.")
-				fmt.Fprintln(&notes)
-			}
-			for _, e := range entries {
-				fmt.Fprintln(&notes, e)
-			}
-			hasContent = true
-		}
-	}
-	if !hasContent {
-		prevStr := "the beginning of time"
-		if prevVersion != nil {
-			prevStr = prevVersion.String()
-		}
-		fmt.Fprintf(&notes, "\n_No changes since %s._\n", prevStr)
-	}
-
-	// Compare link.
-	compareBase := changelogBaseRef
-	if prevVersion != nil {
-		compareBase = prevVersion.String()
-	}
-	if compareBase != "" {
-		fmt.Fprintf(&notes, "\nCompare: [`%s...%s`](https://github.com/%s/%s/compare/%s...%s)\n",
-			compareBase, newVersion, owner, repo, compareBase, newVersion)
-	}
-
-	// Container image.
-	// The release workflow tags the image via scripts/image_tag.sh, which
-	// always prefixes the version with "v" (ghcr.io/coder/coder:v2.37.5).
-	imageTag := fmt.Sprintf("ghcr.io/coder/coder:%s", newVersion.String())
-	fmt.Fprintf(&notes, "\n## Container image\n\n- `docker pull %s`\n", imageTag)
-
-	// Install/upgrade links.
-	fmt.Fprintln(&notes, "\n## Install/upgrade")
-	fmt.Fprintln(&notes, "\nRefer to our docs to [install](https://coder.com/docs/install) or [upgrade](https://coder.com/docs/install/operate/upgrade) Coder, or use a release asset below.")
-
-	releaseNotes := notes.String()
+	releaseNotes := renderReleaseNotes(releaseNotesParams{
+		Version:          newVersion,
+		Channel:          channel,
+		MainlineSeries:   isMainlineSeries(latestMainline, newVersion),
+		PrevVersion:      prevVersion,
+		ChangelogBaseRef: changelogBaseRef,
+		Entries:          changelogEntries(commits, prMeta),
+		Now:              time.Now(),
+	})
 
 	// Write to file.
 	releaseNotesFile := fmt.Sprintf("build/RELEASE-%s.md", newVersion)
