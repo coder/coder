@@ -705,23 +705,13 @@ export const SEARCHABLE_OPTION_COUNT = 10;
 const categoryLoadErrorMessage = (category: FilterCategory | undefined) =>
 	optionsLoadErrorMessage(category ? category.label : "filter");
 
-type LoadErrorProps = Readonly<{
-	message: string;
-	onRetry: () => void;
-	/** Leaves the Retry button out of the Tab order, as in the pointer flyout. */
-	pointerOnly?: boolean;
-}>;
+type LoadErrorProps = Readonly<{ message: string; onRetry: () => void }>;
 
-function LoadError({ message, onRetry, pointerOnly = false }: LoadErrorProps) {
+function LoadError({ message, onRetry }: LoadErrorProps) {
 	return (
 		<div className="flex flex-col items-center gap-2 px-2 py-2.5 text-center text-sm text-content-secondary">
 			<span>{message}</span>
-			<Button
-				size="sm"
-				variant="outline"
-				onClick={onRetry}
-				tabIndex={pointerOnly ? -1 : undefined}
-			>
+			<Button size="sm" variant="outline" onClick={onRetry}>
 				Retry
 			</Button>
 		</div>
@@ -1029,9 +1019,9 @@ function FlyoutSearch({
 			<input
 				{...passwordManagerIgnoreProps}
 				aria-label={`Search ${label}`}
-				// The main input searches too, so this field is a pointer target
-				// whose placeholder hints at searching long lists.
-				tabIndex={-1}
+				// In a keyboard-opened category the main input already searches,
+				// so this field is a pointer target whose placeholder is a hint.
+				tabIndex={navigatesList ? -1 : undefined}
 				className="h-10 w-full bg-transparent py-3 text-sm text-content-primary outline-hidden placeholder:text-content-secondary"
 				placeholder={`Search ${label.toLowerCase()}…`}
 				value={value}
@@ -1060,7 +1050,6 @@ type FlyoutScopeToggleProps = Readonly<{
 	label: string;
 	checked: boolean;
 	disabled: boolean;
-	pointerOnly: boolean;
 	onToggle: (categoryKey: string) => void;
 }>;
 
@@ -1069,7 +1058,6 @@ function FlyoutScopeToggle({
 	label,
 	checked,
 	disabled,
-	pointerOnly,
 	onToggle,
 }: FlyoutScopeToggleProps) {
 	const id = useId();
@@ -1083,9 +1071,6 @@ function FlyoutScopeToggle({
 				disabled={disabled}
 				onCheckedChange={() => onToggle(categoryKey)}
 				onMouseDown={(event) => event.preventDefault()}
-				// In the pointer flyout, keyboard users reach the scope as the last
-				// row of the open category instead.
-				tabIndex={pointerOnly ? -1 : undefined}
 				onKeyDown={(event) => {
 					// cmdk would otherwise take Enter to pick the highlighted
 					// option instead of toggling the switch.
@@ -1149,8 +1134,6 @@ type OptionsPanelProps = Readonly<{
 	 * them from the panel's own controls instead of stopping there.
 	 */
 	navigatesList?: boolean;
-	/** Leaves the scope switch out of the Tab order, for the pointer flyout. */
-	pointerOnly?: boolean;
 	emptyMessage?: string;
 	scope: ScopeState | undefined;
 	onToggleScope: (categoryKey: string) => void;
@@ -1164,7 +1147,6 @@ function OptionsPanel({
 	offset,
 	search,
 	navigatesList = false,
-	pointerOnly = false,
 	emptyMessage,
 	scope,
 	onToggleScope,
@@ -1190,7 +1172,6 @@ function OptionsPanel({
 					label={scope.label}
 					checked={scope.widened}
 					disabled={scope.disabled}
-					pointerOnly={pointerOnly}
 					onToggle={onToggleScope}
 				/>
 			)}
@@ -1323,7 +1304,6 @@ function FlyoutCategoryPanel({
 			category={category}
 			offset={offset}
 			search={searchable ? { value: query, onChange: setQuery } : undefined}
-			pointerOnly
 			emptyMessage={emptyMessage}
 			scope={scope}
 			onToggleScope={onToggleScope}
@@ -1334,7 +1314,6 @@ function FlyoutCategoryPanel({
 				<LoadError
 					message={categoryLoadErrorMessage(category)}
 					onRetry={retry}
-					pointerOnly
 				/>
 			)}
 			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
@@ -1350,9 +1329,6 @@ function FlyoutCategoryPanel({
 							key={token}
 							type="button"
 							aria-pressed={selected}
-							// The flyout is a pointer panel. Keyboard users open the
-							// category with ArrowRight and pick from its listbox.
-							tabIndex={-1}
 							// Keep focus in the combobox input so keyboard navigation continues.
 							onMouseDown={(event) => event.preventDefault()}
 							onClick={() => onSelectOption(token)}
