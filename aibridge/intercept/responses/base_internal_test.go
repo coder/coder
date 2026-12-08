@@ -411,6 +411,7 @@ func TestRecordTokenUsage(t *testing.T) {
 
 	tests := []struct {
 		name     string
+		request  string
 		response *oairesponses.Response
 		expected *recorder.TokenUsageRecord
 	}{
@@ -420,7 +421,8 @@ func TestRecordTokenUsage(t *testing.T) {
 			expected: nil,
 		},
 		{
-			name: "with_all_token_details",
+			name:    "with_all_token_details",
+			request: `{"model":"gpt-4","service_tier":"priority"}`,
 			response: &oairesponses.Response{
 				ID:          "resp_full",
 				Model:       "provider-model",
@@ -446,7 +448,10 @@ func TestRecordTokenUsage(t *testing.T) {
 				Output:                20,
 				CacheReadInputTokens:  5,
 				CacheWriteInputTokens: 3,
-				Metadata:              recorder.Metadata{recorder.MetadataKeyServiceTier: "default"},
+				Metadata: recorder.Metadata{
+					recorder.MetadataKeyServiceTier:          "default",
+					recorder.MetadataKeyRequestedServiceTier: "priority",
+				},
 				ExtraTokenTypes: map[string]int64{
 					"output_reasoning": 5,
 					"total_tokens":     30,
@@ -454,7 +459,8 @@ func TestRecordTokenUsage(t *testing.T) {
 			},
 		},
 		{
-			name: "without_service_tier",
+			name:    "without_service_tier",
+			request: `{"model":"gpt-4","service_tier":"priority"}`,
 			response: &oairesponses.Response{
 				ID: "resp_no_service_tier",
 				Usage: oairesponses.ResponseUsage{
@@ -468,6 +474,7 @@ func TestRecordTokenUsage(t *testing.T) {
 				MsgID:          "resp_no_service_tier",
 				Input:          10,
 				Output:         20,
+				Metadata:       recorder.Metadata{recorder.MetadataKeyRequestedServiceTier: "priority"},
 				ExtraTokenTypes: map[string]int64{
 					"output_reasoning": 0,
 					"total_tokens":     30,
@@ -514,9 +521,10 @@ func TestRecordTokenUsage(t *testing.T) {
 
 			rec := &testutil.MockRecorder{}
 			base := &responsesInterceptionBase{
-				id:       id,
-				recorder: rec,
-				logger:   slog.Make(),
+				id:         id,
+				reqPayload: RequestPayload(tc.request),
+				recorder:   rec,
+				logger:     slog.Make(),
 			}
 
 			base.recordTokenUsage(t.Context(), tc.response)
