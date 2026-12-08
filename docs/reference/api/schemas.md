@@ -5047,6 +5047,20 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `top_logprobs`        | integer                                                                                          | false    |              |             |
 | `user`                | string                                                                                           | false    |              |             |
 
+## codersdk.ChatOverviewSection
+
+```json
+"repositories"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                                                    |
+|-------------------------------------------------------------|
+| `attachments`, `pull_requests`, `repositories`, `subagents` |
+
 ## codersdk.ChatPersonalModelOverride
 
 ```json
@@ -18404,6 +18418,9 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 ```json
 {
   "agent_chat_send_shortcut": "enter",
+  "chat_overview_section_order": [
+    "repositories"
+  ],
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
   "shell_tool_display_mode": "auto",
@@ -18413,13 +18430,14 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 
 ### Properties
 
-| Name                       | Type                                                             | Required | Restrictions | Description |
-|----------------------------|------------------------------------------------------------------|----------|--------------|-------------|
-| `agent_chat_send_shortcut` | [codersdk.AgentChatSendShortcut](#codersdkagentchatsendshortcut) | false    |              |             |
-| `code_diff_display_mode`   | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |             |
-| `collapse_assistant_steps` | boolean                                                          | false    |              |             |
-| `shell_tool_display_mode`  | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |             |
-| `thinking_display_mode`    | [codersdk.ThinkingDisplayMode](#codersdkthinkingdisplaymode)     | false    |              |             |
+| Name                          | Type                                                                  | Required | Restrictions | Description                                                                                                                                                                  |
+|-------------------------------|-----------------------------------------------------------------------|----------|--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `agent_chat_send_shortcut`    | [codersdk.AgentChatSendShortcut](#codersdkagentchatsendshortcut)      | false    |              |                                                                                                                                                                              |
+| `chat_overview_section_order` | array of [codersdk.ChatOverviewSection](#codersdkchatoverviewsection) | false    |              | Chat overview section order may list a subset of the valid sections. The server appends omitted sections in default order. An empty value leaves the stored order unchanged. |
+| `code_diff_display_mode`      | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)                | false    |              |                                                                                                                                                                              |
+| `collapse_assistant_steps`    | boolean                                                               | false    |              |                                                                                                                                                                              |
+| `shell_tool_display_mode`     | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)                | false    |              |                                                                                                                                                                              |
+| `thinking_display_mode`       | [codersdk.ThinkingDisplayMode](#codersdkthinkingdisplaymode)          | false    |              |                                                                                                                                                                              |
 
 ## codersdk.UpdateUserProfileRequest
 
@@ -19290,6 +19308,9 @@ If the schedule is empty, the user will be updated to use the default schedule.|
 ```json
 {
   "agent_chat_send_shortcut": "enter",
+  "chat_overview_section_order": [
+    "repositories"
+  ],
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
   "shell_tool_display_mode": "auto",
@@ -19299,13 +19320,14 @@ If the schedule is empty, the user will be updated to use the default schedule.|
 
 ### Properties
 
-| Name                       | Type                                                             | Required | Restrictions | Description |
-|----------------------------|------------------------------------------------------------------|----------|--------------|-------------|
-| `agent_chat_send_shortcut` | [codersdk.AgentChatSendShortcut](#codersdkagentchatsendshortcut) | false    |              |             |
-| `code_diff_display_mode`   | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |             |
-| `collapse_assistant_steps` | boolean                                                          | false    |              |             |
-| `shell_tool_display_mode`  | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |             |
-| `thinking_display_mode`    | [codersdk.ThinkingDisplayMode](#codersdkthinkingdisplaymode)     | false    |              |             |
+| Name                          | Type                                                                  | Required | Restrictions | Description                                                                                   |
+|-------------------------------|-----------------------------------------------------------------------|----------|--------------|-----------------------------------------------------------------------------------------------|
+| `agent_chat_send_shortcut`    | [codersdk.AgentChatSendShortcut](#codersdkagentchatsendshortcut)      | false    |              |                                                                                               |
+| `chat_overview_section_order` | array of [codersdk.ChatOverviewSection](#codersdkchatoverviewsection) | false    |              | Chat overview section order lists every chat overview section exactly once, in display order. |
+| `code_diff_display_mode`      | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)                | false    |              |                                                                                               |
+| `collapse_assistant_steps`    | boolean                                                               | false    |              |                                                                                               |
+| `shell_tool_display_mode`     | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)                | false    |              |                                                                                               |
+| `thinking_display_mode`       | [codersdk.ThinkingDisplayMode](#codersdkthinkingdisplaymode)          | false    |              |                                                                                               |
 
 ## codersdk.UserQuietHoursScheduleConfig
 

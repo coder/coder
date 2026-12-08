@@ -3696,6 +3696,20 @@ export interface ChatModelVercelProviderOptions {
 	readonly extra_body?: Record<string, unknown>;
 }
 
+// From codersdk/users.go
+export type ChatOverviewSection =
+	| "attachments"
+	| "pull_requests"
+	| "repositories"
+	| "subagents";
+
+export const ChatOverviewSections: ChatOverviewSection[] = [
+	"attachments",
+	"pull_requests",
+	"repositories",
+	"subagents",
+];
+
 // From codersdk/chats.go
 /**
  * ChatPersonalModelOverride is a resolved user personal model override.
@@ -12265,6 +12279,12 @@ export interface UpdateUserPreferenceSettingsRequest {
 	readonly code_diff_display_mode?: AgentDisplayMode;
 	readonly collapse_assistant_steps?: boolean;
 	readonly agent_chat_send_shortcut?: AgentChatSendShortcut;
+	/**
+	 * ChatOverviewSectionOrder may list a subset of the valid sections.
+	 * The server appends omitted sections in default order. An empty
+	 * value leaves the stored order unchanged.
+	 */
+	readonly chat_overview_section_order?: readonly ChatOverviewSection[];
 }
 
 // From codersdk/users.go
@@ -12811,6 +12831,11 @@ export interface UserPreferenceSettings {
 	readonly code_diff_display_mode: AgentDisplayMode;
 	readonly collapse_assistant_steps: boolean;
 	readonly agent_chat_send_shortcut: AgentChatSendShortcut;
+	/**
+	 * ChatOverviewSectionOrder lists every chat overview section exactly
+	 * once, in display order.
+	 */
+	readonly chat_overview_section_order: readonly ChatOverviewSection[];
 }
 
 // From codersdk/deployment.go

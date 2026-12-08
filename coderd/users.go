@@ -3,6 +3,7 @@ package coderd
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -1498,12 +1499,22 @@ func (api *API) userPreferenceSettings(rw http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	chatOverviewSectionOrder, err := api.Database.GetUserChatOverviewSectionOrder(ctx, user.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Error reading user preference settings.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.UserPreferenceSettings{
-		ThinkingDisplayMode:    sanitizeThinkingDisplayMode(thinkingMode),
-		ShellToolDisplayMode:   sanitizeShellToolDisplayMode(shellToolMode),
-		CodeDiffDisplayMode:    sanitizeAgentDisplayMode(codeDiffMode),
-		CollapseAssistantSteps: collapseAssistantSteps,
-		AgentChatSendShortcut:  sanitizeAgentChatSendShortcut(agentChatSendShortcut),
+		ThinkingDisplayMode:      sanitizeThinkingDisplayMode(thinkingMode),
+		ShellToolDisplayMode:     sanitizeShellToolDisplayMode(shellToolMode),
+		CodeDiffDisplayMode:      sanitizeAgentDisplayMode(codeDiffMode),
+		CollapseAssistantSteps:   collapseAssistantSteps,
+		AgentChatSendShortcut:    sanitizeAgentChatSendShortcut(agentChatSendShortcut),
+		ChatOverviewSectionOrder: sanitizeChatOverviewSectionOrder(chatOverviewSectionOrder),
 	})
 }
 
@@ -1564,6 +1575,15 @@ func (api *API) putUserPreferenceSettings(rw http.ResponseWriter, r *http.Reques
 			Message: "Invalid agent chat send shortcut.",
 			Validations: []codersdk.ValidationError{
 				{Field: "agent_chat_send_shortcut", Detail: agentChatSendShortcutValidationDetail},
+			},
+		})
+		return
+	}
+	if detail := validateChatOverviewSectionOrder(params.ChatOverviewSectionOrder); detail != "" {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Invalid chat overview section order.",
+			Validations: []codersdk.ValidationError{
+				{Field: "chat_overview_section_order", Detail: detail},
 			},
 		})
 		return
@@ -1654,6 +1674,27 @@ func (api *API) putUserPreferenceSettings(rw http.ResponseWriter, r *http.Reques
 			}
 			settings.AgentChatSendShortcut = sanitizeAgentChatSendShortcut(stored)
 		}
+
+		if len(params.ChatOverviewSectionOrder) > 0 {
+			encoded, err := json.Marshal(normalizeChatOverviewSectionOrder(params.ChatOverviewSectionOrder))
+			if err != nil {
+				return newUserPreferenceSettingsAPIError("Internal error encoding chat overview section order.", err)
+			}
+			updated, err := tx.UpdateUserChatOverviewSectionOrder(ctx, database.UpdateUserChatOverviewSectionOrderParams{
+				UserID:                   user.ID,
+				ChatOverviewSectionOrder: string(encoded),
+			})
+			if err != nil {
+				return newUserPreferenceSettingsAPIError("Internal error updating chat overview section order.", err)
+			}
+			settings.ChatOverviewSectionOrder = sanitizeChatOverviewSectionOrder(updated)
+		} else {
+			stored, err := tx.GetUserChatOverviewSectionOrder(ctx, user.ID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return newUserPreferenceSettingsAPIError("Error reading chat overview section order.", err)
+			}
+			settings.ChatOverviewSectionOrder = sanitizeChatOverviewSectionOrder(stored)
+		}
 		return nil
 	}, database.DefaultTXOptions().WithID("user_preference_settings"))
 	if err != nil {
@@ -1698,9 +1739,11 @@ func (e userPreferenceSettingsAPIError) Unwrap() error {
 }
 
 const (
-	thinkingDisplayModeValidationDetail   = "must be one of: auto, preview, always_expanded, always_collapsed"
-	agentDisplayModeValidationDetail      = "must be one of: auto, always_expanded, always_collapsed"
-	agentChatSendShortcutValidationDetail = "must be one of: enter, modifier_enter"
+	thinkingDisplayModeValidationDetail          = "must be one of: auto, preview, always_expanded, always_collapsed"
+	agentDisplayModeValidationDetail             = "must be one of: auto, always_expanded, always_collapsed"
+	agentChatSendShortcutValidationDetail        = "must be one of: enter, modifier_enter"
+	chatOverviewSectionValidationDetail          = "sections must be one of: repositories, pull_requests, subagents, attachments"
+	chatOverviewSectionDuplicateValidationDetail = "sections must not be repeated"
 )
 
 func sanitizeThinkingDisplayMode(raw string) codersdk.ThinkingDisplayMode {
@@ -1733,6 +1776,50 @@ func sanitizeAgentChatSendShortcut(raw string) codersdk.AgentChatSendShortcut {
 		return shortcut
 	}
 	return codersdk.AgentChatSendShortcutEnter
+}
+
+// validateChatOverviewSectionOrder returns a validation detail when the
+// requested order contains an unknown or repeated section, or "" when it
+// is valid. Subsets are valid.
+func validateChatOverviewSectionOrder(order []codersdk.ChatOverviewSection) string {
+	for i, section := range order {
+		if !slices.Contains(codersdk.ValidChatOverviewSections, section) {
+			return chatOverviewSectionValidationDetail
+		}
+		if slices.Contains(order[:i], section) {
+			return chatOverviewSectionDuplicateValidationDetail
+		}
+	}
+	return ""
+}
+
+// sanitizeChatOverviewSectionOrder decodes a stored JSON array of section
+// IDs. Missing or unparsable values yield the default order.
+func sanitizeChatOverviewSectionOrder(raw string) []codersdk.ChatOverviewSection {
+	var order []codersdk.ChatOverviewSection
+	if err := json.Unmarshal([]byte(raw), &order); err != nil {
+		order = nil
+	}
+	return normalizeChatOverviewSectionOrder(order)
+}
+
+// normalizeChatOverviewSectionOrder returns a complete permutation of
+// codersdk.ValidChatOverviewSections. It keeps the first occurrence of
+// each known section, drops unknown and repeated sections, and appends
+// missing sections in default order.
+func normalizeChatOverviewSectionOrder(order []codersdk.ChatOverviewSection) []codersdk.ChatOverviewSection {
+	normalized := make([]codersdk.ChatOverviewSection, 0, len(codersdk.ValidChatOverviewSections))
+	for _, section := range order {
+		if slices.Contains(codersdk.ValidChatOverviewSections, section) && !slices.Contains(normalized, section) {
+			normalized = append(normalized, section)
+		}
+	}
+	for _, section := range codersdk.ValidChatOverviewSections {
+		if !slices.Contains(normalized, section) {
+			normalized = append(normalized, section)
+		}
+	}
+	return normalized
 }
 
 func isValidFontName(font codersdk.TerminalFontName) bool {

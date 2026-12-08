@@ -2944,6 +2944,207 @@ func TestAgentChatSendShortcutPreference(t *testing.T) {
 	})
 }
 
+func TestChatOverviewSectionOrderPreference(t *testing.T) {
+	t.Parallel()
+
+	adminClient, db := coderdtest.NewWithDatabase(t, nil)
+	firstUser := coderdtest.CreateFirstUser(t, adminClient)
+
+	defaultOrder := []codersdk.ChatOverviewSection{
+		codersdk.ChatOverviewSectionRepositories,
+		codersdk.ChatOverviewSectionPullRequests,
+		codersdk.ChatOverviewSectionSubagents,
+		codersdk.ChatOverviewSectionAttachments,
+	}
+
+	requireValidationField := func(t *testing.T, err error, field string) {
+		t.Helper()
+
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr)
+		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
+		require.Len(t, sdkErr.Validations, 1)
+		require.Equal(t, field, sdkErr.Validations[0].Field)
+	}
+
+	t.Run("defaults to default order", func(t *testing.T) {
+		t.Parallel()
+
+		client, _ := coderdtest.CreateAnotherUser(t, adminClient, firstUser.OrganizationID)
+
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
+		defer cancel()
+
+		settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, defaultOrder, settings.ChatOverviewSectionOrder)
+	})
+
+	t.Run("round-trips order", func(t *testing.T) {
+		t.Parallel()
+
+		client, _ := coderdtest.CreateAnotherUser(t, adminClient, firstUser.OrganizationID)
+
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
+		defer cancel()
+
+		order := []codersdk.ChatOverviewSection{
+			codersdk.ChatOverviewSectionAttachments,
+			codersdk.ChatOverviewSectionSubagents,
+			codersdk.ChatOverviewSectionRepositories,
+			codersdk.ChatOverviewSectionPullRequests,
+		}
+		updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			ChatOverviewSectionOrder: order,
+		})
+		require.NoError(t, err)
+		require.Equal(t, order, updated.ChatOverviewSectionOrder)
+
+		settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, order, settings.ChatOverviewSectionOrder)
+	})
+
+	t.Run("appends sections missing from a subset", func(t *testing.T) {
+		t.Parallel()
+
+		client, _ := coderdtest.CreateAnotherUser(t, adminClient, firstUser.OrganizationID)
+
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
+		defer cancel()
+
+		want := []codersdk.ChatOverviewSection{
+			codersdk.ChatOverviewSectionSubagents,
+			codersdk.ChatOverviewSectionAttachments,
+			codersdk.ChatOverviewSectionRepositories,
+			codersdk.ChatOverviewSectionPullRequests,
+		}
+		updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			ChatOverviewSectionOrder: []codersdk.ChatOverviewSection{
+				codersdk.ChatOverviewSectionSubagents,
+				codersdk.ChatOverviewSectionAttachments,
+			},
+		})
+		require.NoError(t, err)
+		require.Equal(t, want, updated.ChatOverviewSectionOrder)
+
+		settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, want, settings.ChatOverviewSectionOrder)
+	})
+
+	t.Run("rejects invalid order", func(t *testing.T) {
+		t.Parallel()
+
+		client, _ := coderdtest.CreateAnotherUser(t, adminClient, firstUser.OrganizationID)
+
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
+		defer cancel()
+
+		for _, tt := range []struct {
+			name  string
+			order []codersdk.ChatOverviewSection
+		}{
+			{
+				name: "unknown section",
+				order: []codersdk.ChatOverviewSection{
+					codersdk.ChatOverviewSectionRepositories,
+					codersdk.ChatOverviewSection("bogus"),
+				},
+			},
+			{
+				name: "duplicate section",
+				order: []codersdk.ChatOverviewSection{
+					codersdk.ChatOverviewSectionSubagents,
+					codersdk.ChatOverviewSectionSubagents,
+				},
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				_, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+					ChatOverviewSectionOrder: tt.order,
+				})
+				requireValidationField(t, err, "chat_overview_section_order")
+			})
+		}
+	})
+
+	t.Run("updates preserve stored order", func(t *testing.T) {
+		t.Parallel()
+
+		client, _ := coderdtest.CreateAnotherUser(t, adminClient, firstUser.OrganizationID)
+
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
+		defer cancel()
+
+		order := []codersdk.ChatOverviewSection{
+			codersdk.ChatOverviewSectionPullRequests,
+			codersdk.ChatOverviewSectionAttachments,
+			codersdk.ChatOverviewSectionSubagents,
+			codersdk.ChatOverviewSectionRepositories,
+		}
+		_, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			ChatOverviewSectionOrder: order,
+		})
+		require.NoError(t, err)
+
+		updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
+		})
+		require.NoError(t, err)
+		require.Equal(t, codersdk.ThinkingDisplayModePreview, updated.ThinkingDisplayMode)
+		require.Equal(t, order, updated.ChatOverviewSectionOrder)
+
+		settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, order, settings.ChatOverviewSectionOrder)
+	})
+
+	t.Run("normalizes invalid stored order", func(t *testing.T) {
+		t.Parallel()
+
+		client, user := coderdtest.CreateAnotherUser(t, adminClient, firstUser.OrganizationID)
+
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
+		defer cancel()
+
+		for _, tt := range []struct {
+			name   string
+			stored string
+			want   []codersdk.ChatOverviewSection
+		}{
+			{
+				name:   "unparsable",
+				stored: "not json",
+				want:   defaultOrder,
+			},
+			{
+				name:   "unknown and duplicate sections",
+				stored: `["bogus","attachments","subagents","attachments"]`,
+				want: []codersdk.ChatOverviewSection{
+					codersdk.ChatOverviewSectionAttachments,
+					codersdk.ChatOverviewSectionSubagents,
+					codersdk.ChatOverviewSectionRepositories,
+					codersdk.ChatOverviewSectionPullRequests,
+				},
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				//nolint:gocritic // Test setup writes a value the API rejects.
+				_, err := db.UpdateUserChatOverviewSectionOrder(dbauthz.AsSystemRestricted(ctx), database.UpdateUserChatOverviewSectionOrderParams{
+					UserID:                   user.ID,
+					ChatOverviewSectionOrder: tt.stored,
+				})
+				require.NoError(t, err)
+
+				settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+				require.NoError(t, err)
+				require.Equal(t, tt.want, settings.ChatOverviewSectionOrder)
+			})
+		}
+	})
+}
+
 func TestAgentDisplayModePreferences(t *testing.T) {
 	t.Parallel()
 
