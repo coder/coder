@@ -165,7 +165,7 @@ func TestBuildTurnEnvironmentSplitsPendingUserRowsFromCompactionPrompt(t *testin
 	})
 	require.NoError(t, err)
 
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{},
+	server := newInternalTestServer(t, db, ps,
 		withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
 	)
 	env, err := server.buildTurnEnvironment(ctx, generationPrepareInput{
@@ -289,7 +289,6 @@ func TestBuildTurnEnvironmentReplacesUnsupportedMedia(t *testing.T) {
 				t,
 				db,
 				ps,
-				chatprovider.ProviderAPIKeys{},
 				withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
 			)
 			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{
@@ -514,7 +513,6 @@ func TestBuildTurnEnvironmentComputerUseRunsOnChatModel(t *testing.T) {
 				t,
 				db,
 				ps,
-				chatprovider.ProviderAPIKeys{},
 				withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
 			)
 			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{
@@ -612,7 +610,7 @@ func TestBuildTurnEnvironmentMemory(t *testing.T) {
 			require.NoError(t, err)
 
 			serverOpts := []internalTestServerOpt{withInternalTestServerTransportFactory(&aibridgeTestFactory{})}
-			server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{}, serverOpts...)
+			server := newInternalTestServer(t, db, ps, serverOpts...)
 			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: created.Chat, Messages: created.InitialMessages})
 			require.NoError(t, err)
 			t.Cleanup(prepared.Close)
@@ -701,7 +699,7 @@ func TestBuildTurnEnvironmentWorkspaceAgentLookup(t *testing.T) {
 			require.NoError(t, err)
 
 			store := &workspaceLookupErrorStore{Store: db, workspaceID: ws.ID, err: tt.lookupErr}
-			server := newInternalTestServer(t, store, ps, chatprovider.ProviderAPIKeys{}, withInternalTestServerTransportFactory(&aibridgeTestFactory{}))
+			server := newInternalTestServer(t, store, ps, withInternalTestServerTransportFactory(&aibridgeTestFactory{}))
 			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: created.Chat, Messages: created.InitialMessages})
 			if tt.wantErr {
 				require.ErrorIs(t, err, tt.lookupErr)
@@ -765,7 +763,6 @@ func TestBuildTurnEnvironmentSubagentUsesOwnerSyntheticAPIKey(t *testing.T) {
 		t,
 		db,
 		ps,
-		chatprovider.ProviderAPIKeys{},
 		withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
 	)
 	prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{
@@ -863,7 +860,7 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 	require.NoError(t, db.UpsertChatAdvisorConfig(ctx, string(advisorConfig)))
 
 	newServer := func(experiments ...codersdk.Experiment) *Server {
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{},
+		server := newInternalTestServer(t, db, ps,
 			withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
 			withInternalTestServerExperiments(append(codersdk.Experiments{codersdk.ExperimentChatInlineMCPServers, codersdk.ExperimentChatACPSubagents}, experiments...)),
 		)
@@ -1169,7 +1166,7 @@ func TestCreateExploreChatPreservesMCPSelection(t *testing.T) {
 		OrganizationID: org.ID,
 		CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
 	})
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	chat, err := server.CreateChat(ctx, CreateOptions{
 		OrganizationID:     org.ID,
@@ -1255,7 +1252,7 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 		require.NoError(t, err)
 
 		server := newInternalTestServer(
-			t, db, ps, chatprovider.ProviderAPIKeys{},
+			t, db, ps,
 			withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
 		)
 		return server, created.Chat, extra
@@ -1425,7 +1422,7 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 		require.NoError(t, err)
 		chat := created.Chat
 
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+		server := newInternalTestServer(t, db, ps)
 		commitAssistant(t, server, chat, "the answer is 42")
 
 		chat.Status = database.ChatStatusWaiting

@@ -1,5 +1,7 @@
 ---
 title: Workspace previews
+description: Let Coder Agents show web pages from the workspace in the chat's right panel.
+state: [early access]
 ---
 
 > [!NOTE]

@@ -14,6 +14,10 @@ import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
 import { getAuthorizationKey } from "#/api/queries/authCheck";
 import {
+	chatProjectSummariesKey,
+	chatProjectsKey,
+} from "#/api/queries/chatProjects";
+import {
 	chatEntityKey,
 	chatPromptsKey,
 	chatStoreKey,
@@ -31,6 +35,7 @@ import {
 import { MockUnsetUserChatPersonalModelOverrides } from "#/testHelpers/chatModels";
 import {
 	MockChatProject,
+	MockChatProjectSummary,
 	MockDefaultOrganization,
 	MockFailedWorkspaceBuild,
 	MockNoPermissions,
@@ -66,6 +71,7 @@ import {
 } from "./components/ChatsSidebar/sidebarWidth";
 import { ChatTopBar } from "./components/ChatTopBar";
 import { RIGHT_PANEL_OPEN_KEY } from "./components/RightPanel/RightPanel";
+import ProjectsPage from "./ProjectsPage/ProjectsPage";
 
 const defaultModelID = "model-config-1";
 
@@ -167,6 +173,7 @@ const agentsRouting = {
 				},
 			],
 		},
+		{ path: "projects", element: <ProjectsPage /> },
 		{ path: "projects/:projectId", element: <AgentCreatePage /> },
 		{ path: ":agentId", element: <div /> },
 		{ index: true, element: <AgentCreatePage /> },
@@ -270,6 +277,7 @@ const meta: Meta<typeof AgentsPageLayout> = {
 		// Mocks for the queries AgentsPageLayout runs for the sidebar.
 		spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+		spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
 		spyOn(
 			API.experimental,
 			"getUserChatPersonalModelOverrides",
@@ -1165,6 +1173,20 @@ export const ProjectNotFound: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await canvas.findByText("Project not found");
+	},
+};
+
+export const ProjectsList: Story = {
+	parameters: {
+		...projectPageParameters,
+		reactRouter: reactRouterParameters({
+			location: { path: "/agents/projects" },
+			routing: [agentsRouting, aiSettingsRouting],
+		}),
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
+		],
 	},
 };
 
