@@ -630,6 +630,22 @@ export const AcceptedReasoningEffortsReadOnly: Story = {
 	},
 };
 
+export const AcceptedReasoningEffortsHiddenWhileReasoningOff: Story = {
+	args: {
+		editingModel: mockGPT5WithAcceptedEfforts,
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /advanced/i }));
+		await userEvent.click(
+			within(canvas.getByRole("radiogroup", { name: "Reasoning" })).getByRole(
+				"radio",
+				{ name: "Off" },
+			),
+		);
+	},
+};
+
 // thinking_level and thinking_budget are mutually exclusive on Google
 // models: setting either one disables the other until it is cleared.
 export const GoogleThinkingLevelBudgetMutualExclusion: Story = {
