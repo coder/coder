@@ -2618,9 +2618,6 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff \
 
 `GET /api/v2/chats/{chat}/diff`
 
-Returns 429 with a Retry-After header when the git
-provider rate limits the request.
-
 ### Parameters
 
 | Name     | In    | Type         | Required | Description                             |
@@ -2647,9 +2644,16 @@ provider rate limits the request.
 
 ### Responses
 
-| Status | Meaning                                                 | Description | Schema                                                           |
-|--------|---------------------------------------------------------|-------------|------------------------------------------------------------------|
-| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatDiffContents](schemas.md#codersdkchatdiffcontents) |
+| Status | Meaning                                                            | Description                               | Schema                                                           |
+|--------|--------------------------------------------------------------------|-------------------------------------------|------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)            | OK                                        | [codersdk.ChatDiffContents](schemas.md#codersdkchatdiffcontents) |
+| 429    | [Too Many Requests](https://tools.ietf.org/html/rfc6585#section-4) | The Git provider rate limits the request. | [codersdk.Response](schemas.md#codersdkresponse)                 |
+
+### Response Headers
+
+| Status | Header      | Type    | Format | Description                      |
+|--------|-------------|---------|--------|----------------------------------|
+| 429    | Retry-After | integer |        | Seconds to wait before retrying. |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
