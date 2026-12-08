@@ -33,7 +33,6 @@ import {
 	MockGroup2,
 	MockGroupWithoutMembers,
 	MockOrganizationMember,
-	MockOrganizationMember2,
 	MockUserMember,
 	MockUserOwner,
 } from "#/testHelpers/entities";
@@ -93,14 +92,6 @@ const groupMembersQuery = (data: unknown) => ({
 
 const permissionsQuery = (data: unknown, id?: string) => ({
 	key: groupPermissionsKey(id ?? MockGroupWithoutMembers.id),
-	data,
-});
-
-const membersQuery = (data: unknown) => ({
-	key: organizationMembersKey(MockDefaultOrganization.id, {
-		limit: 25,
-		q: "",
-	}),
 	data,
 });
 
@@ -314,13 +305,34 @@ export const MembersError: Story = {
 	},
 };
 
-export const NoMembers: Story = {
+const mockJoMember = {
+	...MockUserMember,
+	username: "jo",
+	name: "Jo",
+	email: "jo@example.com",
+};
+
+const mockAleksandraMember = {
+	...MockOrganizationMember,
+	username: "aleksandra",
+	name: "Aleksandra",
+	email: "aleksandra@example.com",
+};
+
+export const NoEligibleMembers: Story = {
 	parameters: {
 		queries: [
 			groupQuery(MockGroupWithoutMembers),
-			groupMembersQuery({ users: [], count: 0 }),
+			groupMembersQuery({ users: [mockJoMember], count: 1 }),
 			permissionsQuery({ canUpdateGroup: true }),
-			membersQuery({ members: [] }),
+			{
+				key: organizationMembersKey(MockDefaultOrganization.id, {
+					limit: 25,
+					q: "",
+					exclude_group: MockGroupWithoutMembers.id,
+				}),
+				data: { members: [], count: 0 },
+			},
 		],
 	},
 	play: async ({ canvasElement }) => {
@@ -331,18 +343,20 @@ export const NoMembers: Story = {
 	},
 };
 
-export const FiltersByMembers: Story = {
+export const EligibleMembers: Story = {
 	parameters: {
 		queries: [
 			groupQuery(MockGroupWithoutMembers),
-			groupMembersQuery({
-				users: MockGroup.members,
-				count: MockGroup.members.length,
-			}),
+			groupMembersQuery({ users: [mockJoMember], count: 1 }),
 			permissionsQuery({ canUpdateGroup: true }),
-			membersQuery({
-				members: [MockOrganizationMember, MockOrganizationMember2],
-			}),
+			{
+				key: organizationMembersKey(MockDefaultOrganization.id, {
+					limit: 25,
+					q: "",
+					exclude_group: MockGroupWithoutMembers.id,
+				}),
+				data: { members: [mockAleksandraMember], count: 1 },
+			},
 		],
 	},
 	play: async ({ canvasElement }) => {

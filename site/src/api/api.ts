@@ -738,7 +738,7 @@ class ApiMethods {
 	 */
 	getOrganizationPaginatedMembers = async (
 		organization: string,
-		options?: TypesGen.UsersRequest,
+		options?: TypesGen.PaginatedMembersRequest,
 	) => {
 		const url = getURLWithSearchParams(
 			`/api/v2/organizations/${encodePathSegment(organization)}/paginated-members`,

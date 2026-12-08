@@ -10647,6 +10647,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/paginated-members": {
             "get": {
+                "description": "Set ` + "`" + `exclude_group` + "`" + ` to a group ID to exclude its members before counting and pagination.\nThe group must belong to the requested organization.\nUsing ` + "`" + `exclude_group` + "`" + ` requires permission to read the group and all group memberships in that organization.",
                 "produces": [
                     "application/json"
                 ],
@@ -10667,6 +10668,13 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Member search query",
                         "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Exclude members of this group",
+                        "name": "exclude_group",
                         "in": "query"
                     },
                     {

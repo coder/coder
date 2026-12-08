@@ -94,9 +94,14 @@ type OrganizationMemberWithUserData struct {
 	OrganizationMember `table:"m,recursive_inline"`
 }
 
+// PaginatedMembersRequest applies filters before counting results and applying
+// pagination.
 type PaginatedMembersRequest struct {
-	Limit  int `json:"limit,omitempty"`
-	Offset int `json:"offset,omitempty"`
+	UsersRequest
+	// ExcludeGroup requires permission to read the group and all group
+	// memberships in the requested organization. The group must belong to
+	// that organization.
+	ExcludeGroup uuid.UUID `json:"exclude_group,omitempty" format:"uuid"`
 }
 
 type PaginatedMembersResponse struct {

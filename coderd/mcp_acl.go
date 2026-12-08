@@ -113,6 +113,7 @@ func (api *API) writeOrganizationACLAvailable(rw http.ResponseWriter, r *http.Re
 	members, err := api.Database.PaginatedOrganizationMembers(restrictedCtx, database.PaginatedOrganizationMembersParams{
 		AfterID:          pagination.AfterID,
 		OrganizationID:   organizationID,
+		ExcludeGroupID:   uuid.Nil,
 		Search:           userFilter.Search,
 		Name:             userFilter.Name,
 		ExactUsername:    userFilter.ExactUsername,

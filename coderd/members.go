@@ -262,12 +262,16 @@ func (api *API) listMembers(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Paginated organization members
+// @Description Set `exclude_group` to a group ID to exclude its members before counting and pagination.
+// @Description The group must belong to the requested organization.
+// @Description Using `exclude_group` requires permission to read the group and all group memberships in that organization.
 // @ID paginated-organization-members
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Members
 // @Param organization path string true "Organization ID"
 // @Param q query string false "Member search query"
+// @Param exclude_group query string false "Exclude members of this group" format(uuid)
 // @Param after_id query string false "After ID" format(uuid)
 // @Param limit query int false "Page limit, if 0 returns all members"
 // @Param offset query int false "Page offset"
@@ -294,9 +298,20 @@ func (api *API) paginatedMembers(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	parser := httpapi.NewQueryParamParser()
+	excludeGroupID := parser.UUID(r.URL.Query(), uuid.Nil, "exclude_group")
+	if len(parser.Errors) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Query parameters have invalid values.",
+			Validations: parser.Errors,
+		})
+		return
+	}
+
 	paginatedMemberRows, err := api.Database.PaginatedOrganizationMembers(ctx, database.PaginatedOrganizationMembersParams{
 		AfterID:          paginationParams.AfterID,
 		OrganizationID:   organization.ID,
+		ExcludeGroupID:   excludeGroupID,
 		IncludeSystem:    false,
 		Search:           userFilterParams.Search,
 		Name:             userFilterParams.Name,

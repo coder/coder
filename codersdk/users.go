@@ -787,13 +787,13 @@ func (c *Client) OrganizationMembers(ctx context.Context, organizationID uuid.UU
 	return members, ReadBodyAsJSON(res, &members)
 }
 
-// OrganizationMembers lists filtered and paginated members in an organization
-func (c *Client) OrganizationMembersPaginated(ctx context.Context, organizationID uuid.UUID, req UsersRequest) (PaginatedMembersResponse, error) {
+// OrganizationMembersPaginated lists filtered and paginated members in an organization.
+func (c *Client) OrganizationMembersPaginated(ctx context.Context, organizationID uuid.UUID, req UsersRequest, opts ...RequestOption) (PaginatedMembersResponse, error) {
+	opts = append([]RequestOption{req.Pagination.asRequestOption(), req.asRequestOption()}, opts...)
 	res, err := c.Request(ctx, http.MethodGet,
 		fmt.Sprintf("/api/v2/organizations/%s/paginated-members", organizationID),
 		nil,
-		req.Pagination.asRequestOption(),
-		req.asRequestOption(),
+		opts...,
 	)
 	if err != nil {
 		return PaginatedMembersResponse{}, err
