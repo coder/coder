@@ -452,6 +452,36 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/mcp/servers/{mcpServer}/oauth2/client-metadata.json": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MCP"
+                ],
+                "summary": "Get MCP server OAuth2 client metadata document",
+                "operationId": "get-mcp-server-oauth2-client-metadata-document",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "MCP server config ID",
+                        "name": "mcpServer",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    }
+                },
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/organizations/{organization}/ai/model-prices/unpriced": {
             "get": {
                 "description": "Returns one page of the requested models, for each provider, with token usage recorded without a price in the organization over the period, most unpriced tokens first. Only models without a price now are returned. A model has a price when it has a site-wide price for the provider's type or an organization price for the provider. Usage is attributed to the organization through its effective group.\nThe optional period_start and period_end query parameters bound the period and are interpreted as UTC. They must be provided together and span at most 31 days. When both are omitted, the current budget period is used.\nThe response carries the number of models over every page.\nUnknown query parameters are rejected.",
@@ -2581,6 +2611,106 @@ const docTemplate = `{
                 "responses": {
                     "101": {
                         "description": "Switching Protocols"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/workspaces/{workspace}/app-previews/address": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Get a workspace preview's address",
+                "operationId": "get-a-workspace-preview-address",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Workspace ID",
+                        "name": "workspace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Preview request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AppPreviewSignInRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AppPreviewSignInResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/workspaces/{workspace}/app-previews/sign-in": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Sign in to a workspace preview",
+                "operationId": "sign-in-to-a-workspace-preview",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Workspace ID",
+                        "name": "workspace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Preview sign-in request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AppPreviewSignInRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AppPreviewSignInResponse"
+                        }
                     }
                 },
                 "security": [
@@ -18191,7 +18321,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: owner, template, name, status, has-agent, dormant, last_used_after, last_used_before, has_external_agent, healthy, include_agent_metadata (expands each agent with the named metadata keys rather than filtering; repeat the key for multiple items).",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: owner, template, name, status, has-agent, dormant, last_used_after, last_used_before, has_external_agent, healthy, include_agent_metadata (expands each agent with the named metadata keys rather than filtering; repeat the key for multiple items). The owner, template, and status keys accept multiple values (repeat the key or comma-separate) and match any of them.",
                         "name": "q",
                         "in": "query"
                     },
@@ -21843,6 +21973,44 @@ const docTemplate = `{
             "properties": {
                 "host": {
                     "description": "Host is the externally accessible URL for the Coder instance.",
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.AppPreviewSignInRequest": {
+            "type": "object",
+            "properties": {
+                "agent_name": {
+                    "type": "string"
+                },
+                "preview_slug": {
+                    "description": "PreviewSlug is the preview's app slug, such as \"preview--0123abcd\" or\n\"preview--8080\".",
+                    "type": "string"
+                },
+                "region_id": {
+                    "description": "RegionID picks the primary or a workspace proxy. Empty picks the\nprimary.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "url_path": {
+                    "description": "URLPath is the path and query the preview opens at. Empty opens the\nroot.",
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.AppPreviewSignInResponse": {
+            "type": "object",
+            "properties": {
+                "origin": {
+                    "description": "Origin is the preview's origin. Clients should allow their frame to\nload only this origin.",
+                    "type": "string"
+                },
+                "sandbox": {
+                    "description": "Sandbox is the iframe sandbox to frame the preview with.",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL is the preview URL. From sign-in, it also carries a sign-in token\nfor the preview's host, valid for one minute, plus up to one minute of\nclock leeway between coderd and the server that checks it.",
                     "type": "string"
                 }
             }
@@ -25614,10 +25782,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "oauth2_client_registration": {
-                    "description": "OAuth2ClientRegistration selects how Coder gets the OAuth2 client.\nWith \"dynamic\", Coder discovers the authorization server of URL and\nregisters a client (RFC 7591), so the client ID, client secret, auth\nURL, and token URL must be empty. With \"manual\", the client ID, auth\nURL, and token URL are required. When empty, Coder uses \"dynamic\" if\nthose three fields are empty, and \"manual\" otherwise.",
+                    "description": "OAuth2ClientRegistration selects how Coder gets the OAuth2 client.\n\"manual\" requires the client ID, auth URL, and token URL; the other\nmethods require all client fields empty. When empty, Coder uses\n\"dynamic\" if those three fields are empty, and \"manual\" otherwise.",
                     "enum": [
                         "manual",
-                        "dynamic"
+                        "dynamic",
+                        "metadata_document"
                     ],
                     "allOf": [
                         {
@@ -28524,11 +28693,13 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "manual",
-                "dynamic"
+                "dynamic",
+                "metadata_document"
             ],
             "x-enum-varnames": [
                 "MCPServerOAuth2ClientRegistrationManual",
-                "MCPServerOAuth2ClientRegistrationDynamic"
+                "MCPServerOAuth2ClientRegistrationDynamic",
+                "MCPServerOAuth2ClientRegistrationMetadataDocument"
             ]
         },
         "codersdk.MCPServerOAuth2DisconnectResponse": {
@@ -34153,10 +34324,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "oauth2_client_registration": {
-                    "description": "OAuth2ClientRegistration changes how Coder gets the OAuth2 client.\nWhen a request that sets the URL or an auth field omits it, Coder\nuses \"dynamic\" if the resulting config has no client ID, auth URL,\nand token URL, and keeps the stored value otherwise. Coder registers\na new client when the config becomes \"dynamic\" or when the URL of a\n\"dynamic\" config changes. A new client deletes the stored user\ntokens. A \"dynamic\" config ignores empty and unchanged values for\nthe client ID, client secret, auth URL, and token URL. Other values\nfail unless the request also sets \"manual\".",
+                    "description": "OAuth2ClientRegistration changes how Coder gets the OAuth2 client.\nWhen omitted, the stored value stays, except that \"manual\" with no\nclient ID, auth URL, and token URL becomes \"dynamic\". A change to\n\"dynamic\" or \"metadata_document\", or a new URL for such a config,\ngets a new client and deletes the stored user tokens, unless the\nnew client ID is the same as the old one. Such a config\nignores empty and unchanged client fields and rejects other values\nunless the request also sets \"manual\".",
                     "enum": [
                         "manual",
-                        "dynamic"
+                        "dynamic",
+                        "metadata_document"
                     ],
                     "allOf": [
                         {

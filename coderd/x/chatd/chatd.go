@@ -52,6 +52,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
 	"github.com/coder/coder/v2/coderd/x/chatd/messagepartbuffer"
 	"github.com/coder/coder/v2/coderd/x/chatfiles"
+	"github.com/coder/coder/v2/coderd/x/previewhost"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/codersdk/x/agenthooks"
@@ -175,9 +176,10 @@ type Server struct {
 	pubsub                         pubsub.Pubsub
 	webpushDispatcher              webpush.Dispatcher
 	hooks                          *chathooks.Trigger
-	providerAPIKeys                chatprovider.ProviderAPIKeys
 	allowBYOK                      bool
 	disableCallerSuppliedTools     bool
+	previewsUnavailable            error
+	previewHosts                   *previewhost.Hosts
 	oidcTokenSource                mcpclient.UserOIDCTokenSource
 	mcpHTTPClient                  *http.Client
 	internalMCPServers             []InternalMCPServer
@@ -187,7 +189,6 @@ type Server struct {
 	debugSvcInit                   sync.Once
 	configCache                    *chatConfigCache
 	configCacheUnsubscribe         func()
-	providerCacheUnsubscribe       func()
 
 	usageTracker         *workspacestats.UsageTracker
 	clock                quartz.Clock
@@ -1232,7 +1233,6 @@ type Config struct {
 	CreateWorkspace                chattool.CreateWorkspaceFn
 	BuildWorkspace                 chattool.BuildWorkspaceFn
 	RenderTemplateParameters       chattool.RenderTemplateParametersFn
-	ProviderAPIKeys                chatprovider.ProviderAPIKeys
 	AllowBYOK                      bool
 	AllowBYOKSet                   bool
 	AlwaysEnableDebugLogs          bool
@@ -1247,6 +1247,13 @@ type Config struct {
 	TracerProvider                 trace.TracerProvider
 
 	AgentCapacityUnlock AgentCapacityUnlock
+
+	// PreviewsUnavailable is why the primary deployment serves no previews,
+	// or nil. open_preview then tells the model why.
+	PreviewsUnavailable error
+	// PreviewHosts are the primary deployment's preview hosts, set when
+	// PreviewsUnavailable is nil.
+	PreviewHosts *previewhost.Hosts
 
 	// OIDCTokenSource resolves the calling user's OIDC access
 	// token for MCP servers configured with auth_type=user_oidc.
@@ -1348,9 +1355,10 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 		pubsub:                         ps,
 		webpushDispatcher:              cfg.WebpushDispatcher,
 		hooks:                          chathooks.NewTrigger(hookDispatcher),
-		providerAPIKeys:                cfg.ProviderAPIKeys,
 		allowBYOK:                      allowBYOK,
 		disableCallerSuppliedTools:     cfg.DisableCallerSuppliedTools,
+		previewsUnavailable:            cfg.PreviewsUnavailable,
+		previewHosts:                   cfg.PreviewHosts,
 		oidcTokenSource:                cfg.OIDCTokenSource,
 		mcpHTTPClient:                  mcpHTTPClient,
 		internalMCPServers:             cfg.InternalMCPServers,
@@ -1449,22 +1457,6 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 		p.logger.Error(ctx, "subscribe to chat config events", slog.Error(err))
 	} else {
 		p.configCacheUnsubscribe = cancelConfigSub
-	}
-
-	cancelProviderSub, err := p.pubsub.SubscribeWithErr(
-		coderdpubsub.AIProvidersChangedChannel,
-		func(cbCtx context.Context, _ []byte, err error) {
-			if err != nil {
-				p.logger.Warn(cbCtx, "ai providers changed event error", slog.Error(err))
-				return
-			}
-			p.configCache.InvalidateProviders()
-		},
-	)
-	if err != nil {
-		p.logger.Error(ctx, "subscribe to ai providers changed events", slog.Error(err))
-	} else {
-		p.providerCacheUnsubscribe = cancelProviderSub
 	}
 
 	p.ctx = ctx
@@ -1748,48 +1740,6 @@ func (p *Server) aiProviderConfigFromKeys(provider database.AIProvider, keys []d
 	}, nil
 }
 
-func (p *Server) aiProviderConfigs(ctx context.Context, providers []database.AIProvider) ([]chatprovider.ConfiguredProvider, error) {
-	if len(providers) == 0 {
-		return nil, nil
-	}
-	providerIDs := make([]uuid.UUID, 0, len(providers))
-	for _, provider := range providers {
-		providerIDs = append(providerIDs, provider.ID)
-	}
-	keys, err := p.db.GetAIProviderKeysByProviderIDs(ctx, providerIDs)
-	if err != nil {
-		return nil, xerrors.Errorf("get AI provider keys: %w", err)
-	}
-	keysByProviderID := make(map[uuid.UUID][]database.AIProviderKey, len(providers))
-	for _, key := range keys {
-		keysByProviderID[key.ProviderID] = append(keysByProviderID[key.ProviderID], key)
-	}
-	configuredProviders := make([]chatprovider.ConfiguredProvider, 0, len(providers))
-	for _, provider := range providers {
-		configuredProvider, err := p.aiProviderConfigFromKeys(provider, keysByProviderID[provider.ID])
-		if err != nil {
-			return nil, err
-		}
-		configuredProviders = append(configuredProviders, configuredProvider)
-	}
-	return configuredProviders, nil
-}
-
-func ensureUniqueConfiguredProviderTypes(providers []chatprovider.ConfiguredProvider) error {
-	seen := make(map[string]uuid.UUID, len(providers))
-	for _, provider := range providers {
-		normalizedProvider := chatprovider.NormalizeProvider(provider.Provider)
-		if normalizedProvider == "" {
-			continue
-		}
-		if existingProviderID, ok := seen[normalizedProvider]; ok && existingProviderID != provider.ProviderID {
-			return xerrors.Errorf("multiple enabled AI providers use provider type %q; select an AI provider by ID", normalizedProvider)
-		}
-		seen[normalizedProvider] = provider.ProviderID
-	}
-	return nil
-}
-
 func (p *Server) resolveUserProviderAPIKeysForProvider(
 	ctx context.Context,
 	ownerID uuid.UUID,
@@ -1828,62 +1778,11 @@ func (p *Server) resolveUserProviderAPIKeys(
 	ownerID uuid.UUID,
 	selectedAIProviderID uuid.UUID,
 ) (chatprovider.ProviderAPIKeys, error) {
-	if selectedAIProviderID != uuid.Nil {
-		provider, err := p.db.GetAIProviderByID(ctx, selectedAIProviderID)
-		if err != nil {
-			return chatprovider.ProviderAPIKeys{}, xerrors.Errorf("get AI provider: %w", err)
-		}
-		return p.resolveUserProviderAPIKeysForProvider(ctx, ownerID, provider)
-	}
-
-	providers, err := p.configCache.EnabledProviders(ctx)
+	provider, err := p.db.GetAIProviderByID(ctx, selectedAIProviderID)
 	if err != nil {
-		return chatprovider.ProviderAPIKeys{}, xerrors.Errorf(
-			"get enabled AI providers: %w",
-			err,
-		)
+		return chatprovider.ProviderAPIKeys{}, xerrors.Errorf("get AI provider: %w", err)
 	}
-	configuredProviders, err := p.aiProviderConfigs(ctx, providers)
-	if err != nil {
-		return chatprovider.ProviderAPIKeys{}, err
-	}
-	if err := ensureUniqueConfiguredProviderTypes(configuredProviders); err != nil {
-		return chatprovider.ProviderAPIKeys{}, err
-	}
-
-	userKeys := []chatprovider.UserProviderKey{}
-	if p.allowBYOK {
-		userKeyRows, err := p.db.GetUserAIProviderKeysByUserID(ctx, ownerID)
-		if err != nil {
-			return chatprovider.ProviderAPIKeys{}, xerrors.Errorf(
-				"get user AI provider keys: %w",
-				err,
-			)
-		}
-		userKeys = make([]chatprovider.UserProviderKey, 0, len(userKeyRows))
-		for _, userKey := range userKeyRows {
-			userKeys = append(userKeys, chatprovider.UserProviderKey{
-				ChatProviderID: userKey.AIProviderID,
-				APIKey:         userKey.APIKey,
-			})
-		}
-	}
-
-	keys, _ := chatprovider.ResolveUserProviderKeys(
-		p.providerAPIKeys,
-		configuredProviders,
-		userKeys,
-	)
-	enabledProviders := make(map[string]struct{}, len(configuredProviders))
-	for _, provider := range configuredProviders {
-		normalizedProvider := chatprovider.NormalizeProvider(provider.Provider)
-		if normalizedProvider == "" {
-			continue
-		}
-		enabledProviders[normalizedProvider] = struct{}{}
-	}
-	chatprovider.PruneDisabledProviderKeys(&keys, enabledProviders)
-	return keys, nil
+	return p.resolveUserProviderAPIKeysForProvider(ctx, ownerID, provider)
 }
 
 var errModelConfigOutsideOrganization = xerrors.Errorf("%w: model config belongs to another organization", sql.ErrNoRows)
@@ -2661,10 +2560,6 @@ func (p *Server) Close() error {
 	p.inflightClosed.Store(true)
 	if unsub := p.configCacheUnsubscribe; unsub != nil {
 		p.configCacheUnsubscribe = nil
-		unsub()
-	}
-	if unsub := p.providerCacheUnsubscribe; unsub != nil {
-		p.providerCacheUnsubscribe = nil
 		unsub()
 	}
 	if p.chatWorker != nil {

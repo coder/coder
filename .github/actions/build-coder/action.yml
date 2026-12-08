@@ -181,6 +181,12 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        # Runner images ship zstd, and apt-get takes about 35 s even when it
+        # has nothing to install.
+        if [[ -z "$INPUT_APT_PACKAGES" ]] && command -v zstd >/dev/null; then
+          echo "zstd is already installed, skipping apt-get"
+          exit 0
+        fi
         # shellcheck disable=SC2086 # word splitting is intended
         sudo apt-get install -y zstd $INPUT_APT_PACKAGES
       env:

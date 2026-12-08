@@ -3042,5 +3042,9 @@
     {"kind":"ALTER TABLE","table":"chat_project_pins"},
     {"kind":"CREATE INDEX","table":"chat_project_pins"},
     {"kind":"INSERT","table":"chat_project_pins"}
+  ],
+  "000650": [
+    {"kind":"ALTER TABLE","table":"mcp_server_configs"},
+    {"kind":"SCAN","table":"mcp_server_configs"}
   ]
 }

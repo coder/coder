@@ -63,6 +63,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
+	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/coderd/x/chatfiles"
 	"github.com/coder/coder/v2/coderd/x/gitsync"
 	"github.com/coder/coder/v2/coderd/x/skills"
@@ -1546,6 +1547,14 @@ func (api *API) createChat(
 			if dt.Name == "" {
 				return database.Chat{}, codersdk.Chat{}, httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
 					Message: "Dynamic tool name must not be empty.",
+				})
+			}
+			// The built-in open_preview tool exists only with its
+			// experiment, so the name is reserved only then.
+			if api.Experiments.Enabled(codersdk.ExperimentOpenPreview) && strings.TrimSpace(dt.Name) == chattool.OpenPreviewToolName {
+				return database.Chat{}, codersdk.Chat{}, httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
+					Message: "Dynamic tool name is reserved.",
+					Detail:  fmt.Sprintf("Tool name %q is reserved for a built-in tool.", dt.Name),
 				})
 			}
 			if _, exists := seenNames[dt.Name]; exists {
@@ -8605,18 +8614,10 @@ func (e *chatModelConfigProviderModelError) Error() string {
 	return e.Response.Message
 }
 
-func validateChatModelConfigProviderModel(aiProvider database.AIProvider, model string, config *codersdk.ChatModelCallConfig) *chatModelConfigProviderModelError {
+func validateChatModelConfigProviderModel(aiProvider database.AIProvider, config *codersdk.ChatModelCallConfig) *chatModelConfigProviderModelError {
 	if err := chatopenai.ValidateReasoningMode(string(aiProvider.Type), config); err != nil {
 		return &chatModelConfigProviderModelError{
 			Response: codersdk.Response{Message: "Invalid model config.", Detail: err.Error()},
-		}
-	}
-	if err := chatd.ValidateAIGatewayProviderModel(aiProvider, model); err != nil {
-		return &chatModelConfigProviderModelError{
-			Response: codersdk.Response{
-				Message: "OpenRouter-like provider configured as type openai does not support slash-namespaced models.",
-				Detail:  "Change the AI provider type to openrouter or openai-compat. Slash-namespaced model IDs on OpenRouter-like gateways require one of those provider types.",
-			},
 		}
 	}
 	return nil
@@ -8845,7 +8846,7 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		if !lockedAIProvider.Enabled {
 			return errChatProviderDisabled
 		}
-		if err := validateChatModelConfigProviderModel(lockedAIProvider, insertParams.Model, req.ModelConfig); err != nil {
+		if err := validateChatModelConfigProviderModel(lockedAIProvider, req.ModelConfig); err != nil {
 			return err
 		}
 		providerType = lockedAIProvider.Type
@@ -9038,7 +9039,7 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			if revalidateProviderModel && !aiProvider.Enabled {
 				return errChatProviderDisabled
 			}
-			if err := validateChatModelConfigProviderModel(aiProvider, updateParams.Model, unmarshalChatModelCallConfig(modelConfigRaw)); err != nil {
+			if err := validateChatModelConfigProviderModel(aiProvider, unmarshalChatModelCallConfig(modelConfigRaw)); err != nil {
 				return err
 			}
 		}
