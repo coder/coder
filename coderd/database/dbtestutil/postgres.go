@@ -58,9 +58,12 @@ var (
 	DefaultBroker = Broker{}
 )
 
+// Keep the slot locked until the test process exits.
+var defaultPostgresWorker *flock.Flock
+
 // initDefaultConnection initializes the default postgres connection parameters.
-// An explicit socket directory selects a preconfigured PostgreSQL server.
-// Otherwise it tries localhost:5432 and starts a container if needed.
+// It selects an explicit socket or leases one from the worker pool when configured.
+// With no socket configuration, it tries localhost:5432 and starts a container if needed.
 func initDefaultConnection(t TBSubset) error {
 	params := ConnectionParams{
 		Username: "postgres",
@@ -71,13 +74,18 @@ func initDefaultConnection(t TBSubset) error {
 	}
 	socketDir := os.Getenv("CODER_TEST_PG_SOCKET_DIR")
 	if root := os.Getenv("PG17_SOCKETS"); socketDir == "" && root != "" {
-		// A plain go test invocation can reuse cached results. Spread its
-		// package processes across the servers without a go test -exec wrapper.
+		if !strings.HasPrefix(root, "/") {
+			return xerrors.New("PG17_SOCKETS must be an absolute Unix socket directory")
+		}
 		count, err := strconv.Atoi(os.Getenv("PG17_WORKERS"))
 		if err != nil || count < 1 {
 			return xerrors.New("PG17_WORKERS must be a positive integer")
 		}
-		socketDir = filepath.Join(root, strconv.Itoa(os.Getpid()%count))
+		defaultPostgresWorker, err = lockPostgresWorker(root, count)
+		if err != nil {
+			return err
+		}
+		socketDir = filepath.Dir(defaultPostgresWorker.Path())
 	}
 	if socketDir != "" {
 		if !strings.HasPrefix(socketDir, "/") {
@@ -150,10 +158,36 @@ func initDefaultConnection(t TBSubset) error {
 			t.Logf("failed to connect to postgres after starting container, may retry: %s", connErr.Error())
 		}
 	} else if dbErr != nil {
+		if defaultPostgresWorker != nil {
+			dbErr = errors.Join(dbErr, defaultPostgresWorker.Close())
+			defaultPostgresWorker = nil
+		}
 		return xerrors.Errorf("open postgres connection: %w", dbErr)
 	}
 	defaultConnectionParams = params
 	return nil
+}
+
+func lockPostgresWorker(root string, count int) (*flock.Flock, error) {
+	start := os.Getpid() % count
+	for {
+		// Spread package processes across servers before sharing a server.
+		for slot := range 2 {
+			for offset := range count {
+				worker := (start + offset) % count
+				path := filepath.Join(root, strconv.Itoa(worker), fmt.Sprintf("slot-%d.lock", slot))
+				lock := flock.New(path)
+				locked, err := lock.TryLock()
+				if err != nil {
+					return nil, xerrors.Errorf("lock PostgreSQL worker %d slot %d: %w", worker, slot, err)
+				}
+				if locked {
+					return lock, nil
+				}
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 type OpenOptions struct {
