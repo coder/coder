@@ -1,6 +1,7 @@
 package chatd
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -54,10 +55,20 @@ func TestResolveModelCallReasoningModeWire(t *testing.T) {
 				return response, nil
 			})}
 			server.aibridgeTransportFactory = aibridgeTestFactoryPointer(factory)
-			chat := database.Chat{ID: uuid.New(), OwnerID: uuid.New()}
+			chat := database.Chat{ID: uuid.New(), OwnerID: uuid.New(), OrganizationID: uuid.New()}
+			db.EXPECT().GetAIModelPriceForProvider(gomock.Any(), database.GetAIModelPriceForProviderParams{
+				ProviderType: string(database.AIProviderTypeOpenai), ProviderID: provider.ID,
+				OrganizationID: uuid.NullUUID{UUID: chat.OrganizationID, Valid: true},
+				Model:          "gpt-5.6-sol", ProviderModel: "gpt-5.6-sol", ServiceTier: "fast",
+			}).Return(database.GetAIModelPriceForProviderRow{
+				Model:      "gpt-5.6-sol",
+				InputPrice: sql.NullInt64{Int64: 2, Valid: true}, OutputPrice: sql.NullInt64{Int64: 8, Valid: true},
+				CacheReadPrice: sql.NullInt64{Int64: 1, Valid: true}, CacheWritePrice: sql.NullInt64{Int64: 1, Valid: true},
+			}, nil).Times(3)
 			var baseline map[string]any
 			for _, mode := range []string{"", "pro", ""} {
 				config := titleOverrideModelConfig("gpt-5.6-sol", true)
+				config.OrganizationID = chat.OrganizationID
 				config.AIProviderID = uuid.NullUUID{UUID: provider.ID, Valid: true}
 				callConfig := codersdk.ChatModelCallConfig{
 					ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref(codersdk.ChatModelReasoningEffortHigh), Max: ptr.Ref(codersdk.ChatModelReasoningEffortHigh)},

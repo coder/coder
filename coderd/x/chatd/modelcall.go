@@ -2,10 +2,14 @@ package chatd
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"strings"
 	"sync/atomic"
 
 	"charm.land/fantasy"
 	fantasyopenai "charm.land/fantasy/providers/openai"
+	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
@@ -21,6 +25,48 @@ import (
 )
 
 const defaultChatMaxOutputTokens = int64(32_000)
+
+// FastModePriceAvailable checks the complete Fast bundle for the exact model
+// sent to the selected provider, without falling back to a reported alias.
+// The caller must have already authorized access to the model configuration.
+func FastModePriceAvailable(ctx context.Context, store database.Store, organizationID uuid.UUID, provider database.AIProvider, model string) (bool, error) {
+	//nolint:gocritic // Model access is checked before the restricted price lookup.
+	_, err := store.GetAIModelPriceForProvider(dbauthz.AsSystemRestricted(ctx), database.GetAIModelPriceForProviderParams{
+		ProviderType:   string(provider.Type),
+		ProviderID:     provider.ID,
+		OrganizationID: uuid.NullUUID{UUID: organizationID, Valid: true},
+		Model:          model,
+		ProviderModel:  model,
+		ServiceTier:    "fast",
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, xerrors.Errorf("get Fast price for model %q: %w", model, err)
+	}
+	return true, nil
+}
+
+func fastServiceTier(tier string) bool {
+	switch strings.ToLower(strings.TrimSpace(tier)) {
+	case "fast", "priority":
+		return true
+	default:
+		return false
+	}
+}
+
+func configuredFastServiceTier(options fantasy.ProviderOptions) bool {
+	switch openAI := options[fantasyopenai.Name].(type) {
+	case *fantasyopenai.ProviderOptions:
+		return openAI.ServiceTier != nil && fastServiceTier(*openAI.ServiceTier)
+	case *fantasyopenai.ResponsesProviderOptions:
+		return openAI.ServiceTier != nil && fastServiceTier(string(*openAI.ServiceTier))
+	default:
+		return false
+	}
+}
 
 type modelCallSpec struct {
 	// purpose labels resolver logs only; it does not affect call behavior.
@@ -165,6 +211,9 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 		return resolvedModelCall{}, xerrors.Errorf("resolve model metadata: %w", err)
 	}
 
+	requestFastMode := spec.requestedFastMode && out.route.Provider.Type == database.AIProviderTypeOpenai &&
+		out.callConfig.AllowFastMode != nil && *out.callConfig.AllowFastMode
+
 	debugSvc := p.debugService()
 	out.debugEnabled = debugSvc != nil && debugSvc.IsEnabled(ctx, spec.chat.ID, spec.chat.OwnerID)
 
@@ -216,8 +265,7 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 	callOptions := coerceBedrockReasoningSummary(out.route.Provider.Type, modelName, out.callConfig)
 	out.providerOptions = chatprovider.ProviderOptionsForCall(out.model, callOptions, spec.requestedEffort)
 	out.compactionProviderOptions = out.providerOptions
-	if spec.requestedFastMode && out.route.Provider.Type == database.AIProviderTypeOpenai &&
-		callOptions.AllowFastMode != nil && *callOptions.AllowFastMode {
+	if requestFastMode {
 		providers := codersdk.ChatModelProviderOptions{}
 		if callOptions.ProviderOptions != nil {
 			providers = *callOptions.ProviderOptions
@@ -230,6 +278,25 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 		providers.OpenAI = &openai
 		callOptions.ProviderOptions = &providers
 		out.providerOptions = chatprovider.ProviderOptionsForCall(out.model, callOptions, spec.requestedEffort)
+	}
+	// Configured priority also applies to background calls. Check the effective
+	// outgoing tier, not just whether the user requested Fast mode.
+	if out.route.Provider.Type == database.AIProviderTypeOpenai && configuredFastServiceTier(out.providerOptions) {
+		priced, err := FastModePriceAvailable(ctx, p.db, spec.chat.OrganizationID, out.route.Provider, out.resolvedModel)
+		if err != nil {
+			return resolvedModelCall{}, xerrors.Errorf("validate Fast model price: %w", err)
+		}
+		if !priced {
+			return resolvedModelCall{}, chaterror.WithClassification(
+				xerrors.Errorf("Fast pricing is not configured for model %q", out.resolvedModel),
+				chaterror.ClassifiedError{
+					Message:   "Fast mode is unavailable for this model.",
+					Kind:      codersdk.ChatErrorKindConfig,
+					Retryable: false,
+					Detail:    "Ask an administrator to configure complete Fast pricing for this model and provider.",
+				},
+			)
+		}
 	}
 
 	p.logger.Debug(ctx, "resolved model call",
