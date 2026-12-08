@@ -2361,6 +2361,9 @@ func (api *API) authorizeChatWorkspaceExecWithStatus(
 	return workspace, true
 }
 
+// dialChatWorkspaceAgent selects and dials the connected chat agent. It responds
+// with 400 if no agent is eligible or the selected agent is not connected.
+// On any failure the response is written and ok=false is returned.
 func (api *API) dialChatWorkspaceAgent(
 	rw http.ResponseWriter,
 	r *http.Request,
@@ -2535,8 +2538,10 @@ proxyLoop:
 const (
 	chatDiffLocalFileNoWorkspaceMessage = "Chat has no workspace to read files from."
 	chatDiffFileTooLargeMessage         = "File is too large to expand."
-	chatDiffLocalFileReadTimeout        = 30 * time.Second
 	chatDiffLocalFileReadLimit          = codersdk.ChatDiffFileMaxSize + 1
+
+	// The read deadline starts after the separate dial and covers the agent request and body transfer.
+	chatDiffLocalFileReadTimeout = 30 * time.Second
 )
 
 func chatDiffFileTooLargeDetail() string {
@@ -2562,6 +2567,7 @@ func chatDiffFileTooLargeDetail() string {
 // @Failure 413 {object} codersdk.Response
 // @Failure 500 {object} codersdk.Response
 // @Failure 502 {object} codersdk.Response
+// @Failure 504 {object} codersdk.Response
 // @Router /api/v2/chats/{chat}/diff/local-file [get]
 // @Description Reads a workspace file under the caller-selected repo_root.
 // @Description Paths and symlinks that leave repo_root are refused.
@@ -2620,28 +2626,41 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 	defer readCancel()
 
 	reader, _, err := agentConn.ReadFileInRoot(readCtx, repoRoot, filePath, 0, chatDiffLocalFileReadLimit)
-	if err != nil {
-		logger.Warn(ctx, "read chat diff file", slog.Error(err))
-		if errors.Is(readCtx.Err(), context.DeadlineExceeded) {
-			writeChatDiffLocalFileReadTimeout(ctx, rw)
-			return
-		}
-		writeChatDiffLocalFileReadError(ctx, rw, err)
+	var contents []byte
+	readingBody := err == nil
+	if readingBody {
+		defer reader.Close()
+		contents, err = io.ReadAll(io.LimitReader(reader, chatDiffLocalFileReadLimit))
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
-	defer reader.Close()
-
-	contents, err := io.ReadAll(io.LimitReader(reader, chatDiffLocalFileReadLimit))
 	if err != nil {
-		logger.Warn(ctx, "read chat diff file body", slog.Error(err))
-		if errors.Is(readCtx.Err(), context.DeadlineExceeded) {
-			writeChatDiffLocalFileReadTimeout(ctx, rw)
-			return
+		timedOut := errors.Is(readCtx.Err(), context.DeadlineExceeded)
+		log := logger.Warn
+		if agentErr, ok := errors.AsType[*codersdk.Error](err); ok && !timedOut &&
+			agentErr.StatusCode() >= 400 && agentErr.StatusCode() < 500 {
+			log = logger.Debug
 		}
-		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
-			Message: "Failed to read workspace file.",
-			Detail:  chatWorkspaceAgentUnreachableDetail,
-		})
+		log(ctx, "read chat diff file", slog.Error(err))
+		switch {
+		case timedOut:
+			httpapi.Write(ctx, rw, http.StatusGatewayTimeout, codersdk.Response{
+				Message: "Failed to read workspace file.",
+				Detail:  fmt.Sprintf("The workspace agent did not send the file within %s. Retry.", chatDiffLocalFileReadTimeout),
+			})
+		case readingBody:
+			detail := "The file transfer ended early. Retry."
+			if errors.Is(err, io.ErrUnexpectedEOF) {
+				detail = "The file transfer ended early. The file may have changed during the read. Retry."
+			}
+			httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
+				Message: "Failed to read workspace file.",
+				Detail:  detail,
+			})
+		default:
+			writeChatDiffLocalFileReadError(ctx, rw, err)
+		}
 		return
 	}
 	if int64(len(contents)) > codersdk.ChatDiffFileMaxSize {
@@ -2686,13 +2705,6 @@ func gitBlobMatches(contents []byte, objectID string) bool {
 	return (len(objectID) <= 2*sha1.Size && matches(sha1.New())) || matches(sha256.New()) //nolint:gosec // Git SHA-1 IDs require SHA-1.
 }
 
-func writeChatDiffLocalFileReadTimeout(ctx context.Context, rw http.ResponseWriter) {
-	httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
-		Message: "Failed to read workspace file.",
-		Detail:  fmt.Sprintf("The workspace agent did not send the file within %s. Retry.", chatDiffLocalFileReadTimeout),
-	})
-}
-
 // Agents that predate the root query parameter reject it, so that
 // becomes 409.
 func writeChatDiffLocalFileReadError(ctx context.Context, rw http.ResponseWriter, err error) {
@@ -2707,7 +2719,7 @@ func writeChatDiffLocalFileReadError(ctx context.Context, rw http.ResponseWriter
 		}
 		if agentErr.StatusCode() == http.StatusNotFound {
 			httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
-				Message: "File no longer exists in the workspace.",
+				Message: "File not found in the workspace.",
 				Detail:  "Refresh to load the latest changes.",
 			})
 			return

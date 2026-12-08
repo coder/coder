@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,7 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/iotest"
+	"testing/synctest"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -1146,15 +1147,14 @@ func TestWriteAgentError(t *testing.T) {
 	}
 }
 
-func newChatAgentTestServer(
+func newChatAgentTestHandler(
 	t *testing.T,
+	logger slog.Logger,
 	dialAgent func(ctx context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error),
-) (srvURL string, chatID uuid.UUID) {
+) (http.Handler, string) {
 	t.Helper()
 
 	var (
-		ctx          = testutil.Context(t, testutil.WaitLong)
-		logger       = slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug).Named("coderd")
 		mCtrl        = gomock.NewController(t)
 		mDB          = dbmock.NewMockStore(mCtrl)
 		mCoordinator = tailnettest.NewMockCoordinator(mCtrl)
@@ -1162,7 +1162,7 @@ func newChatAgentTestServer(
 		agentID      = uuid.New()
 		r            = chi.NewMux()
 		api          = API{
-			ctx: ctx,
+			ctx: t.Context(),
 			Options: &Options{
 				AgentInactiveDisconnectTimeout: testutil.WaitShort,
 				Database:                       mDB,
@@ -1175,7 +1175,7 @@ func newChatAgentTestServer(
 			},
 		}
 	)
-	chatID = uuid.New()
+	chatID := uuid.New()
 	var tailnetCoordinator tailnet.Coordinator = mCoordinator
 	api.TailnetCoordinator.Store(&tailnetCoordinator)
 	api.agentProvider = fakeAgentProvider{agentConn: dialAgent}
@@ -1200,97 +1200,89 @@ func newChatAgentTestServer(
 		r.Get("/stream/git", api.watchChatGit)
 		r.Get("/diff/local-file", api.serveChatDiffLocalFile)
 	})
-	srv := httptest.NewServer(r)
-	t.Cleanup(srv.Close)
-	return srv.URL, chatID
+	return r, "/chats/" + chatID.String()
 }
 
 func TestChatWorkspaceAgentFailures(t *testing.T) {
 	t.Parallel()
 
-	t.Run("DialFailureHidesError", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		srvURL, chatID := newChatAgentTestServer(t, func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			return nil, nil, xerrors.New("dial tcp [fd7a:115c:a1e0::1]:4")
-		})
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/chats/%s/stream/git", srvURL, chatID), nil)
-		require.NoError(t, err)
-		resp, err := http.DefaultClient.Do(req)
-		require.NoError(t, err)
-		defer resp.Body.Close()
-		body, err := io.ReadAll(resp.Body)
-		require.NoError(t, err)
-
-		require.Equal(t, http.StatusBadGateway, resp.StatusCode)
-		require.NotContains(t, string(body), "fd7a")
-	})
-
 	for _, tc := range []struct {
-		name       string
-		readErr    error
-		bodyErr    error
-		status     int
-		wantText   string
-		hiddenText string
+		name               string
+		err                error
+		status             int
+		wantText           string
+		warn, inBody, dial bool
 	}{
-		{
-			name: "OutdatedAgent",
-			readErr: codersdk.NewError(http.StatusBadRequest, codersdk.Response{
-				Message:     "Query parameters have invalid values.",
-				Validations: []codersdk.ValidationError{{Field: "root", Detail: "Query param \"root\" is not a valid query param"}},
-			}),
-			status:   http.StatusConflict,
-			wantText: "Restart the workspace",
-		},
-		{
-			name:     "AgentUnauthorized",
-			readErr:  codersdk.NewError(http.StatusUnauthorized, codersdk.Response{Message: "agent says unauthorized"}),
-			status:   http.StatusBadGateway,
-			wantText: "Failed to read workspace file.",
-		},
-		{
-			name:       "TransportError",
-			readErr:    xerrors.New("dial failed"),
-			status:     http.StatusBadGateway,
-			wantText:   "Failed to read workspace file.",
-			hiddenText: "dial failed",
-		},
-		{
-			name:       "BodyReadFails",
-			bodyErr:    xerrors.New("stream reset"),
-			status:     http.StatusBadGateway,
-			wantText:   "Failed to read workspace file.",
-			hiddenText: "stream reset",
-		},
+		{name: "DialFailureHidesError", err: xerrors.New("dial tcp [fd7a:115c:a1e0::1]:4"), status: http.StatusBadGateway, dial: true},
+		{name: "OutdatedAgent", err: codersdk.NewError(http.StatusBadRequest, codersdk.Response{
+			Message:     "Query parameters have invalid values.",
+			Validations: []codersdk.ValidationError{{Field: "root", Detail: "Query param \"root\" is not a valid query param"}},
+		}), status: http.StatusConflict, wantText: "Restart the workspace"},
+		{name: "FileMissing", err: codersdk.NewError(http.StatusNotFound, codersdk.Response{}), status: http.StatusNotFound, wantText: "Refresh to load the latest changes."},
+		{name: "AgentUnauthorized", err: codersdk.NewError(http.StatusUnauthorized, codersdk.Response{Message: "agent says unauthorized"}), status: http.StatusBadGateway, wantText: "Failed to read workspace file."},
+		{name: "TransportError", err: xerrors.New("private upstream detail"), status: http.StatusBadGateway, wantText: chatWorkspaceAgentUnreachableDetail, warn: true},
+		{name: "BodyReadFails", err: xerrors.New("private upstream detail"), status: http.StatusBadGateway, wantText: "The file transfer ended early. Retry.", warn: true, inBody: true},
+		{name: "ShortBody", err: xerrors.Errorf("private upstream detail: %w", io.ErrUnexpectedEOF), status: http.StatusBadGateway, wantText: "The file may have changed during the read. Retry.", warn: true, inBody: true},
+		{name: "ReadTimeout", err: context.DeadlineExceeded, status: http.StatusGatewayTimeout, wantText: "did not send the file within", warn: true},
+		{name: "BodyTimeout", err: context.DeadlineExceeded, status: http.StatusGatewayTimeout, wantText: "did not send the file within", warn: true, inBody: true},
+		{name: "ReadCanceled", err: context.Canceled},
+		{name: "BodyCanceled", err: context.Canceled, inBody: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			ctx := testutil.Context(t, testutil.WaitLong)
-			mAgentConn := agentconnmock.NewMockAgentConn(gomock.NewController(t))
-			var body io.ReadCloser
-			if tc.bodyErr != nil {
-				body = io.NopCloser(iotest.ErrReader(tc.bodyErr))
-			}
-			mAgentConn.EXPECT().ReadFileInRoot(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-				Return(body, "text/plain", tc.readErr).AnyTimes()
-			srvURL, chatID := newChatAgentTestServer(t, func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-				return mAgentConn, func() {}, nil
+			synctest.Test(t, func(t *testing.T) {
+				sink := testutil.NewFakeSink(t)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				mAgentConn := agentconnmock.NewMockAgentConn(gomock.NewController(t))
+				if !tc.dial {
+					mAgentConn.EXPECT().ReadFileInRoot(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+						DoAndReturn(func(readCtx context.Context, _, _ string, _, _ int64) (io.ReadCloser, string, error) {
+							fail := chatAgentReadFunc(func() error {
+								if errors.Is(tc.err, context.Canceled) {
+									cancel()
+								}
+								if errors.Is(tc.err, context.DeadlineExceeded) || errors.Is(tc.err, context.Canceled) {
+									<-readCtx.Done()
+									return readCtx.Err()
+								}
+								return tc.err
+							})
+							if tc.inBody {
+								return io.NopCloser(fail), "text/plain", nil
+							}
+							return nil, "", fail()
+						})
+				}
+				h, path := newChatAgentTestHandler(t, sink.Logger(slog.LevelDebug), func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+					if tc.dial {
+						return nil, nil, tc.err
+					}
+					return mAgentConn, func() {}, nil
+				})
+				if tc.dial {
+					path += "/stream/git"
+				} else {
+					path += "/diff/local-file?repo_root=/repo&path=main.go"
+				}
+				rw := httptest.NewRecorder()
+				rw.Code = 0 // Distinguish no write from an explicit HTTP 200.
+				h.ServeHTTP(rw, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+				require.Equal(t, tc.status, rw.Code)
+				require.NotContains(t, rw.Body.String(), "private upstream detail")
+				require.NotContains(t, rw.Body.String(), "fd7a")
+				require.Contains(t, rw.Body.String(), tc.wantText)
+				if tc.warn {
+					require.Contains(t, rw.Body.String(), "Failed to read workspace file.")
+				}
+				if !tc.dial {
+					require.Equal(t, tc.warn, len(loggedEntries(sink, slog.LevelWarn)) > 0)
+				}
 			})
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-				fmt.Sprintf("%s/chats/%s/diff/local-file?repo_root=/repo&path=main.go", srvURL, chatID), nil)
-			require.NoError(t, err)
-			resp, err := http.DefaultClient.Do(req)
-			require.NoError(t, err)
-			defer resp.Body.Close()
-			var sdkResp codersdk.Response
-			require.NoError(t, json.NewDecoder(resp.Body).Decode(&sdkResp))
-			require.Equal(t, tc.status, resp.StatusCode)
-			require.Contains(t, sdkResp.Message+sdkResp.Detail, tc.wantText)
-			if tc.hiddenText != "" {
-				require.NotContains(t, sdkResp.Message+sdkResp.Detail, tc.hiddenText)
-			}
 		})
 	}
 }
+
+type chatAgentReadFunc func() error
+
+func (f chatAgentReadFunc) Read([]byte) (int, error) { return 0, f() }
