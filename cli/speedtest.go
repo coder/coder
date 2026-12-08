@@ -77,7 +77,6 @@ func (r *RootCmd) speedtest() *serpent.Command {
 			if err != nil {
 				return err
 			}
-			appearanceConfig := initAppearance(ctx, client)
 
 			if direct && r.disableDirect {
 				return xerrors.Errorf("--direct (-d) is incompatible with --%s", varDisableDirect)
@@ -88,10 +87,10 @@ func (r *RootCmd) speedtest() *serpent.Command {
 				return err
 			}
 
-			err = cliui.Agent(ctx, inv.Stderr, workspaceAgent.ID, cliui.AgentOptions{
-				Fetch:   client.WorkspaceAgent,
-				Wait:    false,
-				DocsURL: appearanceConfig.DocsURL,
+			err = cliui.Agent(ctx, inv.Stderr, workspaceAgent, cliui.AgentOptions{
+				Fetch:           client.WorkspaceAgent,
+				Wait:            false,
+				FetchAppearance: client.Appearance,
 			})
 			if err != nil {
 				return xerrors.Errorf("await agent: %w", err)
@@ -155,8 +154,6 @@ func (r *RootCmd) speedtest() *serpent.Command {
 					cliui.Infof(inv.Stderr, "%dms via %s", dur.Milliseconds(), via)
 					break
 				}
-			} else {
-				conn.AwaitReachable(ctx)
 			}
 
 			var tsDir tsspeedtest.Direction

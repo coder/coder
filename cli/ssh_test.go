@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -885,6 +886,88 @@ func TestSSH(t *testing.T) {
 		}
 
 		_ = sshClient.Close()
+	})
+
+	// Each request before the dial delays every connection that OpenSSH opens
+	// through `coder ssh --stdio`.
+	t.Run("Stdio_RequestsBeforeDial", func(t *testing.T) {
+		t.Parallel()
+
+		var (
+			mu       sync.Mutex
+			requests []string
+		)
+		client, store := coderdtest.NewWithDatabase(t, &coderdtest.Options{
+			APIMiddleware: func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+					// Only the CLI sends this header, so the agent and the
+					// test's own client are left out.
+					if r.Header.Get(codersdk.CLITelemetryHeader) != "" {
+						mu.Lock()
+						requests = append(requests, r.Method+" "+r.URL.Path)
+						mu.Unlock()
+					}
+					next.ServeHTTP(rw, r)
+				})
+			},
+		})
+		first := coderdtest.CreateFirstUser(t, client)
+		userClient, user := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
+		r := dbfake.WorkspaceBuild(t, store, database.WorkspaceTable{
+			OrganizationID: first.OrganizationID,
+			OwnerID:        user.ID,
+		}).WithAgent().Do()
+		_ = agenttest.New(t, client.URL, r.AgentToken)
+		// An agent that is not ready yet adds requests.
+		coderdtest.NewWorkspaceAgentWaiter(t, userClient, r.Workspace.ID).WaitFor(coderdtest.AgentsReady)
+
+		clientOutput, clientInput := io.Pipe()
+		serverOutput, serverInput := io.Pipe()
+		defer func() {
+			for _, c := range []io.Closer{clientOutput, clientInput, serverOutput, serverInput} {
+				_ = c.Close()
+			}
+		}()
+
+		ctx := withCoderConnectNotRunning(testutil.Context(t, testutil.WaitLong))
+
+		inv, root := clitest.New(t, "ssh", "--stdio", r.Workspace.Name)
+		clitest.SetupConfig(t, userClient, root)
+		inv.Stdin = clientOutput
+		inv.Stdout = serverInput
+		inv.Stderr = io.Discard
+
+		cmdDone := tGo(t, func() {
+			err := inv.WithContext(ctx).Run()
+			assert.NoError(t, err)
+		})
+
+		conn, channels, sshRequests, err := ssh.NewClientConn(&testutil.ReaderWriterConn{
+			Reader: serverOutput,
+			Writer: clientInput,
+		}, "", &ssh.ClientConfig{
+			// #nosec
+			HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+		})
+		require.NoError(t, err)
+		defer conn.Close()
+
+		agentPath := "/api/v2/workspaceagents/" + r.Agents[0].ID.String()
+		mu.Lock()
+		got := slices.Clone(requests)
+		mu.Unlock()
+		dial := slices.Index(got, "GET "+agentPath+"/coordinate")
+		require.NotEqual(t, -1, dial, "no coordinate request in %v", got)
+		require.Equal(t, []string{
+			"GET /api/v2/users/me/workspace/" + r.Workspace.Name,
+			"GET " + agentPath + "/connection",
+		}, got[:dial])
+
+		err = ssh.NewClient(conn, channels, sshRequests).Close()
+		require.NoError(t, err)
+		_ = clientOutput.Close()
+
+		<-cmdDone
 	})
 
 	// Test that we handle OS signals properly while remote forwarding, and don't just leave the TCP

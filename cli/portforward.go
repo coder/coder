@@ -78,7 +78,6 @@ func (r *RootCmd) portForward() *serpent.Command {
 			}
 			ctx, cancel := context.WithCancel(inv.Context())
 			defer cancel()
-			appearanceConfig := initAppearance(ctx, client)
 
 			specs, err := parsePortForwards(tcpForwards, udpForwards)
 			if err != nil {
@@ -102,10 +101,10 @@ func (r *RootCmd) portForward() *serpent.Command {
 				}
 			}
 
-			err = cliui.Agent(ctx, inv.Stderr, workspaceAgent.ID, cliui.AgentOptions{
-				Fetch:   client.WorkspaceAgent,
-				Wait:    false,
-				DocsURL: appearanceConfig.DocsURL,
+			err = cliui.Agent(ctx, inv.Stderr, workspaceAgent, cliui.AgentOptions{
+				Fetch:           client.WorkspaceAgent,
+				Wait:            false,
+				FetchAppearance: client.Appearance,
 			})
 			if err != nil {
 				return xerrors.Errorf("await agent: %w", err)
@@ -195,7 +194,6 @@ func (r *RootCmd) portForward() *serpent.Command {
 				closeAllListeners()
 			}()
 
-			conn.AwaitReachable(ctx)
 			logger.Debug(ctx, "read to accept connections to forward")
 			_, _ = fmt.Fprintln(inv.Stderr, "Ready!")
 			wg.Wait()

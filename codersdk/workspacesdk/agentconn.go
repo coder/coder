@@ -261,10 +261,6 @@ func (c *agentConn) ReconnectingPTY(ctx context.Context, id uuid.UUID, height, w
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
 
-	if !c.AwaitReachable(ctx) {
-		return nil, xerrors.Errorf("workspace agent not reachable in time: %v", ctx.Err())
-	}
-
 	c.headersMu.RLock()
 	extraHeaders := c.extraHeaders.Clone()
 	c.headersMu.RUnlock()
@@ -316,10 +312,6 @@ func (c *agentConn) SSH(ctx context.Context) (*gonet.TCPConn, error) {
 func (c *agentConn) SSHTCPConn(ctx context.Context) (TCPConn, error) {
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
-
-	if !c.AwaitReachable(ctx) {
-		return nil, xerrors.Errorf("workspace agent not reachable in time: %v", ctx.Err())
-	}
 
 	c.SendConnectedTelemetry(c.agentAddress(), tailnet.TelemetryApplicationSSH)
 
