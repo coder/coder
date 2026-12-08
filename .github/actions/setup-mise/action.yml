@@ -164,7 +164,7 @@ runs:
           ${{ steps.cache-key.outputs.restore-key }}
 
     - name: Install mise tools
-      uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # v4.0.1
+      uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
       with:
         version: ${{ inputs.mise-version }}
         sha256: ${{ steps.checksum.outputs.sha256 }}
