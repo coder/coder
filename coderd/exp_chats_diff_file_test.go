@@ -1,6 +1,7 @@
 package coderd_test
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -35,7 +36,7 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
-func TestGetChatDiffFile(t *testing.T) {
+func TestGetChatRemoteDiff(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -46,21 +47,21 @@ func TestGetChatDiffFile(t *testing.T) {
 		rateLimitedBranch  = "feature/limited"
 		diffContents       = "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n"
 		noRetryTimePath    = "no-retry-time.go"
-		forbiddenPath      = "forbidden.go"
+		upstreamRetryAfter = 60
 		otherProviderToken = "other-provider-token"
 	)
 
 	fileErrors := map[string]struct {
-		name, contentType, body string
-		upstreamStatus, status  int
+		name, contentType, body, message string
+		upstreamStatus, status           int
 	}{
 		"missing.go":        {name: "FileMissing", upstreamStatus: http.StatusNotFound, status: http.StatusNotFound},
 		"large.go":          {name: "FileTooLarge", body: strings.Repeat("\x00", int(codersdk.ChatDiffFileMaxSize)+1), status: http.StatusRequestEntityTooLarge},
 		"upstream-error.go": {name: "UpstreamError", upstreamStatus: http.StatusInternalServerError, status: http.StatusBadGateway},
-		forbiddenPath:       {name: "TokenForbidden", upstreamStatus: http.StatusForbidden, status: http.StatusForbidden},
+		"forbidden.go":      {name: "TokenForbidden", upstreamStatus: http.StatusForbidden, status: http.StatusForbidden},
 		"non-utf8.txt":      {name: "NonUTF8", body: "\xff", status: http.StatusUnprocessableEntity},
-		"asset.bin":         {name: "LFS", body: "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 12\n", status: http.StatusUnprocessableEntity},
-		"vendor/lib":        {name: "Submodule", contentType: "application/json; charset=utf-8", body: `{"type": "submodule"}`, status: http.StatusUnprocessableEntity},
+		"asset.bin":         {name: "LFS", body: "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 12\n", status: http.StatusUnprocessableEntity, message: "Git LFS"},
+		"vendor/lib":        {name: "Submodule", contentType: "application/json; charset=utf-8", body: `{"type": "submodule"}`, status: http.StatusUnprocessableEntity, message: "Only regular files"},
 	}
 	var mu sync.Mutex
 	contentTokens := map[string][]string{}
@@ -78,7 +79,7 @@ func TestGetChatDiffFile(t *testing.T) {
 			_, _ = w.Write([]byte(`[]`))
 		case strings.Contains(r.URL.Path, "/commits/"):
 			if strings.HasSuffix(r.URL.EscapedPath(), url.PathEscape(rateLimitedBranch)) {
-				w.Header().Set("Retry-After", "60")
+				w.Header().Set("Retry-After", strconv.Itoa(upstreamRetryAfter))
 				w.WriteHeader(http.StatusTooManyRequests)
 				return
 			}
@@ -116,7 +117,11 @@ func TestGetChatDiffFile(t *testing.T) {
 	host := strings.TrimPrefix(githubServer.URL, "https://")
 	origin := "https://" + host + "/acme/project.git"
 
-	oauthServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	refreshRequests := make(map[string]int)
+	oauthServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		refreshRequests[r.FormValue("refresh_token")]++
+		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"access_token":"`+refreshedToken+`","token_type":"Bearer","expires_in":3600}`)
 	}))
@@ -139,8 +144,9 @@ func TestGetChatDiffFile(t *testing.T) {
 	}
 	provider := githubConfig("github-test", "GitHub", host)
 	provider.InstrumentedOAuth2Config = oauthConfig
+	gitlab := &externalauth.Config{ID: "gitlab-test", Type: "gitlab", DisplayName: "GitLab", Regex: regexp.MustCompile(`^https://gitlab\.com/`)}
 	rawClient, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
-		ExternalAuthConfigs: []*externalauth.Config{provider, githubConfig("other-git", "Other GitHub", "other.example.com")},
+		ExternalAuthConfigs: []*externalauth.Config{provider, githubConfig("other-git", "Other GitHub", "other.example.com"), gitlab},
 	})
 	aibridgedtest.StartTestAIBridgeDaemon(t.Context(), t, api, nil)
 	client := codersdk.NewExperimentalClient(rawClient)
@@ -150,15 +156,7 @@ func TestGetChatDiffFile(t *testing.T) {
 
 	setupCtx := testutil.Context(t, testutil.WaitLong)
 	linkExternalAuth := func(providerID string, userID uuid.UUID, token string) {
-		_, err := db.InsertExternalAuthLink(dbauthz.AsSystemRestricted(setupCtx), database.InsertExternalAuthLinkParams{
-			ProviderID:       providerID,
-			UserID:           userID,
-			OAuthAccessToken: token,
-			OAuthExpiry:      dbtime.Now().Add(24 * time.Hour),
-			CreatedAt:        dbtime.Now(),
-			UpdatedAt:        dbtime.Now(),
-		})
-		require.NoError(t, err)
+		dbgen.ExternalAuthLink(t, db, database.ExternalAuthLink{ProviderID: providerID, UserID: userID, OAuthAccessToken: token})
 	}
 	newChat := func(t *testing.T, ctx context.Context, ownerID uuid.UUID, pullRequestURLs map[codersdk.DiffStatusRef]string, refs ...codersdk.DiffStatusRef) database.Chat {
 		chat := dbgen.Chat(t, db, database.Chat{
@@ -168,10 +166,10 @@ func TestGetChatDiffFile(t *testing.T) {
 			Title:             "remote diff file",
 		})
 		for _, r := range refs {
-			pullRequestURL, hasPullRequest := pullRequestURLs[r]
+			pullRequestURL := pullRequestURLs[r]
 			_, err := db.UpsertChatDiffStatusReference(dbauthz.AsSystemRestricted(ctx), database.UpsertChatDiffStatusReferenceParams{
 				ChatID:          chat.ID,
-				Url:             sql.NullString{String: pullRequestURL, Valid: hasPullRequest},
+				Url:             sql.NullString{String: pullRequestURL, Valid: pullRequestURL != ""},
 				GitBranch:       r.GitBranch,
 				GitRemoteOrigin: r.RemoteOrigin,
 				StaleAt:         time.Now().UTC().Add(time.Hour),
@@ -207,20 +205,14 @@ func TestGetChatDiffFile(t *testing.T) {
 		},
 	}))
 
-	t.Run("DiffReportsHeadSHA", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
+	runRemoteDiffSubtest(t, "DiffReportsHeadSHA", func(t *testing.T, ctx context.Context) {
 		diff, err := client.GetChatDiffContents(ctx, chat.ID, codersdk.WithChatDiffStatusRef(ref))
 		require.NoError(t, err)
 		require.Equal(t, diffContents, diff.Diff)
 		require.Equal(t, headSHA, diff.HeadSHA)
 	})
 
-	t.Run("DiffRateLimited", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
+	runRemoteDiffSubtest(t, "DiffRateLimited", func(t *testing.T, ctx context.Context) {
 		resp, err := client.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chat.ID), nil,
 			codersdk.WithChatDiffStatusRef(limitedRef),
 		)
@@ -229,13 +221,10 @@ func TestGetChatDiffFile(t *testing.T) {
 		require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
 		retryAfter, err := strconv.Atoi(resp.Header.Get("Retry-After"))
 		require.NoError(t, err)
-		require.InDelta(t, 60, retryAfter, 5)
+		require.InDelta(t, upstreamRetryAfter, retryAfter, 5)
 	})
 
-	t.Run("CachesContents", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
+	runRemoteDiffSubtest(t, "CachesContents", func(t *testing.T, ctx context.Context) {
 		const filePath = "src/cached file.go"
 		const otherSHA = "abcdef0123456789abcdef0123456789abcdef01"
 		for _, tc := range []struct {
@@ -256,10 +245,7 @@ func TestGetChatDiffFile(t *testing.T) {
 		require.Len(t, seenTokens(filePath), 3, "each distinct file version should be fetched once")
 	})
 
-	t.Run("SharedUserReadsWithOwnToken", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
+	runRemoteDiffSubtest(t, "SharedUserReadsWithOwnToken", func(t *testing.T, ctx context.Context) {
 		const filePath = "shared.go"
 		_, err := client.GetChatDiffFile(ctx, chat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
 		require.NoError(t, err)
@@ -270,10 +256,7 @@ func TestGetChatDiffFile(t *testing.T) {
 			"each caller must read the file with their own token")
 	})
 
-	t.Run("OtherProviderTokenIsNotUsed", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
+	runRemoteDiffSubtest(t, "OtherProviderTokenIsNotUsed", func(t *testing.T, ctx context.Context) {
 		const filePath = "other-provider.go"
 		_, err := otherProviderClient.GetChatDiffFile(ctx, chat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
 		sdkErr := requireSDKError(t, err, http.StatusForbidden)
@@ -281,10 +264,7 @@ func TestGetChatDiffFile(t *testing.T) {
 		require.Empty(t, seenTokens(filePath), "a token for another provider must not reach GitHub")
 	})
 
-	t.Run("UnlinkingStopsCacheHits", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
+	runRemoteDiffSubtest(t, "UnlinkingStopsCacheHits", func(t *testing.T, ctx context.Context) {
 		const filePath = "unlinked.go"
 		_, err := unlinkingClient.GetChatDiffFile(ctx, chat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
 		require.NoError(t, err)
@@ -299,10 +279,7 @@ func TestGetChatDiffFile(t *testing.T) {
 		require.Len(t, seenTokens(filePath), 1)
 	})
 
-	t.Run("PullRequestURLOnly", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
+	runRemoteDiffSubtest(t, "PullRequestURLOnlyReturnsNoStore", func(t *testing.T, ctx context.Context) {
 		prOnlyChat := newChat(t, ctx, user.UserID, map[codersdk.DiffStatusRef]string{prOnlyRef: "https://" + host + "/upstream/project/pull/7"}, prOnlyRef)
 		res, err := client.Request(ctx, http.MethodGet, "/api/v2/chats/"+prOnlyChat.ID.String()+"/diff/file", nil,
 			codersdk.WithQueryParam("sha", headSHA),
@@ -317,35 +294,30 @@ func TestGetChatDiffFile(t *testing.T) {
 		require.Equal(t, "contents of upstream/project/pr-only.go at "+headSHA, file.Contents)
 	})
 
-	t.Run("UnresolvedRepository", func(t *testing.T) {
+	t.Run("RepositoryAvailability", func(t *testing.T) {
 		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		ownerOnlyRef := codersdk.DiffStatusRef{RemoteOrigin: "https://" + host + "/acme", GitBranch: "main"}
-		ownerOnlyChat := newChat(t, ctx, user.UserID, nil, ownerOnlyRef)
-		_, err := client.GetChatDiffFile(ctx, ownerOnlyChat.ID, headSHA, "main.go", codersdk.WithChatDiffStatusRef(ownerOnlyRef))
-		sdkErr := requireSDKError(t, err, http.StatusUnprocessableEntity)
-		require.Contains(t, sdkErr.Message, "does not name an owner and repository")
-		require.Equal(t, ownerOnlyRef.RemoteOrigin, sdkErr.Detail)
-
-		unconfiguredRef := codersdk.DiffStatusRef{RemoteOrigin: "https://unconfigured.example.net/acme/project.git", GitBranch: "main"}
-		unconfiguredChat := newChat(t, ctx, user.UserID, nil, unconfiguredRef)
-		_, err = client.GetChatDiffFile(ctx, unconfiguredChat.ID, headSHA, "main.go", codersdk.WithChatDiffStatusRef(unconfiguredRef))
-		sdkErr = requireSDKError(t, err, http.StatusUnprocessableEntity)
-		require.Contains(t, sdkErr.Message, "No git provider is configured")
-		require.Equal(t, unconfiguredRef.RemoteOrigin, sdkErr.Detail)
-
-		badPRURL := "https://" + host + "/acme/project/pull/invalid"
-		badPRChat := newChat(t, ctx, user.UserID, map[codersdk.DiffStatusRef]string{prOnlyRef: badPRURL}, prOnlyRef)
-		_, err = client.GetChatDiffFile(ctx, badPRChat.ID, headSHA, "main.go")
-		sdkErr = requireSDKError(t, err, http.StatusUnprocessableEntity)
-		require.Equal(t, badPRURL, sdkErr.Detail)
+		for _, tc := range []struct {
+			name, prURL, message string
+			ref                  codersdk.DiffStatusRef
+		}{
+			{name: "MissingOwnerOrRepo", ref: codersdk.DiffStatusRef{RemoteOrigin: "https://" + host + "/acme", GitBranch: "main"}, message: "does not name an owner and repository"},
+			{name: "UnconfiguredProvider", ref: codersdk.DiffStatusRef{RemoteOrigin: "https://unconfigured.example.net/acme/project.git", GitBranch: "main"}, message: "No matching external auth git provider"},
+			{name: "InvalidPullRequestURL", prURL: "https://" + host + "/acme/project/pull/invalid", message: "pull request URL does not identify a repository"},
+			{name: "UnsupportedProvider", ref: codersdk.DiffStatusRef{RemoteOrigin: "https://gitlab.com/acme/project.git", GitBranch: "main"}, message: "does not support reading files"},
+		} {
+			runRemoteDiffSubtest(t, tc.name, func(t *testing.T, ctx context.Context) {
+				chat := newChat(t, ctx, user.UserID, map[codersdk.DiffStatusRef]string{tc.ref: tc.prURL}, tc.ref)
+				_, err := client.GetChatDiffFile(ctx, chat.ID, headSHA, "main.go")
+				sdkErr := requireSDKError(t, err, http.StatusUnprocessableEntity)
+				require.Contains(t, sdkErr.Message, tc.message)
+				if tc.name != "UnsupportedProvider" {
+					require.Equal(t, cmp.Or(tc.ref.RemoteOrigin, tc.prURL), sdkErr.Detail)
+				}
+			})
+		}
 	})
 
-	t.Run("ChatReadScopedToken", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
+	runRemoteDiffSubtest(t, "ChatReadScopedToken", func(t *testing.T, ctx context.Context) {
 		token, err := client.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
 			Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeChatRead},
 		})
@@ -361,28 +333,28 @@ func TestGetChatDiffFile(t *testing.T) {
 
 		const expiredToken = "expired-git-token"
 		for _, tc := range []struct {
-			name      string
-			scopes    []codersdk.APIKeyScope
-			wantToken string
+			name         string
+			scopes       []codersdk.APIKeyScope
+			wantToken    string
+			wantRequests int
 		}{
-			{name: "FullAccess", wantToken: refreshedToken},
+			{name: "FullAccess", wantToken: refreshedToken, wantRequests: 1},
 			{
 				name:      "ReadOnlyScope",
 				scopes:    []codersdk.APIKeyScope{codersdk.APIKeyScopeChatRead, codersdk.APIKeyScopeUserReadPersonal},
 				wantToken: expiredToken,
 			},
 		} {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-				ctx := testutil.Context(t, testutil.WaitLong)
+			runRemoteDiffSubtest(t, tc.name, func(t *testing.T, ctx context.Context) {
 				caller, callerUser := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
 				callerChat := newChat(t, ctx, callerUser.ID, nil, ref)
 				systemCtx := dbauthz.AsSystemRestricted(ctx)
+				refreshToken := "stored-refresh-token-" + tc.name
 				dbgen.ExternalAuthLink(t, db, database.ExternalAuthLink{
 					ProviderID:        "github-test",
 					UserID:            callerUser.ID,
 					OAuthAccessToken:  expiredToken,
-					OAuthRefreshToken: "stored-refresh-token",
+					OAuthRefreshToken: refreshToken,
 					OAuthExpiry:       dbtime.Now().Add(-time.Hour),
 				})
 				if len(tc.scopes) > 0 {
@@ -400,19 +372,16 @@ func TestGetChatDiffFile(t *testing.T) {
 				})
 				require.NoError(t, err)
 				require.Equal(t, tc.wantToken, stored.OAuthAccessToken)
-				tokens := seenTokens(filePath)
-				require.NotEmpty(t, tokens)
-				for _, token := range tokens {
-					require.Equal(t, tc.wantToken, token)
-				}
+				mu.Lock()
+				requests := refreshRequests[refreshToken]
+				mu.Unlock()
+				require.Equal(t, tc.wantRequests, requests)
+				require.Equal(t, []string{tc.wantToken}, seenTokens(filePath))
 			})
 		}
 	})
 
-	t.Run("UntrackedRefIsNotFound", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
+	runRemoteDiffSubtest(t, "UntrackedRefIsNotFound", func(t *testing.T, ctx context.Context) {
 		_, err := client.GetChatDiffFile(ctx, chat.ID, headSHA, "main.go", codersdk.WithChatDiffStatusRef(codersdk.DiffStatusRef{
 			RemoteOrigin: "https://" + host + "/other/repo.git",
 			GitBranch:    ref.GitBranch,
@@ -426,17 +395,23 @@ func TestGetChatDiffFile(t *testing.T) {
 		require.Contains(t, sdkErr.Message, "does not track any git ref")
 	})
 
-	t.Run("InvalidQuery", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		_, err := client.GetChatDiffFile(ctx, chat.ID, headSHA, "main.go", codersdk.WithQueryParam("origin", origin))
-		requireSDKError(t, err, http.StatusBadRequest)
-		_, err = client.GetChatDiffFile(ctx, chat.ID, "main", "main.go", codersdk.WithChatDiffStatusRef(ref))
-		requireSDKError(t, err, http.StatusBadRequest)
-		for _, filePath := range []string{"../x", "/etc/passwd"} {
-			_, err := client.GetChatDiffFile(ctx, chat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
-			requireSDKError(t, err, http.StatusBadRequest)
+	runRemoteDiffSubtest(t, "InvalidQuery", func(t *testing.T, ctx context.Context) {
+		const parserError = "Query parameters have invalid values."
+		const pathError = "File path must be relative to the repository root."
+		for query, message := range map[string]string{
+			"sha=" + headSHA + "&path=main.go&origin=" + url.QueryEscape(origin): "Set the origin and branch",
+			"sha=main&path=main.go":                                  "Invalid commit SHA.",
+			"sha=" + headSHA:                                         parserError,
+			"sha=" + headSHA + "&path=main.go&extra=x":               parserError,
+			"sha=" + headSHA + "&path=main.go&origin=%zz&branch=%zz": parserError,
+			"sha=" + headSHA + "&path=../x":                          pathError,
+			"sha=" + headSHA + "&path=/etc/passwd":                   pathError,
+			"sha=" + headSHA + "&path=.":                             pathError,
+		} {
+			res, err := client.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff/file?%s", chat.ID, query), nil)
+			require.NoError(t, err, "query: %s", query)
+			sdkErr := requireSDKError(t, codersdk.ReadBodyAsError(res), http.StatusBadRequest)
+			require.Contains(t, sdkErr.Message, message, "query: %s", query)
 		}
 	})
 
@@ -444,20 +419,17 @@ func TestGetChatDiffFile(t *testing.T) {
 		t.Parallel()
 
 		for filePath, fixture := range fileErrors {
-			t.Run(fixture.name, func(t *testing.T) {
-				t.Parallel()
-				ctx := testutil.Context(t, testutil.WaitLong)
-
+			runRemoteDiffSubtest(t, fixture.name, func(t *testing.T, ctx context.Context) {
 				_, err := client.GetChatDiffFile(ctx, chat.ID, headSHA, filePath, codersdk.WithChatDiffStatusRef(ref))
-				requireSDKError(t, err, fixture.status)
+				sdkErr := requireSDKError(t, err, fixture.status)
+				if fixture.message != "" {
+					require.Contains(t, sdkErr.Message, fixture.message)
+				}
 			})
 		}
 	})
 
-	t.Run("RateLimitedWithoutRetryTime", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
+	runRemoteDiffSubtest(t, "RateLimitedWithoutRetryTime", func(t *testing.T, ctx context.Context) {
 		res, err := client.Request(ctx, http.MethodGet, "/api/v2/chats/"+chat.ID.String()+"/diff/file", nil,
 			codersdk.WithQueryParam("sha", headSHA),
 			codersdk.WithQueryParam("path", noRetryTimePath),
@@ -468,9 +440,17 @@ func TestGetChatDiffFile(t *testing.T) {
 		require.Equal(t, http.StatusTooManyRequests, res.StatusCode)
 		retryAfter, err := strconv.Atoi(res.Header.Get("Retry-After"))
 		require.NoError(t, err)
-		require.InDelta(t, 60, retryAfter, 5)
+		require.InDelta(t, time.Minute.Seconds(), retryAfter, 5)
 		var sdkResp codersdk.Response
 		require.NoError(t, json.NewDecoder(res.Body).Decode(&sdkResp))
 		require.Contains(t, sdkResp.Detail, "no usable retry time")
+	})
+}
+
+func runRemoteDiffSubtest(t *testing.T, name string, test func(*testing.T, context.Context)) {
+	t.Helper()
+	t.Run(name, func(t *testing.T) {
+		t.Parallel()
+		test(t, testutil.Context(t, testutil.WaitLong))
 	})
 }

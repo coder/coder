@@ -5132,7 +5132,7 @@ const docTemplate = `{
                         }
                     },
                     "413": {
-                        "description": "File larger than 1 MiB",
+                        "description": "File exceeds the size limit",
                         "schema": {
                             "$ref": "#/definitions/codersdk.Response"
                         }
