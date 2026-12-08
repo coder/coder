@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
 	"github.com/coder/coder/v2/testutil"
@@ -1176,7 +1177,7 @@ func TestGitHubFetchFileContents(t *testing.T) {
 			gp, err := gitprovider.New("github", "https://example.invalid/api/v3", &http.Client{
 				Transport: testutil.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
 					t.Error("invalid repository ref must not reach the HTTP transport")
-					return nil, errors.New("unexpected HTTP request")
+					return nil, xerrors.New("unexpected HTTP request")
 				}),
 			})
 			require.NoError(t, err)
