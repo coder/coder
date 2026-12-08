@@ -4893,10 +4893,11 @@ func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reference := api.chatDiffReferenceFromStatus(ctx, status)
+	callerID := httpmw.APIKey(r).UserID
 	var repository chatDiffRepository
 	var token string
 	if reference.RepositoryRef != nil && reference.Origin != "" {
-		repository, token, err = api.resolveChatGitRepositoryAccess(ctx, httpmw.APIKey(r).UserID, reference.Origin, reference.PullRequestURL, true)
+		repository, token, err = api.resolveChatGitRepositoryAccess(ctx, callerID, reference.Origin, reference.PullRequestURL, true)
 	}
 	if errors.Is(err, gitprovider.ErrFileContentsUnsupported) {
 		writeChatDiffFileError(ctx, rw, err, "")
