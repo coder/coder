@@ -2484,12 +2484,11 @@ func startBuiltinPostgres(ctx context.Context, cfg config.Root, logger slog.Logg
 	if usr.Uid == "0" {
 		return "", nil, xerrors.New("The built-in PostgreSQL cannot run as the root user. Create a non-root user and run again!")
 	}
-
-	pgVersion, binariesPath, freshData, err := config.BuiltinPostgresConfig(cfg.PostgresPath())
+	selection, err := config.BuiltinPostgresConfig(cfg.PostgresPath())
 	if err != nil {
 		return "", nil, err
 	}
-	if pgVersion == embeddedpostgres.V13 {
+	if selection.Version == embeddedpostgres.V13 {
 		logger.Warn(ctx, "built-in PostgreSQL 13 is end-of-life; migrate to an external database",
 			slog.F("guide", "https://coder.com/docs/admin/setup#migrating-from-the-built-in-database-to-an-external-database"))
 	}
@@ -2521,7 +2520,7 @@ func startBuiltinPostgres(ctx context.Context, cfg config.Root, logger slog.Logg
 	// Important: if retryPortDiscovery is changed to not include flag.Lookup("test.v") != nil,
 	// the retry logic below also needs to be updated to ensure we don't delete an
 	// existing database.
-	retryPortDiscovery := freshData && errors.Is(err, os.ErrNotExist) && flag.Lookup("test.v") != nil
+	retryPortDiscovery := selection.FreshData && errors.Is(err, os.ErrNotExist) && flag.Lookup("test.v") != nil
 	if retryPortDiscovery {
 		maxAttempts = 10
 	}
@@ -2530,7 +2529,7 @@ func startBuiltinPostgres(ctx context.Context, cfg config.Root, logger slog.Logg
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if retryPortDiscovery && attempt > 0 {
 			// Discard only data created by the failed fresh-install attempt.
-			_ = os.RemoveAll(filepath.Join(cfg.PostgresPath(), "data"))
+			_ = os.RemoveAll(selection.DataPath)
 			_ = os.RemoveAll(filepath.Join(cfg.PostgresPath(), "runtime"))
 			_ = cfg.PostgresPort().Delete()
 		}
@@ -2555,11 +2554,11 @@ func startBuiltinPostgres(ctx context.Context, cfg config.Root, logger slog.Logg
 
 		ep := embeddedpostgres.NewDatabase(
 			embeddedpostgres.DefaultConfig().
-				Version(pgVersion).
-				BinariesPath(binariesPath).
+				Version(selection.Version).
+				BinariesPath(selection.BinariesPath).
 				// Default BinaryRepositoryURL repo1.maven.org is flaky.
 				BinaryRepositoryURL("https://repo.maven.apache.org/maven2").
-				DataPath(filepath.Join(cfg.PostgresPath(), "data")).
+				DataPath(selection.DataPath).
 				RuntimePath(filepath.Join(cfg.PostgresPath(), "runtime")).
 				CachePath(cachePath).
 				Username("coder").

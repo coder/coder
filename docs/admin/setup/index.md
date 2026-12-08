@@ -110,14 +110,21 @@ You must have the certificate `.key` and `.crt` files in your working directory 
 Coder uses a PostgreSQL database to store users, workspace metadata, and other deployment information.
 Use `CODER_PG_CONNECTION_URL` to set the database that Coder connects to.
 If unset, PostgreSQL binaries will be downloaded from Maven (<https://repo1.maven.org/maven2>) and store all data in the config root.
-A built-in database without an existing data directory uses PostgreSQL 18.
-If its data directory already uses PostgreSQL 13, Coder continues to use 13 and keeps the data intact.
-If an existing data directory has a missing or unsupported `PG_VERSION`, Coder refuses to start and leaves that data unchanged.
-Updating Coder does not upgrade an existing built-in database to PostgreSQL 18.
-To move an existing database off PostgreSQL 13, follow [Migrate from the built-in database to an external database](#migrating-from-the-built-in-database-to-an-external-database).
+If neither `postgres/data` nor `postgres/data-v2` exists in the config root, Coder starts a PostgreSQL 18 database in `postgres/data-v2`.
+An existing PostgreSQL 13 database in `postgres/data` continues to use 13, while an existing PostgreSQL 18 database in `postgres/data-v2` continues to use 18.
+If either directory has a missing or unsupported `PG_VERSION`, or both directories exist, Coder refuses to start without changing the data.
+Updating Coder does not upgrade an existing built-in PostgreSQL 13 database to 18.
 
 > [!NOTE]
 > PostgreSQL 13 is the minimum supported version for external databases.
+
+To move an existing database off PostgreSQL 13, follow [Migrate from the built-in database to an external database](#migrating-from-the-built-in-database-to-an-external-database).
+
+> [!WARNING]
+> Older Coder releases cannot open `postgres/data-v2`.
+> If you downgrade, an older release can start a separate, empty PostgreSQL 13 database in `postgres/data` instead of using your PostgreSQL 18 data.
+> Back up the built-in database before downgrading.
+> If both directories exist when you return to this release, Coder refuses to start until you back up both and move aside the directory you do not intend to use.
 
 If you are using the built-in PostgreSQL deployment and need to use `psql` (aka the PostgreSQL interactive terminal), output the connection URL with the following command:
 

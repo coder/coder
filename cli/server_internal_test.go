@@ -28,11 +28,13 @@ func TestStartBuiltinPostgresRejectsUnknownVersion(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		version string
+		both    bool
 		wantErr string
 	}{
 		{name: "Future19", version: "19\n", wantErr: "unsupported built-in PostgreSQL version"},
 		{name: "MissingMarker", wantErr: "Do not create PG_VERSION manually"},
 		{name: "Malformed13", version: "13 \n", wantErr: "unsupported built-in PostgreSQL version"},
+		{name: "BothDirectories", version: "13\n", both: true, wantErr: "both built-in PostgreSQL data directories exist"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -45,6 +47,12 @@ func TestStartBuiltinPostgresRejectsUnknownVersion(t *testing.T) {
 			}
 			keepPath := filepath.Join(dataDir, "keep")
 			require.NoError(t, os.WriteFile(keepPath, []byte("existing data"), 0o600))
+			if tc.both {
+				newDataDir := filepath.Join(cfg.PostgresPath(), "data-v2")
+				require.NoError(t, os.Mkdir(newDataDir, 0o700))
+				require.NoError(t, os.WriteFile(filepath.Join(newDataDir, "PG_VERSION"), []byte("18\n"), 0o600))
+				require.NoError(t, os.WriteFile(filepath.Join(newDataDir, "keep"), []byte("new data"), 0o600))
+			}
 			require.NoError(t, cfg.PostgresPort().Write("59999"))
 
 			_, stopPG, err := startBuiltinPostgres(t.Context(), cfg, testutil.Logger(t), "")
@@ -55,6 +63,11 @@ func TestStartBuiltinPostgresRejectsUnknownVersion(t *testing.T) {
 			contents, readErr := os.ReadFile(keepPath)
 			require.NoError(t, readErr)
 			require.Equal(t, "existing data", string(contents))
+			if tc.both {
+				contents, readErr = os.ReadFile(filepath.Join(cfg.PostgresPath(), "data-v2", "keep"))
+				require.NoError(t, readErr)
+				require.Equal(t, "new data", string(contents))
+			}
 			_, readErr = cfg.PostgresPassword().Read()
 			require.ErrorIs(t, readErr, os.ErrNotExist)
 		})
