@@ -503,8 +503,6 @@ func TestDERP(t *testing.T) {
 	t.Run("STUNOnly/NoStun", func(t *testing.T) {
 		t.Parallel()
 
-		// A bound socket that never replies. A closed port would be
-		// refused at once, which ends the probe without a wait.
 		silent, err := net.ListenPacket("udp4", "127.0.0.1:0")
 		require.NoError(t, err)
 		defer silent.Close()
@@ -534,8 +532,7 @@ func TestDERP(t *testing.T) {
 		)
 
 		report.Run(ctx, opts)
-		// The node gives up on its own, before the caller's deadline.
-		require.NoError(t, ctx.Err())
+		require.NoError(t, ctx.Err(), "the node check should end before the caller's deadline")
 		assert.False(t, report.Healthy)
 		assert.Equal(t, health.SeverityError, report.Severity)
 		for _, region := range report.Regions {
