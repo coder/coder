@@ -37,7 +37,7 @@ export const ChatOverviewCardSection: React.FC<
 > = ({ section, index, detail, collapsed, onToggle, children }) => {
 	const headingId = useId();
 	const name = overviewSectionNames[section];
-	const { ref, handleRef, isDragging } = useSortable({
+	const { ref, handleRef, isDragging, isDropping } = useSortable({
 		id: section,
 		index,
 		data: { name } satisfies OverviewSectionDragData,
@@ -63,15 +63,20 @@ export const ChatOverviewCardSection: React.FC<
 							<ChevronIcon aria-hidden className="size-3.5 shrink-0" />
 						</CollapsibleTrigger>
 					</h3>
+					{/* Hidden handles leave the tab order. Hiding waits 150ms, so
+					    Tab can still reach the handle from the heading that was
+					    showing it. */}
 					<button
 						ref={handleRef}
 						type="button"
 						aria-label={`Reorder ${name}`}
 						className={cn(
-							"flex size-6 shrink-0 cursor-grab items-center justify-center rounded-md text-content-secondary opacity-0",
+							"invisible flex size-6 shrink-0 cursor-grab items-center justify-center rounded-md text-content-secondary transition-[visibility] duration-150",
 							"hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
-							"group-hover/section:opacity-100 group-has-focus-visible/section:opacity-100 [@media(hover:none)]:opacity-100",
-							isDragging && "opacity-100",
+							"group-hover/section:visible group-hover/section:transition-none",
+							"group-has-focus-visible/section:visible group-has-focus-visible/section:transition-none",
+							"[@media(hover:none)]:visible",
+							(isDragging || isDropping) && "visible transition-none",
 						)}
 					>
 						<GripVerticalIcon aria-hidden className="size-4" />

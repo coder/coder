@@ -135,21 +135,24 @@ export const ReorderedSections: Story = {
 	},
 };
 
-/** Keyboard focus inside a section shows its drag handle, as hovering does. */
+/**
+ * Keyboard focus inside a section shows its drag handle, as hovering does.
+ * The handle is hidden until then, so focus reaches it through the heading.
+ */
 export const SectionDragHandle: Story = {
 	play: async ({ canvasElement }) => {
-		within(canvasElement)
-			.getByRole("button", { name: "Reorder Pull requests" })
-			.focus();
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "Pull requests" }).focus();
+		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
 	},
 };
 
 /** A section picked up with the keyboard fades and keeps its handle shown. */
 export const SectionDragged: Story = {
 	play: async ({ canvasElement }) => {
-		within(canvasElement)
-			.getByRole("button", { name: "Reorder Pull requests" })
-			.focus();
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "Pull requests" }).focus();
+		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
 		await userEvent.keyboard("[Space]");
 	},
 };
