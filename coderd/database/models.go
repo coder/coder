@@ -5221,7 +5221,11 @@ type AIModelConfig struct {
 	CreatedAt       time.Time     `db:"created_at" json:"created_at"`
 	UpdatedAt       time.Time     `db:"updated_at" json:"updated_at"`
 	// Soft delete flag. Soft-deleted rows are kept for history and do not block a new live row for the same model.
-	Deleted bool `db:"deleted" json:"deleted"`
+	Deleted             bool          `db:"deleted" json:"deleted"`
+	FastInputPrice      sql.NullInt64 `db:"fast_input_price" json:"fast_input_price"`
+	FastOutputPrice     sql.NullInt64 `db:"fast_output_price" json:"fast_output_price"`
+	FastCacheReadPrice  sql.NullInt64 `db:"fast_cache_read_price" json:"fast_cache_read_price"`
+	FastCacheWritePrice sql.NullInt64 `db:"fast_cache_write_price" json:"fast_cache_write_price"`
 }
 
 // Per-model token prices used by AI Bridge to compute interception cost.
@@ -5235,7 +5239,11 @@ type AIModelPrice struct {
 	CreatedAt       time.Time     `db:"created_at" json:"created_at"`
 	UpdatedAt       time.Time     `db:"updated_at" json:"updated_at"`
 	// Where the price came from: default for the embedded price book, custom for a price set through the API. Both can exist for the same model.
-	Source AIModelPriceSource `db:"source" json:"source"`
+	Source              AIModelPriceSource `db:"source" json:"source"`
+	FastInputPrice      sql.NullInt64      `db:"fast_input_price" json:"fast_input_price"`
+	FastOutputPrice     sql.NullInt64      `db:"fast_output_price" json:"fast_output_price"`
+	FastCacheReadPrice  sql.NullInt64      `db:"fast_cache_read_price" json:"fast_cache_read_price"`
+	FastCacheWritePrice sql.NullInt64      `db:"fast_cache_write_price" json:"fast_cache_write_price"`
 }
 
 // Runtime configuration for AI providers. Authoritative source for the provider set served by aibridged. Replaces deployment-time CODER_AIBRIDGE_* environment variables.
