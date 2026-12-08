@@ -132,6 +132,7 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		require.Contains(t, sdkErr.Message, "requires SSH access")
 
 		wsURL := strings.Replace(client.URL.String(), "http", "ws", 1) + "/api/v2/chats/" + chat.ID.String() + "/stream/git"
+		//nolint:bodyclose // websocket.Dial owns the handshake response body.
 		conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
 			HTTPHeader: http.Header{codersdk.SessionTokenHeader: {token}},
 		})
