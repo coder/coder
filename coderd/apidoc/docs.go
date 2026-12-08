@@ -15587,6 +15587,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/external-auth/{externalauth}": {
             "delete": {
+                "description": "Deletes the user's link to the external authentication provider and, when the provider supports it, revokes the token at the provider. The response reports whether the token was revoked. Use it to disconnect a provider for another user, such as a service account.",
                 "produces": [
                     "application/json"
                 ],
@@ -15629,6 +15630,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/external-auth/{externalauth}/connect": {
             "post": {
+                "description": "Starts the OAuth2 flow that connects an external authentication provider for the user and returns the URL to open in a browser. Use it to connect a provider for a user who cannot log in to the dashboard, such as a service account. The response sets a cookie that the callback needs. For a provider that uses the device flow, the route returns a 400 status code: use the device route instead.",
                 "consumes": [
                     "application/json"
                 ],
@@ -15683,6 +15685,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/external-auth/{externalauth}/device": {
             "post": {
+                "description": "Exchanges a device code for a token of the external authentication provider and saves the token as the user's link to the provider. Use it to finish a device flow for another user, such as a service account, after you enter the user code at the provider. For a provider that does not use the device flow, the route returns a 400 status code.",
                 "consumes": [
                     "application/json"
                 ],
