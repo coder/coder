@@ -1,0 +1,325 @@
+import { cn } from "cn";
+import { type FormikContextType, useFormik } from "formik";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import * as Yup from "yup";
+import type {
+	AIModel,
+	ChatModel,
+	CreateChatModelRequest,
+	UpdateChatModelRequest,
+} from "#/api/typesGenerated";
+import { ErrorAlert } from "#/components/Alert/ErrorAlert";
+import { Badge } from "#/components/Badge/Badge";
+import { Button } from "#/components/Button/Button";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "#/components/Collapsible/Collapsible";
+import { Spinner } from "#/components/Spinner/Spinner";
+import { buildModelConfigFromForm } from "#/modules/aiModels/modelConfigFormLogic";
+import { getFormHelpers } from "#/utils/formUtils";
+import {
+	ConfigurationTuningSections,
+	ContextLimitField,
+	DisplayNameField,
+} from "../../components/CoderAgentsConfigurationFields";
+import {
+	type ConfigurationFormValues,
+	configurationCreateRequest,
+	configurationUpdateRequest,
+	configurationValidationSchema,
+} from "../configurationRequests";
+import { ModelConfigurationMenu } from "./ModelConfigurationMenu";
+
+/** What the page lets the user do with the model's Coder Agents configurations. */
+export type ConfigurationEditing = {
+	canCreate: boolean;
+	canUpdate: boolean;
+	canDelete: boolean;
+	canShare: boolean;
+	/** The organization's default configuration, which may serve another model. */
+	organizationDefault?: ChatModel;
+	/** Each resolves once the model shows the change, and rejects on failure. */
+	onCreate: (req: CreateChatModelRequest) => Promise<unknown>;
+	onUpdate: (id: string, req: UpdateChatModelRequest) => Promise<unknown>;
+	onDelete: (id: string) => Promise<unknown>;
+};
+
+type ModelConfigurationPanelProps = {
+	/** Unique on the page. Prefixes the field names, so field IDs don't collide. */
+	panelKey: string;
+	model: AIModel;
+	/** Omitted for a configuration that isn't saved yet. */
+	configuration?: ChatModel;
+	initialValues: ConfigurationFormValues;
+	/** The provider is deleted or the model is retired. Only Delete stays. */
+	modelUnavailable: boolean;
+	/** Omitted when the user can't change Coder Agents configurations. */
+	editing?: ConfigurationEditing;
+	defaultOpen: boolean;
+	onDuplicate?: (values: ConfigurationFormValues) => void;
+	onManagePermissions?: () => void;
+	/** Removes a configuration that isn't saved yet. */
+	onDiscard?: () => void;
+};
+
+/**
+ * One Coder Agents configuration, edited in place and saved on its own. Menu
+ * actions apply at once; edits in the form are kept while they run.
+ */
+export const ModelConfigurationPanel: React.FC<
+	ModelConfigurationPanelProps
+> = ({
+	panelKey,
+	model,
+	configuration,
+	initialValues,
+	modelUnavailable,
+	editing,
+	defaultOpen,
+	onDuplicate,
+	onManagePermissions,
+	onDiscard,
+}) => {
+	const [open, setOpen] = useState(defaultOpen);
+	const [showProviderConfig, setShowProviderConfig] = useState(false);
+	const [showAdvanced, setShowAdvanced] = useState(false);
+	const [menuPending, setMenuPending] = useState(false);
+	const [error, setError] = useState<unknown>();
+	const panelRef = useRef<HTMLDivElement>(null);
+	const isDraft = configuration === undefined;
+	// A new draft is added below the existing panels, often off screen.
+	useEffect(() => {
+		if (isDraft) {
+			panelRef.current?.scrollIntoView({ block: "nearest" });
+		}
+	}, [isDraft]);
+
+	const runMenuAction = async (task: () => Promise<unknown>) => {
+		setMenuPending(true);
+		setError(undefined);
+		try {
+			await task();
+		} catch (err) {
+			setError(err);
+		} finally {
+			setMenuPending(false);
+		}
+	};
+
+	const form = useFormik<Record<string, ConfigurationFormValues>>({
+		initialValues: { [panelKey]: initialValues },
+		validationSchema: Yup.object({ [panelKey]: configurationValidationSchema }),
+		validateOnMount: true,
+		validateOnBlur: false,
+		onSubmit: async (values, helpers) => {
+			if (!editing) {
+				return;
+			}
+			const panelValues = values[panelKey];
+			setError(undefined);
+			try {
+				if (configuration) {
+					const request = configurationUpdateRequest(
+						model,
+						configuration,
+						panelValues,
+					);
+					if (request) {
+						await editing.onUpdate(configuration.id, request);
+						helpers.resetForm({ values });
+					}
+					return;
+				}
+				const request = configurationCreateRequest(model, panelValues);
+				if (request) {
+					await editing.onCreate(request);
+					onDiscard?.();
+				}
+			} catch (err) {
+				setError(err);
+			}
+		},
+	});
+	const values = form.values[panelKey];
+	const pending = menuPending || form.isSubmitting;
+
+	const canEditFields =
+		!modelUnavailable &&
+		Boolean(isDraft ? editing?.canCreate : editing?.canUpdate);
+	const fieldErrors = buildModelConfigFromForm(
+		model.provider.type,
+		values.config,
+	).fieldErrors;
+	const canSubmit =
+		canEditFields &&
+		!pending &&
+		form.isValid &&
+		Object.keys(fieldErrors).length === 0 &&
+		(isDraft || form.dirty);
+
+	const title =
+		configuration?.display_name ||
+		values.displayName.trim() ||
+		configuration?.model ||
+		model.model;
+
+	return (
+		<Collapsible
+			open={open}
+			ref={panelRef}
+			onOpenChange={setOpen}
+			className="rounded-lg border"
+		>
+			<div className="flex items-center gap-2 px-4 py-3">
+				<CollapsibleTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 bg-transparent p-0 text-left">
+					{open ? (
+						<ChevronDownIcon className="size-4 shrink-0 text-content-secondary" />
+					) : (
+						<ChevronRightIcon className="size-4 shrink-0 text-content-secondary" />
+					)}
+					<span
+						className={cn(
+							"truncate text-sm font-medium",
+							configuration?.enabled === false && "text-content-secondary",
+						)}
+					>
+						{title}
+					</span>
+				</CollapsibleTrigger>
+				{isDraft && <Badge variant="default">Not saved</Badge>}
+				{configuration?.is_default && <Badge variant="default">Default</Badge>}
+				{configuration?.enabled === false && (
+					<Badge variant="default">Disabled</Badge>
+				)}
+				<ModelConfigurationMenu
+					model={model}
+					configuration={configuration}
+					title={title}
+					modelUnavailable={modelUnavailable}
+					editing={editing}
+					disabled={pending}
+					onRun={runMenuAction}
+					onDuplicate={onDuplicate && (() => onDuplicate(values))}
+					onManagePermissions={onManagePermissions}
+					onDiscard={onDiscard}
+				/>
+			</div>
+			{error !== undefined && (
+				<div className="border-t px-4 py-3">
+					<ErrorAlert error={error} />
+				</div>
+			)}
+			<CollapsibleContent>
+				<form
+					onSubmit={form.handleSubmit}
+					spellCheck={false}
+					autoComplete="off"
+					aria-label={title}
+					className="flex flex-col gap-6 border-t p-4"
+				>
+					<ConfigurationFields
+						form={form}
+						panelKey={panelKey}
+						model={model}
+						fieldErrors={fieldErrors}
+						disabled={!canEditFields || pending}
+						showProviderConfig={showProviderConfig}
+						setShowProviderConfig={setShowProviderConfig}
+						showAdvanced={showAdvanced}
+						setShowAdvanced={setShowAdvanced}
+					/>
+					{canEditFields && (
+						<div className="flex items-center justify-end gap-3">
+							{isDraft ? (
+								<Button
+									variant="outline"
+									type="button"
+									disabled={pending}
+									onClick={onDiscard}
+								>
+									Cancel
+								</Button>
+							) : (
+								<Button
+									variant="outline"
+									type="button"
+									disabled={!form.dirty || pending}
+									onClick={() => form.resetForm()}
+								>
+									Discard changes
+								</Button>
+							)}
+							<Button type="submit" disabled={!canSubmit}>
+								{form.isSubmitting && <Spinner loading />}
+								Save configuration
+							</Button>
+						</div>
+					)}
+				</form>
+			</CollapsibleContent>
+		</Collapsible>
+	);
+};
+
+type ConfigurationFieldsProps = {
+	form: FormikContextType<Record<string, ConfigurationFormValues>>;
+	panelKey: string;
+	model: AIModel;
+	fieldErrors: Record<string, string>;
+	disabled: boolean;
+	showProviderConfig: boolean;
+	setShowProviderConfig: (open: boolean) => void;
+	showAdvanced: boolean;
+	setShowAdvanced: (open: boolean) => void;
+};
+
+/** The fields of one configuration's panel, named under its panel key. */
+const ConfigurationFields: React.FC<ConfigurationFieldsProps> = ({
+	form,
+	panelKey,
+	model,
+	fieldErrors,
+	disabled,
+	showProviderConfig,
+	setShowProviderConfig,
+	showAdvanced,
+	setShowAdvanced,
+}) => {
+	const prefix = `${panelKey}.`;
+	const getFieldHelpers = getFormHelpers(form);
+
+	return (
+		<>
+			<div className="grid items-start gap-4 sm:grid-cols-2">
+				<DisplayNameField
+					field={getFieldHelpers(`${prefix}displayName`)}
+					disabled={disabled}
+					placeholder={model.model}
+				/>
+				<ContextLimitField
+					field={getFieldHelpers(`${prefix}contextLimit`)}
+					disabled={disabled}
+				/>
+			</div>
+			<div className="overflow-hidden rounded-lg border">
+				<ConfigurationTuningSections
+					provider={model.provider.type}
+					form={form}
+					fieldErrors={fieldErrors}
+					disabled={disabled}
+					namePrefix={prefix}
+					compressionThresholdField={getFieldHelpers(
+						`${prefix}compressionThreshold`,
+					)}
+					showProviderConfig={showProviderConfig}
+					setShowProviderConfig={setShowProviderConfig}
+					showAdvanced={showAdvanced}
+					setShowAdvanced={setShowAdvanced}
+				/>
+			</div>
+		</>
+	);
+};

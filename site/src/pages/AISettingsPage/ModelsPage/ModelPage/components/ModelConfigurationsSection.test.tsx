@@ -1,0 +1,201 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { AIModel, ChatModel } from "#/api/typesGenerated";
+import { mockApiError } from "#/testHelpers/entities";
+import { renderComponent } from "#/testHelpers/renderHelpers";
+import { mockAIModel, mockClaude, mockGPT5 } from "../../testFixtures";
+import type { ConfigurationEditing } from "./ModelConfigurationPanel";
+import { ModelConfigurationsSection } from "./ModelConfigurationsSection";
+
+const mockLowEffortConfiguration: ChatModel = {
+	...mockGPT5,
+	id: "model-gpt5-low",
+	display_name: "GPT-5 (low effort)",
+	is_default: false,
+};
+
+const mockModelWithTwoConfigurations: AIModel = {
+	...mockAIModel,
+	coder_agents_configurations: [mockGPT5, mockLowEffortConfiguration],
+};
+
+const renderSection = (overrides: Partial<ConfigurationEditing> = {}) => {
+	const editing: ConfigurationEditing = {
+		canCreate: true,
+		canUpdate: true,
+		canDelete: true,
+		canShare: false,
+		organizationDefault: mockGPT5,
+		onCreate: vi.fn().mockResolvedValue(undefined),
+		onUpdate: vi.fn().mockResolvedValue(undefined),
+		onDelete: vi.fn().mockResolvedValue(undefined),
+		...overrides,
+	};
+	renderComponent(
+		<ModelConfigurationsSection
+			model={mockModelWithTwoConfigurations}
+			modelUnavailable={false}
+			editing={editing}
+		/>,
+	);
+	return editing;
+};
+
+const openMenu = async (
+	user: ReturnType<typeof userEvent.setup>,
+	name: string,
+) => {
+	await user.click(screen.getByRole("button", { name: `${name} actions` }));
+};
+
+describe("ModelConfigurationsSection", () => {
+	it("saves the changed fields of one configuration", async () => {
+		const user = userEvent.setup();
+		const { onUpdate } = renderSection();
+
+		await user.click(
+			screen.getByRole("button", { name: "GPT-5 (low effort)" }),
+		);
+		const form = screen.getByRole("form", { name: "GPT-5 (low effort)" });
+		const displayName = within(form).getByLabelText("Display name");
+		await user.clear(displayName);
+		await user.type(displayName, " GPT-5 fast ");
+		const contextLimit = within(form).getByLabelText(/Context limit/);
+		await user.clear(contextLimit);
+		await user.type(contextLimit, "64000");
+		await user.click(
+			within(form).getByRole("button", { name: "Save configuration" }),
+		);
+
+		expect(onUpdate).toHaveBeenCalledWith(mockLowEffortConfiguration.id, {
+			display_name: "GPT-5 fast",
+			context_limit: 64000,
+			model_config: {},
+		});
+	});
+
+	it("keeps the edits when a save fails, so a retry sends them", async () => {
+		const user = userEvent.setup();
+		const { onUpdate } = renderSection({
+			onUpdate: vi
+				.fn()
+				.mockRejectedValueOnce(mockApiError({ message: "Save failed." }))
+				.mockResolvedValue(undefined),
+		});
+
+		await user.click(
+			screen.getByRole("button", { name: "GPT-5 (low effort)" }),
+		);
+		const form = screen.getByRole("form", { name: "GPT-5 (low effort)" });
+		const contextLimit = within(form).getByLabelText(/Context limit/);
+		await user.clear(contextLimit);
+		await user.type(contextLimit, "64000");
+		await user.click(
+			within(form).getByRole("button", { name: "Save configuration" }),
+		);
+
+		await screen.findByText("Save failed.");
+		await user.click(
+			within(form).getByRole("button", { name: "Save configuration" }),
+		);
+
+		expect(onUpdate).toHaveBeenCalledTimes(2);
+		expect(onUpdate).toHaveBeenLastCalledWith(mockLowEffortConfiguration.id, {
+			context_limit: 64000,
+			model_config: {},
+		});
+	});
+
+	it("disables a configuration from its menu", async () => {
+		const user = userEvent.setup();
+		const { onUpdate } = renderSection();
+
+		await openMenu(user, "GPT-5 (low effort)");
+		await user.click(screen.getByRole("menuitem", { name: "Disable" }));
+
+		expect(onUpdate).toHaveBeenCalledWith(mockLowEffortConfiguration.id, {
+			enabled: false,
+		});
+	});
+
+	it("asks before taking the default from another configuration", async () => {
+		const user = userEvent.setup();
+		const { onUpdate } = renderSection();
+
+		await openMenu(user, "GPT-5 (low effort)");
+		await user.click(screen.getByRole("menuitem", { name: "Set as default" }));
+		expect(onUpdate).not.toHaveBeenCalled();
+		await user.click(screen.getByRole("button", { name: "Set as default" }));
+
+		expect(onUpdate).toHaveBeenCalledWith(mockLowEffortConfiguration.id, {
+			is_default: true,
+		});
+	});
+
+	it("sets the default at once when the organization has none", async () => {
+		const user = userEvent.setup();
+		const { onUpdate } = renderSection({ organizationDefault: undefined });
+
+		await openMenu(user, "GPT-5 (low effort)");
+		await user.click(screen.getByRole("menuitem", { name: "Set as default" }));
+
+		expect(onUpdate).toHaveBeenCalledWith(mockLowEffortConfiguration.id, {
+			is_default: true,
+		});
+	});
+
+	it("deletes a configuration after confirmation", async () => {
+		const user = userEvent.setup();
+		const { onDelete } = renderSection({ organizationDefault: mockClaude });
+
+		await openMenu(user, "GPT-5");
+		await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
+		await user.click(
+			screen.getByRole("button", { name: "Delete configuration" }),
+		);
+
+		expect(onDelete).toHaveBeenCalledWith(mockGPT5.id);
+	});
+
+	it("adds a configuration for the model", async () => {
+		const user = userEvent.setup();
+		const { onCreate } = renderSection();
+
+		await user.click(screen.getByRole("button", { name: "Add configuration" }));
+		const form = screen.getByRole("form", { name: mockAIModel.model });
+		await user.type(within(form).getByLabelText(/Context limit/), "32000");
+		await user.click(
+			within(form).getByRole("button", { name: "Save configuration" }),
+		);
+
+		expect(onCreate).toHaveBeenCalledWith({
+			ai_provider_id: mockAIModel.provider.id,
+			model: mockAIModel.model,
+			enabled: true,
+			is_default: false,
+			context_limit: 32000,
+		});
+	});
+
+	it("duplicates a configuration's settings, but not its default", async () => {
+		const user = userEvent.setup();
+		const { onCreate } = renderSection();
+
+		await openMenu(user, "GPT-5");
+		await user.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+		await user.click(
+			screen.getByRole("button", { name: "Save configuration" }),
+		);
+
+		expect(onCreate).toHaveBeenCalledWith({
+			ai_provider_id: mockAIModel.provider.id,
+			model: mockAIModel.model,
+			enabled: true,
+			is_default: false,
+			display_name: mockGPT5.display_name,
+			context_limit: mockGPT5.context_limit,
+			compression_threshold: mockGPT5.compression_threshold,
+		});
+	});
+});
