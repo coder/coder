@@ -39,6 +39,7 @@ import {
 } from "#/components/TableLoader/TableLoader";
 import { useClickableTableRow } from "#/hooks/useClickableTableRow";
 import type { PaginationResultInfo } from "#/hooks/usePaginatedQuery";
+import { useSkipLinkTarget } from "#/modules/dashboard/SkipLinkTarget";
 import { AIBudgetUsage } from "#/modules/groups/AIBudgetUsage";
 import { PremiumPaywall } from "#/modules/paywall/PremiumPaywall";
 import type { Permissions } from "#/modules/permissions";
@@ -99,6 +100,7 @@ export const GroupsPageView: React.FC<GroupsPageViewProps> = ({
 	groupsQuery,
 	permissions,
 }) => {
+	const skipLinkTargetRef = useSkipLinkTarget();
 	return (
 		<>
 			<SettingsHeader
@@ -142,7 +144,12 @@ export const GroupsPageView: React.FC<GroupsPageViewProps> = ({
 						query={groupsQuery}
 						paginationUnitLabel={{ singular: "group", plural: "groups" }}
 					>
-						<Table aria-label="Groups">
+						<Table
+							aria-label="Groups"
+							ref={skipLinkTargetRef}
+							tabIndex={-1}
+							className="focus:outline-hidden"
+						>
 							<TableHeader>
 								<TableRow>
 									<TableHead className="w-2/5">Name</TableHead>

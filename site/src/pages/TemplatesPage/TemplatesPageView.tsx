@@ -37,6 +37,7 @@ import {
 	TableRowSkeleton,
 } from "#/components/TableLoader/TableLoader";
 import { TooltipMessage, TooltipTitle } from "#/components/Tooltip/Tooltip";
+import { useSkipLinkTarget } from "#/modules/dashboard/SkipLinkTarget";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
 import type { WorkspacePermissions } from "#/modules/permissions/workspaces";
 import { createDayString } from "#/utils/createDayString";
@@ -293,6 +294,7 @@ export const TemplatesPageView: React.FC<TemplatesPageViewProps> = ({
 	templateUpdatePermissions,
 	workspacePermissions,
 }) => {
+	const skipLinkTargetRef = useSkipLinkTarget();
 	const isLoading = !templates;
 	const isEmpty = !isLoading && templates.length === 0;
 	const compatibilityModeTemplates =
@@ -343,7 +345,12 @@ export const TemplatesPageView: React.FC<TemplatesPageViewProps> = ({
 				<ErrorAlert error={error} />
 			)}
 
-			<Table>
+			<Table
+				aria-label="Templates"
+				ref={skipLinkTargetRef}
+				tabIndex={-1}
+				className="focus:outline-hidden"
+			>
 				<TableHeader>
 					<TableRow>
 						<TableHead className="w-[35%]">Name</TableHead>

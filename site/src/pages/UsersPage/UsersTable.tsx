@@ -20,6 +20,7 @@ import {
 	TableLoaderSkeleton,
 	TableRowSkeleton,
 } from "#/components/TableLoader/TableLoader";
+import { useSkipLinkTarget } from "#/modules/dashboard/SkipLinkTarget";
 import type { UserAdminAction } from "#/modules/users/UserActionDialogs";
 import { UserGroupsCell } from "#/modules/users/UserGroupsCell";
 import {
@@ -48,8 +49,15 @@ export type UsersTableProps = {
 };
 
 export const UsersTable: React.FC<UsersTableProps> = (props) => {
+	const skipLinkTargetRef = useSkipLinkTarget();
 	return (
-		<Table data-testid="users-table" aria-label="Users">
+		<Table
+			data-testid="users-table"
+			aria-label="Users"
+			ref={skipLinkTargetRef}
+			tabIndex={-1}
+			className="focus:outline-hidden"
+		>
 			<TableHeader>
 				<TableRow>
 					<TableHead className="w-max">User</TableHead>

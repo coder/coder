@@ -14,6 +14,7 @@ import { Table, TableBody } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
 import { Timeline } from "#/components/Timeline/Timeline";
+import { useSkipLinkTarget } from "#/modules/dashboard/SkipLinkTarget";
 import { PremiumPaywall } from "#/modules/paywall/PremiumPaywall";
 import type { Permissions } from "#/modules/permissions";
 import { docs } from "#/utils/docs";
@@ -40,6 +41,7 @@ export const ConnectionLogPageView: React.FC<ConnectionLogPageViewProps> = ({
 	connectionLogsQuery: paginationResult,
 	permissions,
 }) => {
+	const skipLinkTargetRef = useSkipLinkTarget();
 	const isLoading =
 		(connectionLogs === undefined ||
 			paginationResult.totalRecords === undefined) &&
@@ -69,7 +71,12 @@ export const ConnectionLogPageView: React.FC<ConnectionLogPageViewProps> = ({
 						query={paginationResult}
 						paginationUnitLabel={{ singular: "log", plural: "logs" }}
 					>
-						<Table>
+						<Table
+							aria-label="Connection logs"
+							ref={skipLinkTargetRef}
+							tabIndex={-1}
+							className="focus:outline-hidden"
+						>
 							<TableBody>
 								<ConnectionLogTableBody
 									connectionLogs={connectionLogs}
