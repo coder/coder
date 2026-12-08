@@ -63,6 +63,9 @@ func run(args []string) error {
 		} else {
 			errs = append(errs, repeatedStates(m)...)
 			errs = append(errs, unlistedPagesIn(*docsDir)...)
+			if err := staleManifest(*docsDir, m); err != nil {
+				errs = append(errs, err)
+			}
 		}
 		unformatted, err := unformattedSources(*docsDir)
 		if err != nil {
