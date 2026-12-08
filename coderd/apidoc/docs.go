@@ -5205,7 +5205,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Expected Git blob ID or lowercase hex prefix (4 to 64 characters); returns 409 if the text does not match",
+                        "description": "Expected Git blob ID or lowercase hex prefix (4 to 64 characters); returns 412 if the text does not match",
                         "name": "object_id",
                         "in": "query"
                     }
@@ -5236,13 +5236,25 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "Conflict",
+                        "description": "Workspace agent does not support rooted file reads",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Response"
+                        }
+                    },
+                    "412": {
+                        "description": "File contents do not match object_id",
                         "schema": {
                             "$ref": "#/definitions/codersdk.Response"
                         }
                     },
                     "413": {
                         "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Response"
+                        }
+                    },
+                    "422": {
+                        "description": "File contents are not valid UTF-8",
                         "schema": {
                             "$ref": "#/definitions/codersdk.Response"
                         }

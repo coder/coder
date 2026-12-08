@@ -3790,8 +3790,8 @@ class ExperimentalApiMethods {
 
 	/**
 	 * Requires workspace SSH access. `path` must stay within the caller-selected
-	 * absolute `repoRoot`. The server returns 409 unless the text matches
-	 * `objectId`, converting CRLF to LF if needed to match.
+	 * absolute `repoRoot`. The server returns 422 for invalid UTF-8 and 412
+	 * for a blob mismatch, converting CRLF to LF if needed to match `objectId`.
 	 */
 	getChatDiffLocalFile = async (
 		chatId: string,

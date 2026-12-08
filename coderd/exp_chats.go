@@ -2319,7 +2319,7 @@ func (api *API) authorizeChatWorkspaceExec(
 // authorizeChatWorkspaceExecWithStatus is authorizeChatWorkspaceExec
 // with caller-chosen statuses and messages for the no-workspace and
 // workspace-not-found failures. The workspace upload endpoint reports
-// these as 409 conflicts.
+// these as 409 conflicts while the stream endpoints use 400.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) authorizeChatWorkspaceExecWithStatus(
@@ -2364,9 +2364,7 @@ func (api *API) authorizeChatWorkspaceExecWithStatus(
 	return workspace, true
 }
 
-// dialChatWorkspaceAgent selects and dials the connected chat agent. It responds
-// with 400 if no agent is eligible or the selected agent is not connected.
-// On any failure the response is written and ok=false is returned.
+// dialChatWorkspaceAgent writes the error response before returning ok=false.
 func (api *API) dialChatWorkspaceAgent(
 	rw http.ResponseWriter,
 	r *http.Request,
@@ -2539,11 +2537,8 @@ proxyLoop:
 }
 
 const (
-	chatDiffLocalFileNoWorkspaceMessage = "Chat has no workspace to read files from."
-	chatDiffFileTooLargeMessage         = "File is too large to expand."
-	chatDiffLocalFileReadLimit          = codersdk.ChatDiffFileMaxSize + 1
-
-	// The read deadline starts after the separate dial and covers the agent request and body transfer.
+	chatDiffFileTooLargeMessage  = "File is too large to expand."
+	chatDiffLocalFileReadLimit   = codersdk.ChatDiffFileMaxSize + 1
 	chatDiffLocalFileReadTimeout = 30 * time.Second
 )
 
@@ -2561,13 +2556,15 @@ func chatDiffFileTooLargeDetail() string {
 // @Param chat path string true "Chat ID" format(uuid)
 // @Param repo_root query string true "Caller-selected absolute directory in the workspace"
 // @Param path query string true "File path relative to repo_root"
-// @Param object_id query string false "Expected Git blob ID or lowercase hex prefix (4 to 64 characters); returns 409 if the text does not match"
+// @Param object_id query string false "Expected Git blob ID or lowercase hex prefix (4 to 64 characters); returns 412 if the text does not match"
 // @Success 200 {object} codersdk.ChatDiffFileContents
 // @Failure 400 {object} codersdk.Response
 // @Failure 403 {object} codersdk.Response
 // @Failure 404 {object} codersdk.Response
-// @Failure 409 {object} codersdk.Response
+// @Failure 409 {object} codersdk.Response "Workspace agent does not support rooted file reads"
+// @Failure 412 {object} codersdk.Response "File contents do not match object_id"
 // @Failure 413 {object} codersdk.Response
+// @Failure 422 {object} codersdk.Response "File contents are not valid UTF-8"
 // @Failure 500 {object} codersdk.Response
 // @Failure 502 {object} codersdk.Response
 // @Failure 504 {object} codersdk.Response
@@ -2599,12 +2596,11 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	workspace, ok := api.authorizeChatWorkspaceExec(rw, r, chat, chatDiffLocalFileNoWorkspaceMessage)
+	workspace, ok := api.authorizeChatWorkspaceExec(rw, r, chat, "Chat has no workspace to read files from.")
 	if !ok {
 		return
 	}
-	// Containment is relative to a caller-selected root, not a watched
-	// repository. ApplicationConnect alone must not grant filesystem access.
+	// repo_root is caller-selected, so ApplicationConnect alone must not grant filesystem access.
 	if !api.Authorize(r, policy.ActionSSH, workspace) {
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
 			Message: "Reading workspace files requires SSH access to the workspace.",
@@ -2674,18 +2670,21 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if !utf8.Valid(contents) {
+		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{Message: "File contents are not valid UTF-8."})
+		return
+	}
 	if objectID != "" {
-		validText := utf8.Valid(contents)
-		matched := validText && gitBlobMatches(contents, objectID)
-		if validText && !matched && bytes.Contains(contents, []byte("\r\n")) {
+		matched := gitBlobMatches(contents, objectID)
+		if !matched && bytes.Contains(contents, []byte("\r\n")) {
 			// Git can normalize CRLF in working-tree files before diffing them.
 			contents = bytes.ReplaceAll(contents, []byte("\r\n"), []byte("\n"))
 			matched = gitBlobMatches(contents, objectID)
 		}
 		if !matched {
-			httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+			httpapi.Write(ctx, rw, http.StatusPreconditionFailed, codersdk.Response{
 				Message: "Workspace file no longer matches the text in the diff.",
-				Detail:  "Refresh the diff and try again. Some Git clean filters and non-UTF-8 files are not supported.",
+				Detail:  "Refresh the diff and try again. Some Git clean filters are not supported.",
 			})
 			return
 		}
@@ -2708,8 +2707,6 @@ func gitBlobMatches(contents []byte, objectID string) bool {
 	return (len(objectID) <= 2*sha1.Size && matches(sha1.New())) || matches(sha256.New()) //nolint:gosec // Git SHA-1 IDs require SHA-1.
 }
 
-// Agents that predate the root query parameter reject it, so that
-// becomes 409.
 func writeChatDiffLocalFileReadError(ctx context.Context, rw http.ResponseWriter, err error) {
 	if agentErr, ok := errors.AsType[*codersdk.Error](err); ok {
 		if slices.ContainsFunc(agentErr.Validations, func(v codersdk.ValidationError) bool {
