@@ -5002,7 +5002,6 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff": {
             "get": {
-                "description": "Returns 429 with a Retry-After header when the git\nprovider rate limits the request.",
                 "produces": [
                     "application/json"
                 ],
@@ -5038,6 +5037,18 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/codersdk.ChatDiffContents"
+                        }
+                    },
+                    "429": {
+                        "description": "The Git provider rate limits the request.",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Response"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying."
+                            }
                         }
                     }
                 },
