@@ -1,5 +1,6 @@
 ---
 title: Models
+description: Configure the LLM providers and models that power Coder Agents from Admin settings.
 ---
 
 Administrators configure large language model (LLM) providers from **Admin settings** > **AI** and Coder Agents models from **Admin settings** > **AI** > **Models**.
@@ -265,6 +266,13 @@ These fields appear dynamically in the admin UI when you select a provider.
 | Max Completion Tokens | Cap on completion tokens for Chat Completions requests.                                                                                                                                                                                                                                                                                              |
 | Parallel Tool Calls   | Whether the model can call multiple tools at once.                                                                                                                                                                                                                                                                                                   |
 | Reasoning Mode        | Set to `pro` to use OpenAI's Pro reasoning mode. Supported from the GPT-5.6 Sol generation; requests fail on models that do not support it. Pro increases model work, latency, and token usage. It requires the Responses API and a reasoning model, so it is rejected when the **Use Responses API** or **Reasoning Model** override is set to Off. |
+
+#### Azure OpenAI
+
+Coder detects a reasoning model from the model identifier.
+For Azure OpenAI, the identifier is the Azure deployment name, so Coder can't detect a reasoning model that you deployed under a name such as `my-prod`.
+For that model, expand **Advanced** in the model form and set **Reasoning Model** to **On**.
+Otherwise, requests to the model might fail with `'max_tokens' is not supported with this model`.
 
 #### Google
 

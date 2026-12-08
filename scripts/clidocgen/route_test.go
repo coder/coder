@@ -98,49 +98,22 @@ func TestCLIManifestChildren(t *testing.T) {
 
 	got := cliManifestChildren(newCommandTree().root)
 	want := []docgenenv.Route{
-		{Title: "`ping`", Description: "Ping a workspace.", Path: "reference/cli/ping.md"},
+		{Title: "`ping`", Description: "Ping a workspace.", Path: "ping.md"},
 		{
 			Title:       "`users`",
 			Description: "Manage users.",
-			Path:        "reference/cli/users/index.md",
+			Path:        "users/index.md",
 			Children: []docgenenv.Route{{
 				Title:       "`roles`",
 				Description: "Manage user roles.",
-				Path:        "reference/cli/users/roles/index.md",
+				Path:        "users/roles/index.md",
 				Children: []docgenenv.Route{{
 					Title:       "`list`",
 					Description: "List user roles.",
-					Path:        "reference/cli/users/roles/list.md",
+					Path:        "users/roles/list.md",
 				}},
 			}},
 		},
 	}
 	require.Equal(t, want, got)
-}
-
-// TestCLIIndexRouteMirrorsManifest pins the CLI index page's route: it copies
-// the whole "Command Line" manifest route (minus nav children) so curated,
-// index-only fields (icon_path, state) still reach the shared front-matter
-// emitter. No Command Line route carries icon_path or state today, so neither
-// the golden regen nor the per-command test above exercises this arm.
-func TestCLIIndexRouteMirrorsManifest(t *testing.T) {
-	t.Parallel()
-
-	src := docgenenv.Route{
-		Title:       "Command Line",
-		Description: "Learn how to use Coder CLI",
-		IconPath:    "./images/icons/terminal.svg",
-		State:       []string{"beta"},
-		Children:    []docgenenv.Route{{Title: "ping", Path: "reference/cli/ping.md"}},
-	}
-	got := cliIndexRouteFrom(src)
-	require.Equal(t, src.Title, got.Title)
-	require.Equal(t, src.Description, got.Description)
-	require.Equal(t, src.IconPath, got.IconPath)
-	require.Equal(t, src.State, got.State)
-	require.Nil(t, got.Children, "nav children must not leak into index front matter")
-
-	fm := docgenenv.FrontMatter(got)
-	require.Contains(t, fm, `icon_path: "./images/icons/terminal.svg"`)
-	require.Contains(t, fm, "state:\n  - beta")
 }

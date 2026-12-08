@@ -43,7 +43,7 @@ const ProjectChatRows: React.FC<ProjectChatRowsProps> = ({
 	onPinChange,
 	onActionsTriggerRef,
 }) => (
-	<ul className="m-0 flex list-none flex-col p-0">
+	<ul className="flex flex-col">
 		{chats.map((chat) => (
 			<ProjectChatRow
 				key={chat.id}

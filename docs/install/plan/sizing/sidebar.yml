@@ -1,0 +1,15 @@
+title: Coder Validated Architecture
+path: ./index.md
+children:
+  - title: Up to 600 workspaces
+    path: ./600-workspaces.md
+  - title: Up to 1,200 workspaces
+    path: ./1200-workspaces.md
+  - title: Up to 1,800 workspaces
+    path: ./1800-workspaces.md
+  - title: Up to 6,000 workspaces
+    path: ./6000-workspaces.md
+  - title: Up to 10,000 workspaces
+    path: ./10000-workspaces.md
+  - title: Up to 20,000 workspaces
+    path: ./20000-workspaces.md
