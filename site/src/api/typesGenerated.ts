@@ -2924,6 +2924,21 @@ export interface ChatDiffContents {
 
 // From codersdk/chats.go
 /**
+ * ChatDiffFileContents contains the text used to expand a chat diff.
+ */
+export interface ChatDiffFileContents {
+	readonly contents: string;
+}
+
+// From codersdk/chats.go
+/**
+ * ChatDiffFileMaxSize is the largest file size, in bytes, returned by
+ * GetChatDiffLocalFile. Larger files return HTTP 413.
+ */
+export const ChatDiffFileMaxSize = 1048576;
+
+// From codersdk/chats.go
+/**
  * ChatDiffStatus represents cached diff status for a chat. The URL
  * may point to a pull request or a branch page depending on whether
  * a PR has been opened.
