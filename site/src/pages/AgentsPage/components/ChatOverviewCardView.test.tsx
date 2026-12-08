@@ -4,7 +4,10 @@ import type { ChatStatus } from "#/api/typesGenerated";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { render } from "#/testHelpers/renderHelpers";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
-import type { OverviewSectionId } from "../utils/overviewSections";
+import {
+	type OverviewSectionId,
+	overviewSectionIds,
+} from "../utils/overviewSections";
 import {
 	type ChatOverview,
 	ChatOverviewCardView,
@@ -81,6 +84,8 @@ const renderCard = (overview = mockChatOverview) => {
 	const { router } = render(
 		<ChatOverviewCardView
 			overview={overview}
+			sectionOrder={overviewSectionIds}
+			onReorderSections={vi.fn()}
 			collapsedSections={[]}
 			onToggleSection={onToggleSection}
 			onOpenTarget={onOpenTarget}
@@ -216,7 +221,9 @@ describe("ChatOverviewCardView", () => {
 			repos: [mockCleanRepo],
 		});
 
-		act(() => screen.getByRole("button", { name: "Repositories" }).focus());
+		act(() =>
+			screen.getByRole("button", { name: "Reorder Repositories" }).focus(),
+		);
 		await user.tab();
 
 		expect(screen.getByRole("button", { name: "Pull requests" })).toHaveFocus();
@@ -241,6 +248,8 @@ describe("ChatOverviewCardView", () => {
 		render(
 			<ChatOverviewCardView
 				overview={{ ...mockChatOverview, attachments: [] }}
+				sectionOrder={overviewSectionIds}
+				onReorderSections={vi.fn()}
 				collapsedSections={[]}
 				onToggleSection={vi.fn()}
 				earlierAttachmentsRequest={{

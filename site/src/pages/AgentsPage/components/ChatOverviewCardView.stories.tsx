@@ -96,6 +96,8 @@ const meta: Meta<typeof ChatOverviewCardView> = {
 	component: ChatOverviewCardView,
 	args: {
 		overview: mockChatOverview,
+		sectionOrder: overviewSectionIds,
+		onReorderSections: fn(),
 		collapsedSections: [],
 		onToggleSection: fn(),
 		onOpenTarget: fn(),
@@ -123,6 +125,32 @@ export const SomeSectionsCollapsed: Story = {
 	args: {
 		overview: mockLongChatOverview,
 		collapsedSections: ["pull_requests", "attachments"],
+	},
+};
+
+/** The user's order puts Attachments first. */
+export const ReorderedSections: Story = {
+	args: {
+		sectionOrder: ["attachments", "subagents", "pull_requests", "repositories"],
+	},
+};
+
+/** Keyboard focus inside a section shows its drag handle, as hovering does. */
+export const SectionDragHandle: Story = {
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("button", { name: "Reorder Pull requests" })
+			.focus();
+	},
+};
+
+/** A section picked up with the keyboard fades and keeps its handle shown. */
+export const SectionDragged: Story = {
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("button", { name: "Reorder Pull requests" })
+			.focus();
+		await userEvent.keyboard("[Space]");
 	},
 };
 

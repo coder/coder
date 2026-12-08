@@ -1,3 +1,7 @@
+import { RestrictToVerticalAxis } from "@dnd-kit/abstract/modifiers";
+import { Accessibility } from "@dnd-kit/dom";
+import { DragDropProvider } from "@dnd-kit/react";
+import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
 import {
 	FileIcon,
@@ -5,7 +9,7 @@ import {
 	GitBranchIcon,
 	type LucideIcon,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { Link } from "react-router";
 import type { Chat, ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
@@ -16,10 +20,13 @@ import {
 } from "#/components/Tooltip/Tooltip";
 import type { EarlierAttachmentsRequest } from "../hooks/useChatAttachments";
 import { buildAgentChatPath } from "../utils/navigation";
+import { overviewSectionDragAccessibility } from "../utils/overviewSectionDrag";
 import {
+	moveOverviewSection,
 	type OverviewSectionId,
 	overviewSectionNames,
 } from "../utils/overviewSections";
+import { refocusKeyboardSortableDrag } from "../utils/sortableDrag";
 import { AttachmentsErrorAlert } from "./AttachmentsErrorAlert";
 import { getAttachmentDisplayName } from "./ChatConversation/AttachmentBlocks";
 import type { MessageAttachment } from "./ChatConversation/messageHelpers";
@@ -86,6 +93,9 @@ type ChatOverviewCardViewProps = {
 	id?: string;
 	overview: ChatOverview;
 	isLoading?: boolean;
+	/** Every section, in the user's order. Sections without rows stay hidden. */
+	sectionOrder: readonly OverviewSectionId[];
+	onReorderSections: (order: OverviewSectionId[]) => void;
 	collapsedSections: readonly OverviewSectionId[];
 	onToggleSection: (section: OverviewSectionId) => void;
 	/** A failed request shows its error and a retry in Attachments. */
@@ -105,40 +115,38 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	id,
 	overview,
 	isLoading = false,
+	sectionOrder,
+	onReorderSections,
 	collapsedSections,
 	onToggleSection,
 	earlierAttachmentsRequest,
 	onOpenTarget,
 	className,
 }) => {
-	const sectionProps = (section: OverviewSectionId) => ({
+	const hasContent: Record<OverviewSectionId, boolean> = {
+		repositories: overview.repos.length > 0,
+		pull_requests: overview.pullRequests.length > 0,
+		subagents: overview.subagents.length > 0,
+		attachments:
+			overview.attachments.length > 0 ||
+			Boolean(earlierAttachmentsRequest?.error),
+	};
+	const shownSections = sectionOrder.filter((section) => hasContent[section]);
+	const getSectionProps = (section: OverviewSectionId) => ({
 		section,
+		index: shownSections.indexOf(section),
 		collapsed: collapsedSections.includes(section),
 		onToggle: () => onToggleSection(section),
 	});
 	const isEmpty =
 		overview.cost === undefined &&
 		overview.workspace === undefined &&
-		overview.repos.length === 0 &&
-		overview.pullRequests.length === 0 &&
-		overview.subagents.length === 0 &&
-		overview.attachments.length === 0 &&
-		!earlierAttachmentsRequest?.error;
+		shownSections.length === 0;
 
-	return (
-		<ChatOverviewCardShell id={id} isLoading={isLoading} className={className}>
-			{isEmpty &&
-				(isLoading ? <ChatOverviewCardLoadingRows /> : <EmptyChangesSection />)}
-
-			<ChatOverviewCardSummary
-				cost={overview.cost}
-				isSubagent={overview.isSubagent}
-				workspace={overview.workspace}
-				onOpenCost={() => onOpenTarget({ tabId: "summary" })}
-			/>
-
+	const sections: Record<OverviewSectionId, React.ReactNode> = {
+		repositories: (
 			<OverviewListSection
-				{...sectionProps("repositories")}
+				{...getSectionProps("repositories")}
 				items={overview.repos}
 				render={(repo) => (
 					<OverviewRow
@@ -155,9 +163,10 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 					/>
 				)}
 			/>
-
+		),
+		pull_requests: (
 			<OverviewListSection
-				{...sectionProps("pull_requests")}
+				{...getSectionProps("pull_requests")}
 				items={overview.pullRequests}
 				render={({ number, status }) => {
 					const iconConfig = getPRIconConfig(status);
@@ -179,14 +188,16 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 					);
 				}}
 			/>
-
+		),
+		subagents: (
 			<SubagentsSection
-				{...sectionProps("subagents")}
+				{...getSectionProps("subagents")}
 				subagents={overview.subagents}
 			/>
-
+		),
+		attachments: (
 			<OverviewListSection
-				{...sectionProps("attachments")}
+				{...getSectionProps("attachments")}
 				items={overview.attachments}
 				render={(attachment) => (
 					<OverviewRow
@@ -205,6 +216,47 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 					/>
 				) : null}
 			</OverviewListSection>
+		),
+	};
+
+	return (
+		<ChatOverviewCardShell id={id} isLoading={isLoading} className={className}>
+			{isEmpty &&
+				(isLoading ? <ChatOverviewCardLoadingRows /> : <EmptyChangesSection />)}
+
+			<ChatOverviewCardSummary
+				cost={overview.cost}
+				isSubagent={overview.isSubagent}
+				workspace={overview.workspace}
+				onOpenCost={() => onOpenTarget({ tabId: "summary" })}
+			/>
+
+			<DragDropProvider
+				plugins={(defaults) => [
+					...defaults.filter((plugin) => plugin !== Accessibility),
+					overviewSectionDragAccessibility,
+				]}
+				modifiers={[RestrictToVerticalAxis]}
+				onDragOver={(_event, manager) => refocusKeyboardSortableDrag(manager)}
+				onDragEnd={({ operation: { source }, canceled }) => {
+					if (canceled || !isSortable(source)) {
+						return;
+					}
+					const order = moveOverviewSection(
+						sectionOrder,
+						shownSections,
+						source.initialIndex,
+						source.index,
+					);
+					if (order) {
+						onReorderSections(order);
+					}
+				}}
+			>
+				{shownSections.map((section) => (
+					<Fragment key={section}>{sections[section]}</Fragment>
+				))}
+			</DragDropProvider>
 		</ChatOverviewCardShell>
 	);
 };
@@ -223,9 +275,6 @@ const SubagentsSection: React.FC<SubagentsSectionProps> = ({
 	subagents,
 	...sectionProps
 }) => {
-	if (subagents.length === 0) {
-		return null;
-	}
 	const nonIdle = subagents
 		.filter(({ status }) => !isIdle(status))
 		.toSorted(
@@ -295,9 +344,9 @@ type OverviewListSectionProps<T> = ChatOverviewCardSectionProps & {
 };
 
 /**
- * A titled list, or nothing when the list and `children` are empty: the
- * first rows, a toggle for the rest, then `children`. The toggle stays
- * rendered so it keeps focus, and hidden text adds the section to its name.
+ * A titled list: the first rows, a toggle for the rest, then `children`.
+ * The toggle stays rendered so it keeps focus, and hidden text adds the
+ * section to its name.
  */
 const OverviewListSection = <T,>({
 	items,
@@ -306,9 +355,6 @@ const OverviewListSection = <T,>({
 	...sectionProps
 }: OverviewListSectionProps<T>) => {
 	const [showAll, setShowAll] = useState(false);
-	if (items.length === 0 && !children) {
-		return null;
-	}
 	const hiddenCount = items.length - OVERVIEW_MAX_LIST_ROWS;
 	return (
 		<ChatOverviewCardSection {...sectionProps}>

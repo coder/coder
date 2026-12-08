@@ -183,6 +183,10 @@ The card returns when you close the right panel.
 Select a section's heading to collapse or expand that section.
 Your browser remembers the collapsed sections of each chat.
 
+To reorder the sections, point to a section and drag the handle that appears at the right of its heading.
+With the keyboard, move focus to the handle, press <kbd>Space</kbd>, move the section with the arrow keys, and press <kbd>Space</kbd> again.
+Coder saves the order to your account and uses it for every chat.
+
 The card shows by default.
 To hide or show it, select **Toggle overview** (the list icon) in the chat top bar.
 Your browser remembers the choice for every chat.

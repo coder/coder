@@ -1,9 +1,19 @@
 import { cn } from "cn";
 import { ListIcon } from "lucide-react";
 import { useState } from "react";
-import { type UseQueryResult, useQuery } from "react-query";
+import {
+	type UseQueryResult,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "react-query";
 import { useOutletContext } from "react-router";
+import { getErrorMessage } from "#/api/errors";
 import { chatCost } from "#/api/queries/chats";
+import {
+	preferenceSettings,
+	updatePreferenceSettings,
+} from "#/api/queries/users";
 import type {
 	Chat,
 	ChatCost,
@@ -12,6 +22,7 @@ import type {
 	WorkspaceAgentRepoChanges,
 } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
+import { toast } from "#/components/Toaster/toast";
 import {
 	Tooltip,
 	TooltipContent,
@@ -25,6 +36,7 @@ import {
 	getPersistedCollapsedSections,
 	togglePersistedCollapsedSection,
 } from "../utils/overviewCardStorage";
+import { resolveOverviewSectionOrder } from "../utils/overviewSections";
 import { getOverviewWorkspaceStatus } from "../utils/overviewWorkspace";
 import { prNumber } from "../utils/pullRequest";
 import { getChatCostTreeID } from "./ChatConversation/chatHelpers";
@@ -121,6 +133,20 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	const [collapsedSections, setCollapsedSections] = useState(() =>
 		getPersistedCollapsedSections(chat.id),
 	);
+	const queryClient = useQueryClient();
+	const preferencesQuery = useQuery(preferenceSettings());
+	// One scope, so two quick drops save in the order they happened.
+	const sectionOrderMutation = useMutation({
+		...updatePreferenceSettings(queryClient),
+		scope: { id: "chat-overview-section-order" },
+		onError: (error) =>
+			toast.error(getErrorMessage(error, "Failed to save section order.")),
+	});
+	// The save stays pending until the preferences refetch returns, so the
+	// dropped order shows until the stored one matches it.
+	const storedSectionOrder = sectionOrderMutation.isPending
+		? sectionOrderMutation.variables.chat_overview_section_order
+		: preferencesQuery.data?.chat_overview_section_order;
 	const statusOverrides = useChatSelector(store, selectSubagentStatusOverrides);
 	const { activeChatChildren } =
 		useOutletContext<AgentsPageOutletContext | undefined>() ?? {};
@@ -172,6 +198,10 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 				(showCost && costQuery.isPending) ||
 				isWorkspaceLoading ||
 				earlierAttachmentsRequest.isLoading
+			}
+			sectionOrder={resolveOverviewSectionOrder(storedSectionOrder ?? [])}
+			onReorderSections={(order) =>
+				sectionOrderMutation.mutate({ chat_overview_section_order: order })
 			}
 			collapsedSections={collapsedSections}
 			onToggleSection={(section) =>
