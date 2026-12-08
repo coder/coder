@@ -1005,10 +1005,6 @@ jobs:
         with:
           install-args: "go"
 
-      # Used by some integration tests.
-      - name: Install Nginx
-        run: sudo apt-get update && sudo apt-get install -y nginx
-
       - name: Download Go modules
         run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
