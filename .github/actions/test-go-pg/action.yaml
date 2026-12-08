@@ -279,7 +279,12 @@ runs:
       shell: bash
       env:
         POSTGRES_VERSION: ${{ inputs.postgres-version }}
-      run: make test-postgres-docker-logs > postgres.log 2>&1
+      run: |
+        if [[ -n "${PG17_SOCKETS:-}" ]]; then
+          cp "$PG17_SOCKETS/postgres.log" postgres.log
+        else
+          make test-postgres-docker-logs > postgres.log 2>&1
+        fi
 
     - name: Upload PostgreSQL logs (Linux)
       if: always() && !success() && runner.os == 'Linux'
