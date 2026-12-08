@@ -6,8 +6,10 @@ import (
 	"context"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 
+	"github.com/tidwall/gjson"
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/aibridge/recorder"
@@ -60,4 +62,29 @@ func streamingFromContentType(header http.Header) (streaming bool, err error) {
 	default:
 		return false, xerrors.Errorf("unsupported response content type %q", contentType)
 	}
+}
+
+// stringField reads an optional string field, empty when absent.
+func stringField(parent gjson.Result, path string) (string, error) {
+	field := parent.Get(path)
+	if field.Type != gjson.Null && field.Type != gjson.String {
+		return "", xerrors.Errorf("unexpected %s type: %s", path, field.Type)
+	}
+	return field.Str, nil
+}
+
+// intField retains the previous value if the field is absent or invalid.
+func intField(parent gjson.Result, path string, previous int64) (int64, error) {
+	field := parent.Get(path)
+	if field.Type == gjson.Null {
+		return previous, nil
+	}
+	if field.Type != gjson.Number {
+		return previous, xerrors.Errorf("unexpected %s type: %s", path, field.Type)
+	}
+	value, err := strconv.ParseInt(field.Raw, 10, 64)
+	if err != nil {
+		return previous, xerrors.Errorf("invalid integer in %s", path)
+	}
+	return value, nil
 }
