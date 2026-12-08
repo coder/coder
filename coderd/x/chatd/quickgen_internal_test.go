@@ -764,7 +764,7 @@ func TestQuickgenFollowsConfiguredRetries(t *testing.T) {
 			},
 		}
 		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{},
+		server := newInternalTestServer(t, db, ps,
 			withInternalTestServerLimits(limits))
 
 		ctx := testutil.Context(t, testutil.WaitMedium)
@@ -812,7 +812,7 @@ func TestQuickgenFollowsConfiguredRetries(t *testing.T) {
 			}, nil
 		})}
 		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{},
+		server := newInternalTestServer(t, db, ps,
 			withInternalTestServerTransportFactory(factory),
 			withInternalTestServerLimits(limits),
 		)
@@ -1445,7 +1445,6 @@ func openAICompatTestModel(t *testing.T, baseURL string) chatprovider.Model {
 		nil,
 		nil,
 		nil,
-		"",
 	)
 	require.NoError(t, err)
 	return model

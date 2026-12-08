@@ -473,136 +473,6 @@ func TestResolveUserProviderKeys_UnavailableReason(t *testing.T) {
 	}
 }
 
-func TestPruneDisabledProviderKeys(t *testing.T) {
-	t.Parallel()
-
-	enabledProviders := func(providers ...string) map[string]struct{} {
-		result := make(map[string]struct{}, len(providers))
-		for _, provider := range providers {
-			result[chatprovider.NormalizeProvider(provider)] = struct{}{}
-		}
-		return result
-	}
-
-	tests := []struct {
-		name             string
-		keys             chatprovider.ProviderAPIKeys
-		enabledProviders map[string]struct{}
-		want             chatprovider.ProviderAPIKeys
-	}{
-		{
-			name: "DisabledProviderEntriesRemoved",
-			keys: chatprovider.ProviderAPIKeys{
-				ByProvider: map[string]string{
-					fantasyanthropic.Name: "sk-anthropic",
-					fantasyopenai.Name:    "sk-openai",
-				},
-				BaseURLByProvider: map[string]string{
-					fantasyanthropic.Name: "https://anthropic.example.com",
-					fantasyopenai.Name:    "https://openai.example.com",
-				},
-			},
-			enabledProviders: enabledProviders(fantasyopenai.Name),
-			want: chatprovider.ProviderAPIKeys{
-				ByProvider: map[string]string{
-					fantasyopenai.Name: "sk-openai",
-				},
-				BaseURLByProvider: map[string]string{
-					fantasyopenai.Name: "https://openai.example.com",
-				},
-			},
-		},
-		{
-			name: "OpenAIDisabledClearsLegacyField",
-			keys: chatprovider.ProviderAPIKeys{
-				OpenAI:    "sk-openai",
-				Anthropic: "sk-anthropic",
-				ByProvider: map[string]string{
-					fantasyopenai.Name:    "sk-openai",
-					fantasyanthropic.Name: "sk-anthropic",
-				},
-				BaseURLByProvider: map[string]string{
-					fantasyopenai.Name:    "https://openai.example.com",
-					fantasyanthropic.Name: "https://anthropic.example.com",
-				},
-			},
-			enabledProviders: enabledProviders(fantasyanthropic.Name),
-			want: chatprovider.ProviderAPIKeys{
-				Anthropic: "sk-anthropic",
-				ByProvider: map[string]string{
-					fantasyanthropic.Name: "sk-anthropic",
-				},
-				BaseURLByProvider: map[string]string{
-					fantasyanthropic.Name: "https://anthropic.example.com",
-				},
-			},
-		},
-		{
-			name: "AnthropicDisabledClearsLegacyField",
-			keys: chatprovider.ProviderAPIKeys{
-				OpenAI:    "sk-openai",
-				Anthropic: "sk-anthropic",
-				ByProvider: map[string]string{
-					fantasyopenai.Name:    "sk-openai",
-					fantasyanthropic.Name: "sk-anthropic",
-				},
-				BaseURLByProvider: map[string]string{
-					fantasyopenai.Name:    "https://openai.example.com",
-					fantasyanthropic.Name: "https://anthropic.example.com",
-				},
-			},
-			enabledProviders: enabledProviders(fantasyopenai.Name),
-			want: chatprovider.ProviderAPIKeys{
-				OpenAI: "sk-openai",
-				ByProvider: map[string]string{
-					fantasyopenai.Name: "sk-openai",
-				},
-				BaseURLByProvider: map[string]string{
-					fantasyopenai.Name: "https://openai.example.com",
-				},
-			},
-		},
-		{
-			name: "AllEnabledLeavesKeysUnchanged",
-			keys: chatprovider.ProviderAPIKeys{
-				OpenAI:    "sk-openai",
-				Anthropic: "sk-anthropic",
-				ByProvider: map[string]string{
-					fantasyopenai.Name:    "sk-openai",
-					fantasyanthropic.Name: "sk-anthropic",
-				},
-				BaseURLByProvider: map[string]string{
-					fantasyopenai.Name:    "https://openai.example.com",
-					fantasyanthropic.Name: "https://anthropic.example.com",
-				},
-			},
-			enabledProviders: enabledProviders(fantasyopenai.Name, fantasyanthropic.Name),
-			want: chatprovider.ProviderAPIKeys{
-				OpenAI:    "sk-openai",
-				Anthropic: "sk-anthropic",
-				ByProvider: map[string]string{
-					fantasyopenai.Name:    "sk-openai",
-					fantasyanthropic.Name: "sk-anthropic",
-				},
-				BaseURLByProvider: map[string]string{
-					fantasyopenai.Name:    "https://openai.example.com",
-					fantasyanthropic.Name: "https://anthropic.example.com",
-				},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			keys := tt.keys
-			chatprovider.PruneDisabledProviderKeys(&keys, tt.enabledProviders)
-			require.Equal(t, tt.want, keys)
-		})
-	}
-}
-
 func TestCoderHeaders(t *testing.T) {
 	t.Parallel()
 
@@ -683,7 +553,7 @@ func TestModelFromConfig_MissingAPIKey(t *testing.T) {
 		fantasyanthropic.Name: "ANTHROPIC_API_KEY is not set",
 		fantasybedrock.Name:   `API key for provider "bedrock" is not set`,
 	} {
-		model, err := chatprovider.ModelFromConfig(provider, "test-model", chatprovider.ProviderAPIKeys{}, chatprovider.UserAgent(), nil, nil, nil, "")
+		model, err := chatprovider.ModelFromConfig(provider, "test-model", chatprovider.ProviderAPIKeys{}, chatprovider.UserAgent(), nil, nil, nil)
 		require.False(t, model.Valid(), provider)
 		require.EqualError(t, err, wantErr, provider)
 	}
@@ -736,7 +606,7 @@ func TestModelFromConfig_ExtraHeaders(t *testing.T) {
 			BaseURLByProvider: map[string]string{"openai": serverURL},
 		}
 
-		model, err := chatprovider.ModelFromConfig("openai", "gpt-4", keys, chatprovider.UserAgent(), headers, nil, nil, "")
+		model, err := chatprovider.ModelFromConfig("openai", "gpt-4", keys, chatprovider.UserAgent(), headers, nil, nil)
 		require.NoError(t, err)
 
 		_, err = model.LanguageModel().Generate(ctx, fantasy.Call{
@@ -767,7 +637,7 @@ func TestModelFromConfig_ExtraHeaders(t *testing.T) {
 			BaseURLByProvider: map[string]string{"anthropic": serverURL},
 		}
 
-		model, err := chatprovider.ModelFromConfig("anthropic", "claude-sonnet-4-20250514", keys, chatprovider.UserAgent(), headers, nil, nil, "")
+		model, err := chatprovider.ModelFromConfig("anthropic", "claude-sonnet-4-20250514", keys, chatprovider.UserAgent(), headers, nil, nil)
 		require.NoError(t, err)
 
 		_, err = model.LanguageModel().Generate(ctx, fantasy.Call{
@@ -852,7 +722,7 @@ func TestModelFromConfig_AnthropicBetaExtraHeader(t *testing.T) {
 	betaHeaders := map[string]string{
 		chatprovider.HeaderAnthropicBeta: chatprovider.AnthropicBetaContext1M,
 	}
-	model, err := chatprovider.ModelFromConfig(fantasyanthropic.Name, "claude-sonnet-4-20250514", keys, chatprovider.UserAgent(), betaHeaders, nil, nil, "")
+	model, err := chatprovider.ModelFromConfig(fantasyanthropic.Name, "claude-sonnet-4-20250514", keys, chatprovider.UserAgent(), betaHeaders, nil, nil)
 	require.NoError(t, err)
 
 	require.NoError(t, generateHello(ctx, model))
@@ -923,7 +793,7 @@ func TestModelFromConfig_AnthropicPDFFilePartReachesProvider(t *testing.T) {
 		BaseURLByProvider: map[string]string{"anthropic": serverURL},
 	}
 
-	model, err := chatprovider.ModelFromConfig("anthropic", "claude-sonnet-4-20250514", keys, chatprovider.UserAgent(), nil, nil, nil, "")
+	model, err := chatprovider.ModelFromConfig("anthropic", "claude-sonnet-4-20250514", keys, chatprovider.UserAgent(), nil, nil, nil)
 	require.NoError(t, err)
 
 	_, err = model.LanguageModel().Generate(ctx, fantasy.Call{
@@ -1064,7 +934,7 @@ func TestModelFromConfig_PDFToolResultReachesProvider(t *testing.T) {
 					ByProvider:        map[string]string{tc.provider: "test-key"},
 					BaseURLByProvider: map[string]string{tc.provider: serverURL},
 				},
-				chatprovider.UserAgent(), nil, nil, tc.config, "",
+				chatprovider.UserAgent(), nil, nil, tc.config,
 			)
 			require.NoError(t, err)
 
@@ -1101,7 +971,7 @@ func TestModelFromConfig_NilExtraHeaders(t *testing.T) {
 		BaseURLByProvider: map[string]string{"openai": serverURL},
 	}
 
-	model, err := chatprovider.ModelFromConfig("openai", "gpt-4", keys, chatprovider.UserAgent(), nil, nil, nil, "")
+	model, err := chatprovider.ModelFromConfig("openai", "gpt-4", keys, chatprovider.UserAgent(), nil, nil, nil)
 	require.NoError(t, err)
 
 	_, err = model.LanguageModel().Generate(ctx, fantasy.Call{
@@ -1146,7 +1016,6 @@ func TestModelFromConfig_HTTPClient(t *testing.T) {
 		nil,
 		client,
 		nil,
-		"",
 	)
 	require.NoError(t, err)
 

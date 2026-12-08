@@ -1,0 +1,5 @@
+title: Support
+path: ./index.md
+children:
+  - title: Support bundle
+    path: ./support-bundle.md

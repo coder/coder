@@ -1,0 +1,9 @@
+title: Prepare prerequisites
+path: ./index.md
+children:
+  - title: Licensing
+    path: ./licensing.md
+  - title: Air-gapped deployments
+    path: ./airgap.md
+  - title: Mirror the registry
+    path: ./registry-mirror.md

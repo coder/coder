@@ -63,7 +63,7 @@ type Handler struct {
 	logger slog.Logger
 	clock  quartz.Clock
 	execer agentexec.Execer
-	gitBin string // path to git binary; empty means "git" (from PATH)
+	gitBin string // name of the git binary, resolved from PATH
 
 	mu            sync.Mutex
 	repoRoots     map[string]struct{}     // watched repo roots
@@ -96,25 +96,31 @@ func NewHandler(logger slog.Logger, opts ...Option) *Handler {
 	}
 
 	// Check if git is available.
-	if _, err := exec.LookPath(h.gitBin); err != nil {
+	if _, ok := h.resolveGit(); !ok {
 		h.logger.Warn(context.Background(), "git binary not found, git scanning disabled")
 	}
 
 	return h
 }
 
-// gitAvailable returns true if the configured git binary can be found
-// in PATH.
-func (h *Handler) gitAvailable() bool {
-	_, err := exec.LookPath(h.gitBin)
-	return err == nil
+// resolveGit searches PATH for the configured git binary and returns
+// its path. It returns false if git cannot be found. Callers pass the
+// resolved path to every git command of one operation, so that an
+// operation searches PATH once instead of once per command.
+func (h *Handler) resolveGit() (string, bool) {
+	gitPath, err := exec.LookPath(h.gitBin)
+	if err != nil {
+		return "", false
+	}
+	return gitPath, true
 }
 
 // Subscribe processes a subscribe message, resolving paths to git repo
 // roots and adding new repos to the watch set. Returns true if any new
 // repo roots were added.
 func (h *Handler) Subscribe(paths []string) bool {
-	if !h.gitAvailable() {
+	gitPath, ok := h.resolveGit()
+	if !ok {
 		return false
 	}
 
@@ -128,7 +134,7 @@ func (h *Handler) Subscribe(paths []string) bool {
 		}
 		p = filepath.Clean(p)
 
-		root, err := findRepoRoot(h.execer, h.gitBin, p)
+		root, err := findRepoRoot(h.execer, gitPath, p)
 		if err != nil {
 			// Not a git path — silently ignore.
 			continue
@@ -157,7 +163,8 @@ func (h *Handler) RequestScan() {
 // from a known state. Later scans return nil while no repos are
 // subscribed.
 func (h *Handler) Scan(ctx context.Context) *codersdk.WorkspaceAgentGitServerMessage {
-	if !h.gitAvailable() {
+	gitPath, ok := h.resolveGit()
+	if !ok {
 		return nil
 	}
 
@@ -185,7 +192,7 @@ func (h *Handler) Scan(ctx context.Context) *codersdk.WorkspaceAgentGitServerMes
 	}
 	results := make([]scanResult, 0, len(roots))
 	for _, root := range roots {
-		changes, err := getRepoChanges(ctx, h.logger, h.execer, h.gitBin, root)
+		changes, err := getRepoChanges(ctx, h.logger, h.execer, gitPath, root)
 		results = append(results, scanResult{root: root, changes: changes, err: err})
 	}
 
@@ -195,7 +202,7 @@ func (h *Handler) Scan(ctx context.Context) *codersdk.WorkspaceAgentGitServerMes
 
 	for _, res := range results {
 		if res.err != nil {
-			if isRepoDeleted(h.execer, h.gitBin, res.root) {
+			if isRepoDeleted(h.execer, gitPath, res.root) {
 				// Repo root or .git directory was removed.
 				// Emit a removal entry, then evict from watch set.
 				removal := codersdk.WorkspaceAgentRepoChanges{

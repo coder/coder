@@ -2313,6 +2313,7 @@ describe("chatListKey shape", () => {
 		expect(key.length).toBe(chatListFamilyKey.length + 1);
 		expect(key[chatListFamilyKey.length]).toEqual({
 			archived: true,
+			excludeOwnProjectChats: false,
 			prStatuses: [],
 			status: "all",
 			statuses: [],
@@ -4555,7 +4556,7 @@ describe("semantic cache operations: prefix invalidations", () => {
 		).not.toBe(true);
 	});
 
-	describe(shouldInvalidateChatsByWorkspace.name, () => {
+	describe("shouldInvalidateChatsByWorkspace", () => {
 		const expectedByKind: Record<TypesGen.ChatWatchEventKind, boolean> = {
 			action_required: true,
 			chat_summary_change: false,
@@ -4635,7 +4636,7 @@ describe("semantic cache operations: prefix invalidations", () => {
 		}
 	});
 
-	describe(shouldInvalidateChatSearches.name, () => {
+	describe("shouldInvalidateChatSearches", () => {
 		const expectedByKind: Record<TypesGen.ChatWatchEventKind, boolean> = {
 			action_required: true,
 			chat_summary_change: false,

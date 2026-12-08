@@ -1,5 +1,6 @@
 ---
 title: OpenTelemetry tracing
+description: Export Coder Agents traces that follow the OpenTelemetry GenAI semantic conventions.
 ---
 
 Coder Agents exports OpenTelemetry traces that follow the [OpenTelemetry GenAI semantic conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/).
