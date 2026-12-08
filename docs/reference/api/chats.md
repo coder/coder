@@ -2662,18 +2662,16 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff/local-file?repo_ro
 
 `GET /api/v2/chats/{chat}/diff/local-file`
 
-Reads a workspace file under the caller-selected repo_root.
-Paths and symlinks that leave repo_root are refused.
-Requires SSH access to the workspace.
+Requires workspace SSH access. Paths and symlinks that leave the caller-selected repo_root are refused.
 
 ### Parameters
 
-| Name        | In    | Type         | Required | Description                                                                                               |
-|-------------|-------|--------------|----------|-----------------------------------------------------------------------------------------------------------|
-| `chat`      | path  | string(uuid) | true     | Chat ID                                                                                                   |
-| `repo_root` | query | string       | true     | Caller-selected absolute directory in the workspace                                                       |
-| `path`      | query | string       | true     | File path relative to repo_root                                                                           |
-| `object_id` | query | string       | false    | Expected Git blob ID or lowercase hex prefix (4 to 64 characters); returns 412 if the text does not match |
+| Name        | In    | Type         | Required | Description                                                                                                                                |
+|-------------|-------|--------------|----------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| `chat`      | path  | string(uuid) | true     | Chat ID                                                                                                                                    |
+| `repo_root` | query | string       | true     | Caller-selected absolute directory in the workspace                                                                                        |
+| `path`      | query | string       | true     | File path relative to repo_root                                                                                                            |
+| `object_id` | query | string       | false    | Expected new-side Git blob ID or lowercase hex prefix; returns LF text if only CRLF-to-LF normalization matches, or 412 if neither matches |
 
 ### Example responses
 
