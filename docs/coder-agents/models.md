@@ -274,6 +274,8 @@ Without those prices, Fast requests fail before Coder calls the provider.
 In the model API, set `model_config.allow_fast_mode` to `true` for the same opt-in.
 This option applies to the OpenAI provider, not Azure OpenAI or AWS Bedrock.
 If you already set the model's service tier to `priority`, developers don't get a redundant **Fast** toggle.
+A model configured for priority processing needs complete Fast prices for every request to that model, including background requests.
+Without those prices, Coder rejects requests before calling the provider.
 With **Fast** off, Coder leaves the model's configured service tier unchanged.
 With **Fast** on, Coder requests the `priority` service tier instead.
 For reported usage, Coder uses Fast rates for priority responses in chat cost and [AI Gateway budget spend](../ai-governance/ai-gateway/cost-controls.md#how-spend-is-calculated).
