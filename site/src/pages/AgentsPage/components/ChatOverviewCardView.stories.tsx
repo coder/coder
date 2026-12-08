@@ -81,7 +81,7 @@ const mockEmptyChatOverview: ChatOverview = {
 const mockLongChatOverview: ChatOverview = {
 	...mockChatOverview,
 	repos: [
-		mockRepo("api", "feat/a-very-long-branch-name-for-api", 120, 0),
+		mockRepo("api", "feat/a-very-long-branch-name-for-the-api-service", 120, 0),
 		mockRepo("site", "feat/a-very-long-branch-name-for-site", 240, 9),
 		mockDetachedRepo,
 		mockRepo("docs", "docs/overview-card", 36, 18),
