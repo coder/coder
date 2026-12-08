@@ -16,9 +16,17 @@ import {
 } from "#/components/Tooltip/Tooltip";
 import type { EarlierAttachmentsRequest } from "../hooks/useChatAttachments";
 import { buildAgentChatPath } from "../utils/navigation";
+import {
+	type OverviewSectionId,
+	overviewSectionNames,
+} from "../utils/overviewSections";
 import { AttachmentsErrorAlert } from "./AttachmentsErrorAlert";
 import { getAttachmentDisplayName } from "./ChatConversation/AttachmentBlocks";
 import type { MessageAttachment } from "./ChatConversation/messageHelpers";
+import {
+	ChatOverviewCardSection,
+	type ChatOverviewCardSectionProps,
+} from "./ChatOverviewCardSection";
 import {
 	ChatOverviewCardLoadingRows,
 	ChatOverviewCardShell,
@@ -78,6 +86,8 @@ type ChatOverviewCardViewProps = {
 	id?: string;
 	overview: ChatOverview;
 	isLoading?: boolean;
+	collapsedSections: readonly OverviewSectionId[];
+	onToggleSection: (section: OverviewSectionId) => void;
 	/** A failed request shows its error and a retry in Attachments. */
 	earlierAttachmentsRequest?: Pick<
 		EarlierAttachmentsRequest,
@@ -95,10 +105,17 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	id,
 	overview,
 	isLoading = false,
+	collapsedSections,
+	onToggleSection,
 	earlierAttachmentsRequest,
 	onOpenTarget,
 	className,
 }) => {
+	const sectionProps = (section: OverviewSectionId) => ({
+		section,
+		collapsed: collapsedSections.includes(section),
+		onToggle: () => onToggleSection(section),
+	});
 	const isEmpty =
 		overview.cost === undefined &&
 		overview.workspace === undefined &&
@@ -121,7 +138,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 			/>
 
 			<OverviewListSection
-				title="Repositories"
+				{...sectionProps("repositories")}
 				items={overview.repos}
 				render={(repo) => (
 					<OverviewRow
@@ -140,7 +157,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 			/>
 
 			<OverviewListSection
-				title="Pull requests"
+				{...sectionProps("pull_requests")}
 				items={overview.pullRequests}
 				render={({ number, status }) => {
 					const iconConfig = getPRIconConfig(status);
@@ -163,10 +180,13 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 				}}
 			/>
 
-			<SubagentsSection subagents={overview.subagents} />
+			<SubagentsSection
+				{...sectionProps("subagents")}
+				subagents={overview.subagents}
+			/>
 
 			<OverviewListSection
-				title="Attachments"
+				{...sectionProps("attachments")}
 				items={overview.attachments}
 				render={(attachment) => (
 					<OverviewRow
@@ -189,14 +209,20 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	);
 };
 
-type SubagentsSectionProps = { subagents: readonly OverviewSubagent[] };
+type SubagentsSectionProps = Omit<
+	ChatOverviewCardSectionProps,
+	"detail" | "children"
+> & { subagents: readonly OverviewSubagent[] };
 
 /**
  * Up to five non-idle subagents, with the ones that need the user first so
  * the cap hides them last. The heading counts every subagent, so a chat
  * whose subagents are all idle still shows the count.
  */
-const SubagentsSection: React.FC<SubagentsSectionProps> = ({ subagents }) => {
+const SubagentsSection: React.FC<SubagentsSectionProps> = ({
+	subagents,
+	...sectionProps
+}) => {
 	if (subagents.length === 0) {
 		return null;
 	}
@@ -206,8 +232,9 @@ const SubagentsSection: React.FC<SubagentsSectionProps> = ({ subagents }) => {
 			(a, b) => Number(needsUser(b.status)) - Number(needsUser(a.status)),
 		);
 	return (
-		<OverviewSection
-			title={`Subagents · ${nonIdle.length} of ${subagents.length} not idle`}
+		<ChatOverviewCardSection
+			{...sectionProps}
+			detail={`${nonIdle.length} of ${subagents.length} not idle`}
 		>
 			{nonIdle.slice(0, OVERVIEW_MAX_SUBAGENT_ROWS).map((subagent) => {
 				const display = getChatStatusDisplay(subagent.status);
@@ -222,7 +249,7 @@ const SubagentsSection: React.FC<SubagentsSectionProps> = ({ subagents }) => {
 					/>
 				);
 			})}
-		</OverviewSection>
+		</ChatOverviewCardSection>
 	);
 };
 
@@ -262,31 +289,10 @@ const RepoDiffStat: React.FC<DiffStats> = (changes) =>
 		</span>
 	);
 
-type OverviewSectionProps = React.PropsWithChildren<{ title: string }>;
-
-const OverviewSection: React.FC<OverviewSectionProps> = ({
-	title,
-	children,
-}) => {
-	const headingId = useId();
-	return (
-		<section aria-labelledby={headingId} className="flex flex-col px-1.5 py-2">
-			<h3
-				id={headingId}
-				className="m-0 px-1.5 pb-1 text-xs font-normal text-content-secondary"
-			>
-				{title}
-			</h3>
-			{children}
-		</section>
-	);
-};
-
-type OverviewListSectionProps<T> = React.PropsWithChildren<{
-	title: string;
+type OverviewListSectionProps<T> = ChatOverviewCardSectionProps & {
 	items: readonly T[];
 	render: (item: T) => React.ReactNode;
-}>;
+};
 
 /**
  * A titled list, or nothing when the list and `children` are empty: the
@@ -294,32 +300,35 @@ type OverviewListSectionProps<T> = React.PropsWithChildren<{
  * rendered so it keeps focus, and hidden text adds the section to its name.
  */
 const OverviewListSection = <T,>({
-	title,
 	items,
 	render,
 	children,
+	...sectionProps
 }: OverviewListSectionProps<T>) => {
-	const [expanded, setExpanded] = useState(false);
+	const [showAll, setShowAll] = useState(false);
 	if (items.length === 0 && !children) {
 		return null;
 	}
 	const hiddenCount = items.length - OVERVIEW_MAX_LIST_ROWS;
 	return (
-		<OverviewSection title={title}>
-			{(expanded ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS)).map(render)}
+		<ChatOverviewCardSection {...sectionProps}>
+			{(showAll ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS)).map(render)}
 			{hiddenCount > 0 && (
 				<Button
 					variant="outline"
 					size="sm"
-					onClick={() => setExpanded(!expanded)}
+					onClick={() => setShowAll(!showAll)}
 					className="mx-1.5 mt-1 border-border-secondary not-aria-disabled:hover:bg-surface-tertiary"
 				>
-					{expanded ? "Show fewer" : `Show ${hiddenCount} more`}
-					<span className="sr-only"> {title.toLowerCase()}</span>
+					{showAll ? "Show fewer" : `Show ${hiddenCount} more`}
+					<span className="sr-only">
+						{" "}
+						{overviewSectionNames[sectionProps.section].toLowerCase()}
+					</span>
 				</Button>
 			)}
 			{children}
-		</OverviewSection>
+		</ChatOverviewCardSection>
 	);
 };
 

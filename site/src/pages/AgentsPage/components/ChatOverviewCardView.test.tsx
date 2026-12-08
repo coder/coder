@@ -4,6 +4,7 @@ import type { ChatStatus } from "#/api/typesGenerated";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { render } from "#/testHelpers/renderHelpers";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
+import type { OverviewSectionId } from "../utils/overviewSections";
 import {
 	type ChatOverview,
 	ChatOverviewCardView,
@@ -76,10 +77,16 @@ const stubTextWidths = () => {
 
 const renderCard = (overview = mockChatOverview) => {
 	const onOpenTarget = vi.fn<(target: OverviewTarget) => void>();
+	const onToggleSection = vi.fn<(section: OverviewSectionId) => void>();
 	const { router } = render(
-		<ChatOverviewCardView overview={overview} onOpenTarget={onOpenTarget} />,
+		<ChatOverviewCardView
+			overview={overview}
+			collapsedSections={[]}
+			onToggleSection={onToggleSection}
+			onOpenTarget={onOpenTarget}
+		/>,
 	);
-	return { onOpenTarget, router };
+	return { onOpenTarget, onToggleSection, router };
 };
 
 const withSubagentStatuses = (statuses: ChatStatus[]): ChatOverview => ({
@@ -105,6 +112,23 @@ describe("ChatOverviewCardView", () => {
 
 		expect(onOpenTarget).toHaveBeenCalledExactlyOnceWith({ tabId: tab });
 	});
+
+	it.each<{ name: string | RegExp; section: OverviewSectionId }>([
+		{ name: "Repositories", section: "repositories" },
+		{ name: "Pull requests", section: "pull_requests" },
+		{ name: /^Subagents/, section: "subagents" },
+		{ name: "Attachments", section: "attachments" },
+	])(
+		"toggles the $section section from its heading",
+		async ({ name, section }) => {
+			const user = userEvent.setup();
+			const { onToggleSection } = renderCard();
+
+			await user.click(screen.getByRole("button", { name }));
+
+			expect(onToggleSection).toHaveBeenCalledExactlyOnceWith(section);
+		},
+	);
 
 	it("opens nothing from a repository without changes", async () => {
 		const user = userEvent.setup();
@@ -192,11 +216,10 @@ describe("ChatOverviewCardView", () => {
 			repos: [mockCleanRepo],
 		});
 
+		act(() => screen.getByRole("button", { name: "Repositories" }).focus());
 		await user.tab();
 
-		expect(
-			screen.getByRole("button", { name: /#123 Queue jobs/ }),
-		).toHaveFocus();
+		expect(screen.getByRole("button", { name: "Pull requests" })).toHaveFocus();
 	});
 
 	it("opens a truncated subagent row's tooltip from the keyboard", async () => {
@@ -218,6 +241,8 @@ describe("ChatOverviewCardView", () => {
 		render(
 			<ChatOverviewCardView
 				overview={{ ...mockChatOverview, attachments: [] }}
+				collapsedSections={[]}
+				onToggleSection={vi.fn()}
 				earlierAttachmentsRequest={{
 					error: new Error("Failed to get chat attachments."),
 					isRetrying: false,

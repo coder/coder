@@ -180,6 +180,9 @@ A repository without uncommitted changes shows zero added and zero deleted lines
 Select the cost or a row to open the matching tab in the right panel, or select a subagent to open its chat.
 The card returns when you close the right panel.
 
+Select a section's heading to collapse or expand that section.
+Your browser remembers the collapsed sections of each chat.
+
 The card shows by default.
 To hide or show it, select **Toggle overview** (the list icon) in the chat top bar.
 Your browser remembers the choice for every chat.
