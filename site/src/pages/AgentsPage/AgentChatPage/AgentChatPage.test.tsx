@@ -347,6 +347,80 @@ describe("AgentChatPage", () => {
 		});
 	});
 
+	describe("overview section order", () => {
+		const mockChatWithTwoSections: Chat = {
+			...MockChat,
+			diff_statuses: [MockChatDiffStatus],
+			children: [{ ...MockChat, id: "child-1", parent_chat_id: MockChat.id }],
+		};
+
+		// Opens the chat, whose card shows Pull requests above Subagents, and
+		// moves Pull requests down.
+		const movePullRequestsDown = async () => {
+			mockChatPageApi(mockChatWithTwoSections);
+			const user = userEvent.setup();
+			renderChatPage(mockChatWithTwoSections);
+			await waitForLoadedChat();
+			const card = await screen.findByRole("complementary", {
+				name: "Overview",
+			});
+			await user.click(
+				await within(card).findByRole("button", {
+					name: "Move Pull requests down",
+				}),
+			);
+			const sectionTitles = () =>
+				within(card)
+					.getAllByRole("region")
+					.map((section) => within(section).getByRole("heading").textContent);
+			return { sectionTitles };
+		};
+
+		it("shows a moved section in its new place and saves the order for the user", async () => {
+			const update = vi
+				.spyOn(API, "updateUserPreferenceSettings")
+				.mockReturnValue(
+					createDeferred<TypesGen.UserPreferenceSettings>().promise,
+				);
+
+			const { sectionTitles } = await movePullRequestsDown();
+
+			expect(sectionTitles()).toEqual([
+				expect.stringMatching(/^Subagents/),
+				"Pull requests",
+			]);
+			expect(update).toHaveBeenCalledExactlyOnceWith({
+				chat_overview_section_order: [
+					"repositories",
+					"subagents",
+					"pull_requests",
+					"attachments",
+				],
+			});
+		});
+
+		it("reports a failed save and returns to the saved order", async () => {
+			vi.spyOn(API, "updateUserPreferenceSettings").mockRejectedValue(
+				mockApiError({ message: "Failed to update preferences." }),
+			);
+			const toastError = vi.spyOn(toast, "error");
+
+			const { sectionTitles } = await movePullRequestsDown();
+
+			await waitFor(() =>
+				expect(toastError).toHaveBeenCalledExactlyOnceWith(
+					"Failed to update preferences.",
+				),
+			);
+			await waitFor(() =>
+				expect(sectionTitles()).toEqual([
+					"Pull requests",
+					expect.stringMatching(/^Subagents/),
+				]),
+			);
+		});
+	});
+
 	it("focuses a row's panel tab and hides the overview card while the panel is open", async () => {
 		const chat = { ...MockChat, diff_statuses: [MockChatDiffStatus] };
 		mockChatPageApi(chat);

@@ -3,6 +3,7 @@ import { fn, userEvent, within } from "storybook/test";
 import type { ChatStatus } from "#/api/typesGenerated";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { mockApiError } from "#/testHelpers/entities";
+import { defaultOverviewSectionOrder } from "../utils/overviewSectionOrder";
 import type { MessageAttachment } from "./ChatConversation/messageHelpers";
 import type { OverviewWorkspace } from "./ChatOverviewCardHeader";
 import {
@@ -94,6 +95,8 @@ const meta: Meta<typeof ChatOverviewCardView> = {
 	component: ChatOverviewCardView,
 	args: {
 		overview: mockChatOverview,
+		sectionOrder: defaultOverviewSectionOrder,
+		onReorderSections: fn(),
 		collapsedSections: [],
 		onToggleSection: fn(),
 		onOpenTarget: fn(),
@@ -111,6 +114,33 @@ export default meta;
 type Story = StoryObj<typeof ChatOverviewCardView>;
 
 export const Full: Story = {};
+
+export const ReorderedSections: Story = {
+	args: {
+		sectionOrder: ["attachments", "subagents", "pull_requests", "repositories"],
+	},
+};
+
+/**
+ * Keyboard focus in a section shows its arrows and its drag handle. The
+ * first section cannot move up.
+ */
+export const SectionReorderControls: Story = {
+	play: async ({ canvasElement }) => {
+		within(canvasElement).getByRole("button", { name: "Repositories" }).focus();
+		await userEvent.tab();
+	},
+};
+
+/** A section that the keyboard picked up, before it moves. */
+export const SectionPickedUp: Story = {
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("button", { name: "Reorder Pull requests" })
+			.focus();
+		await userEvent.keyboard("[Space]");
+	},
+};
 
 export const CollapsedSections: Story = {
 	args: { collapsedSections: ["repositories", "subagents"] },
@@ -246,12 +276,12 @@ export const TruncatedRowTooltip: Story = {
 
 export const TruncatedRowKeyboardFocus: Story = {
 	args: { overview: mockLongChatOverview },
-	play: async () => {
-		// Cost, the workspace and the Repositories heading come first, then
-		// the row with the truncated branch.
-		await userEvent.tab();
-		await userEvent.tab();
-		await userEvent.tab();
+	play: async ({ canvasElement }) => {
+		// The row with the truncated branch follows the Repositories heading
+		// and its reorder controls.
+		within(canvasElement)
+			.getByRole("button", { name: "Reorder Repositories" })
+			.focus();
 		await userEvent.tab();
 	},
 };

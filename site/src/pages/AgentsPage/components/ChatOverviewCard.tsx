@@ -2,17 +2,29 @@ import { cn } from "cn";
 import dayjs, { type Dayjs } from "dayjs";
 import { ListIcon } from "lucide-react";
 import { useState } from "react";
-import { type UseQueryResult, useQuery } from "react-query";
+import {
+	type UseQueryResult,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "react-query";
 import { useOutletContext } from "react-router";
+import { getErrorMessage } from "#/api/errors";
 import { chatCost } from "#/api/queries/chats";
+import {
+	preferenceSettings,
+	updatePreferenceSettings,
+} from "#/api/queries/users";
 import type {
 	Chat,
 	ChatCost,
+	ChatOverviewSection,
 	Workspace,
 	WorkspaceAgent,
 	WorkspaceAgentRepoChanges,
 } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
+import { toast } from "#/components/Toaster/toast";
 import {
 	Tooltip,
 	TooltipContent,
@@ -24,9 +36,9 @@ import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
 import {
 	getPersistedCollapsedOverviewSections,
-	type OverviewSectionId,
 	savePersistedCollapsedOverviewSections,
 } from "../utils/overviewCardStorage";
+import { defaultOverviewSectionOrder } from "../utils/overviewSectionOrder";
 import { getOverviewWorkspaceStatus } from "../utils/overviewWorkspaceStatus";
 import { prNumber } from "../utils/pullRequest";
 import { getChatCostTreeID } from "./ChatConversation/chatHelpers";
@@ -122,12 +134,38 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	const [collapsedSections, setCollapsedSections] = useState(() =>
 		getPersistedCollapsedOverviewSections(chat.id),
 	);
-	const toggleSection = (section: OverviewSectionId) => {
+	const toggleSection = (section: ChatOverviewSection) => {
 		const next = collapsedSections.includes(section)
 			? collapsedSections.filter((id) => id !== section)
 			: [...collapsedSections, section];
 		savePersistedCollapsedOverviewSections(chat.id, next);
 		setCollapsedSections(next);
+	};
+	const queryClient = useQueryClient();
+	// A move saves the whole order, so the sections can only move once the
+	// saved order has loaded.
+	const savedOrder = useQuery(preferenceSettings()).data
+		?.chat_overview_section_order;
+	// Shows a move at once. Cleared when the move's save settles: by then the
+	// saved order has the move, or the save failed and the card returns to
+	// the saved order.
+	const [movedOrder, setMovedOrder] =
+		useState<readonly ChatOverviewSection[]>();
+	const reorderMutation = useMutation({
+		...updatePreferenceSettings(queryClient),
+		// One save at a time, so the last move is the one the server keeps.
+		scope: { id: "chat-overview-section-order" },
+		onError: (error) => {
+			toast.error(getErrorMessage(error, "Failed to save the section order."));
+		},
+		// A newer move keeps showing while its own save is still on the way.
+		onSettled: (_settings, _error, { chat_overview_section_order: order }) => {
+			setMovedOrder((current) => (current === order ? undefined : current));
+		},
+	});
+	const reorderSections = (order: ChatOverviewSection[]) => {
+		setMovedOrder(order);
+		reorderMutation.mutate({ chat_overview_section_order: order });
 	};
 	const showCost = Boolean(useFeatureVisibility().aibridge);
 	const costQuery = useQuery({
@@ -179,6 +217,8 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 				earlierAttachmentsRequest.isLoading
 			}
 			earlierAttachmentsRequest={earlierAttachmentsRequest}
+			sectionOrder={movedOrder ?? savedOrder ?? defaultOverviewSectionOrder}
+			onReorderSections={savedOrder ? reorderSections : undefined}
 			collapsedSections={collapsedSections}
 			onToggleSection={toggleSection}
 			onOpenTarget={onOpenTarget}

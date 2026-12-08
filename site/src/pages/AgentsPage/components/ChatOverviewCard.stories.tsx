@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn, spyOn } from "storybook/test";
 import { API } from "#/api/api";
 import { chatCostTreeKey } from "#/api/queries/chats";
+import { preferenceSettingsKey } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import {
 	MockChat,
@@ -9,6 +10,7 @@ import {
 	MockChatMessage,
 } from "#/testHelpers/chatEntities";
 import {
+	MockUserPreferenceSettings,
 	MockWorkspace,
 	MockWorkspaceAgent,
 	mockApiError,
@@ -28,6 +30,16 @@ const createStore = () => {
 	const store = createChatStore();
 	store.upsertDurableMessages([MockChatMessage]);
 	return store;
+};
+
+const mockPullRequestsFirstPreferences: TypesGen.UserPreferenceSettings = {
+	...MockUserPreferenceSettings,
+	chat_overview_section_order: [
+		"pull_requests",
+		"repositories",
+		"subagents",
+		"attachments",
+	],
 };
 
 /** The status does not depend on the clock. */
@@ -50,7 +62,10 @@ const meta: Meta<typeof ChatOverviewCard> = {
 	],
 	parameters: {
 		features: ["aibridge"] satisfies TypesGen.FeatureName[],
-		queries: [{ key: chatCostTreeKey(MockChat.id), data: mockCost }],
+		queries: [
+			{ key: chatCostTreeKey(MockChat.id), data: mockCost },
+			{ key: preferenceSettingsKey, data: MockUserPreferenceSettings },
+		],
 	},
 	args: {
 		chat: { ...MockChat, diff_statuses: [MockChatDiffStatus] },
@@ -85,5 +100,18 @@ export const EarlierAttachmentsError: Story = {
 		spyOn(API.experimental, "getChatAttachments").mockRejectedValue(
 			mockApiError({ message: "Failed to get chat attachments." }),
 		);
+	},
+};
+
+/** The user's saved order puts Pull requests first. */
+export const SavedSectionOrder: Story = {
+	parameters: {
+		queries: [
+			{ key: chatCostTreeKey(MockChat.id), data: mockCost },
+			{
+				key: preferenceSettingsKey,
+				data: mockPullRequestsFirstPreferences,
+			},
+		],
 	},
 };

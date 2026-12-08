@@ -185,6 +185,15 @@ The card returns when you close the right panel.
 Select the heading of the repositories, pull requests, subagents, or attachments section to collapse or expand it.
 Your browser remembers which sections you collapse, separately for each chat.
 
+To change the order of the sections, use the controls at the end of a section heading.
+The controls appear when you point to the section or move keyboard focus to one of them.
+On a touch screen, the controls always show.
+Select the up or down arrow button to move the section one place, or drag the handle to move it to any place.
+With a keyboard, move focus to the handle, press Space, use the arrow keys to move the section, and press Space again to drop it.
+To cancel the move, press Escape.
+Coder saves the order to your account and uses it in every chat.
+The cost and the workspace always come first.
+
 The card shows by default.
 To hide or show it, select **Toggle overview** (the list icon) in the chat top bar.
 Your browser remembers the choice for every chat.

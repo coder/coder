@@ -1,10 +1,11 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ChatStatus } from "#/api/typesGenerated";
+import type { ChatOverviewSection, ChatStatus } from "#/api/typesGenerated";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
+import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
 import { render } from "#/testHelpers/renderHelpers";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
-import type { OverviewSectionId } from "../utils/overviewCardStorage";
+import { defaultOverviewSectionOrder } from "../utils/overviewSectionOrder";
 import {
 	type ChatOverview,
 	ChatOverviewCardView,
@@ -80,17 +81,20 @@ const renderCard = (
 	props: Partial<React.ComponentProps<typeof ChatOverviewCardView>> = {},
 ) => {
 	const onOpenTarget = vi.fn<(target: OverviewTarget) => void>();
-	const onToggleSection = vi.fn<(section: OverviewSectionId) => void>();
+	const onToggleSection = vi.fn<(section: ChatOverviewSection) => void>();
+	const onReorderSections = vi.fn<(order: ChatOverviewSection[]) => void>();
 	const { router } = render(
 		<ChatOverviewCardView
 			overview={overview}
+			sectionOrder={defaultOverviewSectionOrder}
+			onReorderSections={onReorderSections}
 			collapsedSections={[]}
 			onToggleSection={onToggleSection}
 			onOpenTarget={onOpenTarget}
 			{...props}
 		/>,
 	);
-	return { onOpenTarget, onToggleSection, router };
+	return { onOpenTarget, onToggleSection, onReorderSections, router };
 };
 
 const withSubagentStatuses = (statuses: ChatStatus[]): ChatOverview => ({
@@ -203,8 +207,7 @@ describe("ChatOverviewCardView", () => {
 			repos: [mockCleanRepo],
 		});
 
-		await user.tab();
-		expect(screen.getByRole("button", { name: "Repositories" })).toHaveFocus();
+		screen.getByRole("button", { name: "Reorder Repositories" }).focus();
 
 		await user.tab();
 		expect(screen.getByRole("button", { name: "Pull requests" })).toHaveFocus();
@@ -252,5 +255,86 @@ describe("ChatOverviewCardView", () => {
 			screen.getByRole("button", { name: "Pull requests", expanded: false }),
 		);
 		expect(onToggleSection).toHaveBeenCalledExactlyOnceWith("pull_requests");
+	});
+
+	it("moves a section one place from its arrows, but not past the first place", async () => {
+		const user = userEvent.setup();
+		const { onReorderSections } = renderCard();
+
+		await user.click(
+			screen.getByRole("button", { name: "Move Repositories up" }),
+		);
+		expect(onReorderSections).not.toHaveBeenCalled();
+
+		await user.click(screen.getByRole("button", { name: "Move Subagents up" }));
+		expect(onReorderSections).toHaveBeenCalledExactlyOnceWith([
+			"repositories",
+			"subagents",
+			"pull_requests",
+			"attachments",
+		]);
+	});
+
+	describe("with a drag", () => {
+		beforeEach(stubDragDom);
+
+		// dnd-kit's keyboard sensor picks the drop target from measured rects,
+		// so the sections stack in the order the card has them at that time.
+		// A drag moves the section and holds its place with a hidden copy.
+		const layoutSections = () => {
+			const card = screen.getByRole("complementary", { name: "Overview" });
+			const sectionHeight = 40;
+			mockDragLayout((element) => {
+				const index = within(card)
+					.getAllByRole("region", { hidden: true })
+					.findIndex((section) => section.contains(element));
+				return index === -1
+					? DOMRect.fromRect({ width: 300, height: 600 })
+					: DOMRect.fromRect({
+							y: index * sectionHeight,
+							width: 300,
+							height: sectionHeight,
+						});
+			});
+		};
+
+		it("moves a section to where a keyboard drag drops it", async () => {
+			const user = userEvent.setup();
+			const { onReorderSections } = renderCard();
+			layoutSections();
+
+			screen.getByRole("button", { name: "Reorder Repositories" }).focus();
+			await user.keyboard("[Space]");
+			await user.keyboard("[ArrowDown]");
+			await user.keyboard("[ArrowDown]");
+			await user.keyboard("[Space]");
+
+			await waitFor(() =>
+				expect(onReorderSections).toHaveBeenCalledExactlyOnceWith([
+					"pull_requests",
+					"subagents",
+					"repositories",
+					"attachments",
+				]),
+			);
+		});
+
+		it("keeps the order when Escape cancels a keyboard drag", async () => {
+			const user = userEvent.setup();
+			const { onReorderSections } = renderCard();
+			layoutSections();
+
+			screen.getByRole("button", { name: "Reorder Repositories" }).focus();
+			await user.keyboard("[Space]");
+			await user.keyboard("[ArrowDown]");
+			await user.keyboard("[Escape]");
+
+			await waitFor(() =>
+				expect(screen.getByRole("status")).toHaveTextContent(
+					"Moving Repositories was canceled.",
+				),
+			);
+			expect(onReorderSections).not.toHaveBeenCalled();
+		});
 	});
 });

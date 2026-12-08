@@ -1,3 +1,8 @@
+import {
+	type ChatOverviewSection,
+	ChatOverviewSections,
+} from "#/api/typesGenerated";
+
 /** Holds "false" after the user hides the overview card. */
 export const overviewCardOpenStorageKey = "agents.overview-card-open";
 
@@ -14,18 +19,8 @@ export function savePersistedOverviewCardOpen(open: boolean): void {
 	localStorage.setItem(overviewCardOpenStorageKey, String(open));
 }
 
-const overviewSectionIds = [
-	"repositories",
-	"pull_requests",
-	"subagents",
-	"attachments",
-] as const;
-
-/** A section of the overview card that the user can collapse. */
-export type OverviewSectionId = (typeof overviewSectionIds)[number];
-
-const isOverviewSectionId = (value: unknown): value is OverviewSectionId =>
-	overviewSectionIds.some((id) => id === value);
+const isChatOverviewSection = (value: unknown): value is ChatOverviewSection =>
+	ChatOverviewSections.some((section) => section === value);
 
 export const collapsedOverviewSectionsStorageKeyPrefix =
 	"agents.overview-card-collapsed-sections.";
@@ -36,7 +31,7 @@ export const collapsedOverviewSectionsStorageKeyPrefix =
  */
 export function getPersistedCollapsedOverviewSections(
 	chatID: string,
-): OverviewSectionId[] {
+): ChatOverviewSection[] {
 	const value = localStorage.getItem(
 		`${collapsedOverviewSectionsStorageKeyPrefix}${chatID}`,
 	);
@@ -46,7 +41,7 @@ export function getPersistedCollapsedOverviewSections(
 
 	try {
 		const parsed: unknown = JSON.parse(value);
-		return Array.isArray(parsed) ? parsed.filter(isOverviewSectionId) : [];
+		return Array.isArray(parsed) ? parsed.filter(isChatOverviewSection) : [];
 	} catch {
 		return [];
 	}
@@ -55,7 +50,7 @@ export function getPersistedCollapsedOverviewSections(
 /** Keeps no entry for a chat whose sections are all expanded. */
 export function savePersistedCollapsedOverviewSections(
 	chatID: string,
-	sections: readonly OverviewSectionId[],
+	sections: readonly ChatOverviewSection[],
 ): void {
 	if (sections.length === 0) {
 		clearPersistedCollapsedOverviewSections(chatID);

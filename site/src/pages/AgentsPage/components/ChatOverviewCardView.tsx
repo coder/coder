@@ -1,6 +1,5 @@
 import { cn } from "cn";
 import {
-	ChevronDownIcon,
 	FileIcon,
 	FolderGit2Icon,
 	GitBranchIcon,
@@ -8,12 +7,12 @@ import {
 } from "lucide-react";
 import { useId, useState } from "react";
 import { Link } from "react-router";
-import type { Chat, ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
-import {
-	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
-} from "#/components/Collapsible/Collapsible";
+import type {
+	Chat,
+	ChatDiffStatus,
+	ChatOverviewSection,
+	ChatStatus,
+} from "#/api/typesGenerated";
 import {
 	Tooltip,
 	TooltipContent,
@@ -21,7 +20,7 @@ import {
 } from "#/components/Tooltip/Tooltip";
 import type { EarlierAttachmentsRequest } from "../hooks/useChatAttachments";
 import { buildAgentChatPath } from "../utils/navigation";
-import type { OverviewSectionId } from "../utils/overviewCardStorage";
+import { moveOverviewSection } from "../utils/overviewSectionOrder";
 import { AttachmentsErrorAlert } from "./AttachmentsErrorAlert";
 import { getAttachmentDisplayName } from "./ChatConversation/AttachmentBlocks";
 import type { MessageAttachment } from "./ChatConversation/messageHelpers";
@@ -30,6 +29,11 @@ import {
 	type OverviewCost,
 	type OverviewWorkspace,
 } from "./ChatOverviewCardHeader";
+import {
+	OverviewSection,
+	type OverviewSectionState,
+	SortableOverviewSections,
+} from "./ChatOverviewCardSection";
 import {
 	ChatOverviewCardLoadingRows,
 	ChatOverviewCardShell,
@@ -89,9 +93,13 @@ type ChatOverviewCardViewProps = {
 		EarlierAttachmentsRequest,
 		"error" | "isRetrying" | "retry"
 	>;
+	/** Every section once, in the order the card shows them. */
+	sectionOrder: readonly ChatOverviewSection[];
+	/** Absent hides the reorder controls and turns off dragging. */
+	onReorderSections?: (order: ChatOverviewSection[]) => void;
 	/** Sections not listed here are expanded. */
-	collapsedSections: readonly OverviewSectionId[];
-	onToggleSection: (section: OverviewSectionId) => void;
+	collapsedSections: readonly ChatOverviewSection[];
+	onToggleSection: (section: ChatOverviewSection) => void;
 	onOpenTarget: (target: OverviewTarget) => void;
 	className?: string;
 };
@@ -105,39 +113,49 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	overview,
 	isLoading = false,
 	earlierAttachmentsRequest,
+	sectionOrder,
+	onReorderSections,
 	collapsedSections,
 	onToggleSection,
 	onOpenTarget,
 	className,
 }) => {
-	const collapseProps = (section: OverviewSectionId): SectionCollapseProps => ({
-		isCollapsed: collapsedSections.includes(section),
-		onToggle: () => onToggleSection(section),
-	});
+	const isShown: Record<ChatOverviewSection, boolean> = {
+		repositories: overview.repos.length > 0,
+		pull_requests: overview.pullRequests.length > 0,
+		subagents: overview.subagents.length > 0,
+		attachments:
+			overview.attachments.length > 0 ||
+			Boolean(earlierAttachmentsRequest?.error),
+	};
+	const shownSections = sectionOrder.filter((section) => isShown[section]);
 	const isEmpty =
 		overview.cost === undefined &&
 		overview.workspace === undefined &&
-		overview.repos.length === 0 &&
-		overview.pullRequests.length === 0 &&
-		overview.subagents.length === 0 &&
-		overview.attachments.length === 0 &&
-		!earlierAttachmentsRequest?.error;
+		shownSections.length === 0;
 
-	return (
-		<ChatOverviewCardShell id={id} isLoading={isLoading} className={className}>
-			{isEmpty &&
-				(isLoading ? <ChatOverviewCardLoadingRows /> : <EmptyChangesSection />)}
-
-			<ChatOverviewCardHeader
-				cost={overview.cost}
-				isSubagent={overview.isSubagent}
-				workspace={overview.workspace}
-				onOpenCost={() => onOpenTarget({ tabId: "summary" })}
-			/>
-
+	const moveSection =
+		onReorderSections &&
+		((fromIndex: number, toIndex: number) =>
+			onReorderSections(
+				moveOverviewSection(sectionOrder, shownSections, fromIndex, toIndex),
+			));
+	const sectionStateOf = (
+		section: ChatOverviewSection,
+	): OverviewSectionState => ({
+		id: section,
+		index: shownSections.indexOf(section),
+		count: shownSections.length,
+		isCollapsed: collapsedSections.includes(section),
+		onToggle: () => onToggleSection(section),
+		onMove: moveSection,
+	});
+	const sections: Record<ChatOverviewSection, React.ReactNode> = {
+		repositories: (
 			<OverviewListSection
+				key="repositories"
 				title="Repositories"
-				{...collapseProps("repositories")}
+				{...sectionStateOf("repositories")}
 				items={overview.repos}
 				render={(repo) => (
 					<OverviewRow
@@ -154,10 +172,12 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 					/>
 				)}
 			/>
-
+		),
+		pull_requests: (
 			<OverviewListSection
+				key="pull_requests"
 				title="Pull requests"
-				{...collapseProps("pull_requests")}
+				{...sectionStateOf("pull_requests")}
 				items={overview.pullRequests}
 				render={({ number, status }) => {
 					const iconConfig = getPRIconConfig(status);
@@ -179,15 +199,19 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 					);
 				}}
 			/>
-
+		),
+		subagents: (
 			<SubagentsSection
+				key="subagents"
 				subagents={overview.subagents}
-				{...collapseProps("subagents")}
+				{...sectionStateOf("subagents")}
 			/>
-
+		),
+		attachments: (
 			<OverviewListSection
+				key="attachments"
 				title="Attachments"
-				{...collapseProps("attachments")}
+				{...sectionStateOf("attachments")}
 				items={overview.attachments}
 				render={(attachment) => (
 					<OverviewRow
@@ -206,13 +230,29 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 					/>
 				) : null}
 			</OverviewListSection>
+		),
+	};
+
+	return (
+		<ChatOverviewCardShell id={id} isLoading={isLoading} className={className}>
+			{isEmpty &&
+				(isLoading ? <ChatOverviewCardLoadingRows /> : <EmptyChangesSection />)}
+
+			<ChatOverviewCardHeader
+				cost={overview.cost}
+				isSubagent={overview.isSubagent}
+				workspace={overview.workspace}
+				onOpenCost={() => onOpenTarget({ tabId: "summary" })}
+			/>
+
+			<SortableOverviewSections onMove={moveSection}>
+				{shownSections.map((section) => sections[section])}
+			</SortableOverviewSections>
 		</ChatOverviewCardShell>
 	);
 };
 
-type SectionCollapseProps = { isCollapsed: boolean; onToggle: () => void };
-
-type SubagentsSectionProps = SectionCollapseProps & {
+type SubagentsSectionProps = OverviewSectionState & {
 	subagents: readonly OverviewSubagent[];
 };
 
@@ -223,11 +263,8 @@ type SubagentsSectionProps = SectionCollapseProps & {
  */
 const SubagentsSection: React.FC<SubagentsSectionProps> = ({
 	subagents,
-	...collapseProps
+	...sectionState
 }) => {
-	if (subagents.length === 0) {
-		return null;
-	}
 	const nonIdle = subagents
 		.filter(({ status }) => !isIdle(status))
 		.toSorted(
@@ -236,7 +273,8 @@ const SubagentsSection: React.FC<SubagentsSectionProps> = ({
 	return (
 		<OverviewSection
 			title={`Subagents · ${nonIdle.length} of ${subagents.length} not idle`}
-			{...collapseProps}
+			name="Subagents"
+			{...sectionState}
 		>
 			{nonIdle.slice(0, OVERVIEW_MAX_SUBAGENT_ROWS).map((subagent) => {
 				const display = getChatStatusDisplay(subagent.status);
@@ -291,49 +329,8 @@ const RepoDiffStat: React.FC<DiffStats> = (changes) =>
 		</span>
 	);
 
-type OverviewSectionProps = React.PropsWithChildren<
-	SectionCollapseProps & { title: string }
->;
-
-/** The heading collapses and expands the section's rows. */
-const OverviewSection: React.FC<OverviewSectionProps> = ({
-	title,
-	isCollapsed,
-	onToggle,
-	children,
-}) => {
-	const headingId = useId();
-	return (
-		<Collapsible asChild open={!isCollapsed} onOpenChange={onToggle}>
-			<section
-				aria-labelledby={headingId}
-				className="flex flex-col px-2.5 py-2"
-			>
-				<h3 id={headingId} className="m-0 flex text-sm font-normal">
-					<CollapsibleTrigger
-						className={cn(
-							"group flex items-center gap-1 rounded-md px-1.5 py-1 text-left",
-							"text-content-secondary hover:text-content-primary",
-							"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
-						)}
-					>
-						{title}
-						<ChevronDownIcon
-							aria-hidden
-							className="size-4 shrink-0 transition-transform group-data-[state=closed]:-rotate-90"
-						/>
-					</CollapsibleTrigger>
-				</h3>
-				<CollapsibleContent className="flex flex-col">
-					{children}
-				</CollapsibleContent>
-			</section>
-		</Collapsible>
-	);
-};
-
 type OverviewListSectionProps<T> = React.PropsWithChildren<
-	SectionCollapseProps & {
+	OverviewSectionState & {
 		title: string;
 		items: readonly T[];
 		render: (item: T) => React.ReactNode;
@@ -341,26 +338,22 @@ type OverviewListSectionProps<T> = React.PropsWithChildren<
 >;
 
 /**
- * A titled list, or nothing when the list and `children` are empty. It
- * shows the first rows and a "Show all" toggle for the rest, then
- * `children`. That toggle stays rendered in both states, so keyboard focus
- * stays on it. Its label names the section, so a screen reader's list of
- * buttons tells the toggles apart.
+ * A titled list. It shows the first rows and a "Show all" toggle for the
+ * rest, then `children`. That toggle stays rendered in both states, so
+ * keyboard focus stays on it. Its label names the section, so a screen
+ * reader's list of buttons tells the toggles apart.
  */
 const OverviewListSection = <T,>({
 	title,
 	items,
 	render,
 	children,
-	...collapseProps
+	...sectionState
 }: OverviewListSectionProps<T>) => {
 	const [expanded, setExpanded] = useState(false);
-	if (items.length === 0 && !children) {
-		return null;
-	}
 	const hiddenCount = items.length - OVERVIEW_MAX_LIST_ROWS;
 	return (
-		<OverviewSection title={title} {...collapseProps}>
+		<OverviewSection title={title} {...sectionState}>
 			{(expanded ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS)).map(render)}
 			{hiddenCount > 0 && (
 				<button
