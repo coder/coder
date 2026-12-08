@@ -5,9 +5,6 @@
 # ./package.sh --arch amd64 --format "(apk|deb|rpm)" --output "path/to/coder.apk" [--version 1.2.3] path/to/coder
 #
 # If no version is specified, defaults to the version from ./version.sh.
-#
-# The package release is 1. If CODER_RELEASE_CANDIDATE is set (e.g.
-# "2.41.0-rc.1"), it is the release candidate number plus one.
 
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
@@ -76,15 +73,6 @@ if [[ "$version" == "" ]]; then
 	version="$(execrelative ./version.sh)"
 fi
 
-release=1
-release_candidate="${CODER_RELEASE_CANDIDATE:-}"
-if [[ "$release_candidate" != "" ]]; then
-	if [[ ! "$release_candidate" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+-rc\.(0|[1-9][0-9]*)$ ]]; then
-		error "CODER_RELEASE_CANDIDATE must look like 2.41.0-rc.1, got '$release_candidate'"
-	fi
-	release=$((BASH_REMATCH[1] + 1))
-fi
-
 # armv7 isn't a real architecture, so we need to remap it to armhf.
 if [[ "$arch" == "arm" ]] || [[ "$arch" == "armv7" ]]; then
 	arch="armhf"
@@ -102,7 +90,7 @@ ln "$(realpath scripts/linux-pkg/nfpm.yaml)" "$temp_dir/"
 ln "$(realpath scripts/linux-pkg/preinstall.sh)" "$temp_dir/"
 
 pushd "$temp_dir"
-GOARCH="$arch" CODER_VERSION="$version" CODER_PACKAGE_RELEASE="$release" nfpm package \
+GOARCH="$arch" CODER_VERSION="$version" nfpm package \
 	-f nfpm.yaml \
 	-p "$format" \
 	-t "$output_path" \

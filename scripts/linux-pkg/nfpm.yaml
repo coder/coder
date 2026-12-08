@@ -3,7 +3,7 @@ platform: linux
 arch: "${GOARCH}"
 version: "${CODER_VERSION}"
 version_schema: semver
-release: "${CODER_PACKAGE_RELEASE}"
+release: 1
 
 vendor: Coder
 homepage: https://coder.com
