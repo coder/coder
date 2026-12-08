@@ -6,6 +6,10 @@ inputs:
     description: "PostgreSQL version to use"
     required: false
     default: "13"
+  dependencies-prepared:
+    description: The caller already downloaded Go modules and started PostgreSQL
+    required: false
+    default: "false"
   test-parallelism-packages:
     description: "Number of packages to test in parallel (-p flag)"
     required: false
@@ -80,13 +84,14 @@ runs:
         sudo mount -t tmpfs -o size=16g tmpfs "${GOTMPDIR}"
 
     - name: Download Go modules
+      if: inputs.dependencies-prepared != 'true'
       shell: bash
       run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
     # Waits for a container that the job started in the background with
     # .github/scripts/postgres-background.sh, or starts one itself.
     - name: Start PostgreSQL Docker container (Linux)
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' && inputs.dependencies-prepared != 'true'
       shell: bash
       env:
         POSTGRES_VERSION: ${{ inputs.postgres-version }}
@@ -274,7 +279,12 @@ runs:
       shell: bash
       env:
         POSTGRES_VERSION: ${{ inputs.postgres-version }}
-      run: make test-postgres-docker-logs > postgres.log 2>&1
+      run: |
+        if [[ -n "${PG17_SOCKETS:-}" ]]; then
+          cp "$PG17_SOCKETS/postgres.log" postgres.log
+        else
+          make test-postgres-docker-logs > postgres.log 2>&1
+        fi
 
     - name: Upload PostgreSQL logs (Linux)
       if: always() && !success() && runner.os == 'Linux'

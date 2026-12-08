@@ -135,6 +135,7 @@ jobs:
               - "scripts/Dockerfile.base"
               - "scripts/helm.sh"
             ci:
+              - ".github/scripts/start-pg17-workers.sh"
               - ".github/actions/**"
               - ".github/workflows/**"
             offlinedocs:
@@ -913,19 +914,25 @@ jobs:
         with:
           egress-policy: audit
 
+      # The pubsub disconnect test starts its own minimum-version (PG13) server.
+      - name: Prefetch PostgreSQL 13 during checkout
+        run: nohup docker pull us-docker.pkg.dev/coder-v2-images-public/public/postgres:13 > "$RUNNER_TEMP/postgres-pull-13.log" 2>&1 < /dev/null &
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
 
-      # Overlaps the PostgreSQL start with the setup steps below. The test
-      # action waits for it and fails if its settings differ from these.
-      - name: Start PostgreSQL in the background
+      - name: Start PostgreSQL during tool setup
         env:
-          POSTGRES_VERSION: "17"
-          TEST_POSTGRES_LOG_STATEMENT: none
-        run: ./.github/scripts/postgres-background.sh start
+          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
+          PG17_CLUSTERS: ${{ runner.temp }}/pg17-clusters
+        run: |
+          mkdir -p "$PG17_CLUSTERS"
+          sudo mount -t tmpfs -o "size=12g,mode=0700,uid=$(id -u)" tmpfs "$PG17_CLUSTERS"
+          nohup ./.github/scripts/start-pg17-workers.sh \
+            > "$PG17_CLUSTERS/setup.log" 2>&1 < /dev/null &
 
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
@@ -940,6 +947,19 @@ jobs:
         uses: ./.github/actions/test-cache/download
         with:
           key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Download Go modules
+        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
+
+      - name: Verify PostgreSQL startup
+        run: |
+          dir="$RUNNER_TEMP/pg17-clusters"
+          until [[ -s "$dir/status" ]]; do
+            if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
+            sleep 0.1
+          done
+          cat "$dir/setup.log"
+          test "$(cat "$dir/status")" = 0
 
       - name: Normalize File and Directory Timestamps
         shell: bash
@@ -969,8 +989,11 @@ jobs:
 
       - name: Test with PostgreSQL Database
         uses: ./.github/actions/test-go-pg
+        env:
+          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
         with:
           postgres-version: "17"
+          dependencies-prepared: "true"
           # Our Linux runners have 16 cores. Other repository owners run on
           # smaller GitHub-hosted runners.
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
