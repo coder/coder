@@ -3222,6 +3222,11 @@ export interface ChatDiffContents {
 	readonly pull_request_url?: string;
 	readonly diff?: string;
 	/**
+	 * HeadSHA is the head commit of the diff. The response omits it if
+	 * the provider cannot verify which revision the patch represents.
+	 */
+	readonly head_sha?: string;
+	/**
 	 * ExternalAuthRequired is set when the diff cannot be fetched because
 	 * the chat owner has no usable token for the git provider, either
 	 * because the account was never linked or because the provider

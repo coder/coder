@@ -24589,6 +24589,10 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "head_sha": {
+                    "description": "HeadSHA is the head commit of the diff. The response omits it if\nthe provider cannot verify which revision the patch represents.",
+                    "type": "string"
+                },
                 "provider": {
                     "type": "string"
                 },
