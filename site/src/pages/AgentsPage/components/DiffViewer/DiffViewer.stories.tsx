@@ -1,8 +1,11 @@
 import type { DiffLineAnnotation, SelectedLineRange } from "@pierre/diffs";
 import { FileDiff } from "@pierre/diffs/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { createTwoFilesPatch } from "diff";
 import { useState } from "react";
-import { fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, spyOn, userEvent, waitFor, within } from "storybook/test";
+import { API } from "#/api/api";
+import { chatDiffLocalFile } from "#/api/queries/chats";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
 import { DiffViewer } from "../DiffViewer/DiffViewer";
@@ -131,6 +134,57 @@ const multiHunkFiles = parseDiffString(multiHunkDiff);
 export const WithMidFileSeparator: Story = {
 	args: {
 		parsedFiles: multiHunkFiles,
+	},
+};
+
+// A gap over 100 lines gets separate expand-up and expand-down buttons.
+const longGapOld = Array.from({ length: 130 }, (_, i) => `line ${i + 1}`);
+const longGapNew = longGapOld.map((line, i) =>
+	i === 1 || i === 127 ? line.toUpperCase() : line,
+);
+const longGapDiff = createTwoFilesPatch(
+	"a/src/long.ts",
+	"b/src/long.ts",
+	`${longGapOld.join("\n")}\n`,
+	`${longGapNew.join("\n")}\n`,
+);
+
+export const ExpandContextSplitLongGap: Story = {
+	args: {
+		parsedFiles: parseDiffString(
+			`diff --git a/src/long.ts b/src/long.ts\nindex 1111111..2222222 100644\n${longGapDiff}`,
+		),
+		diffStyle: "split",
+		getFileQuery: (path, objectId) =>
+			chatDiffLocalFile("story-chat", {
+				workspaceId: "story-workspace",
+				repoRoot: "/home/coder/project",
+				path,
+				objectId,
+			}),
+	},
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatDiffLocalFile").mockResolvedValue({
+			contents: `${longGapNew.join("\n")}\n`,
+		});
+	},
+	play: async ({ canvasElement }) => {
+		const expand = await waitFor(
+			() => {
+				const root =
+					canvasElement.getElementsByTagName("diffs-container")[0]?.shadowRoot;
+				const pre = Array.from(root?.children ?? []).find(
+					(child) => child.tagName === "PRE",
+				);
+				if (!(pre instanceof HTMLElement)) throw new Error("Diff is not ready");
+				return within(pre).getByRole("button", {
+					name: "Expand context below",
+				});
+			},
+			{ timeout: 5000 },
+		);
+		await userEvent.click(expand);
+		await waitForDiffBody(canvasElement, "line 30");
 	},
 };
 
