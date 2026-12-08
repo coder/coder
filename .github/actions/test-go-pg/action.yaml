@@ -7,7 +7,7 @@ inputs:
     required: false
     default: "13"
   dependencies-prepared:
-    description: The caller manages Go module downloads and PostgreSQL startup
+    description: The caller already downloaded Go modules and started PostgreSQL
     required: false
     default: "false"
   test-parallelism-packages:
@@ -279,11 +279,7 @@ runs:
       shell: bash
       env:
         POSTGRES_VERSION: ${{ inputs.postgres-version }}
-      run: |
-        if [[ -n "${PG17_SOCKETS:-}" && -f "$PG17_SOCKETS/start.log" ]]; then
-          cat "$PG17_SOCKETS/start.log" > postgres.log
-        fi
-        make test-postgres-docker-logs >> postgres.log 2>&1
+      run: make test-postgres-docker-logs > postgres.log 2>&1
 
     - name: Upload PostgreSQL logs (Linux)
       if: always() && !success() && runner.os == 'Linux'

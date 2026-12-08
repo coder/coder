@@ -70,12 +70,6 @@ def run(flags, output):
 
 
 def main():
-    root = Path(os.environ["PG17_SOCKETS"])
-    with (root / "start.lock").open() as lock:
-        fcntl.flock(lock, fcntl.LOCK_SH)
-        if not (root / "ready").is_file():
-            sys.exit(f"PG17 setup failed. See {root / 'start.log'}")
-
     repo = Path(__file__).resolve().parents[2]
     package = str(Path.cwd().relative_to(repo))
     flags = selections(package)

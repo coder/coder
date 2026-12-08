@@ -944,12 +944,19 @@ jobs:
         with:
           install-args: "go terraform"
 
-      - name: Start PostgreSQL workers and install gotestsum
+      - name: Prepare PostgreSQL and Go test dependencies
         env:
           PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
         run: |
-          ./.github/scripts/start-pg17-workers.sh --background
-          ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum
+          ./.github/scripts/start-pg17-workers.sh &
+          postgres_pid=$!
+          ./.github/scripts/retry.sh --timeout 120 -- go mod download &
+          modules_pid=$!
+          status=0
+          ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum || status=$?
+          wait "$modules_pid" || status=$?
+          wait "$postgres_pid" || status=$?
+          exit "$status"
 
       - name: Download Test Cache
         id: download-cache
@@ -970,13 +977,11 @@ jobs:
           test-parallelism-tests: "3"
           test-count: "1"
           test-packages: >-
-            ./coderd ./cli ./enterprise/coderd ./enterprise/wsproxy ./enterprise ./agent
-            ./coderd/database/migrations
+            ./coderd ./enterprise/coderd ./cli ./enterprise/wsproxy ./coderd/database/migrations
             ./coderd/database/pubsub ./tailnet ./scaletest/workspacebuild
             ./provisioner/terraform ./coderd/x/chatd ./codersdk/toolsdk
             ./enterprise/cli ./support ./scaletest/dashboard
-            ./enterprise/tailnet ./provisionersdk ./enterprise/coderd/prebuilds
-            ./scaletest/createworkspaces ./coderd/x/chatd/chatstate ./...
+            ./enterprise/tailnet ./provisionersdk ./...
           gotestsum-json-file: default
 
       - name: Publish Go test failure report
