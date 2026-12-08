@@ -115,61 +115,77 @@ describe("RemoteDiffPanel", () => {
 		});
 	});
 
-	it("retains loaded context only when the refreshed file is unchanged and verified", async () => {
-		server.use(
-			http.get(`/api/v2/chats/${chatId}/diff/file`, () =>
-				HttpResponse.json({ contents: newContents }),
-			),
-		);
-		const secondPatch = diff.replaceAll("a.ts", "b.ts");
-		const queryClient = renderPanel({ headSha, patch: diff + secondPatch });
-		for (const path of ["a.ts", "b.ts"]) {
-			const { file, loadDiffFiles } = await waitForRenderedDiff(path);
-			if (!loadDiffFiles) throw new Error("CodeView has no context loader");
-			hydratePartialDiff("merge", file, await loadDiffFiles(file));
-		}
-
-		const refreshedPatch = diff + secondPatch.replace("2222222", "3333333");
-		server.use(
-			http.get(`/api/v2/chats/${chatId}/diff`, () =>
-				HttpResponse.json({
-					chat_id: chatId,
-					diff: refreshedPatch,
-					head_sha: "fedcba9876543210fedcba9876543210fedcba98",
-				}),
-			),
-		);
-		await invalidateChatDiffContents(queryClient, chatId);
-
-		await waitFor(() => {
-			const files = codeView.current?.items.flatMap((item) =>
-				item.type === "diff" ? [item.fileDiff] : [],
+	it.each([
+		{ patchRefresh: "the same patch", unverifiedObjectId: "3333333" },
+		{ patchRefresh: "a changed patch", unverifiedObjectId: "4444444" },
+	])(
+		"retains unchanged context until the head SHA is lost with $patchRefresh",
+		async ({ unverifiedObjectId }) => {
+			server.use(
+				http.get(`/api/v2/chats/${chatId}/diff/file`, () =>
+					HttpResponse.json({ contents: newContents }),
+				),
 			);
-			expect(files?.find((file) => file.name === "b.ts")).toMatchObject({
-				newObjectId: "3333333",
-				additionLines: ["new\n"],
+			const secondPatch = diff.replaceAll("a.ts", "b.ts");
+			const queryClient = renderPanel({ headSha, patch: diff + secondPatch });
+			for (const path of ["a.ts", "b.ts"]) {
+				const { file, loadDiffFiles } = await waitForRenderedDiff(path);
+				if (!loadDiffFiles) throw new Error("CodeView has no context loader");
+				hydratePartialDiff("merge", file, await loadDiffFiles(file));
+			}
+
+			const refreshedPatch = diff + secondPatch.replace("2222222", "3333333");
+			server.use(
+				http.get(`/api/v2/chats/${chatId}/diff`, () =>
+					HttpResponse.json({
+						chat_id: chatId,
+						diff: refreshedPatch,
+						head_sha: "fedcba9876543210fedcba9876543210fedcba98",
+					}),
+				),
+			);
+			await invalidateChatDiffContents(queryClient, chatId);
+
+			await waitFor(() => {
+				const files = codeView.current?.items.flatMap((item) =>
+					item.type === "diff" ? [item.fileDiff] : [],
+				);
+				expect(files?.find((file) => file.name === "b.ts")).toMatchObject({
+					newObjectId: "3333333",
+					additionLines: ["new\n"],
+				});
+				expect(
+					files?.find((file) => file.name === "a.ts")?.additionLines,
+				).toContain("line 1\n");
 			});
-			expect(
-				files?.find((file) => file.name === "a.ts")?.additionLines,
-			).toContain("line 1\n");
-		});
 
-		server.use(
-			http.get(`/api/v2/chats/${chatId}/diff`, () =>
-				HttpResponse.json({ chat_id: chatId, diff: refreshedPatch }),
-			),
-		);
-		await invalidateChatDiffContents(queryClient, chatId);
+			server.use(
+				http.get(`/api/v2/chats/${chatId}/diff`, () =>
+					HttpResponse.json({
+						chat_id: chatId,
+						diff: diff + secondPatch.replace("2222222", unverifiedObjectId),
+					}),
+				),
+			);
+			await invalidateChatDiffContents(queryClient, chatId);
 
-		await waitFor(() => {
-			const view = codeView.current;
-			expect(view?.options.loadDiffFiles).toBeUndefined();
-			const item = view?.items.find((item) => item.id === "a.ts");
-			expect(item?.type === "diff" && item.fileDiff.additionLines).toEqual([
-				"new\n",
-			]);
-		});
-	});
+			await waitFor(() => {
+				const view = codeView.current;
+				expect(view?.options.loadDiffFiles).toBeUndefined();
+				const files = view?.items.flatMap((item) =>
+					item.type === "diff" ? [item.fileDiff] : [],
+				);
+				expect(files?.find((file) => file.name === "a.ts")).toMatchObject({
+					additionLines: ["new\n"],
+					deletionLines: ["old\n"],
+				});
+				expect(files?.find((file) => file.name === "b.ts")).toMatchObject({
+					newObjectId: unverifiedObjectId,
+					additionLines: ["new\n"],
+				});
+			});
+		},
+	);
 
 	it("does not expand context when the diff has no head commit", async () => {
 		renderPanel();
