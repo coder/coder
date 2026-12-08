@@ -73,6 +73,7 @@ import {
 } from "#/modules/apps/apps";
 import { useAppLink } from "#/modules/apps/useAppLink";
 import { findWorkspaceAppWithAgent } from "#/modules/apps/workspaceApps";
+import { useSkipLinkTarget } from "#/modules/dashboard/SkipLinkTarget";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { abilitiesByWorkspaceStatus } from "#/modules/workspaces/actions";
 import { WorkspaceBuildCancelDialog } from "#/modules/workspaces/WorkspaceBuildCancelDialog/WorkspaceBuildCancelDialog";
@@ -116,13 +117,14 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 	chatsByWorkspace,
 }) => {
 	const dashboard = useDashboard();
+	const skipLinkTargetRef = useSkipLinkTarget();
 	const isLoading = !workspaces;
 	const isEmpty = workspaces && workspaces.length === 0;
 	const hideHeaders = isLoading || isEmpty;
 	return (
 		<SelectableTable
 			aria-label="Workspaces"
-			data-skip-link-target
+			ref={skipLinkTargetRef}
 			tabIndex={-1}
 			className="focus:outline-hidden"
 			rows={(workspaces ?? []).map((workspace) => ({
