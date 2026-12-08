@@ -1054,14 +1054,17 @@ jobs:
       # timeouts flaky. So each package runs 4 tests at a time instead of 8.
       # c.f. discussion on https://github.com/coder/coder/pull/15106
       # Packages run 8 at a time on the 16 cores of our Linux runners. Only
-      # the three largest packages keep their 4 tests busy for minutes, so
-      # with 4 packages at a time half of the cores were idle.
+      # the largest packages keep their 4 tests busy for minutes, so with 4
+      # packages at a time half of the cores were idle.
+      # ./coderd runs in test-go-race-pg-coderd. Here it took over 500 s
+      # and finished last.
       - name: Run Tests
         uses: ./.github/actions/test-go-pg
         with:
           postgres-version: "17"
           test-parallelism-packages: "8"
           test-parallelism-tests: "4"
+          skip-packages: "./coderd"
           race-detection: "true"
           gotestsum-json-file: default
 
@@ -1075,6 +1078,78 @@ jobs:
         uses: ./.github/actions/test-cache/upload
         with:
           cache-key: ${{ steps.download-cache.outputs.cache-key }}
+
+      - name: Upload test stats to Datadog
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: ./.github/actions/upload-datadog
+        if: always()
+        with:
+          api-key: ${{ secrets.DATADOG_API_KEY }}
+
+  # ./coderd is the slowest package under the race detector. On its own
+  # runner it runs 8 tests at a time and still leaves CPU idle, so it no
+  # longer sets the length of test-go-race-pg. Its tests do not read the
+  # test cache that test-go-race-pg downloads.
+  test-go-race-pg-coderd:
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    needs: changes
+    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
+    # Same timeout as test-go-race-pg, for the same reason.
+    timeout-minutes: 30
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go terraform"
+
+      - name: Install Go mise tools
+        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
+
+      - name: Normalize File and Directory Timestamps
+        shell: bash
+        # See test-go-race-pg.
+        run: |
+          if command -v mtimehash >/dev/null 2>&1; then
+            find . -type f ! -path ./.git/\*\* | mtimehash
+          else
+            echo "::warning::mtimehash not found; skipping file timestamp normalization (Go test cache may be cold)"
+          fi
+          find . -type d ! -path ./.git/\*\* -exec touch -t 200601010000 {} +
+
+      - name: Normalize Terraform Path for Caching
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/sym"
+          source scripts/normalize_path.sh
+          normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
+
+      - name: Run Tests
+        uses: ./.github/actions/test-go-pg
+        with:
+          postgres-version: "17"
+          test-parallelism-packages: "8"
+          test-parallelism-tests: "8"
+          test-packages: "./coderd"
+          race-detection: "true"
+          gotestsum-json-file: default
+
+      - name: Publish Go test failure report
+        if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
+        uses: ./.github/actions/go-test-failure-report
+        with:
+          artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
 
       - name: Upload test stats to Datadog
         timeout-minutes: 1
@@ -1398,6 +1473,7 @@ jobs:
       - test-go-pg
       - test-go-pg-17
       - test-go-race-pg
+      - test-go-race-pg-coderd
       - test-js
       - test-e2e
       - offlinedocs
@@ -1424,6 +1500,7 @@ jobs:
           echo "- test-go-pg: ${{ needs.test-go-pg.result }}"
           echo "- test-go-pg-17: ${{ needs.test-go-pg-17.result }}"
           echo "- test-go-race-pg: ${{ needs.test-go-race-pg.result }}"
+          echo "- test-go-race-pg-coderd: ${{ needs.test-go-race-pg-coderd.result }}"
           echo "- test-js: ${{ needs.test-js.result }}"
           echo "- test-e2e: ${{ needs.test-e2e.result }}"
           echo "- offlinedocs: ${{ needs.offlinedocs.result }}"
