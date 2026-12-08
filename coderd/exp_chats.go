@@ -4856,7 +4856,7 @@ func (api *API) resolveChatDiffContents(
 	}
 
 	repo := reference.RepositoryRef
-	if repo.Git == nil || repo.Owner == "" {
+	if repo.Git == nil {
 		return result, nil
 	}
 	// The existing diff uses the chat owner's external auth link.
@@ -4868,6 +4868,9 @@ func (api *API) resolveChatDiffContents(
 		return result, xerrors.Errorf("resolve git access token: %w", err)
 	}
 
+	if repo.Owner == "" {
+		return result, nil
+	}
 	gp := repo.Git
 	expandable, _ := gp.(gitprovider.DiffWithHead)
 	if reference.PullRequestURL != "" {

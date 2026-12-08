@@ -2751,6 +2751,7 @@ Set `origin` and `branch` together to pick one tracked ref, or omit both to use 
     "display_name": "string",
     "provider_id": "string"
   },
+  "head_sha": "string",
   "provider": "string",
   "pull_request_url": "string",
   "remote_origin": "string"
