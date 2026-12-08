@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/anthropics/anthropic-sdk-go"
@@ -147,8 +146,8 @@ func (e *messagesExtractor) extractBlocking(body []byte) (ResponseResult, error)
 		return ResponseResult{}, xerrors.New("decode messages response: expected response object")
 	}
 
-	msgID, idErr := messagesStringField(msg, messagesRespPathID)
-	providerModel, modelErr := messagesStringField(msg, messagesRespPathModel)
+	msgID, idErr := stringField(msg, messagesRespPathID)
+	providerModel, modelErr := stringField(msg, messagesRespPathModel)
 	extractErr := errors.Join(idErr, modelErr)
 	var result ResponseResult
 	if e.prompt != nil && msgID != "" {
@@ -168,14 +167,14 @@ func (e *messagesExtractor) extractBlocking(body []byte) (ResponseResult, error)
 			extractErr = errors.Join(extractErr, xerrors.Errorf("unexpected content block at index %d: expected object", index))
 			continue
 		}
-		blockType, typeErr := messagesStringField(block, messagesRespFieldType)
+		blockType, typeErr := stringField(block, messagesRespFieldType)
 		if typeErr != nil {
 			extractErr = errors.Join(extractErr, typeErr)
 			continue
 		}
 		switch blockType {
 		case messagesRespTypeThinking:
-			thinking, thinkingErr := messagesStringField(block, messagesRespFieldThinking)
+			thinking, thinkingErr := stringField(block, messagesRespFieldThinking)
 			extractErr = errors.Join(extractErr, thinkingErr)
 			if thinking != "" {
 				result.Thoughts = append(result.Thoughts, recorder.ModelThoughtRecord{
@@ -184,8 +183,8 @@ func (e *messagesExtractor) extractBlocking(body []byte) (ResponseResult, error)
 				})
 			}
 		case messagesRespTypeToolUse, messagesRespTypeServerToolUse, messagesRespTypeMCPToolUse:
-			toolCallID, idErr := messagesStringField(block, messagesRespFieldID)
-			toolName, nameErr := messagesStringField(block, messagesRespFieldName)
+			toolCallID, idErr := stringField(block, messagesRespFieldID)
+			toolName, nameErr := stringField(block, messagesRespFieldName)
 			extractErr = errors.Join(extractErr, idErr, nameErr)
 			if idErr != nil || nameErr != nil || toolCallID == "" {
 				continue
@@ -286,8 +285,8 @@ func (s *messagesStream) messageStart(event sse.Event) error {
 		return xerrors.Errorf("unexpected %s message type: %s", event.Type, msg.Type)
 	}
 	var idErr error
-	s.msgID, idErr = messagesStringField(msg, messagesRespPathID)
-	model, modelErr := messagesStringField(msg, messagesRespPathModel)
+	s.msgID, idErr = stringField(msg, messagesRespPathID)
+	model, modelErr := stringField(msg, messagesRespPathModel)
 	s.usage = &recorder.TokenUsageRecord{MsgID: s.msgID, ProviderModel: model}
 	usageErr := updateMessagesTokenUsage(s.usage, msg.Get(messagesRespPathUsage))
 	return errors.Join(idErr, modelErr, usageErr)
@@ -318,19 +317,19 @@ func (s *messagesStream) contentBlockStart(event sse.Event) error {
 	if !content.IsObject() {
 		return xerrors.Errorf("unexpected content block at index %d: expected object", index)
 	}
-	blockType, err := messagesStringField(content, messagesRespFieldType)
+	blockType, err := stringField(content, messagesRespFieldType)
 	if err != nil {
 		return err
 	}
 	block := &messagesStreamBlock{blockType: blockType}
 	switch blockType {
 	case messagesRespTypeThinking:
-		thinking, thinkingErr := messagesStringField(content, messagesRespFieldThinking)
+		thinking, thinkingErr := stringField(content, messagesRespFieldThinking)
 		err = thinkingErr
 		_, _ = block.thinking.WriteString(thinking)
 	case messagesRespTypeToolUse, messagesRespTypeServerToolUse, messagesRespTypeMCPToolUse:
-		toolCallID, idErr := messagesStringField(content, messagesRespFieldID)
-		toolName, nameErr := messagesStringField(content, messagesRespFieldName)
+		toolCallID, idErr := stringField(content, messagesRespFieldID)
+		toolName, nameErr := stringField(content, messagesRespFieldName)
 		err = errors.Join(idErr, nameErr)
 		if err == nil {
 			block.toolCallID = toolCallID
@@ -357,13 +356,13 @@ func (s *messagesStream) contentBlockDelta(event sse.Event) error {
 		return xerrors.Errorf("%s for unknown content block at index %d", event.Type, index)
 	}
 	delta := data.Get(messagesEventPathDelta)
-	deltaType, err := messagesStringField(delta, messagesDeltaFieldType)
+	deltaType, err := stringField(delta, messagesDeltaFieldType)
 	if err != nil {
 		return err
 	}
 	switch deltaType {
 	case messagesDeltaTypeInputJSON:
-		partial, err := messagesStringField(delta, messagesDeltaFieldPartialJSON)
+		partial, err := stringField(delta, messagesDeltaFieldPartialJSON)
 		if partial == "" {
 			return err
 		}
@@ -376,7 +375,7 @@ func (s *messagesStream) contentBlockDelta(event sse.Event) error {
 		block.toolInput = append(block.toolInput, partial...)
 		return err
 	case messagesDeltaTypeThinking:
-		thinking, err := messagesStringField(delta, messagesDeltaFieldThinking)
+		thinking, err := stringField(delta, messagesDeltaFieldThinking)
 		_, _ = block.thinking.WriteString(thinking)
 		return err
 	}
@@ -456,19 +455,11 @@ func messagesBlockEventData(event sse.Event) (gjson.Result, int64, error) {
 	if field := data.Get(messagesEventPathIndex); field.Type != gjson.Number {
 		return gjson.Result{}, 0, xerrors.Errorf("decode %s event: %s must be a number, got %s", event.Type, messagesEventPathIndex, field.Type)
 	}
-	index, err := messagesIntField(data, messagesEventPathIndex, 0)
+	index, err := intField(data, messagesEventPathIndex, 0)
 	if err != nil {
 		return gjson.Result{}, 0, xerrors.Errorf("decode %s event: %w", event.Type, err)
 	}
 	return data, index, nil
-}
-
-func messagesStringField(parent gjson.Result, path string) (string, error) {
-	field := parent.Get(path)
-	if field.Type != gjson.Null && field.Type != gjson.String {
-		return "", xerrors.Errorf("unexpected %s type: %s", path, field.Type)
-	}
-	return field.Str, nil
 }
 
 // updateMessagesTokenUsage applies the reported counts as totals. Fields
@@ -485,7 +476,7 @@ func updateMessagesTokenUsage(record *recorder.TokenUsageRecord, usage gjson.Res
 		}
 	}
 	readInt := func(path string, previous int64) int64 {
-		value, err := messagesIntField(usage, path, previous)
+		value, err := intField(usage, path, previous)
 		usageErr = errors.Join(usageErr, err)
 		return value
 	}
@@ -493,7 +484,7 @@ func updateMessagesTokenUsage(record *recorder.TokenUsageRecord, usage gjson.Res
 	record.Output = readInt(messagesUsagePathOutputTokens, record.Output)
 	record.CacheReadInputTokens = readInt(messagesUsagePathCacheReadInputTokens, record.CacheReadInputTokens)
 	record.CacheWriteInputTokens = readInt(messagesUsagePathCacheWriteInputTokens, record.CacheWriteInputTokens)
-	serviceTier, tierErr := messagesStringField(usage, messagesUsagePathServiceTier)
+	serviceTier, tierErr := stringField(usage, messagesUsagePathServiceTier)
 	usageErr = errors.Join(usageErr, tierErr)
 	if serviceTier != "" {
 		record.Metadata = recorder.Metadata{recorder.MetadataKeyServiceTier: serviceTier}
@@ -513,22 +504,6 @@ func updateMessagesTokenUsage(record *recorder.TokenUsageRecord, usage gjson.Res
 	updateExtra("cache_ephemeral_1h_input", messagesUsagePathEphemeral1hInput)
 	updateExtra("cache_ephemeral_5m_input", messagesUsagePathEphemeral5mInput)
 	return usageErr
-}
-
-// messagesIntField retains the previous value if the field is absent or invalid.
-func messagesIntField(parent gjson.Result, path string, previous int64) (int64, error) {
-	field := parent.Get(path)
-	if field.Type == gjson.Null {
-		return previous, nil
-	}
-	if field.Type != gjson.Number {
-		return previous, xerrors.Errorf("unexpected %s type: %s", path, field.Type)
-	}
-	value, err := strconv.ParseInt(field.Raw, 10, 64)
-	if err != nil {
-		return previous, xerrors.Errorf("invalid integer in %s", path)
-	}
-	return value, nil
 }
 
 // decodeMessagesError decodes the Messages API error envelope of an HTTP

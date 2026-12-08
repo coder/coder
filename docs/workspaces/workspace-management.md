@@ -54,17 +54,23 @@ Refer to [Workspace renaming](../templates/managing-templates/index.md#workspace
 ## Workspace filtering
 
 In the Coder UI, you can filter your workspaces using pre-defined filters or Coder's filter query.
-Filters follow the pattern `[filter name]:[filter text]` and multiple filters can be specified separated by a space, that is, `owner:me status:running`
+Filters follow the pattern `[filter name]:[filter text]` and multiple filters can be specified separated by a space, that is, `owner:me status:running`.
+A workspace must match every filter.
+A filter with multiple values matches any of them.
 
 The following filters are supported:
 
 - `owner` - Represents the `username` of the owner.
-  You can also use `me` as a convenient alias for the logged-in user, for example, `owner:me`
+  You can also use `me` as a convenient alias for the logged-in user, for example, `owner:me`.
+  Accepts multiple values and matches any of them, for example, `owner:me owner:alice` or `owner:me,alice`.
 - `user` - Workspaces a user owns, plus workspaces shared with them directly or through a group they belong to.
   Accepts a `username`, user ID, or `me`, for example, `user:me`
 - `name` - Name of the workspace.
 - `template` - Name of the template.
-- `status` - Indicates the status of the workspace, for example, `status:failed` For a list of supported statuses, see [WorkspaceStatus documentation](https://pkg.go.dev/github.com/coder/coder/codersdk#WorkspaceStatus).
+  Accepts multiple values and matches any of them, for example, `template:docker template:kubernetes` or `template:docker,kubernetes`.
+- `status` - Indicates the status of the workspace, for example, `status:failed`.
+  Accepts multiple values and matches any of them, for example, `status:running status:stopped` or `status:running,stopped`.
+  For a list of supported statuses, visit the [WorkspaceStatus documentation](https://pkg.go.dev/github.com/coder/coder/v2/codersdk#WorkspaceStatus).
 - `outdated` - Filters workspaces using an outdated template version, for example, `outdated:true`
 - `dormant` - Filters workspaces based on the dormant state, for example, `dormant:true`
 - `has-agent` - Only applicable for workspaces in "start" transition.
