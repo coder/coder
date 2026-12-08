@@ -767,6 +767,54 @@ func parseChatModelCallConfig(options json.RawMessage) (*codersdk.ChatModelCallC
 	return callConfig, nil
 }
 
+func (api *API) validateChatFastModeForChat(ctx context.Context, chat database.Chat, modelConfigID uuid.UUID, fastMode *bool) (int, *codersdk.Response) {
+	if fastMode == nil || !*fastMode {
+		return 0, nil
+	}
+	resolvedID, err := chatd.ResolveChatModelConfigID(ctx, api.Database, chat, modelConfigID)
+	if err != nil {
+		if errors.Is(err, chatd.ErrNoDefaultChatModelConfig) {
+			return http.StatusBadRequest, &codersdk.Response{Message: "Fast mode is not enabled for this model."}
+		}
+		return http.StatusInternalServerError, &codersdk.Response{Message: "Failed to resolve chat model for fast mode.", Detail: err.Error()}
+	}
+	return api.validateChatFastMode(ctx, chat.OrganizationID, resolvedID, fastMode)
+}
+
+func (api *API) validateChatFastMode(ctx context.Context, organizationID, modelConfigID uuid.UUID, fastMode *bool) (int, *codersdk.Response) {
+	if fastMode == nil || !*fastMode {
+		return 0, nil
+	}
+	unsupported := &codersdk.Response{Message: "Fast mode is not enabled for this model."}
+	if modelConfigID == uuid.Nil {
+		return http.StatusBadRequest, unsupported
+	}
+	config, err := api.Database.GetEnabledChatModelConfigByID(ctx, modelConfigID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && config.OrganizationID != organizationID) {
+		return http.StatusBadRequest, unsupported
+	}
+	if err != nil {
+		return http.StatusInternalServerError, &codersdk.Response{Message: "Failed to validate fast mode.", Detail: err.Error()}
+	}
+	callConfig, err := parseChatModelCallConfig(config.Options)
+	if err != nil {
+		return http.StatusInternalServerError, &codersdk.Response{Message: "Failed to validate fast mode.", Detail: err.Error()}
+	}
+	if callConfig.AllowFastMode == nil || !*callConfig.AllowFastMode || !config.AIProviderID.Valid {
+		return http.StatusBadRequest, unsupported
+	}
+	// Chat users need not have provider secret-read permission.
+	//nolint:gocritic // Model read authorization was checked above.
+	provider, err := api.Database.GetAIProviderByID(dbauthz.AsChatd(ctx), config.AIProviderID.UUID)
+	if err != nil {
+		return http.StatusInternalServerError, &codersdk.Response{Message: "Failed to validate fast mode.", Detail: err.Error()}
+	}
+	if provider.Type != database.AIProviderTypeOpenai {
+		return http.StatusBadRequest, unsupported
+	}
+	return 0, nil
+}
+
 func validateChatModelOverrideEffort(
 	modelConfig database.ChatModelConfig,
 	effort *string,
@@ -1589,6 +1637,10 @@ func (api *API) createChat(
 		return database.Chat{}, codersdk.Chat{}, httperror.NewResponseError(http.StatusBadRequest, invalidReasoningEffortResponse(*reasoningEffort))
 	}
 
+	if status, resp := api.validateChatFastMode(ownerCtx, req.OrganizationID, modelConfigID, req.FastMode); resp != nil {
+		return database.Chat{}, codersdk.Chat{}, httperror.NewResponseError(status, *resp)
+	}
+
 	chat, err := api.chatDaemon.CreateChat(ownerCtx, chatd.CreateOptions{
 		OrganizationID:     req.OrganizationID,
 		OwnerID:            ownerID,
@@ -1599,6 +1651,7 @@ func (api *API) createChat(
 		TitleSource:        titleSource,
 		ModelConfigID:      modelConfigID,
 		ReasoningEffort:    reasoningEffort,
+		FastMode:           req.FastMode,
 		PlanMode:           planModeToNullChatPlanMode(req.PlanMode),
 		ClientType:         clientType,
 		SystemPrompt:       req.SystemPrompt,
@@ -3327,6 +3380,10 @@ func (api *API) sendChatMessage(
 		}
 	}
 
+	if status, resp := api.validateChatFastModeForChat(ctx, chat, cmp.Or(modelConfigID, chat.LastModelConfigID), req.FastMode); resp != nil {
+		return codersdk.CreateChatMessageResponse{}, httperror.NewResponseError(status, *resp)
+	}
+
 	sendResult, sendErr := api.chatDaemon.SendMessage(
 		ctx,
 		chatd.SendMessageOptions{
@@ -3335,6 +3392,7 @@ func (api *API) sendChatMessage(
 			Content:          contentBlocks,
 			ModelConfigID:    modelConfigID,
 			ReasoningEffort:  reasoningEffort,
+			FastMode:         req.FastMode,
 			BusyBehavior:     busyBehavior,
 			PlanMode:         sendPlanMode,
 			MCPServerIDs:     req.MCPServerIDs,
@@ -3508,6 +3566,28 @@ func (api *API) patchChatMessage(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.FastMode != nil && *req.FastMode {
+		modelID := cmp.Or(editModelConfigID, chat.LastModelConfigID)
+		if editModelConfigID == uuid.Nil {
+			target, err := api.Database.GetChatMessageByID(ctx, messageID)
+			if err != nil {
+				httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{Message: "Chat message not found."})
+				return
+			}
+			if target.ChatID != chat.ID {
+				httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{Message: "Chat message not found."})
+				return
+			}
+			if target.ModelConfigID.Valid {
+				modelID = target.ModelConfigID.UUID
+			}
+		}
+		if status, resp := api.validateChatFastModeForChat(ctx, chat, modelID, req.FastMode); resp != nil {
+			httpapi.Write(ctx, rw, status, *resp)
+			return
+		}
+	}
+
 	editMCPServerIDs, status, mcpResp := api.normalizeRequestedChatMCPServerIDs(ctx, chat, req.MCPServerIDs)
 	if mcpResp != nil {
 		httpapi.Write(ctx, rw, status, *mcpResp)
@@ -3521,6 +3601,7 @@ func (api *API) patchChatMessage(rw http.ResponseWriter, r *http.Request) {
 		Content:         contentBlocks,
 		ModelConfigID:   editModelConfigID,
 		ReasoningEffort: editReasoningEffort,
+		FastMode:        req.FastMode,
 		MCPServerIDs:    editMCPServerIDs,
 	})
 	if editErr != nil {
@@ -3818,9 +3899,9 @@ func (api *API) patchChatQueuedMessage(rw http.ResponseWriter, r *http.Request) 
 		})
 		return
 	}
-	if req.Content == nil && (req.ModelConfigID != nil || req.ReasoningEffort != nil) {
+	if req.Content == nil && (req.ModelConfigID != nil || req.ReasoningEffort != nil || req.FastMode != nil) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: "model_config_id and reasoning_effort require content.",
+			Message: "model_config_id, reasoning_effort, and fast_mode require content.",
 			Detail:  "The overrides apply to the content they are sent with.",
 		})
 		return
@@ -3854,6 +3935,31 @@ func (api *API) patchChatQueuedMessage(rw http.ResponseWriter, r *http.Request) 
 			return
 		}
 		opts.ReasoningEffort = req.ReasoningEffort
+		opts.FastMode = req.FastMode
+		if req.FastMode != nil && *req.FastMode {
+			modelID := cmp.Or(opts.ModelConfigID, chat.LastModelConfigID)
+			if opts.ModelConfigID == uuid.Nil {
+				queued, err := api.Database.GetChatQueuedMessageByID(ctx, database.GetChatQueuedMessageByIDParams{ID: queuedMessageID, ChatID: chat.ID})
+				if errors.Is(err, sql.ErrNoRows) {
+					httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{Message: "Queued message not found."})
+					return
+				}
+				if err != nil {
+					httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{Message: "Failed to load queued message.", Detail: err.Error()})
+					return
+				}
+				resolved, err := chatstate.ResolveQueuedMessageModelConfigID(ctx, api.Database, chat, queued)
+				if err != nil {
+					httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{Message: "Cannot resolve queued message model.", Detail: err.Error()})
+					return
+				}
+				modelID = resolved.UUID
+			}
+			if status, resp := api.validateChatFastModeForChat(ctx, chat, modelID, req.FastMode); resp != nil {
+				httpapi.Write(ctx, rw, status, *resp)
+				return
+			}
+		}
 	}
 
 	err = api.chatDaemon.EditQueuedMessage(ctx, opts)
@@ -8611,6 +8717,11 @@ func validateChatModelConfigProviderModel(aiProvider database.AIProvider, config
 			Response: codersdk.Response{Message: "Invalid model config.", Detail: err.Error()},
 		}
 	}
+	if config != nil && config.AllowFastMode != nil && *config.AllowFastMode && aiProvider.Type != database.AIProviderTypeOpenai {
+		return &chatModelConfigProviderModelError{
+			Response: codersdk.Response{Message: "Invalid model config.", Detail: "allow_fast_mode requires a raw OpenAI provider."},
+		}
+	}
 	return nil
 }
 
@@ -9018,7 +9129,7 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		// An update that touches neither the provider nor the model cannot
 		// invalidate the stored provider/model pair.
 		revalidateProviderModel := updateParams.AIProviderID.Valid && (req.AIProviderID != nil || strings.TrimSpace(req.Model) != "")
-		if revalidateProviderModel || chatopenai.ReasoningMode(req.ModelConfig) != nil {
+		if revalidateProviderModel || chatopenai.ReasoningMode(req.ModelConfig) != nil || (req.ModelConfig != nil && req.ModelConfig.AllowFastMode != nil && *req.ModelConfig.AllowFastMode) {
 			//nolint:gocritic // The provider fetch only reads the redacted descriptor fields.
 			aiProvider, err := tx.GetAIProviderByIDForReferenceLock(dbauthz.AsChatd(ctx), updateParams.AIProviderID.UUID)
 			if err != nil {

@@ -210,10 +210,11 @@ func (p *Server) buildTurnEnvironment(
 	isComputerUse := chat.Mode.Valid && chat.Mode.ChatMode == database.ChatModeComputerUse
 	requestedEffort := chatRequestedEffort(chat)
 	resolved, err := p.resolveModelCall(ctx, modelCallSpec{
-		purpose:         "standard_turn",
-		chat:            chat,
-		requestedEffort: requestedEffort,
-		buildOptions:    modelOpts,
+		purpose:           "standard_turn",
+		chat:              chat,
+		requestedEffort:   requestedEffort,
+		requestedFastMode: chat.LastFastMode.Valid && chat.LastFastMode.Bool && !chat.ParentChatID.Valid,
+		buildOptions:      modelOpts,
 		// The OpenAI computer tool exists only on the Responses API.
 		requireOpenAIResponses: isComputerUse,
 	})

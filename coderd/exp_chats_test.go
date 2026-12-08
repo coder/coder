@@ -8272,6 +8272,124 @@ func TestSendMessageWithModelOverrideUpdatesLastModelConfigID(t *testing.T) {
 	require.Equal(t, modelConfigB.ID, userMsg.ModelConfigID.UUID)
 }
 
+func TestChatFastModeRequiresRawOpenAIOptIn(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+	client, db := newChatClientWithDatabase(t, withChatWorkerDisabled)
+	user := coderdtest.CreateFirstUser(t, client.Client)
+	compat := createChatModel(t, client)
+
+	_, err := client.CreateChatModel(ctx, user.OrganizationID, codersdk.CreateChatModelRequest{
+		AIProviderID: &compat.AIProviderID,
+		Model:        "unsupported-" + uuid.NewString(),
+		ContextLimit: ptr.Ref(int64(4096)),
+		ModelConfig:  &codersdk.ChatModelCallConfig{AllowFastMode: ptr.Ref(true)},
+	})
+	require.Equal(t, "allow_fast_mode requires a raw OpenAI provider.", requireSDKError(t, err, http.StatusBadRequest).Detail)
+	_, err = client.UpdateChatModel(ctx, user.OrganizationID, compat.ID, codersdk.UpdateChatModelRequest{
+		ModelConfig: &codersdk.ChatModelCallConfig{AllowFastMode: ptr.Ref(true)},
+	})
+	require.Equal(t, "allow_fast_mode requires a raw OpenAI provider.", requireSDKError(t, err, http.StatusBadRequest).Detail)
+	falseConfig, err := client.CreateChatModel(ctx, user.OrganizationID, codersdk.CreateChatModelRequest{
+		AIProviderID: &compat.AIProviderID,
+		Model:        "allowed-false-" + uuid.NewString(),
+		ContextLimit: ptr.Ref(int64(4096)),
+		ModelConfig:  &codersdk.ChatModelCallConfig{AllowFastMode: ptr.Ref(false)},
+	})
+	require.NoError(t, err)
+	require.Equal(t, ptr.Ref(false), falseConfig.ModelConfig.AllowFastMode)
+
+	input := []codersdk.ChatInputPart{{Type: codersdk.ChatInputPartTypeText, Text: "hello"}}
+	_, err = client.CreateChat(ctx, codersdk.CreateChatRequest{
+		OrganizationID: user.OrganizationID, ModelConfigID: &compat.ID, Content: input, FastMode: ptr.Ref(true),
+	})
+	require.Equal(t, "Fast mode is not enabled for this model.", requireSDKError(t, err, http.StatusBadRequest).Message)
+
+	chat := dbgen.Chat(t, db, database.Chat{OrganizationID: user.OrganizationID, OwnerID: user.UserID, LastModelConfigID: compat.ID})
+	_, err = client.CreateChatMessage(ctx, chat.ID, codersdk.CreateChatMessageRequest{Content: input, FastMode: ptr.Ref(true)})
+	require.Equal(t, "Fast mode is not enabled for this model.", requireSDKError(t, err, http.StatusBadRequest).Message)
+
+	compatFirst, err := client.CreateChatMessage(ctx, chat.ID, codersdk.CreateChatMessageRequest{Content: input, FastMode: ptr.Ref(false)})
+	require.NoError(t, err)
+	_, err = client.EditChatMessage(ctx, chat.ID, compatFirst.Message.ID, codersdk.EditChatMessageRequest{Content: input, FastMode: ptr.Ref(true)})
+	require.Equal(t, "Fast mode is not enabled for this model.", requireSDKError(t, err, http.StatusBadRequest).Message)
+	compatQueued, err := client.CreateChatMessage(ctx, chat.ID, codersdk.CreateChatMessageRequest{Content: input, BusyBehavior: codersdk.ChatBusyBehaviorQueue})
+	require.NoError(t, err)
+	require.True(t, compatQueued.Queued)
+	err = client.EditChatQueuedMessage(ctx, chat.ID, compatQueued.QueuedMessage.ID, codersdk.EditChatQueuedMessageRequest{Content: input, FastMode: ptr.Ref(true)})
+	require.Equal(t, "Fast mode is not enabled for this model.", requireSDKError(t, err, http.StatusBadRequest).Message)
+
+	provider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{Type: database.AIProviderTypeOpenai}, "test-key")
+	rawWithoutOptIn := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		OrganizationID: user.OrganizationID,
+		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
+	})
+	_, err = client.CreateChat(ctx, codersdk.CreateChatRequest{
+		OrganizationID: user.OrganizationID, ModelConfigID: &rawWithoutOptIn.ID, FastMode: ptr.Ref(true),
+	})
+	require.Equal(t, "Fast mode is not enabled for this model.", requireSDKError(t, err, http.StatusBadRequest).Message)
+	raw := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		OrganizationID: user.OrganizationID,
+		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
+		Options:        json.RawMessage(`{"allow_fast_mode":true}`),
+	})
+	_, err = client.UpdateChatModel(ctx, user.OrganizationID, raw.ID, codersdk.UpdateChatModelRequest{AIProviderID: &compat.AIProviderID})
+	require.Equal(t, "allow_fast_mode requires a raw OpenAI provider.", requireSDKError(t, err, http.StatusBadRequest).Detail)
+	memberRawClient, _ := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
+	memberClient := codersdk.NewExperimentalClient(memberRawClient)
+	memberChat, err := memberClient.CreateChat(ctx, codersdk.CreateChatRequest{
+		OrganizationID: user.OrganizationID, ModelConfigID: &raw.ID, Content: input, FastMode: ptr.Ref(true),
+	})
+	require.NoError(t, err)
+	require.Equal(t, ptr.Ref(true), memberChat.LastFastMode)
+	_, err = client.UpdateChatModel(ctx, user.OrganizationID, raw.ID, codersdk.UpdateChatModelRequest{IsDefault: ptr.Ref(true)})
+	require.NoError(t, err)
+	stale := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		OrganizationID: user.OrganizationID,
+		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
+	})
+	staleChat := dbgen.Chat(t, db, database.Chat{OrganizationID: user.OrganizationID, OwnerID: user.UserID, LastModelConfigID: stale.ID})
+	staleFirst, err := client.CreateChatMessage(ctx, staleChat.ID, codersdk.CreateChatMessageRequest{Content: input})
+	require.NoError(t, err)
+	_, err = client.UpdateChatModel(ctx, user.OrganizationID, stale.ID, codersdk.UpdateChatModelRequest{Enabled: ptr.Ref(false)})
+	require.NoError(t, err)
+	fallbackSend, err := client.CreateChatMessage(ctx, staleChat.ID, codersdk.CreateChatMessageRequest{Content: input, FastMode: ptr.Ref(true)})
+	require.NoError(t, err)
+	require.NotNil(t, fallbackSend.QueuedMessage)
+	require.Equal(t, raw.ID, *fallbackSend.QueuedMessage.ModelConfigID)
+	fallbackEdit, err := client.EditChatMessage(ctx, staleChat.ID, staleFirst.Message.ID, codersdk.EditChatMessageRequest{Content: input, FastMode: ptr.Ref(true)})
+	require.NoError(t, err)
+	require.Equal(t, raw.ID, *fallbackEdit.Message.ModelConfigID)
+	created, err := client.CreateChat(ctx, codersdk.CreateChatRequest{
+		OrganizationID: user.OrganizationID, ModelConfigID: &raw.ID, FastMode: ptr.Ref(true),
+	})
+	require.NoError(t, err)
+	require.Nil(t, created.LastFastMode)
+
+	first, err := client.CreateChatMessage(ctx, created.ID, codersdk.CreateChatMessageRequest{Content: input, FastMode: ptr.Ref(true)})
+	require.NoError(t, err)
+	require.False(t, first.Queued)
+	require.Equal(t, ptr.Ref(true), first.Message.FastMode)
+	stored, err := client.GetChat(ctx, created.ID)
+	require.NoError(t, err)
+	require.Equal(t, ptr.Ref(true), stored.LastFastMode)
+
+	queued, err := client.CreateChatMessage(ctx, created.ID, codersdk.CreateChatMessageRequest{Content: input, BusyBehavior: codersdk.ChatBusyBehaviorQueue, FastMode: ptr.Ref(false)})
+	require.NoError(t, err)
+	require.True(t, queued.Queued)
+	require.Equal(t, ptr.Ref(false), queued.QueuedMessage.FastMode)
+
+	err = client.EditChatQueuedMessage(ctx, created.ID, queued.QueuedMessage.ID, codersdk.EditChatQueuedMessageRequest{Content: input, FastMode: ptr.Ref(true)})
+	require.NoError(t, err)
+	page, err := client.GetChatMessages(ctx, created.ID, nil)
+	require.NoError(t, err)
+	require.Len(t, page.QueuedMessages, 1)
+	require.Equal(t, ptr.Ref(true), page.QueuedMessages[0].FastMode)
+
+	_, err = client.EditChatMessage(ctx, created.ID, first.Message.ID, codersdk.EditChatMessageRequest{Content: input, FastMode: ptr.Ref(true)})
+	require.NoError(t, err)
+}
+
 func TestSendMessageWithReasoningEffortUpdatesLastReasoningEffort(t *testing.T) {
 	t.Parallel()
 

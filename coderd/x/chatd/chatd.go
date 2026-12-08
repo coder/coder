@@ -880,6 +880,12 @@ func validateCreateModelConfigID(
 	return xerrors.Errorf("get requested model config %s: %w", modelConfigID, err)
 }
 
+// ResolveChatModelConfigID selects the model that a send or message edit
+// would use, falling back to the default when its chosen model is unavailable.
+func ResolveChatModelConfigID(ctx context.Context, store database.Store, chat database.Chat, modelConfigID uuid.UUID) (uuid.UUID, error) {
+	return resolveFallbackModelConfigID(ctx, store, chat, modelConfigID)
+}
+
 func resolveFallbackModelConfigID(
 	ctx context.Context,
 	store database.Store,
