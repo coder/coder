@@ -1348,7 +1348,7 @@ Workspace hostnames use this suffix in SSH config and Coder Connect on Coder Des
 | Environment | <code>$CODER_SSH_CONFIG_OPTIONS</code> |
 | YAML        | <code>client.sshConfigOptions</code>   |
 
-These SSH config options will override the default SSH config options. Provide options in "key=value" or "key value" format separated by commas. Using this incorrectly can break SSH to your deployment, use cautiously. The following options are not allowed: Host, Match, Include, ProxyCommand, ProxyJump, LocalCommand, PermitLocalCommand, RemoteCommand, KnownHostsCommand, PKCS11Provider, SecurityKeyProvider, SmartcardDevice, XAuthLocation. Option values must not contain newline, carriage return, or NUL characters.
+These SSH config options are added to the SSH config that clients generate. Provide options in "key=value" or "key value" format separated by commas. Using this incorrectly can break SSH to your deployment, use cautiously. Only connection settings such as timeouts, keepalives, connection sharing, algorithms, authentication methods and logging are sent to clients; others are ignored with a warning. Option values must not contain newline, carriage return, or NUL characters.
 
 ### --cli-upgrade-message
 
@@ -1388,6 +1388,15 @@ Support links to display in the top right drop down menu.
 | Default     | <code>true</code>                                                |
 
 Enable the default GitHub external auth provider managed by Coder.
+
+### --setup-token
+
+| Property    | Value                           |
+|-------------|---------------------------------|
+| Type        | <code>string</code>             |
+| Environment | <code>$CODER_SETUP_TOKEN</code> |
+
+The token that must be supplied to create the first user when the deployment is published through a try.coder.app tunnel. When empty, the server generates one and prints it at startup. It must be at least 24 characters.
 
 ### --proxy-health-interval
 

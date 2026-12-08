@@ -144,7 +144,7 @@ func (api *API) workspaceApplicationAuth(rw http.ResponseWriter, r *http.Request
 	// Redirect to the redirect URI with the encrypted API key in the query
 	// parameters.
 	q := u.Query()
-	q.Set(workspaceapps.SubdomainProxyAPIKeyParam, encryptedAPIKey)
+	q.Set(appurl.SubdomainProxyAPIKeyParam, encryptedAPIKey)
 	u.RawQuery = q.Encode()
 	http.Redirect(rw, r, u.String(), http.StatusSeeOther)
 }

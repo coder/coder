@@ -1,5 +1,7 @@
 ---
 title: Install Coder on RHEL-family Linux
+description: Install the Coder control plane from an RPM package on Red Hat Enterprise Linux and other RHEL-family distributions.
+icon_path: ./images/icons/system.svg
 ---
 
 This guide is for a Coder deployment administrator who runs the Coder control plane on a single Red Hat Enterprise Linux (RHEL) host or another RHEL-family distribution.
@@ -84,6 +86,7 @@ To stage the RPM on a host with no internet access, refer to [Air-gapped deploym
 
 Set your configuration in `/etc/coder.d/coder.env` before you start the service.
 If `CODER_ACCESS_URL` is empty, Coder opens a public tunnel to the deployment.
+Coder then prints a setup token in its logs, and the setup page asks for the token before it creates the first account.
 If `CODER_PG_CONNECTION_URL` is empty, Coder uses a built-in PostgreSQL database.
 
 1. Open the configuration file.

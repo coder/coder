@@ -1,5 +1,6 @@
 ---
 title: Manage provisioner jobs
+description: Monitor and manage provisioner jobs for workspace builds, including canceling stuck jobs.
 ---
 
 [Provisioners](./index.md) start and run provisioner jobs to create or delete workspaces.
@@ -109,3 +110,5 @@ Follow these steps to identify problematic jobs or daemons:
    ```sh
    coder provisioner jobs cancel <job-id>
    ```
+
+To track queue wait times and job durations over time, use the [provisioner metrics](./index.md#prometheus-metrics).

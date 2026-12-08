@@ -769,6 +769,7 @@ type DeploymentValues struct {
 	ExternalAuthGithubDefaultProviderEnable serpent.Bool                         `json:"external_auth_github_default_provider_enable,omitempty" typescript:",notnull"`
 	SSHConfig                               SSHConfig                            `json:"config_ssh,omitempty" typescript:",notnull"`
 	WgtunnelHost                            serpent.String                       `json:"wgtunnel_host,omitempty" typescript:",notnull"`
+	SetupToken                              serpent.String                       `json:"setup_token,omitempty" typescript:",notnull"`
 	DisableOwnerWorkspaceExec               serpent.Bool                         `json:"disable_owner_workspace_exec,omitempty" typescript:",notnull"`
 	DisableWorkspaceSharing                 serpent.Bool                         `json:"disable_workspace_sharing,omitempty" typescript:",notnull"`
 	DisableChatSharing                      serpent.Bool                         `json:"disable_chat_sharing,omitempty" typescript:",notnull"`
@@ -870,17 +871,127 @@ func ValidateWorkspaceHostnameSuffix(suffix string) error {
 
 // ValidateWorkspaceHostnamePrefix validates a deployment-provided SSH hostname
 // prefix before it is made available to clients. Unlike the suffix, a prefix
-// may legitimately contain a trailing dot (the default is "coder."), so only
-// the single-token requirement is enforced.
+// may legitimately contain a trailing dot (the default is "coder."), so the
+// leading-dot rule does not apply. Glob characters are rejected because the
+// prefix is written as "Host <prefix>*": a prefix of "*" would produce
+// "Host **" and apply Coder's SSH options to every host the user connects to.
 func ValidateWorkspaceHostnamePrefix(prefix string) error {
 	if !isSingleHostPatternToken(prefix) {
 		return xerrors.Errorf("workspace hostname prefix %q must not contain whitespace or control characters", prefix)
 	}
+	if strings.ContainsAny(prefix, "*?") {
+		return xerrors.Errorf("workspace hostname prefix %q must not contain glob characters", prefix)
+	}
 	return nil
 }
 
-// ValidateSSHConfigOptions validates deployment SSH settings before they are
-// written to users' local SSH configs.
+// AllowedSSHConfigOption is a lowercase SSH option a deployment may write into
+// users' SSH configs. FilterSSHConfigOptions drops every other option.
+type AllowedSSHConfigOption string
+
+const (
+	AllowedSSHConfigOptionAddressFamily                    AllowedSSHConfigOption = "addressfamily"
+	AllowedSSHConfigOptionBatchMode                        AllowedSSHConfigOption = "batchmode"
+	AllowedSSHConfigOptionBindAddress                      AllowedSSHConfigOption = "bindaddress"
+	AllowedSSHConfigOptionBindInterface                    AllowedSSHConfigOption = "bindinterface"
+	AllowedSSHConfigOptionCASignatureAlgorithms            AllowedSSHConfigOption = "casignaturealgorithms"
+	AllowedSSHConfigOptionChallengeResponseAuthentication  AllowedSSHConfigOption = "challengeresponseauthentication"
+	AllowedSSHConfigOptionChannelTimeout                   AllowedSSHConfigOption = "channeltimeout"
+	AllowedSSHConfigOptionCheckHostIP                      AllowedSSHConfigOption = "checkhostip"
+	AllowedSSHConfigOptionCiphers                          AllowedSSHConfigOption = "ciphers"
+	AllowedSSHConfigOptionClearAllForwardings              AllowedSSHConfigOption = "clearallforwardings"
+	AllowedSSHConfigOptionCompression                      AllowedSSHConfigOption = "compression"
+	AllowedSSHConfigOptionConnectionAttempts               AllowedSSHConfigOption = "connectionattempts"
+	AllowedSSHConfigOptionConnectTimeout                   AllowedSSHConfigOption = "connecttimeout"
+	AllowedSSHConfigOptionControlMaster                    AllowedSSHConfigOption = "controlmaster"
+	AllowedSSHConfigOptionControlPersist                   AllowedSSHConfigOption = "controlpersist"
+	AllowedSSHConfigOptionEscapeChar                       AllowedSSHConfigOption = "escapechar"
+	AllowedSSHConfigOptionExitOnForwardFailure             AllowedSSHConfigOption = "exitonforwardfailure"
+	AllowedSSHConfigOptionFingerprintHash                  AllowedSSHConfigOption = "fingerprinthash"
+	AllowedSSHConfigOptionHashKnownHosts                   AllowedSSHConfigOption = "hashknownhosts"
+	AllowedSSHConfigOptionHostbasedAcceptedAlgorithms      AllowedSSHConfigOption = "hostbasedacceptedalgorithms"
+	AllowedSSHConfigOptionHostKeyAlgorithms                AllowedSSHConfigOption = "hostkeyalgorithms"
+	AllowedSSHConfigOptionIdentitiesOnly                   AllowedSSHConfigOption = "identitiesonly"
+	AllowedSSHConfigOptionIPQoS                            AllowedSSHConfigOption = "ipqos"
+	AllowedSSHConfigOptionKbdInteractiveAuthentication     AllowedSSHConfigOption = "kbdinteractiveauthentication"
+	AllowedSSHConfigOptionKbdInteractiveDevices            AllowedSSHConfigOption = "kbdinteractivedevices"
+	AllowedSSHConfigOptionKexAlgorithms                    AllowedSSHConfigOption = "kexalgorithms"
+	AllowedSSHConfigOptionLogLevel                         AllowedSSHConfigOption = "loglevel"
+	AllowedSSHConfigOptionLogVerbose                       AllowedSSHConfigOption = "logverbose"
+	AllowedSSHConfigOptionMACs                             AllowedSSHConfigOption = "macs"
+	AllowedSSHConfigOptionNoHostAuthenticationForLocalhost AllowedSSHConfigOption = "nohostauthenticationforlocalhost"
+	AllowedSSHConfigOptionNumberOfPasswordPrompts          AllowedSSHConfigOption = "numberofpasswordprompts"
+	AllowedSSHConfigOptionObscureKeystrokeTiming           AllowedSSHConfigOption = "obscurekeystroketiming"
+	AllowedSSHConfigOptionPasswordAuthentication           AllowedSSHConfigOption = "passwordauthentication"
+	AllowedSSHConfigOptionPort                             AllowedSSHConfigOption = "port"
+	AllowedSSHConfigOptionPreferredAuthentications         AllowedSSHConfigOption = "preferredauthentications"
+	AllowedSSHConfigOptionPubkeyAcceptedAlgorithms         AllowedSSHConfigOption = "pubkeyacceptedalgorithms"
+	AllowedSSHConfigOptionPubkeyAcceptedKeyTypes           AllowedSSHConfigOption = "pubkeyacceptedkeytypes"
+	AllowedSSHConfigOptionPubkeyAuthentication             AllowedSSHConfigOption = "pubkeyauthentication"
+	AllowedSSHConfigOptionRekeyLimit                       AllowedSSHConfigOption = "rekeylimit"
+	AllowedSSHConfigOptionRequestTTY                       AllowedSSHConfigOption = "requesttty"
+	AllowedSSHConfigOptionRequiredRSASize                  AllowedSSHConfigOption = "requiredrsasize"
+	AllowedSSHConfigOptionServerAliveCountMax              AllowedSSHConfigOption = "serveralivecountmax"
+	AllowedSSHConfigOptionServerAliveInterval              AllowedSSHConfigOption = "serveraliveinterval"
+	AllowedSSHConfigOptionSyslogFacility                   AllowedSSHConfigOption = "syslogfacility"
+	AllowedSSHConfigOptionTCPKeepAlive                     AllowedSSHConfigOption = "tcpkeepalive"
+	AllowedSSHConfigOptionVerifyHostKeyDNS                 AllowedSSHConfigOption = "verifyhostkeydns"
+	AllowedSSHConfigOptionVisualHostKey                    AllowedSSHConfigOption = "visualhostkey"
+)
+
+// allowedSSHConfigOptions lists every AllowedSSHConfigOption constant.
+var allowedSSHConfigOptions = []AllowedSSHConfigOption{
+	AllowedSSHConfigOptionAddressFamily,
+	AllowedSSHConfigOptionBatchMode,
+	AllowedSSHConfigOptionBindAddress,
+	AllowedSSHConfigOptionBindInterface,
+	AllowedSSHConfigOptionCASignatureAlgorithms,
+	AllowedSSHConfigOptionChallengeResponseAuthentication,
+	AllowedSSHConfigOptionChannelTimeout,
+	AllowedSSHConfigOptionCheckHostIP,
+	AllowedSSHConfigOptionCiphers,
+	AllowedSSHConfigOptionClearAllForwardings,
+	AllowedSSHConfigOptionCompression,
+	AllowedSSHConfigOptionConnectionAttempts,
+	AllowedSSHConfigOptionConnectTimeout,
+	AllowedSSHConfigOptionControlMaster,
+	AllowedSSHConfigOptionControlPersist,
+	AllowedSSHConfigOptionEscapeChar,
+	AllowedSSHConfigOptionExitOnForwardFailure,
+	AllowedSSHConfigOptionFingerprintHash,
+	AllowedSSHConfigOptionHashKnownHosts,
+	AllowedSSHConfigOptionHostbasedAcceptedAlgorithms,
+	AllowedSSHConfigOptionHostKeyAlgorithms,
+	AllowedSSHConfigOptionIdentitiesOnly,
+	AllowedSSHConfigOptionIPQoS,
+	AllowedSSHConfigOptionKbdInteractiveAuthentication,
+	AllowedSSHConfigOptionKbdInteractiveDevices,
+	AllowedSSHConfigOptionKexAlgorithms,
+	AllowedSSHConfigOptionLogLevel,
+	AllowedSSHConfigOptionLogVerbose,
+	AllowedSSHConfigOptionMACs,
+	AllowedSSHConfigOptionNoHostAuthenticationForLocalhost,
+	AllowedSSHConfigOptionNumberOfPasswordPrompts,
+	AllowedSSHConfigOptionObscureKeystrokeTiming,
+	AllowedSSHConfigOptionPasswordAuthentication,
+	AllowedSSHConfigOptionPort,
+	AllowedSSHConfigOptionPreferredAuthentications,
+	AllowedSSHConfigOptionPubkeyAcceptedAlgorithms,
+	AllowedSSHConfigOptionPubkeyAcceptedKeyTypes,
+	AllowedSSHConfigOptionPubkeyAuthentication,
+	AllowedSSHConfigOptionRekeyLimit,
+	AllowedSSHConfigOptionRequestTTY,
+	AllowedSSHConfigOptionRequiredRSASize,
+	AllowedSSHConfigOptionServerAliveCountMax,
+	AllowedSSHConfigOptionServerAliveInterval,
+	AllowedSSHConfigOptionSyslogFacility,
+	AllowedSSHConfigOptionTCPKeepAlive,
+	AllowedSSHConfigOptionVerifyHostKeyDNS,
+	AllowedSSHConfigOptionVisualHostKey,
+}
+
+// ValidateSSHConfigOptions checks that deployment SSH options are well formed.
+// It does not check which options are set; FilterSSHConfigOptions does.
 func ValidateSSHConfigOptions(options map[string]string) error {
 	// Sort the keys so that, when several options are invalid, the surfaced
 	// error is deterministic across restarts rather than dependent on map
@@ -898,8 +1009,7 @@ func ValidateSSHConfigOptions(options map[string]string) error {
 	return nil
 }
 
-// ValidateSSHConfigOption validates one deployment SSH option before it is
-// written to users' local SSH configs.
+// ValidateSSHConfigOption checks that one deployment SSH option is well formed.
 func ValidateSSHConfigOption(key, value string) error {
 	if key == "" {
 		return xerrors.New("ssh config option key must not be empty")
@@ -907,30 +1017,31 @@ func ValidateSSHConfigOption(key, value string) error {
 	if strings.ContainsAny(key, "=\r\n\x00") || strings.ContainsFunc(key, unicode.IsSpace) {
 		return xerrors.Errorf("ssh config option key %q is invalid", key)
 	}
-	// These options are rejected because, written into a user's SSH config by a
-	// deployment, they can execute code, load shared libraries, or override
-	// Coder's managed SSH settings on the client machine. When extending this
-	// list, classify the directive against these categories; the newline and
-	// whitespace checks above already prevent multi-line injection, so only
-	// single-line dangerous directives belong here.
-	switch strings.ToLower(key) {
-	// Structural directives that escape Coder's managed block.
-	case "host", "match", "include",
-		// Directives that run an attacker-supplied command string.
-		"proxycommand", "localcommand", "permitlocalcommand", "remotecommand", "knownhostscommand",
-		// Directives that dlopen an attacker-controlled shared library.
-		"pkcs11provider", "securitykeyprovider", "smartcarddevice",
-		// Directives that execute a command for X11 authentication.
-		"xauthlocation":
-		return xerrors.Errorf("ssh config option %q is not allowed: it can execute code, load shared libraries, or override Coder's managed SSH settings on client machines", key)
-	// ProxyJump conflicts with Coder's managed ProxyCommand.
-	case "proxyjump":
-		return xerrors.Errorf("ssh config option %q is not allowed: it conflicts with Coder's managed ProxyCommand", key)
-	}
 	if strings.ContainsAny(value, "\r\n\x00") {
 		return xerrors.Errorf("ssh config option %q must not contain carriage return, newline, or NUL characters", key)
 	}
 	return nil
+}
+
+// FilterSSHConfigOptions splits options into the ones a deployment may write
+// into users' SSH configs and the sorted keys of the rest: keys outside the
+// allow list, and keys set more than once in different cases.
+func FilterSSHConfigOptions(options map[string]string) (allowed map[string]string, dropped []string) {
+	count := make(map[string]int, len(options))
+	for key := range options {
+		count[strings.ToLower(key)]++
+	}
+	allowed = make(map[string]string, len(options))
+	for key, value := range options {
+		name := strings.ToLower(key)
+		if !slices.Contains(allowedSSHConfigOptions, AllowedSSHConfigOption(name)) || count[name] > 1 {
+			dropped = append(dropped, key)
+			continue
+		}
+		allowed[key] = value
+	}
+	slices.Sort(dropped)
+	return allowed, dropped
 }
 
 // SessionLifetime refers to "sessions" authenticating into Coderd. Coder has
@@ -1147,7 +1258,8 @@ type HTTPCookieConfig struct {
 // cookiesToPrefix is the set of cookies that should be prefixed with the host prefix if EnableHostPrefix is true.
 // This is a constant, do not ever mutate it.
 var cookiesToPrefix = map[string]struct{}{
-	SessionTokenCookie: {},
+	SessionTokenCookie:        {},
+	PreviewSessionTokenCookie: {},
 }
 
 // Middleware handles some cookie mutation the requests.
@@ -3942,13 +4054,11 @@ communicating directly.`,
 		workspaceHostnameSuffix,
 		{
 			Name: "SSH Config Options",
-			Description: "These SSH config options will override the default SSH config options. " +
+			Description: "These SSH config options are added to the SSH config that clients generate. " +
 				"Provide options in \"key=value\" or \"key value\" format separated by commas. " +
 				"Using this incorrectly can break SSH to your deployment, use cautiously. " +
-				"The following options are not allowed: " +
-				"Host, Match, Include, ProxyCommand, ProxyJump, LocalCommand, PermitLocalCommand, " +
-				"RemoteCommand, KnownHostsCommand, PKCS11Provider, SecurityKeyProvider, " +
-				"SmartcardDevice, XAuthLocation. " +
+				"Only connection settings such as timeouts, keepalives, connection sharing, " +
+				"algorithms, authentication methods and logging are sent to clients; others are ignored with a warning. " +
 				"Option values must not contain newline, carriage return, or NUL characters.",
 			Flag:   "ssh-config-options",
 			Env:    "CODER_SSH_CONFIG_OPTIONS",
@@ -4013,6 +4123,17 @@ Write out the current server config as YAML to stdout.`,
 			Value:       &c.WgtunnelHost,
 			Default:     "", // empty string means pick best server
 			Hidden:      true,
+		},
+		{
+			Name: "Setup Token",
+			Description: "The token that must be supplied to create the first user when the " +
+				"deployment is published through a try.coder.app tunnel. When empty, the " +
+				"server generates one and prints it at startup. It must be at least 24 characters.",
+			Flag:        "setup-token",
+			Env:         "CODER_SETUP_TOKEN",
+			Value:       &c.SetupToken,
+			Group:       &deploymentGroupNetworking,
+			Annotations: serpent.Annotations{}.Mark(annotationSecretKey, "true"),
 		},
 		{
 			Name:        "Proxy Health Check Interval",
@@ -5543,6 +5664,7 @@ const (
 	ExperimentChatACPSubagents          Experiment = "chat-acp-subagents"          // Enables workspace-local ACP subagent tools in root chats.
 	ExperimentChatAutomations           Experiment = "chat-automations"            // Enables webhook and scheduled automations that deliver prompts to agent chats.
 	ExperimentAgentPlugins              Experiment = "agent-plugins"               // Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.
+	ExperimentOpenPreview               Experiment = "open-preview"                // Enables workspace previews in Coder Agents.
 )
 
 func (e Experiment) DisplayName() string {
@@ -5581,6 +5703,8 @@ func (e Experiment) DisplayName() string {
 		return "Chat Automations"
 	case ExperimentAgentPlugins:
 		return "Agent Plugins"
+	case ExperimentOpenPreview:
+		return "Open Preview"
 	default:
 		// Split on hyphen and convert to title case
 		// e.g. "mcp-server-http" -> "Mcp Server Http"
@@ -5609,6 +5733,7 @@ var ExperimentsKnown = Experiments{
 	ExperimentChatACPSubagents,
 	ExperimentChatAutomations,
 	ExperimentAgentPlugins,
+	ExperimentOpenPreview,
 }
 
 // ExperimentsSafe should include all experiments that are safe for
@@ -5822,7 +5947,8 @@ type SSHConfigResponse struct {
 
 // Validate checks that the deployment-provided SSH configuration is safe to
 // write into a user's local SSH config. Validating here ensures a deployment
-// can never serve config that the client would reject.
+// can never serve config that the client would reject. Options outside
+// FilterSSHConfigOptions' allowed set are rejected, so filter them first.
 func (r SSHConfigResponse) Validate() error {
 	if r.HostnamePrefix != "" {
 		if err := ValidateWorkspaceHostnamePrefix(r.HostnamePrefix); err != nil {
@@ -5834,7 +5960,13 @@ func (r SSHConfigResponse) Validate() error {
 			return err
 		}
 	}
-	return ValidateSSHConfigOptions(r.SSHConfigOptions)
+	if err := ValidateSSHConfigOptions(r.SSHConfigOptions); err != nil {
+		return err
+	}
+	if _, dropped := FilterSSHConfigOptions(r.SSHConfigOptions); len(dropped) > 0 {
+		return xerrors.Errorf("ssh config options not accepted: %q", dropped)
+	}
+	return nil
 }
 
 // SSHConfiguration returns information about the SSH configuration for the

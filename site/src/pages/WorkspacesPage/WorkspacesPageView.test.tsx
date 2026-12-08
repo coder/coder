@@ -1,17 +1,23 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { useState } from "react";
-import { API } from "#/api/api";
+import { API, ParameterValidationError } from "#/api/api";
 import type { Workspace } from "#/api/typesGenerated";
 import type { UseFilterResult } from "#/components/Filter/Filter";
+import type { WorkspacePermissions } from "#/modules/workspaces/permissions";
 import {
 	MockDeletingWorkspace,
 	MockPendingWorkspace,
+	MockStartingWorkspace,
 	MockStoppedWorkspace,
 	MockTemplate,
+	MockTemplateVersion2,
 	MockWorkspace,
+	mockApiError,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
+import { server } from "#/testHelpers/server";
 import { WorkspacesPageView } from "./WorkspacesPageView";
 
 const createFilter = (used = false): UseFilterResult => ({
@@ -51,6 +57,10 @@ const stoppedWorkspace = { ...MockStoppedWorkspace, name: "stopped" };
 const pendingWorkspace = { ...MockPendingWorkspace, name: "pending" };
 const runningWorkspace = { ...MockWorkspace, name: "running" };
 const deletingWorkspace = { ...MockDeletingWorkspace, name: "deleting" };
+const mockCancelableWorkspace = {
+	...MockStartingWorkspace,
+	template_allow_user_cancel_workspace_jobs: true,
+};
 
 function renderSelection(
 	initialWorkspaces: readonly Workspace[],
@@ -188,6 +198,18 @@ describe("WorkspacesPageView", () => {
 		expect(onCheckChange).not.toHaveBeenCalled();
 	});
 
+	it("keeps selection checkboxes out of header cells", async () => {
+		renderSelection([stoppedWorkspace]);
+
+		const nameHeader = await screen.findByRole("columnheader", {
+			name: "Name",
+		});
+		const rowHeader = screen.getByRole("rowheader", { name: /stopped/ });
+
+		expect(within(nameHeader).queryByRole("checkbox")).toBeNull();
+		expect(within(rowHeader).queryByRole("checkbox")).toBeNull();
+	});
+
 	it("hides the New workspace button and explains the missing permission", async () => {
 		renderWithAuth(
 			<WorkspacesPageView {...defaultProps} canCreateWorkspace={false} />,
@@ -240,6 +262,33 @@ describe("WorkspacesPageView", () => {
 		).not.toBeInTheDocument();
 	});
 
+	it("opens a workspace from its name link, not the row, with the keyboard", async () => {
+		const user = userEvent.setup();
+		const { router } = renderWithAuth(
+			<WorkspacesPageView
+				{...defaultProps}
+				workspaces={[MockWorkspace]}
+				count={1}
+			/>,
+		);
+
+		const checkbox = await screen.findByRole("checkbox", {
+			name: `Select workspace ${MockWorkspace.name}`,
+		});
+		screen.getByRole("checkbox", { name: "Select all workspaces" }).focus();
+		await user.tab();
+		expect(checkbox).toHaveFocus();
+		await user.tab();
+		expect(
+			screen.getByRole("link", { name: MockWorkspace.name }),
+		).toHaveFocus();
+
+		await user.keyboard("{Enter}");
+		expect(router.state.location.pathname).toBe(
+			`/@${MockWorkspace.owner_name}/${MockWorkspace.name}`,
+		);
+	});
+
 	it("restarts a running workspace from the overflow menu", async () => {
 		const user = userEvent.setup();
 		const restartSpy = vi
@@ -272,6 +321,141 @@ describe("WorkspacesPageView", () => {
 		);
 	});
 
+	it.each(["Stop…", "Delete…"])(
+		"returns focus to the overflow menu trigger when the %s dialog is canceled",
+		async (itemName) => {
+			const user = userEvent.setup();
+			renderWithAuth(
+				<WorkspacesPageView
+					{...defaultProps}
+					workspaces={[MockWorkspace]}
+					count={1}
+				/>,
+			);
+
+			const trigger = await screen.findByRole("button", {
+				name: "Workspace actions",
+			});
+			await user.click(trigger);
+			await user.click(await screen.findByRole("menuitem", { name: itemName }));
+			const dialog = await screen.findByRole("dialog");
+			await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+			await waitFor(() => expect(trigger).toHaveFocus());
+		},
+	);
+
+	it("returns focus to the overflow menu trigger when the delete error dialog closes", async () => {
+		const user = userEvent.setup();
+		vi.spyOn(API, "deleteWorkspace").mockRejectedValueOnce({
+			...mockApiError({ message: "Workspace is locked." }),
+			code: "ERR_BAD_REQUEST",
+		});
+		renderWithAuth(
+			<WorkspacesPageView
+				{...defaultProps}
+				workspaces={[MockWorkspace]}
+				count={1}
+			/>,
+		);
+
+		const trigger = await screen.findByRole("button", {
+			name: "Workspace actions",
+		});
+		await user.click(trigger);
+		await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+		const deleteDialog = await screen.findByRole("dialog");
+		await user.type(
+			within(deleteDialog).getByLabelText("Workspace name"),
+			MockWorkspace.name,
+		);
+		await user.click(
+			within(deleteDialog).getByRole("button", { name: "Delete" }),
+		);
+		await screen.findByRole("dialog", { name: "Error deleting workspace" });
+		await user.keyboard("{Escape}");
+
+		await waitFor(() => expect(trigger).toHaveFocus());
+	});
+
+	it("returns focus to the overflow menu trigger when the update parameters dialog closes", async () => {
+		const user = userEvent.setup();
+		server.use(
+			http.post("/api/v2/authcheck", () => {
+				const permissions: WorkspacePermissions = {
+					readWorkspace: true,
+					shareWorkspace: true,
+					updateWorkspace: true,
+					updateWorkspaceVersion: true,
+					deleteFailedWorkspace: false,
+				};
+				return HttpResponse.json(permissions);
+			}),
+		);
+		vi.spyOn(API, "changeWorkspaceVersion").mockRejectedValueOnce(
+			new ParameterValidationError(MockTemplateVersion2.id, [
+				{ field: "region", detail: "Region is required." },
+			]),
+		);
+		renderWithAuth(
+			<WorkspacesPageView
+				{...defaultProps}
+				workspaces={[MockWorkspace]}
+				count={1}
+			/>,
+		);
+
+		const trigger = await screen.findByRole("button", {
+			name: "Workspace actions",
+		});
+		await user.click(trigger);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Change version…" }),
+		);
+		const versionDialog = await screen.findByRole("dialog");
+		await user.click(
+			await within(versionDialog).findByRole("button", {
+				name: "Template version",
+			}),
+		);
+		await user.click(
+			await screen.findByRole("option", {
+				name: new RegExp(MockTemplateVersion2.name),
+			}),
+		);
+		await user.click(
+			within(versionDialog).getByRole("button", { name: "Change" }),
+		);
+		const parametersDialog = await screen.findByRole("dialog", {
+			name: "Update workspace parameters",
+		});
+		await user.click(
+			within(parametersDialog).getByRole("button", { name: "Cancel" }),
+		);
+
+		await waitFor(() => expect(trigger).toHaveFocus());
+	});
+
+	it("returns focus to the Cancel build button when its dialog is canceled", async () => {
+		const user = userEvent.setup();
+		renderWithAuth(
+			<WorkspacesPageView
+				{...defaultProps}
+				workspaces={[mockCancelableWorkspace]}
+				count={1}
+			/>,
+		);
+
+		const cancelBuildButton = await screen.findByRole("button", {
+			name: "Cancel build",
+		});
+		await user.click(cancelBuildButton);
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+		await waitFor(() => expect(cancelBuildButton).toHaveFocus());
+	});
+
 	it("does not offer restart for a stopped workspace", async () => {
 		const user = userEvent.setup();
 
@@ -290,5 +474,151 @@ describe("WorkspacesPageView", () => {
 		expect(
 			screen.queryByRole("menuitem", { name: /restart/i }),
 		).not.toBeInTheDocument();
+	});
+
+	describe("range selection", () => {
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		const mockAlpha = { ...MockWorkspace, id: "ws-alpha", name: "alpha" };
+		const mockBravo = {
+			...MockPendingWorkspace,
+			id: "ws-bravo",
+			name: "bravo",
+		};
+		const mockCharlie = {
+			...MockStoppedWorkspace,
+			id: "ws-charlie",
+			name: "charlie",
+		};
+		const mockDelta = { ...MockWorkspace, id: "ws-delta", name: "delta" };
+		const mockEcho = { ...MockDeletingWorkspace, id: "ws-echo", name: "echo" };
+		const mockFoxtrot = { ...MockWorkspace, id: "ws-foxtrot", name: "foxtrot" };
+		const workspaces = [
+			mockAlpha,
+			mockBravo,
+			mockCharlie,
+			mockDelta,
+			mockEcho,
+			mockFoxtrot,
+		];
+
+		const renderWorkspaces = (
+			checkedWorkspaces: readonly Workspace[] = [],
+			refetchedWorkspaces?: readonly Workspace[],
+		) => {
+			const onCheckChange = vi.fn();
+			const View = () => {
+				const [checked, setChecked] = useState(checkedWorkspaces);
+				const [items, setItems] = useState<readonly Workspace[]>(workspaces);
+				return (
+					<>
+						{refetchedWorkspaces && (
+							<button
+								type="button"
+								onClick={() => setItems(refetchedWorkspaces)}
+							>
+								Refetch workspaces
+							</button>
+						)}
+						<WorkspacesPageView
+							{...defaultProps}
+							workspaces={items}
+							count={items.length}
+							checkedWorkspaces={checked}
+							onCheckChange={(selection) => {
+								setChecked(selection);
+								onCheckChange(selection);
+							}}
+						/>
+					</>
+				);
+			};
+			return {
+				...renderWithAuth(<View />, {
+					path: "/workspaces",
+					route: "/workspaces",
+					extraRoutes: [{ path: "/@:owner/:workspace", element: null }],
+				}),
+				onCheckChange,
+			};
+		};
+
+		const checkboxFor = (workspace: Workspace) =>
+			screen.getByRole("checkbox", {
+				name: `Select workspace ${workspace.name}`,
+			});
+
+		it("maps Shift-click selection to eligible workspaces without opening their pages", async () => {
+			const user = userEvent.setup();
+			const openWindow = vi.spyOn(window, "open").mockReturnValue(null);
+			const { onCheckChange, router } = renderWorkspaces();
+			await screen.findByText(mockAlpha.name);
+			await user.click(checkboxFor(mockAlpha));
+			await user.keyboard("{Shift>}");
+			await user.click(checkboxFor(mockFoxtrot));
+			expect(onCheckChange).toHaveBeenLastCalledWith([
+				mockAlpha,
+				mockCharlie,
+				mockDelta,
+				mockFoxtrot,
+			]);
+			expect(router.state.location.pathname).toBe("/workspaces");
+			expect(openWindow).not.toHaveBeenCalled();
+		});
+
+		it("does not navigate when a drag ends on its starting row, but allows a subsequent click", async () => {
+			const user = userEvent.setup();
+			const { onCheckChange, router } = renderWorkspaces();
+			const link = await screen.findByRole("link", { name: mockAlpha.name });
+
+			await user.keyboard("{Shift>}");
+			await user.pointer([
+				{ keys: "[MouseLeft>]", target: checkboxFor(mockAlpha) },
+				{ target: checkboxFor(mockDelta) },
+				{ target: link },
+				{ keys: "[/MouseLeft]" },
+			]);
+			expect(onCheckChange).toHaveBeenLastCalledWith([mockAlpha]);
+			expect(router.state.location.pathname).toBe("/workspaces");
+
+			await user.keyboard("{/Shift}");
+			await user.click(link);
+			expect(router.state.location.pathname).toBe(
+				`/@${mockAlpha.owner_name}/${mockAlpha.name}`,
+			);
+		});
+
+		it("maps the anchored range to refreshed workspace objects after reorder", async () => {
+			const user = userEvent.setup();
+			const mockRefreshedAlpha = { ...mockAlpha, name: "refreshed-alpha" };
+			const mockRefreshedCharlie = {
+				...mockCharlie,
+				name: "refreshed-charlie",
+			};
+			const { onCheckChange } = renderWorkspaces(
+				[],
+				[mockDelta, mockRefreshedAlpha, mockBravo, mockRefreshedCharlie],
+			);
+			await screen.findByText(mockAlpha.name);
+			await user.keyboard("{Shift>}");
+			await user.pointer({
+				keys: "[MouseLeft>]",
+				target: checkboxFor(mockAlpha),
+			});
+
+			fireEvent.click(
+				screen.getByRole("button", { name: "Refetch workspaces" }),
+			);
+			await user.pointer([
+				{ target: checkboxFor(mockRefreshedCharlie) },
+				{ keys: "[/MouseLeft]" },
+			]);
+			expect(onCheckChange).toHaveBeenLastCalledWith([
+				mockRefreshedAlpha,
+				mockRefreshedCharlie,
+			]);
+		});
 	});
 });

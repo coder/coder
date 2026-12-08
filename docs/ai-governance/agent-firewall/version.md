@@ -1,5 +1,6 @@
 ---
 title: Version requirements
+description: Check the Coder and Claude Code module version requirements for running Agent Firewall.
 ---
 
 > [!NOTE]
@@ -65,7 +66,7 @@ module "claude-code" {
 }
 ```
 
-## Summary
+## Version compatibility table
 
 | Coder Version | Claude Code Module Version | Configuration Required                                |
 |---------------|----------------------------|-------------------------------------------------------|

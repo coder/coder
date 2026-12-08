@@ -2,6 +2,7 @@ import { InlineMarkdown } from "#/components/Markdown/InlineMarkdown";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import { formatCostMicros } from "#/utils/currency";
 import { DATE_FORMAT, formatDateTime } from "#/utils/time";
+import { ChatCostTooltip } from "./ChatCostTooltip";
 
 const EMPTY_VALUE = "-";
 
@@ -33,9 +34,7 @@ export const ChatSummary: React.FC<ChatSummaryProps> = ({
 }) => {
 	const trimmedSummary = summary?.trim();
 	const hasCost =
-		showCost && !isCostLoading && !costError && costMicros != null;
-	const hasUnpricedRequests =
-		hasCost && unpricedRequestCount != null && unpricedRequestCount > 0;
+		showCost && !isCostLoading && !costError && typeof costMicros === "number";
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -60,8 +59,13 @@ export const ChatSummary: React.FC<ChatSummaryProps> = ({
 							<Skeleton aria-label="Loading cost" className="my-1 h-4 w-16" />
 						) : costError ? (
 							<span className="text-content-secondary">Unavailable</span>
-						) : costMicros != null ? (
-							formatCostMicros(costMicros)
+						) : hasCost ? (
+							<span className="inline-flex items-center gap-1.5">
+								{formatCostMicros(costMicros)}
+								<ChatCostTooltip
+									unpricedRequestCount={unpricedRequestCount ?? 0}
+								/>
+							</span>
 						) : (
 							EMPTY_VALUE
 						)}
@@ -73,13 +77,6 @@ export const ChatSummary: React.FC<ChatSummaryProps> = ({
 				<p className="m-0 text-xs italic text-content-secondary">
 					Cost covers this agent's whole chat, including the chat that started
 					it and any other subagents.
-				</p>
-			)}
-
-			{hasUnpricedRequests && (
-				<p className="m-0 text-xs italic text-content-secondary">
-					Excludes unpriced usage from {unpricedRequestCount} request
-					{unpricedRequestCount === 1 ? "" : "s"}.
 				</p>
 			)}
 		</div>

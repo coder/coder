@@ -1,5 +1,6 @@
 ---
 title: Setup
+description: Enable and configure AI Gateway inside the Coder control plane, with no extra compute to deploy.
 ---
 
 By default, AI Gateway runs inside the Coder control plane (`coderd`) and requires no separate compute.
@@ -134,6 +135,8 @@ ai_gateway:
 ```
 
 Set to `0` to retain data indefinitely.
+
+Shorter retention also limits the days the [**Spend** page](./cost-controls.md#spend-page) can show.
 
 For duration formats, how retention works, and best practices, see the [Data Retention](../../admin/setup/data-retention.md) documentation.
 

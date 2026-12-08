@@ -28,13 +28,30 @@ const renderCards = () => {
 	return { onSelectDocker, onSelectKubernetes };
 };
 
-describe(TemplateCard.name, () => {
+describe("TemplateCard", () => {
 	it("selects once when the radio is clicked", async () => {
 		const { onSelectDocker } = renderCards();
 		await userEvent.click(
 			screen.getByRole("radio", { name: /Docker Containers/ }),
 		);
 		expect(onSelectDocker).toHaveBeenCalledTimes(1);
+	});
+
+	it("selects once when the card name is clicked", async () => {
+		const { onSelectDocker } = renderCards();
+		await userEvent.click(screen.getByText("Docker Containers"));
+		expect(onSelectDocker).toHaveBeenCalledTimes(1);
+	});
+
+	it("describes the radio with the card description", () => {
+		renderCards();
+		const radio = screen.getByRole("radio", {
+			// jsdom drops the leading space of the sr-only text.
+			name: /^Docker Containers\s*\(official\)$/,
+		});
+		expect(radio).toHaveAccessibleDescription(
+			"Provision Docker containers as Coder workspaces.",
+		);
 	});
 
 	it("names each details link after its template", () => {
