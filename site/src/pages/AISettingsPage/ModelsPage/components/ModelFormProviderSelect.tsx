@@ -17,6 +17,8 @@ export const ModelFormProviderSelect: React.FC<{
 	isEditing: boolean;
 	/** Shows the provider type under the picker. Defaults to true. */
 	showProviderType?: boolean;
+	/** Where the help text sits relative to the picker. Defaults to above. */
+	descriptionPosition?: "above" | "below";
 }> = ({
 	providerStates,
 	selectedProviderKey,
@@ -24,6 +26,7 @@ export const ModelFormProviderSelect: React.FC<{
 	disabled,
 	isEditing,
 	showProviderType = true,
+	descriptionPosition = "above",
 }) => {
 	// Hide disabled providers; the backend rejects new model configs under
 	// them. When editing, keep the selected provider visible so a config
@@ -38,6 +41,11 @@ export const ModelFormProviderSelect: React.FC<{
 	const selectedProviderType = providerStates.find(
 		(ps) => ps.key === selectedProviderKey,
 	)?.provider;
+	const description = (
+		<p className="m-0 text-xs text-content-secondary">
+			The provider this model belongs to.
+		</p>
+	);
 	return (
 		<div className="grid gap-1.5">
 			<Label
@@ -47,9 +55,7 @@ export const ModelFormProviderSelect: React.FC<{
 				Provider{" "}
 				<span className="text-xs font-bold text-content-destructive">*</span>
 			</Label>
-			<p className="m-0 text-xs text-content-secondary">
-				The provider this model belongs to.
-			</p>
+			{descriptionPosition === "above" && description}
 			<Select
 				value={selectedProviderKey}
 				onValueChange={onProviderChange}
@@ -75,6 +81,7 @@ export const ModelFormProviderSelect: React.FC<{
 					))}
 				</SelectContent>
 			</Select>
+			{descriptionPosition === "below" && description}
 			{showProviderType && selectedProviderType && (
 				<p className="m-0 text-xs text-content-secondary">
 					Provider type:{" "}

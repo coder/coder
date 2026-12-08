@@ -38,9 +38,10 @@ import { ModelFormProviderSelect } from "./ModelFormProviderSelect";
  * Read-only when editing. When adding, a picker of the organizations where
  * the user can create models, hidden when there is only one.
  */
-export const ModelFormOrganizationField: React.FC<{ isEditing: boolean }> = ({
-	isEditing,
-}) => {
+export const ModelFormOrganizationField: React.FC<{
+	isEditing: boolean;
+	className?: string;
+}> = ({ isEditing, className }) => {
 	const { organization, accessibleOrganizations, permissionsByOrganization } =
 		useOrganizationModels();
 	const location = useLocation();
@@ -67,6 +68,7 @@ export const ModelFormOrganizationField: React.FC<{ isEditing: boolean }> = ({
 	return (
 		<OrganizationField
 			id="model-form-organization"
+			className={className}
 			organization={organization}
 			organizations={creatableOrganizations}
 			optionsTabbable

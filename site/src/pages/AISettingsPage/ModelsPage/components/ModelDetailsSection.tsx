@@ -35,7 +35,7 @@ export const ModelDetailsSection: React.FC<{
 				Model details
 			</h2>
 			<div className="grid items-start gap-4 sm:grid-cols-2">
-				<ModelFormOrganizationField isEditing={false} />
+				<ModelFormOrganizationField isEditing={false} className="w-full" />
 				<ModelFormProviderSelect
 					providerStates={providerStates}
 					selectedProviderKey={selectedProviderState.key}
@@ -43,6 +43,7 @@ export const ModelDetailsSection: React.FC<{
 					disabled={disabled || providerStates.length === 0}
 					isEditing={false}
 					showProviderType={false}
+					descriptionPosition="below"
 				/>
 				<div className="flex flex-col gap-1">
 					<ModelIdentifierField
@@ -52,6 +53,7 @@ export const ModelDetailsSection: React.FC<{
 						selectedProvider={selectedProviderState.provider}
 						disabled={disabled}
 						controlClassName="shadow-none"
+						descriptionPosition="below"
 					/>
 					{existingModelNotice && (
 						<p role="alert" className="m-0 text-xs text-content-destructive">
