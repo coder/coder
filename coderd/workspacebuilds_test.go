@@ -684,6 +684,11 @@ func TestPatchCancelWorkspaceBuild(t *testing.T) {
 			assert.False(t, build.MatchedProvisioners.MostRecentlySeen.Valid)
 		}
 
+		// Given: a client that follows the build logs
+		logs, logsCloser, err := client.WorkspaceBuildLogsAfter(ctx, build.ID, 0)
+		require.NoError(t, err)
+		defer logsCloser.Close()
+
 		// When: the workspace build is canceled
 		err = client.CancelWorkspaceBuild(ctx, build.ID, codersdk.CancelWorkspaceBuildParams{
 			ExpectStatus: codersdk.CancelWorkspaceBuildStatusPending,
@@ -694,6 +699,9 @@ func TestPatchCancelWorkspaceBuild(t *testing.T) {
 		build, err = client.WorkspaceBuild(ctx, build.ID)
 		require.NoError(t, err)
 		require.Equal(t, codersdk.ProvisionerJobCanceled, build.Job.Status)
+
+		// Then: the log stream should end.
+		requireLogStreamEnds(ctx, t, logs)
 	})
 
 	t.Run("Cancel with expect_state=pending when job is running - should fail with 412", func(t *testing.T) {
