@@ -70,6 +70,19 @@ type BranchRef struct {
 	Branch string
 }
 
+// FileRef identifies a file at a commit in a repository.
+type FileRef struct {
+	Owner string
+	Repo  string
+	SHA   string
+	Path  string
+}
+
+// FileReader is implemented by providers that support reading a file by commit.
+type FileReader interface {
+	FetchFileContents(ctx context.Context, token string, ref FileRef) ([]byte, error)
+}
+
 // DiffWithHead is implemented by providers that can identify the head of
 // a rendered patch. A successful fetch can still omit an unknown head SHA.
 type DiffWithHead interface {
@@ -83,6 +96,19 @@ var commitSHAPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 func IsCommitSHA(s string) bool {
 	return commitSHAPattern.MatchString(s)
 }
+
+var (
+	// ErrFileTooLarge indicates a file exceeded the expansion size limit.
+	ErrFileTooLarge = xerrors.New("file exceeds expansion size limit")
+	// ErrFileNotFound indicates an absent file or a hidden repository.
+	ErrFileNotFound = xerrors.New("file not found")
+	// ErrUnauthorized indicates the provider denied access to a file.
+	ErrUnauthorized = xerrors.New("provider denied access")
+	// ErrNotRegularFile indicates a directory or submodule.
+	ErrNotRegularFile = xerrors.New("not a regular file")
+	// ErrFileStoredInLFS indicates the file contains a Git LFS pointer.
+	ErrFileStoredInLFS = xerrors.New("file is stored in Git LFS")
+)
 
 // DiffStats summarizes the size of a PR's changes.
 type DiffStats struct {

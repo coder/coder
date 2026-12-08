@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"io/fs"
+	"math"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -4738,6 +4740,201 @@ func (api *API) getChatDiffContents(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	httpapi.Write(ctx, rw, http.StatusOK, diff)
+}
+
+// EXPERIMENTAL: this endpoint is experimental and is subject to change.
+//
+// @Summary Get a file from a chat's remote diff
+// @ID get-a-file-from-a-chats-remote-diff
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce json
+// @Param chat path string true "Chat ID" format(uuid)
+// @Param origin query string false "Remote origin selecting the ref"
+// @Param branch query string false "Git branch selecting the ref"
+// @Param sha query string true "Full lowercase hex commit SHA"
+// @Param path query string true "File path relative to the repository root"
+// @Success 200 {object} codersdk.ChatDiffFileContents
+// @Failure 400 {object} codersdk.Response "Invalid query parameters"
+// @Failure 403 {object} codersdk.Response "Missing external auth token, git provider denied access (check repository permissions or relink external authentication), or insufficient API key permissions"
+// @Failure 404 {object} codersdk.Response "Untracked ref, or file absent or hidden from the caller"
+// @Failure 413 {object} codersdk.Response "File exceeds the size limit"
+// @Failure 422 {object} codersdk.Response "File contents are not valid UTF-8, Git LFS file, submodule, directory, unsupported provider, or unresolved repository"
+// @Failure 429 {object} codersdk.Response "Git provider rate limited the request"
+// @Failure 500 {object} codersdk.Response "Internal server error"
+// @Failure 502 {object} codersdk.Response "Other git provider read failure"
+// @Router /api/v2/chats/{chat}/diff/file [get]
+// @Description Reads path at commit sha in the chat's repository using the caller's external auth token.
+// @Description To expand the diff, pass the diff's head_sha as sha.
+// @Description File responses are not cached.
+// @Description Rate limit responses include a Retry-After header.
+func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {
+	rw.Header().Set("Cache-Control", "no-store")
+	ctx := r.Context()
+	chat := httpmw.ChatParam(r)
+
+	query, queryErr := url.ParseQuery(r.URL.RawQuery)
+	parser := httpapi.NewQueryParamParser().RequiredNotEmpty("sha", "path")
+	selector := codersdk.DiffStatusRef{
+		RemoteOrigin: strings.TrimSpace(parser.String(query, "", "origin")),
+		GitBranch:    strings.TrimSpace(parser.String(query, "", "branch")),
+	}
+	sha := parser.String(query, "", "sha")
+	filePath := parser.String(query, "", "path")
+	if queryErr != nil {
+		parser.Errors = append(parser.Errors, codersdk.ValidationError{Field: "query", Detail: "Query parameters must use valid URL encoding."})
+	}
+	parser.ErrorExcessParams(query)
+	if len(parser.Errors) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Query parameters have invalid values.",
+			Validations: parser.Errors,
+		})
+		return
+	}
+	if (selector.RemoteOrigin == "") != (selector.GitBranch == "") {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Set the origin and branch query parameters together, or omit both.",
+		})
+		return
+	}
+	if !gitprovider.IsCommitSHA(sha) {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Invalid commit SHA.",
+			Validations: []codersdk.ValidationError{
+				{Field: "sha", Detail: "must be a full lowercase hex commit SHA"},
+			},
+		})
+		return
+	}
+	if !fs.ValidPath(filePath) || filePath == "." {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "File path must be relative to the repository root.",
+			Validations: []codersdk.ValidationError{
+				{Field: "path", Detail: "must be a clean relative path inside the repository"},
+			},
+		})
+		return
+	}
+
+	statuses, err := api.Database.GetChatDiffStatusesByChatID(ctx, chat.ID)
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+	status, found := selectChatDiffStatus(statuses, selector)
+	if !found {
+		if selector.RemoteOrigin == "" {
+			httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
+				Message: "The chat does not track any git ref.",
+			})
+			return
+		}
+		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
+			Message: "The chat does not track that ref.",
+			Detail:  fmt.Sprintf("origin %q, branch %q", selector.RemoteOrigin, selector.GitBranch),
+		})
+		return
+	}
+	origin := strings.TrimSpace(status.GitRemoteOrigin)
+	prURL := strings.TrimSpace(status.Url.String)
+	var unlinked *externalauth.Config
+	for _, config := range api.ExternalAuthConfigs {
+		if config.Regex == nil || (origin != "" && !config.Regex.MatchString(origin)) {
+			continue
+		}
+		gp, err := config.Git()
+		if err != nil || gp == nil {
+			continue
+		}
+		reader, ok := gp.(gitprovider.FileReader)
+		if !ok {
+			continue
+		}
+		owner, repo, _, parsed := gp.ParseRepositoryOrigin(origin)
+		if origin != "" && !parsed {
+			continue
+		}
+		if pr, ok := gp.ParsePullRequestURL(prURL); ok {
+			// The base repository can resolve the head commit of a fork PR.
+			owner, repo = pr.Owner, pr.Repo
+			parsed = true
+		}
+		if !parsed || (origin == "" && !config.Regex.MatchString(gp.BuildRepositoryURL(owner, repo))) {
+			continue
+		}
+
+		token, err := api.resolveChatGitAccessTokenForConfig(ctx, config, httpmw.APIKey(r).UserID)
+		if errors.Is(err, gitsync.ErrNoTokenAvailable) {
+			if unlinked == nil {
+				unlinked = config
+			}
+			continue
+		}
+		if dbauthz.IsNotAuthorizedError(err) {
+			httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+				Message: "Your API token's scopes or allow list do not permit reading your external auth token.",
+			})
+			return
+		}
+		if err != nil {
+			httpapi.InternalServerError(rw, xerrors.Errorf("resolve git access token: %w", err))
+			return
+		}
+
+		contents, err := reader.FetchFileContents(ctx, token, gitprovider.FileRef{Owner: owner, Repo: repo, SHA: sha, Path: filePath})
+		if err != nil {
+			writeChatDiffFileError(ctx, rw, err, config.DisplayName)
+			return
+		}
+		if !utf8.Valid(contents) {
+			httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{Message: chatDiffFileInvalidUTF8Message})
+			return
+		}
+		httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
+		return
+	}
+	if unlinked != nil {
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: fmt.Sprintf("You have no external auth token for the chat's repository. Link %s under Account settings, External authentication.", unlinked.DisplayName),
+		})
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{
+		Message: "No configured git provider can read files from the chat's repository.",
+	})
+}
+
+func writeChatDiffFileError(ctx context.Context, rw http.ResponseWriter, err error, externalAuthName string) {
+	if rateLimitErr, ok := errors.AsType[*gitprovider.RateLimitError](err); ok {
+		wait := time.Until(rateLimitErr.RetryAfter.Add(-gitprovider.RateLimitPadding))
+		rw.Header().Set("Retry-After", strconv.Itoa(max(int(math.Ceil(wait.Seconds())), 1)))
+		httpapi.Write(ctx, rw, http.StatusTooManyRequests, codersdk.Response{
+			Message: "The git provider rate limited the request. Try again later.",
+		})
+		return
+	}
+	switch {
+	case errors.Is(err, gitprovider.ErrFileNotFound):
+		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
+			Message: "The file was not found at that commit, or your token cannot read it.",
+		})
+	case errors.Is(err, gitprovider.ErrUnauthorized):
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: fmt.Sprintf("The git provider denied access to the file. Check that your %s account has access to the repository, or relink %s under Account settings, External authentication.", externalAuthName, externalAuthName),
+		})
+	case errors.Is(err, gitprovider.ErrFileTooLarge):
+		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{
+			Message: chatDiffFileTooLargeMessage,
+			Detail:  chatDiffFileTooLargeDetail(),
+		})
+	case errors.Is(err, gitprovider.ErrNotRegularFile):
+		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{Message: "Only regular files can be expanded."})
+	case errors.Is(err, gitprovider.ErrFileStoredInLFS):
+		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{Message: "Files stored in Git LFS cannot be expanded."})
+	default:
+		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{Message: "Failed to read the file from the git provider."})
+	}
 }
 
 // chatRenderTemplateParameters evaluates a template version's parameters
