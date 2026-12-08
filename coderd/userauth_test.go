@@ -3392,6 +3392,9 @@ func TestUserOIDCMergeStateParam(t *testing.T) {
 		body, err := io.ReadAll(res.Body)
 		require.NoError(t, err)
 		require.Empty(t, authCookieValue(res.Cookies()), "no session cookie")
+		for _, cookie := range browser.Jar.Cookies(client.URL) {
+			require.NotEqual(t, codersdk.OAuth2StateCookie, cookie.Name, "state cookie must not outlive the callback")
+		}
 		return res, string(body)
 	}
 

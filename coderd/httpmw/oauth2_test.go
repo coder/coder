@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
+	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/httpapi"
@@ -250,6 +251,113 @@ func TestOAuth2(t *testing.T) {
 }
 
 // nolint:bodyclose
+// callbackProvider returns err from Exchange, or a token when err is nil.
+type callbackProvider struct {
+	err error
+}
+
+func (*callbackProvider) AuthCodeURL(string, ...oauth2.AuthCodeOption) string {
+	return ""
+}
+
+func (p *callbackProvider) Exchange(context.Context, string, ...oauth2.AuthCodeOption) (*oauth2.Token, error) {
+	if p.err != nil {
+		return nil, p.err
+	}
+	return &oauth2.Token{AccessToken: "hello"}, nil
+}
+
+func (*callbackProvider) TokenSource(context.Context, *oauth2.Token) oauth2.TokenSource {
+	return nil
+}
+
+//nolint:bodyclose // ResponseRecorder.Result bodies are in-memory and need no close.
+func TestOAuth2CallbackFlowCookies(t *testing.T) {
+	t.Parallel()
+
+	flowCookies := []string{
+		codersdk.OAuth2StateCookie,
+		codersdk.OAuth2RedirectCookie,
+		codersdk.OAuth2PKCEVerifier,
+		codersdk.OAuth2RedirectURICookie,
+	}
+
+	for _, tc := range []struct {
+		name        string
+		query       string
+		exchangeErr error
+		wantStatus  int
+		wantCleared bool
+	}{
+		{
+			name:        "Success",
+			query:       "code=test&state=s",
+			wantStatus:  http.StatusOK,
+			wantCleared: true,
+		},
+		{
+			name:        "StateMismatch",
+			query:       "code=test&state=other",
+			wantStatus:  http.StatusUnauthorized,
+			wantCleared: true,
+		},
+		{
+			name:        "ProviderError",
+			query:       "error=access_denied&state=s",
+			wantStatus:  http.StatusBadRequest,
+			wantCleared: true,
+		},
+		{
+			name:        "ExchangeFails",
+			query:       "code=test&state=s",
+			exchangeErr: xerrors.New("invalid_grant"),
+			wantStatus:  http.StatusInternalServerError,
+			wantCleared: true,
+		},
+		// The device flow polls the callback with the same state until the
+		// user authorizes, so a pending exchange keeps the cookies.
+		{
+			name:        "DeviceFlowPending",
+			query:       "code=test&state=s",
+			exchangeErr: xerrors.New("authorization_pending"),
+			wantStatus:  http.StatusBadRequest,
+		},
+		{
+			name:        "DeviceFlowSlowDown",
+			query:       "code=test&state=s",
+			exchangeErr: xerrors.New("slow_down"),
+			wantStatus:  http.StatusInternalServerError,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest("GET", "/?"+tc.query, nil)
+			for _, name := range flowCookies {
+				req.AddCookie(&http.Cookie{Name: name, Value: "s"})
+			}
+			res := httptest.NewRecorder()
+			httpmw.ExtractOAuth2(&callbackProvider{err: tc.exchangeErr}, nil, codersdk.HTTPCookieConfig{}, nil, nil, nil, "")(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				rw.WriteHeader(http.StatusOK)
+			})).ServeHTTP(res, req)
+			require.Equal(t, tc.wantStatus, res.Result().StatusCode)
+
+			if !tc.wantCleared {
+				require.Empty(t, res.Result().Cookies())
+				return
+			}
+			expired := make(map[string]bool)
+			for _, cookie := range res.Result().Cookies() {
+				if cookie.MaxAge < 0 {
+					expired[cookie.Name] = true
+				}
+			}
+			for _, name := range flowCookies {
+				require.True(t, expired[name], "cookie %q must be expired", name)
+			}
+		})
+	}
+}
+
 func TestOAuth2DynamicRedirect(t *testing.T) {
 	t.Parallel()
 
