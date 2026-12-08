@@ -3680,6 +3680,21 @@ func (s *MethodTestSuite) TestFoundation() {
 		dbm.EXPECT().UpdateFoundationBuildStateAndOutputsByID(gomock.Any(), arg).Return(int64(1), nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionUpdate).Returns(int64(1))
 	}))
+	s.Run("GetFoundationBuildPayloadsForUpdate", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		row := testutil.Fake(s.T(), faker, database.GetFoundationBuildPayloadsForUpdateRow{})
+		arg := database.GetFoundationBuildPayloadsForUpdateParams{AfterID: uuid.New(), LimitCount: 10}
+		dbm.EXPECT().GetFoundationBuildPayloadsForUpdate(gomock.Any(), arg).Return([]database.GetFoundationBuildPayloadsForUpdateRow{row}, nil).AnyTimes()
+		check.Args(arg).
+			Asserts(rbac.ResourceSystem, policy.ActionRead, rbac.ResourceFoundation, policy.ActionApply).
+			Returns([]database.GetFoundationBuildPayloadsForUpdateRow{row})
+	}))
+	s.Run("UpdateEncryptedFoundationBuildPayloads", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.UpdateEncryptedFoundationBuildPayloadsParams{ID: uuid.New()}
+		dbm.EXPECT().UpdateEncryptedFoundationBuildPayloads(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).
+			Asserts(rbac.ResourceSystem, policy.ActionUpdate, rbac.ResourceFoundation, policy.ActionApply).
+			Returns()
+	}))
 }
 
 func (s *MethodTestSuite) TestUser() {

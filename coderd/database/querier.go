@@ -725,6 +725,15 @@ type sqlcQuerier interface {
 	GetFoundationBuildByID(ctx context.Context, id uuid.UUID) (FoundationBuild, error)
 	GetFoundationBuildByJobID(ctx context.Context, jobID uuid.UUID) (FoundationBuild, error)
 	GetFoundationBuildOutputsByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildOutputsByIDRow, error)
+	// Returns a page of the builds, across the deployment, that hold a
+	// provisioner_state, plan_file, plan_diff or outputs whose key ID is not
+	// skip_key_id, ordered by id, and locks their rows. With a NULL skip_key_id
+	// these are the builds that hold a payload with a key ID. A page holds at
+	// most limit_count builds and stops before the stored size of its payloads
+	// passes max_bytes, but always holds at least one build. Pass the last
+	// returned id as after_id to fetch the next page. Used only by the dbcrypt
+	// commands.
+	GetFoundationBuildPayloadsForUpdate(ctx context.Context, arg GetFoundationBuildPayloadsForUpdateParams) ([]GetFoundationBuildPayloadsForUpdateRow, error)
 	GetFoundationBuildPlanDiffByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildPlanDiffByIDRow, error)
 	GetFoundationBuildPlanFileByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildPlanFileByIDRow, error)
 	GetFoundationBuildProvisionerStateByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildProvisionerStateByIDRow, error)
@@ -1801,6 +1810,10 @@ type sqlcQuerier interface {
 	// rows in place.
 	UpdateEncryptedAIProviderSettings(ctx context.Context, arg UpdateEncryptedAIProviderSettingsParams) (AIProvider, error)
 	UpdateEncryptedChatMCPServerHeaders(ctx context.Context, arg UpdateEncryptedChatMCPServerHeadersParams) error
+	// Writes the provisioner_state, plan_file, plan_diff and outputs of a build of
+	// any action, with their key IDs, and no other column. An empty value is stored
+	// as NULL, with a NULL key ID. Used only by the dbcrypt commands.
+	UpdateEncryptedFoundationBuildPayloads(ctx context.Context, arg UpdateEncryptedFoundationBuildPayloadsParams) error
 	UpdateEncryptedUserAIProviderKey(ctx context.Context, arg UpdateEncryptedUserAIProviderKeyParams) (UserAIProviderKey, error)
 	// Updates only the encrypted columns on a row. Used by the dbcrypt key
 	// rotation utility to re-encrypt or decrypt rows in place.

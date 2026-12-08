@@ -27,7 +27,8 @@
 //   - revoked_at: the time the key was revoked. If null, the key has not been revoked.
 //   - test: the encrypted value of the string "coder". This is used to ensure that the key is valid.
 //
-// Encrypted fields are stored in the database as a base64-encoded string.
+// Encrypted text fields are stored in the database as a base64-encoded string.
+// Encrypted bytea fields are stored as the ciphertext.
 // Each encrypted column MUST have a corresponding _key_id column that is a foreign key
 // reference to `dbcrypt_keys.active_key_digest`. This ensures that a key cannot be
 // revoked until all rows that use that key have been migrated to a new key.

@@ -1162,6 +1162,115 @@ func (db *dbCrypt) UpdateGitSSHKey(ctx context.Context, params database.UpdateGi
 	return key, nil
 }
 
+func (db *dbCrypt) InsertFoundationBuild(ctx context.Context, params database.InsertFoundationBuildParams) error {
+	if err := db.encryptBytes(&params.ProvisionerState, &params.ProvisionerStateKeyID); err != nil {
+		return err
+	}
+	return db.Store.InsertFoundationBuild(ctx, params)
+}
+
+func (db *dbCrypt) UpdateFoundationBuildPlanResultByID(ctx context.Context, params database.UpdateFoundationBuildPlanResultByIDParams) (int64, error) {
+	if err := db.encryptBytes(&params.PlanFile, &params.PlanFileKeyID); err != nil {
+		return 0, err
+	}
+	if err := db.encryptNullString(&params.PlanDiff, &params.PlanDiffKeyID); err != nil {
+		return 0, err
+	}
+	return db.Store.UpdateFoundationBuildPlanResultByID(ctx, params)
+}
+
+func (db *dbCrypt) UpdateFoundationBuildStateAndOutputsByID(ctx context.Context, params database.UpdateFoundationBuildStateAndOutputsByIDParams) (int64, error) {
+	if err := db.encryptBytes(&params.ProvisionerState, &params.ProvisionerStateKeyID); err != nil {
+		return 0, err
+	}
+	if err := db.encryptBytes(&params.Outputs, &params.OutputsKeyID); err != nil {
+		return 0, err
+	}
+	return db.Store.UpdateFoundationBuildStateAndOutputsByID(ctx, params)
+}
+
+func (db *dbCrypt) GetFoundationBuildProvisionerStateByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildProvisionerStateByIDRow, error) {
+	row, err := db.Store.GetFoundationBuildProvisionerStateByID(ctx, id)
+	if err != nil {
+		return database.GetFoundationBuildProvisionerStateByIDRow{}, err
+	}
+	if err := db.decryptBytes(&row.ProvisionerState, row.ProvisionerStateKeyID); err != nil {
+		return database.GetFoundationBuildProvisionerStateByIDRow{}, err
+	}
+	return row, nil
+}
+
+func (db *dbCrypt) GetFoundationBuildPlanFileByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildPlanFileByIDRow, error) {
+	row, err := db.Store.GetFoundationBuildPlanFileByID(ctx, id)
+	if err != nil {
+		return database.GetFoundationBuildPlanFileByIDRow{}, err
+	}
+	if err := db.decryptBytes(&row.PlanFile, row.PlanFileKeyID); err != nil {
+		return database.GetFoundationBuildPlanFileByIDRow{}, err
+	}
+	return row, nil
+}
+
+func (db *dbCrypt) GetFoundationBuildPlanDiffByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildPlanDiffByIDRow, error) {
+	row, err := db.Store.GetFoundationBuildPlanDiffByID(ctx, id)
+	if err != nil {
+		return database.GetFoundationBuildPlanDiffByIDRow{}, err
+	}
+	if err := db.decryptField(&row.PlanDiff.String, row.PlanDiffKeyID); err != nil {
+		return database.GetFoundationBuildPlanDiffByIDRow{}, err
+	}
+	return row, nil
+}
+
+func (db *dbCrypt) GetFoundationBuildOutputsByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildOutputsByIDRow, error) {
+	row, err := db.Store.GetFoundationBuildOutputsByID(ctx, id)
+	if err != nil {
+		return database.GetFoundationBuildOutputsByIDRow{}, err
+	}
+	if err := db.decryptBytes(&row.Outputs, row.OutputsKeyID); err != nil {
+		return database.GetFoundationBuildOutputsByIDRow{}, err
+	}
+	return row, nil
+}
+
+func (db *dbCrypt) GetFoundationBuildPayloadsForUpdate(ctx context.Context, arg database.GetFoundationBuildPayloadsForUpdateParams) ([]database.GetFoundationBuildPayloadsForUpdateRow, error) {
+	rows, err := db.Store.GetFoundationBuildPayloadsForUpdate(ctx, arg)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		if err := db.decryptBytes(&rows[i].ProvisionerState, rows[i].ProvisionerStateKeyID); err != nil {
+			return nil, err
+		}
+		if err := db.decryptBytes(&rows[i].PlanFile, rows[i].PlanFileKeyID); err != nil {
+			return nil, err
+		}
+		if err := db.decryptField(&rows[i].PlanDiff.String, rows[i].PlanDiffKeyID); err != nil {
+			return nil, err
+		}
+		if err := db.decryptBytes(&rows[i].Outputs, rows[i].OutputsKeyID); err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
+}
+
+func (db *dbCrypt) UpdateEncryptedFoundationBuildPayloads(ctx context.Context, params database.UpdateEncryptedFoundationBuildPayloadsParams) error {
+	if err := db.encryptBytes(&params.ProvisionerState, &params.ProvisionerStateKeyID); err != nil {
+		return err
+	}
+	if err := db.encryptBytes(&params.PlanFile, &params.PlanFileKeyID); err != nil {
+		return err
+	}
+	if err := db.encryptNullString(&params.PlanDiff, &params.PlanDiffKeyID); err != nil {
+		return err
+	}
+	if err := db.encryptBytes(&params.Outputs, &params.OutputsKeyID); err != nil {
+		return err
+	}
+	return db.Store.UpdateEncryptedFoundationBuildPayloads(ctx, params)
+}
+
 func (db *dbCrypt) encryptField(field *string, digest *sql.NullString) error {
 	// If no cipher is loaded, then we can't encrypt anything!
 	if db.ciphers == nil || db.primaryCipherDigest == "" {
@@ -1216,6 +1325,64 @@ func (db *dbCrypt) decryptField(field *string, digest sql.NullString) error {
 		return &DecryptFailedError{Inner: err}
 	}
 	*field = string(decrypted)
+	return nil
+}
+
+// encryptNullString encrypts a nullable text field in place and sets its
+// digest. A NULL or empty field is left as it is.
+func (db *dbCrypt) encryptNullString(field *sql.NullString, digest *sql.NullString) error {
+	if field == nil {
+		return xerrors.Errorf("developer error: encryptNullString called with nil field")
+	}
+	if !field.Valid || field.String == "" {
+		return nil
+	}
+	return db.encryptField(&field.String, digest)
+}
+
+// encryptBytes encrypts a bytea field in place and sets its digest. An empty
+// field is left empty and its digest is left as it is.
+func (db *dbCrypt) encryptBytes(field *[]byte, digest *sql.NullString) error {
+	if db.ciphers == nil || db.primaryCipherDigest == "" {
+		return nil
+	}
+	if field == nil || digest == nil {
+		return xerrors.Errorf("developer error: encryptBytes called with nil argument")
+	}
+	if len(*field) == 0 {
+		return nil
+	}
+
+	encrypted, err := db.ciphers[db.primaryCipherDigest].Encrypt(*field)
+	if err != nil {
+		return err
+	}
+	*field = encrypted
+	*digest = sql.NullString{String: db.primaryCipherDigest, Valid: true}
+	return nil
+}
+
+// decryptBytes reverses encryptBytes using the key with the given digest. A
+// field with a NULL digest is returned as it is.
+func (db *dbCrypt) decryptBytes(field *[]byte, digest sql.NullString) error {
+	if field == nil {
+		return xerrors.Errorf("developer error: decryptBytes called with nil field")
+	}
+	if !digest.Valid || digest.String == "" {
+		return nil
+	}
+
+	key, ok := db.ciphers[digest.String]
+	if !ok {
+		return &DecryptFailedError{
+			Inner: xerrors.Errorf("no cipher with digest %q", digest.String),
+		}
+	}
+	decrypted, err := key.Decrypt(*field)
+	if err != nil {
+		return &DecryptFailedError{Inner: err}
+	}
+	*field = decrypted
 	return nil
 }
 

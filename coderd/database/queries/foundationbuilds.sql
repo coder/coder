@@ -219,3 +219,104 @@ SET
 WHERE
 	id = @id :: uuid
 	AND action IN ('apply', 'destroy');
+
+-- name: GetFoundationBuildPayloadsForUpdate :many
+-- Returns a page of the builds, across the deployment, that hold a
+-- provisioner_state, plan_file, plan_diff or outputs whose key ID is not
+-- skip_key_id, ordered by id, and locks their rows. With a NULL skip_key_id
+-- these are the builds that hold a payload with a key ID. A page holds at
+-- most limit_count builds and stops before the stored size of its payloads
+-- passes max_bytes, but always holds at least one build. Pass the last
+-- returned id as after_id to fetch the next page. Used only by the dbcrypt
+-- commands.
+SELECT
+	fb.id,
+	fb.provisioner_state,
+	fb.provisioner_state_key_id,
+	fb.plan_file,
+	fb.plan_file_key_id,
+	fb.plan_diff,
+	fb.plan_diff_key_id,
+	fb.outputs,
+	fb.outputs_key_id
+FROM
+	foundation_builds AS fb
+WHERE
+	fb.id IN (
+		SELECT
+			sized.id
+		FROM
+			(
+				SELECT
+					id,
+					SUM(
+						COALESCE(octet_length(provisioner_state), 0)
+						+ COALESCE(octet_length(plan_file), 0)
+						+ COALESCE(octet_length(plan_diff), 0)
+						+ COALESCE(octet_length(outputs), 0)
+					) OVER (ORDER BY id) AS running_bytes,
+					ROW_NUMBER() OVER (ORDER BY id) AS page_row
+				FROM
+					foundation_builds
+				WHERE
+					id > @after_id :: uuid
+					AND (
+						(
+							provisioner_state IS NOT NULL
+							AND provisioner_state_key_id IS DISTINCT FROM sqlc.narg('skip_key_id') :: text
+						)
+						OR (
+							plan_file IS NOT NULL
+							AND plan_file_key_id IS DISTINCT FROM sqlc.narg('skip_key_id') :: text
+						)
+						OR (
+							plan_diff IS NOT NULL
+							AND plan_diff_key_id IS DISTINCT FROM sqlc.narg('skip_key_id') :: text
+						)
+						OR (
+							outputs IS NOT NULL
+							AND outputs_key_id IS DISTINCT FROM sqlc.narg('skip_key_id') :: text
+						)
+					)
+				ORDER BY
+					id
+				LIMIT
+					@limit_count :: int
+			) AS sized
+		WHERE
+			sized.page_row = 1
+			OR sized.running_bytes <= @max_bytes :: bigint
+	)
+ORDER BY
+	fb.id
+FOR NO KEY UPDATE OF fb;
+
+-- name: UpdateEncryptedFoundationBuildPayloads :exec
+-- Writes the provisioner_state, plan_file, plan_diff and outputs of a build of
+-- any action, with their key IDs, and no other column. An empty value is stored
+-- as NULL, with a NULL key ID. Used only by the dbcrypt commands.
+UPDATE
+	foundation_builds
+SET
+	provisioner_state = NULLIF(@provisioner_state :: bytea, '' :: bytea),
+	provisioner_state_key_id = CASE
+		WHEN NULLIF(@provisioner_state :: bytea, '' :: bytea) IS NULL THEN NULL
+		ELSE sqlc.narg('provisioner_state_key_id') :: text
+	END,
+	plan_file = NULLIF(@plan_file :: bytea, '' :: bytea),
+	plan_file_key_id = CASE
+		WHEN NULLIF(@plan_file :: bytea, '' :: bytea) IS NULL THEN NULL
+		ELSE sqlc.narg('plan_file_key_id') :: text
+	END,
+	plan_diff = NULLIF(sqlc.narg('plan_diff') :: text, ''),
+	plan_diff_key_id = CASE
+		WHEN NULLIF(sqlc.narg('plan_diff') :: text, '') IS NULL THEN NULL
+		ELSE sqlc.narg('plan_diff_key_id') :: text
+	END,
+	outputs = NULLIF(@outputs :: bytea, '' :: bytea),
+	outputs_key_id = CASE
+		WHEN NULLIF(@outputs :: bytea, '' :: bytea) IS NULL THEN NULL
+		ELSE sqlc.narg('outputs_key_id') :: text
+	END
+WHERE
+	id = @id :: uuid;

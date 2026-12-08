@@ -261,6 +261,29 @@ func Rotate(ctx context.Context, log slog.Logger, sqlDB *sql.DB, ciphers []Ciphe
 		return err
 	}
 
+	log.Info(ctx, "encrypting foundation builds")
+	primaryKeyID := sql.NullString{String: ciphers[0].HexDigest(), Valid: true}
+	err = forEachFoundationBuildWithPayload(ctx, cryptDB, primaryKeyID, func(cryptTx database.Store, build database.GetFoundationBuildPayloadsForUpdateRow) error {
+		if err := cryptTx.UpdateEncryptedFoundationBuildPayloads(ctx, database.UpdateEncryptedFoundationBuildPayloadsParams{
+			ID:                    build.ID,
+			ProvisionerState:      build.ProvisionerState,
+			ProvisionerStateKeyID: sql.NullString{}, // dbcrypt will re-encrypt
+			PlanFile:              build.PlanFile,
+			PlanFileKeyID:         sql.NullString{}, // dbcrypt will re-encrypt
+			PlanDiff:              build.PlanDiff,
+			PlanDiffKeyID:         sql.NullString{}, // dbcrypt will re-encrypt
+			Outputs:               build.Outputs,
+			OutputsKeyID:          sql.NullString{}, // dbcrypt will re-encrypt
+		}); err != nil {
+			return xerrors.Errorf("rotate foundation build id=%s: %w", build.ID, err)
+		}
+		log.Debug(ctx, "rotated foundation build", slog.F("foundation_build_id", build.ID), slog.F("cipher", ciphers[0].HexDigest()))
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
 	// Revoke old keys
 	for _, c := range ciphers[1:] {
 		if err := db.RevokeDBCryptKey(ctx, c.HexDigest()); err != nil {
@@ -506,6 +529,28 @@ func Decrypt(ctx context.Context, log slog.Logger, sqlDB *sql.DB, ciphers []Ciph
 		return err
 	}
 
+	log.Info(ctx, "decrypting foundation builds")
+	err = forEachFoundationBuildWithPayload(ctx, cryptDB, sql.NullString{}, func(tx database.Store, build database.GetFoundationBuildPayloadsForUpdateRow) error {
+		if err := tx.UpdateEncryptedFoundationBuildPayloads(ctx, database.UpdateEncryptedFoundationBuildPayloadsParams{
+			ID:                    build.ID,
+			ProvisionerState:      build.ProvisionerState,
+			ProvisionerStateKeyID: sql.NullString{}, // clear the key ID
+			PlanFile:              build.PlanFile,
+			PlanFileKeyID:         sql.NullString{}, // clear the key ID
+			PlanDiff:              build.PlanDiff,
+			PlanDiffKeyID:         sql.NullString{}, // clear the key ID
+			Outputs:               build.Outputs,
+			OutputsKeyID:          sql.NullString{}, // clear the key ID
+		}); err != nil {
+			return xerrors.Errorf("decrypt foundation build id=%s: %w", build.ID, err)
+		}
+		log.Debug(ctx, "decrypted foundation build", slog.F("foundation_build_id", build.ID))
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
 	// Revoke _all_ keys
 	for _, c := range ciphers {
 		if err := db.RevokeDBCryptKey(ctx, c.HexDigest()); err != nil {
@@ -545,6 +590,67 @@ func forEachWorkspaceSecret(ctx context.Context, store database.Store, fn func(d
 	}
 }
 
+// foundationBuildsPageSize and foundationBuildsPageBytes bound how many
+// foundation builds, and how many stored bytes of their payloads, Rotate and
+// Decrypt hold in memory at once. A build that holds more bytes is a page of
+// its own.
+const (
+	foundationBuildsPageSize  = 10
+	foundationBuildsPageBytes = 64 << 20
+)
+
+// forEachFoundationBuildWithPayload calls fn for every foundation build that
+// holds a provisioner state, plan file, plan diff or outputs whose key ID is
+// not skipKeyID, one page at a time. With a NULL skipKeyID these are the
+// builds that hold a payload with a key ID. Each page is read and passed to
+// fn in one transaction, which fn gets as tx.
+func forEachFoundationBuildWithPayload(ctx context.Context, store database.Store, skipKeyID sql.NullString, fn func(tx database.Store, build database.GetFoundationBuildPayloadsForUpdateRow) error) error {
+	// visitPage reads the page after afterID and passes its builds to fn, in
+	// one transaction.
+	visitPage := func(afterID uuid.UUID) ([]database.GetFoundationBuildPayloadsForUpdateRow, error) {
+		var page []database.GetFoundationBuildPayloadsForUpdateRow
+		err := store.InTx(func(tx database.Store) error {
+			var err error
+			page, err = tx.GetFoundationBuildPayloadsForUpdate(ctx, database.GetFoundationBuildPayloadsForUpdateParams{
+				AfterID:    afterID,
+				SkipKeyID:  skipKeyID,
+				LimitCount: foundationBuildsPageSize,
+				MaxBytes:   foundationBuildsPageBytes,
+			})
+			if err != nil {
+				return xerrors.Errorf("get foundation builds after id=%s: %w", afterID, err)
+			}
+			for _, build := range page {
+				if err := fn(tx, build); err != nil {
+					return err
+				}
+			}
+			return nil
+		}, nil)
+		return page, err
+	}
+
+	afterID := uuid.Nil
+	for {
+		page, err := visitPage(afterID)
+		if err != nil {
+			return err
+		}
+		if len(page) == 0 {
+			// A page is also empty when its builds were all deleted while the
+			// read waited for their row locks, so it is read once more.
+			page, err = visitPage(afterID)
+			if err != nil {
+				return err
+			}
+			if len(page) == 0 {
+				return nil
+			}
+		}
+		afterID = page[len(page)-1].ID
+	}
+}
+
 // nolint: gosec
 const sqlDeleteEncryptedUserTokens = `
 BEGIN;
@@ -563,6 +669,19 @@ DELETE FROM user_secrets
 UPDATE workspace_secrets
 	SET value = NULL, value_key_id = NULL, cleared_at = CURRENT_TIMESTAMP
 	WHERE value_key_id IS NOT NULL;
+-- Keep foundation_builds rows.
+UPDATE foundation_builds
+	SET provisioner_state = NULL, provisioner_state_key_id = NULL
+	WHERE provisioner_state_key_id IS NOT NULL;
+UPDATE foundation_builds
+	SET plan_file = NULL, plan_file_key_id = NULL
+	WHERE plan_file_key_id IS NOT NULL;
+UPDATE foundation_builds
+	SET plan_diff = NULL, plan_diff_key_id = NULL
+	WHERE plan_diff_key_id IS NOT NULL;
+UPDATE foundation_builds
+	SET outputs = NULL, outputs_key_id = NULL
+	WHERE outputs_key_id IS NOT NULL;
 DELETE FROM chat_mcp_servers
 	WHERE headers_key_id IS NOT NULL;
 -- gitsshkeys has no delete path in product code: rows are inserted on

@@ -2432,6 +2432,14 @@ func (m queryMetricsStore) GetFoundationBuildOutputsByID(ctx context.Context, id
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetFoundationBuildPayloadsForUpdate(ctx context.Context, arg database.GetFoundationBuildPayloadsForUpdateParams) ([]database.GetFoundationBuildPayloadsForUpdateRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationBuildPayloadsForUpdate(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetFoundationBuildPayloadsForUpdate").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationBuildPayloadsForUpdate").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetFoundationBuildPlanDiffByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildPlanDiffByIDRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetFoundationBuildPlanDiffByID(ctx, id)
@@ -6134,6 +6142,14 @@ func (m queryMetricsStore) UpdateEncryptedChatMCPServerHeaders(ctx context.Conte
 	r0 := m.s.UpdateEncryptedChatMCPServerHeaders(ctx, arg)
 	m.queryLatencies.WithLabelValues("UpdateEncryptedChatMCPServerHeaders").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateEncryptedChatMCPServerHeaders").Inc()
+	return r0
+}
+
+func (m queryMetricsStore) UpdateEncryptedFoundationBuildPayloads(ctx context.Context, arg database.UpdateEncryptedFoundationBuildPayloadsParams) error {
+	start := time.Now()
+	r0 := m.s.UpdateEncryptedFoundationBuildPayloads(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateEncryptedFoundationBuildPayloads").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateEncryptedFoundationBuildPayloads").Inc()
 	return r0
 }
 

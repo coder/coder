@@ -4409,6 +4409,16 @@ func (q *querier) GetFoundationBuildOutputsByID(ctx context.Context, id uuid.UUI
 	return fetch(q.log, q.auth, q.db.GetFoundationBuildOutputsByID)(ctx, id)
 }
 
+func (q *querier) GetFoundationBuildPayloadsForUpdate(ctx context.Context, arg database.GetFoundationBuildPayloadsForUpdateParams) ([]database.GetFoundationBuildPayloadsForUpdateRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionApply, rbac.ResourceFoundation); err != nil {
+		return nil, err
+	}
+	return q.db.GetFoundationBuildPayloadsForUpdate(ctx, arg)
+}
+
 func (q *querier) GetFoundationBuildPlanDiffByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildPlanDiffByIDRow, error) {
 	return fetch(q.log, q.auth, q.db.GetFoundationBuildPlanDiffByID)(ctx, id)
 }
@@ -8534,6 +8544,16 @@ func (q *querier) UpdateEncryptedChatMCPServerHeaders(ctx context.Context, arg d
 		return err
 	}
 	return q.db.UpdateEncryptedChatMCPServerHeaders(ctx, arg)
+}
+
+func (q *querier) UpdateEncryptedFoundationBuildPayloads(ctx context.Context, arg database.UpdateEncryptedFoundationBuildPayloadsParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
+		return err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionApply, rbac.ResourceFoundation); err != nil {
+		return err
+	}
+	return q.db.UpdateEncryptedFoundationBuildPayloads(ctx, arg)
 }
 
 func (q *querier) UpdateEncryptedUserAIProviderKey(ctx context.Context, arg database.UpdateEncryptedUserAIProviderKeyParams) (database.UserAIProviderKey, error) {

@@ -23865,3 +23865,237 @@ func TestGetFoundationBuildsByFoundationID(t *testing.T) {
 	// A build of another foundation is not a cursor.
 	require.Empty(t, numbers(database.GetFoundationBuildsByFoundationIDParams{AfterID: otherNewest.ID}))
 }
+
+func TestGetFoundationBuildPayloadsForUpdate(t *testing.T) {
+	t.Parallel()
+
+	pageIDs := func(ctx context.Context, t *testing.T, db database.Store, arg database.GetFoundationBuildPayloadsForUpdateParams) []uuid.UUID {
+		t.Helper()
+		rows, err := db.GetFoundationBuildPayloadsForUpdate(ctx, arg)
+		require.NoError(t, err)
+		return slice.List(rows, func(row database.GetFoundationBuildPayloadsForUpdateRow) uuid.UUID { return row.ID })
+	}
+	// A key ID that no payload of these tests has.
+	unusedKey := sql.NullString{String: "unused-key", Valid: true}
+
+	t.Run("SkipKeyID", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFoundationBuildFixture(t)
+		ctx := testutil.Context(t, testutil.WaitMedium)
+
+		const (
+			inClear = "in-clear"
+			keyA    = "key-a"
+			keyB    = "key-b"
+		)
+		for _, key := range []database.InsertDBCryptKeyParams{
+			{Number: 1, ActiveKeyDigest: keyA, Test: "test"},
+			{Number: 2, ActiveKeyDigest: keyB, Test: "test"},
+		} {
+			require.NoError(t, f.db.InsertDBCryptKey(ctx, key))
+		}
+		// payload returns a payload and its key ID. An empty key is no payload.
+		payload := func(key string) ([]byte, sql.NullString) {
+			switch key {
+			case "":
+				return nil, sql.NullString{}
+			case inClear:
+				return []byte("payload"), sql.NullString{}
+			default:
+				return []byte("payload"), sql.NullString{String: key, Valid: true}
+			}
+		}
+
+		plan, apply := database.FoundationBuildActionPlan, database.FoundationBuildActionApply
+		builds := []struct {
+			name   string
+			action database.FoundationBuildAction
+			// The key of each payload the build holds.
+			state, planFile, planDiff, outputs string
+			// Whether a page holds the build when skip_key_id is key B, and
+			// when it is NULL.
+			withKeyB, withNull bool
+		}{
+			{name: "NoPayload", action: apply},
+			{name: "OnlyStateInClear", action: plan, state: inClear, withKeyB: true},
+			{name: "OnlyPlanFileInClear", action: plan, planFile: inClear, withKeyB: true},
+			{name: "OnlyPlanDiffInClear", action: plan, planDiff: inClear, withKeyB: true},
+			{name: "OnlyOutputsInClear", action: apply, outputs: inClear, withKeyB: true},
+			{name: "PlanUnderKeyB", action: plan, state: keyB, planFile: keyB, planDiff: keyB, withNull: true},
+			{name: "ApplyUnderKeyB", action: apply, state: keyB, outputs: keyB, withNull: true},
+			{name: "OnlyStateUnderKeyA", action: plan, state: keyA, planFile: keyB, withKeyB: true, withNull: true},
+			{name: "OnlyPlanFileUnderKeyA", action: plan, state: keyB, planFile: keyA, withKeyB: true, withNull: true},
+			{name: "OnlyPlanDiffUnderKeyA", action: plan, state: keyB, planDiff: keyA, withKeyB: true, withNull: true},
+			{name: "OnlyOutputsUnderKeyA", action: apply, state: keyB, outputs: keyA, withKeyB: true, withNull: true},
+		}
+		names := make(map[uuid.UUID]string, len(builds))
+		var wantWithKeyB, wantWithNull []string
+		for _, b := range builds {
+			seed := database.FoundationBuildTable{Action: b.action}
+			seed.ProvisionerState, seed.ProvisionerStateKeyID = payload(b.state)
+			seed.PlanFile, seed.PlanFileKeyID = payload(b.planFile)
+			planDiff, planDiffKeyID := payload(b.planDiff)
+			seed.PlanDiff, seed.PlanDiffKeyID = sql.NullString{String: string(planDiff), Valid: planDiff != nil}, planDiffKeyID
+			seed.Outputs, seed.OutputsKeyID = payload(b.outputs)
+			names[f.build(t, seed, foundationJobSucceeded).ID] = b.name
+			if b.withKeyB {
+				wantWithKeyB = append(wantWithKeyB, b.name)
+			}
+			if b.withNull {
+				wantWithNull = append(wantWithNull, b.name)
+			}
+		}
+
+		page := func(skipKeyID sql.NullString) []string {
+			ids := pageIDs(ctx, t, f.db, database.GetFoundationBuildPayloadsForUpdateParams{
+				SkipKeyID:  skipKeyID,
+				LimitCount: 10,
+				MaxBytes:   1 << 20,
+			})
+			return slice.List(ids, func(id uuid.UUID) string { return names[id] })
+		}
+		require.ElementsMatch(t, wantWithKeyB, page(sql.NullString{String: keyB, Valid: true}))
+		require.ElementsMatch(t, wantWithNull, page(sql.NullString{}))
+	})
+
+	t.Run("MaxBytes", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFoundationBuildFixture(t)
+		ctx := testutil.Context(t, testutil.WaitMedium)
+
+		sized := func(n int) []byte { return bytes.Repeat([]byte{'x'}, n) }
+
+		// A build wholly under skippedKey, with the ID that sorts first.
+		skippedKey := sql.NullString{String: "skipped-key", Valid: true}
+		require.NoError(t, f.db.InsertDBCryptKey(ctx, database.InsertDBCryptKeyParams{Number: 1, ActiveKeyDigest: skippedKey.String, Test: "test"}))
+		f.build(t, database.FoundationBuildTable{
+			ID:                    uuid.UUID{15: 1},
+			Action:                database.FoundationBuildActionApply,
+			ProvisionerState:      sized(100),
+			ProvisionerStateKeyID: skippedKey,
+		}, foundationJobSucceeded)
+
+		// The builds get IDs that sort after it in this order, with payloads
+		// of these sizes in bytes.
+		seeds := []database.FoundationBuildTable{
+			{Action: database.FoundationBuildActionPlan, ProvisionerState: sized(20), PlanFile: sized(20), PlanDiff: sql.NullString{String: string(sized(20)), Valid: true}},
+			{Action: database.FoundationBuildActionApply, ProvisionerState: sized(20), Outputs: sized(20)},
+			{Action: database.FoundationBuildActionApply, ProvisionerState: sized(1)},
+			{Action: database.FoundationBuildActionApply, ProvisionerState: sized(150)},
+			{Action: database.FoundationBuildActionApply, ProvisionerState: sized(10)},
+		}
+		ids := make([]uuid.UUID, len(seeds))
+		for i := range seeds {
+			ids[i] = uuid.UUID{15: byte(i + 2)}
+		}
+		// Inserted last to first, so the order of insertion is not the order
+		// of the IDs.
+		for i := len(seeds) - 1; i >= 0; i-- {
+			seed := seeds[i]
+			seed.ID = ids[i]
+			f.build(t, seed, foundationJobSucceeded)
+		}
+
+		// With 100 bytes a page, the first two builds fill the first page to
+		// the byte, and the fourth build is a page of its own.
+		var pages [][]uuid.UUID
+		afterID := uuid.Nil
+		for len(pages) <= len(seeds) {
+			page := pageIDs(ctx, t, f.db, database.GetFoundationBuildPayloadsForUpdateParams{
+				AfterID:    afterID,
+				SkipKeyID:  skippedKey,
+				LimitCount: 10,
+				MaxBytes:   100,
+			})
+			if len(page) == 0 {
+				break
+			}
+			pages = append(pages, page)
+			afterID = page[len(page)-1]
+		}
+		require.Equal(t, [][]uuid.UUID{{ids[0], ids[1]}, {ids[2]}, {ids[3]}, {ids[4]}}, pages)
+
+		// The row limit applies as well.
+		require.Equal(t, ids[:1], pageIDs(ctx, t, f.db, database.GetFoundationBuildPayloadsForUpdateParams{
+			SkipKeyID:  skippedKey,
+			LimitCount: 1,
+			MaxBytes:   100,
+		}))
+	})
+
+	t.Run("LocksRows", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFoundationBuildFixture(t)
+		ctx := testutil.Context(t, testutil.WaitMedium)
+
+		withState := f.build(t, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionPlan,
+			ProvisionerState: []byte("state"),
+		}, foundationJobQueued)
+		arg := database.GetFoundationBuildPayloadsForUpdateParams{
+			SkipKeyID:  unusedKey,
+			LimitCount: 10,
+			MaxBytes:   1 << 20,
+		}
+
+		// A store on a build of the page waits until the transaction that read
+		// the page ends.
+		pageRead := make(chan struct{})
+		release := make(chan struct{})
+		txErr := make(chan error, 1)
+		go func() {
+			txErr <- f.db.InTx(func(tx database.Store) error {
+				page, err := tx.GetFoundationBuildPayloadsForUpdate(ctx, arg)
+				if err != nil {
+					return xerrors.Errorf("read page: %w", err)
+				}
+				if len(page) != 1 || page[0].ID != withState.ID {
+					return xerrors.Errorf("page does not hold the build: %v", page)
+				}
+				close(pageRead)
+				select {
+				case <-release:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}, nil)
+		}()
+		select {
+		case <-pageRead:
+		case err := <-txErr:
+			require.FailNow(t, "transaction ended before it read the page", "error: %v", err)
+		case <-ctx.Done():
+			require.FailNow(t, "timed out waiting for the page")
+		}
+
+		storeErr := make(chan error, 1)
+		go func() {
+			_, err := f.db.UpdateFoundationBuildPlanResultByID(ctx, database.UpdateFoundationBuildPlanResultByIDParams{
+				ID:        withState.ID,
+				PlanFile:  []byte("plan file"),
+				UpdatedAt: dbtime.Now(),
+			})
+			storeErr <- err
+		}()
+		require.Eventually(t, func() bool {
+			var waiting bool
+			err := f.sqlDB.QueryRowContext(ctx, `SELECT EXISTS (
+				SELECT 1 FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%UpdateFoundationBuildPlanResultByID%'
+			)`).Scan(&waiting)
+			return err == nil && waiting
+		}, testutil.WaitShort, testutil.IntervalFast)
+		close(release)
+
+		require.NoError(t, testutil.RequireReceive(ctx, t, txErr))
+		require.NoError(t, testutil.RequireReceive(ctx, t, storeErr))
+		stored, err := f.db.GetFoundationBuildByID(ctx, withState.ID)
+		require.NoError(t, err)
+		require.True(t, stored.HasState)
+		require.True(t, stored.HasPlanFile)
+	})
+}

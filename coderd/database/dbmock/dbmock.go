@@ -4570,6 +4570,21 @@ func (mr *MockStoreMockRecorder) GetFoundationBuildOutputsByID(ctx, id any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationBuildOutputsByID", reflect.TypeOf((*MockStore)(nil).GetFoundationBuildOutputsByID), ctx, id)
 }
 
+// GetFoundationBuildPayloadsForUpdate mocks base method.
+func (m *MockStore) GetFoundationBuildPayloadsForUpdate(ctx context.Context, arg database.GetFoundationBuildPayloadsForUpdateParams) ([]database.GetFoundationBuildPayloadsForUpdateRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetFoundationBuildPayloadsForUpdate", ctx, arg)
+	ret0, _ := ret[0].([]database.GetFoundationBuildPayloadsForUpdateRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetFoundationBuildPayloadsForUpdate indicates an expected call of GetFoundationBuildPayloadsForUpdate.
+func (mr *MockStoreMockRecorder) GetFoundationBuildPayloadsForUpdate(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationBuildPayloadsForUpdate", reflect.TypeOf((*MockStore)(nil).GetFoundationBuildPayloadsForUpdate), ctx, arg)
+}
+
 // GetFoundationBuildPlanDiffByID mocks base method.
 func (m *MockStore) GetFoundationBuildPlanDiffByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildPlanDiffByIDRow, error) {
 	m.ctrl.T.Helper()
@@ -11618,6 +11633,20 @@ func (m *MockStore) UpdateEncryptedChatMCPServerHeaders(ctx context.Context, arg
 func (mr *MockStoreMockRecorder) UpdateEncryptedChatMCPServerHeaders(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateEncryptedChatMCPServerHeaders", reflect.TypeOf((*MockStore)(nil).UpdateEncryptedChatMCPServerHeaders), ctx, arg)
+}
+
+// UpdateEncryptedFoundationBuildPayloads mocks base method.
+func (m *MockStore) UpdateEncryptedFoundationBuildPayloads(ctx context.Context, arg database.UpdateEncryptedFoundationBuildPayloadsParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateEncryptedFoundationBuildPayloads", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateEncryptedFoundationBuildPayloads indicates an expected call of UpdateEncryptedFoundationBuildPayloads.
+func (mr *MockStoreMockRecorder) UpdateEncryptedFoundationBuildPayloads(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateEncryptedFoundationBuildPayloads", reflect.TypeOf((*MockStore)(nil).UpdateEncryptedFoundationBuildPayloads), ctx, arg)
 }
 
 // UpdateEncryptedUserAIProviderKey mocks base method.

@@ -18111,6 +18111,135 @@ func (q *sqlQuerier) GetFoundationBuildOutputsByID(ctx context.Context, id uuid.
 	return i, err
 }
 
+const getFoundationBuildPayloadsForUpdate = `-- name: GetFoundationBuildPayloadsForUpdate :many
+SELECT
+	fb.id,
+	fb.provisioner_state,
+	fb.provisioner_state_key_id,
+	fb.plan_file,
+	fb.plan_file_key_id,
+	fb.plan_diff,
+	fb.plan_diff_key_id,
+	fb.outputs,
+	fb.outputs_key_id
+FROM
+	foundation_builds AS fb
+WHERE
+	fb.id IN (
+		SELECT
+			sized.id
+		FROM
+			(
+				SELECT
+					id,
+					SUM(
+						COALESCE(octet_length(provisioner_state), 0)
+						+ COALESCE(octet_length(plan_file), 0)
+						+ COALESCE(octet_length(plan_diff), 0)
+						+ COALESCE(octet_length(outputs), 0)
+					) OVER (ORDER BY id) AS running_bytes,
+					ROW_NUMBER() OVER (ORDER BY id) AS page_row
+				FROM
+					foundation_builds
+				WHERE
+					id > $1 :: uuid
+					AND (
+						(
+							provisioner_state IS NOT NULL
+							AND provisioner_state_key_id IS DISTINCT FROM $2 :: text
+						)
+						OR (
+							plan_file IS NOT NULL
+							AND plan_file_key_id IS DISTINCT FROM $2 :: text
+						)
+						OR (
+							plan_diff IS NOT NULL
+							AND plan_diff_key_id IS DISTINCT FROM $2 :: text
+						)
+						OR (
+							outputs IS NOT NULL
+							AND outputs_key_id IS DISTINCT FROM $2 :: text
+						)
+					)
+				ORDER BY
+					id
+				LIMIT
+					$3 :: int
+			) AS sized
+		WHERE
+			sized.page_row = 1
+			OR sized.running_bytes <= $4 :: bigint
+	)
+ORDER BY
+	fb.id
+FOR NO KEY UPDATE OF fb
+`
+
+type GetFoundationBuildPayloadsForUpdateParams struct {
+	AfterID    uuid.UUID      `db:"after_id" json:"after_id"`
+	SkipKeyID  sql.NullString `db:"skip_key_id" json:"skip_key_id"`
+	LimitCount int32          `db:"limit_count" json:"limit_count"`
+	MaxBytes   int64          `db:"max_bytes" json:"max_bytes"`
+}
+
+type GetFoundationBuildPayloadsForUpdateRow struct {
+	ID                    uuid.UUID      `db:"id" json:"id"`
+	ProvisionerState      []byte         `db:"provisioner_state" json:"provisioner_state"`
+	ProvisionerStateKeyID sql.NullString `db:"provisioner_state_key_id" json:"provisioner_state_key_id"`
+	PlanFile              []byte         `db:"plan_file" json:"plan_file"`
+	PlanFileKeyID         sql.NullString `db:"plan_file_key_id" json:"plan_file_key_id"`
+	PlanDiff              sql.NullString `db:"plan_diff" json:"plan_diff"`
+	PlanDiffKeyID         sql.NullString `db:"plan_diff_key_id" json:"plan_diff_key_id"`
+	Outputs               []byte         `db:"outputs" json:"outputs"`
+	OutputsKeyID          sql.NullString `db:"outputs_key_id" json:"outputs_key_id"`
+}
+
+// Returns a page of the builds, across the deployment, that hold a
+// provisioner_state, plan_file, plan_diff or outputs whose key ID is not
+// skip_key_id, ordered by id, and locks their rows. With a NULL skip_key_id
+// these are the builds that hold a payload with a key ID. A page holds at
+// most limit_count builds and stops before the stored size of its payloads
+// passes max_bytes, but always holds at least one build. Pass the last
+// returned id as after_id to fetch the next page. Used only by the dbcrypt
+// commands.
+func (q *sqlQuerier) GetFoundationBuildPayloadsForUpdate(ctx context.Context, arg GetFoundationBuildPayloadsForUpdateParams) ([]GetFoundationBuildPayloadsForUpdateRow, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationBuildPayloadsForUpdate,
+		arg.AfterID,
+		arg.SkipKeyID,
+		arg.LimitCount,
+		arg.MaxBytes,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetFoundationBuildPayloadsForUpdateRow
+	for rows.Next() {
+		var i GetFoundationBuildPayloadsForUpdateRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProvisionerState,
+			&i.ProvisionerStateKeyID,
+			&i.PlanFile,
+			&i.PlanFileKeyID,
+			&i.PlanDiff,
+			&i.PlanDiffKeyID,
+			&i.Outputs,
+			&i.OutputsKeyID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getFoundationBuildPlanDiffByID = `-- name: GetFoundationBuildPlanDiffByID :one
 SELECT
 	foundation_id,
@@ -18395,6 +18524,64 @@ func (q *sqlQuerier) InsertFoundationBuild(ctx context.Context, arg InsertFounda
 		arg.InputStateBuildID,
 		arg.ProvisionerState,
 		arg.ProvisionerStateKeyID,
+	)
+	return err
+}
+
+const updateEncryptedFoundationBuildPayloads = `-- name: UpdateEncryptedFoundationBuildPayloads :exec
+UPDATE
+	foundation_builds
+SET
+	provisioner_state = NULLIF($1 :: bytea, '' :: bytea),
+	provisioner_state_key_id = CASE
+		WHEN NULLIF($1 :: bytea, '' :: bytea) IS NULL THEN NULL
+		ELSE $2 :: text
+	END,
+	plan_file = NULLIF($3 :: bytea, '' :: bytea),
+	plan_file_key_id = CASE
+		WHEN NULLIF($3 :: bytea, '' :: bytea) IS NULL THEN NULL
+		ELSE $4 :: text
+	END,
+	plan_diff = NULLIF($5 :: text, ''),
+	plan_diff_key_id = CASE
+		WHEN NULLIF($5 :: text, '') IS NULL THEN NULL
+		ELSE $6 :: text
+	END,
+	outputs = NULLIF($7 :: bytea, '' :: bytea),
+	outputs_key_id = CASE
+		WHEN NULLIF($7 :: bytea, '' :: bytea) IS NULL THEN NULL
+		ELSE $8 :: text
+	END
+WHERE
+	id = $9 :: uuid
+`
+
+type UpdateEncryptedFoundationBuildPayloadsParams struct {
+	ProvisionerState      []byte         `db:"provisioner_state" json:"provisioner_state"`
+	ProvisionerStateKeyID sql.NullString `db:"provisioner_state_key_id" json:"provisioner_state_key_id"`
+	PlanFile              []byte         `db:"plan_file" json:"plan_file"`
+	PlanFileKeyID         sql.NullString `db:"plan_file_key_id" json:"plan_file_key_id"`
+	PlanDiff              sql.NullString `db:"plan_diff" json:"plan_diff"`
+	PlanDiffKeyID         sql.NullString `db:"plan_diff_key_id" json:"plan_diff_key_id"`
+	Outputs               []byte         `db:"outputs" json:"outputs"`
+	OutputsKeyID          sql.NullString `db:"outputs_key_id" json:"outputs_key_id"`
+	ID                    uuid.UUID      `db:"id" json:"id"`
+}
+
+// Writes the provisioner_state, plan_file, plan_diff and outputs of a build of
+// any action, with their key IDs, and no other column. An empty value is stored
+// as NULL, with a NULL key ID. Used only by the dbcrypt commands.
+func (q *sqlQuerier) UpdateEncryptedFoundationBuildPayloads(ctx context.Context, arg UpdateEncryptedFoundationBuildPayloadsParams) error {
+	_, err := q.db.ExecContext(ctx, updateEncryptedFoundationBuildPayloads,
+		arg.ProvisionerState,
+		arg.ProvisionerStateKeyID,
+		arg.PlanFile,
+		arg.PlanFileKeyID,
+		arg.PlanDiff,
+		arg.PlanDiffKeyID,
+		arg.Outputs,
+		arg.OutputsKeyID,
+		arg.ID,
 	)
 	return err
 }
