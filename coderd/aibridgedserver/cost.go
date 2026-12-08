@@ -84,7 +84,7 @@ type tokenUsageCost struct {
 // table, and a cost outside the maxCostMicros range. A NULL cost means the cost
 // is unknown.
 // Any other error is returned.
-func (s *Server) resolveTokenUsageCost(ctx context.Context, intc database.AIBridgeInterception, in *proto.RecordTokenUsageRequest) (tokenUsageCost, error) {
+func (s *Server) resolveTokenUsageCost(ctx context.Context, intc database.AIBridgeInterception, in *proto.RecordTokenUsageRequest, serviceTier string) (tokenUsageCost, error) {
 	var result tokenUsageCost
 
 	// Resolve the effective group for attribution, independent of whether the
@@ -135,18 +135,25 @@ func (s *Server) resolveTokenUsageCost(ctx context.Context, intc database.AIBrid
 	// Snapshot the most specific price for the requested model, falling back
 	// to the model reported by the provider, and compute cost. The stored
 	// organization selects organization prices; a NULL organization matches
-	// only site-wide prices.
+	// only site-wide prices. Priority and Fast are names for the same tier.
+	// Use the returned tier so a provider downgrade uses standard prices.
+	if serviceTier == "priority" {
+		serviceTier = "fast"
+	}
 	price, err := s.store.GetAIModelPriceForProvider(ctx, database.GetAIModelPriceForProviderParams{
 		ProviderType:   configuredType,
 		Model:          intc.Model,
 		OrganizationID: intc.OrganizationID,
 		ProviderModel:  in.GetProviderModel(),
 		ProviderID:     provider.ID,
+		ServiceTier:    serviceTier,
 	})
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		// Neither model is in the price table: record tokens but leave cost NULL.
-		s.logger.Debug(ctx, "no price found for model, recording token usage with NULL cost",
+		// Never substitute standard prices for unpriced Fast usage.
+		s.logger.Warn(ctx, "no price found for model tier, recording token usage with NULL cost",
+			slog.F("interception_id", intc.ID),
+			slog.F("service_tier", serviceTier),
 			slog.F("provider", configuredType),
 			slog.F("model", intc.Model),
 			slog.F("provider_model", in.GetProviderModel()))

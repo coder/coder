@@ -151,7 +151,8 @@ func TestSeedFromBytes(t *testing.T) {
 				"input_price": 1,
 				"output_price": 2,
 				"cache_read_price": 3,
-				"cache_write_price": 4
+				"cache_write_price": 4,
+				"fast": {"input_price": 5, "output_price": 6, "cache_read_price": 7, "cache_write_price": 8}
 			}]`),
 			Source: database.AIModelPriceSourceDefault,
 		}))
@@ -171,6 +172,8 @@ func TestSeedFromBytes(t *testing.T) {
 		require.Equal(t, int64(1_250_000), got.CacheReadPrice.Int64)
 		require.False(t, got.CacheWritePrice.Valid)
 		require.Zero(t, got.CacheWritePrice.Int64)
+		require.False(t, got.FastInputPrice.Valid, "a missing Fast seed clears a stale default rate")
+		require.False(t, got.FastCacheReadPrice.Valid)
 		require.Equal(t, before.CreatedAt, got.CreatedAt)
 		require.True(t, got.UpdatedAt.After(before.UpdatedAt))
 	})
@@ -223,6 +226,10 @@ func TestSeedFromBytes(t *testing.T) {
 			OutputPrice:     ptr.Ref(int64(22)),
 			CacheReadPrice:  ptr.Ref(int64(33)),
 			CacheWritePrice: ptr.Ref(int64(44)),
+			Fast: &pricebook.TokenPrices{
+				InputPrice: ptr.Ref(int64(55)), OutputPrice: ptr.Ref(int64(66)),
+				CacheReadPrice: ptr.Ref(int64(77)), CacheWritePrice: ptr.Ref(int64(88)),
+			},
 		}}))
 		require.NoError(t, prices.SeedFromBytes(ctx, db, seed.Bytes()))
 
@@ -234,6 +241,10 @@ func TestSeedFromBytes(t *testing.T) {
 		require.Equal(t, int64(22), got.OutputPrice.Int64)
 		require.Equal(t, int64(33), got.CacheReadPrice.Int64)
 		require.Equal(t, int64(44), got.CacheWritePrice.Int64)
+		require.Equal(t, int64(55), got.FastInputPrice.Int64)
+		require.Equal(t, int64(66), got.FastOutputPrice.Int64)
+		require.Equal(t, int64(77), got.FastCacheReadPrice.Int64)
+		require.Equal(t, int64(88), got.FastCacheWritePrice.Int64)
 	})
 
 	t.Run("LeavesCustomPricesUntouched", func(t *testing.T) {

@@ -175,11 +175,12 @@ For delivery methods, see [Notifications](../../admin/monitoring/notifications/i
 
 ## How spend is calculated
 
-Coder multiplies the token usage of each request by the published price of its model.
-Prices come from a curated [models.dev](https://models.dev) snapshot that ships with every Coder release, so no configuration is required.
+Coder multiplies the token usage of each request by the applicable price for its model and service tier.
+Prices come from a curated [models.dev](https://models.dev) snapshot that ships with every Coder release.
+For a model and tier with a price in that snapshot, no configuration is required.
 
 Coder prices a request by the model the client requested.
-When that model has no price, Coder uses the price of the model the provider reports serving, for example when the provider resolves an alias to a specific model.
+When that model has no price for the selected service tier, Coder uses the price of the model the provider reports serving, for example when the provider resolves an alias to a specific model.
 Coder uses the first price it finds, in this order:
 
 1. A custom price for the requested model.
@@ -187,7 +188,11 @@ Coder uses the first price it finds, in this order:
 1. A custom price for the model the provider reports.
 1. The default price for the model the provider reports.
 
-A price for the requested model always takes precedence, even when the model the provider reports has a custom price.
+Within a service tier, the requested model's price takes precedence over the reported model's price, even if the latter is custom.
+Coder uses the service tier that the provider reports to choose a price.
+The `priority` and `fast` tiers use Fast prices; other tiers use standard prices.
+If the provider omits the tier, Coder uses the tier requested by the client.
+Coder doesn't substitute standard prices for a missing Fast price.
 
 Spend accumulates only from the moment v2.36 is deployed.
 Upgrading mid-month therefore produces a partial first period.
@@ -223,15 +228,13 @@ To use your own price for any of these models, see [Configure model prices](#con
 >
 > - Default prices are list prices.
 >   A custom price brings spend closer to the rates a deployment actually pays, though billing rules that are not a per-token rate, such as committed-use discounts, cannot be represented.
-> - [Fast Mode](../../coder-agents/index.md#fast-mode) requests priority processing at higher cost.
->   Coder uses the same model price regardless of service tier, so chat cost estimates and budget spend can understate provider charges for Fast requests.
-> - A model with no price adds nothing to spend.
->   Its token usage is still recorded, but it never counts toward a limit, so a user who calls only unpriced models is effectively unlimited.
->   Setting a price for the model closes the gap.
+> - A request without a price for its selected service tier adds nothing to spend.
+>   Its token usage is still recorded, but it never counts toward a limit, even if the model has a price for another tier.
+>   Set a price for the missing tier to close the gap.
 
 Monitor `coder_ai_gateway_cost_control_unpriced_token_usage_records_total`, labeled by `provider`, `provider_type`, `model`, and `provider_model`, to detect unpriced usage.
 `model` is the model the client requested, and `provider_model` is the model the provider reported, or empty when the provider didn't report one.
-Set a price for either model under its `provider_type` to close the gap.
+Set a price for either model under its `provider_type` and the selected service tier to close the gap.
 Any non-zero value means spend is under-counted.
 Because the price book ships with the release, a newly launched model is unpriced until you upgrade Coder or set a price for it yourself.
 
@@ -278,6 +281,34 @@ Price several models at once from a JSON document in the same shape as the price
 ```sh
 coder exp ai-model-prices update prices.json
 ```
+
+To set separate rates for Fast processing, add a `fast` object to a model's JSON price.
+Provide input and output rates, plus each cache rate that has a standard price:
+
+```json
+[
+  {
+    "provider": "openai",
+    "model": "my-model",
+    "input_price": 2000000,
+    "output_price": 8000000,
+    "cache_read_price": 500000,
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 3500000,
+      "output_price": 14000000,
+      "cache_read_price": 875000,
+      "cache_write_price": null
+    }
+  }
+]
+```
+
+Omit `fast` when updating only standard prices to preserve an existing custom Fast price.
+Set `"fast": null` to clear a custom Fast price.
+If you have not set a custom Fast price, Coder can still use a Fast price from its price book.
+Use `--source all` to view both sets of prices when a model has a custom standard price.
+For a single model, you can also provide all four `--fast-*-price` flags alongside the standard price flags.
 
 > [!IMPORTANT]
 >

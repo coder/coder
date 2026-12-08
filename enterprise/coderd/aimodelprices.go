@@ -255,6 +255,8 @@ func validateAIModelPrices(requested []codersdk.AIModelPriceUpsert, keys []aiMod
 			CacheWrite: price.CacheWritePrice,
 		})...)
 
+		validations = append(validations, validateAIModelFastPrice(field, keysAt(keys, i), price)...)
+
 		key := modelKey{provider: price.Provider, model: price.Model}
 		if _, duplicate := seen[key]; duplicate {
 			validations = append(validations, codersdk.ValidationError{
@@ -344,6 +346,52 @@ func validateAIModelPriceValues(field string, keys aiModelPriceKeys, prices aiMo
 		})
 	}
 
+	return validations
+}
+
+func validateAIModelFastPrice(field string, keys aiModelPriceKeys, price codersdk.AIModelPriceUpsert) []codersdk.ValidationError {
+	raw, present := keys["fast"]
+	if !present || strings.TrimSpace(string(raw)) == "null" {
+		return nil
+	}
+	var fastKeys aiModelPriceKeys
+	if err := json.Unmarshal(raw, &fastKeys); err != nil || fastKeys == nil {
+		return []codersdk.ValidationError{{Field: field + ".fast", Detail: "Fast prices must be an object or null."}}
+	}
+	if price.Fast == nil {
+		return nil // The request decoder reports invalid Fast values first.
+	}
+	fast := price.Fast
+	values := []struct {
+		name  string
+		value *int64
+		base  *int64
+	}{
+		{"input_price", fast.InputPrice, price.InputPrice},
+		{"output_price", fast.OutputPrice, price.OutputPrice},
+		{"cache_read_price", fast.CacheReadPrice, price.CacheReadPrice},
+		{"cache_write_price", fast.CacheWritePrice, price.CacheWritePrice},
+	}
+	var validations []codersdk.ValidationError
+	for i, item := range values {
+		name := field + ".fast." + item.name
+		if _, ok := fastKeys[item.name]; !ok {
+			validations = append(validations, codersdk.ValidationError{
+				Field: name, Detail: "Price is required. Use 'null' for a price that is not known.",
+			})
+			continue
+		}
+		if item.value == nil && (i < 2 || item.base != nil) {
+			validations = append(validations, codersdk.ValidationError{
+				Field: name, Detail: "Fast price is required when the standard price is known.",
+			})
+		}
+		if item.value != nil && *item.value < 0 {
+			validations = append(validations, codersdk.ValidationError{
+				Field: name, Detail: "Price must not be negative.",
+			})
+		}
+	}
 	return validations
 }
 

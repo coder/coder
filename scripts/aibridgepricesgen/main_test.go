@@ -54,7 +54,7 @@ func TestConvert(t *testing.T) {
 		},
 		"openai": {
 			"models": {
-				"gpt-4o": {"cost": {"input": 2.5, "output": 10, "cache_read": 1.25}},
+				"gpt-4o": {"cost": {"input": 2.5, "output": 10, "cache_read": 1.25}, "experimental": {"modes": {"fast": {"cost": {"input": 4, "output": 18, "cache_read": 2.25}}}}},
 				"gpt-no-prices": {}
 			}
 		},
@@ -96,6 +96,11 @@ func TestConvert(t *testing.T) {
 	require.Equal(t, int64(10_000_000), *gpt.OutputPrice)
 	require.Equal(t, int64(1_250_000), *gpt.CacheReadPrice)
 	require.Nil(t, gpt.CacheWritePrice)
+	require.Equal(t, &pricebook.TokenPrices{
+		InputPrice: int64Ptr(4_000_000), OutputPrice: int64Ptr(18_000_000),
+		CacheReadPrice: int64Ptr(2_250_000),
+	}, gpt.Fast)
+	require.Nil(t, sonnet.Fast)
 }
 
 // TestConvertMissingProvider covers both shapes of "configured provider has
@@ -158,6 +163,33 @@ func TestValidate(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "converted rows have no pricing data")
 	})
+}
+
+func TestConvertRejectsIncompleteFast(t *testing.T) {
+	t.Parallel()
+	base := upstreamModel{Cost: &upstreamCost{
+		Input: floatPtr(1), Output: floatPtr(2), CacheRead: floatPtr(0.5),
+	}}
+	tests := []struct {
+		name string
+		fast upstreamCost
+	}{
+		{"missing output", upstreamCost{Input: floatPtr(3), CacheRead: floatPtr(1)}},
+		{"missing cache read", upstreamCost{Input: floatPtr(3), Output: floatPtr(4)}},
+		{"negative input", upstreamCost{Input: floatPtr(-1), Output: floatPtr(4), CacheRead: floatPtr(1)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			model := base
+			model.Experimental.Modes.Fast.Cost = &tt.fast
+			rows, err := convert(map[string]upstreamProvider{
+				"openai": {Models: map[string]upstreamModel{"gpt": model}},
+			}, []string{"openai"})
+			require.ErrorContains(t, err, "Fast price")
+			require.Empty(t, rows)
+		})
+	}
 }
 
 func floatPtr(v float64) *float64 { return &v }

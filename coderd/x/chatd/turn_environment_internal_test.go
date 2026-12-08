@@ -29,6 +29,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatadvisor"
+	"github.com/coder/coder/v2/coderd/x/chatd/chaterror"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatopenai"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
@@ -207,8 +208,25 @@ func TestBuildTurnEnvironmentFastModeWire(t *testing.T) {
 	})
 	require.NoError(t, err)
 	modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		Model: "gpt-4o-mini", OrganizationID: org.ID,
+		Model: "fast-turn-" + uuid.NewString(), OrganizationID: org.ID,
 		AIProviderID: uuid.NullUUID{UUID: provider.ID, Valid: true}, Options: options,
+	})
+	seedFastPrice := func(fast map[string]any) {
+		t.Helper()
+		seed, err := json.Marshal([]map[string]any{{
+			"provider": "openai", "model": modelConfig.Model,
+			"input_price": 100, "output_price": 200,
+			"cache_read_price": 50, "cache_write_price": 25,
+			"fast": fast,
+		}})
+		require.NoError(t, err)
+		require.NoError(t, db.UpsertAIModelPrices(ctx, database.UpsertAIModelPricesParams{
+			Seed: seed, Source: database.AIModelPriceSourceCustom,
+		}))
+	}
+	seedFastPrice(map[string]any{
+		"input_price": 300, "output_price": 600,
+		"cache_read_price": 150, "cache_write_price": 75,
 	})
 	makeChat := func(parentID uuid.UUID) chatstate.CreateChatResult {
 		t.Helper()
@@ -268,6 +286,13 @@ func TestBuildTurnEnvironmentFastModeWire(t *testing.T) {
 	}
 	checkTurn(root, "priority")
 	checkTurn(child, "flex")
+
+	seedFastPrice(map[string]any{"input_price": 300, "output_price": 600})
+	_, err = server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: root.Chat, Messages: root.InitialMessages})
+	require.ErrorContains(t, err, "Fast pricing is not configured")
+	classified := chaterror.Classify(err)
+	require.Equal(t, codersdk.ChatErrorKindConfig, classified.Kind)
+	require.False(t, classified.Retryable)
 
 	_, err = db.UpdateChatModelConfig(ctx, database.UpdateChatModelConfigParams{
 		ID: modelConfig.ID, Model: modelConfig.Model, DisplayName: modelConfig.DisplayName,

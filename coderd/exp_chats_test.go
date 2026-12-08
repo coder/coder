@@ -8337,6 +8337,40 @@ func TestChatFastModeRequiresRawOpenAIOptIn(t *testing.T) {
 	require.Equal(t, "allow_fast_mode requires a raw OpenAI provider.", requireSDKError(t, err, http.StatusBadRequest).Detail)
 	memberRawClient, _ := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
 	memberClient := codersdk.NewExperimentalClient(memberRawClient)
+	unpriced := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		Model: "fast-unpriced-" + uuid.NewString(), OrganizationID: user.OrganizationID,
+		AIProviderID: uuid.NullUUID{UUID: provider.ID, Valid: true}, Options: raw.Options,
+	})
+	_, err = memberClient.CreateChat(ctx, codersdk.CreateChatRequest{
+		OrganizationID: user.OrganizationID, ModelConfigID: &unpriced.ID, Content: input, FastMode: ptr.Ref(true),
+	})
+	priceErr := requireSDKError(t, err, http.StatusBadRequest)
+	require.Equal(t, "Fast mode is unavailable for this model.", priceErr.Message)
+	require.Contains(t, priceErr.Detail, "complete Fast pricing")
+
+	seedPrice := func(model string, fast map[string]any) {
+		t.Helper()
+		price := map[string]any{
+			"provider": "openai", "model": model,
+			"input_price": 100, "output_price": 200,
+			"cache_read_price": 50, "cache_write_price": 25,
+			"fast": fast,
+		}
+		seed, err := json.Marshal([]map[string]any{price})
+		require.NoError(t, err)
+		require.NoError(t, db.UpsertAIModelPrices(dbauthz.AsAIBridged(ctx), database.UpsertAIModelPricesParams{
+			Seed: seed, Source: database.AIModelPriceSourceCustom,
+		}))
+	}
+	seedPrice(unpriced.Model, map[string]any{"input_price": 300, "output_price": 600})
+	_, err = memberClient.CreateChat(ctx, codersdk.CreateChatRequest{
+		OrganizationID: user.OrganizationID, ModelConfigID: &unpriced.ID, Content: input, FastMode: ptr.Ref(true),
+	})
+	require.Equal(t, "Fast mode is unavailable for this model.", requireSDKError(t, err, http.StatusBadRequest).Message)
+	seedPrice(raw.Model, map[string]any{
+		"input_price": 300, "output_price": 600,
+		"cache_read_price": 150, "cache_write_price": 75,
+	})
 	memberChat, err := memberClient.CreateChat(ctx, codersdk.CreateChatRequest{
 		OrganizationID: user.OrganizationID, ModelConfigID: &raw.ID, Content: input, FastMode: ptr.Ref(true),
 	})
@@ -8385,6 +8419,11 @@ func TestChatFastModeRequiresRawOpenAIOptIn(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page.QueuedMessages, 1)
 	require.Equal(t, ptr.Ref(true), page.QueuedMessages[0].FastMode)
+
+	err = client.EditChatQueuedMessage(ctx, created.ID, queued.QueuedMessage.ID, codersdk.EditChatQueuedMessageRequest{
+		Content: input, ModelConfigID: &unpriced.ID, FastMode: ptr.Ref(true),
+	})
+	require.Equal(t, "Fast mode is unavailable for this model.", requireSDKError(t, err, http.StatusBadRequest).Message)
 
 	_, err = client.EditChatMessage(ctx, created.ID, first.Message.ID, codersdk.EditChatMessageRequest{Content: input, FastMode: ptr.Ref(true)})
 	require.NoError(t, err)

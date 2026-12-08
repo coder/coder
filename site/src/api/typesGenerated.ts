@@ -470,6 +470,7 @@ export interface AIModelPrice {
 	readonly output_price: number | null;
 	readonly cache_read_price: number | null;
 	readonly cache_write_price: number | null;
+	readonly fast?: AIModelTokenPrices;
 	readonly source: AIModelPriceSource;
 	readonly created_at: string;
 	readonly updated_at: string;
@@ -488,6 +489,19 @@ export const AIModelPriceSources: AIModelPriceSource[] = ["custom", "default"];
 export interface AIModelPriceUpsert {
 	readonly provider: string;
 	readonly model: string;
+	readonly input_price: number | null;
+	readonly output_price: number | null;
+	readonly cache_read_price: number | null;
+	readonly cache_write_price: number | null;
+	readonly fast?: AIModelTokenPrices | null;
+}
+
+// From codersdk/aimodelprices.go
+/**
+ * AIModelTokenPrices is one processing tier's rates in micro-units per million
+ * tokens. A nil cache price is unknown, not free.
+ */
+export interface AIModelTokenPrices {
 	readonly input_price: number | null;
 	readonly output_price: number | null;
 	readonly cache_read_price: number | null;

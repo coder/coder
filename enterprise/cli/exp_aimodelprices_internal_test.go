@@ -99,6 +99,28 @@ func TestDiffAIModelPrices(t *testing.T) {
 			wantChanged: 1,
 		},
 		{
+			name: "FastOnlyChangeIsNotDropped",
+			current: []codersdk.AIModelPrice{{
+				Provider: "openai", Model: "gpt", InputPrice: new(int64(100)),
+				Fast: &codersdk.AIModelTokenPrices{InputPrice: new(int64(300))},
+			}},
+			requested: []codersdk.AIModelPriceUpsert{{
+				Provider: "openai", Model: "gpt", InputPrice: new(int64(100)),
+				Fast: &codersdk.AIModelTokenPrices{InputPrice: new(int64(400))},
+			}},
+			wantChanged: 1,
+		},
+		{
+			name: "StandardOnlyPreservesFast",
+			current: []codersdk.AIModelPrice{{
+				Provider: "openai", Model: "gpt", InputPrice: new(int64(100)),
+				Fast: &codersdk.AIModelTokenPrices{InputPrice: new(int64(300))},
+			}},
+			requested: []codersdk.AIModelPriceUpsert{{
+				Provider: "openai", Model: "gpt", InputPrice: new(int64(100)),
+			}},
+		},
+		{
 			// A model of the same name under another provider is a different
 			// row, so it does not match.
 			name: "SameModelDifferentProvider",

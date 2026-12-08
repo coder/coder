@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -53,8 +54,10 @@ Coder's price book:
     million tokens.
   * A 'null' price is unknown and adds no cost. An explicit 0 declares the
     model free.
-  * Every entry sets all four prices, so all four are required. Use 'null'
-    for a price you do not have.
+  * Every entry sets all four standard prices. An optional "fast" object
+    sets all four Fast prices; omit it to preserve an existing Fast override,
+    or use "fast": null to clear one. Fast input and output are required,
+    as are Fast cache rates when the standard cache rates are known.
 `
 
 // aiModelPriceRow renders prices as dollars per million tokens for the table
@@ -65,15 +68,19 @@ type aiModelPriceRow struct {
 	codersdk.AIModelPrice `table:"-"`
 
 	// For table format:
-	Provider        string `json:"-" table:"provider,default_sort"`
-	Model           string `json:"-" table:"model"`
-	InputPrice      string `json:"-" table:"input price"`
-	OutputPrice     string `json:"-" table:"output price"`
-	CacheReadPrice  string `json:"-" table:"cache read price"`
-	CacheWritePrice string `json:"-" table:"cache write price"`
-	Source          string `json:"-" table:"source"`
-	CreatedAt       string `json:"-" table:"created at"`
-	UpdatedAt       string `json:"-" table:"updated at"`
+	Provider            string `json:"-" table:"provider,default_sort"`
+	Model               string `json:"-" table:"model"`
+	InputPrice          string `json:"-" table:"input price"`
+	OutputPrice         string `json:"-" table:"output price"`
+	CacheReadPrice      string `json:"-" table:"cache read price"`
+	CacheWritePrice     string `json:"-" table:"cache write price"`
+	FastInputPrice      string `json:"-" table:"fast input price"`
+	FastOutputPrice     string `json:"-" table:"fast output price"`
+	FastCacheReadPrice  string `json:"-" table:"fast cache read price"`
+	FastCacheWritePrice string `json:"-" table:"fast cache write price"`
+	Source              string `json:"-" table:"source"`
+	CreatedAt           string `json:"-" table:"created at"`
+	UpdatedAt           string `json:"-" table:"updated at"`
 }
 
 func (r *RootCmd) aiModelPricesList() *serpent.Command {
@@ -83,7 +90,8 @@ func (r *RootCmd) aiModelPricesList() *serpent.Command {
 		source    string
 		formatter = cliui.NewOutputFormatter(
 			cliui.TableFormat([]aiModelPriceRow{}, []string{
-				"provider", "model", "input price", "output price", "cache read price", "cache write price", "source",
+				"provider", "model", "input price", "output price", "cache read price", "cache write price",
+				"fast input price", "fast output price", "fast cache read price", "fast cache write price", "source",
 			}),
 			cliui.JSONFormat(),
 		)
@@ -137,17 +145,25 @@ func (r *RootCmd) aiModelPricesList() *serpent.Command {
 
 			rows := make([]aiModelPriceRow, 0, len(prices))
 			for _, price := range prices {
+				fast := price.Fast
+				if fast == nil {
+					fast = &codersdk.AIModelTokenPrices{}
+				}
 				rows = append(rows, aiModelPriceRow{
-					AIModelPrice:    price,
-					Provider:        price.Provider,
-					Model:           price.Model,
-					InputPrice:      formatMicros(price.InputPrice),
-					OutputPrice:     formatMicros(price.OutputPrice),
-					CacheReadPrice:  formatMicros(price.CacheReadPrice),
-					CacheWritePrice: formatMicros(price.CacheWritePrice),
-					Source:          string(price.Source),
-					CreatedAt:       humanize.Time(price.CreatedAt),
-					UpdatedAt:       humanize.Time(price.UpdatedAt),
+					AIModelPrice:        price,
+					Provider:            price.Provider,
+					Model:               price.Model,
+					InputPrice:          formatMicros(price.InputPrice),
+					OutputPrice:         formatMicros(price.OutputPrice),
+					CacheReadPrice:      formatMicros(price.CacheReadPrice),
+					CacheWritePrice:     formatMicros(price.CacheWritePrice),
+					FastInputPrice:      formatMicros(fast.InputPrice),
+					FastOutputPrice:     formatMicros(fast.OutputPrice),
+					FastCacheReadPrice:  formatMicros(fast.CacheReadPrice),
+					FastCacheWritePrice: formatMicros(fast.CacheWritePrice),
+					Source:              string(price.Source),
+					CreatedAt:           humanize.Time(price.CreatedAt),
+					UpdatedAt:           humanize.Time(price.UpdatedAt),
 				})
 			}
 
@@ -171,12 +187,8 @@ func (r *RootCmd) aiModelPricesList() *serpent.Command {
 
 func (r *RootCmd) aiModelPricesUpdate() *serpent.Command {
 	var (
-		provider   string
-		model      string
-		input      string
-		output     string
-		cacheRead  string
-		cacheWrite string
+		provider, model, input, output, cacheRead, cacheWrite string
+		fastInput, fastOutput, fastCacheRead, fastCacheWrite  string
 	)
 
 	cmd := &serpent.Command{
@@ -234,6 +246,26 @@ func (r *RootCmd) aiModelPricesUpdate() *serpent.Command {
 				Description: "Cache write price in micro-units per million tokens, or 'null' if unknown.",
 				Value:       serpent.StringOf(&cacheWrite),
 			},
+			{
+				Flag:        "fast-input-price",
+				Description: "Fast input price in micro-units per million tokens.",
+				Value:       serpent.StringOf(&fastInput),
+			},
+			{
+				Flag:        "fast-output-price",
+				Description: "Fast output price in micro-units per million tokens.",
+				Value:       serpent.StringOf(&fastOutput),
+			},
+			{
+				Flag:        "fast-cache-read-price",
+				Description: "Fast cache read price, or 'null' when standard cache read is unknown.",
+				Value:       serpent.StringOf(&fastCacheRead),
+			},
+			{
+				Flag:        "fast-cache-write-price",
+				Description: "Fast cache write price, or 'null' when standard cache write is unknown.",
+				Value:       serpent.StringOf(&fastCacheWrite),
+			},
 			cliui.SkipPromptOption(),
 		},
 		Handler: func(inv *serpent.Invocation) error {
@@ -281,7 +313,10 @@ func (r *RootCmd) aiModelPricesUpdate() *serpent.Command {
 	return cmd
 }
 
-var modelPriceFlags = []string{"input-price", "output-price", "cache-read-price", "cache-write-price"}
+var (
+	modelPriceFlags     = []string{"input-price", "output-price", "cache-read-price", "cache-write-price"}
+	fastModelPriceFlags = []string{"fast-input-price", "fast-output-price", "fast-cache-read-price", "fast-cache-write-price"}
+)
 
 // readAIModelPrices picks the input source and returns the requested prices,
 // reporting whether they were read from stdin. The single-model flags win when
@@ -309,7 +344,7 @@ func readAIModelPrices(inv *serpent.Invocation, provider, model string) ([]coder
 // userSetPriceFlags lists the price flags the caller supplied.
 func userSetPriceFlags(inv *serpent.Invocation) []string {
 	var provided []string
-	for _, name := range modelPriceFlags {
+	for _, name := range append(modelPriceFlags, fastModelPriceFlags...) {
 		if opt := inv.Command.Options.ByFlag(name); opt != nil && opt.ValueSource != serpent.ValueSourceNone {
 			provided = append(provided, name)
 		}
@@ -324,9 +359,18 @@ func validateModelPriceFlags(provider, model string, providedFlags []string) err
 	}
 	// An entry sets all four prices, so every flag is required. Leaving one out
 	// would clear that price rather than preserve it.
-	if len(providedFlags) != len(modelPriceFlags) {
+	fastCount := 0
+	for _, name := range providedFlags {
+		if slices.Contains(fastModelPriceFlags, name) {
+			fastCount++
+		}
+	}
+	if len(providedFlags)-fastCount != len(modelPriceFlags) {
 		return xerrors.Errorf("all price flags are required: --%s. Pass 'null' for a price you do not have",
 			strings.Join(modelPriceFlags, ", --"))
+	}
+	if fastCount > 0 && fastCount != len(fastModelPriceFlags) {
+		return xerrors.Errorf("all Fast price flags are required: --%s", strings.Join(fastModelPriceFlags, ", --"))
 	}
 	return nil
 }
@@ -334,7 +378,16 @@ func validateModelPriceFlags(provider, model string, providedFlags []string) err
 // modelPriceFromFlags builds the entry named by the single-model flags.
 func modelPriceFromFlags(inv *serpent.Invocation, provider, model string) (codersdk.AIModelPriceUpsert, error) {
 	price := codersdk.AIModelPriceUpsert{Provider: provider, Model: model}
-	for _, name := range modelPriceFlags {
+	for _, name := range fastModelPriceFlags {
+		if opt := inv.Command.Options.ByFlag(name); opt != nil && opt.ValueSource != serpent.ValueSourceNone {
+			price.Fast = &codersdk.AIModelTokenPrices{}
+			break
+		}
+	}
+	for _, name := range append(modelPriceFlags, fastModelPriceFlags...) {
+		if strings.HasPrefix(name, "fast-") && price.Fast == nil {
+			continue
+		}
 		// A nil value is an unknown price, spelled "null" to match the JSON
 		// document and the stored column.
 		raw := inv.Command.Options.ByFlag(name).Value.String()
@@ -355,6 +408,14 @@ func modelPriceFromFlags(inv *serpent.Invocation, provider, model string) (coder
 			price.CacheReadPrice = value
 		case "cache-write-price":
 			price.CacheWritePrice = value
+		case "fast-input-price":
+			price.Fast.InputPrice = value
+		case "fast-output-price":
+			price.Fast.OutputPrice = value
+		case "fast-cache-read-price":
+			price.Fast.CacheReadPrice = value
+		case "fast-cache-write-price":
+			price.Fast.CacheWritePrice = value
 		}
 	}
 	return price, nil
@@ -443,7 +504,18 @@ func pricesEqual(requested codersdk.AIModelPriceUpsert, stored codersdk.AIModelP
 	return priceEqual(requested.InputPrice, stored.InputPrice) &&
 		priceEqual(requested.OutputPrice, stored.OutputPrice) &&
 		priceEqual(requested.CacheReadPrice, stored.CacheReadPrice) &&
-		priceEqual(requested.CacheWritePrice, stored.CacheWritePrice)
+		priceEqual(requested.CacheWritePrice, stored.CacheWritePrice) &&
+		(!requested.FastSet && requested.Fast == nil || fastPricesEqual(requested.Fast, stored.Fast))
+}
+
+func fastPricesEqual(a, b *codersdk.AIModelTokenPrices) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return priceEqual(a.InputPrice, b.InputPrice) &&
+		priceEqual(a.OutputPrice, b.OutputPrice) &&
+		priceEqual(a.CacheReadPrice, b.CacheReadPrice) &&
+		priceEqual(a.CacheWritePrice, b.CacheWritePrice)
 }
 
 // priceEqual compares two prices, treating unknown as equal only to unknown.
@@ -498,12 +570,18 @@ func describePriceChanges(change aiModelPriceChange) []string {
 		"cache_read_price":  change.old.CacheReadPrice,
 		"cache_write_price": change.old.CacheWritePrice,
 	}
+	if change.old.Fast != nil {
+		old["fast.input_price"] = change.old.Fast.InputPrice
+		old["fast.output_price"] = change.old.Fast.OutputPrice
+		old["fast.cache_read_price"] = change.old.Fast.CacheReadPrice
+		old["fast.cache_write_price"] = change.old.Fast.CacheWritePrice
+	}
 	var lines []string
 	for _, named := range namedPrices(change.price) {
 		if priceEqual(named.value, old[named.name]) {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("%-18s %s -> %s", named.name, formatMicros(old[named.name]), formatMicros(named.value)))
+		lines = append(lines, fmt.Sprintf("%-22s %s -> %s", named.name, formatMicros(old[named.name]), formatMicros(named.value)))
 	}
 	return lines
 }
@@ -514,14 +592,27 @@ type namedPrice struct {
 	value *int64
 }
 
-// namedPrices lists an entry's four prices in field order.
+// namedPrices lists standard prices and any explicitly supplied Fast prices.
 func namedPrices(price codersdk.AIModelPriceUpsert) []namedPrice {
-	return []namedPrice{
+	prices := []namedPrice{
 		{"input_price", price.InputPrice},
 		{"output_price", price.OutputPrice},
 		{"cache_read_price", price.CacheReadPrice},
 		{"cache_write_price", price.CacheWritePrice},
 	}
+	if price.FastSet || price.Fast != nil {
+		fast := price.Fast
+		if fast == nil {
+			fast = &codersdk.AIModelTokenPrices{}
+		}
+		prices = append(prices,
+			namedPrice{"fast.input_price", fast.InputPrice},
+			namedPrice{"fast.output_price", fast.OutputPrice},
+			namedPrice{"fast.cache_read_price", fast.CacheReadPrice},
+			namedPrice{"fast.cache_write_price", fast.CacheWritePrice},
+		)
+	}
+	return prices
 }
 
 // formatMicros renders a micro-unit price as dollars per million tokens. An
