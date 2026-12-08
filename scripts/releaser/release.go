@@ -29,13 +29,7 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 		return xerrors.Errorf("listing tags: %w", err)
 	}
 
-	var latestMainline *version
-	for _, t := range allTags {
-		if t.Pre == "" {
-			latestMainline = &t
-			break
-		}
-	}
+	latestMainline := latestRelease(allTags)
 
 	stableMinor := -1
 	latestStableStr := "(unknown)"
@@ -200,7 +194,7 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 	}
 
 	// --- Find previous version & suggest next ---
-	mergedTags, err := mergedSemverTags()
+	mergedTags, err := mergedSemverTags("HEAD")
 	if err != nil {
 		return xerrors.Errorf("listing merged tags: %w", err)
 	}
@@ -272,13 +266,7 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 		// branch's major.minor. Without this filter, tags from
 		// newer branches reachable via merge history would be
 		// picked up incorrectly.
-		for _, t := range mergedTags {
-			if t.Major == branchMajor && t.Minor == branchMinor {
-				v := t
-				prevVersion = &v
-				break
-			}
-		}
+		prevVersion = latestInSeries(mergedTags, branchMajor, branchMinor)
 
 		// changelogBaseRef is the git ref used as the starting
 		// point for release notes. When a tag exists in this
@@ -289,22 +277,14 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 		// yet. As a last resort we fall back to the latest
 		// reachable tag from a previous minor.
 		if prevVersion == nil {
-			prevReleaseBranch := fmt.Sprintf("release/%d.%d", branchMajor, branchMinor-1)
+			prevReleaseBranch := releaseBranch(branchMajor, branchMinor-1)
 			if err := gitRun("fetch", "--quiet", "origin", prevReleaseBranch); err != nil {
 				warnf(w, "Could not fetch %s: %v", prevReleaseBranch, err)
 			}
-			if mb, mbErr := gitOutput("merge-base", "HEAD", "origin/"+prevReleaseBranch); mbErr == nil && mb != "" {
-				changelogBaseRef = mb
-				infof(w, "Using merge-base with %s as changelog base: %s", prevReleaseBranch, mb[:12])
-			} else {
-				// No previous release branch; fall back to the
-				// latest reachable tag from a previous minor.
-				for _, t := range mergedTags {
-					if t.Major == branchMajor && t.Minor < branchMinor {
-						changelogBaseRef = t.String()
-						break
-					}
-				}
+			var isMergeBase bool
+			changelogBaseRef, isMergeBase = untaggedChangelogBase("HEAD", mergedTags, branchMajor, branchMinor)
+			if isMergeBase {
+				infof(w, "Using merge-base with %s as changelog base: %s", prevReleaseBranch, changelogBaseRef[:12])
 			}
 		}
 
@@ -529,13 +509,7 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 	// release in the previous minor series (e.g. v2.32.X),
 	// not just the delta from the last RC.
 	if !onMain && newVersion.Patch == 0 && !newVersion.IsRC() && prevVersion != nil && prevVersion.IsRC() {
-		var lastStable *version
-		for _, t := range allTags {
-			if t.Pre == "" && t.Major == newVersion.Major && t.Minor < newVersion.Minor {
-				lastStable = &t
-				break
-			}
-		}
+		lastStable := latestBeforeSeries(releaseTags(allTags), newVersion.Major, newVersion.Minor)
 		if lastStable != nil {
 			infof(w, "Changelog base: %s (last stable release before %s series).", lastStable, newVersion)
 			prevVersion = lastStable
@@ -625,7 +599,7 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 		return xerrors.Errorf("commit %s is not on origin/%s; push it (through a PR) before releasing", ref[:12], currentBranch)
 	}
 	if tagExists {
-		tagged, err := gitOutput("rev-list", "-n", "1", newVersion.String())
+		tagged, err := tagCommit(newVersion.String())
 		if err != nil {
 			return xerrors.Errorf("resolving tag %s: %w", newVersion, err)
 		}
