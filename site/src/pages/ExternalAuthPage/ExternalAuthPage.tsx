@@ -3,6 +3,7 @@ import type { FC } from "react";
 import { useMemo } from "react";
 import { useQuery, useQueryClient } from "react-query";
 import { useParams, useSearchParams } from "react-router";
+import { encodePathSegment } from "#/api/api";
 import type { ApiErrorResponse } from "#/api/errors";
 import {
 	exchangeExternalAuthDevice,
@@ -94,7 +95,7 @@ const ExternalAuthPage: FC = () => {
 						variant="outline"
 						onClick={() => {
 							// Redirect to the auth flow again. *crosses fingers*
-							location.href = `/external-auth/${provider}/callback`;
+							location.href = `/external-auth/${encodePathSegment(provider)}/callback`;
 						}}
 					>
 						Retry
@@ -102,7 +103,7 @@ const ExternalAuthPage: FC = () => {
 				</SignInLayout>
 			);
 		}
-		location.href = `/external-auth/${provider}/callback`;
+		location.href = `/external-auth/${encodePathSegment(provider)}/callback`;
 		return null;
 	}
 
