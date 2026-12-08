@@ -2,9 +2,12 @@ package xhttp_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/util/xhttp"
 )
@@ -55,4 +58,70 @@ func TestIsRateLimited(t *testing.T) {
 			assert.Equal(t, tc.want, xhttp.IsRateLimited(resp))
 		})
 	}
+}
+
+func TestReadBody(t *testing.T) {
+	t.Parallel()
+
+	t.Run("WithinLimit", func(t *testing.T) {
+		t.Parallel()
+
+		body, err := xhttp.ReadBody(strings.NewReader("hello"))
+		require.NoError(t, err)
+		require.Equal(t, "hello", string(body))
+	})
+
+	t.Run("AtLimit", func(t *testing.T) {
+		t.Parallel()
+
+		body, err := xhttp.ReadBody(strings.NewReader(strings.Repeat("a", xhttp.MaxResponseBodyBytes)))
+		require.NoError(t, err)
+		require.Len(t, body, xhttp.MaxResponseBodyBytes)
+	})
+
+	t.Run("OverLimit", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := xhttp.ReadBody(strings.NewReader(strings.Repeat("a", xhttp.MaxResponseBodyBytes+1)))
+		require.ErrorIs(t, err, xhttp.ErrResponseBodyTooLarge)
+	})
+
+	t.Run("ReadError", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := xhttp.ReadBody(iotest.ErrReader(assert.AnError))
+		require.ErrorIs(t, err, assert.AnError)
+	})
+}
+
+func TestDecodeJSON(t *testing.T) {
+	t.Parallel()
+
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+
+		var v struct {
+			Name string `json:"name"`
+		}
+		err := xhttp.DecodeJSON(strings.NewReader(`{"name":"coder"}`), &v)
+		require.NoError(t, err)
+		require.Equal(t, "coder", v.Name)
+	})
+
+	t.Run("InvalidJSON", func(t *testing.T) {
+		t.Parallel()
+
+		var v map[string]string
+		err := xhttp.DecodeJSON(strings.NewReader(`not json`), &v)
+		require.Error(t, err)
+		require.NotErrorIs(t, err, xhttp.ErrResponseBodyTooLarge)
+	})
+
+	t.Run("OverLimit", func(t *testing.T) {
+		t.Parallel()
+
+		var v map[string]string
+		err := xhttp.DecodeJSON(strings.NewReader(`{"name":"`+strings.Repeat("a", xhttp.MaxResponseBodyBytes)+`"}`), &v)
+		require.ErrorIs(t, err, xhttp.ErrResponseBodyTooLarge)
+	})
 }

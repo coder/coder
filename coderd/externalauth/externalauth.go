@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -675,14 +674,17 @@ func (c *Config) ValidateToken(ctx context.Context, token *oauth2.Token) (bool, 
 		// Success, handled below.
 
 	default:
-		data, _ := io.ReadAll(res.Body)
+		data, err := xhttp.ReadBody(res.Body)
+		if err != nil {
+			return false, nil, xerrors.Errorf("status %d: %w", res.StatusCode, err)
+		}
 		return false, nil, xerrors.Errorf("status %d: body: %s", res.StatusCode, data)
 	}
 
 	var user *codersdk.ExternalAuthUser
 	if c.Type == string(codersdk.EnhancedExternalAuthProviderGitHub) {
 		var ghUser github.User
-		err = json.NewDecoder(res.Body).Decode(&ghUser)
+		err = xhttp.DecodeJSON(res.Body, &ghUser)
 		if err == nil {
 			user = &codersdk.ExternalAuthUser{
 				ID:         ghUser.GetID(),
@@ -782,7 +784,7 @@ func (c *Config) AppInstallations(ctx context.Context, token string) ([]codersdk
 		var ghInstalls struct {
 			Installations []*github.Installation `json:"installations"`
 		}
-		err = json.NewDecoder(res.Body).Decode(&ghInstalls)
+		err = xhttp.DecodeJSON(res.Body, &ghInstalls)
 		if err != nil {
 			return nil, false, err
 		}
@@ -824,7 +826,7 @@ func (c *Config) RevokeToken(ctx context.Context, link database.ExternalAuthLink
 		return false, err
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
+	body, err := xhttp.ReadBody(res.Body)
 	if err != nil {
 		return false, err
 	}
@@ -926,10 +928,10 @@ func (c *DeviceAuth) AuthorizeDevice(ctx context.Context) (*codersdk.ExternalAut
 		codersdk.ExternalAuthDevice
 		ErrorDescription string `json:"error_description"`
 	}
-	err = json.NewDecoder(resp.Body).Decode(&r)
+	err = xhttp.DecodeJSON(resp.Body, &r)
 	if err != nil {
-		mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-		if err != nil {
+		mediaType, _, mimeErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+		if mimeErr != nil {
 			mediaType = "unknown"
 		}
 
@@ -994,7 +996,7 @@ func (c *DeviceAuth) ExchangeDeviceCode(ctx context.Context, deviceCode string) 
 		return nil, codersdk.ReadBodyAsError(resp)
 	}
 	var body ExchangeDeviceCodeResponse
-	err = json.NewDecoder(resp.Body).Decode(&body)
+	err = xhttp.DecodeJSON(resp.Body, &body)
 	if err != nil {
 		return nil, err
 	}
