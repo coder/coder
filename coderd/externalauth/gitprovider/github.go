@@ -367,11 +367,11 @@ func (g *githubProvider) FetchPullRequestDiff(
 	}
 	var before, after snapshot
 	if err := g.decodeJSON(ctx, requestURL, token, &before, revalidateCache); err != nil {
-		return Diff{}, err
+		return Diff{}, xerrors.Errorf("read pull request metadata: %w", err)
 	}
 	contents, err := g.fetchDiff(ctx, requestURL, token, revalidateCache)
 	if err != nil {
-		return Diff{}, err
+		return Diff{}, xerrors.Errorf("fetch pull request diff: %w", err)
 	}
 
 	// The PR diff is not pinned to a commit. Only enable file expansion
@@ -404,7 +404,7 @@ func (g *githubProvider) FetchBranchDiff(
 		url.PathEscape(ref.Repo),
 	)
 	if err := g.decodeJSON(ctx, repositoryURL, token, &repository, defaultCache); err != nil {
-		return Diff{}, err
+		return Diff{}, xerrors.Errorf("read repository metadata: %w", err)
 	}
 	defaultBranch := strings.TrimSpace(repository.DefaultBranch)
 	if defaultBranch == "" {
@@ -449,7 +449,7 @@ func (g *githubProvider) FetchBranchDiff(
 
 	contents, err := g.fetchDiff(ctx, requestURL, token, defaultCache)
 	if err != nil {
-		return Diff{}, err
+		return Diff{}, xerrors.Errorf("compare branch with default branch: %w", err)
 	}
 	return Diff{Contents: contents, HeadSHA: headSHA}, nil
 }
