@@ -211,12 +211,12 @@ func TestPatchChatQueuedMessage(t *testing.T) {
 			Editing:       new(false),
 			ModelConfigID: &modelConfig.ID,
 		})
-		require.Equal(t, "model_config_id and reasoning_effort require content.", requireSDKError(t, err, http.StatusBadRequest).Message)
+		require.Equal(t, "model_config_id, reasoning_effort, and fast_mode require content.", requireSDKError(t, err, http.StatusBadRequest).Message)
 		err = client.EditChatQueuedMessage(ctx, chat.ID, queued.ID, codersdk.EditChatQueuedMessageRequest{
 			Editing:         new(true),
 			ReasoningEffort: ptr.Ref("high"),
 		})
-		require.Equal(t, "model_config_id and reasoning_effort require content.", requireSDKError(t, err, http.StatusBadRequest).Message)
+		require.Equal(t, "model_config_id, reasoning_effort, and fast_mode require content.", requireSDKError(t, err, http.StatusBadRequest).Message)
 		afterRefusal, err := db.GetChatQueuedMessageByID(dbauthz.AsSystemRestricted(ctx), database.GetChatQueuedMessageByIDParams{ID: queued.ID, ChatID: chat.ID})
 		require.NoError(t, err)
 		require.False(t, afterRefusal.EditingSince.Valid, "the refused request does not begin an edit")

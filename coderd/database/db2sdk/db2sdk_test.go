@@ -894,6 +894,7 @@ func TestChat_AllFieldsPopulated(t *testing.T) {
 		RootChatID:          uuid.NullUUID{UUID: uuid.New(), Valid: true},
 		LastModelConfigID:   uuid.New(),
 		LastReasoningEffort: database.NullChatReasoningEffort{ChatReasoningEffort: database.ChatReasoningEffortHigh, Valid: true},
+		LastFastMode:        sql.NullBool{Bool: true, Valid: true},
 		Title:               "all-fields-test",
 		TitleSource:         database.ChatTitleSourceUser,
 		TitleUpdatedAt:      now,
