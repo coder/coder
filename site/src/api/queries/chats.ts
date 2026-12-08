@@ -2645,7 +2645,7 @@ export type ChatDiffFileQueryData = TypesGen.ChatDiffFileContents & {
 
 /**
  * Reads the workspace file at `path` under `repoRoot`. The new-side blob ID
- * keys the cache. A missing ID throws before the request. A mismatch returns 409.
+ * keys the cache. A missing ID throws before the request. A mismatch returns 412.
  */
 export const chatDiffLocalFile = (
 	chatId: string,
