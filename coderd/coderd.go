@@ -972,6 +972,8 @@ func New(options *Options) *API {
 				AlwaysEnableDebugLogs:          options.DeploymentValues.AI.Chat.DebugLoggingEnabled.Value(),
 				StreamSilenceTimeout:           streamSilenceTimeout,
 				DisableCallerSuppliedTools:     options.DeploymentValues.DisableChatCallerSuppliedTools.Value(),
+				PreviewsUnavailable:            api.previewsUnavailable,
+				PreviewHosts:                   api.previewHosts,
 				Experiments:                    experiments,
 				AgentConn:                      api.agentProvider.AgentConn,
 				AgentInactiveDisconnectTimeout: api.AgentInactiveDisconnectTimeout,
@@ -1378,6 +1380,11 @@ func New(options *Options) *API {
 			r.Use(apiKeyMiddleware)
 			r.Put("/", api.putUserEmailExperimental)
 		})
+		r.Route("/workspaces/{workspace}/app-previews", func(r chi.Router) {
+			r.Use(apiKeyMiddleware, httpmw.ExtractWorkspaceParam(options.Database))
+			r.Post("/address", api.postAppPreviewAddress)
+			r.Post("/sign-in", api.postAppPreviewSignIn)
+		})
 
 		// NOTE(DanielleMaywood):
 		r.Route("/users/{user}/skills", func(r chi.Router) {
@@ -1442,6 +1449,9 @@ func New(options *Options) *API {
 			// so the callback URL cannot change for existing sessions without
 			// breaking token refresh and forcing a re-auth.
 			r.With(apiKeyMiddleware).Get("/servers/{mcpServer}/oauth2/callback", api.mcpServerOAuth2Callback)
+			// Authorization servers fetch this client ID metadata document
+			// without a session; the URL is the stored client ID.
+			r.Get("/servers/{mcpServer}/oauth2/client-metadata.json", api.mcpServerOAuth2ClientMetadata)
 			// MCP HTTP transport endpoint with mandatory authentication.
 			r.Route("/http", func(r chi.Router) {
 				r.Use(func(next http.Handler) http.Handler {

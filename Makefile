@@ -624,8 +624,11 @@ node_modules/.installed: package.json pnpm-lock.yaml pnpm-workspace.yaml
 	touch "$@"
 
 offlinedocs/node_modules/.installed: offlinedocs/package.json offlinedocs/pnpm-lock.yaml offlinedocs/pnpm-workspace.yaml
-	(cd offlinedocs/ && ../scripts/pnpm_install.sh)
-	touch "$@"
+	cd offlinedocs/
+	node scripts/check-toolchain.mjs
+	# Always frozen: the lockfile holds the engine tarballs' integrity hashes.
+	pnpm install --frozen-lockfile
+	touch node_modules/.installed
 
 site/node_modules/.installed: site/package.json site/pnpm-lock.yaml site/pnpm-workspace.yaml
 	(cd site/ && ../scripts/pnpm_install.sh)
@@ -654,10 +657,16 @@ site/out/index.html: \
 	rm -rf out/assets/
 	pnpm build
 
-offlinedocs/out/index.html: offlinedocs/node_modules/.installed $(shell find ./offlinedocs $(FIND_EXCLUSIONS) -type f) $(shell find ./docs $(FIND_EXCLUSIONS) -type f | sed 's: :\\ :g')
+# Exports docs/ as it is in the checkout. No docs file is a prerequisite: make
+# would remake the generated pages first, and on a fresh checkout that runs
+# most of `make gen`. The rule always runs instead.
+offlinedocs/out/index.html: offlinedocs/node_modules/.installed FORCE
 	cd offlinedocs/
-	../scripts/pnpm_install.sh
-	pnpm export
+	node scripts/check-toolchain.mjs
+	pnpm install --frozen-lockfile
+	docs_version="$$(node scripts/docs-version.mjs "$(VERSION)")"
+	docs_ref="$$(node scripts/docs-version.mjs --ref "$(VERSION)")"
+	DOCS_ROOT="$(CURDIR)/docs" DOCS_VERSION="$$docs_version" DOCS_REF="$$docs_ref" DOCS_SOURCE_REPO=https://github.com/coder/coder pnpm export
 
 build/coder_docs_$(VERSION).tgz: offlinedocs/out/index.html
 	tar -czf "$@" -C offlinedocs/out .
@@ -875,11 +884,14 @@ lint/docs-html:
 .PHONY: lint/docs-html
 
 # Fails when the YAML sidebar.yml files under docs are unformatted or invalid:
-# unknown or misordered keys, missing pages, overlays that match no generated
-# route, sidebar files that no folder entry references, a page that its own
-# folder's sidebar does not list, a page description (in the sources, a
-# generated sidebar, or page front matter) that doesn't end with a period, or a
-# route state that repeats a state set on an ancestor.
+# unknown or misordered keys, missing pages, description, icon_path, or state
+# set in a hand-edited sidebar (they belong in the page's front matter),
+# sidebar files that no folder entry references, a page that its own folder's
+# sidebar does not list, a page description (in a generated sidebar or page
+# front matter) that doesn't end with a period, or a route state that repeats a
+# state set on an ancestor. Also fails when docs/manifest.json is not what
+# those files compile to: CI skips gen for a pull request that only edits page
+# front matter, so nothing else catches that manifest.
 lint/docs-manifest: _gen/bin/docsmanifestgen
 	echo "--- check docs sidebar sources"
 	_gen/bin/docsmanifestgen check
@@ -1104,6 +1116,7 @@ pre-push:
 offlinedocs/check: offlinedocs/node_modules/.installed
 	cd offlinedocs/
 	pnpm format:check
+	pnpm test
 	pnpm lint
 	pnpm export
 .PHONY: offlinedocs/check
@@ -1166,7 +1179,7 @@ GEN_FILES := \
 	codersdk/workspacesdk/agentconnmock/agentconnmock.go \
 	$(AIBRIDGED_MOCKS)
 
-# all gen targets should be added here and to gen/mark-fresh. Generated files
+# All gen targets should be added to GEN_FILES. Generated files
 # and inputs under any path in the docs filter in .github/workflows/ci.yaml
 # must also match its docs-gen filter, or CI skips gen for docs-only PRs that
 # edit them. lint/docs-gen-filter checks generated files but not inputs.
@@ -1224,68 +1237,21 @@ gen/golden-files: \
 	tailnet/testdata/.gen-golden
 .PHONY: gen/golden-files
 
-# Mark all generated files as fresh so make thinks they're up-to-date. This is
-# used during releases so we don't run generation scripts.
+# Give every generated file one mtime that is newer than its inputs, so make
+# treats the checked-in versions as up to date. CI uses this to build without
+# running the generators. The mtime must be shared: generated files depend on
+# each other, and make regenerates a file that is older than a prerequisite.
 gen/mark-fresh:
-	files="\
-		tailnet/proto/tailnet.pb.go \
-		agent/proto/agent.pb.go \
-		provisionersdk/proto/provisioner.pb.go \
-		provisionerd/proto/provisionerd.pb.go \
-		agent/agentsocket/proto/agentsocket.pb.go \
-		agent/boundarylogproxy/codec/boundary.pb.go \
-		vpn/vpn.pb.go \
-		coderd/aibridged/proto/aibridged.pb.go \
-		coderd/database/dump.sql \
-		coderd/database/querier.go \
-		coderd/database/unique_constraint.go \
-		coderd/database/dbmetrics/querymetrics.go \
-		coderd/database/dbauthz/dbauthz.go \
-		coderd/database/dbmock/dbmock.go \
-		coderd/database/pubsub/psmock/psmock.go \
-		site/src/api/typesGenerated.ts \
-		coderd/rbac/object_gen.go \
-		codersdk/rbacresources_gen.go \
-		coderd/rbac/scopes_constants_gen.go \
-		codersdk/apikey_scopes_gen.go \
-		codersdk/dbenums_gen.go \
-		site/src/api/appFamiliesGenerated.ts \
-		site/src/api/rbacresourcesGenerated.ts \
-		site/src/api/countriesGenerated.ts \
-		site/src/api/chatModelOptionsGenerated.json \
-		docs/admin/integrations/prometheus.md \
-		docs/reference/cli/index.md \
-		docs/admin/security/audit-logs.md \
-		docs/admin/setup/configuration-reference.md \
-		docs/reference/api-key-scopes.md \
-		docs/reference/workspace-related-data.md \
-		coderd/apidoc/swagger.json \
-		docs/manifest.json \
-		docs/reference/cli/sidebar.yml \
-		docs/reference/api/sidebar.yml \
-		site/e2e/provisionerGenerated.ts \
-		site/src/theme/icons.json \
-		site/src/theme/emojiDescriptionsGenerated.json \
-		examples/examples.gen.json \
-		scripts/metricsdocgen/generated_metrics \
-		$(TAILNETTEST_MOCKS) \
-		agent/agentcontainers/acmock/acmock.go \
-		agent/agentcontainers/dcspec/dcspec_gen.go \
-		coderd/httpmw/loggermw/loggermock/loggermock.go \
-		codersdk/workspacesdk/agentconnmock/agentconnmock.go \
-		$(AIBRIDGED_MOCKS) \
-		"
-
-	for file in $$files; do
+	for file in $(GEN_FILES); do
 		echo "$$file"
 		if [ ! -f "$$file" ]; then
 			echo "File '$$file' does not exist"
 			exit 1
 		fi
-
-		# touch sets the mtime of the file to the current time
-		touch "$$file"
 	done
+
+	touch $(firstword $(GEN_FILES))
+	touch -r $(firstword $(GEN_FILES)) $(GEN_FILES)
 .PHONY: gen/mark-fresh
 
 # Runs migrations to output a dump of the database schema after migrations are
@@ -1490,7 +1456,7 @@ docs/admin/integrations/prometheus.md: node_modules/.installed scripts/metricsdo
 		pnpm exec markdown-table-formatter "$$tmpfile" && \
 		mv "$$tmpfile" "$@" && rm -rf "$$tmpdir"
 
-docs/reference/cli/index.md: node_modules/.installed examples/examples.gen.json $(DOCS_MANIFEST_SOURCES) _gen/bin/clidocgen _gen/bin/docsmanifestgen | _gen
+docs/reference/cli/index.md: node_modules/.installed examples/examples.gen.json scripts/clidocgen/overlays.yml $(DOCS_MANIFEST_SOURCES) _gen/bin/clidocgen _gen/bin/docsmanifestgen | _gen
 	tmpdir=$$(mktemp -d -p _gen) && \
 		tmpdir=$$(realpath "$$tmpdir") && \
 		mkdir -p "$$tmpdir/docs/reference/cli" && \
@@ -1517,14 +1483,14 @@ docs/admin/setup/configuration-reference.md: node_modules/.installed $(wildcard 
 		pnpm exec markdown-table-formatter "$$tmpfile" && \
 		mv "$$tmpfile" "$@" && rm -rf "$$tmpdir"
 
-docs/reference/api-key-scopes.md: node_modules/.installed $(wildcard scripts/scopesdocgen/*.go) $(RBAC_GO_FILES) $(DOCS_MANIFEST_SOURCES) _gen/bin/scopesdocgen | _gen
+docs/reference/api-key-scopes.md: node_modules/.installed $(wildcard scripts/scopesdocgen/*.go) scripts/scopesdocgen/overlays.yml $(RBAC_GO_FILES) $(DOCS_MANIFEST_SOURCES) _gen/bin/scopesdocgen | _gen
 	tmpdir=$$(mktemp -d -p _gen) && tmpfile=$$(realpath "$$tmpdir")/$(notdir $@) && \
 		_gen/bin/scopesdocgen --out="$$tmpfile" && \
 		pnpm exec markdownlint-cli2 --fix "$$tmpfile" && \
 		pnpm exec markdown-table-formatter "$$tmpfile" && \
 		mv "$$tmpfile" "$@" && rm -rf "$$tmpdir"
 
-docs/reference/workspace-related-data.md: node_modules/.installed $(DOCS_MANIFEST_SOURCES) _gen/bin/wsrelateddocgen | _gen
+docs/reference/workspace-related-data.md: node_modules/.installed scripts/wsrelateddocgen/overlays.yml $(DOCS_MANIFEST_SOURCES) _gen/bin/wsrelateddocgen | _gen
 	tmpdir=$$(mktemp -d -p _gen) && tmpfile=$$(realpath "$$tmpdir")/$(notdir $@) && \
 		_gen/bin/wsrelateddocgen --out="$$tmpfile" && \
 		pnpm exec markdownlint-cli2 --fix "$$tmpfile" && \
@@ -1584,7 +1550,7 @@ define build-docs-manifest
 		mv "$$tmpfile" docs/manifest.json && rm -rf "$$tmpdir"
 endef
 
-docs/manifest.json: $(DOCS_MANIFEST_SOURCES) docs/reference/api/sidebar.yml site/node_modules/.installed _gen/bin/docsmanifestgen docs/reference/cli/index.md | _gen
+docs/manifest.json: $(DOCS_MANIFEST_SOURCES) $(shell find docs -type f -name '*.md' -not -path '*/node_modules/*') docs/reference/api/sidebar.yml site/node_modules/.installed _gen/bin/docsmanifestgen docs/reference/cli/index.md | _gen
 	$(build-docs-manifest)
 
 coderd/apidoc/swagger.json: site/node_modules/.installed coderd/apidoc/.gen
@@ -1851,16 +1817,19 @@ test-postgres-docker:
 	}
 
 	# Make sure to not overallocate work_mem and max_connections as each
-	# connection will be allowed to use this much memory. Try adjusting
-	# shared_buffers instead, if needed.
+	# connection will be allowed to use this much memory.
 	#
 	# - work_mem=8MB * max_connections=1000 = 8GB
-	# - shared_buffers=2GB + effective_cache_size=1GB = 3GB
 	#
-	# This leaves 5GB for the rest of the system _and_ storing the
-	# database in memory (--tmpfs).
+	# This leaves about 8GB of the container's memory for everything else,
+	# which includes the database itself (--tmpfs).
 	#
 	# https://www.postgresql.org/docs/current/runtime-config-resource.html#GUC-WORK-MEM
+	#
+	# shared_buffers is small on purpose. Most tests create a database and
+	# drop it, and every CREATE DATABASE, DROP DATABASE, and checkpoint
+	# scans all of shared_buffers. The test databases are small and already
+	# in memory, so a larger buffer pool only makes those scans slower.
 	docker run \
 		--env POSTGRES_PASSWORD=postgres \
 		--env POSTGRES_USER=postgres \
@@ -1873,7 +1842,7 @@ test-postgres-docker:
 		--detach \
 		--memory 16GB \
 		${POSTGRES_IMAGE} \
-		-c shared_buffers=2GB \
+		-c shared_buffers=128MB \
 		-c effective_cache_size=1GB \
 		-c work_mem=8MB \
 		-c max_connections=1000 \

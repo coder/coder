@@ -1,15 +1,6 @@
 ---
 title: Configure custom claims/scopes with Okta for group/role
----
-
-<div style="pad: 0px; margin: 0px;">
-  <span style="vertical-align:middle;">Author: </span>
-  <a href="https://github.com/Emyrk" style="text-decoration: none; color: inherit; margin-bottom: 0px;">
-    <span style="vertical-align:middle;">Steven Masley</span>
-  </a>
-</div>
-Updated: June, 2025
-
+description: Configure custom Okta claims and scopes to drive Coder group and role sync.
 ---
 
 Okta is an identity provider that can be used for OpenID Connect (OIDC) Single Sign On (SSO) on Coder.

@@ -152,7 +152,6 @@ func TestChatProjectPinsTokenScope(t *testing.T) {
 func TestChatProjectPinsConcurrentWrites(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitLong)
 	client, _ := newChatProjectClient(t)
 	orgID := coderdtest.CreateFirstUser(t, client.Client).OrganizationID
 	// Sixteen projects make overlapping writes collide reliably.
@@ -163,7 +162,7 @@ func TestChatProjectPinsConcurrentWrites(t *testing.T) {
 		want[i] = int32(i + 1) //nolint:gosec // Bounded by the number of projects.
 	}
 	// Every pin holds its own position, with none skipped.
-	requireDistinctPositions := func() {
+	requireDistinctPositions := func(ctx context.Context) {
 		t.Helper()
 		summaries, err := client.ListChatProjectSummaries(ctx)
 		require.NoError(t, err)
@@ -173,6 +172,10 @@ func TestChatProjectPinsConcurrentWrites(t *testing.T) {
 	}
 
 	for round := range 10 {
+		// Each round gets its own deadline so the total amount of work
+		// does not have to fit in a single timeout on a loaded runner.
+		ctx := testutil.Context(t, testutil.WaitLong)
+
 		// Overlapping reorders rewrite the same rows in different orders.
 		var reorders errgroup.Group
 		for i := range projectIDs {
@@ -185,7 +188,7 @@ func TestChatProjectPinsConcurrentWrites(t *testing.T) {
 			})
 		}
 		require.NoError(t, reorders.Wait())
-		requireDistinctPositions()
+		requireDistinctPositions(ctx)
 
 		// Overlapping pins each read the last position before taking the
 		// next one.
@@ -199,7 +202,7 @@ func TestChatProjectPinsConcurrentWrites(t *testing.T) {
 			})
 		}
 		require.NoError(t, pins.Wait())
-		requireDistinctPositions()
+		requireDistinctPositions(ctx)
 	}
 }
 

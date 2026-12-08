@@ -164,6 +164,22 @@ The `resource:*` form grants every action on that resource, including actions no
 | `file:create` | Create a file.                                                     |
 | `file:read`   | Read files.                                                        |
 
+### `group`
+
+| Scope          | Description                                                         |
+|----------------|---------------------------------------------------------------------|
+| `group:*`      | Every action on `group`, including actions not listed on this page. |
+| `group:create` | Create a group.                                                     |
+| `group:delete` | Delete a group.                                                     |
+| `group:read`   | Read groups.                                                        |
+| `group:update` | Update a group.                                                     |
+
+### `group_member`
+
+| Scope               | Description         |
+|---------------------|---------------------|
+| `group_member:read` | Read group members. |
+
 ### `inbox_notification`
 
 | Scope                       | Description                 |

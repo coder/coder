@@ -4,7 +4,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -39,13 +38,13 @@ children:
   - title: REST API
     path: ./api/index.md
     folder: api
-    children:
-      - title: Users
-        description: Manage users.
-        state: [beta]
 `
 	testAPI = "- title: General\n  path: ./general.md\n- title: Users\n  path: ./users.md\n"
 )
+
+// usersPage is the front matter that gives the generated Users page its
+// metadata.
+const usersPage = "---\ndescription: Manage users.\nstate: [beta]\n---\n\n# Users\n"
 
 func validTree() map[string]string {
 	return map[string]string{
@@ -59,6 +58,7 @@ func TestBuildManifest(t *testing.T) {
 	t.Parallel()
 
 	docsDir := writeTree(t, validTree())
+	require.NoError(t, os.WriteFile(filepath.Join(docsDir, "ref", "api", "users.md"), []byte(usersPage), 0o600))
 	m, err := docgenenv.BuildManifest(docsDir)
 	require.NoError(t, err)
 
@@ -70,7 +70,7 @@ func TestBuildManifest(t *testing.T) {
 	require.Empty(t, api.Folder)
 	require.Equal(t, "./ref/api/index.md", api.Path)
 	// Generated routes keep their order and take paths relative to the docs
-	// directory; the overlay fills in metadata.
+	// directory; each page's front matter fills in its metadata.
 	require.Equal(t, []docgenenv.Route{
 		{Title: "General", Path: "./ref/api/general.md"},
 		{Title: "Users", Description: "Manage users.", Path: "./ref/api/users.md", State: []string{"beta"}},
@@ -112,6 +112,20 @@ children:
 	}}, m.Routes)
 }
 
+func TestBuildManifestFillsMetadataFromCRLFFrontMatter(t *testing.T) {
+	t.Parallel()
+
+	docsDir := writeTree(t, validTree())
+	page := "---\r\ndescription: The home page.\r\nicon_path: ./images/icons/home.svg\r\n---\r\n\r\n# Home\r\n"
+	require.NoError(t, os.WriteFile(filepath.Join(docsDir, "index.md"), []byte(page), 0o600))
+	m, err := docgenenv.BuildManifest(docsDir)
+	require.NoError(t, err)
+	home := m.FindRoute("Home")
+	require.NotNil(t, home)
+	require.Equal(t, "The home page.", home.Description)
+	require.Equal(t, "./images/icons/home.svg", home.IconPath)
+}
+
 func TestLoadSources(t *testing.T) {
 	t.Parallel()
 
@@ -121,9 +135,9 @@ func TestLoadSources(t *testing.T) {
 	api := s.Manifest.FindRoute("Reference", "REST API")
 	require.NotNil(t, api)
 	// The generated sidebar stays unresolved, so the generators read the
-	// curated overlays without depending on the file they rewrite.
+	// sidebar sources without depending on the file they rewrite.
 	require.Equal(t, "ref/api", api.Folder)
-	require.Equal(t, []docgenenv.Route{{Title: "Users", Description: "Manage users.", State: []string{"beta"}}}, api.Children)
+	require.Empty(t, api.Children)
 	require.Equal(t, []string{"ref/api"}, s.GeneratedDirs)
 	require.Equal(t, map[string]string{"index.md": ".", "ref/index.md": "ref", "ref/api/index.md": "ref"}, s.ListedBy)
 }
@@ -145,6 +159,7 @@ func TestBuildManifestErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		edit    func(files map[string]string)
+		pages   map[string]string
 		wantErr string
 		// Set for OS errors, whose text differs between platforms.
 		wantErrIs error
@@ -189,25 +204,32 @@ func TestBuildManifestErrors(t *testing.T) {
 			wantErr: "orphan/sidebar.yml: no folder entry in the parent sidebar names this folder",
 		},
 		{
-			name: "UnmatchedOverlay",
+			name: "GeneratedFolderWithChildren",
 			edit: func(f map[string]string) {
-				f["ref/api/sidebar.yml"] = "- title: General\n  path: ./general.md\n"
+				f["ref/sidebar.yml"] = testRef + "    children:\n      - title: Users\n"
 			},
-			wantErr: `overlay "Users" matches no route in ref/api/sidebar.yml`,
+			wantErr: `ref/sidebar.yml: Reference > REST API: the generated sidebar in folder "api" supplies the children; remove the children list`,
 		},
 		{
-			name: "ConflictingOverlay",
+			name: "SidebarDescription",
 			edit: func(f map[string]string) {
-				f["ref/api/sidebar.yml"] = "- title: Users\n  description: Generated.\n  path: ./users.md\n"
+				f["sidebar.yml"] = "versions: [main]\nroutes:\n  - title: Home\n    description: The home page.\n    path: ./index.md\n"
 			},
-			wantErr: `overlay description "Manage users." conflicts with generated "Generated."`,
+			wantErr: "sidebar.yml: Home: description, icon_path, and state belong in the page's front matter",
 		},
 		{
-			name: "OverlayWithPath",
+			name: "SidebarState",
 			edit: func(f map[string]string) {
-				f["ref/sidebar.yml"] = strings.Replace(testRef, "      - title: Users\n", "      - title: Users\n        path: ./users.md\n", 1)
+				f["sidebar.yml"] = "versions: [main]\nroutes:\n  - title: Home\n    path: ./index.md\n    state: [beta]\n"
 			},
-			wantErr: "overlays under a generated folder may set only",
+			wantErr: "sidebar.yml: Home: description, icon_path, and state belong in the page's front matter",
+		},
+		{
+			name: "SidebarChildIconPath",
+			edit: func(f map[string]string) {
+				f["ref/sidebar.yml"] = testRef + "  - title: Home again\n    path: ../index.md\n    icon_path: ./images/icons/home.svg\n"
+			},
+			wantErr: "ref/sidebar.yml: Reference > Home again: description, icon_path, and state belong in the page's front matter",
 		},
 		{
 			name: "GrandchildrenInOneFile",
@@ -294,39 +316,19 @@ children:
 			wantErr: "sidebar.yml: line 4: description has a trailing comment",
 		},
 		{
-			name: "DescriptionWithoutPeriod",
-			edit: func(f map[string]string) {
-				f["sidebar.yml"] = "versions: [main]\nroutes:\n  - title: Home\n    description: The home page\n    path: ./index.md\n"
-			},
-			wantErr: `sidebar.yml: Home: description must end with a period: "The home page"`,
-		},
-		{
-			name: "DescriptionWithQuestionMark",
-			edit: func(f map[string]string) {
-				f["sidebar.yml"] = "versions: [main]\nroutes:\n  - title: Home\n    description: Where do I start?\n    path: ./index.md\n"
-			},
-			wantErr: `sidebar.yml: Home: description must end with a period: "Where do I start?"`,
-		},
-		{
-			name: "ChildDescriptionWithoutPeriod",
-			edit: func(f map[string]string) {
-				f["ref/sidebar.yml"] = testRef + "  - title: Home again\n    description: Same page\n    path: ./index.md\n"
-			},
-			wantErr: `ref/sidebar.yml: Reference > Home again: description must end with a period: "Same page"`,
-		},
-		{
-			name: "OverlayDescriptionWithoutPeriod",
-			edit: func(f map[string]string) {
-				f["ref/sidebar.yml"] = strings.Replace(testRef, "Manage users.", "Manage users", 1)
-			},
-			wantErr: `ref/sidebar.yml: Reference > REST API > Users: description must end with a period: "Manage users"`,
-		},
-		{
 			name: "GeneratedDescriptionWithoutPeriod",
 			edit: func(f map[string]string) {
 				f["ref/api/sidebar.yml"] = "- title: General\n  description: General endpoints\n  path: ./general.md\n- title: Users\n  path: ./users.md\n"
 			},
 			wantErr: `ref/api/sidebar.yml: General: description must end with a period: "General endpoints"`,
+		},
+		{
+			name: "ConflictingFrontMatter",
+			edit: func(f map[string]string) {
+				f["ref/api/sidebar.yml"] = "- title: General\n  path: ./general.md\n- title: Users\n  description: Generated.\n  path: ./users.md\n"
+			},
+			pages:   map[string]string{"ref/api/users.md": usersPage},
+			wantErr: `ref/api/users.md: Reference > REST API > Users: front matter description "Manage users." conflicts with "Generated." set on the route`,
 		},
 		{
 			name:    "MultipleDocuments",
@@ -338,6 +340,9 @@ children:
 			t.Parallel()
 			files := validTree()
 			tc.edit(files)
+			for page, content := range tc.pages {
+				files[page] = content
+			}
 			docsDir := writeTree(t, files)
 			_, err := docgenenv.BuildManifest(docsDir)
 			require.ErrorContains(t, err, tc.wantErr)
