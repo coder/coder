@@ -28,10 +28,8 @@ type ClassifiedError struct {
 	Retryable  bool
 	StatusCode int
 
-	// AIGatewayBudget reports that a usage-limit error came from a Coder
-	// AI Gateway budget rather than the provider account's quota or
-	// billing. The message is derived from it, so it must survive
-	// WithProvider re-deriving the message.
+	// AIGatewayBudget marks a usage limit from a Coder AI Gateway budget,
+	// not the provider. The message is built from it, so WithProvider keeps it.
 	AIGatewayBudget bool
 
 	// RetryAfter is a normalized minimum retry delay derived from
