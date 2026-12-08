@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
@@ -124,6 +124,34 @@ describe("ModelForm", () => {
 				expect.objectContaining({
 					model_config: {
 						capabilities: { reasoning_efforts: ["low", "high"] },
+					},
+				}),
+			),
+		);
+	});
+
+	it("still saves the accepted reasoning efforts while Reasoning is Off", async () => {
+		const onUpdateModel = renderEditForm(mockGPT5WithAcceptedEfforts);
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: /advanced/i }));
+		await user.click(
+			within(screen.getByRole("radiogroup", { name: "Reasoning" })).getByRole(
+				"radio",
+				{ name: "Off" },
+			),
+		);
+		await user.click(screen.getByRole("button", { name: /update model/i }));
+
+		await waitFor(() =>
+			expect(onUpdateModel).toHaveBeenCalledWith(
+				mockGPT5.id,
+				expect.objectContaining({
+					model_config: {
+						capabilities: {
+							reasoning: false,
+							reasoning_efforts: ["low", "medium", "high"],
+						},
 					},
 				}),
 			),

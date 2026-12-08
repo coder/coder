@@ -279,6 +279,7 @@ To override the detection for a model, expand **Advanced** in the model form and
   Coder sends no reasoning effort and no Gemini thinking configuration.
   Coder also sends no **Thinking Budget Tokens**, **Reasoning Mode**, **Reasoning Summary**, or thinking options in the [Google](#google) table.
   Coder keeps the saved values.
+  The model form hides **Accepted Reasoning Efforts** and shows it again, with your selection, when you set **Reasoning** to **Auto** or **On**.
   Users can't select a reasoning effort for the model.
   For a model on an OpenAI or Azure OpenAI provider, or a non-Claude model on AWS Bedrock, Coder sends **Temperature** and **Top P**.
   Chat Completions requests to an Azure OpenAI model use `max_tokens`.

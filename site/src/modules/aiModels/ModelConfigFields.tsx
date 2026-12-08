@@ -735,8 +735,12 @@ export const GeneralModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	disabled,
 }) => {
 	const ctx: FieldRenderContext = { form, fieldErrors, disabled };
+	const reasoningOff =
+		getIn(form.values, "config.capabilities.reasoning") === "false";
 	const fields = getVisibleGeneralFields(provider).filter(
-		({ json_name }) => !isReasoningEffortField(json_name),
+		({ json_name }) =>
+			!isReasoningEffortField(json_name) &&
+			!(reasoningOff && json_name === "capabilities.reasoning_efforts"),
 	);
 
 	return (
