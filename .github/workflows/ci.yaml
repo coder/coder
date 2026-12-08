@@ -1,20 +1,53 @@
 name: ci
 
-on: workflow_dispatch
+on:
+  push:
+    branches:
+      - main
+      - release/*
 
-permissions: {}
+  # GitHub Actions does not reliably trigger push-based CI when a new
+  # branch is created at a commit that already has a workflow run (e.g.
+  # from main). The create event fires separately and ensures CI runs
+  # on newly cut release branches. Non-release branch creations are
+  # filtered out by the changes job condition.
+  create:
+
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Cancel in-progress runs for pull requests when developers push
+# additional changes
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-
-  pg17-baseline:
-    permissions:
-      contents: read
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
-    # This timeout must be greater than the timeout set by `go test` in
-    # `make test` to ensure we receive a trace of running goroutines.
-    # Setting this to the timeout +5m should work quite well even if
-    # some of the preceding steps are slow.
-    timeout-minutes: 30
+  changes:
+    runs-on: ubuntu-latest
+    # For create events, only run on release branches to avoid
+    # triggering CI for every feature branch creation.
+    if: |
+      github.event_name != 'create' || (
+        github.event.ref_type == 'branch' &&
+        startsWith(github.event.ref, 'release/')
+      )
+    outputs:
+      docs-only: ${{ steps.filter.outputs.docs_count == steps.filter.outputs.all_count }}
+      docs: ${{ steps.filter.outputs.docs }}
+      docs-gen: ${{ steps.filter.outputs.docs-gen }}
+      go: ${{ steps.filter.outputs.go }}
+      site: ${{ steps.filter.outputs.site }}
+      k8s: ${{ steps.filter.outputs.k8s }}
+      ci: ${{ steps.filter.outputs.ci }}
+      db: ${{ steps.filter.outputs.db }}
+      gomod: ${{ steps.filter.outputs.gomod }}
+      offlinedocs-only: ${{ steps.filter.outputs.offlinedocs_count == steps.filter.outputs.all_count }}
+      offlinedocs: ${{ steps.filter.outputs.offlinedocs }}
+      tailnet-integration: ${{ steps.filter.outputs.tailnet-integration }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -24,9 +57,564 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: c14d7f19c99fff41143774e5873b21b19a56ccf1
           fetch-depth: 1
           persist-credentials: false
+      - name: check changed files
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            all:
+              - "**"
+            docs:
+              - "docs/**"
+              - ".claude/docs/**"
+              - "*.md"
+              - "examples/web-server/**"
+              - "examples/monitoring/**"
+              - "examples/lima/**"
+            # Docs paths that make gen reads or rewrites. The gen job skips
+            # docs-only PRs that touch none of them. lint/docs-gen-filter
+            # fails when a file make gen writes is missing here; it does not
+            # check inputs.
+            docs-gen:
+              - "docs/manifest.json"
+              - "docs/**/sidebar.yml"
+              - "docs/reference/api/**"
+              - "docs/reference/api-key-scopes.md"
+              - "docs/reference/workspace-related-data.md"
+              - "docs/reference/cli/**"
+              - "docs/admin/integrations/prometheus.md"
+              - "docs/admin/security/audit-logs.md"
+              - "docs/admin/setup/configuration-reference.md"
+            db:
+              - "**.sql"
+              - "coderd/database/**"
+            go:
+              - "**.sql"
+              - "**.go"
+              - "**.golden"
+              - "go.mod"
+              - "go.sum"
+              # Other non-Go files that may affect Go code:
+              - "**.rego"
+              - "**.sh"
+              - "**.tpl"
+              - "**.gotmpl"
+              - "**.gotpl"
+              - "Makefile"
+              - "site/static/error.html"
+              # Icon and theme files tested by Go (scripts/gensite):
+              - "site/static/icon/**"
+              - "site/src/theme/**"
+              # Main repo directories for completeness in case other files are
+              # touched:
+              - "agent/**"
+              - "aibridge/**"
+              - "cli/**"
+              - "cmd/**"
+              - "coderd/**"
+              - "enterprise/**"
+              - "examples/**"
+              - "helm/**"
+              - "provisioner/**"
+              - "provisionerd/**"
+              - "provisionersdk/**"
+              - "pty/**"
+              - "scaletest/**"
+              - "tailnet/**"
+              - "testutil/**"
+            gomod:
+              - "go.mod"
+              - "go.sum"
+            site:
+              - "site/**"
+            k8s:
+              - "helm/**"
+              - "scripts/Dockerfile"
+              - "scripts/Dockerfile.base"
+              - "scripts/helm.sh"
+            ci:
+              - ".github/scripts/prepare-pg17-tools.py"
+              - ".github/scripts/pg17-test-exec.py"
+              - ".github/scripts/start-pg17-workers.sh"
+              - ".github/actions/**"
+              - ".github/workflows/**"
+            offlinedocs:
+              - "offlinedocs/**"
+            tailnet-integration:
+              - "tailnet/**"
+              - "go.mod"
+              - "go.sum"
+
+      - id: debug
+        run: |
+          echo "$FILTER_JSON"
+        env:
+          FILTER_JSON: ${{ toJSON(steps.filter.outputs) }}
+
+  lint-docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # "Detect changed Markdown" needs the last commit's parent outside
+          # pull requests.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 1 || 2 }}
+          persist-credentials: false
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go node pnpm"
+
+      - name: Install pnpm dependencies
+        uses: ./.github/actions/pnpm-install
+
+      - name: Check docs
+        run: pnpm check-docs
+
+      # The docs checker tests read the committed docs, and the Go test jobs
+      # skip docs-only pull requests. Fetch only the modules they need, with
+      # the retry the other Go jobs use for go mod download.
+      - name: Download docs checker modules
+        run: ./.github/scripts/retry.sh --timeout 120 -- go list -deps -test ./scripts/docs... > /dev/null
+
+      - name: Test docs checkers
+        run: go test ./scripts/docs...
+
+      # Vale prose linter, advisory only. Scoped to changed Markdown under
+      # docs/. Every Vale step is `continue-on-error` so this section can
+      # never block the required `lint-docs` job: a `vale sync` network
+      # blip or a baseline rule violation surfaces as an annotation, not a
+      # merge gate. Only the checks above stay blocking.
+      # `vale --no-exit` additionally keeps the baseline error count from
+      # un-overridden upstream Google rules from failing the step. Lives
+      # here rather than a standalone workflow so docs lint stays in the
+      # single required CI umbrella (see #25608). See DOCS-40.
+      #
+      # Pull requests list their files through the GitHub API, so the
+      # shallow checkout needs no more history. On other events `base`
+      # names the checked-out branch: a push compares with the commit
+      # before it, and any other event uses the last commit, which is why
+      # the checkout above fetches its parent (with depth 1 every file
+      # would count as added). The action warns when `base` is set on a
+      # pull request, so it stays empty there.
+      # Deleted files and the old path of a rename are left out because
+      # Vale cannot lint a missing file.
+      - name: Detect changed Markdown
+        id: changed-md
+        continue-on-error: true
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          base: ${{ github.event_name != 'pull_request' && github.ref || '' }}
+          list-files: json
+          filters: |
+            markdown:
+              - added|modified: "**.md"
+
+      # Cache split into restore + conditional save to avoid letting PR
+      # runs populate a cache that other branches restore from (the
+      # zizmor `cache-poisoning` concern). Only pushes to the default
+      # branch may write the cache; PRs may only read it.
+      - name: Restore Vale styles
+        id: vale-cache
+        if: steps.changed-md.outputs.markdown == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # Negation excludes the hand-authored Coder rules from the cache;
+          # the key also hashes them so a rule change always invalidates it.
+          # mise manages the Vale binary, so only the synced styles cache.
+          path: |
+            docs/.style/styles/*
+            !docs/.style/styles/Coder
+            docs/.style/.vale-synced
+          key: vale-${{ hashFiles('.vale.ini', 'mise.toml', 'docs/.style/styles/Coder/**') }}
+          restore-keys: |
+            vale-
+
+      - name: Prepare Vale styles
+        if: steps.changed-md.outputs.markdown == 'true'
+        continue-on-error: true
+        env:
+          # Non-interactive: let mise auto-install the pinned Vale on first use.
+          MISE_YES: "1"
+        run: make docs/.style/.vale-synced
+
+      - name: Vale prose lint
+        if: steps.changed-md.outputs.markdown == 'true'
+        continue-on-error: true
+        env:
+          MARKDOWN_FILES: ${{ steps.changed-md.outputs.markdown_files }}
+          # Non-interactive: let mise auto-install the pinned Vale on first use.
+          MISE_YES: "1"
+        run: |
+          # MARKDOWN_FILES is a JSON array of added and modified files, so
+          # every path exists on disk. Vale lints only docs/. See DOCS-40.
+          files=$(jq -r '.[]' <<< "$MARKDOWN_FILES" | grep -E '^docs/' || true)
+          if [ -z "$files" ]; then
+            echo "No changed Markdown files under docs/; skipping Vale."
+            exit 0
+          fi
+          # Vale's --output=line strips per-finding severity, so the
+          # previous problem-matcher approach collapsed every finding to
+          # a single hard-coded severity. Use --output=JSON instead and
+          # emit GitHub workflow commands directly so error/warning/
+          # suggestion render with their actual Vale severities. URL-
+          # encode message bodies for `%`, `\r`, and `\n` per the
+          # GitHub Actions workflow command spec. See DOCS-426.
+          printf '%s\n' "$files" \
+            | xargs -d '\n' mise exec "aqua:errata-ai/vale" -- vale --no-exit --output=JSON \
+            | jq -r '
+                to_entries[]
+                | .key as $file
+                | .value[]
+                | (if .Severity == "suggestion" then "notice"
+                   elif .Severity == "warning" then "warning"
+                   else "error" end) as $level
+                | (.Message | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A")) as $msg
+                | "::\($level) file=\($file),line=\(.Line),col=\(.Span[0]),title=\(.Check)::\($msg)"
+              '
+
+      - name: Save Vale styles
+        # Only the default branch is trusted to write the cache, so PR
+        # runs cannot poison the cache that subsequent runs restore from.
+        # Skip when the cache already had an exact key hit (no new content).
+        if: github.ref == 'refs/heads/main' && steps.changed-md.outputs.markdown == 'true' && steps.vale-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            docs/.style/styles/*
+            !docs/.style/styles/Coder
+            docs/.style/.vale-synced
+          key: ${{ steps.vale-cache.outputs.cache-primary-key }}
+
+  # Disabled due to instability. See: https://github.com/coder/coder/issues/14553
+  # Re-enable once the flake hash calculation is stable.
+  # update-flake:
+  #   needs: changes
+  #   if: needs.changes.outputs.gomod == 'true'
+  #   runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+  #   steps:
+  #     - name: Checkout
+  #       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+  #       with:
+  #         fetch-depth: 1
+  #         # See: https://github.com/stefanzweifel/git-auto-commit-action?tab=readme-ov-file#commits-made-by-this-action-do-not-trigger-new-workflow-runs
+  #         token: ${{ secrets.CDRCI_GITHUB_TOKEN }}
+
+  #     - name: Set up mise tools
+  #       uses: ./.github/actions/setup-mise
+  #       with:
+  #         install-args: "go"
+
+  #     - name: Update Nix Flake SRI Hash
+  #       run: ./scripts/update-flake.sh
+
+  #     # auto update flake for dependabot
+  #     - uses: stefanzweifel/git-auto-commit-action@8621497c8c39c72f3e2a999a26b4ca1b5058a842 # v5.0.1
+  #       if: github.actor == 'dependabot[bot]'
+  #       with:
+  #         # Allows dependabot to still rebase!
+  #         commit_message: "[dependabot skip] Update Nix Flake SRI Hash"
+  #         commit_user_name: "dependabot[bot]"
+  #         commit_user_email: "49699333+dependabot[bot]@users.noreply.github.com>"
+  #         commit_author: "dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>"
+
+  #     # require everyone else to update it themselves
+  #     - name: Ensure No Changes
+  #       if: github.actor != 'dependabot[bot]'
+  #       run: git diff --exit-code
+
+  lint:
+    needs: changes
+    if: needs.changes.outputs.offlinedocs-only == 'false' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Depth 2 makes the PR merge commit's first parent (the base
+          # branch tip) available so lint/emdash and lint/go/new-code can
+          # diff against HEAD^ without fetching the base branch at runtime.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go node pnpm helm aqua:crate-ci/typos"
+
+      - name: Install pnpm dependencies
+        uses: ./.github/actions/pnpm-install
+
+      - name: Install Go mise tools
+        run: ./.github/scripts/retry.sh -- mise install --locked go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint go:github.com/coder/paralleltestctx/cmd/paralleltestctx go:github.com/rhysd/actionlint/cmd/actionlint
+
+      - name: Get golangci-lint cache dir
+        run: |
+          dir=$(golangci-lint cache status | awk '/Dir/ { print $2 }')
+          echo "LINT_CACHE_DIR=$dir" >> "$GITHUB_ENV"
+
+      # Cache split into restore + conditional save to avoid letting PR
+      # runs populate a cache that other branches restore from (the
+      # zizmor `cache-poisoning` concern). Only pushes to the default
+      # branch may write the cache; PRs may only read it.
+      - name: Restore golangci-lint cache
+        id: golangci-lint-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # Depot caches are shared across branches, so trusted runs only
+          # look the key up and never restore what a pull request wrote.
+          lookup-only: ${{ github.event_name != 'pull_request' }}
+          path: |
+            ${{ env.LINT_CACHE_DIR }}
+          key: golangci-lint-${{ runner.os }}-${{ hashFiles('**/*.go') }}
+          restore-keys: |
+            golangci-lint-${{ runner.os }}-
+
+      # Check for any typos
+      - name: Check for typos
+        run: typos --config .github/workflows/typos.toml
+
+      - name: Fix the typos
+        if: ${{ failure() }}
+        run: |
+          echo "::notice:: you can automatically fix typos from your CLI:
+          mise exec aqua:crate-ci/typos -- typos -c .github/workflows/typos.toml -w"
+
+      - name: Verify helm version
+        run: helm version --short
+
+      - name: Download Go modules
+        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
+
+      - name: make lint
+        # Bound concurrent lint targets to keep peak memory below the runner limit.
+        run: make --output-sync=line -j"$(nproc)" lint
+        env:
+          # lint/go/new-code only checks lines changed since this revision.
+          # Pull requests check out the merge commit, whose first parent is
+          # the base branch tip (kept by fetch-depth: 2). Other events compare
+          # HEAD with itself, so the pass reports nothing.
+          GO_LINT_NEW_CODE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}
+
+      - name: Save golangci-lint cache
+        # Only the default branch is trusted to write the cache, so PR
+        # runs cannot poison the cache that subsequent runs restore from.
+        # Skip when the cache already had an exact key hit (no new content).
+        if: github.ref == 'refs/heads/main' && steps.golangci-lint-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.LINT_CACHE_DIR }}
+          key: ${{ steps.golangci-lint-cache.outputs.cache-primary-key }}
+
+      - name: Check workflow files
+        run: actionlint -color -shellcheck= -ignore "set-output"
+        shell: bash
+
+      - name: Check for unstaged files
+        run: ./scripts/check_unstaged.sh
+        shell: bash
+
+  lint-actions:
+    needs: changes
+    # Only run this job if changes to CI workflow files are detected. This job
+    # can flake as it reaches out to GitHub to check referenced actions.
+    if: needs.changes.outputs.ci == 'true'
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go zizmor"
+
+      - name: Install Go mise tools
+        run: ./.github/scripts/retry.sh -- mise install --locked go:github.com/rhysd/actionlint/cmd/actionlint
+
+      - name: make lint/actions
+        run: make --output-sync=line -j lint/actions
+        env:
+          # Used by zizmor to lint third-party GitHub actions.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  gen:
+    needs: changes
+    timeout-minutes: 20
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    if: needs.changes.outputs.docs-only == 'false' || needs.changes.outputs.docs-gen == 'true' || needs.changes.outputs.ci == 'true' || github.event_name != 'pull_request'
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go node pnpm protoc protoc-gen-go"
+
+      - name: Install pnpm dependencies
+        uses: ./.github/actions/pnpm-install
+
+      - name: Install Go mise tools
+        run: ./.github/scripts/retry.sh -- mise install --locked go:storj.io/drpc/cmd/protoc-gen-go-drpc go:github.com/coder/sqlc/cmd/sqlc
+
+      - name: Download Go modules
+        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
+
+      - name: Start PostgreSQL container
+        run: make test-postgres-docker
+
+      # Reject an outdated input record before make gen could invoke Terraform.
+      - name: Check Terraform fixture record
+        run: ./provisioner/terraform/testdata/generate.sh --check
+
+      - name: make gen
+        timeout-minutes: 8
+        run: |
+          # Remove golden files to detect discrepancy in generated files.
+          make clean/golden-files
+          # Notifications require DB, we could start a DB instance here but
+          # let's just restore for now.
+          git checkout -- coderd/notifications/testdata/rendered-templates
+          make -j --output-sync -B gen
+
+      - name: Check for unstaged files
+        run: ./scripts/check_unstaged.sh
+
+      - name: Collect PostgreSQL logs
+        if: always()
+        run: make test-postgres-docker-logs > postgres.log 2>&1
+
+      - name: Upload PostgreSQL logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gen-postgres-logs
+          path: postgres.log
+
+  fmt:
+    needs: changes
+    if: needs.changes.outputs.offlinedocs-only == 'false' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check Go version
+        run: IGNORE_NIX=true ./scripts/check_go_versions.sh
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go node pnpm terraform"
+
+      - name: Install pnpm dependencies
+        uses: ./.github/actions/pnpm-install
+
+      - name: Install Go mise tools
+        run: ./.github/scripts/retry.sh -- mise install --locked go:mvdan.cc/sh/v3/cmd/shfmt
+
+      - name: Download Go modules
+        run: ./.github/scripts/retry.sh --timeout 120 -- go mod tidy
+
+      - name: make fmt
+        timeout-minutes: 7
+        run: make --output-sync -j -B fmt
+
+      - name: Check for unstaged files
+        run: ./scripts/check_unstaged.sh
+
+  # This job is not in `required`. Depot's macOS capacity is not fully
+  # elastic, so the job can queue for many minutes before it starts
+  # (https://depot.dev/docs/github-actions/runner-types). It still runs on
+  # every pull request that changes Go code and on every push to main, and
+  # nightly-gauntlet runs the full suite on macOS.
+  test-go-pg-macos:
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-macos-latest' || 'macos-latest' }}
+    needs: changes
+    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
+    # This timeout must be greater than the timeout set by `go test` in
+    # `make test` to ensure we receive a trace of running goroutines. The
+    # Go timeout is shortened below because setup is slow on macOS.
+    timeout-minutes: 30
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      # macOS indexes all new files in the background. Our Postgres tests
+      # create and destroy thousands of databases on disk, and Spotlight
+      # tries to index all of them, seriously slowing down the tests.
+      - name: Disable Spotlight Indexing
+        run: |
+          enabled=$(sudo mdutil -a -s | { grep -Fc "Indexing enabled" || true; })
+          if [ "$enabled" -eq 0 ]; then
+            echo "Spotlight indexing is already disabled"
+            exit 0
+          fi
+          sudo mdutil -a -i off
+          sudo mdutil -X /
+          sudo launchctl bootout system /System/Library/LaunchDaemons/com.apple.metadata.mds.plist
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup RAM Disks (Windows)
+        uses: ./.github/actions/setup-ramdisk
+
+      - name: Setup Go Paths
+        uses: ./.github/actions/setup-go-paths
+
+      - name: Setup GNU tools (macOS)
+        uses: ./.github/actions/setup-gnu-tools
 
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
@@ -34,20 +622,31 @@ jobs:
           install-args: "go terraform"
 
       - name: Install Go mise tools
+        shell: bash
         run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
 
       - name: Download Test Cache
         id: download-cache
         uses: ./.github/actions/test-cache/download
         with:
-          key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
+          key-prefix: test-go-pg-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Setup Embedded Postgres Cache Paths
+        id: embedded-pg-cache
+        uses: ./.github/actions/setup-embedded-pg-cache-paths
+
+      - name: Download Embedded Postgres Cache
+        id: download-embedded-pg-cache
+        uses: ./.github/actions/embedded-pg-cache/download
+        with:
+          key-prefix: embedded-pg-${{ runner.os }}-${{ runner.arch }}
+          cache-path: ${{ steps.embedded-pg-cache.outputs.cached-dirs }}
 
       - name: Normalize File and Directory Timestamps
         shell: bash
         # Normalize file modification timestamps so that go test can use the
         # cache from the previous CI run. See https://github.com/golang/go/issues/58571
-        # for more details. Without this, packages that read files (testdata,
-        # golden files, etc.) never hit the test cache in this job.
+        # for more details.
         #
         # mtimehash only optimizes cache hits, so a missing binary must not
         # fail the job before any tests run (coder/internal#1630).
@@ -68,110 +667,202 @@ jobs:
           source scripts/normalize_path.sh
           normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
 
-      - name: Test with PostgreSQL Database
+      - name: Setup RAM disk for Embedded Postgres (macOS)
+        shell: bash
+        run: |
+          # Postgres runs faster on a ramdisk on macOS.
+          mkdir -p /tmp/tmpfs
+          sudo mount_tmpfs -o noowners -s 8g /tmp/tmpfs
+
+          # macOS will output "The default interactive shell is now zsh" intermittently in CI.
+          touch ~/.bash_profile && echo "export BASH_SILENCE_DEPRECATION_WARNING=1" >> ~/.bash_profile
+
+      - name: Increase PTY limit (macOS)
+        shell: bash
+        run: |
+          # Increase PTY limit to avoid exhaustion during tests.
+          # Default is 511; 999 is the maximum value on CI runner.
+          sudo sysctl -w kern.tty.ptmx_max=999
+
+      - name: Test with PostgreSQL Database (macOS)
         uses: ./.github/actions/test-go-pg
         with:
-          postgres-version: "17"
+          postgres-version: "13"
+          # Our macOS runners have 8 cores. test-parallelism-tests matches
+          # Linux's rather than the previous 16, to rule out scheduler
+          # contention as a contributor to the macOS test-go-pg timeouts
+          # tracked in coder/internal#1365.
+          test-parallelism-packages: "8"
+          test-parallelism-tests: "8"
+          # Setup and compile take 3 to 10 minutes on macOS, which leaves
+          # too little of the 30 minute job for a goroutine dump when the
+          # default 25 minute Go timeout fires. 15 minutes keeps at least a
+          # 5 minute margin for the dump and artifact uploads even after a
+          # 10 minute setup. A healthy run of these packages takes about 4
+          # minutes.
+          test-timeout: "15m"
+          # By default, run tests with cache for improved speed (possibly at the expense of correctness).
+          # On main, run tests without cache for the inverse.
+          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
+          # Only the CLI and Agent are officially supported on macOS; the rest are too flaky.
+          test-packages: "./cli/... ./enterprise/cli/... ./agent/..."
+          embedded-pg-path: "/tmp/tmpfs/embedded-pg"
+          embedded-pg-cache: ${{ steps.embedded-pg-cache.outputs.embedded-pg-cache }}
+
+      - name: Upload failed test db dumps
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-test-db-dump-macos-latest
+          path: "**/*.test.sql"
+
+      - name: Upload Test Cache
+        uses: ./.github/actions/test-cache/upload
+        with:
+          cache-key: ${{ steps.download-cache.outputs.cache-key }}
+
+      - name: Upload Embedded Postgres Cache
+        uses: ./.github/actions/embedded-pg-cache/upload
+        with:
+          cache-key: ${{ steps.download-embedded-pg-cache.outputs.cache-key }}
+          cache-path: "${{ steps.embedded-pg-cache.outputs.embedded-pg-cache }}"
+
+      - name: Upload test stats to Datadog
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: ./.github/actions/upload-datadog
+        if: success() || failure()
+        with:
+          api-key: ${{ secrets.DATADOG_API_KEY }}
+
+  test-go-pg:
+    # make sure to adjust NUM_PARALLEL_PACKAGES and NUM_PARALLEL_TESTS below
+    # when changing runner sizes
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || matrix.os == 'windows-2022' && github.repository_owner == 'coder' && 'depot-windows-2022-16' || matrix.os }}
+    needs: changes
+    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
+    # This timeout must be greater than the timeout set by `go test` in
+    # `make test` to ensure we receive a trace of running goroutines.
+    # Leave at least 5 minutes after the Go timeout fires, counting the
+    # slowest setup steps, for the dump and the artifact uploads.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-2022
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      # Set up RAM disks to speed up the rest of the job. This action is in
+      # a separate repository to allow its use before actions/checkout.
+      - name: Setup RAM Disks
+        if: runner.os == 'Windows'
+        uses: coder/setup-ramdisk-action@e1100847ab2d7bcd9d14bcda8f2d1b0f07b36f1b # v0.1.0
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Go Paths
+        uses: ./.github/actions/setup-go-paths
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go terraform"
+
+      - name: Install Go mise tools
+        shell: bash
+        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
+
+      - name: Download Test Cache
+        id: download-cache
+        uses: ./.github/actions/test-cache/download
+        with:
+          key-prefix: test-go-pg-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Setup Embedded Postgres Cache Paths
+        id: embedded-pg-cache
+        uses: ./.github/actions/setup-embedded-pg-cache-paths
+
+      - name: Download Embedded Postgres Cache
+        id: download-embedded-pg-cache
+        uses: ./.github/actions/embedded-pg-cache/download
+        with:
+          key-prefix: embedded-pg-${{ runner.os }}-${{ runner.arch }}
+          cache-path: ${{ steps.embedded-pg-cache.outputs.cached-dirs }}
+
+      - name: Normalize File and Directory Timestamps
+        shell: bash
+        # Normalize file modification timestamps so that go test can use the
+        # cache from the previous CI run. See https://github.com/golang/go/issues/58571
+        # for more details.
+        #
+        # mtimehash only optimizes cache hits, so a missing binary must not
+        # fail the job before any tests run (coder/internal#1630).
+        run: |
+          if command -v mtimehash >/dev/null 2>&1; then
+            find . -type f ! -path ./.git/\*\* | mtimehash
+          else
+            echo "::warning::mtimehash not found; skipping file timestamp normalization (Go test cache may be cold)"
+          fi
+          find . -type d ! -path ./.git/\*\* -exec touch -t 200601010000 {} +
+
+      - name: Normalize Terraform Path for Caching
+        shell: bash
+        # Terraform gets installed in a random directory, so we need to normalize
+        # the path or many cached tests will be invalidated.
+        run: |
+          mkdir -p "$RUNNER_TEMP/sym"
+          source scripts/normalize_path.sh
+          normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
+
+      - name: Setup RAM disk for Embedded Postgres (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        # The default C: drive is extremely slow:
+        # https://github.com/actions/runner-images/issues/8755
+        run: mkdir -p "R:/temp/embedded-pg"
+
+      - name: Test with PostgreSQL Database (Linux)
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/test-go-pg
+        with:
+          postgres-version: "13"
           # Our Linux runners have 16 cores. Other repository owners run on
           # smaller GitHub-hosted runners.
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
           test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
-          test-count: "1"
+          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
           gotestsum-json-file: default
 
-      - name: Publish Go test failure report
-        if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
-        uses: ./.github/actions/go-test-failure-report
-        with:
-          artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
-
-      - name: Upload Test Cache
-        uses: ./.github/actions/test-cache/upload
-        with:
-          cache-key: ${{ steps.download-cache.outputs.cache-key }}
-
-      - name: Upload test stats to Datadog
-        timeout-minutes: 1
-        continue-on-error: true
-        uses: ./.github/actions/upload-datadog
-        if: success() || failure()
-        with:
-          api-key: ${{ secrets.DATADOG_API_KEY }}
-
-  pg17-runner:
-    permissions:
-      contents: read
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
-    # This timeout must be greater than the timeout set by `go test` in
-    # `make test` to ensure we receive a trace of running goroutines.
-    # Setting this to the timeout +5m should work quite well even if
-    # some of the preceding steps are slow.
-    timeout-minutes: 30
-    steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ba44b826cda9726965f410d16b3c8000cf53cd30
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Set up mise tools
-        uses: ./.github/actions/setup-mise
-        with:
-          install-args: "go terraform"
-
-      - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
-
-      - name: Download Test Cache
-        id: download-cache
-        uses: ./.github/actions/test-cache/download
-        with:
-          key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Normalize File and Directory Timestamps
-        shell: bash
-        # Normalize file modification timestamps so that go test can use the
-        # cache from the previous CI run. See https://github.com/golang/go/issues/58571
-        # for more details. Without this, packages that read files (testdata,
-        # golden files, etc.) never hit the test cache in this job.
-        #
-        # mtimehash only optimizes cache hits, so a missing binary must not
-        # fail the job before any tests run (coder/internal#1630).
-        run: |
-          if command -v mtimehash >/dev/null 2>&1; then
-            find . -type f ! -path ./.git/\*\* | mtimehash
-          else
-            echo "::warning::mtimehash not found; skipping file timestamp normalization (Go test cache may be cold)"
-          fi
-          find . -type d ! -path ./.git/\*\* -exec touch -t 200601010000 {} +
-
-      - name: Normalize Terraform Path for Caching
-        shell: bash
-        # Terraform gets installed in a random directory, so we need to normalize
-        # the path or many cached tests will be invalidated.
-        run: |
-          mkdir -p "$RUNNER_TEMP/sym"
-          source scripts/normalize_path.sh
-          normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
-
-      - name: Test with PostgreSQL Database
+      - name: Test with PostgreSQL Database (Windows)
+        if: runner.os == 'Windows'
         uses: ./.github/actions/test-go-pg
         with:
-          postgres-version: "17"
-          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
-          test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
+          postgres-version: "13"
+          # Our Windows runners have 16 cores.
+          # On Windows Postgres chokes up when we have 16x16=256 tests
+          # running in parallel, and dbtestutil.NewDB starts to take more than
+          # 10s to complete sometimes causing test timeouts. With 16x8=128 tests
+          # Postgres tends not to choke.
+          test-parallelism-packages: "8"
+          test-parallelism-tests: "16"
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
-          test-count: "1"
-          gotestsum-json-file: default
+          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
+          # Only the CLI and Agent are officially supported on Windows; the rest are too flaky.
+          test-packages: "./cli/... ./enterprise/cli/... ./agent/..."
+          embedded-pg-path: "R:/temp/embedded-pg"
+          embedded-pg-cache: ${{ steps.embedded-pg-cache.outputs.embedded-pg-cache }}
 
       - name: Publish Go test failure report
         if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
@@ -179,10 +870,24 @@ jobs:
         with:
           artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
 
+      - name: Upload failed test db dumps
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-test-db-dump-${{matrix.os}}
+          path: "**/*.test.sql"
+
       - name: Upload Test Cache
         uses: ./.github/actions/test-cache/upload
         with:
           cache-key: ${{ steps.download-cache.outputs.cache-key }}
+
+      - name: Upload Embedded Postgres Cache
+        uses: ./.github/actions/embedded-pg-cache/upload
+        # We only use the embedded Postgres cache on macOS and Windows runners.
+        if: runner.OS == 'macOS' || runner.OS == 'Windows'
+        with:
+          cache-key: ${{ steps.download-embedded-pg-cache.outputs.cache-key }}
+          cache-path: "${{ steps.embedded-pg-cache.outputs.embedded-pg-cache }}"
 
       - name: Upload test stats to Datadog
         timeout-minutes: 1
@@ -192,132 +897,11 @@ jobs:
         with:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
-  pg17-native:
-    permissions:
-      contents: read
+  test-go-pg-17:
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
-    # This timeout must be greater than the timeout set by `go test` in
-    # `make test` to ensure we receive a trace of running goroutines.
-    # Setting this to the timeout +5m should work quite well even if
-    # some of the preceding steps are slow.
-    timeout-minutes: 30
-    steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
-      # The pubsub disconnect test starts its own minimum-version (PG13) server.
-      - name: Prefetch PostgreSQL 13 during checkout
-        run: nohup docker pull us-docker.pkg.dev/coder-v2-images-public/public/postgres:13 > "$RUNNER_TEMP/postgres-pull-13.log" 2>&1 < /dev/null &
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 92cfddb54bf589220f7b4b51672f7616745b0fb0
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Start PostgreSQL during tool setup
-        env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
-          PG17_CLUSTERS: ${{ runner.temp }}/pg17-clusters
-        run: |
-          mkdir -p "$PG17_CLUSTERS"
-          sudo mount -t tmpfs -o "size=12g,mode=0700,uid=$(id -u)" tmpfs "$PG17_CLUSTERS"
-          nohup ./.github/scripts/start-pg17-workers.sh \
-            > "$PG17_CLUSTERS/setup.log" 2>&1 < /dev/null &
-
-      - name: Set up mise tools
-        uses: ./.github/actions/setup-mise
-        with:
-          install-args: "go terraform"
-
-      - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
-
-      - name: Download Test Cache
-        id: download-cache
-        uses: ./.github/actions/test-cache/download
-        with:
-          key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Download Go modules
-        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
-
-      - name: Verify PostgreSQL startup
-        run: |
-          dir="$RUNNER_TEMP/pg17-clusters"
-          until [[ -s "$dir/status" ]]; do
-            if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
-            sleep 0.1
-          done
-          cat "$dir/setup.log"
-          test "$(cat "$dir/status")" = 0
-
-      - name: Normalize File and Directory Timestamps
-        shell: bash
-        # Normalize file modification timestamps so that go test can use the
-        # cache from the previous CI run. See https://github.com/golang/go/issues/58571
-        # for more details. Without this, packages that read files (testdata,
-        # golden files, etc.) never hit the test cache in this job.
-        #
-        # mtimehash only optimizes cache hits, so a missing binary must not
-        # fail the job before any tests run (coder/internal#1630).
-        run: |
-          if command -v mtimehash >/dev/null 2>&1; then
-            find . -type f ! -path ./.git/\*\* | mtimehash
-          else
-            echo "::warning::mtimehash not found; skipping file timestamp normalization (Go test cache may be cold)"
-          fi
-          find . -type d ! -path ./.git/\*\* -exec touch -t 200601010000 {} +
-
-      - name: Normalize Terraform Path for Caching
-        shell: bash
-        # Terraform gets installed in a random directory, so we need to normalize
-        # the path or many cached tests will be invalidated.
-        run: |
-          mkdir -p "$RUNNER_TEMP/sym"
-          source scripts/normalize_path.sh
-          normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
-
-      - name: Test with PostgreSQL Database
-        uses: ./.github/actions/test-go-pg
-        env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
-        with:
-          postgres-version: "17"
-          dependencies-prepared: "true"
-          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
-          test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
-          # By default, run tests with cache for improved speed (possibly at the expense of correctness).
-          # On main, run tests without cache for the inverse.
-          test-count: "1"
-          gotestsum-json-file: default
-
-      - name: Publish Go test failure report
-        if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
-        uses: ./.github/actions/go-test-failure-report
-        with:
-          artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
-
-      - name: Upload Test Cache
-        uses: ./.github/actions/test-cache/upload
-        with:
-          cache-key: ${{ steps.download-cache.outputs.cache-key }}
-
-      - name: Upload test stats to Datadog
-        timeout-minutes: 1
-        continue-on-error: true
-        uses: ./.github/actions/upload-datadog
-        if: success() || failure()
-        with:
-          api-key: ${{ secrets.DATADOG_API_KEY }}
-
-  pg17-workers:
-    permissions:
-      contents: read
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
+    needs:
+      - changes
+    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     # This timeout must be greater than the timeout set by `go test` in
     # `make test` to ensure we receive a trace of running goroutines.
     # Setting this to the timeout +5m should work quite well even if
@@ -326,268 +910,6 @@ jobs:
     env:
       PG17_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
-      # The pubsub disconnect test starts its own minimum-version (PG13) server.
-      - name: Prefetch PostgreSQL 13 during checkout
-        run: nohup docker pull us-docker.pkg.dev/coder-v2-images-public/public/postgres:13 > "$RUNNER_TEMP/postgres-pull-13.log" 2>&1 < /dev/null &
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 87d31debc598ca7c3a93f2d926c927e2d5d5c0c9
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Start PostgreSQL workers during tool setup
-        env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
-          PG17_CLUSTERS: ${{ runner.temp }}/pg17-clusters
-        run: |
-          mkdir -p "$PG17_CLUSTERS"
-          sudo mount -t tmpfs -o "size=12g,mode=0700,uid=$(id -u)" tmpfs "$PG17_CLUSTERS"
-          nohup ./.github/scripts/start-pg17-workers.sh \
-            > "$PG17_CLUSTERS/setup.log" 2>&1 < /dev/null &
-
-      - name: Set up mise tools
-        uses: ./.github/actions/setup-mise
-        with:
-          install-args: "go terraform"
-
-      - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
-
-      - name: Download Test Cache
-        id: download-cache
-        uses: ./.github/actions/test-cache/download
-        with:
-          key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Download Go modules
-        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
-
-      - name: Verify PostgreSQL startup
-        run: |
-          dir="$RUNNER_TEMP/pg17-clusters"
-          until [[ -s "$dir/status" ]]; do
-            if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
-            sleep 0.1
-          done
-          cat "$dir/setup.log"
-          test "$(cat "$dir/status")" = 0
-
-      - name: Normalize File and Directory Timestamps
-        shell: bash
-        # Normalize file modification timestamps so that go test can use the
-        # cache from the previous CI run. See https://github.com/golang/go/issues/58571
-        # for more details. Without this, packages that read files (testdata,
-        # golden files, etc.) never hit the test cache in this job.
-        #
-        # mtimehash only optimizes cache hits, so a missing binary must not
-        # fail the job before any tests run (coder/internal#1630).
-        run: |
-          if command -v mtimehash >/dev/null 2>&1; then
-            find . -type f ! -path ./.git/\*\* | mtimehash
-          else
-            echo "::warning::mtimehash not found; skipping file timestamp normalization (Go test cache may be cold)"
-          fi
-          find . -type d ! -path ./.git/\*\* -exec touch -t 200601010000 {} +
-
-      - name: Normalize Terraform Path for Caching
-        shell: bash
-        # Terraform gets installed in a random directory, so we need to normalize
-        # the path or many cached tests will be invalidated.
-        run: |
-          mkdir -p "$RUNNER_TEMP/sym"
-          source scripts/normalize_path.sh
-          normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
-
-      - name: Test with PostgreSQL Database
-        uses: ./.github/actions/test-go-pg
-        env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
-          TEST_EXEC: ${{ github.workspace }}/.github/scripts/pg17-test-exec.py
-        with:
-          postgres-version: "17"
-          dependencies-prepared: "true"
-          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
-          test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
-          # By default, run tests with cache for improved speed (possibly at the expense of correctness).
-          # On main, run tests without cache for the inverse.
-          test-count: "1"
-          gotestsum-json-file: default
-
-      - name: Publish Go test failure report
-        if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
-        uses: ./.github/actions/go-test-failure-report
-        with:
-          artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
-
-      - name: Upload Test Cache
-        uses: ./.github/actions/test-cache/upload
-        with:
-          cache-key: ${{ steps.download-cache.outputs.cache-key }}
-
-      - name: Upload test stats to Datadog
-        timeout-minutes: 1
-        continue-on-error: true
-        uses: ./.github/actions/upload-datadog
-        if: success() || failure()
-        with:
-          api-key: ${{ secrets.DATADOG_API_KEY }}
-
-  pg17-scheduling:
-    permissions:
-      contents: read
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
-    # This timeout must be greater than the timeout set by `go test` in
-    # `make test` to ensure we receive a trace of running goroutines.
-    # Setting this to the timeout +5m should work quite well even if
-    # some of the preceding steps are slow.
-    timeout-minutes: 30
-    env:
-      PG17_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
-    steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
-      # The pubsub disconnect test starts its own minimum-version (PG13) server.
-      - name: Prefetch PostgreSQL 13 during checkout
-        run: nohup docker pull us-docker.pkg.dev/coder-v2-images-public/public/postgres:13 > "$RUNNER_TEMP/postgres-pull-13.log" 2>&1 < /dev/null &
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ada6b7fe89398da2c59482635706de75b5270aae
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Start PostgreSQL workers during tool setup
-        env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
-          PG17_CLUSTERS: ${{ runner.temp }}/pg17-clusters
-        run: |
-          mkdir -p "$PG17_CLUSTERS"
-          sudo mount -t tmpfs -o "size=12g,mode=0700,uid=$(id -u)" tmpfs "$PG17_CLUSTERS"
-          nohup ./.github/scripts/start-pg17-workers.sh \
-            > "$PG17_CLUSTERS/setup.log" 2>&1 < /dev/null &
-
-      - name: Set up mise tools
-        uses: ./.github/actions/setup-mise
-        with:
-          install-args: "go terraform"
-
-      - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
-
-      - name: Download Test Cache
-        id: download-cache
-        uses: ./.github/actions/test-cache/download
-        with:
-          key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Download Go modules
-        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
-
-      - name: Verify PostgreSQL startup
-        run: |
-          dir="$RUNNER_TEMP/pg17-clusters"
-          until [[ -s "$dir/status" ]]; do
-            if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
-            sleep 0.1
-          done
-          cat "$dir/setup.log"
-          test "$(cat "$dir/status")" = 0
-
-      - name: Normalize File and Directory Timestamps
-        shell: bash
-        # Normalize file modification timestamps so that go test can use the
-        # cache from the previous CI run. See https://github.com/golang/go/issues/58571
-        # for more details. Without this, packages that read files (testdata,
-        # golden files, etc.) never hit the test cache in this job.
-        #
-        # mtimehash only optimizes cache hits, so a missing binary must not
-        # fail the job before any tests run (coder/internal#1630).
-        run: |
-          if command -v mtimehash >/dev/null 2>&1; then
-            find . -type f ! -path ./.git/\*\* | mtimehash
-          else
-            echo "::warning::mtimehash not found; skipping file timestamp normalization (Go test cache may be cold)"
-          fi
-          find . -type d ! -path ./.git/\*\* -exec touch -t 200601010000 {} +
-
-      - name: Normalize Terraform Path for Caching
-        shell: bash
-        # Terraform gets installed in a random directory, so we need to normalize
-        # the path or many cached tests will be invalidated.
-        run: |
-          mkdir -p "$RUNNER_TEMP/sym"
-          source scripts/normalize_path.sh
-          normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
-
-      - name: Test with PostgreSQL Database
-        uses: ./.github/actions/test-go-pg
-        env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
-          GOTESTSUM_JUNITFILE: gotests.xml
-          TEST_EXEC: ${{ github.workspace }}/.github/scripts/pg17-test-exec.py
-        with:
-          postgres-version: "17"
-          dependencies-prepared: "true"
-          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
-          test-parallelism-tests: "3"
-          # By default, run tests with cache for improved speed (possibly at the expense of correctness).
-          # On main, run tests without cache for the inverse.
-          test-count: "1"
-          test-packages: >-
-            ./coderd ./enterprise/coderd ./cli ./enterprise/wsproxy ./coderd/database/migrations
-            ./coderd/database/pubsub ./tailnet ./scaletest/workspacebuild
-            ./provisioner/terraform ./coderd/x/chatd ./codersdk/toolsdk
-            ./enterprise/cli ./support ./scaletest/dashboard
-            ./enterprise/tailnet ./provisionersdk ./...
-          gotestsum-json-file: default
-
-      - name: Publish Go test failure report
-        if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
-        uses: ./.github/actions/go-test-failure-report
-        with:
-          artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
-
-      - name: Upload Test Cache
-        uses: ./.github/actions/test-cache/upload
-        with:
-          cache-key: ${{ steps.download-cache.outputs.cache-key }}
-
-      - name: Upload test stats to Datadog
-        timeout-minutes: 1
-        continue-on-error: true
-        uses: ./.github/actions/upload-datadog
-        if: success() || failure()
-        with:
-          api-key: ${{ secrets.DATADOG_API_KEY }}
-
-  pg17-checkout:
-    permissions:
-      contents: read
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
-    # This timeout must be greater than the timeout set by `go test` in
-    # `make test` to ensure we receive a trace of running goroutines.
-    # Setting this to the timeout +5m should work quite well even if
-    # some of the preceding steps are slow.
-    timeout-minutes: 30
-    env:
-      PG17_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
-    steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       # The pubsub disconnect test starts its own minimum-version (PG13) server.
       - name: Prefetch PostgreSQL 13 during checkout
         run: nohup docker pull us-docker.pkg.dev/coder-v2-images-public/public/postgres:13 > "$RUNNER_TEMP/postgres-pull-13.log" 2>&1 < /dev/null &
@@ -600,35 +922,29 @@ jobs:
           (
             set -e
             cd "$(mktemp -d)"
-            url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/d939b236e8442f825642ef5de15be5f5a09e783a"
+            url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA"
             curl -fsSL --max-time 8 "$url/go.mod" -o go.mod
             curl -fsSL --max-time 8 "$url/go.sum" -o go.sum
             GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
           ) > "$RUNNER_TEMP/go-prefetch.log" 2>&1 < /dev/null &
 
-      - name: Fetch setup files for a public pull request
+      - name: Fetch setup files for a public repository
         if: github.event.repository.visibility == 'public'
         run: |
-          # GitHub supplies the exact merge commit. It is publicly readable.
+          # Fetch the exact workflow commit, including the merge commit on PRs.
           git init --quiet
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           git fetch --quiet --no-tags --depth=1 --filter=blob:none origin \
-            "+d939b236e8442f825642ef5de15be5f5a09e783a:refs/remotes/${GITHUB_REF#refs/}"
+            "+$GITHUB_SHA:refs/remotes/${GITHUB_REF#refs/}"
           git sparse-checkout set --cone .github scripts
-          git checkout --quiet --detach "d939b236e8442f825642ef5de15be5f5a09e783a"
+          git checkout --quiet --detach "$GITHUB_SHA"
 
-      - name: Checkout setup files
+      - name: Checkout private repository
         if: github.event.repository.visibility != 'public'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: d939b236e8442f825642ef5de15be5f5a09e783a
           fetch-depth: 1
           persist-credentials: false
-          # Private repositories need the checkout action's temporary credentials
-          # for the entire fetch. Public checkouts can finish anonymously.
-          sparse-checkout: |
-            ${{ github.event.repository.visibility == 'public' && '.github' || '' }}
-            ${{ github.event.repository.visibility == 'public' && 'scripts' || '' }}
 
       - name: Fetch the full checkout during setup
         run: |
@@ -639,185 +955,7 @@ jobs:
             trap 'echo $? > "$dir/status"' EXIT
             if [[ $(git config --bool core.sparseCheckout) == true ]]; then
               # Fetch one shallow pack instead of requesting every missing blob.
-              git fetch --quiet --refetch --no-filter --no-tags --depth=1 origin "d939b236e8442f825642ef5de15be5f5a09e783a"
-              git sparse-checkout disable
-            fi
-          ) > "$dir/setup.log" 2>&1 < /dev/null &
-
-      - name: Start PostgreSQL workers during tool setup
-        env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
-          PG17_CLUSTERS: ${{ runner.temp }}/pg17-clusters
-        run: |
-          mkdir -p "$PG17_CLUSTERS"
-          sudo mount -t tmpfs -o "size=12g,mode=0700,uid=$(id -u)" tmpfs "$PG17_CLUSTERS"
-          nohup ./.github/scripts/start-pg17-workers.sh \
-            > "$PG17_CLUSTERS/setup.log" 2>&1 < /dev/null &
-
-      - name: Set up mise tools
-        uses: ./.github/actions/setup-mise
-        with:
-          install-args: "go terraform"
-
-      - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
-
-      - name: Download Test Cache
-        id: download-cache
-        uses: ./.github/actions/test-cache/download
-        with:
-          key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Download Go modules
-        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
-
-      - name: Verify the full checkout and PostgreSQL startup
-        run: |
-          for dir in "$RUNNER_TEMP/pg17-checkout" "$RUNNER_TEMP/pg17-clusters"; do
-            until [[ -s "$dir/status" ]]; do
-              if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
-              sleep 0.1
-            done
-            cat "$dir/setup.log"
-            test "$(cat "$dir/status")" = 0
-          done
-
-      - name: Normalize File and Directory Timestamps
-        shell: bash
-        # Normalize file modification timestamps so that go test can use the
-        # cache from the previous CI run. See https://github.com/golang/go/issues/58571
-        # for more details. Without this, packages that read files (testdata,
-        # golden files, etc.) never hit the test cache in this job.
-        #
-        # mtimehash only optimizes cache hits, so a missing binary must not
-        # fail the job before any tests run (coder/internal#1630).
-        run: |
-          if command -v mtimehash >/dev/null 2>&1; then
-            find . -type f ! -path ./.git/\*\* | mtimehash
-          else
-            echo "::warning::mtimehash not found; skipping file timestamp normalization (Go test cache may be cold)"
-          fi
-          find . -type d ! -path ./.git/\*\* -exec touch -t 200601010000 {} +
-
-      - name: Normalize Terraform Path for Caching
-        shell: bash
-        # Terraform gets installed in a random directory, so we need to normalize
-        # the path or many cached tests will be invalidated.
-        run: |
-          mkdir -p "$RUNNER_TEMP/sym"
-          source scripts/normalize_path.sh
-          normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
-
-      - name: Test with PostgreSQL Database
-        uses: ./.github/actions/test-go-pg
-        env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
-          GOTESTSUM_JUNITFILE: gotests.xml
-          TEST_EXEC: ${{ github.workspace }}/.github/scripts/pg17-test-exec.py
-        with:
-          postgres-version: "17"
-          dependencies-prepared: "true"
-          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
-          test-parallelism-tests: "3"
-          # By default, run tests with cache for improved speed (possibly at the expense of correctness).
-          # On main, run tests without cache for the inverse.
-          test-count: "1"
-          test-packages: >-
-            ./coderd ./enterprise/coderd ./cli ./enterprise/wsproxy ./coderd/database/migrations
-            ./coderd/database/pubsub ./tailnet ./scaletest/workspacebuild
-            ./provisioner/terraform ./coderd/x/chatd ./codersdk/toolsdk
-            ./enterprise/cli ./support ./scaletest/dashboard
-            ./enterprise/tailnet ./provisionersdk ./...
-          gotestsum-json-file: default
-
-      - name: Publish Go test failure report
-        if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
-        uses: ./.github/actions/go-test-failure-report
-        with:
-          artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
-
-      - name: Upload Test Cache
-        uses: ./.github/actions/test-cache/upload
-        with:
-          cache-key: ${{ steps.download-cache.outputs.cache-key }}
-
-      - name: Upload test stats to Datadog
-        timeout-minutes: 1
-        continue-on-error: true
-        uses: ./.github/actions/upload-datadog
-        if: success() || failure()
-        with:
-          api-key: ${{ secrets.DATADOG_API_KEY }}
-
-  pg17-tools:
-    permissions:
-      contents: read
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
-    # This timeout must be greater than the timeout set by `go test` in
-    # `make test` to ensure we receive a trace of running goroutines.
-    # Setting this to the timeout +5m should work quite well even if
-    # some of the preceding steps are slow.
-    timeout-minutes: 30
-    env:
-      PG17_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
-    steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
-      # The pubsub disconnect test starts its own minimum-version (PG13) server.
-      - name: Prefetch PostgreSQL 13 during checkout
-        run: nohup docker pull us-docker.pkg.dev/coder-v2-images-public/public/postgres:13 > "$RUNNER_TEMP/postgres-pull-13.log" 2>&1 < /dev/null &
-
-      # Warm Go's module cache while git fetches the full repository. The
-      # checked-out module files and pinned Go toolchain remain authoritative.
-      - name: Prefetch Go modules during checkout
-        if: github.server_url == 'https://github.com' && github.event.repository.visibility == 'public'
-        run: |
-          (
-            set -e
-            cd "$(mktemp -d)"
-            url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/fd7a9420429f2ccdedce602b7ee20cf2ffd136a4"
-            curl -fsSL --max-time 8 "$url/go.mod" -o go.mod
-            curl -fsSL --max-time 8 "$url/go.sum" -o go.sum
-            GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
-          ) > "$RUNNER_TEMP/go-prefetch.log" 2>&1 < /dev/null &
-
-      - name: Fetch setup files for a public pull request
-        if: github.event.repository.visibility == 'public'
-        run: |
-          # GitHub supplies the exact merge commit. It is publicly readable.
-          git init --quiet
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          git fetch --quiet --no-tags --depth=1 --filter=blob:none origin \
-            "+fd7a9420429f2ccdedce602b7ee20cf2ffd136a4:refs/remotes/${GITHUB_REF#refs/}"
-          git sparse-checkout set --cone .github scripts
-          git checkout --quiet --detach "fd7a9420429f2ccdedce602b7ee20cf2ffd136a4"
-
-      - name: Checkout setup files
-        if: github.event.repository.visibility != 'public'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: fd7a9420429f2ccdedce602b7ee20cf2ffd136a4
-          fetch-depth: 1
-          persist-credentials: false
-          # Private repositories need the checkout action's temporary credentials
-          # for the entire fetch. Public checkouts can finish anonymously.
-          sparse-checkout: |
-            ${{ github.event.repository.visibility == 'public' && '.github' || '' }}
-            ${{ github.event.repository.visibility == 'public' && 'scripts' || '' }}
-
-      - name: Fetch the full checkout during setup
-        run: |
-          dir="$RUNNER_TEMP/pg17-checkout"
-          mkdir "$dir"
-          (
-            set -e
-            trap 'echo $? > "$dir/status"' EXIT
-            if [[ $(git config --bool core.sparseCheckout) == true ]]; then
-              # Fetch one shallow pack instead of requesting every missing blob.
-              git fetch --quiet --refetch --no-filter --no-tags --depth=1 origin "fd7a9420429f2ccdedce602b7ee20cf2ffd136a4"
+              git fetch --quiet --refetch --no-filter --no-tags --depth=1 origin "$GITHUB_SHA"
               git sparse-checkout disable
             fi
           ) > "$dir/setup.log" 2>&1 < /dev/null &
@@ -904,10 +1042,10 @@ jobs:
           postgres-version: "17"
           dependencies-prepared: "true"
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
-          test-parallelism-tests: "3"
+          test-parallelism-tests: ${{ github.ref == 'refs/heads/main' && '3' || (github.repository_owner == 'coder' && '16' || '8') }}
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
-          test-count: "1"
+          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
           test-packages: >-
             ./coderd ./enterprise/coderd ./cli ./enterprise/wsproxy ./coderd/database/migrations
             ./coderd/database/pubsub ./tailnet ./scaletest/workspacebuild
@@ -935,119 +1073,40 @@ jobs:
         with:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
-  pg17-combined-public:
-    permissions:
-      contents: read
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
+  test-go-race-pg:
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
+    needs: changes
+    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     # This timeout must be greater than the timeout set by `go test` in
-    # `make test` to ensure we receive a trace of running goroutines.
+    # `make test-race` to ensure we receive a trace of running goroutines.
     # Setting this to the timeout +5m should work quite well even if
     # some of the preceding steps are slow.
     timeout-minutes: 30
-    env:
-      PG17_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
-      # The pubsub disconnect test starts its own minimum-version (PG13) server.
-      - name: Prefetch PostgreSQL 13 during checkout
-        run: nohup docker pull us-docker.pkg.dev/coder-v2-images-public/public/postgres:13 > "$RUNNER_TEMP/postgres-pull-13.log" 2>&1 < /dev/null &
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
 
-      # Warm Go's module cache while git fetches the full repository. The
-      # checked-out module files and pinned Go toolchain remain authoritative.
-      - name: Prefetch Go modules during checkout
-        if: github.server_url == 'https://github.com' && github.event.repository.visibility == 'public'
-        run: |
-          (
-            set -e
-            cd "$(mktemp -d)"
-            url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/3b23710aa867ff873fd8e78d65fdfb38af566b89"
-            curl -fsSL --max-time 8 "$url/go.mod" -o go.mod
-            curl -fsSL --max-time 8 "$url/go.sum" -o go.sum
-            GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
-          ) > "$RUNNER_TEMP/go-prefetch.log" 2>&1 < /dev/null &
-
-      - name: Fetch setup files for a public pull request
-        if: github.event.repository.visibility == 'public'
-        run: |
-          # GitHub supplies the exact merge commit. It is publicly readable.
-          git init --quiet
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          git fetch --quiet --no-tags --depth=1 --filter=blob:none origin \
-            "+3b23710aa867ff873fd8e78d65fdfb38af566b89:refs/remotes/${GITHUB_REF#refs/}"
-          git sparse-checkout set --cone .github scripts
-          git checkout --quiet --detach "3b23710aa867ff873fd8e78d65fdfb38af566b89"
-
-      - name: Checkout setup files
-        if: github.event.repository.visibility != 'public'
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 3b23710aa867ff873fd8e78d65fdfb38af566b89
           fetch-depth: 1
           persist-credentials: false
-          # Private repositories need the checkout action's temporary credentials
-          # for the entire fetch. Public checkouts can finish anonymously.
-          sparse-checkout: |
-            ${{ github.event.repository.visibility == 'public' && '.github' || '' }}
-            ${{ github.event.repository.visibility == 'public' && 'scripts' || '' }}
 
-      - name: Fetch the full checkout during setup
-        run: |
-          dir="$RUNNER_TEMP/pg17-checkout"
-          mkdir "$dir"
-          (
-            set -e
-            trap 'echo $? > "$dir/status"' EXIT
-            if [[ $(git config --bool core.sparseCheckout) == true ]]; then
-              # Fetch one shallow pack instead of requesting every missing blob.
-              git fetch --quiet --refetch --no-filter --no-tags --depth=1 origin "3b23710aa867ff873fd8e78d65fdfb38af566b89"
-              git sparse-checkout disable
-            fi
-          ) > "$dir/setup.log" 2>&1 < /dev/null &
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go terraform"
 
-      - name: Start PostgreSQL workers during tool setup
-        env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
-          PG17_CLUSTERS: ${{ runner.temp }}/pg17-clusters
-        run: |
-          mkdir -p "$PG17_CLUSTERS"
-          sudo mount -t tmpfs -o "size=12g,mode=0700,uid=$(id -u)" tmpfs "$PG17_CLUSTERS"
-          nohup ./.github/scripts/start-pg17-workers.sh \
-            > "$PG17_CLUSTERS/setup.log" 2>&1 < /dev/null &
-
-      - name: Prepare locked Go and Terraform tools during checkout
-        run: | # zizmor: ignore[github-env] The bin directory is under runner.temp.
-          dir="$RUNNER_TEMP/pg17-tools"
-          mkdir -p "$dir/bin"
-          echo "$dir/bin" >> "$GITHUB_PATH"
-          (
-            set -e
-            trap 'echo $? > "$dir/status"' EXIT
-            # Python 3.11 added the standard library TOML parser.
-            for python in python3 "$RUNNER_TOOL_CACHE"/Python/3.1[1-9]*/x64/bin/python3; do
-              if "$python" -c 'import tomllib' 2>/dev/null; then
-                "$python" .github/scripts/prepare-pg17-tools.py
-                exit
-              fi
-            done
-            echo "Python 3.11 or later is required to read mise.lock" >&2
-            exit 1
-          ) > "$dir/setup.log" 2>&1 < /dev/null &
+      - name: Install Go mise tools
+        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
 
       - name: Download Test Cache
         id: download-cache
         uses: ./.github/actions/test-cache/download
         with:
-          key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Verify the full checkout, test tools and PostgreSQL startup
-        run: |
-          for dir in "$RUNNER_TEMP/pg17-checkout" "$RUNNER_TEMP/pg17-clusters" "$RUNNER_TEMP/pg17-tools"; do
-            until [[ -s "$dir/status" ]]; do
-              if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
-              sleep 0.1
-            done
-            cat "$dir/setup.log"
-            test "$(cat "$dir/status")" = 0
-          done
+          key-prefix: test-go-race-pg-${{ runner.os }}-${{ runner.arch }}
 
       - name: Normalize File and Directory Timestamps
         shell: bash
@@ -1075,26 +1134,23 @@ jobs:
           source scripts/normalize_path.sh
           normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
 
-      - name: Test with PostgreSQL Database
+      # Race detection uses a lot more CPU, and tests that are starved of CPU
+      # appear to hang for multiple seconds, which makes tests with short
+      # timeouts flaky. So each package runs 4 tests at a time instead of 8.
+      # c.f. discussion on https://github.com/coder/coder/pull/15106
+      # Packages run 8 at a time on the 16 cores of our Linux runners. Only
+      # the largest packages keep their 4 tests busy for minutes, so with 4
+      # packages at a time half of the cores were idle.
+      # ./coderd runs in test-go-race-pg-coderd. Here it took over 500 s
+      # and finished last.
+      - name: Run Tests
         uses: ./.github/actions/test-go-pg
-        env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
-          GOTESTSUM_JUNITFILE: gotests.xml
-          TEST_EXEC: ${{ github.workspace }}/.github/scripts/pg17-test-exec.py
         with:
           postgres-version: "17"
-          dependencies-prepared: "true"
-          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
-          test-parallelism-tests: "3"
-          # By default, run tests with cache for improved speed (possibly at the expense of correctness).
-          # On main, run tests without cache for the inverse.
-          test-count: "1"
-          test-packages: >-
-            ./coderd ./enterprise/coderd ./cli ./enterprise/wsproxy ./coderd/database/migrations
-            ./coderd/database/pubsub ./tailnet ./scaletest/workspacebuild
-            ./provisioner/terraform ./coderd/x/chatd ./codersdk/toolsdk
-            ./enterprise/cli ./support ./scaletest/dashboard
-            ./enterprise/tailnet ./provisionersdk ./...
+          test-parallelism-packages: "8"
+          test-parallelism-tests: "4"
+          skip-packages: "./coderd"
+          race-detection: "true"
           gotestsum-json-file: default
 
       - name: Publish Go test failure report
@@ -1112,133 +1168,43 @@ jobs:
         timeout-minutes: 1
         continue-on-error: true
         uses: ./.github/actions/upload-datadog
-        if: success() || failure()
+        if: always()
         with:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
-  pg17-combined-dispatch:
-    permissions:
-      contents: read
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
-    # This timeout must be greater than the timeout set by `go test` in
-    # `make test` to ensure we receive a trace of running goroutines.
-    # Setting this to the timeout +5m should work quite well even if
-    # some of the preceding steps are slow.
+  # ./coderd is the slowest package under the race detector. On its own
+  # runner it runs 8 tests at a time and still leaves CPU idle, so it no
+  # longer sets the length of test-go-race-pg. Its tests do not read the
+  # test cache that test-go-race-pg downloads.
+  test-go-race-pg-coderd:
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    needs: changes
+    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
+    # Same timeout as test-go-race-pg, for the same reason.
     timeout-minutes: 30
-    env:
-      PG17_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
-      # The pubsub disconnect test starts its own minimum-version (PG13) server.
-      - name: Prefetch PostgreSQL 13 during checkout
-        run: nohup docker pull us-docker.pkg.dev/coder-v2-images-public/public/postgres:13 > "$RUNNER_TEMP/postgres-pull-13.log" 2>&1 < /dev/null &
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
 
-      # Warm Go's module cache while git fetches the full repository. The
-      # checked-out module files and pinned Go toolchain remain authoritative.
-      - name: Prefetch Go modules during checkout
-        if: github.server_url == 'https://github.com' && github.event.repository.visibility == 'public'
-        run: |
-          (
-            set -e
-            cd "$(mktemp -d)"
-            url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/3b23710aa867ff873fd8e78d65fdfb38af566b89"
-            curl -fsSL --max-time 8 "$url/go.mod" -o go.mod
-            curl -fsSL --max-time 8 "$url/go.sum" -o go.sum
-            GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
-          ) > "$RUNNER_TEMP/go-prefetch.log" 2>&1 < /dev/null &
-
-      - name: Fetch setup files for a public pull request
-        if: github.event_name == 'pull_request' && github.event.repository.visibility == 'public'
-        run: |
-          # GitHub supplies the exact merge commit. It is publicly readable.
-          git init --quiet
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          git fetch --quiet --no-tags --depth=1 --filter=blob:none origin \
-            "+3b23710aa867ff873fd8e78d65fdfb38af566b89:refs/remotes/${GITHUB_REF#refs/}"
-          git sparse-checkout set --cone .github scripts
-          git checkout --quiet --detach "3b23710aa867ff873fd8e78d65fdfb38af566b89"
-
-      - name: Checkout setup files
-        if: github.event_name != 'pull_request' || github.event.repository.visibility != 'public'
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 3b23710aa867ff873fd8e78d65fdfb38af566b89
           fetch-depth: 1
           persist-credentials: false
-          # Private repositories need the checkout action's temporary credentials
-          # for the entire fetch. Public checkouts can finish anonymously.
-          sparse-checkout: |
-            ${{ github.event.repository.visibility == 'public' && '.github' || '' }}
-            ${{ github.event.repository.visibility == 'public' && 'scripts' || '' }}
 
-      - name: Fetch the full checkout during setup
-        run: |
-          dir="$RUNNER_TEMP/pg17-checkout"
-          mkdir "$dir"
-          (
-            set -e
-            trap 'echo $? > "$dir/status"' EXIT
-            if [[ $(git config --bool core.sparseCheckout) == true ]]; then
-              # Fetch one shallow pack instead of requesting every missing blob.
-              git fetch --quiet --refetch --no-filter --no-tags --depth=1 origin "3b23710aa867ff873fd8e78d65fdfb38af566b89"
-              git sparse-checkout disable
-            fi
-          ) > "$dir/setup.log" 2>&1 < /dev/null &
-
-      - name: Start PostgreSQL workers during tool setup
-        env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
-          PG17_CLUSTERS: ${{ runner.temp }}/pg17-clusters
-        run: |
-          mkdir -p "$PG17_CLUSTERS"
-          sudo mount -t tmpfs -o "size=12g,mode=0700,uid=$(id -u)" tmpfs "$PG17_CLUSTERS"
-          nohup ./.github/scripts/start-pg17-workers.sh \
-            > "$PG17_CLUSTERS/setup.log" 2>&1 < /dev/null &
-
-      - name: Prepare locked Go and Terraform tools during checkout
-        run: | # zizmor: ignore[github-env] The bin directory is under runner.temp.
-          dir="$RUNNER_TEMP/pg17-tools"
-          mkdir -p "$dir/bin"
-          echo "$dir/bin" >> "$GITHUB_PATH"
-          (
-            set -e
-            trap 'echo $? > "$dir/status"' EXIT
-            # Python 3.11 added the standard library TOML parser.
-            for python in python3 "$RUNNER_TOOL_CACHE"/Python/3.1[1-9]*/x64/bin/python3; do
-              if "$python" -c 'import tomllib' 2>/dev/null; then
-                "$python" .github/scripts/prepare-pg17-tools.py
-                exit
-              fi
-            done
-            echo "Python 3.11 or later is required to read mise.lock" >&2
-            exit 1
-          ) > "$dir/setup.log" 2>&1 < /dev/null &
-
-      - name: Download Test Cache
-        id: download-cache
-        uses: ./.github/actions/test-cache/download
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
         with:
-          key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
+          install-args: "go terraform"
 
-      - name: Verify the full checkout, test tools and PostgreSQL startup
-        run: |
-          for dir in "$RUNNER_TEMP/pg17-checkout" "$RUNNER_TEMP/pg17-clusters" "$RUNNER_TEMP/pg17-tools"; do
-            until [[ -s "$dir/status" ]]; do
-              if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
-              sleep 0.1
-            done
-            cat "$dir/setup.log"
-            test "$(cat "$dir/status")" = 0
-          done
+      - name: Install Go mise tools
+        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
 
       - name: Normalize File and Directory Timestamps
         shell: bash
-        # Normalize file modification timestamps so that go test can use the
-        # cache from the previous CI run. See https://github.com/golang/go/issues/58571
-        # for more details. Without this, packages that read files (testdata,
-        # golden files, etc.) never hit the test cache in this job.
-        #
-        # mtimehash only optimizes cache hits, so a missing binary must not
-        # fail the job before any tests run (coder/internal#1630).
+        # See test-go-race-pg.
         run: |
           if command -v mtimehash >/dev/null 2>&1; then
             find . -type f ! -path ./.git/\*\* | mtimehash
@@ -1249,33 +1215,19 @@ jobs:
 
       - name: Normalize Terraform Path for Caching
         shell: bash
-        # Terraform gets installed in a random directory, so we need to normalize
-        # the path or many cached tests will be invalidated.
         run: |
           mkdir -p "$RUNNER_TEMP/sym"
           source scripts/normalize_path.sh
           normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
 
-      - name: Test with PostgreSQL Database
+      - name: Run Tests
         uses: ./.github/actions/test-go-pg
-        env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
-          GOTESTSUM_JUNITFILE: gotests.xml
-          TEST_EXEC: ${{ github.workspace }}/.github/scripts/pg17-test-exec.py
         with:
           postgres-version: "17"
-          dependencies-prepared: "true"
-          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
-          test-parallelism-tests: "3"
-          # By default, run tests with cache for improved speed (possibly at the expense of correctness).
-          # On main, run tests without cache for the inverse.
-          test-count: "1"
-          test-packages: >-
-            ./coderd ./enterprise/coderd ./cli ./enterprise/wsproxy ./coderd/database/migrations
-            ./coderd/database/pubsub ./tailnet ./scaletest/workspacebuild
-            ./provisioner/terraform ./coderd/x/chatd ./codersdk/toolsdk
-            ./enterprise/cli ./support ./scaletest/dashboard
-            ./enterprise/tailnet ./provisionersdk ./...
+          test-parallelism-packages: "8"
+          test-parallelism-tests: "8"
+          test-packages: "./coderd"
+          race-detection: "true"
           gotestsum-json-file: default
 
       - name: Publish Go test failure report
@@ -1284,15 +1236,428 @@ jobs:
         with:
           artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
 
-      - name: Upload Test Cache
-        uses: ./.github/actions/test-cache/upload
-        with:
-          cache-key: ${{ steps.download-cache.outputs.cache-key }}
-
       - name: Upload test stats to Datadog
         timeout-minutes: 1
         continue-on-error: true
         uses: ./.github/actions/upload-datadog
-        if: success() || failure()
+        if: always()
         with:
           api-key: ${{ secrets.DATADOG_API_KEY }}
+
+  # Tailnet integration tests only run when the `tailnet` directory or `go.sum`
+  # and `go.mod` are changed. These tests are to ensure we don't add regressions
+  # to tailnet, either due to our code or due to updating dependencies.
+  #
+  # These tests are skipped in the main go test jobs because they require root
+  # and mess with networking.
+  test-go-tailnet-integration:
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    needs: changes
+    # Unnecessary to run on main for now
+    if: needs.changes.outputs.tailnet-integration == 'true' || needs.changes.outputs.ci == 'true'
+    timeout-minutes: 20
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go"
+
+      - name: Download Go modules
+        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
+
+      - name: Run Tests
+        run: make test-tailnet-integration
+
+  test-js:
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
+    needs: changes
+    if: needs.changes.outputs.site == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
+    timeout-minutes: 20
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "node pnpm"
+
+      - name: Install pnpm dependencies
+        uses: ./.github/actions/pnpm-install
+
+      - run: pnpm test:ci --max-workers "$(nproc)"
+        working-directory: site
+
+  test-e2e:
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    needs: changes
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - premium: false
+            name: test-e2e
+          #- premium: true
+          #  name: test-e2e-premium
+    # Skip test-e2e on forks as they don't have access to CI secrets
+    if: (needs.changes.outputs.go == 'true' || needs.changes.outputs.site == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main') && !(github.event.pull_request.head.repo.fork)
+    timeout-minutes: 20
+    name: ${{ matrix.variant.name }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go node pnpm"
+
+      - name: Install pnpm dependencies
+        uses: ./.github/actions/pnpm-install
+
+      # Assume that the checked-in versions are up-to-date
+      - run: make gen/mark-fresh
+        name: make gen
+
+      - run: pnpm build
+        env:
+          NODE_OPTIONS: ${{ github.repository_owner == 'coder' && '--max_old_space_size=8192' || '' }}
+        working-directory: site
+
+      - name: Download Go modules
+        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
+
+      - run: make site/e2e/bin/coder
+        name: make coder
+
+      - run: pnpm exec playwright install chromium
+        working-directory: site
+
+      # Cache the Coder release binaries downloaded by the outdatedCLI /
+      # outdatedAgent e2e tests so most runs skip the flaky GitHub release
+      # download entirely. The cache key is keyed off the file that pins the
+      # downloaded versions, so it invalidates when those versions change.
+      - name: Restore e2e Coder release binary cache
+        id: coder-e2e-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # Depot caches are shared across branches, so trusted runs only
+          # look the key up and never run binaries a pull request wrote.
+          lookup-only: ${{ github.event_name != 'pull_request' }}
+          path: /tmp/coder-e2e-cache
+          key: coder-e2e-cache-${{ runner.os }}-${{ hashFiles('site/e2e/constants.ts') }}
+          restore-keys: |
+            coder-e2e-cache-${{ runner.os }}-
+
+      # Run tests that don't require a premium license without a premium license
+      - run: pnpm playwright:test --forbid-only --workers "$PLAYWRIGHT_WORKERS"
+        if: ${{ !matrix.variant.premium }}
+        env:
+          DEBUG: pw:api
+          # Each worker drives its own Chromium, which uses most of the CPU.
+          # Three workers leave the 8 vCPU runner about 20% idle at p90.
+          # Other repository owners run on smaller GitHub-hosted runners.
+          PLAYWRIGHT_WORKERS: ${{ github.repository_owner == 'coder' && '3' || '1' }}
+        working-directory: site
+
+      # Run all of the tests with a premium license. These have not been
+      # measured with more than one worker, so they keep one.
+      - run: pnpm playwright:test --forbid-only --workers 1
+        if: ${{ matrix.variant.premium }}
+        env:
+          DEBUG: pw:api
+          CODER_E2E_LICENSE: ${{ secrets.CODER_E2E_LICENSE }}
+          CODER_E2E_REQUIRE_PREMIUM_TESTS: "1"
+        working-directory: site
+
+      - name: Save e2e Coder release binary cache
+        # Only the default branch is trusted to write the cache, so PR runs
+        # cannot poison the cache that subsequent runs restore from. Skip when
+        # the cache already had an exact key hit (no new content).
+        if: always() && github.ref == 'refs/heads/main' && steps.coder-e2e-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/coder-e2e-cache
+          key: ${{ steps.coder-e2e-cache.outputs.cache-primary-key }}
+
+      - name: Upload Playwright failure artifacts
+        if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && !github.event.pull_request.head.repo.fork
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-artifacts-${{ matrix.variant.name }}-${{ github.sha }}
+          path: |
+            ./site/test-results/**
+            ./site/playwright-report/**
+          retention-days: 7
+
+      - name: Publish Playwright failure summary
+        if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && !github.event.pull_request.head.repo.fork
+        env:
+          MATRIX_VARIANT: ${{ matrix.variant.name }}
+          GITHUB_SHA_SHORT: ${{ github.sha }}
+        run: bash scripts/playwright-failure-summary.sh site/test-results/results.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload debug log
+        if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && !github.event.pull_request.head.repo.fork
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coderd-debug-logs-${{ matrix.variant.name }}-${{ github.sha }}
+          path: ./site/e2e/test-results/debug.log
+          retention-days: 7
+
+      - name: Upload pprof dumps
+        if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && !github.event.pull_request.head.repo.fork
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debug-pprof-dumps-${{ matrix.variant.name }}-${{ github.sha }}
+          path: ./site/test-results/**/debug-pprof-*.txt
+          retention-days: 7
+
+  storybook:
+    name: Storybook
+    needs: changes
+    # Pull requests only snapshot Storybook when the frontend or CI changes.
+    # Every push to main and release branches still snapshots, which keeps
+    # the Pixel baseline current.
+    if: needs.changes.outputs.site == 'true' || needs.changes.outputs.ci == 'true' || github.event_name != 'pull_request'
+
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-24.04-16' || 'ubuntu-latest' }}
+
+    # Forks and Dependabot receive no secrets, so they only build Storybook;
+    # trusted runs snapshot it against Pixel instead.
+    env:
+      PIXEL_ENABLED: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]') }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        name: Checkout
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        name: Install dependencies
+        with:
+          run_install: true
+          # Depot caches are shared across branches, so trusted runs, which
+          # hold PIXEL_KEY, must not restore a store a pull request wrote.
+          cache: ${{ github.event_name == 'pull_request' }}
+
+      - run: pnpm exec playwright install chromium
+        working-directory: site/
+        name: Install Chromium
+
+      - run: pnpm storybook:build
+        working-directory: site/
+        name: Build
+        if: env.PIXEL_ENABLED != 'true'
+
+      - run: pnpm pixel-storybook:ci
+        working-directory: site/
+        name: Snapshot
+        if: env.PIXEL_ENABLED == 'true'
+        env:
+          PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
+          PIXEL_AUTO_REVIEW: ${{ github.repository_owner == 'coder' && github.ref_name == 'main' }}
+          # Compare pull requests against the base branch build at the PR's
+          # base commit. Every push to main snapshots, so that build exists.
+          # pixel-storybook 0.3.0 does not derive this itself, and without it
+          # Pixel falls back to the newest approval on any branch. Empty on
+          # push events, which the engine treats as unset.
+          PIXEL_BASELINE_COMMIT: ${{ github.event.pull_request.base.sha }}
+
+  offlinedocs:
+    name: offlinedocs
+    needs: changes
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    if: needs.changes.outputs.offlinedocs == 'true' || needs.changes.outputs.ci == 'true' || needs.changes.outputs.docs == 'true'
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # scripts/version.sh names the bundle after the newest tag. Fetch the
+      # tagged commits without their trees instead of the whole history.
+      - name: Fetch tags
+        run: ./.github/scripts/retry.sh -- git fetch --no-tags --depth=1 --filter=tree:0 origin '+refs/tags/*:refs/tags/*'
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go node pnpm"
+
+      - name: Install pnpm dependencies
+        uses: ./.github/actions/pnpm-install
+        with:
+          directory: offlinedocs
+
+      - name: Format
+        run: |
+          cd offlinedocs
+          pnpm format:check
+
+      - name: Test
+        run: |
+          cd offlinedocs
+          pnpm test
+
+      - name: Lint
+        run: |
+          cd offlinedocs
+          pnpm lint
+
+      - name: Build
+        run: |
+          make build/coder_docs_"$(./scripts/version.sh)".tgz
+
+      - name: Check for unstaged files
+        run: ./scripts/check_unstaged.sh
+
+  required:
+    runs-on: ubuntu-latest
+    needs:
+      - changes
+      - fmt
+      - lint
+      - lint-docs
+      - lint-actions
+      - gen
+      - test-go-pg
+      - test-go-pg-17
+      - test-go-race-pg
+      - test-go-race-pg-coderd
+      - test-js
+      - test-e2e
+      - offlinedocs
+      - sqlc-vet
+      - check-build
+    # Allow this job to run even if the needed jobs fail, are skipped or
+    # cancelled.
+    if: always()
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Ensure required checks
+        run: | # zizmor: ignore[template-injection] We're just reading needs.x.result here, no risk of injection
+          echo "Checking required checks"
+          echo "- changes: ${{ needs.changes.result }}"
+          echo "- fmt: ${{ needs.fmt.result }}"
+          echo "- lint: ${{ needs.lint.result }}"
+          echo "- lint-docs: ${{ needs.lint-docs.result }}"
+          echo "- lint-actions: ${{ needs.lint-actions.result }}"
+          echo "- gen: ${{ needs.gen.result }}"
+          echo "- test-go-pg: ${{ needs.test-go-pg.result }}"
+          echo "- test-go-pg-17: ${{ needs.test-go-pg-17.result }}"
+          echo "- test-go-race-pg: ${{ needs.test-go-race-pg.result }}"
+          echo "- test-go-race-pg-coderd: ${{ needs.test-go-race-pg-coderd.result }}"
+          echo "- test-js: ${{ needs.test-js.result }}"
+          echo "- test-e2e: ${{ needs.test-e2e.result }}"
+          echo "- offlinedocs: ${{ needs.offlinedocs.result }}"
+          echo "- check-build: ${{ needs.check-build.result }}"
+          echo
+
+          # We allow skipped jobs to pass, but not failed or cancelled jobs.
+          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" || "${{ contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
+            echo "One of the required checks has failed or has been cancelled"
+            exit 1
+          fi
+
+          echo "Required checks have passed"
+
+  check-build:
+    # Compile-checks the slim binary for every OS and architecture we ship.
+    # Nothing is signed, and the job has no environment, so it can't reach the
+    # signing secrets or identities. Signed builds run in build.yaml and
+    # release.yaml.
+    needs: changes
+    if: (needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true') && github.ref != 'refs/heads/main'
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # scripts/version.sh names the binaries after the newest tag. Fetch the
+      # tagged commits without their trees instead of the whole history.
+      - name: Fetch tags
+        run: ./.github/scripts/retry.sh -- git fetch --no-tags --depth=1 --filter=tree:0 origin '+refs/tags/*:refs/tags/*'
+
+      - name: Build
+        uses: ./.github/actions/build-coder
+        with:
+          targets: build-slim
+
+  # sqlc-vet runs a postgres docker container, runs Coder migrations, and then
+  # runs sqlc-vet to ensure all queries are valid. This catches any mistakes
+  # in migrations or sqlc queries that makes a query unable to be prepared.
+  sqlc-vet:
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    needs: changes
+    if: needs.changes.outputs.db == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go"
+
+      - name: Install Go mise tools
+        run: ./.github/scripts/retry.sh -- mise install --locked go:github.com/coder/sqlc/cmd/sqlc
+
+      - name: Download Go modules
+        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
+
+      - name: Setup and run sqlc vet
+        run: |
+          make sqlc-vet
