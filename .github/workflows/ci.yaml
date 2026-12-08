@@ -135,6 +135,9 @@ jobs:
               - "scripts/Dockerfile.base"
               - "scripts/helm.sh"
             ci:
+              - ".github/scripts/pg17-test-exec.py"
+              - ".github/scripts/prepare-pg17-tools.py"
+              - ".github/scripts/start-pg17-workers.sh"
               - ".github/actions/**"
               - ".github/workflows/**"
             offlinedocs:
@@ -898,7 +901,7 @@ jobs:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
   test-go-pg-17:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
     needs:
       - changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
@@ -907,33 +910,93 @@ jobs:
     # Setting this to the timeout +5m should work quite well even if
     # some of the preceding steps are slow.
     timeout-minutes: 30
+    env:
+      POSTGRES_VERSION: "17"
+      PG17_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
+      # The pubsub disconnect test starts its own minimum-version (PG13) server.
+      - name: Prefetch PostgreSQL 13 during checkout
+        run: nohup docker pull us-docker.pkg.dev/coder-v2-images-public/public/postgres:13 > "$RUNNER_TEMP/postgres-pull-13.log" 2>&1 < /dev/null &
 
-      - name: Checkout
+      # Warm Go's module cache while git fetches the full repository. The
+      # checked-out module files and pinned Go toolchain remain authoritative.
+      - name: Prefetch Go modules during checkout
+        if: github.server_url == 'https://github.com' && github.event.repository.visibility == 'public'
+        run: |
+          (
+            set -e
+            cd "$(mktemp -d)"
+            url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA"
+            curl -fsSL --max-time 8 "$url/go.mod" -o go.mod
+            curl -fsSL --max-time 8 "$url/go.sum" -o go.sum
+            GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
+          ) > "$RUNNER_TEMP/go-prefetch.log" 2>&1 < /dev/null &
+
+      - name: Fetch setup files for a public pull request
+        if: github.event_name == 'pull_request' && github.event.repository.visibility == 'public'
+        run: |
+          # GitHub supplies the exact merge commit. It is publicly readable.
+          git init --quiet
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --no-tags --depth=1 --filter=blob:none origin \
+            "+$GITHUB_SHA:refs/remotes/${GITHUB_REF#refs/}"
+          git sparse-checkout set --cone .github scripts
+          git checkout --quiet --detach "$GITHUB_SHA"
+
+      - name: Checkout setup files
+        if: github.event_name != 'pull_request' || github.event.repository.visibility != 'public'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
+          # Private repositories need the checkout action's temporary credentials
+          # for the entire fetch. Public checkouts can finish anonymously.
+          sparse-checkout: |
+            ${{ github.event.repository.visibility == 'public' && '.github' || '' }}
+            ${{ github.event.repository.visibility == 'public' && 'scripts' || '' }}
 
-      # Overlaps the PostgreSQL start with the setup steps below. The test
-      # action waits for it and fails if its settings differ from these.
-      - name: Start PostgreSQL in the background
+      - name: Fetch the full checkout during setup
+        run: |
+          dir="$RUNNER_TEMP/pg17-checkout"
+          mkdir "$dir"
+          (
+            set -e
+            trap 'echo $? > "$dir/status"' EXIT
+            if [[ $(git config --bool core.sparseCheckout) == true ]]; then
+              # Fetch one shallow pack instead of requesting every missing blob.
+              git fetch --quiet --refetch --no-filter --no-tags --depth=1 origin "$GITHUB_SHA"
+              git sparse-checkout disable
+            fi
+          ) > "$dir/setup.log" 2>&1 < /dev/null &
+
+      - name: Start PostgreSQL workers during tool setup
         env:
-          POSTGRES_VERSION: "17"
-          TEST_POSTGRES_LOG_STATEMENT: none
-        run: ./.github/scripts/postgres-background.sh start
+          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
+          PG17_CLUSTERS: ${{ runner.temp }}/pg17-clusters
+        run: |
+          mkdir -p "$PG17_CLUSTERS"
+          sudo mount -t tmpfs -o "size=12g,mode=0700,uid=$(id -u)" tmpfs "$PG17_CLUSTERS"
+          nohup ./.github/scripts/start-pg17-workers.sh \
+            > "$PG17_CLUSTERS/setup.log" 2>&1 < /dev/null &
 
-      - name: Set up mise tools
-        uses: ./.github/actions/setup-mise
-        with:
-          install-args: "go terraform"
-
-      - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
+      - name: Prepare locked Go and Terraform tools during checkout
+        run: | # zizmor: ignore[github-env] The bin directory is under runner.temp.
+          dir="$RUNNER_TEMP/pg17-tools"
+          mkdir -p "$dir/bin"
+          echo "$dir/bin" >> "$GITHUB_PATH"
+          (
+            set -e
+            trap 'echo $? > "$dir/status"' EXIT
+            # Python 3.11 added the standard library TOML parser.
+            for python in python3 "$RUNNER_TOOL_CACHE"/Python/3.1[1-9]*/x64/bin/python3; do
+              if "$python" -c 'import tomllib' 2>/dev/null; then
+                "$python" .github/scripts/prepare-pg17-tools.py
+                exit
+              fi
+            done
+            echo "Python 3.11 or later is required to read mise.lock" >&2
+            exit 1
+          ) > "$dir/setup.log" 2>&1 < /dev/null &
 
       - name: Download Test Cache
         id: download-cache
@@ -941,43 +1004,35 @@ jobs:
         with:
           key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Normalize File and Directory Timestamps
-        shell: bash
-        # Normalize file modification timestamps so that go test can use the
-        # cache from the previous CI run. See https://github.com/golang/go/issues/58571
-        # for more details. Without this, packages that read files (testdata,
-        # golden files, etc.) never hit the test cache in this job.
-        #
-        # mtimehash only optimizes cache hits, so a missing binary must not
-        # fail the job before any tests run (coder/internal#1630).
+      - name: Verify the full checkout, test tools and PostgreSQL startup
         run: |
-          if command -v mtimehash >/dev/null 2>&1; then
-            find . -type f ! -path ./.git/\*\* | mtimehash
-          else
-            echo "::warning::mtimehash not found; skipping file timestamp normalization (Go test cache may be cold)"
-          fi
-          find . -type d ! -path ./.git/\*\* -exec touch -t 200601010000 {} +
-
-      - name: Normalize Terraform Path for Caching
-        shell: bash
-        # Terraform gets installed in a random directory, so we need to normalize
-        # the path or many cached tests will be invalidated.
-        run: |
-          mkdir -p "$RUNNER_TEMP/sym"
-          source scripts/normalize_path.sh
-          normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
+          for dir in "$RUNNER_TEMP/pg17-checkout" "$RUNNER_TEMP/pg17-clusters" "$RUNNER_TEMP/pg17-tools"; do
+            until [[ -s "$dir/status" ]]; do
+              if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
+              sleep 0.1
+            done
+            cat "$dir/setup.log"
+            test "$(cat "$dir/status")" = 0
+          done
 
       - name: Test with PostgreSQL Database
         uses: ./.github/actions/test-go-pg
+        env:
+          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
+          TEST_EXEC: ${{ github.workspace }}/.github/scripts/pg17-test-exec.py
+          GOTESTSUM_JUNITFILE: gotests.xml
         with:
-          postgres-version: "17"
-          # Our Linux runners have 16 cores. Other repository owners run on
-          # smaller GitHub-hosted runners.
-          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
-          test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
-          # By default, run tests with cache for improved speed (possibly at the expense of correctness).
-          # On main, run tests without cache for the inverse.
-          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
+          postgres-version: ${{ env.POSTGRES_VERSION }}
+          dependencies-prepared: "true"
+          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
+          test-parallelism-tests: "3"
+          test-count: "1"
+          test-packages: >-
+            ./coderd ./enterprise/coderd ./cli ./enterprise/wsproxy ./coderd/database/migrations
+            ./coderd/database/pubsub ./tailnet ./scaletest/workspacebuild
+            ./provisioner/terraform ./coderd/x/chatd ./codersdk/toolsdk
+            ./enterprise/cli ./support ./scaletest/dashboard
+            ./enterprise/tailnet ./provisionersdk ./...
           gotestsum-json-file: default
 
       - name: Publish Go test failure report

@@ -131,6 +131,42 @@ The Coder backend includes a rich suite of unit and end-to-end tests. A variety 
 * Allows manual time advancement
 * Useful for testing time-sensitive or timeout-related logic
 
+### PostgreSQL 17 CI timings
+
+The full PG17 job runs `go test` with `-count=1`, the `testsmallbatch` tag, and `./...`.
+The Go timer starts after checkout and tool setup. Use the job's start and completion times
+when measuring how long contributors wait for this check.
+
+| Hosted comparison | Entire job | Go suite |
+| --- | ---: | ---: |
+| [16 vCPUs, single database server](https://github.com/coder/coder/actions/runs/47933208084/job/147027076364) | 6m10s | 280.6s |
+| [32 vCPUs, single database server](https://github.com/coder/coder/actions/runs/47948676487/job/147080897261) | 3m22s | 133.9s |
+| [32 vCPUs, 12 database servers](https://github.com/coder/coder/actions/runs/47950017263/job/147085668611) | 2m48s | 106.8s |
+| [32 vCPUs, native PostgreSQL and concurrent checkout](https://github.com/coder/coder/actions/runs/48023753094/job/147331640749) | 2m24s | 106.5s |
+
+All four runs checked 405 packages and reported 38,829 outcomes, including 56 skips.
+A local profile counted 6,782 database creates and drops. Those operations take checkpoints
+and contend when many packages share one server. CI gives each worker an authenticated
+Unix socket to its own PostgreSQL server on the same runner. Each fixture still clones its
+own database. Starting long packages early and dividing the largest ones at top-level test
+boundaries reduced the time spent waiting for the last package. New tests, examples, and
+fuzz seeds are included automatically. [Benchmark results and further experiments](https://github.com/coder/coder/pull/33081)
+
+To measure setup and teardown, take the time from the first runner step to job completion
+and subtract the duration reported by gotestsum. This includes checkout, reporting, and
+post-job cleanup. The earlier 32-vCPU Docker job spent 46.9 seconds here. CI now fetches
+the full checkout, starts checksum-pinned PostgreSQL 17.12 on tmpfs, and prepares the
+locked Go, Terraform, and gotestsum tools concurrently. The job checks out every tracked
+file and verifies authenticated access to all 12 servers before starting the suite.
+
+With the per-test timing artifact upload enabled, the full job took 136 seconds. Runner
+startup accounted for 20 seconds, Go for 104.638 seconds, and setup and teardown for
+11.362 seconds. This run and its current main baseline both reported 38,831 test outcomes
+across 405 packages, including 56 skips.
+[Earlier Docker run](https://github.com/coder/coder/actions/runs/47955514356/job/147104513236),
+[main baseline](https://github.com/coder/coder/actions/runs/48024573882/job/147337510753),
+and [optimized run](https://github.com/coder/coder/actions/runs/48026185972/job/147339752288).
+
 ## Quiz
 
 Try to find answers to these questions before jumping into implementation work — having a solid understanding of how Coder works will save you time and help you contribute effectively.

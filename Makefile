@@ -1687,6 +1687,10 @@ ifdef TEST_COUNT
 GOTEST_FLAGS += -count=$(TEST_COUNT)
 endif
 
+ifdef TEST_EXEC
+GOTEST_FLAGS += -exec "$(TEST_EXEC)"
+endif
+
 ifdef TEST_SHORT
 GOTEST_FLAGS += -short
 endif
