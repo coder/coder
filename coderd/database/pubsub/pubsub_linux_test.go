@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"math/rand"
+	"strconv"
 	"testing"
 	"time"
 
@@ -152,71 +153,157 @@ func TestPubsub_ordering(t *testing.T) {
 	}
 }
 
+// nolint: paralleltest
 func TestPubsub_Disconnect(t *testing.T) {
-	t.Parallel()
-
 	fixture, err := dbtestutil.DefaultBroker.Create(t)
 	require.NoError(t, err)
-	db, err := sql.Open("postgres", fixture.DSN())
+	connectionURL := fixture.DSN()
+	db, err := sql.Open("postgres", connectionURL)
 	require.NoError(t, err)
 	defer db.Close()
 
-	// The admin connection stays available while the fixture refuses connections.
+	ctx, cancelFunc := context.WithTimeout(context.Background(), testutil.WaitSuperLong)
+	defer cancelFunc()
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
+	ps, err := pubsub.New(ctx, logger, db, connectionURL, nil)
+	require.NoError(t, err)
+	defer ps.Close()
+	event := "test"
+
+	// buffer responses so that when the test completes, goroutines don't get blocked & leak
+	errors := make(chan error, pubsub.BufferSize)
+	messages := make(chan string, pubsub.BufferSize)
+	readOne := func() (m string, e error) {
+		t.Helper()
+		select {
+		case <-ctx.Done():
+			t.Fatal("timed out")
+		case m = <-messages:
+			// OK
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("timed out")
+		case e = <-errors:
+			// OK
+		}
+		return m, e
+	}
+
+	cancelSub, err := ps.SubscribeWithErr(event, func(ctx context.Context, msg []byte, err error) {
+		messages <- string(msg)
+		errors <- err
+	})
+	require.NoError(t, err)
+	defer cancelSub()
+
+	for i := 0; i < 100; i++ {
+		err = ps.Publish(event, []byte(fmt.Sprintf("%d", i)))
+		require.NoError(t, err)
+	}
+	// make sure we're getting at least one message.
+	m, err := readOne()
+	require.NoError(t, err)
+	require.Equal(t, "0", m)
+	require.Equal(t, health.SeverityOK, ps.HealthReport(ctx).Severity)
+
+	// Connect through postgres so we can disable and re-enable the fixture database.
 	adminParams := fixture
 	adminParams.DBName = "postgres"
 	admin, err := sql.Open("postgres", adminParams.DSN())
 	require.NoError(t, err)
 	defer admin.Close()
-
-	ctx := testutil.Context(t, testutil.WaitLong)
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
-	ps, err := pubsub.New(ctx, logger, db, fixture.DSN(), nil)
-	require.NoError(t, err)
-	defer ps.Close()
-
-	type notification struct {
-		message string
-		err     error
-	}
-	received := make(chan notification, 1)
-	const event = "test"
-	unsubscribe, err := ps.SubscribeWithErr(event, func(_ context.Context, msg []byte, err error) {
-		select {
-		case received <- notification{message: string(msg), err: err}:
-		case <-ctx.Done():
-		}
-	})
-	require.NoError(t, err)
-	defer unsubscribe()
-
-	require.NoError(t, ps.Publish(event, []byte("before")))
-	require.Equal(t, notification{message: "before"}, testutil.TryReceive(ctx, t, received))
-	require.Equal(t, health.SeverityOK, ps.HealthReport(ctx).Severity)
-
-	// Refuse reconnects before terminating the publisher and listener sessions.
 	alterDatabase := "ALTER DATABASE " + pq.QuoteIdentifier(fixture.DBName)
 	_, err = admin.ExecContext(ctx, alterDatabase+" ALLOW_CONNECTIONS false")
 	require.NoError(t, err)
 	_, err = admin.ExecContext(ctx, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1", fixture.DBName)
 	require.NoError(t, err)
 
+	// write some more messages until we hit an error
+	j := 100
+	for {
+		select {
+		case <-ctx.Done():
+			t.Fatal("timed out")
+		default:
+			// ok
+		}
+		err = ps.Publish(event, []byte(fmt.Sprintf("%d", j)))
+		j++
+		if err != nil {
+			break
+		}
+		time.Sleep(testutil.IntervalFast)
+	}
+	// The listener's disconnect event can lag the failed publish.
 	require.Eventually(t, func() bool {
 		report := ps.HealthReport(ctx)
 		return report.Severity == health.SeverityWarning &&
 			len(report.Warnings) == 1 &&
 			report.Warnings[0].Code == health.CodePubsubNotConnected
 	}, testutil.WaitLong, testutil.IntervalFast)
-	require.Eventually(t, func() bool {
-		return ps.Publish(event, []byte("during")) != nil
-	}, testutil.WaitLong, testutil.IntervalFast)
 
 	_, err = admin.ExecContext(ctx, alterDatabase+" ALLOW_CONNECTIONS true")
 	require.NoError(t, err)
-	require.ErrorIs(t, testutil.TryReceive(ctx, t, received).err, pubsub.ErrDroppedMessages)
 
-	require.NoError(t, ps.Publish(event, []byte("after")))
-	require.Equal(t, notification{message: "after"}, testutil.TryReceive(ctx, t, received))
-	require.Equal(t, health.SeverityOK, ps.HealthReport(ctx).Severity)
+	// now write messages until we DON'T hit an error -- pubsub is back up.
+	for {
+		select {
+		case <-ctx.Done():
+			t.Fatal("timed out")
+		default:
+			// ok
+		}
+		err = ps.Publish(event, []byte(fmt.Sprintf("%d", j)))
+		if err == nil {
+			break
+		}
+		j++
+		time.Sleep(testutil.IntervalFast)
+	}
+	// any message k or higher comes from after the restart.
+	k := j
+	// exceeding the buffer invalidates the test because this causes us to drop messages for reasons other than DB
+	// reconnect
+	require.Less(t, k, pubsub.BufferSize, "exceeded buffer")
+
+	// We don't know how quickly the pubsub will reconnect, so continue to send messages with increasing numbers.  As
+	// soon as we see k or higher we know we're getting messages after the restart.
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			default:
+				// ok
+			}
+			_ = ps.Publish(event, []byte(fmt.Sprintf("%d", j)))
+			j++
+			time.Sleep(testutil.IntervalFast)
+		}
+	}()
+
+	gotDroppedErr := false
+	for {
+		m, err := readOne()
+		if xerrors.Is(err, pubsub.ErrDroppedMessages) {
+			gotDroppedErr = true
+			continue
+		}
+		require.NoError(t, err, "should only get ErrDroppedMessages")
+		l, err := strconv.Atoi(m)
+		require.NoError(t, err)
+		if l >= k {
+			// exceeding the buffer invalidates the test because this causes us to drop messages for reasons other than
+			// DB reconnect
+			require.Less(t, l, pubsub.BufferSize, "exceeded buffer")
+			break
+		}
+	}
+	require.True(t, gotDroppedErr)
+	require.Eventually(t, func() bool {
+		return ps.HealthReport(ctx).Severity == health.SeverityOK
+	}, testutil.WaitLong, testutil.IntervalFast)
 }
 
 func TestMeasureLatency(t *testing.T) {
