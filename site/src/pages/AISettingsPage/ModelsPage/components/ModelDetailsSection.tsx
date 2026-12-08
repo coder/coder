@@ -1,6 +1,7 @@
 import type { FormikContextType } from "formik";
 import { Link as RouterLink } from "react-router";
-import { FormField } from "#/components/FormField/FormField";
+import { Input } from "#/components/Input/Input";
+import { Label } from "#/components/Label/Label";
 import { Link } from "#/components/Link/Link";
 import { ModelIdentifierField } from "#/modules/aiModels/ModelIdentifierField";
 import type { ProviderState } from "#/modules/aiModels/providerStates";
@@ -29,6 +30,8 @@ export const ModelDetailsSection: React.FC<{
 	disabled,
 }) => {
 	const getFieldHelpers = getFormHelpers(form);
+	const displayNameField = getFieldHelpers("displayName");
+	const displayNameDescriptionId = `${displayNameField.id}-description`;
 	return (
 		<section className="flex flex-col gap-4">
 			<h2 className="m-0 text-base font-medium text-content-primary">
@@ -66,14 +69,31 @@ export const ModelDetailsSection: React.FC<{
 						</p>
 					)}
 				</div>
-				<FormField
-					field={getFieldHelpers("displayName")}
-					label="Display name"
-					description="Friendly name. Defaults to identifier if blank."
-					descriptionPosition="below"
-					placeholder="Model name"
-					disabled={disabled}
-				/>
+				{/* Matches the label and spacing of the other model detail fields. */}
+				<div className="grid gap-1.5">
+					<Label
+						htmlFor={displayNameField.id}
+						className="leading-6 text-content-primary"
+					>
+						Display name
+					</Label>
+					<Input
+						id={displayNameField.id}
+						name={displayNameField.name}
+						value={displayNameField.value}
+						onChange={displayNameField.onChange}
+						onBlur={displayNameField.onBlur}
+						placeholder="Model name"
+						disabled={disabled}
+						aria-describedby={displayNameDescriptionId}
+					/>
+					<p
+						id={displayNameDescriptionId}
+						className="m-0 text-xs text-content-secondary"
+					>
+						Friendly name. Defaults to identifier if blank.
+					</p>
+				</div>
 			</div>
 		</section>
 	);
