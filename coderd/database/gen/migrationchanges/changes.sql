@@ -63,7 +63,9 @@ BEGIN
 END
 $$;
 
--- snapshot_scans saves seq_scan counts before each schema command.
+-- snapshot_scans saves each table's seq_scan count before a schema command.
+-- report_command compares the counts after the command to find the tables
+-- that the command read in full.
 CREATE FUNCTION migrationchanges.snapshot_scans() RETURNS event_trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -116,7 +118,9 @@ BEGIN
 			PERFORM migrationchanges.report('RENAME TABLE', tbl, previous_name, NULL, tbl_name);
 		END IF;
 
-		-- Postgres reports a column only for RENAME COLUMN.
+		-- Postgres reports a column only for RENAME COLUMN, with its new name.
+		-- Other column changes, such as ADD COLUMN, report only the table and
+		-- are saved as ALTER TABLE.
 		IF cmd.object_type = 'table column' THEN
 			PERFORM migrationchanges.report('RENAME COLUMN', tbl, tbl_name,
 				(SELECT attname FROM pg_attribute WHERE attrelid = tbl AND attnum = cmd.objsubid));
@@ -124,7 +128,9 @@ BEGIN
 			PERFORM migrationchanges.report(cmd.command_tag, tbl, tbl_name);
 		END IF;
 
-		-- Report data changes of new tables.
+		-- Report later data changes of a new table. CREATE TRIGGER is a schema
+		-- command too, so the transaction-local setting migrationchanges.internal
+		-- tells the event triggers to skip it.
 		IF cmd.command_tag IN ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO') AND cmd.objid = tbl THEN
 			PERFORM set_config('migrationchanges.internal', 'on', true);
 			EXECUTE format(
@@ -137,7 +143,11 @@ BEGIN
 		END IF;
 	END LOOP;
 
-	-- A table read without a rewrite was scanned, for example to check NOT NULL.
+	-- Report a SCAN for each table that this command read in full without
+	-- rewriting it, for example to check SET NOT NULL. Such a table's seq_scan
+	-- count is higher than the one snapshot_scans saved; a table that the
+	-- command created has no saved count, so it counts from 0. A rewrite also
+	-- reads the whole table, but it is already reported as REWRITE.
 	FOR scanned IN
 		SELECT s.relid, s.relname
 		FROM pg_stat_xact_user_tables s
@@ -165,7 +175,8 @@ BEGIN
 		SELECT * FROM pg_event_trigger_dropped_objects()
 		WHERE object_type IN ('table', 'table column') AND schema_name = current_schema()
 	LOOP
-		-- address_names is {schema, table[, column]}.
+		-- address_names is the object's name in parts: [1] schema, [2] table,
+		-- and [3] column, for a column only.
 		IF obj.object_type = 'table' THEN
 			PERFORM migrationchanges.report('DROP TABLE', obj.objid, obj.address_names[2]);
 		ELSE
