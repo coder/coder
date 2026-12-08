@@ -6,14 +6,13 @@ import {
 import { DetailedError } from "#/api/errors";
 
 /**
- * Thrown when a file does not match its diff, because the file changed
- * after the diff was produced or because git transformed it.
+ * Thrown when the hunks cannot be applied to the supplied file contents.
  */
 export class DiffMismatchError extends DetailedError {
 	constructor() {
 		super(
 			"The file does not match this diff.",
-			"Refresh to load the latest changes. If that does not help, the repository may use clean filters or textconv drivers, which keep this view from showing hidden lines.",
+			"The diff could not be applied to the file contents. Refresh to load the latest changes.",
 		);
 		this.name = "DiffMismatchError";
 	}
@@ -23,8 +22,8 @@ export class DiffMismatchError extends DetailedError {
 // nearby lines and can accept a stale file.
 /**
  * Reconstructs the old file by reversing the hunks against the new file.
- * The local file endpoint already verifies the returned text. Keep an LF retry
- * for callers without blob verification, including the remote diff viewer.
+ * If exact matching fails, retry with LF only when `blobVerified` is false,
+ * as for the remote expansion added later in this stack.
  */
 export const restoreDiffFiles = (
 	fileDiff: FileDiffMetadata,

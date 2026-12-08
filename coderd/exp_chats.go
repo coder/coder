@@ -4684,9 +4684,9 @@ func (api *API) proposeChatTitle(rw http.ResponseWriter, r *http.Request) {
 // @Param origin query string false "Remote origin selecting the ref to diff"
 // @Param branch query string false "Git branch selecting the ref to diff"
 // @Success 200 {object} codersdk.ChatDiffContents
+// @Failure 429 {object} codersdk.Response "The Git provider rate limits the request."
+// @Header 429 {integer} Retry-After "Seconds to wait before retrying."
 // @Router /api/v2/chats/{chat}/diff [get]
-// @Description Returns 429 with a Retry-After header when the git
-// @Description provider rate limits the request.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) getChatDiffContents(rw http.ResponseWriter, r *http.Request) {
