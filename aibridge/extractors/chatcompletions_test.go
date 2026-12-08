@@ -109,7 +109,9 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 			`{"id":42,"type":"function","function":{"name":"read_file","arguments":"{}"}},`+
 			`{"id":"call_2","type":"custom","custom":{"name":"apply_patch","input":"*** Begin Patch"}},`+
 			`42,`+
-			`{"id":"call_4","type":"future_tool"}]`))
+			`{"id":"call_4","type":"future_tool"},`+
+			`{"id":"call_5","type":42,"function":{"name":"read_file","arguments":"{}"}},`+
+			`{"id":"call_6","type":"function","function":{"name":42,"arguments":42}}]`))
 		require.NoError(t, err)
 
 		e := extractors.NewChatCompletions()
@@ -120,9 +122,12 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 		for _, wantErr := range []string{
 			"unexpected service_tier type",
 			"unexpected completion_tokens type",
-			"unexpected id type",
+			"tool call at index 0: unexpected id type",
 			"unexpected tool call at index 2: expected object",
 			`unsupported tool call type "future_tool" at index 3`,
+			"tool call at index 4: unexpected type type",
+			"tool call at index 5: unexpected function.name type",
+			"tool call at index 5: unexpected function.arguments type",
 		} {
 			require.ErrorContains(t, err, wantErr)
 		}

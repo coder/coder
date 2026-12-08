@@ -188,7 +188,14 @@ func chatCompletionsToolCalls(msgID string, choices gjson.Result) ([]recorder.To
 			continue
 		}
 		toolCallID, idErr := stringField(toolCall, chatCompletionsToolCallPathID)
+		idErr = chatCompletionsToolCallError(index, idErr)
 		toolType, typeErr := stringField(toolCall, chatCompletionsToolCallPathType)
+		// An invalid type is not read as a missing one, the fields it
+		// would select are unknown.
+		if typeErr != nil {
+			extractErr = errors.Join(extractErr, idErr, chatCompletionsToolCallError(index, typeErr))
+			continue
+		}
 		var toolName string
 		var input string
 		var nameErr error
@@ -207,10 +214,12 @@ func chatCompletionsToolCalls(msgID string, choices gjson.Result) ([]recorder.To
 			// Custom tool input is free-form text, so it is recorded verbatim.
 			args = input
 		default:
-			extractErr = errors.Join(extractErr, idErr, typeErr, xerrors.Errorf("unsupported tool call type %q at index %d", toolType, index))
+			extractErr = errors.Join(extractErr, idErr, xerrors.Errorf("unsupported tool call type %q at index %d", toolType, index))
 			continue
 		}
-		extractErr = errors.Join(extractErr, idErr, typeErr, nameErr, inputErr)
+		nameErr = chatCompletionsToolCallError(index, nameErr)
+		inputErr = chatCompletionsToolCallError(index, inputErr)
+		extractErr = errors.Join(extractErr, idErr, nameErr, inputErr)
 		if idErr != nil || nameErr != nil || toolCallID == "" {
 			continue
 		}
@@ -224,9 +233,18 @@ func chatCompletionsToolCalls(msgID string, choices gjson.Result) ([]recorder.To
 	return tools, extractErr
 }
 
+// chatCompletionsToolCallError adds the tool call index to a field error, nil
+// when err is nil.
+func chatCompletionsToolCallError(index int, err error) error {
+	if err == nil {
+		return nil
+	}
+	return xerrors.Errorf("tool call at index %d: %w", index, err)
+}
+
 // chatCompletionsFunctionArgs returns valid JSON as json.RawMessage so the
-// recorder would not not double-encode.
-// Invalid JSON falls back to a string and an empty arguments to nil.
+// recorder does not double-encode.
+// Invalid JSON falls back to a string and empty arguments to nil.
 func chatCompletionsFunctionArgs(input string) recorder.ToolArgs {
 	if strings.TrimSpace(input) == "" {
 		return nil
