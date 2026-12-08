@@ -159,6 +159,35 @@ func TestValidateAIModelPrices(t *testing.T) {
 			},
 		},
 		{
+			name: "FastMissingOutput",
+			body: `{"prices":[{"provider":"openai","model":"gpt",` + allPrices + `,"fast":{"input_price":300,"cache_read_price":400,"cache_write_price":500}}]}`,
+			want: []codersdk.ValidationError{
+				{Field: "prices[0].fast.output_price", Detail: "Price is required. Use 'null' for a price that is not known."},
+			},
+		},
+		{
+			name: "FastMissingCacheRead",
+			body: `{"prices":[{"provider":"openai","model":"gpt",` + allPrices + `,"fast":{"input_price":300,"output_price":400,"cache_read_price":null,"cache_write_price":500}}]}`,
+			want: []codersdk.ValidationError{
+				{Field: "prices[0].fast.cache_read_price", Detail: "Fast price is required when the standard price is known."},
+			},
+		},
+		{
+			name: "FastNegative",
+			body: `{"prices":[{"provider":"openai","model":"gpt",` + allPrices + `,"fast":{"input_price":-1,"output_price":400,"cache_read_price":500,"cache_write_price":600}}]}`,
+			want: []codersdk.ValidationError{
+				{Field: "prices[0].fast.input_price", Detail: "Price must not be negative."},
+			},
+		},
+		{
+			name: "FastExplicitNullClears",
+			body: `{"prices":[{"provider":"openai","model":"gpt",` + allPrices + `,"fast":null}]}`,
+		},
+		{
+			name: "FastComplete",
+			body: `{"prices":[{"provider":"openai","model":"gpt",` + allPrices + `,"fast":{"input_price":0,"output_price":0,"cache_read_price":0,"cache_write_price":0}}]}`,
+		},
+		{
 			name: "Valid",
 			body: `{"prices":[{"provider":"anthropic","model":"my-model",` + allPrices + `}]}`,
 			want: nil,

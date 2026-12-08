@@ -95,7 +95,29 @@ func TSMutations(ts *guts.Typescript) {
 		config.SimplifyOmitEmpty,
 		// TsType: (string | null)[] --> (string)[]
 		config.NullUnionSlices,
+		// Fast can be explicitly null to clear an existing model price.
+		aiModelPriceUpsertFastNullable,
 	)
+}
+
+// aiModelPriceUpsertFastNullable reflects AIModelPriceUpsert's custom JSON
+// marshaler, which accepts explicit null even though the Go field is omitempty.
+func aiModelPriceUpsertFastNullable(ts *guts.Typescript) {
+	node, ok := ts.Node("AIModelPriceUpsert")
+	if !ok {
+		return
+	}
+	iface, ok := node.(*bindings.Interface)
+	if !ok {
+		return
+	}
+	for _, field := range iface.Fields {
+		if field.Name == "fast" {
+			field.Type = bindings.Union(field.Type, &bindings.Null{})
+			return
+		}
+	}
+	panic("AIModelPriceUpsert.fast was not generated")
 }
 
 // TypeMappings is all the custom types for codersdk

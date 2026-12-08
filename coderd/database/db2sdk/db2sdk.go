@@ -2046,6 +2046,17 @@ func UnpricedAIModel(row database.GetUnpricedAIModelsRow) codersdk.UnpricedAIMod
 }
 
 func AIModelPrice(dbPrice database.AIModelPrice) codersdk.AIModelPrice {
+	var fast *codersdk.AIModelTokenPrices
+	if dbPrice.FastInputPrice.Valid && dbPrice.FastOutputPrice.Valid &&
+		(!dbPrice.CacheReadPrice.Valid || dbPrice.FastCacheReadPrice.Valid) &&
+		(!dbPrice.CacheWritePrice.Valid || dbPrice.FastCacheWritePrice.Valid) {
+		fast = &codersdk.AIModelTokenPrices{
+			InputPrice:      nullInt64Ptr(dbPrice.FastInputPrice),
+			OutputPrice:     nullInt64Ptr(dbPrice.FastOutputPrice),
+			CacheReadPrice:  nullInt64Ptr(dbPrice.FastCacheReadPrice),
+			CacheWritePrice: nullInt64Ptr(dbPrice.FastCacheWritePrice),
+		}
+	}
 	return codersdk.AIModelPrice{
 		Provider:        dbPrice.Provider,
 		Model:           dbPrice.Model,
@@ -2053,6 +2064,7 @@ func AIModelPrice(dbPrice database.AIModelPrice) codersdk.AIModelPrice {
 		OutputPrice:     nullInt64Ptr(dbPrice.OutputPrice),
 		CacheReadPrice:  nullInt64Ptr(dbPrice.CacheReadPrice),
 		CacheWritePrice: nullInt64Ptr(dbPrice.CacheWritePrice),
+		Fast:            fast,
 		Source:          codersdk.AIModelPriceSource(dbPrice.Source),
 		CreatedAt:       dbPrice.CreatedAt,
 		UpdatedAt:       dbPrice.UpdatedAt,
