@@ -5346,11 +5346,7 @@ type chatDiffRepository struct {
 	PullRequest      *gitprovider.PRRef
 }
 
-// resolveChatDiffRepository uses the actor in ctx to look up tokens for
-// matching providers in order. It skips repositories it cannot resolve and
-// continues past missing tokens, but returns other lookup errors immediately.
-// With ErrNoTokenAvailable, the repository is the first resolvable one, or
-// has a nil Provider if no repository could be resolved.
+// resolveChatDiffRepository requires a repository reference and its origin.
 func (api *API) resolveChatDiffRepository(ctx context.Context, userID uuid.UUID, reference chatDiffReference) (chatDiffRepository, string, error) {
 	if reference.RepositoryRef == nil || reference.Origin == "" {
 		return chatDiffRepository{}, "", gitsync.ErrNoTokenAvailable
@@ -5358,6 +5354,15 @@ func (api *API) resolveChatDiffRepository(ctx context.Context, userID uuid.UUID,
 	return api.resolveChatGitRepositoryAccess(ctx, userID, reference.Origin, reference.PullRequestURL)
 }
 
+// resolveChatGitRepositoryAccess tries Git providers in deployment order,
+// using the actor in ctx to look up tokens. For a non-empty origin, it tries
+// only matching configurations and skips providers that can parse neither the
+// pull request URL nor the origin. For an empty origin after trimming, it
+// tries Git providers regardless of their regex and leaves repository details
+// unset for providers that cannot parse the pull request URL.
+// Missing tokens allow the search to continue; other lookup errors stop it.
+// If no token is available, it returns ErrNoTokenAvailable with the first
+// repository for which it looked up a token, or a nil Provider if none qualified.
 func (api *API) resolveChatGitRepositoryAccess(ctx context.Context, userID uuid.UUID, origin, pullRequestURL string) (chatDiffRepository, string, error) {
 	origin = strings.TrimSpace(origin)
 	var first chatDiffRepository

@@ -1474,16 +1474,10 @@ func TestWorker_NoTokenBackoff(t *testing.T) {
 			return nil
 		})
 
-	// Token resolver returns empty token → ErrNoTokenAvailable.
-	// Provider methods should never be called.
-	prov := &mockProvider{}
-	providers := func(context.Context, string) gitprovider.Provider { return prov }
-	tokens := func(context.Context, uuid.UUID, string) (*string, error) {
-		return new(""), nil
-	}
-
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-	refresher := newRefresherWithFakes(providers, tokens, logger, mClock)
+	refresher := gitsync.NewRefresher(func(context.Context, uuid.UUID, string) (gitprovider.Provider, string, error) {
+		return nil, "", gitsync.ErrNoTokenAvailable
+	}, logger, mClock)
 	worker := gitsync.NewWorker(store, refresher, nil, mClock, logger)
 
 	tickOnce(ctx, t, mClock, worker, tickDone)
