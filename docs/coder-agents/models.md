@@ -266,6 +266,15 @@ These fields appear dynamically in the admin UI when you select a provider.
 | Max Completion Tokens | Cap on completion tokens for Chat Completions requests.                                                                                                                                                                                                                                                                                              |
 | Parallel Tool Calls   | Whether the model can call multiple tools at once.                                                                                                                                                                                                                                                                                                   |
 | Reasoning Mode        | Set to `pro` to use OpenAI's Pro reasoning mode. Supported from the GPT-5.6 Sol generation; requests fail on models that do not support it. Pro increases model work, latency, and token usage. It requires the Responses API and a reasoning model, so it is rejected when the **Use Responses API** or **Reasoning Model** override is set to Off. |
+| Allow Fast Mode       | Lets developers request priority processing for this model. Off by default. Priority processing costs more.                                                                                                                                                                                                                                          |
+
+Turn on **Allow Fast Mode** only after you verify that the OpenAI endpoint and model support priority processing.
+In the model API, set `model_config.allow_fast_mode` to `true` for the same opt-in.
+This option applies to the OpenAI provider, not Azure OpenAI or AWS Bedrock.
+If you already set the model's service tier to `priority`, developers don't get a redundant **Fast** toggle.
+With **Fast** off, Coder leaves the model's configured service tier unchanged.
+With **Fast** on, Coder requests the `priority` service tier instead.
+Coder doesn't adjust its chat cost estimate or [AI Gateway budget spend](../ai-governance/ai-gateway/cost-controls.md#how-spend-is-calculated) for priority pricing, so these amounts can understate provider charges.
 
 #### Azure OpenAI
 

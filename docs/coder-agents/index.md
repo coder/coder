@@ -143,6 +143,20 @@ Users can edit a queued message before it is delivered.
 While a message under **After turn** is being edited, it and the messages behind it wait.
 While a message under **Next step** is being edited, every held message waits.
 
+### Fast Mode
+
+When an administrator allows Fast Mode for your model, open the model selector in an existing chat's composer and turn on **Fast**.
+Coder requests priority processing after you send your message.
+Priority processing costs more, and the setting is independent of reasoning effort.
+The displayed chat cost can underestimate what your provider charges for Fast requests.
+You can change **Fast** between turns or while editing a queued message.
+The choice stays with each message, including queued messages, and the chat remembers your last choice.
+Coder applies priority processing only while the model still permits Fast Mode.
+If **Fast** is off, Coder uses the model's configured service tier, which can itself be `priority`.
+The **Fast** toggle doesn't appear for a model already configured for priority processing.
+Fast Mode doesn't automatically apply to subagents or background model requests.
+For model eligibility and setup, refer to [Models](./models.md#openai).
+
 ### File attachments
 
 Users can attach files to chat messages by pasting from the clipboard, dragging files into the input area, or using the attachment button.
