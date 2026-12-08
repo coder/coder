@@ -909,14 +909,19 @@ jobs:
     timeout-minutes: 30
     env:
       POSTGRES_VERSION: "17"
+      PG17_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
-      - name: Pull PostgreSQL image during checkout and tool setup
-        run: nohup docker pull "us-docker.pkg.dev/coder-v2-images-public/public/postgres:$POSTGRES_VERSION" > "$RUNNER_TEMP/postgres-pull.log" 2>&1 < /dev/null &
+      # The pubsub disconnect test starts its own minimum-version (PG13) server.
+      - name: Prefetch PostgreSQL images during checkout
+        run: |
+          for version in "$POSTGRES_VERSION" 13; do
+            nohup docker pull "us-docker.pkg.dev/coder-v2-images-public/public/postgres:$version" > "$RUNNER_TEMP/postgres-pull-$version.log" 2>&1 < /dev/null &
+          done
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -939,10 +944,9 @@ jobs:
 
       - name: Prepare PostgreSQL and Go test dependencies
         env:
-          CODER_TEST_PG_SOCKET_DIR: ${{ runner.temp }}/pg17-socket
-          TEST_POSTGRES_LOG_STATEMENT: none
+          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
         run: |
-          make test-postgres-docker &
+          ./.github/scripts/start-pg17-workers.sh &
           postgres_pid=$!
           ./.github/scripts/retry.sh --timeout 120 -- go mod download &
           modules_pid=$!
@@ -961,19 +965,20 @@ jobs:
       - name: Test with PostgreSQL Database
         uses: ./.github/actions/test-go-pg
         env:
-          CODER_TEST_PG_SOCKET_DIR: ${{ runner.temp }}/pg17-socket
+          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
+          TEST_EXEC: ${{ github.workspace }}/.github/scripts/pg17-test-exec.py
           GOTESTSUM_JUNITFILE: gotests.xml
         with:
           postgres-version: ${{ env.POSTGRES_VERSION }}
           dependencies-prepared: "true"
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
-          test-parallelism-tests: "8"
+          test-parallelism-tests: "3"
           test-count: "1"
           test-packages: >-
-            ./coderd ./cli ./enterprise/coderd ./coderd/database/migrations
+            ./coderd ./enterprise/coderd ./cli ./enterprise/wsproxy ./coderd/database/migrations
             ./coderd/database/pubsub ./tailnet ./scaletest/workspacebuild
             ./provisioner/terraform ./coderd/x/chatd ./codersdk/toolsdk
-            ./enterprise/cli ./enterprise/wsproxy ./support ./scaletest/dashboard
+            ./enterprise/cli ./support ./scaletest/dashboard
             ./enterprise/tailnet ./provisionersdk ./...
           gotestsum-json-file: default
 

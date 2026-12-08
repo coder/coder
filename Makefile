@@ -1687,6 +1687,10 @@ ifdef TEST_COUNT
 GOTEST_FLAGS += -count=$(TEST_COUNT)
 endif
 
+ifdef TEST_EXEC
+GOTEST_FLAGS += -exec "$(TEST_EXEC)"
+endif
+
 ifdef TEST_SHORT
 GOTEST_FLAGS += -short
 endif
@@ -1829,12 +1833,7 @@ test-postgres-docker:
 	# drop it, and every CREATE DATABASE, DROP DATABASE, and checkpoint
 	# scans all of shared_buffers. The test databases are small and already
 	# in memory, so a larger buffer pool only makes those scans slower.
-	socket_args=()
-	if [[ -n "$${CODER_TEST_PG_SOCKET_DIR:-}" ]]; then
-		mkdir -p "$$CODER_TEST_PG_SOCKET_DIR"
-		socket_args=(--mount "type=bind,src=$$CODER_TEST_PG_SOCKET_DIR,dst=/var/run/postgresql" --env POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256)
-	fi
-	docker run "$${socket_args[@]}" \
+	docker run \
 		--env POSTGRES_PASSWORD=postgres \
 		--env POSTGRES_USER=postgres \
 		--env POSTGRES_DB=postgres \
