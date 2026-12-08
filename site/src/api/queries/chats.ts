@@ -2617,15 +2617,13 @@ export const editChatQueuedMessage = (
 	},
 });
 
+const diffRefKeyParts = (ref?: TypesGen.DiffStatusRef) =>
+	[ref?.remote_origin ?? "", ref?.git_branch ?? ""] as const;
+
 export const chatDiffContentsKey = (
 	chatId: string,
 	ref?: TypesGen.DiffStatusRef,
-) =>
-	[
-		...chatDiffContentsFamilyKey(chatId),
-		ref?.remote_origin ?? "",
-		ref?.git_branch ?? "",
-	] as const;
+) => [...chatDiffContentsFamilyKey(chatId), ...diffRefKeyParts(ref)] as const;
 
 export const chatDiffContents = (
 	chatId: string,
@@ -2635,6 +2633,23 @@ export const chatDiffContents = (
 		queryKey: chatDiffContentsKey(chatId, ref),
 		queryFn: ({ signal }) =>
 			API.experimental.getChatDiffContents(chatId, ref, signal),
+	});
+
+/** Reads the new side at the revision used to generate the remote diff. */
+export const chatDiffFile = (
+	chatId: string,
+	file: { ref?: TypesGen.DiffStatusRef; sha: string; path: string },
+) =>
+	queryOptions<TypesGen.ChatDiffFileContents>({
+		queryKey: [
+			...chatEntityKey(chatId),
+			"diff-file",
+			...diffRefKeyParts(file.ref),
+			file.sha,
+			file.path,
+		],
+		queryFn: ({ signal }) =>
+			API.experimental.getChatDiffFile(chatId, file, signal),
 	});
 
 /** Reads the new side only when it can be verified against the diff's blob ID. */

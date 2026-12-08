@@ -1,3 +1,4 @@
+import { hydratePartialDiff } from "@pierre/diffs";
 import type {
 	CodeViewHandle,
 	ControlledCodeViewProps,
@@ -8,12 +9,14 @@ import { useImperativeHandle } from "react";
 import { QueryClient, QueryClientProvider } from "react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authorizationKey } from "#/api/queries/authCheck";
-import type { AuthorizationRequest } from "#/api/typesGenerated";
+import { invalidateChatDiffContents } from "#/api/queries/chats";
+import type { AuthorizationRequest, DiffStatusRef } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import { renderComponent } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
 import { generateUUID } from "#/utils/random";
 import { LocalDiffPanel } from "./LocalDiffPanel";
+import { RemoteDiffPanel } from "./RemoteDiffPanel";
 
 // jsdom's stylesheet parser throws on CodeView's shadow-DOM styles, so
 // capture its loader and supply the item lookup used to check freshness.
@@ -273,5 +276,109 @@ describe("Local diff context loading", () => {
 		expect(files?.newFile?.contents).toBe("new-target");
 		expect(requests).toBe(0);
 		expect(toastError).not.toHaveBeenCalled();
+	});
+});
+
+const initialHeadSha = "0123456789abcdef0123456789abcdef01234567";
+const mockRemoteRef: DiffStatusRef = {
+	remote_origin: "https://github.example.com/acme/project",
+	git_branch: "feature/expand",
+};
+const newContents = "line 1\nline 2\nnew\nline 4\n";
+const diff = [
+	"diff --git a/a.ts b/a.ts",
+	"index 1111111..2222222 100644",
+	"--- a/a.ts",
+	"+++ b/a.ts",
+	"@@ -3 +3 @@",
+	"-old",
+	"+new",
+	"",
+].join("\n");
+const renderRemotePanel = (headSha?: string) => {
+	codeView.current = undefined;
+	server.use(
+		http.get(`/api/v2/chats/${chatId}/diff`, () =>
+			HttpResponse.json({ chat_id: chatId, diff, head_sha: headSha }),
+		),
+	);
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	renderComponent(
+		<QueryClientProvider client={queryClient}>
+			<RemoteDiffPanel
+				chatId={chatId}
+				isExpanded={false}
+				chatInputRef={{ current: null }}
+				diffStyle="unified"
+				remoteRef={mockRemoteRef}
+			/>
+		</QueryClientProvider>,
+	);
+	return queryClient;
+};
+
+const waitForRenderedDiff = () =>
+	waitFor(() => {
+		const view = codeView.current;
+		const item = view?.items[0];
+		if (!view || item?.type !== "diff") {
+			throw new Error("CodeView has not received a diff");
+		}
+		return { file: item.fileDiff, loadDiffFiles: view.options?.loadDiffFiles };
+	});
+
+describe("RemoteDiffPanel", () => {
+	it("discards hydrated context when the head changes without a patch change", async () => {
+		const refreshedSha = "fedcba9876543210fedcba9876543210fedcba98";
+		const requests: Record<string, string>[] = [];
+		server.use(
+			http.get(`/api/v2/chats/${chatId}/diff/file`, ({ request }) => {
+				requests.push(Object.fromEntries(new URL(request.url).searchParams));
+				return HttpResponse.json({ contents: newContents });
+			}),
+		);
+		const queryClient = renderRemotePanel(initialHeadSha);
+		const initial = await waitForRenderedDiff();
+		if (!initial.loadDiffFiles)
+			throw new Error("CodeView has no context loader");
+		hydratePartialDiff(
+			"merge",
+			initial.file,
+			await initial.loadDiffFiles(initial.file),
+		);
+
+		server.use(
+			http.get(`/api/v2/chats/${chatId}/diff`, () =>
+				HttpResponse.json({ chat_id: chatId, diff, head_sha: refreshedSha }),
+			),
+		);
+		await invalidateChatDiffContents(queryClient, chatId);
+
+		await waitFor(() => {
+			const item = codeView.current?.items[0];
+			expect(item).toMatchObject({
+				fileDiff: { isPartial: true, additionLines: ["new\n"] },
+			});
+		});
+		const refreshed = await waitForRenderedDiff();
+		await refreshed.loadDiffFiles?.(refreshed.file);
+		expect(requests).toEqual(
+			[initialHeadSha, refreshedSha].map((sha) => ({
+				path: "a.ts",
+				sha,
+				origin: mockRemoteRef.remote_origin,
+				branch: mockRemoteRef.git_branch,
+			})),
+		);
+	});
+
+	it("does not expand context when the diff has no head commit", async () => {
+		renderRemotePanel();
+
+		const { loadDiffFiles } = await waitForRenderedDiff();
+
+		expect(loadDiffFiles).toBeUndefined();
 	});
 });
