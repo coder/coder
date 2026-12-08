@@ -958,6 +958,8 @@ jobs:
         uses: ./.github/actions/test-go-pg
         with:
           postgres-version: "17"
+          # Our Linux runners have 16 cores. Other repository owners run on
+          # smaller GitHub-hosted runners.
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
           test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
