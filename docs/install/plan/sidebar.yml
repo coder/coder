@@ -1,0 +1,7 @@
+title: Plan your deployment
+path: ./index.md
+children:
+  - title: Architecture
+    path: ./architecture.md
+  - folder: sizing
+  - folder: migrate

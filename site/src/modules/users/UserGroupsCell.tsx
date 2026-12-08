@@ -23,7 +23,7 @@ export const UserGroupsCell: React.FC<GroupsCellProps> = ({ userGroups }) => {
 					<PopoverTrigger asChild>
 						<button
 							type="button"
-							className="cursor-pointer bg-transparent border-0 p-0 text-inherit leading-none"
+							className="cursor-pointer bg-transparent p-0 text-inherit leading-none"
 							aria-label={
 								userGroups.length === 0
 									? "No groups"
@@ -48,15 +48,15 @@ export const UserGroupsCell: React.FC<GroupsCellProps> = ({ userGroups }) => {
 					<PopoverContent
 						align="start"
 						sideOffset={8}
-						className="w-auto min-w-[240px] max-w-sm max-h-[400px] p-0"
+						className="w-auto min-w-60 max-w-[min(24rem,var(--radix-popper-available-width))] max-h-[min(25rem,var(--radix-popper-available-height))] p-0"
 					>
-						<ul className="m-0 list-none flex flex-col flex-nowrap gap-0 px-0.5 py-1 text-sm">
+						<ul className="flex flex-col flex-nowrap gap-0 px-0.5 py-1 text-sm">
 							{userGroups.map((group) => {
 								const groupName = group.display_name || group.name;
 								return (
 									<li
 										key={group.id}
-										className="flex gap-x-[10px] items-center px-2 py-1.5"
+										className="flex gap-x-2.5 items-center px-2 py-1.5"
 									>
 										<Avatar
 											size="sm"

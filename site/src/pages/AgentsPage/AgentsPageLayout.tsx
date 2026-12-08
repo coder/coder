@@ -1,6 +1,7 @@
 import { cn } from "cn";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
+	type QueryClient,
 	useInfiniteQuery,
 	useMutation,
 	useQuery,
@@ -16,6 +17,7 @@ import {
 } from "react-router";
 import { watchChats } from "#/api/api";
 import { getErrorMessage } from "#/api/errors";
+import { chatProjectSummariesKey } from "#/api/queries/chatProjects";
 import {
 	addChildToParentInCache,
 	applyWatchedChatArchived,
@@ -53,6 +55,7 @@ import { canAccessCoderAgentsSettings } from "#/modules/permissions";
 import { pageTitle } from "#/utils/page";
 import { createReconnectingWebSocket } from "#/utils/reconnectingWebSocket";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
+import { canManageChat } from "./components/ChatActionsMenuItems";
 import {
 	type ChatDetailError,
 	chatDetailErrorsEqual,
@@ -65,16 +68,19 @@ import {
 	sidebarViewFromPath,
 } from "./components/ChatsSidebar/ChatsSidebar";
 import { ResizableChatsSidebarFrame } from "./components/ChatsSidebar/ResizableChatsSidebarFrame";
+import { useActiveChatChildren } from "./hooks/useActiveChatChildren";
 import { useAgentsPageKeybindings } from "./hooks/useAgentsPageKeybindings";
 import { useAgentsPWA } from "./hooks/useAgentsPWA";
 import { useOrganizationChatModels } from "./hooks/useOrganizationChatModels";
 import {
+	type AgentSidebarFilters,
 	getAgentSidebarFilters,
 	getSidebarChatListInput,
 } from "./utils/agentSidebarFilters";
 import { shouldNavigateAfterArchive } from "./utils/agentWorkspaceUtils";
 import { maybePlayChime } from "./utils/chime";
 import { readDeepLinkState } from "./utils/deepLinkState";
+import { useOpenNotificationChat } from "./utils/notificationWindow";
 
 export type AgentsPageOutletContext = {
 	chatErrorReasons: Record<string, ChatDetailError>;
@@ -82,10 +88,10 @@ export type AgentsPageOutletContext = {
 	clearChatErrorReason: (chatId: string) => void;
 	navigateAfterArchive: (chatId: string) => void;
 	/**
-	 * The active chat's children from the chat list cache, which watch
-	 * events keep fresh. The entity cache's embedded children are only a
-	 * fetch-time snapshot, so gating archive actions on them could leave
-	 * the actions disabled after a child finishes.
+	 * The active chat's children, preferably from the chat list caches, which
+	 * watch events keep fresh. The entity cache's embedded children are only
+	 * a fetch-time snapshot, so gating archive actions on them can leave the
+	 * actions disabled after a child finishes.
 	 */
 	activeChatChildren: readonly TypesGen.Chat[] | undefined;
 	onRenameTitle?: (chatId: string, title: string) => Promise<void>;
@@ -98,16 +104,63 @@ export type AgentsPageOutletContext = {
 };
 
 const FILTER_MEMBERSHIP_EVENT_KINDS = new Set<TypesGen.ChatWatchEventKind>([
-	"diff_status_change",
 	"project_change",
 	"status_change",
 ]);
 
+/**
+ * Reports whether a watch event for a root chat can add it to or remove
+ * it from a chat list under the given sidebar filters.
+ */
 export const shouldInvalidateFilteredChatList = (
 	chat: TypesGen.Chat,
 	eventKind: TypesGen.ChatWatchEventKind,
+	filters: AgentSidebarFilters,
+): boolean => {
+	if (chat.parent_chat_id) {
+		return false;
+	}
+	// The event carries the new diff status, so cached rows need no
+	// refetch. Only a PR status filter can gain or lose the chat.
+	if (eventKind === "diff_status_change") {
+		return filters.prStatuses.length > 0;
+	}
+	return FILTER_MEMBERSHIP_EVENT_KINDS.has(eventKind);
+};
+
+// Project summaries count the user's chats, unread chats, and running chats.
+// A chat that pauses for input publishes only action_required.
+const PROJECT_SUMMARY_EVENT_KINDS = new Set<TypesGen.ChatWatchEventKind>([
+	"action_required",
+	"created",
+	"deleted",
+	"project_change",
+	"status_change",
+]);
+
+const shouldInvalidateProjectSummaries = (
+	chat: TypesGen.Chat,
+	eventKind: TypesGen.ChatWatchEventKind,
 ): boolean =>
-	!chat.parent_chat_id && FILTER_MEMBERSHIP_EVENT_KINDS.has(eventKind);
+	!chat.parent_chat_id &&
+	PROJECT_SUMMARY_EVENT_KINDS.has(eventKind) &&
+	// A move out of a project leaves no project_id, but changes its counts.
+	(Boolean(chat.project_id) || eventKind === "project_change");
+
+// The sidebar's chat list leaves out the user's own unpinned chats in
+// projects the user can use, which the summaries list; project folders fetch
+// those. Without cached summaries, the list refetch decides.
+const isOwnProjectChat = (
+	queryClient: QueryClient,
+	chat: TypesGen.Chat,
+	currentUserId: string,
+): boolean =>
+	canManageChat(chat, currentUserId) &&
+	Boolean(chat.project_id) &&
+	chat.pin_order === 0 &&
+	queryClient
+		.getQueryData<TypesGen.ChatProjectSummary[]>(chatProjectSummariesKey)
+		?.some((summary) => summary.project_id === chat.project_id) === true;
 
 // The status in other event kinds may be older than the cached status.
 export const shouldEvaluateChime = (
@@ -139,6 +192,21 @@ export const chatCostIdToInvalidate = (
 const AgentsPageLayout: React.FC = () => {
 	useAgentsPWA();
 	const queryClient = useQueryClient();
+	const summariesRefreshTimeoutRef = useRef<
+		ReturnType<typeof setTimeout> | undefined
+	>(undefined);
+	// Batches watch events into at most one summaries request per second. A
+	// debounce would postpone it for as long as events keep arriving.
+	const invalidateProjectSummariesSoon = useEffectEvent(() => {
+		if (summariesRefreshTimeoutRef.current !== undefined) {
+			return;
+		}
+		summariesRefreshTimeoutRef.current = setTimeout(() => {
+			summariesRefreshTimeoutRef.current = undefined;
+			void queryClient.invalidateQueries({ queryKey: chatProjectSummariesKey });
+		}, 1000);
+	});
+	useEffect(() => () => clearTimeout(summariesRefreshTimeoutRef.current), []);
 	const navigate = useNavigate();
 	const location = useLocation();
 	const [searchParams, setSearchParams] = useSearchParams();
@@ -172,9 +240,9 @@ const AgentsPageLayout: React.FC = () => {
 		};
 	}, []);
 
-	const chatsQuery = useInfiniteQuery(
-		infiniteChats(getSidebarChatListInput(sidebarFilters)),
-	);
+	const sidebarChatListInput = getSidebarChatListInput(sidebarFilters);
+	const chatsQuery = useInfiniteQuery(infiniteChats(sidebarChatListInput));
+	useOpenNotificationChat(chatsQuery.isLoading);
 	const organizationModels = useOrganizationChatModels(
 		organizations.map((organization) => organization.id),
 	);
@@ -227,29 +295,48 @@ const AgentsPageLayout: React.FC = () => {
 	});
 	const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 	const chatList = chatsQuery.data?.pages.flat() ?? [];
+	const activeChatChildren = useActiveChatChildren(
+		agentId,
+		chatList,
+		sidebarChatListInput,
+	);
 
 	const activeChatIdForWatch = useEffectEvent(() => agentId);
-	const [completedArchives, setCompletedArchives] = useState<string[]>([]);
+	const sidebarFiltersForWatch = useEffectEvent(() => sidebarFilters);
+
+	const latestRouteRef = useRef<{
+		agentId: string | undefined;
+		search: string;
+	} | null>(null);
+
+	useEffect(() => {
+		latestRouteRef.current = { agentId, search: location.search };
+		return () => {
+			latestRouteRef.current = null;
+		};
+	}, [agentId, location.search]);
+
 	// Completion must outlive the initiating row, but not this layout.
 	const navigateAfterArchive = (chatId: string) => {
-		setCompletedArchives((completed) => [...completed, chatId]);
-	};
-	useEffect(() => {
-		if (completedArchives.length === 0) return;
-		const activeChat = agentId
-			? queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(agentId))
+		const route = latestRouteRef.current;
+		if (!route) {
+			return;
+		}
+
+		const activeChat = route.agentId
+			? queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(route.agentId))
 			: undefined;
+
 		if (
-			completedArchives.some((chatId) =>
-				shouldNavigateAfterArchive(agentId, chatId, activeChat?.root_chat_id),
+			shouldNavigateAfterArchive(
+				route.agentId,
+				chatId,
+				activeChat?.root_chat_id,
 			)
 		) {
-			void navigate({ pathname: "/agents", search: location.search });
+			void navigate({ pathname: "/agents", search: route.search });
 		}
-		setCompletedArchives((completed) =>
-			completed.slice(completedArchives.length),
-		);
-	}, [agentId, completedArchives, location.search, navigate, queryClient]);
+	};
 	const requestProposeTitle = async (chatId: string): Promise<string> => {
 		const result = await proposeTitleMutation.mutateAsync(chatId);
 		return result.title;
@@ -308,6 +395,8 @@ const AgentsPageLayout: React.FC = () => {
 		});
 		void invalidateChatListQueries(queryClient);
 		void invalidateChatSearches(queryClient);
+		// Opening the chat marks it read, which changes its project's unread count.
+		invalidateProjectSummariesSoon();
 	}, [agentId, queryClient]);
 	useEffect(() => {
 		return createReconnectingWebSocket({
@@ -333,6 +422,9 @@ const AgentsPageLayout: React.FC = () => {
 							updatedChat.id,
 							activeChatIdForWatch(),
 						);
+					}
+					if (shouldInvalidateProjectSummaries(updatedChat, chatEvent.kind)) {
+						invalidateProjectSummariesSoon();
 					}
 
 					if (chatEvent.kind === "deleted") {
@@ -390,7 +482,13 @@ const AgentsPageLayout: React.FC = () => {
 						} else {
 							// `created` also fires for unarchive transitions.
 							applyWatchedChatCreatedOrUnarchived(queryClient, updatedChat);
-							prependToInfiniteChatsCache(queryClient, updatedChat);
+							prependToInfiniteChatsCache(queryClient, updatedChat, {
+								isOwnProjectChat: isOwnProjectChat(
+									queryClient,
+									updatedChat,
+									user.id,
+								),
+							});
 						}
 					} else {
 						mergeWatchedChatIntoCaches(queryClient, updatedChat, {
@@ -398,7 +496,13 @@ const AgentsPageLayout: React.FC = () => {
 							activeChatId: activeChatIdForWatch(),
 							changedDiffStatus: chatEvent.changed_diff_status,
 						});
-						if (shouldInvalidateFilteredChatList(updatedChat, chatEvent.kind)) {
+						if (
+							shouldInvalidateFilteredChatList(
+								updatedChat,
+								chatEvent.kind,
+								sidebarFiltersForWatch(),
+							)
+						) {
 							void invalidateChatListQueries(queryClient);
 						}
 						if (shouldInvalidateChatSearches(chatEvent.kind)) {
@@ -443,6 +547,9 @@ const AgentsPageLayout: React.FC = () => {
 				void invalidateChatListQueries(queryClient);
 				void invalidateChatsByWorkspace(queryClient);
 				void invalidateChatSearches(queryClient);
+				void queryClient.invalidateQueries({
+					queryKey: chatProjectSummariesKey,
+				});
 				// Events missed while disconnected, such as
 				// diff_status_change, only reach the open chat's cache
 				// through a refetch.
@@ -453,7 +560,7 @@ const AgentsPageLayout: React.FC = () => {
 				}
 			},
 		});
-	}, [queryClient]);
+	}, [queryClient, user.id]);
 
 	useAgentsPageKeybindings({
 		onNewAgent: handleNewAgent,
@@ -467,6 +574,9 @@ const AgentsPageLayout: React.FC = () => {
 	const isSettingsPanel = isSettingsView(sidebarView);
 	const isSettingsIndex = isSettingsPanel && !sidebarView.section;
 	const isSettingsDetail = isSettingsPanel && Boolean(sidebarView.section);
+	const isProjectsRoute =
+		!isSettingsPanel &&
+		(sidebarView.projectId !== undefined || Boolean(sidebarView.projectsPage));
 
 	// The sidebar expects plain string error messages, but the outlet
 	// context carries structured ChatDetailError objects.
@@ -487,7 +597,7 @@ const AgentsPageLayout: React.FC = () => {
 		setChatErrorReason,
 		clearChatErrorReason,
 		navigateAfterArchive,
-		activeChatChildren: chatList.find((c) => c.id === agentId)?.children,
+		activeChatChildren,
 		onOpenRenameDialog: setChatPendingRename,
 		isSidebarCollapsed,
 		onToggleSidebarCollapsed: handleToggleSidebarCollapsed,
@@ -498,17 +608,19 @@ const AgentsPageLayout: React.FC = () => {
 	return (
 		<div
 			data-testid="agents-page-layout"
-			className="flex h-full min-h-0 flex-col overflow-hidden bg-surface-primary sm:flex-row"
+			// On short mobile viewports (such as 400% zoom) the page scrolls so
+			// the chat list keeps a usable height next to the composer.
+			className="flex h-full min-h-0 flex-col overflow-y-auto bg-surface-primary sm:flex-row sm:overflow-hidden"
 		>
 			<title>{pageTitle("Agents")}</title>
 			<ResizableChatsSidebarFrame
 				className={cn(
 					"sm:h-full sm:min-h-0 sm:border-b-0",
 					agentId
-						? "hidden sm:block shrink-0 h-[42dvh] min-h-[240px] border-b border-border"
-						: isSettingsDetail
+						? "hidden sm:block shrink-0 h-[42dvh] min-h-60 border-b"
+						: isSettingsDetail || isProjectsRoute
 							? "hidden sm:block shrink-0"
-							: "order-2 sm:order-0 flex-1 min-h-0 border-b border-border sm:flex-none sm:border-t-0 sm:border-b-0",
+							: "order-2 sm:order-0 flex-1 min-h-60 border-b sm:flex-none sm:border-t-0 sm:border-b-0",
 					isSidebarCollapsed && "sm:hidden",
 				)}
 			>
@@ -547,9 +659,10 @@ const AgentsPageLayout: React.FC = () => {
 			<div
 				data-testid="agents-main-panel"
 				className={cn(
-					"min-h-0 min-w-0 flex-1 flex-col bg-surface-primary sm:relative",
+					"relative min-h-0 min-w-0 flex-1 flex-col bg-surface-primary",
 					isSettingsIndex ? "hidden sm:flex" : "flex",
 					!agentId &&
+						!isProjectsRoute &&
 						!isSettingsDetail &&
 						sidebarView.panel === "chats" &&
 						"contents sm:flex sm:flex-1 sm:flex-col",

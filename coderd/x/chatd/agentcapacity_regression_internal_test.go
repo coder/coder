@@ -51,14 +51,27 @@ func (l *refusalCountingLimiter) refusals(chatID uuid.UUID) int {
 // from the database, so that replica acquires nothing.
 type partitionableLimiter struct {
 	*refusalCountingLimiter
-	partitioned atomic.Bool
+	// mu is held for reading by every Admit call, so setPartitioned waits
+	// for admissions that started before the partition to finish.
+	mu          sync.RWMutex
+	partitioned bool
 }
 
 func (l *partitionableLimiter) Admit(ctx context.Context, store database.Store, chat database.Chat) (bool, error) {
-	if l.partitioned.Load() {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if l.partitioned {
 		return false, xerrors.New("replica is partitioned from the database")
 	}
 	return l.refusalCountingLimiter.Admit(ctx, store, chat)
+}
+
+// setPartitioned returns once no admission decided before the change is
+// still in flight.
+func (l *partitionableLimiter) setPartitioned(partitioned bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.partitioned = partitioned
 }
 
 // runningFreshLeases counts chats that are running and hold a fresh lease
@@ -91,13 +104,14 @@ func releaseCapacitySlot(t *testing.T, f *workerTestFixture, chatID uuid.UUID) {
 	t.Helper()
 	ctx := testutil.Context(t, testutil.WaitShort)
 	machine := chatstate.NewChatMachine(f.db, f.pubsub, chatID)
-	require.NoError(t, machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store) error {
+	_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
 		if _, err := tx.FinishTurn(chatstate.FinishTurnInput{}); err != nil {
 			return err
 		}
 		_, err := tx.Abandon(chatstate.AbandonInput{})
 		return err
-	}))
+	})
+	require.NoError(t, err)
 }
 
 // Stopping a chat that waits for capacity must not wait for a slot: the
@@ -125,10 +139,11 @@ func TestAdmission_StopWaitingChatNeedsNoCapacity(t *testing.T) {
 
 	// The user presses stop.
 	machine := chatstate.NewChatMachine(f.db, f.pubsub, waiting.ID)
-	require.NoError(t, machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store) error {
+	_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
 		_, err := tx.Interrupt(chatstate.InterruptInput{})
 		return err
-	}))
+	})
+	require.NoError(t, err)
 	stopped, err := f.db.GetChatByID(ctx, waiting.ID)
 	require.NoError(t, err)
 	require.Equal(t, database.ChatStatusWaiting, stopped.Status, "stop must not wait for a capacity slot")
@@ -228,7 +243,7 @@ func TestAdmission_RequiresActionTakeoverStaysWithinCapacity(t *testing.T) {
 	worker.Wake()
 	call := starter.waitCall(t, taskKindRequiresActionTimeout, pending.ID)
 	machine := chatstate.NewChatMachine(f.db, f.pubsub, pending.ID)
-	require.NoError(t, machine.Update(ctx, func(tx *chatstate.Tx, store database.Store) error {
+	_, err = machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
 		chat, err := store.GetChatByID(ctx, pending.ID)
 		if err != nil {
 			return err
@@ -236,7 +251,8 @@ func TestAdmission_RequiresActionTakeoverStaysWithinCapacity(t *testing.T) {
 		require.True(t, ownedByTask(chat, call.input), "the worker owns the chat")
 		_, err = tx.Interrupt(chatstate.InterruptInput{})
 		return err
-	}))
+	})
+	require.NoError(t, err)
 	starter.waitCall(t, taskKindGeneration, pending.ID)
 	require.Equal(t, 1, runningFreshLeases(ctx, t, f.db, occupant.ID, pending.ID))
 }
@@ -271,17 +287,20 @@ func TestRunnerManager_HeartbeatDoesNotReviveStaleLease(t *testing.T) {
 	// A user queues a message on A, which moves A behind B in the
 	// acquisition order (updated_at).
 	machine := chatstate.NewChatMachine(f.db, f.pubsub, chatA.ID)
-	require.NoError(t, machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store) error {
+	_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
 		_, err := tx.SendMessage(chatstate.SendMessageInput{
 			Message:      userTextMessage(t, "next", f.user.ID, f.model.ID),
 			BusyBehavior: chatstate.BusyBehaviorQueue,
 			MaxQueueSize: codersdk.DefaultChatMaxQueuedMessagesPerChat,
 		})
 		return err
-	}))
+	})
+	require.NoError(t, err)
 
 	// Replica one loses the database for longer than the stale threshold.
-	limiterOne.partitioned.Store(true)
+	// An admission already in flight must finish before A goes stale, or
+	// it could observe the stale lease and admit B on replica one.
+	limiterOne.setPartitioned(true)
 	ownedA, err := f.db.GetChatByID(ctx, chatA.ID)
 	require.NoError(t, err)
 	require.True(t, ownedA.RunnerID.Valid)
@@ -300,7 +319,7 @@ func TestRunnerManager_HeartbeatDoesNotReviveStaleLease(t *testing.T) {
 	require.Equal(t, 1, runningFreshLeases(ctx, t, f.db, chatA.ID, chatB.ID))
 
 	// Replica one reconnects and runs one heartbeat tick.
-	limiterOne.partitioned.Store(false)
+	limiterOne.setPartitioned(false)
 	replicaOne.mu.Lock()
 	managerOne := replicaOne.manager
 	replicaOne.mu.Unlock()

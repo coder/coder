@@ -6,6 +6,7 @@ import type {
 import { ArrowUpIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "#/components/Button/Button";
+import { Kbd } from "#/components/Kbd/Kbd";
 import {
 	annotationLineForBox,
 	annotationSideForBox,
@@ -55,7 +56,7 @@ export function extractDiffContent(
 							side === "additions"
 								? block.additionLineIndex + i
 								: block.deletionLineIndex + i;
-						if (lines[idx] != null) collected.push(lines[idx]);
+						if (lines[idx] !== undefined) collected.push(lines[idx]);
 					}
 					addLine++;
 					delLine++;
@@ -66,7 +67,7 @@ export function extractDiffContent(
 					for (let i = 0; i < block.deletions; i++) {
 						if (delLine >= startLine && delLine <= endLine) {
 							const line = lines[block.deletionLineIndex + i];
-							if (line != null) collected.push(line);
+							if (line !== undefined) collected.push(line);
 						}
 						delLine++;
 					}
@@ -81,7 +82,7 @@ export function extractDiffContent(
 					for (let i = 0; i < block.additions; i++) {
 						if (addLine >= startLine && addLine <= endLine) {
 							const line = lines[block.additionLineIndex + i];
-							if (line != null) collected.push(line);
+							if (line !== undefined) collected.push(line);
 						}
 						addLine++;
 					}
@@ -139,7 +140,9 @@ export const InlinePromptInput: React.FC<{
 					}}
 				/>
 				<div className="flex items-end justify-between gap-2 pl-2.5 pr-1.5 pb-1.5">
-					<span className="text-xs text-content-secondary">Esc to cancel</span>
+					<span className="text-xs text-content-secondary">
+						<Kbd>Esc</Kbd> to cancel
+					</span>
 					<Button
 						size="icon"
 						variant="default"

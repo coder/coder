@@ -248,7 +248,7 @@ Each entry includes the reason it belongs in the docs.
 
 These govern *how* content enters the docs, for both humans and the doc-check agent.
 
-- **Every new page must be added to the sidebar sources in `docs/manifest/`.**
+- **Every new page must be added to the `sidebar.yml` in its folder.**
   Pages not in the sidebar don't appear in navigation and effectively don't exist on [coder.com/docs](https://coder.com/docs).
   Run `make gen/docs-manifest` to rebuild `docs/manifest.json` from the sources.
   Do not edit the JSON directly.
@@ -257,7 +257,15 @@ These govern *how* content enters the docs, for both humans and the doc-check ag
   Changes go in the CLI definitions (typically under `cli/`), then regenerate.
   Generated sections are marked with `<!-- Code generated ... DO NOT EDIT -->`.
 - **Feature states are marked in navigation metadata.**
-  The page's route in `docs/manifest/` must include its state, such as `state: [premium]` or `state: [beta]`.
+  A page carries the feature's state in its front matter, such as `state: [premium]` or `state: [beta]`, and the manifest build copies it to the page's route.
+  A state on a route applies to the route and all of its descendants, so put it on the page that is highest in the sidebar tree that it applies to.
+  Add a state to a descendant only when it differs from what the descendant inherits, such as an early access subfeature inside a Premium feature.
+  Do not repeat an ancestor's state on a descendant.
+  `make lint/docs-manifest` fails when a route repeats a state an ancestor already sets.
+  The sidebar shows the state pill on the ancestor and on descendants whose state differs.
+  Every page shows its full state, including inherited states, as a pill under the title.
+  Inherited pills render only on a docs site built with the docs-engine change that adds state inheritance.
+  For a worked example, refer to [Feature states](https://github.com/coder/coder/blob/main/contributing/documentation.md#feature-states) in the contributor guide.
   Do not add a feature-state suffix to the page title or H1.
 - **Moving or renaming a page requires link updates and a redirect.**
   If a page changes its position in the directory structure:
@@ -273,9 +281,8 @@ These govern *how* content enters the docs, for both humans and the doc-check ag
      For example: `{"source": "about/architecture", "destination": "/"}`.
   3. Keep `make lint/docs-redirects` passing.
 
-     It fails when a route that worked on the base branch, or that the live site still serves for the target branch, neither exists nor redirects.
+     It fails when a route that worked on the base branch neither exists nor redirects.
      The failure prints a rule you can paste into the file.
-     The check reads the live page list over the network, so run it with `-offline` when you have no access.
 
   The website reads `docs/redirects.json` at build time, and a change to the file starts a website rebuild.
   The redirect is therefore live in the build that the merge triggers.
@@ -302,6 +309,11 @@ These govern *how* content enters the docs, for both humans and the doc-check ag
   A term earns an entry when it is a Coder-specific product or feature proper noun, or a word that collides with another Coder meaning (for example, the several senses of "agent").
   Generic lowercase concepts and internal-only identifiers with no user-facing surface do not.
   This is what keeps the glossary from drifting as the product's vocabulary changes.
+- **Pages show no dates or authors.**
+  Do not add a publication date, an updated date, or an author name or byline to a page.
+  A page describes the current version, so a date gives the reader nothing to act on, and both a date and an author go stale with the next edit.
+  Git history already records who changed a page and when.
+  A date that is part of the content, such as a release date or a deprecation deadline, is still allowed.
 
 ## What does not belong in the docs
 

@@ -16,6 +16,7 @@ import (
 	"go.uber.org/mock/gomock"
 	"golang.org/x/xerrors"
 	"storj.io/drpc"
+	"storj.io/drpc/drpcerr"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/aibridge"
@@ -23,6 +24,7 @@ import (
 	aibcontext "github.com/coder/coder/v2/aibridge/context"
 	aibheaders "github.com/coder/coder/v2/aibridge/headers"
 	"github.com/coder/coder/v2/aibridge/keypool"
+	"github.com/coder/coder/v2/aibridge/routing"
 	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridged"
 	mock "github.com/coder/coder/v2/coderd/aibridged/aibridgedmock"
@@ -268,6 +270,26 @@ func TestServeHTTP_FailureModes(t *testing.T) {
 			expectedStatus: http.StatusForbidden,
 		},
 		{
+			// coderd marks its own failures, such as a database error, so they
+			// are not reported to the client as a rejected request.
+			name: "authorization check failed internally",
+			applyMocksFn: func(client *mock.MockDRPCClient, _ *mock.MockPooler) {
+				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(nil, drpcerr.WithCode(xerrors.New("database is down"), proto.ErrCodeInternal))
+			},
+			expectedErr:    aibridged.ErrAuthorizationCheck,
+			expectedStatus: http.StatusInternalServerError,
+		},
+		{
+			// Only the internal code changes the status. Any other code is a
+			// rejection.
+			name: "unauthorized with another error code",
+			applyMocksFn: func(client *mock.MockDRPCClient, _ *mock.MockPooler) {
+				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(nil, drpcerr.WithCode(xerrors.New("not authorized"), drpcerr.Unimplemented))
+			},
+			expectedErr:    aibridged.ErrUnauthorized,
+			expectedStatus: http.StatusForbidden,
+		},
+		{
 			name: "invalid key owner ID",
 			applyMocksFn: func(client *mock.MockDRPCClient, _ *mock.MockPooler) {
 				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(&proto.IsAuthorizedResponse{OwnerId: "oops"}, nil)
@@ -316,8 +338,11 @@ func TestServeHTTP_FailureModes(t *testing.T) {
 					SpendLimitMicros: new(int64(1_000)),
 				}, nil)
 			},
-			expectedErr:    xerrors.New("AI budget of"),
-			expectedStatus: http.StatusForbidden,
+			// The error carries the stable code, not only the message.
+			expectedErr: xerrors.New(routing.ErrorCodeBudgetExceeded),
+			// The request path is OpenAI chat completions, which gets the
+			// OpenAI quota status.
+			expectedStatus: http.StatusTooManyRequests,
 		},
 		{
 			name: "budget check failed",

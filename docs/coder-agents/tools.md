@@ -1,5 +1,6 @@
 ---
 title: Tools
+description: How Coder Agents uses tool calls to select templates and create workspaces.
 ---
 
 Coder Agents completes work by calling tools: structured functions the agent invokes during a chat to gather context and take action, such as listing templates, reading files, running commands, or creating a workspace.
@@ -19,6 +20,12 @@ Each turn of a conversation follows the same loop:
 4. The model uses the result to decide what to do next: call another tool or reply to you.
 
 Tool calls and their results are visible in the chat timeline, so you can always inspect what the agent did and why.
+
+When an answer cites web pages, select **Sources** in the message action bar after the turn finishes.
+The list shows each citation's title or URL and, for HTTP and HTTPS pages, its host.
+Other source URLs appear in full.
+Each web search row also shows the pages that search found, including pages the answer did not cite.
+Only HTTP and HTTPS sources open as links.
 
 Two properties hold for every built-in tool:
 

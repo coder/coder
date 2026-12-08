@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -128,18 +127,10 @@ func (r *RootCmd) supportBundle() *serpent.Command {
 			)
 			cliLog.Debug(inv.Context(), "invocation", slog.F("args", strings.Join(os.Args, " ")))
 
-			// Bypass rate limiting for support bundle collection since it makes many API calls.
-			// Note: this can only be done by the owner user.
-			if ok, err := support.CanGenerateFull(inv.Context(), client); err == nil && ok {
-				cliLog.Debug(inv.Context(), "running as owner")
-				client.HTTPClient.Transport = &codersdk.HeaderTransport{
-					Transport: client.HTTPClient.Transport,
-					Provider:  codersdk.StaticHeaderProvider{Header: http.Header{codersdk.BypassRatelimitHeader: {"true"}}},
-				}
+			if ok, err := support.CanGenerateFull(inv.Context(), client); err != nil {
+				cliLog.Error(inv.Context(), "failed to check permissions", slog.Error(err))
 			} else if !ok {
-				cliLog.Warn(inv.Context(), "not running as owner, not all information available")
-			} else {
-				cliLog.Error(inv.Context(), "failed to look up current user", slog.Error(err))
+				cliLog.Warn(inv.Context(), "insufficient permissions, not all information available")
 			}
 
 			// Check if we're running inside a workspace
@@ -217,6 +208,17 @@ func (r *RootCmd) supportBundle() *serpent.Command {
 				agt, found := findAgent(agentName, ws.LatestBuild.Resources)
 				if !found {
 					cliLog.Warn(inv.Context(), "could not find agent in workspace", slog.F("agent_name", agentName))
+					var agentNames []string
+					for _, res := range ws.LatestBuild.Resources {
+						for _, a := range res.Agents {
+							agentNames = append(agentNames, a.Name)
+						}
+					}
+					if len(agentNames) == 0 {
+						cliui.Warnf(inv.Stderr, "Workspace %q has no agents in its latest build (status: %s). Agent diagnostics will be skipped.", ws.Name, ws.LatestBuild.Status)
+					} else {
+						cliui.Warnf(inv.Stderr, "Could not find workspace agent %q. Available agents: %s. Agent diagnostics will be skipped.", agentName, strings.Join(agentNames, ", "))
+					}
 				} else {
 					cliLog.Debug(inv.Context(), "found workspace agent",
 						slog.F("agent_name", agt.Name),
@@ -280,6 +282,10 @@ func (r *RootCmd) supportBundle() *serpent.Command {
 			}
 
 			summarizeBundle(inv, bun)
+			if agtID != uuid.Nil && bun.Agent.PeerDiagnostics == nil {
+				cliLog.Warn(inv.Context(), "could not connect to workspace agent, agent-connected sections were skipped", slog.F("agent_id", agtID))
+				cliui.Warn(inv.Stderr, "Could not connect to the workspace agent. Agent-connected sections were skipped; see logs.txt in the bundle for details.")
+			}
 			bun.CLILogs = cliLogBuf.Bytes()
 
 			if err := writeBundle(bun, zwr); err != nil {

@@ -13,6 +13,7 @@ import {
 	MockACPSpawnArgs,
 	MockACPWaitResult,
 } from "#/testHelpers/acp";
+import { MockOpenPreviewResult } from "#/testHelpers/chatEntities";
 import { MockChatModel } from "#/testHelpers/chatModels";
 import {
 	MockStoppingWorkspace,
@@ -331,6 +332,11 @@ const allToolShowcaseItems: ToolShowcaseItem[] = [
 		result: {},
 		providerExecuted: true,
 		foundPages: [{ url: "https://coder.com/changelog", title: "" }],
+	},
+	{
+		name: "open_preview",
+		args: { title: "Docs site", port: "3000" },
+		result: MockOpenPreviewResult,
 	},
 	{
 		name: "unknown_tool",
@@ -1665,6 +1671,24 @@ export const WriteFileSuccess: Story = {
 	},
 };
 
+export const WriteFileLongPath: Story = {
+	decorators: [
+		(Story) => (
+			<div className="w-80 max-w-full">
+				<Story />
+			</div>
+		),
+	],
+	args: {
+		...WriteFileSuccess.args,
+		codeDiffDisplayMode: "always_expanded",
+		args: {
+			path: "site/src/pages/AgentsPage/components/ChatElements/charts/ConversationChart.tsx",
+			content: "export const timeout = 60;\n",
+		},
+	},
+};
+
 export const WriteFileAlwaysExpanded: Story = {
 	args: {
 		name: "write_file",
@@ -1744,6 +1768,21 @@ export const EditFilesSingleSuccess: Story = {
 			],
 		},
 	},
+};
+
+export const EditFilesSingleSuccessLight: Story = {
+	args: EditFilesSingleSuccess.args,
+	globals: { theme: "light" },
+};
+
+export const EditFilesSingleSuccessProtanDeuter: Story = {
+	args: EditFilesSingleSuccess.args,
+	globals: { theme: "dark-protan-deuter" },
+};
+
+export const EditFilesSingleSuccessTritan: Story = {
+	args: EditFilesSingleSuccess.args,
+	globals: { theme: "dark-tritan" },
 };
 
 export const EditFilesLongPath: Story = {
@@ -3024,6 +3063,81 @@ export const StopWorkspaceBuildFailed: Story = {
 				data: [],
 			},
 		],
+	},
+};
+
+export const OpenPreviewCompleted: Story = {
+	args: {
+		name: "open_preview",
+		args: { title: "Docs site", port: "3000" },
+		result: MockOpenPreviewResult,
+	},
+	decorators: [
+		(Story) => (
+			<ChatWorkspaceContext
+				value={{
+					workspaceId: MockWorkspace.id,
+					agentName: MockWorkspaceAgent.name,
+					previewAccess: { open: fn() },
+				}}
+			>
+				<Story />
+			</ChatWorkspaceContext>
+		),
+	],
+};
+
+export const OpenPreviewOwnerOnly: Story = {
+	args: {
+		name: "open_preview",
+		args: { title: "Docs site", port: "3000" },
+		result: MockOpenPreviewResult,
+	},
+	decorators: [
+		(Story) => (
+			<ChatWorkspaceContext
+				value={{
+					workspaceId: MockWorkspace.id,
+					agentName: MockWorkspaceAgent.name,
+					previewAccess: {
+						unavailableReason:
+							"Only the workspace owner can open this preview.",
+					},
+				}}
+			>
+				<Story />
+			</ChatWorkspaceContext>
+		),
+	],
+};
+
+export const OpenPreviewOtherWorkspace: Story = {
+	args: {
+		name: "open_preview",
+		args: { title: "Docs site", port: "3000" },
+		result: { ...MockOpenPreviewResult, workspace_id: "other-workspace" },
+	},
+	decorators: [
+		(Story) => (
+			<ChatWorkspaceContext
+				value={{
+					workspaceId: MockWorkspace.id,
+					agentName: MockWorkspaceAgent.name,
+					previewAccess: { open: fn() },
+				}}
+			>
+				<Story />
+			</ChatWorkspaceContext>
+		),
+	],
+};
+
+export const OpenPreviewError: Story = {
+	args: {
+		name: "open_preview",
+		args: { title: "Docs site", port: "3000" },
+		result: { error: "port must be between 9 and 65535" },
+		isError: true,
 	},
 };
 

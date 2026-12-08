@@ -54,7 +54,6 @@ import (
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
 	"github.com/coder/coder/v2/coderd/workspacestats"
-	"github.com/coder/coder/v2/coderd/wsbuilder"
 	"github.com/coder/coder/v2/coderd/x/agenthooks/dispatch"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/agentselect"
@@ -64,6 +63,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
+	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/coderd/x/chatfiles"
 	"github.com/coder/coder/v2/coderd/x/gitsync"
 	"github.com/coder/coder/v2/coderd/x/skills"
@@ -285,11 +285,12 @@ func publishChatConfigEvent(logger slog.Logger, ps dbpubsub.Pubsub, kind pubsub.
 }
 
 // @Summary Watch chat events for a user via WebSockets
+// @Description Upgrades to a WebSocket and sends one event per message. The server closes the connection if you send a message.
 // @ID watch-chat-events-for-a-user-via-websockets
 // @Security CoderSessionToken
 // @Tags Chats
 // @Produce json
-// @Success 200 {object} codersdk.ChatWatchEvent
+// @Success 101 {object} codersdk.ChatWatchEvent
 // @Router /api/v2/chats/watch [get]
 func (api *API) watchChats(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -382,10 +383,12 @@ func (api *API) watchChats(rw http.ResponseWriter, r *http.Request) {
 type chatsByWorkspaceResponse map[uuid.UUID]uuid.UUID
 
 // @Summary List chats by workspace
+// @Description Returns the most recently updated non-archived chat ID for each workspace in `workspace_ids`, as an object keyed by workspace ID.
+// @Description Use it to find the chat that belongs to each workspace in a list. Workspaces with no chat you can read are left out.
 // @ID list-chats-by-workspace
 // @Security CoderSessionToken
 // @Tags Chats
-// @Param workspace_ids query string false "Comma-separated workspace IDs"
+// @Param workspace_ids query string false "Comma-separated workspace IDs, up to 25. An empty value returns an empty object."
 // @Produce json
 // @Success 200 {object} chatsByWorkspaceResponse
 // @Router /api/v2/chats/by-workspace [get]
@@ -402,7 +405,8 @@ func (api *API) chatsByWorkspace(rw http.ResponseWriter, r *http.Request) {
 
 	// maxWorkspaceIDs is coupled to DEFAULT_RECORDS_PER_PAGE (25) in
 	// site/src/components/PaginationWidget/utils.ts.
-	// If the page size changes, this limit should too.
+	// If the page size changes, change this limit with it and update
+	// the `workspace_ids` @Param text above.
 	const maxWorkspaceIDs = 25
 	if len(raw) > maxWorkspaceIDs {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
@@ -451,16 +455,20 @@ func (api *API) chatsByWorkspace(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary List chats
+// @Description Lists chats, ordering pinned chats first and the rest by most recent update.
+// @Description By default it returns only the non-archived chats you own, so use `q` to include archived chats or chats shared with you, for example `source:shared_with_me`.
+// @Description It returns up to 50 chats unless you set `limit`, and each result is a root chat with its sub-agent chats in `children`.
 // @ID list-chats
 // @Security CoderSessionToken
 // @Tags Chats
 // @Produce json
 // @Param q query string false "Search query. Supports `title:<substring>` (case-insensitive, quote multi-word values), `archived:bool`, `has_unread:bool`, `status:<waiting\|running\|error\|requires_action\|interrupting\|paused>` (chat status, repeated or comma-separated), `pr_status:<draft\|open\|merged\|closed\|none>` (none matches chats with no pull request) as repeated or comma-separated values, `source:<created_by_me\|shared_with_me>`, `diff_url:<url>` (quote values containing colons), `pr:<number>` (exact PR number match), `repo:<owner/repo>` (case-insensitive substring match against git remote origin or URL), `pr_title:<text>` (case-insensitive PR title substring), `search:<text>` (full-text search across chat titles, PR titles, PR numbers, and message bodies; message bodies match English word stems, e.g. `refactor` matches `refactoring`, and ignore English stopwords; titles and PR titles match whole words case-insensitively without stemming; quote multi-word values; cannot be combined with title, pr_title, or pr; a value that tokenizes to no searchable words, e.g. punctuation only, returns an empty list). Bare terms are not supported; use `title:<value>` or `search:<value>`."
 // @Param label query []string false "Filter by label as key:value. Repeat for multiple (AND logic)." collectionFormat(multi)
-// @Param after_id query string false "After ID" format(uuid)
-// @Param limit query int false "Page limit"
-// @Param offset query int false "Page offset"
+// @Param after_id query string false "ID of the last result on the previous page. Returns the results after it, which pages faster than `offset`." format(uuid)
+// @Param limit query int false "Maximum number of results to return. The default is `50`."
+// @Param offset query int false "Number of results to skip, for paging through results with `limit`."
 // @Param project_id query string false "Only chats in this project." format(uuid)
+// @Param exclude_own_project_chats query bool false "Leave out the caller's own unpinned chats in projects the caller can use. Project pins do not change the result."
 // @Success 200 {array} codersdk.Chat
 // @Router /api/v2/chats [get]
 func (api *API) listChats(rw http.ResponseWriter, r *http.Request) {
@@ -535,6 +543,16 @@ func (api *API) listChats(rw http.ResponseWriter, r *http.Request) {
 		projectID = uuid.NullUUID{UUID: parsedProjectID, Valid: true}
 	}
 
+	parser := httpapi.NewQueryParamParser()
+	excludeOwnProjectChats := parser.Boolean(r.URL.Query(), false, "exclude_own_project_chats")
+	if len(parser.Errors) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Invalid query parameters.",
+			Validations: parser.Errors,
+		})
+		return
+	}
+
 	params := database.GetChatsParams{
 		OwnedOnly:           searchParams.OwnedOnly,
 		ViewerID:            apiKey.UserID,
@@ -554,6 +572,10 @@ func (api *API) listChats(rw http.ResponseWriter, r *http.Request) {
 		PrTitleQuery:        searchParams.PrTitleQuery,
 		Search:              searchParams.Search,
 		ProjectID:           projectID,
+		// ExcludeOwnProjectChats counts project grants only while RBAC
+		// honors them.
+		ACLEnabled:             !api.chatSharingDisabled(),
+		ExcludeOwnProjectChats: sql.NullBool{Bool: excludeOwnProjectChats, Valid: excludeOwnProjectChats},
 		// #nosec G115 - Pagination offsets are small and fit in int32
 		OffsetOpt: int32(paginationParams.Offset),
 		// #nosec G115 - Pagination limits are small and fit in int32
@@ -1285,12 +1307,15 @@ func invalidChatMCPServerIDsResponse(ids []uuid.UUID) codersdk.Response {
 }
 
 // @Summary Create chat
+// @Description Creates a chat in an organization, and starts generating a reply when you include initial `content`.
+// @Description Requires permission to create chats in the organization.
+// @Description Set `organization_id`, which is required, and optionally `workspace_id`, `model_config_id`, or `project_id`. Setting `owner_id` to create a chat for another user requires permission to create API keys for that user, and `inline_mcp_servers` requires the `chat-inline-mcp-servers` experiment.
 // @ID create-chat
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
 // @Produce json
-// @Param request body codersdk.CreateChatRequest true "Create chat request"
+// @Param request body codersdk.CreateChatRequest true "Chat to create. `organization_id` is required."
 // @Success 201 {object} codersdk.Chat
 // @Failure 400 {object} codersdk.Response
 // @Failure 413 {object} codersdk.Response "Request body exceeds 256 KiB"
@@ -1531,6 +1556,14 @@ func (api *API) createChat(
 			if dt.Name == "" {
 				return database.Chat{}, codersdk.Chat{}, httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
 					Message: "Dynamic tool name must not be empty.",
+				})
+			}
+			// The built-in open_preview tool exists only with its
+			// experiment, so the name is reserved only then.
+			if api.Experiments.Enabled(codersdk.ExperimentOpenPreview) && strings.TrimSpace(dt.Name) == chattool.OpenPreviewToolName {
+				return database.Chat{}, codersdk.Chat{}, httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
+					Message: "Dynamic tool name is reserved.",
+					Detail:  fmt.Sprintf("Tool name %q is reserved for a built-in tool.", dt.Name),
 				})
 			}
 			if _, exists := seenNames[dt.Name]; exists {
@@ -1823,6 +1856,8 @@ func (api *API) createChatError(err error) error {
 }
 
 // @Summary Get chat by ID
+// @Description Returns a chat and, for a root chat, its sub-agent chats in `children`.
+// @Description Use it to check a chat's status or inspect its pinned workspace context, which `GET /api/v2/chats` leaves out.
 // @ID get-chat-by-id
 // @Security CoderSessionToken
 // @Tags Chats
@@ -1940,13 +1975,16 @@ func (api *API) getChat(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary List chat messages
+// @Description Returns a page of a chat's messages, newest first.
+// @Description Pass `before_id` to page back through older messages, and check `has_more` to see whether another page exists.
+// @Description Pass only `after_id` to poll for newer messages, oldest first, and expect `queued_messages` only when you pass neither cursor.
 // @ID list-chat-messages
 // @Security CoderSessionToken
 // @Tags Chats
 // @Produce json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Param before_id query int false "Return messages with id < before_id"
-// @Param after_id query int false "Return messages with id > after_id"
+// @Param before_id query int false "Message ID to page back from. Returns only messages with a lower ID."
+// @Param after_id query int false "Message ID to page forward from. Returns only messages with a higher ID. It must be lower than `before_id` when you set both."
 // @Param limit query int false "Page size, 1 to 200. Defaults to 50."
 // @Success 200 {object} codersdk.ChatMessagesResponse
 // @Router /api/v2/chats/{chat}/messages [get]
@@ -2042,7 +2080,13 @@ func (api *API) getChatMessages(rw http.ResponseWriter, r *http.Request) {
 	// load. Suppress them whenever any cursor is set so polling callers do
 	// not receive the snapshot on every page fetch.
 	var queuedMessages []database.ChatQueuedMessage
+	var snapshotVersion int64
 	if beforeID == 0 && afterID == 0 {
+		// A cursored page can leave out newer messages, so only the newest
+		// page reports a snapshot version. chat was read before the messages
+		// and the queue, so a stream opened at this version can resend a
+		// change committed between those reads.
+		snapshotVersion = chat.SnapshotVersion
 		queuedMessages, err = api.Database.GetChatQueuedMessages(ctx, chatID)
 		if err != nil {
 			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
@@ -2054,10 +2098,11 @@ func (api *API) getChatMessages(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatMessagesResponse{
-		Messages:       slice.List(messages, db2sdk.ChatMessage),
-		QueuedMessages: db2sdk.ChatQueuedMessages(queuedMessages),
-		HasMore:        hasMore,
-		TurnStartID:    turnStartID,
+		Messages:        slice.List(messages, db2sdk.ChatMessage),
+		QueuedMessages:  db2sdk.ChatQueuedMessages(queuedMessages),
+		HasMore:         hasMore,
+		TurnStartID:     turnStartID,
+		SnapshotVersion: snapshotVersion,
 	})
 }
 
@@ -2069,7 +2114,7 @@ func (api *API) getChatMessages(rw http.ResponseWriter, r *http.Request) {
 // @Param chat path string true "Chat ID" format(uuid)
 // @Success 200 {object} codersdk.ChatCost
 // @Router /api/v2/chats/{chat}/cost [get]
-// @Description
+// @Description Returns the AI Gateway spend of a chat in millionths of a dollar, with the number of requests and how many of them had no price.
 // @Description Cost covers the whole chat tree: the root chat plus every
 // @Description subagent chat beneath it. Requesting cost for a subagent chat
 // @Description returns that same total.
@@ -2198,7 +2243,7 @@ func (api *API) getChatUserPrompts(rw http.ResponseWriter, r *http.Request) {
 // @Tags Chats
 // @Produce json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Param before_id query int false "Return attachments from messages with id < before_id"
+// @Param before_id query int false "Message ID to page back from. Returns only attachments from messages with a lower ID."
 // @Success 200 {object} codersdk.ChatAttachmentsResponse
 // @Router /api/v2/chats/{chat}/attachments [get]
 // @Description Returns every file part in the user-visible user and assistant messages of a chat, newest first, so a client can list a chat's attachments without paging through every message in the chat.
@@ -2338,12 +2383,13 @@ func (api *API) authorizeChatWorkspaceExecWithStatus(
 }
 
 // @Summary Watch chat workspace git state via WebSockets
+// @Description Upgrades to a WebSocket. Each server message is either a `changes` message with a delta of repository changes after the previous message or an `error` message, and you can send `{"type": "refresh"}` to request an immediate re-scan.
 // @ID watch-chat-workspace-git-state-via-websockets
 // @Security CoderSessionToken
 // @Tags Chats
 // @Produce json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Success 200 {object} codersdk.WorkspaceAgentGitServerMessage
+// @Success 101 {object} codersdk.WorkspaceAgentGitServerMessage
 // @Router /api/v2/chats/{chat}/stream/git [get]
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
@@ -2636,6 +2682,8 @@ func (api *API) applyChatTitleUpdate(
 // and clears the dirty marker.
 //
 // @Summary Refresh chat context
+// @Description Re-pins a chat to the latest workspace context its workspace agent reported, and clears the chat's `context.dirty` flag.
+// @Description Use it when `context.dirty` is `true` and you want the chat to pick up changed instructions, skills, or MCP configuration.
 // @ID refresh-chat-context
 // @Security CoderSessionToken
 // @Tags Chats
@@ -2692,12 +2740,17 @@ func (api *API) refreshChatContext(rw http.ResponseWriter, r *http.Request) {
 // and the owner's read state.
 //
 // @Summary Update chat
+// @Description Updates a chat's title, labels, archived state, pin order, workspace, project, plan mode, or read state.
+// @Description Send only the fields you want to change.
+// @Description Only the chat owner can change `workspace_id` or `read`.
+// @Description Only a root chat can be archived or unarchived, and a sub-agent chat returns `400`.
+// @Description Archiving or unarchiving also applies to the root chat's sub-agent chats, so archiving returns `409` unless every chat in the family is idle or in an error state.
 // @ID update-chat
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Param request body codersdk.UpdateChatRequest true "Update chat request"
+// @Param request body codersdk.UpdateChatRequest true "Chat fields to change. Omitted fields stay as they are."
 // @Success 204
 // @Failure 400 {object} codersdk.Response
 // @Router /api/v2/chats/{chat} [patch]
@@ -3139,13 +3192,16 @@ func writeCommonChatMutationError(ctx context.Context, rw http.ResponseWriter, e
 }
 
 // @Summary Send chat message
+// @Description Sends a message to a chat, which starts the chat worker generating a reply.
+// @Description When the chat is busy, the message is queued by default, and setting `busy_behavior` to `interrupt` stops the active run and sends it first.
+// @Description Only the chat owner can send messages, and setting `inline_mcp_servers` requires the `chat-inline-mcp-servers` experiment.
 // @ID send-chat-message
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
 // @Produce json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Param request body codersdk.CreateChatMessageRequest true "Create chat message request"
+// @Param request body codersdk.CreateChatMessageRequest true "Message to send. `content` holds the message parts."
 // @Success 200 {object} codersdk.CreateChatMessageResponse
 // @Router /api/v2/chats/{chat}/messages [post]
 func (api *API) postChatMessages(rw http.ResponseWriter, r *http.Request) {
@@ -3406,14 +3462,16 @@ func (api *API) sendChatMessageError(err error) error {
 }
 
 // @Summary Edit chat message
+// @Description Replaces an earlier user message in a chat, discards the messages after it, and runs the chat again from the edited message.
+// @Description Only the chat owner can edit messages, and only user messages can be edited. The response lists the IDs of the removed messages in `deleted_message_ids`.
 // @ID edit-chat-message
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
 // @Produce json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Param message path int true "Message ID"
-// @Param request body codersdk.EditChatMessageRequest true "Edit chat message request"
+// @Param message path int true "ID of the user message to edit."
+// @Param request body codersdk.EditChatMessageRequest true "Replacement content for the message, and optional model, reasoning effort, and MCP server overrides."
 // @Success 200 {object} codersdk.EditChatMessageResponse
 // @Router /api/v2/chats/{chat}/messages/{message} [patch]
 func (api *API) patchChatMessage(rw http.ResponseWriter, r *http.Request) {
@@ -3565,11 +3623,12 @@ func (api *API) patchChatMessage(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Delete chat queued message
+// @Description Removes a message from a chat's queue before the chat worker runs it.
 // @ID delete-chat-queued-message
 // @Security CoderSessionToken
 // @Tags Chats
 // @Param chat path string true "Chat ID" format(uuid)
-// @Param queuedMessage path int true "Queued message ID"
+// @Param queuedMessage path int true "ID of the queued message to remove."
 // @Success 204
 // @Router /api/v2/chats/{chat}/queue/{queuedMessage} [delete]
 func (api *API) deleteChatQueuedMessage(rw http.ResponseWriter, r *http.Request) {
@@ -3641,11 +3700,13 @@ func (api *API) deleteChatQueuedMessage(rw http.ResponseWriter, r *http.Request)
 }
 
 // @Summary Promote chat queued message
+// @Description Promotes a queued message into the chat's history so it runs now instead of waiting its turn in the queue.
+// @Description If the chat is running, the call interrupts the active run first, and the response is `202` once the promotion is accepted. Only the chat owner can promote queued messages.
 // @ID promote-chat-queued-message
 // @Security CoderSessionToken
 // @Tags Chats
 // @Param chat path string true "Chat ID" format(uuid)
-// @Param queuedMessage path int true "Queued message ID"
+// @Param queuedMessage path int true "ID of the queued message to promote."
 // @Produce json
 // @Success 202 {object} codersdk.Response
 // @Router /api/v2/chats/{chat}/queue/{queuedMessage}/promote [post]
@@ -3733,13 +3794,18 @@ func (api *API) promoteChatQueuedMessage(rw http.ResponseWriter, r *http.Request
 }
 
 // @Summary Edit chat queued message
+// @Description Replaces the content of a message in a chat's queue, or begins or ends an edit of it.
+// @Description While a message is under edit, it and the messages behind it wait, so the chat pauses when it reaches that message.
+// @Description Ending the edit of the message that a paused chat stopped at sends it, and beginning an edit of another message while the chat is paused returns `409`.
+// @Description Returns `404` when the message is no longer in the queue.
+// @Description Only the chat owner can edit queued messages.
 // @ID edit-chat-queued-message
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Param queuedMessage path int true "Queued message ID"
-// @Param request body codersdk.EditChatQueuedMessageRequest true "Edit chat queued message request"
+// @Param queuedMessage path int true "ID of the queued message to edit."
+// @Param request body codersdk.EditChatQueuedMessageRequest true "Changes to the queued message. Send `content`, `editing`, or both, and send `model_config_id` or `reasoning_effort` only with `content`."
 // @Success 204
 // @Router /api/v2/chats/{chat}/queue/{queuedMessage} [patch]
 func (api *API) patchChatQueuedMessage(rw http.ResponseWriter, r *http.Request) {
@@ -3934,14 +4000,60 @@ func (api *API) clearChatReadCursor(ctx context.Context, chatID uuid.UUID) error
 }
 
 // @Summary Stream chat events via WebSockets
+// @Description Upgrades to a WebSocket and sends each message as a JSON array holding a batch of one or more events. The server closes the connection if you send a message.
 // @ID stream-chat-events-via-websockets
 // @Security CoderSessionToken
 // @Tags Chats
 // @Produce json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Param after_id query int false "Skip snapshot messages with id at or before this cursor"
-// @Success 200 {array} codersdk.ChatStreamEvent
+// @Param after_id query int false "Skip snapshot messages with id at or before this cursor. Ignored when snapshot_version is set"
+// @Param snapshot_version query int false "Send what changed at this snapshot version or later"
+// @Success 101 {array} codersdk.ChatStreamEvent
 // @Router /api/v2/chats/{chat}/stream [get]
+// @Description
+// @Description Each WebSocket message is a JSON array of events.
+// @Description
+// @Description The server increases a chat's `snapshot_version` by 1 each time it changes the chat's messages, queue, or status.
+// @Description A change's `snapshot_version` is the chat's `snapshot_version` when the server made the change.
+// @Description Only the newest messages page, which `GET /api/v2/chats/{chat}/messages` returns when you set neither `before_id` nor `after_id`, includes the chat's `snapshot_version`.
+// @Description The server reads `snapshot_version` before the messages and the queue, so the page can include changes with a higher `snapshot_version`.
+// @Description The stream can send changes that are already in the page.
+// @Description
+// @Description The server reads the chat when the stream opens and each time the chat changes.
+// @Description Each read sends the changes since the previous read.
+// @Description When you set `snapshot_version` to a value `S`, the first read sends what changed at a `snapshot_version` of `S` or greater:
+// @Description
+// @Description - A `message` event for each message that isn't deleted.
+// @Description - A `history_reset` event for each edit.
+// @Description - A `queue_update` event, if the queue changed.
+// @Description
+// @Description The server ignores `after_id` when you set `snapshot_version`.
+// @Description The server returns `400 Bad Request` when `snapshot_version` isn't an integer, is less than 1, or is greater than the chat's `snapshot_version`.
+// @Description
+// @Description On a stream that you open with `snapshot_version`, the `message`, `queue_update`, and `history_reset` events include `snapshot_version`.
+// @Description Each read sends these events in order of `snapshot_version`.
+// @Description Within one `snapshot_version`, the read sends the `history_reset` event first, then the `message` events in order of message ID, then the `queue_update` event.
+// @Description The `status`, `error`, `action_required`, `retry`, and `preview_reset` events of the read come after them.
+// @Description The server sends `message_part` events between reads.
+// @Description
+// @Description A `history_reset` event on such a stream includes `history_reset.from_message_id`, the ID of a message that was edited.
+// @Description The edit deleted that message and every message after it.
+// @Description When managing history state, delete every message with that ID or higher.
+// @Description After the `history_reset` event, the stream sends each message with that ID or higher that isn't deleted.
+// @Description
+// @Description A messages page that you request with `before_id` includes no `snapshot_version`.
+// @Description If an edit occurs after the server reads the page, the page can contain messages that the edit deleted.
+// @Description
+// @Description On each new connection, the server sends the chat's current status again.
+// @Description When the chat has an error, a pending retry, or pending tool calls, the server also sends the `error`, `retry`, or `action_required` event again.
+// @Description The server then again sends the `message_part` events of the response that the agent is writing, from its first part.
+// @Description
+// @Description When you don't set `snapshot_version`, the events don't include `snapshot_version`, and `history_reset` events don't include `from_message_id`.
+// @Description After a `history_reset` event, the server sends every message in the chat as `message` events.
+// @Description On a new connection, when `after_id` is the ID of a message in the chat that isn't deleted, the server sends only the messages with a higher ID that aren't deleted.
+// @Description When `after_id` is unset or is the ID of a deleted message in the chat, the server sends every message that isn't deleted, after a `history_reset` event if the chat has a deleted message.
+// @Description
+// @Description When the server can't subscribe to the chat or read it, the server returns `500 Internal Server Error` and doesn't open the WebSocket connection.
 func (api *API) streamChat(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	chat := httpmw.ChatParam(r)
@@ -3964,15 +4076,35 @@ func (api *API) streamChat(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var snapshotVersion int64
+	if v := r.URL.Query().Get("snapshot_version"); v != "" {
+		var err error
+		snapshotVersion, err = strconv.ParseInt(v, 10, 64)
+		if err != nil || snapshotVersion < 1 {
+			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+				Message: "Invalid snapshot_version parameter.",
+				Detail:  "snapshot_version must be a positive integer.",
+			})
+			return
+		}
+	}
+	// A chat's snapshot version decreases only when the database is restored,
+	// so a cursor above it is from before a restore or was never issued.
+	if snapshotVersion > chat.SnapshotVersion {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Invalid snapshot_version parameter.",
+			Detail:  fmt.Sprintf("snapshot_version %d is above the chat's snapshot version %d. Request the chat's newest messages page again and open the stream with its snapshot_version.", snapshotVersion, chat.SnapshotVersion),
+		})
+		return
+	}
 
 	// Subscribe before accepting the WebSocket so that failures
 	// can still be reported as normal HTTP errors.
-	snapshot, events, cancelSub, ok := api.chatDaemon.SubscribeAuthorized(ctx, chat, r.Header, afterMessageID)
-	// Defensive against future SubscribeAuthorized failure modes.
+	snapshot, events, cancelSub, ok := api.chatDaemon.SubscribeAuthorized(ctx, chat, r.Header, afterMessageID, snapshotVersion)
 	if !ok {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Chat streaming is not available.",
-			Detail:  "Chat stream state is not configured.",
+			Message: "Failed to open the chat stream.",
+			Detail:  "Retry the request, or check the coderd logs for this chat.",
 		})
 		return
 	}
@@ -4073,6 +4205,8 @@ func (api *API) streamChat(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Interrupt chat
+// @Description Stops a chat's active run, or cancels the client-executed tool calls it is waiting on.
+// @Description A running chat moves to `interrupting` until the chat worker stops it, and an idle chat returns `409`.
 // @ID interrupt-chat
 // @Security CoderSessionToken
 // @Tags Chats
@@ -4262,6 +4396,8 @@ func (api *API) clearChat(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Reconcile invalid chat state
+// @Description Recovers a chat stuck in an invalid execution state by moving it to an error state.
+// @Description Queued messages are kept and pending client-executed tool calls are canceled. The call returns `409` when the chat isn't in an invalid state.
 // @ID reconcile-invalid-chat-state
 // @Security CoderSessionToken
 // @Tags Chats
@@ -4311,6 +4447,8 @@ func (api *API) reconcileInvalidChatState(rw http.ResponseWriter, r *http.Reques
 }
 
 // @Summary Propose chat title
+// @Description Generates a suggested title for a chat from its visible messages, without saving it.
+// @Description Use `PATCH /api/v2/chats/{chat}` with `title` to save the one you choose. Only the chat owner can call this.
 // @ID propose-chat-title
 // @Security CoderSessionToken
 // @Tags Chats
@@ -4370,13 +4508,16 @@ func (api *API) proposeChatTitle(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get chat diff contents
+// @Description Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.
+// @Description The `diff` field is empty when the chat tracks no repository, no git provider matches the remote, or the chat owner has no access token for it.
+// @Description Set `origin` and `branch` together to pick one tracked ref, or omit both to use the chat's primary ref.
 // @ID get-chat-diff-contents
 // @Security CoderSessionToken
 // @Tags Chats
 // @Produce json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Param origin query string false "Remote origin selecting the ref to diff"
-// @Param branch query string false "Git branch selecting the ref to diff"
+// @Param origin query string false "Git remote origin of the tracked ref to diff. Set it together with `branch`, or omit both to use the primary ref."
+// @Param branch query string false "Git branch of the tracked ref to diff. Set it together with `origin`, or omit both to use the primary ref."
 // @Success 200 {object} codersdk.ChatDiffContents
 // @Router /api/v2/chats/{chat}/diff [get]
 //
@@ -4535,15 +4676,8 @@ func (api *API) chatCreateWorkspace(
 	return workspace, chat, nil
 }
 
-// chatStartWorkspace starts a stopped workspace by creating a new
-// build with the "start" transition. It mirrors chatCreateWorkspace
-// but for the start path.
-//
-// Aliased as ChatStartWorkspace in coderd/export_test.go so external
-// tests in the coderd_test package can drive the auto-update path
-// end-to-end. The proper fix is to extract the request building into
-// a pure function; tracked in CODAGT-292.
-func (api *API) chatStartWorkspace(
+// chatBuildWorkspace creates a workspace build as the workspace owner.
+func (api *API) chatBuildWorkspace(
 	ctx context.Context,
 	ownerID uuid.UUID,
 	workspaceID uuid.UUID,
@@ -4560,32 +4694,13 @@ func (api *API) chatStartWorkspace(
 		return codersdk.WorkspaceBuild{}, xerrors.Errorf("get workspace: %w", err)
 	}
 
-	updatedToActiveVersion := false
-	if req.Transition == codersdk.WorkspaceTransitionStart {
-		template, err := api.Database.GetTemplateByID(ctx, workspace.TemplateID)
-		if err != nil {
-			return codersdk.WorkspaceBuild{}, xerrors.Errorf("get template: %w", err)
-		}
-
-		templateAccessControl := (*(api.AccessControlStore.Load())).GetTemplateAccessControl(template)
-		if templateAccessControl.RequireActiveVersion {
-			latestBuild, err := api.Database.GetLatestWorkspaceBuildByWorkspaceID(ctx, workspace.ID)
-			if err != nil {
-				return codersdk.WorkspaceBuild{}, xerrors.Errorf("get latest workspace build: %w", err)
-			}
-
-			updatedToActiveVersion = latestBuild.TemplateVersionID != template.ActiveVersionID
-			req.TemplateVersionID = template.ActiveVersionID
-		}
-	}
-
 	// Build a synthetic API key so postWorkspaceBuildsInternal can
 	// record the correct initiator.
 	syntheticKey := database.APIKey{
 		UserID: ownerID,
 	}
 
-	apiBuild, err := api.postWorkspaceBuildsInternal(
+	return api.postWorkspaceBuildsInternal(
 		ctx,
 		syntheticKey,
 		workspace,
@@ -4597,94 +4712,6 @@ func (api *API) chatStartWorkspace(
 		},
 		audit.WorkspaceBuildBaggage{},
 	)
-	if err != nil {
-		if updatedToActiveVersion && isChatStartWorkspaceManualUpdateRequiredError(err) {
-			const retryInstructions = "The workspace needs the template's active version before it can start. Use read_template with this workspace's template_id to inspect the active version's required parameters, then retry start_workspace with a parameters object that supplies any missing or changed values. If the correct value for a parameter is not obvious from its description or defaults, ask the user rather than guessing."
-			if responder, ok := httperror.IsResponder(err); ok {
-				status, resp := responder.Response()
-				resp = rewriteChatStartWorkspaceManualUpdateResponse(resp, err.Error(), retryInstructions)
-				return codersdk.WorkspaceBuild{}, httperror.NewResponseError(status, resp)
-			}
-			return codersdk.WorkspaceBuild{}, httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
-				Message: retryInstructions,
-				Detail:  err.Error(),
-			})
-		}
-		return codersdk.WorkspaceBuild{}, xerrors.Errorf("create workspace build: %w", err)
-	}
-
-	return apiBuild, nil
-}
-
-// chatStopWorkspace stops a workspace by creating a new build with the
-// "stop" transition. It mirrors chatStartWorkspace, without start-only
-// active-version behavior.
-func (api *API) chatStopWorkspace(
-	ctx context.Context,
-	ownerID uuid.UUID,
-	workspaceID uuid.UUID,
-	req codersdk.CreateWorkspaceBuildRequest,
-) (codersdk.WorkspaceBuild, error) {
-	actor, _, err := httpmw.UserRBACSubject(ctx, api.Database, ownerID, rbac.ScopeAll)
-	if err != nil {
-		return codersdk.WorkspaceBuild{}, xerrors.Errorf("load user authorization: %w", err)
-	}
-	ctx = dbauthz.As(ctx, actor)
-
-	workspace, err := api.Database.GetWorkspaceByID(ctx, workspaceID)
-	if err != nil {
-		return codersdk.WorkspaceBuild{}, xerrors.Errorf("get workspace: %w", err)
-	}
-
-	req.Transition = codersdk.WorkspaceTransitionStop
-
-	// Build a synthetic API key so postWorkspaceBuildsInternal can
-	// record the correct initiator.
-	syntheticKey := database.APIKey{
-		UserID: ownerID,
-	}
-
-	apiBuild, err := api.postWorkspaceBuildsInternal(
-		ctx,
-		syntheticKey,
-		workspace,
-		req,
-		func(action policy.Action, object rbac.Objecter) bool {
-			// Authorization is handled by dbauthz on the context.
-			authErr := api.HTTPAuth.Authorizer.Authorize(ctx, actor, action, object.RBACObject())
-			return authErr == nil
-		},
-		audit.WorkspaceBuildBaggage{},
-	)
-	if err != nil {
-		return codersdk.WorkspaceBuild{}, xerrors.Errorf("create workspace build: %w", err)
-	}
-
-	return apiBuild, nil
-}
-
-func rewriteChatStartWorkspaceManualUpdateResponse(resp codersdk.Response, fallbackDetail string, retryInstructions string) codersdk.Response {
-	originalMessage := resp.Message
-	resp.Message = retryInstructions
-	if len(resp.Validations) == 0 && originalMessage != "" {
-		if resp.Detail == "" {
-			resp.Detail = originalMessage
-		} else {
-			resp.Detail = originalMessage + ": " + resp.Detail
-		}
-	} else if resp.Detail == "" {
-		resp.Detail = fallbackDetail
-	}
-	return resp
-}
-
-func isChatStartWorkspaceManualUpdateRequiredError(err error) bool {
-	var diagnosticErr *dynamicparameters.DiagnosticError
-	if errors.As(err, &diagnosticErr) {
-		return true
-	}
-
-	return errors.Is(err, wsbuilder.ErrParameterValidation)
 }
 
 func chatWorkspaceAuditStatus(err error) int {
@@ -4967,6 +4994,12 @@ func (api *API) resolveGitProvider(ctx context.Context, origin string) gitprovid
 	return gp
 }
 
+// resolveChatGitAccessToken returns userID's external-auth access token,
+// preferring the config matching origin and falling back to any config.
+// It skips provider validation for tokens passing OAuthToken().Valid(),
+// because provider validation would not change which token is returned.
+// When RefreshToken returns an error, the resolver returns the access token
+// read before that call.
 func (api *API) resolveChatGitAccessToken(
 	ctx context.Context,
 	userID uuid.UUID,
@@ -4993,11 +5026,14 @@ func (api *API) resolveChatGitAccessToken(
 			if err != nil {
 				continue
 			}
-			//nolint:gocritic // System context carried through for token refresh.
-			refreshed, refreshErr := config.RefreshToken(dbauthz.AsSystemRestricted(ctx), api.Database, link)
-			if refreshErr == nil {
-				link = refreshed
+			if !link.OAuthToken().Valid() {
+				//nolint:gocritic // System context carried through for token refresh.
+				refreshed, refreshErr := config.RefreshToken(dbauthz.AsSystemRestricted(ctx), api.Database, link)
+				if refreshErr == nil {
+					link = refreshed
+				}
 			}
+
 			token := strings.TrimSpace(link.OAuthAccessToken)
 			if token != "" {
 				return new(token), nil
@@ -5035,10 +5071,8 @@ func (api *API) resolveChatGitAccessToken(
 			continue
 		}
 
-		// Refresh the token if there is a matching config, mirroring
-		// the same code path used by provisionerdserver when handing
-		// tokens to provisioners.
-		if cfg, ok := configs[providerID]; ok {
+		cfg, hasConfig := configs[providerID]
+		if hasConfig && !link.OAuthToken().Valid() {
 			//nolint:gocritic // System context carried through for token refresh.
 			refreshed, refreshErr := cfg.RefreshToken(dbauthz.AsSystemRestricted(ctx), api.Database, link)
 			if refreshErr != nil {
@@ -5047,8 +5081,6 @@ func (api *API) resolveChatGitAccessToken(
 					slog.F("user_id", userID),
 					slog.Error(refreshErr),
 				)
-				// Fall through because the existing token may still work.
-				// (e.g. GitHub tokens with no expiry).
 			} else {
 				link = refreshed
 			}
@@ -5329,6 +5361,8 @@ func parseCompactionThresholdKey(key string) (uuid.UUID, error) {
 }
 
 // @Summary Get chat system prompt
+// @Description Returns the deployment-wide system prompt for chats, whether the built-in default prompt is included, and the built-in default text.
+// @Description Requires permission to update deployment configuration, and returns `404` without it.
 // @ID get-chat-system-prompt
 // @Security CoderSessionToken
 // @Tags Chats
@@ -5339,7 +5373,7 @@ func parseCompactionThresholdKey(key string) (uuid.UUID, error) {
 //nolint:revive // get-return: revive assumes get* must be a getter, but this is an HTTP handler.
 func (api *API) getChatSystemPrompt(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if !api.Authorize(r, policy.ActionUpdate, rbac.ResourceDeploymentConfig) {
+	if !api.Authorize(r, policy.ActionRead, rbac.ResourceDeploymentConfig) {
 		httpapi.ResourceNotFound(rw)
 		return
 	}
@@ -5364,11 +5398,13 @@ func (api *API) getChatSystemPrompt(rw http.ResponseWriter, r *http.Request) {
 const chatInstructionSettingsLockTimeout = 5 * time.Second
 
 // @Summary Update chat system prompt
+// @Description Sets the deployment-wide system prompt that Coder Agents adds to every new chat, and optionally whether the built-in default prompt is included.
+// @Description Requires permission to update deployment configuration. The `--chat-max-prompt-bytes` option limits the prompt size.
 // @ID update-chat-system-prompt
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
-// @Param request body codersdk.UpdateChatSystemPromptRequest true "Request body"
+// @Param request body codersdk.UpdateChatSystemPromptRequest true "System prompt in `system_prompt`. Set `include_default_system_prompt` to choose whether the built-in default prompt is also used, or omit it to keep the current choice."
 // @Success 204
 // @Router /api/v2/chats/config/system-prompt [put]
 func (api *API) putChatSystemPrompt(rw http.ResponseWriter, r *http.Request) {
@@ -5469,6 +5505,10 @@ func (api *API) putChatSystemPrompt(rw http.ResponseWriter, r *http.Request) {
 		return nil
 	}, nil)
 	if err != nil {
+		if httpapi.IsUnauthorizedError(err) {
+			httpapi.Forbidden(rw)
+			return
+		}
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error updating chat system prompt configuration.",
 			Detail:  err.Error(),
@@ -5484,11 +5524,13 @@ func (api *API) putChatSystemPrompt(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get organization chat system prompt
+// @Description Returns an organization's chat instructions, which Coder Agents adds after the deployment system prompt in the organization's chats.
+// @Description Requires permission to read the organization's chat model configuration, and returns `404` without it.
 // @ID get-organization-chat-system-prompt
 // @Security CoderSessionToken
 // @Tags Chats
 // @Produce json
-// @Param organization path string true "Organization ID" format(uuid)
+// @Param organization path string true "Organization ID, name, or `default` for the default organization."
 // @Success 200 {object} codersdk.OrganizationChatSystemPromptResponse
 // @Router /api/v2/organizations/{organization}/chats/config/system-prompt [get]
 //
@@ -5514,12 +5556,14 @@ func (api *API) getOrganizationChatSystemPrompt(rw http.ResponseWriter, r *http.
 }
 
 // @Summary Update organization chat system prompt
+// @Description Sets an organization's chat instructions, which Coder Agents adds after the deployment system prompt in the organization's chats, replacing the stored value.
+// @Description Requires permission to update the organization's chat model configuration. The `--chat-max-prompt-bytes` option limits their size.
 // @ID update-organization-chat-system-prompt
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
-// @Param organization path string true "Organization ID" format(uuid)
-// @Param request body codersdk.UpdateOrganizationChatSystemPromptRequest true "Request body"
+// @Param organization path string true "Organization ID, name, or `default` for the default organization."
+// @Param request body codersdk.UpdateOrganizationChatSystemPromptRequest true "Organization instructions in `system_prompt`. They replace the current instructions."
 // @Success 204
 // @Router /api/v2/organizations/{organization}/chats/config/system-prompt [put]
 func (api *API) putOrganizationChatSystemPrompt(rw http.ResponseWriter, r *http.Request) {
@@ -5598,6 +5642,8 @@ func (api *API) putOrganizationChatSystemPrompt(rw http.ResponseWriter, r *http.
 }
 
 // @Summary Get chat plan mode instructions
+// @Description Returns the deployment-wide instructions that Coder Agents adds to chats in plan mode.
+// @Description Requires permission to update deployment configuration, and returns `404` without it.
 // @ID get-chat-plan-mode-instructions
 // @Security CoderSessionToken
 // @Tags Chats
@@ -5608,7 +5654,7 @@ func (api *API) putOrganizationChatSystemPrompt(rw http.ResponseWriter, r *http.
 //nolint:revive // get-return: revive assumes get* must be a getter, but this is an HTTP handler.
 func (api *API) getChatPlanModeInstructions(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if !api.Authorize(r, policy.ActionUpdate, rbac.ResourceDeploymentConfig) {
+	if !api.Authorize(r, policy.ActionRead, rbac.ResourceDeploymentConfig) {
 		httpapi.ResourceNotFound(rw)
 		return
 	}
@@ -5628,11 +5674,13 @@ func (api *API) getChatPlanModeInstructions(rw http.ResponseWriter, r *http.Requ
 }
 
 // @Summary Update chat plan mode instructions
+// @Description Sets the deployment-wide instructions that Coder Agents adds to chats in plan mode, replacing the stored value.
+// @Description Requires permission to update deployment configuration. The `--chat-max-prompt-bytes` option limits their size.
 // @ID update-chat-plan-mode-instructions
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
-// @Param request body codersdk.UpdateChatPlanModeInstructionsRequest true "Request body"
+// @Param request body codersdk.UpdateChatPlanModeInstructionsRequest true "Plan mode instructions to store, in `plan_mode_instructions`. They replace the current instructions."
 // @Success 204
 // @Router /api/v2/chats/config/plan-mode-instructions [put]
 func (api *API) putChatPlanModeInstructions(rw http.ResponseWriter, r *http.Request) {
@@ -5694,6 +5742,10 @@ func (api *API) putChatPlanModeInstructions(rw http.ResponseWriter, r *http.Requ
 		return nil
 	}, database.DefaultTXOptions().WithID("chat_plan_mode_instructions_write"))
 	if err != nil {
+		if httpapi.IsUnauthorizedError(err) {
+			httpapi.Forbidden(rw)
+			return
+		}
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error updating plan mode instructions.",
 			Detail:  err.Error(),
@@ -5906,6 +5958,8 @@ func readChatPersonalModelOverrideContext(
 }
 
 // @Summary Get chat personal model override settings
+// @Description Returns whether users can choose their own models for their chats instead of the organization defaults.
+// @Description Requires permission to read deployment configuration.
 // @ID get-chat-personal-model-override-settings
 // @Security CoderSessionToken
 // @Tags Chats
@@ -6082,11 +6136,13 @@ func validateChatSettingDays(label string, days, maximum int32) *codersdk.Respon
 }
 
 // @Summary Update chat personal model override settings
+// @Description Sets whether users can choose their own models for their chats instead of the organization defaults.
+// @Description Personal model overrides are off by default. Requires permission to update deployment configuration.
 // @ID update-chat-personal-model-override-settings
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
-// @Param request body codersdk.UpdateChatPersonalModelOverridesAdminSettingsRequest true "Request body"
+// @Param request body codersdk.UpdateChatPersonalModelOverridesAdminSettingsRequest true "Personal model override gate. `allow_users` is `true` to let users set personal model overrides."
 // @Success 204
 // @Router /api/v2/chats/config/personal-model-overrides [put]
 func (api *API) putChatPersonalModelOverridesAdminSettings(rw http.ResponseWriter, r *http.Request) {
@@ -6324,6 +6380,8 @@ func (api *API) deploymentChatDebugLoggingEnabled() bool {
 }
 
 // @Summary Get chat debug logging setting
+// @Description Returns whether users can turn on chat debug logging for their own chats, and whether the deployment forces it on.
+// @Description Requires permission to read deployment configuration.
 // @ID get-chat-debug-logging-setting
 // @Security CoderSessionToken
 // @Tags Chats
@@ -6354,11 +6412,13 @@ func (api *API) getChatDebugLogging(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Update chat debug logging setting
+// @Description Sets whether users can turn on chat debug logging for their own chats with `PUT /api/v2/chats/config/user-debug-logging`.
+// @Description Requires permission to update deployment configuration. While `--chat-debug-logging-enabled` forces debug logging on, users can't change their own setting.
 // @ID update-chat-debug-logging-setting
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
-// @Param request body codersdk.UpdateChatDebugLoggingAllowUsersRequest true "Request body"
+// @Param request body codersdk.UpdateChatDebugLoggingAllowUsersRequest true "Debug logging gate. `allow_users` is `true` to let users opt in to debug logging for their own chats."
 // @Success 204
 // @Router /api/v2/chats/config/debug-logging [put]
 func (api *API) putChatDebugLogging(rw http.ResponseWriter, r *http.Request) {
@@ -6371,6 +6431,8 @@ func (api *API) putChatDebugLogging(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get user chat debug logging setting
+// @Description Returns whether chat debug logging is on for you, whether you can change it, and whether the deployment forces it on.
+// @Description Use it to decide whether to show a debug logging toggle.
 // @ID get-user-chat-debug-logging-setting
 // @Security CoderSessionToken
 // @Tags Chats
@@ -6418,11 +6480,13 @@ func (api *API) getUserChatDebugLogging(rw http.ResponseWriter, r *http.Request)
 }
 
 // @Summary Update user chat debug logging setting
+// @Description Turns chat debug logging on or off for your own chats.
+// @Description It returns `403` unless an administrator allowed user opt-in with `PUT /api/v2/chats/config/debug-logging`, and `409` while the deployment forces debug logging on.
 // @ID update-user-chat-debug-logging-setting
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
-// @Param request body codersdk.UpdateUserChatDebugLoggingRequest true "Request body"
+// @Param request body codersdk.UpdateUserChatDebugLoggingRequest true "Your debug logging choice. `debug_logging_enabled` is `true` to record debug logs for your chats."
 // @Success 204
 // @Router /api/v2/chats/config/user-debug-logging [put]
 func (api *API) putUserChatDebugLogging(rw http.ResponseWriter, r *http.Request) {
@@ -6468,6 +6532,10 @@ func (api *API) putUserChatDebugLogging(rw http.ResponseWriter, r *http.Request)
 }
 
 // @Summary Get chat advisor config
+// @Description Returns the deployment-wide limits on the advisor, a separate model call without tools that a Coder Agents root agent can make for guidance during a chat turn.
+// @Description For `max_uses_per_run`, `0` means no cap other than the per-turn step limit.
+// @Description For `max_output_tokens`, `0` means the default of 16,384 tokens.
+// @Description Any authenticated user can read this setting.
 // @ID get-chat-advisor-config
 // @Security CoderSessionToken
 // @Tags Chats
@@ -6501,11 +6569,16 @@ func (api *API) getChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Update chat advisor config
+// @Description Sets the deployment-wide limits on the advisor that a Coder Agents root agent can call for guidance during a chat turn.
+// @Description Both values must be `0` or greater.
+// @Description For `max_uses_per_run`, `0` means no cap other than the per-turn step limit.
+// @Description For `max_output_tokens`, `0` means the default of 16,384 tokens.
+// @Description Requires permission to update deployment configuration.
 // @ID update-chat-advisor-config
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
-// @Param request body codersdk.UpdateAdvisorConfigRequest true "Request body"
+// @Param request body codersdk.UpdateAdvisorConfigRequest true "Advisor limits to store. An omitted field is stored as `0`."
 // @Success 204
 // @Failure 400 {object} codersdk.Response
 // @Failure 403 {object} codersdk.Response
@@ -6561,6 +6634,8 @@ func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get chat workspace time to live
+// @Description Returns the time to live, in milliseconds, that Coder Agents sets on workspaces it creates for chats.
+// @Description The value `0`, which is the default, means the setting is off and the template's own autostop setting applies. Any authenticated user can read this setting.
 // @ID get-chat-workspace-time-to-live
 // @Security CoderSessionToken
 // @Tags Chats
@@ -6599,11 +6674,13 @@ func (api *API) getChatWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Update chat workspace time to live
+// @Description Sets the time to live, in milliseconds, that Coder Agents sets on workspaces it creates for chats.
+// @Description The value must be `0`, which turns the setting off, or between 1 minute and 30 days. Requires permission to update deployment configuration.
 // @ID update-chat-workspace-time-to-live
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
-// @Param request body codersdk.UpdateChatWorkspaceTTLRequest true "Request body"
+// @Param request body codersdk.UpdateChatWorkspaceTTLRequest true "Workspace time to live. `workspace_ttl_ms` is in milliseconds, and `0` turns the setting off."
 // @Success 204
 // @Router /api/v2/chats/config/workspace-ttl [put]
 func (api *API) putChatWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
@@ -6682,6 +6759,8 @@ func (api *API) putChatRetentionDays(rw http.ResponseWriter, r *http.Request) {
 // retention window. Any authenticated user can read it; writes require admin.
 //
 // @Summary Get chat debug retention days
+// @Description Returns the number of days Coder Agents keeps chat debug runs before deleting them.
+// @Description The default is `30`, and `0` turns off the cleanup. Any authenticated user can read this setting.
 // @ID get-chat-debug-retention-days
 // @Security CoderSessionToken
 // @Tags Chats
@@ -6713,11 +6792,13 @@ const chatDebugRetentionDaysMaximum = 3650 // ~10 years
 // retention window. Admin-only.
 //
 // @Summary Update chat debug retention days
+// @Description Sets the number of days Coder Agents keeps chat debug runs before deleting them, from `0` to `3650`.
+// @Description The value `0` turns off the cleanup. Requires permission to update deployment configuration.
 // @ID update-chat-debug-retention-days
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
-// @Param request body codersdk.UpdateChatDebugRetentionDaysRequest true "Request body"
+// @Param request body codersdk.UpdateChatDebugRetentionDaysRequest true "Debug retention window. `debug_retention_days` is the number of days to keep debug runs, from `0` to `3650`, and `0` turns off the cleanup."
 // @Success 204
 // @Router /api/v2/chats/config/debug-retention-days [put]
 func (api *API) putChatDebugRetentionDays(rw http.ResponseWriter, r *http.Request) {
@@ -6737,6 +6818,8 @@ func (api *API) putChatDebugRetentionDays(rw http.ResponseWriter, r *http.Reques
 // days); writes require admin.
 //
 // @Summary Get chat auto archive days
+// @Description Returns the number of days of inactivity after which Coder Agents archives a chat automatically.
+// @Description The default, `0`, turns off auto-archive. Any authenticated user can read this setting.
 // @ID get-chat-auto-archive-days
 // @Security CoderSessionToken
 // @Tags Chats
@@ -6768,11 +6851,13 @@ const autoArchiveDaysMaximum = 3650 // ~10 years
 // window. Admin-only; documented in docs/coder-agents/chats-api.md.
 //
 // @Summary Update chat auto archive days
+// @Description Sets the number of days of inactivity after which Coder Agents archives a chat automatically, from `0` to `3650`.
+// @Description The value `0` turns off auto-archive. Requires permission to update deployment configuration.
 // @ID update-chat-auto-archive-days
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
-// @Param request body codersdk.UpdateChatAutoArchiveDaysRequest true "Request body"
+// @Param request body codersdk.UpdateChatAutoArchiveDaysRequest true "Auto-archive window. `auto_archive_days` is the number of inactive days, from `0` to `3650`, and `0` turns off auto-archive."
 // @Success 204
 // @Router /api/v2/chats/config/auto-archive-days [put]
 func (api *API) putChatAutoArchiveDays(rw http.ResponseWriter, r *http.Request) {
@@ -6788,6 +6873,8 @@ func (api *API) putChatAutoArchiveDays(rw http.ResponseWriter, r *http.Request) 
 }
 
 // @Summary Get user chat custom prompt
+// @Description Returns your custom chat prompt, which Coder Agents adds to your chats as your own instructions.
+// @Description The prompt is empty when you haven't set one.
 // @ID get-user-chat-custom-prompt
 // @Security CoderSessionToken
 // @Tags Chats
@@ -6821,11 +6908,13 @@ func (api *API) getUserChatCustomPrompt(rw http.ResponseWriter, r *http.Request)
 }
 
 // @Summary Update user chat custom prompt
+// @Description Sets your custom chat prompt, replacing the stored one, and returns the stored value.
+// @Description The prompt applies only to your chats. The `--chat-max-prompt-bytes` option limits its size.
 // @ID update-user-chat-custom-prompt
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
-// @Param request body codersdk.UserChatCustomPrompt true "Request body"
+// @Param request body codersdk.UserChatCustomPrompt true "Custom prompt in `custom_prompt`. It replaces your current custom prompt."
 // @Produce json
 // @Success 200 {object} codersdk.UserChatCustomPrompt
 // @Router /api/v2/chats/config/user-prompt [put]
@@ -7046,13 +7135,15 @@ func (api *API) deleteUserChatCompactionThreshold(rw http.ResponseWriter, r *htt
 }
 
 // @Summary Upload chat file
+// @Description Uploads a file of up to 10 MiB and returns its ID, which you can attach to a chat message as a file part.
+// @Description Send the file bytes as the request body, set `Content-Disposition` to carry the file name, and set `organization` to the organization that stores the file.
 // @ID upload-chat-file
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept image/png,image/jpeg,image/gif,image/webp,image/svg+xml,text/plain,text/markdown,text/csv,application/json,application/pdf
 // @Produce json
-// @Param organization query string true "Organization ID" format(uuid)
-// @Param Content-Disposition header string true "Attachment disposition carrying the filename as a quoted string." extensions(x-example=attachment; filename="image.png")
+// @Param organization query string true "ID of the organization that stores the file. You need permission to create chats in it." format(uuid)
+// @Param Content-Disposition header string true "Attachment disposition that carries the required file name as a quoted string." extensions(x-example=attachment; filename="image.png")
 // @Param request body string true "Raw file binary data"
 // @x-apidocgen {"rawBodyFile": "image.png"}
 // @Success 201 {object} codersdk.UploadChatFileResponse
@@ -7318,6 +7409,8 @@ func (api *API) downloadChatFile(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get chat file
+// @Description Returns the contents of an uploaded chat file and its stored media type.
+// @Description You can read a file you uploaded, or a file attached to a chat you can read.
 // @ID get-chat-file
 // @Security CoderSessionToken
 // @Tags Chats
@@ -8122,7 +8215,7 @@ func parseUserAIProviderID(r *http.Request) (uuid.UUID, error) {
 	return uuid.Parse(chi.URLParam(r, "aiProvider"))
 }
 
-func convertAIProviderSummary(provider database.AIProvider) codersdk.AIProviderSummary {
+func convertAIProviderSummary(provider database.GetAIProviderSummariesRow) codersdk.AIProviderSummary {
 	displayName := provider.Name
 	if provider.DisplayName.Valid && provider.DisplayName.String != "" {
 		displayName = provider.DisplayName.String
@@ -8139,10 +8232,12 @@ func convertAIProviderSummary(provider database.AIProvider) codersdk.AIProviderS
 }
 
 // @Summary List user AI provider key configurations
+// @Description Lists the AI providers visible to a user, and shows whether the user and the deployment each have a key set.
+// @Description It never returns key values. Reading another user's configuration requires permission to read personal user data.
 // @ID list-user-ai-provider-key-configurations
 // @Security CoderSessionToken
 // @Tags Chats
-// @Param user path string true "User ID, username, or me"
+// @Param user path string true "User ID, username, or `me` for the authenticated user."
 // @Produce json
 // @Success 200 {array} codersdk.UserAIProviderKeyConfig
 // @Router /api/v2/users/{user}/ai-provider-keys [get]
@@ -8151,7 +8246,7 @@ func (api *API) listUserAIProviderKeyConfigs(rw http.ResponseWriter, r *http.Req
 	targetUser := httpmw.UserParam(r)
 	//nolint:gocritic // Users can list limited provider metadata to manage their own AI provider keys.
 	metadataCtx := dbauthz.AsAIProviderMetadataReader(ctx)
-	providers, err := api.Database.GetAIProviders(metadataCtx, database.GetAIProvidersParams{IncludeDisabled: true})
+	providers, err := api.Database.GetAIProviderSummaries(metadataCtx, false)
 	if err != nil {
 		api.Logger.Error(ctx, "failed to list user AI provider configs", slog.Error(err), slog.F("user_id", targetUser.ID))
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{Message: "Failed to list AI providers."})
@@ -8169,7 +8264,7 @@ func (api *API) listUserAIProviderKeyConfigs(rw http.ResponseWriter, r *http.Req
 		keysByProviderID[key.AIProviderID] = struct{}{}
 	}
 
-	visibleProviders := make([]database.AIProvider, 0, len(providers))
+	visibleProviders := make([]database.GetAIProviderSummariesRow, 0, len(providers))
 	visibleProviderIDs := make([]uuid.UUID, 0, len(providers))
 	for _, provider := range providers {
 		_, hasUserKey := keysByProviderID[provider.ID]
@@ -8209,13 +8304,15 @@ func (api *API) listUserAIProviderKeyConfigs(rw http.ResponseWriter, r *http.Req
 }
 
 // @Summary Update user AI provider key
+// @Description Sets a user's own API key for an AI provider, replacing any key already stored.
+// @Description The call returns `403` when the deployment sets `--ai-gateway-allow-byok=false`, and `412` when the provider isn't enabled. Changing another user's key requires permission to update personal user data.
 // @ID update-user-ai-provider-key
 // @Security CoderSessionToken
 // @Tags Chats
-// @Param user path string true "User ID, username, or me"
+// @Param user path string true "User ID, username, or `me` for the authenticated user."
 // @Param aiProvider path string true "AI provider ID" format(uuid)
 // @Accept json
-// @Param request body codersdk.CreateUserAIProviderKeyRequest true "Request body"
+// @Param request body codersdk.CreateUserAIProviderKeyRequest true "API key to store for the provider. It can't be empty or have leading or trailing whitespace."
 // @Produce json
 // @Success 200 {object} codersdk.UserAIProviderKeyConfig
 // @Router /api/v2/users/{user}/ai-provider-keys/{aiProvider} [put]
@@ -8233,14 +8330,17 @@ func (api *API) upsertUserAIProviderKey(rw http.ResponseWriter, r *http.Request)
 	}
 	//nolint:gocritic // Users can attach their own key to an enabled provider without AI provider admin permissions.
 	metadataCtx := dbauthz.AsAIProviderMetadataReader(ctx)
-	provider, err := api.Database.GetAIProviderByID(metadataCtx, providerID)
+	providers, err := api.Database.GetAIProviderSummaries(metadataCtx, false)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{Message: "AI provider not found."})
-			return
-		}
 		api.Logger.Error(ctx, "failed to get AI provider", slog.Error(err), slog.F("ai_provider_id", providerID))
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{Message: "Failed to get AI provider."})
+		return
+	}
+	provider, ok := slice.Find(providers, func(p database.GetAIProviderSummariesRow) bool {
+		return p.ID == providerID
+	})
+	if !ok {
+		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{Message: "AI provider not found."})
 		return
 	}
 	if !provider.Enabled {
@@ -8296,10 +8396,12 @@ func (api *API) upsertUserAIProviderKey(rw http.ResponseWriter, r *http.Request)
 }
 
 // @Summary Delete user AI provider key
+// @Description Deletes a user's stored API key for an AI provider.
+// @Description Deleting another user's key requires permission to update personal user data.
 // @ID delete-user-ai-provider-key
 // @Security CoderSessionToken
 // @Tags Chats
-// @Param user path string true "User ID, username, or me"
+// @Param user path string true "User ID, username, or `me` for the authenticated user."
 // @Param aiProvider path string true "AI provider ID" format(uuid)
 // @Success 204
 // @Router /api/v2/users/{user}/ai-provider-keys/{aiProvider} [delete]
@@ -8385,11 +8487,13 @@ func (api *API) configuredProviderFromAIProviderKeys(provider database.AIProvide
 }
 
 // @Summary List AI models and provider descriptors in an organization
+// @Description Lists the chat models in an organization that you can read, and descriptors of the AI providers that show whether each is available to you.
+// @Description Requests that use a scoped API token need the `chat_model_config:read` scope. Provider descriptors never include API keys.
 // @ID list-ai-models-and-provider-descriptors-in-an-organization
 // @Security CoderSessionToken
 // @Tags Chats
 // @Produce json
-// @Param organization path string true "Organization name or ID"
+// @Param organization path string true "Organization ID, name, or `default` for the default organization."
 // @Success 200 {object} codersdk.OrganizationChatModelsResponse
 // @Router /api/v2/organizations/{organization}/chats/models [get]
 func (api *API) listChatModelConfigsByOrganization(rw http.ResponseWriter, r *http.Request) {
@@ -8471,8 +8575,11 @@ func (api *API) readableChatModelsInOrganization(
 }
 
 func chatModelConfigReadScope(scopes database.APIKeyScopes) bool {
-	return scopes.Has(database.ApiKeyScopeCoderAll) ||
-		scopes.Has(database.ApiKeyScopeChatModelConfigRead)
+	covered, err := rbac.ScopesCover(
+		slice.List(scopes, database.APIKeyScope.ToRBAC),
+		rbac.ScopeName(database.ApiKeyScopeChatModelConfigRead),
+	)
+	return err == nil && covered
 }
 
 // chatModelProviderDescriptors assembles the redacted provider descriptors
@@ -8611,18 +8718,10 @@ func (e *chatModelConfigProviderModelError) Error() string {
 	return e.Response.Message
 }
 
-func validateChatModelConfigProviderModel(aiProvider database.AIProvider, model string, config *codersdk.ChatModelCallConfig) *chatModelConfigProviderModelError {
+func validateChatModelConfigProviderModel(aiProvider database.AIProvider, config *codersdk.ChatModelCallConfig) *chatModelConfigProviderModelError {
 	if err := chatopenai.ValidateReasoningMode(string(aiProvider.Type), config); err != nil {
 		return &chatModelConfigProviderModelError{
 			Response: codersdk.Response{Message: "Invalid model config.", Detail: err.Error()},
-		}
-	}
-	if err := chatd.ValidateAIGatewayProviderModel(aiProvider, model); err != nil {
-		return &chatModelConfigProviderModelError{
-			Response: codersdk.Response{
-				Message: "OpenRouter-like provider configured as type openai does not support slash-namespaced models.",
-				Detail:  "Change the AI provider type to openrouter or openai-compat. Slash-namespaced model IDs on OpenRouter-like gateways require one of those provider types.",
-			},
 		}
 	}
 	return nil
@@ -8690,13 +8789,15 @@ func (api *API) auditChatModelConfigTransitions(
 }
 
 // @Summary Create an AI model in an organization
+// @Description Creates a chat model in an organization from an AI provider's model, and makes it the organization's default when it's the first one.
+// @Description Requires permission to create chat model configurations in the organization. The provider must exist and be enabled.
 // @ID create-an-ai-model-in-an-organization
 // @Security CoderSessionToken
 // @Tags Chats
 // @Accept json
 // @Produce json
-// @Param organization path string true "Organization name or ID"
-// @Param request body codersdk.CreateChatModelRequest true "Model"
+// @Param organization path string true "Organization ID, name, or `default` for the default organization."
+// @Param request body codersdk.CreateChatModelRequest true "Model to create. `ai_provider_id`, `model`, and a positive `context_limit` are required."
 // @Success 201 {object} codersdk.ChatModel
 // @Router /api/v2/organizations/{organization}/chats/models [post]
 func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
@@ -8851,7 +8952,7 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		if !lockedAIProvider.Enabled {
 			return errChatProviderDisabled
 		}
-		if err := validateChatModelConfigProviderModel(lockedAIProvider, insertParams.Model, req.ModelConfig); err != nil {
+		if err := validateChatModelConfigProviderModel(lockedAIProvider, req.ModelConfig); err != nil {
 			return err
 		}
 		providerType = lockedAIProvider.Type
@@ -9044,7 +9145,7 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			if revalidateProviderModel && !aiProvider.Enabled {
 				return errChatProviderDisabled
 			}
-			if err := validateChatModelConfigProviderModel(aiProvider, updateParams.Model, unmarshalChatModelCallConfig(modelConfigRaw)); err != nil {
+			if err := validateChatModelConfigProviderModel(aiProvider, unmarshalChatModelCallConfig(modelConfigRaw)); err != nil {
 				return err
 			}
 		}
@@ -9509,12 +9610,16 @@ var (
 )
 
 // @Summary Submit chat tool results
+// @Description Submits the results of client-executed tool calls that a chat is waiting on, so the chat resumes.
+// @Description Use it when the chat is in the `requires_action` status after calling a tool you declared in `unsafe_dynamic_tools`.
+// @Description Only the chat owner can submit results.
+// @Description Returns `404` if you can't update the chat, and `403` if you can but don't own it or the deployment turns off caller-supplied tools.
 // @ID submit-chat-tool-results
 // @Security CoderSessionToken
 // @Tags Chats
 // @Param chat path string true "Chat ID" format(uuid)
 // @Accept json
-// @Param request body codersdk.SubmitToolResultsRequest true "Request body"
+// @Param request body codersdk.SubmitToolResultsRequest true "Results to submit, one for each pending tool call, matched by `tool_call_id`."
 // @Success 204
 // @Router /api/v2/chats/{chat}/tool-results [post]
 //
@@ -9725,12 +9830,13 @@ func (api *API) getChatDebugRun(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Stream chat parts via WebSockets
+// @Description Upgrades to a WebSocket. The server sends no events until you send a control message with `history_version` and `generation_attempt`, and then each message is a JSON array holding a batch of one or more events.
 // @ID stream-chat-parts-via-websockets
 // @Security CoderSessionToken
 // @Tags Chats
 // @Produce json
 // @Param chat path string true "Chat ID" format(uuid)
-// @Success 200 {array} codersdk.ChatStreamEvent
+// @Success 101 {array} codersdk.ChatStreamEvent
 // @Router /api/v2/chats/{chat}/stream/parts [get]
 // @x-apidocgen {"skip": true}
 func (api *API) streamChatParts(rw http.ResponseWriter, r *http.Request) {

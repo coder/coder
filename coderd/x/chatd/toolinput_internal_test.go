@@ -14,7 +14,6 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/x/chatd/chathooks"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
@@ -36,15 +35,15 @@ func TestPartitionToolCallsValidatesSchema(t *testing.T) {
 		input   string
 		wantErr string
 	}{
-		{input: `{}`, wantErr: `missing properties: ["target"]`},
-		{input: `{"target":{}}`, wantErr: `missing properties: ["path"]`},
-		{input: `{"target":{"path":1}}`, wantErr: `want "string"`},
-		{input: `{"target":{"path":"a"},"count":1.5}`, wantErr: `want "integer"`},
-		{input: `null`, wantErr: `want "object"`},
-		{input: `[]`, wantErr: `want "object"`},
-		{input: `{"target":{"path":"a"},"parameters":{"cpu":42}}`, wantErr: `want "string"`},
-		{input: `{"target":{"path":"a"},"targets":[{"first":{}}]}`, wantErr: `missing properties: ["path"]`},
-		{input: `{"target":{"path":"a"},"nested":{"first":{"cpu":42}}}`, wantErr: `want "string"`},
+		{input: `{}`, wantErr: `validating root: required: missing properties: ["target"]`},
+		{input: `{"target":{}}`, wantErr: `validating /properties/target: required: missing properties: ["path"]`},
+		{input: `{"target":{"path":1}}`, wantErr: `validating /properties/target/properties/path: type: 1 has type "integer", want "string"`},
+		{input: `{"target":{"path":"a"},"count":1.5}`, wantErr: `validating /properties/count: type: 1.5 has type "number", want "integer"`},
+		{input: `null`, wantErr: `validating root: type: <invalid reflect.Value> has type "null", want "object"`},
+		{input: `[]`, wantErr: `validating root: type: [] has type "array", want "object"`},
+		{input: `{"target":{"path":"a"},"parameters":{"cpu":42}}`, wantErr: `validating /properties/parameters/additionalProperties: type: 42 has type "integer", want "string"`},
+		{input: `{"target":{"path":"a"},"targets":[{"first":{}}]}`, wantErr: `validating /properties/targets/items/additionalProperties: required: missing properties: ["path"]`},
+		{input: `{"target":{"path":"a"},"nested":{"first":{"cpu":42}}}`, wantErr: `validating /properties/nested/additionalProperties/additionalProperties: type: 42 has type "integer", want "string"`},
 		{input: `{"target":{"path":"a"},"extra":1}`},
 		{input: `{"target":{"path":"a"},"count":1,"parameters":{"cpu":"2","CPU":"4"},"targets":[{"first":{"path":"b"}}],"nested":{"first":{"cpu":"2"}}}`},
 	} {
@@ -60,7 +59,9 @@ func TestPartitionToolCallsValidatesSchema(t *testing.T) {
 			if tt.wantErr != "" {
 				require.Empty(t, allowed)
 				require.Len(t, rejected, 1)
-				require.ErrorContains(t, rejected[0].Result.(fantasy.ToolResultOutputContentError).Error, tt.wantErr)
+				err := rejected[0].Result.(fantasy.ToolResultOutputContentError).Error
+				require.EqualError(t, err, "This tool call was not executed because its input is invalid: "+tt.wantErr+
+					". Retry with a JSON object matching the tool schema, including all required properties and their declared types.")
 			} else {
 				require.Empty(t, rejected)
 				require.Equal(t, []fantasy.ToolCallContent{call}, allowed)
@@ -106,6 +107,110 @@ func TestPartitionToolCallsValidatesACPSpawnSchema(t *testing.T) {
 			}
 			require.Empty(t, rejected)
 			require.Len(t, allowed, 1)
+		})
+	}
+}
+
+func TestMalformedToolResultDescribesInput(t *testing.T) {
+	t.Parallel()
+
+	const (
+		countPhrase = "concatenated JSON values"
+		placeholder = "placeholder"
+	)
+	for _, tt := range []struct {
+		name       string
+		input      string
+		want       malformedToolInput
+		contains   []string
+		notContain []string
+	}{
+		{
+			name:     "ConcatenatedObjects",
+			input:    `{"path":"a"}{"path":"b"}`,
+			want:     malformedToolInput{Bytes: 24, SyntaxError: "invalid character '{' after top-level value", Offset: 13, ConcatenatedValues: 2},
+			contains: []string{"24 bytes", "byte offset 13", "invalid character '{' after top-level value", "2 " + countPhrase},
+		},
+		{
+			name:     "WhitespaceSeparatedObjects",
+			input:    `{"path":"a"} {"path":"b"} {}`,
+			want:     malformedToolInput{Bytes: 28, SyntaxError: "invalid character '{' after top-level value", Offset: 14, ConcatenatedValues: 3},
+			contains: []string{"28 bytes", "byte offset 14", "3 " + countPhrase},
+		},
+		{
+			name:     "ConcatenatedNonObjects",
+			input:    `{"path":"a"}[1]`,
+			want:     malformedToolInput{Bytes: 15, SyntaxError: "invalid character '[' after top-level value", Offset: 13, ConcatenatedValues: 2},
+			contains: []string{"15 bytes", "byte offset 13", "2 " + countPhrase},
+		},
+		{
+			name:       "TrailingGarbage",
+			input:      `{"path":"a"}x`,
+			want:       malformedToolInput{Bytes: 13, SyntaxError: "invalid character 'x' after top-level value", Offset: 13},
+			contains:   []string{"13 bytes", "byte offset 13", "invalid character 'x' after top-level value"},
+			notContain: []string{countPhrase},
+		},
+		{
+			name:       "TruncatedObject",
+			input:      `{"path":`,
+			want:       malformedToolInput{Bytes: 8, Truncated: true},
+			contains:   []string{"ended after 8 bytes"},
+			notContain: []string{"byte offset", countPhrase},
+		},
+		{
+			name:       "TruncatedInLiteral",
+			input:      `{"path":tru`,
+			want:       malformedToolInput{Bytes: 11, Truncated: true},
+			contains:   []string{"ended after 11 bytes"},
+			notContain: []string{"invalid character", "byte offset", countPhrase},
+		},
+		{
+			name:       "TruncatedInStringEscape",
+			input:      `{"path":"a\`,
+			want:       malformedToolInput{Bytes: 11, Truncated: true},
+			contains:   []string{"ended after 11 bytes"},
+			notContain: []string{"invalid character", "byte offset", countPhrase},
+		},
+		{
+			name:       "Empty",
+			input:      ``,
+			want:       malformedToolInput{NoInput: true},
+			contains:   []string{"no input"},
+			notContain: []string{"bytes", "byte offset", countPhrase},
+		},
+		{
+			name:       "WhitespaceOnly",
+			input:      " \n\t\r ",
+			want:       malformedToolInput{Bytes: 5, NoInput: true},
+			contains:   []string{"no input"},
+			notContain: []string{"bytes", "byte offset", countPhrase},
+		},
+		{
+			name:       "NotJSON",
+			input:      `read the file`,
+			want:       malformedToolInput{Bytes: 13, SyntaxError: "invalid character 'r' looking for beginning of value", Offset: 1},
+			contains:   []string{"13 bytes", "byte offset 1)", "invalid character 'r' looking for beginning of value"},
+			notContain: []string{countPhrase},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			require.Equal(t, tt.want, inspectMalformedToolInput(tt.input))
+
+			call := fantasy.ToolCallContent{ToolCallID: "call_malformed", ToolName: "read_file", Input: tt.input}
+			allowed, _, rejected := partitionInvalidToolCalls(turnEnvironment{}, []fantasy.ToolCallContent{call})
+			require.Empty(t, allowed)
+			require.Len(t, rejected, 1)
+			require.Equal(t, "call_malformed", rejected[0].ToolCallID)
+
+			message := rejected[0].Result.(fantasy.ToolResultOutputContentError).Error.Error()
+			for _, want := range append(tt.contains, placeholder) {
+				require.Contains(t, message, want)
+			}
+			for _, unwanted := range tt.notContain {
+				require.NotContains(t, message, unwanted)
+			}
 		})
 	}
 }
@@ -240,7 +345,6 @@ func TestBuiltinToolSchemasDescribeTheirInputs(t *testing.T) {
 		t,
 		db,
 		ps,
-		chatprovider.ProviderAPIKeys{},
 		withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
 	)
 	prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{

@@ -1,0 +1,60 @@
+package routing
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/coder/coder/v2/coderd/httpapi"
+)
+
+// ErrorCodeBudgetExceeded is the code written in the response body when the
+// user's AI budget is exceeded.
+const ErrorCodeBudgetExceeded = "budget_exceeded"
+
+type providerErrorObject struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+	Code    string `json:"code"`
+}
+
+// anthropicErrorBody is the Anthropic error envelope. Anthropic error
+// objects do not define a code field; clients ignore it, and Coder reads it.
+type anthropicErrorBody struct {
+	Type  string              `json:"type"`
+	Error providerErrorObject `json:"error"`
+}
+
+// openAIErrorBody is the OpenAI error envelope.
+type openAIErrorBody struct {
+	Error providerErrorObject `json:"error"`
+}
+
+// WriteBudgetExceededError writes a budget exceeded error in the format of the
+// provider API that r targets, so AI clients report it as a spending limit
+// instead of an authentication failure or a retryable error. Requests to the
+// Anthropic Messages API, whatever the provider, get the Anthropic billing
+// error: 402 with type billing_error. Every other request gets the OpenAI
+// quota error: 429 with type insufficient_quota. Both carry the code
+// [ErrorCodeBudgetExceeded] and tell SDKs not to retry.
+func WriteBudgetExceededError(w http.ResponseWriter, r *http.Request, message string) {
+	status := http.StatusTooManyRequests
+	var body any = openAIErrorBody{Error: providerErrorObject{
+		Type:    "insufficient_quota",
+		Message: message,
+		Code:    ErrorCodeBudgetExceeded,
+	}}
+	if strings.Contains(r.URL.Path, "/v1/messages") {
+		status = http.StatusPaymentRequired
+		body = anthropicErrorBody{Type: "error", Error: providerErrorObject{
+			Type:    "billing_error",
+			Message: message,
+			Code:    ErrorCodeBudgetExceeded,
+		}}
+	}
+
+	// The Anthropic and OpenAI SDKs retry 429 responses unless this header
+	// says not to. Retrying cannot succeed until the budget changes.
+	w.Header().Set("X-Should-Retry", "false")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	httpapi.Write(r.Context(), w, status, body)
+}

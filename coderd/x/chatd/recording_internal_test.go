@@ -25,7 +25,6 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk/agentconnmock"
@@ -183,7 +182,7 @@ func TestWaitAgentComputerUseRecording(t *testing.T) {
 
 	// Create the server WITHOUT agentConnFn so the background
 	// processing of the parent chat doesn't use the mock.
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	parent, child := createComputerUseParentChild(
 		t, server, user, org, model, workspace, agent,
@@ -271,7 +270,7 @@ func TestWaitAgentComputerUseRecordingWithThumbnail(t *testing.T) {
 	user, org, model := seedInternalChatDeps(t, db)
 	workspace, _, agent := seedWorkspaceBinding(t, db, user.ID)
 
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	parent, child := createComputerUseParentChild(
 		t, server, user, org, model, workspace, agent,
@@ -362,7 +361,7 @@ func TestWaitAgentNonComputerUseNoRecording(t *testing.T) {
 
 	user, org, model := seedInternalChatDeps(t, db)
 
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	// Create parent and regular (non-computer_use) child.
 	parent, child := createParentChildChats(ctx, t, server, user, org, model)
@@ -416,7 +415,7 @@ func TestWaitAgentRecordingStartFails(t *testing.T) {
 
 	// Create the server WITHOUT agentConnFn so the background
 	// processing of the parent chat doesn't use the mock.
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	// Create parent + computer_use child.
 	parent, child := createComputerUseParentChild(
@@ -470,7 +469,7 @@ func TestWaitAgentRecordingStopFails(t *testing.T) {
 
 	// Create the server WITHOUT agentConnFn so the background
 	// processing of the parent chat doesn't use the mock.
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	// Create parent + computer_use child.
 	parent, child := createComputerUseParentChild(
@@ -524,7 +523,7 @@ func TestWaitAgentTimeoutLeavesRecordingRunning(t *testing.T) {
 	mockConn := agentconnmock.NewMockAgentConn(ctrl)
 
 	// Use the mock clock server; don't set agentConnFn yet.
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{}, withInternalTestServerClock(mClock))
+	server := newInternalTestServer(t, db, ps, withInternalTestServerClock(mClock))
 
 	user, org, model := seedInternalChatDeps(t, db)
 	workspace, _, agent := seedWorkspaceBinding(t, db, user.ID)
@@ -628,7 +627,7 @@ func TestStopAndStoreRecording_EvictsOldestAtCap(t *testing.T) {
 			mockConn := agentconnmock.NewMockAgentConn(ctrl)
 			user, org, model := seedInternalChatDeps(t, db)
 			workspace, _, _ := seedWorkspaceBinding(t, db, user.ID)
-			server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{},
+			server := newInternalTestServer(t, db, ps,
 				withInternalTestServerLimits(tt.limits))
 
 			ctx := chatdTestContext(t)
@@ -707,7 +706,7 @@ func TestStopAndStoreRecording_LimitsConcurrentUploads(t *testing.T) {
 			t.Parallel()
 
 			db, ps := dbtestutil.NewDB(t)
-			server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{},
+			server := newInternalTestServer(t, db, ps,
 				withInternalTestServerLimits(tt.limits))
 			calls := tt.maxInFlight + 1
 			entered := make(chan struct{}, calls)
@@ -758,7 +757,7 @@ func TestStopAndStoreRecording_CanceledWhileWaitingForUpload(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{},
+	server := newInternalTestServer(t, db, ps,
 		withInternalTestServerLimits(Limits{MaxConcurrentRecordingUploads: 1}))
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
@@ -805,7 +804,7 @@ func TestStopAndStoreRecording_WithThumbnail(t *testing.T) {
 	user, org, model := seedInternalChatDeps(t, db)
 	workspace, _, _ := seedWorkspaceBinding(t, db, user.ID)
 
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 	parent, _ := createParentChildChats(ctx, t, server, user, org, model)
 
 	videoData := validRecordingMP4(1000, 0xDE)
@@ -859,7 +858,7 @@ func TestStopAndStoreRecording_VideoOnly(t *testing.T) {
 	user, org, model := seedInternalChatDeps(t, db)
 	workspace, _, _ := seedWorkspaceBinding(t, db, user.ID)
 
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 	parent, _ := createParentChildChats(ctx, t, server, user, org, model)
 
 	videoData := validRecordingMP4(1000, 0xCC)
@@ -901,7 +900,7 @@ func TestStopAndStoreRecording_MismatchedVideoBytesSkipped(t *testing.T) {
 	user, org, model := seedInternalChatDeps(t, db)
 	workspace, _, _ := seedWorkspaceBinding(t, db, user.ID)
 
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 	parent, _ := createParentChildChats(ctx, t, server, user, org, model)
 
 	mockConn.EXPECT().
@@ -938,7 +937,7 @@ func TestStopAndStoreRecording_DownloadFailure(t *testing.T) {
 	user, org, model := seedInternalChatDeps(t, db)
 	workspace, _, _ := seedWorkspaceBinding(t, db, user.ID)
 
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 	parent, _ := createParentChildChats(ctx, t, server, user, org, model)
 
 	mockConn.EXPECT().

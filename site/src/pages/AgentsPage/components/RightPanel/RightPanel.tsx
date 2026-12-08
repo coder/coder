@@ -46,7 +46,7 @@ function loadPersistedWidth(): number {
 		return DEFAULT_WIDTH;
 	}
 	const parsed = Number.parseInt(stored, 10);
-	if (Number.isNaN(parsed) || parsed < MIN_WIDTH || parsed > getMaxWidth()) {
+	if (Number.isNaN(parsed) || parsed < MIN_WIDTH) {
 		return DEFAULT_WIDTH;
 	}
 	return parsed;
@@ -244,27 +244,6 @@ export const RightPanel = ({
 	const [width, setWidth] = useState(loadPersistedWidth);
 	const panelRef = useRef<HTMLDivElement>(null);
 
-	// Clamp width when the viewport or parent panel shrinks so the
-	// persisted width matches the rendered side-by-side panel width.
-	useEffect(() => {
-		const handleResize = () => {
-			setWidth((prev) =>
-				Math.min(prev, getSideBySideMaxWidth(panelRef.current)),
-			);
-		};
-		handleResize();
-		const parent = panelRef.current?.parentElement;
-		const resizeObserver = new ResizeObserver(handleResize);
-		if (parent) {
-			resizeObserver.observe(parent);
-		}
-		window.addEventListener("resize", handleResize);
-		return () => {
-			resizeObserver.disconnect();
-			window.removeEventListener("resize", handleResize);
-		};
-	}, []);
-
 	const handleSnapCommit = (snap: "normal" | "expanded" | "closed") => {
 		if (snap === "expanded" && !isExpanded) {
 			onToggleExpanded();
@@ -370,7 +349,7 @@ export const RightPanel = ({
 				visualExpanded
 					? "absolute inset-0 z-30 flex flex-col"
 					: visualOpen
-						? "fixed inset-0 z-30 flex flex-col bg-surface-primary lg:relative lg:inset-auto lg:z-auto lg:h-full lg:min-h-0 lg:min-w-0 lg:overflow-hidden lg:border-0 lg:border-l lg:border-solid lg:border-border lg:w-[min(var(--panel-width),max(0px,calc(100%-var(--agents-chat-panel-min-width,0px))))] lg:max-w-[70vw]"
+						? "fixed inset-0 z-30 flex flex-col bg-surface-primary lg:relative lg:inset-auto lg:z-auto lg:h-full lg:min-h-0 lg:min-w-0 lg:overflow-hidden lg:border-l lg:w-[min(var(--panel-width),max(0px,calc(100%-var(--agents-chat-panel-min-width,0px))))] lg:max-w-[70vw]"
 						: "relative min-h-0 min-w-0 hidden",
 			)}
 		>

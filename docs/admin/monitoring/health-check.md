@@ -1,5 +1,6 @@
 ---
 title: Deployment health
+description: Use Coder's deployment health page to monitor your control plane and its dependencies.
 ---
 
 Coder includes an operator-friendly deployment health page that provides a number of details about the health of your Coder deployment.
@@ -37,8 +38,8 @@ configure an [access URL](../setup/index.md#access-url) for Coder.
 `${CODER_ACCESS_URL}/healthz` is not a valid URL.
 
 **Solution:**
-Make sure that the access URL is a valid URL accepted by [`url.Parse`](https://pkg.go.dev/net/url#Parse).
-Example: `https://dev.coder.com/`.
+Ensure that the access URL is a valid URL accepted by [`url.Parse`](https://pkg.go.dev/net/url#Parse).
+Example: `https://coder.example.com/`.
 
 You can use [the Go playground](https://go.dev/play/p/CabcJZyTwt9) for additional testing.
 
@@ -203,6 +204,47 @@ However, it does not mean that direct connections are impossible.
 **Solution:**
 Engage with your network administrator.
 
+## Network interfaces
+
+The network interface check runs at the two ends of a workspace connection: on the client, such as a developer's laptop, and in the workspace.
+It doesn't run on the control plane, and its results don't appear on the deployment health page.
+
+The check reads the maximum transmission unit (MTU) of each network interface on its own machine.
+It doesn't detect a low MTU on other devices along the network path, such as routers, load balancers, or firewalls.
+
+[`coder ping`](../../reference/cli/ping.md) checks both the client and the workspace.
+[`coder netcheck`](../../reference/cli/netcheck.md) and [`coder support bundle`](../../reference/cli/support/bundle.md) check only the machine that runs the command.
+
+### EIF01
+
+#### Network interface has a low MTU
+
+**Problem:**
+A network interface on the client or in the workspace has an MTU smaller than 1378.
+The check ignores interfaces that are down or that have only link-local addresses.
+Direct connections over this interface might have degraded quality or might hang entirely.
+This is a warning.
+Connections relayed through DERP are not affected.
+
+In `coder ping` output, a warning under `Possible client-side issues with direct connection` is about the client.
+A warning under `Possible agent-side issues with direct connections` is about the workspace.
+
+**Solution:**
+Increase the MTU of the affected interface to 1378 or higher, or use a different network interface.
+Who makes the change depends on where the interface is:
+
+- **Client**: The developer who uses that machine makes the change.
+  Virtual private network (VPN) clients often create tunnel interfaces with a low MTU.
+  If your organization manages the VPN, its network administrator might need to increase the MTU of the tunnel.
+- **Workspace**: The administrator who manages the workspace infrastructure makes the change in the network configuration of the workspace, such as its virtual machine or container network settings.
+
+If you can't change the MTU or use another interface, you can block direct connections so that traffic is relayed through DERP:
+
+- **For one client**: The developer sets the [`--disable-direct-connections`](../../reference/cli/index.md#--disable-direct-connections) flag or `CODER_DISABLE_DIRECT_CONNECTIONS` environment variable for the Coder CLI.
+- **For the whole deployment**: A Coder administrator sets the [`--block-direct-connections`](../../reference/cli/server/index.md#--block-direct-connections) flag or `CODER_BLOCK_DIRECT` environment variable on the control plane.
+
+For more information, refer to [Low MTU](../networking/troubleshooting.md#low-mtu) in the networking troubleshooting guide.
+
 ## Websocket
 
 Coder makes heavy use of [WebSockets](https://datatracker.ietf.org/doc/rfc6455/) for long-lived connections:
@@ -224,7 +266,7 @@ Coder was unable to establish a WebSocket connection over its own Access URL.
 **Solution:**
 There are multiple possible causes of this problem:
 
-1. Make sure Coder's configured Access URL can be reached from the server running Coder, using standard troubleshooting tools like `curl`:
+1. From the control plane host, confirm that Coder's Access URL is reachable, for example with `curl`:
 
    ```sh
    curl -v "https://coder.company.com"
@@ -245,6 +287,22 @@ There are multiple possible causes of this problem:
 1. Validate that any reverse proxy servers in front of Coder's configured access URL are not prematurely closing the connection.
 2. Validate that the network link between Coder and the workspace proxy is stable, for example, by using `ping`.
 3. Validate that any internal network infrastructure (for example, firewalls, proxies, virtual private networks (VPNs)) do not interfere with WebSocket connections.
+
+### EWS03
+
+#### Received an unexpected WebSocket message
+
+**Problem:**
+Coder established a WebSocket connection over its own Access URL and sent a text message, but the reply did not match.
+Either the reply was not a text message, or its contents differ from the message Coder sent.
+This can happen when something between Coder and its Access URL changes WebSocket traffic, or when the Access URL does not route to Coder.
+
+**Solution:**
+There are multiple possible causes of this problem:
+
+1. Make sure that Coder's configured Access URL routes to Coder and not to another service.
+2. Make sure that reverse proxies and load balancers pass WebSocket messages through unchanged.
+3. Make sure that firewalls and traffic inspection proxies don't change or inject WebSocket messages.
 
 ## Workspace Proxy
 
@@ -303,7 +361,7 @@ Otherwise, make sure [`--provisioner-daemons`](../../reference/cli/server/index.
 #### Provisioner Daemon Version Mismatch
 
 **Problem:**
-One or more provisioner daemons are more than one major or minor version out of date with the main deployment.
+One or more provisioner daemons report a different major or minor version than the main deployment.
 It is important that provisioner daemons are updated at the same time as the main deployment to minimize the risk of API incompatibility.
 
 **Solution:**
@@ -325,6 +383,38 @@ Update the provisioner daemon to match the currently running version of Coder.
 
 > [!NOTE]
 > This might be a transient issue if you are currently in the process of updating your deployment.
+
+## Pubsub
+
+Coder uses a publish-subscribe (pubsub) system to send events between its components and replicas.
+The health check reports which pubsub backend the Coder replica uses, either `nats` for the embedded NATS server or `postgres` for PostgreSQL, and whether that backend is connected.
+This section appears in the [JSON response](../../reference/api/debug.md#debug-info-deployment-health).
+
+### EPS01
+
+#### Pubsub not connected
+
+**Problem:**
+The Coder replica isn't connected to its pubsub backend.
+With the `postgres` backend, the replica's PostgreSQL listener connection is down.
+With the `nats` backend, one or more of the replica's connections to its embedded NATS server aren't in the connected state.
+While the replica is disconnected, it misses events, so features that depend on them, such as workspace build updates, can be delayed.
+
+**Solution:**
+Coder tries to reconnect automatically, so this might be a transient issue.
+If it persists with the `postgres` backend, investigate the health of the database and the network path between Coder and the database.
+If it persists with the `nats` backend, inspect the `coderd` logs for NATS errors and restart the affected replica.
+
+### EPS02
+
+#### Embedded NATS server not running
+
+**Problem:**
+The embedded NATS server in the Coder replica isn't running.
+The replica can't send or receive pubsub events until the server runs again.
+
+**Solution:**
+Inspect the `coderd` logs for NATS errors, then restart the affected replica.
 
 ### EUNKNOWN
 

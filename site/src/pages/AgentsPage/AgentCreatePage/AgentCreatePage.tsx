@@ -69,23 +69,22 @@ const DebugWorkspaceBuildAlert: React.FC<DebugWorkspaceBuildAlertProps> = ({
 	error,
 	build,
 }) => {
-	const alert =
-		error != null ? (
-			<Alert severity="error" prominent>
-				<AlertTitle>Could not load the workspace build or its logs</AlertTitle>
-				<AlertDescription>
-					{getErrorMessage(error, "The request failed.")}
-				</AlertDescription>
-			</Alert>
-		) : build && build.job.status !== "failed" ? (
-			<Alert severity="info">
-				<AlertTitle>Nothing to debug</AlertTitle>
-				<AlertDescription>
-					Build #{build.build_number} of workspace {build.workspace_owner_name}/
-					{build.workspace_name} has not failed (status: {build.job.status}).
-				</AlertDescription>
-			</Alert>
-		) : null;
+	const alert = error ? (
+		<Alert severity="error" prominent>
+			<AlertTitle>Could not load the workspace build or its logs</AlertTitle>
+			<AlertDescription>
+				{getErrorMessage(error, "The request failed.")}
+			</AlertDescription>
+		</Alert>
+	) : build && build.job.status !== "failed" ? (
+		<Alert severity="info">
+			<AlertTitle>Nothing to debug</AlertTitle>
+			<AlertDescription>
+				Build #{build.build_number} of workspace {build.workspace_owner_name}/
+				{build.workspace_name} has not failed (status: {build.job.status}).
+			</AlertDescription>
+		</Alert>
+	) : null;
 	return alert ? (
 		<div className="mx-auto w-full max-w-3xl px-4 pt-4">{alert}</div>
 	) : null;
@@ -195,15 +194,19 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 	// The debug link wins when both are present.
 	const linkPrompt =
 		debugBuildId === null && promptValue?.trim() ? promptValue : undefined;
+	// Navigations from this page forward this, not location.search: the
+	// router commits the replace below in a transition, so the user can act
+	// while location.search still holds the link parameters.
+	const forwardedSearchParams = new URLSearchParams(searchParams);
+	forwardedSearchParams.delete(debugWorkspaceBuildSearchParam);
+	forwardedSearchParams.delete(promptSearchParam);
+	const forwardedSearch = forwardedSearchParams.toString();
 	// One navigation removes both parameters: separate navigations would each
 	// rebuild the URL from the same snapshot and restore the other parameter.
 	useEffect(() => {
 		if (debugLinkParam === null && promptParam === null) {
 			return;
 		}
-		const search = new URLSearchParams(searchParams);
-		search.delete(debugWorkspaceBuildSearchParam);
-		search.delete(promptSearchParam);
 		const state: DeepLinkState | undefined =
 			debugBuildId !== null
 				? { debugWorkspaceBuildId: debugBuildId }
@@ -211,7 +214,7 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 					? { prompt: linkPrompt }
 					: undefined;
 		navigate(
-			{ pathname: location.pathname, search: search.toString() },
+			{ pathname: location.pathname, search: forwardedSearch },
 			{ replace: true, state },
 		);
 	}, [
@@ -221,7 +224,7 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 		linkPrompt,
 		location.pathname,
 		navigate,
-		searchParams,
+		forwardedSearch,
 	]);
 	const debugBuildQuery = useQuery({
 		...workspaceBuildById(debugBuildId ?? ""),
@@ -264,7 +267,7 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 	// and attachment only on mount.
 	const isPrefillLoading =
 		debugBuildId !== null &&
-		prefillError == null &&
+		prefillError === null &&
 		(debugBuild === undefined ||
 			(debugBuildFailed && debugBuildLogsQuery.data === undefined));
 
@@ -396,7 +399,7 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 
 		navigate({
 			pathname: buildAgentChatPath({ chatId: createdChat.id }),
-			search: location.search,
+			search: forwardedSearch,
 		});
 	};
 
@@ -448,6 +451,17 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 	return (
 		<>
 			<AgentPageHeader
+				// The layout hides the chat list on project routes on mobile, so
+				// the loading, error and not-found states need the way back too.
+				mobileBack={
+					projectId !== undefined
+						? {
+								to: { pathname: "/agents", search: forwardedSearch },
+								label: "Back",
+								alignWithChatTopBar: true,
+							}
+						: undefined
+				}
 				floating={project !== undefined}
 				chimeEnabled={chimeEnabled}
 				onToggleChime={handleChimeToggle}

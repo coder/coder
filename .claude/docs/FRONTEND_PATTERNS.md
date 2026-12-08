@@ -136,6 +136,25 @@ const config: ChatModel = parseConfig(data);
 - Keep the PR scoped to one change. Move unrelated cleanups, renames, and
   drive-by refactors to separate PRs.
 
+### Keyboard shortcut hints
+
+- Render visible shortcut hints with `Kbd` from `#/components/Kbd/Kbd`,
+  including single keys such as Enter or Esc. For a key combination, use
+  `KbdGroup` with one `Kbd` per key, not plain text, hand-styled `<kbd>`
+  elements, or an entire combination inside one badge.
+- Use `getOSKey()` from `#/utils/platform` for shortcuts that switch between
+  Command and Control, and `isMac()` when choosing Option or Alt. Read the
+  keyboard handler to confirm the label matches the binding. Literal Control
+  shortcuts, such as terminal or remote-desktop commands, must not be relabeled
+  as Command just because the client is on macOS.
+- Native `title`, `placeholder`, and accessibility attributes remain strings,
+  but any shortcut they advertise must still match the handler and platform.
+  Preserve the machine-readable syntax of `aria-keyshortcuts`; do not replace
+  its key names with display glyphs. Screen-reader-only prose and canvas text
+  do not need keyboard badges.
+- A display cleanup must preserve shortcut behavior, preference-dependent key
+  combinations, and whether hints are hidden on mobile.
+
 ## FE4: Comments must earn their place
 
 - Do not write comments that restate the identifier, the assertion, or the
@@ -187,6 +206,21 @@ Every view that renders server data must handle this matrix:
 - Generate IDs for form elements, labels, and ARIA attributes with
   `React.useId()`. Hard-coded string IDs collide when a component renders more
   than once on a page.
+- Placeholder text is never a label. It disappears once a value is picked
+  (WCAG 3.3.2 and 2.5.3).
+  - Form fields (dialogs, settings, create and edit forms) get a visible
+    `<Label>` above the field, linked with `htmlFor` and an `id` from
+    `useId()`. If the trigger's name must include the selection, use
+    `aria-labelledby="{labelId} {triggerId}"` instead.
+  - Toolbar filters above lists and tables use `FilterCombobox`. A standalone
+    control puts the label inside the trigger. With nothing picked it can show
+    just the label ("Last seen"); once a value is picked it shows
+    `Label: value` ("Last seen: Last 7 days") so the label doesn't disappear.
+    In both states the accessible name includes the current value ("Last
+    seen: All time").
+  - Row-level controls in a table or list may use `aria-label` when the
+    column header or row content acts as the visible label.
+  - Don't hide a label with `sr-only` when sighted users need it.
 
 ## FE7: React Query discipline
 

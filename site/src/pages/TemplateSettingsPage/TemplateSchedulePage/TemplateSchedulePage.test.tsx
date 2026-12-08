@@ -17,6 +17,13 @@ import {
 import { TemplateScheduleForm } from "./TemplateScheduleForm";
 import TemplateSchedulePage from "./TemplateSchedulePage";
 
+beforeEach(() => {
+	vi.spyOn(API, "getInboxNotifications").mockResolvedValue({
+		notifications: [],
+		unread_count: 0,
+	});
+});
+
 const validFormValues: TemplateScheduleFormValues = {
 	default_ttl_ms: 1,
 	activity_bump_ms: 1,
@@ -86,7 +93,7 @@ const fillAndSubmitForm = async ({
 
 	if (time_til_dormant_ms) {
 		const inactivityTtlField = screen.getByRole("switch", {
-			name: /Dormancy Threshold/i,
+			name: /Dormancy threshold/i,
 		});
 		await user.click(inactivityTtlField);
 	}
@@ -293,7 +300,7 @@ describe("TemplateSchedulePage", () => {
 			default_ttl_ms: 24 * 7,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("allows default ttl of 0", () => {
@@ -302,7 +309,7 @@ describe("TemplateSchedulePage", () => {
 			default_ttl_ms: 0,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("allows a default ttl of 30 days", () => {
@@ -311,7 +318,7 @@ describe("TemplateSchedulePage", () => {
 			default_ttl_ms: 24 * 30,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("disallows a default ttl of 30 days + 1 hour", () => {
@@ -320,7 +327,7 @@ describe("TemplateSchedulePage", () => {
 			default_ttl_ms: 24 * 30 + 1,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).toThrowError(
+		expect(validate).toThrow(
 			"Please enter a limit that is less than or equal to 720 hours (30 days).",
 		);
 	});
@@ -331,7 +338,7 @@ describe("TemplateSchedulePage", () => {
 			failure_ttl_ms: 86400000 * 7,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("allows failure ttl of 0", () => {
@@ -340,7 +347,7 @@ describe("TemplateSchedulePage", () => {
 			failure_ttl_ms: 0,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("disallows a negative failure ttl", () => {
@@ -349,9 +356,7 @@ describe("TemplateSchedulePage", () => {
 			failure_ttl_ms: -1,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).toThrowError(
-			"Failure cleanup days must not be less than 0.",
-		);
+		expect(validate).toThrow("Failure cleanup days must not be less than 0.");
 	});
 
 	it("allows an inactivity ttl of 7 days", () => {
@@ -360,7 +365,7 @@ describe("TemplateSchedulePage", () => {
 			time_til_dormant_ms: 86400000 * 7,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("allows an inactivity ttl of 0", () => {
@@ -369,7 +374,7 @@ describe("TemplateSchedulePage", () => {
 			time_til_dormant_ms: 0,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("disallows a negative inactivity ttl", () => {
@@ -378,9 +383,7 @@ describe("TemplateSchedulePage", () => {
 			time_til_dormant_ms: -1,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).toThrowError(
-			"Dormancy threshold must not be less than 0.",
-		);
+		expect(validate).toThrow("Dormancy threshold must not be less than 0.");
 	});
 
 	it("allows a dormancy ttl of 7 days", () => {
@@ -389,7 +392,7 @@ describe("TemplateSchedulePage", () => {
 			time_til_dormant_autodelete_ms: 86400000 * 7,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("allows a dormancy ttl of 0", () => {
@@ -398,7 +401,7 @@ describe("TemplateSchedulePage", () => {
 			time_til_dormant_autodelete_ms: 0,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("disallows a negative inactivity ttl", () => {
@@ -407,7 +410,7 @@ describe("TemplateSchedulePage", () => {
 			time_til_dormant_autodelete_ms: -1,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).toThrowError(
+		expect(validate).toThrow(
 			"Dormancy auto-deletion days must not be less than 0.",
 		);
 	});
@@ -419,7 +422,7 @@ describe("TemplateSchedulePage", () => {
 			autostop_requirement_weeks: 1,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("allows a autostop requirement weeks of 16", () => {
@@ -428,7 +431,7 @@ describe("TemplateSchedulePage", () => {
 			autostop_requirement_weeks: 16,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("disallows a autostop requirement weeks of 0", () => {
@@ -437,7 +440,12 @@ describe("TemplateSchedulePage", () => {
 			autostop_requirement_weeks: 0,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).toThrowError();
+		expect(validate).toThrow(
+			expect.objectContaining({
+				path: "autostop_requirement_weeks",
+				type: "min",
+			}),
+		);
 	});
 
 	it("disallows a autostop requirement weeks of 17", () => {
@@ -446,6 +454,11 @@ describe("TemplateSchedulePage", () => {
 			autostop_requirement_weeks: 17,
 		};
 		const validate = () => getValidationSchema().validateSync(values);
-		expect(validate).toThrowError();
+		expect(validate).toThrow(
+			expect.objectContaining({
+				path: "autostop_requirement_weeks",
+				type: "max",
+			}),
+		);
 	});
 });

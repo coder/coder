@@ -30,7 +30,7 @@ Coder's backend is built using a collection of robust, modern Go libraries and i
 
 * [go-chi/chi](https://github.com/go-chi/chi): lightweight HTTP router for building RESTful APIs in Go
 * [golang-migrate/migrate](https://github.com/golang-migrate/migrate): manages database schema migrations across environments
-* [coder/terraform-config-inspect](https://github.com/coder/terraform-config-inspect) *(forked)*: used for parsing and analyzing Terraform configurations, forked to include [PR #74](https://github.com/hashicorp/terraform-config-inspect/pull/74)
+* [hashicorp/terraform-config-inspect](https://github.com/hashicorp/terraform-config-inspect): used for parsing and analyzing Terraform configurations
 * [coder/pq](https://github.com/coder/pq) *(forked)*: PostgreSQL driver forked to support rotating authentication tokens via `driver.Connector`
 * [coder/tailscale](https://github.com/coder/tailscale) *(forked)*: enables secure, peer-to-peer connectivity, forked to apply internal patches pending upstreaming
 * [coder/wireguard-go](https://github.com/coder/wireguard-go) *(forked)*: WireGuard networking implementation, forked to fix a data race and adopt the latest gVisor changes
@@ -160,6 +160,35 @@ To add new migrations, use the following command:
 Then write queries into the generated `.up.sql` and `.down.sql` files and commit
 them into the repository. The down script should make a best-effort to retain as
 much data as possible.
+
+`create_migration.sh` also updates
+[`migrations/LATEST`](../coderd/database/migrations/LATEST) to name your new
+migration. Commit it with the migration. Every PR that adds a migration changes
+that file, so when another migration merges first, GitHub reports your PR as
+conflicting instead of letting it merge a duplicate migration number. To fix it,
+merge `main` into your branch, and while the `LATEST` conflict is still open,
+run `./coderd/database/migrations/fix_migration_numbers.sh`. The script
+renumbers your migrations if their numbers are taken, rewrites `LATEST`, and
+stages the result, so you don't need to edit the conflict by hand. Then commit.
+`make lint` fails if `LATEST` does not name the newest migration or if two
+migrations share a number.
+
+If you rebase instead, don't run `fix_migration_numbers.sh` at a rebase stop.
+On a branch with more than one migration commit, it can leave two migrations
+with the same number or swap their order, and `make lint` does not catch a
+swapped order. At each stop, run `./scripts/check_migrations_latest.sh --write`
+and `git add coderd/database/migrations/LATEST`, then continue the rebase. When
+the rebase finishes, run `fix_migration_numbers.sh` once and commit the result.
+
+Every pair of open PRs that add migrations conflicts on `LATEST`, even when
+their numbers don't collide. This includes stacked PRs: once the lower PR
+squash-merges, the next PR conflicts. Running `fix_migration_numbers.sh` keeps
+numbers that are still free and only rewrites `LATEST`. If the lower PR was
+renumbered onto your migration's number, the script fails and lists both
+migrations. Rename yours to the next free number with `git mv` and run it again.
+When a cherry-pick, backport, or revert conflicts on `LATEST`, resolve it with
+`./scripts/check_migrations_latest.sh --write`, which names the newest migration
+on the current branch.
 
 Run `make gen` to generate models.
 

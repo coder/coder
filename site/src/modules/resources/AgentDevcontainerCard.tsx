@@ -64,7 +64,8 @@ export const AgentDevcontainerCard: React.FC<AgentDevcontainerCardProps> = ({
 	template,
 	wildcardHostname,
 }) => {
-	const { browser_only } = useFeatureVisibility();
+	const browser_only =
+		useFeatureVisibility().browser_only || template.browser_only;
 	const { proxy } = useProxy();
 	const queryClient = useQueryClient();
 
@@ -173,7 +174,7 @@ export const AgentDevcontainerCard: React.FC<AgentDevcontainerCardProps> = ({
 		<div
 			key={devcontainer.id}
 			className={cn(
-				"flex flex-col max-w-full relative py-4 border border-dashed border-border rounded",
+				"flex flex-col max-w-full relative py-4 border border-dashed rounded",
 				devcontainer.error && "border-content-destructive border-solid",
 			)}
 		>
@@ -207,7 +208,7 @@ export const AgentDevcontainerCard: React.FC<AgentDevcontainerCardProps> = ({
 					"md:gap-4",
 				)}
 			>
-				<div className="min-w-[284px] flex items-center gap-6 text-xs text-content-secondary">
+				<div className="min-w-71 flex items-center gap-6 text-xs text-content-secondary">
 					<div className="flex items-center gap-4 w-full">
 						<DevcontainerStatus
 							devcontainer={devcontainer}
@@ -224,7 +225,7 @@ export const AgentDevcontainerCard: React.FC<AgentDevcontainerCardProps> = ({
 							{subAgent?.name ??
 								(devcontainer.name || devcontainer.config_path)}
 							{devcontainer.container && (
-								<span className="text-content-tertiary">
+								<span className="text-content-secondary">
 									{" "}
 									({devcontainer.container.name})
 								</span>

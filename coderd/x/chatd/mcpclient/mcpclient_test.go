@@ -17,7 +17,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
@@ -1049,37 +1048,6 @@ func TestRedactURL(t *testing.T) {
 	}
 }
 
-func TestSummaryErrorTruncation(t *testing.T) {
-	t.Parallel()
-
-	t.Run("short errors pass through", func(t *testing.T) {
-		t.Parallel()
-		got := mcpclient.SummaryErrorForTest(xerrors.New("connect refused"))
-		require.Equal(t, "connect refused", got)
-	})
-
-	t.Run("large remote-controlled errors are bounded", func(t *testing.T) {
-		t.Parallel()
-		huge := strings.Repeat("x", 1<<20)
-		got := mcpclient.SummaryErrorForTest(xerrors.New(huge))
-		require.Len(t, got, mcpclient.MaxSummaryErrorLenForTest+len("... (truncated)"))
-		require.True(t, strings.HasSuffix(got, "... (truncated)"))
-		require.True(t, strings.HasPrefix(got, "xxx"))
-	})
-
-	t.Run("truncation lands on a rune boundary", func(t *testing.T) {
-		t.Parallel()
-		// A two-byte rune straddles the cap boundary, so the cut
-		// must back up instead of splitting it.
-		msg := strings.Repeat("a", mcpclient.MaxSummaryErrorLenForTest-1) +
-			strings.Repeat("é", 20)
-		got := mcpclient.SummaryErrorForTest(xerrors.New(msg))
-		require.True(t, utf8.ValidString(got))
-		require.True(t, strings.HasSuffix(got, "... (truncated)"))
-		require.Len(t, got, mcpclient.MaxSummaryErrorLenForTest-1+len("... (truncated)"))
-	})
-}
-
 func TestConnectAll_ExpiredToken(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -1640,7 +1608,84 @@ func TestConvertCallResult_MixedContent(t *testing.T) {
 				text("Document retrieved"),
 				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///document.pdf", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
 			}},
-			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Content: "Document retrieved"},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Content: "Document retrieved", Filename: "document.pdf"},
+		},
+		{
+			name: "EmbeddedBlobFilenameOmitsQuery",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "https://example.com/files/q3%20report.pdf?version=2#page=1", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Filename: "q3 report.pdf"},
+		},
+		{
+			name: "EmbeddedBlobFilenameGainsExtension",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "https://api.example.com/x/files/12345", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Filename: "12345.pdf"},
+		},
+		{
+			name: "EmbeddedBlobFilenameMismatchedExtensionGainsExtension",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///tmp/report.bin", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Filename: "report.bin.pdf"},
+		},
+		{
+			name: "EmbeddedBlobFilenameExtensionMatchesTypeWithoutParameters",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///tmp/page.html", MIMEType: "text/html", Blob: []byte("<p>hi</p>")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("<p>hi</p>"), MediaType: "text/html", Filename: "page.html"},
+		},
+		{
+			name: "EmbeddedBlobUnknownMediaTypeHasNoFilename",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///tmp/archive", MIMEType: "application/x-coder-unknown", Blob: []byte("opaque")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("opaque"), MediaType: "application/x-coder-unknown"},
+		},
+		{
+			name: "EmbeddedBlobRootURIHasNoFilename",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf"},
+		},
+		{
+			name: "EmbeddedBlobControlCharacterRemovedFromName",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///tmp/report%00.pdf", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Filename: "report.pdf"},
+		},
+		{
+			name: "EmbeddedBlobLongNameTruncated",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///tmp/" + strings.Repeat("a", 596) + ".pdf", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Filename: strings.Repeat("a", 251) + ".pdf"},
+		},
+		{
+			name: "EmbeddedBlobLongNameKeepsAppendedExtension",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///tmp/" + strings.Repeat("b", 300), MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Filename: strings.Repeat("b", 251) + ".pdf"},
+		},
+		{
+			name: "EmbeddedBlobLongMultibyteNameTruncated",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///tmp/a" + strings.Repeat("文", 100) + ".pdf", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf", Filename: "a" + strings.Repeat("文", 83) + ".pdf"},
+		},
+		{
+			name: "EmbeddedBlobOpaqueURIHasNoFilename",
+			result: &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "urn:report:42", MIMEType: "application/pdf", Blob: []byte("pdf-data")}},
+			}},
+			want: fantasy.ToolResponse{Type: "media", Data: []byte("pdf-data"), MediaType: "application/pdf"},
 		},
 		{
 			name: "FirstUsableImageKept",
@@ -1665,7 +1710,7 @@ func TestConvertCallResult_MixedContent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, tc.want, mcpclient.ConvertCallResultForTest(tc.result))
+			require.Equal(t, tc.want, mcpclient.ConvertCallResult(tc.result))
 		})
 	}
 }
@@ -1733,7 +1778,7 @@ func TestConvertCallResult_UTF8Sanitization(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			resp := mcpclient.ConvertCallResultForTest(tt.result)
+			resp := mcpclient.ConvertCallResult(tt.result)
 
 			require.True(t, utf8.ValidString(resp.Content),
 				"response content must be valid UTF-8")
@@ -1756,7 +1801,7 @@ func TestToolCallCarriesToolCallID(t *testing.T) {
 			InputSchema: map[string]any{"type": "object"},
 		},
 		handler: func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			id, ok := req.Params.Meta[mcpclient.ToolCallIDMetaKeyForTest]
+			id, ok := req.Params.Meta["com.coder/tool_call_id"]
 			if !ok {
 				return textToolResult("<none>"), nil
 			}
@@ -1767,8 +1812,8 @@ func TestToolCallCarriesToolCallID(t *testing.T) {
 	ts := newTestMCPServer(t, metaTool)
 	cfg := makeConfig("srv", ts.URL)
 
-	tools, summaries, cleanup := mcpclient.ConnectAllForTest(
-		ctx, logger, []mcpclient.Server{cfg}, 10*time.Second, nil,
+	tools, summaries, cleanup := mcpclient.ConnectAll(
+		ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, loopbackHTTPClient(),
 	)
 	t.Cleanup(cleanup)
 	require.Len(t, summaries, 1)

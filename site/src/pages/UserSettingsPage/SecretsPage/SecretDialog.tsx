@@ -424,9 +424,7 @@ const BlockedFilePathField: React.FC<BlockedFilePathFieldProps> = ({
 }) => {
 	return (
 		<div className="flex flex-col gap-2">
-			<span className="text-sm font-medium text-content-primary">
-				File path
-			</span>
+			<span className="text-sm text-content-primary">File path</span>
 			<div className="flex flex-col gap-2 sm:flex-row sm:items-center">
 				<span
 					className={cn(
@@ -652,7 +650,7 @@ const ImportSecretsError: React.FC<ImportSecretsErrorProps> = ({ error }) => {
 				{getErrorMessage(error, "Failed to import secrets.")}
 			</AlertTitle>
 			<AlertDescription>
-				<ul className="m-0 flex list-disc flex-col gap-1 pl-5">
+				<ul className="flex list-disc flex-col gap-1 pl-5">
 					{validations.map((validation) => (
 						<li key={validation.field}>
 							<span className="font-semibold">{validation.field}</span>

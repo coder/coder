@@ -90,10 +90,8 @@ export const UsageIndicator: React.FC = () => {
 			id: "ai-spend",
 			title: "AI spend",
 			progressLabel: "AI spend usage",
-			percent: exceeded
-				? 100
-				: usageProgressPercentage(currentSpend, spendLimit),
-			severity: exceeded ? "exceeded" : getSeverity(currentSpend, spendLimit),
+			percent: usageProgressPercentage(currentSpend, spendLimit),
+			severity: getSeverity(currentSpend, spendLimit),
 			icon: <CoinsIcon className="size-3.5" />,
 			hoverLabel: `Spend ${formatCostMicros(currentSpend)}`,
 			detail: (
@@ -168,7 +166,7 @@ const UsageMenu: React.FC<{ sections: readonly UsageSectionData[] }> = ({
 				</button>
 			</DropdownMenuTrigger>
 
-			<DropdownMenuContent align="end" className="w-[240px]">
+			<DropdownMenuContent align="end" className="w-60">
 				{sections.map((section, index) => (
 					<Fragment key={section.id}>
 						{index > 0 && <DropdownMenuSeparator />}
@@ -264,7 +262,7 @@ const UsageSection: React.FC<{ section: UsageSectionData }> = ({ section }) => {
 	return (
 		<>
 			<div className="flex items-center justify-between gap-2 px-2 py-1.5">
-				<span className="truncate text-sm font-medium text-content-primary">
+				<span className="truncate text-sm text-content-primary">
 					{section.title}
 				</span>
 				<span

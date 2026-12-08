@@ -44,6 +44,7 @@ import (
 	"github.com/coder/coder/v2/agent/agentexec"
 	"github.com/coder/coder/v2/agent/agentfiles"
 	"github.com/coder/coder/v2/agent/agentgit"
+	"github.com/coder/coder/v2/agent/agentpreview"
 	"github.com/coder/coder/v2/agent/agentproc"
 	"github.com/coder/coder/v2/agent/agentscripts"
 	"github.com/coder/coder/v2/agent/agentsocket"
@@ -129,10 +130,10 @@ type Options struct {
 }
 
 type Client interface {
-	// ConnectRPC216WithRole connects to the Agent API v2.16. The workspace
+	// ConnectRPC217WithRole connects to the Agent API v2.17. The workspace
 	// agent should use role "agent" to enable connection monitoring.
-	ConnectRPC216WithRole(ctx context.Context, role string) (
-		proto.DRPCAgentClient216, tailnetproto.DRPCTailnetClient28, error,
+	ConnectRPC217WithRole(ctx context.Context, role string) (
+		proto.DRPCAgentClient217, tailnetproto.DRPCTailnetClient28, error,
 	)
 	tailnet.DERPMapRewriter
 	agentsdk.RefreshableSessionTokenProvider
@@ -344,6 +345,7 @@ type agent struct {
 	filesAPI         *agentfiles.API
 	gitAPI           *agentgit.API
 	processAPI       *agentproc.API
+	previewAPI       *agentpreview.API
 	toolCalls        *agenttoolcall.Table
 	desktopAPI       *agentdesktop.API
 	mcpManager       *agentmcp.Manager
@@ -457,6 +459,7 @@ func (a *agent) init() {
 		return ""
 	}
 	a.processAPI = agentproc.NewAPI(a.logger.Named("processes"), a.execer, a.filesystem, pathStore, a.envInfo, a.updateCommandEnv, workingDirFn)
+	a.previewAPI = agentpreview.NewAPI()
 	a.toolCalls = agenttoolcall.New(a.clock, a.processAPI.CancelToolCall)
 	gitOpts := append([]agentgit.Option{agentgit.WithClock(a.clock), agentgit.WithExecer(a.execer)}, a.gitAPIOptions...)
 	a.gitAPI = agentgit.NewAPI(a.logger.Named("git"), pathStore, gitOpts...)
@@ -520,7 +523,7 @@ func (a *agent) init() {
 		}
 	}()
 
-	go a.runLoop()
+	a.closeWaitGroup.Go(a.runLoop)
 }
 
 // initSocketServer initializes server that allows direct communication with a workspace agent using IPC.
@@ -1017,7 +1020,7 @@ func (a *agent) run() (retErr error) {
 	// ConnectRPC returns the dRPC connection we use for the Agent and Tailnet v2+ APIs.
 	// We pass role "agent" to enable connection monitoring on the server, which tracks
 	// the agent's connectivity state (first_connected_at, last_connected_at, disconnected_at).
-	aAPI, tAPI, err := a.client.ConnectRPC216WithRole(a.hardCtx, "agent")
+	aAPI, tAPI, err := a.client.ConnectRPC217WithRole(a.hardCtx, "agent")
 	if err != nil {
 		return err
 	}

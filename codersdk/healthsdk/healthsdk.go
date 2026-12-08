@@ -34,6 +34,7 @@ const (
 	HealthSectionDatabase           HealthSection = "Database"
 	HealthSectionWorkspaceProxy     HealthSection = "WorkspaceProxy"
 	HealthSectionProvisionerDaemons HealthSection = "ProvisionerDaemons"
+	HealthSectionPubsub             HealthSection = "Pubsub"
 )
 
 var HealthSections = []HealthSection{
@@ -43,6 +44,7 @@ var HealthSections = []HealthSection{
 	HealthSectionDatabase,
 	HealthSectionWorkspaceProxy,
 	HealthSectionProvisionerDaemons,
+	HealthSectionPubsub,
 }
 
 type HealthSettings struct {
@@ -97,13 +99,14 @@ func (c *HealthClient) PutHealthSettings(ctx context.Context, settings HealthSet
 
 // HealthcheckReport contains information about the health status of a Coder deployment.
 type HealthcheckReport struct {
-	// Time is the time the report was generated at.
+	// The time the report was generated at.
 	Time time.Time `json:"time" format:"date-time"`
-	// Healthy is true if the report returns no errors.
-	// Deprecated: use `Severity` instead
+	// True if the report returns no errors.
+	//
+	// Deprecated: use `severity` instead
 	Healthy bool `json:"healthy"`
-	// Severity indicates the status of Coder health.
-	Severity health.Severity `json:"severity" enums:"ok,warning,error"`
+	// Indicates the status of Coder health.
+	Severity health.Severity `json:"severity"`
 
 	DERP               DERPHealthReport         `json:"derp"`
 	AccessURL          AccessURLReport          `json:"access_url"`
@@ -111,6 +114,7 @@ type HealthcheckReport struct {
 	Database           DatabaseReport           `json:"database"`
 	WorkspaceProxy     WorkspaceProxyReport     `json:"workspace_proxy"`
 	ProvisionerDaemons ProvisionerDaemonsReport `json:"provisioner_daemons"`
+	Pubsub             PubsubReport             `json:"pubsub"`
 
 	// The Coder version of the server that the report was generated on.
 	CoderVersion string `json:"coder_version"`
@@ -123,6 +127,7 @@ func (r *HealthcheckReport) Summarize(docsURL string) []string {
 	msgs = append(msgs, r.Database.Summarize("Database:", docsURL)...)
 	msgs = append(msgs, r.DERP.Summarize("DERP:", docsURL)...)
 	msgs = append(msgs, r.ProvisionerDaemons.Summarize("Provisioner Daemons:", docsURL)...)
+	msgs = append(msgs, r.Pubsub.Summarize("Pubsub:", docsURL)...)
 	msgs = append(msgs, r.Websocket.Summarize("Websocket:", docsURL)...)
 	msgs = append(msgs, r.WorkspaceProxy.Summarize("Workspace Proxies:", docsURL)...)
 	return msgs
@@ -131,7 +136,7 @@ func (r *HealthcheckReport) Summarize(docsURL string) []string {
 // BaseReport holds fields common to various health reports.
 type BaseReport struct {
 	Error     *string          `json:"error,omitempty"`
-	Severity  health.Severity  `json:"severity" enums:"ok,warning,error"`
+	Severity  health.Severity  `json:"severity"`
 	Warnings  []health.Message `json:"warnings"`
 	Dismissed bool             `json:"dismissed"`
 }
@@ -170,7 +175,8 @@ func (b *BaseReport) Summarize(prefix, docsURL string) []string {
 // AccessURLReport shows the results of performing a HTTP_GET to the /healthz endpoint through the configured access URL.
 type AccessURLReport struct {
 	BaseReport
-	// Healthy is deprecated and left for backward compatibility purposes, use `Severity` instead.
+	// Deprecated and left for backward compatibility purposes. Use `severity`
+	// instead.
 	Healthy         bool   `json:"healthy"`
 	AccessURL       string `json:"access_url"`
 	Reachable       bool   `json:"reachable"`
@@ -181,7 +187,8 @@ type AccessURLReport struct {
 // DERPHealthReport includes health details of each configured DERP/STUN region.
 type DERPHealthReport struct {
 	BaseReport
-	// Healthy is deprecated and left for backward compatibility purposes, use `Severity` instead.
+	// Deprecated and left for backward compatibility purposes. Use `severity`
+	// instead.
 	Healthy      bool                      `json:"healthy"`
 	Regions      map[int]*DERPRegionReport `json:"regions"`
 	Netcheck     *netcheck.Report          `json:"netcheck,omitempty"`
@@ -191,9 +198,10 @@ type DERPHealthReport struct {
 
 // DERPHealthReport includes health details of each node in a single region.
 type DERPRegionReport struct {
-	// Healthy is deprecated and left for backward compatibility purposes, use `Severity` instead.
+	// Deprecated and left for backward compatibility purposes. Use `severity`
+	// instead.
 	Healthy     bool                `json:"healthy"`
-	Severity    health.Severity     `json:"severity" enums:"ok,warning,error"`
+	Severity    health.Severity     `json:"severity"`
 	Warnings    []health.Message    `json:"warnings"`
 	Error       *string             `json:"error,omitempty"`
 	Region      *tailcfg.DERPRegion `json:"region"`
@@ -202,9 +210,10 @@ type DERPRegionReport struct {
 
 // DERPHealthReport includes health details of a single node in a single region.
 type DERPNodeReport struct {
-	// Healthy is deprecated and left for backward compatibility purposes, use `Severity` instead.
+	// Deprecated and left for backward compatibility purposes. Use `severity`
+	// instead.
 	Healthy  bool             `json:"healthy"`
-	Severity health.Severity  `json:"severity" enums:"ok,warning,error"`
+	Severity health.Severity  `json:"severity"`
 	Warnings []health.Message `json:"warnings"`
 	Error    *string          `json:"error,omitempty"`
 
@@ -231,7 +240,8 @@ type STUNReport struct {
 // DatabaseReport shows the results of pinging the configured database.Conn.
 type DatabaseReport struct {
 	BaseReport
-	// Healthy is deprecated and left for backward compatibility purposes, use `Severity` instead.
+	// Deprecated and left for backward compatibility purposes. Use `severity`
+	// instead.
 	Healthy     bool   `json:"healthy"`
 	Reachable   bool   `json:"reachable"`
 	Latency     string `json:"latency"`
@@ -250,9 +260,17 @@ type ProvisionerDaemonsReportItem struct {
 	Warnings                   []health.Message `json:"warnings"`
 }
 
+// PubsubReport shows the health of the pubsub backend.
+type PubsubReport struct {
+	BaseReport
+	// Backend is the pubsub implementation in use.
+	Backend string `json:"backend"`
+}
+
 // WebsocketReport shows if the configured access URL allows establishing WebSocket connections.
 type WebsocketReport struct {
-	// Healthy is deprecated and left for backward compatibility purposes, use `Severity` instead.
+	// Deprecated and left for backward compatibility purposes. Use `severity`
+	// instead.
 	Healthy bool `json:"healthy"`
 	BaseReport
 	Body string `json:"body"`
@@ -261,7 +279,8 @@ type WebsocketReport struct {
 
 // WorkspaceProxyReport includes health details of each connected workspace proxy.
 type WorkspaceProxyReport struct {
-	// Healthy is deprecated and left for backward compatibility purposes, use `Severity` instead.
+	// Deprecated and left for backward compatibility purposes. Use `severity`
+	// instead.
 	Healthy bool `json:"healthy"`
 	BaseReport
 	WorkspaceProxies codersdk.RegionsResponse[codersdk.WorkspaceProxy] `json:"workspace_proxies"`

@@ -350,7 +350,7 @@ func appServer(t *testing.T, headers http.Header, isHTTPS bool, handler http.Han
 	} else {
 		server.Start()
 	}
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		server.Close()
 	})
 
@@ -541,7 +541,7 @@ func createWorkspaceWithApps(t *testing.T, client *codersdk.Client, orgID uuid.U
 		Client: agentClient,
 		Logger: testutil.Logger(t).Named("agent"),
 	})
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = agentCloser.Close()
 	})
 
@@ -610,7 +610,7 @@ func forceURLTransport(t *testing.T, client *codersdk.Client) {
 		return (&net.Dialer{}).DialContext(ctx, network, client.URL.Host)
 	}
 	client.HTTPClient.Transport = transport
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		transport.CloseIdleConnections()
 	})
 }

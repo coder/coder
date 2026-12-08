@@ -51,20 +51,25 @@ export const DesktopPanel: React.FC<DesktopPanelProps> = ({
 		setIsControlling(false);
 	}
 
-	const [scaleMode, setScaleMode] = useState<ScaleMode>("fit");
 	const [isPoppedOut, setIsPoppedOut] = useState(false);
 
 	// Gating the connection on the live workspace watch tears the session
 	// down when the workspace stops and dials again as soon as the agent
 	// reconnects, without manual retries.
-	const { status, reconnect, attach } = useDesktopConnection({
-		chatId: isPoppedOut ? undefined : chatId,
-		activated:
-			activated &&
-			!isPoppedOut &&
-			isDesktopReachable(workspace.latest_build.status, workspaceAgent?.status),
-		scaleViewport: scaleMode === "fit",
-	});
+	const { status, reconnect, attach, scaleViewport, setScaleViewport } =
+		useDesktopConnection({
+			chatId: isPoppedOut ? undefined : chatId,
+			activated:
+				activated &&
+				!isPoppedOut &&
+				isDesktopReachable(
+					workspace.latest_build.status,
+					workspaceAgent?.status,
+				),
+			initialScaleViewport: true,
+		});
+	const scaleMode: ScaleMode = scaleViewport ? "fit" : "native";
+	const setScaleMode = (mode: ScaleMode) => setScaleViewport(mode === "fit");
 
 	useZoomShortcuts(setScaleMode, isActive);
 
@@ -218,7 +223,7 @@ export const DesktopPanelView: React.FC<DesktopPanelViewProps> = ({
 
 	// status === "connected"
 	return (
-		<div className="flex h-full w-full flex-col">
+		<div className="flex size-full flex-col">
 			<DesktopToolbar
 				scaleMode={scaleMode}
 				onScaleModeChange={onScaleModeChange}
@@ -233,7 +238,7 @@ export const DesktopPanelView: React.FC<DesktopPanelViewProps> = ({
 					ref={(el) => {
 						if (el) attach(el);
 					}}
-					className="h-full w-full"
+					className="size-full"
 					inert={!isControlling ? true : undefined}
 					role="application"
 					aria-label={

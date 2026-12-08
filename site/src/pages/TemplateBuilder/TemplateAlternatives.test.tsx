@@ -2,7 +2,7 @@ import { screen } from "@testing-library/react";
 import { render } from "#/testHelpers/renderHelpers";
 import { TemplateAlternatives } from "./TemplateAlternatives";
 
-describe(TemplateAlternatives.name, () => {
+describe("TemplateAlternatives", () => {
 	it("announces which alternatives open in a new tab", async () => {
 		render(<TemplateAlternatives />);
 

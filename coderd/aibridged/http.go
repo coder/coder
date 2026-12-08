@@ -7,9 +7,11 @@ import (
 
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
+	"storj.io/drpc/drpcerr"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge"
+	"github.com/coder/coder/v2/aibridge/routing"
 	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridged/proto"
 )
@@ -21,6 +23,7 @@ var (
 	ErrConnect               = xerrors.New("could not connect to coderd")
 	ErrUnauthorized          = xerrors.New("unauthorized")
 	ErrAcquireRequestHandler = xerrors.New("failed to acquire request handler")
+	ErrAuthorizationCheck    = xerrors.New("internal server error checking authorization")
 	ErrBudgetCheck           = xerrors.New("internal server error checking user AI budget")
 )
 
@@ -134,6 +137,14 @@ func (s *Server) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 
 	resp, err := client.IsAuthorized(ctx, authReq)
 	if err != nil {
+		// coderd marks its own failures, such as a database error, so they are
+		// not reported as a rejected request. Every other error, including any
+		// from a coderd that does not mark its failures, stays a 403.
+		if drpcerr.Code(err) == proto.ErrCodeInternal {
+			logger.Warn(ctx, "key authorization check failed internally", slog.Error(err))
+			http.Error(rw, ErrAuthorizationCheck.Error(), http.StatusInternalServerError)
+			return
+		}
 		logger.Warn(ctx, "key authorization check failed", slog.Error(err))
 		http.Error(rw, ErrUnauthorized.Error(), http.StatusForbidden)
 		return
@@ -186,10 +197,10 @@ func (s *Server) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if budgetResp.GetExceeded() {
-		http.Error(rw, fmt.Sprintf(
+		routing.WriteBudgetExceededError(rw, r, fmt.Sprintf(
 			"AI budget of US$%.2f exceeded. Please contact an administrator for more details.",
 			float64(budgetResp.GetSpendLimitMicros())/1_000_000,
-		), http.StatusForbidden)
+		))
 		return
 	}
 

@@ -26,6 +26,7 @@ type DeleteDialogProps = {
 	title?: string;
 	label?: string;
 	confirmText?: string;
+	onCloseAutoFocus?: (event: Event) => void;
 };
 
 export const DeleteDialog: React.FC<DeleteDialogProps> = ({
@@ -41,6 +42,7 @@ export const DeleteDialog: React.FC<DeleteDialogProps> = ({
 	title,
 	label,
 	confirmText = "Delete",
+	onCloseAutoFocus,
 }) => {
 	const confirmation = useDeleteConfirmation(name, isOpen);
 
@@ -59,7 +61,11 @@ export const DeleteDialog: React.FC<DeleteDialogProps> = ({
 
 	return (
 		<Dialog open={isOpen} onOpenChange={handleOpenChange}>
-			<DialogContent variant="destructive" data-testid="dialog">
+			<DialogContent
+				variant="destructive"
+				data-testid="dialog"
+				onCloseAutoFocus={onCloseAutoFocus}
+			>
 				<DialogHeader>
 					<DialogTitle>{title ?? `Delete ${entity}`}</DialogTitle>
 					<DialogDescription>
@@ -73,7 +79,7 @@ export const DeleteDialog: React.FC<DeleteDialogProps> = ({
 							{info}
 						</Alert>
 					)}
-					<p className="m-0 text-sm text-content-secondary font-medium">
+					<p className="m-0 text-sm text-content-secondary">
 						Type <strong className="text-content-primary">{name}</strong> below
 						to confirm.
 					</p>

@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
@@ -69,12 +68,15 @@ var Keys = map[string]ed25519.PublicKey{"2022-08-12": ed25519.PublicKey(key20220
 //     period, then the users will get a warning allowing them to gracefully stop using the feature.
 //
 // @Summary Add new license
+// @Description Adds a license to the deployment and recomputes its entitlements.
+// @Description A deployment can hold several licenses at once, and it doesn't need a license to add the first one.
+// @Description Requires permission to create licenses.
 // @ID add-new-license
 // @Security CoderSessionToken
 // @Accept json
 // @Produce json
 // @Tags Enterprise
-// @Param request body codersdk.AddLicenseRequest true "Add license request"
+// @Param request body codersdk.AddLicenseRequest true "License to add. `license` is the license key string. Returns `400` if the key is invalid or is locked to a different deployment."
 // @Success 201 {object} codersdk.License
 // @Router /api/v2/licenses [post]
 func (api *API) postLicense(rw http.ResponseWriter, r *http.Request) {
@@ -130,12 +132,15 @@ func (api *API) postLicense(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Request a trial license
+// @Description Requests a trial license from the Coder license server and installs it.
+// @Description Returns `409` if the deployment already has a license, so delete the existing license first.
+// @Description Requires permission to create licenses.
 // @ID request-a-trial-license
 // @Security CoderSessionToken
 // @Accept json
 // @Produce json
 // @Tags Enterprise
-// @Param request body codersdk.CreateTrialLicenseRequest true "Trial license request"
+// @Param request body codersdk.CreateTrialLicenseRequest true "Contact details for the trial. `email`, `first_name`, `last_name`, `phone_number`, `job_title`, `company_name`, `country`, and `developers` are required and go to the license server. `source` and `attribution_id` are optional, are used for telemetry, and aren't sent to the license server."
 // @Success 201 {object} codersdk.License
 // @Router /api/v2/licenses/trial [post]
 func (api *API) postTrialLicense(rw http.ResponseWriter, r *http.Request) {
@@ -265,7 +270,7 @@ func (api *API) installLicense(
 	dl, err := api.Database.InsertLicense(ctx, database.InsertLicenseParams{
 		UploadedAt: dbtime.Now(),
 		JWT:        rawLicense,
-		Exp:        claims.ExpiresAt.Time,
+		Exp:        claims.Expiry.Time(),
 		UUID:       id,
 	})
 	if err != nil {
@@ -298,6 +303,10 @@ func (api *API) installLicense(
 // and we want to be able to force an update immediately in some cases.
 //
 // @Summary Update license entitlements
+// @Description Recomputes the deployment's entitlements from its installed licenses now, and tells the other replicas to do the same.
+// @Description Use it to apply changes that don't trigger a refresh on their own, such as a license expiring or the number of active users changing, instead of waiting up to 10 minutes for the next automatic refresh.
+// @Description Returns `400` with a `Retry-After` header if the entitlements were refreshed in the last minute for any reason, such as adding or deleting a license.
+// @Description Requires permission to create licenses.
 // @ID update-license-entitlements
 // @Security CoderSessionToken
 // @Produce json
@@ -365,6 +374,8 @@ func (api *API) refreshEntitlements(ctx context.Context) error {
 }
 
 // @Summary Get licenses
+// @Description Returns the licenses installed on the deployment, with the claims each one asserts.
+// @Description Returns only the licenses you can read, which requires permission to read licenses.
 // @ID get-licenses
 // @Security CoderSessionToken
 // @Produce json
@@ -406,11 +417,13 @@ func (api *API) licenses(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Delete license
+// @Description Deletes a license by its numeric ID and recomputes the deployment's entitlements.
+// @Description Requires permission to delete licenses.
 // @ID delete-license
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Enterprise
-// @Param id path string true "License ID" format(number)
+// @Param id path string true "License ID, which is the integer `id` that `GET /api/v2/licenses` returns." format(number)
 // @Success 200
 // @Router /api/v2/licenses/{id} [delete]
 func (api *API) deleteLicense(rw http.ResponseWriter, r *http.Request) {
@@ -479,7 +492,7 @@ func (api *API) deleteLicense(rw http.ResponseWriter, r *http.Request) {
 	rw.WriteHeader(http.StatusOK)
 }
 
-func convertLicense(dl database.License, c jwt.MapClaims) codersdk.License {
+func convertLicense(dl database.License, c map[string]any) codersdk.License {
 	return codersdk.License{
 		ID:         dl.ID,
 		UUID:       dl.UUID,
@@ -506,7 +519,7 @@ func convertLicenses(licenses []database.License) ([]codersdk.License, error) {
 //
 // Also, we do not return the whole JWT itself because a signed JWT is a bearer token and we
 // want to limit the chance of it being accidentally leaked.
-func decodeClaims(l database.License) (jwt.MapClaims, error) {
+func decodeClaims(l database.License) (map[string]any, error) {
 	parts := strings.Split(l.JWT, ".")
 	if len(parts) != 3 {
 		return nil, xerrors.Errorf("Unable to parse license %d as JWT", l.ID)
@@ -515,7 +528,7 @@ func decodeClaims(l database.License) (jwt.MapClaims, error) {
 	if err != nil {
 		return nil, xerrors.Errorf("Unable to decode license %d claims: %w", l.ID, err)
 	}
-	c := make(jwt.MapClaims)
+	c := make(map[string]any)
 	d := json.NewDecoder(bytes.NewBuffer(cb))
 	d.UseNumber()
 	err = d.Decode(&c)

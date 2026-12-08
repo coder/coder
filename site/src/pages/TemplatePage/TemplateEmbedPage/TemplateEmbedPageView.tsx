@@ -8,6 +8,7 @@ import type {
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
+import { CopiedStatus } from "#/components/CopyButton/CopyButton";
 import { InfoTooltip } from "#/components/InfoTooltip/InfoTooltip";
 import { Label } from "#/components/Label/Label";
 import { Link } from "#/components/Link/Link";
@@ -254,14 +255,13 @@ const ButtonPreview: React.FC<ButtonPreviewProps> = ({
 			<div
 				className={cn(
 					"flex flex-col items-center justify-center p-6",
-					"rounded-lg border border-border border-solid bg-surface-secondary",
+					"rounded-lg border bg-surface-secondary",
 				)}
 			>
 				<img src="/open-in-coder.svg" alt="Open in Coder button" />
 			</div>
 			<Button
 				variant="default"
-				disabled={clipboard.showCopiedSuccess}
 				onClick={() => {
 					const textToCopy = getClipboardCopyContent(template, buttonValues);
 					clipboard.copyToClipboard(textToCopy);
@@ -270,6 +270,7 @@ const ButtonPreview: React.FC<ButtonPreviewProps> = ({
 				{clipboard.showCopiedSuccess ? <CheckIcon /> : <CopyIcon />} Copy button
 				Markdown
 			</Button>
+			<CopiedStatus show={clipboard.showCopiedSuccess} />
 		</div>
 	);
 };

@@ -44,7 +44,7 @@ export const EphemeralParametersDialog: React.FC<
 		<Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Ephemeral Parameters Detected</DialogTitle>
+					<DialogTitle>Ephemeral parameters detected</DialogTitle>
 					<DialogDescription>
 						This workspace template has{" "}
 						<strong className="text-content-primary">
@@ -53,7 +53,7 @@ export const EphemeralParametersDialog: React.FC<
 						ephemeral parameters that will be reset to their default values
 					</DialogDescription>
 					<DialogDescription>
-						<ul className="list-none pl-6 space-y-2">
+						<ul className="pl-6 space-y-2">
 							{ephemeralParameters.map((param) => (
 								<li key={param.name}>
 									<p className="text-content-primary m-0 font-bold">

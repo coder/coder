@@ -74,6 +74,8 @@ import (
 // layer Enterprise functionality on top as much as possible.
 func New(ctx context.Context, options *Options) (_ *API, err error) {
 	if options.EntitlementsUpdateInterval == 0 {
+		// The postRefreshEntitlements doc comment and @Description in
+		// licenses.go state this interval.
 		options.EntitlementsUpdateInterval = 10 * time.Minute
 	}
 	if options.LicenseKeys == nil {
@@ -316,16 +318,6 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 	})
 
 	api.AGPL.APIHandler.Group(func(r chi.Router) {
-		r.Route("/ai-gateway/providers", func(r chi.Router) {
-			r.Use(
-				apiKeyMiddleware,
-				api.RequireFeatureMW(codersdk.FeatureAIBridge),
-			)
-			r.Get("/", api.aiBridgeListProviders)
-		})
-	})
-
-	api.AGPL.APIHandler.Group(func(r chi.Router) {
 		r.Route("/ai-gateway/keys", func(r chi.Router) {
 			r.Use(
 				apiKeyMiddleware,
@@ -349,6 +341,13 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 	})
 
 	api.AGPL.ExperimentalHandler.Group(func(r chi.Router) {
+		r.Route("/ai-gateway/retention", func(r chi.Router) {
+			r.Use(
+				apiKeyMiddleware,
+				api.RequireFeatureMW(codersdk.FeatureAIBridge),
+			)
+			r.Get("/", api.aiGatewayRetention)
+		})
 		r.Route("/ai/model-prices", func(r chi.Router) {
 			r.Use(
 				apiKeyMiddleware,
@@ -357,6 +356,14 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 			r.Get("/", api.listAIModelPrices)
 			r.Post("/", api.upsertAIModelPrices)
 		})
+		r.Route("/organizations/{organization}/ai/model-prices", func(r chi.Router) {
+			r.Use(
+				apiKeyMiddleware,
+				httpmw.ExtractOrganizationParam(api.Database),
+				api.RequireFeatureMW(codersdk.FeatureAIBridge),
+			)
+			r.Get("/unpriced", api.organizationUnpricedAIModels)
+		})
 		r.Route("/organizations/{organization}/ai/spend", func(r chi.Router) {
 			// AI cost controls are a paid feature (AI Governance).
 			r.Use(
@@ -364,6 +371,7 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 				httpmw.ExtractOrganizationParam(api.Database),
 				api.RequireFeatureMW(codersdk.FeatureAIBridge),
 			)
+			r.Get("/", api.organizationAISpend)
 			r.Get("/users", api.organizationAISpendUsers)
 		})
 	})
@@ -528,6 +536,17 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 				httpmw.ExtractUserParam(api.Database),
 			)
 			r.Get("/organizations/{organization}/members/{user}/workspace-quota", api.workspaceQuota)
+		})
+
+		r.Group(func(r chi.Router) {
+			// AI cost controls are a paid feature (AI Governance).
+			r.Use(
+				apiKeyMiddleware,
+				api.RequireFeatureMW(codersdk.FeatureAIBridge),
+				httpmw.ExtractOrganizationParam(api.Database),
+				httpmw.ExtractOrganizationMemberParam(api.Database),
+			)
+			r.Get("/organizations/{organization}/members/{user}/ai/spend", api.organizationMemberAISpendStatus)
 		})
 
 		r.Route("/organizations/{organization}/groups", func(r chi.Router) {
@@ -736,6 +755,7 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 			})
 			r.Route("/spend", func(r chi.Router) {
 				r.Get("/", api.userAISpendStatus)
+				r.Get("/organizations", api.userOrganizationsAISpendStatus)
 			})
 		})
 		r.Route("/prebuilds", func(r chi.Router) {
@@ -1422,8 +1442,11 @@ func derpMapper(logger slog.Logger, proxyHealth *proxyhealth.ProxyHealth) func(*
 }
 
 // @Summary Get entitlements
+// @Description Returns the features the deployment's licenses enable, with each feature's entitlement, whether it's enabled, its limit, and its current usage.
+// @Description It also returns license warnings and errors, whether the deployment has a license or a trial license, whether telemetry is required, and when the entitlements were last refreshed.
+// @Description The dashboard reads it to decide which features to turn on.
+// @Description Doesn't require a session token.
 // @ID get-entitlements
-// @Security CoderSessionToken
 // @Produce json
 // @Tags Enterprise
 // @Success 200 {object} codersdk.Entitlements

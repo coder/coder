@@ -1,5 +1,6 @@
 ---
 title: FAQs
+description: Answers to frequently asked questions about Coder OSS and licensed deployments.
 ---
 
 Frequently asked questions on Coder open source software (OSS) and licensed deployments.
@@ -267,7 +268,7 @@ Another way using local modules is to symlink the module directory inside the te
 
 ```sh
 ln -s modules template_1/modules
-tar -cvh -C ./template_1 | coder templates <push|create> -d - <name>
+tar -cvh -C ./template_1 . | coder templates push -d - <name>
 ```
 
 References:

@@ -187,7 +187,7 @@ const ParameterLabel: React.FC<ParameterLabelProps> = ({
 								<span className="flex items-center">
 									<Badge size="sm">
 										<LinkIcon />
-										URL Autofill
+										URL autofill
 									</Badge>
 								</span>
 							</TooltipTrigger>
@@ -328,7 +328,7 @@ const ParameterField: React.FC<ParameterFieldProps> = ({
 					onValueChange={(newValue) => onChange(newValue ?? "")}
 					disabled={disabled}
 				>
-					<SelectTrigger>
+					<SelectTrigger id={id}>
 						<SelectValue
 							placeholder={parameter.styling?.placeholder || "Select option"}
 						/>
@@ -373,9 +373,7 @@ const ParameterField: React.FC<ParameterFieldProps> = ({
 
 			return (
 				<MultiSelectCombobox
-					inputProps={{
-						id: id,
-					}}
+					commandProps={{ label: parameter.display_name || parameter.name }}
 					data-testid={`multiselect-${parameter.name}`}
 					options={options}
 					defaultOptions={selectedOptions}
@@ -543,7 +541,7 @@ const MaskableTextArea: React.FC<MaskableInputProps> = ({
 				ref={textareaRef}
 				id={id}
 				className={cn(
-					"overflow-y-auto max-h-[500px]",
+					"overflow-y-auto max-h-125",
 					masked && !showMaskedInput && "[-webkit-text-security:disc]",
 				)}
 				value={value}
@@ -622,7 +620,7 @@ const OptionDisplay: React.FC<OptionDisplayProps> = ({ option }) => {
 			{option.description && (
 				<Tooltip>
 					<TooltipTrigger asChild>
-						<InfoIcon className="w-3.5 h-3.5 text-content-secondary" />
+						<InfoIcon className="size-3.5 text-content-secondary" />
 					</TooltipTrigger>
 					<TooltipContent side="right" sideOffset={10}>
 						{option.description}
@@ -911,7 +909,7 @@ export const Diagnostics: React.FC<DiagnosticsProps> = ({ diagnostics }) => {
 				<div
 					key={`diagnostic-${diagnostic.summary}-${index}`}
 					className={cn(
-						"text-xs font-semibold flex flex-col rounded-md border px-3.5 py-3.5 border-solid",
+						"text-xs font-semibold flex flex-col rounded-md border px-3.5 py-3.5",
 						diagnostic.severity === "error"
 							? "text-content-primary border-border-destructive bg-content-destructive/15"
 							: "text-content-primary border-border-warning bg-content-warning/15",

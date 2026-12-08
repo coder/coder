@@ -1,5 +1,7 @@
 ---
 title: Deploy Coder on Rancher
+description: Deploy Coder on Rancher as a Kubernetes workload using the Rancher UI and Helm.
+icon_path: ./images/icons/rancher.svg
 ---
 
 You can deploy Coder on Rancher as a [Workload](https://ranchermanager.docs.rancher.com/getting-started/quick-start-guides/deploy-workloads/workload-ingress).
@@ -10,7 +12,7 @@ You can deploy Coder on Rancher as a [Workload](https://ranchermanager.docs.ranc
 - Helm 3.5+ installed
 - Workload Kubernetes cluster for Coder
 
-## Overview
+## Installation steps
 
 Installing Coder on Rancher involves four key steps:
 

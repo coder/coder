@@ -133,8 +133,8 @@ type eofClient struct {
 	*agenttest.Client
 }
 
-func (*eofClient) ConnectRPC216WithRole(context.Context, string) (
-	proto.DRPCAgentClient216, tailnetproto.DRPCTailnetClient28, error,
+func (*eofClient) ConnectRPC217WithRole(context.Context, string) (
+	proto.DRPCAgentClient217, tailnetproto.DRPCTailnetClient28, error,
 ) {
 	return nil, nil, io.EOF
 }
@@ -469,6 +469,39 @@ func TestAgent_Stats_Magic(t *testing.T) {
 		)
 	})
 
+	t.Run("TracksZed", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("Uses a POSIX shell comment to mimic Zed's proxy command")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
+		defer cancel()
+		conn, agentClient, stats, _, _ := setupAgent(t, agentsdk.Manifest{}, 0)
+		sshClient, err := conn.SSHClient(ctx)
+		require.NoError(t, err)
+		defer sshClient.Close()
+		session, err := sshClient.NewSession()
+		require.NoError(t, err)
+		defer session.Close()
+		stdin, err := session.StdinPipe()
+		require.NoError(t, err)
+		// Zed sends no app name; the agent detects its proxy command line.
+		err = session.Start("cat # .zed_server/zed-remote-server-stable-1.0.0 proxy --identifier test")
+		require.NoError(t, err)
+		require.Eventuallyf(t, func() bool {
+			s, ok := <-stats
+			return ok && s.SessionCounts["zed"] == 1 && s.SessionCounts["ssh"] == 0
+		}, testutil.WaitLong, testutil.IntervalFast, "never saw zed session")
+
+		_ = stdin.Close()
+		require.NoError(t, session.Wait())
+
+		assertConnectionReport(t, agentClient,
+			proto.ConnectEvent{Method: proto.Connection_METHOD_SSH, AppName: "zed"},
+			proto.DisconnectEvent{Reason: string(codersdk.DisconnectReasonGraceful)},
+		)
+	})
+
 	for _, shutdown := range []bool{false, true} {
 		name := "TracksJetBrains"
 		if shutdown {
@@ -508,8 +541,10 @@ func TestAgent_Stats_Magic(t *testing.T) {
 			remotePort := sc.Text()
 
 			sink := testutil.NewFakeSink(t)
+			logger := slog.Make(sink).Leveled(slog.LevelInfo).FlightRecorder(1)
+			logger.Debug(ctx, "making sure there is at least one debug log")
 			conn, agentClient, stats, _, agnt := setupAgent(t, agentsdk.Manifest{}, 0, func(_ *agenttest.Client, o *agent.Options) {
-				o.Logger = sink.Logger()
+				o.Logger = logger
 			})
 			sshClient, err := conn.SSHClient(ctx)
 			require.NoError(t, err)
@@ -543,6 +578,7 @@ func TestAgent_Stats_Magic(t *testing.T) {
 					},
 				)
 				requireDisconnectLog(t, sink, "JetBrains channel closed", "", codersdk.DisconnectReasonServerShutdown)
+				requireDebugFlushed(t, sink, codersdk.DisconnectReasonServerShutdown)
 				return
 			}
 
@@ -563,11 +599,13 @@ func TestAgent_Stats_Magic(t *testing.T) {
 			assertConnectionReport(t, agentClient,
 				proto.ConnectEvent{Method: proto.Connection_METHOD_SSH, AppName: string(codersdk.AppFamilyJetBrains)},
 				proto.DisconnectEvent{
-					Reason:  "normal close",
+					Reason:  string(codersdk.DisconnectReasonGraceful),
 					RxBytes: int64(written),
 					TxBytes: int64(written),
 				},
 			)
+			requireDisconnectLog(t, sink, "JetBrains channel closed", "", codersdk.DisconnectReasonGraceful)
+			requireDebugFlushed(t, sink, codersdk.DisconnectReasonGraceful)
 		})
 	}
 }
@@ -1554,6 +1592,7 @@ func TestAgent_SFTP(t *testing.T) {
 		assertConnectionReport(t, agentClient,
 			proto.ConnectEvent{Method: proto.Connection_METHOD_SSH},
 			proto.DisconnectEvent{
+				Reason:  string(codersdk.DisconnectReasonGraceful),
 				RxBytes: wantSomeBytes,
 				TxBytes: wantSomeBytes,
 			},
@@ -1593,6 +1632,7 @@ func TestAgent_SFTP(t *testing.T) {
 		assertConnectionReport(t, agentClient,
 			proto.ConnectEvent{Method: proto.Connection_METHOD_SSH},
 			proto.DisconnectEvent{
+				Reason:  string(codersdk.DisconnectReasonGraceful),
 				RxBytes: wantSomeBytes,
 				TxBytes: wantSomeBytes,
 			},
@@ -2767,6 +2807,87 @@ func TestAgent_ReconnectingPTY(t *testing.T) {
 	}
 }
 
+// TestAgent_ReconnectingPTYExited ensures that reconnecting to a session whose
+// process has exited does not run the command again, and that its status
+// reports the exit.
+func TestAgent_ReconnectingPTYExited(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("ConPTY appears to be inconsistent on Windows.")
+	}
+
+	_, err := exec.LookPath("screen")
+	hasScreen := err == nil
+
+	for _, backendType := range []string{"buffered", "screen"} {
+		t.Run(backendType, func(t *testing.T) {
+			t.Parallel()
+			if backendType == "screen" {
+				if runtime.GOOS != "linux" {
+					t.Skipf("`screen` is not supported on %s", runtime.GOOS)
+				} else if !hasScreen {
+					t.Skip("`screen` not found")
+				}
+			}
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			//nolint:dogsled // Only the agent connection is needed.
+			conn, _, _, _, _ := setupAgent(t, agentsdk.Manifest{}, 0)
+
+			runsFile := filepath.Join(t.TempDir(), "runs")
+			command := fmt.Sprintf("echo ran >> %s; echo done; exit 3", runsFile)
+			id := uuid.New()
+
+			_, err := conn.ReconnectingPTYStatus(ctx, id)
+			require.Error(t, err, "unknown session")
+
+			for i := range 3 {
+				netConn, err := conn.ReconnectingPTY(ctx, id, 80, 80, command, func(arp *workspacesdk.AgentReconnectingPTYInit) {
+					arp.BackendType = backendType
+				})
+				require.NoError(t, err)
+				output, err := io.ReadAll(netConn)
+				_ = netConn.Close()
+				require.NoError(t, err)
+				if i == 0 || backendType == "buffered" {
+					// The buffered backend replays the finished session's output.
+					require.Contains(t, string(output), "done", "connection %d", i)
+				}
+
+				// The session is marked finished before the connection closes.
+				status, err := conn.ReconnectingPTYStatus(ctx, id)
+				require.NoError(t, err)
+				require.True(t, status.Exited, "connection %d", i)
+				if backendType == "buffered" {
+					require.NotNil(t, status.ExitCode)
+					require.Equal(t, 3, *status.ExitCode)
+				} else {
+					require.Nil(t, status.ExitCode)
+				}
+			}
+
+			runs, err := os.ReadFile(runsFile)
+			require.NoError(t, err)
+			require.Equal(t, "ran\n", string(runs))
+
+			// A running session is not exited.
+			runningID := uuid.New()
+			netConn, err := conn.ReconnectingPTY(ctx, runningID, 80, 80, "sleep 300", func(arp *workspacesdk.AgentReconnectingPTYInit) {
+				arp.BackendType = backendType
+			})
+			require.NoError(t, err)
+			defer netConn.Close()
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				status, err := conn.ReconnectingPTYStatus(ctx, runningID)
+				if !assert.NoError(c, err) {
+					return
+				}
+				assert.False(c, status.Exited)
+			}, testutil.WaitShort, testutil.IntervalFast)
+		})
+	}
+}
+
 // This tests end-to-end functionality of connecting to a running container
 // and executing a command. It creates a real Docker container and runs a
 // command. As such, it does not run by default in CI.
@@ -3842,11 +3963,6 @@ func TestAgent_ReconnectNoLifecycleReemit(t *testing.T) {
 		agentID,
 		agentsdk.Manifest{
 			DERPMap: derpMap,
-			Scripts: []codersdk.WorkspaceAgentScript{{
-				Script:     "echo hello",
-				Timeout:    30 * time.Second,
-				RunOnStart: true,
-			}},
 		},
 		statsCh,
 		fCoordinator,
