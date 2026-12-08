@@ -434,6 +434,11 @@ func (s *Server) RecordTokenUsage(ctx context.Context, in *proto.RecordTokenUsag
 	// Snapshot the effective group, per-token prices and compute cost. A
 	// missing price row or no effective group yields NULL columns.
 	serviceTier, _ := metadata[recorder.MetadataKeyServiceTier].(string)
+	if serviceTier == "" {
+		// Partial responses may omit the tier. Preserve the requested rate
+		// instead of silently pricing a Fast request as standard.
+		serviceTier, _ = metadata[recorder.MetadataKeyRequestedServiceTier].(string)
+	}
 	cost, err := s.resolveTokenUsageCost(ctx, intc, in, serviceTier)
 	if err != nil {
 		return nil, xerrors.Errorf("resolve token usage cost: %w", err)

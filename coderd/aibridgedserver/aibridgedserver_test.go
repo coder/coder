@@ -3329,16 +3329,19 @@ func TestRecordTokenUsageAuthorized(t *testing.T) {
 	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
 
 	for _, tc := range []struct {
-		name        string
-		serviceTier string
-		fastPrices  bool
-		wantFast    bool
-		wantUnknown bool
+		name          string
+		serviceTier   string
+		requestedTier string
+		fastPrices    bool
+		wantFast      bool
+		wantUnknown   bool
 	}{
 		{name: "Standard", fastPrices: true},
 		{name: "Priority", serviceTier: "priority", fastPrices: true, wantFast: true},
 		{name: "Fast", serviceTier: "fast", fastPrices: true, wantFast: true},
-		{name: "Default", serviceTier: "default", fastPrices: true},
+		{name: "Default", serviceTier: "default", requestedTier: "priority", fastPrices: true},
+		{name: "MissingActualPriority", requestedTier: "priority", fastPrices: true, wantFast: true},
+		{name: "MissingActualFast", requestedTier: "fast", fastPrices: true, wantFast: true},
 		{name: "UnpricedPriority", serviceTier: "priority", wantUnknown: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -3425,7 +3428,8 @@ func TestRecordTokenUsageAuthorized(t *testing.T) {
 				InterceptionId: intc.ID.String(),
 				MsgId:          "msg_e2e",
 				Metadata: map[string]*anypb.Any{
-					recorder.MetadataKeyServiceTier: mustMarshalAny(t, structpb.NewStringValue(tc.serviceTier)),
+					recorder.MetadataKeyServiceTier:          mustMarshalAny(t, structpb.NewStringValue(tc.serviceTier)),
+					recorder.MetadataKeyRequestedServiceTier: mustMarshalAny(t, structpb.NewStringValue(tc.requestedTier)),
 				},
 				InputTokens:           100,
 				OutputTokens:          200,
