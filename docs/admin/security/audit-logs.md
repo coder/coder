@@ -297,6 +297,7 @@ Actions: `create`, `write`
 <tr><td><code>id</code></td><td>Yes</td></tr>
 <tr><td><code>labels</code></td><td>Yes</td></tr>
 <tr><td><code>last_error</code></td><td>No</td></tr>
+<tr><td><code>last_fast_mode</code></td><td>No</td></tr>
 <tr><td><code>last_model_config_id</code></td><td>No</td></tr>
 <tr><td><code>last_read_message_id</code></td><td>No</td></tr>
 <tr><td><code>last_reasoning_effort</code></td><td>No</td></tr>

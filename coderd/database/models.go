@@ -5434,6 +5434,7 @@ type Chat struct {
 	CompactionRequestedAt    sql.NullTime            `db:"compaction_requested_at" json:"compaction_requested_at"`
 	TitleSource              ChatTitleSource         `db:"title_source" json:"title_source"`
 	TitleUpdatedAt           time.Time               `db:"title_updated_at" json:"title_updated_at"`
+	LastFastMode             sql.NullBool            `db:"last_fast_mode" json:"last_fast_mode"`
 }
 
 // Per-chat pinned copy of the agent context resources a chat is hydrated against. Copied from workspace_agent_context_resources at chat hydration and context refresh; survives agent replacement and workspace rebuilds.
@@ -5596,6 +5597,7 @@ type ChatMessage struct {
 	SearchTsvConfig NullChatMessageSearchTsvConfig `db:"search_tsv_config" json:"search_tsv_config"`
 	// ID of the chat_queued_messages row this message was promoted from. NULL when the message was not promoted from the queue, or when a version that did not record the link wrote it. Not a foreign key: promotion deletes the queued row in the same transaction.
 	QueuedMessageID sql.NullInt64 `db:"queued_message_id" json:"queued_message_id"`
+	FastMode        sql.NullBool  `db:"fast_mode" json:"fast_mode"`
 }
 
 type ChatModelConfig struct {
@@ -5712,6 +5714,7 @@ type ChatQueuedMessage struct {
 	EditingSince sql.NullTime `db:"editing_since" json:"editing_since"`
 	// queue: delivered at turn end. steer: delivered before the next model call.
 	BusyBehavior ChatBusyBehavior `db:"busy_behavior" json:"busy_behavior"`
+	FastMode     sql.NullBool     `db:"fast_mode" json:"fast_mode"`
 }
 
 type ChatTable struct {
@@ -5774,7 +5777,8 @@ type ChatTable struct {
 	// Rows from before this column existed are fallback regardless of who set their title.
 	TitleSource ChatTitleSource `db:"title_source" json:"title_source"`
 	// Orders title events, because title writes do not change updated_at. Rows from before this column existed have the migration time.
-	TitleUpdatedAt time.Time `db:"title_updated_at" json:"title_updated_at"`
+	TitleUpdatedAt time.Time    `db:"title_updated_at" json:"title_updated_at"`
+	LastFastMode   sql.NullBool `db:"last_fast_mode" json:"last_fast_mode"`
 }
 
 type ChatUsageLimitConfig struct {

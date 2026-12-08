@@ -14,6 +14,7 @@ import {
 import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
 import { chatProjectSkillsKey } from "#/api/queries/chatProjectSkills";
+import { organizationChatModelsKey } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
@@ -186,7 +187,7 @@ const renderQueuedChat = ({
 		.mockResolvedValue(undefined);
 	const user = userEvent.setup();
 
-	const { container, unmount } = renderWithAuth(
+	const { container, unmount, queryClient } = renderWithAuth(
 		<Outlet context={outletContext} />,
 		{
 			path: "/agents",
@@ -219,6 +220,7 @@ const renderQueuedChat = ({
 		user,
 		view,
 		unmount,
+		queryClient,
 		composer,
 		type,
 		rowAction,
@@ -230,6 +232,140 @@ const renderQueuedChat = ({
 };
 
 describe("AgentChatPage", () => {
+	it.each([false, true])(
+		"clears an explicit Fast choice after catalog fallback (editing=%s)",
+		async (isEditing) => {
+			const mockModelA = {
+				...MockChatModel,
+				id: MockChat.last_model_config_id,
+				display_name: "Model A",
+				organization_id: MockChat.organization_id,
+				model_config: { allow_fast_mode: true },
+			};
+			const mockModelB = {
+				...mockModelA,
+				id: "model-b",
+				display_name: "Model B",
+				is_default: true,
+			};
+			const mockRow = {
+				...MockChatQueuedMessage,
+				id: 7,
+				model_config_id: mockModelA.id,
+				fast_mode: false,
+			};
+			const send = vi
+				.spyOn(API.experimental, "createChatMessage")
+				.mockResolvedValue({ queued: false });
+			const page = renderQueuedChat({
+				queuedMessages: isEditing ? [mockRow] : [],
+				models: [mockModelA, mockModelB],
+			});
+			await waitForLoadedChat();
+			if (isEditing) {
+				await page.rowAction("Edit");
+			}
+			await page.user.click(
+				await screen.findByRole("combobox", { name: "Model A" }),
+			);
+			await page.user.click(screen.getByRole("switch", { name: "Fast" }));
+			await page.user.keyboard("{Escape}");
+			vi.mocked(API.experimental.getChatModels).mockResolvedValue({
+				models: [mockModelB],
+				providers: [MockChatModelProviderDescriptor],
+				unsupported_providers: [],
+			});
+			await act(() =>
+				page.queryClient.invalidateQueries({
+					queryKey: organizationChatModelsKey(MockChat.organization_id),
+				}),
+			);
+			await page.type("after fallback");
+			await page.user.click(
+				screen.getByRole("button", { name: isEditing ? "Save edit" : "Send" }),
+			);
+			await waitFor(() => {
+				if (isEditing) {
+					expect(page.editChatQueuedMessage).toHaveBeenLastCalledWith(
+						MockChat.id,
+						mockRow.id,
+						expect.objectContaining({
+							model_config_id: mockModelB.id,
+							fast_mode: false,
+						}),
+					);
+				} else {
+					expect(send).toHaveBeenLastCalledWith(
+						MockChat.id,
+						expect.objectContaining({
+							model_config_id: mockModelB.id,
+							fast_mode: false,
+						}),
+					);
+				}
+			});
+		},
+	);
+	it.each([false, true])(
+		"loads Fast=%s for the last model and resets it on model change",
+		async (lastFastMode) => {
+			const send = vi
+				.spyOn(API.experimental, "createChatMessage")
+				.mockResolvedValue({ queued: false });
+			const page = renderQueuedChat({
+				queuedMessages: [],
+				chat: { ...MockChat, last_fast_mode: lastFastMode },
+				models: [
+					{
+						...MockChatModel,
+						id: MockChat.last_model_config_id,
+						display_name: "Model A",
+						model_config: { allow_fast_mode: true },
+					},
+					{
+						...MockChatModel,
+						id: "model-b",
+						display_name: "Model B",
+						model_config: { allow_fast_mode: true },
+					},
+				],
+			});
+			await waitForLoadedChat();
+			await page.type("first");
+			await page.user.click(screen.getByRole("button", { name: "Send" }));
+			await waitFor(() =>
+				expect(send).toHaveBeenLastCalledWith(
+					MockChat.id,
+					expect.objectContaining({ fast_mode: lastFastMode }),
+				),
+			);
+			await page.user.click(screen.getByRole("combobox", { name: /Model A/ }));
+			await page.user.click(screen.getByRole("switch", { name: "Fast" }));
+			await page.user.keyboard("{Escape}");
+			await page.type("second");
+			await page.user.click(screen.getByRole("button", { name: "Send" }));
+			await waitFor(() =>
+				expect(send).toHaveBeenLastCalledWith(
+					MockChat.id,
+					expect.objectContaining({ fast_mode: !lastFastMode }),
+				),
+			);
+			await page.user.click(screen.getByRole("combobox", { name: /Model A/ }));
+			await page.user.click(screen.getByRole("option", { name: /Model B/ }));
+			await page.user.keyboard("{Escape}");
+			await page.type("third");
+			await page.user.click(screen.getByRole("button", { name: "Send" }));
+			await waitFor(() =>
+				expect(send).toHaveBeenLastCalledWith(
+					MockChat.id,
+					expect.objectContaining({
+						model_config_id: "model-b",
+						fast_mode: false,
+					}),
+				),
+			);
+		},
+	);
 	it("refreshes the project actions after a send fails", async () => {
 		mockChatPageApi(mockProjectChat);
 		const getChatProjectSkills = vi
@@ -489,7 +625,7 @@ describe("AgentChatPage", () => {
 			},
 		);
 
-		// The row was queued with another model than the one the picker shows.
+		// The row was queued with a different model from the chat's last turn.
 		it.each([
 			[
 				"keeps the row's model when the picker is untouched",
@@ -504,6 +640,13 @@ describe("AgentChatPage", () => {
 				"model-c",
 			],
 			[
+				"disables Fast for the queued row without changing its model",
+				"model-b",
+				undefined,
+				undefined,
+				true,
+			],
+			[
 				"sends the picker's model when the row's model is no longer available",
 				"model-deleted",
 				undefined,
@@ -511,16 +654,23 @@ describe("AgentChatPage", () => {
 			],
 		])(
 			"saving a queued edit %s",
-			async (_name, rowModel, pickModelName, wantModelConfigID) => {
+			async (_name, rowModel, pickModelName, wantModelConfigID, toggleFast = false) => {
 				const page = renderQueuedChat({
-					queuedMessages: [{ ...row, model_config_id: rowModel }],
+					queuedMessages: [
+						{ ...row, model_config_id: rowModel, fast_mode: true },
+					],
 					models: [
 						{
 							...MockChatModel,
 							id: MockChat.last_model_config_id,
 							display_name: "Model A",
 						},
-						{ ...MockChatModel, id: "model-b", display_name: "Model B" },
+						{
+							...MockChatModel,
+							id: "model-b",
+							display_name: "Model B",
+							model_config: { allow_fast_mode: true },
+						},
 						{ ...MockChatModel, id: "model-c", display_name: "Model C" },
 					],
 				});
@@ -530,13 +680,20 @@ describe("AgentChatPage", () => {
 				);
 				if (pickModelName) {
 					await page.user.click(
-						screen.getByRole("combobox", { name: "Model A" }),
+						screen.getByRole("combobox", { name: /^Model B/ }),
 					);
 					await page.user.click(
 						within(await screen.findByRole("listbox")).getByRole("option", {
 							name: new RegExp(pickModelName),
 						}),
 					);
+				}
+				if (toggleFast) {
+					await page.user.click(
+						screen.getByRole("combobox", { name: /^Model B/ }),
+					);
+					await page.user.click(screen.getByRole("switch", { name: "Fast" }));
+					await page.user.keyboard("{Escape}");
 				}
 				await page.type(" edit");
 				await page.user.click(
@@ -550,6 +707,7 @@ describe("AgentChatPage", () => {
 						expect.objectContaining({
 							content: expect.anything(),
 							model_config_id: wantModelConfigID,
+							fast_mode: wantModelConfigID || toggleFast ? false : undefined,
 						}),
 					),
 				);

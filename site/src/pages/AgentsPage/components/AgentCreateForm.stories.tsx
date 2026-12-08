@@ -643,6 +643,47 @@ const limitedEffortModelCatalog: TypesGen.OrganizationChatModelsResponse = {
 	],
 };
 
+export const NewChatFastAvailable: Story = {
+	args: { ...defaultArgs },
+	parameters: {
+		queries: [
+			{
+				key: organizationChatModelsKey(MockDefaultOrganization.id),
+				data: {
+					...defaultModelCatalog,
+					models: [
+						buildModelConfig({
+							is_default: true,
+							model_config: { allow_fast_mode: true },
+						}),
+					],
+				},
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("combobox", { name: "GPT-4o" }),
+		);
+	},
+};
+
+export const NewChatFastMobile: Story = {
+	...NewChatFastAvailable,
+	decorators: [
+		(Story) => (
+			<div className="flex min-h-96 flex-col justify-end">
+				<Story />
+			</div>
+		),
+	],
+	parameters: {
+		...NewChatFastAvailable.parameters,
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+};
+
 export const RemembersReasoningEffortByModel: Story = {
 	args: {
 		...defaultArgs,

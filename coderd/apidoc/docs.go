@@ -22428,6 +22428,9 @@ const docTemplate = `{
                 "last_error": {
                     "$ref": "#/definitions/codersdk.ChatError"
                 },
+                "last_fast_mode": {
+                    "type": "boolean"
+                },
                 "last_model_config_id": {
                     "type": "string",
                     "format": "uuid"
@@ -23232,6 +23235,9 @@ const docTemplate = `{
                     "type": "string",
                     "format": "uuid"
                 },
+                "fast_mode": {
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "integer"
                 },
@@ -23664,6 +23670,9 @@ const docTemplate = `{
         "codersdk.ChatModelCallConfig": {
             "type": "object",
             "properties": {
+                "allow_fast_mode": {
+                    "type": "boolean"
+                },
                 "frequency_penalty": {
                     "type": "number"
                 },
@@ -24604,6 +24613,9 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "fast_mode": {
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "integer"
                 },
@@ -25249,6 +25261,9 @@ const docTemplate = `{
                         "$ref": "#/definitions/codersdk.ChatInputPart"
                     }
                 },
+                "fast_mode": {
+                    "type": "boolean"
+                },
                 "inline_mcp_servers": {
                     "description": "InlineMCPServers replaces the inline MCP servers.\nnil: no change, empty: remove all.",
                     "type": "array",
@@ -25405,6 +25420,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/codersdk.ChatInputPart"
                     }
+                },
+                "fast_mode": {
+                    "type": "boolean"
                 },
                 "inline_mcp_servers": {
                     "description": "InlineMCPServers declares MCP servers by value on this chat, next\nto the org-configured servers selected by MCPServerIDs. Experimental.",
@@ -27040,6 +27058,9 @@ const docTemplate = `{
                         "$ref": "#/definitions/codersdk.ChatInputPart"
                     }
                 },
+                "fast_mode": {
+                    "type": "boolean"
+                },
                 "mcp_server_ids": {
                     "description": "MCPServerIDs, when set, replaces the chat's MCP server selection\nbefore the replacement turn runs. When nil the current selection\nis preserved.",
                     "type": "array",
@@ -27100,12 +27121,17 @@ const docTemplate = `{
                     "description": "Editing begins (true) or ends (false) an edit of the message. A\nchat has at most one message under edit; beginning another ends the\nfirst. While the chat is paused, beginning an edit on another\nmessage returns 409. Ending the edit of a paused chat's head sends\nit.",
                     "type": "boolean"
                 },
+                "fast_mode": {
+                    "description": "FastMode requires Content.",
+                    "type": "boolean"
+                },
                 "model_config_id": {
-                    "description": "ModelConfigID and ReasoningEffort require Content; sending either\nwithout it returns 400. Omitted values keep the stored ones.",
+                    "description": "ModelConfigID requires Content.",
                     "type": "string",
                     "format": "uuid"
                 },
                 "reasoning_effort": {
+                    "description": "ReasoningEffort requires Content.",
                     "type": "string"
                 }
             }

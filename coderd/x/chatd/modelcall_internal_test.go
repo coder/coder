@@ -3,6 +3,7 @@ package chatd
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -64,6 +65,69 @@ func requireOpenAIReasoningEffort(t *testing.T, options fantasy.ProviderOptions,
 		require.Equal(t, fantasyopenai.ReasoningEffort(effort), *opts.ReasoningEffort)
 	default:
 		t.Fatalf("unexpected openai provider options type %T", opts)
+	}
+}
+
+func TestResolvedModelCallFastModeWire(t *testing.T) {
+	t.Parallel()
+	for _, useResponses := range []bool{false, true} {
+		t.Run(fmt.Sprintf("responses=%t", useResponses), func(t *testing.T) {
+			t.Parallel()
+			for _, tc := range []struct {
+				name      string
+				allowed   bool
+				requested bool
+				wantTier  string
+			}{
+				{name: "enabled", allowed: true, requested: true, wantTier: "priority"},
+				{name: "disabled", allowed: false, requested: true, wantTier: "flex"},
+				{name: "off", allowed: true, requested: false, wantTier: "flex"},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+					ctx := testutil.Context(t, testutil.WaitShort)
+					db := dbmock.NewMockStore(gomock.NewController(t))
+					chat, _ := titleOverrideTestChatAndMessages(t)
+					providerID := uuid.New()
+					config := titleOverrideModelConfig("gpt-4o-mini", true)
+					config.AIProviderID = uuid.NullUUID{UUID: providerID, Valid: true}
+					chat.LastModelConfigID = config.ID
+					callConfig := codersdk.ChatModelCallConfig{
+						AllowFastMode:   ptr.Ref(tc.allowed),
+						OpenAIConfig:    &codersdk.ChatModelOpenAIConfig{UseResponsesAPI: ptr.Ref(useResponses)},
+						ProviderOptions: &codersdk.ChatModelProviderOptions{OpenAI: &codersdk.ChatModelOpenAIProviderOptions{ServiceTier: ptr.Ref("flex")}},
+					}
+					var err error
+					config.Options, err = json.Marshal(callConfig)
+					require.NoError(t, err)
+					db.EXPECT().GetEnabledChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
+					db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil).AnyTimes()
+					db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{ProviderID: providerID, APIKey: "test-key"}}, nil).AnyTimes()
+					var requestBody map[string]any
+					server := titleOverrideTestServer(db, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}))
+					server.aibridgeTransportFactory = aibridgeTestFactoryPointer(&aibridgeTestFactory{
+						rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+							defer req.Body.Close()
+							err := json.NewDecoder(req.Body).Decode(&requestBody)
+							if err != nil {
+								return nil, err
+							}
+							return &http.Response{StatusCode: http.StatusBadRequest, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"rejected"}}`)), Request: req}, nil
+						}),
+					})
+					resolved, err := server.resolveModelCall(ctx, modelCallSpec{
+						chat: chat, requestedFastMode: tc.requested,
+						buildOptions: modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
+					})
+					require.NoError(t, err)
+					call := resolved.newCall()
+					call.Prompt = []fantasy.Message{{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}}}}
+					_, err = resolved.model.LanguageModel().Generate(ctx, call)
+					require.Error(t, err)
+					require.Equal(t, tc.wantTier, requestBody["service_tier"])
+				})
+			}
+		})
 	}
 }
 

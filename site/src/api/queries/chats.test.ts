@@ -3315,6 +3315,29 @@ describe("mergeWatchedChatSummary", () => {
 		});
 	});
 
+	it.each([
+		{ timestamp: "2025-01-01T00:00:00.000Z", want: true },
+		{ timestamp: "2025-01-01T00:01:00.000Z", want: false },
+	])(
+		"orders Fast updates by row freshness ($timestamp)",
+		({ timestamp, want }) => {
+			const mockCachedChat = makeChat("chat-1", {
+				last_fast_mode: true,
+				updated_at: "2025-01-01T00:01:00.000Z",
+			});
+			const mockWatchedChat = {
+				...mockCachedChat,
+				last_fast_mode: false,
+				updated_at: timestamp,
+			};
+			expect(
+				mergeWatchedChatSummary(mockCachedChat, mockWatchedChat, {
+					eventKind: "status_change",
+				}).last_fast_mode,
+			).toBe(want);
+		},
+	);
+
 	it("merges last_model_config_id when watched updated_at equals cached updated_at", () => {
 		const cachedChat = makeChat("chat-1", {
 			last_model_config_id: "11111111-1111-4111-8111-111111111111",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -186,6 +187,97 @@ func TestBuildTurnEnvironmentSplitsPendingUserRowsFromCompactionPrompt(t *testin
 	wantSummaryCall := env.CallTemplate
 	wantSummaryCall.ToolChoice = new(fantasy.ToolChoiceNone)
 	require.Equal(t, wantSummaryCall, env.Compaction.Options.SummaryCall)
+}
+
+func TestBuildTurnEnvironmentFastModeWire(t *testing.T) {
+	t.Parallel()
+
+	db, ps := dbtestutil.NewDB(t)
+	ctx := chatdTestContext(t)
+	user := dbgen.User(t, db, database.User{})
+	org := dbgen.Organization(t, db, database.Organization{})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
+	provider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{Type: database.AIProviderTypeOpenai}, "test-key")
+	options, err := json.Marshal(codersdk.ChatModelCallConfig{
+		AllowFastMode: ptr.Ref(true),
+		OpenAIConfig:  &codersdk.ChatModelOpenAIConfig{UseResponsesAPI: ptr.Ref(true)},
+		ProviderOptions: &codersdk.ChatModelProviderOptions{
+			OpenAI: &codersdk.ChatModelOpenAIProviderOptions{ServiceTier: ptr.Ref("flex")},
+		},
+	})
+	require.NoError(t, err)
+	modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		Model: "gpt-4o-mini", OrganizationID: org.ID,
+		AIProviderID: uuid.NullUUID{UUID: provider.ID, Valid: true}, Options: options,
+	})
+	makeChat := func(parentID uuid.UUID) chatstate.CreateChatResult {
+		t.Helper()
+		input := chatstate.CreateChatInput{
+			OrganizationID: org.ID, OwnerID: user.ID,
+			LastModelConfigID: modelConfig.ID, Title: "fast turn", ClientType: database.ChatClientTypeApi,
+			InitialMessages: []chatstate.Message{{
+				Role: database.ChatMessageRoleUser, Content: mustMarshalText(t, "hello"),
+				Visibility:     database.ChatMessageVisibilityBoth,
+				ModelConfigID:  uuid.NullUUID{UUID: modelConfig.ID, Valid: true},
+				CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
+				ContentVersion: chatprompt.CurrentContentVersion,
+				FastMode:       sql.NullBool{Bool: true, Valid: true},
+			}},
+		}
+		if parentID != uuid.Nil {
+			input.ParentChatID = uuid.NullUUID{UUID: parentID, Valid: true}
+			input.RootChatID = input.ParentChatID
+		}
+		created, err := chatstate.CreateChat(ctx, db, ps, input)
+		require.NoError(t, err)
+		require.Equal(t, sql.NullBool{Bool: true, Valid: true}, created.Chat.LastFastMode)
+		return created
+	}
+	root := makeChat(uuid.Nil)
+	child := makeChat(root.Chat.ID)
+
+	var requestBody map[string]any
+	server := newInternalTestServer(t, db, ps, withInternalTestServerTransportFactory(&aibridgeTestFactory{
+		rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			defer req.Body.Close()
+			if err := json.NewDecoder(req.Body).Decode(&requestBody); err != nil {
+				return nil, err
+			}
+			return &http.Response{
+				StatusCode: http.StatusBadRequest,
+				Body:       io.NopCloser(strings.NewReader(`{"error":{"message":"rejected"}}`)),
+				Request:    req,
+			}, nil
+		}),
+	}))
+	assertTier := func(env turnEnvironment, call fantasy.Call, want string) {
+		t.Helper()
+		requestBody = nil
+		call.Prompt = []fantasy.Message{{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}}}}
+		_, err := env.Model.LanguageModel().Generate(ctx, call)
+		require.Error(t, err)
+		require.Equal(t, want, requestBody["service_tier"])
+	}
+	checkTurn := func(created chatstate.CreateChatResult, want string) {
+		t.Helper()
+		env, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: created.Chat, Messages: created.InitialMessages})
+		require.NoError(t, err)
+		defer env.Close()
+		assertTier(env, env.CallTemplate, want)
+		assertTier(env, env.Compaction.Options.SummaryCall, "flex")
+	}
+	checkTurn(root, "priority")
+	checkTurn(child, "flex")
+
+	_, err = db.UpdateChatModelConfig(ctx, database.UpdateChatModelConfigParams{
+		ID: modelConfig.ID, Model: modelConfig.Model, DisplayName: modelConfig.DisplayName,
+		Enabled: modelConfig.Enabled, IsDefault: modelConfig.IsDefault,
+		ContextLimit: modelConfig.ContextLimit, CompressionThreshold: modelConfig.CompressionThreshold,
+		AIProviderID: modelConfig.AIProviderID,
+		Options:      json.RawMessage(`{"allow_fast_mode":false,"openai_config":{"use_responses_api":true},"provider_options":{"openai":{"service_tier":"flex"}}}`),
+	})
+	require.NoError(t, err)
+	checkTurn(root, "flex")
 }
 
 func TestBuildTurnEnvironmentReplacesUnsupportedMedia(t *testing.T) {

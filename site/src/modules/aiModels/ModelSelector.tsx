@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { CheckIcon, InfoIcon } from "lucide-react";
+import { CheckIcon, InfoIcon, ZapIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 import { Button } from "#/components/Button/Button";
@@ -17,6 +17,7 @@ import {
 	PopoverTrigger,
 } from "#/components/Popover/Popover";
 import { Slider } from "#/components/Slider/Slider";
+import { Switch } from "#/components/Switch/Switch";
 import {
 	Tooltip,
 	TooltipContent,
@@ -37,6 +38,7 @@ export type ModelSelectorOption = {
 	contextLimit?: number;
 	reasoningEffortDefault?: string;
 	reasoningEfforts?: readonly string[];
+	fastModeAvailable?: boolean;
 };
 
 type ModelSelectorProps = {
@@ -66,6 +68,8 @@ type ModelSelectorProps = {
 	enableMobileFullWidthDropdown?: boolean;
 	reasoningEffort?: string;
 	onReasoningEffortChange?: (value: string) => void;
+	fastMode?: boolean;
+	onFastModeChange?: (value: boolean) => void;
 };
 
 export const formatContextLimit = (tokens: number): string => {
@@ -115,6 +119,8 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 	enableMobileFullWidthDropdown = false,
 	reasoningEffort,
 	onReasoningEffortChange,
+	fastMode,
+	onFastModeChange,
 }) => {
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
@@ -156,11 +162,15 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 		<Popover open={open} onOpenChange={handleOpenChange}>
 			<PopoverTrigger asChild disabled={isDisabled}>
 				<Button
-					aria-label={
-						triggerAriaLabel
-							? `${triggerAriaLabel}, ${triggerLabel}`
-							: triggerLabel
-					}
+					aria-label={[
+						triggerAriaLabel,
+						triggerLabel,
+						selectedModel?.fastModeAvailable && fastMode
+							? "fast mode on"
+							: undefined,
+					]
+						.filter(Boolean)
+						.join(", ")}
 					aria-expanded={open}
 					aria-controls={open ? contentId : undefined}
 					disabled={isDisabled}
@@ -187,6 +197,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 							</span>
 						)}
 						<span className="truncate">{triggerLabel}</span>
+						{selectedModel?.fastModeAvailable && fastMode && (
+							<ZapIcon aria-hidden="true" className="size-3 shrink-0" />
+						)}
 					</span>
 					<ChevronDownIcon open={open} />
 				</Button>
@@ -294,8 +307,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 												onValueChange(option.id);
 												setSearch("");
 												if (
-													!option.reasoningEfforts?.length ||
-													!onReasoningEffortChange
+													(!option.reasoningEfforts?.length ||
+														!onReasoningEffortChange) &&
+													!(option.fastModeAvailable && onFastModeChange)
 												) {
 													handleOpenChange(false);
 												}
@@ -316,8 +330,51 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 							onChange={onReasoningEffortChange}
 						/>
 					)}
+				{selectedModel?.fastModeAvailable && onFastModeChange && (
+					<FastModeRow value={fastMode ?? false} onChange={onFastModeChange} />
+				)}
 			</PopoverContent>
 		</Popover>
+	);
+};
+
+type FastModeRowProps = {
+	value: boolean;
+	onChange: (value: boolean) => void;
+};
+
+const FastModeRow: React.FC<FastModeRowProps> = ({ value, onChange }) => {
+	const id = useId();
+	return (
+		<div className="flex items-center justify-between gap-3 border-t px-3 py-2">
+			<label
+				className="flex items-center gap-1.5 text-xs text-content-secondary"
+				htmlFor={id}
+			>
+				<ZapIcon aria-hidden="true" className="size-3.5" />
+				Fast
+			</label>
+			<Tooltip>
+				<TooltipTrigger asChild>
+					<Button
+						variant="subtle"
+						size="icon"
+						aria-label="About fast mode"
+						className="size-6 rounded-full p-0 [&>svg]:size-3! [&>svg]:p-0!"
+					>
+						<InfoIcon aria-hidden="true" />
+					</Button>
+				</TooltipTrigger>
+				<TooltipContent side="top" className="max-w-60">
+					Fast requests priority processing at higher cost. Off uses the
+					configured tier.
+				</TooltipContent>
+			</Tooltip>
+			<span className="ml-auto text-xs text-content-secondary">
+				Higher cost
+			</span>
+			<Switch id={id} checked={value} onCheckedChange={onChange} />
+		</div>
 	);
 };
 

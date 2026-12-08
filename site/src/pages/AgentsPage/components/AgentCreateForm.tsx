@@ -84,6 +84,7 @@ export type CreateChatOptions = {
 	workspaceId?: string;
 	model?: string;
 	reasoningEffort?: string;
+	fastMode: boolean;
 	mcpServerIds?: string[];
 	organizationId: string;
 	/** The project the chat joins, when the form composes for one. */
@@ -617,6 +618,17 @@ const AgentCreateFormContent: React.FC<AgentCreateFormProps> = ({
 				selectedModelOption.reasoningEffortDefault,
 			)
 		: undefined;
+	const [fastSelection, setFastSelection] = useState({
+		model: selectedModel,
+		enabled: false,
+	});
+	if (fastSelection.model !== selectedModel) {
+		setFastSelection({ model: selectedModel, enabled: false });
+	}
+	const fastMode =
+		selectedModelOption?.fastModeAvailable === true &&
+		fastSelection.model === selectedModel &&
+		fastSelection.enabled;
 	const [planModeEnabled, setPlanModeEnabled] = useState(false);
 	const hasModelOptions = modelOptions.length > 0;
 	const hasUserFixableModelProviders = hasUserFixableProviders(modelCatalog);
@@ -672,11 +684,6 @@ const AgentCreateFormContent: React.FC<AgentCreateFormProps> = ({
 		setUserMCPServerIds(null);
 		setPickedProject(null);
 		setSelectedOrg(organization);
-	};
-
-	const handleModelChange = (value: string) => {
-		setHasUserSelectedModel(true);
-		setUserSelectedModel(value);
 	};
 
 	// Filter workspaces by the selected organization. We use
@@ -779,6 +786,7 @@ const AgentCreateFormContent: React.FC<AgentCreateFormProps> = ({
 			workspaceId: effectiveWorkspaceId ?? undefined,
 			model: submittedModel,
 			reasoningEffort: effectiveReasoningEffort,
+			fastMode,
 			organizationId,
 			projectId: chatProjectId,
 			mcpServerIds:
@@ -927,6 +935,14 @@ const AgentCreateFormContent: React.FC<AgentCreateFormProps> = ({
 		}
 	}, [prefillFile, canAttachPrefillFile]);
 
+	const handleModelChange = (value: string) => {
+		if (value !== selectedModel) {
+			setFastSelection({ model: value, enabled: false });
+		}
+		setHasUserSelectedModel(true);
+		setUserSelectedModel(value);
+	};
+
 	const showOrgSelector =
 		showOrganizations && isUserOrgSelectionActive && permittedOrgs.length > 1;
 	// Waits for the organization to settle so the list is scoped to the
@@ -1074,6 +1090,10 @@ const AgentCreateFormContent: React.FC<AgentCreateFormProps> = ({
 					modelSelectorPlaceholder={modelSelectorPlaceholder}
 					reasoningEffort={effectiveReasoningEffort}
 					onReasoningEffortChange={handleReasoningEffortChange}
+					fastMode={fastMode}
+					onFastModeChange={(value: boolean) => {
+						setFastSelection({ model: selectedModel, enabled: value });
+					}}
 					isModelCatalogLoading={isModelDataPending}
 					hasModelOptions={hasModelOptions}
 					planModeEnabled={planModeEnabled}

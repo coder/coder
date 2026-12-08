@@ -26,6 +26,7 @@ import {
 	providerInfoByIDFromUserConfigs,
 	resolveModelOptionId,
 	resolveModelSelector,
+	toEnabledModelSelectorOptions,
 } from "./modelOptions";
 
 const createConfig = (
@@ -94,6 +95,63 @@ const createProviderConfig = (
 	allow_user_api_key: false,
 	allow_central_api_key_fallback: false,
 	...overrides,
+});
+
+describe("Fast model options", () => {
+	it("only offers Fast when the raw provider schema supports it and the model opts in without priority already configured", () => {
+		const mockAvailableModel = createConfig({
+			id: "available",
+			ai_provider_id: "prov-openai",
+			model: "gpt-5",
+			model_config: { allow_fast_mode: true },
+		});
+		const mockPriorityModel = createConfig({
+			...mockAvailableModel,
+			id: "priority",
+			model_config: {
+				allow_fast_mode: true,
+				provider_options: { openai: { service_tier: " PRIORITY " } },
+			},
+		});
+		const mockUnsupportedModel = createConfig({
+			...mockAvailableModel,
+			id: "unsupported",
+			ai_provider_id: "prov-anthropic",
+		});
+		const mockDisabledModel = createConfig({
+			...mockAvailableModel,
+			id: "disabled",
+			model_config: { allow_fast_mode: false },
+		});
+		const models = [
+			mockAvailableModel,
+			mockPriorityModel,
+			mockUnsupportedModel,
+			mockDisabledModel,
+		];
+		const catalog = createCatalog([
+			{ provider: "openai", available: true },
+			{ provider: "anthropic", available: true },
+		]);
+		for (const options of [
+			getModelOptionsFromModels(
+				models,
+				catalog,
+				providerInfoByID,
+				testOrganizationID,
+			),
+			toEnabledModelSelectorOptions(models, providerInfoByID),
+		]) {
+			expect(
+				options.find((option) => option.id === "available")?.fastModeAvailable,
+			).toBe(true);
+			for (const id of ["priority", "unsupported", "disabled"]) {
+				expect(
+					options.find((option) => option.id === id)?.fastModeAvailable,
+				).toBeUndefined();
+			}
+		}
+	});
 });
 
 describe("hasUserFixableProviders", () => {

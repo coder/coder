@@ -55,6 +55,8 @@ export type SubmitChatTurnParams = {
 	effectiveSelectedModel: string;
 	modelOptions: readonly ModelSelectorOption[];
 	effectiveReasoningEffort: string | undefined;
+	effectiveFastMode: boolean;
+	isEditFastModeDirty: boolean;
 	mcpServerIds: readonly string[];
 	editMessage: (args: {
 		messageId: number;
@@ -216,6 +218,8 @@ export async function submitChatTurn(
 		effectiveSelectedModel,
 		modelOptions,
 		effectiveReasoningEffort,
+		effectiveFastMode,
+		isEditFastModeDirty,
 		isEditReasoningEffortDirtyRef,
 		isEditModelDirtyRef,
 		mcpServerIds,
@@ -289,10 +293,8 @@ export async function submitChatTurn(
 		const row = selectQueuedMessages(store.getSnapshot()).find(
 			(queued) => queued.id === queuedMessageID,
 		);
-		// A queued row keeps its model and effort unless the user changes
-		// them during this edit; the picker otherwise shows the chat's model,
-		// not the row's. A row whose model is no longer selectable takes the
-		// picker's model, as a history edit does.
+		// Preserve untouched per-turn options. An unavailable original model
+		// takes the picker's fallback, as a history edit does.
 		const request: TypesGen.EditChatQueuedMessageRequest = {
 			content,
 			model_config_id:
@@ -303,6 +305,12 @@ export async function submitChatTurn(
 			reasoning_effort: isEditReasoningEffortDirtyRef.current
 				? effectiveReasoningEffort
 				: undefined,
+			fast_mode:
+				isEditFastModeDirty ||
+				isEditModelDirtyRef.current ||
+				isUnavailableHistoricalModelID(row?.model_config_id, modelOptions)
+					? effectiveFastMode
+					: undefined,
 			editing: false,
 		};
 		await store.runPendingAction(
@@ -335,6 +343,15 @@ export async function submitChatTurn(
 				reasoningEffort: effectiveReasoningEffort,
 				isReasoningEffortDirty: isEditReasoningEffortDirtyRef.current,
 			}),
+			fast_mode:
+				isEditFastModeDirty ||
+				isEditModelDirtyRef.current ||
+				isUnavailableHistoricalModelID(
+					originalEditedMessage?.model_config_id,
+					modelOptions,
+				)
+					? effectiveFastMode
+					: undefined,
 			mcp_server_ids: [...mcpServerIds],
 		};
 		await runTurnRequest(
@@ -357,6 +374,7 @@ export async function submitChatTurn(
 		content,
 		model_config_id: selectedModelConfigID,
 		reasoning_effort: effectiveReasoningEffort,
+		fast_mode: effectiveFastMode,
 		mcp_server_ids: [...mcpServerIds],
 		...planModeFieldsForCreateMessage(clearPlanMode),
 		busy_behavior: busyBehavior,

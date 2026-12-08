@@ -1,6 +1,8 @@
 package chatd
 
 import (
+	"database/sql"
+
 	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
 
@@ -27,7 +29,7 @@ func systemMessage(rawContent pqtype.NullRawMessage, modelConfigID uuid.UUID) ch
 	}
 }
 
-func userMessage(rawContent pqtype.NullRawMessage, modelConfigID, createdBy uuid.UUID, reasoningEffort *string) chatstate.Message {
+func userMessage(rawContent pqtype.NullRawMessage, modelConfigID, createdBy uuid.UUID, reasoningEffort *string, fastMode *bool) chatstate.Message {
 	var effort database.NullChatReasoningEffort
 	if reasoningEffort != nil && *reasoningEffort != "" {
 		effort = database.NullChatReasoningEffort{ChatReasoningEffort: database.ChatReasoningEffort(*reasoningEffort), Valid: true}
@@ -38,6 +40,7 @@ func userMessage(rawContent pqtype.NullRawMessage, modelConfigID, createdBy uuid
 		Visibility:      database.ChatMessageVisibilityBoth,
 		ModelConfigID:   uuid.NullUUID{UUID: modelConfigID, Valid: modelConfigID != uuid.Nil},
 		ReasoningEffort: effort,
+		FastMode:        sql.NullBool{Bool: fastMode != nil && *fastMode, Valid: fastMode != nil},
 		CreatedBy:       uuid.NullUUID{UUID: createdBy, Valid: createdBy != uuid.Nil},
 		ContentVersion:  chatprompt.CurrentContentVersion,
 	}

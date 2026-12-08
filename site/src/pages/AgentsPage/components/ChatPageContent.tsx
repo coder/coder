@@ -335,6 +335,8 @@ type ChatPageInputProps = {
 	modelOptions: readonly ModelSelectorOption[];
 	modelSelectorPlaceholder: string;
 	modelSelectorHelp?: React.ReactNode;
+	fastMode: boolean;
+	onFastModeChange: (value: boolean) => void;
 	reasoningEffort?: string;
 	onReasoningEffortChange: (value: string) => void;
 	canConfigureAgentSetup: boolean;
@@ -393,6 +395,8 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 	modelOptions,
 	modelSelectorPlaceholder,
 	modelSelectorHelp,
+	fastMode,
+	onFastModeChange,
 	reasoningEffort,
 	onReasoningEffortChange,
 	canConfigureAgentSetup,
@@ -864,6 +868,8 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 			onModelChange={onModelChange}
 			modelOptions={modelOptions}
 			modelSelectorPlaceholder={modelSelectorPlaceholder}
+			fastMode={fastMode}
+			onFastModeChange={onFastModeChange}
 			reasoningEffort={reasoningEffort}
 			onReasoningEffortChange={onReasoningEffortChange}
 			planModeEnabled={planModeEnabled}

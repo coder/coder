@@ -427,6 +427,7 @@ type CreateOptions struct {
 	TitleSource     database.ChatTitleSource
 	ModelConfigID   uuid.UUID
 	ReasoningEffort *string
+	FastMode        *bool
 	ChatMode        database.NullChatMode
 	PlanMode        database.NullChatPlanMode
 	ClientType      database.ChatClientType
@@ -459,6 +460,7 @@ type SendMessageOptions struct {
 	Content         []codersdk.ChatMessagePart
 	ModelConfigID   uuid.UUID
 	ReasoningEffort *string
+	FastMode        *bool
 	BusyBehavior    SendMessageBusyBehavior
 	PlanMode        *database.NullChatPlanMode
 	MCPServerIDs    *[]uuid.UUID
@@ -497,6 +499,7 @@ type EditMessageOptions struct {
 	// original message's model is preserved.
 	ModelConfigID   uuid.UUID
 	ReasoningEffort *string
+	FastMode        *bool
 	// MCPServerIDs, when non-nil, replaces the chat's MCP server
 	// selection before the replacement turn runs. When nil the
 	// current selection is preserved.
@@ -746,7 +749,7 @@ func (p *Server) CreateChat(ctx context.Context, opts CreateOptions) (database.C
 		if marshalErr != nil {
 			return database.Chat{}, xerrors.Errorf("marshal initial user content: %w", marshalErr)
 		}
-		initialMessages = append(initialMessages, userMessage(userContent, opts.ModelConfigID, cmp.Or(opts.CreatedBy, opts.OwnerID), opts.ReasoningEffort))
+		initialMessages = append(initialMessages, userMessage(userContent, opts.ModelConfigID, cmp.Or(opts.CreatedBy, opts.OwnerID), opts.ReasoningEffort, opts.FastMode))
 	}
 
 	result, err := chatstate.CreateChatWithID(ctx, p.db, p.pubsub, chatID, chatstate.CreateChatInput{
@@ -875,6 +878,12 @@ func validateCreateModelConfigID(
 		return xerrors.Errorf("%w: %s", ErrInvalidModelConfigID, modelConfigID)
 	}
 	return xerrors.Errorf("get requested model config %s: %w", modelConfigID, err)
+}
+
+// ResolveChatModelConfigID selects the model that a send or message edit
+// would use, falling back to the default when its chosen model is unavailable.
+func ResolveChatModelConfigID(ctx context.Context, store database.Store, chat database.Chat, modelConfigID uuid.UUID) (uuid.UUID, error) {
+	return resolveFallbackModelConfigID(ctx, store, chat, modelConfigID)
 }
 
 func resolveFallbackModelConfigID(

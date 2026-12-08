@@ -887,6 +887,9 @@ export const mergeWatchedChatSummary = (
 	const nextLastModelConfigId = adoptsRowFields
 		? watchedChat.last_model_config_id
 		: cachedChat.last_model_config_id;
+	const nextLastFastMode = adoptsRowFields
+		? watchedChat.last_fast_mode
+		: cachedChat.last_fast_mode;
 	// The summary writes (UpdateChatLastTurnSummary, UpdateChatSummary) never
 	// bump chats.updated_at, and both events publish pre-write chat snapshots,
 	// so updated_at cannot order summary_change against chat_summary_change and
@@ -921,6 +924,7 @@ export const mergeWatchedChatSummary = (
 		nextWorkspaceId === cachedChat.workspace_id &&
 		nextBuildId === cachedChat.build_id &&
 		nextLastModelConfigId === cachedChat.last_model_config_id &&
+		nextLastFastMode === cachedChat.last_fast_mode &&
 		nextLastTurnSummary === cachedChat.last_turn_summary &&
 		nextSummary === cachedChat.summary &&
 		nextHasUnread === cachedChat.has_unread &&
@@ -941,6 +945,7 @@ export const mergeWatchedChatSummary = (
 		workspace_id: nextWorkspaceId,
 		build_id: nextBuildId,
 		last_model_config_id: nextLastModelConfigId,
+		last_fast_mode: nextLastFastMode,
 		last_turn_summary: nextLastTurnSummary,
 		summary: nextSummary,
 		has_unread: nextHasUnread,

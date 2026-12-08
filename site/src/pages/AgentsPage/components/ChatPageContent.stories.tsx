@@ -138,6 +138,8 @@ const StoryChatPageInput: React.FC<{
 			editingTarget={null}
 			onCancelEdit={fn()}
 			isReadOnly={false}
+			fastMode={false}
+			onFastModeChange={fn()}
 			onReasoningEffortChange={fn()}
 			unsupportedProviderNames={[]}
 			onPlanModeToggle={fn()}
@@ -610,6 +612,8 @@ const CompactionChatPageInput: React.FC = () => {
 				editingTarget={null}
 				onCancelEdit={fn()}
 				isReadOnly={false}
+				fastMode={false}
+				onFastModeChange={fn()}
 				onReasoningEffortChange={fn()}
 				unsupportedProviderNames={[]}
 				onPlanModeToggle={fn()}

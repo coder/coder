@@ -74,6 +74,7 @@ import { isChatAgentBindingUnresolved } from "../components/ChatConversation/wat
 import { workspaceSkillsFromChat } from "../components/ChatPageContent";
 import { getModelSelectorHelp } from "../components/ModelSelectorHelp";
 import { useAgentChatPanelPreference } from "../components/RightPanel/useAgentChatPanelPreference";
+import { useChatTurnOptions } from "../hooks/useChatTurnOptions";
 import {
 	type SendChatTurnOptions,
 	useConversationEditingState,
@@ -431,7 +432,7 @@ const AgentChatPage: React.FC = () => {
 
 	// Validate explicit and historical choices against organization options.
 	// Prefer the usable organization default before another organization model.
-	const effectiveSelectedModel = (() => {
+	const draftSelectedModel = (() => {
 		const resolvedSelectedModel = resolveModelOptionId(
 			selectedModel,
 			modelOptions,
@@ -476,17 +477,6 @@ const AgentChatPage: React.FC = () => {
 				? "No usable chat model is available. Add your API key in provider settings to enable models."
 				: "No usable chat model is currently available. Generation is disabled."
 			: undefined;
-
-	const effectiveModelOption = modelOptions.find(
-		(option) => option.id === effectiveSelectedModel,
-	);
-	const effectiveReasoningEffort = effectiveModelOption
-		? pickReasoningEffort(
-				selectedReasoningEffort || chat?.last_reasoning_effort,
-				effectiveModelOption.reasoningEfforts ?? [],
-				effectiveModelOption.reasoningEffortDefault,
-			)
-		: undefined;
 
 	const modelSelectorPlaceholder = getModelSelectorPlaceholder(
 		modelOptions,
@@ -634,16 +624,28 @@ const AgentChatPage: React.FC = () => {
 		setQueuedMessageEditing,
 	});
 
-	const composerTargetContent = useChatSelector(store, (s) => {
+	const composerTargetMessage = useChatSelector(store, (s) => {
 		if (composerTarget === null) {
 			return undefined;
 		}
 		if (composerTarget.kind === "queued") {
-			return selectQueuedMessages(s).find((row) => row.id === composerTarget.id)
-				?.content;
+			return selectQueuedMessages(s).find(
+				(row) => row.id === composerTarget.id,
+			);
 		}
-		return selectMessagesByID(s).get(composerTarget.id)?.content;
+		return selectMessagesByID(s).get(composerTarget.id);
 	});
+
+	const turnOptions = useChatTurnOptions({
+		draftModel: draftSelectedModel,
+		isEditing: composerTarget !== null,
+		editedMessage: composerTargetMessage,
+		modelOptions,
+		lastModelConfigID: chatLastModelConfigID,
+		lastFastMode: chat?.last_fast_mode,
+		onDraftModelChange: setSelectedModel,
+	});
+	const effectiveSelectedModel = turnOptions.model;
 
 	const editing = useConversationEditingState({
 		chatID: agentId,
@@ -653,12 +655,24 @@ const AgentChatPage: React.FC = () => {
 		composerMode,
 		setComposerMode,
 		target: composerTarget,
-		targetContent: composerTargetContent,
+		targetContent: composerTargetMessage?.content,
 		onLoadedTargetChange: () => {
+			turnOptions.resetEditChoices();
 			isEditReasoningEffortDirtyRef.current = false;
 			isEditModelDirtyRef.current = false;
 		},
 	});
+
+	const effectiveModelOption = modelOptions.find(
+		(option) => option.id === effectiveSelectedModel,
+	);
+	const effectiveReasoningEffort = effectiveModelOption
+		? pickReasoningEffort(
+				selectedReasoningEffort || chat?.last_reasoning_effort,
+				effectiveModelOption.reasoningEfforts ?? [],
+				effectiveModelOption.reasoningEffortDefault,
+			)
+		: undefined;
 
 	// Closes the composer's edit of the row and discards its typed text; the
 	// server acts on the row's saved content.
@@ -755,6 +769,8 @@ const AgentChatPage: React.FC = () => {
 		effectiveSelectedModel,
 		modelOptions,
 		effectiveReasoningEffort,
+		effectiveFastMode: turnOptions.fastMode,
+		isEditFastModeDirty: turnOptions.isEditFastModeDirty,
 		mcpServerIds: effectiveMCPServerIds,
 		editMessage,
 		saveQueuedMessage,
@@ -858,7 +874,7 @@ const AgentChatPage: React.FC = () => {
 					editing={{ ...editing, handleBeginHistoryEdit, handleCancelEdit }}
 					effectiveSelectedModel={effectiveSelectedModel}
 					setSelectedModel={(model) => {
-						setSelectedModel(model);
+						turnOptions.selectModel(model);
 						if (editing.editingTarget !== null) {
 							isEditModelDirtyRef.current = true;
 						}
@@ -869,6 +885,8 @@ const AgentChatPage: React.FC = () => {
 					modelSelectorHelp={modelSelectorHelp}
 					modelCatalogError={modelsQuery.error}
 					unavailableModelNotice={unavailableModelNotice}
+					fastMode={turnOptions.fastMode}
+					onFastModeChange={turnOptions.selectFastMode}
 					reasoningEffort={effectiveReasoningEffort}
 					onReasoningEffortChange={(value) => {
 						setSelectedReasoningEffort(value);

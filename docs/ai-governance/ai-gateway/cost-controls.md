@@ -223,6 +223,8 @@ To use your own price for any of these models, see [Configure model prices](#con
 >
 > - Default prices are list prices.
 >   A custom price brings spend closer to the rates a deployment actually pays, though billing rules that are not a per-token rate, such as committed-use discounts, cannot be represented.
+> - [Fast Mode](../../coder-agents/index.md#fast-mode) requests priority processing at higher cost.
+>   Coder uses the same model price regardless of service tier, so chat cost estimates and budget spend can understate provider charges for Fast requests.
 > - A model with no price adds nothing to spend.
 >   Its token usage is still recorded, but it never counts toward a limit, so a user who calls only unpriced models is effectively unlimited.
 >   Setting a price for the model closes the gap.

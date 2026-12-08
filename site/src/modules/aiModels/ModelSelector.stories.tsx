@@ -67,6 +67,11 @@ const effortModel: ModelSelectorOption = {
 	],
 };
 
+const mockFastModel: ModelSelectorOption = {
+	...effortModel,
+	fastModeAvailable: true,
+};
+
 const longNameModel: ModelSelectorOption = {
 	...MockModelSelectorOption,
 	id: "openai/gpt-4o-mini-extended",
@@ -87,6 +92,34 @@ const meta: Meta<typeof ModelSelector> = {
 
 export default meta;
 type Story = StoryObj<typeof ModelSelector>;
+
+export const FastOff: Story = {
+	args: {
+		options: [mockFastModel],
+		value: mockFastModel.id,
+		fastMode: false,
+		onFastModeChange: fn(),
+		reasoningEffort: "medium",
+		onReasoningEffortChange: fn(),
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole("combobox"));
+	},
+};
+
+export const FastOn: Story = {
+	...FastOff,
+	args: { ...FastOff.args, fastMode: true },
+};
+
+export const FastMobile: Story = {
+	...FastOn,
+	args: { ...FastOn.args, enableMobileFullWidthDropdown: true },
+	parameters: {
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+};
 
 // ---------------------------------------------------------------------------
 // Single provider stories

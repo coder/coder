@@ -165,6 +165,8 @@ type AgentChatInputProps = {
 	modelOptions: readonly ModelSelectorOption[];
 	modelSelectorPlaceholder: string;
 	hasModelOptions: boolean;
+	fastMode?: boolean;
+	onFastModeChange?: (value: boolean) => void;
 	reasoningEffort?: string;
 	onReasoningEffortChange?: (value: string) => void;
 	planModeEnabled: boolean;
@@ -325,6 +327,8 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 	modelOptions,
 	modelSelectorPlaceholder,
 	hasModelOptions,
+	fastMode,
+	onFastModeChange,
 	reasoningEffort,
 	onReasoningEffortChange,
 	planModeEnabled,
@@ -1392,6 +1396,8 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 								dropdownSide="top"
 								dropdownAlign="start"
 								enableMobileFullWidthDropdown
+								fastMode={fastMode}
+								onFastModeChange={onFastModeChange}
 								reasoningEffort={reasoningEffort}
 								onReasoningEffortChange={onReasoningEffortChange}
 							/>

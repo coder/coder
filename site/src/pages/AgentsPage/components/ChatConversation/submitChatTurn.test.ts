@@ -66,6 +66,8 @@ const buildParams = (
 		effectiveSelectedModel: pickerModel.id,
 		modelOptions: [pickerModel],
 		effectiveReasoningEffort: undefined,
+		effectiveFastMode: false,
+		isEditFastModeDirty: false,
 		mcpServerIds: ["mcp-1"],
 		editMessage: vi.fn().mockResolvedValue(undefined),
 		saveQueuedMessage: vi.fn().mockResolvedValue(undefined),
@@ -411,6 +413,61 @@ describe("submitChatTurn", () => {
 		expect(editMessage).not.toHaveBeenCalled();
 		expect(sendMessage).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		{
+			name: "preserves",
+			fastDirty: false,
+			modelDirty: false,
+			value: false,
+			want: undefined,
+		},
+		{
+			name: "enables",
+			fastDirty: true,
+			modelDirty: false,
+			value: true,
+			want: true,
+		},
+		{
+			name: "disables",
+			fastDirty: true,
+			modelDirty: false,
+			value: false,
+			want: false,
+		},
+		{
+			name: "resets on model switch",
+			fastDirty: false,
+			modelDirty: true,
+			value: false,
+			want: false,
+		},
+	])(
+		"$name Fast on history edits",
+		async ({ fastDirty, modelDirty, value, want }) => {
+			const params = buildParams({
+				editingTarget: { kind: "history", id: 5 },
+				store: seededStore([
+					{
+						...MockChatMessage,
+						id: 5,
+						model_config_id: pickerModel.id,
+						fast_mode: true,
+					},
+				]),
+				effectiveFastMode: value,
+				isEditFastModeDirty: fastDirty,
+				isEditModelDirtyRef: { current: modelDirty },
+			});
+			await submitChatTurn(params);
+			expect(params.editMessage).toHaveBeenCalledWith(
+				expect.objectContaining({
+					req: expect.objectContaining({ fast_mode: want }),
+				}),
+			);
+		},
+	);
 
 	it.each([
 		{ name: "omits", isDirty: false, want: undefined },

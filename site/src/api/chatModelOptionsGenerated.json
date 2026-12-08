@@ -70,6 +70,16 @@
 				"input_type": "select"
 			},
 			{
+				"json_name": "allow_fast_mode",
+				"go_name": "AllowFastMode",
+				"type": "boolean",
+				"description": "Allow users to request priority processing at higher cost. Confirm that the endpoint and model support priority processing before enabling.",
+				"label": "Allow Fast Mode",
+				"required": false,
+				"input_type": "select",
+				"visible_for_providers": ["openai"]
+			},
+			{
 				"json_name": "openai_config.use_responses_api",
 				"go_name": "OpenaiConfig.UseResponsesAPI",
 				"type": "boolean",

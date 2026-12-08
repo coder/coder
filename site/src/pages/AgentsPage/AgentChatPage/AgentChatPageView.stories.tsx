@@ -81,6 +81,10 @@ const defaultModelOptions: ModelSelectorOption[] = [
 	},
 ];
 
+const mockFastModelOptions: ModelSelectorOption[] = [
+	{ ...defaultModelOptions[0], fastModeAvailable: true },
+];
+
 const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
 const buildChat = (overrides: Partial<TypesGen.Chat> = {}): TypesGen.Chat => ({
@@ -215,6 +219,8 @@ const StoryAgentChatPageView: React.FC<StoryProps> = ({
 		providerCount: 1,
 		modelCount: 1,
 		unsupportedProviderNames: [],
+		fastMode: false,
+		onFastModeChange: fn(),
 		onReasoningEffortChange: fn(),
 		isModelCatalogLoading: false,
 		onPlanModeToggle: fn(),
@@ -309,6 +315,31 @@ type Story = StoryObj<typeof AgentChatPageView>;
 /** Basic conversation view with a chat title, workspace, and no archive. */
 export const Default: Story = {
 	render: () => <StoryAgentChatPageView />,
+};
+
+export const ExistingChatFastOff: Story = {
+	render: () => (
+		<StoryAgentChatPageView
+			modelOptions={mockFastModelOptions}
+			chat={{ last_fast_mode: false }}
+		/>
+	),
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("combobox", { name: /GPT-4o/ }),
+		);
+	},
+};
+
+export const ExistingChatFastOn: Story = {
+	...ExistingChatFastOff,
+	render: () => (
+		<StoryAgentChatPageView
+			modelOptions={mockFastModelOptions}
+			chat={{ last_fast_mode: true }}
+			fastMode
+		/>
+	),
 };
 
 export const CachedModelsWithRefetchError: Story = {

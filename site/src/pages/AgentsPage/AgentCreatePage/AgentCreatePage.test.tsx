@@ -92,6 +92,7 @@ vi.mock("../components/AgentCreateForm", async (importOriginal) => {
 					onClick={() =>
 						onCreateChat({
 							message: "Create this chat",
+							fastMode: false,
 							organizationId:
 								project?.organization_id ?? MockDefaultOrganization.id,
 						} satisfies CreateChatOptions).catch(() => {})
@@ -279,6 +280,7 @@ describe("AgentCreatePage project assignment", () => {
 		await expect(
 			formProps.onCreateChat?.({
 				message: "Run triage",
+				fastMode: false,
 				organizationId: MockChatProject.organization_id,
 				projectId: MockChatProject.id,
 			}),
@@ -902,6 +904,7 @@ const submit = (options: Partial<CreateChatOptions>) => {
 	return act(() =>
 		onCreateChat({
 			message: "inspect this archive",
+			fastMode: false,
 			organizationId: MockDefaultOrganization.id,
 			workspaceId: "ws-1",
 			...options,
@@ -930,6 +933,21 @@ describe("AgentCreatePage workspace uploads", () => {
 			events.push("archive");
 		});
 		vi.spyOn(toast, "error");
+	});
+
+	it("passes Fast to the first message when workspace uploads defer sending", async () => {
+		await renderUploadPage();
+		await submit({
+			fastMode: true,
+			uploadWorkspaceFiles: vi.fn().mockResolvedValue([mockUploadedFile]),
+		});
+		expect(API.experimental.createChat).toHaveBeenCalledWith(
+			expect.objectContaining({ fast_mode: true }),
+		);
+		expect(API.experimental.createChatMessage).toHaveBeenCalledWith(
+			MockChat.id,
+			expect.objectContaining({ fast_mode: true }),
+		);
 	});
 
 	it("creates an idle chat, uploads, then sends the first message", async () => {
@@ -973,6 +991,7 @@ describe("AgentCreatePage workspace uploads", () => {
 		expect(API.experimental.createChat).toHaveBeenCalledWith(
 			expect.objectContaining({
 				content: [{ type: "text", text: "inspect this archive" }],
+				fast_mode: false,
 			}),
 		);
 		expect(router.state.location.pathname).toBe(chatPath);

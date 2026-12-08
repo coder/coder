@@ -74,27 +74,27 @@ A chat's execution state lets the chat worker and the HTTP endpoints decide what
 
 The shorthands in the table below use the convention that the first 1 or 2 letters indicate the status, then `1` or `0` indicate the presence or absence of queued messages, and a trailing `P` indicates that the queue head is blocked. The head is blocked while a pause condition holds for it. A `steer` message under edit counts as the head, because it holds the whole `steer` lane. The only pause condition is `editing_since`, set while the owner edits the row; at most one queued message per chat is under edit. A blocked head is not promoted: the turn that would promote it ends in `paused`, and the chat stays `paused` until the head's edit ends or the head is promoted or removed.
 
-| Shorthand | Status | Queue | Archived | Meaning |
-| --- | --- | --- | --- | --- |
-| `N` | - | - | - | Chat does not exist |
-| `W` | `waiting` | empty | `false` | There's no work to be done by the chat worker |
-| `E0` | `error` | empty | `false` | The worker encountered an unrecoverable error while processing the chat. There's no more work to be done by the chat worker |
-| `E1` | `error` | non-empty | `false` | The worker encountered an unrecoverable error while processing the chat, and there's currently no work to be done by the chat worker. There's a queued message that should be processed once the error is cleared |
-| `E1P` | `error` | non-empty, head blocked | `false` | The worker encountered an unrecoverable error while processing the chat, and the queue head is under edit. There's no work to be done by the chat worker |
-| `R0` | `running` | empty | `false` | Running state with no queued messages: a chat worker should be processing the chat |
-| `R1` | `running` | non-empty | `false` | Running state with queued messages: a chat worker should be processing the chat, and there's a queued message that should be processed next |
-| `R1P` | `running` | non-empty, head blocked | `false` | Running state with the queue head under edit: a chat worker should be processing the chat. When the turn finishes, the chat enters `paused` |
-| `I0` | `interrupting` | empty | `false` | The chat was interrupted by the user, and the chat worker should commit any partial message that had been generated before the interruption |
-| `I1` | `interrupting` | non-empty | `false` | The chat was interrupted by the user, and the chat worker should commit any partial message that had been generated before the interruption, and there's a queued message that should be processed next |
-| `I1P` | `interrupting` | non-empty, head blocked | `false` | The chat was interrupted by the user, the chat worker should commit any partial message that had been generated before the interruption, and the queue head is under edit. When the interruption finishes, the chat enters `paused` |
-| `A0` | `requires_action` | empty | `false` | The chat worker is waiting until the user submits tool results; this state is used only by the “dynamic tools” feature |
-| `A1` | `requires_action` | non-empty | `false` | The chat worker is waiting until the user submits tool results, and there's a queued message that should be processed next; this state is used only by the “dynamic tools” feature |
-| `A1P` | `requires_action` | non-empty, head blocked | `false` | The chat worker is waiting until the user submits tool results, and the queue head is under edit. Tool results or their cancellation continue the current turn and leave the head queued; this state is used only by the “dynamic tools” feature |
-| `P` | `paused` | non-empty, head blocked | `false` | A turn finished while the queue head was under edit. There's no work to be done by the chat worker |
-| `XW` | `waiting` | empty | `true` | The chat was archived while it was in the `waiting` state, it will go back to `waiting` once unarchived |
-| `XE0` | `error` | empty | `true` | The chat was archived while it was in the `error` state, it will go back to `error` once unarchived |
-| `XE1` | `error` | non-empty | `true` | The chat was archived while it was in the `error` state, it will go back to `error` once unarchived, and there's a queued message that should be processed once the error is cleared |
-| `XE1P` | `error` | non-empty, head blocked | `true` | The chat was archived while it was in the `error` state with the queue head under edit; it will go back to `E1P` once unarchived |
+| Shorthand | Status            | Queue                   | Archived | Meaning                                                                                                                                                                                                                                          |
+|-----------|-------------------|-------------------------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `N`       | -                 | -                       | -        | Chat does not exist                                                                                                                                                                                                                              |
+| `W`       | `waiting`         | empty                   | `false`  | There's no work to be done by the chat worker                                                                                                                                                                                                    |
+| `E0`      | `error`           | empty                   | `false`  | The worker encountered an unrecoverable error while processing the chat. There's no more work to be done by the chat worker                                                                                                                      |
+| `E1`      | `error`           | non-empty               | `false`  | The worker encountered an unrecoverable error while processing the chat, and there's currently no work to be done by the chat worker. There's a queued message that should be processed once the error is cleared                                |
+| `E1P`     | `error`           | non-empty, head blocked | `false`  | The worker encountered an unrecoverable error while processing the chat, and the queue head is under edit. There's no work to be done by the chat worker                                                                                         |
+| `R0`      | `running`         | empty                   | `false`  | Running state with no queued messages: a chat worker should be processing the chat                                                                                                                                                               |
+| `R1`      | `running`         | non-empty               | `false`  | Running state with queued messages: a chat worker should be processing the chat, and there's a queued message that should be processed next                                                                                                      |
+| `R1P`     | `running`         | non-empty, head blocked | `false`  | Running state with the queue head under edit: a chat worker should be processing the chat. When the turn finishes, the chat enters `paused`                                                                                                      |
+| `I0`      | `interrupting`    | empty                   | `false`  | The chat was interrupted by the user, and the chat worker should commit any partial message that had been generated before the interruption                                                                                                      |
+| `I1`      | `interrupting`    | non-empty               | `false`  | The chat was interrupted by the user, and the chat worker should commit any partial message that had been generated before the interruption, and there's a queued message that should be processed next                                          |
+| `I1P`     | `interrupting`    | non-empty, head blocked | `false`  | The chat was interrupted by the user, the chat worker should commit any partial message that had been generated before the interruption, and the queue head is under edit. When the interruption finishes, the chat enters `paused`              |
+| `A0`      | `requires_action` | empty                   | `false`  | The chat worker is waiting until the user submits tool results; this state is used only by the “dynamic tools” feature                                                                                                                           |
+| `A1`      | `requires_action` | non-empty               | `false`  | The chat worker is waiting until the user submits tool results, and there's a queued message that should be processed next; this state is used only by the “dynamic tools” feature                                                               |
+| `A1P`     | `requires_action` | non-empty, head blocked | `false`  | The chat worker is waiting until the user submits tool results, and the queue head is under edit. Tool results or their cancellation continue the current turn and leave the head queued; this state is used only by the “dynamic tools” feature |
+| `P`       | `paused`          | non-empty, head blocked | `false`  | A turn finished while the queue head was under edit. There's no work to be done by the chat worker                                                                                                                                               |
+| `XW`      | `waiting`         | empty                   | `true`   | The chat was archived while it was in the `waiting` state, it will go back to `waiting` once unarchived                                                                                                                                          |
+| `XE0`     | `error`           | empty                   | `true`   | The chat was archived while it was in the `error` state, it will go back to `error` once unarchived                                                                                                                                              |
+| `XE1`     | `error`           | non-empty               | `true`   | The chat was archived while it was in the `error` state, it will go back to `error` once unarchived, and there's a queued message that should be processed once the error is cleared                                                             |
+| `XE1P`    | `error`           | non-empty, head blocked | `true`   | The chat was archived while it was in the `error` state with the queue head under edit; it will go back to `E1P` once unarchived                                                                                                                 |
 
 If these states seem arbitrary and abstract at this point, that's expected. Each one of these states is needed by some runtime component of chatd for some specific use case, and their purpose will emerge as we discuss the implementation of the HTTP endpoints and the chat worker.
 
@@ -104,10 +104,10 @@ At a high-level, these states let us reason about what should be possible to hap
 
 A chat's ownership state lets the chat worker decide whether a chat can be acquired or not. It's decided by the `worker_id` field on the `chats` table. In total there are 2 ownership states.
 
-| Shorthand | Worker ID | Meaning |
-| --- | --- | --- |
-| `U` | null | Unowned chat |
-| `O` | not null | Owned chat |
+| Shorthand | Worker ID | Meaning      |
+|-----------|-----------|--------------|
+| `U`       | null      | Unowned chat |
+| `O`       | not null  | Owned chat   |
 
 ## Transitions
 
@@ -1231,6 +1231,8 @@ Chat creation checks `ChatProjectUsableBy` for the chat owner, and `resolveProje
 
 ##### Reasoning effort
 
+TODO: Document per-turn Fast mode selection, persistence, queue promotion, and runtime provider clamping alongside reasoning effort.
+
 Model configs may carry a `reasoning_effort` config (`{default, max}`) inside `chat_model_configs.options`. Users select a per-turn effort when sending or editing a message; the value is stored on `chat_messages.reasoning_effort` and on `chat_queued_messages.reasoning_effort` for queued messages. Queued messages carry the value through promotion, and `chats.last_reasoning_effort` tracks the most recent message that set one, mirroring `last_model_config_id`.
 
 Subagent spawning is a second source of both values. Organization admin overrides are stored in `chat_organization_model_overrides`, keyed by organization and subagent context. Personal overrides are stored in `chat_user_model_overrides`, keyed by user, organization, and context. Model references are typed UUIDs constrained to configs in the same organization.
@@ -1267,29 +1269,29 @@ The first two happen together in `chatprovider.ProviderOptionsForCall`, the only
 Both transports read the same `provider_options.openai` config, but not every field applies to both wire formats. The table below records, per field, which transport honors it; `TestProviderOptionsTransportParity` fails when a field is honored on one transport and silently ignored on the other without being recorded there as intentional.
 
 | `provider_options.openai` field | Responses | Chat Completions |
-| --- | --- | --- |
-| `include` | yes | no |
-| `instructions` | yes | no |
-| `logit_bias` | no | yes |
-| `log_probs` | yes | yes |
-| `top_log_probs` | yes | yes |
-| `max_tool_calls` | yes | no |
-| `parallel_tool_calls` | yes | yes |
-| `user` | yes | yes |
-| `reasoning_summary` | yes | no |
-| `max_completion_tokens` | no | yes |
-| `text_verbosity` | yes | yes |
-| `prediction` | no | yes |
-| `store` | yes | yes |
-| `metadata` | yes | yes |
-| `prompt_cache_key` | yes | yes |
-| `safety_identifier` | yes | yes |
-| `service_tier` | yes | yes |
-| `structured_outputs` | no | yes |
-| `strict_json_schema` | yes | no |
-| `web_search_enabled` | no | no |
-| `search_context_size` | no | no |
-| `allowed_domains` | no | no |
+|---------------------------------|-----------|------------------|
+| `include`                       | yes       | no               |
+| `instructions`                  | yes       | no               |
+| `logit_bias`                    | no        | yes              |
+| `log_probs`                     | yes       | yes              |
+| `top_log_probs`                 | yes       | yes              |
+| `max_tool_calls`                | yes       | no               |
+| `parallel_tool_calls`           | yes       | yes              |
+| `user`                          | yes       | yes              |
+| `reasoning_summary`             | yes       | no               |
+| `max_completion_tokens`         | no        | yes              |
+| `text_verbosity`                | yes       | yes              |
+| `prediction`                    | no        | yes              |
+| `store`                         | yes       | yes              |
+| `metadata`                      | yes       | yes              |
+| `prompt_cache_key`              | yes       | yes              |
+| `safety_identifier`             | yes       | yes              |
+| `service_tier`                  | yes       | yes              |
+| `structured_outputs`            | no        | yes              |
+| `strict_json_schema`            | yes       | no               |
+| `web_search_enabled`            | no        | no               |
+| `search_context_size`           | no        | no               |
+| `allowed_domains`               | no        | no               |
 
 Three asymmetries are deliberate near-equivalents rather than gaps. `max_completion_tokens` is the Chat Completions cap; on Responses the transport-neutral `max_output_tokens` config bounds output instead. `structured_outputs` and `strict_json_schema` are the per-API strictness switches, each honored only by its own API. On Responses, `top_log_probs` wins over `log_probs` because that API takes a single logprobs value. The trailing web search fields configure tool wiring rather than per-request provider options, so neither transport reads them during option conversion.
 
@@ -1464,9 +1466,9 @@ When the client opens the stream with a `snapshot_version` parameter, the synchr
 
 The loop has two operations:
 
-| Operation | Description |
-| --- | --- |
-| `Sync(hints)` | Maybe fetch database state. If newer state is observed, emit required client events, update local cursors, and configure the relay target. Triggered by pubsub notifications and the sync poller. |
+| Operation                                                 | Description                                                                                                                                                                                                   |
+|-----------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `Sync(hints)`                                             | Maybe fetch database state. If newer state is observed, emit required client events, update local cursors, and configure the relay target. Triggered by pubsub notifications and the sync poller.             |
 | `Part(history_version, generation_attempt, seq, content)` | Emit one live preview part. The operation succeeds only if the part matches local watermarks (history version, generation attempt, and seq) and the attempt is not retired. Triggered by the relay forwarder. |
 
 The loop processes one operation at a time. It must not process another input halfway through a `Sync` or `Part`.

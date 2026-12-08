@@ -19,6 +19,40 @@ describe("formatContextLimit", () => {
 });
 
 describe("ModelSelector", () => {
+	it("toggles Fast independently of effort with keyboard and keeps model selection open", async () => {
+		const user = userEvent.setup();
+		const onFastModeChange = vi.fn();
+		const onReasoningEffortChange = vi.fn();
+		const onValueChange = vi.fn();
+		const mockFastModel = {
+			...MockModelSelectorOption,
+			id: "fast",
+			displayName: "Fast model",
+			fastModeAvailable: true,
+		};
+		renderComponent(
+			<ModelSelector
+				options={[MockModelSelectorOption, mockFastModel]}
+				value="fast"
+				onValueChange={onValueChange}
+				fastMode={false}
+				onFastModeChange={onFastModeChange}
+				reasoningEffort="medium"
+				onReasoningEffortChange={onReasoningEffortChange}
+			/>,
+		);
+		await user.click(screen.getByRole("combobox", { name: "Fast model" }));
+		const fastSwitch = screen.getByRole("switch", { name: "Fast" });
+		fastSwitch.focus();
+		await user.keyboard(" ");
+		expect(onFastModeChange).toHaveBeenCalledWith(true);
+		expect(onReasoningEffortChange).not.toHaveBeenCalled();
+		await user.click(
+			screen.getByRole("option", { name: MockModelSelectorOption.displayName }),
+		);
+		expect(onValueChange).toHaveBeenCalledWith(MockModelSelectorOption.id);
+	});
+
 	it("points the trigger at the popup it opens", async () => {
 		const user = userEvent.setup();
 		renderComponent(

@@ -191,6 +191,7 @@ curl -X GET http://coder-server:8080/api/v2/chats \
       "retryable": true,
       "status_code": 0
     },
+    "last_fast_mode": true,
     "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
     "last_reasoning_effort": "string",
     "last_turn_summary": "string",
@@ -331,6 +332,7 @@ Status Code **200**
 | `»» provider`              | string                                                                             | false    |              | Provider identifies the upstream model provider when known.                                                                                                                                                                                                                |
 | `»» retryable`             | boolean                                                                            | false    |              | Retryable reports whether the underlying error is transient.                                                                                                                                                                                                               |
 | `»» status_code`           | integer                                                                            | false    |              | Status code is the best-effort upstream HTTP status code.                                                                                                                                                                                                                  |
+| `» last_fast_mode`         | boolean                                                                            | false    |              |                                                                                                                                                                                                                                                                            |
 | `» last_model_config_id`   | string(uuid)                                                                       | false    |              |                                                                                                                                                                                                                                                                            |
 | `» last_reasoning_effort`  | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
 | `» last_turn_summary`      | string                                                                             | false    |              |                                                                                                                                                                                                                                                                            |
@@ -404,6 +406,7 @@ curl -X POST http://coder-server:8080/api/v2/chats \
       "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
     }
   ],
+  "fast_mode": true,
   "inline_mcp_servers": [
     {
       "allow_in_subagents": true,
@@ -585,6 +588,7 @@ curl -X POST http://coder-server:8080/api/v2/chats \
         "retryable": true,
         "status_code": 0
       },
+      "last_fast_mode": true,
       "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
       "last_reasoning_effort": "string",
       "last_turn_summary": "string",
@@ -730,6 +734,7 @@ curl -X POST http://coder-server:8080/api/v2/chats \
     "retryable": true,
     "status_code": 0
   },
+  "last_fast_mode": true,
   "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
   "last_reasoning_effort": "string",
   "last_turn_summary": "string",
@@ -1737,6 +1742,7 @@ Upgrades to a WebSocket and sends one event per message. The server closes the c
       "retryable": true,
       "status_code": 0
     },
+    "last_fast_mode": true,
     "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
     "last_reasoning_effort": "string",
     "last_turn_summary": "string",
@@ -1934,6 +1940,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat} \
         "retryable": true,
         "status_code": 0
       },
+      "last_fast_mode": true,
       "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
       "last_reasoning_effort": "string",
       "last_turn_summary": "string",
@@ -2079,6 +2086,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat} \
     "retryable": true,
     "status_code": 0
   },
+  "last_fast_mode": true,
   "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
   "last_reasoning_effort": "string",
   "last_turn_summary": "string",
@@ -2372,6 +2380,7 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/context \
         "retryable": true,
         "status_code": 0
       },
+      "last_fast_mode": true,
       "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
       "last_reasoning_effort": "string",
       "last_turn_summary": "string",
@@ -2517,6 +2526,7 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/context \
     "retryable": true,
     "status_code": 0
   },
+  "last_fast_mode": true,
   "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
   "last_reasoning_effort": "string",
   "last_turn_summary": "string",
@@ -2802,6 +2812,7 @@ If the chat has nothing to interrupt, for example because its turn already ended
         "retryable": true,
         "status_code": 0
       },
+      "last_fast_mode": true,
       "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
       "last_reasoning_effort": "string",
       "last_turn_summary": "string",
@@ -2947,6 +2958,7 @@ If the chat has nothing to interrupt, for example because its turn already ended
     "retryable": true,
     "status_code": 0
   },
+  "last_fast_mode": true,
   "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
   "last_reasoning_effort": "string",
   "last_turn_summary": "string",
@@ -3073,6 +3085,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/messages \
       ],
       "created_at": "2019-08-24T14:15:22Z",
       "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
+      "fast_mode": true,
       "id": 0,
       "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
       "queued_message_id": 0,
@@ -3148,6 +3161,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/messages \
       ],
       "created_at": "2019-08-24T14:15:22Z",
       "editing_since": "2019-08-24T14:15:22Z",
+      "fast_mode": true,
       "id": 0,
       "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
       "reasoning_effort": "string"
@@ -3203,6 +3217,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
       "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
     }
   ],
+  "fast_mode": true,
   "inline_mcp_servers": [
     {
       "allow_in_subagents": true,
@@ -3301,6 +3316,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
     ],
     "created_at": "2019-08-24T14:15:22Z",
     "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
+    "fast_mode": true,
     "id": 0,
     "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
     "queued_message_id": 0,
@@ -3374,6 +3390,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
       ],
       "created_at": "2019-08-24T14:15:22Z",
       "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
+      "fast_mode": true,
       "id": 0,
       "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
       "queued_message_id": 0,
@@ -3449,6 +3466,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/messages \
     ],
     "created_at": "2019-08-24T14:15:22Z",
     "editing_since": "2019-08-24T14:15:22Z",
+    "fast_mode": true,
     "id": 0,
     "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
     "reasoning_effort": "string"
@@ -3503,6 +3521,7 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/messages/{message} \
       "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
     }
   ],
+  "fast_mode": true,
   "mcp_server_ids": [
     "497f6eca-6276-4993-bfeb-53cbbbba6f08"
   ],
@@ -3586,6 +3605,7 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/messages/{message} \
     ],
     "created_at": "2019-08-24T14:15:22Z",
     "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
+    "fast_mode": true,
     "id": 0,
     "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
     "queued_message_id": 0,
@@ -3659,6 +3679,7 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/messages/{message} \
       ],
       "created_at": "2019-08-24T14:15:22Z",
       "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
+      "fast_mode": true,
       "id": 0,
       "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
       "queued_message_id": 0,
@@ -3800,6 +3821,7 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/queue/{queuedMessage}
     }
   ],
   "editing": true,
+  "fast_mode": true,
   "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
   "reasoning_effort": "string"
 }
@@ -4016,6 +4038,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/reconcile-invalid \
         "retryable": true,
         "status_code": 0
       },
+      "last_fast_mode": true,
       "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
       "last_reasoning_effort": "string",
       "last_turn_summary": "string",
@@ -4161,6 +4184,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/reconcile-invalid \
     "retryable": true,
     "status_code": 0
   },
+  "last_fast_mode": true,
   "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
   "last_reasoning_effort": "string",
   "last_turn_summary": "string",
@@ -4352,6 +4376,7 @@ When the server can't subscribe to the chat or read it, the server returns `500 
       ],
       "created_at": "2019-08-24T14:15:22Z",
       "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
+      "fast_mode": true,
       "id": 0,
       "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
       "queued_message_id": 0,
@@ -4484,6 +4509,7 @@ When the server can't subscribe to the chat or read it, the server returns `500 
         ],
         "created_at": "2019-08-24T14:15:22Z",
         "editing_since": "2019-08-24T14:15:22Z",
+        "fast_mode": true,
         "id": 0,
         "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
         "reasoning_effort": "string"
@@ -4586,6 +4612,7 @@ Status Code **101**
 | `»»» workspace_file_workspace_id`  | string(uuid)                                                                     | false    |              | Workspace file workspace ID identifies the workspace whose filesystem holds the uploaded bytes. References are only readable while the chat stays bound to that workspace.                                                                                                                                                                                                                                 |
 | `»» created_at`                    | string(date-time)                                                                | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `»» created_by`                    | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `»» fast_mode`                     | boolean                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `»» id`                            | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `»» model_config_id`               | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `»» queued_message_id`             | integer                                                                          | false    |              | Queued message ID is the ID of the queued message this message was promoted from. It matches ChatQueuedMessage.ID in the response that queued the message. It is nil when the message was not promoted from the queue (edits create a new message without it) or when a server version that did not record the link created it.                                                                            |
@@ -4610,6 +4637,7 @@ Status Code **101**
 | `»» content`                       | array                                                                            | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `»» created_at`                    | string(date-time)                                                                | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `»» editing_since`                 | string(date-time)                                                                | false    |              | Editing since is set while the owner edits the message. A message under edit and every message behind it wait until the edit ends. A steer message under edit also holds the steer messages ahead of it. A turn that ends at a message under edit pauses the chat.                                                                                                                                         |
+| `»» fast_mode`                     | boolean                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `»» id`                            | integer                                                                          | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `»» model_config_id`               | string(uuid)                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `»» reasoning_effort`              | string                                                                           | false    |              |                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -4937,6 +4965,7 @@ curl -X GET http://coder-server:8080/api/v2/organizations/{organization}/chats/m
       "is_default": true,
       "model": "string",
       "model_config": {
+        "allow_fast_mode": true,
         "frequency_penalty": 0,
         "max_output_tokens": 0,
         "openai_config": {
@@ -5156,6 +5185,7 @@ curl -X POST http://coder-server:8080/api/v2/organizations/{organization}/chats/
   "is_default": true,
   "model": "string",
   "model_config": {
+    "allow_fast_mode": true,
     "frequency_penalty": 0,
     "max_output_tokens": 0,
     "openai_config": {
@@ -5337,6 +5367,7 @@ curl -X POST http://coder-server:8080/api/v2/organizations/{organization}/chats/
   "is_default": true,
   "model": "string",
   "model_config": {
+    "allow_fast_mode": true,
     "frequency_penalty": 0,
     "max_output_tokens": 0,
     "openai_config": {

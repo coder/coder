@@ -178,7 +178,7 @@ func (p *Server) SendMessage(
 
 		// Queue capacity is enforced inside tx.SendMessage; this
 		// wrapper only propagates the typed error.
-		message := userMessage(content, modelConfigID, messageCreatedBy, opts.ReasoningEffort)
+		message := userMessage(content, modelConfigID, messageCreatedBy, opts.ReasoningEffort, opts.FastMode)
 		sendResult, err := tx.SendMessage(chatstate.SendMessageInput{
 			// The writes above may have made the snapshot stale, so the
 			// transition reads the chat itself.
@@ -408,6 +408,7 @@ func (p *Server) EditMessage(
 			Content:                 content,
 			ModelConfigIDOverride:   modelOverride,
 			ReasoningEffortOverride: reasoningEffortOverride,
+			FastModeOverride:        sql.NullBool{Bool: opts.FastMode != nil && *opts.FastMode, Valid: opts.FastMode != nil},
 			FileIDs:                 chatprompt.FileIDs(contentParts),
 			MaxFileLinks:            p.chatLimits.MaxAttachmentsPerChat,
 		})
@@ -582,6 +583,7 @@ type EditQueuedMessageOptions struct {
 	Content         []codersdk.ChatMessagePart
 	ModelConfigID   uuid.UUID
 	ReasoningEffort *string
+	FastMode        *bool
 	Editing         *bool
 }
 
@@ -663,6 +665,9 @@ func (p *Server) EditQueuedMessage(
 				ChatReasoningEffort: database.ChatReasoningEffort(*opts.ReasoningEffort),
 				Valid:               true,
 			}
+		}
+		if opts.FastMode != nil {
+			input.FastModeOverride = sql.NullBool{Bool: *opts.FastMode, Valid: true}
 		}
 	}
 

@@ -178,7 +178,7 @@ func insertChat(
 		// Insert the initial history under the new chat row. The
 		// message revision trigger advances `history_version` to the
 		// current `snapshot_version` (which is 1 for a brand new chat).
-		inserted, err := store.InsertChatMessages(ctx, toInsertParams(chat.ID, input.InitialMessages))
+		inserted, err := store.InsertChatMessages(ctx, toInsertParams(chat.ID, input.InitialMessages, chat.LastFastMode))
 		if err != nil {
 			return xerrors.Errorf("insert initial messages: %w", err)
 		}
@@ -265,9 +265,15 @@ func (tx *Tx) insertMessages(messages []Message) ([]database.ChatMessage, error)
 	if len(messages) == 0 {
 		return nil, nil
 	}
-	inserted, err := tx.store.InsertChatMessages(tx.ctx, toInsertParams(tx.chatID, messages))
+	params := toInsertParams(tx.chatID, messages, tx.lastFastMode)
+	inserted, err := tx.store.InsertChatMessages(tx.ctx, params)
 	if err != nil {
 		return nil, xerrors.Errorf("insert messages: %w", err)
+	}
+	for i, message := range messages {
+		if message.Role == database.ChatMessageRoleUser && message.Visibility == database.ChatMessageVisibilityBoth {
+			tx.lastFastMode = sql.NullBool{Bool: params.FastMode[i] == "true", Valid: true}
+		}
 	}
 	return fromInsertedRows(inserted), nil
 }
@@ -306,6 +312,7 @@ func (tx *Tx) insertQueuedMessage(ownerFallback uuid.UUID, m Message, busyBehavi
 		Content:         rawContent,
 		ModelConfigID:   m.ModelConfigID,
 		ReasoningEffort: m.ReasoningEffort,
+		FastMode:        m.FastMode,
 		CreatedBy:       createdBy,
 		BusyBehavior:    busyBehavior,
 	})
@@ -404,6 +411,7 @@ func (tx *Tx) messageFromQueuedRow(chat database.Chat, queued database.ChatQueue
 		Visibility:      database.ChatMessageVisibilityBoth,
 		ModelConfigID:   modelConfigID,
 		ReasoningEffort: queued.ReasoningEffort,
+		FastMode:        queued.FastMode,
 		CreatedBy:       uuid.NullUUID{UUID: queued.CreatedBy, Valid: true},
 		ContentVersion:  chatprompt.CurrentContentVersion,
 		QueuedMessageID: sql.NullInt64{Int64: queued.ID, Valid: true},
@@ -438,8 +446,19 @@ func (tx *Tx) resolveQueuedMessageModelConfigID(
 	chat database.Chat,
 	queued database.ChatQueuedMessage,
 ) (uuid.NullUUID, error) {
+	return ResolveQueuedMessageModelConfigID(tx.ctx, tx.store, chat, queued)
+}
+
+// ResolveQueuedMessageModelConfigID selects the model used when a queued
+// message enters history, honoring its model before the chat and org defaults.
+func ResolveQueuedMessageModelConfigID(
+	ctx context.Context,
+	store database.Store,
+	chat database.Chat,
+	queued database.ChatQueuedMessage,
+) (uuid.NullUUID, error) {
 	//nolint:gocritic // Queue promotion needs daemon access to deployment model configuration.
-	ctx := dbauthz.AsChatd(tx.ctx)
+	ctx = dbauthz.AsChatd(ctx)
 	candidates := []uuid.NullUUID{
 		queued.ModelConfigID,
 		{UUID: chat.LastModelConfigID, Valid: true},
@@ -448,7 +467,7 @@ func (tx *Tx) resolveQueuedMessageModelConfigID(
 		if !candidate.Valid {
 			continue
 		}
-		config, err := tx.store.GetEnabledChatModelConfigByID(ctx, candidate.UUID)
+		config, err := store.GetEnabledChatModelConfigByID(ctx, candidate.UUID)
 		if err == nil && config.OrganizationID == chat.OrganizationID {
 			return candidate, nil
 		}
@@ -461,7 +480,7 @@ func (tx *Tx) resolveQueuedMessageModelConfigID(
 		}
 	}
 
-	configs, err := tx.store.GetEnabledChatModelConfigsByOrganization(ctx, chat.OrganizationID)
+	configs, err := store.GetEnabledChatModelConfigsByOrganization(ctx, chat.OrganizationID)
 	if err != nil {
 		return uuid.NullUUID{}, xerrors.Errorf("get default chat model config: %w", err)
 	}
@@ -789,6 +808,7 @@ type EditMessageInput struct {
 	Content                 pqtype.NullRawMessage
 	ModelConfigIDOverride   uuid.NullUUID
 	ReasoningEffortOverride database.NullChatReasoningEffort
+	FastModeOverride        sql.NullBool
 	// FileIDs are linked to the chat by [LinkFiles], which caps the
 	// chat at MaxFileLinks files.
 	FileIDs      []uuid.UUID
@@ -872,12 +892,20 @@ func (tx *Tx) EditMessage(input EditMessageInput) (EditMessageResult, error) {
 	if input.ReasoningEffortOverride.Valid {
 		reasoningEffort = input.ReasoningEffortOverride
 	}
+	fastMode := target.FastMode
+	if !fastMode.Valid {
+		fastMode = sql.NullBool{Valid: true}
+	}
+	if input.FastModeOverride.Valid {
+		fastMode = input.FastModeOverride
+	}
 	replacement := Message{
 		Role:            database.ChatMessageRoleUser,
 		Content:         input.Content,
 		Visibility:      target.Visibility,
 		ModelConfigID:   modelConfig,
 		ReasoningEffort: reasoningEffort,
+		FastMode:        fastMode,
 		CreatedBy:       uuid.NullUUID{UUID: input.CreatedBy, Valid: true},
 		ContentVersion:  chatprompt.CurrentContentVersion,
 	}
@@ -1102,6 +1130,7 @@ type EditQueuedMessageInput struct {
 	// [LinkFiles], which caps the chat at MaxFileLinks files.
 	ModelConfigIDOverride   uuid.NullUUID
 	ReasoningEffortOverride database.NullChatReasoningEffort
+	FastModeOverride        sql.NullBool
 	FileIDs                 []uuid.UUID
 	MaxFileLinks            int
 	// Editing begins (true) or ends (false) the row's edit.
@@ -1156,12 +1185,17 @@ func (tx *Tx) EditQueuedMessage(input EditQueuedMessageInput) (EditQueuedMessage
 		if input.ReasoningEffortOverride.Valid {
 			reasoningEffort = input.ReasoningEffortOverride
 		}
+		fastMode := row.FastMode
+		if input.FastModeOverride.Valid {
+			fastMode = input.FastModeOverride
+		}
 		row, err = tx.store.UpdateChatQueuedMessageContent(tx.ctx, database.UpdateChatQueuedMessageContentParams{
 			ID:              row.ID,
 			ChatID:          tx.chatID,
 			Content:         input.Content,
 			ModelConfigID:   modelConfig,
 			ReasoningEffort: reasoningEffort,
+			FastMode:        fastMode,
 		})
 		if err != nil {
 			return EditQueuedMessageResult{}, xerrors.Errorf("update queued content: %w", err)

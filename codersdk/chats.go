@@ -169,6 +169,7 @@ type Chat struct {
 	RootChatID          *uuid.UUID `json:"root_chat_id,omitempty" format:"uuid"`
 	LastModelConfigID   uuid.UUID  `json:"last_model_config_id" format:"uuid"`
 	LastReasoningEffort *string    `json:"last_reasoning_effort,omitempty"`
+	LastFastMode        *bool      `json:"last_fast_mode,omitempty"`
 	Title               string     `json:"title"`
 	// TitleSource is where Title came from. A title write applies only when
 	// the current source ranks the same as or lower than the incoming one,
@@ -543,6 +544,7 @@ type ChatMessage struct {
 	// the queue (edits create a new message without it) or when a server
 	// version that did not record the link created it.
 	QueuedMessageID *int64 `json:"queued_message_id,omitempty"`
+	FastMode        *bool  `json:"fast_mode,omitempty"`
 }
 
 // ChatMessageUsage contains token usage information for a chat message.
@@ -998,6 +1000,7 @@ type CreateChatRequest struct {
 	ProjectID       *uuid.UUID        `json:"project_id,omitempty" format:"uuid"`
 	ModelConfigID   *uuid.UUID        `json:"model_config_id,omitempty" format:"uuid"`
 	ReasoningEffort *string           `json:"reasoning_effort,omitempty"`
+	FastMode        *bool             `json:"fast_mode,omitempty"`
 	MCPServerIDs    []uuid.UUID       `json:"mcp_server_ids,omitempty" format:"uuid"`
 	Labels          map[string]string `json:"labels,omitempty"`
 	// UnsafeDynamicTools declares client-executed tools that the
@@ -1117,6 +1120,7 @@ type CreateChatMessageRequest struct {
 	// nil: no change, ptr to "plan": enable, ptr to "": clear.
 	PlanMode        *ChatPlanMode `json:"plan_mode,omitempty"`
 	ReasoningEffort *string       `json:"reasoning_effort,omitempty"`
+	FastMode        *bool         `json:"fast_mode,omitempty"`
 }
 
 // EditChatMessageRequest is the request to edit a user message in a chat.
@@ -1127,6 +1131,7 @@ type EditChatMessageRequest struct {
 	// When nil the original message's model is preserved.
 	ModelConfigID   *uuid.UUID `json:"model_config_id,omitempty" format:"uuid"`
 	ReasoningEffort *string    `json:"reasoning_effort,omitempty"`
+	FastMode        *bool      `json:"fast_mode,omitempty"`
 	// MCPServerIDs, when set, replaces the chat's MCP server selection
 	// before the replacement turn runs. When nil the current selection
 	// is preserved.
@@ -2036,6 +2041,7 @@ type ChatModelCallConfig struct {
 	PresencePenalty  *float64                        `json:"presence_penalty,omitempty" description:"Penalty for tokens that have already appeared in the output"`
 	FrequencyPenalty *float64                        `json:"frequency_penalty,omitempty" description:"Penalty for tokens based on their frequency in the output"`
 	ReasoningEffort  *ChatModelReasoningEffortConfig `json:"reasoning_effort,omitempty" description:"Default and max reasoning effort for the model"`
+	AllowFastMode    *bool                           `json:"allow_fast_mode,omitempty" label:"Allow Fast Mode" providers:"openai" description:"Allow users to request priority processing at higher cost. Confirm that the endpoint and model support priority processing before enabling."`
 	OpenAIConfig     *ChatModelOpenAIConfig          `json:"openai_config,omitempty" description:"OpenAI client construction settings" providers:"openai"`
 	ProviderOptions  *ChatModelProviderOptions       `json:"provider_options,omitempty" description:"Provider-specific option overrides"`
 }
@@ -2205,6 +2211,7 @@ type ChatQueuedMessage struct {
 	BusyBehavior    ChatBusyBehavior `json:"busy_behavior" enums:"steer,queue"`
 	CreatedAt       time.Time        `json:"created_at" format:"date-time"`
 	ReasoningEffort *string          `json:"reasoning_effort,omitempty"`
+	FastMode        *bool            `json:"fast_mode,omitempty"`
 	// EditingSince is set while the owner edits the message. A message
 	// under edit and every message behind it wait until the edit ends. A
 	// steer message under edit also holds the steer messages ahead of
@@ -2217,10 +2224,12 @@ type ChatQueuedMessage struct {
 type EditChatQueuedMessageRequest struct {
 	// Content replaces the queued content. An empty array is rejected.
 	Content []ChatInputPart `json:"content,omitempty"`
-	// ModelConfigID and ReasoningEffort require Content; sending either
-	// without it returns 400. Omitted values keep the stored ones.
-	ModelConfigID   *uuid.UUID `json:"model_config_id,omitempty" format:"uuid"`
-	ReasoningEffort *string    `json:"reasoning_effort,omitempty"`
+	// ModelConfigID requires Content.
+	ModelConfigID *uuid.UUID `json:"model_config_id,omitempty" format:"uuid"`
+	// ReasoningEffort requires Content.
+	ReasoningEffort *string `json:"reasoning_effort,omitempty"`
+	// FastMode requires Content.
+	FastMode *bool `json:"fast_mode,omitempty"`
 	// Editing begins (true) or ends (false) an edit of the message. A
 	// chat has at most one message under edit; beginning another ends the
 	// first. While the chat is paused, beginning an edit on another

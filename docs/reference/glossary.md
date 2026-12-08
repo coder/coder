@@ -315,6 +315,12 @@ Refer to [External workspaces](../templates/managing-templates/external-workspac
 
 ## F
 
+### Fast Mode
+
+A Coder Agents chat option that requests priority processing for an administrator-approved OpenAI model at higher cost.
+It's independent of reasoning effort and doesn't automatically apply to subagents.
+Refer to [Fast Mode](../coder-agents/index.md#fast-mode).
+
 ### Feature stages
 
 The Early Access, Beta, and General Availability labels that describe how production-ready a feature is.
