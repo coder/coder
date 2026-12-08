@@ -5648,11 +5648,11 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		dbm.EXPECT().UpdateProvisionerJobWithCompleteWithStartedAtByID(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceProvisionerJobs, policy.ActionUpdate)
 	}))
-	s.Run("UpdateProvisionerJobByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+	s.Run("UpdateProvisionerJobHeartbeat", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		j := testutil.Fake(s.T(), faker, database.ProvisionerJob{})
-		arg := database.UpdateProvisionerJobByIDParams{ID: j.ID, UpdatedAt: dbtime.Now()}
-		dbm.EXPECT().UpdateProvisionerJobByID(gomock.Any(), arg).Return(nil).AnyTimes()
-		check.Args(arg).Asserts(rbac.ResourceProvisionerJobs, policy.ActionUpdate)
+		arg := database.UpdateProvisionerJobHeartbeatParams{ID: j.ID, WorkerID: j.WorkerID.UUID, UpdatedAt: dbtime.Now()}
+		dbm.EXPECT().UpdateProvisionerJobHeartbeat(gomock.Any(), arg).Return(j, nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceProvisionerJobs, policy.ActionUpdate).Returns(j)
 	}))
 	s.Run("UpdateProvisionerJobLogsLength", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		j := testutil.Fake(s.T(), faker, database.ProvisionerJob{})

@@ -6161,12 +6161,12 @@ func (m queryMetricsStore) UpdateProvisionerDaemonLastSeenAt(ctx context.Context
 	return r0
 }
 
-func (m queryMetricsStore) UpdateProvisionerJobByID(ctx context.Context, arg database.UpdateProvisionerJobByIDParams) error {
+func (m queryMetricsStore) UpdateProvisionerJobHeartbeat(ctx context.Context, arg database.UpdateProvisionerJobHeartbeatParams) (database.ProvisionerJob, error) {
 	start := time.Now()
-	r0 := m.s.UpdateProvisionerJobByID(ctx, arg)
-	m.queryLatencies.WithLabelValues("UpdateProvisionerJobByID").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateProvisionerJobByID").Inc()
-	return r0
+	r0, r1 := m.s.UpdateProvisionerJobHeartbeat(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateProvisionerJobHeartbeat").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateProvisionerJobHeartbeat").Inc()
+	return r0, r1
 }
 
 func (m queryMetricsStore) UpdateProvisionerJobLogsLength(ctx context.Context, arg database.UpdateProvisionerJobLogsLengthParams) error {

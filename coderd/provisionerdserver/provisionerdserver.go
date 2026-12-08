@@ -1118,20 +1118,14 @@ func (s *server) UpdateJob(ctx context.Context, request *proto.UpdateJobRequest)
 		return nil, xerrors.Errorf("parse job id: %w", err)
 	}
 	s.Logger.Debug(ctx, "stage UpdateJob starting", slog.F("job_id", parsedID))
-	job, err := s.Database.GetProvisionerJobByID(ctx, parsedID)
-	if err != nil {
-		return nil, xerrors.Errorf("get job: %w", err)
-	}
-	if !job.WorkerID.Valid {
-		return nil, xerrors.New("job isn't running yet")
-	}
-	if job.WorkerID.UUID.String() != s.ID.String() {
-		return nil, xerrors.New("you don't own this job")
-	}
-	err = s.Database.UpdateProvisionerJobByID(ctx, database.UpdateProvisionerJobByIDParams{
+	job, err := s.Database.UpdateProvisionerJobHeartbeat(ctx, database.UpdateProvisionerJobHeartbeatParams{
 		ID:        parsedID,
+		WorkerID:  s.ID,
 		UpdatedAt: s.timeNow(),
 	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, xerrors.New("job is not running on this provisioner daemon")
+	}
 	if err != nil {
 		return nil, xerrors.Errorf("update job: %w", err)
 	}

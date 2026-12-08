@@ -126,7 +126,9 @@ func TestReapPendingJobProvisionerProgress(t *testing.T) {
 				CompletedAt:    sql.NullTime{Time: tc.completedAt, Valid: !tc.completedAt.IsZero()},
 			})
 			if !tc.updatedAt.IsZero() {
-				err := db.UpdateProvisionerJobByID(ctx, database.UpdateProvisionerJobByIDParams{ID: daemonJob.ID, UpdatedAt: tc.updatedAt})
+				_, err := db.UpdateProvisionerJobHeartbeat(ctx, database.UpdateProvisionerJobHeartbeatParams{
+					ID: daemonJob.ID, WorkerID: daemon.ID, UpdatedAt: tc.updatedAt,
+				})
 				require.NoError(t, err)
 			}
 

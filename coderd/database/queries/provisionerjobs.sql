@@ -285,13 +285,15 @@ INSERT INTO
 VALUES
 	($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *;
 
--- name: UpdateProvisionerJobByID :exec
+-- name: UpdateProvisionerJobHeartbeat :one
 UPDATE
 	provisioner_jobs
 SET
-	updated_at = $2
+	updated_at = @updated_at
 WHERE
-	id = $1;
+	id = @id
+	AND worker_id = @worker_id :: uuid
+RETURNING *;
 
 -- name: UpdateProvisionerJobWithCancelByID :exec
 UPDATE
