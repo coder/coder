@@ -97,8 +97,8 @@ describe("AuditFilter", () => {
 			"resource_type:chat_organization_model_override",
 		],
 		[
-			"resource_type:",
-			"Chat user model override",
+			"personal",
+			"Chat personal model override",
 			"resource_type:chat_user_model_override",
 		],
 		["action:", "Create", "action:create"],

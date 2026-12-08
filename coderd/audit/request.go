@@ -165,8 +165,8 @@ func ResourceTarget[T Auditable](tgt T) string {
 		return cmp.Or(typed.DisplayName, typed.ID.String())
 	case database.ChatOrganizationModelOverride:
 		return typed.Context
-	case database.ChatUserModelOverride:
-		return fmt.Sprintf("%s/%s", typed.UserID, typed.Context)
+	case database.AuditableChatUserModelOverride:
+		return fmt.Sprintf("%s/%s", typed.Username, typed.Context)
 	case database.MCPServerConfig:
 		// Updates can persist an empty display name; fall back to the slug, or
 		// the ID if both are empty, so the audit entry stays identifiable.
@@ -295,7 +295,7 @@ func ResourceID[T Auditable](tgt T) uuid.UUID {
 		return typed.ID
 	case database.ChatOrganizationModelOverride:
 		return typed.ID
-	case database.ChatUserModelOverride:
+	case database.AuditableChatUserModelOverride:
 		return typed.ID
 	case database.MCPServerConfig:
 		return typed.ID
@@ -399,7 +399,7 @@ func ResourceType[T Auditable](tgt T) database.ResourceType {
 		return database.ResourceTypeChatModelConfig
 	case database.ChatOrganizationModelOverride:
 		return database.ResourceTypeChatOrganizationModelOverride
-	case database.ChatUserModelOverride:
+	case database.AuditableChatUserModelOverride:
 		return database.ResourceTypeChatUserModelOverride
 	case database.MCPServerConfig:
 		return database.ResourceTypeMCPServerConfig
@@ -509,7 +509,7 @@ func ResourceRequiresOrgID[T Auditable]() bool {
 		return true
 	case database.AuditableChatProjectTemplates:
 		return true
-	case database.ChatModelConfig, database.ChatOrganizationModelOverride, database.ChatUserModelOverride:
+	case database.ChatModelConfig, database.ChatOrganizationModelOverride, database.AuditableChatUserModelOverride:
 		return true
 	case database.MCPServerConfig:
 		// MCP server configs always carry a non-null organization_id.

@@ -85,7 +85,7 @@ const resourceTypeLabels: Partial<Record<ResourceType, string>> = {
 	chat_project_instructions: "Chat project instructions",
 	chat_project_skill: "Chat project skill",
 	chat_operational_settings: "Chat operational settings",
-	chat_user_model_override: "Chat user model override",
+	chat_user_model_override: "Chat personal model override",
 	experiment_rule: "Experiment rule",
 };
 

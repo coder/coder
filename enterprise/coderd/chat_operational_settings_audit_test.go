@@ -3,7 +3,12 @@ package coderd_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,6 +37,7 @@ type chatAuditFixture struct {
 	client    *codersdk.ExperimentalClient
 	ctx       context.Context
 	systemCtx context.Context
+	completed <-chan struct{}
 }
 
 type chatOperationalSettingAuditCase struct {
@@ -53,7 +59,8 @@ func newChatAuditFixture(t *testing.T) chatAuditFixture {
 func newChatAuditFixtureWithDB(t *testing.T, db database.Store, ps dbpubsub.Pubsub) chatAuditFixture {
 	t.Helper()
 	auditor := entaudit.NewAuditor(db, entaudit.DefaultFilter, backends.NewPostgres(db, true))
-	ownerClient, _ := coderdenttest.New(t, &coderdenttest.Options{
+	completed := make(chan struct{}, 16)
+	ownerClient, _, api, _ := coderdenttest.NewWithAPI(t, &coderdenttest.Options{
 		AuditLogging: true,
 		Options: &coderdtest.Options{
 			Database: db,
@@ -64,6 +71,18 @@ func newChatAuditFixtureWithDB(t *testing.T, db database.Store, ps dbpubsub.Pubs
 			Features: license.Features{codersdk.FeatureAuditLog: 1},
 		},
 	})
+	// Wait for the entire handler, including deferred audit export, before
+	// asserting the absence or exact number of side effects.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		api.AGPL.RootHandler.ServeHTTP(w, r)
+		if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/chats/") {
+			completed <- struct{}{}
+		}
+	}))
+	t.Cleanup(server.Close)
+	var err error
+	ownerClient.URL, err = url.Parse(server.URL)
+	require.NoError(t, err)
 	ctx := testutil.Context(t, testutil.WaitLong)
 	return chatAuditFixture{
 		ps:        ps,
@@ -71,6 +90,7 @@ func newChatAuditFixtureWithDB(t *testing.T, db database.Store, ps dbpubsub.Pubs
 		client:    codersdk.NewExperimentalClient(ownerClient),
 		ctx:       ctx,
 		systemCtx: dbauthz.AsSystemRestricted(ctx),
+		completed: completed,
 	}
 }
 
@@ -113,10 +133,58 @@ func requireOperationalSettingsWrite(t *testing.T, log database.AuditLog, diff a
 	require.EqualValues(t, 204, log.StatusCode)
 }
 
-type unavailableAdvisorBaseline struct{ database.Store }
+type failedChatAuditRead struct{ database.Store }
 
-func (unavailableAdvisorBaseline) GetChatAdvisorConfig(context.Context) (string, error) {
-	return "", xerrors.New("advisor baseline unavailable")
+func (s failedChatAuditRead) InTx(f func(database.Store) error, opts *database.TxOptions) error {
+	return s.Store.InTx(func(tx database.Store) error { return f(failedChatAuditRead{tx}) }, opts)
+}
+
+func (failedChatAuditRead) GetChatAdvisorConfig(context.Context) (string, error) {
+	return "", xerrors.New("audit baseline unavailable")
+}
+
+func (failedChatAuditRead) GetChatOrganizationModelOverride(context.Context, database.GetChatOrganizationModelOverrideParams) (database.ChatOrganizationModelOverride, error) {
+	return database.ChatOrganizationModelOverride{}, xerrors.New("audit baseline unavailable")
+}
+
+func (failedChatAuditRead) GetChatUserModelOverride(context.Context, database.GetChatUserModelOverrideParams) (database.ChatUserModelOverride, error) {
+	return database.ChatUserModelOverride{}, xerrors.New("audit baseline unavailable")
+}
+
+type failedAdvisorWrite struct{ database.Store }
+
+func (s failedAdvisorWrite) InTx(f func(database.Store) error, opts *database.TxOptions) error {
+	return s.Store.InTx(func(tx database.Store) error { return f(failedAdvisorWrite{tx}) }, opts)
+}
+
+func (failedAdvisorWrite) UpsertChatAdvisorConfig(context.Context, string) error {
+	return xerrors.New("advisor write unavailable")
+}
+
+type chatAuditPubsub struct {
+	dbpubsub.Pubsub
+	advisorPublications atomic.Int64
+}
+
+func (p *chatAuditPubsub) Publish(channel string, message []byte) error {
+	if channel == pubsub.ChatConfigEventChannel {
+		var event pubsub.ChatConfigEvent
+		if json.Unmarshal(message, &event) == nil && event.Kind == pubsub.ChatConfigEventAdvisorConfig {
+			p.advisorPublications.Add(1)
+		}
+	}
+	return p.Pubsub.Publish(channel, message)
+}
+
+type failedChatAuditExport struct{ database.Store }
+
+func (s failedChatAuditExport) InsertAuditLog(ctx context.Context, arg database.InsertAuditLogParams) (database.AuditLog, error) {
+	switch arg.ResourceType {
+	case database.ResourceTypeChatOperationalSettings, database.ResourceTypeChatOrganizationModelOverride, database.ResourceTypeChatUserModelOverride:
+		return database.AuditLog{}, xerrors.New("chat audit export unavailable")
+	default:
+		return s.Store.InsertAuditLog(ctx, arg)
+	}
 }
 
 func TestChatOperationalSettingsAudit(t *testing.T) {
@@ -282,33 +350,88 @@ func TestChatOperationalSettingsAudit(t *testing.T) {
 		})
 	})
 
+	t.Run("MalformedAdvisorConfigRepair", func(t *testing.T) {
+		t.Parallel()
+		f := newChatAuditFixture(t)
+		require.NoError(t, f.db.UpsertChatAdvisorConfig(f.systemCtx, "not JSON"))
+		req := codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: 3, MaxOutputTokens: 256}
+		require.NoError(t, f.client.UpdateChatAdvisorConfig(f.ctx, req))
+		raw, err := f.db.GetChatAdvisorConfig(f.systemCtx)
+		require.NoError(t, err)
+		var stored codersdk.UpdateAdvisorConfigRequest
+		require.NoError(t, json.Unmarshal([]byte(raw), &stored))
+		require.Equal(t, req, stored)
+		log := f.onlyAuditLog(t)
+		requireOperationalSettingsWrite(t, log, audit.Map{})
+		require.JSONEq(t, `{"baseline_unavailable":true,"written_values":{"max_uses_per_run":3,"max_output_tokens":256}}`, string(log.AdditionalFields))
+	})
+
 	for _, tc := range []struct {
-		name     string
-		failRead bool
+		name      string
+		status    int
+		denied    bool
+		failWrite bool
+		failRead  bool
+		req       codersdk.UpdateAdvisorConfigRequest
 	}{
-		{name: "MalformedAdvisorConfigRepair"},
-		{name: "UnavailableAdvisorConfig", failRead: true},
+		{name: "AdvisorDenied", status: 403, denied: true, req: codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: 3}},
+		{name: "AdvisorInvalidUses", status: 400, req: codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: -1}},
+		{name: "AdvisorInvalidTokens", status: 400, req: codersdk.UpdateAdvisorConfigRequest{MaxOutputTokens: -1}},
+		{name: "AdvisorBaselineReadFailure", status: 500, failRead: true, req: codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: 3}},
+		// Even an identical PUT must commit its write before canceling audit.
+		{name: "AdvisorWriteFailure", status: 500, failWrite: true, req: codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: 2, MaxOutputTokens: 128}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			db, ps := dbtestutil.NewDB(t)
 			store := db
 			if tc.failRead {
-				store = unavailableAdvisorBaseline{db}
-			} else {
-				require.NoError(t, db.UpsertChatAdvisorConfig(dbauthz.AsSystemRestricted(t.Context()), "not JSON"))
+				store = failedChatAuditRead{db}
 			}
-			f := newChatAuditFixtureWithDB(t, store, ps)
-			req := codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: 3, MaxOutputTokens: 256}
-			require.NoError(t, f.client.UpdateChatAdvisorConfig(f.ctx, req))
+			if tc.failWrite {
+				store = failedAdvisorWrite{db}
+			}
+			countedPS := &chatAuditPubsub{Pubsub: ps}
+			f := newChatAuditFixtureWithDB(t, store, countedPS)
+			const initial = `{"max_uses_per_run":2,"max_output_tokens":128}`
+			require.NoError(t, db.UpsertChatAdvisorConfig(f.systemCtx, initial))
+			client := f.client.Client
+			if tc.denied {
+				org, err := db.GetDefaultOrganization(f.systemCtx)
+				require.NoError(t, err)
+				client, _ = coderdtest.CreateAnotherUser(t, client, org.ID)
+			}
+			err := client.UpdateChatAdvisorConfig(f.ctx, tc.req)
+			var sdkErr *codersdk.Error
+			require.ErrorAs(t, err, &sdkErr)
+			require.Equal(t, tc.status, sdkErr.StatusCode())
+			testutil.TryReceive(f.ctx, t, f.completed)
+			require.Zero(t, countedPS.advisorPublications.Load())
+			log := f.onlyAuditLog(t)
+			require.EqualValues(t, tc.status, log.StatusCode)
+			require.Equal(t, database.AuditActionWrite, log.Action)
+			require.NotEqual(t, uuid.Nil, log.ResourceID)
+			require.JSONEq(t, "{}", string(log.Diff))
 			raw, err := db.GetChatAdvisorConfig(f.systemCtx)
 			require.NoError(t, err)
-			var stored codersdk.UpdateAdvisorConfigRequest
-			require.NoError(t, json.Unmarshal([]byte(raw), &stored))
-			require.Equal(t, req, stored)
-			requireOperationalSettingsWrite(t, f.onlyAuditLog(t), audit.Map{})
+			require.Equal(t, initial, raw)
 		})
 	}
+
+	t.Run("AdvisorExportFailure", func(t *testing.T) {
+		t.Parallel()
+		db, ps := dbtestutil.NewDB(t)
+		f := newChatAuditFixtureWithDB(t, failedChatAuditExport{db}, ps)
+		req := codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: 3, MaxOutputTokens: 256}
+		require.NoError(t, f.client.UpdateChatAdvisorConfig(f.ctx, req))
+		raw, err := db.GetChatAdvisorConfig(f.systemCtx)
+		require.NoError(t, err)
+		var stored codersdk.UpdateAdvisorConfigRequest
+		require.NoError(t, json.Unmarshal([]byte(raw), &stored))
+		require.Equal(t, req, stored)
+		testutil.TryReceive(f.ctx, t, f.completed)
+		require.Empty(t, f.auditLogs(t, database.ResourceTypeChatOperationalSettings))
+	})
 
 	t.Run("InvalidWrite", func(t *testing.T) {
 		t.Parallel()

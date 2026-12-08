@@ -5944,16 +5944,24 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 
-	//nolint:gocritic // Capture the audit baseline for update-only roles; the upsert checks the caller's permission.
-	old, baselineErr := api.Database.GetChatOrganizationModelOverride(dbauthz.AsSystemRestricted(ctx), database.GetChatOrganizationModelOverrideParams{
-		OrganizationID: organization.ID, Context: string(overrideContext),
-	})
-	row, err := api.Database.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
-		OrganizationID:  organization.ID,
-		Context:         string(overrideContext),
-		ModelConfigID:   modelConfigID,
-		ReasoningEffort: sql.NullString{String: derefOrEmpty(req.ReasoningEffort), Valid: req.ReasoningEffort != nil},
-	})
+	var old, row database.ChatOrganizationModelOverride
+	err = api.Database.InTx(func(tx database.Store) error {
+		var err error
+		//nolint:gocritic // The caller-authorized upsert gates this audit-only snapshot.
+		old, err = tx.GetChatOrganizationModelOverride(dbauthz.AsSystemRestricted(ctx), database.GetChatOrganizationModelOverrideParams{
+			OrganizationID: organization.ID, Context: string(overrideContext),
+		})
+		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		row, err = tx.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
+			OrganizationID:  organization.ID,
+			Context:         string(overrideContext),
+			ModelConfigID:   modelConfigID,
+			ReasoningEffort: sql.NullString{String: derefOrEmpty(req.ReasoningEffort), Valid: req.ReasoningEffort != nil},
+		})
+		return err
+	}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
 	if database.IsForeignKeyViolation(err) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{Message: "Invalid model_config_id."})
 		return
@@ -5966,22 +5974,18 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 	httpapi.Write(ctx, rw, http.StatusOK, chatOrganizationModelOverrideResponse(row))
-	auditChatModelOverrideUpsert(api, rw, r, organization.ID, old, row, baselineErr)
+	auditChatModelOverrideUpsert(api, rw, r, organization.ID, old, row)
 }
 
 func auditChatModelOverrideUpsert[T interface {
-	database.ChatOrganizationModelOverride | database.ChatUserModelOverride
-}](api *API, rw http.ResponseWriter, r *http.Request, organizationID uuid.UUID, old, row T, baselineErr error) {
-	action := database.AuditActionWrite
-	switch {
-	case xerrors.Is(baselineErr, sql.ErrNoRows):
-		action = database.AuditActionCreate
-	case baselineErr != nil:
-		api.Logger.Warn(r.Context(), "read model override for audit", slog.Error(baselineErr))
-		// Record the write without claiming a diff against an unknown baseline.
-		old = row
-	case old == row:
+	database.ChatOrganizationModelOverride | database.AuditableChatUserModelOverride
+}](api *API, rw http.ResponseWriter, r *http.Request, organizationID uuid.UUID, old, row T) {
+	if old == row {
 		return
+	}
+	action := database.AuditActionWrite
+	if audit.ResourceID(old) == uuid.Nil {
+		action = database.AuditActionCreate
 	}
 	aReq, commit := audit.InitRequest[T](rw, &audit.RequestParams{
 		Audit: *api.Auditor.Load(), Log: api.Logger, Request: r,
@@ -6398,18 +6402,26 @@ func (api *API) putUserChatPersonalModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 
-	//nolint:gocritic // Only the audit log uses this baseline, and only after the caller-authorized upsert succeeds.
-	old, baselineErr := api.Database.GetChatUserModelOverride(dbauthz.AsSystemRestricted(ctx), database.GetChatUserModelOverrideParams{
-		UserID: member.UserID, OrganizationID: organization.ID, Context: string(overrideContext),
-	})
-	row, err := api.Database.UpsertChatUserModelOverride(ctx, database.UpsertChatUserModelOverrideParams{
-		UserID:          member.UserID,
-		OrganizationID:  organization.ID,
-		Context:         string(overrideContext),
-		Mode:            string(req.Mode),
-		ModelConfigID:   modelConfigID,
-		ReasoningEffort: sql.NullString{String: derefOrEmpty(reasoningEffort), Valid: reasoningEffort != nil},
-	})
+	var old, row database.ChatUserModelOverride
+	err = api.Database.InTx(func(tx database.Store) error {
+		var err error
+		//nolint:gocritic // The caller-authorized upsert gates this audit-only snapshot.
+		old, err = tx.GetChatUserModelOverride(dbauthz.AsSystemRestricted(ctx), database.GetChatUserModelOverrideParams{
+			UserID: member.UserID, OrganizationID: organization.ID, Context: string(overrideContext),
+		})
+		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		row, err = tx.UpsertChatUserModelOverride(ctx, database.UpsertChatUserModelOverrideParams{
+			UserID:          member.UserID,
+			OrganizationID:  organization.ID,
+			Context:         string(overrideContext),
+			Mode:            string(req.Mode),
+			ModelConfigID:   modelConfigID,
+			ReasoningEffort: sql.NullString{String: derefOrEmpty(reasoningEffort), Valid: reasoningEffort != nil},
+		})
+		return err
+	}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
 	if database.IsForeignKeyViolation(err) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "Invalid model_config_id: model config not found or disabled.",
@@ -6428,7 +6440,7 @@ func (api *API) putUserChatPersonalModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 	rw.WriteHeader(http.StatusNoContent)
-	auditChatModelOverrideUpsert(api, rw, r, organization.ID, old, row, baselineErr)
+	auditChatModelOverrideUpsert(api, rw, r, organization.ID, old.Auditable(member.Username), row.Auditable(member.Username))
 }
 
 func (api *API) deploymentChatDebugLoggingEnabled() bool {
@@ -6624,6 +6636,12 @@ func (api *API) getChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 // @Router /api/v2/chats/config/advisor [put]
 func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	auditParams := &audit.RequestParams{
+		Audit: *api.Auditor.Load(), Log: api.Logger, Request: r, Action: database.AuditActionWrite,
+	}
+	aReq, commitAudit := audit.InitRequestWithCancel[database.ChatOperationalSettings](rw, auditParams)
+	aReq.New.ID = uuid.New()
+	defer commitAudit(true)
 	if !api.Authorize(r, policy.ActionUpdate, rbac.ResourceDeploymentConfig) {
 		httpapi.Forbidden(rw)
 		return
@@ -6659,8 +6677,16 @@ func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	oldRaw, baselineErr := api.Database.GetChatAdvisorConfig(ctx)
-	if err := api.Database.UpsertChatAdvisorConfig(ctx, string(raw)); err != nil {
+	var oldRaw string
+	err = api.Database.InTx(func(tx database.Store) error {
+		var err error
+		oldRaw, err = tx.GetChatAdvisorConfig(ctx)
+		if err != nil {
+			return err
+		}
+		return tx.UpsertChatAdvisorConfig(ctx, string(raw))
+	}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
+	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error updating advisor configuration.",
 			Detail:  err.Error(),
@@ -6672,28 +6698,24 @@ func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 	rw.WriteHeader(http.StatusNoContent)
 
 	var old codersdk.UpdateAdvisorConfigRequest
-	if baselineErr == nil {
-		baselineErr = json.Unmarshal([]byte(oldRaw), &old)
-	}
+	baselineErr := json.Unmarshal([]byte(oldRaw), &old)
 	if baselineErr != nil {
 		api.Logger.Warn(ctx, "read advisor runtime settings for audit", slog.Error(baselineErr))
 		old = req
+		auditParams.AdditionalFields = map[string]any{
+			"baseline_unavailable": true,
+			"written_values":       req,
+		}
 	} else if old == req {
+		commitAudit(false)
 		return
 	}
-	aReq, commit := audit.InitRequest[database.ChatOperationalSettings](rw, &audit.RequestParams{
-		Audit: *api.Auditor.Load(), Log: api.Logger, Request: r, Action: database.AuditActionWrite,
-	})
 	aReq.Old = database.ChatOperationalSettings{
 		AdvisorMaxUsesPerRun:   old.MaxUsesPerRun,
 		AdvisorMaxOutputTokens: old.MaxOutputTokens,
 	}
-	aReq.New = database.ChatOperationalSettings{
-		ID:                     uuid.New(),
-		AdvisorMaxUsesPerRun:   req.MaxUsesPerRun,
-		AdvisorMaxOutputTokens: req.MaxOutputTokens,
-	}
-	commit()
+	aReq.New.AdvisorMaxUsesPerRun = req.MaxUsesPerRun
+	aReq.New.AdvisorMaxOutputTokens = req.MaxOutputTokens
 }
 
 // @Summary Get chat workspace time to live

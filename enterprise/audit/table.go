@@ -40,7 +40,7 @@ var AuditActionMap = map[string][]codersdk.AuditAction{
 	"AuditableChatProjectTemplates":    {codersdk.AuditActionWrite},
 	"ChatModelConfig":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"ChatOrganizationModelOverride":    {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"ChatUserModelOverride":            {codersdk.AuditActionCreate, codersdk.AuditActionWrite},
+	"AuditableChatUserModelOverride":   {codersdk.AuditActionCreate, codersdk.AuditActionWrite},
 	"MCPServerConfig":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"UserSecret":                       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"Skill":                            {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
@@ -559,7 +559,8 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"model_config_id":  ActionTrack,
 		"reasoning_effort": ActionTrack,
 	},
-	&database.ChatUserModelOverride{}: {
+	&database.AuditableChatUserModelOverride{}: {
+		"username":         ActionIgnore,
 		"id":               ActionIgnore,
 		"user_id":          ActionIgnore,
 		"organization_id":  ActionIgnore,

@@ -158,7 +158,7 @@ func (r ResourceType) FriendlyString() string {
 	case ResourceTypeChatOrganizationModelOverride:
 		return "chat organization model override"
 	case ResourceTypeChatUserModelOverride:
-		return "chat user model override"
+		return "chat personal model override"
 	case ResourceTypeChatAutomation:
 		return "chat automation"
 	case ResourceTypeUserSecret:
