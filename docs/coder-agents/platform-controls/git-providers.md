@@ -83,6 +83,16 @@ The GitLab provider has some semantic differences compared to the GitHub provide
 
 These gaps are tracked internally and might be refined in future releases.
 
+### Diff context expansion
+
+You can expand unchanged lines in GitHub and GitHub Enterprise diffs when Coder can verify the file revision.
+GitLab remote diffs don't support context expansion.
+
+In a shared chat, Coder loads the diff with the chat owner's token and reads unchanged lines at the diff's head commit with the viewer's token.
+To expand context, link your own account to the repository's external authentication provider.
+
+Expansion supports files of up to 1&nbsp;MiB encoded in 8-bit Unicode Transformation Format (`UTF-8`), excluding Git Large File Storage (LFS) files and submodules.
+
 ## Troubleshooting
 
 ### Diffs not appearing on GHE

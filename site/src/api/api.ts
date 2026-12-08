@@ -3864,6 +3864,35 @@ class ExperimentalApiMethods {
 	};
 
 	/**
+	 * Reads a file at commit `sha` in the chat's repository. For expansion,
+	 * use the diff's `head_sha`, a full lowercase hex commit SHA. `path`
+	 * must be relative to the repository root.
+	 */
+	getChatDiffFile = async (
+		chatId: string,
+		{
+			ref,
+			sha,
+			path,
+		}: { ref?: TypesGen.DiffStatusRef; sha: string; path: string },
+		signal?: AbortSignal,
+	): Promise<TypesGen.ChatDiffFileContents> => {
+		const response = await this.axios.get<TypesGen.ChatDiffFileContents>(
+			`/api/v2/chats/${encodePathSegment(chatId)}/diff/file`,
+			{
+				params: {
+					origin: ref?.remote_origin,
+					branch: ref?.git_branch,
+					sha,
+					path,
+				},
+				signal,
+			},
+		);
+		return response.data;
+	};
+
+	/**
 	 * Requires workspace SSH access. The relative `path` must stay within
 	 * the absolute `repoRoot`.
 	 */
