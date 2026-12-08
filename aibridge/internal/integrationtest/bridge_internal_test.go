@@ -96,6 +96,16 @@ func TestAnthropicMessages(t *testing.T) {
 				expectedCacheWriteInputTokens: 0,
 				expectedToolCallID:            "toolu_01AusGgY5aKFhzWrFBv9JfHq",
 			},
+			{
+				name:                          "streaming/proxy",
+				streaming:                     true,
+				proxy:                         true,
+				expectedInputTokens:           2,
+				expectedOutputTokens:          61,
+				expectedCacheReadInputTokens:  13993,
+				expectedCacheWriteInputTokens: 22,
+				expectedToolCallID:            "toolu_01RX68weRSquLx6HUTj65iBo",
+			},
 		}
 
 		for _, tc := range cases {
@@ -133,8 +143,8 @@ func TestAnthropicMessages(t *testing.T) {
 				bridgeServer.awaitRecordings(t)
 
 				expectedTokenRecordings := 1
-				if tc.streaming {
-					// One for message_start, one for message_delta.
+				if tc.streaming && !tc.proxy {
+					// Interception mode writes message_start and message_delta separately.
 					expectedTokenRecordings = 2
 				}
 				tokenUsages := bridgeServer.Recorder.RecordedTokenUsages()
@@ -167,6 +177,9 @@ func TestAnthropicMessages(t *testing.T) {
 					"PRM attribution should not be present on non-Bedrock requests")
 
 				bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+				if tc.proxy {
+					requireInterceptionSucceeded(t, bridgeServer)
+				}
 			})
 		}
 	})
@@ -179,6 +192,7 @@ func TestAnthropicMessages(t *testing.T) {
 		cases := []struct {
 			name           string
 			fixture        []byte
+			proxy          bool
 			expectedEvents []string
 		}{
 			{
@@ -189,6 +203,18 @@ func TestAnthropicMessages(t *testing.T) {
 			{
 				name:           "without content_block_stop",
 				fixture:        fixtures.AntMaxTokensTruncatedToolNoBlockStop,
+				expectedEvents: []string{"message_start", "content_block_start", "content_block_delta", "message_delta", "message_stop"},
+			},
+			{
+				name:           "with content_block_stop/proxy",
+				fixture:        fixtures.AntMaxTokensTruncatedTool,
+				proxy:          true,
+				expectedEvents: []string{"message_start", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop"},
+			},
+			{
+				name:           "without content_block_stop/proxy",
+				fixture:        fixtures.AntMaxTokensTruncatedToolNoBlockStop,
+				proxy:          true,
 				expectedEvents: []string{"message_start", "content_block_start", "content_block_delta", "message_delta", "message_stop"},
 			},
 		}
@@ -202,7 +228,7 @@ func TestAnthropicMessages(t *testing.T) {
 
 				fix := fixtures.Parse(t, tc.fixture)
 				upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
-				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(tc.proxy))
 
 				reqBody, err := sjson.SetBytes(fix.Request(), "stream", true)
 				require.NoError(t, err)
@@ -212,6 +238,7 @@ func TestAnthropicMessages(t *testing.T) {
 				require.Equal(t, http.StatusOK, resp.StatusCode)
 
 				require.Equal(t, tc.expectedEvents, sseEventTypes(readSSEEvents(t, resp)))
+				bridgeServer.awaitRecordings(t)
 
 				toolUsages := bridgeServer.Recorder.RecordedToolUsages()
 				require.Len(t, toolUsages, 1)
@@ -498,6 +525,37 @@ func TestAnthropicMessagesModelThoughts(t *testing.T) {
 			proxy:            true,
 			fixture:          fixtures.AntSingleInjectedTool,
 			expectedThoughts: nil,
+		},
+		{
+			name:             "single thinking block/streaming/proxy",
+			streaming:        true,
+			proxy:            true,
+			fixture:          fixtures.AntSingleBuiltinTool,
+			expectedThoughts: []recorder.ModelThoughtRecord{newModelThought("The user wants me to read", recorder.ThoughtSourceThinking)},
+		},
+		{
+			name:      "multiple thinking blocks/streaming/proxy",
+			streaming: true,
+			proxy:     true,
+			fixture:   fixtures.AntMultiThinkingBuiltinTool,
+			expectedThoughts: []recorder.ModelThoughtRecord{
+				newModelThought("The user wants me to read", recorder.ThoughtSourceThinking),
+				newModelThought("I should use the Read tool", recorder.ThoughtSourceThinking),
+			},
+		},
+		{
+			name:             "parallel tool calls/streaming/proxy",
+			streaming:        true,
+			proxy:            true,
+			fixture:          fixtures.AntSingleBuiltinToolParallel,
+			expectedThoughts: []recorder.ModelThoughtRecord{newModelThought("The user wants me to read two files", recorder.ThoughtSourceThinking)},
+		},
+		{
+			name:             "thoughts without tool calls/streaming/proxy",
+			streaming:        true,
+			proxy:            true,
+			fixture:          fixtures.AntSimple,
+			expectedThoughts: []recorder.ModelThoughtRecord{newModelThought("This is a classic philosophical question about medieval scholasticism", recorder.ThoughtSourceThinking)},
 		},
 	}
 
@@ -1332,8 +1390,10 @@ func TestOpenAIChatCompletions(t *testing.T) {
 		cases := []struct {
 			name                                      string
 			streaming                                 bool
+			proxy                                     bool
 			expectedInputTokens, expectedOutputTokens int
 			expectedToolCallID                        string
+			expectedToolArgs                          string
 		}{
 			{
 				name:                 "streaming",
@@ -1341,6 +1401,7 @@ func TestOpenAIChatCompletions(t *testing.T) {
 				expectedInputTokens:  60,
 				expectedOutputTokens: 15,
 				expectedToolCallID:   "call_HjeqP7YeRkoNj0de9e3U4X4B",
+				expectedToolArgs:     `{"path":"README.md"}`,
 			},
 			{
 				name:                 "non-streaming",
@@ -1348,6 +1409,15 @@ func TestOpenAIChatCompletions(t *testing.T) {
 				expectedInputTokens:  60,
 				expectedOutputTokens: 15,
 				expectedToolCallID:   "call_KjzAbhiZC6nk81tQzL7pwlpc",
+				expectedToolArgs:     `{"path":"README.md"}`,
+			},
+			{
+				name:                 "non-streaming/proxy",
+				proxy:                true,
+				expectedInputTokens:  60,
+				expectedOutputTokens: 15,
+				expectedToolCallID:   "call_KjzAbhiZC6nk81tQzL7pwlpc",
+				expectedToolArgs:     `{"path":"README.md"}`,
 			},
 		}
 
@@ -1361,7 +1431,7 @@ func TestOpenAIChatCompletions(t *testing.T) {
 				fix := fixtures.Parse(t, fixtures.OaiChatSingleBuiltinTool)
 				upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 
-				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(tc.proxy))
 
 				// Make API call to aibridge for OpenAI /v1/chat/completions
 				reqBody, err := sjson.SetBytes(fix.Request(), "stream", tc.streaming)
@@ -1383,7 +1453,11 @@ func TestOpenAIChatCompletions(t *testing.T) {
 					// OpenAI streaming ends with [DONE]
 					lastEvent := messageEvents[len(messageEvents)-1]
 					assert.Equal(t, "[DONE]", lastEvent.Data)
+				} else {
+					_, err = io.ReadAll(resp.Body)
+					require.NoError(t, err)
 				}
+				bridgeServer.awaitRecordings(t)
 
 				tokenUsages := bridgeServer.Recorder.RecordedTokenUsages()
 				require.Len(t, tokenUsages, 1)
@@ -1394,15 +1468,18 @@ func TestOpenAIChatCompletions(t *testing.T) {
 				require.Len(t, toolUsages, 1)
 				assert.Equal(t, "read_file", toolUsages[0].Tool)
 				assert.Equal(t, tc.expectedToolCallID, toolUsages[0].ToolCallID)
-				require.IsType(t, map[string]any{}, toolUsages[0].Args)
-				require.Contains(t, toolUsages[0].Args, "path")
-				assert.Equal(t, "README.md", toolUsages[0].Args.(map[string]any)["path"])
+				input, err := json.Marshal(toolUsages[0].Args)
+				require.NoError(t, err)
+				assert.JSONEq(t, tc.expectedToolArgs, string(input))
 
 				promptUsages := bridgeServer.Recorder.RecordedPromptUsages()
 				require.Len(t, promptUsages, 1)
 				assert.Equal(t, "how large is the README.md file in my current path", promptUsages[0].Prompt)
 
 				bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+				if tc.proxy {
+					requireInterceptionSucceeded(t, bridgeServer)
+				}
 			})
 		}
 	})
@@ -1743,6 +1820,29 @@ func TestSimple(t *testing.T) {
 			userAgent:         "GitHubCopilotChat/0.37.2026011603",
 			expectedClient:    aibclient.CopilotVSC,
 		},
+		{
+			name:              config.ProviderOpenAI + "/proxy",
+			proxy:             true,
+			fixture:           fixtures.OaiChatSimple,
+			expectedPath:      "/chat/completions",
+			getResponseIDFunc: getOpenAIResponseID,
+			path:              pathOpenAIChatCompletions,
+			expectedMsgID:     "chatcmpl-BwoiPTGRbKkY5rncfaM0s9KtWrq5N",
+			userAgent:         "codex_cli_rs/0.87.0 (Mac OS 26.2.0; arm64)",
+			expectedClient:    aibclient.Codex,
+		},
+		{
+			name:              config.ProviderOpenAI + "_baseURL_path/proxy",
+			proxy:             true,
+			fixture:           fixtures.OaiChatSimple,
+			basePath:          "/api",
+			expectedPath:      "/api/chat/completions",
+			getResponseIDFunc: getOpenAIResponseID,
+			path:              pathOpenAIChatCompletions,
+			expectedMsgID:     "chatcmpl-BwoiPTGRbKkY5rncfaM0s9KtWrq5N",
+			userAgent:         "Zed/0.219.4+stable.119.abc123 (macos; aarch64)",
+			expectedClient:    aibclient.Zed,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -1751,9 +1851,9 @@ func TestSimple(t *testing.T) {
 
 			for _, streaming := range []bool{true, false} {
 				t.Run(fmt.Sprintf("streaming=%v", streaming), func(t *testing.T) {
-					if tc.proxy && streaming {
-						// TODO: record streamed responses in proxy mode. https://linear.app/codercom/issue/AIGOV-616
-						t.Skip("AIGOV-616: proxy mode does not record streamed responses yet")
+					if tc.proxy && streaming && tc.path == pathOpenAIChatCompletions {
+						// TODO: record streamed chat completions in proxy mode.
+						t.Skip("AIGOV-617: proxy mode does not record streamed chat completions yet")
 					}
 					t.Parallel()
 
@@ -2396,7 +2496,7 @@ func TestErrorHandling(t *testing.T) {
 	t.Run("non-stream error", func(t *testing.T) {
 		t.Parallel()
 
-		anthropicResponseHandler := func(resp *http.Response) {
+		anthropicResponseHandler := func(t *testing.T, resp *http.Response) {
 			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 			body, err := io.ReadAll(resp.Body)
 			require.NoError(t, err)
@@ -2405,11 +2505,20 @@ func TestErrorHandling(t *testing.T) {
 			require.Contains(t, gjson.GetBytes(body, "error.message").Str, "prompt is too long")
 		}
 
+		openAIResponseHandler := func(t *testing.T, resp *http.Response) {
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Equal(t, "context_length_exceeded", gjson.GetBytes(body, "error.code").Str)
+			require.Equal(t, "invalid_request_error", gjson.GetBytes(body, "error.type").Str)
+			require.Contains(t, gjson.GetBytes(body, "error.message").Str, "Input tokens exceed the configured limit")
+		}
+
 		cases := []struct {
 			name                 string
 			fixture              []byte
 			path                 string
-			responseHandlerFn    func(resp *http.Response)
+			responseHandlerFn    func(t *testing.T, resp *http.Response)
 			proxy                bool
 			expectedErrorType    recorder.ErrorType
 			expectedErrorMessage string
@@ -2431,17 +2540,20 @@ func TestErrorHandling(t *testing.T) {
 				expectedErrorMessage: "prompt is too long: 205429 tokens > 200000 maximum",
 			},
 			{
-				name:    config.ProviderOpenAI,
-				fixture: fixtures.OaiChatNonStreamError,
-				path:    pathOpenAIChatCompletions,
-				responseHandlerFn: func(resp *http.Response) {
-					require.Equal(t, http.StatusBadRequest, resp.StatusCode)
-					body, err := io.ReadAll(resp.Body)
-					require.NoError(t, err)
-					require.Equal(t, "context_length_exceeded", gjson.GetBytes(body, "error.code").Str)
-					require.Equal(t, "invalid_request_error", gjson.GetBytes(body, "error.type").Str)
-					require.Contains(t, gjson.GetBytes(body, "error.message").Str, "Input tokens exceed the configured limit")
-				},
+				name:              config.ProviderOpenAI,
+				fixture:           fixtures.OaiChatNonStreamError,
+				path:              pathOpenAIChatCompletions,
+				responseHandlerFn: openAIResponseHandler,
+			},
+			{
+				name:              config.ProviderOpenAI + "/proxy",
+				proxy:             true,
+				fixture:           fixtures.OaiChatNonStreamError,
+				path:              pathOpenAIChatCompletions,
+				responseHandlerFn: openAIResponseHandler,
+				// The decoded error message, not the whole envelope.
+				expectedErrorType:    recorder.ErrorTypeBadRequest,
+				expectedErrorMessage: "Input tokens exceed the configured limit of 272000 tokens. Your messages resulted in 3148588 tokens. Please reduce the length of the messages.",
 			},
 		}
 
@@ -2471,7 +2583,7 @@ func TestErrorHandling(t *testing.T) {
 						require.NoError(t, err)
 						defer resp.Body.Close()
 
-						tc.responseHandlerFn(resp)
+						tc.responseHandlerFn(t, resp)
 						bridgeServer.awaitRecordings(t)
 						bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
 						if tc.proxy {
@@ -2489,25 +2601,43 @@ func TestErrorHandling(t *testing.T) {
 
 	// Tests that errors which occur *during* a streaming response are handled as expected.
 	t.Run("mid-stream error", func(t *testing.T) {
+		anthropicResponseHandler := func(resp *http.Response) {
+			// Server responds first with 200 OK then starts streaming.
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			sp := sse.NewParser()
+			require.NoError(t, sp.Parse(resp.Body))
+			require.Len(t, sp.EventsByType("error"), 1)
+			require.Contains(t, sp.EventsByType("error")[0].Data, "Overloaded")
+		}
+
 		cases := []struct {
 			name              string
 			fixture           []byte
 			path              string
 			responseHandlerFn func(resp *http.Response)
+			proxy             bool
+			// expectedErrorType and expectedErrorMessage describe the recorded
+			// end in proxy mode.
+			expectedErrorType    recorder.ErrorType
+			expectedErrorMessage string
 		}{
 			{
-				name:    config.ProviderAnthropic,
-				fixture: fixtures.AntMidStreamError,
-				path:    pathAnthropicMessages,
-				responseHandlerFn: func(resp *http.Response) {
-					// Server responds first with 200 OK then starts streaming.
-					require.Equal(t, http.StatusOK, resp.StatusCode)
-
-					sp := sse.NewParser()
-					require.NoError(t, sp.Parse(resp.Body))
-					require.Len(t, sp.EventsByType("error"), 1)
-					require.Contains(t, sp.EventsByType("error")[0].Data, "Overloaded")
-				},
+				name:              config.ProviderAnthropic,
+				fixture:           fixtures.AntMidStreamError,
+				path:              pathAnthropicMessages,
+				responseHandlerFn: anthropicResponseHandler,
+			},
+			{
+				name:              config.ProviderAnthropic + "/proxy",
+				proxy:             true,
+				fixture:           fixtures.AntMidStreamError,
+				path:              pathAnthropicMessages,
+				responseHandlerFn: anthropicResponseHandler,
+				// The error event's api_error type, not the 200 response status,
+				// classifies the end.
+				expectedErrorType:    recorder.ErrorTypeServerError,
+				expectedErrorMessage: "Overloaded",
 			},
 			{
 				name:    config.ProviderOpenAI,
@@ -2542,14 +2672,22 @@ func TestErrorHandling(t *testing.T) {
 				upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 				upstream.StatusCode = http.StatusInternalServerError
 
-				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(tc.proxy))
 
 				resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, fix.Request())
 				require.NoError(t, err)
 				defer resp.Body.Close()
 
 				tc.responseHandlerFn(resp)
+				bridgeServer.awaitRecordings(t)
 				bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+				if tc.proxy {
+					intcs := bridgeServer.Recorder.RecordedInterceptions()
+					require.Len(t, intcs, 1)
+					ended := bridgeServer.Recorder.RecordedInterceptionEnd(intcs[0].ID)
+					require.Equal(t, tc.expectedErrorType, ended.ErrorType)
+					require.Equal(t, tc.expectedErrorMessage, ended.ErrorMessage)
+				}
 			})
 		}
 	})
@@ -2906,7 +3044,8 @@ func TestAnthropicToolChoiceParallelDisabled(t *testing.T) {
 
 // TestChatCompletionsParallelToolCallsDisabled verifies that parallel_tool_calls
 // is set to false only when injectable MCP tools are present and the request
-// includes tools.
+// includes tools. Proxy mode does not inject MCP tools, so it forwards the
+// setting unchanged.
 func TestChatCompletionsParallelToolCallsDisabled(t *testing.T) {
 	t.Parallel()
 
@@ -2914,6 +3053,7 @@ func TestChatCompletionsParallelToolCallsDisabled(t *testing.T) {
 		name              string
 		fixture           []byte
 		withInjectedTools bool
+		proxy             bool
 		initialSetting    *bool
 		expectedSetting   *bool
 	}{
@@ -3005,6 +3145,23 @@ func TestChatCompletionsParallelToolCallsDisabled(t *testing.T) {
 			initialSetting:    nil,
 			expectedSetting:   nil,
 		},
+		// Proxy mode with MCP tools configured: parallel_tool_calls is preserved.
+		{
+			name:              "proxy with injected and builtin tools: parallel_tool_calls true",
+			fixture:           fixtures.OaiChatSingleBuiltinTool,
+			withInjectedTools: true,
+			proxy:             true,
+			initialSetting:    new(true),
+			expectedSetting:   new(true),
+		},
+		{
+			name:              "proxy with injected and builtin tools: parallel_tool_calls unset",
+			fixture:           fixtures.OaiChatSingleBuiltinTool,
+			withInjectedTools: true,
+			proxy:             true,
+			initialSetting:    nil,
+			expectedSetting:   nil,
+		},
 	}
 
 	for _, tc := range cases {
@@ -3022,6 +3179,7 @@ func TestChatCompletionsParallelToolCallsDisabled(t *testing.T) {
 				if tc.withInjectedTools {
 					opts = append(opts, withMCP(setupMCPForTest(t, defaultTracer)))
 				}
+				opts = append(opts, withProxyMode(tc.proxy))
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, opts...)
 
 				var (
@@ -3040,6 +3198,7 @@ func TestChatCompletionsParallelToolCallsDisabled(t *testing.T) {
 				defer resp.Body.Close()
 				_, err = io.ReadAll(resp.Body)
 				require.NoError(t, err)
+				bridgeServer.awaitRecordings(t)
 
 				received := upstream.ReceivedRequests()
 				require.Len(t, received, 1)

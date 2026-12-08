@@ -1,0 +1,17 @@
+title: Templates
+path: ./index.md
+children:
+  - title: Creating templates
+    path: ./creating-templates.md
+  - title: Write a template from scratch
+    path: ./template-from-scratch.md
+  - folder: managing-templates
+  - folder: extending-templates
+  - title: Open in Coder
+    path: ./open-in-coder.md
+  - title: Permissions
+    path: ./template-permissions.md
+  - title: Test templates through CI/CD
+    path: ./testing-templates.md
+  - title: Troubleshoot templates
+    path: ./troubleshooting.md
