@@ -139,6 +139,17 @@ func initDefaultConnection(t TBSubset) error {
 type OpenOptions struct {
 	DBFrom *string
 	LogDSN bool
+	// timezone, when set, makes the broker apply the NewDB settings to the
+	// new database through its own connection.
+	timezone string
+}
+
+// withDBSettings makes Open apply the settings of NewDB, with the given time
+// zone, to the new database.
+func withDBSettings(timezone string) OpenOption {
+	return func(o *OpenOptions) {
+		o.timezone = timezone
+	}
 }
 
 type OpenOption func(*OpenOptions)
