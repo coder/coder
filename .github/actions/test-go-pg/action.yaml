@@ -81,7 +81,7 @@ runs:
           echo "GOTMPDIR=${GOTMPDIR}" >> "${GITHUB_ENV}"
         fi
         mkdir -p "${GOTMPDIR}"
-        sudo mount -t tmpfs -o size=16g tmpfs "${GOTMPDIR}"
+        sudo mount -t tmpfs -o "size=${GO_TEST_TMPFS_SIZE:-16g}" tmpfs "${GOTMPDIR}"
 
     - name: Download Go modules
       if: inputs.dependencies-prepared != 'true'

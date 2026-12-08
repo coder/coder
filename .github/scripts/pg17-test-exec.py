@@ -58,6 +58,8 @@ def worker():
                     yield os.environ | {
                         "CODER_TEST_PG_SOCKET_DIR": str(root / str(index)),
                         "GOMAXPROCS": "2",
+                        "GOGC": "200",
+                        "DB_FROM": (root / "template").read_text().strip(),
                     }
                     return
         time.sleep(0.05)

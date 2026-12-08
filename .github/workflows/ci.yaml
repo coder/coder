@@ -909,7 +909,7 @@ jobs:
     timeout-minutes: 30
     env:
       POSTGRES_VERSION: "17"
-      PG17_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
+      PG17_WORKERS: ${{ github.repository_owner == 'coder' && '14' || '2' }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -966,20 +966,23 @@ jobs:
         uses: ./.github/actions/test-go-pg
         env:
           PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
+          GO_TEST_TMPFS_SIZE: ${{ github.repository_owner == 'coder' && '32g' || '16g' }}
           TEST_EXEC: ${{ github.workspace }}/.github/scripts/pg17-test-exec.py
           GOTESTSUM_JUNITFILE: gotests.xml
         with:
           postgres-version: ${{ env.POSTGRES_VERSION }}
           dependencies-prepared: "true"
-          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
+          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '48' || '8' }}
           test-parallelism-tests: "3"
           test-count: "1"
           test-packages: >-
-            ./coderd ./enterprise/coderd ./cli ./enterprise/wsproxy ./coderd/database/migrations
+            ./coderd ./cli ./enterprise/coderd ./enterprise/wsproxy ./enterprise ./agent
+            ./coderd/database/migrations
             ./coderd/database/pubsub ./tailnet ./scaletest/workspacebuild
             ./provisioner/terraform ./coderd/x/chatd ./codersdk/toolsdk
             ./enterprise/cli ./support ./scaletest/dashboard
-            ./enterprise/tailnet ./provisionersdk ./...
+            ./enterprise/tailnet ./provisionersdk ./enterprise/coderd/prebuilds
+            ./scaletest/createworkspaces ./coderd/x/chatd/chatstate ./...
           gotestsum-json-file: default
 
       - name: Publish Go test failure report
