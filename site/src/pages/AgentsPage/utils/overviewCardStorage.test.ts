@@ -1,7 +1,7 @@
 import {
 	collapsedSectionsStorageKey,
 	getPersistedCollapsedSections,
-	togglePersistedCollapsedSection,
+	savePersistedCollapsedSections,
 } from "./overviewCardStorage";
 
 afterEach(() => {
@@ -14,9 +14,8 @@ describe("collapsed overview sections", () => {
 	});
 
 	it("remembers each chat's collapsed sections separately", () => {
-		togglePersistedCollapsedSection("chat-1", "subagents");
-		togglePersistedCollapsedSection("chat-1", "repositories");
-		togglePersistedCollapsedSection("chat-2", "attachments");
+		savePersistedCollapsedSections("chat-1", ["subagents", "repositories"]);
+		savePersistedCollapsedSections("chat-2", ["attachments"]);
 
 		expect(getPersistedCollapsedSections("chat-1")).toEqual([
 			"repositories",
@@ -25,21 +24,21 @@ describe("collapsed overview sections", () => {
 		expect(getPersistedCollapsedSections("chat-2")).toEqual(["attachments"]);
 	});
 
-	it("expands a collapsed section again", () => {
-		togglePersistedCollapsedSection("chat-1", "subagents");
-
-		expect(togglePersistedCollapsedSection("chat-1", "subagents")).toEqual([]);
-		expect(getPersistedCollapsedSections("chat-1")).toEqual([]);
-	});
-
 	it("forgets the chat changed longest ago past 100 chats", () => {
 		for (let index = 0; index <= 100; index++) {
-			togglePersistedCollapsedSection(`chat-${index}`, "subagents");
+			savePersistedCollapsedSections(`chat-${index}`, ["subagents"]);
 		}
 
 		expect(getPersistedCollapsedSections("chat-0")).toEqual([]);
 		expect(getPersistedCollapsedSections("chat-1")).toEqual(["subagents"]);
 		expect(getPersistedCollapsedSections("chat-100")).toEqual(["subagents"]);
+	});
+
+	it("keeps no entry for a chat with every section expanded", () => {
+		savePersistedCollapsedSections("chat-1", ["subagents"]);
+		savePersistedCollapsedSections("chat-1", []);
+
+		expect(localStorage.getItem(collapsedSectionsStorageKey)).toBe("{}");
 	});
 
 	it.each([
@@ -50,8 +49,7 @@ describe("collapsed overview sections", () => {
 		localStorage.setItem(collapsedSectionsStorageKey, stored);
 
 		expect(getPersistedCollapsedSections("chat-1")).toEqual([]);
-		expect(togglePersistedCollapsedSection("chat-1", "subagents")).toEqual([
-			"subagents",
-		]);
+		savePersistedCollapsedSections("chat-2", ["subagents"]);
+		expect(getPersistedCollapsedSections("chat-2")).toEqual(["subagents"]);
 	});
 });

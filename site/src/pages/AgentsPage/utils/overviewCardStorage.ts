@@ -50,21 +50,14 @@ export function getPersistedCollapsedSections(
 	return overviewSectionIds.filter((section) => stored?.includes(section));
 }
 
-/**
- * Collapses or expands one section of one chat, and returns the chat's
- * collapsed sections.
- */
-export function togglePersistedCollapsedSection(
+/** Stores the sections one chat shows collapsed. */
+export function savePersistedCollapsedSections(
 	chatId: string,
-	section: OverviewSectionId,
-): OverviewSectionId[] {
-	const collapsed = getPersistedCollapsedSections(chatId);
-	const next = collapsed.includes(section)
-		? collapsed.filter((id) => id !== section)
-		: [...collapsed, section];
+	sections: readonly OverviewSectionId[],
+): void {
 	const chats = readCollapsedSections().filter(([id]) => id !== chatId);
-	if (next.length > 0) {
-		chats.push([chatId, next]);
+	if (sections.length > 0) {
+		chats.push([chatId, [...sections]]);
 	}
 	localStorage.setItem(
 		collapsedSectionsStorageKey,
@@ -72,5 +65,4 @@ export function togglePersistedCollapsedSection(
 			Object.fromEntries(chats.slice(-MAX_COLLAPSED_SECTIONS_CHATS)),
 		),
 	);
-	return next;
 }

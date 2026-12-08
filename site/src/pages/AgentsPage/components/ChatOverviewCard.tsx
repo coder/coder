@@ -23,8 +23,9 @@ import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
 import {
 	getPersistedCollapsedSections,
-	togglePersistedCollapsedSection,
+	savePersistedCollapsedSections,
 } from "../utils/overviewCardStorage";
+import type { OverviewSectionId } from "../utils/overviewSections";
 import { getOverviewWorkspaceStatus } from "../utils/overviewWorkspace";
 import { prNumber } from "../utils/pullRequest";
 import { getChatCostTreeID } from "./ChatConversation/chatHelpers";
@@ -121,6 +122,15 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	const [collapsedSections, setCollapsedSections] = useState(() =>
 		getPersistedCollapsedSections(chat.id),
 	);
+	// The next state comes from what the card shows, not from storage, which
+	// another tab may have changed since.
+	const toggleSection = (section: OverviewSectionId) => {
+		const next = collapsedSections.includes(section)
+			? collapsedSections.filter((collapsed) => collapsed !== section)
+			: [...collapsedSections, section];
+		setCollapsedSections(next);
+		savePersistedCollapsedSections(chat.id, next);
+	};
 	const statusOverrides = useChatSelector(store, selectSubagentStatusOverrides);
 	const { activeChatChildren } =
 		useOutletContext<AgentsPageOutletContext | undefined>() ?? {};
@@ -174,9 +184,7 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 				earlierAttachmentsRequest.isLoading
 			}
 			collapsedSections={collapsedSections}
-			onToggleSection={(section) =>
-				setCollapsedSections(togglePersistedCollapsedSection(chat.id, section))
-			}
+			onToggleSection={toggleSection}
 			earlierAttachmentsRequest={earlierAttachmentsRequest}
 			onOpenTarget={onOpenTarget}
 			className={chatOverviewCardPositionClassName}
