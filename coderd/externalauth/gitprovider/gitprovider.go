@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -67,6 +68,20 @@ type BranchRef struct {
 	Owner  string
 	Repo   string
 	Branch string
+}
+
+// DiffWithHead is implemented by providers that can identify the head of
+// a rendered patch. A successful fetch can still omit an unknown head SHA.
+type DiffWithHead interface {
+	FetchPullRequestDiffWithHead(ctx context.Context, token string, ref PRRef) (diff, headSHA string, err error)
+	FetchBranchDiffWithHead(ctx context.Context, token string, ref BranchRef) (diff, headSHA string, err error)
+}
+
+var commitSHAPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// IsCommitSHA reports whether s is a full lowercase hex Git commit SHA.
+func IsCommitSHA(s string) bool {
+	return commitSHAPattern.MatchString(s)
 }
 
 // DiffStats summarizes the size of a PR's changes.

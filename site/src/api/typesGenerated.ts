@@ -2920,6 +2920,11 @@ export interface ChatDiffContents {
 	readonly branch?: string;
 	readonly pull_request_url?: string;
 	readonly diff?: string;
+	/**
+	 * HeadSHA is the head commit of the diff. The response omits it if
+	 * the provider cannot verify which revision the patch represents.
+	 */
+	readonly head_sha?: string;
 }
 
 // From codersdk/chats.go
