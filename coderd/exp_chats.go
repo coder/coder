@@ -2316,7 +2316,7 @@ func (api *API) authorizeChatWorkspaceExec(
 // authorizeChatWorkspaceExecWithStatus is authorizeChatWorkspaceExec
 // with caller-chosen statuses and messages for the no-workspace and
 // workspace-not-found failures. The workspace upload endpoint reports
-// these as 409 conflicts while the stream endpoints use 400.
+// these as 409 conflicts; authorizeChatWorkspaceExec uses 400.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) authorizeChatWorkspaceExecWithStatus(
@@ -2618,6 +2618,7 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 		slog.F("path", filePath),
 	)
 
+	// Start the deadline after dialing so it covers the request and body read.
 	readCtx, readCancel := context.WithTimeout(ctx, chatDiffLocalFileReadTimeout)
 	defer readCancel()
 
