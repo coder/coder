@@ -21,7 +21,7 @@ type FakeSink struct {
 // NewFakeSink returns a FakeSink ready for use.
 func NewFakeSink(t testing.TB) *FakeSink {
 	fs := &FakeSink{t: t}
-	t.Cleanup(func() {
+	Cleanup(t, func() {
 		fs.mu.Lock()
 		fs.tDone = true
 		fs.mu.Unlock()

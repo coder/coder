@@ -8,7 +8,15 @@ import {
 	useQuery,
 } from "react-query";
 import { useOutletContext, useParams } from "react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vitest";
 import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
 import {
@@ -23,12 +31,16 @@ import type {
 	Chat,
 	ChatDiffStatus,
 	ChatWatchEvent,
+	ChatWatchEventKind,
 	WorkspaceBuild,
 } from "#/api/typesGenerated";
 import { MockChat, MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { MockUnsetUserChatPersonalModelOverrides } from "#/testHelpers/chatModels";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
+	MockChatProject,
+	MockChatProjectSummary,
+	MockUserMember,
 	MockWorkspace,
 	MockWorkspaceBuildDelete,
 	MockWorkspaceQuota,
@@ -45,6 +57,7 @@ import AgentsPageLayout, {
 } from "./AgentsPageLayout";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
 import { ChatTopBar } from "./components/ChatTopBar";
+import ProjectsPage from "./ProjectsPage/ProjectsPage";
 import { DEFAULT_AGENT_SIDEBAR_FILTERS } from "./utils/agentSidebarFilters";
 
 const ChatPage = () => {
@@ -65,6 +78,7 @@ const renderLayout = (route = "/agents", projectPage: React.ReactNode = null) =>
 		route,
 		children: [
 			{ index: true, element: null },
+			{ path: "projects", element: projectPage },
 			{ path: "projects/:projectId", element: projectPage },
 			{ path: ":agentId", element: <ChatPage /> },
 		],
@@ -159,25 +173,36 @@ describe("AgentsPageLayout New chat", () => {
 	);
 });
 
-describe("AgentsPageLayout project page", () => {
-	it("links back to the chat list, keeping the sidebar filters", async () => {
-		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
-		vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
-		const user = userEvent.setup();
+describe("AgentsPageLayout project pages", () => {
+	it.each([
+		["a project page", "/agents/projects/project-1", AgentCreatePage],
+		["the Projects page", "/agents/projects", ProjectsPage],
+	])(
+		"links back from %s to the chat list, keeping the sidebar filters",
+		async (_, pathname, Page) => {
+			vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+			vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+			vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue(
+				[],
+			);
+			const user = userEvent.setup();
 
-		const { router } = renderLayout(
-			"/agents/projects/project-1?archived=archived",
-			<AgentCreatePage />,
-		);
-		await user.click(await screen.findByRole("link", { name: "Back" }));
+			const { router } = renderLayout(
+				`${pathname}?archived=archived`,
+				<Page />,
+			);
+			await user.click(await screen.findByRole("link", { name: "Back" }));
 
-		await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));
-		expect(router.state.location.search).toBe("?archived=archived");
-	});
+			await waitFor(() =>
+				expect(router.state.location.pathname).toBe("/agents"),
+			);
+			expect(router.state.location.search).toBe("?archived=archived");
+		},
+	);
 });
 
 describe("AgentsPageLayout chat watch reconnect", () => {
-	it("refetches the open chat and its diff contents when the chat watch socket opens", async () => {
+	it("refetches the open chat, its diff contents and project summaries when the chat watch socket opens", async () => {
 		let chatWatchServer: MockWebSocketServer | undefined;
 		vi.spyOn(apiModule, "watchChats").mockImplementation(
 			() =>
@@ -197,6 +222,9 @@ describe("AgentsPageLayout chat watch reconnect", () => {
 		const getChatDiffContents = vi
 			.spyOn(API.experimental, "getChatDiffContents")
 			.mockResolvedValue({ chat_id: MockChat.id });
+		const getSummaries = vi
+			.spyOn(API.experimental, "getChatProjectSummaries")
+			.mockResolvedValue([]);
 
 		const { queryClient } = renderLayout(`/agents/${MockChat.id}`);
 		// Stands in for an open diff panel, which this page does not
@@ -212,15 +240,20 @@ describe("AgentsPageLayout chat watch reconnect", () => {
 			// cannot be deduplicated into it.
 			await waitFor(() => expect(getChatDiffContents).toHaveBeenCalledTimes(1));
 			await waitFor(() => expect(chatWatchServer).toBeDefined());
+			// Opening the chat refreshes the summaries once, after a debounce.
+			await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(2), {
+				timeout: 3000,
+			});
 
 			// Events missed while disconnected are only recovered by a
-			// refetch, so every (re)connect must refetch the open chat
-			// and its diff contents.
+			// refetch, so every (re)connect must refetch the open chat,
+			// its diff contents and the project summaries.
 			act(() => chatWatchServer?.publishOpen(new Event("open")));
 			await waitFor(() => expect(getChat).toHaveBeenCalledTimes(2));
 			expect(getChat.mock.lastCall?.[0]).toBe(MockChat.id);
 			await waitFor(() => expect(getChatDiffContents).toHaveBeenCalledTimes(2));
 			expect(getChatDiffContents.mock.lastCall?.[0]).toBe(MockChat.id);
+			await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(3));
 		} finally {
 			unsubscribe();
 		}
@@ -250,6 +283,7 @@ describe("AgentsPageLayout diff status events", () => {
 	};
 	const unfiltered: ChatListInput = {
 		sources: DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
+		excludeOwnProjectChats: true,
 	};
 	const openPRsOnly: ChatListInput = { ...unfiltered, prStatuses: ["open"] };
 	let publishChatWatchEvent: (event: ChatWatchEvent) => void;
@@ -342,6 +376,7 @@ describe("AgentsPageLayout manual read state", () => {
 			...infiniteChats({
 				chatStatus: "unread",
 				sources: ["created_by_me"],
+				excludeOwnProjectChats: true,
 			}),
 			enabled: false,
 		});
@@ -391,7 +426,10 @@ describe("AgentsPageLayout manual read state", () => {
 			expect(
 				queryClient
 					.getQueryData<InfiniteData<Chat[]>>(
-						infiniteChats({ sources: ["created_by_me"] }).queryKey,
+						infiniteChats({
+							sources: ["created_by_me"],
+							excludeOwnProjectChats: true,
+						}).queryKey,
 					)
 					?.pages.flat()
 					.find((chat) => chat.id === "read-beta")?.has_unread,
@@ -895,6 +933,7 @@ describe("AgentsPageLayout archive and delete", () => {
 									.getQueryData(
 										infiniteChats({
 											sources: DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
+											excludeOwnProjectChats: true,
 										}).queryKey,
 									)
 									?.pages.flat(),
@@ -1065,11 +1104,215 @@ describe("AgentsPageLayout project moves", () => {
 			expect(
 				queryClient
 					.getQueryData<InfiniteData<Chat[]>>(
-						infiniteChats({ sources: DEFAULT_AGENT_SIDEBAR_FILTERS.sources })
-							.queryKey,
+						infiniteChats({
+							sources: DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
+							excludeOwnProjectChats: true,
+						}).queryKey,
 					)
 					?.pages.flat(),
 			).toEqual([mockChatInProjectB]),
 		);
+	});
+});
+
+describe("AgentsPageLayout project chats", () => {
+	it("leaves the user's own project chats out of the sidebar's chat list", async () => {
+		const getChats = vi
+			.spyOn(API.experimental, "getChats")
+			.mockResolvedValue([]);
+		renderLayout();
+
+		await waitFor(() => expect(getChats).toHaveBeenCalled());
+		expect(getChats.mock.calls[0][0]).toMatchObject({
+			exclude_own_project_chats: true,
+		});
+	});
+
+	it.each([true, false])(
+		"adds a new chat to the sidebar's chat list only outside the user's projects (project pinned: %s)",
+		async (pinned) => {
+			vi.spyOn(API.experimental, "getChats")
+				.mockResolvedValueOnce([])
+				// Keeps a refetch from replacing the cache this test reads.
+				.mockReturnValue(new Promise(() => {}));
+			const getSummaries = vi
+				.spyOn(API.experimental, "getChatProjectSummaries")
+				.mockResolvedValue([
+					{ ...MockChatProjectSummary, pinned, pin_order: pinned ? 1 : 0 },
+				]);
+			const publishChatWatchEvent = mockChatWatchSocket();
+			const { queryClient } = renderLayout();
+			await waitFor(() => expect(getSummaries).toHaveBeenCalled());
+			await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+			const listedIds = () =>
+				queryClient
+					.getQueryData<InfiniteData<Chat[]>>(
+						infiniteChats({
+							sources: DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
+							excludeOwnProjectChats: true,
+						}).queryKey,
+					)
+					?.pages.flat()
+					.map((chat) => chat.id);
+			await waitFor(() => expect(listedIds()).toEqual([]));
+
+			publishChatWatchEvent({
+				kind: "created",
+				chat: {
+					...MockChat,
+					id: "project-chat",
+					project_id: MockChatProject.id,
+				},
+			});
+			publishChatWatchEvent({
+				kind: "created",
+				chat: { ...MockChat, id: "unfiled-chat", project_id: undefined },
+			});
+			publishChatWatchEvent({
+				kind: "created",
+				chat: {
+					...MockChat,
+					id: "shared-project-chat",
+					owner_id: MockUserMember.id,
+					project_id: MockChatProject.id,
+				},
+			});
+
+			await waitFor(() =>
+				expect(listedIds()).toEqual(["shared-project-chat", "unfiled-chat"]),
+			);
+		},
+	);
+
+	it.each([
+		{ knownFrom: "its project folder", projectPinned: true },
+		{ knownFrom: "its entity, with no folder", projectPinned: false },
+	])(
+		"does not archive the open chat while a subagent known from $knownFrom runs",
+		async ({ projectPinned }) => {
+			const user = userEvent.setup();
+			const mockRunningSubagent: Chat = {
+				...MockChat,
+				id: "subagent",
+				parent_chat_id: MockChat.id,
+				status: "running",
+			};
+			const mockProjectChat: Chat = {
+				...MockChat,
+				project_id: MockChatProject.id,
+				children: projectPinned ? [] : [mockRunningSubagent],
+			};
+			vi.spyOn(API.experimental, "getChat").mockResolvedValue(mockProjectChat);
+			const getChats = vi
+				.spyOn(API.experimental, "getChats")
+				.mockImplementation(async (params) =>
+					params?.project_id === MockChatProject.id
+						? [{ ...mockProjectChat, children: [mockRunningSubagent] }]
+						: [],
+				);
+			vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([
+				MockChatProject,
+			]);
+			vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([
+				{
+					...MockChatProjectSummary,
+					pinned: projectPinned,
+					pin_order: projectPinned ? 1 : 0,
+				},
+			]);
+			const updateChat = vi.spyOn(API.experimental, "updateChat");
+			renderLayout(`/agents/${MockChat.id}`);
+			if (projectPinned) {
+				await waitFor(() =>
+					expect(getChats).toHaveBeenCalledWith(
+						expect.objectContaining({ project_id: MockChatProject.id }),
+						expect.anything(),
+					),
+				);
+			}
+
+			await user.click(
+				await screen.findByRole("button", { name: "Open agent actions" }),
+			);
+			const archive = await screen.findByRole("menuitem", {
+				name: "Archive agent",
+				description: "Interrupt or wait for the agent to finish first.",
+			});
+			await user.click(archive);
+			expect(updateChat).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each<ChatWatchEventKind>(["status_change", "action_required"])(
+		"refreshes project summaries on a %s event for a chat in a project",
+		async (kind) => {
+			vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+			const getSummaries = vi
+				.spyOn(API.experimental, "getChatProjectSummaries")
+				.mockResolvedValue([]);
+			const publishChatWatchEvent = mockChatWatchSocket();
+			renderLayout();
+			await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
+			await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+
+			publishChatWatchEvent({
+				kind,
+				chat: { ...MockChat, project_id: "project-a" },
+			});
+
+			// The refresh is debounced, so it arrives after the event.
+			await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(2), {
+				timeout: 3000,
+			});
+		},
+	);
+
+	it("refreshes project summaries while watch events keep arriving", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		const getSummaries = vi
+			.spyOn(API.experimental, "getChatProjectSummaries")
+			.mockResolvedValue([]);
+		const publishChatWatchEvent = mockChatWatchSocket();
+		renderLayout();
+		await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+
+		for (let i = 0; i < 6; i++) {
+			publishChatWatchEvent({
+				kind: "status_change",
+				chat: { ...MockChat, project_id: "project-a" },
+			});
+			await act(() => vi.advanceTimersByTimeAsync(500));
+		}
+
+		expect(getSummaries.mock.calls.length).toBeGreaterThan(1);
+	});
+
+	it("does not refresh project summaries on a chat_summary_change event", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		const getSummaries = vi
+			.spyOn(API.experimental, "getChatProjectSummaries")
+			.mockResolvedValue([]);
+		const publishChatWatchEvent = mockChatWatchSocket();
+		renderLayout();
+		await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+
+		publishChatWatchEvent({
+			kind: "chat_summary_change",
+			chat: { ...MockChat, project_id: "project-a" },
+		});
+
+		// Past the refresh debounce.
+		await act(() => vi.advanceTimersByTimeAsync(2000));
+		expect(getSummaries).toHaveBeenCalledTimes(1);
 	});
 });

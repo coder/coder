@@ -1,0 +1,5 @@
+title: AI Governance
+path: ./index.md
+children:
+  - folder: ai-gateway
+  - folder: agent-firewall
