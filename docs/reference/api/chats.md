@@ -2759,6 +2759,7 @@ Requires SSH access to the workspace.
 | 413    | [Payload Too Large](https://tools.ietf.org/html/rfc7231#section-6.5.11)    | Request Entity Too Large | [codersdk.Response](schemas.md#codersdkresponse)                         |
 | 500    | [Internal Server Error](https://tools.ietf.org/html/rfc7231#section-6.6.1) | Internal Server Error    | [codersdk.Response](schemas.md#codersdkresponse)                         |
 | 502    | [Bad Gateway](https://tools.ietf.org/html/rfc7231#section-6.6.3)           | Bad Gateway              | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 504    | [Gateway Time-out](https://tools.ietf.org/html/rfc7231#section-6.6.5)      | Gateway Timeout          | [codersdk.Response](schemas.md#codersdkresponse)                         |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 

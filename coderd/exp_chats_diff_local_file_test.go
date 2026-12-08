@@ -41,15 +41,6 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(repoRoot, "max.txt"), bytes.Repeat([]byte("a"), int(codersdk.ChatDiffFileMaxSize)), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(repoRoot, "large.txt"), bytes.Repeat([]byte("a"), int(codersdk.ChatDiffFileMaxSize)+1), 0o600))
 
-	t.Run("Success", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		file, err := client.GetChatDiffLocalFile(ctx, chat.ID, repoRoot, "src/main.go")
-		require.NoError(t, err)
-		require.Equal(t, "package main\n\nfunc main() {}\n", file.Contents)
-	})
-
 	const lf = "hunk\n1\n2\n3\n4\nnew tail\n"
 	crlf := strings.ReplaceAll(lf, "\n", "\r\n")
 	require.NoError(t, os.WriteFile(filepath.Join(repoRoot, "crlf.txt"), []byte(crlf), 0o600))
@@ -78,6 +69,7 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 			defer res.Body.Close()
 			require.Equal(t, tc.status, res.StatusCode)
 			if tc.status == http.StatusOK {
+				require.Equal(t, "no-store", res.Header.Get("Cache-Control"))
 				var file codersdk.ChatDiffFileContents
 				require.NoError(t, json.NewDecoder(res.Body).Decode(&file))
 				require.Equal(t, tc.want, file.Contents)
@@ -85,30 +77,36 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		})
 	}
 
-	t.Run("NotFound", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		_, err := client.GetChatDiffLocalFile(ctx, chat.ID, repoRoot, "missing.txt")
-		sdkErr := requireSDKError(t, err, http.StatusNotFound)
-		require.Equal(t, "File no longer exists in the workspace.", sdkErr.Message)
-	})
-
-	t.Run("PathEscapesRoot", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		_, err := client.GetChatDiffLocalFile(ctx, chat.ID, filepath.Join(repoRoot, "src"), filepath.Join(repoRoot, "large.txt"))
-		requireSDKError(t, err, http.StatusBadRequest)
-	})
-
-	t.Run("MissingPath", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		_, err := client.GetChatDiffLocalFile(ctx, chat.ID, repoRoot, "")
-		requireSDKError(t, err, http.StatusBadRequest)
-	})
+	for _, tc := range []struct {
+		name, root, path, contents, message string
+		size, status                        int
+	}{
+		{name: "Success", root: repoRoot, path: "src/main.go", contents: "package main\n\nfunc main() {}\n"},
+		{name: "NotFound", root: repoRoot, path: "missing.txt", status: http.StatusNotFound, message: "File not found in the workspace."},
+		{name: "PathEscapesRoot", root: filepath.Join(repoRoot, "src"), path: filepath.Join(repoRoot, "large.txt"), status: http.StatusBadRequest},
+		{name: "MissingPath", root: repoRoot, status: http.StatusBadRequest},
+		{name: "MaxSize", root: repoRoot, path: "max.txt", size: int(codersdk.ChatDiffFileMaxSize)},
+		{name: "TooLarge", root: repoRoot, path: "large.txt", status: http.StatusRequestEntityTooLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			file, err := client.GetChatDiffLocalFile(ctx, chat.ID, tc.root, tc.path)
+			if tc.status != 0 {
+				sdkErr := requireSDKError(t, err, tc.status)
+				if tc.message != "" {
+					require.Equal(t, tc.message, sdkErr.Message)
+				}
+				return
+			}
+			require.NoError(t, err)
+			if tc.size != 0 {
+				require.Len(t, file.Contents, tc.size)
+			} else {
+				require.Equal(t, tc.contents, file.Contents)
+			}
+		})
+	}
 
 	t.Run("NoWorkspace", func(t *testing.T) {
 		t.Parallel()
@@ -125,23 +123,6 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		_, err = client.GetChatDiffLocalFile(ctx, unboundChat.ID, repoRoot, "src/main.go")
 		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
 		require.Equal(t, "Chat has no workspace to read files from.", sdkErr.Message)
-	})
-
-	t.Run("MaxSize", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		file, err := client.GetChatDiffLocalFile(ctx, chat.ID, repoRoot, "max.txt")
-		require.NoError(t, err)
-		require.Len(t, file.Contents, int(codersdk.ChatDiffFileMaxSize))
-	})
-
-	t.Run("TooLarge", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		_, err := client.GetChatDiffLocalFile(ctx, chat.ID, repoRoot, "large.txt")
-		requireSDKError(t, err, http.StatusRequestEntityTooLarge)
 	})
 
 	t.Run("OtherUser", func(t *testing.T) {
