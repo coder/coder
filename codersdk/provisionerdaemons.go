@@ -280,6 +280,10 @@ type ServeProvisionerDaemonRequest struct {
 	Organization uuid.UUID `json:"organization" format:"uuid"`
 	// Provisioners is a list of provisioner types hosted by the provisioner daemon
 	Provisioners []ProvisionerType `json:"provisioners"`
+	// JobTypes is a list of job types the provisioner daemon accepts. A
+	// daemon that sends none accepts template version imports, workspace
+	// builds and template version dry-runs.
+	JobTypes []ProvisionerJobType `json:"job_types"`
 	// Tags is a map of key-value pairs that tag the jobs this provisioner daemon can handle
 	Tags map[string]string `json:"tags"`
 	// PreSharedKey is an authentication key to use on the API instead of the normal session token from the client.
@@ -308,6 +312,9 @@ func (c *Client) ServeProvisionerDaemon(ctx context.Context, req ServeProvisione
 
 	for _, provisioner := range req.Provisioners {
 		query.Add("provisioner", string(provisioner))
+	}
+	for _, jobType := range req.JobTypes {
+		query.Add("job_type", string(jobType))
 	}
 	for key, value := range req.Tags {
 		query.Add("tag", fmt.Sprintf("%s=%s", key, value))

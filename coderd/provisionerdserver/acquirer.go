@@ -35,9 +35,9 @@ const (
 // acquiree's logic by handling retrying the database if a job is not available at the time of the
 // call.
 //
-// When multiple acquirees share a set of provisioner types and tags, we define them as part of the
-// same "domain".  Only one acquiree from each domain may query the database at a time.  If the
-// database returns no jobs for that acquiree, the entire domain waits until the Acquirer is
+// When multiple acquirees share a set of provisioner types, job types and tags, we define them as
+// part of the same "domain".  Only one acquiree from each domain may query the database at a time.
+// If the database returns no jobs for that acquiree, the entire domain waits until the Acquirer is
 // notified over the pubsub of a new job acceptable to the domain.
 //
 // As a backup to pubsub notifications, each domain is allowed to query periodically once every 30s.
@@ -89,15 +89,17 @@ func NewAcquirer(ctx context.Context, logger slog.Logger, store AcquirerStore, p
 	return a
 }
 
-// AcquireJob acquires a job with one of the given provisioner types and compatible
-// tags from the database.  The call blocks until a job is acquired, the context is
-// done, or the database returns an error _other_ than that no jobs are available.
+// AcquireJob acquires a job with one of the given provisioner types, one of the
+// given job types and compatible tags from the database.  The call blocks until
+// a job is acquired, the context is done, or the database returns an error
+// _other_ than that no jobs are available.
 // If no jobs are available, this method handles retrying as appropriate.
 // When keyID is a deletable provisioner key, the claim only succeeds while
 // that key row still exists. Reserved keys and the zero value are not
 // checked, as they have no row to delete.
 func (a *Acquirer) AcquireJob(
-	ctx context.Context, organization uuid.UUID, worker uuid.UUID, pt []database.ProvisionerType, tags Tags, keyID uuid.UUID,
+	ctx context.Context, organization uuid.UUID, worker uuid.UUID, pt []database.ProvisionerType,
+	jobTypes []database.ProvisionerJobType, tags Tags, keyID uuid.UUID,
 ) (
 	retJob database.ProvisionerJob, retErr error,
 ) {
@@ -106,9 +108,10 @@ func (a *Acquirer) AcquireJob(
 		slog.F("organization_id", organization),
 		slog.F("worker_id", worker),
 		slog.F("provisioner_types", pt),
+		slog.F("job_types", jobTypes),
 		slog.F("tags", tags))
 	logger.Debug(ctx, "acquiring job")
-	dk := domainKey(organization, pt, tags)
+	dk := domainKey(organization, pt, jobTypes, tags)
 	dbTags, err := tags.ToJSON()
 	if err != nil {
 		return database.ProvisionerJob{}, err
@@ -116,7 +119,7 @@ func (a *Acquirer) AcquireJob(
 	// buffer of 1 so that cancel doesn't deadlock while writing to the channel
 	clearance := make(chan struct{}, 1)
 	for {
-		a.want(organization, pt, tags, clearance)
+		a.want(organization, pt, jobTypes, tags, clearance)
 		select {
 		case <-ctx.Done():
 			err := ctx.Err()
@@ -157,6 +160,7 @@ func (a *Acquirer) AcquireJob(
 						Valid: true,
 					},
 					Types:           pt,
+					JobTypes:        jobTypes,
 					ProvisionerTags: dbTags,
 				})
 				if err != nil {
@@ -196,8 +200,11 @@ func (a *Acquirer) AcquireJob(
 }
 
 // want signals that an acquiree wants clearance to query for a job with the given dKey.
-func (a *Acquirer) want(organization uuid.UUID, pt []database.ProvisionerType, tags Tags, clearance chan<- struct{}) {
-	dk := domainKey(organization, pt, tags)
+func (a *Acquirer) want(
+	organization uuid.UUID, pt []database.ProvisionerType, jobTypes []database.ProvisionerJobType, tags Tags,
+	clearance chan<- struct{},
+) {
+	dk := domainKey(organization, pt, jobTypes, tags)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cleared := false
@@ -210,9 +217,11 @@ func (a *Acquirer) want(organization uuid.UUID, pt []database.ProvisionerType, t
 			a:              a,
 			key:            dk,
 			pt:             pt,
+			jobTypes:       jobTypes,
 			tags:           tags,
 			organizationID: organization,
 			acquirees:      make(map[chan<- struct{}]*acquiree),
+			group:          domainKey(organization, pt, nil, tags),
 		}
 		a.q[dk] = d
 		go d.poll(backupPollDuration)
@@ -391,12 +400,21 @@ func (a *Acquirer) jobPosted(ctx context.Context, message []byte, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, d := range a.q {
-		if d.contains(posting) {
-			a.clearOrPendLocked(d)
-			// we only need to wake up a single domain since there is only one
-			// new job available
-			return
+		if !d.contains(posting) {
+			continue
 		}
+		// Acquirees that differ only in job types are in different domains
+		// of one group. Wake every domain of the group that the posting is
+		// for, so that none of them waits for the backup poll while another
+		// one is querying.
+		for _, member := range a.q {
+			if member.group == d.group && member.contains(posting) {
+				a.clearOrPendLocked(member)
+			}
+		}
+		// there is only one new job available, so we don't wake up any other
+		// group
+		return
 	}
 }
 
@@ -444,12 +462,12 @@ func (*Acquirer) clearOrPendLocked(d domain) {
 
 type dKey string
 
-// domainKey generates a canonical map key for the given provisioner types and
-// tags.  It uses the null byte (0x00) as a delimiter because it is an
-// unprintable control character and won't show up in any "reasonable" set of
-// string tags, even in non-Latin scripts.  It is important that Tags are
-// validated not to contain this control character prior to use.
-func domainKey(orgID uuid.UUID, pt []database.ProvisionerType, tags Tags) dKey {
+// domainKey generates a canonical map key for the given provisioner types,
+// job types and tags.  It uses the null byte (0x00) as a delimiter because it
+// is an unprintable control character and won't show up in any "reasonable"
+// set of string tags, even in non-Latin scripts.  It is important that Tags
+// are validated not to contain this control character prior to use.
+func domainKey(orgID uuid.UUID, pt []database.ProvisionerType, jobTypes []database.ProvisionerJobType, tags Tags) dKey {
 	sb := strings.Builder{}
 	_, _ = sb.WriteString(orgID.String())
 	_ = sb.WriteByte(0x00)
@@ -460,6 +478,14 @@ func domainKey(orgID uuid.UUID, pt []database.ProvisionerType, tags Tags) dKey {
 	copy(pts, pt)
 	slices.Sort(pts)
 	for _, t := range pts {
+		_, _ = sb.WriteString(string(t))
+		_ = sb.WriteByte(0x00)
+	}
+	_ = sb.WriteByte(0x00)
+	jts := make([]database.ProvisionerJobType, len(jobTypes))
+	copy(jts, jobTypes)
+	slices.Sort(jts)
+	for _, t := range jts {
 		_, _ = sb.WriteString(string(t))
 		_ = sb.WriteByte(0x00)
 	}
@@ -489,18 +515,22 @@ type acquiree struct {
 	pending bool
 }
 
-// domain represents a set of acquirees with the same provisioner types and
-// tags.  Acquirees in the same domain are restricted such that only one queries
-// the database at a time.
+// domain represents a set of acquirees with the same provisioner types, job
+// types and tags.  Acquirees in the same domain are restricted such that only
+// one queries the database at a time.
 type domain struct {
 	ctx            context.Context
 	cancel         context.CancelFunc
 	a              *Acquirer
 	key            dKey
 	pt             []database.ProvisionerType
+	jobTypes       []database.ProvisionerJobType
 	tags           Tags
 	organizationID uuid.UUID
 	acquirees      map[chan<- struct{}]*acquiree
+	// group is the key that the domain shares with the domains that differ
+	// from it only in job types.
+	group dKey
 }
 
 func (d domain) contains(p provisionerjobs.JobPosting) bool {
@@ -510,6 +540,11 @@ func (d domain) contains(p provisionerjobs.JobPosting) bool {
 		return false
 	}
 	if !slices.Contains(d.pt, p.ProvisionerType) {
+		return false
+	}
+	// A posting from a version that does not send the job type is taken to
+	// be for any job type.
+	if p.JobType != "" && !slices.Contains(d.jobTypes, p.JobType) {
 		return false
 	}
 	for k, v := range p.Tags {

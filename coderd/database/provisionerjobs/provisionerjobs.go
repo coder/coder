@@ -16,6 +16,8 @@ type JobPosting struct {
 	OrganizationID  uuid.UUID                `json:"organization_id"`
 	ProvisionerType database.ProvisionerType `json:"type"`
 	Tags            map[string]string        `json:"tags"`
+	// JobType is empty in postings from versions that do not send it.
+	JobType database.ProvisionerJobType `json:"job_type"`
 }
 
 func PostJob(ps pubsub.Pubsub, job database.ProvisionerJob) error {
@@ -23,6 +25,7 @@ func PostJob(ps pubsub.Pubsub, job database.ProvisionerJob) error {
 		OrganizationID:  job.OrganizationID,
 		ProvisionerType: job.Provisioner,
 		Tags:            job.Tags,
+		JobType:         job.Type,
 	})
 	if err != nil {
 		return xerrors.Errorf("marshal job posting: %w", err)

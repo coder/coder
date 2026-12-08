@@ -52,6 +52,7 @@ func TestCompleteJobPersistsScriptOrderCounts(t *testing.T) {
 		OrganizationID:  daemon.OrganizationID,
 		WorkerID:        uuid.NullUUID{UUID: daemon.ID, Valid: true},
 		Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+		JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 		StartedAt:       sql.NullTime{Time: dbtime.Now(), Valid: true},
 		ProvisionerTags: tags,
 	})

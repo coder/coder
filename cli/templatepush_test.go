@@ -699,6 +699,7 @@ display_name: [broken
 						oneHourAgo := now.Add(-time.Hour)
 						_, err = store.UpsertProvisionerDaemon(ctx, database.UpsertProvisionerDaemonParams{
 							Provisioners:   []database.ProvisionerType{database.ProvisionerTypeTerraform},
+							JobTypes:       database.DefaultProvisionerDaemonJobTypes(),
 							LastSeenAt:     sql.NullTime{Time: oneHourAgo, Valid: true},
 							CreatedAt:      oneHourAgo,
 							Name:           "test",
@@ -726,6 +727,7 @@ display_name: [broken
 						}
 						_, err = store.UpsertProvisionerDaemon(ctx, database.UpsertProvisionerDaemonParams{
 							Provisioners:   []database.ProvisionerType{database.ProvisionerTypeTerraform},
+							JobTypes:       database.DefaultProvisionerDaemonJobTypes(),
 							LastSeenAt:     sql.NullTime{Time: now, Valid: true},
 							CreatedAt:      now,
 							Name:           "test-active",

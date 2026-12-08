@@ -439,6 +439,67 @@ func TestAcquireJob(t *testing.T) {
 		}},
 	}
 	for _, tc := range cases {
+		t.Run(tc.name+"_JobTypeNotAccepted", func(t *testing.T) {
+			t.Parallel()
+			srv, db, ps, pd := setup(t, false, nil)
+			ctx := testutil.Context(t, testutil.WaitShort)
+
+			// A foundation build queued ahead of a template version import.
+			user := dbgen.User(t, db, database.User{})
+			file := dbgen.File(t, db, database.File{CreatedBy: user.ID})
+			now := dbtime.Now()
+			foundationBuild := dbgen.ProvisionerJob(t, db, ps, database.ProvisionerJob{
+				CreatedAt:     now.Add(-time.Minute),
+				FileID:        file.ID,
+				InitiatorID:   user.ID,
+				Provisioner:   database.ProvisionerTypeEcho,
+				StorageMethod: database.ProvisionerStorageMethodFile,
+				Type:          database.ProvisionerJobTypeFoundationBuild,
+				Tags:          pd.Tags,
+			})
+			templateImport := dbgen.ProvisionerJob(t, db, ps, database.ProvisionerJob{
+				CreatedAt:     now,
+				FileID:        file.ID,
+				InitiatorID:   user.ID,
+				Provisioner:   database.ProvisionerTypeEcho,
+				StorageMethod: database.ProvisionerStorageMethodFile,
+				Type:          database.ProvisionerJobTypeTemplateVersionImport,
+				Tags:          pd.Tags,
+			})
+
+			job, err := tc.acquire(ctx, srv)
+			require.NoError(t, err)
+			require.Equal(t, templateImport.ID.String(), job.JobId)
+			foundationBuild, err = db.GetProvisionerJobByID(ctx, foundationBuild.ID)
+			require.NoError(t, err)
+			require.False(t, foundationBuild.WorkerID.Valid)
+		})
+		t.Run(tc.name+"_UnhandledJobType", func(t *testing.T) {
+			t.Parallel()
+			srv, db, ps, pd := setup(t, false, &overrides{
+				jobTypes: append(database.DefaultProvisionerDaemonJobTypes(), database.ProvisionerJobTypeFoundationBuild),
+			})
+			ctx := testutil.Context(t, testutil.WaitShort)
+
+			user := dbgen.User(t, db, database.User{})
+			file := dbgen.File(t, db, database.File{CreatedBy: user.ID})
+			foundationBuild := dbgen.ProvisionerJob(t, db, ps, database.ProvisionerJob{
+				FileID:        file.ID,
+				InitiatorID:   user.ID,
+				Provisioner:   database.ProvisionerTypeEcho,
+				StorageMethod: database.ProvisionerStorageMethodFile,
+				Type:          database.ProvisionerJobTypeFoundationBuild,
+				Tags:          pd.Tags,
+			})
+
+			_, err := tc.acquire(ctx, srv)
+			require.ErrorContains(t, err, "unhandled job type: foundation_build")
+			foundationBuild, err = db.GetProvisionerJobByID(ctx, foundationBuild.ID)
+			require.NoError(t, err)
+			require.Equal(t, pd.ID, foundationBuild.WorkerID.UUID)
+			require.True(t, foundationBuild.CompletedAt.Valid)
+			require.Equal(t, "unhandled job type: foundation_build", foundationBuild.Error.String)
+		})
 		t.Run(tc.name+"_InitiatorNotFound", func(t *testing.T) {
 			t.Parallel()
 			srv, db, _, pd := setup(t, false, nil)
@@ -1120,7 +1181,8 @@ func TestUpdateJob(t *testing.T) {
 				UUID:  uuid.New(),
 				Valid: true,
 			},
-			Types: []database.ProvisionerType{database.ProvisionerTypeEcho},
+			Types:    []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes: database.DefaultProvisionerDaemonJobTypes(),
 			StartedAt: sql.NullTime{
 				Time:  dbtime.Now(),
 				Valid: true,
@@ -1165,7 +1227,8 @@ func TestUpdateJob(t *testing.T) {
 					UUID:  srvID,
 					Valid: true,
 				},
-				Types: []database.ProvisionerType{database.ProvisionerTypeEcho},
+				Types:    []database.ProvisionerType{database.ProvisionerTypeEcho},
+				JobTypes: database.DefaultProvisionerDaemonJobTypes(),
 				StartedAt: sql.NullTime{
 					Time:  dbtime.Now(),
 					Valid: true,
@@ -1519,7 +1582,8 @@ func TestFailJob(t *testing.T) {
 				UUID:  uuid.New(),
 				Valid: true,
 			},
-			Types: []database.ProvisionerType{database.ProvisionerTypeEcho},
+			Types:    []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes: database.DefaultProvisionerDaemonJobTypes(),
 			StartedAt: sql.NullTime{
 				Time:  dbtime.Now(),
 				Valid: true,
@@ -1559,7 +1623,8 @@ func TestFailJob(t *testing.T) {
 				UUID:  pd.ID,
 				Valid: true,
 			},
-			Types: []database.ProvisionerType{database.ProvisionerTypeEcho},
+			Types:    []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes: database.DefaultProvisionerDaemonJobTypes(),
 			StartedAt: sql.NullTime{
 				Time:  dbtime.Now(),
 				Valid: true,
@@ -1639,7 +1704,8 @@ func TestFailJob(t *testing.T) {
 				UUID:  pd.ID,
 				Valid: true,
 			},
-			Types: []database.ProvisionerType{database.ProvisionerTypeEcho},
+			Types:    []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes: database.DefaultProvisionerDaemonJobTypes(),
 			StartedAt: sql.NullTime{
 				Time:  dbtime.Now(),
 				Valid: true,
@@ -1740,7 +1806,8 @@ func TestCompleteJob(t *testing.T) {
 				UUID:  uuid.New(),
 				Valid: true,
 			},
-			Types: []database.ProvisionerType{database.ProvisionerTypeEcho},
+			Types:    []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes: database.DefaultProvisionerDaemonJobTypes(),
 			StartedAt: sql.NullTime{
 				Time:  dbtime.Now(),
 				Valid: true,
@@ -1790,6 +1857,7 @@ func TestCompleteJob(t *testing.T) {
 				OrganizationID:  pd.OrganizationID,
 				WorkerID:        uuid.NullUUID{UUID: pd.ID, Valid: true},
 				Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+				JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 				ProvisionerTags: must(json.Marshal(job.Tags)),
 				StartedAt:       sql.NullTime{Time: job.CreatedAt, Valid: true},
 			})
@@ -1867,6 +1935,7 @@ func TestCompleteJob(t *testing.T) {
 					Valid: true,
 				},
 				Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+				JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 				ProvisionerTags: must(json.Marshal(job.Tags)),
 				StartedAt:       sql.NullTime{Time: job.CreatedAt, Valid: true},
 			})
@@ -1937,6 +2006,7 @@ func TestCompleteJob(t *testing.T) {
 				},
 				OrganizationID:  org.ID,
 				Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+				JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 				ProvisionerTags: must(json.Marshal(job.Tags)),
 				StartedAt:       sql.NullTime{Time: job.CreatedAt, Valid: true},
 			})
@@ -2021,6 +2091,7 @@ func TestCompleteJob(t *testing.T) {
 					Valid: true,
 				},
 				Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+				JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 				ProvisionerTags: must(json.Marshal(job.Tags)),
 				StartedAt:       sql.NullTime{Time: job.CreatedAt, Valid: true},
 			})
@@ -2187,6 +2258,7 @@ func TestCompleteJob(t *testing.T) {
 				Valid: true,
 			},
 			Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 			ProvisionerTags: must(json.Marshal(job.Tags)),
 			StartedAt:       sql.NullTime{Time: job.CreatedAt, Valid: true},
 		})
@@ -2247,7 +2319,8 @@ func TestCompleteJob(t *testing.T) {
 				UUID:  pd.ID,
 				Valid: true,
 			},
-			Types: []database.ProvisionerType{database.ProvisionerTypeEcho},
+			Types:    []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes: database.DefaultProvisionerDaemonJobTypes(),
 			StartedAt: sql.NullTime{
 				Time:  dbtime.Now(),
 				Valid: true,
@@ -2315,7 +2388,8 @@ func TestCompleteJob(t *testing.T) {
 				UUID:  pd.ID,
 				Valid: true,
 			},
-			Types: []database.ProvisionerType{database.ProvisionerTypeEcho},
+			Types:    []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes: database.DefaultProvisionerDaemonJobTypes(),
 			StartedAt: sql.NullTime{
 				Time:  dbtime.Now(),
 				Valid: true,
@@ -2546,7 +2620,8 @@ func TestCompleteJob(t *testing.T) {
 						UUID:  pd.ID,
 						Valid: true,
 					},
-					Types: []database.ProvisionerType{database.ProvisionerTypeEcho},
+					Types:    []database.ProvisionerType{database.ProvisionerTypeEcho},
+					JobTypes: database.DefaultProvisionerDaemonJobTypes(),
 					StartedAt: sql.NullTime{
 						Time:  c.now,
 						Valid: true,
@@ -2677,6 +2752,7 @@ func TestCompleteJob(t *testing.T) {
 			OrganizationID:  pd.OrganizationID,
 			WorkerID:        uuid.NullUUID{UUID: pd.ID, Valid: true},
 			Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 			StartedAt:       sql.NullTime{Time: time.Now(), Valid: true},
 			ProvisionerTags: must(json.Marshal(attackerJob.Tags)),
 		})
@@ -2754,7 +2830,8 @@ func TestCompleteJob(t *testing.T) {
 				UUID:  pd.ID,
 				Valid: true,
 			},
-			Types: []database.ProvisionerType{database.ProvisionerTypeEcho},
+			Types:    []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes: database.DefaultProvisionerDaemonJobTypes(),
 			StartedAt: sql.NullTime{
 				Time:  dbtime.Now(),
 				Valid: true,
@@ -2809,6 +2886,7 @@ func TestCompleteJob(t *testing.T) {
 		_, err = db.AcquireProvisionerJob(ctx, database.AcquireProvisionerJobParams{
 			WorkerID:        uuid.NullUUID{UUID: pd.ID, Valid: true},
 			Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 			StartedAt:       sql.NullTime{Time: dbtime.Now(), Valid: true},
 			OrganizationID:  pd.OrganizationID,
 			ProvisionerTags: must(json.Marshal(job.Tags)),
@@ -2886,6 +2964,7 @@ func TestCompleteJob(t *testing.T) {
 		_, err = db.AcquireProvisionerJob(ctx, database.AcquireProvisionerJobParams{
 			WorkerID:        uuid.NullUUID{UUID: pd.ID, Valid: true},
 			Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 			StartedAt:       sql.NullTime{Time: dbtime.Now(), Valid: true},
 			OrganizationID:  pd.OrganizationID,
 			ProvisionerTags: must(json.Marshal(job.Tags)),
@@ -3181,6 +3260,7 @@ func TestCompleteJob(t *testing.T) {
 					},
 					OrganizationID:  pd.OrganizationID,
 					Types:           []database.ProvisionerType{jobParams.Provisioner},
+					JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 					ProvisionerTags: must(json.Marshal(job.Tags)),
 					StartedAt:       sql.NullTime{Time: job.CreatedAt, Valid: true},
 				})
@@ -3315,6 +3395,7 @@ func TestCompleteJob(t *testing.T) {
 						Valid: true,
 					},
 					Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+					JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 					ProvisionerTags: must(json.Marshal(job.Tags)),
 					StartedAt:       sql.NullTime{Time: job.CreatedAt, Valid: true},
 				})
@@ -3404,6 +3485,7 @@ func TestCompleteJob(t *testing.T) {
 				Valid: true,
 			},
 			Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 			ProvisionerTags: must(json.Marshal(job.Tags)),
 			StartedAt:       sql.NullTime{Time: job.CreatedAt, Valid: true},
 		})
@@ -3521,6 +3603,7 @@ func TestCompleteJob(t *testing.T) {
 				Valid: true,
 			},
 			Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 			ProvisionerTags: must(json.Marshal(job.Tags)),
 			StartedAt:       sql.NullTime{Time: job.CreatedAt, Valid: true},
 		})
@@ -4893,6 +4976,7 @@ func TestNotifications(t *testing.T) {
 						Valid: true,
 					},
 					Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+					JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 					ProvisionerTags: must(json.Marshal(job.Tags)),
 					StartedAt:       sql.NullTime{Time: job.CreatedAt, Valid: true},
 				})
@@ -5023,6 +5107,7 @@ func TestNotifications(t *testing.T) {
 						Valid: true,
 					},
 					Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+					JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 					ProvisionerTags: must(json.Marshal(job.Tags)),
 					StartedAt:       sql.NullTime{Time: job.CreatedAt, Valid: true},
 				})
@@ -5098,6 +5183,7 @@ func TestNotifications(t *testing.T) {
 			OrganizationID:  pd.OrganizationID,
 			WorkerID:        uuid.NullUUID{UUID: pd.ID, Valid: true},
 			Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 			ProvisionerTags: must(json.Marshal(job.Tags)),
 			StartedAt:       sql.NullTime{Time: job.CreatedAt, Valid: true},
 		})
@@ -5273,6 +5359,9 @@ type overrides struct {
 	provisionerdLogger          *slog.Logger
 	keyID                       uuid.UUID
 	sessionCancel               context.CancelFunc
+	// jobTypes are the job types the daemon declares. It defaults to
+	// database.DefaultProvisionerDaemonJobTypes.
+	jobTypes []database.ProvisionerJobType
 }
 
 func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisionerDaemonServer, database.Store, pubsub.Pubsub, database.ProvisionerDaemon) {
@@ -5367,10 +5456,15 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 		}
 	}
 
+	jobTypes := database.DefaultProvisionerDaemonJobTypes()
+	if ov.jobTypes != nil {
+		jobTypes = ov.jobTypes
+	}
 	daemon, err := db.UpsertProvisionerDaemon(ov.ctx, database.UpsertProvisionerDaemonParams{
 		Name:           "test",
 		CreatedAt:      dbtime.Now(),
 		Provisioners:   []database.ProvisionerType{database.ProvisionerTypeEcho},
+		JobTypes:       jobTypes,
 		Tags:           database.StringMap{},
 		LastSeenAt:     sql.NullTime{},
 		Version:        buildinfo.Version(),
@@ -5399,6 +5493,7 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 		defOrg.ID,
 		provisionerdLogger,
 		[]database.ProvisionerType{database.ProvisionerTypeEcho},
+		daemon.JobTypes,
 		provisionerdserver.Tags(daemon.Tags),
 		serverDB,
 		ps,

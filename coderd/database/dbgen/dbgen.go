@@ -1370,6 +1370,7 @@ func ProvisionerDaemon(t testing.TB, db database.Store, orig database.Provisione
 		OrganizationID: takeFirst(orig.OrganizationID, defOrgID, uuid.New()),
 		CreatedAt:      takeFirst(orig.CreatedAt, dbtime.Now()),
 		Provisioners:   takeFirstSlice(orig.Provisioners, []database.ProvisionerType{database.ProvisionerTypeEcho}),
+		JobTypes:       takeFirstSlice(orig.JobTypes, database.DefaultProvisionerDaemonJobTypes()),
 		Tags:           takeFirstMap(orig.Tags, database.StringMap{}),
 		KeyID:          takeFirst(orig.KeyID, uuid.Nil),
 		LastSeenAt:     takeFirst(orig.LastSeenAt, sql.NullTime{Time: dbtime.Now(), Valid: true}),
@@ -1443,6 +1444,7 @@ func ProvisionerJob(t testing.TB, db database.Store, ps pubsub.Pubsub, orig data
 			StartedAt:       orig.StartedAt,
 			OrganizationID:  job.OrganizationID,
 			Types:           []database.ProvisionerType{job.Provisioner},
+			JobTypes:        []database.ProvisionerJobType{job.Type},
 			ProvisionerTags: must(json.Marshal(tags)),
 			WorkerID:        takeFirst(orig.WorkerID, uuid.NullUUID{}),
 		})

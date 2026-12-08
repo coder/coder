@@ -1283,6 +1283,7 @@ func insertRunning(t *testing.T, db database.Store, u database.User, org databas
 			Valid: true,
 		},
 		Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+		JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 		ProvisionerTags: must(json.Marshal(job.Tags)),
 	})
 	require.NoError(t, err)

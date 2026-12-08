@@ -117,6 +117,7 @@ type server struct {
 	OrganizationID              uuid.UUID
 	Logger                      slog.Logger
 	Provisioners                []database.ProvisionerType
+	JobTypes                    []database.ProvisionerJobType
 	ExternalAuthConfigs         []*externalauth.Config
 	Tags                        Tags
 	Database                    database.Store
@@ -202,6 +203,7 @@ func NewServer(
 	organizationID uuid.UUID,
 	logger slog.Logger,
 	provisioners []database.ProvisionerType,
+	jobTypes []database.ProvisionerJobType,
 	tags Tags,
 	db database.Store,
 	ps pubsub.Pubsub,
@@ -279,6 +281,7 @@ func NewServer(
 		OrganizationID:              organizationID,
 		Logger:                      logger,
 		Provisioners:                provisioners,
+		JobTypes:                    jobTypes,
 		ExternalAuthConfigs:         options.ExternalAuthConfigs,
 		Tags:                        tags,
 		Database:                    db,
@@ -457,7 +460,7 @@ func (s *server) AcquireJob(ctx context.Context, _ *proto.Empty) (*proto.Acquire
 	// database.
 	acqCtx, acqCancel := context.WithTimeout(ctx, s.acquireJobLongPollDur)
 	defer acqCancel()
-	job, err := s.Acquirer.AcquireJob(acqCtx, s.OrganizationID, s.ID, s.Provisioners, s.Tags, s.KeyID)
+	job, err := s.Acquirer.AcquireJob(acqCtx, s.OrganizationID, s.ID, s.Provisioners, s.JobTypes, s.Tags, s.KeyID)
 	if database.IsQueryCanceledError(err) {
 		s.Logger.Debug(ctx, "successful cancel")
 		return &proto.AcquiredJob{}, nil
@@ -513,7 +516,7 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 	}()
 	jec := make(chan jobAndErr, 1)
 	go func() {
-		job, err := s.Acquirer.AcquireJob(acqCtx, s.OrganizationID, s.ID, s.Provisioners, s.Tags, s.KeyID)
+		job, err := s.Acquirer.AcquireJob(acqCtx, s.OrganizationID, s.ID, s.Provisioners, s.JobTypes, s.Tags, s.KeyID)
 		jec <- jobAndErr{job: job, err: err}
 	}()
 	var recvErr error
@@ -993,6 +996,8 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 				},
 			},
 		}
+	default:
+		return nil, failJob(fmt.Sprintf("unhandled job type: %s", job.Type))
 	}
 	switch job.StorageMethod {
 	case database.ProvisionerStorageMethodFile:

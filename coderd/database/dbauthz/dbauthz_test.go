@@ -5338,6 +5338,7 @@ func (s *MethodTestSuite) TestExtraMethods() {
 		dbtestutil.DisableForeignKeysAndTriggers(s.T(), db)
 		d, err := db.UpsertProvisionerDaemon(context.Background(), database.UpsertProvisionerDaemonParams{
 			Provisioners: []database.ProvisionerType{},
+			JobTypes:     database.DefaultProvisionerDaemonJobTypes(),
 			Tags: database.StringMap(map[string]string{
 				provisionersdk.TagScope: provisionersdk.ScopeOrganization,
 			}),
@@ -5351,6 +5352,7 @@ func (s *MethodTestSuite) TestExtraMethods() {
 		d, err := db.UpsertProvisionerDaemon(context.Background(), database.UpsertProvisionerDaemonParams{
 			OrganizationID: org.ID,
 			Provisioners:   []database.ProvisionerType{},
+			JobTypes:       database.DefaultProvisionerDaemonJobTypes(),
 			Tags: database.StringMap(map[string]string{
 				provisionersdk.TagScope: provisionersdk.ScopeOrganization,
 			}),
@@ -5397,6 +5399,7 @@ func (s *MethodTestSuite) TestExtraMethods() {
 			OrganizationID: org.ID,
 			Tags:           tags,
 			Provisioners:   []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes:       database.DefaultProvisionerDaemonJobTypes(),
 		})
 		s.NoError(err, "insert provisioner daemon")
 		ds, err := db.GetEligibleProvisionerDaemonsByProvisionerJobIDs(context.Background(), []uuid.UUID{j.ID})
@@ -5407,6 +5410,7 @@ func (s *MethodTestSuite) TestExtraMethods() {
 		dbtestutil.DisableForeignKeysAndTriggers(s.T(), db)
 		_, err := db.UpsertProvisionerDaemon(context.Background(), database.UpsertProvisionerDaemonParams{
 			Provisioners: []database.ProvisionerType{},
+			JobTypes:     database.DefaultProvisionerDaemonJobTypes(),
 			Tags: database.StringMap(map[string]string{
 				provisionersdk.TagScope: provisionersdk.ScopeOrganization,
 			}),
@@ -5418,6 +5422,7 @@ func (s *MethodTestSuite) TestExtraMethods() {
 		dbtestutil.DisableForeignKeysAndTriggers(s.T(), db)
 		d, err := db.UpsertProvisionerDaemon(context.Background(), database.UpsertProvisionerDaemonParams{
 			Provisioners: []database.ProvisionerType{},
+			JobTypes:     database.DefaultProvisionerDaemonJobTypes(),
 			Tags: database.StringMap(map[string]string{
 				provisionersdk.TagScope: provisionersdk.ScopeOrganization,
 			}),

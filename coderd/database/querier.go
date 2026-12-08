@@ -33,7 +33,8 @@ type sqlcQuerier interface {
 	//
 	AcquireNotificationMessages(ctx context.Context, arg AcquireNotificationMessagesParams) ([]AcquireNotificationMessagesRow, error)
 	// Acquires the lock for a single job that isn't started, completed,
-	// canceled, and that matches an array of provisioner types.
+	// canceled, and that matches an array of provisioner types and an array of
+	// job types. A caller that passes no job types acquires nothing.
 	//
 	// SKIP LOCKED is used to jump over locked rows. This prevents
 	// multiple provisioners from acquiring the same jobs. See:

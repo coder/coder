@@ -25,6 +25,7 @@ JOIN
     provisioner_daemons ON provisioner_daemons.organization_id = provisioner_jobs.organization_id
     AND provisioner_tagset_contains(provisioner_daemons.tags::tagset, provisioner_jobs.tags::tagset)
     AND provisioner_jobs.provisioner = ANY(provisioner_daemons.provisioners)
+    AND provisioner_jobs.type = ANY(provisioner_daemons.job_types)
 WHERE
     provisioner_jobs.id = ANY(@provisioner_job_ids :: uuid[]);
 
@@ -164,6 +165,7 @@ INSERT INTO
 		created_at,
 		"name",
 		provisioners,
+		job_types,
 		tags,
 		last_seen_at,
 		"version",
@@ -176,6 +178,7 @@ VALUES (
 	@created_at,
 	@name,
 	@provisioners,
+	@job_types,
 	@tags,
 	@last_seen_at,
 	@version,
@@ -184,6 +187,7 @@ VALUES (
 	@key_id
 ) ON CONFLICT("organization_id", "name", LOWER(COALESCE(tags ->> 'owner'::text, ''::text))) DO UPDATE SET
 	provisioners = @provisioners,
+	job_types = @job_types,
 	tags = @tags,
 	last_seen_at = @last_seen_at,
 	"version" = @version,

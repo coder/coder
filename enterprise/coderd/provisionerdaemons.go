@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -193,6 +194,27 @@ func (api *API) provisionerDaemonServe(rw http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	// A daemon that declares no job types accepts the default ones.
+	jobTypes := database.DefaultProvisionerDaemonJobTypes()
+	if declared := r.URL.Query()["job_type"]; len(declared) > 0 {
+		for _, jobType := range declared {
+			if !database.ProvisionerJobType(jobType).Valid() {
+				httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+					Message: fmt.Sprintf("Unknown job type %q", jobType),
+				})
+				return
+			}
+		}
+		// The list is stored in the order of the enum, so that daemons that
+		// declare the same job types store the same list.
+		jobTypes = make([]database.ProvisionerJobType, 0, len(declared))
+		for _, jobType := range database.AllProvisionerJobTypeValues() {
+			if slices.Contains(declared, string(jobType)) {
+				jobTypes = append(jobTypes, jobType)
+			}
+		}
+	}
+
 	name := namesgenerator.NameDigitWith("_")
 	if vals, ok := r.URL.Query()["name"]; ok && len(vals) > 0 {
 		name = vals[0]
@@ -223,6 +245,13 @@ func (api *API) provisionerDaemonServe(rw http.ResponseWriter, r *http.Request) 
 		})
 		return
 	}
+	// A user-scoped daemon does not accept foundation builds.
+	if tags[provisionersdk.TagScope] == provisionersdk.ScopeUser && slices.Contains(jobTypes, database.ProvisionerJobTypeFoundationBuild) {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: fmt.Sprintf("A provisioner daemon with scope %q cannot accept the job type %q.", provisionersdk.ScopeUser, database.ProvisionerJobTypeFoundationBuild),
+		})
+		return
+	}
 
 	provisioners := make([]database.ProvisionerType, 0, len(provisionersMap))
 	for p := range provisionersMap {
@@ -237,6 +266,7 @@ func (api *API) provisionerDaemonServe(rw http.ResponseWriter, r *http.Request) 
 	log := api.Logger.With(
 		slog.F("name", name),
 		slog.F("provisioners", provisioners),
+		slog.F("job_types", jobTypes),
 		slog.F("tags", tags),
 	)
 
@@ -269,6 +299,7 @@ func (api *API) provisionerDaemonServe(rw http.ResponseWriter, r *http.Request) 
 	daemon, err := api.Database.UpsertProvisionerDaemon(authCtx, database.UpsertProvisionerDaemonParams{
 		Name:           name,
 		Provisioners:   provisioners,
+		JobTypes:       jobTypes,
 		Tags:           tags,
 		CreatedAt:      now,
 		LastSeenAt:     sql.NullTime{Time: now, Valid: true},
@@ -340,6 +371,7 @@ func (api *API) provisionerDaemonServe(rw http.ResponseWriter, r *http.Request) 
 		authRes.orgID,
 		logger,
 		provisioners,
+		jobTypes,
 		tags,
 		api.Database,
 		api.Pubsub,

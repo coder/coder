@@ -357,6 +357,7 @@ func (b WorkspaceBuildBuilder) doInTX() WorkspaceResponse {
 				Valid: true,
 			},
 			Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes:        []database.ProvisionerJobType{job.Type},
 			ProvisionerTags: must(json.Marshal(tags)),
 		})
 		require.NoError(b.t, err, "acquire the provisioner job")

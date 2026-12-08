@@ -27914,6 +27914,7 @@ JOIN
     provisioner_daemons ON provisioner_daemons.organization_id = provisioner_jobs.organization_id
     AND provisioner_tagset_contains(provisioner_daemons.tags::tagset, provisioner_jobs.tags::tagset)
     AND provisioner_jobs.provisioner = ANY(provisioner_daemons.provisioners)
+    AND provisioner_jobs.type = ANY(provisioner_daemons.job_types)
 WHERE
     provisioner_jobs.id = ANY($1 :: uuid[])
 `
@@ -28288,6 +28289,7 @@ INSERT INTO
 		created_at,
 		"name",
 		provisioners,
+		job_types,
 		tags,
 		last_seen_at,
 		"version",
@@ -28305,28 +28307,31 @@ VALUES (
 	$6,
 	$7,
 	$8,
-	$9
+	$9,
+	$10
 ) ON CONFLICT("organization_id", "name", LOWER(COALESCE(tags ->> 'owner'::text, ''::text))) DO UPDATE SET
 	provisioners = $3,
-	tags = $4,
-	last_seen_at = $5,
-	"version" = $6,
-	api_version = $8,
-	organization_id = $7,
-	key_id = $9
+	job_types = $4,
+	tags = $5,
+	last_seen_at = $6,
+	"version" = $7,
+	api_version = $9,
+	organization_id = $8,
+	key_id = $10
 RETURNING id, created_at, name, provisioners, replica_id, tags, last_seen_at, version, api_version, organization_id, key_id, job_types
 `
 
 type UpsertProvisionerDaemonParams struct {
-	CreatedAt      time.Time         `db:"created_at" json:"created_at"`
-	Name           string            `db:"name" json:"name"`
-	Provisioners   []ProvisionerType `db:"provisioners" json:"provisioners"`
-	Tags           StringMap         `db:"tags" json:"tags"`
-	LastSeenAt     sql.NullTime      `db:"last_seen_at" json:"last_seen_at"`
-	Version        string            `db:"version" json:"version"`
-	OrganizationID uuid.UUID         `db:"organization_id" json:"organization_id"`
-	APIVersion     string            `db:"api_version" json:"api_version"`
-	KeyID          uuid.UUID         `db:"key_id" json:"key_id"`
+	CreatedAt      time.Time            `db:"created_at" json:"created_at"`
+	Name           string               `db:"name" json:"name"`
+	Provisioners   []ProvisionerType    `db:"provisioners" json:"provisioners"`
+	JobTypes       []ProvisionerJobType `db:"job_types" json:"job_types"`
+	Tags           StringMap            `db:"tags" json:"tags"`
+	LastSeenAt     sql.NullTime         `db:"last_seen_at" json:"last_seen_at"`
+	Version        string               `db:"version" json:"version"`
+	OrganizationID uuid.UUID            `db:"organization_id" json:"organization_id"`
+	APIVersion     string               `db:"api_version" json:"api_version"`
+	KeyID          uuid.UUID            `db:"key_id" json:"key_id"`
 }
 
 func (q *sqlQuerier) UpsertProvisionerDaemon(ctx context.Context, arg UpsertProvisionerDaemonParams) (ProvisionerDaemon, error) {
@@ -28334,6 +28339,7 @@ func (q *sqlQuerier) UpsertProvisionerDaemon(ctx context.Context, arg UpsertProv
 		arg.CreatedAt,
 		arg.Name,
 		pq.Array(arg.Provisioners),
+		pq.Array(arg.JobTypes),
 		arg.Tags,
 		arg.LastSeenAt,
 		arg.Version,
@@ -28523,9 +28529,11 @@ WHERE
 			AND potential_job.organization_id = $3
 			-- Ensure the caller has the correct provisioner.
 			AND potential_job.provisioner = ANY($4 :: provisioner_type [ ])
+			-- Ensure the caller accepts jobs of this type.
+			AND potential_job.type = ANY($5 :: provisioner_job_type [ ])
 			-- elsewhere, we use the tagset type, but here we use jsonb for backward compatibility
 			-- they are aliases and the code that calls this query already relies on a different type
-			AND provisioner_tagset_contains($5 :: jsonb, potential_job.tags :: jsonb)
+			AND provisioner_tagset_contains($6 :: jsonb, potential_job.tags :: jsonb)
 		ORDER BY
 			-- Ensure that human-initiated jobs are prioritized over prebuilds.
 			potential_job.initiator_id = 'c42fdf75-3097-471c-8c33-fb52454d81c0'::uuid ASC,
@@ -28538,15 +28546,17 @@ WHERE
 `
 
 type AcquireProvisionerJobParams struct {
-	StartedAt       sql.NullTime      `db:"started_at" json:"started_at"`
-	WorkerID        uuid.NullUUID     `db:"worker_id" json:"worker_id"`
-	OrganizationID  uuid.UUID         `db:"organization_id" json:"organization_id"`
-	Types           []ProvisionerType `db:"types" json:"types"`
-	ProvisionerTags json.RawMessage   `db:"provisioner_tags" json:"provisioner_tags"`
+	StartedAt       sql.NullTime         `db:"started_at" json:"started_at"`
+	WorkerID        uuid.NullUUID        `db:"worker_id" json:"worker_id"`
+	OrganizationID  uuid.UUID            `db:"organization_id" json:"organization_id"`
+	Types           []ProvisionerType    `db:"types" json:"types"`
+	JobTypes        []ProvisionerJobType `db:"job_types" json:"job_types"`
+	ProvisionerTags json.RawMessage      `db:"provisioner_tags" json:"provisioner_tags"`
 }
 
 // Acquires the lock for a single job that isn't started, completed,
-// canceled, and that matches an array of provisioner types.
+// canceled, and that matches an array of provisioner types and an array of
+// job types. A caller that passes no job types acquires nothing.
 //
 // SKIP LOCKED is used to jump over locked rows. This prevents
 // multiple provisioners from acquiring the same jobs. See:
@@ -28557,6 +28567,7 @@ func (q *sqlQuerier) AcquireProvisionerJob(ctx context.Context, arg AcquireProvi
 		arg.WorkerID,
 		arg.OrganizationID,
 		pq.Array(arg.Types),
+		pq.Array(arg.JobTypes),
 		arg.ProvisionerTags,
 	)
 	var i ProvisionerJob
@@ -28808,7 +28819,7 @@ const getProvisionerJobsByIDsWithQueuePosition = `-- name: GetProvisionerJobsByI
 WITH filtered_provisioner_jobs AS (
 	-- Step 1: Filter provisioner_jobs
 	SELECT
-		id, created_at, tags
+		id, created_at, tags, type
 	FROM
 		provisioner_jobs
 	WHERE
@@ -28817,47 +28828,63 @@ WITH filtered_provisioner_jobs AS (
 pending_jobs AS (
 	-- Step 2: Extract only pending jobs
 	SELECT
-		id, initiator_id, created_at, tags
+		id, initiator_id, created_at, tags, type
 	FROM
 		provisioner_jobs
 	WHERE
 		job_status = 'pending'
 ),
 unique_daemon_tags AS (
-	SELECT DISTINCT tags FROM provisioner_daemons pd
+	-- Daemons queue the same jobs only if they have the same tags and accept
+	-- the same job types.
+	SELECT DISTINCT tags, job_types FROM provisioner_daemons pd
 	WHERE pd.last_seen_at IS NOT NULL
 	  AND pd.last_seen_at >= (NOW() - ($2::bigint || ' ms')::interval)
 ),
 relevant_daemon_tags AS (
-	-- tag_set numbers the tag sets, so that jobs can be partitioned by a
-	-- number instead of by jsonb.
-	SELECT udt.tags, DENSE_RANK() OVER (ORDER BY udt.tags) AS tag_set
+	-- tag_set numbers the tags, and queue the pairs of tags and job types, so
+	-- that jobs can be joined and partitioned by a number instead of by jsonb.
+	SELECT
+		udt.tags,
+		udt.job_types,
+		DENSE_RANK() OVER (ORDER BY udt.tags) AS tag_set,
+		DENSE_RANK() OVER (ORDER BY udt.tags, udt.job_types) AS queue
 	FROM unique_daemon_tags udt
 	WHERE EXISTS (
 		SELECT 1 FROM filtered_provisioner_jobs fpj
-		WHERE provisioner_tagset_contains(udt.tags, fpj.tags)
+		-- The job type only narrows the work here. ranked_jobs applies
+		-- the rule.
+		WHERE fpj.type = ANY(udt.job_types)
+			AND provisioner_tagset_contains(udt.tags, fpj.tags)
 	)
 ),
 tag_matched_jobs AS (
-	-- Match pending jobs against each tag set.
+	-- Match pending jobs against each tag set once, however many queues
+	-- share it. provisioner_tagset_contains is plpgsql, which PostgreSQL
+	-- cannot inline.
 	SELECT
-		pj.id, pj.initiator_id, pj.created_at, rdt.tag_set
+		pj.id, pj.initiator_id, pj.created_at, pj.type, dt.tag_set
 	FROM
 		pending_jobs pj
 	INNER JOIN
-		relevant_daemon_tags rdt
+		(SELECT DISTINCT tags, tag_set FROM relevant_daemon_tags) dt
 	ON
-		provisioner_tagset_contains(rdt.tags, pj.tags)
+		provisioner_tagset_contains(dt.tags, pj.tags)
 ),
 ranked_jobs AS (
 	-- Step 3: Rank only pending jobs based on provisioner availability
 	SELECT
 		tmj.id,
 		tmj.created_at,
-		ROW_NUMBER() OVER (PARTITION BY tmj.tag_set ORDER BY tmj.initiator_id = 'c42fdf75-3097-471c-8c33-fb52454d81c0'::uuid ASC, tmj.created_at ASC) AS queue_position,
-		COUNT(*) OVER (PARTITION BY tmj.tag_set) AS queue_size
+		ROW_NUMBER() OVER (PARTITION BY rdt.queue ORDER BY tmj.initiator_id = 'c42fdf75-3097-471c-8c33-fb52454d81c0'::uuid ASC, tmj.created_at ASC) AS queue_position,
+		COUNT(*) OVER (PARTITION BY rdt.queue) AS queue_size
 	FROM
 		tag_matched_jobs tmj
+	INNER JOIN
+		relevant_daemon_tags rdt
+	ON
+		rdt.tag_set = tmj.tag_set
+		AND tmj.type = ANY(rdt.job_types)
 ),
 final_jobs AS (
 	-- Step 4: Compute best queue position and max queue size per job
@@ -28993,6 +29020,7 @@ SELECT
 			pj.started_at IS NULL
 			AND pj.organization_id = pd.organization_id
 			AND pj.provisioner = ANY(pd.provisioners)
+			AND pj.type = ANY(pd.job_types)
 			AND provisioner_tagset_contains(pd.tags, pj.tags)
 	) AS available_workers,
 	-- Include template and workspace information.
@@ -29199,25 +29227,26 @@ func (q *sqlQuerier) GetProvisionerJobsCreatedAfter(ctx context.Context, created
 const getProvisionerJobsToBeReaped = `-- name: GetProvisionerJobsToBeReaped :many
 WITH pending_requirements AS (
 	-- Requirement sets of pending jobs past the ordinary timeout. Jobs that
-	-- share an organization, provisioner type, and tags have the same
-	-- eligible daemons, and jobs usually share a few template tag sets, so
-	-- distinct sets are far fewer than pending jobs. Checking daemon
+	-- share an organization, provisioner type, job type, and tags have the
+	-- same eligible daemons, and jobs usually share a few template tag sets,
+	-- so distinct sets are far fewer than pending jobs. Checking daemon
 	-- eligibility per set costs sets x daemons calls to the plpgsql
 	-- provisioner_tagset_contains function, which Postgres cannot inline,
 	-- instead of jobs x daemons.
-	SELECT DISTINCT organization_id, provisioner, tags
+	SELECT DISTINCT organization_id, provisioner, type, tags
 	FROM provisioner_jobs
 	WHERE job_status = 'pending'::provisioner_job_status
 		AND updated_at < $1
 ),
 protected_requirements AS (
-	SELECT pr.organization_id, pr.provisioner, pr.tags
+	SELECT pr.organization_id, pr.provisioner, pr.type, pr.tags
 	FROM pending_requirements pr
 	WHERE EXISTS (
 		SELECT 1
 		FROM provisioner_daemons pd
 		WHERE pd.organization_id = pr.organization_id
 			AND pr.provisioner = ANY(pd.provisioners)
+			AND pr.type = ANY(pd.job_types)
 			AND provisioner_tagset_contains(pd.tags::tagset, pr.tags::tagset)
 			AND pd.last_seen_at >= $4::timestamptz
 			-- The running leg lets builds longer than the window count as
@@ -29262,6 +29291,7 @@ WHERE
 				FROM protected_requirements pr
 				WHERE pr.organization_id = pj.organization_id
 					AND pr.provisioner = pj.provisioner
+					AND pr.type = pj.type
 					AND pr.tags = pj.tags
 			)
 		)

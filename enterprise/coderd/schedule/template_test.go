@@ -539,6 +539,7 @@ func TestTemplateUpdateBuildDeadlinesSkip(t *testing.T) {
 				Valid: true,
 			},
 			Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 			ProvisionerTags: json.RawMessage(fmt.Sprintf(`{%q: "yeah"}`, wsID)),
 		})
 		require.NoError(t, err)

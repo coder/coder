@@ -383,6 +383,289 @@ func TestAcquirer_DifferentDomains(t *testing.T) {
 	acquiree0.requireCanceled(ctx)
 }
 
+// TestAcquirer_JobTypes tests that acquirees with the same provisioner types
+// and tags are in different domains when their job types differ, and that a
+// posting only wakes the ones that accept its job type.
+func TestAcquirer_JobTypes(t *testing.T) {
+	t.Parallel()
+	fs := newFakeTaggedStore(t)
+	ps := pubsub.NewInMemory()
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
+	defer cancel()
+	logger := testutil.Logger(t)
+	uut := provisionerdserver.NewAcquirer(ctx, logger.Named("acquirer"), fs, ps,
+		provisionerdserver.WithClock(quartz.NewMock(t)),
+	)
+
+	orgID := uuid.New()
+	pt := []database.ProvisionerType{database.ProvisionerTypeEcho}
+	tags := provisionerdserver.Tags{
+		"environment": "on-prem",
+	}
+	rejecting := newTestAcquiree(t, orgID, uuid.New(), pt, tags)
+	accepting := newTestAcquiree(t, orgID, uuid.New(), pt, tags)
+	accepting.jobTypes = append(accepting.jobTypes, database.ProvisionerJobTypeFoundationBuild)
+
+	// Each acquiree is the first in its domain, so each queries right away.
+	rejectingCtx, cancelRejecting := context.WithCancel(ctx)
+	defer cancelRejecting()
+	rejecting.startAcquire(rejectingCtx, uut)
+	accepting.startAcquire(ctx, uut)
+	jobTypesByWorker := make(map[uuid.UUID][]database.ProvisionerJobType)
+	for range 2 {
+		params := testutil.RequireReceive(ctx, t, fs.params)
+		jobTypesByWorker[params.WorkerID.UUID] = params.JobTypes
+	}
+	require.Equal(t, map[uuid.UUID][]database.ProvisionerJobType{
+		rejecting.workerID: rejecting.jobTypes,
+		accepting.workerID: accepting.jobTypes,
+	}, jobTypesByWorker)
+
+	job := database.ProvisionerJob{
+		ID:             uuid.New(),
+		OrganizationID: orgID,
+		Provisioner:    database.ProvisionerTypeEcho,
+		Type:           database.ProvisionerJobTypeFoundationBuild,
+		Tags:           database.StringMap(tags),
+	}
+	// Both domains match this posting's organization, provisioner type and
+	// tags, so only its job type keeps it from the rejecting acquiree. A
+	// wake-up of that acquiree shows as a query by it, which can trail the
+	// accepting acquiree's, so post often enough that one cannot go unseen.
+	for range 100 {
+		err := provisionerjobs.PostJob(ps, job)
+		require.NoError(t, err)
+		params := testutil.RequireReceive(ctx, t, fs.params)
+		require.Equal(t, accepting.workerID, params.WorkerID.UUID)
+	}
+
+	fs.mu.Lock()
+	fs.jobs = append(fs.jobs, job)
+	fs.mu.Unlock()
+	err := provisionerjobs.PostJob(ps, job)
+	require.NoError(t, err)
+	acquired := accepting.success(ctx)
+	require.Equal(t, job.ID, acquired.ID)
+
+	rejecting.requireBlocked()
+	cancelRejecting()
+	rejecting.requireCanceled(ctx)
+}
+
+// TestAcquirer_PostingWakesOneGroup tests that a posting that two groups of
+// domains could take wakes one of them, since it is for one job.
+func TestAcquirer_PostingWakesOneGroup(t *testing.T) {
+	t.Parallel()
+	fs := newFakeTaggedStore(t)
+	ps := pubsub.NewInMemory()
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
+	defer cancel()
+	logger := testutil.Logger(t)
+	uut := provisionerdserver.NewAcquirer(ctx, logger.Named("acquirer"), fs, ps,
+		provisionerdserver.WithClock(quartz.NewMock(t)),
+	)
+
+	orgID := uuid.New()
+	pt := []database.ProvisionerType{database.ProvisionerTypeEcho}
+	// The tags differ, so the two acquirees are in different groups.
+	rack := newTestAcquiree(t, orgID, uuid.New(), pt, provisionerdserver.Tags{
+		"environment": "on-prem",
+		"rack":        "1",
+	})
+	zone := newTestAcquiree(t, orgID, uuid.New(), pt, provisionerdserver.Tags{
+		"environment": "on-prem",
+		"zone":        "a",
+	})
+	job := func(tags database.StringMap) database.ProvisionerJob {
+		return database.ProvisionerJob{
+			ID:             uuid.New(),
+			OrganizationID: orgID,
+			Provisioner:    database.ProvisionerTypeEcho,
+			Type:           database.ProvisionerJobTypeWorkspaceBuild,
+			Tags:           tags,
+		}
+	}
+
+	// Each acquiree is the first in its domain, so each queries right away.
+	rack.startAcquire(ctx, uut)
+	zone.startAcquire(ctx, uut)
+	for range 2 {
+		testutil.RequireReceive(ctx, t, fs.params)
+	}
+
+	// Both groups match this posting, and one query follows each time it is
+	// posted. A second one would be a wake-up of the other group. It can
+	// trail the first or be merged into a later one, so post often enough
+	// that it cannot go unseen.
+	forBoth := job(database.StringMap{"environment": "on-prem"})
+	for range 40 {
+		err := provisionerjobs.PostJob(ps, forBoth)
+		require.NoError(t, err)
+		testutil.RequireReceive(ctx, t, fs.params)
+		require.Empty(t, fs.params, "a second query for one posting")
+	}
+
+	// Give each acquiree a job that only it can take, so that each has
+	// returned and every query has been counted. That takes one more query
+	// each.
+	forRack := job(database.StringMap{"rack": "1"})
+	forZone := job(database.StringMap{"zone": "a"})
+	fs.mu.Lock()
+	fs.jobs = append(fs.jobs, forRack, forZone)
+	fs.mu.Unlock()
+	for _, posted := range []database.ProvisionerJob{forRack, forZone} {
+		err := provisionerjobs.PostJob(ps, posted)
+		require.NoError(t, err)
+	}
+	require.Equal(t, forRack.ID, rack.success(ctx).ID)
+	require.Equal(t, forZone.ID, zone.success(ctx).ID)
+	require.Len(t, fs.params, 2, "queries after the postings for both groups")
+}
+
+// TestAcquirer_JobTypeDomainsShareJobs tests that a job any daemon can take
+// reaches acquirees that differ only in job types without a backup poll, as
+// it does when they are in the same domain.
+func TestAcquirer_JobTypeDomainsShareJobs(t *testing.T) {
+	t.Parallel()
+	fs := newFakeTaggedStore(t)
+	ps := pubsub.NewInMemory()
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
+	defer cancel()
+	logger := testutil.Logger(t)
+	// The clock is never advanced, so the backup poll does not run.
+	uut := provisionerdserver.NewAcquirer(ctx, logger.Named("acquirer"), fs, ps,
+		provisionerdserver.WithClock(quartz.NewMock(t)),
+	)
+
+	orgID := uuid.New()
+	pt := []database.ProvisionerType{database.ProvisionerTypeEcho}
+	tags := provisionerdserver.Tags{
+		"environment": "on-prem",
+	}
+	fewer := newTestAcquiree(t, orgID, uuid.New(), pt, tags)
+	more := newTestAcquiree(t, orgID, uuid.New(), pt, tags)
+	more.jobTypes = append(more.jobTypes, database.ProvisionerJobTypeFoundationBuild)
+
+	// Each acquiree is the first in its domain, so each queries right away
+	// and finds no job.
+	fewer.startAcquire(ctx, uut)
+	more.startAcquire(ctx, uut)
+	for range 2 {
+		testutil.RequireReceive(ctx, t, fs.params)
+	}
+
+	// Two jobs are queued and one is posted. Whoever takes the first, the
+	// other acquiree takes the second.
+	jobs := make([]database.ProvisionerJob, 2)
+	for i := range jobs {
+		jobs[i] = database.ProvisionerJob{
+			ID:             uuid.New(),
+			OrganizationID: orgID,
+			Provisioner:    database.ProvisionerTypeEcho,
+			Type:           database.ProvisionerJobTypeWorkspaceBuild,
+			Tags:           database.StringMap(tags),
+		}
+	}
+	fs.mu.Lock()
+	fs.jobs = append(fs.jobs, jobs...)
+	fs.mu.Unlock()
+	err := provisionerjobs.PostJob(ps, jobs[0])
+	require.NoError(t, err)
+
+	acquired := []uuid.UUID{fewer.success(ctx).ID, more.success(ctx).ID}
+	require.ElementsMatch(t, []uuid.UUID{jobs[0].ID, jobs[1].ID}, acquired)
+}
+
+// TestAcquirer_JobTypeDomainsShareJobsWhileQuerying tests that a job posted
+// while one of two acquirees is querying reaches the other one without a
+// backup poll, when they differ only in job types.
+func TestAcquirer_JobTypeDomainsShareJobsWhileQuerying(t *testing.T) {
+	t.Parallel()
+
+	orgID := uuid.New()
+	pt := []database.ProvisionerType{database.ProvisionerTypeEcho}
+	tags := provisionerdserver.Tags{
+		"environment": "on-prem",
+	}
+
+	for _, tc := range []struct {
+		name string
+		// post publishes a posting that both acquirees can take.
+		post func(t *testing.T, ps pubsub.Pubsub)
+	}{
+		{
+			// A replica that does not send the job type posts this way.
+			name: "PostingWithoutJobType",
+			post: func(t *testing.T, ps pubsub.Pubsub) {
+				postJob(t, ps, database.ProvisionerTypeEcho, provisionerdserver.Tags{})
+			},
+		},
+		{
+			name: "PostingWithJobType",
+			post: func(t *testing.T, ps pubsub.Pubsub) {
+				err := provisionerjobs.PostJob(ps, database.ProvisionerJob{
+					OrganizationID: orgID,
+					Provisioner:    database.ProvisionerTypeEcho,
+					Type:           database.ProvisionerJobTypeWorkspaceBuild,
+					Tags:           database.StringMap(tags),
+				})
+				require.NoError(t, err)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			testCtx, cancelTest := context.WithTimeout(context.Background(), testutil.WaitShort)
+			defer cancelTest()
+			logger := testutil.Logger(t)
+
+			// Which of the two domains a posting reaches first follows map
+			// order, and a wake-up that is lost only in one order goes
+			// unseen in the other. Repeat with a new acquirer often enough
+			// to meet both.
+			for range 100 {
+				fs := newFakeOrderedStore()
+				ps := pubsub.NewInMemory()
+				ctx, cancel := context.WithCancel(testCtx)
+				// The clock is never advanced, so the backup poll does not
+				// run.
+				uut := provisionerdserver.NewAcquirer(ctx, logger.Named("acquirer"), fs, ps,
+					provisionerdserver.WithClock(quartz.NewMock(t)),
+				)
+
+				fewer := newTestAcquiree(t, orgID, uuid.New(), pt, tags)
+				more := newTestAcquiree(t, orgID, uuid.New(), pt, tags)
+				more.jobTypes = append(more.jobTypes, database.ProvisionerJobTypeFoundationBuild)
+
+				// Each acquiree is the first in its domain, so each queries
+				// right away. One query finds no job and the other stays
+				// open.
+				fewer.startAcquire(ctx, uut)
+				more.startAcquire(ctx, uut)
+				for range 2 {
+					testutil.RequireReceive(ctx, t, fs.callStarted)
+				}
+				err := fs.sendCtx(ctx, database.ProvisionerJob{}, sql.ErrNoRows)
+				require.NoError(t, err)
+
+				// The acquiree that found no job queries again for the
+				// posted job.
+				tc.post(t, ps)
+				testutil.RequireReceive(ctx, t, fs.callStarted)
+
+				jobIDs := []uuid.UUID{uuid.New(), uuid.New()}
+				for _, jobID := range jobIDs {
+					err = fs.sendCtx(ctx, database.ProvisionerJob{ID: jobID}, nil)
+					require.NoError(t, err)
+				}
+				acquired := []uuid.UUID{fewer.success(ctx).ID, more.success(ctx).ID}
+				require.ElementsMatch(t, jobIDs, acquired)
+				cancel()
+			}
+		})
+	}
+}
+
 func TestAcquirer_BackupPoll(t *testing.T) {
 	t.Parallel()
 	fs := newFakeOrderedStore()
@@ -647,7 +930,7 @@ func TestAcquirer_MatchTags(t *testing.T) {
 				acq := provisionerdserver.NewAcquirer(ctx, log, db, ps,
 					provisionerdserver.WithClock(quartz.NewMock(t)),
 				)
-				aj, err := acq.AcquireJob(ctx, acquireOrgID, uuid.New(), ptypes, tt.acquireJobTags, uuid.Nil)
+				aj, err := acq.AcquireJob(ctx, acquireOrgID, uuid.New(), ptypes, database.DefaultProvisionerDaemonJobTypes(), tt.acquireJobTags, uuid.Nil)
 				assert.NoError(t, err)
 				assert.Equal(t, pj.ID, aj.ID)
 				return
@@ -945,6 +1228,7 @@ type testAcquiree struct {
 	orgID    uuid.UUID
 	workerID uuid.UUID
 	pt       []database.ProvisionerType
+	jobTypes []database.ProvisionerJobType
 	tags     provisionerdserver.Tags
 	ec       chan error
 	jc       chan database.ProvisionerJob
@@ -956,6 +1240,7 @@ func newTestAcquiree(t *testing.T, orgID uuid.UUID, workerID uuid.UUID, pt []dat
 		orgID:    orgID,
 		workerID: workerID,
 		pt:       pt,
+		jobTypes: database.DefaultProvisionerDaemonJobTypes(),
 		tags:     tags,
 		ec:       make(chan error, 1),
 		jc:       make(chan database.ProvisionerJob, 1),
@@ -968,7 +1253,7 @@ func (a *testAcquiree) startAcquire(ctx context.Context, uut *provisionerdserver
 
 func (a *testAcquiree) startAcquireWithKey(ctx context.Context, uut *provisionerdserver.Acquirer, keyID uuid.UUID) {
 	go func() {
-		j, e := uut.AcquireJob(ctx, a.orgID, a.workerID, a.pt, a.tags, keyID)
+		j, e := uut.AcquireJob(ctx, a.orgID, a.workerID, a.pt, a.jobTypes, a.tags, keyID)
 		a.ec <- e
 		a.jc <- j
 	}()

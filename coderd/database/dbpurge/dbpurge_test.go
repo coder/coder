@@ -781,6 +781,7 @@ func TestDeleteOldProvisionerDaemons(t *testing.T) {
 		// Provisioner daemon created 14 days ago, and checked in just before 7 days deadline.
 		Name:         "external-0",
 		Provisioners: []database.ProvisionerType{"echo"},
+		JobTypes:     database.DefaultProvisionerDaemonJobTypes(),
 		Tags:         database.StringMap{provisionersdk.TagScope: provisionersdk.ScopeOrganization},
 		CreatedAt:    now.AddDate(0, 0, -14),
 		// Note: adding an hour and a minute to account for DST variations
@@ -795,6 +796,7 @@ func TestDeleteOldProvisionerDaemons(t *testing.T) {
 		// Provisioner daemon created 8 days ago, and checked in last time an hour after creation.
 		Name:           "external-1",
 		Provisioners:   []database.ProvisionerType{"echo"},
+		JobTypes:       database.DefaultProvisionerDaemonJobTypes(),
 		Tags:           database.StringMap{provisionersdk.TagScope: provisionersdk.ScopeOrganization},
 		CreatedAt:      now.AddDate(0, 0, -8),
 		LastSeenAt:     sql.NullTime{Valid: true, Time: now.AddDate(0, 0, -8).Add(time.Hour)},
@@ -808,6 +810,7 @@ func TestDeleteOldProvisionerDaemons(t *testing.T) {
 		// Provisioner daemon created 9 days ago, and never checked in.
 		Name:         "alice-provisioner",
 		Provisioners: []database.ProvisionerType{"echo"},
+		JobTypes:     database.DefaultProvisionerDaemonJobTypes(),
 		Tags: database.StringMap{
 			provisionersdk.TagScope: provisionersdk.ScopeUser,
 			provisionersdk.TagOwner: uuid.NewString(),
@@ -823,6 +826,7 @@ func TestDeleteOldProvisionerDaemons(t *testing.T) {
 		// Provisioner daemon created 6 days ago, and never checked in.
 		Name:         "bob-provisioner",
 		Provisioners: []database.ProvisionerType{"echo"},
+		JobTypes:     database.DefaultProvisionerDaemonJobTypes(),
 		Tags: database.StringMap{
 			provisionersdk.TagScope: provisionersdk.ScopeUser,
 			provisionersdk.TagOwner: uuid.NewString(),

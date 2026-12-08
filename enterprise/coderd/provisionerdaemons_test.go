@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -24,6 +25,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/db2sdk"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	dbpubsub "github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/provisionerkey"
@@ -733,6 +735,112 @@ func TestProvisionerDaemonServe(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("JobTypes", func(t *testing.T) {
+		t.Parallel()
+		db, ps := dbtestutil.NewDB(t)
+		client, user := coderdenttest.New(t, &coderdenttest.Options{
+			Options: &coderdtest.Options{
+				Database: db,
+				Pubsub:   ps,
+			},
+			LicenseOptions: &coderdenttest.LicenseOptions{
+				Features: license.Features{
+					codersdk.FeatureExternalProvisionerDaemons: 1,
+				},
+			},
+		})
+		another, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.ScopedRoleOrgAdmin(user.OrganizationID))
+		ctx := testutil.Context(t, testutil.WaitLong)
+		tags := map[string]string{
+			provisionersdk.TagScope: provisionersdk.ScopeOrganization,
+			provisionersdk.TagOwner: "",
+		}
+		req := codersdk.ServeProvisionerDaemonRequest{
+			Name:         testutil.MustRandString(t, 63),
+			Organization: user.OrganizationID,
+			Provisioners: []codersdk.ProvisionerType{
+				codersdk.ProvisionerTypeEcho,
+			},
+			Tags: tags,
+		}
+		storedJobTypes := func() []database.ProvisionerJobType {
+			daemons, err := db.GetProvisionerDaemons(ctx)
+			require.NoError(t, err)
+			index := slices.IndexFunc(daemons, func(d database.ProvisionerDaemon) bool { return d.Name == req.Name })
+			require.NotEqual(t, -1, index)
+			return daemons[index].JobTypes
+		}
+		foundationBuild := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: user.OrganizationID,
+			InitiatorID:    user.UserID,
+			Provisioner:    database.ProvisionerTypeEcho,
+			Type:           database.ProvisionerJobTypeFoundationBuild,
+			Tags:           tags,
+		})
+
+		// An unknown job type is refused.
+		req.JobTypes = []codersdk.ProvisionerJobType{"unknown"}
+		_, err := another.ServeProvisionerDaemon(ctx, req)
+		var apiError *codersdk.Error
+		require.ErrorAs(t, err, &apiError)
+		require.Equal(t, http.StatusBadRequest, apiError.StatusCode())
+		require.Contains(t, apiError.Message, "Unknown job type")
+
+		// The job types a daemon declares are stored, and it is handed a job
+		// of one of them.
+		req.JobTypes = []codersdk.ProvisionerJobType{
+			codersdk.ProvisionerJobType(database.ProvisionerJobTypeFoundationBuild),
+			codersdk.ProvisionerJobTypeWorkspaceBuild,
+			codersdk.ProvisionerJobType(database.ProvisionerJobTypeFoundationBuild),
+		}
+		daemon, err := another.ServeProvisionerDaemon(ctx, req)
+		require.NoError(t, err)
+		require.Equal(t, []database.ProvisionerJobType{
+			database.ProvisionerJobTypeWorkspaceBuild,
+			database.ProvisionerJobTypeFoundationBuild,
+		}, storedJobTypes())
+		stream, err := daemon.AcquireJobWithCancel(ctx)
+		require.NoError(t, err)
+		_, err = stream.Recv()
+		require.Error(t, err)
+		foundationBuild, err = db.GetProvisionerJobByID(ctx, foundationBuild.ID)
+		require.NoError(t, err)
+		require.True(t, foundationBuild.WorkerID.Valid)
+		require.Equal(t, "unhandled job type: foundation_build", foundationBuild.Error.String)
+
+		// A daemon that declares no job types is given the default ones, and
+		// they replace the ones stored before.
+		req.JobTypes = nil
+		_, err = another.ServeProvisionerDaemon(ctx, req)
+		require.NoError(t, err)
+		require.Equal(t, database.DefaultProvisionerDaemonJobTypes(), storedJobTypes())
+
+		// A user-scoped daemon is refused if it declares foundation builds,
+		// and is served without them.
+		member, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+		userScoped := codersdk.ServeProvisionerDaemonRequest{
+			Name:         testutil.MustRandString(t, 63),
+			Organization: user.OrganizationID,
+			Provisioners: []codersdk.ProvisionerType{
+				codersdk.ProvisionerTypeEcho,
+			},
+			Tags: map[string]string{
+				provisionersdk.TagScope: provisionersdk.ScopeUser,
+			},
+			JobTypes: []codersdk.ProvisionerJobType{
+				codersdk.ProvisionerJobTypeWorkspaceBuild,
+				codersdk.ProvisionerJobType(database.ProvisionerJobTypeFoundationBuild),
+			},
+		}
+		_, err = member.ServeProvisionerDaemon(ctx, userScoped)
+		require.ErrorAs(t, err, &apiError)
+		require.Equal(t, http.StatusBadRequest, apiError.StatusCode())
+		require.Contains(t, apiError.Message, "cannot accept the job type")
+		userScoped.JobTypes = []codersdk.ProvisionerJobType{codersdk.ProvisionerJobTypeWorkspaceBuild}
+		_, err = member.ServeProvisionerDaemon(ctx, userScoped)
+		require.NoError(t, err)
+	})
+
 	t.Run("PSK_daily_cost", func(t *testing.T) {
 		t.Parallel()
 		const provPSK = `provisionersftw`
@@ -1312,6 +1420,7 @@ func TestGetProvisionerDaemons(t *testing.T) {
 					CreatedAt:    daemonCreatedAt,
 					Name:         "Test Provisioner Daemon",
 					Provisioners: []database.ProvisionerType{},
+					JobTypes:     database.DefaultProvisionerDaemonJobTypes(),
 					Tags:         tt.provisionerDaemonTags,
 					LastSeenAt: sql.NullTime{
 						Time:  daemonCreatedAt,

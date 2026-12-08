@@ -468,6 +468,49 @@ func TestGetEligibleProvisionerDaemonsByProvisionerJobIDs(t *testing.T) {
 		daemonIDs := []uuid.UUID{daemons[0].ProvisionerDaemon.ID, daemons[1].ProvisionerDaemon.ID}
 		require.ElementsMatch(t, []uuid.UUID{daemon1.ID, daemon2.ID}, daemonIDs)
 	})
+
+	t.Run("JobTypes", func(t *testing.T) {
+		t.Parallel()
+		db, _ := dbtestutil.NewDB(t)
+		org := dbgen.Organization(t, db, database.Organization{})
+		tags := database.StringMap{"pool": "a"}
+
+		foundationBuild := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			Type:           database.ProvisionerJobTypeFoundationBuild,
+			Tags:           tags,
+		})
+		workspaceBuild := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			Type:           database.ProvisionerJobTypeWorkspaceBuild,
+			Tags:           tags,
+		})
+		importsOnly := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+			OrganizationID: org.ID,
+			Tags:           tags,
+			JobTypes:       []database.ProvisionerJobType{database.ProvisionerJobTypeTemplateVersionImport},
+		})
+		defaultTypes := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+			OrganizationID: org.ID,
+			Tags:           tags,
+		})
+		withFoundationBuilds := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+			OrganizationID: org.ID,
+			Tags:           tags,
+			JobTypes:       append(database.DefaultProvisionerDaemonJobTypes(), database.ProvisionerJobTypeFoundationBuild),
+		})
+
+		rows, err := db.GetEligibleProvisionerDaemonsByProvisionerJobIDs(context.Background(), []uuid.UUID{foundationBuild.ID, workspaceBuild.ID})
+		require.NoError(t, err)
+
+		daemonIDsByJob := map[uuid.UUID][]uuid.UUID{}
+		for _, row := range rows {
+			daemonIDsByJob[row.JobID] = append(daemonIDsByJob[row.JobID], row.ProvisionerDaemon.ID)
+		}
+		require.NotContains(t, daemonIDsByJob[workspaceBuild.ID], importsOnly.ID)
+		require.ElementsMatch(t, []uuid.UUID{withFoundationBuilds.ID}, daemonIDsByJob[foundationBuild.ID])
+		require.ElementsMatch(t, []uuid.UUID{defaultTypes.ID, withFoundationBuilds.ID}, daemonIDsByJob[workspaceBuild.ID])
+	})
 }
 
 func TestGetProvisionerDaemonsWithStatusByOrganization(t *testing.T) {
@@ -3466,7 +3509,8 @@ func TestQueuePosition(t *testing.T) {
 			Time:  dbtime.Now(),
 			Valid: true,
 		},
-		Types: database.AllProvisionerTypeValues(),
+		Types:    database.AllProvisionerTypeValues(),
+		JobTypes: database.DefaultProvisionerDaemonJobTypes(),
 		WorkerID: uuid.NullUUID{
 			UUID:  uuid.New(),
 			Valid: true,
@@ -3574,6 +3618,7 @@ func TestAcquireProvisionerJob(t *testing.T) {
 				StartedAt:       sql.NullTime{Time: time.Now(), Valid: true},
 				WorkerID:        uuid.NullUUID{UUID: uuid.New(), Valid: true},
 				Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+				JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 				ProvisionerTags: json.RawMessage(`{}`),
 			})
 			require.NoError(t, err)
@@ -3632,9 +3677,71 @@ func TestAcquireProvisionerJob(t *testing.T) {
 			StartedAt:       sql.NullTime{Time: now, Valid: true},
 			WorkerID:        uuid.NullUUID{UUID: uuid.New(), Valid: true},
 			Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+			JobTypes:        database.DefaultProvisionerDaemonJobTypes(),
 			ProvisionerTags: json.RawMessage(`{}`),
 		})
 		require.ErrorIs(t, err, sql.ErrNoRows)
+	})
+
+	t.Run("JobTypes", func(t *testing.T) {
+		t.Parallel()
+		var (
+			db, _ = dbtestutil.NewDB(t)
+			ctx   = testutil.Context(t, testutil.WaitMedium)
+			org   = dbgen.Organization(t, db, database.Organization{})
+			now   = dbtime.Now()
+		)
+
+		// Given: a foundation build and a template version import queued
+		// ahead of a workspace build.
+		foundationBuild := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			Type:           database.ProvisionerJobTypeFoundationBuild,
+			CreatedAt:      now.Add(-2 * time.Minute),
+			Tags:           database.StringMap{},
+		})
+		templateImport := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			Type:           database.ProvisionerJobTypeTemplateVersionImport,
+			CreatedAt:      now.Add(-time.Minute),
+			Tags:           database.StringMap{},
+		})
+		workspaceBuild := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			Type:           database.ProvisionerJobTypeWorkspaceBuild,
+			CreatedAt:      now,
+			Tags:           database.StringMap{},
+		})
+		acquire := func(jobTypes ...database.ProvisionerJobType) (database.ProvisionerJob, error) {
+			return db.AcquireProvisionerJob(ctx, database.AcquireProvisionerJobParams{
+				OrganizationID:  org.ID,
+				StartedAt:       sql.NullTime{Time: now, Valid: true},
+				WorkerID:        uuid.NullUUID{UUID: uuid.New(), Valid: true},
+				Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+				JobTypes:        jobTypes,
+				ProvisionerTags: json.RawMessage(`{}`),
+			})
+		}
+
+		// A caller that accepts no job type takes nothing.
+		_, err := acquire()
+		require.ErrorIs(t, err, sql.ErrNoRows)
+
+		// A caller skips the jobs of types it does not accept and takes the
+		// job queued behind them.
+		acquired, err := acquire(database.ProvisionerJobTypeWorkspaceBuild)
+		require.NoError(t, err)
+		require.Equal(t, workspaceBuild.ID, acquired.ID)
+		_, err = acquire(database.ProvisionerJobTypeWorkspaceBuild)
+		require.ErrorIs(t, err, sql.ErrNoRows)
+
+		// A caller takes the oldest job among the types it accepts.
+		acquired, err = acquire(database.ProvisionerJobTypeTemplateVersionImport, database.ProvisionerJobTypeFoundationBuild)
+		require.NoError(t, err)
+		require.Equal(t, foundationBuild.ID, acquired.ID)
+		acquired, err = acquire(database.ProvisionerJobTypeTemplateVersionImport, database.ProvisionerJobTypeFoundationBuild)
+		require.NoError(t, err)
+		require.Equal(t, templateImport.ID, acquired.ID)
 	})
 
 	t.Run("ProvisionerKeyLock", func(t *testing.T) {
@@ -7077,6 +7184,256 @@ func TestGetProvisionerJobsByIDsWithQueuePosition_DuplicateDaemons(t *testing.T)
 		assert.Equal(t, int64(3), r.QueueSize, "job %d queue size", i)
 		assert.Equal(t, int64(i+1), r.QueuePosition, "job %d queue position", i)
 	}
+}
+
+// TestGetProvisionerJobsByIDsWithQueuePosition_JobTypes tests that a job is
+// queued only for the daemons that accept its type.
+func TestGetProvisionerJobsByIDsWithQueuePosition_JobTypes(t *testing.T) {
+	t.Parallel()
+
+	defaultTypes := database.DefaultProvisionerDaemonJobTypes()
+	withFoundationBuilds := append(database.DefaultProvisionerDaemonJobTypes(), database.ProvisionerJobTypeFoundationBuild)
+	importsOnly := []database.ProvisionerJobType{database.ProvisionerJobTypeTemplateVersionImport}
+	for _, tc := range []struct {
+		name           string
+		daemonJobTypes [][]database.ProvisionerJobType
+		// Queue position and size of a foundation build, of the two
+		// workspace builds queued behind it, and of the template import
+		// queued last.
+		wantPositions [4]int64
+		wantSizes     [4]int64
+	}{
+		{
+			name:           "NoDaemonAcceptsFoundationBuilds",
+			daemonJobTypes: [][]database.ProvisionerJobType{defaultTypes},
+			wantPositions:  [4]int64{0, 1, 2, 3},
+			wantSizes:      [4]int64{0, 3, 3, 3},
+		},
+		{
+			name:           "DaemonAcceptsFoundationBuilds",
+			daemonJobTypes: [][]database.ProvisionerJobType{withFoundationBuilds},
+			wantPositions:  [4]int64{1, 2, 3, 4},
+			wantSizes:      [4]int64{4, 4, 4, 4},
+		},
+		{
+			name:           "BothDaemons",
+			daemonJobTypes: [][]database.ProvisionerJobType{defaultTypes, withFoundationBuilds},
+			wantPositions:  [4]int64{1, 1, 2, 3},
+			wantSizes:      [4]int64{4, 4, 4, 4},
+		},
+		{
+			name:           "DaemonAcceptsImportsOnly",
+			daemonJobTypes: [][]database.ProvisionerJobType{importsOnly},
+			wantPositions:  [4]int64{0, 0, 0, 1},
+			wantSizes:      [4]int64{0, 0, 0, 1},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			db, _ := dbtestutil.NewDB(t)
+			org := dbgen.Organization(t, db, database.Organization{})
+			tags := database.StringMap{"pool": "a"}
+			now := dbtime.Now()
+
+			var jobIDs []uuid.UUID
+			for i, jobType := range []database.ProvisionerJobType{
+				database.ProvisionerJobTypeFoundationBuild,
+				database.ProvisionerJobTypeWorkspaceBuild,
+				database.ProvisionerJobTypeWorkspaceBuild,
+				database.ProvisionerJobTypeTemplateVersionImport,
+			} {
+				job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+					OrganizationID: org.ID,
+					Type:           jobType,
+					CreatedAt:      now.Add(time.Duration(i-4) * time.Minute),
+					Tags:           tags,
+				})
+				jobIDs = append(jobIDs, job.ID)
+			}
+			for _, jobTypes := range tc.daemonJobTypes {
+				dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+					OrganizationID: org.ID,
+					Tags:           tags,
+					JobTypes:       jobTypes,
+				})
+			}
+
+			ctx := testutil.Context(t, testutil.WaitShort)
+			rows, err := db.GetProvisionerJobsByIDsWithQueuePosition(ctx, database.GetProvisionerJobsByIDsWithQueuePositionParams{
+				IDs:             jobIDs,
+				StaleIntervalMS: provisionerdserver.StaleInterval.Milliseconds(),
+			})
+			require.NoError(t, err)
+			require.Len(t, rows, len(jobIDs))
+			for i, row := range rows {
+				require.Equal(t, jobIDs[i], row.ProvisionerJob.ID, "job %d", i)
+				assert.Equal(t, tc.wantPositions[i], row.QueuePosition, "job %d queue position", i)
+				assert.Equal(t, tc.wantSizes[i], row.QueueSize, "job %d queue size", i)
+			}
+		})
+	}
+}
+
+// TestGetProvisionerJobsByOrganizationAndStatusWithQueuePositionAndProvisioner_JobTypes
+// tests that the available workers of a job are the daemons that accept its
+// type.
+func TestGetProvisionerJobsByOrganizationAndStatusWithQueuePositionAndProvisioner_JobTypes(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	tags := database.StringMap{"pool": "a"}
+	now := dbtime.Now()
+
+	foundationBuild := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+		OrganizationID: org.ID,
+		Type:           database.ProvisionerJobTypeFoundationBuild,
+		Tags:           tags,
+	})
+	workspaceBuild := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+		OrganizationID: org.ID,
+		Type:           database.ProvisionerJobTypeWorkspaceBuild,
+		Tags:           tags,
+	})
+	dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+		OrganizationID: org.ID,
+		Tags:           tags,
+		JobTypes:       []database.ProvisionerJobType{database.ProvisionerJobTypeTemplateVersionImport},
+		CreatedAt:      now.Add(-3 * time.Minute),
+	})
+	defaultTypes := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+		OrganizationID: org.ID,
+		Tags:           tags,
+		CreatedAt:      now.Add(-2 * time.Minute),
+	})
+	withFoundationBuilds := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+		OrganizationID: org.ID,
+		Tags:           tags,
+		JobTypes:       append(database.DefaultProvisionerDaemonJobTypes(), database.ProvisionerJobTypeFoundationBuild),
+		CreatedAt:      now.Add(-time.Minute),
+	})
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	rows, err := db.GetProvisionerJobsByOrganizationAndStatusWithQueuePositionAndProvisioner(ctx, database.GetProvisionerJobsByOrganizationAndStatusWithQueuePositionAndProvisionerParams{
+		OrganizationID: org.ID,
+	})
+	require.NoError(t, err)
+
+	availableWorkers := map[uuid.UUID][]uuid.UUID{}
+	for _, row := range rows {
+		availableWorkers[row.ProvisionerJob.ID] = row.AvailableWorkers
+	}
+	require.Equal(t, []uuid.UUID{withFoundationBuilds.ID}, availableWorkers[foundationBuild.ID])
+	require.Equal(t, []uuid.UUID{defaultTypes.ID, withFoundationBuilds.ID}, availableWorkers[workspaceBuild.ID])
+}
+
+// TestGetProvisionerJobsToBeReaped_JobTypes tests that a pending job is
+// reaped when no daemon that is online and making progress accepts its type.
+func TestGetProvisionerJobsToBeReaped_JobTypes(t *testing.T) {
+	t.Parallel()
+
+	defaultTypes := database.DefaultProvisionerDaemonJobTypes()
+	withFoundationBuilds := append(database.DefaultProvisionerDaemonJobTypes(), database.ProvisionerJobTypeFoundationBuild)
+	importsOnly := []database.ProvisionerJobType{database.ProvisionerJobTypeTemplateVersionImport}
+	for _, tc := range []struct {
+		name           string
+		daemonJobTypes [][]database.ProvisionerJobType
+		// Whether the pending foundation build and the pending workspace
+		// build next to it are reaped.
+		wantFoundationBuildReaped bool
+		wantWorkspaceBuildReaped  bool
+	}{
+		{name: "NoDaemonAcceptsFoundationBuilds", daemonJobTypes: [][]database.ProvisionerJobType{defaultTypes}, wantFoundationBuildReaped: true},
+		{name: "DaemonAcceptsFoundationBuilds", daemonJobTypes: [][]database.ProvisionerJobType{withFoundationBuilds}},
+		{name: "BothDaemons", daemonJobTypes: [][]database.ProvisionerJobType{defaultTypes, withFoundationBuilds}},
+		{name: "DaemonAcceptsImportsOnly", daemonJobTypes: [][]database.ProvisionerJobType{importsOnly}, wantFoundationBuildReaped: true, wantWorkspaceBuildReaped: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			db, _ := dbtestutil.NewDB(t)
+			org := dbgen.Organization(t, db, database.Organization{})
+			tags := database.StringMap{"pool": "a"}
+			now := dbtime.Now()
+			queuedAt := now.Add(-35 * time.Minute)
+
+			foundationBuild := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+				OrganizationID: org.ID,
+				Type:           database.ProvisionerJobTypeFoundationBuild,
+				CreatedAt:      queuedAt,
+				UpdatedAt:      queuedAt,
+				Tags:           tags,
+			})
+			workspaceBuild := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+				OrganizationID: org.ID,
+				Type:           database.ProvisionerJobTypeWorkspaceBuild,
+				CreatedAt:      queuedAt,
+				UpdatedAt:      queuedAt,
+				Tags:           tags,
+			})
+			for _, jobTypes := range tc.daemonJobTypes {
+				daemon := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+					OrganizationID: org.ID,
+					Tags:           tags,
+					JobTypes:       jobTypes,
+				})
+				// The daemon completed a job recently, so it is making progress.
+				dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+					OrganizationID: org.ID,
+					WorkerID:       uuid.NullUUID{UUID: daemon.ID, Valid: true},
+					StartedAt:      sql.NullTime{Time: now.Add(-10 * time.Minute), Valid: true},
+					CompletedAt:    sql.NullTime{Time: now.Add(-5 * time.Minute), Valid: true},
+				})
+			}
+
+			ctx := testutil.Context(t, testutil.WaitShort)
+			jobs, err := db.GetProvisionerJobsToBeReaped(ctx, database.GetProvisionerJobsToBeReapedParams{
+				PendingSince:             now.Add(-30 * time.Minute),
+				ProvisionerSeenSince:     now.Add(-3 * time.Minute),
+				ProvisionerProgressSince: now.Add(-15 * time.Minute),
+				HungSince:                now.Add(-5 * time.Minute),
+				MaxJobs:                  10,
+			})
+			require.NoError(t, err)
+
+			reaped := make([]uuid.UUID, 0, len(jobs))
+			for _, job := range jobs {
+				reaped = append(reaped, job.ID)
+			}
+			want := []uuid.UUID{}
+			if tc.wantFoundationBuildReaped {
+				want = append(want, foundationBuild.ID)
+			}
+			if tc.wantWorkspaceBuildReaped {
+				want = append(want, workspaceBuild.ID)
+			}
+			require.ElementsMatch(t, want, reaped)
+		})
+	}
+}
+
+// TestDefaultProvisionerDaemonJobTypes tests that a daemon that declares no
+// job types accepts the ones that a daemon row written without job types
+// holds, in the same order. The queue position query compares the lists as
+// arrays.
+func TestDefaultProvisionerDaemonJobTypes(t *testing.T) {
+	t.Parallel()
+
+	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	ctx := testutil.Context(t, testutil.WaitShort)
+	daemon := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
+		JobTypes: []database.ProvisionerJobType{database.ProvisionerJobTypeFoundationBuild},
+	})
+
+	_, err := sqlDB.ExecContext(ctx, `UPDATE provisioner_daemons SET job_types = DEFAULT WHERE id = $1`, daemon.ID)
+	require.NoError(t, err)
+
+	daemons, err := db.GetProvisionerDaemons(ctx)
+	require.NoError(t, err)
+	index := slices.IndexFunc(daemons, func(d database.ProvisionerDaemon) bool { return d.ID == daemon.ID })
+	require.NotEqual(t, -1, index)
+	require.Equal(t, database.DefaultProvisionerDaemonJobTypes(), daemons[index].JobTypes)
 }
 
 func TestGroupRemovalTrigger(t *testing.T) {
