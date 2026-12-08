@@ -57,28 +57,43 @@ func (api *API) Authorize(r *http.Request, action policy.Action, object rbac.Obj
 	return api.HTTPAuth.Authorize(r, action, object)
 }
 
-// authorizeConnectionCallback reports whether the caller may finish a connect
-// flow that startedBy started for the user accountID, and returns the username
-// of that user. It writes the response when it returns false.
-func (api *API) authorizeConnectionCallback(rw http.ResponseWriter, r *http.Request, startedBy, accountID uuid.UUID) (string, bool) {
+// authorizeConnectionAccount reports whether the caller may connect a service
+// for the user accountID, and returns the username of that user. The user must
+// be the caller or a service account: nobody can sign in as a service account,
+// and a person connects their own services. It writes the response when it
+// returns false.
+func (api *API) authorizeConnectionAccount(rw http.ResponseWriter, r *http.Request, accountID uuid.UUID) (string, bool) {
 	ctx := r.Context()
-	if startedBy != httpmw.APIKey(r).UserID {
-		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
-			Message: "This OAuth2 flow was started by another user.",
-		})
-		return "", false
-	}
 	if !api.Authorize(r, policy.ActionUpdatePersonal, rbac.ResourceUserObject(accountID)) {
 		httpapi.Forbidden(rw)
 		return "", false
 	}
-	//nolint:gocritic // Update permission permits this audit read.
+	//nolint:gocritic // Update permission permits this read.
 	account, err := api.Database.GetUserByID(dbauthz.AsSystemRestricted(ctx), accountID)
 	if err != nil {
 		httpapi.InternalServerError(rw, err)
 		return "", false
 	}
+	if accountID != httpmw.APIKey(r).UserID && !account.IsServiceAccount {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Only a service account can be connected by another user.",
+		})
+		return "", false
+	}
 	return account.Username, true
+}
+
+// authorizeConnectionCallback reports whether the caller may finish a connect
+// flow that startedBy started for the user accountID, and returns the username
+// of that user. It writes the response when it returns false.
+func (api *API) authorizeConnectionCallback(rw http.ResponseWriter, r *http.Request, startedBy, accountID uuid.UUID) (string, bool) {
+	if startedBy != httpmw.APIKey(r).UserID {
+		httpapi.Write(r.Context(), rw, http.StatusForbidden, codersdk.Response{
+			Message: "This OAuth2 flow was started by another user.",
+		})
+		return "", false
+	}
+	return api.authorizeConnectionAccount(rw, r, accountID)
 }
 
 // Authorize will return false if the user is not authorized to do the action.
