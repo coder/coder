@@ -194,6 +194,23 @@ func TestPostTemplateVersionsByOrganization(t *testing.T) {
 		tvDB, err := db.GetTemplateVersionByID(dbauthz.As(ctx, coderdtest.AuthzUserSubject(admin)), version.ID)
 		require.NoError(t, err)
 		require.False(t, tvDB.SourceExampleID.Valid)
+
+		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+		_, err = client.CreateTemplateVersion(ctx, user.OrganizationID, codersdk.CreateTemplateVersionRequest{
+			TemplateID:    template.ID,
+			Name:          version.Name,
+			StorageMethod: codersdk.ProvisionerStorageMethodFile,
+			FileID:        file.ID,
+			Provisioner:   codersdk.ProvisionerTypeEcho,
+		})
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusConflict, apiErr.StatusCode())
+		require.Equal(t, `A template version with name "bananas" already exists for this template.`, apiErr.Message)
+		require.Equal(t, []codersdk.ValidationError{{
+			Field:  "name",
+			Detail: "This value is already in use and should be unique.",
+		}}, apiErr.Validations)
 	})
 
 	t.Run("Example", func(t *testing.T) {
