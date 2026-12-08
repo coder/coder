@@ -32,6 +32,8 @@ func TestGetChatRemoteDiff(t *testing.T) {
 		ownerToken        = "owner-git-token"
 		headSHA           = "0123456789abcdef0123456789abcdef01234567"
 		rateLimitedBranch = "feature/limited"
+		estimatedBranch   = "feature/estimated"
+		pullRequestBranch = "feature/pr"
 		diffContents      = "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n"
 	)
 
@@ -41,10 +43,24 @@ func TestGetChatRemoteDiff(t *testing.T) {
 		w.Header().Set("X-Ratelimit-Reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/pulls"):
+			if r.URL.Query().Get("head") == "acme:"+pullRequestBranch {
+				_, _ = fmt.Fprintf(w, `[{"html_url":"https://%s/acme/project/pull/1"}]`, r.Host)
+				return
+			}
 			_, _ = w.Write([]byte(`[]`))
+		case strings.HasSuffix(r.URL.Path, "/pulls/1"):
+			if r.Header.Get("Accept") == "application/vnd.github.diff" {
+				_, _ = w.Write([]byte(diffContents))
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"base":{"sha":"%s"},"head":{"sha":"%s"}}`, strings.Repeat("a", 40), headSHA)
 		case strings.Contains(r.URL.Path, "/commits/"):
-			if strings.HasSuffix(r.URL.EscapedPath(), url.PathEscape(rateLimitedBranch)) {
+			switch r.URL.EscapedPath() {
+			case "/api/v3/repos/acme/project/commits/" + url.PathEscape(rateLimitedBranch):
 				w.Header().Set("Retry-After", "60")
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			case "/api/v3/repos/acme/project/commits/" + url.PathEscape(estimatedBranch):
 				w.WriteHeader(http.StatusTooManyRequests)
 				return
 			}
@@ -93,40 +109,54 @@ func TestGetChatRemoteDiff(t *testing.T) {
 		LastModelConfigID: modelConfig.ID,
 		Title:             "remote diff",
 	})
-	ref := codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: "feature/expand"}
-	limitedRef := codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: rateLimitedBranch}
-	for _, r := range []codersdk.DiffStatusRef{ref, limitedRef} {
+	refFor := func(branch string) codersdk.DiffStatusRef {
+		return codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: branch}
+	}
+	const branchDiff = "feature/expand"
+	for _, branch := range []string{branchDiff, pullRequestBranch, rateLimitedBranch, estimatedBranch} {
 		_, err := db.UpsertChatDiffStatusReference(setupCtx, database.UpsertChatDiffStatusReferenceParams{
 			ChatID:          chat.ID,
-			GitBranch:       r.GitBranch,
-			GitRemoteOrigin: r.RemoteOrigin,
+			GitBranch:       branch,
+			GitRemoteOrigin: origin,
 			StaleAt:         time.Now().UTC().Add(time.Hour),
 		})
 		require.NoError(t, err)
 	}
 
-	t.Run("DiffReportsHeadSHA", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
+	for _, branch := range []string{branchDiff, pullRequestBranch} {
+		t.Run(branch, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			diff, err := client.GetChatDiffContents(ctx, chat.ID, codersdk.WithChatDiffStatusRef(refFor(branch)))
+			require.NoError(t, err)
+			require.Equal(t, diffContents, diff.Diff)
+			require.Equal(t, headSHA, diff.HeadSHA)
+			if branch == pullRequestBranch {
+				require.NotNil(t, diff.PullRequestURL)
+				require.Equal(t, githubServer.URL+"/acme/project/pull/1", *diff.PullRequestURL)
+			}
+		})
+	}
 
-		diff, err := client.GetChatDiffContents(ctx, chat.ID, codersdk.WithChatDiffStatusRef(ref))
-		require.NoError(t, err)
-		require.Equal(t, diffContents, diff.Diff)
-		require.Equal(t, headSHA, diff.HeadSHA)
-	})
-
-	t.Run("DiffRateLimited", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-
-		resp, err := client.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chat.ID), nil,
-			codersdk.WithChatDiffStatusRef(limitedRef),
-		)
-		require.NoError(t, err)
-		defer resp.Body.Close()
-		require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
-		retryAfter, err := strconv.Atoi(resp.Header.Get("Retry-After"))
-		require.NoError(t, err)
-		require.InDelta(t, 60, retryAfter, 5)
-	})
+	for _, tt := range []struct{ branch, detail string }{
+		{rateLimitedBranch, "The git provider rate limits requests until"},
+		{estimatedBranch, "The git provider sent no usable retry time. Try again in at least a minute."},
+	} {
+		t.Run(tt.branch, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			resp, err := client.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chat.ID), nil,
+				codersdk.WithChatDiffStatusRef(refFor(tt.branch)),
+			)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
+			retryAfter, err := strconv.Atoi(resp.Header.Get("Retry-After"))
+			require.NoError(t, err)
+			require.InDelta(t, 60, retryAfter, 5)
+			var body codersdk.Response
+			require.NoError(t, codersdk.ReadBodyAsJSON(resp, &body))
+			require.Contains(t, body.Detail, tt.detail)
+		})
+	}
 }

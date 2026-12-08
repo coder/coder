@@ -15,6 +15,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/coderd/util/xhttp"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/quartz"
 )
@@ -86,9 +87,8 @@ type FileRef struct {
 // Diff is a unified diff and its head commit.
 type Diff struct {
 	Contents string
-	// HeadSHA is the head commit of the diff. It is empty if the provider
-	// cannot identify it for this diff, for example if the pull request
-	// changed during the read or could not be revalidated.
+	// HeadSHA is the commit on the new side of Contents. It is empty when
+	// the provider cannot identify or revalidate the diff snapshot.
 	HeadSHA string
 }
 
@@ -215,12 +215,8 @@ type Provider interface {
 
 	// FetchFileContents returns the contents of a file at a commit.
 	// GitHub may return the target file's contents for a symlink.
-	// Returns ErrFileNotFound if the file does not exist or the token
-	// cannot read the repository, ErrUnauthorized if the provider
-	// rejects the token, ErrFileTooLarge if it exceeds MaxFileSize,
-	// ErrFileStoredInLFS for Git LFS pointers, ErrNotRegularFile if the
-	// path is a submodule or directory, and ErrFileContentsUnsupported
-	// if the provider cannot read files.
+	// It can return ErrFileNotFound, ErrUnauthorized, ErrFileTooLarge,
+	// ErrFileStoredInLFS, ErrNotRegularFile, or ErrFileContentsUnsupported.
 	FetchFileContents(ctx context.Context, token string, ref FileRef) ([]byte, error)
 
 	// ParseRepositoryOrigin parses a remote origin URL (HTTPS
@@ -307,27 +303,15 @@ const minRateLimitWait = time.Minute
 
 const maxErrorBodySize = 8192
 
-// checkRateLimitError returns a *RateLimitError when resp is a rate
-// limit: any 429, or a 403 with Retry-After, a remaining count of 0, or
-// a body that mentions a rate limit. Providers send the reset header on
-// every response, so other 403s are permission errors. The wait follows
-// GitHub's rule: Retry-After, else the reset when no requests remain,
-// else at least minRateLimitWait. resp's body stays readable.
+// checkRateLimitError follows GitHub's recommended wait rules and leaves
+// resp.Body readable. Reset headers alone do not indicate throttling:
+// providers send them on successful responses too.
 func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimitHeaders) error {
-	if resp == nil {
+	if !xhttp.IsRateLimitedWithRemainingHeaders(resp, headers.Remaining) &&
+		(resp == nil || resp.StatusCode != http.StatusForbidden || !peekBodyMentionsRateLimit(resp)) {
 		return nil
 	}
-	hasRetryAfter := resp.Header.Get("Retry-After") != ""
 	exhausted := resp.Header.Get(headers.Remaining) == "0"
-	switch resp.StatusCode {
-	case http.StatusTooManyRequests:
-	case http.StatusForbidden:
-		if !hasRetryAfter && !exhausted && !peekBodyMentionsRateLimit(resp) {
-			return nil
-		}
-	default:
-		return nil
-	}
 	wait := parseRetryAfter(resp.Header)
 	// The reset is for the primary quota, which is the limit only when
 	// no requests remain.

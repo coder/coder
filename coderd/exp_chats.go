@@ -4991,24 +4991,20 @@ func (api *API) resolveChatDiffContents(
 		return result, xerrors.Errorf("resolve git access token: %w", err)
 	}
 
+	var diff gitprovider.Diff
 	if reference.PullRequestURL != "" {
 		ref, ok := gp.ParsePullRequestURL(reference.PullRequestURL)
 		if !ok {
 			return result, xerrors.Errorf("invalid pull request URL %q", reference.PullRequestURL)
 		}
-		diff, err := gp.FetchPullRequestDiff(ctx, *token, ref)
-		if err != nil {
-			return result, err
-		}
-		result.Diff = diff.Contents
-		result.HeadSHA = diff.HeadSHA
-		return result, nil
+		diff, err = gp.FetchPullRequestDiff(ctx, *token, ref)
+	} else {
+		diff, err = gp.FetchBranchDiff(ctx, *token, gitprovider.BranchRef{
+			Owner:  reference.RepositoryRef.Owner,
+			Repo:   reference.RepositoryRef.Repo,
+			Branch: reference.RepositoryRef.Branch,
+		})
 	}
-	diff, err := gp.FetchBranchDiff(ctx, *token, gitprovider.BranchRef{
-		Owner:  reference.RepositoryRef.Owner,
-		Repo:   reference.RepositoryRef.Repo,
-		Branch: reference.RepositoryRef.Branch,
-	})
 	if err != nil {
 		return result, err
 	}
