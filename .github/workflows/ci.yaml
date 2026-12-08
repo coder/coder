@@ -913,6 +913,20 @@ jobs:
         with:
           egress-policy: audit
 
+      # Warm Go's module cache while git fetches the full repository. The
+      # checked-out module files and pinned Go toolchain remain authoritative.
+      - name: Prefetch Go modules during checkout
+        if: github.server_url == 'https://github.com' && github.event.repository.visibility == 'public'
+        run: |
+          (
+            set -e
+            cd "$(mktemp -d)"
+            url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA"
+            curl -fsSL --max-time 8 "$url/go.mod" -o go.mod
+            curl -fsSL --max-time 8 "$url/go.sum" -o go.sum
+            GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
+          ) > "$RUNNER_TEMP/go-prefetch.log" 2>&1 < /dev/null &
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
