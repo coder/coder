@@ -278,10 +278,10 @@ func TestAIModelPricesUpdate(t *testing.T) {
 		require.Equal(t, int64(300), *prices[0].Fast.InputPrice)
 		require.Equal(t, int64(40), *prices[0].Fast.CacheReadPrice)
 
-		clear := `[{"provider":"openai","model":"fast-flags-model","input_price":100,"output_price":200,"cache_read_price":20,"cache_write_price":null,"fast":null}]`
+		clearFastPrices := `[{"provider":"openai","model":"fast-flags-model","input_price":100,"output_price":200,"cache_read_price":20,"cache_write_price":null,"fast":null}]`
 		inv, conf = newCLI(t, "exp", "ai-model-prices", "update")
 		clitest.SetupConfig(t, client, conf) //nolint:gocritic // requires owner
-		inv.Stdin = strings.NewReader(clear)
+		inv.Stdin = strings.NewReader(clearFastPrices)
 		var stdout bytes.Buffer
 		inv.Stdout = &stdout
 		require.NoError(t, inv.Run())
