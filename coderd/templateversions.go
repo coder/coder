@@ -1695,17 +1695,13 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 	// data sources defined in the template file.
 	tags := provisionersdk.MutateTags(apiKey.UserID, parsedTags, req.ProvisionerTags)
 
-	if req.Name == "" {
-		req.Name = namesgenerator.NameDigitWith("_")
-	}
-
 	var templateVersion database.TemplateVersion
 	var provisionerJob database.ProvisionerJob
 	var warnings []codersdk.TemplateVersionWarning
 	var matchedProvisioners codersdk.MatchedProvisioners
 	err = api.Database.InTx(func(tx database.Store) error {
 		var err error
-		templateVersion, provisionerJob, matchedProvisioners, err = insertTemplateVersion(ctx, tx, api.Logger, organization.ID, apiKey.UserID, file.ID, req, tags)
+		templateVersion, provisionerJob, matchedProvisioners, err = insertTemplateVersion(ctx, tx, api.Logger, organization.ID, apiKey.UserID, file.ID, &req, tags)
 		return err
 	}, nil)
 	if err != nil {
@@ -1743,13 +1739,13 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 }
 
 // insertTemplateVersion creates a template version and its import job using the
-// caller's transaction. The request must include a version name.
+// caller's transaction. It fills in the request's name when none is provided.
 func insertTemplateVersion(
 	ctx context.Context,
 	tx database.Store,
 	logger slog.Logger,
 	organizationID, userID, fileID uuid.UUID,
-	req codersdk.CreateTemplateVersionRequest,
+	req *codersdk.CreateTemplateVersionRequest,
 	tags map[string]string,
 ) (database.TemplateVersion, database.ProvisionerJob, codersdk.MatchedProvisioners, error) {
 	var templateVersion database.TemplateVersion
@@ -1832,6 +1828,10 @@ func insertTemplateVersion(
 			UUID:  req.TemplateID,
 			Valid: true,
 		}
+	}
+
+	if req.Name == "" {
+		req.Name = namesgenerator.NameDigitWith("_")
 	}
 
 	err = tx.InsertTemplateVersion(ctx, database.InsertTemplateVersionParams{
