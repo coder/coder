@@ -2173,15 +2173,16 @@ Requires organization-level administrator permissions.
 
 ### Parameters
 
-| Name            | In    | Type              | Required | Description                                                           |
-|-----------------|-------|-------------------|----------|-----------------------------------------------------------------------|
-| `organization`  | path  | string            | true     | Organization ID, name, or `default` for the default organization.     |
-| `period_start`  | query | string(date-time) | false    | Inclusive lower bound (RFC3339)                                       |
-| `period_end`    | query | string(date-time) | false    | Exclusive upper bound (RFC3339)                                       |
-| `user_id`       | query | string(uuid)      | false    | Only include spend by this user. Accepts a user ID.                   |
-| `group_id`      | query | string(uuid)      | false    | Only include spend attributed to this group.                          |
-| `provider_name` | query | string            | false    | Only include spend through the AI provider with this configured name. |
-| `model`         | query | string            | false    | Only include spend on this model.                                     |
+| Name            | In    | Type              | Required | Description                                                                             |
+|-----------------|-------|-------------------|----------|-----------------------------------------------------------------------------------------|
+| `organization`  | path  | string            | true     | Organization ID, name, or `default` for the default organization.                       |
+| `period_start`  | query | string(date-time) | false    | Inclusive lower bound (RFC3339)                                                         |
+| `period_end`    | query | string(date-time) | false    | Exclusive upper bound (RFC3339)                                                         |
+| `user_id`       | query | string(uuid)      | false    | Only include spend by this user. Accepts a user ID.                                     |
+| `group_id`      | query | string(uuid)      | false    | Only include spend attributed to this group.                                            |
+| `provider_name` | query | string            | false    | Only include spend through the AI provider with this configured name.                   |
+| `model`         | query | string            | false    | Only include spend on this model.                                                       |
+| `client`        | query | string            | false    | Only include spend from this client. Use `Unknown` for usage without a recorded client. |
 
 ### Responses
 
@@ -3795,9 +3796,9 @@ Authenticates with the key in the `Coder-Provisioner-Daemon-Key` header instead 
 
 ### Parameters
 
-| Name             | In   | Type   | Required | Description                                                                                                      |
-|------------------|------|--------|----------|------------------------------------------------------------------------------------------------------------------|
-| `provisionerkey` | path | string | true     | Provisioner key name. Coder ignores this value and returns the key in the `Coder-Provisioner-Daemon-Key` header. |
+| Name             | In   | Type   | Required | Description                                                                                               |
+|------------------|------|--------|----------|-----------------------------------------------------------------------------------------------------------|
+| `provisionerkey` | path | string | true     | Placeholder value that Coder ignores. Coder reads the key from the `Coder-Provisioner-Daemon-Key` header. |
 
 ### Example responses
 
@@ -3898,12 +3899,6 @@ Returns the claim field names found in the stored OIDC claims of all users on th
 Use it to choose a `field` for organization sync.
 Requires permission to read IdP sync settings across the deployment.
 
-### Parameters
-
-| Name           | In   | Type         | Required | Description     |
-|----------------|------|--------------|----------|-----------------|
-| `organization` | path | string(uuid) | true     | Organization ID |
-
 ### Example responses
 
 > 200 Response
@@ -3943,10 +3938,9 @@ Requires permission to read IdP sync settings across the deployment.
 
 ### Parameters
 
-| Name           | In    | Type           | Required | Description                                                                                                            |
-|----------------|-------|----------------|----------|------------------------------------------------------------------------------------------------------------------------|
-| `organization` | path  | string(uuid)   | true     | Organization ID                                                                                                        |
-| `claimField`   | query | string(string) | true     | Name of the claim field to list values for, such as a field that `available-fields` returns. Returns `400` when empty. |
+| Name         | In    | Type           | Required | Description                                                                                                            |
+|--------------|-------|----------------|----------|------------------------------------------------------------------------------------------------------------------------|
+| `claimField` | query | string(string) | true     | Name of the claim field to list values for, such as a field that `available-fields` returns. Returns `400` when empty. |
 
 ### Example responses
 
@@ -4703,7 +4697,10 @@ curl -X GET http://coder-server:8080/api/v2/users/{user}/ai/spend \
 
 `GET /api/v2/users/{user}/ai/spend`
 
-Returns a user's AI spend for the current budget period, with the budget that applies to them and the group their spend is attributed to.
+Returns the user's site-wide effective AI budget and spend in the current budget period.
+The effective group is resolved across all of the user's organizations, the same way AI Gateway resolves a budget for a request that is not scoped to an organization.
+The response does not depend on which organizations the caller can read.
+To see spend per organization, use GET /users/{user}/ai/spend/organizations.
 Requires permission to read the user, which you have for yourself.
 Requires a Premium license.
 

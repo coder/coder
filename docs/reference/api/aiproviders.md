@@ -20,7 +20,13 @@ curl -X GET http://coder-server:8080/api/v2/ai/providers \
 
 Returns every AI provider configured for the deployment, including disabled ones, with each API key masked.
 Coder Agents and AI Gateway use these providers to reach model APIs.
-Requires permission to read AI providers.
+Any authenticated user can list AI providers, but the `base_url`, `api_keys`, `settings`, and `status` fields are empty unless you have permission to read AI provider configuration.
+
+### Parameters
+
+| Name              | In    | Type    | Required | Description                                                                                                                                                                    |
+|-------------------|-------|---------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `include_deleted` | query | boolean | false    | Include deleted providers, which are returned without configuration. Each name appears once: its live provider if one exists, otherwise the most recently updated deleted one. |
 
 ### Example responses
 

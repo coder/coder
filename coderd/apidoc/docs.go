@@ -3005,35 +3005,6 @@ const docTemplate = `{
                 ]
             }
         },
-        "/api/v2/ai-gateway/providers": {
-            "get": {
-                "description": "Returns the name, type, display name, and icon of each AI provider, which you can use to label the ` + "`" + `provider_name` + "`" + ` values on AI Gateway sessions and to filter sessions by provider.\nReturns no provider configuration or secrets.\nRequires permission to read AI Gateway interceptions.\nRequires a Premium license.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "AI Gateway"
-                ],
-                "summary": "List AI Gateway providers",
-                "operationId": "list-ai-gateway-providers",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/codersdk.AIBridgeProvider"
-                            }
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
-            }
-        },
         "/api/v2/ai-gateway/serve": {
             "get": {
                 "description": "Upgrades the connection to a WebSocket that carries the AI Gateway DRPC services from ` + "`" + `coderd` + "`" + ` to a standalone AI Gateway replica.\nThe replica calls this, not you, and authenticates with an AI Gateway key in the ` + "`" + `X-Coder-AI-Governance-Gateway-Key` + "`" + ` header instead of a session token.\nCoder closes the connection when the key is deleted or the license no longer includes AI Governance.\nRequires a Premium license.",
@@ -3161,7 +3132,7 @@ const docTemplate = `{
         },
         "/api/v2/ai/providers": {
             "get": {
-                "description": "Returns every AI provider configured for the deployment, including disabled ones, with each API key masked.\nCoder Agents and AI Gateway use these providers to reach model APIs.\nRequires permission to read AI providers.",
+                "description": "Returns every AI provider configured for the deployment, including disabled ones, with each API key masked.\nCoder Agents and AI Gateway use these providers to reach model APIs.\nAny authenticated user can list AI providers, but the ` + "`" + `base_url` + "`" + `, ` + "`" + `api_keys` + "`" + `, ` + "`" + `settings` + "`" + `, and ` + "`" + `status` + "`" + ` fields are empty unless you have permission to read AI provider configuration.",
                 "produces": [
                     "application/json"
                 ],
@@ -4631,8 +4602,8 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "example": "attachment; filename=\"image.png\"",
-                        "description": "Attachment disposition that carries the file name, which is required.",
+                        "x-example": "attachment; filename=\"image.png\"",
+                        "description": "Attachment disposition that carries the required file name as a quoted string.",
                         "name": "Content-Disposition",
                         "in": "header",
                         "required": true
@@ -5227,7 +5198,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/interrupt": {
             "post": {
-                "description": "Stops a chat's active run, or cancels the client-executed tool calls it is waiting on.\nA running chat moves to ` + "`" + `interrupting` + "`" + ` until the chat worker stops it, and an idle chat returns ` + "`" + `409` + "`" + `.",
+                "description": "Stops a chat's active run, or cancels the client-executed tool calls it is waiting on.\nA running chat moves to ` + "`" + `interrupting` + "`" + ` until the chat worker stops it, and an idle chat returns ` + "`" + `409` + "`" + `.\nInterrupts the active turn of a chat.\nIf the chat has nothing to interrupt, for example because its turn already ended, the endpoint returns the chat unchanged.",
                 "produces": [
                     "application/json"
                 ],
@@ -8853,7 +8824,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Client name, or Unknown for usage without a recorded client",
+                        "description": "Only include spend from this client. Use ` + "`" + `Unknown` + "`" + ` for usage without a recorded client.",
                         "name": "client",
                         "in": "query"
                     }
@@ -12244,7 +12215,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Provisioner key name. Coder ignores this value and returns the key in the ` + "`" + `Coder-Provisioner-Daemon-Key` + "`" + ` header.",
+                        "description": "Placeholder value that Coder ignores. Coder reads the key from the ` + "`" + `Coder-Provisioner-Daemon-Key` + "`" + ` header.",
                         "name": "provisionerkey",
                         "in": "path",
                         "required": true
@@ -15000,7 +14971,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/ai/spend": {
             "get": {
-                "description": "Returns a user's AI spend for the current budget period, with the budget that applies to them and the group their spend is attributed to.\nRequires permission to read the user, which you have for yourself.\nRequires a Premium license.",
+                "description": "Returns the user's site-wide effective AI budget and spend in the current budget period.\nThe effective group is resolved across all of the user's organizations, the same way AI Gateway resolves a budget for a request that is not scoped to an organization.\nThe response does not depend on which organizations the caller can read.\nTo see spend per organization, use GET /users/{user}/ai/spend/organizations.\nRequires permission to read the user, which you have for yourself.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -18652,7 +18623,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: ` + "`" + `id` + "`" + `, ` + "`" + `owner` + "`" + `, ` + "`" + `template` + "`" + `, ` + "`" + `name` + "`" + `, ` + "`" + `status` + "`" + `, ` + "`" + `has-agent` + "`" + `, ` + "`" + `dormant` + "`" + `, ` + "`" + `outdated` + "`" + `, ` + "`" + `last_used_after` + "`" + `, ` + "`" + `last_used_before` + "`" + `, ` + "`" + `has_external_agent` + "`" + `, ` + "`" + `healthy` + "`" + `, ` + "`" + `organization` + "`" + `, ` + "`" + `user` + "`" + `, ` + "`" + `shared` + "`" + `, ` + "`" + `shared_with_user` + "`" + `, ` + "`" + `shared_with_group` + "`" + `, ` + "`" + `param` + "`" + `, and ` + "`" + `include_agent_metadata` + "`" + ` (expands each agent with the named metadata keys rather than filtering, and you can repeat the key for multiple items). Text without a key matches the workspace name, or ` + "`" + `owner/name` + "`" + `. Other keys return ` + "`" + `400` + "`" + `.",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: ` + "`" + `id` + "`" + `, ` + "`" + `owner` + "`" + `, ` + "`" + `template` + "`" + `, ` + "`" + `name` + "`" + `, ` + "`" + `status` + "`" + `, ` + "`" + `has-agent` + "`" + `, ` + "`" + `dormant` + "`" + `, ` + "`" + `outdated` + "`" + `, ` + "`" + `last_used_after` + "`" + `, ` + "`" + `last_used_before` + "`" + `, ` + "`" + `has_external_agent` + "`" + `, ` + "`" + `healthy` + "`" + `, ` + "`" + `organization` + "`" + `, ` + "`" + `user` + "`" + `, ` + "`" + `shared` + "`" + `, ` + "`" + `shared_with_user` + "`" + `, ` + "`" + `shared_with_group` + "`" + `, ` + "`" + `param` + "`" + `, and ` + "`" + `include_agent_metadata` + "`" + ` (expands each agent with the named metadata keys rather than filtering, and you can repeat the key for multiple items). The ` + "`" + `owner` + "`" + `, ` + "`" + `template` + "`" + `, and ` + "`" + `status` + "`" + ` keys accept multiple values (repeat the key or comma-separate) and match any of them. Text without a key matches the workspace name, or ` + "`" + `owner/name` + "`" + `. Other keys return ` + "`" + `400` + "`" + `.",
                         "name": "q",
                         "in": "query"
                     },
