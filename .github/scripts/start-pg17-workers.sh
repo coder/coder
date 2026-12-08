@@ -20,7 +20,7 @@ unzip -p "$jar" postgres-linux-x86_64.txz | tar -xJ -C "$clusters"
 
 mkdir -p "$sockets"
 "$clusters/bin/postgres" -D "$clusters/data" -k "$sockets" -c listen_addresses=localhost \
-	-c shared_buffers=32MB -c work_mem=8MB -c max_connections=500 \
+	-c shared_buffers=32MB -c work_mem=8MB -c max_connections=1000 \
 	-c fsync=off -c synchronous_commit=off -c full_page_writes=off \
 	>>"$sockets/postgres.log" 2>&1 </dev/null &
 pid=$!
