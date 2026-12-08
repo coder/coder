@@ -46,11 +46,13 @@ func (*mockTB) TempDir() string {
 // Open starts Postgres in a container, or embedded Postgres when no container
 // is available, and returns the URL of its postgres database. In the
 // container, that database already has the migrations applied. stop shuts
-// Postgres down. stop also runs on SIGINT and SIGTERM before the process
-// exits, because Go's default signal handlers skip deferred functions and
-// would leave an embedded-postgres daemon orphaned.
+// Postgres down.
 func Open() (connection string, stop func(), err error) {
 	t := &mockTB{}
+
+	// Ensure cleanups run on both normal exit and SIGINT/SIGTERM.
+	// Go's default signal handlers call os.Exit, which skips deferred
+	// funcs and would leave an embedded-postgres daemon orphaned.
 	var once sync.Once
 	stop = func() {
 		once.Do(func() {
