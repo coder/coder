@@ -5127,7 +5127,7 @@ const docTemplate = `{
                         }
                     },
                     "422": {
-                        "description": "Git LFS file, submodule, directory, unsupported provider, or unresolved repository",
+                        "description": "File contents are not valid UTF-8, Git LFS file, submodule, directory, unsupported provider, or unresolved repository",
                         "schema": {
                             "$ref": "#/definitions/codersdk.Response"
                         }

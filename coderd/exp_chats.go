@@ -4776,7 +4776,7 @@ func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, []byte] {
 // @Failure 403 {object} codersdk.Response "Missing or rejected external auth token, or insufficient API key permissions"
 // @Failure 404 {object} codersdk.Response "Untracked ref, or file absent or hidden from the caller"
 // @Failure 413 {object} codersdk.Response "File larger than 1 MiB"
-// @Failure 422 {object} codersdk.Response "Git LFS file, submodule, directory, unsupported provider, or unresolved repository"
+// @Failure 422 {object} codersdk.Response "File contents are not valid UTF-8, Git LFS file, submodule, directory, unsupported provider, or unresolved repository"
 // @Failure 429 {object} codersdk.Response "Git provider rate limited the request"
 // @Failure 500 {object} codersdk.Response "Internal server error"
 // @Failure 502 {object} codersdk.Response "Other git provider read failure"
@@ -4903,6 +4903,12 @@ func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			writeChatDiffFileError(ctx, rw, err, externalAuthName)
+			return
+		}
+		if !utf8.Valid(contents) {
+			httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{
+				Message: "File contents are not valid UTF-8.",
+			})
 			return
 		}
 		api.chatDiffFileCache.Set(cacheKey, contents, chatDiffFileCacheTTL)
