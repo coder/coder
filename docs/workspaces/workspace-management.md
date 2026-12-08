@@ -67,7 +67,9 @@ The following filters are supported:
 - `name` - Name of the workspace.
 - `template` - Name of the template.
   Accepts multiple values and matches any of them, for example, `template:docker template:kubernetes` or `template:docker,kubernetes`.
-- `status` - Indicates the status of the workspace, for example, `status:failed` For a list of supported statuses, see [WorkspaceStatus documentation](https://pkg.go.dev/github.com/coder/coder/codersdk#WorkspaceStatus).
+- `status` - Indicates the status of the workspace, for example, `status:failed`.
+  Accepts multiple values and matches any of them, for example, `status:running status:stopped` or `status:running,stopped`.
+  For a list of supported statuses, visit the [WorkspaceStatus documentation](https://pkg.go.dev/github.com/coder/coder/v2/codersdk#WorkspaceStatus).
 - `outdated` - Filters workspaces using an outdated template version, for example, `outdated:true`
 - `dormant` - Filters workspaces based on the dormant state, for example, `dormant:true`
 - `has-agent` - Only applicable for workspaces in "start" transition.
