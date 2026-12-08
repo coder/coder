@@ -24,7 +24,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: cb94e124dd9b933fec5ca56edd7f746092c570b7
+          ref: 23fdd633c9c1dcb8c46b58146054efbbb12f1552
           fetch-depth: 1
           persist-credentials: false
 
@@ -118,7 +118,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: dbd6311edc742731b2e3b00cb6d9045fa2b0c3c7
+          ref: a3bf609ccd4a0b1cd36fe9ddcd2d11150f6f2e23
           fetch-depth: 1
           persist-credentials: false
 
@@ -243,7 +243,7 @@ jobs:
           (
             set -e
             cd "$(mktemp -d)"
-            url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/fad925a962d83ebaba4c8b88c75319bc643e2804"
+            url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/dd1c39afec2081e6935b8020a2ecd406c86cd2bc"
             curl -fsSL --max-time 8 "$url/go.mod" -o go.mod
             curl -fsSL --max-time 8 "$url/go.sum" -o go.sum
             GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
@@ -256,15 +256,15 @@ jobs:
           git init --quiet
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           git fetch --quiet --no-tags --depth=1 --filter=blob:none origin \
-            "+fad925a962d83ebaba4c8b88c75319bc643e2804:refs/remotes/${GITHUB_REF#refs/}"
+            "+dd1c39afec2081e6935b8020a2ecd406c86cd2bc:refs/remotes/${GITHUB_REF#refs/}"
           git sparse-checkout set --cone .github scripts
-          git checkout --quiet --detach "fad925a962d83ebaba4c8b88c75319bc643e2804"
+          git checkout --quiet --detach "dd1c39afec2081e6935b8020a2ecd406c86cd2bc"
 
       - name: Checkout private repository
         if: github.event.repository.visibility != 'public'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: fad925a962d83ebaba4c8b88c75319bc643e2804
+          ref: dd1c39afec2081e6935b8020a2ecd406c86cd2bc
           fetch-depth: 1
           persist-credentials: false
 
@@ -277,7 +277,7 @@ jobs:
             trap 'echo $? > "$dir/status"' EXIT
             if [[ $(git config --bool core.sparseCheckout) == true ]]; then
               # Fetch one shallow pack instead of requesting every missing blob.
-              git fetch --quiet --refetch --no-filter --no-tags --depth=1 origin "fad925a962d83ebaba4c8b88c75319bc643e2804"
+              git fetch --quiet --refetch --no-filter --no-tags --depth=1 origin "dd1c39afec2081e6935b8020a2ecd406c86cd2bc"
               git sparse-checkout disable
             fi
           ) > "$dir/setup.log" 2>&1 < /dev/null &
