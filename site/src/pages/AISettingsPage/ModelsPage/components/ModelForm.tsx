@@ -25,8 +25,9 @@ import { ModelFormFields, ModelFormOrganizationField } from "./ModelFormFields";
 import { ModelFormBackLink, ModelFormHeader } from "./ModelFormHeader";
 import { ModelFormProviderSelect } from "./ModelFormProviderSelect";
 
-const indefiniteArticle = (word: string): string =>
-	/^[aeiou]/i.test(word) ? "an" : "a";
+/** The add page title for a provider, such as "Add an OpenAI model". */
+export const addModelTitle = (providerLabel: string): string =>
+	`Add ${/^[aeiou]/i.test(providerLabel) ? "an" : "a"} ${providerLabel} model`;
 
 const validationSchema = Yup.object({
 	model: Yup.string().trim().required("Model ID is required."),
@@ -295,7 +296,7 @@ export const ModelForm: React.FC<ModelFormProps> = ({
 			: "Edit model"
 		: isDuplicating
 			? `Duplicate ${providerLabel} model`
-			: `Add ${indefiniteArticle(providerLabel)} ${providerLabel} model`;
+			: addModelTitle(providerLabel);
 
 	return (
 		<>

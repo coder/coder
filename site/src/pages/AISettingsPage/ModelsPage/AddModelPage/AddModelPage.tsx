@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useNavigate, useSearchParams } from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
+import { createAIModel } from "#/api/queries/aiModels";
 import {
 	chatModels,
 	createChatModel,
@@ -19,6 +20,7 @@ import { pageTitle } from "#/utils/page";
 import {
 	organizationAddModelPath,
 	organizationModelPath,
+	organizationModelsPath,
 	splitModelQueryErrors,
 	useOrganizationModels,
 } from "../organizationModels";
@@ -68,7 +70,55 @@ const useChatModelSave = (
 
 	return {
 		save,
+		createsAIModel,
 		isSaving: createMutation.isPending || createWithAIModelMutation.isPending,
+	};
+};
+
+type AIModelCreationOptions = {
+	/** From useChatModelSave: the user can create AI Governance models. */
+	createsAIModel: boolean;
+	canAddConfigurations: boolean;
+	organization: TypesGen.Organization;
+	chatModels: readonly TypesGen.ChatModel[];
+};
+
+/**
+ * Saves the new model form, which creates the AI Governance model, its price
+ * and its Coder Agents configurations. Its props are undefined when the user
+ * lacks the aibridge feature or the AI model config create permission, so the
+ * page keeps the Coder Agents form.
+ */
+const useAIModelCreation = ({
+	createsAIModel,
+	canAddConfigurations,
+	organization,
+	chatModels,
+}: AIModelCreationOptions) => {
+	const navigate = useNavigate();
+	const queryClient = useQueryClient();
+	const createMutation = useMutation(createAIModel(queryClient));
+	const onCreate = async (req: TypesGen.CreateAIModelRequest) => {
+		try {
+			const created = await createMutation.mutateAsync({
+				organizationId: organization.id,
+				req,
+			});
+			toast.success(
+				`Model "${created.display_name || created.model}" created.`,
+			);
+			await navigate(organizationModelsPath(organization));
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Failed to create model."), {
+				description: getErrorDetail(error),
+			});
+		}
+	};
+	return {
+		isSaving: createMutation.isPending,
+		props: createsAIModel
+			? { chatModels, canAddConfigurations, onCreate }
+			: undefined,
 	};
 };
 
@@ -83,6 +133,12 @@ const AddModelPage: React.FC = () => {
 	const organizationModelsQuery = useQuery(chatModels(organization.id));
 	const chatModelSave = useChatModelSave(organization, permissions);
 	const models = organizationModelsQuery.data?.models ?? [];
+	const aiModelCreation = useAIModelCreation({
+		createsAIModel: chatModelSave.createsAIModel,
+		canAddConfigurations: permissions?.createChatModelConfigs ?? false,
+		organization,
+		chatModels: models,
+	});
 	const providerStates = deriveProviderStates(
 		models,
 		organizationModelsQuery.data?.providers ?? [],
@@ -113,7 +169,10 @@ const AddModelPage: React.FC = () => {
 			<title>{pageTitle("Add model", "AI settings")}</title>
 
 			<RequirePermission
-				isFeatureVisible={permissions?.createChatModelConfigs ?? false}
+				isFeatureVisible={
+					(permissions?.createChatModelConfigs ?? false) ||
+					chatModelSave.createsAIModel
+				}
 			>
 				<AddModelPageView
 					isLoading={organizationModelsQuery.isLoading}
@@ -123,7 +182,8 @@ const AddModelPage: React.FC = () => {
 					selectedProviderState={selectedProviderState}
 					duplicateSourceModel={duplicateSourceModel}
 					currentDefaultModel={currentDefaultModel}
-					isSaving={chatModelSave.isSaving}
+					isSaving={chatModelSave.isSaving || aiModelCreation.isSaving}
+					aiModelCreation={aiModelCreation.props}
 					onProviderChange={(key) => {
 						const next = new URLSearchParams(searchParams);
 						next.set("provider", key);
