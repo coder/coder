@@ -2317,7 +2317,7 @@ func (api *API) authorizeChatWorkspaceExec(
 // authorizeChatWorkspaceExecWithStatus is authorizeChatWorkspaceExec
 // with caller-chosen statuses and messages for the no-workspace and
 // workspace-not-found failures. The workspace upload endpoint reports
-// these as 409 conflicts while the stream endpoints use 400.
+// these as 409 conflicts; authorizeChatWorkspaceExec uses 400.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) authorizeChatWorkspaceExecWithStatus(
@@ -2361,6 +2361,13 @@ func (api *API) authorizeChatWorkspaceExecWithStatus(
 
 	return workspace, true
 }
+
+const (
+	chatWorkspaceAgentDialTimeout = 30 * time.Second
+	// Transport errors embed the agent's tailnet URL, so they are logged
+	// rather than returned to the client.
+	chatWorkspaceAgentUnreachableDetail = "The workspace agent could not be reached. Check that the workspace agent is connected and retry."
+)
 
 // dialChatWorkspaceAgent writes the error response before returning ok=false.
 func (api *API) dialChatWorkspaceAgent(
@@ -2416,6 +2423,9 @@ func (api *API) dialChatWorkspaceAgent(
 
 	agentConn, release, err = api.agentProvider.AgentConn(dialCtx, agent.ID)
 	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil, nil, false
+		}
 		api.Logger.Error(ctx, "dial chat workspace agent",
 			slog.F("chat_id", chat.ID),
 			slog.F("workspace_id", chat.WorkspaceID.UUID),
@@ -2537,11 +2547,12 @@ proxyLoop:
 const (
 	chatDiffFileTooLargeMessage  = "File is too large to expand."
 	chatDiffLocalFileReadLimit   = codersdk.ChatDiffFileMaxSize + 1
+	chatDiffMinObjectIDLength    = 4
 	chatDiffLocalFileReadTimeout = 30 * time.Second
 )
 
 func chatDiffFileTooLargeDetail() string {
-	return fmt.Sprintf("Files larger than %d MiB cannot load hidden context lines.", codersdk.ChatDiffFileMaxSize>>20)
+	return fmt.Sprintf("Files larger than %g MiB cannot load hidden context lines.", float64(codersdk.ChatDiffFileMaxSize)/(1<<20))
 }
 
 // EXPERIMENTAL: this endpoint is experimental and is subject to change.
@@ -2554,7 +2565,7 @@ func chatDiffFileTooLargeDetail() string {
 // @Param chat path string true "Chat ID" format(uuid)
 // @Param repo_root query string true "Caller-selected absolute directory in the workspace"
 // @Param path query string true "File path relative to repo_root"
-// @Param object_id query string false "Expected Git blob ID or lowercase hex prefix (4 to 64 characters); returns 412 if the text does not match"
+// @Param object_id query string false "Expected new-side Git blob ID or lowercase hex prefix; returns LF text if only CRLF-to-LF normalization matches, or 412 if neither matches"
 // @Success 200 {object} codersdk.ChatDiffFileContents
 // @Failure 400 {object} codersdk.Response
 // @Failure 403 {object} codersdk.Response
@@ -2567,10 +2578,10 @@ func chatDiffFileTooLargeDetail() string {
 // @Failure 502 {object} codersdk.Response
 // @Failure 504 {object} codersdk.Response
 // @Router /api/v2/chats/{chat}/diff/local-file [get]
-// @Description Reads a workspace file under the caller-selected repo_root.
-// @Description Paths and symlinks that leave repo_root are refused.
-// @Description Requires SSH access to the workspace.
-func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
+// @Description Requires workspace SSH access. Paths and symlinks that leave the caller-selected repo_root are refused.
+//
+//nolint:revive // HTTP handler writes to ResponseWriter.
+func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	chat := httpmw.ChatParam(r)
 
@@ -2579,8 +2590,8 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 	repoRoot := parser.String(query, "", "repo_root")
 	filePath := parser.String(query, "", "path")
 	objectID := parser.String(query, "", "object_id")
-	if query.Has("object_id") && (len(objectID) < 4 || len(objectID) > 2*sha256.Size || strings.Trim(objectID, "0123456789abcdef") != "") {
-		parser.Errors = append(parser.Errors, codersdk.ValidationError{Field: "object_id", Detail: "Must be 4 to 64 lowercase hexadecimal characters."})
+	if query.Has("object_id") && (len(objectID) < chatDiffMinObjectIDLength || len(objectID) > 2*sha256.Size || strings.Trim(objectID, "0123456789abcdef") != "") {
+		parser.Errors = append(parser.Errors, codersdk.ValidationError{Field: "object_id", Detail: fmt.Sprintf("Must be %d to %d lowercase hexadecimal characters.", chatDiffMinObjectIDLength, 2*sha256.Size)})
 	}
 	if queryErr != nil {
 		parser.Errors = append(parser.Errors, codersdk.ValidationError{Field: "query", Detail: "Query parameters must use valid URL encoding."})
@@ -2619,6 +2630,7 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 		slog.F("path", filePath),
 	)
 
+	// Start the deadline after dialing so it covers the request and body read.
 	readCtx, readCancel := context.WithTimeout(ctx, chatDiffLocalFileReadTimeout)
 	defer readCancel()
 
@@ -2695,13 +2707,11 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 func gitBlobMatches(contents []byte, objectID string) bool {
 	header := fmt.Sprintf("blob %d\x00", len(contents))
 	matches := func(h hash.Hash) bool {
-		if _, err := io.WriteString(h, header); err != nil {
-			return false
-		}
-		_, err := h.Write(contents)
-		return err == nil && strings.HasPrefix(hex.EncodeToString(h.Sum(nil)), objectID)
+		_, _ = h.Write([]byte(header))
+		_, _ = h.Write(contents)
+		return strings.HasPrefix(hex.EncodeToString(h.Sum(nil)), objectID)
 	}
-	// A short prefix could come from either hash algorithm.
+	// Older agents emit short prefixes, which can come from either hash.
 	return (len(objectID) <= 2*sha1.Size && matches(sha1.New())) || matches(sha256.New()) //nolint:gosec // Git SHA-1 IDs require SHA-1.
 }
 
@@ -7615,10 +7625,6 @@ const (
 	chatWorkspaceUploadMissingFilenameMessage   = "Filename is required."
 	chatWorkspaceUploadUnusableFilenameMessage  = "Filename is unusable."
 	chatWorkspaceUploadNoChatAgentMessage       = "No chat-compatible workspace agent found."
-	chatWorkspaceAgentDialTimeout               = 30 * time.Second
-	// Transport errors embed the agent's tailnet URL, so they are logged
-	// rather than returned to the client.
-	chatWorkspaceAgentUnreachableDetail = "The workspace agent could not be reached. Check that the workspace agent is connected and retry."
 )
 
 func (api *API) chatWorkspaceUploadMiddleware(next http.Handler) http.Handler {
