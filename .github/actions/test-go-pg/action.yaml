@@ -207,6 +207,40 @@ runs:
           make test
         fi
 
+    # Keep per-test timings so slow tests can be found without Datadog. A
+    # green run keeps only the result events (about 1% of the file); a failed
+    # run keeps the whole file, test output included. A week covers the runs
+    # a CI tuning change compares against.
+    - name: Write gotestsum timings
+      if: success() && inputs.gotestsum-json-file != ''
+      shell: bash
+      env:
+        GOTESTSUM_JSONFILE: ${{ inputs.gotestsum-json-file == 'default' && format('{0}/go-test.json', runner.temp) || inputs.gotestsum-json-file }}
+      run: |
+        set -euo pipefail
+        # grep drops the output events first so jq parses about 2% of the
+        # lines. Test output is JSON-escaped, so it cannot match this pattern.
+        # grep exits 1 when nothing matches, which is not an error here.
+        { grep -E '"Action":"(pass|fail|skip)"' "${GOTESTSUM_JSONFILE}" || [[ $? -eq 1 ]]; } |
+          jq -c '{Package, Test, Action, Elapsed}' > "${RUNNER_TEMP}/go-test-timings.json"
+
+    - name: Upload gotestsum timings
+      if: success() && inputs.gotestsum-json-file != ''
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: go-test-timings-${{ github.job }}-${{ runner.os }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/go-test-timings.json
+        retention-days: 7
+
+    - name: Upload gotestsum JSON
+      if: always() && !success() && inputs.gotestsum-json-file != ''
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: go-test-json-${{ github.job }}-${{ runner.os }}-${{ github.run_attempt }}
+        path: ${{ inputs.gotestsum-json-file == 'default' && format('{0}/go-test.json', runner.temp) || inputs.gotestsum-json-file }}
+        if-no-files-found: ignore
+        retention-days: 7
+
     # Upload steps below use `always() && !success()` instead of
     # `failure()` so they still run when the job timeout cancels the
     # test step.
