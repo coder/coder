@@ -1911,6 +1911,7 @@ func ChatMessage(m database.ChatMessage) codersdk.ChatMessage {
 		CreatedAt:       m.CreatedAt,
 		Role:            codersdk.ChatMessageRole(m.Role),
 		QueuedMessageID: nullInt64Ptr(m.QueuedMessageID),
+		FastMode:        nullChatFastModePtr(m.FastMode),
 	}
 	if m.Content.Valid {
 		parts, err := chatMessageParts(m)
@@ -1953,6 +1954,13 @@ func chatMessageUsage(m database.ChatMessage) *codersdk.ChatMessageUsage {
 	}
 }
 
+func nullChatFastModePtr(value sql.NullBool) *bool {
+	if !value.Valid {
+		return nil
+	}
+	return &value.Bool
+}
+
 // ChatQueuedMessage converts a queued message to its SDK representation.
 func ChatQueuedMessage(message database.ChatQueuedMessage) codersdk.ChatQueuedMessage {
 	// Queued messages are always written by current code via
@@ -1977,6 +1985,7 @@ func ChatQueuedMessage(message database.ChatQueuedMessage) codersdk.ChatQueuedMe
 		BusyBehavior:  codersdk.ChatBusyBehavior(message.BusyBehavior),
 		CreatedAt:     message.CreatedAt,
 		EditingSince:  nullTimePtr(message.EditingSince),
+		FastMode:      nullChatFastModePtr(message.FastMode),
 	}
 	if message.ReasoningEffort.Valid {
 		effort := string(message.ReasoningEffort.ChatReasoningEffort)
@@ -2272,6 +2281,7 @@ func ChatWithDiffStatuses(
 		lastReasoningEffort := string(c.LastReasoningEffort.ChatReasoningEffort)
 		chat.LastReasoningEffort = &lastReasoningEffort
 	}
+	chat.LastFastMode = nullChatFastModePtr(c.LastFastMode)
 	if c.PlanMode.Valid {
 		chat.PlanMode = codersdk.ChatPlanMode(c.PlanMode.ChatPlanMode)
 	}

@@ -1334,6 +1334,22 @@ describe("provider-scoped general fields", () => {
 		expect(result.modelConfig).toBeUndefined();
 	});
 
+	it("round-trips the OpenAI Fast opt-in", () => {
+		const mockModel = {
+			...baseChatModel,
+			model_config: { allow_fast_mode: true },
+		};
+		const initial = buildInitialModelFormValues(mockModel);
+		expect(initial.config.allowFastMode).toBe("true");
+		const result = buildModelConfigFromForm("openai", initial.config);
+		expect(result.fieldErrors).toEqual({});
+		expect(result.modelConfig?.allow_fast_mode).toBe(true);
+		expect(
+			buildModelConfigFromForm("anthropic", initial.config).modelConfig
+				?.allow_fast_mode,
+		).toBeUndefined();
+	});
+
 	it("serializes a scoped general field for its provider", () => {
 		const result = buildModelConfigFromForm("openai", form);
 		expect(result.modelConfig?.openai_config).toEqual({

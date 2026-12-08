@@ -2311,6 +2311,7 @@ export interface Chat {
 	readonly root_chat_id?: string;
 	readonly last_model_config_id: string;
 	readonly last_reasoning_effort?: string;
+	readonly last_fast_mode?: boolean;
 	readonly title: string;
 	/**
 	 * TitleSource is where Title came from. A title write applies only when
@@ -3180,6 +3181,7 @@ export interface ChatMessage {
 	 * version that did not record the link created it.
 	 */
 	readonly queued_message_id?: number;
+	readonly fast_mode?: boolean;
 }
 
 // From codersdk/chats.go
@@ -3408,6 +3410,7 @@ export interface ChatModelCallConfig {
 	readonly presence_penalty?: number;
 	readonly frequency_penalty?: number;
 	readonly reasoning_effort?: ChatModelReasoningEffortConfig;
+	readonly allow_fast_mode?: boolean;
 	readonly openai_config?: ChatModelOpenAIConfig;
 	readonly provider_options?: ChatModelProviderOptions;
 }
@@ -4035,6 +4038,7 @@ export interface ChatQueuedMessage {
 	readonly busy_behavior: ChatBusyBehavior;
 	readonly created_at: string;
 	readonly reasoning_effort?: string;
+	readonly fast_mode?: boolean;
 	/**
 	 * EditingSince is set while the owner edits the message. A message
 	 * under edit and every message behind it wait until the edit ends. A
@@ -4747,6 +4751,7 @@ export interface CreateChatMessageRequest {
 	 */
 	readonly plan_mode?: ChatPlanMode;
 	readonly reasoning_effort?: string;
+	readonly fast_mode?: boolean;
 }
 
 // From codersdk/chats.go
@@ -4852,6 +4857,7 @@ export interface CreateChatRequest {
 	readonly project_id?: string;
 	readonly model_config_id?: string;
 	readonly reasoning_effort?: string;
+	readonly fast_mode?: boolean;
 	readonly mcp_server_ids?: readonly string[];
 	readonly labels?: Record<string, string>;
 	/**
@@ -6036,6 +6042,7 @@ export interface EditChatMessageRequest {
 	 */
 	readonly model_config_id?: string;
 	readonly reasoning_effort?: string;
+	readonly fast_mode?: boolean;
 	/**
 	 * MCPServerIDs, when set, replaces the chat's MCP server selection
 	 * before the replacement turn runs. When nil the current selection
@@ -6076,11 +6083,17 @@ export interface EditChatQueuedMessageRequest {
 	 */
 	readonly content?: readonly ChatInputPart[];
 	/**
-	 * ModelConfigID and ReasoningEffort require Content; sending either
-	 * without it returns 400. Omitted values keep the stored ones.
+	 * ModelConfigID requires Content.
 	 */
 	readonly model_config_id?: string;
+	/**
+	 * ReasoningEffort requires Content.
+	 */
 	readonly reasoning_effort?: string;
+	/**
+	 * FastMode requires Content.
+	 */
+	readonly fast_mode?: boolean;
 	/**
 	 * Editing begins (true) or ends (false) an edit of the message. A
 	 * chat has at most one message under edit; beginning another ends the

@@ -1084,6 +1084,18 @@ export const CostEstimateError: Story = {
 	},
 };
 
+export const AllowFastModeForOpenAI: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /advanced/i }));
+		await userEvent.click(
+			within(
+				canvas.getByRole("radiogroup", { name: "Allow Fast Mode" }),
+			).getByRole("radio", { name: "On" }),
+		);
+	},
+};
+
 export const UseResponsesAPIForOpenAI: Story = {
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);

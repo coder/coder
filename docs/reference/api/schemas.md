@@ -2618,6 +2618,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
         "retryable": true,
         "status_code": 0
       },
+      "last_fast_mode": true,
       "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
       "last_reasoning_effort": "string",
       "last_turn_summary": "string",
@@ -2763,6 +2764,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
     "retryable": true,
     "status_code": 0
   },
+  "last_fast_mode": true,
   "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
   "last_reasoning_effort": "string",
   "last_turn_summary": "string",
@@ -2813,6 +2815,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `labels`                | object                                                          | false    |              |                                                                                                                                                                                                                                                                            |
 | » `[any property]`      | string                                                          | false    |              |                                                                                                                                                                                                                                                                            |
 | `last_error`            | [codersdk.ChatError](#codersdkchaterror)                        | false    |              |                                                                                                                                                                                                                                                                            |
+| `last_fast_mode`        | boolean                                                         | false    |              |                                                                                                                                                                                                                                                                            |
 | `last_model_config_id`  | string                                                          | false    |              |                                                                                                                                                                                                                                                                            |
 | `last_reasoning_effort` | string                                                          | false    |              |                                                                                                                                                                                                                                                                            |
 | `last_turn_summary`     | string                                                          | false    |              |                                                                                                                                                                                                                                                                            |
@@ -3606,6 +3609,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   ],
   "created_at": "2019-08-24T14:15:22Z",
   "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
+  "fast_mode": true,
   "id": 0,
   "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
   "queued_message_id": 0,
@@ -3630,6 +3634,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `content`           | array of [codersdk.ChatMessagePart](#codersdkchatmessagepart) | false    |              |                                                                                                                                                                                                                                                                                                                                 |
 | `created_at`        | string                                                        | false    |              |                                                                                                                                                                                                                                                                                                                                 |
 | `created_by`        | string                                                        | false    |              |                                                                                                                                                                                                                                                                                                                                 |
+| `fast_mode`         | boolean                                                       | false    |              |                                                                                                                                                                                                                                                                                                                                 |
 | `id`                | integer                                                       | false    |              |                                                                                                                                                                                                                                                                                                                                 |
 | `model_config_id`   | string                                                        | false    |              |                                                                                                                                                                                                                                                                                                                                 |
 | `queued_message_id` | integer                                                       | false    |              | Queued message ID is the ID of the queued message this message was promoted from. It matches ChatQueuedMessage.ID in the response that queued the message. It is nil when the message was not promoted from the queue (edits create a new message without it) or when a server version that did not record the link created it. |
@@ -3862,6 +3867,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
       ],
       "created_at": "2019-08-24T14:15:22Z",
       "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
+      "fast_mode": true,
       "id": 0,
       "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
       "queued_message_id": 0,
@@ -3937,6 +3943,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
       ],
       "created_at": "2019-08-24T14:15:22Z",
       "editing_since": "2019-08-24T14:15:22Z",
+      "fast_mode": true,
       "id": 0,
       "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
       "reasoning_effort": "string"
@@ -3972,6 +3979,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "is_default": true,
   "model": "string",
   "model_config": {
+    "allow_fast_mode": true,
     "frequency_penalty": 0,
     "max_output_tokens": 0,
     "openai_config": {
@@ -4259,6 +4267,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ```json
 {
+  "allow_fast_mode": true,
   "frequency_penalty": 0,
   "max_output_tokens": 0,
   "openai_config": {
@@ -4419,6 +4428,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 | Name                | Type                                                                               | Required | Restrictions | Description |
 |---------------------|------------------------------------------------------------------------------------|----------|--------------|-------------|
+| `allow_fast_mode`   | boolean                                                                            | false    |              |             |
 | `frequency_penalty` | number                                                                             | false    |              |             |
 | `max_output_tokens` | integer                                                                            | false    |              |             |
 | `openai_config`     | [codersdk.ChatModelOpenAIConfig](#codersdkchatmodelopenaiconfig)                   | false    |              |             |
@@ -5625,6 +5635,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   ],
   "created_at": "2019-08-24T14:15:22Z",
   "editing_since": "2019-08-24T14:15:22Z",
+  "fast_mode": true,
   "id": 0,
   "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
   "reasoning_effort": "string"
@@ -5640,6 +5651,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `content`          | array of [codersdk.ChatMessagePart](#codersdkchatmessagepart) | false    |              |                                                                                                                                                                                                                                                                    |
 | `created_at`       | string                                                        | false    |              |                                                                                                                                                                                                                                                                    |
 | `editing_since`    | string                                                        | false    |              | Editing since is set while the owner edits the message. A message under edit and every message behind it wait until the edit ends. A steer message under edit also holds the steer messages ahead of it. A turn that ends at a message under edit pauses the chat. |
+| `fast_mode`        | boolean                                                       | false    |              |                                                                                                                                                                                                                                                                    |
 | `id`               | integer                                                       | false    |              |                                                                                                                                                                                                                                                                    |
 | `model_config_id`  | string                                                        | false    |              |                                                                                                                                                                                                                                                                    |
 | `reasoning_effort` | string                                                        | false    |              |                                                                                                                                                                                                                                                                    |
@@ -5809,6 +5821,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
     ],
     "created_at": "2019-08-24T14:15:22Z",
     "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
+    "fast_mode": true,
     "id": 0,
     "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
     "queued_message_id": 0,
@@ -5941,6 +5954,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
       ],
       "created_at": "2019-08-24T14:15:22Z",
       "editing_since": "2019-08-24T14:15:22Z",
+      "fast_mode": true,
       "id": 0,
       "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
       "reasoning_effort": "string"
@@ -6370,6 +6384,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
       "retryable": true,
       "status_code": 0
     },
+    "last_fast_mode": true,
     "last_model_config_id": "30ebb95f-c255-4759-9429-89aa4ec1554c",
     "last_reasoning_effort": "string",
     "last_turn_summary": "string",
@@ -6819,6 +6834,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
       "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
     }
   ],
+  "fast_mode": true,
   "inline_mcp_servers": [
     {
       "allow_in_subagents": true,
@@ -6852,6 +6868,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 |----------------------|-----------------------------------------------------------------------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `busy_behavior`      | [codersdk.ChatBusyBehavior](#codersdkchatbusybehavior)                      | false    |              | Busy behavior controls when the message reaches the agent if the chat is busy. "steer", the default, delivers it before the next model call. "queue" delivers it after the active turn ends. |
 | `content`            | array of [codersdk.ChatInputPart](#codersdkchatinputpart)                   | false    |              |                                                                                                                                                                                              |
+| `fast_mode`          | boolean                                                                     | false    |              |                                                                                                                                                                                              |
 | `inline_mcp_servers` | array of [codersdk.InlineMCPServerRequest](#codersdkinlinemcpserverrequest) | false    |              | Inline mcp servers replaces the inline MCP servers. nil: no change, empty: remove all.                                                                                                       |
 | `mcp_server_ids`     | array of string                                                             | false    |              |                                                                                                                                                                                              |
 | `model_config_id`    | string                                                                      | false    |              |                                                                                                                                                                                              |
@@ -6920,6 +6937,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
     ],
     "created_at": "2019-08-24T14:15:22Z",
     "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
+    "fast_mode": true,
     "id": 0,
     "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
     "queued_message_id": 0,
@@ -6993,6 +7011,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
       ],
       "created_at": "2019-08-24T14:15:22Z",
       "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
+      "fast_mode": true,
       "id": 0,
       "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
       "queued_message_id": 0,
@@ -7068,6 +7087,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
     ],
     "created_at": "2019-08-24T14:15:22Z",
     "editing_since": "2019-08-24T14:15:22Z",
+    "fast_mode": true,
     "id": 0,
     "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
     "reasoning_effort": "string"
@@ -7100,6 +7120,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "is_default": true,
   "model": "string",
   "model_config": {
+    "allow_fast_mode": true,
     "frequency_penalty": 0,
     "max_output_tokens": 0,
     "openai_config": {
@@ -7344,6 +7365,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
       "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
     }
   ],
+  "fast_mode": true,
   "inline_mcp_servers": [
     {
       "allow_in_subagents": true,
@@ -7394,6 +7416,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 |------------------------|-----------------------------------------------------------------------------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `client_type`          | [codersdk.ChatClientType](#codersdkchatclienttype)                          | false    |              |                                                                                                                                                                                                                                                                                                                                       |
 | `content`              | array of [codersdk.ChatInputPart](#codersdkchatinputpart)                   | false    |              | Content is the initial user message. It is optional: when empty, the chat is created idle with no initial user message and generation starts with the first message POSTed to /chats/{chat}/messages.                                                                                                                                 |
+| `fast_mode`            | boolean                                                                     | false    |              |                                                                                                                                                                                                                                                                                                                                       |
 | `inline_mcp_servers`   | array of [codersdk.InlineMCPServerRequest](#codersdkinlinemcpserverrequest) | false    |              | Inline mcp servers declares MCP servers by value on this chat, next to the org-configured servers selected by MCPServerIDs. Experimental.                                                                                                                                                                                             |
 | `labels`               | object                                                                      | false    |              |                                                                                                                                                                                                                                                                                                                                       |
 | » `[any property]`     | string                                                                      | false    |              |                                                                                                                                                                                                                                                                                                                                       |
@@ -9951,6 +9974,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
       "workspace_file_workspace_id": "74c05446-1c56-4543-82a9-03f2bf73b2ab"
     }
   ],
+  "fast_mode": true,
   "mcp_server_ids": [
     "497f6eca-6276-4993-bfeb-53cbbbba6f08"
   ],
@@ -9964,6 +9988,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 | Name               | Type                                                      | Required | Restrictions | Description                                                                                                                                                                  |
 |--------------------|-----------------------------------------------------------|----------|--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `content`          | array of [codersdk.ChatInputPart](#codersdkchatinputpart) | false    |              |                                                                                                                                                                              |
+| `fast_mode`        | boolean                                                   | false    |              |                                                                                                                                                                              |
 | `mcp_server_ids`   | array of string                                           | false    |              | Mcp server ids when set, replaces the chat's MCP server selection before the replacement turn runs. When nil the current selection is preserved.                             |
 | `model_config_id`  | string                                                    | false    |              | Model config ID when set, overrides the model used for the replacement user message and the assistant turn that follows. When nil the original message's model is preserved. |
 | `reasoning_effort` | string                                                    | false    |              |                                                                                                                                                                              |
@@ -10033,6 +10058,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
     ],
     "created_at": "2019-08-24T14:15:22Z",
     "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
+    "fast_mode": true,
     "id": 0,
     "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
     "queued_message_id": 0,
@@ -10106,6 +10132,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
       ],
       "created_at": "2019-08-24T14:15:22Z",
       "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
+      "fast_mode": true,
       "id": 0,
       "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
       "queued_message_id": 0,
@@ -10159,6 +10186,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
     }
   ],
   "editing": true,
+  "fast_mode": true,
   "model_config_id": "f5fb4d91-62ca-4377-9ee6-5d43ba00d205",
   "reasoning_effort": "string"
 }
@@ -10170,8 +10198,9 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 |--------------------|-----------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `content`          | array of [codersdk.ChatInputPart](#codersdkchatinputpart) | false    |              | Content replaces the queued content. An empty array is rejected.                                                                                                                                                                                                         |
 | `editing`          | boolean                                                   | false    |              | Editing begins (true) or ends (false) an edit of the message. A chat has at most one message under edit; beginning another ends the first. While the chat is paused, beginning an edit on another message returns 409. Ending the edit of a paused chat's head sends it. |
-| `model_config_id`  | string                                                    | false    |              | Model config ID and ReasoningEffort require Content; sending either without it returns 400. Omitted values keep the stored ones.                                                                                                                                         |
-| `reasoning_effort` | string                                                    | false    |              |                                                                                                                                                                                                                                                                          |
+| `fast_mode`        | boolean                                                   | false    |              | Fast mode requires Content.                                                                                                                                                                                                                                              |
+| `model_config_id`  | string                                                    | false    |              | Model config ID requires Content.                                                                                                                                                                                                                                        |
+| `reasoning_effort` | string                                                    | false    |              | Reasoning effort requires Content.                                                                                                                                                                                                                                       |
 
 ## codersdk.Entitlement
 
@@ -13180,6 +13209,7 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
       "is_default": true,
       "model": "string",
       "model_config": {
+        "allow_fast_mode": true,
         "frequency_penalty": 0,
         "max_output_tokens": 0,
         "openai_config": {
@@ -17573,6 +17603,7 @@ Restarts will only happen on weekdays in this list on weeks which line up with W
   "is_default": true,
   "model": "string",
   "model_config": {
+    "allow_fast_mode": true,
     "frequency_penalty": 0,
     "max_output_tokens": 0,
     "openai_config": {

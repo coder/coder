@@ -655,6 +655,7 @@ func TestIsZeroChatModelCallConfigCoversEveryField(t *testing.T) {
 	t.Parallel()
 
 	sampled := codersdk.ChatModelCallConfig{
+		AllowFastMode:    new(true),
 		MaxOutputTokens:  new(int64(4096)),
 		Temperature:      new(0.7),
 		TopP:             new(0.9),
