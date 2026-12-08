@@ -306,6 +306,7 @@ func (tx *Tx) insertQueuedMessage(ownerFallback uuid.UUID, m Message, busyBehavi
 		Content:         rawContent,
 		ModelConfigID:   m.ModelConfigID,
 		ReasoningEffort: m.ReasoningEffort,
+		FastMode:        sql.NullBool{},
 		CreatedBy:       createdBy,
 		BusyBehavior:    busyBehavior,
 	})
@@ -1162,6 +1163,7 @@ func (tx *Tx) EditQueuedMessage(input EditQueuedMessageInput) (EditQueuedMessage
 			Content:         input.Content,
 			ModelConfigID:   modelConfig,
 			ReasoningEffort: reasoningEffort,
+			FastMode:        sql.NullBool{},
 		})
 		if err != nil {
 			return EditQueuedMessageResult{}, xerrors.Errorf("update queued content: %w", err)
