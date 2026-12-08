@@ -83,6 +83,47 @@ func TestResolveChatGitAccess(t *testing.T) {
 
 	db, _ := dbtestutil.NewDB(t)
 
+	t.Run("OriginErrorsWithStoredPullRequestURL", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name    string
+			origin  string
+			wantErr string
+		}{
+			{name: "NoMatchingProvider", origin: "https://other.example.com/owner/repo", wantErr: `resolve git access: no provider for origin "https://other.example.com/owner/repo"`},
+			{name: "UnparseableOrigin", origin: "https://git.example.com/projects", wantErr: "resolve git access: no matching Git provider can parse the repository origin"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitShort)
+				logger := testutil.Logger(t)
+				api := &API{Options: &Options{
+					Database: dbmock.NewMockStore(gomock.NewController(t)),
+					Logger:   logger,
+					ExternalAuthConfigs: []*externalauth.Config{{
+						ID:         "github",
+						Type:       "github",
+						Regex:      regexp.MustCompile(`^https://git\.example\.com/`),
+						APIBaseURL: "https://git.example.com/api/v3",
+					}},
+				}}
+				refresher := gitsync.NewRefresher(api.resolveChatGitAccess, logger, quartz.NewReal())
+				results, err := refresher.Refresh(ctx, []gitsync.RefreshRequest{{
+					OwnerID: uuid.New(),
+					Row: database.ChatDiffStatus{
+						GitRemoteOrigin: tc.origin,
+						GitBranch:       "feature",
+						Url:             sql.NullString{String: "https://git.example.com/owner/repo/pull/42", Valid: true},
+					},
+				}})
+				require.NoError(t, err)
+				require.Len(t, results, 1)
+				require.EqualError(t, results[0].Error, tc.wantErr)
+				require.Nil(t, results[0].Params)
+			})
+		}
+	})
+
 	t.Run("KnownOriginDoesNotFallback", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)

@@ -5351,8 +5351,15 @@ func (api *API) resolveChatDiffRepository(ctx context.Context, userID uuid.UUID,
 	if reference.RepositoryRef == nil || reference.Origin == "" {
 		return chatDiffRepository{}, "", gitsync.ErrNoTokenAvailable
 	}
-	return api.resolveChatGitRepositoryAccess(ctx, userID, reference.Origin, reference.PullRequestURL)
+	repository, token, err := api.resolveChatGitRepositoryAccess(ctx, userID, reference.Origin, reference.PullRequestURL)
+	if errors.Is(err, errChatGitOriginUnparseable) {
+		// An unresolved repository leaves diff metadata available without a fetch.
+		err = gitsync.ErrNoTokenAvailable
+	}
+	return repository, token, err
 }
+
+var errChatGitOriginUnparseable = xerrors.New("no matching Git provider can parse the repository origin")
 
 // resolveChatGitRepositoryAccess tries Git providers in deployment order,
 // using the actor in ctx to look up tokens. For a non-empty origin, it tries
@@ -5361,11 +5368,14 @@ func (api *API) resolveChatDiffRepository(ctx context.Context, userID uuid.UUID,
 // tries Git providers regardless of their regex and leaves repository details
 // unset for providers that cannot parse the pull request URL.
 // Missing tokens allow the search to continue; other lookup errors stop it.
-// If no token is available, it returns ErrNoTokenAvailable with the first
-// repository for which it looked up a token, or a nil Provider if none qualified.
+// For a non-empty origin, if providers match but none can parse either input,
+// it returns errChatGitOriginUnparseable. Otherwise, if no token is available,
+// it returns ErrNoTokenAvailable with the first repository for which it looked
+// up a token, or a nil Provider if none qualified.
 func (api *API) resolveChatGitRepositoryAccess(ctx context.Context, userID uuid.UUID, origin, pullRequestURL string) (chatDiffRepository, string, error) {
 	origin = strings.TrimSpace(origin)
 	var first chatDiffRepository
+	var originRejected bool
 	for config, gp := range api.gitProvidersForOrigin(ctx, origin) {
 		repo := chatDiffRepository{Provider: gp, ExternalAuthName: config.DisplayName}
 		if pr, ok := gp.ParsePullRequestURL(pullRequestURL); ok {
@@ -5375,6 +5385,7 @@ func (api *API) resolveChatGitRepositoryAccess(ctx context.Context, userID uuid.
 		} else if origin != "" {
 			owner, name, repositoryURL, ok := gp.ParseRepositoryOrigin(origin)
 			if !ok {
+				originRejected = true
 				continue
 			}
 			repo.Owner, repo.Repo, repo.RepositoryURL = owner, name, repositoryURL
@@ -5387,6 +5398,9 @@ func (api *API) resolveChatGitRepositoryAccess(ctx context.Context, userID uuid.
 			continue
 		}
 		return repo, token, err
+	}
+	if originRejected && first.Provider == nil {
+		return chatDiffRepository{}, "", errChatGitOriginUnparseable
 	}
 	return first, "", gitsync.ErrNoTokenAvailable
 }
