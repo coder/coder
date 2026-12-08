@@ -523,7 +523,8 @@ func (a *agent) init() {
 		}
 	}()
 
-	go a.runLoop()
+	// Close must join in-flight network initialization before returning.
+	a.closeWaitGroup.Go(a.runLoop)
 }
 
 // initSocketServer initializes server that allows direct communication with a workspace agent using IPC.
