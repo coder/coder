@@ -179,6 +179,12 @@ To hide or show it, select **Toggle overview** (the list icon) in the chat top b
 Your browser remembers the choice for every chat.
 The card does not appear when the chat uses the full width.
 
+### Git panel
+
+In the Git panel, open a file in the **Working** diff and select an expand control between changes to show unchanged lines.
+To expand context, you need SSH access to the workspace, and the file must be 1&nbsp;MiB or smaller.
+Expansion is unavailable for non-UTF-8 files or when a Git clean filter changes the contents beyond CRLF-to-LF conversion.
+
 ## Security benefits of the control plane architecture
 
 Running the agent loop in the control plane rather than inside the developer workspace is an architectural decision that directly addresses the primary concerns regulated organizations have with AI coding tools: how do you give developers access to coding agents without introducing unnecessary risk?
