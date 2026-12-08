@@ -262,13 +262,14 @@ func (r *NodeReport) derpURL() *url.URL {
 	return derpURL
 }
 
+// nodeTimeout bounds the checks of one node. They retry until their context
+// ends, so a node that never answers would otherwise hold the report until
+// the caller's deadline.
+const nodeTimeout = 10 * time.Second
+
 func (r *NodeReport) Run(ctx context.Context) {
-	// If there already is a deadline set on the context, do not override it.
-	if _, ok := ctx.Deadline(); !ok {
-		dCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		ctx = dCtx
-	}
+	ctx, cancel := context.WithTimeout(ctx, nodeTimeout)
+	defer cancel()
 
 	r.Severity = health.SeverityOK
 	r.ClientLogs = [][]string{}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -502,8 +503,14 @@ func TestDERP(t *testing.T) {
 	t.Run("STUNOnly/NoStun", func(t *testing.T) {
 		t.Parallel()
 
+		// A bound socket that never replies. A closed port would be
+		// refused at once, which ends the probe without a wait.
+		silent, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		require.NoError(t, err)
+		defer silent.Close()
+
 		var (
-			ctx    = context.Background()
+			ctx    = testutil.Context(t, testutil.WaitLong)
 			report = derphealth.Report{}
 			opts   = &derphealth.ReportOptions{
 				DERPMap: &tailcfg.DERPMap{
@@ -514,8 +521,8 @@ func TestDERP(t *testing.T) {
 							Nodes: []*tailcfg.DERPNode{{
 								Name:             "badstun",
 								RegionID:         999,
-								STUNTestIP:       "not-an-ip",
-								STUNPort:         19302,
+								IPv4:             "127.0.0.1",
+								STUNPort:         silent.LocalAddr().(*net.UDPAddr).Port,
 								STUNOnly:         true,
 								InsecureForTests: true,
 								ForceHTTP:        true,
@@ -527,6 +534,8 @@ func TestDERP(t *testing.T) {
 		)
 
 		report.Run(ctx, opts)
+		// The node gives up on its own, before the caller's deadline.
+		require.NoError(t, ctx.Err())
 		assert.False(t, report.Healthy)
 		assert.Equal(t, health.SeverityError, report.Severity)
 		for _, region := range report.Regions {
