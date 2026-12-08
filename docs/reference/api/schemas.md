@@ -3292,6 +3292,20 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `pull_request_url` | string | false    |              |             |
 | `remote_origin`    | string | false    |              |             |
 
+## codersdk.ChatDiffFileContents
+
+```json
+{
+  "contents": "string"
+}
+```
+
+### Properties
+
+| Name       | Type   | Required | Restrictions | Description |
+|------------|--------|----------|--------------|-------------|
+| `contents` | string | false    |              |             |
+
 ## codersdk.ChatDiffStatus
 
 ```json
