@@ -1675,6 +1675,106 @@ export const AgentsUnsupportedProviderTypes: AgentsUnsupportedProviderType[] = [
 	"copilot",
 ];
 
+// From codersdk/deployment.go
+export type AllowedSSHConfigOption =
+	| "addressfamily"
+	| "batchmode"
+	| "bindaddress"
+	| "bindinterface"
+	| "casignaturealgorithms"
+	| "challengeresponseauthentication"
+	| "channeltimeout"
+	| "checkhostip"
+	| "ciphers"
+	| "clearallforwardings"
+	| "compression"
+	| "connecttimeout"
+	| "connectionattempts"
+	| "controlmaster"
+	| "controlpersist"
+	| "escapechar"
+	| "exitonforwardfailure"
+	| "fingerprinthash"
+	| "hashknownhosts"
+	| "hostkeyalgorithms"
+	| "hostbasedacceptedalgorithms"
+	| "ipqos"
+	| "identitiesonly"
+	| "kbdinteractiveauthentication"
+	| "kbdinteractivedevices"
+	| "kexalgorithms"
+	| "loglevel"
+	| "logverbose"
+	| "macs"
+	| "nohostauthenticationforlocalhost"
+	| "numberofpasswordprompts"
+	| "obscurekeystroketiming"
+	| "passwordauthentication"
+	| "port"
+	| "preferredauthentications"
+	| "pubkeyacceptedalgorithms"
+	| "pubkeyacceptedkeytypes"
+	| "pubkeyauthentication"
+	| "rekeylimit"
+	| "requesttty"
+	| "requiredrsasize"
+	| "serveralivecountmax"
+	| "serveraliveinterval"
+	| "syslogfacility"
+	| "tcpkeepalive"
+	| "verifyhostkeydns"
+	| "visualhostkey";
+
+export const AllowedSSHConfigOptions: AllowedSSHConfigOption[] = [
+	"addressfamily",
+	"batchmode",
+	"bindaddress",
+	"bindinterface",
+	"casignaturealgorithms",
+	"challengeresponseauthentication",
+	"channeltimeout",
+	"checkhostip",
+	"ciphers",
+	"clearallforwardings",
+	"compression",
+	"connecttimeout",
+	"connectionattempts",
+	"controlmaster",
+	"controlpersist",
+	"escapechar",
+	"exitonforwardfailure",
+	"fingerprinthash",
+	"hashknownhosts",
+	"hostkeyalgorithms",
+	"hostbasedacceptedalgorithms",
+	"ipqos",
+	"identitiesonly",
+	"kbdinteractiveauthentication",
+	"kbdinteractivedevices",
+	"kexalgorithms",
+	"loglevel",
+	"logverbose",
+	"macs",
+	"nohostauthenticationforlocalhost",
+	"numberofpasswordprompts",
+	"obscurekeystroketiming",
+	"passwordauthentication",
+	"port",
+	"preferredauthentications",
+	"pubkeyacceptedalgorithms",
+	"pubkeyacceptedkeytypes",
+	"pubkeyauthentication",
+	"rekeylimit",
+	"requesttty",
+	"requiredrsasize",
+	"serveralivecountmax",
+	"serveraliveinterval",
+	"syslogfacility",
+	"tcpkeepalive",
+	"verifyhostkeydns",
+	"visualhostkey",
+];
+
 // From codersdk/chats.go
 /**
  * AnthropicInlineImageCapBytes is Anthropic's documented per-image
@@ -4174,6 +4274,14 @@ export interface ChatWorkspaceTTLResponse {
 	 */
 	readonly workspace_ttl_ms: number;
 }
+
+// From codersdk/deployment.go
+export type CheckedSSHConfigOption = "forwardagent" | "setenv";
+
+export const CheckedSSHConfigOptions: CheckedSSHConfigOption[] = [
+	"forwardagent",
+	"setenv",
+];
 
 // From codersdk/deployment.go
 export interface ClusterConfig {
