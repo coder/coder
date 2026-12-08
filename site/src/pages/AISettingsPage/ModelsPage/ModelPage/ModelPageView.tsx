@@ -7,6 +7,7 @@ import { getProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import NotFoundPage from "#/pages/NotFoundPage/NotFoundPage";
 import { pageTitle } from "#/utils/page";
 import { ModelFormBackLink } from "../components/ModelFormHeader";
+import type { ConfigurationEditing } from "./components/ModelConfigurationPanel";
 import { ModelConfigurationsSection } from "./components/ModelConfigurationsSection";
 import { ModelDetailsSection } from "./components/ModelDetailsSection";
 import {
@@ -25,6 +26,8 @@ type ModelPageViewProps =
 			refetchError?: unknown;
 			/** Omitted when the user can't change the organization price. */
 			priceEditing?: ModelPriceEditing;
+			/** Omitted when the user can't change Coder Agents configurations. */
+			configurationEditing?: ConfigurationEditing;
 	  };
 
 /** A refetchError is shown above the last loaded model, which stays on screen. */
@@ -42,7 +45,13 @@ const ModelPageView: React.FC<ModelPageViewProps> = (props) => {
 		return <NotFoundPage />;
 	}
 
-	const { model, organizationName, refetchError, priceEditing } = props;
+	const {
+		model,
+		organizationName,
+		refetchError,
+		priceEditing,
+		configurationEditing,
+	} = props;
 	const title = model.display_name || model.model;
 	const pricing = getModelPricing(model);
 
@@ -85,7 +94,9 @@ const ModelPageView: React.FC<ModelPageViewProps> = (props) => {
 				/>
 				<ModelPricingSection pricing={pricing} priceEditing={priceEditing} />
 				<ModelConfigurationsSection
-					configurations={model.coder_agents_configurations}
+					model={model}
+					modelUnavailable={pricing.kind === "unavailable"}
+					editing={configurationEditing}
 				/>
 			</div>
 		</>
