@@ -4,10 +4,17 @@ import type { ChatStatus } from "#/api/typesGenerated";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { mockApiError } from "#/testHelpers/entities";
 import type { MessageAttachment } from "./ChatConversation/messageHelpers";
+import type { OverviewWorkspace } from "./ChatOverviewCardHeader";
 import {
 	type ChatOverview,
 	ChatOverviewCardView,
 } from "./ChatOverviewCardView";
+
+const mockWorkspace = {
+	name: "fix-pr-32175",
+	href: "/@owner/fix-pr-32175",
+	status: { kind: "stopping_soon", label: "Stops in 58m" },
+} satisfies OverviewWorkspace;
 
 const mockAttachment = (
 	name: string,
@@ -37,6 +44,7 @@ const mockDetachedRepo = mockRepo("provisioner", "", 1, 1);
 const mockChatOverview: ChatOverview = {
 	cost: { total_cost_micros: 23_960_000, unpriced_request_count: 0 },
 	isSubagent: false,
+	workspace: mockWorkspace,
 	repos: [mockRepo("coder", "ci/queue-only-jobs", 82, 33)],
 	pullRequests: [
 		{
@@ -127,6 +135,79 @@ export const CostUnavailable: Story = {
 	},
 };
 
+export const CostWithoutWorkspace: Story = {
+	args: {
+		overview: { ...mockChatOverview, workspace: undefined },
+	},
+};
+
+export const WorkspaceWithoutCost: Story = {
+	args: {
+		overview: { ...mockChatOverview, cost: undefined },
+	},
+};
+
+/** The card's only data is the workspace, so it has no sections. */
+export const WorkspaceOnly: Story = {
+	args: {
+		overview: { ...mockEmptyChatOverview, workspace: mockWorkspace },
+	},
+};
+
+export const WorkspaceUnavailable: Story = {
+	args: {
+		overview: { ...mockChatOverview, workspace: "unavailable" },
+	},
+};
+
+export const WorkspaceIssue: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			workspace: {
+				...mockWorkspace,
+				status: { kind: "issue", label: "Startup failed" },
+			},
+		},
+	},
+};
+
+export const WorkspaceInProgress: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			workspace: {
+				...mockWorkspace,
+				status: { kind: "in_progress", label: "Starting" },
+			},
+		},
+	},
+};
+
+export const WorkspaceRunning: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			workspace: {
+				...mockWorkspace,
+				status: { kind: "running", label: "Running" },
+			},
+		},
+	},
+};
+
+export const WorkspaceStopped: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			workspace: {
+				...mockWorkspace,
+				status: { kind: "stopped", label: "Stopped" },
+			},
+		},
+	},
+};
+
 export const EarlierAttachmentsError: Story = {
 	args: {
 		earlierAttachmentsRequest: {
@@ -160,7 +241,9 @@ export const TruncatedRowTooltip: Story = {
 export const TruncatedRowKeyboardFocus: Story = {
 	args: { overview: mockLongChatOverview },
 	play: async () => {
-		// The Cost row comes first, then the row with the truncated branch.
+		// Cost and the workspace come first, then the row with the truncated
+		// branch.
+		await userEvent.tab();
 		await userEvent.tab();
 		await userEvent.tab();
 	},

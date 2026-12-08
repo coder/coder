@@ -9,6 +9,7 @@ import {
 	type DisplayWorkspaceStatusType,
 	getDisplayWorkspaceStatus,
 } from "#/utils/workspace";
+import { getAgentStartupState } from "../utils/agentStartupState";
 
 const iconMap: Record<
 	DisplayWorkspaceStatusType,
@@ -39,18 +40,11 @@ export function getWorkspaceStatus(
 		workspace.latest_build.job,
 	);
 
-	const agentPreparing =
-		workspace.latest_build.status === "running" &&
-		(agent?.lifecycle_state === "created" ||
-			agent?.lifecycle_state === "starting");
-	const agentStartupFailed =
-		workspace.latest_build.status === "running" &&
-		(agent?.lifecycle_state === "start_error" ||
-			agent?.lifecycle_state === "start_timeout");
-	if (agentPreparing) {
+	const startup = getAgentStartupState(workspace, agent);
+	if (startup === "preparing") {
 		type = "active";
 		text = "Preparing";
-	} else if (agentStartupFailed) {
+	} else if (startup === "failed") {
 		type = "warning";
 		text = "Startup failed";
 	}

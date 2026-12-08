@@ -169,11 +169,17 @@ In either list, you can download the files, and open PNG, JPEG, GIF, and WebP im
 ### Chat overview
 
 On a wide screen, a chat shows an overview card in its top-right corner while the right panel is closed.
-The card lists the chat's cost, the uncommitted changes in each repository, the pull requests, the subagents that are not idle, and the attachments.
+The card begins with the chat's cost and workspace.
+After them, the card lists the uncommitted changes in each repository, the pull requests, the subagents that are not idle, and the attachments.
 The cost appears when the deployment has the AI Gateway entitlement and the chat has sent at least one model request.
+The workspace appears when the chat has one.
+Select the workspace name to open the workspace page in a new tab.
+The card also shows the workspace status, for example **Running**, **Starting**, **Stopped**, or **Startup failed**.
+When the workspace stops in less than one hour, or its [required stop](../workspaces/workspace-scheduling.md#autostop-requirement) is less than two hours away, the status shows the time that remains, for example **Stops in 58m**.
+A problem with the workspace, such as **Unhealthy** or **Startup failed**, shows instead of the time.
 A repository without uncommitted changes shows zero added and zero deleted lines, and you cannot select it.
 
-Select a row to open the matching tab in the right panel, or select a subagent to open its chat.
+Select the cost or a row to open the matching tab in the right panel, or select a subagent to open its chat.
 The card returns when you close the right panel.
 
 The card shows by default.

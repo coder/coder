@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import dayjs, { type Dayjs } from "dayjs";
 import { ListIcon } from "lucide-react";
 import { type UseQueryResult, useQuery } from "react-query";
 import { useOutletContext } from "react-router";
@@ -6,6 +7,8 @@ import { chatCost } from "#/api/queries/chats";
 import type {
 	Chat,
 	ChatCost,
+	Workspace,
+	WorkspaceAgent,
 	WorkspaceAgentRepoChanges,
 } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
@@ -14,9 +17,11 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { useTime } from "#/hooks/useTime";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
+import { getOverviewWorkspaceStatus } from "../utils/overviewWorkspaceStatus";
 import { prNumber } from "../utils/pullRequest";
 import { getChatCostTreeID } from "./ChatConversation/chatHelpers";
 import {
@@ -75,6 +80,11 @@ type ChatOverviewCardProps = {
 	id: string;
 	chat: Chat;
 	store: ChatStore;
+	/** Absent when the chat has no workspace or it has not loaded yet. */
+	workspace: Workspace | undefined;
+	/** The agent the chat runs on. Absent until its build has an agent. */
+	workspaceAgent: WorkspaceAgent | undefined;
+	isWorkspaceError: boolean;
 	repositories: ReadonlyMap<string, WorkspaceAgentRepoChanges>;
 	hasMoreMessages: boolean;
 	onOpenTarget: (target: OverviewTarget) => void;
@@ -88,10 +98,21 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	id,
 	chat,
 	store,
+	workspace,
+	workspaceAgent,
+	isWorkspaceError,
 	repositories,
 	hasMoreMessages,
 	onOpenTarget,
 }) => {
+	// The countdown to the workspace's stop shows whole minutes.
+	const now = useTime(() => dayjs(), { interval: 30_000 });
+	const overviewWorkspace = getOverviewWorkspace(
+		{ workspace, workspaceAgent, isWorkspaceError },
+		now,
+	);
+	const isWorkspacePending =
+		Boolean(chat.workspace_id) && overviewWorkspace === undefined;
 	const showCost = Boolean(useFeatureVisibility().aibridge);
 	const costQuery = useQuery({
 		...chatCost(getChatCostTreeID(chat) ?? chat.id),
@@ -110,6 +131,7 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	const overview: ChatOverview = {
 		cost: getOverviewCost(showCost, costQuery),
 		isSubagent: Boolean(chat.parent_chat_id),
+		workspace: overviewWorkspace,
 		repos: [...repositories]
 			.map(([root, repo]) => ({
 				root,
@@ -136,7 +158,9 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 			id={id}
 			overview={overview}
 			isLoading={
-				(showCost && costQuery.isPending) || earlierAttachmentsRequest.isLoading
+				(showCost && costQuery.isPending) ||
+				isWorkspacePending ||
+				earlierAttachmentsRequest.isLoading
 			}
 			earlierAttachmentsRequest={earlierAttachmentsRequest}
 			onOpenTarget={onOpenTarget}
@@ -163,4 +187,29 @@ export const getOverviewCost = (
 	// The endpoint always returns a row, so a chat without requests reports
 	// zero rather than nothing.
 	return data.request_count === 0 ? undefined : data;
+};
+
+/**
+ * The workspace cell's state. A failed refetch keeps the workspace that
+ * loaded, and a chat without a workspace has no workspace cell.
+ */
+export const getOverviewWorkspace = (
+	{
+		workspace,
+		workspaceAgent,
+		isWorkspaceError,
+	}: Pick<
+		ChatOverviewCardProps,
+		"workspace" | "workspaceAgent" | "isWorkspaceError"
+	>,
+	now: Dayjs,
+): ChatOverview["workspace"] => {
+	if (!workspace) {
+		return isWorkspaceError ? "unavailable" : undefined;
+	}
+	return {
+		name: workspace.name,
+		href: `/@${workspace.owner_name}/${workspace.name}`,
+		status: getOverviewWorkspaceStatus(workspace, workspaceAgent, now),
+	};
 };

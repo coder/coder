@@ -1,5 +1,7 @@
+import dayjs from "dayjs";
 import { mockChatCost } from "#/testHelpers/chatEntities";
-import { getOverviewCost } from "./ChatOverviewCard";
+import { MockStoppedWorkspace } from "#/testHelpers/entities";
+import { getOverviewCost, getOverviewWorkspace } from "./ChatOverviewCard";
 
 describe("getOverviewCost", () => {
 	const cost = mockChatCost("root", 1_250_000);
@@ -46,4 +48,48 @@ describe("getOverviewCost", () => {
 			expect(getOverviewCost(showCost, { data, isError })).toEqual(expected);
 		},
 	);
+});
+
+describe("getOverviewWorkspace", () => {
+	const workspace = {
+		...MockStoppedWorkspace,
+		owner_name: "sam",
+		name: "fix-flake",
+	};
+	const loaded = {
+		name: "fix-flake",
+		href: "/@sam/fix-flake",
+		status: { kind: "stopped", label: "Stopped" },
+	};
+
+	it.each([
+		{
+			name: "the request is pending",
+			workspace: undefined,
+			isWorkspaceError: false,
+			expected: undefined,
+		},
+		{
+			name: "the request failed",
+			workspace: undefined,
+			isWorkspaceError: true,
+			expected: "unavailable",
+		},
+		{
+			name: "the workspace loaded",
+			workspace,
+			isWorkspaceError: false,
+			expected: loaded,
+		},
+		{
+			name: "a refetch failed",
+			workspace,
+			isWorkspaceError: true,
+			expected: loaded,
+		},
+	])("returns $expected when $name", ({ expected, ...state }) => {
+		expect(
+			getOverviewWorkspace({ ...state, workspaceAgent: undefined }, dayjs()),
+		).toEqual(expected);
+	});
 });

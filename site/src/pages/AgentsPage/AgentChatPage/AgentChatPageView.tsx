@@ -107,6 +107,7 @@ type AgentChatPageViewProps = {
 	persistedError: ChatDetailError | undefined;
 	workspaceAgent?: TypesGen.WorkspaceAgent;
 	workspace?: TypesGen.Workspace;
+	isWorkspaceError?: boolean;
 
 	// Store handle.
 	store: ChatStoreHandle;
@@ -187,6 +188,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	persistedError,
 	workspaceAgent,
 	workspace,
+	isWorkspaceError = false,
 	store,
 	editing,
 	effectiveSelectedModel,
@@ -656,6 +658,9 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									id={overviewCardId}
 									chat={chat}
 									store={store}
+									workspace={workspace}
+									workspaceAgent={workspaceAgent}
+									isWorkspaceError={isWorkspaceError}
 									repositories={gitWatcher.repositories}
 									hasMoreMessages={hasMoreMessages}
 									onOpenTarget={openOverviewTarget}

@@ -8,7 +8,11 @@ import {
 	MockChatDiffStatus,
 	MockChatMessage,
 } from "#/testHelpers/chatEntities";
-import { mockApiError } from "#/testHelpers/entities";
+import {
+	MockWorkspace,
+	MockWorkspaceAgent,
+	mockApiError,
+} from "#/testHelpers/entities";
 import { withDashboardProvider } from "#/testHelpers/storybook";
 import { createChatStore } from "./ChatConversation/chatStore";
 import { ChatOverviewCard } from "./ChatOverviewCard";
@@ -26,6 +30,12 @@ const createStore = () => {
 	return store;
 };
 
+/** The status does not depend on the clock. */
+const mockWorkspaceWithoutDeadline: TypesGen.Workspace = {
+	...MockWorkspace,
+	latest_build: { ...MockWorkspace.latest_build, deadline: undefined },
+};
+
 const meta: Meta<typeof ChatOverviewCard> = {
 	title: "pages/AgentsPage/ChatOverviewCard",
 	component: ChatOverviewCard,
@@ -33,7 +43,7 @@ const meta: Meta<typeof ChatOverviewCard> = {
 		withDashboardProvider,
 		// The card hangs below the top bar's bottom edge, at its right side.
 		(Story) => (
-			<div className="relative h-0 w-80">
+			<div className="relative h-0 w-96">
 				<Story />
 			</div>
 		),
@@ -44,6 +54,9 @@ const meta: Meta<typeof ChatOverviewCard> = {
 	},
 	args: {
 		chat: { ...MockChat, diff_statuses: [MockChatDiffStatus] },
+		workspace: mockWorkspaceWithoutDeadline,
+		workspaceAgent: MockWorkspaceAgent,
+		isWorkspaceError: false,
 		repositories: new Map([
 			[
 				"/home/coder/coder",
