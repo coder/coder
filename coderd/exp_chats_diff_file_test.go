@@ -408,10 +408,10 @@ func TestGetChatRemoteDiff(t *testing.T) {
 			"sha=" + headSHA + "&path=/etc/passwd":                   pathError,
 			"sha=" + headSHA + "&path=.":                             pathError,
 		} {
-			res, err := client.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff/file?%s", chat.ID, query), nil)
-			require.NoError(t, err, "query: %s", query)
-			sdkErr := requireSDKError(t, codersdk.ReadBodyAsError(res), http.StatusBadRequest)
-			require.Contains(t, sdkErr.Message, message, "query: %s", query)
+			_, err := client.GetChatDiffFile(ctx, chat.ID, headSHA, "main.go", func(r *http.Request) {
+				r.URL.RawQuery = query
+			})
+			require.Contains(t, requireSDKError(t, err, http.StatusBadRequest).Message, message, "query: %s", query)
 		}
 	})
 
