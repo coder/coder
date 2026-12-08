@@ -1271,24 +1271,8 @@ jobs:
           pnpm lint
 
       - name: Build
-        # The gen job checks the generated reference pages, so -o keeps make
-        # from regenerating them, and building their generators, before the
-        # export. docs/manifest.json is still rebuilt: it reads the front
-        # matter of every page, gen skips docs-only pull requests, and the
-        # unstaged check below then catches a stale manifest.
-        # no `-j` flag as `make` fails with:
-        # coderd/rbac/object_gen.go:1:1: syntax error: package statement must be first
         run: |
-          make \
-            -o docs/admin/integrations/prometheus.md \
-            -o docs/admin/security/audit-logs.md \
-            -o docs/admin/setup/configuration-reference.md \
-            -o docs/reference/api-key-scopes.md \
-            -o docs/reference/api/sidebar.yml \
-            -o docs/reference/cli/index.md \
-            -o docs/reference/cli/sidebar.yml \
-            -o docs/reference/workspace-related-data.md \
-            build/coder_docs_"$(./scripts/version.sh)".tgz
+          make build/coder_docs_"$(./scripts/version.sh)".tgz
 
       - name: Check for unstaged files
         run: ./scripts/check_unstaged.sh

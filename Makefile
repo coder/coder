@@ -657,7 +657,10 @@ site/out/index.html: \
 	rm -rf out/assets/
 	pnpm build
 
-offlinedocs/out/index.html: offlinedocs/node_modules/.installed $(shell find ./offlinedocs $(FIND_EXCLUSIONS) -type f) $(shell find ./docs $(FIND_EXCLUSIONS) -type f | sed 's: :\\ :g')
+# Exports docs/ as it is in the checkout. No docs file is a prerequisite: make
+# would remake the generated pages first, and on a fresh checkout that runs
+# most of `make gen`. The rule always runs instead.
+offlinedocs/out/index.html: offlinedocs/node_modules/.installed FORCE
 	cd offlinedocs/
 	node scripts/check-toolchain.mjs
 	pnpm install --frozen-lockfile
@@ -885,7 +888,9 @@ lint/docs-html:
 # sidebar files that no folder entry references, a page that its own folder's
 # sidebar does not list, a page description (in a generated sidebar or page
 # front matter) that doesn't end with a period, or a route state that repeats a
-# state set on an ancestor.
+# state set on an ancestor. Also fails when docs/manifest.json is not what
+# those files compile to: CI skips gen for a pull request that only edits page
+# front matter, so nothing else catches that manifest.
 lint/docs-manifest: _gen/bin/docsmanifestgen
 	echo "--- check docs sidebar sources"
 	_gen/bin/docsmanifestgen check
