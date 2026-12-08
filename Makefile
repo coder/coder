@@ -634,10 +634,6 @@ site/node_modules/.installed: site/package.json site/pnpm-lock.yaml site/pnpm-wo
 	(cd site/ && ../scripts/pnpm_install.sh)
 	touch "$@"
 
-scripts/apidocgen/node_modules/.installed: scripts/apidocgen/package.json scripts/apidocgen/pnpm-lock.yaml scripts/apidocgen/pnpm-workspace.yaml
-	(cd scripts/apidocgen && ../../scripts/pnpm_install.sh)
-	touch "$@"
-
 SITE_GEN_FILES := \
 	site/src/api/typesGenerated.ts \
 	site/src/api/appFamiliesGenerated.ts \
@@ -1497,9 +1493,6 @@ docs/reference/workspace-related-data.md: node_modules/.installed scripts/wsrela
 		mv "$$tmpfile" "$@" && rm -rf "$$tmpdir"
 
 coderd/apidoc/.gen: \
-	node_modules/.installed \
-	site/node_modules/.installed \
-	scripts/apidocgen/node_modules/.installed \
 	site/node_modules/.installed \
 	$(wildcard coderd/*.go) \
 	$(wildcard enterprise/coderd/*.go) \
@@ -1508,33 +1501,22 @@ coderd/apidoc/.gen: \
 	$(wildcard coderd/workspaceconnwatcher/*.go) \
 	$(DB_GEN_FILES) \
 	coderd/rbac/object_gen.go \
-	$(DOCS_MANIFEST_SOURCES) \
 	.swaggo \
-	scripts/apidocgen/generate.sh \
-	scripts/apidocgen/swaginit/main.go \
-	$(wildcard scripts/apidocgen/postprocess/*) \
-	$(wildcard scripts/apidocgen/markdown-template/*) \
-	_gen/bin/docsmanifestgen | _gen
-	tmpdir=$$(mktemp -d -p _gen) && swagtmp=$$(mktemp -d -p _gen) && \
-		tmpdir=$$(realpath "$$tmpdir") && swagtmp=$$(realpath "$$swagtmp") && \
-		mkdir -p "$$tmpdir/reference/api" && \
-		$(call copy-docs-sidebar-sources,$$tmpdir) && \
-		SWAG_OUTPUT_DIR="$$swagtmp" APIDOCGEN_DOCS_DIR="$$tmpdir" ./scripts/apidocgen/generate.sh && \
-		pnpm exec markdownlint-cli2 --fix "$$tmpdir/reference/api/*.md" && \
-		pnpm exec markdown-table-formatter "$$tmpdir/reference/api/*.md" && \
+	scripts/apidocgen/swaginit/main.go | _gen
+	swagtmp=$$(mktemp -d -p _gen) && swagtmp=$$(realpath "$$swagtmp") && \
+		SWAG_OUTPUT_DIR="$$swagtmp" go run ./scripts/apidocgen/swaginit && \
 		./scripts/biome_format.sh "$$swagtmp/swagger.json" && \
-		_gen/bin/docsmanifestgen fmt -docs "$$tmpdir" && \
-		for f in "$$tmpdir/reference/api/"*.md; do mv "$$f" "docs/reference/api/$$(basename "$$f")"; done && \
-		mv "$$tmpdir/reference/api/sidebar.yml" docs/reference/api/sidebar.yml && \
 		mv "$$swagtmp/docs.go" coderd/apidoc/docs.go && \
 		mv "$$swagtmp/swagger.json" coderd/apidoc/swagger.json && \
-		rm -rf "$$tmpdir" "$$swagtmp"
+		rm -rf "$$swagtmp"
 	touch "$@"
 
-# apidocgen writes the REST API sidebar into docs/reference/api; the rule
-# above moves it into place.
-docs/reference/api/sidebar.yml: coderd/apidoc/.gen
-	touch "$@"
+# docsmanifestgen writes the REST API sidebar from the tags in swagger.json.
+# The docs site renders the pages it lists from the same document.
+docs/reference/api/sidebar.yml: coderd/apidoc/swagger.json _gen/bin/docsmanifestgen | _gen
+	tmpdir=$$(mktemp -d -p _gen) && tmpfile=$$(realpath "$$tmpdir")/$(notdir $@) && \
+		_gen/bin/docsmanifestgen rest-api -out "$$tmpfile" && \
+		mv "$$tmpfile" "$@" && rm -rf "$$tmpdir"
 
 # clidocgen writes the "Command Line" sidebar into docs/reference/cli along
 # with the reference pages.

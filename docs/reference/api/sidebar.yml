@@ -30,8 +30,6 @@
   path: ./initscript.md
 - title: Insights
   path: ./insights.md
-- title: MCP
-  path: ./mcp.md
 - title: Members
   path: ./members.md
 - title: Notifications

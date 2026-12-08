@@ -80,7 +80,6 @@ jobs:
             docs-gen:
               - "docs/manifest.json"
               - "docs/**/sidebar.yml"
-              - "docs/reference/api/**"
               - "docs/reference/api-key-scopes.md"
               - "docs/reference/workspace-related-data.md"
               - "docs/reference/cli/**"
