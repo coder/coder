@@ -135,7 +135,8 @@ jobs:
               - "scripts/Dockerfile.base"
               - "scripts/helm.sh"
             ci:
-              - ".github/scripts/start-pg17-workers.sh"
+              - ".github/scripts/postgres-background.sh"
+              - ".github/scripts/start-postgres.sh"
               - ".github/actions/**"
               - ".github/workflows/**"
             offlinedocs:
@@ -494,14 +495,21 @@ jobs:
       - name: Download Go modules
         run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
-      - name: Start PostgreSQL container
-        run: make test-postgres-docker
+      - name: Start PostgreSQL for schema generation
+        env:
+          PGPASSWORD: postgres
+          TEST_POSTGRES_LOG_STATEMENT: all
+        run: |
+          ./.github/scripts/start-postgres.sh 13
+          createdb -h 127.0.0.1 -U postgres schema_dump
 
       # Reject an outdated input record before make gen could invoke Terraform.
       - name: Check Terraform fixture record
         run: ./provisioner/terraform/testdata/generate.sh --check
 
       - name: make gen
+        env:
+          DB_DUMP_CONNECTION_URL: postgresql://postgres:postgres@127.0.0.1:5432/schema_dump?sslmode=disable
         timeout-minutes: 8
         run: |
           # Remove golden files to detect discrepancy in generated files.
@@ -514,16 +522,12 @@ jobs:
       - name: Check for unstaged files
         run: ./scripts/check_unstaged.sh
 
-      - name: Collect PostgreSQL logs
-        if: always()
-        run: make test-postgres-docker-logs > postgres.log 2>&1
-
       - name: Upload PostgreSQL logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gen-postgres-logs
-          path: postgres.log
+          path: ${{ runner.temp }}/postgres.log
 
   fmt:
     needs: changes
@@ -758,17 +762,12 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # Overlaps the PostgreSQL start with the setup steps below. The test
-      # action waits for it and fails if its settings differ from these.
-      - name: Start PostgreSQL in the background (Linux)
-        if: runner.os == 'Linux'
-        env:
-          POSTGRES_VERSION: "13"
-          TEST_POSTGRES_LOG_STATEMENT: none
-        run: ./.github/scripts/postgres-background.sh start
-
       - name: Setup RAM Disks (Windows)
         uses: ./.github/actions/setup-ramdisk
+
+      - name: Start PostgreSQL 13
+        if: runner.os == 'Linux'
+        run: ./.github/scripts/postgres-background.sh start 13
 
       - name: Setup Go Paths
         uses: ./.github/actions/setup-go-paths
@@ -835,7 +834,6 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/test-go-pg
         with:
-          postgres-version: "13"
           # Our Linux runners have 16 cores. Other repository owners run on
           # smaller GitHub-hosted runners.
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
@@ -914,25 +912,14 @@ jobs:
         with:
           egress-policy: audit
 
-      # The pubsub disconnect test starts its own minimum-version (PG13) server.
-      - name: Prefetch PostgreSQL 13 during checkout
-        run: nohup docker pull us-docker.pkg.dev/coder-v2-images-public/public/postgres:13 > "$RUNNER_TEMP/postgres-pull-13.log" 2>&1 < /dev/null &
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Start PostgreSQL during tool setup
-        env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
-          PG17_CLUSTERS: ${{ runner.temp }}/pg17-clusters
-        run: |
-          mkdir -p "$PG17_CLUSTERS"
-          sudo mount -t tmpfs -o "size=12g,mode=0700,uid=$(id -u)" tmpfs "$PG17_CLUSTERS"
-          nohup ./.github/scripts/start-pg17-workers.sh \
-            > "$PG17_CLUSTERS/setup.log" 2>&1 < /dev/null &
+      - name: Start PostgreSQL 17
+        run: ./.github/scripts/postgres-background.sh start 17
 
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
@@ -947,19 +934,6 @@ jobs:
         uses: ./.github/actions/test-cache/download
         with:
           key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Download Go modules
-        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
-
-      - name: Verify PostgreSQL startup
-        run: |
-          dir="$RUNNER_TEMP/pg17-clusters"
-          until [[ -s "$dir/status" ]]; do
-            if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
-            sleep 0.1
-          done
-          cat "$dir/setup.log"
-          test "$(cat "$dir/status")" = 0
 
       - name: Normalize File and Directory Timestamps
         shell: bash
@@ -989,13 +963,7 @@ jobs:
 
       - name: Test with PostgreSQL Database
         uses: ./.github/actions/test-go-pg
-        env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg17-sockets
         with:
-          postgres-version: "17"
-          dependencies-prepared: "true"
-          # Our Linux runners have 16 cores. Other repository owners run on
-          # smaller GitHub-hosted runners.
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
           test-parallelism-tests: ${{ github.repository_owner == 'coder' && '16' || '8' }}
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
@@ -1043,13 +1011,8 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # Overlaps the PostgreSQL start with the setup steps below. The test
-      # action waits for it and fails if its settings differ from these.
-      - name: Start PostgreSQL in the background
-        env:
-          POSTGRES_VERSION: "17"
-          TEST_POSTGRES_LOG_STATEMENT: none
-        run: ./.github/scripts/postgres-background.sh start
+      - name: Start PostgreSQL 17
+        run: ./.github/scripts/postgres-background.sh start 17
 
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
@@ -1103,7 +1066,6 @@ jobs:
       - name: Run Tests
         uses: ./.github/actions/test-go-pg
         with:
-          postgres-version: "17"
           test-parallelism-packages: "8"
           test-parallelism-tests: "4"
           skip-packages: "./coderd"
@@ -1151,6 +1113,9 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Start PostgreSQL 17
+        run: ./.github/scripts/postgres-background.sh start 17
+
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
         with:
@@ -1180,7 +1145,6 @@ jobs:
       - name: Run Tests
         uses: ./.github/actions/test-go-pg
         with:
-          postgres-version: "17"
           test-parallelism-packages: "8"
           test-parallelism-tests: "8"
           test-packages: "./coderd"
@@ -1586,7 +1550,7 @@ jobs:
         with:
           targets: build-slim
 
-  # sqlc-vet runs a postgres docker container, runs Coder migrations, and then
+  # sqlc-vet starts PostgreSQL, runs Coder migrations, and then
   # runs sqlc-vet to ensure all queries are valid. This catches any mistakes
   # in migrations or sqlc queries that makes a query unable to be prepared.
   sqlc-vet:
@@ -1604,11 +1568,8 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-
-      # Overlaps the PostgreSQL start with the setup steps below. See the
-      # script for why it starts before them.
-      - name: Start PostgreSQL in the background
-        run: ./.github/scripts/postgres-background.sh start
+      - name: Start PostgreSQL 17
+        run: ./.github/scripts/postgres-background.sh start 17
 
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
@@ -1621,9 +1582,8 @@ jobs:
       - name: Download Go modules
         run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
-      - name: Wait for PostgreSQL
-        run: ./.github/scripts/postgres-background.sh wait
-
       - name: Setup and run sqlc vet
         run: |
-          make sqlc-vet
+          ./.github/scripts/postgres-background.sh wait
+          # The Make target normally provisions Docker for local development.
+          make --old-file=test-postgres-docker sqlc-vet

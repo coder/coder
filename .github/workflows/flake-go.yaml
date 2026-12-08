@@ -62,6 +62,10 @@ jobs:
             --max-selected-tests 100 \
             --out-matrix "$RUNNER_TEMP/flake-matrix.json"
 
+      - name: Start PostgreSQL 13
+        if: ${{ fromJSON(steps.selector.outputs.matrix).include[0] != null }}
+        run: ./.github/scripts/postgres-background.sh start 13
+
       - name: Set up Terraform
         if: ${{ fromJSON(steps.selector.outputs.matrix).include[0] != null }}
         uses: ./.github/actions/setup-mise
@@ -88,7 +92,6 @@ jobs:
         if: ${{ fromJSON(steps.selector.outputs.matrix).include[0] != null }}
         uses: ./.github/actions/test-go-pg
         with:
-          postgres-version: "13"
           test-parallelism-packages: "4"
           test-parallelism-tests: "16"
           test-count: "35"

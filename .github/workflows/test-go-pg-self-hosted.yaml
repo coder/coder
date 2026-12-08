@@ -32,6 +32,9 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Start PostgreSQL 13
+        run: ./.github/scripts/postgres-background.sh start 13
+
       - name: Setup Go Paths
         uses: ./.github/actions/setup-go-paths
 
@@ -81,7 +84,6 @@ jobs:
       - name: Test with PostgreSQL Database (Linux)
         uses: ./.github/actions/test-go-pg
         with:
-          postgres-version: "13"
           test-parallelism-packages: "8"
           test-parallelism-tests: "8"
           # Run without the test cache on main, matching the Linux CI job.

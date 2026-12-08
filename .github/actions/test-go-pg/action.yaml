@@ -3,13 +3,9 @@ description: "Run Go tests with PostgreSQL database"
 
 inputs:
   postgres-version:
-    description: "PostgreSQL version to use"
+    description: "Embedded PostgreSQL version for Windows and macOS"
     required: false
     default: "13"
-  dependencies-prepared:
-    description: The caller already downloaded Go modules and started PostgreSQL
-    required: false
-    default: "false"
   test-parallelism-packages:
     description: "Number of packages to test in parallel (-p flag)"
     required: false
@@ -84,18 +80,12 @@ runs:
         sudo mount -t tmpfs -o size=16g tmpfs "${GOTMPDIR}"
 
     - name: Download Go modules
-      if: inputs.dependencies-prepared != 'true'
       shell: bash
       run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
-    # Waits for a container that the job started in the background with
-    # .github/scripts/postgres-background.sh, or starts one itself.
-    - name: Start PostgreSQL Docker container (Linux)
-      if: runner.os == 'Linux' && inputs.dependencies-prepared != 'true'
+    - name: Verify PostgreSQL startup (Linux)
+      if: runner.os == 'Linux'
       shell: bash
-      env:
-        POSTGRES_VERSION: ${{ inputs.postgres-version }}
-        TEST_POSTGRES_LOG_STATEMENT: none
       run: ./.github/scripts/postgres-background.sh wait
 
     - name: Start I/O sampler (Linux)
@@ -274,24 +264,12 @@ runs:
           [[ -f "${pidfile}" ]] && kill "$(cat "${pidfile}")" 2> /dev/null || true
         done
 
-    - name: Collect PostgreSQL logs (Linux)
-      if: always() && !success() && runner.os == 'Linux'
-      shell: bash
-      env:
-        POSTGRES_VERSION: ${{ inputs.postgres-version }}
-      run: |
-        if [[ -n "${PG17_SOCKETS:-}" ]]; then
-          cp "$PG17_SOCKETS/postgres.log" postgres.log
-        else
-          make test-postgres-docker-logs > postgres.log 2>&1
-        fi
-
     - name: Upload PostgreSQL logs (Linux)
       if: always() && !success() && runner.os == 'Linux'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
         name: postgres-logs-${{ github.job }}
-        path: postgres.log
+        path: ${{ runner.temp }}/postgres.log
 
     - name: Upload I/O samples (Linux)
       if: always() && !success() && runner.os == 'Linux'
