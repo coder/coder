@@ -27,8 +27,9 @@ type MCPServerOAuth2ConnectResponse struct {
 }
 
 // UserMCPServerOAuth2Connect starts the OAuth2 flow that connects an MCP
-// server for user. The callback needs the cookie that the response sets,
-// so the HTTP client must have a cookie jar.
+// server for user, who must be the caller or a service account. The callback
+// needs the cookie that the response sets, so the HTTP client must have a
+// cookie jar.
 func (c *Client) UserMCPServerOAuth2Connect(ctx context.Context, organizationID uuid.UUID, user string, id uuid.UUID) (MCPServerOAuth2ConnectResponse, error) {
 	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/organizations/%s/members/%s/mcp-servers/%s/oauth2/connect", organizationID, user, id), nil)
 	if err != nil {
