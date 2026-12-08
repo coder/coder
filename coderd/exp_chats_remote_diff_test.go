@@ -45,6 +45,7 @@ func TestGetChatRemoteDiff(t *testing.T) {
 		shareeToken        = "sharee-git-token"
 		headSHA            = "0123456789abcdef0123456789abcdef01234567"
 		rateLimitedBranch  = "feature/limited"
+		estimatedBranch    = "feature/estimated"
 		diffContents       = "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n"
 		noRetryTimePath    = "no-retry-time.go"
 		upstreamRetryAfter = 60
@@ -108,6 +109,10 @@ func TestGetChatRemoteDiff(t *testing.T) {
 		case strings.Contains(r.URL.Path, "/commits/"):
 			if strings.HasSuffix(r.URL.EscapedPath(), url.PathEscape(rateLimitedBranch)) {
 				w.Header().Set("Retry-After", strconv.Itoa(upstreamRetryAfter))
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			if strings.HasSuffix(r.URL.EscapedPath(), url.PathEscape(estimatedBranch)) {
 				w.WriteHeader(http.StatusTooManyRequests)
 				return
 			}
@@ -219,13 +224,14 @@ func TestGetChatRemoteDiff(t *testing.T) {
 
 	ref := codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: "feature/expand"}
 	limitedRef := codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: rateLimitedBranch}
+	estimatedRef := codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: estimatedBranch}
 	forkRef := codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: "feature/fork"}
 	var prOnlyRef codersdk.DiffStatusRef
 	linkExternalAuth("github-test", user.UserID, ownerToken)
 	linkExternalAuth(secondProviderID, user.UserID, secondToken)
 	chat := newChat(t, setupCtx, user.UserID, map[codersdk.DiffStatusRef]string{
 		forkRef: "https://" + host + "/upstream/project/pull/7",
-	}, ref, limitedRef, forkRef)
+	}, ref, limitedRef, estimatedRef, forkRef)
 
 	shareeRawClient, sharee := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
 	shareeClient := codersdk.NewExperimentalClient(shareeRawClient)
@@ -280,17 +286,28 @@ func TestGetChatRemoteDiff(t *testing.T) {
 		require.Nil(t, diff.Branch)
 	})
 
-	runRemoteDiffSubtest(t, "DiffRateLimited", func(t *testing.T, ctx context.Context) {
-		resp, err := client.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chat.ID), nil,
-			codersdk.WithChatDiffStatusRef(limitedRef),
-		)
-		require.NoError(t, err)
-		defer resp.Body.Close()
-		require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
-		retryAfter, err := strconv.Atoi(resp.Header.Get("Retry-After"))
-		require.NoError(t, err)
-		require.InDelta(t, upstreamRetryAfter, retryAfter, 5)
-	})
+	for _, tc := range []struct {
+		ref    codersdk.DiffStatusRef
+		detail string
+	}{
+		{limitedRef, "The git provider rate limits requests until"},
+		{estimatedRef, "The git provider sent no usable retry time"},
+	} {
+		runRemoteDiffSubtest(t, tc.ref.GitBranch, func(t *testing.T, ctx context.Context) {
+			resp, err := client.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chat.ID), nil,
+				codersdk.WithChatDiffStatusRef(tc.ref),
+			)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
+			retryAfter, err := strconv.Atoi(resp.Header.Get("Retry-After"))
+			require.NoError(t, err)
+			require.InDelta(t, upstreamRetryAfter, retryAfter, 5)
+			var response codersdk.Response
+			require.NoError(t, codersdk.ReadBodyAsJSON(resp, &response))
+			require.Contains(t, response.Detail, tc.detail)
+		})
+	}
 
 	runRemoteDiffSubtest(t, "CachesContents", func(t *testing.T, ctx context.Context) {
 		const filePath = "src/cached file.go"
