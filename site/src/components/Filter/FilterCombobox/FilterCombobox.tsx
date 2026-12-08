@@ -135,7 +135,7 @@ export function FilterCombobox({
 		valueSuggestions,
 		inlineSections,
 		chipValues,
-		chipHighlight,
+		isChipHighlighted,
 		isOptionSelected,
 		highlightRef,
 		scopeState,
@@ -510,17 +510,12 @@ export function FilterCombobox({
 								display.value
 							).toLowerCase();
 							const displayText = prefix ? chipToken(prefix, value) : value;
-							const highlightedPart = (pill: boolean) =>
-								chipHighlight?.kind === "all" ||
-								(chipHighlight?.kind === "part" &&
-									chipHighlight.token === token &&
-									chipHighlight.pill === pill);
 							return (
 								<span key={token} className="inline-flex min-w-0 max-w-full">
 									<FilterComboboxChip
 										value={token}
 										removeLabel={`Remove ${displayText}`}
-										highlighted={highlightedPart(false)}
+										highlighted={isChipHighlighted(token, false)}
 										className={cn(
 											labelOnly && labelOnlyChipClassName,
 											pillToggle && "rounded-r-none",
@@ -531,7 +526,7 @@ export function FilterCombobox({
 									{category && pillToggle && (
 										<FilterComboboxChip
 											removeLabel={pillToggle.pillRemoveLabel(value)}
-											highlighted={highlightedPart(true)}
+											highlighted={isChipHighlighted(token, true)}
 											onRemove={(event) => {
 												// Assistive-technology activation unmounts the focused
 												// pill, so focus moves to the search input.
@@ -593,7 +588,6 @@ export function FilterCombobox({
 									: placeholder
 							}
 							onFocus={actions.onInputFocus}
-							onBlur={actions.clearChipHighlight}
 							// A click on the already focused input reopens a dismissed menu.
 							onClick={actions.onInputFocus}
 							onKeyDown={actions.onInputKeyDown}

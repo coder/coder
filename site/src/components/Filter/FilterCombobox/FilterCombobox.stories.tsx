@@ -769,6 +769,19 @@ export const ScopeToggleKeyboard: Story = {
 	},
 };
 
+// The first Backspace highlights the scope pill, which goes before its chip.
+export const BackspaceHighlightsScopePill: Story = {
+	...ScopeToggle,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("combobox", {
+				name: "Search and filter…",
+			}),
+		);
+		await userEvent.keyboard("{Backspace}");
+	},
+};
+
 export const ScopeToggleTypedMatch: Story = {
 	...ScopeToggle,
 	play: async ({ canvasElement }) => {

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "#/components/Toaster/toast";
+import { MODIFIER_KEYS } from "#/utils/platform";
 
 export const COPY_FAILED_MESSAGE = "Failed to copy text to clipboard";
 const DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [role="alertdialog"]';
-const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
 export const HTTP_FALLBACK_DATA_ID = "http-fallback";
 
 export type UseClipboardInput = Readonly<{

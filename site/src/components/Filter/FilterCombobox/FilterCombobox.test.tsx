@@ -3185,6 +3185,39 @@ describe("FilterCombobox", () => {
 		expect(input).toHaveFocus();
 	});
 
+	it.each<[string, (harness: ReturnType<typeof setup>) => Promise<void>]>([
+		[
+			"ArrowRight past the last chip",
+			({ user }) => user.keyboard("{ArrowRight}"),
+		],
+		["a click", ({ user, input }) => user.click(input)],
+	])("drops the Backspace highlight on %s", async (_, dropHighlight) => {
+		const harness = setup([ownerCategory, statusCategory], {
+			initialValue: "owner:alice status:running",
+		});
+
+		await harness.user.click(harness.input);
+		await harness.user.keyboard("{Backspace}");
+		await dropHighlight(harness);
+		await harness.user.keyboard("{Backspace}");
+
+		expect(harness.onChange).not.toHaveBeenCalled();
+	});
+
+	it("clears every chip with Cmd or Ctrl+A then Backspace while a category is open", async () => {
+		const { user, onChange, filtersButton } = setup(
+			[ownerCategory, statusCategory],
+			{ initialValue: "owner:alice status:running" },
+		);
+
+		await user.click(filtersButton);
+		await user.keyboard("{ArrowRight}");
+		await screen.findByRole("option", { name: "alice" });
+		await user.keyboard(`${SELECT_ALL}{Backspace}`);
+
+		expect(onChange).toHaveBeenLastCalledWith("");
+	});
+
 	it("clears every chip with Clear all while a category is open", async () => {
 		const { user, onChange, input, filtersButton } = setup(
 			[ownerCategory, statusCategory, attributesCategory],

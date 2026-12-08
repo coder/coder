@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useQueries, useQuery, useQueryClient } from "react-query";
 import { useDebouncedFunction, useDebouncedValue } from "#/hooks/debounce";
-import { isMac } from "#/utils/platform";
+import { isMac, MODIFIER_KEYS } from "#/utils/platform";
 import {
 	chipToken,
 	collectValueSuggestions,
@@ -28,14 +28,18 @@ import type { FilterCategory, FilterOption } from "./types";
 import { categoryChipKeys } from "./types";
 
 /**
- * Chips selected from the empty input for removal: every chip after Cmd+A
- * (Ctrl+A off macOS), or one chip or scope pill after Backspace.
+ * Chips selected from the input for removal: every chip after Cmd+A (Ctrl+A
+ * off macOS) once the input's text, if any, is all selected, or one chip or
+ * scope pill after Backspace in the empty input.
  */
 type ChipHighlight =
 	| { kind: "all" }
 	| { kind: "part"; token: string; pill: boolean };
 
-const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
+const isSameChipPart = (
+	part: { token: string; pill: boolean },
+	other: { token: string; pill: boolean },
+) => part.token === other.token && part.pill === other.pill;
 
 // Shorter prefixes would list the category for ordinary searches such as `sh`.
 const SCOPE_MATCH_MIN_QUERY_LENGTH = 3;
@@ -1393,7 +1397,8 @@ export const useFilterCombobox = ({
 	};
 
 	const handleInputFocus = () => {
-		// A click moves the caret, so Backspace must edit text again.
+		// Focus returns from elsewhere, or a click moves the caret, so Backspace
+		// must edit text again.
 		setChipHighlight(null);
 		if (mode === "category") {
 			return;
@@ -1522,24 +1527,19 @@ export const useFilterCombobox = ({
 	const [chipHighlightState, setChipHighlight] = useState<ChipHighlight | null>(
 		null,
 	);
-	// A highlight whose chip is gone, such as after a click removes it, lapses.
-	const chipHighlight =
+	// A highlight whose chip is gone, such as after a click removes it, lapses,
+	// as does a single chip's once a category opens.
+	const chipHighlightLive =
 		chipHighlightState?.kind === "part"
-			? chipParts(chipValues).some(
-					(part) =>
-						part.token === chipHighlightState.token &&
-						part.pill === chipHighlightState.pill,
+			? mode !== "category" &&
+				chipParts(chipValues).some((part) =>
+					isSameChipPart(part, chipHighlightState),
 				)
-				? chipHighlightState
-				: null
-			: chipValues.length > 0
-				? chipHighlightState
-				: null;
+			: chipValues.length > 0;
+	const chipHighlight = chipHighlightLive ? chipHighlightState : null;
 
-	// Cmd+A (Ctrl+A off macOS) selects every chip once the input's text, if
-	// any, is all selected. While chips are highlighted, Backspace or Delete
-	// removes them, the arrow keys move a single highlight, and any other key
-	// drops it. Returns whether the key was handled.
+	// Returns whether the key was handled. Modifier keys keep the highlight;
+	// other unhandled keys drop it.
 	const handleChipSelectionKey = (
 		event: React.KeyboardEvent<HTMLInputElement>,
 	) => {
@@ -1587,10 +1587,8 @@ export const useFilterCombobox = ({
 		) {
 			event.preventDefault();
 			const parts = chipParts(chips);
-			const index = parts.findIndex(
-				(part) =>
-					part.token === chipHighlight.token &&
-					part.pill === chipHighlight.pill,
+			const index = parts.findIndex((part) =>
+				isSameChipPart(part, chipHighlight),
 			);
 			// Left stops at the first chip; Right past the last returns to the
 			// input.
@@ -1609,7 +1607,7 @@ export const useFilterCombobox = ({
 		const isBackspaceOrDelete =
 			event.key === "Backspace" || event.key === "Delete";
 
-		if (mode !== "category" && handleChipSelectionKey(event)) {
+		if (handleChipSelectionKey(event)) {
 			return;
 		}
 
@@ -1809,7 +1807,10 @@ export const useFilterCombobox = ({
 		valueSuggestions,
 		inlineSections,
 		chipValues,
-		chipHighlight,
+		isChipHighlighted: (token: string, pill: boolean) =>
+			chipHighlight?.kind === "all" ||
+			(chipHighlight?.kind === "part" &&
+				isSameChipPart(chipHighlight, { token, pill })),
 		isOptionSelected,
 		highlightRef,
 		scopeState: (categoryKey: string) => {
@@ -1865,7 +1866,6 @@ export const useFilterCombobox = ({
 			toggleValueSuggestion,
 			onInputFocus: handleInputFocus,
 			onInputKeyDown: handleInputKeyDown,
-			clearChipHighlight: () => setChipHighlight(null),
 			onInputValueChange: handleInputValueChange,
 			setHighlightedValue,
 			onHighlightedValueChange: handleHighlightedValueChange,
