@@ -98,15 +98,15 @@ describe("Local diff context loading", () => {
 					{
 						message: "Workspace file no longer matches the text in the diff.",
 						detail:
-							"Refresh the diff and try again. Some Git clean filters and non-UTF-8 files are not supported.",
+							"Refresh the diff and try again. Some Git clean filters are not supported.",
 					},
-					{ status: 409 },
+					{ status: 412 },
 				);
 			},
-			thrown: "status code 409",
+			thrown: "status code 412",
 			message: "Workspace file no longer matches the text in the diff.",
 			description:
-				"Refresh the diff and try again. Some Git clean filters and non-UTF-8 files are not supported.",
+				"Refresh the diff and try again. Some Git clean filters are not supported.",
 		},
 		{
 			name: "the server cannot read the file",
