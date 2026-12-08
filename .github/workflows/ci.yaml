@@ -757,6 +757,15 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # Overlaps the PostgreSQL start with the setup steps below. The test
+      # action waits for it and fails if its settings differ from these.
+      - name: Start PostgreSQL in the background (Linux)
+        if: runner.os == 'Linux'
+        env:
+          POSTGRES_VERSION: "13"
+          TEST_POSTGRES_LOG_STATEMENT: none
+        run: ./.github/scripts/postgres-background.sh start
+
       - name: Setup RAM Disks (Windows)
         uses: ./.github/actions/setup-ramdisk
 
@@ -910,6 +919,14 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # Overlaps the PostgreSQL start with the setup steps below. The test
+      # action waits for it and fails if its settings differ from these.
+      - name: Start PostgreSQL in the background
+        env:
+          POSTGRES_VERSION: "17"
+          TEST_POSTGRES_LOG_STATEMENT: none
+        run: ./.github/scripts/postgres-background.sh start
+
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
         with:
@@ -1002,6 +1019,14 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+
+      # Overlaps the PostgreSQL start with the setup steps below. The test
+      # action waits for it and fails if its settings differ from these.
+      - name: Start PostgreSQL in the background
+        env:
+          POSTGRES_VERSION: "17"
+          TEST_POSTGRES_LOG_STATEMENT: none
+        run: ./.github/scripts/postgres-background.sh start
 
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
@@ -1556,6 +1581,12 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+
+      # Overlaps the PostgreSQL start with the setup steps below. See the
+      # script for why it starts before them.
+      - name: Start PostgreSQL in the background
+        run: ./.github/scripts/postgres-background.sh start
+
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
         with:
@@ -1566,6 +1597,9 @@ jobs:
 
       - name: Download Go modules
         run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
+
+      - name: Wait for PostgreSQL
+        run: ./.github/scripts/postgres-background.sh wait
 
       - name: Setup and run sqlc vet
         run: |
