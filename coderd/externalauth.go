@@ -107,7 +107,7 @@ func (api *API) externalAuthByID(w http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Connect external auth for user
-// @Description Starts the OAuth2 flow that connects an external authentication provider for the user and returns the URL to open in a browser. The user must be you or a service account, which cannot log in to the dashboard to connect the provider itself. The response sets a cookie that the callback needs. For a provider that uses the device flow, the route returns a 400 status code: use the device route instead.
+// @Description Starts the OAuth2 flow that connects an external authentication provider for the user and returns the URL to open in a browser. The user must be you or a service account. A service account cannot log in to the dashboard, so you connect the provider for the service account. The response sets a cookie that the callback needs. For a provider that uses the device flow, the route returns a 400 status code: use the device route instead.
 // @ID connect-external-auth-for-user
 // @Security CoderSessionToken
 // @Accept json
@@ -293,7 +293,7 @@ func (api *API) postExternalAuthDeviceByID(rw http.ResponseWriter, r *http.Reque
 }
 
 // @Summary Post external auth device for user
-// @Description Exchanges a device code for a token of the external authentication provider and saves the token as the user's link to the provider. The user must be you or a service account. Use it to finish a device flow for a service account after you enter the user code at the provider. For a provider that does not use the device flow, the route returns a 400 status code.
+// @Description Exchanges a device code for a token of the external authentication provider and saves the token as the user's link to the provider. The user must be you or a service account. Use this route to finish a device flow for a service account after you enter the user code at the provider. For a provider that does not use the device flow, the route returns a 400 status code.
 // @ID post-external-auth-device-for-user
 // @Security CoderSessionToken
 // @Accept json
