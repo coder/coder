@@ -2163,7 +2163,7 @@ type ChatDiffContents struct {
 }
 
 // ChatDiffFileMaxSize is the largest file size, in bytes, returned by
-// GetChatDiffLocalFile and used in chat diff file size errors.
+// GetChatDiffFile or GetChatDiffLocalFile. Larger files return HTTP 413.
 const ChatDiffFileMaxSize int64 = 1 << 20
 
 // ChatDiffFileContents contains the text used to expand a chat diff.
@@ -3548,10 +3548,10 @@ func (c *Client) GetChatDiffContents(
 	return requestJSON[ChatDiffContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chatID), http.StatusOK, nil, opts...)
 }
 
-// GetChatDiffFile returns path at commit sha in the chat's repository. The
-// path is relative to the repository root. To expand a diff, pass
-// ChatDiffContents.HeadSHA as sha. Pass WithChatDiffStatusRef to select a ref
-// other than the primary one.
+// GetChatDiffFile returns path relative to the chat's repository root at sha,
+// a full lowercase hex commit SHA. To expand a diff, pass ChatDiffContents.HeadSHA;
+// if it is empty, do not request hidden lines. Files exceeding ChatDiffFileMaxSize
+// return HTTP 413. Use WithChatDiffStatusRef to select a non-primary ref.
 func (c *Client) GetChatDiffFile(
 	ctx context.Context,
 	chatID uuid.UUID,

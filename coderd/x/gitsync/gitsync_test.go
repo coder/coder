@@ -25,8 +25,8 @@ import (
 	"github.com/coder/quartz"
 )
 
-// newRefresherWithFakes keeps existing tests' provider and token fixtures
-// independent while supplying them together to the refresher.
+// newRefresherWithFakes adapts separate provider and token fakes into one
+// AccessResolver.
 func newRefresherWithFakes(
 	providers func(context.Context, string) gitprovider.Provider,
 	tokens func(context.Context, uuid.UUID, string) (*string, error),

@@ -73,7 +73,10 @@ CODER_EXTERNAL_AUTH_0_REGEX=gitlab\.example\.com
 
 ### Multiple providers matching a repository
 
-Chat diffs and status checks use the first matching configuration that can resolve the repository and supply a token for the user.
+For chat diffs, status checks, and file expansion, Coder uses the first matching configuration that can resolve the repository and supply a token.
+Chat diffs and status checks use the chat owner's linked account.
+Expanding a file in a diff uses the viewer's own linked account, so viewers can see a shared diff without being able to expand its files.
+
 Coder checks explicitly configured providers in this order:
 
 1. Configuration file entries in the order they appear.
