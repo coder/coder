@@ -64,7 +64,7 @@ func TestChatDiffFileCacheEvictsEmptyFiles(t *testing.T) {
 	const keyShortfall = 16
 	repositoryURL := strings.Repeat("a", mebibyte-keyShortfall)
 	const path = "empty"
-	for range chatDiffFileCacheBytes/mebibyte - 1 {
+	for range chatDiffFileCacheMaxBytes/mebibyte - 1 {
 		key := chatDiffFileCacheKey{userID: uuid.New(), repositoryURL: repositoryURL, path: path}
 		cache.Set(key, key.entry(nil), chatDiffFileCacheTTL)
 	}

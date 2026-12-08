@@ -5132,7 +5132,7 @@ const docTemplate = `{
                         }
                     },
                     "413": {
-                        "description": "File larger than 1 MiB",
+                        "description": "File exceeds the size limit",
                         "schema": {
                             "$ref": "#/definitions/codersdk.Response"
                         }
@@ -5171,7 +5171,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff/local-file": {
             "get": {
-                "description": "Reads a workspace file under the caller-selected repo_root.\nPaths and symlinks that leave repo_root are refused.\nRequires SSH access to the workspace.",
+                "description": "Requires workspace SSH access. Paths and symlinks that leave the caller-selected repo_root are refused.",
                 "produces": [
                     "application/json"
                 ],
@@ -5205,7 +5205,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Expected Git blob ID or lowercase hex prefix (4 to 64 characters); returns 412 if the text does not match",
+                        "description": "Expected new-side Git blob ID or lowercase hex prefix; returns LF text if only CRLF-to-LF normalization matches, or 412 if neither matches",
                         "name": "object_id",
                         "in": "query"
                     }

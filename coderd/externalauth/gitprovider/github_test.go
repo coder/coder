@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
+	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
 
@@ -600,29 +601,33 @@ func TestGitHubRatelimit_TruncatedBody(t *testing.T) {
 func TestGitHubRatelimit_403NormalError(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("X-Ratelimit-Remaining", "4999")
-		w.Header().Set("X-Ratelimit-Reset", fmt.Sprint(time.Now().Add(time.Hour).Unix()))
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"message": "Bad credentials"}`))
-	}))
-	defer srv.Close()
+	for _, name := range []string{"CompleteBody", "TruncatedBody"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("X-Ratelimit-Remaining", "4999")
+				w.Header().Set("X-Ratelimit-Reset", fmt.Sprint(time.Now().Add(time.Hour).Unix()))
+				if name == "TruncatedBody" {
+					w.Header().Set("Content-Length", "1000")
+				}
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"message": "Bad credentials"}`))
+			}))
+			t.Cleanup(srv.Close)
+			gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
+			require.NoError(t, err)
 
-	gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
-	require.NoError(t, err)
-	require.NotNil(t, gp)
-
-	_, err = gp.FetchPullRequestStatus(
-		context.Background(),
-		"bad-token",
-		gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
-	)
-	require.Error(t, err)
-
-	var rlErr *gitprovider.RateLimitError
-	assert.False(t, errors.As(err, &rlErr), "error should NOT be *RateLimitError")
-	assert.Contains(t, err.Error(), "403")
-	assert.Contains(t, err.Error(), "Bad credentials")
+			_, err = gp.FetchPullRequestStatus(t.Context(), "bad-token", gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1})
+			require.ErrorContains(t, err, "403")
+			var rlErr *gitprovider.RateLimitError
+			require.NotErrorAs(t, err, &rlErr)
+			if name == "TruncatedBody" {
+				assert.NotContains(t, err.Error(), "Bad credentials")
+			} else {
+				assert.Contains(t, err.Error(), "Bad credentials")
+			}
+		})
+	}
 }
 
 func TestGitHubFetchPullRequestDiff(t *testing.T) {
@@ -701,6 +706,11 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 				require.ErrorAs(t, err, &rlErr)
 				assert.Equal(t, clock.Now().Add(time.Minute+gitprovider.RateLimitPadding), rlErr.RetryAfter)
 				assert.Equal(t, tt.rateLimitAt, requests.Load())
+				if tt.rateLimitAt == 1 {
+					assert.ErrorContains(t, err, "read pull request metadata:")
+				} else {
+					assert.ErrorContains(t, err, "fetch pull request diff:")
+				}
 				return
 			}
 			if tt.size > gitprovider.MaxDiffSize {
@@ -725,38 +735,38 @@ const (
 func TestFetchBranchDiff_Ratelimit(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.URL.Path, "/commits/") {
-			_, _ = w.Write([]byte(testHeadSHA))
-			return
-		}
-		if strings.Contains(r.URL.Path, "/compare/") {
-			w.Header().Set("Retry-After", "60")
-			w.WriteHeader(http.StatusTooManyRequests)
-			_, _ = w.Write([]byte(`{"message": "rate limit"}`))
-			return
-		}
-		// First request: repo metadata.
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"default_branch":"main"}`))
-	}))
-	defer srv.Close()
+	for _, tt := range []struct {
+		name, path, operation string
+	}{
+		{"Metadata", "", "read repository metadata:"},
+		{"Compare", "/compare/main..." + testHeadSHA, "compare branch with default branch:"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v3/repos/org/repo" + tt.path:
+					w.Header().Set("Retry-After", "60")
+					w.WriteHeader(http.StatusTooManyRequests)
+				case "/api/v3/repos/org/repo/commits/feat":
+					_, _ = w.Write([]byte(testHeadSHA))
+				default:
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{"default_branch":"main"}`))
+				}
+			}))
+			t.Cleanup(srv.Close)
+			clock := quartz.NewMock(t)
+			gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client(), gitprovider.WithClock(clock))
+			require.NoError(t, err)
 
-	gp, err := gitprovider.New("github", srv.URL+"/api/v3", srv.Client())
-	require.NoError(t, err)
-	require.NotNil(t, gp)
-
-	_, err = gp.FetchBranchDiff(
-		context.Background(),
-		"test-token",
-		gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feat"},
-	)
-	require.Error(t, err)
-
-	var rlErr *gitprovider.RateLimitError
-	require.True(t, errors.As(err, &rlErr), "error should be *RateLimitError, got: %T", err)
-	expected := time.Now().Add(60 * time.Second)
-	assert.WithinDuration(t, expected.Add(gitprovider.RateLimitPadding), rlErr.RetryAfter, 5*time.Second)
+			_, err = gp.FetchBranchDiff(t.Context(), "test-token", gitprovider.BranchRef{Owner: "org", Repo: "repo", Branch: "feat"})
+			var rlErr *gitprovider.RateLimitError
+			require.ErrorAs(t, err, &rlErr)
+			assert.ErrorContains(t, err, tt.operation)
+			assert.Equal(t, clock.Now().Add(time.Minute+gitprovider.RateLimitPadding), rlErr.RetryAfter)
+		})
+	}
 }
 
 func TestFetchPullRequestStatus(t *testing.T) {
@@ -1152,6 +1162,28 @@ func TestGitHubFetchFileContents(t *testing.T) {
 			invalidRef.Path, invalidRef.SHA = tt.path, tt.sha
 			_, err := gp.FetchFileContents(t.Context(), "test-token", invalidRef)
 			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+
+	for _, tt := range []struct{ name, owner, repo string }{
+		{"DotOwner", ".", ref.Repo},
+		{"DotDotOwner", "..", ref.Repo},
+		{"DotRepo", ref.Owner, "."},
+		{"DotDotRepo", ref.Owner, ".."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gp, err := gitprovider.New("github", "https://example.invalid/api/v3", &http.Client{
+				Transport: testutil.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
+					t.Error("invalid repository ref must not reach the HTTP transport")
+					return nil, errors.New("unexpected HTTP request")
+				}),
+			})
+			require.NoError(t, err)
+			invalidRef := ref
+			invalidRef.Owner, invalidRef.Repo = tt.owner, tt.repo
+			_, err = gp.FetchFileContents(t.Context(), "", invalidRef)
+			require.ErrorContains(t, err, "invalid repository owner or name")
 		})
 	}
 
