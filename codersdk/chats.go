@@ -2171,7 +2171,10 @@ type ChatDiffFileContents struct {
 	Contents string `json:"contents"`
 }
 
-// HTTP 400 messages for workspace lookup and agent availability.
+// Chat git watch error messages. These are the user-visible messages
+// the server returns in 400 responses from
+// /api/v2/chats/{id}/stream/git when the chat cannot be
+// observed through a workspace agent.
 const (
 	ChatGitWatchNoWorkspaceMessage       = "Chat has no workspace to watch."
 	ChatGitWatchWorkspaceNotFoundMessage = "Chat workspace not found."
@@ -2181,8 +2184,9 @@ const (
 	ChatGitWatchAgentStatePrefix = "Agent state is "
 )
 
-// ChatGitWatchAgentStateMessage returns the HTTP 400 response message
-// for chat endpoints that require a connected workspace agent.
+// ChatGitWatchAgentStateMessage is the user-visible error message
+// returned from /api/v2/chats/{id}/stream/git when the
+// chat workspace's agent is not in the connected state.
 func ChatGitWatchAgentStateMessage(actual WorkspaceAgentStatus) string {
 	return fmt.Sprintf("%s%q, it must be in the %q state.", ChatGitWatchAgentStatePrefix, actual, WorkspaceAgentConnected)
 }

@@ -687,8 +687,8 @@ func TestGitLabIntegration(t *testing.T) {
 
 				diff, err := vcrProvider.FetchPullRequestDiff(ctx, token, tt.ref)
 				require.NoError(t, err)
-				assert.NotEmpty(t, diff.Contents)
-				assert.Contains(t, diff.Contents, "diff --git")
+				assert.NotEmpty(t, diff)
+				assert.Contains(t, diff, "diff --git")
 			})
 		}
 	})
@@ -810,7 +810,7 @@ func TestGitLabIntegration(t *testing.T) {
 					return
 				}
 				require.NoError(t, err)
-				assert.NotEmpty(t, diff.Contents)
+				assert.NotEmpty(t, diff)
 			})
 		}
 	})

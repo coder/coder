@@ -1,10 +1,15 @@
 package gitprovider
 
 import (
+	"net/http"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/coder/quartz"
 )
 
 func TestCountDiffLines(t *testing.T) {
@@ -51,6 +56,63 @@ func TestCountDiffLines(t *testing.T) {
 			assert.Equal(t, tt.deletions, deletions)
 		})
 	}
+}
+
+func TestParseRetryAfter(t *testing.T) {
+	t.Parallel()
+
+	clk := quartz.NewMock(t)
+	clk.Set(time.Date(2026, 5, 25, 12, 0, 0, 0, time.UTC))
+
+	t.Run("RetryAfterSeconds", func(t *testing.T) {
+		t.Parallel()
+		h := http.Header{}
+		h.Set("Retry-After", "120")
+		d := parseRetryAfter(h, "X-Ratelimit-Reset", clk)
+		assert.Equal(t, 120*time.Second, d)
+	})
+
+	t.Run("GitHubResetHeader", func(t *testing.T) {
+		t.Parallel()
+		future := clk.Now().Add(90 * time.Second)
+		h := http.Header{}
+		h.Set("X-Ratelimit-Reset", strconv.FormatInt(future.Unix(), 10))
+		d := parseRetryAfter(h, "X-Ratelimit-Reset", clk)
+		assert.WithinDuration(t, future, clk.Now().Add(d), time.Second)
+	})
+
+	t.Run("GitLabResetHeader", func(t *testing.T) {
+		t.Parallel()
+		future := clk.Now().Add(45 * time.Second)
+		h := http.Header{}
+		h.Set("RateLimit-Reset", strconv.FormatInt(future.Unix(), 10))
+		d := parseRetryAfter(h, "RateLimit-Reset", clk)
+		assert.WithinDuration(t, future, clk.Now().Add(d), time.Second)
+	})
+
+	t.Run("NoHeaders", func(t *testing.T) {
+		t.Parallel()
+		h := http.Header{}
+		d := parseRetryAfter(h, "X-Ratelimit-Reset", clk)
+		assert.Equal(t, time.Duration(0), d)
+	})
+
+	t.Run("InvalidValue", func(t *testing.T) {
+		t.Parallel()
+		h := http.Header{}
+		h.Set("Retry-After", "not-a-number")
+		d := parseRetryAfter(h, "X-Ratelimit-Reset", clk)
+		assert.Equal(t, time.Duration(0), d)
+	})
+
+	t.Run("RetryAfterTakesPrecedence", func(t *testing.T) {
+		t.Parallel()
+		h := http.Header{}
+		h.Set("Retry-After", "60")
+		h.Set("X-Ratelimit-Reset", strconv.FormatInt(clk.Now().Add(120*time.Second).Unix(), 10))
+		d := parseRetryAfter(h, "X-Ratelimit-Reset", clk)
+		assert.Equal(t, 60*time.Second, d)
+	})
 }
 
 func TestResponseCacheStore(t *testing.T) {

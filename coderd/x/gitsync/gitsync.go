@@ -34,6 +34,10 @@ const (
 	defaultConcurrency = 10
 )
 
+// ProviderResolver maps a git remote origin to the gitprovider
+// that handles it. Returns nil if no provider matches.
+type ProviderResolver func(ctx context.Context, origin string) gitprovider.Provider
+
 var ErrNoTokenAvailable = xerrors.New("no token available")
 
 // ErrStalePullRequest indicates the row's stored PR belongs to a
@@ -44,12 +48,14 @@ var ErrStalePullRequest = xerrors.New("stale pull request")
 // a prior request in the same group hit a rate limit.
 var ErrRateLimitSkipped = xerrors.New("skipped due to rate limit")
 
-// AccessResolver obtains a git provider and the user's token from the same
-// external authentication configuration for an origin. A nil error means
-// the provider is non-nil and the token is non-empty. If none of the matching
-// configurations can supply a token, return ErrNoTokenAvailable (or wrap it)
-// so the worker can apply NoTokenBackoff.
-type AccessResolver func(ctx context.Context, userID uuid.UUID, origin string) (gitprovider.Provider, string, error)
+// TokenResolver obtains the user's git access token for a given
+// remote origin. Should return nil if no token is available, in
+// which case ErrNoTokenAvailable will be returned.
+type TokenResolver func(
+	ctx context.Context,
+	userID uuid.UUID,
+	origin string,
+) (*string, error)
 
 // RefresherOption configures a Refresher.
 type RefresherOption func(*Refresher)
@@ -68,7 +74,8 @@ func WithConcurrency(n int) RefresherOption {
 // fresh PR data from a git provider given a stale
 // database.ChatDiffStatus row.
 type Refresher struct {
-	access      AccessResolver
+	providers   ProviderResolver
+	tokens      TokenResolver
 	logger      slog.Logger
 	clock       quartz.Clock
 	concurrency int
@@ -77,13 +84,15 @@ type Refresher struct {
 // NewRefresher creates a Refresher with the given dependency
 // functions.
 func NewRefresher(
-	access AccessResolver,
+	providers ProviderResolver,
+	tokens TokenResolver,
 	logger slog.Logger,
 	clock quartz.Clock,
 	opts ...RefresherOption,
 ) *Refresher {
 	r := &Refresher{
-		access:      access,
+		providers:   providers,
+		tokens:      tokens,
 		logger:      logger,
 		clock:       clock,
 		concurrency: defaultConcurrency,
@@ -160,13 +169,19 @@ func (r *Refresher) Refresh(
 	// duplicate resolution for rows in the same group.
 	var resolved []resolvedGroup
 	for key, indices := range groups {
-		provider, token, err := r.access(ctx, key.ownerID, key.origin)
-		switch {
-		case err != nil:
-			err = xerrors.Errorf("resolve git access: %w", err)
-		case provider == nil:
-			err = xerrors.Errorf("no provider for origin %q", key.origin)
-		case token == "":
+		provider := r.providers(ctx, key.origin)
+		if provider == nil {
+			err := xerrors.Errorf("no provider for origin %q", key.origin)
+			for _, i := range indices {
+				results[i].Error = err
+			}
+			continue
+		}
+
+		token, err := r.tokens(ctx, key.ownerID, key.origin)
+		if err != nil {
+			err = xerrors.Errorf("resolve token: %w", err)
+		} else if token == nil || len(*token) == 0 {
 			err = ErrNoTokenAvailable
 		}
 		if err != nil {
@@ -178,7 +193,7 @@ func (r *Refresher) Refresh(
 
 		resolved = append(resolved, resolvedGroup{
 			provider: provider,
-			token:    token,
+			token:    *token,
 			indices:  indices,
 		})
 	}

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
-	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
@@ -25,32 +23,14 @@ import (
 	"github.com/coder/quartz"
 )
 
-// newRefresherWithFakes adapts separate provider and token fakes into one
-// AccessResolver.
-func newRefresherWithFakes(
-	providers func(context.Context, string) gitprovider.Provider,
-	tokens func(context.Context, uuid.UUID, string) (*string, error),
-	logger slog.Logger, clock quartz.Clock, opts ...gitsync.RefresherOption,
-) *gitsync.Refresher {
-	return gitsync.NewRefresher(func(ctx context.Context, userID uuid.UUID, origin string) (gitprovider.Provider, string, error) {
-		provider := providers(ctx, origin)
-		if provider == nil {
-			return nil, "", nil //nolint:nilnil // Exercise the refresher's missing-provider handling.
-		}
-		token, err := tokens(ctx, userID, origin)
-		if token == nil {
-			return provider, "", err
-		}
-		return provider, *token, err
-	}, logger, clock, opts...)
-}
-
 // mockProvider implements gitprovider.Provider with function fields
 // so each test can wire only the methods it needs. Any method left
 // nil panics with "unexpected call".
 type mockProvider struct {
 	fetchPullRequestStatus  func(ctx context.Context, token string, ref gitprovider.PRRef) (*gitprovider.PRStatus, error)
 	resolveBranchPR         func(ctx context.Context, token string, ref gitprovider.BranchRef) (*gitprovider.PRRef, error)
+	fetchPullRequestDiff    func(ctx context.Context, token string, ref gitprovider.PRRef) (string, error)
+	fetchBranchDiff         func(ctx context.Context, token string, ref gitprovider.BranchRef) (string, error)
 	parseRepositoryOrigin   func(raw string) (string, string, string, bool)
 	parsePullRequestURL     func(raw string) (gitprovider.PRRef, bool)
 	normalizePullRequestURL func(raw string) string
@@ -73,16 +53,18 @@ func (m *mockProvider) ResolveBranchPullRequest(ctx context.Context, token strin
 	return m.resolveBranchPR(ctx, token, ref)
 }
 
-func (*mockProvider) FetchPullRequestDiff(context.Context, string, gitprovider.PRRef) (gitprovider.Diff, error) {
-	panic("unexpected call to FetchPullRequestDiff")
+func (m *mockProvider) FetchPullRequestDiff(ctx context.Context, token string, ref gitprovider.PRRef) (string, error) {
+	if m.fetchPullRequestDiff == nil {
+		panic("unexpected call to FetchPullRequestDiff")
+	}
+	return m.fetchPullRequestDiff(ctx, token, ref)
 }
 
-func (*mockProvider) FetchBranchDiff(context.Context, string, gitprovider.BranchRef) (gitprovider.Diff, error) {
-	panic("unexpected call to FetchBranchDiff")
-}
-
-func (*mockProvider) FetchFileContents(context.Context, string, gitprovider.FileRef) ([]byte, error) {
-	panic("unexpected call to FetchFileContents")
+func (m *mockProvider) FetchBranchDiff(ctx context.Context, token string, ref gitprovider.BranchRef) (string, error) {
+	if m.fetchBranchDiff == nil {
+		panic("unexpected call to FetchBranchDiff")
+	}
+	return m.fetchBranchDiff(ctx, token, ref)
 }
 
 func (m *mockProvider) ParseRepositoryOrigin(raw string) (owner, repo, normalizedOrigin string, ok bool) {
@@ -151,7 +133,7 @@ func TestRefresher_WithPRURL(t *testing.T) {
 		return new("test-token"), nil
 	}
 
-	r := newRefresherWithFakes(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
+	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
 
 	chatID := uuid.New()
 	row := database.ChatDiffStatus{
@@ -207,7 +189,7 @@ func TestRefresher_BranchResolvesToPR(t *testing.T) {
 		return new("test-token"), nil
 	}
 
-	r := newRefresherWithFakes(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
+	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
 
 	row := database.ChatDiffStatus{
 		ChatID:          uuid.New(),
@@ -249,7 +231,7 @@ func TestRefresher_BranchNoPRYet(t *testing.T) {
 		return new("test-token"), nil
 	}
 
-	r := newRefresherWithFakes(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
+	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
 
 	row := database.ChatDiffStatus{
 		ChatID:          uuid.New(),
@@ -278,7 +260,7 @@ func TestRefresher_NoProviderForOrigin(t *testing.T) {
 		return new("test-token"), nil
 	}
 
-	r := newRefresherWithFakes(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
+	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
 
 	row := database.ChatDiffStatus{
 		ChatID:          uuid.New(),
@@ -319,7 +301,7 @@ func TestRefresher_TokenResolutionFails(t *testing.T) {
 		return nil, xerrors.New("token lookup failed")
 	}
 
-	r := newRefresherWithFakes(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
+	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
 
 	row := database.ChatDiffStatus{
 		ChatID:          uuid.New(),
@@ -351,7 +333,7 @@ func TestRefresher_EmptyToken(t *testing.T) {
 		return new(""), nil
 	}
 
-	r := newRefresherWithFakes(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
+	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
 
 	row := database.ChatDiffStatus{
 		ChatID:          uuid.New(),
@@ -389,7 +371,7 @@ func TestRefresher_ProviderFetchFails(t *testing.T) {
 		return new("test-token"), nil
 	}
 
-	r := newRefresherWithFakes(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
+	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
 
 	row := database.ChatDiffStatus{
 		ChatID:          uuid.New(),
@@ -425,7 +407,7 @@ func TestRefresher_PRURLParseFailure(t *testing.T) {
 		return new("test-token"), nil
 	}
 
-	r := newRefresherWithFakes(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
+	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
 
 	row := database.ChatDiffStatus{
 		ChatID:          uuid.New(),
@@ -466,7 +448,7 @@ func TestRefresher_BatchGroupsByOwnerAndOrigin(t *testing.T) {
 		return new("test-token"), nil
 	}
 
-	r := newRefresherWithFakes(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
+	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
 
 	ownerID := uuid.New()
 	originA := "https://github.com/org/repo"
@@ -514,7 +496,7 @@ func TestRefresher_BatchGroupsByOwnerAndOrigin(t *testing.T) {
 	// Two distinct (ownerID, origin) groups → exactly 2 token
 	// resolution calls.
 	assert.Equal(t, int32(2), tokenCalls.Load(),
-		"access should be resolved once per (owner, origin) group")
+		"TokenResolver should be called once per (owner, origin) group")
 }
 
 func TestRefresher_StaleAtByPRState(t *testing.T) {
@@ -575,7 +557,7 @@ func TestRefresher_StaleAtByPRState(t *testing.T) {
 				return new("test-token"), nil
 			}
 
-			r := newRefresherWithFakes(providers, tokens, slogtest.Make(t, nil), mClock)
+			r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), mClock)
 
 			row := database.ChatDiffStatus{
 				ChatID:           uuid.New(),
@@ -630,7 +612,7 @@ func TestRefresher_RateLimitSkipsRemainingInGroup(t *testing.T) {
 
 	// Concurrency=1 ensures sequential semaphore acquisition so
 	// the rate-limit flag is always visible to later goroutines.
-	r := newRefresherWithFakes(providers, tokens, slogtest.Make(t, nil), quartz.NewReal(), gitsync.WithConcurrency(1))
+	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), quartz.NewReal(), gitsync.WithConcurrency(1))
 
 	ownerID := uuid.New()
 	origin := "https://github.com/org/repo"
@@ -696,43 +678,57 @@ func TestRefresher_RateLimitSkipsRemainingInGroup(t *testing.T) {
 		"FetchPullRequestStatus should be called exactly once")
 }
 
-func TestRefresher_CorrectAccessPerOrigin(t *testing.T) {
+func TestRefresher_CorrectTokenPerOrigin(t *testing.T) {
 	t.Parallel()
 
-	type access struct {
-		provider string
-		token    string
-	}
-	var mu sync.Mutex
-	accessByPR := make(map[int]access)
-	newProvider := func(name string) gitprovider.Provider {
-		return &mockProvider{
-			parsePullRequestURL: func(raw string) (gitprovider.PRRef, bool) {
-				_, suffix, ok := strings.Cut(raw, "/pull/")
-				num, err := strconv.Atoi(suffix)
-				return gitprovider.PRRef{Owner: "org", Repo: "repo", Number: num}, ok && err == nil
-			},
-			fetchPullRequestStatus: func(_ context.Context, token string, ref gitprovider.PRRef) (*gitprovider.PRStatus, error) {
-				mu.Lock()
-				accessByPR[ref.Number] = access{provider: name, token: token}
-				mu.Unlock()
-				return &gitprovider.PRStatus{State: gitprovider.PRStateOpen}, nil
-			},
-		}
-	}
-	public, enterprise := newProvider("public"), newProvider("enterprise")
-	var accessCalls atomic.Int32
-	r := gitsync.NewRefresher(func(_ context.Context, _ uuid.UUID, origin string) (gitprovider.Provider, string, error) {
-		accessCalls.Add(1)
+	var tokenCalls atomic.Int32
+	tokens := func(_ context.Context, _ uuid.UUID, origin string) (*string, error) {
+		tokenCalls.Add(1)
 		switch {
 		case strings.Contains(origin, "github.com"):
-			return public, "gh-public-token", nil
+			return new("gh-public-token"), nil
 		case strings.Contains(origin, "ghes.corp.com"):
-			return enterprise, "ghe-private-token", nil
+			return new("ghe-private-token"), nil
 		default:
-			return nil, "", xerrors.Errorf("unexpected origin: %s", origin)
+			return nil, xerrors.Errorf("unexpected origin: %s", origin)
 		}
-	}, slogtest.Make(t, nil), quartz.NewReal())
+	}
+
+	// Track which token each FetchPullRequestStatus call received,
+	// keyed by chat ID. We pass the chat ID through the PRRef.Number
+	// field (unique per request) so FetchPullRequestStatus can
+	// identify which row it's processing.
+	var mu sync.Mutex
+	tokensByPR := make(map[int]string)
+
+	mp := &mockProvider{
+		parsePullRequestURL: func(raw string) (gitprovider.PRRef, bool) {
+			// Extract a unique PR number from the URL to identify
+			// each row inside FetchPullRequestStatus.
+			var num int
+			switch {
+			case strings.HasSuffix(raw, "/pull/1"):
+				num = 1
+			case strings.HasSuffix(raw, "/pull/2"):
+				num = 2
+			case strings.HasSuffix(raw, "/pull/10"):
+				num = 10
+			default:
+				return gitprovider.PRRef{}, false
+			}
+			return gitprovider.PRRef{Owner: "org", Repo: "repo", Number: num}, true
+		},
+		fetchPullRequestStatus: func(_ context.Context, token string, ref gitprovider.PRRef) (*gitprovider.PRStatus, error) {
+			mu.Lock()
+			tokensByPR[ref.Number] = token
+			mu.Unlock()
+			return &gitprovider.PRStatus{State: gitprovider.PRStateOpen}, nil
+		},
+	}
+
+	providers := func(_ context.Context, _ string) gitprovider.Provider { return mp }
+
+	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), quartz.NewReal())
 
 	ownerID := uuid.New()
 
@@ -775,13 +771,20 @@ func TestRefresher_CorrectAccessPerOrigin(t *testing.T) {
 		require.NotNil(t, res.Params, "result[%d] should have params", i)
 	}
 
-	assert.Equal(t, map[int]access{
-		1:  {provider: "public", token: "gh-public-token"},
-		2:  {provider: "public", token: "gh-public-token"},
-		10: {provider: "enterprise", token: "ghe-private-token"},
-	}, accessByPR)
-	assert.Equal(t, int32(2), accessCalls.Load(),
-		"access should be resolved once per (owner, origin) group")
+	// github.com rows (PR #1 and #2) should use the public token.
+	assert.Equal(t, "gh-public-token", tokensByPR[1],
+		"github.com PR #1 should use gh-public-token")
+	assert.Equal(t, "gh-public-token", tokensByPR[2],
+		"github.com PR #2 should use gh-public-token")
+
+	// ghes.corp.com row (PR #10) should use the GHE token.
+	assert.Equal(t, "ghe-private-token", tokensByPR[10],
+		"ghes.corp.com PR #10 should use ghe-private-token")
+
+	// Token resolution should be called exactly twice — once per
+	// (owner, origin) group.
+	assert.Equal(t, int32(2), tokenCalls.Load(),
+		"TokenResolver should be called once per (owner, origin) group")
 }
 
 func TestRefresher_ConcurrentProcessing(t *testing.T) {
@@ -815,7 +818,7 @@ func TestRefresher_ConcurrentProcessing(t *testing.T) {
 
 	// Concurrency must be >= numRows so all goroutines can enter
 	// simultaneously.
-	r := newRefresherWithFakes(providers, tokens, slogtest.Make(t, nil), quartz.NewReal(), gitsync.WithConcurrency(numRows))
+	r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), quartz.NewReal(), gitsync.WithConcurrency(numRows))
 
 	ownerID := uuid.New()
 	origin := "https://github.com/org/repo"
@@ -942,7 +945,7 @@ func TestRefresher_PRURLBranchMismatch(t *testing.T) {
 			}
 
 			clock := quartz.NewMock(t)
-			r := newRefresherWithFakes(providers, tokens, slogtest.Make(t, nil), clock)
+			r := gitsync.NewRefresher(providers, tokens, slogtest.Make(t, nil), clock)
 
 			row := database.ChatDiffStatus{
 				ChatID:          uuid.New(),

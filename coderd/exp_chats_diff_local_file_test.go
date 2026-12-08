@@ -17,7 +17,6 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
-	"github.com/coder/websocket"
 )
 
 func TestGetChatDiffLocalFile(t *testing.T) {
@@ -51,16 +50,10 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		{"RawCRLF", "crlf.txt", "object_id=137844cd70839ce7084bb9947804c11124290a67", crlf, http.StatusOK},
 		{"NormalizedSHA1Prefix", "crlf.txt", "object_id=6436b80", lf, http.StatusOK},
 		{"NormalizedSHA256", "crlf.txt", "object_id=" + sha256ID, lf, http.StatusOK},
-		{"AmbiguousSHA256Prefix", "crlf.txt", "object_id=" + sha256ID[:40], lf, http.StatusOK},
 		{"ChangedOutsideHunk", "crlf.txt", "object_id=596172e8307d20edcd9f29102d15820f934d3a08", "", http.StatusPreconditionFailed},
 		{"InvalidUTF8WithID", "invalid.txt", "object_id=ce542efaa5124a0437f0c4db329d7ec4b7ba70a7", "", http.StatusUnprocessableEntity},
-		{"InvalidUTF8WithoutID", "invalid.txt", "", "", http.StatusUnprocessableEntity},
 		{"MalformedID", "crlf.txt", "object_id=6436B80", "", http.StatusBadRequest},
-		{"EmptyID", "crlf.txt", "object_id=", "", http.StatusBadRequest},
-		{"MalformedQuery", "crlf.txt", "unused=%zz", "", http.StatusBadRequest},
 		{"NotFound", "missing.txt", "", "File not found in the workspace.", http.StatusNotFound},
-		{"AbsolutePathRejected", filepath.Join(repoRoot, "crlf.txt"), "", "", http.StatusBadRequest},
-		{"MissingPath", "", "", "", http.StatusBadRequest},
 		{"MaxSize", "max.txt", "", strings.Repeat("a", int(codersdk.ChatDiffFileMaxSize)), http.StatusOK},
 		{"TooLarge", "large.txt", "", "", http.StatusRequestEntityTooLarge},
 	} {
@@ -130,13 +123,5 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		_, err := scopedClient.GetChatDiffLocalFile(ctx, chat.ID, repoRoot, "crlf.txt")
 		sdkErr := requireSDKError(t, err, http.StatusForbidden)
 		require.Contains(t, sdkErr.Message, "requires SSH access")
-
-		wsURL := strings.Replace(client.URL.String(), "http", "ws", 1) + "/api/v2/chats/" + chat.ID.String() + "/stream/git"
-		//nolint:bodyclose // websocket.Dial owns the handshake response body.
-		conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
-			HTTPHeader: http.Header{codersdk.SessionTokenHeader: {token}},
-		})
-		require.NoError(t, err)
-		_ = conn.Close(websocket.StatusNormalClosure, "")
 	})
 }

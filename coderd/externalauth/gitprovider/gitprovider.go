@@ -1,10 +1,8 @@
 package gitprovider
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"regexp"
@@ -15,8 +13,6 @@ import (
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
-	"github.com/coder/coder/v2/coderd/util/xhttp"
-	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/quartz"
 )
 
@@ -78,19 +74,41 @@ type BranchRef struct {
 type FileRef struct {
 	Owner string
 	Repo  string
-	// SHA is the full commit SHA to read the file at.
-	SHA string
-	// Path is the file path relative to the repository root.
-	Path string
+	SHA   string
+	Path  string
 }
 
-// Diff is a unified diff and its head commit.
-type Diff struct {
-	Contents string
-	// HeadSHA is the commit on the new side of Contents. It is empty when
-	// the provider cannot identify or revalidate the diff snapshot.
-	HeadSHA string
+// FileReader is implemented by providers that support reading a file by commit.
+type FileReader interface {
+	FetchFileContents(ctx context.Context, token string, ref FileRef) ([]byte, error)
 }
+
+// DiffWithHead is implemented by providers that can identify the head of
+// a rendered patch. A successful fetch can still omit an unknown head SHA.
+type DiffWithHead interface {
+	FetchPullRequestDiffWithHead(ctx context.Context, token string, ref PRRef) (diff, headSHA string, err error)
+	FetchBranchDiffWithHead(ctx context.Context, token string, ref BranchRef) (diff, headSHA string, err error)
+}
+
+var commitSHAPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// IsCommitSHA reports whether s is a full lowercase hex Git commit SHA.
+func IsCommitSHA(s string) bool {
+	return commitSHAPattern.MatchString(s)
+}
+
+var (
+	// ErrFileTooLarge indicates a file exceeded the expansion size limit.
+	ErrFileTooLarge = xerrors.New("file exceeds expansion size limit")
+	// ErrFileNotFound indicates an absent file or a hidden repository.
+	ErrFileNotFound = xerrors.New("file not found")
+	// ErrUnauthorized indicates the provider denied access to a file.
+	ErrUnauthorized = xerrors.New("provider denied access")
+	// ErrNotRegularFile indicates a directory or submodule.
+	ErrNotRegularFile = xerrors.New("not a regular file")
+	// ErrFileStoredInLFS indicates the file contains a Git LFS pointer.
+	ErrFileStoredInLFS = xerrors.New("file is stored in Git LFS")
+)
 
 // DiffStats summarizes the size of a PR's changes.
 type DiffStats struct {
@@ -151,40 +169,8 @@ const MaxDiffSize = 4 << 20 // 4 MiB
 // against over-consumption of request quotas.
 const RateLimitPadding = 5 * time.Minute
 
-// MaxFileSize is the largest file FetchFileContents returns, in bytes.
-const MaxFileSize = codersdk.ChatDiffFileMaxSize
-
-var commitSHAPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
-
-// IsCommitSHA reports whether s is a full lowercase hex SHA-1 or
-// SHA-256 commit SHA.
-func IsCommitSHA(s string) bool {
-	return commitSHAPattern.MatchString(s)
-}
-
 // ErrDiffTooLarge is returned when a diff exceeds MaxDiffSize.
 var ErrDiffTooLarge = xerrors.Errorf("diff exceeds maximum size of %d bytes", MaxDiffSize)
-
-var (
-	// ErrFileTooLarge is returned when a file exceeds MaxFileSize.
-	ErrFileTooLarge = xerrors.Errorf("file exceeds maximum size of %d bytes", MaxFileSize)
-	// ErrFileNotFound is returned when a file does not exist at the
-	// requested commit. Providers also report not found when the
-	// token cannot read the repository.
-	ErrFileNotFound = xerrors.New("file not found")
-	// ErrUnauthorized is returned for HTTP 401 or 403 responses that do
-	// not indicate a rate limit.
-	ErrUnauthorized = xerrors.New("provider denied access")
-	// ErrFileStoredInLFS is returned when a file is a Git LFS
-	// pointer.
-	ErrFileStoredInLFS = xerrors.New("file is stored in Git LFS")
-	// ErrNotRegularFile is returned when the path is a submodule or
-	// directory.
-	ErrNotRegularFile = xerrors.New("path is not a regular file")
-	// ErrFileContentsUnsupported is returned by providers that do
-	// not implement FetchFileContents.
-	ErrFileContentsUnsupported = xerrors.New("provider does not support reading file contents")
-)
 
 // Provider defines the interface that all Git hosting providers
 // implement. Each method is designed to minimize API round-trips
@@ -205,20 +191,14 @@ type Provider interface {
 	// targeting "staging" instead of "main"), so it matches what
 	// the provider shows on the PR's "Files changed" tab.
 	// Returns ErrDiffTooLarge if the diff exceeds MaxDiffSize.
-	FetchPullRequestDiff(ctx context.Context, token string, ref PRRef) (Diff, error)
+	FetchPullRequestDiff(ctx context.Context, token string, ref PRRef) (string, error)
 
 	// FetchBranchDiff returns the diff of a branch compared
 	// against the repository's default branch. This is the
 	// fallback when no pull request exists yet (e.g. the agent
 	// pushed a branch but hasn't opened a PR). Returns
 	// ErrDiffTooLarge if the diff exceeds MaxDiffSize.
-	FetchBranchDiff(ctx context.Context, token string, ref BranchRef) (Diff, error)
-
-	// FetchFileContents returns the contents of a file at a commit.
-	// GitHub may return the target file's contents for a symlink.
-	// It can return ErrFileNotFound, ErrUnauthorized, ErrFileTooLarge,
-	// ErrFileStoredInLFS, ErrNotRegularFile, or ErrFileContentsUnsupported.
-	FetchFileContents(ctx context.Context, token string, ref FileRef) ([]byte, error)
+	FetchBranchDiff(ctx context.Context, token string, ref BranchRef) (string, error)
 
 	// ParseRepositoryOrigin parses a remote origin URL (HTTPS
 	// or SSH) into owner and repo components, returning the
@@ -274,75 +254,43 @@ func New(providerType string, apiBaseURL string, httpClient *http.Client, opts .
 	}
 }
 
-func parseRetryAfter(h http.Header) time.Duration {
-	if secs, err := strconv.Atoi(h.Get("Retry-After")); err == nil {
-		return time.Duration(secs) * time.Second
+// parseRetryAfter extracts a retry duration from rate-limit response
+// headers. It checks Retry-After (seconds) first, then the named
+// resetHeader (unix timestamp). Returns zero if no recognizable header
+// is present.
+func parseRetryAfter(h http.Header, resetHeader string, clk quartz.Clock) time.Duration {
+	// Retry-After header: seconds until retry.
+	if ra := h.Get("Retry-After"); ra != "" {
+		if secs, err := strconv.Atoi(ra); err == nil {
+			return time.Duration(secs) * time.Second
+		}
+	}
+	// Reset header: unix timestamp. We compute the duration from now
+	// according to the caller's clock.
+	if reset := h.Get(resetHeader); reset != "" {
+		if ts, err := strconv.ParseInt(reset, 10, 64); err == nil {
+			return time.Unix(ts, 0).Sub(clk.Now())
+		}
 	}
 	return 0
 }
 
-func parseRateLimitReset(h http.Header, resetHeader string, clk quartz.Clock) time.Duration {
-	if ts, err := strconv.ParseInt(h.Get(resetHeader), 10, 64); err == nil {
-		return time.Unix(ts, 0).Sub(clk.Now())
-	}
-	return 0
-}
-
-type rateLimitHeaders struct {
-	Reset     string
-	Remaining string
-}
-
-var (
-	githubRateLimitHeaders = rateLimitHeaders{Reset: "X-Ratelimit-Reset", Remaining: "X-Ratelimit-Remaining"}
-	gitlabRateLimitHeaders = rateLimitHeaders{Reset: "RateLimit-Reset", Remaining: "RateLimit-Remaining"}
-)
-
-// minRateLimitWait is the wait when a rate limit response has no usable
-// retry time. GitHub documents waiting at least a minute.
-const minRateLimitWait = time.Minute
-
-const maxErrorBodySize = 8192
-
-// checkRateLimitError follows GitHub's recommended wait rules and leaves
-// resp.Body readable. Reset headers alone do not indicate throttling:
-// providers send them on successful responses too.
-func checkRateLimitError(resp *http.Response, clk quartz.Clock, headers rateLimitHeaders) error {
-	if !xhttp.IsRateLimitedWithRemainingHeaders(resp, headers.Remaining) &&
-		(resp == nil || resp.StatusCode != http.StatusForbidden || !peekBodyMentionsRateLimit(resp)) {
+// checkRateLimitError returns a *RateLimitError when resp indicates a
+// rate limit (HTTP 403 or 429) with recognizable retry headers;
+// otherwise nil. A nil resp returns nil.
+func checkRateLimitError(resp *http.Response, clk quartz.Clock, resetHeader string) error {
+	if resp == nil {
 		return nil
 	}
-	exhausted := resp.Header.Get(headers.Remaining) == "0"
-	wait := parseRetryAfter(resp.Header)
-	// The reset is for the primary quota, which is the limit only when
-	// no requests remain.
-	if wait <= 0 && exhausted {
-		wait = parseRateLimitReset(resp.Header, headers.Reset, clk)
+	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
+		return nil
 	}
-	if wait <= 0 {
-		return &RateLimitError{RetryAfter: clk.Now().Add(minRateLimitWait + RateLimitPadding), Estimated: true}
+	retryAfter := parseRetryAfter(resp.Header, resetHeader, clk)
+	if retryAfter <= 0 {
+		return nil
 	}
-	return &RateLimitError{RetryAfter: clk.Now().Add(wait + RateLimitPadding)}
+	return &RateLimitError{RetryAfter: clk.Now().Add(retryAfter + RateLimitPadding)}
 }
-
-// peekBodyMentionsRateLimit replaces resp.Body with a reader that replays the
-// prefix and closes the original body when closed.
-func peekBodyMentionsRateLimit(resp *http.Response) bool {
-	head, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
-	var rest io.Reader = resp.Body
-	if err != nil {
-		rest = errorReader{err: err}
-	}
-	resp.Body = struct {
-		io.Reader
-		io.Closer
-	}{io.MultiReader(bytes.NewReader(head), rest), resp.Body}
-	return bytes.Contains(bytes.ToLower(head), []byte("rate limit"))
-}
-
-type errorReader struct{ err error }
-
-func (r errorReader) Read([]byte) (int, error) { return 0, r.err }
 
 // clampToInt32 saturates n to the int32 range used by the
 // database count columns.
@@ -371,11 +319,7 @@ func countDiffLines(diff string) (additions, deletions int32) {
 
 // RateLimitError indicates the git provider's API rate limit was hit.
 type RateLimitError struct {
-	// RetryAfter is the earliest retry time, including RateLimitPadding.
 	RetryAfter time.Time
-	// Estimated is set when the provider sent no usable retry time and
-	// RetryAfter is based on minRateLimitWait.
-	Estimated bool
 }
 
 func (e *RateLimitError) Error() string {
