@@ -117,6 +117,17 @@ export const RBACResourceActions: Partial<
 		create: "create a file",
 		read: "read files",
 	},
+	foundation: {
+		apply:
+			"run or cancel an Apply or Destroy, change prevent_destroy_with_workspaces, and read or set Terraform state",
+		attach:
+			"attach a template to the foundation, also requires template:update",
+		create: "create a foundation",
+		delete:
+			"delete a foundation, also requires apply when it has state and attach with force",
+		read: "view the foundation, its versions, files, builds, logs, plan diffs, and non-sensitive outputs",
+		update: "edit settings, push versions, run or cancel a Plan",
+	},
 	group: {
 		create: "create a group",
 		delete: "delete a group",

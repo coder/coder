@@ -593,6 +593,23 @@ func TestRolePermissions(t *testing.T) {
 			},
 		},
 		{
+			Name: "Foundations",
+			Actions: []policy.Action{
+				policy.ActionCreate, policy.ActionRead, policy.ActionUpdate,
+				policy.ActionApply, policy.ActionDelete, policy.ActionAttach,
+			},
+			Resource: rbac.ResourceFoundation.WithID(uuid.New()).InOrg(orgID),
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true: {owner, orgAdmin, templateAdmin, orgTemplateAdmin},
+				false: {
+					setOtherOrg,
+					memberMe, orgMemberMe, orgWorkspaceAccessUser, orgAgentsAccessUser,
+					auditor, orgAuditor,
+					userAdmin, orgUserAdmin,
+				},
+			},
+		},
+		{
 			Name:     "Files",
 			Actions:  []policy.Action{policy.ActionCreate},
 			Resource: rbac.ResourceFile.WithID(fileID),

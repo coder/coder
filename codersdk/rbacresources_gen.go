@@ -26,6 +26,7 @@ const (
 	ResourceDeploymentConfig              RBACResource = "deployment_config"
 	ResourceDeploymentStats               RBACResource = "deployment_stats"
 	ResourceFile                          RBACResource = "file"
+	ResourceFoundation                    RBACResource = "foundation"
 	ResourceGroup                         RBACResource = "group"
 	ResourceGroupMember                   RBACResource = "group_member"
 	ResourceIdpsyncSettings               RBACResource = "idpsync_settings"
@@ -66,7 +67,9 @@ type RBACAction string
 
 const (
 	ActionApplicationConnect RBACAction = "application_connect"
+	ActionApply              RBACAction = "apply"
 	ActionAssign             RBACAction = "assign"
+	ActionAttach             RBACAction = "attach"
 	ActionCreate             RBACAction = "create"
 	ActionCreateAgent        RBACAction = "create_agent"
 	ActionDelete             RBACAction = "delete"
@@ -111,6 +114,7 @@ var RBACResourceActions = map[RBACResource][]RBACAction{
 	ResourceDeploymentConfig:              {ActionRead, ActionUpdate},
 	ResourceDeploymentStats:               {ActionRead},
 	ResourceFile:                          {ActionCreate, ActionRead},
+	ResourceFoundation:                    {ActionApply, ActionAttach, ActionCreate, ActionDelete, ActionRead, ActionUpdate},
 	ResourceGroup:                         {ActionCreate, ActionDelete, ActionRead, ActionUpdate},
 	ResourceGroupMember:                   {ActionRead},
 	ResourceIdpsyncSettings:               {ActionRead, ActionUpdate},

@@ -74,6 +74,12 @@ const (
 	ScopeDeploymentStatsRead                 ScopeName = "deployment_stats:read"
 	ScopeFileCreate                          ScopeName = "file:create"
 	ScopeFileRead                            ScopeName = "file:read"
+	ScopeFoundationApply                     ScopeName = "foundation:apply"
+	ScopeFoundationAttach                    ScopeName = "foundation:attach"
+	ScopeFoundationCreate                    ScopeName = "foundation:create"
+	ScopeFoundationDelete                    ScopeName = "foundation:delete"
+	ScopeFoundationRead                      ScopeName = "foundation:read"
+	ScopeFoundationUpdate                    ScopeName = "foundation:update"
 	ScopeGroupCreate                         ScopeName = "group:create"
 	ScopeGroupDelete                         ScopeName = "group:delete"
 	ScopeGroupRead                           ScopeName = "group:read"
@@ -286,6 +292,12 @@ func (e ScopeName) Valid() bool {
 		ScopeDeploymentStatsRead,
 		ScopeFileCreate,
 		ScopeFileRead,
+		ScopeFoundationApply,
+		ScopeFoundationAttach,
+		ScopeFoundationCreate,
+		ScopeFoundationDelete,
+		ScopeFoundationRead,
+		ScopeFoundationUpdate,
 		ScopeGroupCreate,
 		ScopeGroupDelete,
 		ScopeGroupRead,
@@ -499,6 +511,12 @@ func AllScopeNameValues() []ScopeName {
 		ScopeDeploymentStatsRead,
 		ScopeFileCreate,
 		ScopeFileRead,
+		ScopeFoundationApply,
+		ScopeFoundationAttach,
+		ScopeFoundationCreate,
+		ScopeFoundationDelete,
+		ScopeFoundationRead,
+		ScopeFoundationUpdate,
 		ScopeGroupCreate,
 		ScopeGroupDelete,
 		ScopeGroupRead,

@@ -208,6 +208,18 @@ var (
 		Type: "file",
 	}
 
+	// ResourceFoundation
+	// Valid Actions
+	//  - "ActionApply" :: run or cancel an Apply or Destroy, change prevent_destroy_with_workspaces, and read or set Terraform state
+	//  - "ActionAttach" :: attach a template to the foundation, also requires template:update
+	//  - "ActionCreate" :: create a foundation
+	//  - "ActionDelete" :: delete a foundation, also requires apply when it has state and attach with force
+	//  - "ActionRead" :: view the foundation, its versions, files, builds, logs, plan diffs, and non-sensitive outputs
+	//  - "ActionUpdate" :: edit settings, push versions, run or cancel a Plan
+	ResourceFoundation = Object{
+		Type: "foundation",
+	}
+
 	// ResourceGroup
 	// Valid Actions
 	//  - "ActionCreate" :: create a group
@@ -575,6 +587,7 @@ func AllResources() []Objecter {
 		ResourceDeploymentConfig,
 		ResourceDeploymentStats,
 		ResourceFile,
+		ResourceFoundation,
 		ResourceGroup,
 		ResourceGroupMember,
 		ResourceIdpsyncSettings,
@@ -615,7 +628,9 @@ func AllResources() []Objecter {
 func AllActions() []policy.Action {
 	return []policy.Action{
 		policy.ActionApplicationConnect,
+		policy.ActionApply,
 		policy.ActionAssign,
+		policy.ActionAttach,
 		policy.ActionCreate,
 		policy.ActionCreateAgent,
 		policy.ActionDelete,
