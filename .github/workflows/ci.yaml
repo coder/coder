@@ -35,10 +35,10 @@ jobs:
             GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
           ) > "$RUNNER_TEMP/go-prefetch.log" 2>&1 < /dev/null &
 
-      - name: Fetch setup files for a public pull request
-        if: github.event_name == 'pull_request' && github.event.repository.visibility == 'public'
+      - name: Fetch setup files for a public repository
+        if: github.event.repository.visibility == 'public'
         run: |
-          # GitHub supplies the exact merge commit. It is publicly readable.
+          # GitHub supplies the exact commit. It is publicly readable.
           git init --quiet
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           git fetch --quiet --no-tags --depth=1 --filter=blob:none origin \
@@ -47,7 +47,7 @@ jobs:
           git checkout --quiet --detach "$GITHUB_SHA"
 
       - name: Checkout setup files
-        if: github.event_name != 'pull_request' || github.event.repository.visibility != 'public'
+        if: github.event.repository.visibility != 'public'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
