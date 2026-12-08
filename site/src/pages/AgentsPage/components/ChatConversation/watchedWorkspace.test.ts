@@ -39,6 +39,24 @@ describe("isWatchedWorkspaceViewUnchanged", () => {
 		).toBe(true);
 	});
 
+	it("is false when the autostop deadline moves", () => {
+		const next: Workspace = {
+			...MockWorkspace,
+			latest_build: {
+				...MockWorkspace.latest_build,
+				deadline: "2022-05-18T01:39:00.00Z",
+			},
+		};
+
+		expect(
+			isWatchedWorkspaceViewUnchanged(
+				MockWorkspace,
+				next,
+				MockWorkspaceAgent.id,
+			),
+		).toBe(false);
+	});
+
 	it("is false when a bound-agent app changes health", () => {
 		const next = cloneWithApps([{ ...MockWorkspaceApp, health: "healthy" }]);
 
