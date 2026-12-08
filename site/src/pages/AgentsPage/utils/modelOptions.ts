@@ -1,3 +1,7 @@
+import {
+	getVisibleGeneralFields,
+	getVisibleProviderFields,
+} from "#/api/chatModelOptions";
 import type * as TypesGen from "#/api/typesGenerated";
 import { normalizeProvider } from "#/modules/aiModels/helpers";
 import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
@@ -201,6 +205,27 @@ export const filterModelsWithEnabledProvider = (
 		return info !== undefined && info.enabled !== false;
 	});
 
+const isFastModeAvailable = (
+	model: TypesGen.ChatModel,
+	rawProvider: string,
+): boolean => {
+	const generalField = getVisibleGeneralFields(rawProvider).some(
+		(field) => field.json_name === "allow_fast_mode",
+	);
+	const tierField = getVisibleProviderFields(rawProvider).some(
+		(field) =>
+			field.json_name === "service_tier" && field.enum?.includes("priority"),
+	);
+	return (
+		generalField &&
+		tierField &&
+		model.model_config?.allow_fast_mode === true &&
+		model.model_config.provider_options?.openai?.service_tier
+			?.trim()
+			.toLowerCase() !== "priority"
+	);
+};
+
 /** Unlike getModelOptionsFromModels, neither filters nor sorts. */
 export const toEnabledModelSelectorOptions = (
 	enabledModels: readonly TypesGen.ChatModel[],
@@ -219,6 +244,9 @@ export const toEnabledModelSelectorOptions = (
 			model: modelConfig.model,
 			displayName: modelConfig.display_name.trim() || modelConfig.model,
 			contextLimit: modelConfig.context_limit,
+			...(isFastModeAvailable(modelConfig, providerInfo?.provider ?? "")
+				? { fastModeAvailable: true }
+				: {}),
 			...(reasoningEffort?.default
 				? { reasoningEffortDefault: reasoningEffort.default }
 				: {}),
@@ -277,6 +305,9 @@ export const getModelOptionsFromModels = (
 			providerIcon: providerInfo.icon,
 			model: modelName,
 			displayName,
+			...(isFastModeAvailable(model, providerInfo.provider)
+				? { fastModeAvailable: true }
+				: {}),
 			...(contextLimit !== undefined ? { contextLimit } : {}),
 			...(reasoningEffortDefault ? { reasoningEffortDefault } : {}),
 			...(reasoningEfforts.length > 0 ? { reasoningEfforts } : {}),
