@@ -124,6 +124,18 @@ SELECT * FROM template_with_names AS templates
 ORDER BY (name, id) ASC
 ;
 
+-- name: GetTemplateIDsByFoundationID :many
+SELECT
+	id
+FROM
+	templates
+WHERE
+	foundation_id = @foundation_id :: uuid
+	AND deleted = false
+ORDER BY
+	id ASC
+;
+
 -- name: InsertTemplate :exec
 INSERT INTO
 	templates (
@@ -209,6 +221,34 @@ SET
 	time_til_autostop_notify = $13
 WHERE
 	id = $1
+;
+
+-- name: UpdateTemplateFoundationIDByID :execrows
+-- A NULL foundation_id detaches the template. The template is written only
+-- while it is attached to current_foundation_id, or to no foundation when
+-- that is NULL.
+UPDATE
+	templates
+SET
+	foundation_id = sqlc.narg('foundation_id') :: uuid,
+	updated_at = @updated_at :: timestamptz
+WHERE
+	id = @id :: uuid
+	AND foundation_id IS NOT DISTINCT FROM sqlc.narg('current_foundation_id') :: uuid
+;
+
+-- name: ClearTemplateFoundationIDByFoundationID :many
+-- Detaches every template of the foundation, deleted templates included, and
+-- returns the IDs of the templates it changed.
+UPDATE
+	templates
+SET
+	foundation_id = NULL,
+	updated_at = @updated_at :: timestamptz
+WHERE
+	foundation_id = @foundation_id :: uuid
+RETURNING
+	id
 ;
 
 -- name: UpdateTemplateACLByID :exec

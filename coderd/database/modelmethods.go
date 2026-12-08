@@ -515,6 +515,17 @@ func (v TemplateVersion) RBACObjectNoTemplate() rbac.Object {
 	return rbac.ResourceTemplate.InOrg(v.OrganizationID)
 }
 
+func (f Foundation) RBACObject() rbac.Object {
+	return rbac.ResourceFoundation.WithID(f.ID).
+		InOrg(f.OrganizationID)
+}
+
+// RBACObject is the object of the version's foundation.
+func (v FoundationVersion) RBACObject() rbac.Object {
+	return rbac.ResourceFoundation.WithID(v.FoundationID).
+		InOrg(v.OrganizationID)
+}
+
 func (g Group) RBACObject() rbac.Object {
 	return rbac.ResourceGroup.WithID(g.ID).
 		InOrg(g.OrganizationID).

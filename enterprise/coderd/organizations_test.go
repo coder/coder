@@ -9,6 +9,8 @@ import (
 
 	"github.com/coder/coder/v2/cli/clitest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/coderd/coderdenttest"
@@ -208,6 +210,28 @@ func TestDeleteOrganizationsByUser(t *testing.T) {
 		// nolint:gocritic // only owners can delete orgs
 		err := client.DeleteOrganization(ctx, o.Name)
 		require.NoError(t, err)
+	})
+
+	t.Run("HasFoundation", func(t *testing.T) {
+		t.Parallel()
+		client, db, user := coderdenttest.NewWithDatabase(t, &coderdenttest.Options{
+			LicenseOptions: &coderdenttest.LicenseOptions{
+				Features: license.Features{
+					codersdk.FeatureMultipleOrganizations: 1,
+				},
+			},
+		})
+		ctx := testutil.Context(t, testutil.WaitMedium)
+
+		o := coderdenttest.CreateOrganization(t, client, coderdenttest.CreateOrganizationOptions{})
+		dbgen.Foundation(t, db, database.Foundation{OrganizationID: o.ID, CreatedBy: user.UserID})
+		dbgen.Foundation(t, db, database.Foundation{OrganizationID: o.ID, CreatedBy: user.UserID, Deleted: true})
+
+		//nolint:gocritic // only owners can delete orgs
+		err := client.DeleteOrganization(ctx, o.ID.String())
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, "This organization has 1 foundation that must be deleted first.", apiErr.Detail)
 	})
 }
 

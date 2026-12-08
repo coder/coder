@@ -101,6 +101,9 @@ type sqlcQuerier interface {
 	CleanTailnetTunnels(ctx context.Context) error
 	CleanupDeletedMCPServerIDsFromChats(ctx context.Context) error
 	ClearChatDiffStatusPR(ctx context.Context, arg ClearChatDiffStatusPRParams) error
+	// Detaches every template of the foundation, deleted templates included, and
+	// returns the IDs of the templates it changed.
+	ClearTemplateFoundationIDByFoundationID(ctx context.Context, arg ClearTemplateFoundationIDByFoundationIDParams) ([]uuid.UUID, error)
 	// Drops the values of every live row that belongs to an earlier build of the
 	// workspace (lower build number than the given build), keeping the rows so
 	// the history of which secrets earlier builds received stays inspectable.
@@ -718,6 +721,16 @@ type sqlcQuerier interface {
 	// param limit_opt: The limit of notifications to fetch. If the limit is not specified, it defaults to 25
 	GetFilteredInboxNotificationsByUserID(ctx context.Context, arg GetFilteredInboxNotificationsByUserIDParams) ([]InboxNotification, error)
 	GetForcedMCPServerConfigsByOrganization(ctx context.Context, organizationID uuid.UUID) ([]MCPServerConfig, error)
+	GetFoundationByID(ctx context.Context, id uuid.UUID) (Foundation, error)
+	GetFoundationByIDForUpdate(ctx context.Context, id uuid.UUID) (Foundation, error)
+	// A deleted foundation frees its name, so only foundations that are not
+	// deleted are matched.
+	GetFoundationByOrganizationAndName(ctx context.Context, arg GetFoundationByOrganizationAndNameParams) (Foundation, error)
+	GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg GetFoundationVersionByFoundationIDAndNameParams) (FoundationVersion, error)
+	GetFoundationVersionByFoundationIDAndVersionNumber(ctx context.Context, arg GetFoundationVersionByFoundationIDAndVersionNumberParams) (FoundationVersion, error)
+	GetFoundationVersionByID(ctx context.Context, id uuid.UUID) (FoundationVersion, error)
+	GetFoundationVersionsByFoundationID(ctx context.Context, arg GetFoundationVersionsByFoundationIDParams) ([]FoundationVersion, error)
+	GetFoundationsByOrganizationID(ctx context.Context, arg GetFoundationsByOrganizationIDParams) ([]Foundation, error)
 	GetGitSSHKey(ctx context.Context, userID uuid.UUID) (GitSSHKey, error)
 	GetGroupAIBudget(ctx context.Context, groupID uuid.UUID) (GroupAIBudget, error)
 	GetGroupByID(ctx context.Context, id uuid.UUID) (Group, error)
@@ -957,6 +970,7 @@ type sqlcQuerier interface {
 	GetTemplateAverageBuildTime(ctx context.Context, templateID uuid.NullUUID) (GetTemplateAverageBuildTimeRow, error)
 	GetTemplateByID(ctx context.Context, id uuid.UUID) (Template, error)
 	GetTemplateByOrganizationAndName(ctx context.Context, arg GetTemplateByOrganizationAndNameParams) (Template, error)
+	GetTemplateIDsByFoundationID(ctx context.Context, foundationID uuid.UUID) ([]uuid.UUID, error)
 	// GetTemplateInsights aggregates workspace usage, including apps.
 	// Session apps are reported individually; excess unregistered apps fold into
 	// overflow. Registered apps and accounting rows do not count toward the limit.
@@ -1330,6 +1344,13 @@ type sqlcQuerier interface {
 	InsertDeploymentID(ctx context.Context, value string) error
 	InsertExternalAuthLink(ctx context.Context, arg InsertExternalAuthLinkParams) (ExternalAuthLink, error)
 	InsertFile(ctx context.Context, arg InsertFileParams) (File, error)
+	// prevent_destroy_with_workspaces takes the column default. It is changed
+	// with UpdateFoundationPreventDestroyWithWorkspacesByID.
+	InsertFoundation(ctx context.Context, arg InsertFoundationParams) (Foundation, error)
+	// The version takes the next version_number of its foundation. Callers hold
+	// the foundation's row lock (GetFoundationByIDForUpdate) in a read committed
+	// transaction, so two inserts for one foundation cannot read the same number.
+	InsertFoundationVersion(ctx context.Context, arg InsertFoundationVersionParams) (FoundationVersion, error)
 	InsertGitSSHKey(ctx context.Context, arg InsertGitSSHKeyParams) (GitSSHKey, error)
 	InsertGroup(ctx context.Context, arg InsertGroupParams) (Group, error)
 	InsertGroupMember(ctx context.Context, arg InsertGroupMemberParams) error
@@ -1757,6 +1778,9 @@ type sqlcQuerier interface {
 	UpdateEncryptedWorkspaceSecretValue(ctx context.Context, arg UpdateEncryptedWorkspaceSecretValueParams) (WorkspaceSecret, error)
 	// If a refresh lease is provided, the row is only updated if the lease matches.
 	UpdateExternalAuthLink(ctx context.Context, arg UpdateExternalAuthLinkParams) (ExternalAuthLink, error)
+	UpdateFoundationDeletedByID(ctx context.Context, arg UpdateFoundationDeletedByIDParams) error
+	UpdateFoundationMetaByID(ctx context.Context, arg UpdateFoundationMetaByIDParams) (Foundation, error)
+	UpdateFoundationPreventDestroyWithWorkspacesByID(ctx context.Context, arg UpdateFoundationPreventDestroyWithWorkspacesByIDParams) (Foundation, error)
 	UpdateGitSSHKey(ctx context.Context, arg UpdateGitSSHKeyParams) (GitSSHKey, error)
 	UpdateGroupByID(ctx context.Context, arg UpdateGroupByIDParams) (Group, error)
 	UpdateInactiveUsersToDormant(ctx context.Context, arg UpdateInactiveUsersToDormantParams) ([]UpdateInactiveUsersToDormantRow, error)
@@ -1797,6 +1821,10 @@ type sqlcQuerier interface {
 	UpdateTemplateAccessControlByID(ctx context.Context, arg UpdateTemplateAccessControlByIDParams) error
 	UpdateTemplateActiveVersionByID(ctx context.Context, arg UpdateTemplateActiveVersionByIDParams) error
 	UpdateTemplateDeletedByID(ctx context.Context, arg UpdateTemplateDeletedByIDParams) error
+	// A NULL foundation_id detaches the template. The template is written only
+	// while it is attached to current_foundation_id, or to no foundation when
+	// that is NULL.
+	UpdateTemplateFoundationIDByID(ctx context.Context, arg UpdateTemplateFoundationIDByIDParams) (int64, error)
 	UpdateTemplateMetaByID(ctx context.Context, arg UpdateTemplateMetaByIDParams) error
 	UpdateTemplateScheduleByID(ctx context.Context, arg UpdateTemplateScheduleByIDParams) error
 	UpdateTemplateVersionByID(ctx context.Context, arg UpdateTemplateVersionByIDParams) error

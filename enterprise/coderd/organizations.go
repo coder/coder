@@ -225,6 +225,7 @@ func (api *API) deleteOrganization(rw http.ResponseWriter, r *http.Request) {
 
 		addDetailPart("workspace", orgResourcesRow.WorkspaceCount)
 		addDetailPart("template", orgResourcesRow.TemplateCount)
+		addDetailPart("foundation", orgResourcesRow.FoundationCount)
 
 		// There will always be one member and group so instead we need to check that
 		// the count is greater than one.

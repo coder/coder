@@ -100,6 +100,14 @@ SELECT
 		SELECT
 			count(*)
 		FROM
+			foundations
+		WHERE
+			foundations.organization_id = $1
+			AND foundations.deleted = FALSE) AS foundation_count,
+	(
+		SELECT
+			count(*)
+		FROM
 			organization_members
 		LEFT JOIN users ON organization_members.user_id = users.id
 	WHERE

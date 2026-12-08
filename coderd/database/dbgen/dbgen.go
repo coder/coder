@@ -1746,6 +1746,59 @@ func TemplateVersion(t testing.TB, db database.Store, orig database.TemplateVers
 	return version
 }
 
+// Foundation inserts a foundation. PreventDestroyWithWorkspaces in the seed is
+// not applied: the foundation keeps the column default, which is true.
+func Foundation(t testing.TB, db database.Store, seed database.Foundation) database.Foundation {
+	foundation, err := db.InsertFoundation(genCtx, database.InsertFoundationParams{
+		ID:              takeFirst(seed.ID, uuid.New()),
+		CreatedAt:       takeFirst(seed.CreatedAt, dbtime.Now()),
+		UpdatedAt:       takeFirst(seed.UpdatedAt, dbtime.Now()),
+		OrganizationID:  takeFirst(seed.OrganizationID, uuid.New()),
+		Name:            takeFirst(seed.Name, testutil.GetRandomName(t)),
+		DisplayName:     seed.DisplayName,
+		Description:     seed.Description,
+		Icon:            seed.Icon,
+		Provisioner:     takeFirst(seed.Provisioner, database.ProvisionerTypeEcho),
+		ProvisionerTags: takeFirstMap(seed.ProvisionerTags, database.StringMap{}),
+		CreatedBy:       takeFirst(seed.CreatedBy, uuid.New()),
+	})
+	require.NoError(t, err, "insert foundation")
+
+	if seed.Deleted {
+		err = db.UpdateFoundationDeletedByID(genCtx, database.UpdateFoundationDeletedByIDParams{
+			ID:        foundation.ID,
+			UpdatedAt: foundation.UpdatedAt,
+		})
+		require.NoError(t, err, "set foundation as deleted")
+		foundation.Deleted = true
+	}
+	return foundation
+}
+
+// FoundationVersion inserts a version of a foundation. VersionNumber in the
+// seed is not applied: the version takes the next number of its foundation.
+// A seed that names a foundation and no organization takes the foundation's.
+func FoundationVersion(t testing.TB, db database.Store, seed database.FoundationVersion) database.FoundationVersion {
+	organizationID := seed.OrganizationID
+	if organizationID == uuid.Nil && seed.FoundationID != uuid.Nil {
+		foundation, err := db.GetFoundationByID(genCtx, seed.FoundationID)
+		require.NoError(t, err, "get foundation")
+		organizationID = foundation.OrganizationID
+	}
+	version, err := db.InsertFoundationVersion(genCtx, database.InsertFoundationVersionParams{
+		ID:             takeFirst(seed.ID, uuid.New()),
+		FoundationID:   takeFirst(seed.FoundationID, uuid.New()),
+		OrganizationID: takeFirst(organizationID, uuid.New()),
+		Name:           takeFirst(seed.Name, testutil.GetRandomName(t)),
+		Message:        seed.Message,
+		FileID:         takeFirst(seed.FileID, uuid.New()),
+		CreatedBy:      takeFirst(seed.CreatedBy, uuid.New()),
+		CreatedAt:      takeFirst(seed.CreatedAt, dbtime.Now()),
+	})
+	require.NoError(t, err, "insert foundation version")
+	return version
+}
+
 func TemplateVersionVariable(t testing.TB, db database.Store, orig database.TemplateVersionVariable) database.TemplateVersionVariable {
 	version, err := db.InsertTemplateVersionVariable(genCtx, database.InsertTemplateVersionVariableParams{
 		TemplateVersionID: takeFirst(orig.TemplateVersionID, uuid.New()),

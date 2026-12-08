@@ -22,6 +22,7 @@ import (
 	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
@@ -22566,4 +22567,313 @@ func TestGetWorkspaceBuildParametersByBuildIDsAndNames(t *testing.T) {
 		"agent_relay_session_id":       "session",
 		"agent_relay_cursor_pool_name": "pool",
 	}, got)
+}
+
+func TestGetFoundationByOrganizationAndName(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	otherOrg := dbgen.Organization(t, db, database.Organization{})
+	user := dbgen.User(t, db, database.User{})
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	foundation := dbgen.Foundation(t, db, database.Foundation{
+		OrganizationID: org.ID,
+		CreatedBy:      user.ID,
+		Name:           "Network",
+	})
+	dbgen.Foundation(t, db, database.Foundation{
+		OrganizationID: otherOrg.ID,
+		CreatedBy:      user.ID,
+		Name:           "network",
+	})
+
+	byName := func(name string) (database.Foundation, error) {
+		return db.GetFoundationByOrganizationAndName(ctx, database.GetFoundationByOrganizationAndNameParams{
+			OrganizationID: org.ID,
+			Name:           name,
+		})
+	}
+
+	// The name matches in any case, within the organization.
+	got, err := byName("nETWORK")
+	require.NoError(t, err)
+	require.Equal(t, foundation.ID, got.ID)
+
+	err = db.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{
+		ID:        foundation.ID,
+		UpdatedAt: dbtime.Now(),
+	})
+	require.NoError(t, err)
+
+	// A deleted foundation is found by ID and not by name.
+	_, err = byName("Network")
+	require.ErrorIs(t, err, sql.ErrNoRows)
+	got, err = db.GetFoundationByID(ctx, foundation.ID)
+	require.NoError(t, err)
+	require.True(t, got.Deleted)
+
+	// Its name is free for a new foundation, which the name then finds.
+	replacement := dbgen.Foundation(t, db, database.Foundation{
+		OrganizationID: org.ID,
+		CreatedBy:      user.ID,
+		Name:           "network",
+	})
+	got, err = byName("Network")
+	require.NoError(t, err)
+	require.Equal(t, replacement.ID, got.ID)
+}
+
+func TestGetFoundationsByOrganizationID(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	otherOrg := dbgen.Organization(t, db, database.Organization{})
+	user := dbgen.User(t, db, database.User{})
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	for _, name := range []string{"Bravo", "alpha", "charlie"} {
+		dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID, Name: name})
+	}
+	dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID, Name: "delta", Deleted: true})
+	dbgen.Foundation(t, db, database.Foundation{OrganizationID: otherOrg.ID, CreatedBy: user.ID, Name: "echo"})
+
+	names := func(deleted bool) []string {
+		foundations, err := db.GetFoundationsByOrganizationID(ctx, database.GetFoundationsByOrganizationIDParams{
+			OrganizationID: org.ID,
+			Deleted:        deleted,
+		})
+		require.NoError(t, err)
+		return slice.List(foundations, func(f database.Foundation) string { return f.Name })
+	}
+
+	require.Equal(t, []string{"alpha", "Bravo", "charlie"}, names(false))
+	require.Equal(t, []string{"delta"}, names(true))
+}
+
+func TestInsertFoundationVersion(t *testing.T) {
+	t.Parallel()
+
+	type fixture struct {
+		db         database.Store
+		foundation database.Foundation
+		insert     func(ctx context.Context, db database.Store, foundation database.Foundation) (database.FoundationVersion, error)
+	}
+	setup := func(t *testing.T) fixture {
+		db, _ := dbtestutil.NewDB(t)
+		org := dbgen.Organization(t, db, database.Organization{})
+		user := dbgen.User(t, db, database.User{})
+		file := dbgen.File(t, db, database.File{CreatedBy: user.ID})
+		foundation := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+		return fixture{
+			db:         db,
+			foundation: foundation,
+			insert: func(ctx context.Context, db database.Store, foundation database.Foundation) (database.FoundationVersion, error) {
+				return db.InsertFoundationVersion(ctx, database.InsertFoundationVersionParams{
+					ID:             uuid.New(),
+					FoundationID:   foundation.ID,
+					OrganizationID: foundation.OrganizationID,
+					Name:           uuid.NewString(),
+					FileID:         file.ID,
+					CreatedBy:      user.ID,
+					CreatedAt:      dbtime.Now(),
+				})
+			},
+		}
+	}
+
+	t.Run("NumbersFromOnePerFoundation", func(t *testing.T) {
+		t.Parallel()
+
+		f := setup(t)
+		other := dbgen.Foundation(t, f.db, database.Foundation{
+			OrganizationID: f.foundation.OrganizationID,
+			CreatedBy:      f.foundation.CreatedBy,
+		})
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first, err := f.insert(ctx, f.db, f.foundation)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, first.VersionNumber)
+		second, err := f.insert(ctx, f.db, f.foundation)
+		require.NoError(t, err)
+		require.EqualValues(t, 2, second.VersionNumber)
+
+		// Another foundation has its own numbers.
+		otherFirst, err := f.insert(ctx, f.db, other)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, otherFirst.VersionNumber)
+
+		// The newest version is first in the list.
+		versions, err := f.db.GetFoundationVersionsByFoundationID(ctx, database.GetFoundationVersionsByFoundationIDParams{FoundationID: f.foundation.ID})
+		require.NoError(t, err)
+		require.Equal(t, []uuid.UUID{second.ID, first.ID}, slice.List(versions, func(v database.FoundationVersion) uuid.UUID { return v.ID }))
+	})
+
+	// Inserts that hold the foundation's row lock take consecutive numbers,
+	// however many run at once.
+	t.Run("ConcurrentUnderRowLock", func(t *testing.T) {
+		t.Parallel()
+
+		const inserts = 8
+		f := setup(t)
+		ctx := testutil.Context(t, testutil.WaitMedium)
+
+		start := make(chan struct{})
+		numbers := make(chan int32, inserts)
+		var eg errgroup.Group
+		for range inserts {
+			eg.Go(func() error {
+				<-start
+				return f.db.InTx(func(tx database.Store) error {
+					locked, err := tx.GetFoundationByIDForUpdate(ctx, f.foundation.ID)
+					if err != nil {
+						return xerrors.Errorf("lock foundation: %w", err)
+					}
+					version, err := f.insert(ctx, tx, locked)
+					if err != nil {
+						return xerrors.Errorf("insert version: %w", err)
+					}
+					numbers <- version.VersionNumber
+					return nil
+				}, nil)
+			})
+		}
+		close(start)
+		require.NoError(t, eg.Wait())
+		close(numbers)
+
+		var got []int32
+		for number := range numbers {
+			got = append(got, number)
+		}
+		slices.Sort(got)
+		require.Equal(t, []int32{1, 2, 3, 4, 5, 6, 7, 8}, got)
+	})
+}
+
+func TestGetFoundationVersionsByFoundationID(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	user := dbgen.User(t, db, database.User{})
+	file := dbgen.File(t, db, database.File{CreatedBy: user.ID})
+	foundation := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+	versions := make([]database.FoundationVersion, 5)
+	for i := range versions {
+		versions[i] = dbgen.FoundationVersion(t, db, database.FoundationVersion{
+			FoundationID: foundation.ID,
+			FileID:       file.ID,
+			CreatedBy:    user.ID,
+		})
+	}
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	numbers := func(arg database.GetFoundationVersionsByFoundationIDParams) []int32 {
+		arg.FoundationID = foundation.ID
+		page, err := db.GetFoundationVersionsByFoundationID(ctx, arg)
+		require.NoError(t, err)
+		return slice.List(page, func(v database.FoundationVersion) int32 { return v.VersionNumber })
+	}
+
+	// A limit of 0 returns every version.
+	require.Equal(t, []int32{5, 4, 3, 2, 1}, numbers(database.GetFoundationVersionsByFoundationIDParams{}))
+	require.Equal(t, []int32{4, 3}, numbers(database.GetFoundationVersionsByFoundationIDParams{OffsetOpt: 1, LimitOpt: 2}))
+	// The page after version 4 starts at version 3.
+	require.Equal(t, []int32{3, 2}, numbers(database.GetFoundationVersionsByFoundationIDParams{AfterID: versions[3].ID, LimitOpt: 2}))
+}
+
+func TestTemplateFoundationID(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	otherOrg := dbgen.Organization(t, db, database.Organization{})
+	user := dbgen.User(t, db, database.User{})
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	foundation := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+	otherFoundation := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+	nullable := func(id uuid.UUID) uuid.NullUUID { return uuid.NullUUID{UUID: id, Valid: true} }
+
+	template := func() database.Template {
+		return dbgen.Template(t, db, database.Template{OrganizationID: org.ID, CreatedBy: user.ID})
+	}
+	// set moves a template from the foundation named as current to another.
+	set := func(tpl database.Template, current, foundationID uuid.NullUUID) (int64, error) {
+		return db.UpdateTemplateFoundationIDByID(ctx, database.UpdateTemplateFoundationIDByIDParams{
+			ID:                  tpl.ID,
+			FoundationID:        foundationID,
+			CurrentFoundationID: current,
+			UpdatedAt:           dbtime.Now(),
+		})
+	}
+	attach := func(tpl database.Template, foundationID uuid.UUID) {
+		rows, err := set(tpl, uuid.NullUUID{}, nullable(foundationID))
+		require.NoError(t, err)
+		require.EqualValues(t, 1, rows)
+	}
+	foundationOf := func(tpl database.Template) uuid.NullUUID {
+		got, err := db.GetTemplateByID(ctx, tpl.ID)
+		require.NoError(t, err)
+		return got.FoundationID
+	}
+	attachedIDs := func(foundationID uuid.UUID) []uuid.UUID {
+		ids, err := db.GetTemplateIDsByFoundationID(ctx, foundationID)
+		require.NoError(t, err)
+		return ids
+	}
+
+	attached := template()
+	deleted := template()
+	elsewhere := template()
+	unattached := template()
+	attach(attached, foundation.ID)
+	attach(deleted, foundation.ID)
+	attach(elsewhere, otherFoundation.ID)
+	require.NoError(t, db.UpdateTemplateDeletedByID(ctx, database.UpdateTemplateDeletedByIDParams{
+		ID:        deleted.ID,
+		Deleted:   true,
+		UpdatedAt: dbtime.Now(),
+	}))
+
+	// The read leaves out the deleted template and the other foundation's.
+	require.Equal(t, []uuid.UUID{attached.ID}, attachedIDs(foundation.ID))
+
+	// A write that names the wrong current foundation changes no row.
+	rows, err := set(attached, nullable(otherFoundation.ID), uuid.NullUUID{})
+	require.NoError(t, err)
+	require.Zero(t, rows)
+	rows, err = set(attached, uuid.NullUUID{}, nullable(otherFoundation.ID))
+	require.NoError(t, err)
+	require.Zero(t, rows)
+	require.Equal(t, nullable(foundation.ID), foundationOf(attached))
+
+	// A foundation of another organization is refused by the foreign key.
+	foreign := dbgen.Foundation(t, db, database.Foundation{OrganizationID: otherOrg.ID, CreatedBy: user.ID})
+	_, err = set(attached, nullable(foundation.ID), nullable(foreign.ID))
+	require.True(t, database.IsForeignKeyViolation(err, database.ForeignKeyTemplatesFoundationID), "unexpected error: %v", err)
+
+	// A NULL foundation detaches the template.
+	rows, err = set(attached, nullable(foundation.ID), uuid.NullUUID{})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rows)
+	require.Empty(t, attachedIDs(foundation.ID))
+
+	// The clear detaches every template of its foundation, the deleted one
+	// included, and no other.
+	attach(attached, foundation.ID)
+	cleared, err := db.ClearTemplateFoundationIDByFoundationID(ctx, database.ClearTemplateFoundationIDByFoundationIDParams{
+		FoundationID: foundation.ID,
+		UpdatedAt:    dbtime.Now(),
+	})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []uuid.UUID{attached.ID, deleted.ID}, cleared)
+	require.False(t, foundationOf(attached).Valid)
+	require.False(t, foundationOf(deleted).Valid)
+	require.Equal(t, nullable(otherFoundation.ID), foundationOf(elsewhere))
+	require.False(t, foundationOf(unattached).Valid)
 }
