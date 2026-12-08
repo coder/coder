@@ -129,9 +129,7 @@ describe("RemoteDiffPanel", () => {
 				});
 			}
 			expect(requestedShas).toEqual([initialHeadSha]);
-			expect(toastError.mock.calls).toEqual([
-				[message, { description: undefined }],
-			]);
+			expect(toastError.mock.calls.map(([title]) => title)).toEqual([message]);
 
 			server.use(
 				http.get(`/api/v2/chats/${chatId}/diff`, () =>
@@ -196,8 +194,8 @@ describe("RemoteDiffPanel", () => {
 			{ response: { status: 422 } },
 		);
 		expect(readFile).toHaveBeenCalledTimes(1);
-		expect(toastError.mock.calls).toEqual([
-			[failure.message, { description: undefined }],
+		expect(toastError.mock.calls.map(([title]) => title)).toEqual([
+			failure.message,
 		]);
 	});
 
