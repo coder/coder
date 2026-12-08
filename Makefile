@@ -1173,7 +1173,7 @@ GEN_FILES := \
 	codersdk/workspacesdk/agentconnmock/agentconnmock.go \
 	$(AIBRIDGED_MOCKS)
 
-# all gen targets should be added here and to gen/mark-fresh. Generated files
+# All gen targets should be added to GEN_FILES. Generated files
 # and inputs under any path in the docs filter in .github/workflows/ci.yaml
 # must also match its docs-gen filter, or CI skips gen for docs-only PRs that
 # edit them. lint/docs-gen-filter checks generated files but not inputs.
@@ -1231,59 +1231,12 @@ gen/golden-files: \
 	tailnet/testdata/.gen-golden
 .PHONY: gen/golden-files
 
-# Mark all generated files as fresh so make thinks they're up-to-date. This is
-# used during releases so we don't run generation scripts.
+# Give every generated file one mtime that is newer than its inputs, so make
+# treats the checked-in versions as up to date. CI uses this to build without
+# running the generators. The mtime must be shared: generated files depend on
+# each other, and make regenerates a file that is older than a prerequisite.
 gen/mark-fresh:
-	files="\
-		tailnet/proto/tailnet.pb.go \
-		agent/proto/agent.pb.go \
-		provisionersdk/proto/provisioner.pb.go \
-		provisionerd/proto/provisionerd.pb.go \
-		agent/agentsocket/proto/agentsocket.pb.go \
-		agent/boundarylogproxy/codec/boundary.pb.go \
-		vpn/vpn.pb.go \
-		coderd/aibridged/proto/aibridged.pb.go \
-		coderd/database/dump.sql \
-		coderd/database/querier.go \
-		coderd/database/unique_constraint.go \
-		coderd/database/dbmetrics/querymetrics.go \
-		coderd/database/dbauthz/dbauthz.go \
-		coderd/database/dbmock/dbmock.go \
-		coderd/database/pubsub/psmock/psmock.go \
-		site/src/api/typesGenerated.ts \
-		coderd/rbac/object_gen.go \
-		codersdk/rbacresources_gen.go \
-		coderd/rbac/scopes_constants_gen.go \
-		codersdk/apikey_scopes_gen.go \
-		codersdk/dbenums_gen.go \
-		site/src/api/appFamiliesGenerated.ts \
-		site/src/api/rbacresourcesGenerated.ts \
-		site/src/api/countriesGenerated.ts \
-		site/src/api/chatModelOptionsGenerated.json \
-		docs/admin/integrations/prometheus.md \
-		docs/reference/cli/index.md \
-		docs/admin/security/audit-logs.md \
-		docs/admin/setup/configuration-reference.md \
-		docs/reference/api-key-scopes.md \
-		docs/reference/workspace-related-data.md \
-		coderd/apidoc/swagger.json \
-		docs/manifest.json \
-		docs/reference/cli/sidebar.yml \
-		docs/reference/api/sidebar.yml \
-		site/e2e/provisionerGenerated.ts \
-		site/src/theme/icons.json \
-		site/src/theme/emojiDescriptionsGenerated.json \
-		examples/examples.gen.json \
-		scripts/metricsdocgen/generated_metrics \
-		$(TAILNETTEST_MOCKS) \
-		agent/agentcontainers/acmock/acmock.go \
-		agent/agentcontainers/dcspec/dcspec_gen.go \
-		coderd/httpmw/loggermw/loggermock/loggermock.go \
-		codersdk/workspacesdk/agentconnmock/agentconnmock.go \
-		$(AIBRIDGED_MOCKS) \
-		"
-
-	for file in $$files; do
+	for file in $(GEN_FILES); do
 		echo "$$file"
 		if [ ! -f "$$file" ]; then
 			echo "File '$$file' does not exist"
@@ -1291,13 +1244,8 @@ gen/mark-fresh:
 		fi
 	done
 
-	# Give every file the same mtime. Touching the files one at a time
-	# leaves each one newer than the files before it, so make regenerates
-	# any file listed before a generated file it depends on, such as
-	# site/src/api/typesGenerated.ts before codersdk/rbacresources_gen.go.
-	now=$$(mktemp)
-	touch -r "$$now" $$files
-	rm "$$now"
+	touch $(firstword $(GEN_FILES))
+	touch -r $(firstword $(GEN_FILES)) $(GEN_FILES)
 .PHONY: gen/mark-fresh
 
 # Runs migrations to output a dump of the database schema after migrations are
