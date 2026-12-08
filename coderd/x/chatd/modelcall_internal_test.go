@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.uber.org/mock/gomock"
+	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
@@ -80,15 +81,26 @@ func TestResolvedModelCallFastModeWire(t *testing.T) {
 				allowed   bool
 				requested bool
 				priceErr  error
+				tier      string
+				purpose   string
 				wantTier  string
 				wantErr   string
 			}{
 				{name: "enabled", allowed: true, requested: true, wantTier: "priority"},
 				{name: "missing price", allowed: true, requested: true, priceErr: sql.ErrNoRows, wantErr: "Fast pricing is not configured"},
-				{name: "price lookup failure", allowed: true, requested: true, priceErr: errors.New("catalog unavailable"), wantErr: "catalog unavailable"},
+				{name: "price lookup failure", allowed: true, requested: true, priceErr: xerrors.New("catalog unavailable"), wantErr: "catalog unavailable"},
 				{name: "disabled", allowed: false, requested: true, wantTier: "flex"},
 				{name: "off", allowed: true, requested: false, wantTier: "flex"},
+				{name: "configured priority background", tier: "priority", purpose: "chat_summary", wantTier: "priority"},
+				{name: "configured priority missing price", tier: "priority", purpose: "chat_summary", priceErr: sql.ErrNoRows, wantErr: "Fast pricing is not configured"},
+				{name: "disabled override preserves configured priority", tier: "priority", requested: true, priceErr: sql.ErrNoRows, wantErr: "Fast pricing is not configured"},
+				{name: "configured default", tier: "default", purpose: "chat_summary", wantTier: "default"},
+				{name: "configured fast", tier: "fast", purpose: "chat_summary", wantTier: "fast"},
+				{name: "configured fast missing price", tier: "fast", purpose: "chat_summary", priceErr: sql.ErrNoRows, wantErr: "Fast pricing is not configured"},
 			} {
+				if useResponses && tc.tier == "fast" {
+					continue // The Responses transport drops unknown service tiers.
+				}
 				t.Run(tc.name, func(t *testing.T) {
 					t.Parallel()
 					ctx := testutil.Context(t, testutil.WaitShort)
@@ -98,10 +110,15 @@ func TestResolvedModelCallFastModeWire(t *testing.T) {
 					config := titleOverrideModelConfig("gpt-4o-mini", true)
 					config.AIProviderID = uuid.NullUUID{UUID: providerID, Valid: true}
 					chat.LastModelConfigID = config.ID
+					chat.LastFastMode = sql.NullBool{Bool: true, Valid: true}
+					tier := tc.tier
+					if tier == "" {
+						tier = "flex"
+					}
 					callConfig := codersdk.ChatModelCallConfig{
 						AllowFastMode:   ptr.Ref(tc.allowed),
 						OpenAIConfig:    &codersdk.ChatModelOpenAIConfig{UseResponsesAPI: ptr.Ref(useResponses)},
-						ProviderOptions: &codersdk.ChatModelProviderOptions{OpenAI: &codersdk.ChatModelOpenAIProviderOptions{ServiceTier: ptr.Ref("flex")}},
+						ProviderOptions: &codersdk.ChatModelProviderOptions{OpenAI: &codersdk.ChatModelOpenAIProviderOptions{ServiceTier: ptr.Ref(tier)}},
 					}
 					var err error
 					config.Options, err = json.Marshal(callConfig)
@@ -109,7 +126,7 @@ func TestResolvedModelCallFastModeWire(t *testing.T) {
 					db.EXPECT().GetEnabledChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
 					db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil).AnyTimes()
 					db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{ProviderID: providerID, APIKey: "test-key"}}, nil).AnyTimes()
-					if tc.allowed && tc.requested {
+					if (tc.allowed && tc.requested) || tc.tier == "priority" || tc.tier == "fast" {
 						db.EXPECT().GetAIModelPriceForProvider(gomock.Any(), database.GetAIModelPriceForProviderParams{
 							ProviderType: string(database.AIProviderTypeOpenai), ProviderID: providerID,
 							OrganizationID: uuid.NullUUID{UUID: chat.OrganizationID, Valid: true},
@@ -133,7 +150,7 @@ func TestResolvedModelCallFastModeWire(t *testing.T) {
 						}),
 					})
 					resolved, err := server.resolveModelCall(ctx, modelCallSpec{
-						chat: chat, requestedFastMode: tc.requested,
+						purpose: tc.purpose, chat: chat, requestedFastMode: tc.requested,
 						buildOptions: modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
 					})
 					if tc.wantErr != "" {
@@ -153,6 +170,12 @@ func TestResolvedModelCallFastModeWire(t *testing.T) {
 					_, err = resolved.model.LanguageModel().Generate(ctx, call)
 					require.Error(t, err)
 					require.Equal(t, tc.wantTier, requestBody["service_tier"])
+					if tc.allowed && tc.requested {
+						call.ProviderOptions = compactionSummaryCall(resolved).ProviderOptions
+						_, err = resolved.model.LanguageModel().Generate(ctx, call)
+						require.Error(t, err)
+						require.Equal(t, tier, requestBody["service_tier"])
+					}
 				})
 			}
 		})
