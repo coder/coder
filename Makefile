@@ -78,8 +78,8 @@ endif
 	site/src/theme/emojiDescriptionsGenerated.json \
 	examples/examples.gen.json \
 	docs/manifest.json \
-	docs/manifest/generated/cli.json \
-	docs/manifest/generated/rest-api.json \
+	docs/reference/cli/sidebar.yml \
+	docs/reference/api/sidebar.yml \
 	docs/admin/integrations/prometheus.md \
 	docs/admin/security/audit-logs.md \
 	docs/admin/setup/configuration-reference.md \
@@ -119,10 +119,18 @@ CLIDOCGEN_INPUTS := \
 	$(CLIDOC_SRC_FILES)
 
 # Hand-edited YAML sidebar sources that docsmanifestgen compiles, together
-# with the generated fragments under docs/manifest/generated, into
-# docs/manifest.json. Each file holds one route and one level of children, so
-# the sources nest in subdirectories.
-DOCS_MANIFEST_SOURCES := $(shell find docs/manifest -type f -name '*.yml' -not -path 'docs/manifest/generated/*')
+# with the sidebar files the CLI and REST API doc generators write, into
+# docs/manifest.json. Each sidebar.yml sits in the docs folder it orders.
+DOCS_GENERATED_SIDEBARS := docs/reference/cli/sidebar.yml docs/reference/api/sidebar.yml
+DOCS_MANIFEST_SOURCES := $(filter-out $(DOCS_GENERATED_SIDEBARS),$(shell find docs -type f -name sidebar.yml -not -path '*/node_modules/*'))
+
+# Copies the hand-edited sidebar sources into the docs directory $(1), so a
+# doc generator reads them without touching the working tree.
+define copy-docs-sidebar-sources
+	for f in $$(find docs -type f -name sidebar.yml -not -path 'docs/reference/cli/*' -not -path 'docs/reference/api/*' -not -path '*/node_modules/*'); do \
+		mkdir -p "$(1)/$$(dirname "$${f#docs/}")" && cp "$$f" "$(1)/$${f#docs/}" || exit 1; \
+	done
+endef
 
 DOCSMANIFESTGEN_INPUTS := \
 	$(filter-out %_test.go,$(wildcard scripts/docsmanifestgen/*.go)) \
@@ -616,8 +624,11 @@ node_modules/.installed: package.json pnpm-lock.yaml pnpm-workspace.yaml
 	touch "$@"
 
 offlinedocs/node_modules/.installed: offlinedocs/package.json offlinedocs/pnpm-lock.yaml offlinedocs/pnpm-workspace.yaml
-	(cd offlinedocs/ && ../scripts/pnpm_install.sh)
-	touch "$@"
+	cd offlinedocs/
+	node scripts/check-toolchain.mjs
+	# Always frozen: the lockfile holds the engine tarballs' integrity hashes.
+	pnpm install --frozen-lockfile
+	touch node_modules/.installed
 
 site/node_modules/.installed: site/package.json site/pnpm-lock.yaml site/pnpm-workspace.yaml
 	(cd site/ && ../scripts/pnpm_install.sh)
@@ -646,10 +657,15 @@ site/out/index.html: \
 	rm -rf out/assets/
 	pnpm build
 
-offlinedocs/out/index.html: offlinedocs/node_modules/.installed $(shell find ./offlinedocs $(FIND_EXCLUSIONS) -type f) $(shell find ./docs $(FIND_EXCLUSIONS) -type f | sed 's: :\\ :g')
+# Exports docs/ as it is in the checkout. No docs file is a prerequisite: make
+# would remake the generated pages first, and on a fresh checkout that runs
+# most of `make gen`. The rule always runs instead.
+offlinedocs/out/index.html: offlinedocs/node_modules/.installed FORCE
 	cd offlinedocs/
-	../scripts/pnpm_install.sh
-	pnpm export
+	node scripts/check-toolchain.mjs
+	pnpm install --frozen-lockfile
+	docs_version="$$(node scripts/docs-version.mjs "$(VERSION)")"
+	DOCS_ROOT="$(CURDIR)/docs" DOCS_VERSION="$$docs_version" pnpm export
 
 build/coder_docs_$(VERSION).tgz: offlinedocs/out/index.html
 	tar -czf "$@" -C offlinedocs/out .
@@ -675,6 +691,12 @@ YELLOW := $(shell tput setaf 3 2>/dev/null)
 DIM := $(shell tput dim 2>/dev/null || tput setaf 8 2>/dev/null)
 RESET := $(shell tput sgr0 2>/dev/null)
 
+# Keep FILE literal when passed on the command line (including $ and quotes).
+ifdef FILE
+override FILE := $(value FILE)
+export FILE
+endif
+
 fmt: fmt/ts fmt/go fmt/terraform fmt/shfmt fmt/biome fmt/markdown fmt/docs-manifest
 .PHONY: fmt
 
@@ -685,10 +707,7 @@ fmt-light: fmt/shfmt fmt/terraform fmt/markdown
 fmt/go:
 ifdef FILE
 	# Format single file
-	if [[ -f "$(FILE)" ]] && [[ "$(FILE)" == *.go ]] && ! grep -q "DO NOT EDIT" "$(FILE)"; then \
-		echo "$(GREEN)==>$(RESET) $(BOLD)fmt/go$(RESET) $(FILE)"; \
-		./scripts/format_go_file.sh "$(FILE)"; \
-	fi
+	./scripts/format_files.sh --go "$${FILE}"
 else
 	go mod tidy
 	echo "$(GREEN)==>$(RESET) $(BOLD)fmt/go$(RESET)"
@@ -703,10 +722,7 @@ endif
 fmt/ts: site/node_modules/.installed
 ifdef FILE
 	# Format single TypeScript/JavaScript file
-	if [[ -f "$(FILE)" ]] && [[ "$(FILE)" == *.ts ]] || [[ "$(FILE)" == *.tsx ]] || [[ "$(FILE)" == *.js ]] || [[ "$(FILE)" == *.jsx ]]; then \
-		echo "$(GREEN)==>$(RESET) $(BOLD)fmt/ts$(RESET) $(FILE)"; \
-		(cd site/ && pnpm exec biome format --write "../$(FILE)"); \
-	fi
+	./scripts/format_files.sh --biome "$${FILE}"
 else
 	echo "$(GREEN)==>$(RESET) $(BOLD)fmt/ts$(RESET)"
 	cd site
@@ -722,10 +738,7 @@ endif
 fmt/biome: site/node_modules/.installed
 ifdef FILE
 	# Format single file with biome
-	if [[ -f "$(FILE)" ]] && [[ "$(FILE)" == *.ts ]] || [[ "$(FILE)" == *.tsx ]] || [[ "$(FILE)" == *.js ]] || [[ "$(FILE)" == *.jsx ]]; then \
-		echo "$(GREEN)==>$(RESET) $(BOLD)fmt/biome$(RESET) $(FILE)"; \
-		(cd site/ && pnpm exec biome format --write "../$(FILE)"); \
-	fi
+	./scripts/format_files.sh --biome "$${FILE}"
 else
 	echo "$(GREEN)==>$(RESET) $(BOLD)fmt/biome$(RESET)"
 	cd site/
@@ -741,23 +754,20 @@ endif
 fmt/terraform: $(wildcard *.tf)
 ifdef FILE
 	# Format single Terraform file
-	if [[ -f "$(FILE)" ]] && [[ "$(FILE)" == *.tf ]] || [[ "$(FILE)" == *.tfvars ]]; then \
-		echo "$(GREEN)==>$(RESET) $(BOLD)fmt/terraform$(RESET) $(FILE)"; \
-		terraform fmt "$(FILE)"; \
-	fi
+	./scripts/format_files.sh --terraform "$${FILE}"
 else
 	echo "$(GREEN)==>$(RESET) $(BOLD)fmt/terraform$(RESET)"
 	terraform fmt -recursive
 endif
 .PHONY: fmt/terraform
 
+ifndef FILE
 fmt/shfmt: $(SHELL_SRC_FILES)
+endif
+fmt/shfmt:
 ifdef FILE
 	# Format single shell script
-	if [[ -f "$(FILE)" ]] && [[ "$(FILE)" == *.sh ]]; then \
-		echo "$(GREEN)==>$(RESET) $(BOLD)fmt/shfmt$(RESET) $(FILE)"; \
-		shfmt -w "$(FILE)"; \
-	fi
+	./scripts/format_files.sh --shell "$${FILE}"
 else
 	echo "$(GREEN)==>$(RESET) $(BOLD)fmt/shfmt$(RESET)"
 # Only do diff check in CI, errors on diff.
@@ -772,17 +782,14 @@ endif
 fmt/markdown: node_modules/.installed
 ifdef FILE
 	# Format single markdown file
-	if [[ -f "$(FILE)" ]] && [[ "$(FILE)" == *.md ]]; then \
-		echo "$(GREEN)==>$(RESET) $(BOLD)fmt/markdown$(RESET) $(FILE)"; \
-		pnpm exec markdown-table-formatter "$(FILE)"; \
-	fi
+	./scripts/format_files.sh --markdown "$${FILE}"
 else
 	echo "$(GREEN)==>$(RESET) $(BOLD)fmt/markdown$(RESET)"
 	pnpm format-docs
 endif
 .PHONY: fmt/markdown
 
-# Formats the YAML sidebar sources under docs/manifest: canonical key order,
+# Formats the YAML sidebar.yml files under docs: canonical key order,
 # two-space indentation, and quoting only where YAML needs it.
 fmt/docs-manifest: _gen/bin/docsmanifestgen
 	echo "$(GREEN)==>$(RESET) $(BOLD)fmt/docs-manifest$(RESET)"
@@ -790,8 +797,8 @@ fmt/docs-manifest: _gen/bin/docsmanifestgen
 .PHONY: fmt/docs-manifest
 
 # Formats the sidebar sources and rebuilds docs/manifest.json from them and
-# the committed generated fragments. Run this after editing the sidebar. It
-# skips regenerating the CLI and REST API fragments, which make gen does.
+# the committed generated sidebars. Run this after editing the sidebar. It
+# skips regenerating the CLI and REST API sidebars, which make gen does.
 gen/docs-manifest: fmt/docs-manifest site/node_modules/.installed | _gen
 	$(build-docs-manifest)
 .PHONY: gen/docs-manifest
@@ -800,10 +807,10 @@ gen/docs-manifest: fmt/docs-manifest site/node_modules/.installed | _gen
 # GitHub Actions linters are run in a separate CI job (lint-actions) that only
 # triggers when workflow files change, so we skip them here when CI=true.
 LINT_ACTIONS_TARGETS := $(if $(CI),,lint/actions/actionlint)
-lint: lint/shellcheck lint/go lint/go/new-code lint/ts lint/examples lint/helm lint/site-icons lint/markdown lint/docs-html lint/docs-manifest lint/docs-redirects lint/style-claims lint/check-scopes lint/check-experiment-keys lint/migrations lint/bootstrap lint/architecture lint/emdash lint/agents lint/mise-versions lint/docs-gen-filter $(LINT_ACTIONS_TARGETS)
+lint: lint/shellcheck lint/go lint/go/new-code lint/ts lint/examples lint/helm lint/site-icons lint/markdown lint/docs-html lint/docs-manifest lint/docs-redirects lint/style-claims lint/check-scopes lint/check-experiment-keys lint/migrations lint/bootstrap lint/githooks lint/architecture lint/emdash lint/agents lint/mise-versions lint/docs-gen-filter $(LINT_ACTIONS_TARGETS)
 .PHONY: lint
 
-# Fast lint subset for lightweight hooks. Some targets use mise-managed tools.
+# Lint subset for manual pre-commit-light runs. Some targets use mise-managed tools.
 lint-light: lint/shellcheck lint/markdown lint/helm lint/bootstrap lint/migrations lint/actions/actionlint lint/typos lint/emdash lint/docs-redirects lint/style-claims lint/mise-versions
 .PHONY: lint-light
 
@@ -856,6 +863,10 @@ lint/bootstrap:
 	bash scripts/check_bootstrap_quotes.sh
 .PHONY: lint/bootstrap
 
+lint/githooks:
+	bash scripts/githooks/test_hooks.sh
+.PHONY: lint/githooks
+
 lint/emdash:
 	bash scripts/check_emdash.sh
 .PHONY: lint/emdash
@@ -871,11 +882,15 @@ lint/docs-html:
 	go run ./scripts/docshtmlcheck
 .PHONY: lint/docs-html
 
-# Fails when the YAML sidebar sources under docs/manifest are unformatted or
-# invalid: unknown or misordered keys, missing pages, overlays that match no
-# generated route, source files that nothing references, a page description
-# (in the sources, a generated fragment, or page front matter) that doesn't end
-# with a period, or a route state that repeats a state set on an ancestor.
+# Fails when the YAML sidebar.yml files under docs are unformatted or invalid:
+# unknown or misordered keys, missing pages, description, icon_path, or state
+# set in a hand-edited sidebar (they belong in the page's front matter),
+# sidebar files that no folder entry references, a page that its own folder's
+# sidebar does not list, a page description (in a generated sidebar or page
+# front matter) that doesn't end with a period, or a route state that repeats a
+# state set on an ancestor. Also fails when docs/manifest.json is not what
+# those files compile to: CI skips gen for a pull request that only edits page
+# front matter, so nothing else catches that manifest.
 lint/docs-manifest: _gen/bin/docsmanifestgen
 	echo "--- check docs sidebar sources"
 	_gen/bin/docsmanifestgen check
@@ -1009,12 +1024,9 @@ lint/prose: docs/.style/.vale-synced
 	@echo "    Coverage: docs/.style/style-guide/README.md#what-the-tooling-checks-and-what-it-doesnt"
 .PHONY: lint/prose
 
-# pre-commit and pre-push mirror CI checks locally.
-#
-# pre-commit runs checks that don't need external services (Docker,
-# Playwright). This is the git pre-commit hook default since Docker
-# and browser issues in the local environment would otherwise block
-# all commits.
+# These are the exhaustive local checks. Git hooks run scoped checks by
+# default; use CODERDEV_HOOK_RUN_ALL=1 to run these targets from a hook.
+# CI runs the exhaustive lint, generation, formatting, and test jobs.
 #
 # pre-push adds heavier checks: Go tests, JS tests, and site build.
 # Storybook tests are deliberately excluded: the vitest browser run
@@ -1022,7 +1034,7 @@ lint/prose: docs/.style/.vale-synced
 # and PR #24703's serialization did not fix it. Storybook stays
 # covered by the storybook job in CI (storybook:build plus Pixel
 # snapshots) on every PR.
-# The pre-push hook is allowlisted, see scripts/githooks/pre-push.
+# The pre-push hook is opt-in; see scripts/githooks/pre-push.
 #
 # pre-commit uses two phases: gen+fmt first, then lint+build. This
 # avoids races where gen creates temporary .go files that lint's
@@ -1070,10 +1082,8 @@ pre-commit:
 	echo "$(GREEN)✓ pre-commit passed$(RESET) ($$(( $$(date +%s) - $$start ))s)"
 .PHONY: pre-commit
 
-# Lightweight pre-commit for changes that don't touch Go or
-# TypeScript. Skips gen, lint/go, lint/ts, fmt/go, fmt/ts, and
-# the binary build. Used by the pre-commit hook when only docs,
-# shell, terraform, helm, or other fast-to-check files changed.
+# Manual formatting and lint checks without generation, Go or TypeScript
+# checks, or the binary build.
 pre-commit-light:
 	start=$$(date +%s)
 	logdir=$$(mktemp -d "$${TMPDIR:-/tmp}/coder-pre-commit-light.XXXXXX")
@@ -1105,6 +1115,7 @@ pre-push:
 offlinedocs/check: offlinedocs/node_modules/.installed
 	cd offlinedocs/
 	pnpm format:check
+	pnpm test
 	pnpm lint
 	pnpm export
 .PHONY: offlinedocs/check
@@ -1153,8 +1164,8 @@ GEN_FILES := \
 	docs/reference/workspace-related-data.md \
 	coderd/apidoc/swagger.json \
 	docs/manifest.json \
-	docs/manifest/generated/cli.json \
-	docs/manifest/generated/rest-api.json \
+	docs/reference/cli/sidebar.yml \
+	docs/reference/api/sidebar.yml \
 	provisioner/terraform/testdata/generation.sha1 \
 	scripts/metricsdocgen/generated_metrics \
 	site/e2e/provisionerGenerated.ts \
@@ -1167,7 +1178,7 @@ GEN_FILES := \
 	codersdk/workspacesdk/agentconnmock/agentconnmock.go \
 	$(AIBRIDGED_MOCKS)
 
-# all gen targets should be added here and to gen/mark-fresh. Generated files
+# All gen targets should be added to GEN_FILES. Generated files
 # and inputs under any path in the docs filter in .github/workflows/ci.yaml
 # must also match its docs-gen filter, or CI skips gen for docs-only PRs that
 # edit them. lint/docs-gen-filter checks generated files but not inputs.
@@ -1225,68 +1236,21 @@ gen/golden-files: \
 	tailnet/testdata/.gen-golden
 .PHONY: gen/golden-files
 
-# Mark all generated files as fresh so make thinks they're up-to-date. This is
-# used during releases so we don't run generation scripts.
+# Give every generated file one mtime that is newer than its inputs, so make
+# treats the checked-in versions as up to date. CI uses this to build without
+# running the generators. The mtime must be shared: generated files depend on
+# each other, and make regenerates a file that is older than a prerequisite.
 gen/mark-fresh:
-	files="\
-		tailnet/proto/tailnet.pb.go \
-		agent/proto/agent.pb.go \
-		provisionersdk/proto/provisioner.pb.go \
-		provisionerd/proto/provisionerd.pb.go \
-		agent/agentsocket/proto/agentsocket.pb.go \
-		agent/boundarylogproxy/codec/boundary.pb.go \
-		vpn/vpn.pb.go \
-		coderd/aibridged/proto/aibridged.pb.go \
-		coderd/database/dump.sql \
-		coderd/database/querier.go \
-		coderd/database/unique_constraint.go \
-		coderd/database/dbmetrics/querymetrics.go \
-		coderd/database/dbauthz/dbauthz.go \
-		coderd/database/dbmock/dbmock.go \
-		coderd/database/pubsub/psmock/psmock.go \
-		site/src/api/typesGenerated.ts \
-		coderd/rbac/object_gen.go \
-		codersdk/rbacresources_gen.go \
-		coderd/rbac/scopes_constants_gen.go \
-		codersdk/apikey_scopes_gen.go \
-		codersdk/dbenums_gen.go \
-		site/src/api/appFamiliesGenerated.ts \
-		site/src/api/rbacresourcesGenerated.ts \
-		site/src/api/countriesGenerated.ts \
-		site/src/api/chatModelOptionsGenerated.json \
-		docs/admin/integrations/prometheus.md \
-		docs/reference/cli/index.md \
-		docs/admin/security/audit-logs.md \
-		docs/admin/setup/configuration-reference.md \
-		docs/reference/api-key-scopes.md \
-		docs/reference/workspace-related-data.md \
-		coderd/apidoc/swagger.json \
-		docs/manifest.json \
-		docs/manifest/generated/cli.json \
-		docs/manifest/generated/rest-api.json \
-		site/e2e/provisionerGenerated.ts \
-		site/src/theme/icons.json \
-		site/src/theme/emojiDescriptionsGenerated.json \
-		examples/examples.gen.json \
-		scripts/metricsdocgen/generated_metrics \
-		$(TAILNETTEST_MOCKS) \
-		agent/agentcontainers/acmock/acmock.go \
-		agent/agentcontainers/dcspec/dcspec_gen.go \
-		coderd/httpmw/loggermw/loggermock/loggermock.go \
-		codersdk/workspacesdk/agentconnmock/agentconnmock.go \
-		$(AIBRIDGED_MOCKS) \
-		"
-
-	for file in $$files; do
+	for file in $(GEN_FILES); do
 		echo "$$file"
 		if [ ! -f "$$file" ]; then
 			echo "File '$$file' does not exist"
 			exit 1
 		fi
-
-		# touch sets the mtime of the file to the current time
-		touch "$$file"
 	done
+
+	touch $(firstword $(GEN_FILES))
+	touch -r $(firstword $(GEN_FILES)) $(GEN_FILES)
 .PHONY: gen/mark-fresh
 
 # Runs migrations to output a dump of the database schema after migrations are
@@ -1491,12 +1455,13 @@ docs/admin/integrations/prometheus.md: node_modules/.installed scripts/metricsdo
 		pnpm exec markdown-table-formatter "$$tmpfile" && \
 		mv "$$tmpfile" "$@" && rm -rf "$$tmpdir"
 
-docs/reference/cli/index.md: node_modules/.installed examples/examples.gen.json _gen/bin/clidocgen | _gen
+docs/reference/cli/index.md: node_modules/.installed examples/examples.gen.json scripts/clidocgen/overlays.yml $(DOCS_MANIFEST_SOURCES) _gen/bin/clidocgen _gen/bin/docsmanifestgen | _gen
 	tmpdir=$$(mktemp -d -p _gen) && \
 		tmpdir=$$(realpath "$$tmpdir") && \
 		mkdir -p "$$tmpdir/docs/reference/cli" && \
-		cp -R docs/manifest "$$tmpdir/docs/manifest" && \
+		$(call copy-docs-sidebar-sources,$$tmpdir/docs) && \
 		CI=true DOCS_DIR="$$tmpdir/docs" _gen/bin/clidocgen && \
+		_gen/bin/docsmanifestgen fmt -docs "$$tmpdir/docs" && \
 		pnpm exec markdownlint-cli2 --fix "$$tmpdir/docs/reference/cli/**/*.md" && \
 		pnpm exec markdown-table-formatter "$$tmpdir/docs/reference/cli/**/*.md" && \
 		rm -rf docs/reference/cli && \
@@ -1517,14 +1482,14 @@ docs/admin/setup/configuration-reference.md: node_modules/.installed $(wildcard 
 		pnpm exec markdown-table-formatter "$$tmpfile" && \
 		mv "$$tmpfile" "$@" && rm -rf "$$tmpdir"
 
-docs/reference/api-key-scopes.md: node_modules/.installed $(wildcard scripts/scopesdocgen/*.go) $(RBAC_GO_FILES) $(DOCS_MANIFEST_SOURCES) _gen/bin/scopesdocgen | _gen
+docs/reference/api-key-scopes.md: node_modules/.installed $(wildcard scripts/scopesdocgen/*.go) scripts/scopesdocgen/overlays.yml $(RBAC_GO_FILES) $(DOCS_MANIFEST_SOURCES) _gen/bin/scopesdocgen | _gen
 	tmpdir=$$(mktemp -d -p _gen) && tmpfile=$$(realpath "$$tmpdir")/$(notdir $@) && \
 		_gen/bin/scopesdocgen --out="$$tmpfile" && \
 		pnpm exec markdownlint-cli2 --fix "$$tmpfile" && \
 		pnpm exec markdown-table-formatter "$$tmpfile" && \
 		mv "$$tmpfile" "$@" && rm -rf "$$tmpdir"
 
-docs/reference/workspace-related-data.md: node_modules/.installed $(DOCS_MANIFEST_SOURCES) _gen/bin/wsrelateddocgen | _gen
+docs/reference/workspace-related-data.md: node_modules/.installed scripts/wsrelateddocgen/overlays.yml $(DOCS_MANIFEST_SOURCES) _gen/bin/wsrelateddocgen | _gen
 	tmpdir=$$(mktemp -d -p _gen) && tmpfile=$$(realpath "$$tmpdir")/$(notdir $@) && \
 		_gen/bin/wsrelateddocgen --out="$$tmpfile" && \
 		pnpm exec markdownlint-cli2 --fix "$$tmpfile" && \
@@ -1543,42 +1508,40 @@ coderd/apidoc/.gen: \
 	$(wildcard coderd/workspaceconnwatcher/*.go) \
 	$(DB_GEN_FILES) \
 	coderd/rbac/object_gen.go \
+	$(DOCS_MANIFEST_SOURCES) \
 	.swaggo \
 	scripts/apidocgen/generate.sh \
 	scripts/apidocgen/swaginit/main.go \
 	$(wildcard scripts/apidocgen/postprocess/*) \
-	$(wildcard scripts/apidocgen/markdown-template/*) | _gen
+	$(wildcard scripts/apidocgen/markdown-template/*) \
+	_gen/bin/docsmanifestgen | _gen
 	tmpdir=$$(mktemp -d -p _gen) && swagtmp=$$(mktemp -d -p _gen) && \
 		tmpdir=$$(realpath "$$tmpdir") && swagtmp=$$(realpath "$$swagtmp") && \
 		mkdir -p "$$tmpdir/reference/api" && \
-		cp -R docs/manifest "$$tmpdir/manifest" && \
+		$(call copy-docs-sidebar-sources,$$tmpdir) && \
 		SWAG_OUTPUT_DIR="$$swagtmp" APIDOCGEN_DOCS_DIR="$$tmpdir" ./scripts/apidocgen/generate.sh && \
 		pnpm exec markdownlint-cli2 --fix "$$tmpdir/reference/api/*.md" && \
 		pnpm exec markdown-table-formatter "$$tmpdir/reference/api/*.md" && \
 		./scripts/biome_format.sh "$$swagtmp/swagger.json" && \
-		./scripts/biome_format.sh "$$tmpdir/manifest/generated/rest-api.json" && \
+		_gen/bin/docsmanifestgen fmt -docs "$$tmpdir" && \
 		for f in "$$tmpdir/reference/api/"*.md; do mv "$$f" "docs/reference/api/$$(basename "$$f")"; done && \
-		mv "$$tmpdir/manifest/generated/rest-api.json" docs/manifest/generated/rest-api.json && \
+		mv "$$tmpdir/reference/api/sidebar.yml" docs/reference/api/sidebar.yml && \
 		mv "$$swagtmp/docs.go" coderd/apidoc/docs.go && \
 		mv "$$swagtmp/swagger.json" coderd/apidoc/swagger.json && \
 		rm -rf "$$tmpdir" "$$swagtmp"
 	touch "$@"
 
-# apidocgen writes the REST API sidebar fragment named by children_from in
-# docs/manifest; the rule above moves it into place.
-docs/manifest/generated/rest-api.json: coderd/apidoc/.gen
+# apidocgen writes the REST API sidebar into docs/reference/api; the rule
+# above moves it into place.
+docs/reference/api/sidebar.yml: coderd/apidoc/.gen
 	touch "$@"
 
-# clidocgen writes the "Command Line" sidebar fragment named by children_from
-# in docs/manifest, built from the command tree.
-docs/manifest/generated/cli.json: site/node_modules/.installed _gen/bin/clidocgen | _gen
-	tmpdir=$$(mktemp -d -p _gen) && tmpdir=$$(realpath "$$tmpdir") && \
-		cp -R docs/manifest "$$tmpdir/manifest" && \
-		CI=true DOCS_DIR="$$tmpdir" _gen/bin/clidocgen -manifest-only && \
-		./scripts/biome_format.sh "$$tmpdir/manifest/generated/cli.json" && \
-		mv "$$tmpdir/manifest/generated/cli.json" "$@" && rm -rf "$$tmpdir"
+# clidocgen writes the "Command Line" sidebar into docs/reference/cli along
+# with the reference pages.
+docs/reference/cli/sidebar.yml: docs/reference/cli/index.md
+	touch "$@"
 
-# Compiles the sidebar sources and generated fragments into docs/manifest.json.
+# Compiles the sidebar sources and generated sidebars into docs/manifest.json.
 define build-docs-manifest
 	tmpdir=$$(mktemp -d -p _gen) && tmpfile=$$(realpath "$$tmpdir")/manifest.json && \
 		_gen/bin/docsmanifestgen build -out "$$tmpfile" && \
@@ -1586,7 +1549,7 @@ define build-docs-manifest
 		mv "$$tmpfile" docs/manifest.json && rm -rf "$$tmpdir"
 endef
 
-docs/manifest.json: $(DOCS_MANIFEST_SOURCES) docs/manifest/generated/cli.json docs/manifest/generated/rest-api.json site/node_modules/.installed _gen/bin/docsmanifestgen docs/reference/cli/index.md | _gen
+docs/manifest.json: $(DOCS_MANIFEST_SOURCES) $(shell find docs -type f -name '*.md' -not -path '*/node_modules/*') docs/reference/api/sidebar.yml site/node_modules/.installed _gen/bin/docsmanifestgen docs/reference/cli/index.md | _gen
 	$(build-docs-manifest)
 
 coderd/apidoc/swagger.json: site/node_modules/.installed coderd/apidoc/.gen
@@ -1853,16 +1816,19 @@ test-postgres-docker:
 	}
 
 	# Make sure to not overallocate work_mem and max_connections as each
-	# connection will be allowed to use this much memory. Try adjusting
-	# shared_buffers instead, if needed.
+	# connection will be allowed to use this much memory.
 	#
 	# - work_mem=8MB * max_connections=1000 = 8GB
-	# - shared_buffers=2GB + effective_cache_size=1GB = 3GB
 	#
-	# This leaves 5GB for the rest of the system _and_ storing the
-	# database in memory (--tmpfs).
+	# This leaves about 8GB of the container's memory for everything else,
+	# which includes the database itself (--tmpfs).
 	#
 	# https://www.postgresql.org/docs/current/runtime-config-resource.html#GUC-WORK-MEM
+	#
+	# shared_buffers is small on purpose. Most tests create a database and
+	# drop it, and every CREATE DATABASE, DROP DATABASE, and checkpoint
+	# scans all of shared_buffers. The test databases are small and already
+	# in memory, so a larger buffer pool only makes those scans slower.
 	docker run \
 		--env POSTGRES_PASSWORD=postgres \
 		--env POSTGRES_USER=postgres \
@@ -1875,7 +1841,7 @@ test-postgres-docker:
 		--detach \
 		--memory 16GB \
 		${POSTGRES_IMAGE} \
-		-c shared_buffers=2GB \
+		-c shared_buffers=128MB \
 		-c effective_cache_size=1GB \
 		-c work_mem=8MB \
 		-c max_connections=1000 \

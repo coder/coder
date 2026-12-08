@@ -149,9 +149,7 @@ const ProjectsPage: React.FC = () => {
 
 	const linkSearchParams = new URLSearchParams(location.search);
 	linkSearchParams.delete(tabSearchParam);
-	const projectLinkSearch = normalizeLocationSearch(
-		linkSearchParams.toString(),
-	);
+	const forwardedSearch = normalizeLocationSearch(linkSearchParams.toString());
 	const projectsByTab =
 		projectsQuery.data && summariesQuery.data
 			? getProjectsByTab(
@@ -191,7 +189,15 @@ const ProjectsPage: React.FC = () => {
 	return (
 		<>
 			<title>{pageTitle("Projects", "Agents")}</title>
-			<AgentPageHeader />
+			<AgentPageHeader
+				// The layout hides the chat list here on mobile.
+				mobileBack={{
+					to: { pathname: "/agents", search: forwardedSearch },
+					label: "Back",
+					alignWithChatTopBar: true,
+				}}
+				floating
+			/>
 			<ProjectsPageView
 				tab={tabState.value === "shared" ? "shared" : "yours"}
 				onTabChange={(tab) =>
@@ -205,7 +211,7 @@ const ProjectsPage: React.FC = () => {
 					projectsQuery.refetch();
 					summariesQuery.refetch();
 				}}
-				projectLinkSearch={projectLinkSearch}
+				projectLinkSearch={forwardedSearch}
 				newProjectButtonRef={newProjectButtonRef}
 				onCreateProject={() =>
 					openProjectDialog(undefined, newProjectButtonRef.current)

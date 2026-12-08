@@ -1,9 +1,6 @@
 ---
 title: Speed up your Coder templates and workspaces
----
-
-October 31, 2024
-
+description: Speed up Coder template builds and workspace startup with practical optimizations.
 ---
 
 If it takes your workspace a long time to start, find out why and make some changes to your Coder templates to help speed things up.

@@ -1,0 +1,5 @@
+title: Monitor
+path: ./index.md
+children:
+  - title: Send logs to a SIEM
+    path: ./siem.md

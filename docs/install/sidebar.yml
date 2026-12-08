@@ -1,0 +1,10 @@
+title: Install
+path: ./index.md
+children:
+  - title: Production deployment process
+    path: ./production-deployment.md
+  - folder: plan
+  - folder: prepare
+  - folder: server
+  - folder: validate
+  - folder: operate
