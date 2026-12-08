@@ -1,8 +1,9 @@
 import { ArrowLeftIcon, CopyIcon, GitBranchIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useQuery } from "react-query";
-import { chatDiffContents } from "#/api/queries/chats";
+import { chatDiffContents, chatDiffFile } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
+import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { CheckIcon } from "#/components/AnimatedIcons/Check";
 import { CopiedStatus } from "#/components/CopyButton/CopyButton";
 import {
@@ -13,10 +14,9 @@ import {
 import { useClipboard } from "#/hooks/useClipboard";
 import { parsePullRequestUrl } from "../../utils/pullRequest";
 import type { ChatMessageInputRef } from "../AgentChatInput";
-import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import { DiffStatBadge } from "../DiffViewer/DiffStats";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
-import { parseDiffString } from "../DiffViewer/parseDiff";
+import { PatchDiffViewer } from "./PatchDiffViewer";
 
 export { InlinePromptInput } from "../DiffViewer/CommentableDiffViewer";
 
@@ -84,9 +84,7 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 		enabled: hasPrUrl || hasRefSelector,
 	});
 
-	const diffContent = diffContentsQuery.data?.diff;
-
-	const parsedFiles = parseDiffString(diffContent);
+	const headSha = diffContentsQuery.data?.head_sha;
 
 	// ---------------------------------------------------------------
 	// Scroll-to-file from chat input chip clicks
@@ -157,15 +155,34 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 					</div>
 				</div>
 			)}
-			<CommentableDiffViewer
-				parsedFiles={parsedFiles}
+			{diffContentsQuery.isRefetchError && (
+				<ErrorAlert error={diffContentsQuery.error} />
+			)}
+			<PatchDiffViewer
+				identity={[
+					chatId,
+					remoteRef?.remote_origin,
+					remoteRef?.git_branch,
+					pullRequestUrl,
+					headSha,
+				]}
+				patch={diffContentsQuery.data?.diff}
 				isExpanded={isExpanded}
 				diffStyle={diffStyle}
 				isLoading={diffContentsQuery.isLoading}
-				error={diffContentsQuery.isError ? diffContentsQuery.error : undefined}
+				error={
+					diffContentsQuery.isLoadingError ? diffContentsQuery.error : undefined
+				}
 				chatInputRef={chatInputRef}
 				scrollToFile={scrollTarget}
 				onScrollToFileComplete={handleScrollComplete}
+				getFileQuery={
+					// Providers without file reads omit head_sha, disabling expansion.
+					headSha
+						? (path) =>
+								chatDiffFile(chatId, { ref: remoteRef, sha: headSha, path })
+						: undefined
+				}
 			/>
 		</div>
 	);
