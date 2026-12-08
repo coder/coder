@@ -453,8 +453,8 @@ export function FilterCombobox({
 								event.preventDefault();
 							}}
 							onClick={(event) => {
-								// Keyboard and assistive-technology activation (detail 0)
-								// only opens the menu; pointer clicks toggle it.
+								// Assistive-technology activation (detail 0) only opens the
+								// menu; pointer clicks toggle it.
 								if (event.detail === 0) {
 									actions.showAllFilters();
 									return;
@@ -525,8 +525,8 @@ export function FilterCombobox({
 										<FilterComboboxChip
 											removeLabel={pillToggle.pillRemoveLabel(value)}
 											onRemove={(event) => {
-												// Keyboard removal unmounts the focused pill, so focus
-												// moves to the search input.
+												// Assistive-technology activation unmounts the focused
+												// pill, so focus moves to the search input.
 												if (event.detail === 0) {
 													actions.focusInput();
 												}
@@ -1149,7 +1149,7 @@ type OptionsPanelProps = Readonly<{
 	 * them from the panel's own controls instead of stopping there.
 	 */
 	navigatesList?: boolean;
-	/** The pointer flyout, whose controls stay out of the Tab order. */
+	/** Leaves the scope switch out of the Tab order, for the pointer flyout. */
 	pointerOnly?: boolean;
 	emptyMessage?: string;
 	scope: ScopeState | undefined;

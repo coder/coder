@@ -136,7 +136,6 @@ function FilterComboboxHarness({
 				categories={categories}
 				placeholder="Search and filter"
 			/>
-			{/* The next stop in the page's Tab order. */}
 			<button type="button">Next</button>
 		</>
 	);
@@ -855,7 +854,7 @@ describe("FilterCombobox", () => {
 	});
 
 	it("moves the caret with ArrowLeft inside a category with typed text", async () => {
-		const { user, onChange, filtersButton } = setup([
+		const { user, onChange, input, filtersButton } = setup([
 			ownerCategory,
 			statusCategory,
 		]);
@@ -864,7 +863,13 @@ describe("FilterCombobox", () => {
 		await screen.findByRole("option", { name: "Running" });
 		await user.keyboard("{ArrowRight}");
 		await screen.findByRole("option", { name: "alice" });
-		await user.keyboard("ali{ArrowLeft}{Enter}");
+		await user.keyboard("ali{ArrowLeft}");
+		// A selection from position 0 is not a caret at the start, so ArrowLeft
+		// keeps the category open.
+		if (input instanceof HTMLInputElement) {
+			input.setSelectionRange(0, 3);
+		}
+		await user.keyboard("{ArrowLeft}{Enter}");
 
 		await waitFor(() =>
 			expect(onChange).toHaveBeenLastCalledWith("owner:alice"),

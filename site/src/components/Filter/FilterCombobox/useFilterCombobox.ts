@@ -1644,7 +1644,7 @@ export const useFilterCombobox = ({
 		// leaves the field. ArrowRight only opens a highlighted category.
 		const isComplete =
 			event.key === "Enter" ||
-			(event.key === "Tab" && !event.shiftKey && inputValue.trim() !== "");
+			(event.key === "Tab" && !event.shiftKey && inputValue.trim().length > 0);
 		if (!isComplete && event.key !== "ArrowRight") {
 			return;
 		}
