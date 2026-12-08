@@ -148,7 +148,7 @@ While a message under **Next step** is being edited, every held message waits.
 When an administrator allows Fast Mode for your model, open the model selector in an existing chat's composer and turn on **Fast**.
 Coder requests priority processing after you send your message.
 Priority processing costs more, and the setting is independent of reasoning effort.
-The displayed chat cost can underestimate what your provider charges for Fast requests.
+When the provider reports usage, Coder includes Fast rates for priority processing in the displayed chat cost.
 You can change **Fast** between turns or while editing a queued message.
 The choice stays with each message, including queued messages, and the chat remembers your last choice.
 Coder applies priority processing only while the model still permits Fast Mode.

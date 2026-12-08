@@ -269,12 +269,16 @@ These fields appear dynamically in the admin UI when you select a provider.
 | Allow Fast Mode       | Lets developers request priority processing for this model. Off by default. Priority processing costs more.                                                                                                                                                                                                                                          |
 
 Turn on **Allow Fast Mode** only after you verify that the OpenAI endpoint and model support priority processing.
+Fast Mode also requires complete applicable Fast prices from the models.dev catalog or an administrator-configured price override.
+Without those prices, Fast requests fail before Coder calls the provider.
 In the model API, set `model_config.allow_fast_mode` to `true` for the same opt-in.
 This option applies to the OpenAI provider, not Azure OpenAI or AWS Bedrock.
 If you already set the model's service tier to `priority`, developers don't get a redundant **Fast** toggle.
 With **Fast** off, Coder leaves the model's configured service tier unchanged.
 With **Fast** on, Coder requests the `priority` service tier instead.
-Coder doesn't adjust its chat cost estimate or [AI Gateway budget spend](../ai-governance/ai-gateway/cost-controls.md#how-spend-is-calculated) for priority pricing, so these amounts can understate provider charges.
+For reported usage, Coder uses Fast rates for priority responses in chat cost and [AI Gateway budget spend](../ai-governance/ai-gateway/cost-controls.md#how-spend-is-calculated).
+If the provider downgrades the request, Coder uses standard rates.
+If a Fast response doesn't report a service tier, Coder prices its reported usage using the requested tier.
 
 #### Azure OpenAI
 
