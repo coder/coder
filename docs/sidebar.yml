@@ -14,11 +14,12 @@
 #
 # Paths name pages relative to the folder of the file that holds them.
 #
-# Keys appear in this order: title, description, path, icon_path, state,
-# folder, children. A route that sets folder and other keys gets its children
-# from the sidebar.yml that a doc generator writes in that folder. Its children
-# list may only add description, icon_path, or state to generated routes,
-# matched by title.
+# Keys appear in this order: title, path, folder, children. Descriptions,
+# icon_path, and state do not go here. A page sets them in its own front
+# matter, and a generated route takes them from its generator's overlays.yml.
+# A route that sets folder and other keys gets its children from the
+# sidebar.yml that a doc generator writes in that folder, so it sets no
+# children list of its own.
 #
 # make lint/docs-manifest fails when a folder with pages has no sidebar.yml or
 # when a sidebar.yml leaves out a page in its folder.
@@ -26,9 +27,7 @@
 versions: [main]
 routes:
   - title: Home
-    description: Coder is a self-hosted platform for running AI coding agents and cloud development environments on the infrastructure you control.
     path: ./README.md
-    icon_path: ./images/icons/home.svg
   - folder: get-started
   - folder: install
   - folder: templates
@@ -37,10 +36,7 @@ routes:
   - folder: ai-governance
   - folder: agent-relay
   - title: MCP server
-    description: Connect external AI coding agents to Coder using its built-in Model Context Protocol server.
     path: ./mcp-server.md
-    icon_path: ./images/icons/plug.svg
-    state: [beta]
   - folder: admin
   - folder: reference
   - folder: support

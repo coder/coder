@@ -1,5 +1,6 @@
 ---
 title: Coder Validated Architecture
+description: Reference designs and best practices for sizing a Coder deployment, from 600 to 20,000 concurrent running workspaces.
 ---
 
 Many customers operate Coder in complex organizational environments, consisting of multiple business units, agencies, and/or subsidiaries.
