@@ -1,0 +1,863 @@
+# Builds a release candidate from a commit on release/X.Y and publishes it as
+# the prerelease vX.Y.Z-rc.N.
+name: Release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version the candidate is for, e.g. v2.41.0.
+        type: string
+        required: true
+      commit:
+        description: Full SHA of the commit on release/X.Y to build.
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Read by the planning command.
+      checks: read
+      pull-requests: read
+    outputs:
+      candidate: ${{ steps.plan.outputs.candidate }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Fetch tags and release branches
+        run: git fetch --force --tags origin '+refs/heads/release/*:refs/remotes/origin/release/*'
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go"
+
+      # Prints the plan, writes the release notes and sets the step outputs.
+      - name: Plan the candidate
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+          NOTES_FILE: ${{ runner.temp }}/release-notes.md
+        run: |
+          set -euo pipefail
+          go build -o "${RUNNER_TEMP}/releaser" ./scripts/releaser
+          status=0
+          "${RUNNER_TEMP}/releaser" plan-candidate \
+            --version "${VERSION}" \
+            --commit "${COMMIT}" \
+            --notes-file "${NOTES_FILE}" >"${RUNNER_TEMP}/plan.txt" 2>&1 || status=$?
+          cat "${RUNNER_TEMP}/plan.txt"
+          {
+            echo '```text'
+            cat "${RUNNER_TEMP}/plan.txt"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          if [[ "${status}" -ne 0 ]]; then
+            message="$(sed -n 's/^Error: //p' "${RUNNER_TEMP}/plan.txt" | head -n 1)"
+            echo "::error::${message:-the candidate was refused}"
+            exit "${status}"
+          fi
+
+      - name: Upload release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+
+  candidate:
+    name: Build and publish ${{ needs.plan.outputs.candidate }}
+    needs: plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    environment: release
+    permissions:
+      contents: read
+      # Pushes images and charts to the staging packages.
+      packages: write
+      # Google Cloud and depot.dev authentication, keyless cosign and attestations.
+      id-token: write
+      attestations: write
+    env:
+      # Necessary for Docker manifest
+      DOCKER_CLI_EXPERIMENTAL: "enabled"
+      CODER_RELEASE: "true"
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Fetch tags and release branches
+        run: git fetch --force --tags origin '+refs/heads/release/*:refs/remotes/origin/release/*'
+
+      - name: Download release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes
+
+      # Sets the version outputs and the build environment.
+      - name: Validate inputs
+        id: release
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+          CANDIDATE: ${{ needs.plan.outputs.candidate }}
+          NOTES_FILE: ${{ runner.temp }}/release-notes/release-notes.md
+        run: |
+          set -euo pipefail
+
+          if [[ ! "${INPUT_VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must look like v2.41.0, got '${INPUT_VERSION}'"
+            exit 1
+          fi
+          if [[ ! "${COMMIT}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::commit must be a full 40-character SHA, got '${COMMIT}'"
+            exit 1
+          fi
+          if [[ ! "${CANDIDATE}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ || "${CANDIDATE%-rc.*}" != "${INPUT_VERSION}" ]]; then
+            echo "::error::candidate must look like ${INPUT_VERSION}-rc.0, got '${CANDIDATE}'"
+            exit 1
+          fi
+
+          version="${INPUT_VERSION#v}"
+          branch="release/${version%.*}"
+          if ! git rev-parse --verify --quiet "refs/remotes/origin/${branch}^{commit}" >/dev/null; then
+            echo "::error::${branch} does not exist"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "${COMMIT}" "refs/remotes/origin/${branch}"; then
+            echo "::error::${COMMIT} is not on ${branch}"
+            exit 1
+          fi
+          if git rev-parse --verify --quiet "refs/tags/${INPUT_VERSION}" >/dev/null; then
+            echo "::error::${INPUT_VERSION} is already released"
+            exit 1
+          fi
+          if git rev-parse --verify --quiet "refs/tags/${CANDIDATE}" >/dev/null; then
+            echo "::error::tag ${CANDIDATE} already exists; dispatch a new candidate"
+            exit 1
+          fi
+          if [[ ! -s "${NOTES_FILE}" ]]; then
+            echo "::error::the plan job produced no release notes"
+            exit 1
+          fi
+
+          {
+            echo "version=${version}"
+            echo "candidate=${CANDIDATE}"
+            echo "candidate_version=${CANDIDATE#v}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "CODER_FORCE_VERSION=${version}" >> "${GITHUB_ENV}"
+
+      - name: Check out the release commit
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: git checkout --quiet --detach "${COMMIT}"
+
+      - name: Docker Login
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and sign binaries
+        id: build
+        uses: ./.github/actions/build-coder
+        with:
+          sign: "true"
+          notarize: "true"
+          extra-tools: "helm cosign syft"
+          apt-packages: nsis
+          targets: >-
+            build/coder_@VERSION@_linux_amd64.tar.gz
+            build/coder_@VERSION@_linux_armv7.tar.gz
+            build/coder_@VERSION@_linux_arm64.tar.gz
+            build/coder_@VERSION@_linux_amd64.apk
+            build/coder_@VERSION@_linux_armv7.apk
+            build/coder_@VERSION@_linux_arm64.apk
+            build/coder_@VERSION@_linux_amd64.deb
+            build/coder_@VERSION@_linux_armv7.deb
+            build/coder_@VERSION@_linux_arm64.deb
+            build/coder_@VERSION@_linux_amd64.rpm
+            build/coder_@VERSION@_linux_armv7.rpm
+            build/coder_@VERSION@_linux_arm64.rpm
+            build/coder_@VERSION@_darwin_amd64.zip
+            build/coder_@VERSION@_darwin_arm64.zip
+            build/coder_@VERSION@_windows_amd64.zip
+            build/coder_@VERSION@_windows_arm64.zip
+            build/coder_@VERSION@_windows_amd64_installer.exe
+            build/coder_helm_@VERSION@.tgz
+            build/provisioner_helm_@VERSION@.tgz
+            build/ai-gateway_helm_@VERSION@.tgz
+          ev-workload-identity-provider: ${{ vars.GCP_CODE_SIGNING_WORKLOAD_ID_PROVIDER }}
+          ev-service-account: ${{ vars.GCP_CODE_SIGNING_SERVICE_ACCOUNT }}
+          ev-key: ${{ secrets.EV_KEY }}
+          ev-keystore: ${{ secrets.EV_KEYSTORE }}
+          ev-tsa-url: ${{ secrets.EV_TSA_URL }}
+          ev-signing-cert: ${{ secrets.EV_SIGNING_CERT }}
+          release-signer-workload-identity-provider: ${{ secrets.GPG_KMS_WORKLOAD_ID_PROVIDER }}
+          release-signer-service-account: ${{ secrets.GPG_KMS_SERVICE_ACCOUNT }}
+          gpg-release-key: ${{ secrets.GPG_RELEASE_KEY_BASE64 }}
+          gpg-kms-key: ${{ secrets.GPG_KMS_KEY }}
+          ac-certificate-pem: ${{ secrets.AC_CERTIFICATE_PEM }}
+          ac-kms-key-ring: ${{ secrets.AC_KMS_KEY_RING }}
+          ac-kms-key: ${{ secrets.AC_KMS_KEY }}
+          ac-apikey-issuer-id: ${{ secrets.AC_APIKEY_ISSUER_ID }}
+          ac-apikey-id: ${{ secrets.AC_APIKEY_ID }}
+          ac-apikey-p8-base64: ${{ secrets.AC_APIKEY_P8_BASE64 }}
+
+      # The same charts as above, versioned as the candidate.
+      - name: Package candidate Helm charts
+        env:
+          CANDIDATE_VERSION: ${{ steps.release.outputs.candidate_version }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/candidate-charts
+          for chart in coder provisioner ai-gateway; do
+            ./scripts/helm.sh \
+              --version "${CANDIDATE_VERSION}" \
+              --chart "${chart}" \
+              --output "build/candidate-charts/${chart}_helm_${CANDIDATE_VERSION}.tgz"
+          done
+
+      - name: Generate offline docs
+        run: |
+          set -euo pipefail
+          version="$(./scripts/version.sh)"
+          make -j build/coder_docs_"$version".tgz
+
+      - name: ls build
+        run: ls -lh build build/candidate-charts
+
+      - name: Test migrations from current ref to main
+        run: |
+          POSTGRES_VERSION=13 make test-migrations
+
+      - name: Determine base image tag
+        id: image-base-tag
+        run: |
+          set -euo pipefail
+          echo "tag=$(CODER_IMAGE_BASE=ghcr.io/coder/coder-base-staging ./scripts/image_tag.sh)" >> "$GITHUB_OUTPUT"
+
+      # Dockerfile.base only needs the Terraform checksum file from the repo.
+      - name: Create base-build-context directory
+        run: |
+          mkdir base-build-context
+          cp provisioner/terraform/terraform_SHA256SUMS base-build-context/
+
+      - name: Install depot.dev CLI
+        uses: depot/setup-action@91bc8495a33ebfc504ffc89e5674379ccf23c29c # v1.7.2
+
+      - name: Build base Docker image via depot.dev
+        id: build_base_image
+        uses: depot/build-push-action@0f27be7c41d76663a98518dfe68f1c46582242c4 # v1.19.0
+        with:
+          project: wl5hnrrkns
+          context: base-build-context
+          file: scripts/Dockerfile.base
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          provenance: true
+          sbom: true
+          pull: true
+          no-cache: true
+          push: true
+          tags: |
+            ${{ steps.image-base-tag.outputs.tag }}
+
+      - name: Verify that images are pushed properly
+        env:
+          IMAGE_TAG: ghcr.io/coder/coder-base-staging@${{ steps.build_base_image.outputs.digest }}
+        run: |
+          # retry 10 times with a 5 second delay as the images may not be
+          # available immediately
+          for i in {1..10}; do
+            rc=0
+            raw_manifests=$(docker buildx imagetools inspect --raw "${IMAGE_TAG}") || rc=$?
+            if [[ "$rc" -eq 0 ]]; then
+              break
+            fi
+            if [[ "$i" -eq 10 ]]; then
+              echo "Failed to pull manifests after 10 retries"
+              exit 1
+            fi
+            echo "Failed to pull manifests, retrying in 5 seconds"
+            sleep 5
+          done
+
+          manifests=$(
+            echo "$raw_manifests" | \
+              jq -r '.manifests[].platform | .os + "/" + .architecture + (if .variant then "/" + .variant else "" end)'
+          )
+
+          # Verify all 3 platforms are present.
+          set -euxo pipefail
+          echo "$manifests" | grep -q linux/amd64
+          echo "$manifests" | grep -q linux/arm64
+          echo "$manifests" | grep -q linux/arm/v7
+
+      - name: GitHub Attestation for Base Docker image
+        id: attest_base
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/coder/coder-base-staging
+          subject-digest: ${{ steps.build_base_image.outputs.digest }}
+          push-to-registry: true
+
+      - name: Build Linux Docker images
+        id: build_docker
+        env:
+          CODER_IMAGE_BASE: ghcr.io/coder/coder-staging
+          CODER_BASE_IMAGE_TAG: ghcr.io/coder/coder-base-staging@${{ steps.build_base_image.outputs.digest }}
+        run: |
+          set -euxo pipefail
+
+          # Build each architecture on its own manifest from the base image
+          # index.
+          version="$(./scripts/version.sh)"
+          base_index="$(docker buildx imagetools inspect --raw "$CODER_BASE_IMAGE_TAG")"
+          for arch in amd64 arm64 armv7; do
+            case "$arch" in
+            armv7) platform="linux/arm/v7" ;;
+            *) platform="linux/${arch}" ;;
+            esac
+            base_digest="$(
+              jq -r --arg platform "$platform" \
+                '.manifests[] | select((.platform | .os + "/" + .architecture + (if .variant then "/" + .variant else "" end)) == $platform) | .digest' \
+                <<<"$base_index"
+            )"
+            if [[ ! "$base_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::expected one ${platform} manifest in ${CODER_BASE_IMAGE_TAG}, got '${base_digest}'"
+              exit 1
+            fi
+            CODER_BASE_IMAGE_TAG="${CODER_BASE_IMAGE_TAG%@*}@${base_digest}" \
+              make build/coder_"$version"_linux_"$arch".tag
+          done
+
+          # Push each image and build the multi-arch index from the pushed
+          # digests.
+          refs=()
+          for arch in amd64 arm64 armv7; do
+            image_tag="$(cat "build/coder_${version}_linux_${arch}.tag")"
+            push_output="$(docker push "$image_tag")"
+            echo "$push_output"
+            digest="$(sed -nE 's/^.*: digest: (sha256:[0-9a-f]{64}) size: [0-9]+$/\1/p' <<<"$push_output" | tail -n1)"
+            if [[ -z "$digest" ]]; then
+              echo "::error::docker push printed no digest for ${image_tag}"
+              exit 1
+            fi
+            refs+=("${CODER_IMAGE_BASE}@${digest}")
+          done
+
+          multiarch_image="$(./scripts/image_tag.sh)"
+          docker manifest create --amend "$multiarch_image" "${refs[@]}"
+          push_output="$(docker manifest push "$multiarch_image")"
+          echo "$push_output"
+          multiarch_digest="$(grep -oE '^sha256:[0-9a-f]{64}$' <<<"$push_output" | tail -n1)"
+          if [[ -z "$multiarch_digest" ]]; then
+            echo "::error::docker manifest push printed no digest for ${multiarch_image}"
+            exit 1
+          fi
+          {
+            echo "multiarch_image=${multiarch_image}"
+            echo "multiarch_digest=${multiarch_digest}"
+            echo "multiarch_ref=${CODER_IMAGE_BASE}@${multiarch_digest}"
+          } >> "$GITHUB_OUTPUT"
+
+          # For debugging, print all docker image tags
+          docker images
+
+      - name: SBOM Generation and Attestation
+        env:
+          COSIGN_EXPERIMENTAL: '1'
+          MULTIARCH_REF: ${{ steps.build_docker.outputs.multiarch_ref }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euxo pipefail
+
+          # Generate SBOM for multi-arch image with version in filename
+          echo "Generating SBOM for multi-arch image: ${MULTIARCH_REF}"
+          syft "${MULTIARCH_REF}" -o spdx-json > "coder_${VERSION}_sbom.spdx.json"
+
+          echo "Attesting SBOM to multi-arch image: ${MULTIARCH_REF}"
+          cosign clean --force=true "${MULTIARCH_REF}"
+          cosign attest --type spdxjson \
+            --predicate "coder_${VERSION}_sbom.spdx.json" \
+            --yes \
+            "${MULTIARCH_REF}"
+
+      - name: GitHub Attestation for Docker image
+        id: attest_main
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/coder/coder-staging
+          subject-digest: ${{ steps.build_docker.outputs.multiarch_digest }}
+          push-to-registry: true
+
+      - name: GitHub Attestation for release binaries
+        id: attest_binaries
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ./build/*.tar.gz
+            ./build/*.zip
+            ./build/*.deb
+            ./build/*.rpm
+            ./build/*.apk
+            ./build/*_installer.exe
+            ./build/*_helm_*.tgz
+            ./build/provisioner_helm_*.tgz
+            ./build/candidate-charts/*.tgz
+
+      # Reports attestation failures as warnings.
+      - name: Check attestation status
+        env:
+          ATTEST_BASE: ${{ steps.attest_base.outcome }}
+          ATTEST_MAIN: ${{ steps.attest_main.outcome }}
+          ATTEST_BINARIES: ${{ steps.attest_binaries.outcome }}
+        run: |
+          if [[ "${ATTEST_BASE}" == "failure" ]]; then
+            echo "::warning::GitHub attestation for base image failed"
+          fi
+          if [[ "${ATTEST_MAIN}" == "failure" ]]; then
+            echo "::warning::GitHub attestation for main image failed"
+          fi
+          if [[ "${ATTEST_BINARIES}" == "failure" ]]; then
+            echo "::warning::GitHub attestation for release binaries failed"
+          fi
+
+      - name: Push candidate Helm charts to staging
+        id: chart_digests
+        env:
+          CANDIDATE_VERSION: ${{ steps.release.outputs.candidate_version }}
+        run: |
+          set -euo pipefail
+          for chart in coder provisioner ai-gateway; do
+            out="$(helm push "build/candidate-charts/${chart}_helm_${CANDIDATE_VERSION}.tgz" oci://ghcr.io/coder/chart-staging 2>&1)"
+            echo "$out"
+            digest="$(sed -nE 's/^Digest: (sha256:[0-9a-f]{64})$/\1/p' <<<"$out")"
+            if [[ -z "$digest" ]]; then
+              echo "::error::helm push of ${chart} printed no digest"
+              exit 1
+            fi
+            echo "${chart//-/_}=${digest}" >> "$GITHUB_OUTPUT"
+          done
+
+      # One predicate per public package: the candidate tag, the commit and
+      # the package.
+      - name: Release attestation predicates
+        id: release_predicates
+        env:
+          CANDIDATE: ${{ steps.release.outputs.candidate }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          if [[ "$head" != "$COMMIT" ]]; then
+            echo "::error::checked out ${head}, expected ${COMMIT}"
+            exit 1
+          fi
+          for pair in \
+            coder=ghcr.io/coder/coder \
+            coder_base=ghcr.io/coder/coder-base \
+            chart_coder=ghcr.io/coder/chart/coder \
+            chart_provisioner=ghcr.io/coder/chart/coder-provisioner \
+            chart_ai_gateway=ghcr.io/coder/chart/coder-ai-gateway; do
+            predicate="$(jq -nc --arg v "$CANDIDATE" --arg c "$COMMIT" --arg t "${pair#*=}" \
+              '{version: $v, commit: $c, target: $t}')"
+            echo "${pair%%=*}=${predicate}" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Release attestation for coder image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/coder/coder-staging
+          subject-digest: ${{ steps.build_docker.outputs.multiarch_digest }}
+          predicate-type: https://coder.com/attestations/release/v1
+          predicate: ${{ steps.release_predicates.outputs.coder }}
+
+      - name: Release attestation for coder-base image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/coder/coder-base-staging
+          subject-digest: ${{ steps.build_base_image.outputs.digest }}
+          predicate-type: https://coder.com/attestations/release/v1
+          predicate: ${{ steps.release_predicates.outputs.coder_base }}
+
+      - name: Release attestation for coder Helm chart
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/coder/chart-staging/coder
+          subject-digest: ${{ steps.chart_digests.outputs.coder }}
+          predicate-type: https://coder.com/attestations/release/v1
+          predicate: ${{ steps.release_predicates.outputs.chart_coder }}
+
+      - name: Release attestation for coder-provisioner Helm chart
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/coder/chart-staging/coder-provisioner
+          subject-digest: ${{ steps.chart_digests.outputs.provisioner }}
+          predicate-type: https://coder.com/attestations/release/v1
+          predicate: ${{ steps.release_predicates.outputs.chart_provisioner }}
+
+      - name: Release attestation for coder-ai-gateway Helm chart
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/coder/chart-staging/coder-ai-gateway
+          subject-digest: ${{ steps.chart_digests.outputs.ai_gateway }}
+          predicate-type: https://coder.com/attestations/release/v1
+          predicate: ${{ steps.release_predicates.outputs.chart_ai_gateway }}
+
+      # Runs the publish script on the built assets without creating a release.
+      - name: Dry-run the prerelease
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          CANDIDATE: ${{ steps.release.outputs.candidate }}
+          NOTES_FILE: ${{ runner.temp }}/release-notes/release-notes.md
+        run: |
+          set -euo pipefail
+
+          files=(
+            ./build/*_installer.exe
+            ./build/*.zip
+            ./build/*.tar.gz
+            ./build/*.tgz
+            ./build/*.apk
+            ./build/*.deb
+            ./build/*.rpm
+            "./coder_${VERSION}_sbom.spdx.json"
+          )
+
+          # The script deletes the notes file it is given.
+          cp "${NOTES_FILE}" "${RUNNER_TEMP}/release-notes-dry-run.md"
+          ./scripts/release/publish.sh \
+            --dry-run \
+            --rc \
+            --tag "${CANDIDATE}" \
+            --release-notes-file "${RUNNER_TEMP}/release-notes-dry-run.md" \
+            "${files[@]}"
+
+      - name: Generate release App token for tagging
+        id: tag_app_token
+        uses: coder/github-app-token-action@00eaec58ee1bfea9c8b48655b7ab7470b07739e5 # main 2026-11-17
+        with:
+          client-id: ${{ secrets.RELEASE_APP_ID }}
+          kms-key: ${{ secrets.RELEASE_APP_KMS_KEY }}
+          workload-identity-provider: ${{ secrets.APP_KEYS_WORKLOAD_ID_PROVIDER }}
+          owner: coder
+          repositories: coder
+          permissions: |
+            contents: write
+            workflows: write
+          skip-token-revoke: true
+
+      # Creates the annotated tag vX.Y.Z-rc.N at the release commit.
+      - name: Create candidate tag
+        env:
+          GH_TOKEN: ${{ steps.tag_app_token.outputs.token }}
+          CANDIDATE: ${{ steps.release.outputs.candidate }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${CANDIDATE}" >/dev/null 2>&1; then
+            echo "::error::tag ${CANDIDATE} already exists; dispatch a new candidate"
+            exit 1
+          fi
+
+          tag_object="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags" \
+            -f tag="${CANDIDATE}" -f message="Release ${CANDIDATE}" -f object="${COMMIT}" -f type=commit \
+            --jq .sha)"
+          gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${CANDIDATE}" -f sha="${tag_object}" >/dev/null
+          echo "Created annotated tag ${CANDIDATE} at ${COMMIT}."
+
+      - name: Revoke the tagging token
+        if: ${{ always() && steps.tag_app_token.outputs.token != '' }}
+        env:
+          GH_TOKEN: ${{ steps.tag_app_token.outputs.token }}
+        run: gh api -X DELETE installation/token || echo "::warning::could not revoke the tagging token; it expires within an hour"
+
+      - name: Fetch the candidate tag
+        env:
+          CANDIDATE: ${{ steps.release.outputs.candidate }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          git fetch --force origin "refs/tags/${CANDIDATE}:refs/tags/${CANDIDATE}"
+          tag_commit="$(git rev-parse "refs/tags/${CANDIDATE}^{commit}")"
+          if [[ "$tag_commit" != "$COMMIT" ]]; then
+            echo "::error::${CANDIDATE} points at ${tag_commit}, expected ${COMMIT}"
+            exit 1
+          fi
+
+      - name: Generate coder-ghcr-dispatch token
+        id: publisher_app_token
+        uses: coder/github-app-token-action@00eaec58ee1bfea9c8b48655b7ab7470b07739e5 # main 2026-11-17
+        with:
+          client-id: ${{ secrets.CODER_GHCR_DISPATCH_APP_ID }}
+          kms-key: ${{ secrets.CODER_GHCR_DISPATCH_APP_KMS_KEY }}
+          workload-identity-provider: ${{ secrets.APP_KEYS_WORKLOAD_ID_PROVIDER }}
+          owner: coder
+          repositories: ghcr-publisher
+          permissions: |
+            contents: write
+          skip-token-revoke: true
+
+      # Asks coder/ghcr-publisher to copy the staging digests to the public
+      # packages under the candidate tag, then waits for the public tags.
+      - name: Publish candidate images and charts
+        env:
+          GH_TOKEN: ${{ steps.publisher_app_token.outputs.token }}
+          CANDIDATE: ${{ steps.release.outputs.candidate }}
+          CANDIDATE_VERSION: ${{ steps.release.outputs.candidate_version }}
+          DIGEST_CODER: ${{ steps.build_docker.outputs.multiarch_digest }}
+          DIGEST_CODER_BASE: ${{ steps.build_base_image.outputs.digest }}
+          DIGEST_CHART_CODER: ${{ steps.chart_digests.outputs.coder }}
+          DIGEST_CHART_CODER_PROVISIONER: ${{ steps.chart_digests.outputs.provisioner }}
+          DIGEST_CHART_CODER_AI_GATEWAY: ${{ steps.chart_digests.outputs.ai_gateway }}
+        run: |
+          set -euo pipefail
+
+          # Prints the digest a public tag serves.
+          remote_digest() {
+            local ref="$1" repo tag token
+            repo="${ref#ghcr.io/}"
+            tag="${repo##*:}"
+            repo="${repo%:*}"
+            token="$(curl -fsS "https://ghcr.io/token?scope=repository:${repo}:pull" | jq -r .token)"
+            curl -fsS -o /dev/null -D - -I \
+              -H "Authorization: Bearer ${token}" \
+              -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json" \
+              "https://ghcr.io/v2/${repo}/manifests/${tag}" |
+              tr -d '\r' | awk -F': ' 'tolower($1) == "docker-content-digest" {print $2}'
+          }
+
+          declare -A expected=(
+            ["ghcr.io/coder/coder:${CANDIDATE}"]="${DIGEST_CODER}"
+            ["ghcr.io/coder/coder-base:${CANDIDATE}"]="${DIGEST_CODER_BASE}"
+            ["ghcr.io/coder/chart/coder:${CANDIDATE_VERSION}"]="${DIGEST_CHART_CODER}"
+            ["ghcr.io/coder/chart/coder-provisioner:${CANDIDATE_VERSION}"]="${DIGEST_CHART_CODER_PROVISIONER}"
+            ["ghcr.io/coder/chart/coder-ai-gateway:${CANDIDATE_VERSION}"]="${DIGEST_CHART_CODER_AI_GATEWAY}"
+          )
+          # The architecture tags only have to exist.
+          for arch in amd64 arm64 armv7; do
+            expected["ghcr.io/coder/coder:${CANDIDATE}-${arch}"]=""
+          done
+
+          gh api repos/coder/ghcr-publisher/dispatches \
+            -f event_type=promote-coder \
+            -f "client_payload[version]=${CANDIDATE}" \
+            -f "client_payload[coder]=${DIGEST_CODER}" \
+            -f "client_payload[coder_base]=${DIGEST_CODER_BASE}" \
+            -f "client_payload[chart_coder]=${DIGEST_CHART_CODER}" \
+            -f "client_payload[chart_coder_provisioner]=${DIGEST_CHART_CODER_PROVISIONER}" \
+            -f "client_payload[chart_coder_ai_gateway]=${DIGEST_CHART_CODER_AI_GATEWAY}"
+          gh api -X DELETE installation/token || echo "::warning::could not revoke the publisher token; it expires within an hour"
+          unset GH_TOKEN
+
+          # Wait until every public tag serves the expected digest.
+          deadline=$((SECONDS + 1800))
+          while true; do
+            pending=()
+            for ref in "${!expected[@]}"; do
+              if ! got="$(remote_digest "$ref" 2>/dev/null)" || [[ -z "$got" ]]; then
+                pending+=("$ref (missing)")
+                continue
+              fi
+              want="${expected[$ref]}"
+              if [[ -n "$want" && "$got" != "$want" ]]; then
+                echo "::error::${ref} is ${got}, expected ${want}"
+                exit 1
+              fi
+            done
+            if [[ ${#pending[@]} -eq 0 ]]; then
+              echo "All images and charts are published."
+              break
+            fi
+            if ((SECONDS > deadline)); then
+              printf '::error::Publishing did not finish in 30 minutes; still waiting for:\n' >&2
+              printf '  %s\n' "${pending[@]}" >&2
+              echo "::error::Check the latest run of https://github.com/coder/ghcr-publisher/actions/workflows/promote-coder.yaml"
+              exit 1
+            fi
+            sleep 20
+          done
+
+      - name: Authenticate to Google Cloud (release artifacts)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_RELEASE_ARTIFACTS_WORKLOAD_ID_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_ARTIFACTS_SERVICE_ACCOUNT }}
+
+      - name: Publish Coder CLI binaries and detached signatures to GCS
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          CANDIDATE_VERSION: ${{ steps.release.outputs.candidate_version }}
+        run: |
+          set -euxo pipefail
+
+          # Source array of slim binaries
+          declare -A binaries
+          binaries["coder-darwin-amd64"]="coder-slim_${VERSION}_darwin_amd64"
+          binaries["coder-darwin-arm64"]="coder-slim_${VERSION}_darwin_arm64"
+          binaries["coder-linux-amd64"]="coder-slim_${VERSION}_linux_amd64"
+          binaries["coder-linux-arm64"]="coder-slim_${VERSION}_linux_arm64"
+          binaries["coder-linux-armv7"]="coder-slim_${VERSION}_linux_armv7"
+          binaries["coder-windows-amd64.exe"]="coder-slim_${VERSION}_windows_amd64.exe"
+          binaries["coder-windows-arm64.exe"]="coder-slim_${VERSION}_windows_arm64.exe"
+
+          for cli_name in "${!binaries[@]}"; do
+            slim_binary="${binaries[$cli_name]}"
+            detached_signature="${slim_binary}.asc"
+            gcloud storage cp "./build/${slim_binary}" "gs://releases.coder.com/coder-cli/${CANDIDATE_VERSION}/${cli_name}"
+            gcloud storage cp "./build/${detached_signature}" "gs://releases.coder.com/coder-cli/${CANDIDATE_VERSION}/${cli_name}.asc"
+            # Second signature, when the build made one.
+            if [[ -f "./build/${slim_binary}.v2.asc" ]]; then
+              gcloud storage cp "./build/${slim_binary}.v2.asc" "gs://releases.coder.com/coder-cli/${CANDIDATE_VERSION}/${cli_name}.v2.asc"
+            fi
+          done
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_ID_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Setup GCloud SDK
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # 3.0.1
+
+      - name: Publish candidate Helm charts
+        env:
+          CANDIDATE_VERSION: ${{ steps.release.outputs.candidate_version }}
+        run: |
+          set -euo pipefail
+          dir=build/candidate-charts
+          for chart in coder provisioner ai-gateway; do
+            gsutil -h "Cache-Control:no-cache,max-age=0" cp "${dir}/${chart}_helm_${CANDIDATE_VERSION}.tgz" gs://helm.coder.com/v2
+          done
+
+          # Merge the charts into the shared index. The upload only succeeds
+          # if the index is unchanged since it was read, so merge again if
+          # another release updated it in between.
+          index_url=gs://helm.coder.com/v2/index.yaml
+          for attempt in {1..5}; do
+            generation="$(gsutil stat "$index_url" | awk '/^ *Generation:/ {print $2}')"
+            gsutil cp "$index_url" "${dir}/index.yaml"
+            helm repo index "$dir" --url https://helm.coder.com/v2 --merge "${dir}/index.yaml"
+            if gsutil -h "Cache-Control:no-cache,max-age=0" -h "x-goog-if-generation-match:${generation}" cp "${dir}/index.yaml" "$index_url"; then
+              break
+            fi
+            if [[ "$attempt" -eq 5 ]]; then
+              echo "::error::could not update index.yaml after ${attempt} attempts" >&2
+              exit 1
+            fi
+            echo "index.yaml changed since it was read (generation ${generation}); merging again."
+            sleep 5
+          done
+
+          gsutil -h "Cache-Control:no-cache,max-age=0" cp "helm/artifacthub-repo.yml" gs://helm.coder.com/v2
+
+      - name: Write release manifest
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.release.outputs.version }}
+          CANDIDATE: ${{ steps.release.outputs.candidate }}
+          COMMIT: ${{ inputs.commit }}
+          DIGEST_CODER: ${{ steps.build_docker.outputs.multiarch_digest }}
+          DIGEST_CODER_BASE: ${{ steps.build_base_image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg version "$INPUT_VERSION" \
+            --arg candidate "$CANDIDATE" \
+            --arg commit "$COMMIT" \
+            --arg coder "$DIGEST_CODER" \
+            --arg coder_base "$DIGEST_CODER_BASE" \
+            '{
+              version: $version,
+              candidate: $candidate,
+              commit: $commit,
+              images: {
+                "ghcr.io/coder/coder": $coder,
+                "ghcr.io/coder/coder-base": $coder_base
+              }
+            }' > "build/coder_${VERSION}_manifest.json"
+          cat "build/coder_${VERSION}_manifest.json"
+
+      - name: Generate release App token
+        id: release_app_token
+        uses: coder/github-app-token-action@00eaec58ee1bfea9c8b48655b7ab7470b07739e5 # main 2026-11-17
+        with:
+          client-id: ${{ secrets.RELEASE_APP_ID }}
+          kms-key: ${{ secrets.RELEASE_APP_KMS_KEY }}
+          workload-identity-provider: ${{ secrets.APP_KEYS_WORKLOAD_ID_PROVIDER }}
+          owner: coder
+          repositories: coder
+          permissions: |
+            contents: write
+            workflows: write
+
+      - name: Publish prerelease
+        env:
+          GITHUB_TOKEN: ${{ steps.release_app_token.outputs.token }}
+          CODER_GPG_RELEASE_KEY_BASE64: ${{ secrets.GPG_RELEASE_KEY_BASE64 }}
+          CODER_GPG_KMS_KEY: ${{ secrets.GPG_KMS_KEY }}
+          CODER_GPG_KMS_CREDENTIALS_FILE: ${{ steps.build.outputs.release-signer-credentials-file }}
+          VERSION: ${{ steps.release.outputs.version }}
+          CANDIDATE: ${{ steps.release.outputs.candidate }}
+          NOTES_FILE: ${{ runner.temp }}/release-notes/release-notes.md
+        run: |
+          set -euo pipefail
+
+          files=(
+            ./build/*_installer.exe
+            ./build/*.zip
+            ./build/*.tar.gz
+            ./build/*.tgz
+            ./build/*.apk
+            ./build/*.deb
+            ./build/*.rpm
+            "./coder_${VERSION}_sbom.spdx.json"
+            "./build/coder_${VERSION}_manifest.json"
+          )
+
+          ./scripts/release/publish.sh \
+            --rc \
+            --tag "${CANDIDATE}" \
+            --release-notes-file "${NOTES_FILE}" \
+            "${files[@]}"
