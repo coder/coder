@@ -1744,7 +1744,14 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 
 // insertTemplateVersion creates a template version and its import job using the
 // caller's transaction. The request must include a version name.
-func insertTemplateVersion(ctx context.Context, tx database.Store, logger slog.Logger, organizationID, userID, fileID uuid.UUID, req codersdk.CreateTemplateVersionRequest, tags map[string]string) (database.TemplateVersion, database.ProvisionerJob, codersdk.MatchedProvisioners, error) {
+func insertTemplateVersion(
+	ctx context.Context,
+	tx database.Store,
+	logger slog.Logger,
+	organizationID, userID, fileID uuid.UUID,
+	req codersdk.CreateTemplateVersionRequest,
+	tags map[string]string,
+) (database.TemplateVersion, database.ProvisionerJob, codersdk.MatchedProvisioners, error) {
 	var templateVersion database.TemplateVersion
 	var provisionerJob database.ProvisionerJob
 	var matchedProvisioners codersdk.MatchedProvisioners
