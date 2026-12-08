@@ -2575,11 +2575,8 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 	parser := httpapi.NewQueryParamParser().RequiredNotEmpty("repo_root", "path")
 	repoRoot := parser.String(query, "", "repo_root")
 	filePath := parser.String(query, "", "path")
-	if query.Has("object_id") {
-		parser.RequiredNotEmpty("object_id")
-	}
 	objectID := parser.String(query, "", "object_id")
-	if objectID != "" && (len(objectID) < 4 || len(objectID) > 2*sha256.Size || strings.Trim(objectID, "0123456789abcdef") != "") {
+	if query.Has("object_id") && (len(objectID) < 4 || len(objectID) > 2*sha256.Size || strings.Trim(objectID, "0123456789abcdef") != "") {
 		parser.Errors = append(parser.Errors, codersdk.ValidationError{Field: "object_id", Detail: "Must be 4 to 64 lowercase hexadecimal characters."})
 	}
 	if queryErr != nil {
@@ -2665,7 +2662,10 @@ func (api *API) serveChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) 
 			matched = gitBlobMatches(contents, objectID)
 		}
 		if !matched {
-			httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{Message: "Workspace file no longer matches the text in the diff."})
+			httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+				Message: "Workspace file no longer matches the text in the diff.",
+				Detail:  "Refresh the diff and try again. Some Git clean filters and non-UTF-8 files are not supported.",
+			})
 			return
 		}
 	}

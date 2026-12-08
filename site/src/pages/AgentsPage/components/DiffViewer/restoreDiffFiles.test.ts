@@ -112,12 +112,12 @@ describe("restoreDiffFiles", () => {
 		const newContents = oldContents.replace("line 9\n", "LINE 9\n");
 		const file = parseChange("win.txt", oldContents, newContents);
 
-		expect(
-			restoreDiffFiles(file, newContents.replaceAll("\n", "\r\n")),
-		).toEqual({
+		const crlf = newContents.replaceAll("\n", "\r\n");
+		expect(restoreDiffFiles(file, crlf)).toEqual({
 			oldFile: { name: "win.txt", contents: oldContents },
 			newFile: { name: "win.txt", contents: newContents },
 		});
+		expect(() => restoreDiffFiles(file, crlf, true)).toThrow(DiffMismatchError);
 		expect(() =>
 			restoreDiffFiles(
 				file,
