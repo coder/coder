@@ -43,7 +43,7 @@ export const OrgPriceFields: React.FC<{
 					</Link>
 				</p>
 			</div>
-			<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+			<div className="grid grid-cols-2 gap-4 md:grid-cols-4">
 				{priceFields.map(({ key, label }) => {
 					const field = getFieldHelpers(`prices.${key}`);
 					return (
