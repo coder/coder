@@ -3789,9 +3789,9 @@ class ExperimentalApiMethods {
 	};
 
 	/**
-	 * Reads a file at commit `sha` in the chat's repository. For expansion use
-	 * the diff's `head_sha`. `ref` selects the tracked ref, as in
-	 * `getChatDiffContents`.
+	 * Reads a file at commit `sha` in the chat's repository. For expansion,
+	 * use the diff's `head_sha`, a full lowercase hex commit SHA. `path`
+	 * must be relative to the repository root.
 	 */
 	getChatDiffFile = async (
 		chatId: string,

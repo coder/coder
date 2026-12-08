@@ -72,7 +72,10 @@ type DiffViewerProps = {
 export type GetFileQuery = (
 	path: string,
 	objectId: string | undefined,
-) => FetchQueryOptions<ChatDiffFileQueryData>;
+) => FetchQueryOptions<ChatDiffFileQueryData> & {
+	/** Returns whether another expansion should reuse this error without a new read. */
+	shouldReuseCachedError?: (error: unknown) => boolean;
+};
 
 // Read symlink targets and submodule IDs from the patch, not the file API.
 const SINGLE_LINE_MODES = new Set(["120000", "160000"]);
@@ -427,6 +430,10 @@ function DiffViewerSkeleton() {
 	);
 }
 
+// A previous read can fail after the requesting view is superseded, so a
+// cached error does not imply that the user has seen it.
+const reportedCachedErrors = new WeakSet<Error>();
+
 // CodeView only logs load failures. Notify users for the current diff,
 // then rethrow so CodeView keeps the hunk collapsed and retryable.
 const loadDiffFiles = async (
@@ -435,17 +442,29 @@ const loadDiffFiles = async (
 	getFileQuery: GetFileQuery,
 	isCurrent: (fileDiff: FileDiffMetadata) => boolean,
 ) => {
+	const readFromPatch = fileDiff.mode && SINGLE_LINE_MODES.has(fileDiff.mode);
+	const fileQuery = readFromPatch
+		? undefined
+		: getFileQuery(fileDiff.name, fileDiff.newObjectId);
 	try {
-		if (fileDiff.mode && SINGLE_LINE_MODES.has(fileDiff.mode)) {
+		if (!fileQuery) {
 			return restoreDiffFiles(fileDiff, fileDiff.additionLines.join(""));
 		}
-		const file = await queryClient.fetchQuery(
-			getFileQuery(fileDiff.name, fileDiff.newObjectId),
-		);
+		if (fileQuery.shouldReuseCachedError) {
+			const previousError = queryClient.getQueryState(
+				fileQuery.queryKey,
+			)?.error;
+			if (fileQuery.shouldReuseCachedError(previousError)) throw previousError;
+		}
+		const file = await queryClient.fetchQuery(fileQuery);
 		return restoreDiffFiles(fileDiff, file.contents, file.blobVerified);
 	} catch (error) {
 		if (!isCurrent(fileDiff)) {
 			throw error;
+		}
+		if (error instanceof Error && fileQuery?.shouldReuseCachedError?.(error)) {
+			if (reportedCachedErrors.has(error)) throw error;
+			reportedCachedErrors.add(error);
 		}
 		toast.error(getErrorMessage(error, "Failed to load the file."), {
 			description: getErrorDetail(error),

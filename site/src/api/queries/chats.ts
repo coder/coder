@@ -1,5 +1,4 @@
 import {
-	type FetchQueryOptions,
 	type InfiniteData,
 	infiniteQueryOptions,
 	type QueryClient,
@@ -2618,15 +2617,13 @@ export const editChatQueuedMessage = (
 	},
 });
 
+const diffRefKeyParts = (ref?: TypesGen.DiffStatusRef) =>
+	[ref?.remote_origin ?? "", ref?.git_branch ?? ""] as const;
+
 export const chatDiffContentsKey = (
 	chatId: string,
 	ref?: TypesGen.DiffStatusRef,
-) =>
-	[
-		...chatDiffContentsFamilyKey(chatId),
-		ref?.remote_origin ?? "",
-		ref?.git_branch ?? "",
-	] as const;
+) => [...chatDiffContentsFamilyKey(chatId), ...diffRefKeyParts(ref)] as const;
 
 export const chatDiffContents = (
 	chatId: string,
@@ -2644,21 +2641,28 @@ export type ChatDiffFileQueryData = TypesGen.ChatDiffFileContents & {
 	blobVerified?: boolean;
 };
 
-/** Reads a file at the head commit of a chat's remote diff. */
+/** Provides a cache entry for each immutable remote revision and path. */
 export const chatDiffFile = (
 	chatId: string,
 	file: { ref?: TypesGen.DiffStatusRef; sha: string; path: string },
-): FetchQueryOptions<ChatDiffFileQueryData> => ({
-	queryKey: [
-		...chatDiffContentsKey(chatId, file.ref),
-		"file",
-		file.sha,
-		file.path,
-	],
-	queryFn: ({ signal }) =>
-		API.experimental.getChatDiffFile(chatId, file, signal),
-	// Unlike Infinity, "static" prevents refetches when the diff key is invalidated.
-	staleTime: "static",
+) => ({
+	...queryOptions<ChatDiffFileQueryData>({
+		queryKey: [
+			...chatEntityKey(chatId),
+			"diff-file",
+			...diffRefKeyParts(file.ref),
+			file.sha,
+			file.path,
+		],
+		queryFn: ({ signal }) =>
+			API.experimental.getChatDiffFile(chatId, file, signal),
+		staleTime: Number.POSITIVE_INFINITY,
+	}),
+	shouldReuseCachedError: (error: unknown) => {
+		// A 404 can mean the viewer's token needs repository access.
+		const status = getErrorStatus(error);
+		return status === 413 || status === 422;
+	},
 });
 
 /**

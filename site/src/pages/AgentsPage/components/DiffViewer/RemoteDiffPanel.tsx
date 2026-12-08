@@ -168,7 +168,7 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 				scrollToFile={scrollTarget}
 				onScrollToFileComplete={handleScrollComplete}
 				getFileQuery={
-					// Expansion must read from the patch's head commit, not a moving branch.
+					// Providers without file reads omit head_sha, disabling expansion.
 					headSha
 						? (path) =>
 								chatDiffFile(chatId, { ref: remoteRef, sha: headSha, path })

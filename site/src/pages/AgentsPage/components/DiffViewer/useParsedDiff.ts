@@ -2,7 +2,10 @@ import type { FileDiffMetadata } from "@pierre/diffs";
 import { useState } from "react";
 import { parseDiffString, reparseDiffString } from "./parseDiff";
 
-/** Preserves expanded metadata for unchanged files while expansion is available. */
+/**
+ * Returns parsed file metadata. Unchanged patches retain hydrated context on
+ * refresh unless `canExpand` changes to false.
+ */
 export function useParsedDiff(
 	diff: string | undefined,
 	{ canExpand = true }: { canExpand?: boolean } = {},
@@ -19,7 +22,8 @@ export function useParsedDiff(
 
 	let files = parsed.files;
 	if (parsed.canExpand && !canExpand) {
-		// An unchanged patch does not verify lines loaded from the previous head.
+		// Without a confirmed remote snapshot, drop previously loaded context
+		// even for files whose patch did not change.
 		files = parseDiffString(diff);
 	} else if (parsed.diff !== diff) {
 		files = reparseDiffString(parsed.files, diff);

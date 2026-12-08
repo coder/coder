@@ -23,7 +23,7 @@ export class DiffMismatchError extends DetailedError {
 /**
  * Reconstructs the old file by reversing the hunks against the new file.
  * If exact matching fails, retry with LF only when `blobVerified` is false,
- * as for the remote expansion added later in this stack.
+ * as for remote diff reads, which do not verify blob IDs.
  */
 export const restoreDiffFiles = (
 	fileDiff: FileDiffMetadata,
