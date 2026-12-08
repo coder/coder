@@ -1,12 +1,11 @@
-import { chatDiffLocalFile } from "#/api/queries/chats";
 import type { WorkspaceAgentRepoChanges } from "#/api/typesGenerated";
 import type { ChatMessageInputRef } from "../AgentChatInput";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
-import type { DiffStyle } from "../DiffViewer/DiffViewer";
+import type { DiffStyle, GetFileQuery } from "../DiffViewer/DiffViewer";
 import { useParsedDiff } from "./useParsedDiff";
 
 type LocalDiffPanelProps = {
-	chatId: string;
+	getFileQuery?: GetFileQuery;
 	repo: WorkspaceAgentRepoChanges;
 	isExpanded: boolean;
 	diffStyle: DiffStyle;
@@ -14,7 +13,7 @@ type LocalDiffPanelProps = {
 };
 
 export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
-	chatId,
+	getFileQuery,
 	repo,
 	isExpanded,
 	diffStyle,
@@ -29,9 +28,7 @@ export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
 			emptyMessage="No file changes."
 			diffStyle={diffStyle}
 			chatInputRef={chatInputRef}
-			getFileQuery={(path, objectId) =>
-				chatDiffLocalFile(chatId, repo.repo_root, path, objectId)
-			}
+			getFileQuery={getFileQuery}
 		/>
 	);
 };

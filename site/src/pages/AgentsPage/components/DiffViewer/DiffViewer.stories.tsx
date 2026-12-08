@@ -172,8 +172,7 @@ export const ExpandContext: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		await waitForDiffBody(canvasElement, "metrics.record");
-		// CodeView can replace the button while it lays out the diff, which
-		// drops a click, so click until the hidden lines appear.
+		// CodeView can replace the button during layout and drop a click.
 		await waitFor(
 			async () => {
 				const host = canvasElement.querySelector("diffs-container");

@@ -14,6 +14,7 @@ import { cn } from "cn";
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
 	type FetchQueryOptions,
+	hashKey,
 	type QueryClient,
 	useQueryClient,
 } from "react-query";
@@ -66,18 +67,19 @@ type DiffViewerProps = {
 
 /**
  * Returns the query for a file's new side. `path` is the file's
- * repository-relative path from the diff, and `objectId` its new blob ID,
+ * repository-relative path from the diff, and `newObjectId` is the blob ID
  * when the diff has one.
  */
 export type GetFileQuery = (
 	path: string,
-	objectId: string | undefined,
+	newObjectId: string | undefined,
 ) => FetchQueryOptions<ChatDiffFileQueryData> & {
 	/** Returns whether another expansion should reuse this error without a new read. */
 	shouldReuseCachedError?: (error: unknown) => boolean;
 };
 
-// Read symlink targets and submodule IDs from the patch, not the file API.
+// The file API follows symlinks and refuses directories, including submodules.
+// The patch line holds the link destination or the submodule commit ID.
 const SINGLE_LINE_MODES = new Set(["120000", "160000"]);
 
 export type DiffStyle = "unified" | "split";
@@ -434,22 +436,20 @@ function DiffViewerSkeleton() {
 // cached error does not imply that the user has seen it.
 const reportedCachedErrors = new WeakSet<Error>();
 
-// CodeView only logs load failures. Notify users for the current diff,
-// then rethrow so CodeView keeps the hunk collapsed and retryable.
+// CodeView only logs failures. Skip notifying for superseded diffs, which
+// can mismatch the refreshed file. Rethrow to keep expansion retryable.
 const loadDiffFiles = async (
 	fileDiff: FileDiffMetadata,
 	queryClient: QueryClient,
 	getFileQuery: GetFileQuery,
 	isCurrent: (fileDiff: FileDiffMetadata) => boolean,
 ) => {
-	const readFromPatch = fileDiff.mode && SINGLE_LINE_MODES.has(fileDiff.mode);
-	const fileQuery = readFromPatch
-		? undefined
-		: getFileQuery(fileDiff.name, fileDiff.newObjectId);
+	let fileQuery: ReturnType<GetFileQuery> | undefined;
 	try {
-		if (!fileQuery) {
+		if (fileDiff.mode && SINGLE_LINE_MODES.has(fileDiff.mode)) {
 			return restoreDiffFiles(fileDiff, fileDiff.additionLines.join(""));
 		}
+		fileQuery = getFileQuery(fileDiff.name, fileDiff.newObjectId);
 		if (fileQuery.shouldReuseCachedError) {
 			const previousError = queryClient.getQueryState(
 				fileQuery.queryKey,
@@ -467,6 +467,7 @@ const loadDiffFiles = async (
 			reportedCachedErrors.add(error);
 		}
 		toast.error(getErrorMessage(error, "Failed to load the file."), {
+			id: `diff-context:${fileQuery ? hashKey(fileQuery.queryKey) : fileDiff.name}`,
 			description: getErrorDetail(error),
 		});
 		throw error;

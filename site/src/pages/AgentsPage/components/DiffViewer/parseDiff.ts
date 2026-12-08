@@ -27,8 +27,8 @@ export function dedupeFilesByName(
 	return unique;
 }
 
-// CodeView mutates cacheKey when context loads. Keep the original key
-// and blob IDs to detect changes even when the hunks are unchanged.
+// Context loading overwrites file.cacheKey. Keep the parse-time key with
+// the patch headers that the render key does not cover.
 const parsedPatchKeys = new WeakMap<FileDiffMetadata, string>();
 
 const patchKey = (file: FileDiffMetadata, cacheKey: string): string =>

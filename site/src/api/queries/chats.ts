@@ -2673,7 +2673,7 @@ export const chatDiffLocalFile = (
 	chatId: string,
 	repoRoot: string,
 	path: string,
-	objectId: string | undefined,
+	newObjectId: string | undefined,
 ) =>
 	queryOptions<ChatDiffFileQueryData>({
 		queryKey: [
@@ -2681,10 +2681,11 @@ export const chatDiffLocalFile = (
 			"diff-local-file",
 			repoRoot,
 			path,
-			objectId,
+			newObjectId,
 		],
+		gcTime: 0,
 		queryFn: async ({ signal }) => {
-			if (!objectId) {
+			if (!newObjectId) {
 				throw new DetailedError(
 					"Cannot verify this file against the diff.",
 					"Refresh to load the latest changes.",
@@ -2694,7 +2695,7 @@ export const chatDiffLocalFile = (
 				chatId,
 				repoRoot,
 				path,
-				objectId,
+				newObjectId,
 				signal,
 			);
 			return { ...file, blobVerified: true };

@@ -38,7 +38,6 @@ const repo = (unifiedDiff: string): WorkspaceAgentRepoChanges => ({
 describe("LocalDiffPanel", () => {
 	it("keeps expanded context for unchanged files after a git watch update", () => {
 		const props = {
-			chatId: "chat-1",
 			isExpanded: false,
 			diffStyle: "unified" as const,
 			chatInputRef: { current: null },

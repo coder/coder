@@ -42,13 +42,13 @@ import { originRepoLabel } from "../../utils/originRepoLabel";
 import { parsePullRequestUrl } from "../../utils/pullRequest";
 import type { ChatMessageInputRef } from "../AgentChatInput";
 import { useTabPanelState } from "../ChatsSidebar/tabs/SidebarTabView";
+import { AuthorizedLocalDiffPanel } from "../DiffViewer/AuthorizedLocalDiffPanel";
 import { DiffStatBadge } from "../DiffViewer/DiffStats";
 import {
 	type DiffStyle,
 	loadDiffStyle,
 	saveDiffStyle,
 } from "../DiffViewer/DiffViewer";
-import { LocalDiffPanel } from "../DiffViewer/LocalDiffPanel";
 import { RemoteDiffPanel } from "../DiffViewer/RemoteDiffPanel";
 import {
 	computeRepoStats,
@@ -96,6 +96,7 @@ const GIT_STATUS_LOADING_BODY = "Checking the workspace for Git repositories.";
 type GitPanelProps = {
 	/** The chat whose remote diff is displayed. */
 	chatId: string;
+	workspaceId?: string;
 	/** Repository data from git watcher. */
 	repositories: ReadonlyMap<string, WorkspaceAgentRepoChanges>;
 	/**
@@ -253,6 +254,7 @@ const refSelectorFor = (
 
 export const GitPanel: React.FC<GitPanelProps> = ({
 	chatId,
+	workspaceId,
 	repositories,
 	onRefresh,
 	isGitStatusLoading,
@@ -518,6 +520,7 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 					<LocalRepoContent
 						key={effectiveView.repoRoot}
 						chatId={chatId}
+						workspaceId={workspaceId}
 						repoRoot={effectiveView.repoRoot}
 						repo={repositories.get(effectiveView.repoRoot)}
 						diffStats={
@@ -738,6 +741,7 @@ const RemoteContent: React.FC<{
 
 const LocalRepoContent: React.FC<{
 	chatId: string;
+	workspaceId?: string;
 	repoRoot: string;
 	repo: WorkspaceAgentRepoChanges | undefined;
 	diffStats: DiffStats;
@@ -747,6 +751,7 @@ const LocalRepoContent: React.FC<{
 	chatInputRef: React.RefObject<ChatMessageInputRef | null>;
 }> = ({
 	chatId,
+	workspaceId,
 	repoRoot,
 	repo,
 	diffStats,
@@ -767,8 +772,9 @@ const LocalRepoContent: React.FC<{
 				diffStats={diffStats}
 				onCommit={() => onCommit(repoRoot)}
 			/>
-			<LocalDiffPanel
+			<AuthorizedLocalDiffPanel
 				chatId={chatId}
+				workspaceId={workspaceId}
 				repo={repo}
 				isExpanded={isExpanded}
 				diffStyle={diffStyle}

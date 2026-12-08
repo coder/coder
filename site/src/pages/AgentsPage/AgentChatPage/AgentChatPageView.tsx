@@ -812,6 +812,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 							<SidebarTab id="git" label="Git">
 								<GitPanel
 									chatId={agentId}
+									workspaceId={chat.workspace_id}
 									repositories={gitWatcher.repositories}
 									everDirty={gitWatcher.everDirty}
 									isGitStatusLoading={
