@@ -41,7 +41,7 @@ We did not look for the most that it can handle.
 
 ## How we test
 
-The test runs the same Agent Relay binary that we release.
+The test runs the Agent Relay binary of the version in the table.
 It runs in its own container, with its own CPU and memory limits, so we can report what it used.
 
 Agent Relay sits between two services, and the test replaces both:
@@ -68,14 +68,14 @@ Agent Relay itself is not changed for the test.
 
 ### A healthy deployment
 
-The simulated services answer with the delays of a healthy deployment.
-We measured those delays on a Coder deployment of our own.
+The simulated services answer with delays that we chose to resemble a healthy deployment.
+We did not measure them on a real deployment.
 [Test environment](#test-environment) lists them.
 No request is failed on purpose.
 
 ## Test environment
 
-Each release was tested in the environment under its version.
+Each version was tested in the environment under it.
 
 <!-- scale-environment:start -->
 
