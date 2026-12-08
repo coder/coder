@@ -55,7 +55,7 @@ func TestGetChatDiffFile(t *testing.T) {
 		upstreamStatus, status  int
 	}{
 		"missing.go":        {name: "FileMissing", upstreamStatus: http.StatusNotFound, status: http.StatusNotFound},
-		"large.go":          {name: "FileTooLarge", body: strings.Repeat("\x00", codersdk.ChatDiffFileMaxSize+1), status: http.StatusRequestEntityTooLarge},
+		"large.go":          {name: "FileTooLarge", body: strings.Repeat("\x00", int(codersdk.ChatDiffFileMaxSize)+1), status: http.StatusRequestEntityTooLarge},
 		"upstream-error.go": {name: "UpstreamError", upstreamStatus: http.StatusInternalServerError, status: http.StatusBadGateway},
 		forbiddenPath:       {name: "TokenForbidden", upstreamStatus: http.StatusForbidden, status: http.StatusForbidden},
 		"non-utf8.txt":      {name: "NonUTF8", body: "\xff", status: http.StatusUnprocessableEntity},
