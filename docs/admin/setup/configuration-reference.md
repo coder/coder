@@ -252,7 +252,8 @@ This is provided for backward compatibility for existing users.
 ### SSH keygen algorithm
 
 The algorithm to use for generating ssh keys.
-Accepted values are "ed25519", "ecdsa", or "rsa4096".
+Accepted values are "ed25519", "ecdsa", "ecdsa-p384", "ecdsa-p521", or "rsa4096".
+Changing this value only affects keys generated afterwards; existing keys keep working until they are regenerated.
 
 - Type: `string`
 - Environment variable: `CODER_SSH_KEYGEN_ALGORITHM`

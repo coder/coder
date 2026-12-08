@@ -3,15 +3,18 @@ package coderd_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/ssh"
 
 	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/gitsshkey"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/agentsdk"
@@ -98,6 +101,49 @@ func TestGitSSHKey(t *testing.T) {
 		require.Len(t, auditor.AuditLogs(), 2)
 		assert.Equal(t, database.AuditActionWrite, auditor.AuditLogs()[1].Action)
 	})
+	t.Run("AlgorithmChange", func(t *testing.T) {
+		t.Parallel()
+		// Changing the deployment's keygen algorithm must leave existing
+		// keys alone, since users have registered them with Git providers.
+		// Only an explicit regenerate moves a user to the new algorithm.
+		db, ps := dbtestutil.NewDB(t)
+		before := coderdtest.New(t, &coderdtest.Options{
+			Database:           db,
+			Pubsub:             ps,
+			SSHKeygenAlgorithm: gitsshkey.AlgorithmEd25519,
+		})
+		res := coderdtest.CreateFirstUser(t, before)
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		original, err := before.GitSSHKey(ctx, res.UserID.String())
+		require.NoError(t, err)
+		require.Equal(t, ssh.KeyAlgoED25519, publicKeyType(t, original.PublicKey))
+
+		after := coderdtest.New(t, &coderdtest.Options{
+			Database:           db,
+			Pubsub:             ps,
+			SSHKeygenAlgorithm: gitsshkey.AlgorithmECDSAP384,
+		})
+		after.SetSessionToken(before.SessionToken())
+
+		unchanged, err := after.GitSSHKey(ctx, res.UserID.String())
+		require.NoError(t, err)
+		require.Equal(t, original.PublicKey, unchanged.PublicKey)
+
+		regenerated, err := after.RegenerateGitSSHKey(ctx, res.UserID.String())
+		require.NoError(t, err)
+		require.Equal(t, ssh.KeyAlgoECDSA384, publicKeyType(t, regenerated.PublicKey))
+	})
+}
+
+// publicKeyType returns the key type that leads a public key in the
+// authorized key format.
+func publicKeyType(t *testing.T, authorizedKey string) string {
+	t.Helper()
+	fields := strings.Fields(authorizedKey)
+	require.NotEmpty(t, fields)
+	return fields[0]
 }
 
 func TestAgentGitSSHKey(t *testing.T) {

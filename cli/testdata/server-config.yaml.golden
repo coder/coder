@@ -559,7 +559,9 @@ pgConnMaxIdle: auto
 # (default: <unset>, type: string)
 termsOfServiceURL: ""
 # The algorithm to use for generating ssh keys. Accepted values are "ed25519",
-# "ecdsa", or "rsa4096".
+# "ecdsa", "ecdsa-p384", "ecdsa-p521", or "rsa4096". Changing this value only
+# affects keys generated afterwards; existing keys keep working until they are
+# regenerated.
 # (default: ed25519, type: string)
 sshKeygenAlgorithm: ed25519
 # URL to use for agent troubleshooting when not set in the template.
