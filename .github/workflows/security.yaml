@@ -43,7 +43,7 @@ jobs:
           install-args: "go"
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v3.29.5
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v3.29.5
         with:
           languages: go, javascript
 
@@ -53,7 +53,7 @@ jobs:
           rm Makefile
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v3.29.5
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v3.29.5
 
       - name: Send Slack notification on failure
         if: ${{ failure() }}
@@ -116,7 +116,7 @@ jobs:
 
       - name: Upload OSV-Scanner scan results to GitHub Security tab
         if: ${{ always() && hashFiles('osv-results.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v3.29.5
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v3.29.5
         with:
           sarif_file: osv-results.sarif
           category: "OSV-Scanner"
