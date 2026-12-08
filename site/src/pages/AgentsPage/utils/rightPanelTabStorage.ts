@@ -102,8 +102,32 @@ export function savePersistedDefaultTerminalHidden(
 	}
 }
 
+const defaultTerminalReconnectionTokenStorageKeyPrefix =
+	"agents.default-terminal-reconnection-token.";
+
+export function getPersistedDefaultTerminalReconnectionToken(
+	chatID: string,
+): string | null {
+	return localStorage.getItem(
+		`${defaultTerminalReconnectionTokenStorageKeyPrefix}${chatID}`,
+	);
+}
+
+export function savePersistedDefaultTerminalReconnectionToken(
+	chatID: string,
+	reconnectionToken: string,
+): void {
+	localStorage.setItem(
+		`${defaultTerminalReconnectionTokenStorageKeyPrefix}${chatID}`,
+		reconnectionToken,
+	);
+}
+
 export function clearPersistedRightPanelState(chatID: string): void {
 	localStorage.removeItem(`${rightPanelTabStorageKeyPrefix}${chatID}`);
 	localStorage.removeItem(`${visibleSingletonTabsStorageKeyPrefix}${chatID}`);
 	localStorage.removeItem(`${defaultTerminalHiddenStorageKeyPrefix}${chatID}`);
+	localStorage.removeItem(
+		`${defaultTerminalReconnectionTokenStorageKeyPrefix}${chatID}`,
+	);
 }

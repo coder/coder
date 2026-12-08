@@ -16,7 +16,9 @@ type UserTabPanelProps = {
 	isPending: boolean;
 	/** For a preview tab, changing it loads the preview again. */
 	previewReloadCount: number;
+	canAutoFocus: boolean;
 	onTerminalReady: (tabId: string) => void;
+	onTerminalShellExit: (tabId: string, hadFocus: boolean) => void;
 };
 
 /**
@@ -31,7 +33,9 @@ export const UserTabPanel: React.FC<UserTabPanelProps> = ({
 	wildcardHostname,
 	isPending,
 	previewReloadCount,
+	canAutoFocus,
 	onTerminalReady,
+	onTerminalShellExit,
 }) => {
 	switch (tab.kind) {
 		case "terminal":
@@ -41,7 +45,9 @@ export const UserTabPanel: React.FC<UserTabPanelProps> = ({
 					reconnectionToken={tab.reconnectionToken}
 					initialCommand={tab.initialCommand}
 					isPending={isPending}
+					canAutoFocus={canAutoFocus}
 					onReady={() => onTerminalReady(tab.id)}
+					onShellExit={(hadFocus) => onTerminalShellExit(tab.id, hadFocus)}
 					workspace={workspace}
 					workspaceAgent={workspaceAgent}
 				/>

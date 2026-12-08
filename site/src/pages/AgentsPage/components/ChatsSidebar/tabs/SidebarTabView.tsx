@@ -16,6 +16,7 @@ import {
 	useEffect,
 	useEffectEvent,
 	useId,
+	useImperativeHandle,
 	useRef,
 	useState,
 } from "react";
@@ -116,7 +117,16 @@ export const SidebarTab: React.FC<SidebarTabProps> = ({ id, children }) => {
 	);
 };
 
+export type SidebarTabViewHandle = {
+	/**
+	 * Closes a tab the same way its close button does, and returns the ID
+	 * of the tab that became active, if any.
+	 */
+	closeTab: (tabId: string) => string | undefined;
+};
+
 type SidebarTabViewProps = {
+	ref?: React.Ref<SidebarTabViewHandle>;
 	/** `SidebarTab` elements, in display order. */
 	children: React.ReactNode;
 	/**
@@ -136,11 +146,7 @@ type SidebarTabViewProps = {
 	chatTitle?: string;
 	/** Callback to close the panel (used on mobile). */
 	onClose?: () => void;
-	/**
-	 * Renders the add-tab control. `closeTab` closes a tab the same way its
-	 * close button does, so a menu toggle selects the same neighbour.
-	 */
-	addTabControl?: (closeTab: (tabId: string) => void) => React.ReactNode;
+	addTabControl?: React.ReactNode;
 	/** Each new value moves keyboard focus to the active tab. */
 	focusRequestId?: number;
 	/**
@@ -248,6 +254,7 @@ const ScrollChevronButton: React.FC<ScrollChevronButtonProps> = ({
 };
 
 export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
+	ref,
 	children,
 	activeTabId,
 	onActiveTabChange,
@@ -298,7 +305,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 	const closeTab = (tabId: string) => {
 		const tab = tabs.find((candidate) => candidate.id === tabId);
 		if (!tab?.onClose) {
-			return;
+			return undefined;
 		}
 
 		const remainingTabIds = tabIds.filter((id) => id !== tabId);
@@ -310,7 +317,9 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 				: undefined;
 
 		tab.onClose(nextActiveTabId);
+		return nextActiveTabId;
 	};
+	useImperativeHandle(ref, () => ({ closeTab }));
 
 	if (tabs.length === 0) {
 		return (
@@ -337,7 +346,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 							</span>
 						)}
 					</div>
-					{addTabControl?.(closeTab)}
+					{addTabControl}
 					<Button
 						variant="subtle"
 						size="icon"
@@ -470,7 +479,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 								</div>
 							);
 						})}
-						{addTabControl?.(closeTab)}
+						{addTabControl}
 					</div>
 					{canScrollRight && (
 						<ScrollChevronButton

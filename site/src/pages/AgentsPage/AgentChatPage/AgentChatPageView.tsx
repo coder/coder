@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ArchiveIcon, TriangleAlertIcon } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { UrlTransform } from "streamdown";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { ChatMessagePart } from "#/api/typesGenerated";
@@ -44,6 +44,7 @@ import { ChatSummaryPanel } from "../components/ChatSummaryPanel";
 import {
 	SidebarTab,
 	SidebarTabView,
+	type SidebarTabViewHandle,
 } from "../components/ChatsSidebar/tabs/SidebarTabView";
 import { ChatTopBar } from "../components/ChatTopBar";
 import { useEmbedContext } from "../components/EmbedContext";
@@ -64,9 +65,11 @@ import {
 } from "../utils/overviewCardStorage";
 import {
 	getPersistedDefaultTerminalHidden,
+	getPersistedDefaultTerminalReconnectionToken,
 	getPersistedRightPanelTabs,
 	getPersistedVisibleSingletonTabs,
 	savePersistedDefaultTerminalHidden,
+	savePersistedDefaultTerminalReconnectionToken,
 	savePersistedRightPanelTabs,
 	savePersistedVisibleSingletonTabs,
 } from "../utils/rightPanelTabStorage";
@@ -298,6 +301,13 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	>(() => getPersistedRightPanelTabs(agentId));
 	const [defaultTerminalHidden, setDefaultTerminalHiddenState] =
 		useState<boolean>(() => getPersistedDefaultTerminalHidden(agentId));
+	// Falls back to the chat ID, which keeps existing sessions.
+	const [
+		defaultTerminalReconnectionToken,
+		setDefaultTerminalReconnectionToken,
+	] = useState(
+		() => getPersistedDefaultTerminalReconnectionToken(agentId) ?? agentId,
+	);
 	const [visibleSingletonTabs, setVisibleSingletonTabsState] = useState<
 		SingletonRightPanelTabId[]
 	>(() => getPersistedVisibleSingletonTabs(agentId));
@@ -307,6 +317,8 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	const [previewReloadCounts, setPreviewReloadCounts] = useState<
 		Record<string, number>
 	>({});
+	const [autoFocusBlockedTabId, setAutoFocusBlockedTabId] = useState<string>();
+	const tabViewRef = useRef<SidebarTabViewHandle>(null);
 	// One client session ID per page visit, shared by every terminal in this
 	// chat. It regenerates when this view remounts (switching chats or
 	// reloading), independent of any terminal's reconnection token.
@@ -314,6 +326,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 
 	const setSidebarTabId = (tabId: string) => {
 		setSidebarTabIdState(tabId);
+		setAutoFocusBlockedTabId(undefined);
 		if (!isArchived) {
 			savePersistedSidebarTabId(agentId, tabId);
 		}
@@ -392,12 +405,11 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		{ workspace, workspaceAgent, wildcardHostname, openPreviewEnabled },
 	);
 
-	// The built-in Terminal renders like any other terminal tab. Its
-	// reconnection token is the chat ID, which keeps existing sessions.
+	// The built-in Terminal renders like any other terminal tab.
 	const builtInTerminalTab: UserRightPanelTab = {
 		id: "terminal",
 		kind: "terminal",
-		reconnectionToken: agentId,
+		reconnectionToken: defaultTerminalReconnectionToken,
 	};
 
 	const isBuiltInTerminalShown =
@@ -640,6 +652,29 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		}
 	};
 
+	const handleTerminalShellExit = (tabId: string, hadFocus: boolean) => {
+		// The agent starts no new shell under a finished session's reconnection
+		// token, so the built-in Terminal needs a new token to reopen.
+		if (tabId === "terminal") {
+			const reconnectionToken = generateUUID();
+			setDefaultTerminalReconnectionToken(reconnectionToken);
+			if (!isArchived) {
+				savePersistedDefaultTerminalReconnectionToken(
+					agentId,
+					reconnectionToken,
+				);
+			}
+		}
+		const nextActiveTabId = tabViewRef.current?.closeTab(tabId);
+		if (hadFocus) {
+			setPanelFocusRequestId((id) => (id ?? 0) + 1);
+		} else if (nextActiveTabId) {
+			// The keyboard is elsewhere, so the tab that became active must not
+			// take it.
+			setAutoFocusBlockedTabId(nextActiveTabId);
+		}
+	};
+
 	const isOtherUserReadOnly = !isArchived && currentUser.id !== chat.owner_id;
 	// A request's rollback would overwrite an edit opened during the request.
 	const canBeginEdit = !isOtherUserReadOnly && !isSubmissionPending;
@@ -821,6 +856,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 						onVisualExpandedChange={setDragVisualExpanded}
 					>
 						<SidebarTabView
+							ref={tabViewRef}
 							activeTabId={sidebarTabId}
 							onActiveTabChange={handleActiveTabChange}
 							isPanelOpen={showSidebarPanel}
@@ -834,7 +870,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									current === id ? undefined : current,
 								)
 							}
-							addTabControl={(closeTab) => (
+							addTabControl={
 								<RightPanelAddTabControl
 									workspace={workspace}
 									agent={workspaceAgent}
@@ -844,7 +880,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									visibleSingletonTabs={shownSingletonTabs}
 									onToggleSingletonTab={(tabId) =>
 										isSingletonTabShown(tabId)
-											? closeTab(tabId)
+											? tabViewRef.current?.closeTab(tabId)
 											: showSingletonTab(tabId)
 									}
 									onNewTerminal={handleAddTerminalTab}
@@ -852,7 +888,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									onOpenCommandApp={handleOpenCommandAppTab}
 									onOpenPort={handleOpenPortTab}
 								/>
-							)}
+							}
 						>
 							<SidebarTab id="summary" label="Summary">
 								<ChatSummaryPanel
@@ -935,7 +971,9 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 										wildcardHostname={wildcardHostname}
 										isPending={pendingTabId === tab.id}
 										previewReloadCount={previewReloadCounts[tab.id] ?? 0}
+										canAutoFocus={autoFocusBlockedTabId !== tab.id}
 										onTerminalReady={handleTerminalTabReady}
+										onTerminalShellExit={handleTerminalShellExit}
 									/>
 								</SidebarTab>
 							))}
