@@ -931,11 +931,26 @@ jobs:
             GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
           ) > "$RUNNER_TEMP/go-prefetch.log" 2>&1 < /dev/null &
 
-      - name: Checkout
+      - name: Checkout setup files
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
+          sparse-checkout: |
+            .github
+            scripts
+
+      - name: Fetch the full checkout during setup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dir="$RUNNER_TEMP/pg17-checkout"
+          mkdir "$dir"
+          (
+            status=0
+            git -c credential.helper='!gh auth git-credential' sparse-checkout disable || status=$?
+            echo "$status" > "$dir/status"
+          ) > "$dir/setup.log" 2>&1 < /dev/null &
 
       - name: Start PostgreSQL workers during tool setup
         env:
@@ -965,15 +980,16 @@ jobs:
         with:
           key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Verify PostgreSQL startup
+      - name: Verify the full checkout and PostgreSQL startup
         run: |
-          dir="$RUNNER_TEMP/pg17-clusters"
-          until [[ -s "$dir/status" ]]; do
-            if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
-            sleep 0.1
+          for dir in "$RUNNER_TEMP/pg17-checkout" "$RUNNER_TEMP/pg17-clusters"; do
+            until [[ -s "$dir/status" ]]; do
+              if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
+              sleep 0.1
+            done
+            cat "$dir/setup.log"
+            test "$(cat "$dir/status")" = 0
           done
-          cat "$dir/setup.log"
-          test "$(cat "$dir/status")" = 0
 
       - name: Test with PostgreSQL Database
         uses: ./.github/actions/test-go-pg
