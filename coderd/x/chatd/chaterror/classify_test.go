@@ -1528,7 +1528,7 @@ func TestClassify_OpenAIBudgetExceededCode(t *testing.T) {
 func TestClassify_UsageLimitMessageNamesOwner(t *testing.T) {
 	t.Parallel()
 
-	providerMessage := "OpenAI reports that the account's usage quota or credits are exhausted. Check billing for the provider account."
+	providerMessage := "OpenAI reports that the account's usage quota or credits are exhausted. Contact your Coder administrator to review billing for the provider account."
 	tests := []struct {
 		name        string
 		body        string
