@@ -3284,15 +3284,15 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ### Properties
 
-| Name               | Type   | Required | Restrictions | Description                                                                                                                                                                                 |
-|--------------------|--------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `branch`           | string | false    |              |                                                                                                                                                                                             |
-| `chat_id`          | string | false    |              |                                                                                                                                                                                             |
-| `diff`             | string | false    |              |                                                                                                                                                                                             |
-| `head_sha`         | string | false    |              | Head sha is the head commit of the diff. It is empty if the provider cannot identify it for this diff, for example if the pull request changed during the read or could not be revalidated. |
-| `provider`         | string | false    |              |                                                                                                                                                                                             |
-| `pull_request_url` | string | false    |              |                                                                                                                                                                                             |
-| `remote_origin`    | string | false    |              |                                                                                                                                                                                             |
+| Name               | Type   | Required | Restrictions | Description                                                                                                                       |
+|--------------------|--------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------------------|
+| `branch`           | string | false    |              |                                                                                                                                   |
+| `chat_id`          | string | false    |              |                                                                                                                                   |
+| `diff`             | string | false    |              |                                                                                                                                   |
+| `head_sha`         | string | false    |              | Head sha is the head commit of the diff. The response omits it if the provider cannot verify which revision the patch represents. |
+| `provider`         | string | false    |              |                                                                                                                                   |
+| `pull_request_url` | string | false    |              |                                                                                                                                   |
+| `remote_origin`    | string | false    |              |                                                                                                                                   |
 
 ## codersdk.ChatDiffFileContents
 
