@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,14 +24,17 @@ import (
 	aibclient "github.com/coder/coder/v2/aibridge/client"
 	aibcontext "github.com/coder/coder/v2/aibridge/context"
 	"github.com/coder/coder/v2/aibridge/credential"
+	"github.com/coder/coder/v2/aibridge/extractors"
 	"github.com/coder/coder/v2/aibridge/headers"
 	"github.com/coder/coder/v2/aibridge/intercept/apidump"
+	"github.com/coder/coder/v2/aibridge/interceptionerror"
 	"github.com/coder/coder/v2/aibridge/keypool"
 	"github.com/coder/coder/v2/aibridge/metrics"
 	"github.com/coder/coder/v2/aibridge/provider"
 	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/aibridge/routing"
 	"github.com/coder/coder/v2/aibridge/utils"
+	"github.com/coder/coder/v2/aibridge/x/proxy/replaybody"
 	"github.com/coder/quartz"
 )
 
@@ -46,6 +51,49 @@ type forwardingHandler struct {
 	inflight  *aibridge.InflightGate
 	recorder  recorder.Recorder
 	breaker   *circuitbreaker.ProviderCircuitBreakers
+}
+
+// errForwardingAborted marks forwarding that ended without returning, such as
+// a panic that aborts the response copy. forwardingError replaces it with the
+// real cause when one is known.
+var errForwardingAborted = xerrors.New("forwarding aborted")
+
+// forwardedRequest tracks single bridged request
+type forwardedRequest struct {
+	handler *forwardingHandler
+
+	// logger is the request logger, set by start. cred and startRecord are
+	// set by start after the request passes validation and its interception
+	// start is recorded. startRecord is nil otherwise.
+	logger      slog.Logger
+	cred        credential.Credential
+	startRecord *recorder.InterceptionRecord
+	// extractor derives recording facts for the route, set by start. Nil when
+	// the route has no extractor yet.
+	extractor extractors.Extractor
+
+	// outbound is the request passed to the reverse proxy, set by start once
+	// the request body has been read. Nil otherwise.
+	outbound *http.Request
+	// requestBody captures the outbound request body for replay. Set with
+	// outbound.
+	requestBody *replaybody.TeeBuffer
+
+	// status is the final upstream response status, set by forward.
+	// Zero when no upstream response was accepted.
+	status int
+	// header is the final upstream response header, set with status.
+	header http.Header
+	// responseBody captures the final upstream response body, set by forward.
+	// Nil when no upstream response was accepted.
+	responseBody *replaybody.TeeBuffer
+	// credentialHint identifies the last pooled key used, set by forward.
+	// Empty when no pooled key was used.
+	credentialHint string
+
+	// err is why forwarding failed, including circuit breaker rejection.
+	// errForwardingAborted until forwarding returns.
+	err error
 }
 
 var _ http.Handler = (*forwardingHandler)(nil)
@@ -80,18 +128,6 @@ func newForwardingHandler(prov provider.Provider, logger slog.Logger, m *metrics
 	return h, nil
 }
 
-func (h *forwardingHandler) newProxy(cred credential.Credential) *httputil.ReverseProxy {
-	return &httputil.ReverseProxy{
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			rewriteForwardingURL(pr, h.provider.RoutePrefix(), h.baseURL)
-			pr.Out.Header = prepareForwardingHeaders(pr.Out.Header, cred)
-		},
-		Transport:     keypool.NewKeyFailoverTransport(h.transport, h.failover),
-		FlushInterval: -1,
-		ErrorLog:      h.errorLog,
-	}
-}
-
 func rewriteForwardingURL(pr *httputil.ProxyRequest, routePrefix string, baseURL *url.URL) {
 	pr.Out.URL.Path = strings.TrimPrefix(pr.In.URL.Path, routePrefix)
 	if pr.In.URL.RawPath != "" {
@@ -115,36 +151,294 @@ func prepareForwardingHeaders(clientHeaders http.Header, cred credential.Credent
 }
 
 func (h *forwardingHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	release, ok := h.inflight.Admit()
+	fr := &forwardedRequest{handler: h}
+	fr.serve(w, r)
+}
+
+// serve admits, validates, and forwards r, recording the outcome in fr.
+func (fr *forwardedRequest) serve(w http.ResponseWriter, r *http.Request) {
+	release, ok := fr.handler.inflight.Admit()
 	if !ok {
 		http.Error(w, "AI Gateway is shutting down", http.StatusServiceUnavailable)
 		return
 	}
-	defer release()
-	ctx, cleanup := h.inflight.RequestContext(r.Context())
-	defer cleanup()
-	ctx, span := h.tracer.Start(ctx, "Proxy")
+	// Set the sentinel in case forwarding panics and breaker.Execute does not return.
+	// fr.forwardingError replaces it with the real cause when one is known.
+	fr.err = errForwardingAborted
+
+	// Defer ordering: finish, then cleanup, then span.End.
+	ctx, span := fr.handler.tracer.Start(r.Context(), "Proxy")
 	defer span.End()
+	ctx, cleanup := fr.handler.inflight.RequestContext(ctx)
+	defer cleanup()
+	// finish needs to run before cleanup cancels the ctx. It reads ctx when it
+	// runs, so it sees the interception ID added below.
+	defer func() { fr.finish(ctx, release) }()
+	defer func() {
+		if fr.requestBody != nil {
+			_ = fr.requestBody.Close()
+		}
+	}()
 	r = r.WithContext(ctx)
-	logger, record, _ := h.checkRequest(w, r)
-	if record == nil {
+	if !fr.start(ctx, w, r) {
 		return
 	}
+	// Later logs belong to the recorded interception, including those of the
+	// extractor, the recorder, and the upstream transport.
+	ctx = slog.With(ctx, slog.F("interception_id", fr.startRecord.ID))
+	fr.outbound = fr.outbound.WithContext(ctx)
 
-	// Forwarding captures the request body as it streams upstream. Without full
-	// duplex, the HTTP/1 server drains the original body past the capture before
-	// writing an early reply. Writers that cannot enable it keep the default drain.
+	route := strings.TrimPrefix(r.URL.Path, "/"+fr.handler.provider.Name())
+	fr.err = fr.handler.breaker.Execute(route, "", w, fr.forward)
+	if fr.err != nil {
+		span.SetStatus(codes.Error, "forwarding failed")
+	}
+}
+
+// start validates and reads the request, extracts its facts, and records its
+// start before forwarding. On rejection it writes the response and reports
+// false.
+func (fr *forwardedRequest) start(ctx context.Context, w http.ResponseWriter, r *http.Request) bool {
+	logger, record, cred := fr.handler.checkRequest(w, r)
+	fr.logger = logger
+	if record == nil {
+		return false
+	}
+
+	// Without full duplex, an HTTP/1 reply written before the body is fully
+	// read, such as a cancellation, waits for the server to drain the rest of
+	// the body. Writers that cannot enable it keep the default drain.
 	if err := http.NewResponseController(w).EnableFullDuplex(); err != nil {
 		logger.Debug(ctx, "full duplex unavailable, early replies drain the request body first", slog.Error(err))
 	}
+	if !fr.readRequest(ctx, w, r) {
+		return false
+	}
+	record.ClientSessionID = aibclient.GuessSessionIDFromPayload(aibclient.Type(record.Client), r, fr.requestBody.Bytes())
+	// Routes without an extractor yet are forwarded and recorded without the
+	// facts it would add.
+	if extractor := fr.handler.provider.CreateExtractor(r.URL.Path); extractor != nil {
+		// Extraction failures only lose recording facts, the request is still
+		// forwarded unchanged.
+		if err := extractor.ExtractRequest(fr.requestBody.Bytes(), record); err != nil {
+			logger.Warn(ctx, "failed to extract request facts", slog.Error(err))
+		}
+		fr.extractor = extractor
+	}
 
-	var err error
-	defer func() { h.finishForwarding(ctx, record, logger, err) }()
-	route := strings.TrimPrefix(r.URL.Path, "/"+h.provider.Name())
-	err = h.breaker.Execute(route, "", w, func(rw http.ResponseWriter) error {
-		// Capture stays dormant until lifecycle recording activates forwarding.
-		return h.forward(rw, r, logger)
-	})
+	// The start record must exist before forwarding or recording its end.
+	if err := fr.handler.recorder.RecordInterception(ctx, record); err != nil {
+		trace.SpanFromContext(ctx).SetStatus(codes.Error, "failed to record interception")
+		logger.Warn(ctx, "failed to record interception", slog.Error(err))
+		// TODO: Return this error in the provider's JSON format. https://linear.app/codercom/issue/AIGOV-810
+		http.Error(w, "failed to record interception", http.StatusInternalServerError)
+		return false
+	}
+	fr.cred = cred
+	fr.startRecord = record
+	return true
+}
+
+// readRequest reads the complete request body through a replay capture, then
+// rewinds the outbound request so forwarding sends the same bytes. It sets
+// fr.outbound and fr.requestBody. On failure it writes the rejection and
+// reports false.
+func (fr *forwardedRequest) readRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) bool {
+	outbound, capture := replaybody.NewRequest(r)
+	// Closing the capture unblocks a stalled body read, so cancellation,
+	// including inflight gate shutdown, releases the request.
+	stop := context.AfterFunc(ctx, func() { _ = capture.Close() })
+	_, err := io.Copy(io.Discard, outbound.Body)
+	stop()
+	var replay io.ReadCloser
+	if err == nil {
+		// Rewind so forwarding sends the captured bytes.
+		replay, err = outbound.GetBody()
+	}
+	if err != nil {
+		_ = capture.Close()
+		trace.SpanFromContext(ctx).SetStatus(codes.Error, "failed to read request body")
+		if ctx.Err() != nil {
+			fr.logger.Debug(ctx, "request canceled while reading its body", slog.Error(context.Cause(ctx)))
+			// TODO: Return this error in the provider's JSON format. https://linear.app/codercom/issue/AIGOV-810
+			http.Error(w, "request canceled", http.StatusServiceUnavailable)
+			return false
+		}
+		//nolint:errcheck // AsType returns the match; only its presence matters.
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			fr.logger.Debug(ctx, "rejecting oversized request body", slog.Error(err))
+			routing.WriteRequestBodyTooLarge(ctx, w)
+			return false
+		}
+		fr.logger.Warn(ctx, "failed to read request body", slog.Error(err))
+		// TODO: Return this error in the provider's JSON format. https://linear.app/codercom/issue/AIGOV-810
+		http.Error(w, "failed to read request body", http.StatusBadRequest)
+		return false
+	}
+	_ = outbound.Body.Close()
+	outbound.Body = replay
+	fr.outbound = outbound
+	fr.requestBody = capture
+	return true
+}
+
+// finish records the response facts and how the interception ended, then
+// releases in-flight admission. It must run before cleanup cancels ctx.
+func (fr *forwardedRequest) finish(ctx context.Context, release func()) {
+	// No start record means the request was not forwarded, do not record an end.
+	if fr.startRecord == nil {
+		release()
+		return
+	}
+	// Snapshot the outcome now: cleanup cancels ctx once finish returns, and
+	// forwardingError reads its cancellation cause.
+	endedAt := time.Now().UTC()
+	forwardErr := fr.forwardingError(ctx)
+	// Record asynchronously so the response finishes without waiting for the recorder.
+	go fr.recordFacts(ctx, endedAt, forwardErr, release)
+}
+
+// forwardingError returns why forwarding failed: the transport, capture,
+// cancellation, key pool, or circuit breaker failure. Nil when the upstream
+// response was delivered, even an HTTP error response.
+func (fr *forwardedRequest) forwardingError(ctx context.Context) error {
+	// fr.err is what breaker.Execute returned, or errForwardingAborted if
+	// forwarding panicked. A nil error still needs the response capture and
+	// status to tell success from failure.
+	err := fr.err
+
+	// Prioritize context cancellation over the errForwardingAborted sentinel.
+	if canceled := context.Cause(ctx); canceled != nil && errors.Is(err, errForwardingAborted) {
+		err = canceled
+	}
+
+	if fr.responseBody != nil {
+		// fr.forward has closed the capture, so it has finished.
+		readErr := fr.responseBody.Err()
+		if errors.Is(readErr, replaybody.ErrCaptureInProgress) {
+			fr.logger.Warn(ctx, "response capture still in progress when recording interception end")
+		}
+		// Errors from the circuit breaker, reverse proxy, or cancellation are left
+		// unchanged. A nil err, or the errForwardingAborted sentinel, takes the
+		// capture's read error. The sentinel stays only if the capture completed but
+		// the copy to the client aborted.
+		if err == nil || (errors.Is(err, errForwardingAborted) && readErr != nil) {
+			err = readErr
+		}
+	}
+	return err
+}
+
+// recordFacts extracts the response facts, then records them and the end
+// record concurrently, and finally releases in-flight admission. endedAt and
+// forwardErr are snapshots taken when forwarding completed. Each write has its
+// own recorder.DefaultAsyncTimeout.
+func (fr *forwardedRequest) recordFacts(ctx context.Context, endedAt time.Time, forwardErr error, release func()) {
+	// Release in-flight gate admission after recording.
+	defer release()
+	// Do not propagate cancellation to the recorder.
+	ctx = context.WithoutCancel(ctx)
+
+	// The end record depends on the error the response reported, so
+	// extraction must finish before either write starts. The result stays
+	// empty when the route has no extractor.
+	var result extractors.ResponseResult
+	if fr.extractor != nil {
+		var body []byte
+		if fr.responseBody != nil {
+			body = fr.responseBody.Bytes()
+		}
+		var err error
+		result, err = fr.extractor.ExtractResponse(ctx, fr.status, fr.header, body)
+		if err != nil {
+			// Extraction failures only lose recording facts, they do not change
+			// the outcome. A failed forward leaves a partial capture, which is
+			// expected not to parse.
+			if forwardErr != nil {
+				fr.logger.Debug(ctx, "failed to extract response facts", slog.F("forward_error", forwardErr.Error()), slog.Error(err))
+			} else {
+				fr.logger.Warn(ctx, "failed to extract response facts", slog.Error(err))
+			}
+		}
+	}
+
+	var wg sync.WaitGroup
+	wg.Go(func() { fr.recordResponseFacts(ctx, endedAt, result) })
+	wg.Go(func() { fr.recordEnd(ctx, endedAt, forwardErr, result.ResponseError) })
+	wg.Wait()
+}
+
+// recordResponseFacts stores the extracted response facts, created at endedAt,
+// and returns once every write finishes. The writes run concurrently, so a
+// response with many facts does not exhaust a shared timeout. AsyncRecorder
+// returns no errors; the handler's recorder chain logs write failures.
+func (fr *forwardedRequest) recordResponseFacts(ctx context.Context, endedAt time.Time, result extractors.ResponseResult) {
+	id := fr.startRecord.ID
+	rec := recorder.NewAsyncRecorder(fr.handler.recorder, recorder.DefaultAsyncTimeout)
+	defer rec.Wait()
+	if prompt := result.Prompt; prompt != nil {
+		prompt.InterceptionID = id
+		prompt.CreatedAt = endedAt
+		_ = rec.RecordPromptUsage(ctx, prompt) //nolint:errcheck // AsyncRecorder always returns nil.
+	}
+	for i := range result.Tokens {
+		tokens := &result.Tokens[i]
+		tokens.InterceptionID = id
+		tokens.CreatedAt = endedAt
+		_ = rec.RecordTokenUsage(ctx, tokens) //nolint:errcheck // AsyncRecorder always returns nil.
+	}
+	for i := range result.Tools {
+		tool := &result.Tools[i]
+		tool.InterceptionID = id
+		tool.CreatedAt = endedAt
+		_ = rec.RecordToolUsage(ctx, tool) //nolint:errcheck // AsyncRecorder always returns nil.
+	}
+	for i := range result.Thoughts {
+		thought := &result.Thoughts[i]
+		thought.InterceptionID = id
+		thought.CreatedAt = endedAt
+		_ = rec.RecordModelThought(ctx, thought) //nolint:errcheck // AsyncRecorder always returns nil.
+	}
+}
+
+// recordEnd stores how the interception ended within
+// recorder.DefaultAsyncTimeout. forwardErr takes precedence over responseErr,
+// the failure the response reported. An HTTP error response without either is
+// classified by its status. The handler's recorder chain logs a write failure.
+func (fr *forwardedRequest) recordEnd(ctx context.Context, endedAt time.Time, forwardErr, responseErr error) {
+	err := forwardErr
+	if err == nil {
+		err = responseErr
+	}
+	// Categorize Go errors first, HTTP error responses may have no Go error.
+	errType, errMsg := interceptionerror.Categorize(fr.handler.provider, err)
+	if err == nil && fr.status >= http.StatusBadRequest {
+		// TODO: provide SDK error to Categorize
+		// https://linear.app/codercom/issue/AIGOV-811
+		errType = recorder.ErrorTypeFromStatus(fr.status)
+		if fr.responseBody != nil {
+			errMsg = interceptionerror.TruncateMessage(string(fr.responseBody.Bytes()))
+		}
+		if errMsg == "" {
+			errMsg = http.StatusText(fr.status)
+		}
+	}
+
+	// Keep the initial hint for BYOK, or use the last attempted pooled key.
+	hint := fr.startRecord.CredentialHint
+	if fr.credentialHint != "" {
+		hint = fr.credentialHint
+	}
+	record := &recorder.InterceptionRecordEnded{
+		ID:             fr.startRecord.ID,
+		EndedAt:        endedAt,
+		CredentialHint: hint,
+		ErrorType:      errType,
+		ErrorMessage:   errMsg,
+	}
+	ctx, cancel := context.WithTimeout(ctx, recorder.DefaultAsyncTimeout)
+	defer cancel()
+	_ = fr.handler.recorder.RecordInterceptionEnded(ctx, record) //nolint:errcheck // The recorder chain logs failures.
 }
 
 // checkRequest validates a bridged request without reading its body. On rejection
@@ -226,23 +520,61 @@ func (h *forwardingHandler) checkRequest(w http.ResponseWriter, r *http.Request)
 		AgentFirewallSequenceNumber: firewallSequence,
 		CredentialKind:              cred.Kind(),
 		CredentialHint:              cred.Hint(),
-		// Model:                    TODO, depends on extractor
-		// ClientSessionID:          TODO, depends on request buffering
-		// CorrelatingToolCallID:    TODO, depends on extractor
-		// TODO https://linear.app/codercom/issue/AIGOV-613
+		// forwardedRequest.start sets ClientSessionID, Model and CorrelatingToolCallID.
 	}
 
 	return logger, ir, cred
 }
 
-func (*forwardingHandler) forward(w http.ResponseWriter, _ *http.Request, _ slog.Logger) error {
-	// TODO: forward only when lifecycle recording is connected.
-	// https://linear.app/codercom/issue/AIGOV-615
-	http.Error(w, "bridged routes are not yet implemented in proxy mode", http.StatusNotImplemented)
-	return nil
-}
-
-func (*forwardingHandler) finishForwarding(context.Context, *recorder.InterceptionRecord, slog.Logger, error) {
-	// TODO: finalize the outcome and lifecycle records, including breaker rejection.
-	// https://linear.app/codercom/issue/AIGOV-615
+// forward proxies fr.outbound upstream and writes the final response after key
+// failover to w. When no upstream response is accepted, it writes an error
+// response and returns the cause.
+func (fr *forwardedRequest) forward(w http.ResponseWriter) (err error) {
+	defer func() {
+		// Only the capture can close the upstream body. Close it to release the connection.
+		if fr.responseBody != nil {
+			_ = fr.responseBody.Close()
+		}
+	}()
+	failover := fr.handler.failover
+	if failover.Pool != nil {
+		// TODO: key failover transport should provide the key hint and the key
+		// pool error. https://linear.app/codercom/issue/AIGOV-795
+		failover.InjectAuthKey = func(header *http.Header, key string) {
+			fr.credentialHint = utils.MaskSecret(key)
+			fr.handler.failover.InjectAuthKey(header, key)
+		}
+		failover.BuildKeyPoolResponse = func(keyErr *keypool.Error) *http.Response {
+			err = keyErr
+			return fr.handler.failover.BuildKeyPoolResponse(keyErr)
+		}
+	}
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			rewriteForwardingURL(pr, fr.handler.provider.RoutePrefix(), fr.handler.baseURL)
+			pr.Out.Header = prepareForwardingHeaders(pr.Out.Header, fr.cred)
+		},
+		Transport:     keypool.NewKeyFailoverTransport(fr.handler.transport, failover),
+		FlushInterval: -1,
+		// Only the final response returned by key failover is observed.
+		ModifyResponse: func(resp *http.Response) error {
+			if resp.StatusCode == http.StatusSwitchingProtocols {
+				return xerrors.New("upstream protocol upgrades are not supported")
+			}
+			fr.status = resp.StatusCode
+			fr.header = resp.Header.Clone()
+			fr.responseBody = replaybody.NewResponse(resp)
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, proxyErr error) {
+			err = proxyErr
+			ctx := r.Context()
+			fr.logger.Warn(ctx, "upstream proxy error", slog.Error(proxyErr))
+			// TODO: Return this error in the provider's JSON format. https://linear.app/codercom/issue/AIGOV-810
+			http.Error(w, "upstream proxy error", http.StatusBadGateway)
+		},
+		ErrorLog: fr.handler.errorLog,
+	}
+	proxy.ServeHTTP(w, fr.outbound)
+	return err
 }

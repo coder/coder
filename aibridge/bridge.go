@@ -120,6 +120,7 @@ func NewRequestBridge(ctx context.Context, providers []provider.Provider, rec re
 	}
 
 	b := &RequestBridge{
+		handler:  routing.RejectInvalidForwardPath(http.MaxBytesHandler(mux, routing.MaxRequestBodyBytes)),
 		logger:   logger,
 		mcpProxy: mcpProxy,
 		inflight: NewInflightGate(logger),
@@ -127,7 +128,6 @@ func NewRequestBridge(ctx context.Context, providers []provider.Provider, rec re
 	for _, opt := range opts {
 		opt(b)
 	}
-	b.handler = b.inflight.Middleware(routing.RejectInvalidForwardPath(http.MaxBytesHandler(mux, routing.MaxRequestBodyBytes)))
 	return b, nil
 }
 
@@ -144,6 +144,24 @@ func newInterceptionProcessor(p provider.Provider, cbs *circuitbreaker.ProviderC
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, span := tracer.Start(r.Context(), "Intercept")
 		defer span.End()
+
+		// Decode the body before anything reads it, including client/session detection.
+		if err := routing.DecodeRequestBody(r); err != nil {
+			span.SetStatus(codes.Error, fmt.Sprintf("failed to decode request body: %v", err))
+			maxBytesErr, _ := errors.AsType[*http.MaxBytesError](err)
+			switch {
+			case maxBytesErr != nil:
+				routing.WriteRequestBodyTooLarge(ctx, w)
+			case errors.Is(err, routing.ErrUnsupportedContentEncoding):
+				// TODO: Return this error in the provider's JSON format. https://linear.app/codercom/issue/AIGOV-810
+				http.Error(w, "unsupported content encoding", http.StatusUnsupportedMediaType)
+			default:
+				logger.Warn(ctx, "failed to decode request body", slog.Error(err))
+				// TODO: Return this error in the provider's JSON format. https://linear.app/codercom/issue/AIGOV-810
+				http.Error(w, "invalid compressed request body", http.StatusBadRequest)
+			}
+			return
+		}
 
 		// We execute this before CreateInterceptor since the interceptors
 		// read the request body and don't reset them.
@@ -302,10 +320,26 @@ func newInterceptionProcessor(p provider.Provider, cbs *circuitbreaker.ProviderC
 	}
 }
 
-// ServeHTTP exposes the internal http.Handler, which has all [Provider]s' routes registered.
-// It also tracks inflight requests.
+// ServeHTTP serves the request or returns 503 if the bridge is shutting down.
 func (b *RequestBridge) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
-	b.handler.ServeHTTP(rw, r)
+	if !b.TryServeHTTP(rw, r) {
+		http.Error(rw, "AI Gateway is shutting down", http.StatusServiceUnavailable)
+	}
+}
+
+// TryServeHTTP serves r like ServeHTTP and reports true if the bridge admitted
+// it. After Shutdown begins it returns false without reading r or writing to
+// rw, so the caller can serve r on another bridge.
+func (b *RequestBridge) TryServeHTTP(rw http.ResponseWriter, r *http.Request) bool {
+	release, ok := b.inflight.Admit()
+	if !ok {
+		return false
+	}
+	defer release()
+	ctx, cleanup := b.inflight.RequestContext(r.Context())
+	defer cleanup()
+	b.handler.ServeHTTP(rw, r.WithContext(ctx))
+	return true
 }
 
 // Shutdown drains requests until ctx expires, then cancels remaining requests

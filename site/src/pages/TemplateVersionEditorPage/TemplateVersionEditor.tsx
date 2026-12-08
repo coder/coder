@@ -62,6 +62,7 @@ import {
 	removeFile,
 	updateFile,
 } from "#/utils/filetree";
+import { getOSKey } from "#/utils/platform";
 import {
 	CreateFileDialog,
 	DeleteFileDialog,
@@ -273,7 +274,7 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 
 						<div className="flex gap-1 items-center">
 							<TopbarButton
-								title="Build template (Ctrl + Enter)"
+								title={`Build template (${getOSKey()} + Enter)`}
 								disabled={!canBuild}
 								onClick={async () => {
 									await triggerPreview();
@@ -335,7 +336,7 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 										<Button
 											size="icon"
 											variant="subtle"
-											aria-label="Create File"
+											aria-label="Create file"
 											onClick={(event) => {
 												setCreateFileOpen(true);
 												event.currentTarget.blur();
@@ -344,7 +345,7 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 											<PlusIcon />
 										</Button>
 									</TooltipTrigger>
-									<TooltipContent>Create File</TooltipContent>
+									<TooltipContent>Create file</TooltipContent>
 								</Tooltip>
 							</div>
 							<CreateFileDialog
@@ -424,7 +425,7 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 										className="size-full flex items-center justify-center p-10"
 									>
 										<div className="flex flex-col items-center max-w-105 text-center">
-											<TriangleAlertIcon className="text-content-warning size-icon-lg" />
+											<TriangleAlertIcon className="text-border-warning size-icon-lg" />
 											<p className="m-0 p-0 mt-6">
 												The file is not displayed in the text editor because it
 												is either binary or uses an unsupported text encoding.

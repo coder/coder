@@ -1,5 +1,6 @@
 ---
 title: Conversation auto-archive
+description: Automatically archive long-inactive Coder Agents conversations to keep chat lists tidy.
 ---
 
 Coder Agents automatically archives long-inactive conversations so they drop out of active chat lists without any user intervention.
@@ -56,7 +57,7 @@ The auto-archive window is stored as the `agents_chat_auto_archive_days` key in 
 The default is `0` (disabled).
 Set to a positive number of days to enable auto-archiving.
 
-Admins can set the window in the dashboard under **AI Settings** > **Coder Agents** > **Lifecycle**.
+Admins can set the window in the dashboard under **AI settings** > **Coder Agents** > **Lifecycle**.
 
 Use the admin API to read or update the value:
 

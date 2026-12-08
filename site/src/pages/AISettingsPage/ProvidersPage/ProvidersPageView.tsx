@@ -89,7 +89,7 @@ const ProvidersPageView: React.FC<ProvidersPageViewProps> = ({
 					other capabilities such as APIs, CLI or IDEs that use LLMs. By
 					default, users can supply their own keys for any provider.{" "}
 					<SettingsHeaderDocsLink
-						href={docs("/ai-governance/ai-gateway/setup#configure-providers")}
+						href={docs("/ai-governance/connect/setup#configure-providers")}
 					/>
 				</SettingsHeaderDescription>
 			</SettingsHeader>
@@ -98,7 +98,11 @@ const ProvidersPageView: React.FC<ProvidersPageViewProps> = ({
 					<ErrorAlert error={error} />
 				</div>
 			)}
-			<Table className="table-fixed" aria-label="AI providers">
+			<Table
+				className="table-fixed"
+				aria-label="AI providers"
+				aria-busy={isFetching}
+			>
 				<TableHeader>
 					<TableRow>
 						<TableHead className="w-1/3">Name</TableHead>
@@ -112,7 +116,7 @@ const ProvidersPageView: React.FC<ProvidersPageViewProps> = ({
 					</TableRow>
 				</TableHeader>
 				<TableBody size="lg">
-					{isLoading || isFetching ? (
+					{isLoading ? (
 						<TableLoader />
 					) : providers.length === 0 ? (
 						<TableEmpty

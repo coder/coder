@@ -11,31 +11,7 @@
 			"title": "Get started",
 			"description": "Install Coder, build your first template, and launch your first workspace in this quickstart guide.",
 			"path": "./get-started/index.md",
-			"icon_path": "./images/icons/rocket.svg",
-			"children": [
-				{
-					"title": "Customize your template",
-					"description": "Add a language, install command-line tools, and authenticate to GitHub.",
-					"path": "./get-started/customize-your-template/index.md",
-					"children": [
-						{
-							"title": "Add a programming language",
-							"description": "Expose a new programming language through a template parameter and install it at workspace startup.",
-							"path": "./get-started/customize-your-template/add-a-language.md"
-						},
-						{
-							"title": "Install your own command-line tools",
-							"description": "Install your own command-line tools in a workspace and make them persist across rebuilds.",
-							"path": "./get-started/customize-your-template/install-command-line-tools.md"
-						},
-						{
-							"title": "Clone private repositories",
-							"description": "Clone private GitHub repositories in your workspace using a Coder external-auth data source.",
-							"path": "./get-started/customize-your-template/authenticate-to-github.md"
-						}
-					]
-				}
-			]
+			"icon_path": "./images/icons/rocket.svg"
 		},
 		{
 			"title": "Install",
@@ -43,6 +19,12 @@
 			"path": "./install/index.md",
 			"icon_path": "./images/icons/download.svg",
 			"children": [
+				{
+					"title": "Production deployment process",
+					"description": "Follow the five phases of a production deployment, see which phases an evaluation can skip, and find out who takes part in each.",
+					"path": "./install/production-deployment.md",
+					"icon_path": "./images/icons/stairs.svg"
+				},
 				{
 					"title": "Plan your deployment",
 					"description": "Learn the architecture, size the deployment, and record the decisions that shape it.",
@@ -56,35 +38,57 @@
 						},
 						{
 							"title": "Coder Validated Architecture",
-							"description": "Reference designs and best practices for sizing a Coder deployment, from 1,000 to 10,000 users.",
+							"description": "Reference designs and best practices for sizing a Coder deployment, from 600 to 20,000 concurrent running workspaces.",
 							"path": "./install/plan/sizing/index.md",
 							"children": [
 								{
-									"title": "Up to 1,000 users",
-									"description": "Hardware specifications and architecture guidance for Coder deployments that support up to 1,000 users.",
-									"path": "./install/plan/sizing/1k-users.md"
+									"title": "Up to 600 workspaces",
+									"description": "Hardware specifications for Coder deployments that run up to 600 concurrent workspaces.",
+									"path": "./install/plan/sizing/600-workspaces.md"
 								},
 								{
-									"title": "Up to 2,000 users",
-									"description": "Hardware specifications and architecture guidance for Coder deployments that support up to 2,000 users.",
-									"path": "./install/plan/sizing/2k-users.md"
+									"title": "Up to 1,200 workspaces",
+									"description": "Hardware specifications for Coder deployments that run up to 1,200 concurrent workspaces.",
+									"path": "./install/plan/sizing/1200-workspaces.md"
 								},
 								{
-									"title": "Up to 3,000 users",
-									"description": "Enterprise-scale architecture recommendations for Coder deployments that support up to 3,000 users.",
-									"path": "./install/plan/sizing/3k-users.md"
+									"title": "Up to 1,800 workspaces",
+									"description": "Hardware specifications for Coder deployments that run up to 1,800 concurrent workspaces.",
+									"path": "./install/plan/sizing/1800-workspaces.md"
 								},
 								{
-									"title": "Up to 10,000 users",
-									"description": "Enterprise-scale architecture recommendations for Coder deployments that support up to 10,000 users.",
-									"path": "./install/plan/sizing/10k-users.md"
+									"title": "Up to 6,000 workspaces",
+									"description": "Hardware specifications for Coder deployments that run up to 6,000 concurrent workspaces.",
+									"path": "./install/plan/sizing/6000-workspaces.md"
+								},
+								{
+									"title": "Up to 10,000 workspaces",
+									"description": "Hardware specifications for Coder deployments that run up to 10,000 concurrent workspaces.",
+									"path": "./install/plan/sizing/10000-workspaces.md"
+								},
+								{
+									"title": "Up to 20,000 workspaces",
+									"description": "Hardware specifications for Coder deployments that run up to 20,000 concurrent workspaces.",
+									"path": "./install/plan/sizing/20000-workspaces.md"
 								}
 							]
 						},
 						{
-							"title": "Migrate from Ona (formerly Gitpod)",
-							"description": "Move an Ona Enterprise deployment, including runners, projects, policies, and agents, to a self-hosted Coder deployment.",
-							"path": "./install/plan/migrate-from-ona.md"
+							"title": "Migrate to Coder",
+							"description": "Move developer environments from another platform to a self-hosted Coder deployment.",
+							"path": "./install/plan/migrate.md",
+							"children": [
+								{
+									"title": "Migrate from Ona (formerly Gitpod)",
+									"description": "Move an Ona Enterprise deployment, including runners, projects, policies, and agents, to a self-hosted Coder deployment.",
+									"path": "./install/plan/migrate/ona.md"
+								},
+								{
+									"title": "Migrate from Microsoft Dev Box",
+									"description": "Move Microsoft Dev Box dev centers, projects, and pools to Coder templates, with Windows workspaces on Azure.",
+									"path": "./install/plan/migrate/dev-box.md"
+								}
+							]
 						}
 					]
 				},
@@ -120,6 +124,11 @@
 					"icon_path": "./images/icons/download.svg",
 					"children": [
 						{
+							"title": "Requirements",
+							"description": "Check the compute, database, platform, and network requirements for installing the Coder control plane.",
+							"path": "./install/server/requirements.md"
+						},
+						{
 							"title": "Docker",
 							"description": "Install and run Coder using the official Docker images for a quick single-machine deployment.",
 							"path": "./install/server/docker.md",
@@ -131,6 +140,11 @@
 							"path": "./install/server/kubernetes/index.md",
 							"icon_path": "./images/icons/kubernetes.svg",
 							"children": [
+								{
+									"title": "Install Coder on K3s in an air-gapped environment",
+									"description": "Install Coder on a single-node K3s cluster with no internet access, using artifacts staged on a connected workstation.",
+									"path": "./install/server/kubernetes/k3s-air-gapped.md"
+								},
 								{
 									"title": "Deploy Coder on Azure with an Application Gateway",
 									"description": "Deploy Coder on Azure Kubernetes Service behind an Azure Application Gateway ingress controller.",
@@ -164,7 +178,7 @@
 							"children": [
 								{
 									"title": "AWS Marketplace",
-									"description": "Deploy a Coder proof-of-concept on AWS using the listing available in the AWS Marketplace.",
+									"description": "Install Coder on Amazon EKS with Helm, or launch a proof of concept from the AWS Marketplace.",
 									"path": "./install/server/cloud/aws-marketplace.md"
 								},
 								{
@@ -262,8 +276,18 @@
 									"title": "Upgrade from ESR 2.29 to 2.34",
 									"description": "A step-by-step guide to upgrade a Coder deployment from Extended Support Release 2.29 to 2.34.",
 									"path": "./install/operate/upgrade/esr-2.29-2.34-upgrade.md"
+								},
+								{
+									"title": "Upgrade from ESR 2.34 to 2.40",
+									"description": "A step-by-step guide to upgrade a Coder deployment from Extended Support Release 2.34 to 2.40.",
+									"path": "./install/operate/upgrade/esr-2.34-2.40-upgrade.md"
 								}
 							]
+						},
+						{
+							"title": "Disaster recovery",
+							"description": "Plan database backups and restores, and learn what users experience during a control plane outage.",
+							"path": "./install/operate/disaster-recovery.md"
 						},
 						{
 							"title": "Google Cloud to AWS federation",
@@ -315,6 +339,11 @@
 							"title": "Image management",
 							"description": "Learn how to build and manage the container images that back your Coder templates.",
 							"path": "./templates/managing-templates/image-management.md"
+						},
+						{
+							"title": "Security updates",
+							"description": "Roll out a patched image to every new and existing workspace by publishing a template version and updating outdated workspaces.",
+							"path": "./templates/managing-templates/roll-out-security-updates.md"
 						},
 						{
 							"title": "Change management",
@@ -818,6 +847,11 @@
 							"title": "Chat debug logging",
 							"description": "Record detailed traces of each Coder Agents chat turn to troubleshoot agent behavior.",
 							"path": "./coder-agents/platform-controls/chat-debug-logging.md"
+						},
+						{
+							"title": "OpenTelemetry tracing",
+							"description": "Export Coder Agents traces that follow the OpenTelemetry GenAI semantic conventions.",
+							"path": "./coder-agents/platform-controls/opentelemetry-tracing.md"
 						}
 					]
 				},
@@ -877,194 +911,230 @@
 		},
 		{
 			"title": "AI Governance",
-			"description": "Govern AI usage at scale with AI Governance: Agent Firewall, AI Gateway, and reporting.",
+			"description": "Connect your AI tools to Coder, capture AI activity, and control AI usage and spend.",
 			"path": "./ai-governance/index.md",
 			"icon_path": "./images/icons/ai_intelligence.svg",
-			"state": ["premium"],
 			"children": [
 				{
-					"title": "Agent Firewall",
-					"description": "Restrict and audit the network access of AI agents with Agent Firewall, a process-level firewall.",
-					"path": "./ai-governance/agent-firewall/index.md",
+					"title": "Connect",
+					"description": "Route AI traffic from your users' agents and IDEs through AI Gateway, and connect it to your model providers.",
+					"path": "./ai-governance/connect/index.md",
+					"state": ["premium"],
 					"children": [
 						{
-							"title": "NsJail jail type",
-							"description": "Learn how Agent Firewall's default NsJail jail type isolates agents using Linux namespaces.",
-							"path": "./ai-governance/agent-firewall/nsjail/index.md",
-							"children": [
-								{
-									"title": "NsJail on Docker",
-									"description": "Runtime and permission requirements for running Agent Firewall's NsJail jail type on Docker.",
-									"path": "./ai-governance/agent-firewall/nsjail/docker.md"
-								},
-								{
-									"title": "NsJail on Kubernetes",
-									"description": "Runtime and permission requirements for running Agent Firewall's NsJail jail type on Kubernetes.",
-									"path": "./ai-governance/agent-firewall/nsjail/k8s.md"
-								},
-								{
-									"title": "NsJail on ECS",
-									"description": "Runtime and permission requirements for running Agent Firewall's NsJail jail type on AWS ECS.",
-									"path": "./ai-governance/agent-firewall/nsjail/ecs.md"
-								}
-							]
+							"title": "AI Gateway",
+							"description": "Govern and observe AI coding traffic with AI Gateway.",
+							"path": "./ai-governance/connect/ai-gateway.md",
+							"icon_path": "./images/icons/api.svg"
 						},
 						{
-							"title": "Landjail jail type",
-							"description": "Learn how Agent Firewall's landjail jail type isolates agents using Landlock v4.",
-							"path": "./ai-governance/agent-firewall/landjail.md"
-						},
-						{
-							"title": "Rules engine",
-							"description": "Learn how the Agent Firewall rules engine filters agent network requests with configurable rules.",
-							"path": "./ai-governance/agent-firewall/rules-engine.md"
-						},
-						{
-							"title": "Example policy",
-							"description": "Review a broad Agent Firewall allowlist policy for multi-language workspaces.",
-							"path": "./ai-governance/agent-firewall/example-policy.md"
-						},
-						{
-							"title": "Version requirements",
-							"description": "Check the Coder and Claude Code module version requirements for running Agent Firewall.",
-							"path": "./ai-governance/agent-firewall/version.md"
-						}
-					]
-				},
-				{
-					"title": "AI Gateway",
-					"description": "Govern and observe AI coding traffic with AI Gateway.",
-					"path": "./ai-governance/ai-gateway/index.md",
-					"icon_path": "./images/icons/api.svg",
-					"children": [
-						{
-							"title": "Setup",
+							"title": "Set up AI Gateway",
 							"description": "Enable and configure AI Gateway inside the Coder control plane, with no extra compute to deploy.",
-							"path": "./ai-governance/ai-gateway/setup.md"
+							"path": "./ai-governance/connect/setup.md"
 						},
 						{
 							"title": "Standalone deployment",
 							"description": "Deploy and operate AI Gateway as a standalone service.",
-							"path": "./ai-governance/ai-gateway/standalone.md"
+							"path": "./ai-governance/connect/standalone.md"
 						},
 						{
 							"title": "Authentication",
 							"description": "Authenticate AI coding tools against AI Gateway using your Coder API token.",
-							"path": "./ai-governance/ai-gateway/auth.md"
+							"path": "./ai-governance/connect/auth.md"
 						},
 						{
-							"title": "Client configuration",
+							"title": "Agents and IDEs",
 							"description": "Configure your AI coding tools to route their model requests through AI Gateway.",
-							"path": "./ai-governance/ai-gateway/clients/index.md",
+							"path": "./ai-governance/connect/clients/index.md",
 							"children": [
 								{
 									"title": "Claude Code",
 									"description": "Configure Claude Code to route requests through AI Gateway using environment variables.",
-									"path": "./ai-governance/ai-gateway/clients/claude-code.md"
+									"path": "./ai-governance/connect/clients/claude-code.md"
 								},
 								{
 									"title": "Codex",
 									"description": "Configure the Codex CLI to route requests through AI Gateway with a custom model provider.",
-									"path": "./ai-governance/ai-gateway/clients/codex.md"
+									"path": "./ai-governance/connect/clients/codex.md"
 								},
 								{
 									"title": "Xum",
 									"description": "Configure Xum, the parallel coding agent tool, to route requests through AI Gateway.",
-									"path": "./ai-governance/ai-gateway/clients/xum.md"
+									"path": "./ai-governance/connect/clients/xum.md"
 								},
 								{
 									"title": "OpenCode",
 									"description": "Configure OpenCode to route its OpenAI and Anthropic requests through AI Gateway.",
-									"path": "./ai-governance/ai-gateway/clients/opencode.md"
+									"path": "./ai-governance/connect/clients/opencode.md"
 								},
 								{
 									"title": "Factory",
 									"description": "Configure Factory's Droid agent to route its model requests through AI Gateway.",
-									"path": "./ai-governance/ai-gateway/clients/factory.md"
+									"path": "./ai-governance/connect/clients/factory.md"
 								},
 								{
 									"title": "Cline",
 									"description": "Configure Cline to route its OpenAI and Anthropic requests through AI Gateway.",
-									"path": "./ai-governance/ai-gateway/clients/cline.md"
+									"path": "./ai-governance/connect/clients/cline.md"
 								},
 								{
 									"title": "Kilo Code",
 									"description": "Configure Kilo Code to route its model requests through AI Gateway from the UI.",
-									"path": "./ai-governance/ai-gateway/clients/kilo-code.md"
+									"path": "./ai-governance/connect/clients/kilo-code.md"
 								},
 								{
 									"title": "VS Code",
 									"description": "Configure VS Code to route its AI model requests through Coder's AI Gateway.",
-									"path": "./ai-governance/ai-gateway/clients/vscode.md"
+									"path": "./ai-governance/connect/clients/vscode.md"
 								},
 								{
 									"title": "JetBrains",
 									"description": "Use Claude Agent and Codex in JetBrains IDEs with AI Gateway.",
-									"path": "./ai-governance/ai-gateway/clients/jetbrains.md"
+									"path": "./ai-governance/connect/clients/jetbrains.md"
 								},
 								{
 									"title": "Junie",
 									"description": "Configure Junie CLI to route requests through AI Gateway with a custom model profile.",
-									"path": "./ai-governance/ai-gateway/clients/junie.md"
+									"path": "./ai-governance/connect/clients/junie.md"
 								},
 								{
 									"title": "Zed",
 									"description": "Configure the Zed editor's language models to route requests through AI Gateway.",
-									"path": "./ai-governance/ai-gateway/clients/zed.md"
+									"path": "./ai-governance/connect/clients/zed.md"
 								},
 								{
 									"title": "GitHub Copilot",
 									"description": "Route GitHub Copilot model requests through AI Gateway using the AI Gateway Proxy.",
-									"path": "./ai-governance/ai-gateway/clients/copilot.md"
+									"path": "./ai-governance/connect/clients/copilot.md"
 								}
 							]
 						},
 						{
-							"title": "MCP tools injection",
-							"description": "Connect MCP servers to AI Gateway to inject tools and centrally manage what users can call.",
-							"path": "./ai-governance/ai-gateway/mcp.md"
+							"title": "Model providers",
+							"description": "Learn how AI Gateway stores and reloads LLM provider configuration for your deployment.",
+							"path": "./ai-governance/connect/providers.md"
 						},
 						{
 							"title": "AI Gateway Proxy",
 							"description": "Use AI Gateway Proxy to route AI tools that don't support base URL overrides through AI Gateway.",
-							"path": "./ai-governance/ai-gateway/ai-gateway-proxy/index.md",
+							"path": "./ai-governance/connect/ai-gateway-proxy/index.md",
 							"children": [
 								{
 									"title": "Setup",
 									"description": "Enable and configure AI Gateway Proxy inside the Coder control plane, with no extra compute.",
-									"path": "./ai-governance/ai-gateway/ai-gateway-proxy/setup.md"
+									"path": "./ai-governance/connect/ai-gateway-proxy/setup.md"
 								}
 							]
-						},
+						}
+					]
+				},
+				{
+					"title": "Capture",
+					"description": "Capture the AI activity that passes through AI Gateway, review it as sessions, and export it to your observability tools.",
+					"path": "./ai-governance/capture/index.md",
+					"state": ["premium"],
+					"children": [
 						{
-							"title": "Provider configuration",
-							"description": "Learn how AI Gateway stores and reloads LLM provider configuration for your deployment.",
-							"path": "./ai-governance/ai-gateway/providers.md"
-						},
-						{
-							"title": "Audit AI sessions",
-							"description": "Audit AI coding sessions and threads captured by AI Gateway for governance and review.",
-							"path": "./ai-governance/ai-gateway/audit.md"
+							"title": "AI sessions",
+							"description": "Review the AI coding sessions and threads that AI Gateway captures.",
+							"path": "./ai-governance/capture/ai-sessions.md"
 						},
 						{
 							"title": "Monitoring",
 							"description": "Monitor AI Gateway activity, including prompts, token usage, and tool calls per request.",
-							"path": "./ai-governance/ai-gateway/monitoring.md"
-						},
+							"path": "./ai-governance/capture/monitoring.md"
+						}
+					]
+				},
+				{
+					"title": "Control",
+					"description": "Limit AI spend with budgets, and isolate AI agents in sandboxed workspaces.",
+					"path": "./ai-governance/control/index.md",
+					"children": [
 						{
-							"title": "AI Governance cost control",
+							"title": "Cost controls",
 							"description": "Configure AI Gateway budgets, enforcement, notifications, and spend reporting.",
-							"path": "./ai-governance/ai-gateway/cost-controls.md"
+							"path": "./ai-governance/control/cost-controls.md",
+							"state": ["premium"]
 						},
 						{
-							"title": "Reference",
-							"description": "Technical reference for AI Gateway, including deployment topologies, version compatibility, and supported APIs.",
-							"path": "./ai-governance/ai-gateway/reference.md"
+							"title": "Request organization",
+							"description": "How AI Gateway assigns each request to an organization, and how that affects budgets and spend.",
+							"path": "./ai-governance/control/request-organization.md",
+							"state": ["premium"]
+						},
+						{
+							"title": "Sandbox agents",
+							"description": "Run AI agents in workspaces with fast startup and kernel, network, and secret isolation.",
+							"path": "./ai-governance/control/sandbox-agents.md"
+						},
+						{
+							"title": "Agent Firewall",
+							"description": "Restrict and audit the network access of AI agents with Agent Firewall, a process-level firewall.",
+							"path": "./ai-governance/control/agent-firewall/index.md",
+							"state": ["premium"],
+							"children": [
+								{
+									"title": "NsJail jail type",
+									"description": "Learn how Agent Firewall's default NsJail jail type isolates agents using Linux namespaces.",
+									"path": "./ai-governance/control/agent-firewall/nsjail/index.md",
+									"children": [
+										{
+											"title": "NsJail on Docker",
+											"description": "Runtime and permission requirements for running Agent Firewall's NsJail jail type on Docker.",
+											"path": "./ai-governance/control/agent-firewall/nsjail/docker.md"
+										},
+										{
+											"title": "NsJail on Kubernetes",
+											"description": "Runtime and permission requirements for running Agent Firewall's NsJail jail type on Kubernetes.",
+											"path": "./ai-governance/control/agent-firewall/nsjail/k8s.md"
+										},
+										{
+											"title": "NsJail on ECS",
+											"description": "Runtime and permission requirements for running Agent Firewall's NsJail jail type on AWS ECS.",
+											"path": "./ai-governance/control/agent-firewall/nsjail/ecs.md"
+										}
+									]
+								},
+								{
+									"title": "Landjail jail type",
+									"description": "Learn how Agent Firewall's landjail jail type isolates agents using Landlock v4.",
+									"path": "./ai-governance/control/agent-firewall/landjail.md"
+								},
+								{
+									"title": "Rules engine",
+									"description": "Learn how the Agent Firewall rules engine filters agent network requests with configurable rules.",
+									"path": "./ai-governance/control/agent-firewall/rules-engine.md"
+								},
+								{
+									"title": "Example policy",
+									"description": "Review a broad Agent Firewall allowlist policy for multi-language workspaces.",
+									"path": "./ai-governance/control/agent-firewall/example-policy.md"
+								},
+								{
+									"title": "Version requirements",
+									"description": "Check the Coder and Claude Code module version requirements for running Agent Firewall.",
+									"path": "./ai-governance/control/agent-firewall/version.md"
+								}
+							]
+						}
+					]
+				},
+				{
+					"title": "Reference",
+					"description": "Technical reference for AI Gateway, including deployment topologies, version compatibility, and supported APIs.",
+					"path": "./ai-governance/reference/index.md",
+					"state": ["premium"],
+					"children": [
+						{
+							"title": "MCP tools injection",
+							"description": "Connect MCP servers to AI Gateway to inject tools and centrally manage what users can call.",
+							"path": "./ai-governance/reference/mcp.md"
 						},
 						{
 							"title": "Rebranding migration",
 							"description": "Update configuration and references after the AI Bridge rename to AI Gateway.",
-							"path": "./ai-governance/ai-gateway/rebranding-migration.md"
+							"path": "./ai-governance/reference/rebranding-migration.md"
 						}
 					]
 				}
@@ -1459,7 +1529,7 @@
 					"children": [
 						{
 							"title": "Logs",
-							"description": "Learn how Coder services write logs to standard output and how to collect them.",
+							"description": "Learn how Coder services write logs to standard error and how to collect them.",
 							"path": "./admin/monitoring/logs.md"
 						},
 						{
@@ -1526,9 +1596,19 @@
 							"state": ["premium"]
 						},
 						{
+							"title": "Incident response",
+							"description": "Contain a security incident, cut off access to workspaces when needed, and restore access.",
+							"path": "./admin/security/incident-response.md"
+						},
+						{
 							"title": "Security - best practices",
 							"description": "Follow security best practices to harden your Coder deployment against common risks.",
 							"path": "./admin/security/security-best-practices.md"
+						},
+						{
+							"title": "Verify releases",
+							"description": "Verify Coder release artifacts with GPG-signed checksums, build provenance attestations, and the container image SBOM.",
+							"path": "./admin/security/verify-releases.md"
 						}
 					]
 				}
@@ -2644,6 +2724,12 @@
 					"title": "API key scopes",
 					"description": "Reference for the scopes an API key can request, including the built-in, composite, and low-level scopes.",
 					"path": "./reference/api-key-scopes.md",
+					"icon_path": "./images/icons/api.svg"
+				},
+				{
+					"title": "Workspace related data",
+					"description": "Reference for the `include_related` query parameter, which selects the related data that workspace API responses return.",
+					"path": "./reference/workspace-related-data.md",
 					"icon_path": "./images/icons/api.svg"
 				},
 				{

@@ -70,6 +70,46 @@ describe("toast", () => {
 		);
 	});
 
+	it("names the notifications region only while toasts are shown", async () => {
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		expect(
+			screen.queryByRole("region", { name: /Notifications/ }),
+		).not.toBeInTheDocument();
+
+		toast.success("Member added.");
+		expect(
+			await screen.findByRole("region", { name: /Notifications/ }),
+		).toHaveTextContent("Member added.");
+
+		await user.click(screen.getByRole("button", { name: "Close toast" }));
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("region", { name: /Notifications/ }),
+			).not.toBeInTheDocument(),
+		);
+	});
+
+	it.each([
+		["toast", toast],
+		["toast.message", toast.message],
+		["toast.success", toast.success],
+		["toast.info", toast.info],
+		["toast.warning", toast.warning],
+	] as const)(
+		"%s keeps a toast with an action until the user acts on it",
+		async (_name, show) => {
+			const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+			const onClick = vi.fn();
+			show("Chat moved.", { action: { label: "Pin project", onClick } });
+			await screen.findByText("Chat moved.");
+
+			await vi.advanceTimersByTimeAsync(SONNER_DEFAULT_DURATION_MS * 10);
+			await user.click(screen.getByRole("button", { name: "Pin project" }));
+
+			expect(onClick).toHaveBeenCalledOnce();
+		},
+	);
+
 	it("still auto-dismisses success toasts", async () => {
 		toast.success("Member added.");
 		expect(await screen.findByText("Member added.")).toBeInTheDocument();

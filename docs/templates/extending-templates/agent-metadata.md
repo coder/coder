@@ -1,5 +1,6 @@
 ---
 title: Agent metadata
+description: Display real-time metrics from the workspace agent, such as CPU, memory, and disk usage.
 ---
 
 ![agent-metadata](../../images/admin/templates/agent-metadata-ui.png)
@@ -44,10 +45,10 @@ resource "coder_agent" "main" {
   metadata {
     display_name = "CPU Usage (Host)"
     key  = "cpu_host"
-    # calculates CPU usage by summing the "us", "sy" and "id" columns of
+    # calculates CPU usage by summing the "us" and "sy" columns of
     # top.
     script = <<EOT
-    top -bn1 | awk 'FNR==3 {printf "%2.0f%%", $2+$3+$4}'
+    top -bn1 | awk 'FNR==3 {printf "%2.0f%%", $2+$4}'
     EOT
     interval = 1
     timeout = 1
@@ -57,7 +58,7 @@ resource "coder_agent" "main" {
     display_name = "Memory Usage (Host)"
     key  = "mem_host"
     script = <<EOT
-    free | awk '/^Mem/ { printf("%.0f%%", $4/$2 * 100.0) }'
+    free | awk '/^Mem/ { printf("%.0f%%", $3/$2 * 100.0) }'
     EOT
     interval = 1
     timeout = 1
@@ -87,7 +88,7 @@ resource "coder_agent" "main" {
 
 You can also show agent metadata for information about the workspace's host.
 
-[top](https://manpages.ubuntu.com/manpages/jammy/en/man1/top.1.html) is available in most Linux distributions and provides virtual memory, CPU and input/output (IO) statistics.
+[top](https://manpages.debian.org/bookworm/procps/top.1.en.html) is available in most Linux distributions and provides virtual memory, CPU and input/output (IO) statistics.
 Running `top` produces output that looks like:
 
 ```txt
@@ -96,7 +97,7 @@ MiB Mem :  16009.0 total,    493.7 free,   4624.8 used,  10890.5 buff/cache
 MiB Swap:      0.0 total,      0.0 free,      0.0 used.  11021.3 avail Mem
 ```
 
-[vmstat](https://manpages.ubuntu.com/manpages/jammy/en/man8/vmstat.8.html) is available in most Linux distributions and provides virtual memory, CPU and IO statistics.
+[vmstat](https://manpages.debian.org/bookworm/procps/vmstat.8.en.html) is available in most Linux distributions and provides virtual memory, CPU and IO statistics.
 Running `vmstat` produces output that looks like:
 
 ```txt
@@ -105,7 +106,7 @@ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st
 0  0  19580 4781680 12133692 217646944    0    2     4    32    1    0  1  1 98  0  0
 ```
 
-[dstat](https://manpages.ubuntu.com/manpages/jammy/man1/dstat.1.html) is considerably more parseable than `vmstat` but often not included in base images.
+[dstat](https://manpages.debian.org/bookworm/dstat/dstat.1.en.html) is considerably more parseable than `vmstat` but often not included in base images.
 It is easily installed by most package managers under the name `dstat`.
 The output of running `dstat 1 1` looks like:
 
@@ -119,22 +120,24 @@ usr sys idl wai stl| read  writ| recv  send|  in   out | int   csw
 
 ## Manage the database load
 
-Agent metadata can generate a significant write load and overwhelm your Coder database if you're not careful.
-The approximate writes per second can be calculated using the formula:
+Agent metadata adds write load to your Coder database, and the load grows with the number of agents and metadata snippets.
 
-```txt
-(metadata_count * num_running_agents * 2) / metadata_avg_interval
-```
+Each Coder server replica collects metadata updates from the agents connected to it and writes them in batches.
+Each metadata key for each agent takes one place in the batch, and a newer update replaces the value that is waiting.
+Coder writes the batch to the database every 5&nbsp;seconds, or sooner when 500 entries are waiting.
+Each write is a single statement that covers every entry in the batch.
+After each write, Coder sends notifications to the UI for the agents it updated, so live stats keep streaming.
 
 For example, let's say you have
 
 - 10 running agents
 - each with 6 metadata snippets
-- with an average interval of 4&nbsp;seconds
 
-You can expect `(10 * 6 * 2) / 4`, or 30 writes per second.
+In this example, at most 60 entries wait in the batch, which is under the 500-entry limit.
+The database therefore receives one batch statement from each replica every 5&nbsp;seconds, no matter how often each snippet runs.
 
-One of the writes is to the `UNLOGGED` `workspace_agent_metadata` table and the other to the `NOTIFY` query that enables live stats streaming in the UI.
+When a replica has more than 500 entries waiting, it writes more often than every 5&nbsp;seconds.
+To lower the load, reduce the number of metadata snippets in the template.
 
 ## Next Steps
 

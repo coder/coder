@@ -26,6 +26,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/tracing"
+	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/healthsdk"
 	"github.com/coder/coder/v2/codersdk/wsjson"
@@ -115,6 +116,7 @@ type AgentConn interface {
 	ListProcesses(ctx context.Context) (ListProcessesResponse, error)
 	ListeningPorts(ctx context.Context) (codersdk.WorkspaceAgentListeningPortsResponse, error)
 	Netcheck(ctx context.Context) (healthsdk.AgentNetcheckReport, error)
+	OpenPreview(ctx context.Context, request OpenPreviewRequest) (OpenPreviewResponse, error)
 	Ping(ctx context.Context) (time.Duration, bool, *ipnstate.PingResult, error)
 	ProcessOutput(ctx context.Context, id string, opts *ProcessOutputOptions) (ProcessOutputResponse, error)
 	PrometheusMetrics(ctx context.Context) ([]byte, error)
@@ -885,7 +887,7 @@ type DesktopAction struct {
 	Duration        *int    `json:"duration,omitempty"`
 	ScrollAmount    *int    `json:"scroll_amount,omitempty"`
 	ScrollDirection *string `json:"scroll_direction,omitempty"`
-	// ScaledWidth and ScaledHeight carry the declared model-facing desktop
+	// Along with `scaled_height`, carries the declared model-facing desktop
 	// geometry used for screenshot sizing and coordinate mapping.
 	ScaledWidth  *int `json:"scaled_width,omitempty"`
 	ScaledHeight *int `json:"scaled_height,omitempty"`
@@ -1044,9 +1046,8 @@ type StartProcessRequest struct {
 	WorkDir    string            `json:"workdir,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
 	Background bool              `json:"background,omitempty"`
-	// TimeoutMs is the wait timeout in milliseconds after the process
-	// starts; see ProcessOutputOptions.TimeoutFromStartProcess. Not allowed
-	// with Background.
+	// The wait timeout in milliseconds after the process starts. See
+	// ProcessOutputOptions.TimeoutFromStartProcess. Not allowed with `background`.
 	TimeoutMs int64 `json:"timeout_ms,omitempty"`
 }
 
@@ -1321,11 +1322,11 @@ type UploadChatFileRequest struct {
 
 // AgentUploadChatFileResponse is the response from uploading to a workspace agent.
 type AgentUploadChatFileResponse struct {
-	// Path is the absolute path where the file was written on the workspace.
+	// The absolute path where the file was written on the workspace.
 	Path string `json:"path"`
-	// Name is the final basename after sanitization and collision suffixing.
+	// The final basename after sanitization and collision suffixing.
 	Name string `json:"name"`
-	// Size is the number of bytes written to the workspace.
+	// The number of bytes written to the workspace.
 	Size int64 `json:"size"`
 }
 
@@ -1417,9 +1418,9 @@ type FileEdits struct {
 
 type FileEditRequest struct {
 	Files []FileEdits `json:"files"`
-	// IncludeDiff asks the agent to compute a unified diff per file
-	// and return it in FileEditResponse.Files[i].Diff. When false
-	// (default) the agent skips diff computation and Files is nil.
+	// Asks the agent to compute a unified diff per file and return it in
+	// FileEditResponse.Files[i].Diff. When false (default) the agent skips diff
+	// computation and Files is nil.
 	IncludeDiff bool `json:"include_diff,omitempty"`
 }
 
@@ -1448,15 +1449,15 @@ type FileEditResult struct {
 // MCPToolInfo describes a single tool discovered from an MCP
 // server configured in the workspace's .mcp.json file.
 type MCPToolInfo struct {
-	// ServerName is the key from .mcp.json (e.g. "github").
+	// The key from .mcp.json (e.g. "github").
 	ServerName string `json:"server_name"`
-	// Name is the prefixed tool name: "serverName__toolName".
+	// The prefixed tool name: "serverName__toolName".
 	Name string `json:"name"`
-	// Description is the tool's human-readable description.
+	// The tool's human-readable description.
 	Description string `json:"description"`
-	// Schema is the JSON Schema for the tool's input parameters.
+	// The JSON Schema for the tool's input parameters.
 	Schema map[string]any `json:"schema"`
-	// Required lists required parameter names.
+	// Lists required parameter names.
 	Required []string `json:"required"`
 }
 
@@ -1470,9 +1471,9 @@ type ContextConfigResponse struct {
 // CallMCPToolRequest is the request body for proxying an MCP
 // tool call through the workspace agent.
 type CallMCPToolRequest struct {
-	// ToolName is the prefixed tool name (e.g. "github__create_issue").
+	// The prefixed tool name (e.g. "github__create_issue").
 	ToolName string `json:"tool_name"`
-	// Arguments is the tool input as key-value pairs.
+	// The tool input as key-value pairs.
 	Arguments map[string]any `json:"arguments"`
 	// IncludeResult asks the agent to return the MCP result in Result
 	// instead of Content. Older agents ignore it and return Content.
@@ -1495,6 +1496,47 @@ type MCPToolContent struct {
 	Text      string `json:"text,omitempty"`
 	Data      string `json:"data,omitempty"` // base64 for binary
 	MediaType string `json:"media_type,omitempty"`
+}
+
+// OpenPreviewRequest publishes an absolute path to an .html file, or
+// to a directory that contains index.html. Publishing a path again keeps its
+// preview ID. Below a published directory, a name that starts with a dot is
+// not served, and neither is a symlink that leads outside the directory.
+type OpenPreviewRequest struct {
+	Path string `json:"path"`
+}
+
+// OpenPreviewResponse describes a published preview. The agent serves it
+// under /api/v0/previews/{id}/ on AgentHTTPAPIServerPort until it restarts.
+// Path is the published path, cleaned. A File preview serves only that file,
+// at the preview's root.
+type OpenPreviewResponse struct {
+	ID   appurl.PreviewID `json:"id"`
+	Path string           `json:"path"`
+	File bool             `json:"file"`
+}
+
+// ErrPreviewsUnsupported is returned by OpenPreview when the workspace agent
+// predates file previews.
+var ErrPreviewsUnsupported = xerrors.New("workspace agent does not support file previews")
+
+// OpenPreview publishes a workspace file or directory as a preview.
+func (c *agentConn) OpenPreview(ctx context.Context, req OpenPreviewRequest) (OpenPreviewResponse, error) {
+	ctx, span := tracing.StartSpan(ctx)
+	defer span.End()
+	res, err := c.apiRequest(ctx, http.MethodPost, "/api/v0/previews", req)
+	if err != nil {
+		return OpenPreviewResponse{}, xerrors.Errorf("do request: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return OpenPreviewResponse{}, ErrPreviewsUnsupported
+	}
+	if res.StatusCode != http.StatusOK {
+		return OpenPreviewResponse{}, codersdk.ReadBodyAsError(res)
+	}
+	var resp OpenPreviewResponse
+	return resp, decodeAgentJSON(res, &resp)
 }
 
 // StartProcess starts a new process on the workspace agent.
@@ -1687,6 +1729,14 @@ type agentRequestOptions struct {
 	maxResponseBytes int64
 }
 
+// responseLimit returns the response body limit for the request.
+func (o agentRequestOptions) responseLimit() int64 {
+	if o.maxResponseBytes <= 0 {
+		return agentResponseMaxBytes
+	}
+	return o.maxResponseBytes
+}
+
 // apiRequestWithOptions makes a request to the workspace agent's HTTP API
 // server. Workspace code can impersonate the agent API, so reads of the
 // returned body fail past opts.maxResponseBytes. readAgentError reads
@@ -1739,11 +1789,7 @@ func (c *agentConn) apiRequestWithOptions(ctx context.Context, method, path stri
 	if err != nil {
 		return nil, err
 	}
-	limit := opts.maxResponseBytes
-	if limit <= 0 {
-		limit = agentResponseMaxBytes
-	}
-	res.Body = newLimitedResponseBody(res.Body, limit)
+	res.Body = newLimitedResponseBody(res.Body, opts.responseLimit())
 	return res, nil
 }
 

@@ -79,7 +79,7 @@ const BuildParametersPopoverContent: React.FC<
 	if (ephemeralParameters.length === 0) {
 		return (
 			<div className="p-5 text-content-secondary">
-				<HelpPopoverTitle>Build Options</HelpPopoverTitle>
+				<HelpPopoverTitle>Build options</HelpPopoverTitle>
 				<HelpPopoverText>
 					This template has no ephemeral build options.
 				</HelpPopoverText>
@@ -105,7 +105,7 @@ const BuildParametersPopoverContent: React.FC<
 			</p>
 
 			<div>
-				<ul className="list-none pl-3 space-y-2">
+				<ul className="pl-3 space-y-2">
 					{ephemeralParameters.map((param) => (
 						<li key={param.name}>
 							<p className="text-content-primary m-0 font-bold">

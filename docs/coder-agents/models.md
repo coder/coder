@@ -1,5 +1,6 @@
 ---
 title: Models
+description: Configure the LLM providers and models that power Coder Agents from Admin settings.
 ---
 
 Administrators configure large language model (LLM) providers from **Admin settings** > **AI** and Coder Agents models from **Admin settings** > **AI** > **Models**.
@@ -53,7 +54,7 @@ A provider is deployment-wide, while the models that reference it are organizati
 
 After saving a provider, add an Agents model for it from **Admin settings** > **AI** > **Models**.
 Select the organization that should own the new model before you add it.
-For provider-specific setup, including AWS Bedrock, refer to [AI Gateway provider configuration](../ai-governance/ai-gateway/providers.md#provider-types).
+For provider-specific setup, including AWS Bedrock, refer to [AI Gateway provider configuration](../ai-governance/connect/providers.md#provider-types).
 
 ## Endpoint/base URL for OpenAI-compatible providers
 
@@ -93,7 +94,7 @@ See [Architecture](./architecture.md#no-api-keys-in-workspaces) for details on t
 Coder Agents use the AI providers configured by administrators.
 Provider API keys entered by administrators are centralized credentials for the deployment.
 
-BYOK for Coder Agents is controlled by the [global AI Gateway BYOK setting](../ai-governance/ai-gateway/auth.md#bring-your-own-key-byok), not by per-provider key policy flags.
+BYOK for Coder Agents is controlled by the [global AI Gateway BYOK setting](../ai-governance/connect/auth.md#bring-your-own-key-byok), not by per-provider key policy flags.
 When BYOK is enabled, users can save a personal API key for any enabled AI provider.
 When BYOK is disabled, saved user keys are ignored and users cannot add or update personal keys.
 
@@ -241,6 +242,11 @@ These options apply to all providers:
 | Presence Penalty      | Penalizes tokens that have already appeared in the conversation.                                 |
 | Frequency Penalty     | Penalizes tokens proportional to how often they have appeared.                                   |
 
+Each model has two reasoning effort settings.
+**Default Reasoning Effort** applies when the user has not selected a level.
+**Max Reasoning Effort** is the highest level a user can select.
+Both accept `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
+
 ### Provider-specific options
 
 Each provider type exposes additional options relevant to its models.
@@ -251,17 +257,22 @@ These fields appear dynamically in the admin UI when you select a provider.
 | Option                 | Description                                                                                                                                                                                                                      |
 |------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Thinking Budget Tokens | Maximum tokens allocated for extended thinking.                                                                                                                                                                                  |
-| Effort                 | Thinking effort level (`low`, `medium`, `high`, `xhigh`, `max`).                                                                                                                                                                 |
 | 1M Context Window      | Sends the `anthropic-beta: context-1m-2025-08-07` header to unlock the 1M token context window on supported Claude models. Pair it with a raised Context Limit, which still controls compaction. Long-context pricing can apply. |
 
 #### OpenAI
 
 | Option                | Description                                                                                                                                                                                                                                                                                                                                          |
 |-----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Reasoning Effort      | How much effort the model spends reasoning (`minimal`, `low`, `medium`, `high`, `xhigh`).                                                                                                                                                                                                                                                            |
 | Max Completion Tokens | Cap on completion tokens for Chat Completions requests.                                                                                                                                                                                                                                                                                              |
 | Parallel Tool Calls   | Whether the model can call multiple tools at once.                                                                                                                                                                                                                                                                                                   |
 | Reasoning Mode        | Set to `pro` to use OpenAI's Pro reasoning mode. Supported from the GPT-5.6 Sol generation; requests fail on models that do not support it. Pro increases model work, latency, and token usage. It requires the Responses API and a reasoning model, so it is rejected when the **Use Responses API** or **Reasoning Model** override is set to Off. |
+
+#### Azure OpenAI
+
+Coder detects a reasoning model from the model identifier.
+For Azure OpenAI, the identifier is the Azure deployment name, so Coder can't detect a reasoning model that you deployed under a name such as `my-prod`.
+For that model, expand **Advanced** in the model form and set **Reasoning Model** to **On**.
+Otherwise, requests to the model might fail with `'max_tokens' is not supported with this model`.
 
 #### Google
 
@@ -272,21 +283,19 @@ These fields appear dynamically in the admin UI when you select a provider.
 
 #### OpenRouter
 
-| Option            | Description                                       |
-|-------------------|---------------------------------------------------|
-| Reasoning Enabled | Enable extended reasoning mode.                   |
-| Reasoning Effort  | Reasoning effort level (`low`, `medium`, `high`). |
+| Option            | Description                     |
+|-------------------|---------------------------------|
+| Reasoning Enabled | Enable extended reasoning mode. |
 
 #### Vercel AI Gateway
 
 | Option            | Description                     |
 |-------------------|---------------------------------|
 | Reasoning Enabled | Enable extended reasoning mode. |
-| Reasoning Effort  | Reasoning effort level.         |
 
 > [!NOTE]
 > Azure OpenAI uses the same options as OpenAI except Reasoning Mode.
-> AWS Bedrock uses the same model configuration options as Anthropic (thinking budget, reasoning effort).
+> AWS Bedrock uses the same model configuration options as Anthropic (thinking budget).
 
 ### Prompt caching
 
@@ -361,7 +370,7 @@ Computer use subagents reject explicit model selection and skip the chat's selec
 
 ## User API keys (BYOK)
 
-When [AI Gateway BYOK](../ai-governance/ai-gateway/auth.md#bring-your-own-key-byok) is enabled, developers can supply personal API keys for any enabled AI provider from the Agents settings page.
+When [AI Gateway BYOK](../ai-governance/connect/auth.md#bring-your-own-key-byok) is enabled, developers can supply personal API keys for any enabled AI provider from the Agents settings page.
 
 <a id="managing-personal-api-keys"></a>
 

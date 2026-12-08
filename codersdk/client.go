@@ -63,6 +63,10 @@ const (
 	// a hash suffix to the cookie name.
 	//nolint:gosec
 	SubdomainAppSessionTokenCookie = "coder_subdomain_app_session_token"
+	// PreviewSessionTokenCookie is the name of the host-only cookie that
+	// stores an application-scoped API token on one preview host.
+	//nolint:gosec // G101: cookie name, not a hardcoded credential.
+	PreviewSessionTokenCookie = "coder_preview_session_token"
 	// SignedAppTokenCookie is the name of the cookie that stores a temporary
 	// JWT that can be used to authenticate instead of the app session token.
 	//nolint:gosec
@@ -791,21 +795,21 @@ func parseMimeType(contentType string) string {
 
 // Response represents a generic HTTP response.
 type Response struct {
-	// Message is an actionable message that depicts actions the request took.
+	// An actionable message that depicts actions the request took.
 	// These messages should be fully formed sentences with proper punctuation.
 	// Examples:
 	// - "A user has been created."
 	// - "Failed to create a user."
 	Message string `json:"message"`
-	// Detail is a debug message that provides further insight into why the
+	// A debug message that provides further insight into why the
 	// action failed. This information can be technical and a regular golang
 	// err.Error() text.
 	// - "database: too many open connections"
 	// - "stat: too many open files"
 	Detail string `json:"detail,omitempty"`
-	// Validations are form field-specific friendly error messages. They will be
-	// shown on a form field in the UI. These can also be used to add additional
-	// context if there is a set of errors in the primary 'Message'.
+	// Form field-specific friendly error messages. They will be shown on a form
+	// field in the UI. These can also be used to add additional context if there
+	// is a set of errors in the primary `message`.
 	Validations []ValidationError `json:"validations,omitempty"`
 }
 

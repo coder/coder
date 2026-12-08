@@ -187,7 +187,7 @@ const ParameterLabel: React.FC<ParameterLabelProps> = ({
 								<span className="flex items-center">
 									<Badge size="sm">
 										<LinkIcon />
-										URL Autofill
+										URL autofill
 									</Badge>
 								</span>
 							</TooltipTrigger>
@@ -328,7 +328,7 @@ const ParameterField: React.FC<ParameterFieldProps> = ({
 					onValueChange={(newValue) => onChange(newValue ?? "")}
 					disabled={disabled}
 				>
-					<SelectTrigger>
+					<SelectTrigger id={id}>
 						<SelectValue
 							placeholder={parameter.styling?.placeholder || "Select option"}
 						/>
@@ -373,9 +373,7 @@ const ParameterField: React.FC<ParameterFieldProps> = ({
 
 			return (
 				<MultiSelectCombobox
-					inputProps={{
-						id: id,
-					}}
+					commandProps={{ label: parameter.display_name || parameter.name }}
 					data-testid={`multiselect-${parameter.name}`}
 					options={options}
 					defaultOptions={selectedOptions}

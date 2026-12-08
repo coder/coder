@@ -31,17 +31,22 @@ import (
 	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/dynamicparameters"
 	"github.com/coder/coder/v2/coderd/externalauth"
+	"github.com/coder/coder/v2/coderd/files"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/promoauth"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/codersdk"
+	provisionerdproto "github.com/coder/coder/v2/provisionerd/proto"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
@@ -568,119 +573,6 @@ func TestValidateChatModelProviderOptions_GoogleThinkingLevel(t *testing.T) {
 	}
 }
 
-func TestValidateChatModelConfigProviderModel(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		model      string
-		provider   database.AIProvider
-		wantErr    bool
-		wantDetail string
-	}{
-		{
-			name:  "OpenRouterNameWithOpenAITypeAndSlashModel",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name: "openrouter",
-				Type: database.AIProviderTypeOpenai,
-			},
-			wantErr:    true,
-			wantDetail: "Change the AI provider type to openrouter or openai-compat.",
-		},
-		{
-			name:  "OpenRouterNameWithWhitespaceAndCase",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name: " OpenRouter ",
-				Type: database.AIProviderTypeOpenai,
-			},
-			wantErr:    true,
-			wantDetail: "Change the AI provider type to openrouter or openai-compat.",
-		},
-		{
-			name:  "OpenRouterHostWithOpenAITypeAndSlashModel",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name:    "private-relay",
-				Type:    database.AIProviderTypeOpenai,
-				BaseUrl: "https://openrouter.ai/api/v1",
-			},
-			wantErr:    true,
-			wantDetail: "Change the AI provider type to openrouter or openai-compat.",
-		},
-		{
-			name:  "OpenRouterHostWithPort",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name:    "private-relay",
-				Type:    database.AIProviderTypeOpenai,
-				BaseUrl: "https://openrouter.ai:443/api/v1",
-			},
-			wantErr:    true,
-			wantDetail: "Change the AI provider type to openrouter or openai-compat.",
-		},
-		{
-			name:  "OpenRouterSubdomainWithOpenAIType",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name:    "private-relay",
-				Type:    database.AIProviderTypeOpenai,
-				BaseUrl: "https://api.openrouter.ai/v1",
-			},
-			wantErr:    true,
-			wantDetail: "Change the AI provider type to openrouter or openai-compat.",
-		},
-		{
-			name:  "OpenRouterTypeAllowsSlashModel",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name: "openrouter",
-				Type: database.AIProviderTypeOpenrouter,
-			},
-		},
-		{
-			name:  "OpenAICompatTypeAllowsSlashModel",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name: "openrouter",
-				Type: database.AIProviderTypeOpenaiCompat,
-			},
-		},
-		{
-			name:  "PrivateOpenAIProxyAllowsSlashModel",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name:    "private-relay",
-				Type:    database.AIProviderTypeOpenai,
-				BaseUrl: "https://llm-relay.internal/v1",
-			},
-		},
-		{
-			name:  "OpenRouterNameWithPlainModelAllowed",
-			model: "gpt-4.1",
-			provider: database.AIProvider{
-				Name: "openrouter",
-				Type: database.AIProviderTypeOpenai,
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := validateChatModelConfigProviderModel(tt.provider, tt.model, nil)
-			if tt.wantErr {
-				require.NotNil(t, got)
-				require.Contains(t, got.Response.Detail, tt.wantDetail)
-				return
-			}
-			require.Nil(t, got)
-		})
-	}
-}
-
 func TestWriteChatFileErrorUnavailable(t *testing.T) {
 	t.Parallel()
 
@@ -697,71 +589,63 @@ func TestWriteChatFileErrorUnavailable(t *testing.T) {
 	require.Equal(t, "An attachment is no longer available. Upload it again and retry.", response.Detail)
 }
 
-func TestRewriteChatStartWorkspaceManualUpdateResponse(t *testing.T) {
+func TestChatRenderTemplateParameters(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name           string
-		resp           codersdk.Response
-		fallbackDetail string
-		wantDetail     string
-	}{
-		{
-			name: "NoValidationsAndEmptyDetail",
-			resp: codersdk.Response{
-				Message: "missing required parameter",
-			},
-			fallbackDetail: "wrapped missing required parameter",
-			wantDetail:     "missing required parameter",
-		},
-		{
-			name: "NoValidationsAndExistingDetail",
-			resp: codersdk.Response{
-				Message: "missing required parameter",
-				Detail:  "region must be set before the workspace can start",
-			},
-			fallbackDetail: "wrapped missing required parameter",
-			wantDetail:     "missing required parameter: region must be set before the workspace can start",
-		},
-		{
-			name: "ValidationsAndEmptyDetail",
-			resp: codersdk.Response{
-				Message: "missing required parameter",
-				Validations: []codersdk.ValidationError{{
-					Field:  "region",
-					Detail: "region must be set before the workspace can start",
-				}},
-			},
-			fallbackDetail: "wrapped missing required parameter",
-			wantDetail:     "wrapped missing required parameter",
-		},
-		{
-			name: "ValidationsAndExistingDetail",
-			resp: codersdk.Response{
-				Message: "missing required parameter",
-				Detail:  "region must be set before the workspace can start",
-				Validations: []codersdk.ValidationError{{
-					Field:  "region",
-					Detail: "region must be set before the workspace can start",
-				}},
-			},
-			fallbackDetail: "wrapped missing required parameter",
-			wantDetail:     "region must be set before the workspace can start",
-		},
+	db, ps := dbtestutil.NewDB(t)
+	api := &API{
+		Options:   &Options{Database: dbauthzTestStore(t, db)},
+		FileCache: files.New(prometheus.NewRegistry(), rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())),
 	}
+	ctx := testutil.Context(t, testutil.WaitShort)
+	org := dbgen.Organization(t, db, database.Organization{})
+	owner := dbgen.User(t, db, database.User{})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{
+		OrganizationID: org.ID,
+		UserID:         owner.ID,
+	})
+	// The parameter is declared only in the template files, and the terraform
+	// values row names a provisioner new enough for the dynamic renderer, so
+	// the render has to read the files through the file cache.
+	templateFiles := dbgen.File(t, db, database.File{
+		CreatedBy: owner.ID,
+		Data: testutil.CreateTar(t, map[string]string{
+			"main.tf": `data "coder_parameter" "region" {
+  name = "region"
+}`,
+		}),
+	})
+	ready := dbfake.TemplateVersion(t, db).Seed(database.TemplateVersion{
+		OrganizationID: org.ID,
+		CreatedBy:      owner.ID,
+	}).FileID(templateFiles.ID).Do()
+	err := db.InsertTemplateVersionTerraformValuesByJobID(ctx, database.InsertTemplateVersionTerraformValuesByJobIDParams{
+		JobID:               ready.TemplateVersion.JobID,
+		CachedPlan:          []byte("{}"),
+		UpdatedAt:           dbtime.Now(),
+		ProvisionerdVersion: provisionerdproto.CurrentVersion.String(),
+	})
+	require.NoError(t, err)
+	pendingJob := dbgen.ProvisionerJob(t, db, ps, database.ProvisionerJob{
+		Type:           database.ProvisionerJobTypeTemplateVersionImport,
+		OrganizationID: org.ID,
+		InitiatorID:    owner.ID,
+	})
+	pending := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+		TemplateID:     uuid.NullUUID{UUID: ready.Template.ID, Valid: true},
+		OrganizationID: org.ID,
+		CreatedBy:      owner.ID,
+		JobID:          pendingJob.ID,
+	})
 
-	const retryInstructions = "Use read_template before retrying start_workspace."
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	params, _, err := api.chatRenderTemplateParameters(ctx, owner.ID, ready.TemplateVersion.ID)
+	require.NoError(t, err)
+	require.Len(t, params, 1)
+	require.Equal(t, "region", params[0].Name)
+	require.Zero(t, api.FileCache.Count(), "the render must release the template files")
 
-			got := rewriteChatStartWorkspaceManualUpdateResponse(tt.resp, tt.fallbackDetail, retryInstructions)
-			require.Equal(t, retryInstructions, got.Message)
-			require.Equal(t, tt.wantDetail, got.Detail)
-			require.Equal(t, tt.resp.Validations, got.Validations)
-		})
-	}
+	_, _, err = api.chatRenderTemplateParameters(ctx, owner.ID, pending.ID)
+	require.ErrorIs(t, err, dynamicparameters.ErrTemplateVersionNotReady)
 }
 
 // Every ChatModelCallConfig field must classify a config as non-zero when set,
@@ -1037,4 +921,105 @@ func TestWorkspaceUsageReader(t *testing.T) {
 	require.Zero(t, n)
 	require.ErrorIs(t, err, io.EOF)
 	require.Equal(t, 2, reports, "empty reads must not count as usage")
+}
+
+func TestNormalizeWorkspaceFileReference(t *testing.T) {
+	t.Parallel()
+
+	chatID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	otherChatID := uuid.MustParse("00000000-0000-0000-0000-000000000002")
+	tests := []struct {
+		name     string
+		chatID   uuid.UUID
+		path     string
+		fileName string
+		want     string
+	}{
+		{
+			name:     "LinuxPath",
+			chatID:   chatID,
+			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+			fileName: "data.csv",
+			want:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+		},
+		{
+			name:     "WindowsPath",
+			chatID:   chatID,
+			path:     `C:\Users\coder\.coder\chats\00000000-0000-0000-0000-000000000001\files\data.csv`,
+			fileName: "data.csv",
+			want:     `C:\Users\coder\.coder\chats\00000000-0000-0000-0000-000000000001\files\data.csv`,
+		},
+		{
+			name:     "NilChatID",
+			chatID:   uuid.Nil,
+			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+			fileName: "data.csv",
+		},
+		{
+			name:     "Traversal",
+			chatID:   chatID,
+			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/../data.csv",
+			fileName: "data.csv",
+		},
+		{
+			name:     "MismatchedChatID",
+			chatID:   otherChatID,
+			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+			fileName: "data.csv",
+		},
+		{
+			name:     "NULInPath",
+			chatID:   chatID,
+			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data\x00.csv",
+			fileName: "data\x00.csv",
+		},
+		{
+			name:     "NameWithSeparator",
+			chatID:   chatID,
+			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+			fileName: "nested/data.csv",
+		},
+		{
+			name:     "UncleanPrefixIsCleaned",
+			chatID:   chatID,
+			path:     " /home/coder/./tmp/../.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv ",
+			fileName: "data.csv",
+			want:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+		},
+		{
+			name:     "WindowsUncleanPrefixIsCleaned",
+			chatID:   chatID,
+			path:     `C:\Users\coder\tmp\..\.coder\chats\00000000-0000-0000-0000-000000000001\files\data.csv`,
+			fileName: "data.csv",
+			want:     `C:\Users\coder\.coder\chats\00000000-0000-0000-0000-000000000001\files\data.csv`,
+		},
+		{
+			name:     "NewlineInPrefix",
+			chatID:   chatID,
+			path:     "/home/co\nder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+			fileName: "data.csv",
+		},
+		{
+			name:     "PathTooLong",
+			chatID:   chatID,
+			path:     "/" + strings.Repeat("a", 4096) + "/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
+			fileName: "data.csv",
+		},
+		{
+			name:     "ArbitraryAbsolutePath",
+			chatID:   chatID,
+			path:     "/etc/passwd",
+			fileName: "passwd",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := normalizeWorkspaceFileReference(tt.chatID, tt.path, tt.fileName)
+			require.Equal(t, tt.want != "", ok)
+			require.Equal(t, tt.want, got)
+		})
+	}
 }

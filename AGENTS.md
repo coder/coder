@@ -43,6 +43,7 @@ For changes under `site/src/`, also read [FRONTEND_PATTERNS.md](.claude/docs/FRO
 - Follow existing architecture for routine decisions. For requested architectural work, investigate options, choose a reasonable approach, and explain the tradeoffs while proceeding. Ask before introducing major architectural changes outside the requested scope.
 - Answer informational questions directly. Requests to implement, fix, or investigate authorize that work even when phrased as a question.
 - Install and use the repository Git hooks. Never bypass them with `--no-verify`. Wait for slow first runs while caches warm.
+- After a rebase, pre-push may select packages changed on the base branch instead of those changed by the PR. Rely on PR CI, or run `CODERDEV_HOOK_RUN_ALL=1 git hook run pre-commit` for the full local pre-commit checks if the hook is enabled.
 - Prefer targeted tests and checks while iterating. Run the broader checks required by the affected area before handoff.
 - Before you open or update a PR that touches `docs/` or user-facing behavior, run the [doc-check skill](.claude/skills/doc-check/SKILL.md) on your branch in author self-check mode and fix every blocking finding.
 - When you add or change a test, apply the authoring gate of the [test-audit skill](.agents/skills/test-audit/SKILL.md). Before you open or update a PR that adds or changes tests, run the skill in audit mode on the branch's test diff and remove the low-value and duplicate tests it finds.
@@ -78,6 +79,7 @@ Docs use `pnpm run format-docs` and `pnpm run lint-docs`. Frontend commands live
 - **Public API:** add the required Swagger annotations for new public HTTP endpoints.
 - **Transactions:** keep `InTx` work on the transaction handle. Prefer explicit database-to-SDK converters.
 - **Concurrent tests:** call `t.Parallel()`, use unique identifiers, and do not use `time.Sleep` to mask timing problems.
+- **Go test packages:** default to `package foo_test` and test through the exported API. Only as a last resort, put a test that needs unexported symbols in a `*_internal_test.go` file with `package foo`. Never add an `export_test.go` shim or a `//nolint:testpackage` directive.
 - **Frontend:** reuse shared UI primitives. Prefer Vitest and `userEvent` tests that assert the non-visual outcome of the interaction (callback, request, state); extend existing coverage instead of adding a new test when equivalent coverage already exists. Use Storybook stories only for visual components that should be covered by the visual regression tool, which Pixel screenshots in CI.
 - **GitHub Actions:** set top-level `permissions: {}` and grant only required permissions per job.
 

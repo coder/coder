@@ -15,6 +15,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
 
 var errWorkspaceStopped = xerrors.New("stopped workspace")
@@ -31,16 +32,16 @@ const (
 
 type IssueTokenRequest struct {
 	AppRequest Request `json:"app_request"`
-	// PathAppBaseURL is required.
+	// Required.
 	PathAppBaseURL string `json:"path_app_base_url"`
-	// AppHostname is the optional hostname for subdomain apps on the external
-	// proxy. It must start with an asterisk.
+	// The optional hostname for subdomain apps on the external proxy. It must
+	// start with an asterisk.
 	AppHostname string `json:"app_hostname"`
-	// AppPath is the path of the user underneath the app base path.
+	// The path of the user underneath the app base path.
 	AppPath string `json:"app_path"`
-	// AppQuery is the query parameters the user provided in the app request.
+	// The query parameters the user provided in the app request.
 	AppQuery string `json:"app_query"`
-	// SessionToken is the session token provided by the user.
+	// The session token provided by the user.
 	SessionToken string `json:"session_token"`
 }
 
@@ -82,22 +83,21 @@ func (r IssueTokenRequest) AppBaseURL() (*url.URL, error) {
 
 type Request struct {
 	AccessMethod AccessMethod `json:"access_method"`
-	// BasePath of the app. For path apps, this is the path prefix in the router
-	// for this particular app. For subdomain apps, this should be "/". This is
-	// used for setting the cookie path.
+	// The base path of the app. For path apps, this is the path prefix in the
+	// router for this particular app. For subdomain apps, this should be "/". This
+	// is used for setting the cookie path.
 	BasePath string `json:"base_path"`
-	// Prefix is the prefix of the subdomain app URL. Prefix should have a
-	// trailing "---" if set.
+	// The prefix of the subdomain app URL. It should have a trailing "---" if set.
 	Prefix string `json:"app_prefix"`
 
 	// For the following fields, if the AccessMethod is AccessMethodTerminal,
 	// then only AgentNameOrID may be set and it must be a UUID. The other
 	// fields must be left blank.
 	UsernameOrID string `json:"username_or_id"`
-	// WorkspaceAndAgent xor WorkspaceNameOrID are required.
+	// Exactly one of this field and `workspace_name_or_id` is required.
 	WorkspaceAndAgent string `json:"-"` // "workspace" or "workspace.agent"
 	WorkspaceNameOrID string `json:"workspace_name_or_id"`
-	// AgentNameOrID is not required if the workspace has only one agent.
+	// Not required if the workspace has only one agent.
 	AgentNameOrID string `json:"agent_name_or_id"`
 	AppSlugOrPort string `json:"app_slug_or_port"`
 }
@@ -309,8 +309,19 @@ func (r Request) getDatabase(ctx context.Context, db database.Store) (*databaseR
 		return nil, xerrors.Errorf("get template %q: %w", workspace.TemplateID, err)
 	}
 	corsBehavior = tmpl.CorsBehavior
-	//nolint:nestif
-	if portUintErr == nil {
+	preview, isPreview := appurl.ParsePreviewSlug(r.AppSlugOrPort)
+	switch {
+	case isPreview:
+		// Port shares never apply to previews. The owner sharing level still
+		// admits anyone with application_connect on the workspace, so
+		// DBTokenProvider.Issue limits previews to the workspace owner.
+		if preview.Port != 0 {
+			appURL = fmt.Sprintf("http://127.0.0.1:%d", preview.Port)
+		} else {
+			appURL = fmt.Sprintf("http://127.0.0.1:%d/api/v0/previews/%s", workspacesdk.AgentHTTPAPIServerPort, preview.ID)
+		}
+		appSharingLevel = database.AppSharingLevelOwner
+	case portUintErr == nil:
 		protocol := "http"
 		if strings.HasSuffix(r.AppSlugOrPort, "s") {
 			protocol = "https"
@@ -367,7 +378,7 @@ func (r Request) getDatabase(ctx context.Context, db database.Store) (*databaseR
 		} else {
 			appSharingLevel = ps.ShareLevel
 		}
-	} else {
+	default:
 		for _, a := range apps {
 			if a.Slug == r.AppSlugOrPort {
 				app = a

@@ -13,13 +13,12 @@
 # deletes the previews when the PR closes.
 #
 # Only PRs from a branch in this repository build. Fork PRs get no preview:
-# their build would share the base branch's Actions cache scope and the
-# private engine source.
+# their build would share the base branch's Actions cache scope.
 #
 # Compiling Markdown runs the engine's plugins over it, so PR content never
 # shares a job with a secret:
-#   engine  mints a docs-engine read token and packs the engine source; never
-#           sees PR content.
+#   engine  checks out the public docs-engine without a token and packs the
+#           engine source; never sees PR content.
 #   build   no secrets. Builds the export from the engine and the PR's docs/.
 #   deploy  holds the Vercel token. Takes only the static files from build,
 #           lays them out with the engine's own script (checked against the
@@ -57,7 +56,7 @@ jobs:
       domain: ${{ steps.domain.outputs.domain }}
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@ccd8616d44fd3846e67624a50d5aad6d37bf2d25 # v2.22.1
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
@@ -93,22 +92,11 @@ jobs:
           [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "docs/.engine-ref must hold one full 40-hex commit SHA" >&2; exit 1; }
           echo "ref=${ref}" >> "$GITHUB_OUTPUT"
 
-      - name: Mint a docs-engine read token
-        id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          app-id: ${{ secrets.DOCS_ENGINE_APP_ID }}
-          private-key: ${{ secrets.DOCS_ENGINE_APP_PRIVATE_KEY }}
-          owner: coder
-          repositories: docs-engine
-          permission-contents: read
-
       - name: Check out docs-engine
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: coder/docs-engine
           ref: ${{ steps.ref.outputs.ref }}
-          token: ${{ steps.app-token.outputs.token }}
           path: engine
           fetch-depth: 0
           persist-credentials: false
@@ -146,7 +134,7 @@ jobs:
       contents: read
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@ccd8616d44fd3846e67624a50d5aad6d37bf2d25 # v2.22.1
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
@@ -175,7 +163,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: engine/package.json
 
@@ -190,8 +178,8 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # docs/ holds no symbolic links. One added by a PR could pull files
-      # from elsewhere on this runner, such as the private engine source,
-      # into a public preview, whatever the pinned engine does with it.
+      # from elsewhere on this runner into a public preview, whatever the
+      # pinned engine does with it.
       - name: Build the static export
         working-directory: engine
         env:
@@ -232,7 +220,7 @@ jobs:
       DOMAIN: ${{ needs.engine.outputs.domain }}
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@ccd8616d44fd3846e67624a50d5aad6d37bf2d25 # v2.22.1
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
@@ -316,7 +304,8 @@ jobs:
           }
 
           vc pull --yes --environment=preview
-          url=$(vc deploy --prebuilt --archive=tgz --yes \
+          # Explicit, since Vercel makes a project's first deployment production.
+          url=$(vc deploy --prebuilt --target=preview --archive=tgz --yes \
             --meta pr="$PR_NUMBER" \
             --meta sha="$SHA")
           deployment_id=$(vercel_api "https://api.vercel.com/v13/deployments/${url#https://}?teamId=${VERCEL_ORG_ID}" | jq -er '.id')

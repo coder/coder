@@ -1,0 +1,6 @@
+title: Dev Containers
+path: ./index.md
+children:
+  - title: Configure a template for Dev Containers
+    path: ./integration.md
+  - folder: envbuilder

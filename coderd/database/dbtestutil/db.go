@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
@@ -30,6 +31,7 @@ type options struct {
 	returnSQLDB   func(*sql.DB)
 	logger        slog.Logger
 	url           string
+	lazyPubsub    bool
 }
 
 type Option func(*options)
@@ -60,6 +62,14 @@ func WithURL(u string) Option {
 	}
 }
 
+// WithLazyPubsub makes NewDB return a pubsub that connects to PostgreSQL on
+// its first Subscribe or Publish, for callers that might not use it.
+func WithLazyPubsub() Option {
+	return func(o *options) {
+		o.lazyPubsub = true
+	}
+}
+
 func withReturnSQLDB(f func(*sql.DB)) Option {
 	return func(o *options) {
 		o.returnSQLDB = f
@@ -78,6 +88,20 @@ func NewDBWithSQLDB(t testing.TB, opts ...Option) (database.Store, pubsub.Pubsub
 }
 
 var DefaultTimezone = "America/St_Johns"
+
+// maxIdleConns is how many idle connections the *sql.DB of a test keeps.
+// database/sql keeps two by default and closes any other connection as soon
+// as a query returns it. A coderd under test runs more than two queries at
+// a time, so with the default it opens and closes connections all through
+// the test, and each one starts a new PostgreSQL backend. More than eight
+// made no difference to the CPU time of the coderd tests.
+const maxIdleConns = 8
+
+// connMaxIdleTime closes the connections that a test is not using. Many
+// tests hold a database while they wait, for example for their subtests,
+// and all test packages share one PostgreSQL server and its
+// max_connections.
+const connMaxIdleTime = time.Second
 
 // NowInDefaultTimezone returns the current time rounded to the nearest microsecond in the default timezone
 // used by postgres in tests. Useful for object equality checks.
@@ -100,16 +124,6 @@ func NewDB(t testing.TB, opts ...Option) (database.Store, pubsub.Pubsub) {
 	var db database.Store
 	var ps pubsub.Pubsub
 
-	connectionURL := os.Getenv("CODER_PG_CONNECTION_URL")
-	if connectionURL == "" && o.url != "" {
-		connectionURL = o.url
-	}
-	if connectionURL == "" {
-		var err error
-		connectionURL, err = Open(t)
-		require.NoError(t, err)
-	}
-
 	if o.fixedTimezone == "" {
 		// To make sure we find timezone-related issues, we set the timezone
 		// of the database to a non-UTC one.
@@ -119,28 +133,50 @@ func NewDB(t testing.TB, opts ...Option) (database.Store, pubsub.Pubsub) {
 		// - It includes a daylight savings time component
 		o.fixedTimezone = DefaultTimezone
 	}
-	dbName := dbNameFromConnectionURL(t, connectionURL)
-	setDBSettings(t, connectionURL, dbName, o.fixedTimezone)
+
+	connectionURL := os.Getenv("CODER_PG_CONNECTION_URL")
+	if connectionURL == "" && o.url != "" {
+		connectionURL = o.url
+	}
+	if connectionURL == "" {
+		// The broker applies the settings through the connection it created
+		// the database with, which saves a connection per test.
+		var err error
+		connectionURL, err = Open(t, withDBSettings(o.fixedTimezone))
+		require.NoError(t, err)
+	} else {
+		dbName := dbNameFromConnectionURL(t, connectionURL)
+		setDBSettings(t, connectionURL, dbName, o.fixedTimezone)
+	}
 
 	sqlDB, err := sql.Open("postgres", connectionURL)
 	require.NoError(t, err)
-	t.Cleanup(func() {
+	sqlDB.SetMaxIdleConns(maxIdleConns)
+	sqlDB.SetConnMaxIdleTime(connMaxIdleTime)
+	testutil.Cleanup(t, func() {
 		_ = sqlDB.Close()
 	})
 	if o.returnSQLDB != nil {
 		o.returnSQLDB(sqlDB)
 	}
 	if o.dumpOnFailure {
-		t.Cleanup(func() { DumpOnFailure(t, connectionURL) })
+		testutil.Cleanup(t, func() { DumpOnFailure(t, connectionURL) })
 	}
 	// Unit tests should not retry serial transaction failures. Transactions
 	// that set TxOptions.SerialMaxAttempts (for example, CommitQuota) bypass
 	// this setting.
 	db = database.New(sqlDB, database.WithSerialRetryCount(1))
 
-	ps, err = pubsub.New(context.Background(), o.logger, sqlDB, connectionURL, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() {
+	startPubsub := func() (pubsub.Pubsub, error) {
+		return pubsub.New(context.Background(), o.logger, sqlDB, connectionURL, nil)
+	}
+	if o.lazyPubsub {
+		ps = &lazyPubsub{start: startPubsub}
+	} else {
+		ps, err = startPubsub()
+		require.NoError(t, err)
+	}
+	testutil.Cleanup(t, func() {
 		_ = ps.Close()
 	})
 
@@ -160,17 +196,20 @@ func setDBSettings(t testing.TB, dbURL, dbname, tz string) {
 		_ = sqlDB.Close()
 	}()
 
-	// nolint: gosec // This unfortunately does not work with placeholders.
-	_, err = sqlDB.Exec(fmt.Sprintf("ALTER DATABASE %s SET TIMEZONE TO %q", dbname, tz))
-	require.NoError(t, err, "failed to set timezone for database")
+	require.NoError(t, applyDBSettings(sqlDB, dbname, tz))
+}
 
-	// The planner misestimates some queries so badly on near-empty test
-	// databases that they exceed jit_above_cost, and Postgres then spends
-	// hundreds of milliseconds LLVM-compiling them on every call. JIT is an
-	// execution optimization with no semantic effect, so turn it off.
-	// nolint: gosec // This unfortunately does not work with placeholders.
-	_, err = sqlDB.Exec(fmt.Sprintf("ALTER DATABASE %s SET jit = off", dbname))
-	require.NoError(t, err, "failed to disable jit for database")
+// applyDBSettings sets the time zone of database dbname and disables JIT
+// for it. db can be connected to any database on the server.
+func applyDBSettings(db *sql.DB, dbname, tz string) error {
+	// JIT can spend hundreds of milliseconds compiling queries on near-empty
+	// test databases. Apply both defaults in one round trip before connecting.
+	target := "ALTER DATABASE " + pq.QuoteIdentifier(dbname) + " SET "
+	_, err := db.Exec(target + "TIMEZONE TO " + pq.QuoteLiteral(tz) + "; " + target + "jit = off")
+	if err != nil {
+		return xerrors.Errorf("set database timezone and disable jit: %w", err)
+	}
+	return nil
 }
 
 // dbNameFromConnectionURL returns the database name from the given connection URL,

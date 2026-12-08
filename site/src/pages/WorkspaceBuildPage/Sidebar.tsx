@@ -1,5 +1,10 @@
 import { cn } from "cn";
 import { Link, type LinkProps } from "react-router";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/components/Tooltip/Tooltip";
 
 export const Sidebar: React.FC<React.ComponentProps<"nav">> = ({
 	children,
@@ -19,7 +24,7 @@ type SidebarLinkProps = LinkProps & {
 	active: boolean;
 };
 
-export const SidebarLink: React.FC<SidebarLinkProps> = ({
+const SidebarLink: React.FC<SidebarLinkProps> = ({
 	children,
 	active,
 	...attrs
@@ -40,26 +45,51 @@ export const SidebarLink: React.FC<SidebarLinkProps> = ({
 	);
 };
 
+type SidebarItemProps = SidebarLinkProps & {
+	tooltip?: React.ReactNode;
+};
+
+/**
+ * A sidebar link that shows `tooltip`, when given, while the link is hovered
+ * or focused.
+ */
+export const SidebarItem: React.FC<SidebarItemProps> = ({
+	tooltip,
+	...linkProps
+}) => {
+	if (!tooltip) {
+		return <SidebarLink {...linkProps} />;
+	}
+
+	return (
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<SidebarLink {...linkProps} />
+			</TooltipTrigger>
+			<TooltipContent side="right">{tooltip}</TooltipContent>
+		</Tooltip>
+	);
+};
+
 export const SidebarItemSkeleton: React.FC<React.PropsWithChildren> = ({
 	children,
 }) => {
 	return <div className="py-2.5 px-6 text-sm">{children}</div>;
 };
 
-export const SidebarCaption: React.FC<React.ComponentProps<"div">> = ({
+export const SidebarCaption: React.FC<React.ComponentProps<"h2">> = ({
 	children,
-	className,
 	...attrs
 }) => {
 	return (
-		<div
+		<h2
 			className={cn(
-				"text-[10px] uppercase font-medium text-content-secondary",
+				"m-0 text-[10px] uppercase font-medium text-content-secondary",
 				"px-6 py-3 tracking-[0.5px]",
 			)}
 			{...attrs}
 		>
 			{children}
-		</div>
+		</h2>
 	);
 };

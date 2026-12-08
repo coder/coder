@@ -1,5 +1,6 @@
 ---
 title: Upgrade from ESR 2.29 to 2.34
+description: A step-by-step guide to upgrade a Coder deployment from Extended Support Release 2.29 to 2.34.
 ---
 
 ## Guide Overview
@@ -52,14 +53,14 @@ Administrators have the following levers to configure appropriate access to vari
 AI Gateway, previously AI Bridge, matured into a broader governance and observability layer for AI usage.
 It now supports:
 
-- [AI Gateway Proxy](../../../ai-governance/ai-gateway/ai-gateway-proxy/index.md).
+- [AI Gateway Proxy](../../../ai-governance/connect/ai-gateway-proxy/index.md).
 - OpenAI Responses API interception.
 - Expanded Copilot and ChatGPT support.
 - Custom Bedrock endpoints.
 - Structured logs and client/session views.
 - Model filtering.
 - Multiple providers of the same type.
-- [BYOK](../../../ai-governance/ai-gateway/auth.md#bring-your-own-key-byok) and [key failover](../../../ai-governance/ai-gateway/providers.md#key-failover).
+- [BYOK](../../../ai-governance/connect/auth.md#bring-your-own-key-byok) and [key failover](../../../ai-governance/connect/providers.md#key-failover).
 
 [AI Governance](../../../ai-governance/index.md) adds administrative controls around AI usage:
 
@@ -68,14 +69,14 @@ It now supports:
 
 These features help administrators understand who is using AI tools, which providers are being used, and how spend changes over time.
 
-For more information, visit the [AI Gateway documentation](../../../ai-governance/ai-gateway/index.md).
+For more information, visit the [AI Gateway documentation](../../../ai-governance/connect/ai-gateway.md).
 
 ### Agent Firewall
 
 Agent Firewall, previously Agent Boundaries, moved from an early capability into a stronger governance primitive for AI agents.
-It can audit and restrict network access from agent processes, forward machine-readable logs to the control plane, track usage, and use [landjail mode](../../../ai-governance/agent-firewall/landjail.md) for environments where changing Linux capabilities is not practical.
+It can audit and restrict network access from agent processes, forward machine-readable logs to the control plane, track usage, and use [landjail mode](../../../ai-governance/control/agent-firewall/landjail.md) for environments where changing Linux capabilities is not practical.
 
-For more information, visit the [Agent Firewall documentation](../../../ai-governance/agent-firewall/index.md).
+For more information, visit the [Agent Firewall documentation](../../../ai-governance/control/agent-firewall/index.md).
 
 ### Service Accounts
 
@@ -118,7 +119,7 @@ Coder added the following:
 - Support bundle improvements.
 - `chatd` metrics.
 - Agent first-connection duration metrics.
-- A `coder_build_info` metric.
+- A `coderd_build_info` metric.
 
 Coder also removed several deprecated Prometheus metrics, so dashboards and alerts should be reviewed before the upgrade.
 
@@ -157,9 +158,9 @@ The following changes introduced after 2.29 might break workflows, require manua
 | `coder_agent` `dir` attribute accepted any path without warning.                                                | `dir` is deprecated and emits a warning. Non-`$HOME`/`~` values also break [Coder Desktop file sync](../../../workspaces/desktop/desktop-connect-sync.md). **Update:** Coder Terraform provider 2.20.0 removed the deprecation and warning, and Coder Desktop file sync works with any `dir` as of macOS v0.8.4 and Windows v0.8.5. | Set `dir` to `$HOME` or omit it on `coder_agent` resources. The attribute still works in 2.34 but will be removed in a future release. **Update:** With provider 2.20.0 or later, no action is needed. You can keep `dir` set; update Coder Desktop if file sync fails.                  |
 | Pre-2.28 Tasks templates might still exist in older deployments.                                                | The pre-2.28 Tasks template format is no longer supported as of 2.30.                                                                                                                                                                                                                                                               | Update Tasks templates to use `app_id` instead of the deprecated `sidebar_app` flow.                                                                                                                                                                                                     |
 | Tasks is the primary AI coding workflow.                                                                        | Coder Agents is the long-term replacement, and Tasks is supported through the 2.34 ESR window (into 2026).                                                                                                                                                                                                                          | Plan migration from the Tasks API to the Chats API and [Coder Agents](../../../coder-agents/index.md). See [Migrating from the Tasks API to the Chats API](../../../coder-agents/tasks-to-chats-migration.md).                                                                           |
-| AI Gateway injected MCP tools can be used for tool exposure.                                                    | Injected MCP tools are deprecated.                                                                                                                                                                                                                                                                                                  | Move new integrations toward Coder Agents MCP server configuration or the MCP server flow. See [AI Gateway MCP](../../../ai-governance/ai-gateway/mcp.md) and [MCP servers](../../../coder-agents/platform-controls/mcp-servers.md).                                                     |
+| AI Gateway injected MCP tools can be used for tool exposure.                                                    | Injected MCP tools are deprecated.                                                                                                                                                                                                                                                                                                  | Move new integrations toward Coder Agents MCP server configuration or the MCP server flow. See [AI Gateway MCP](../../../ai-governance/reference/mcp.md) and [MCP servers](../../../coder-agents/platform-controls/mcp-servers.md).                                                      |
 | AI Bridge is opt-in via `CODER_AIBRIDGE_ENABLED` (default `false`).                                             | The toggle is renamed to `CODER_AI_GATEWAY_ENABLED` and now defaults to `true`.                                                                                                                                                                                                                                                     | The in-memory AI Gateway now starts on every deployment. Set `CODER_AI_GATEWAY_ENABLED=false`, or the deprecated `CODER_AIBRIDGE_ENABLED` alias which still works, to keep the old behavior.                                                                                             |
-| AI Gateway providers are configured with `CODER_AIBRIDGE_PROVIDER_*` or `CODER_AI_GATEWAY_PROVIDER_*` env vars. | Provider configuration is stored in the database. Env vars seed the database once on first startup, then are deprecated.                                                                                                                                                                                                            | After upgrade, visit `/ai/settings/providers` to verify seeded providers, then remove the env vars. Coderd fails to start if env vars drift from the seeded database row. See [AI Gateway providers](../../../ai-governance/ai-gateway/providers.md).                                    |
+| AI Gateway providers are configured with `CODER_AIBRIDGE_PROVIDER_*` or `CODER_AI_GATEWAY_PROVIDER_*` env vars. | Provider configuration is stored in the database. Env vars seed the database once on first startup, then are deprecated.                                                                                                                                                                                                            | After upgrade, visit `/ai/settings/providers` to verify seeded providers, then remove the env vars. Coderd fails to start if env vars drift from the seeded database row. See [AI Gateway providers](../../../ai-governance/connect/providers.md).                                       |
 | Regular users can read their own AI Gateway interceptions.                                                      | Only owners and auditors can read AI Gateway interception data.                                                                                                                                                                                                                                                                     | Update dashboards, scripts, or user workflows that expected self-service interception reads. This intentionally narrows the role-based access control (RBAC) surface.                                                                                                                    |
 | `coder groups list -o json` returns the old command output shape.                                               | `coder groups list -o json` returns a flat structure matching other list commands.                                                                                                                                                                                                                                                  | Update scripts that parse this command output.                                                                                                                                                                                                                                           |
 | `coder tokens rm` deletes token records by default.                                                             | `coder tokens rm` expires tokens by default and keeps records for auditability.                                                                                                                                                                                                                                                     | Use `coder tokens rm --delete` only when the token record must be deleted. Update scripts that expect removed tokens to disappear from token history.                                                                                                                                    |
@@ -174,6 +175,7 @@ The following changes introduced after 2.29 might break workflows, require manua
 | `PATCH /api/v2/templates/{template}` accepts value fields for metadata updates.                                 | Template metadata update fields are optional pointer fields in the SDK, and 304 responses were removed.                                                                                                                                                                                                                             | Update SDK consumers and direct API clients that patch template metadata. Send only fields that should change, including false or zero values explicitly.                                                                                                                                |
 | External provisioner daemons use the 2.29 provisionerd protocol.                                                | The provisionerd protocol changed for provisioner operations and file upload/download.                                                                                                                                                                                                                                              | Update external provisioner daemons to the matching 2.34 protocol. The protocol reserves removed fields such as `stop_modules`, `exp_reuse_terraform_workspace`, and `user_secrets`, and adds `DownloadFile`.                                                                            |
 | Helm chart health probes and observability bind addresses use older chart defaults.                             | Readiness and liveness probes have `enabled` toggles and more fields, and Prometheus/pprof addresses are overridable.                                                                                                                                                                                                               | Review custom Helm values for probe behavior and observability bindings. Prefer restricting pprof to a local address when exposing diagnostics.                                                                                                                                          |
+| A server option set to an empty environment variable, such as `CODER_HTTP_ADDRESS=`, kept its default value.    | An empty value replaces the default. With `CODER_HTTP_ADDRESS=` and TLS off, the server exits with `TLS is disabled. Enable with --tls-enable or specify a HTTP address`.                                                                                                                                                           | Before you upgrade, remove or comment out the lines in your environment files that set a variable with no value, such as `CODER_HTTP_ADDRESS=`. The deb, RPM, and apk packages shipped `/etc/coder.d/coder.env` with that line, and an upgrade keeps your existing file.                 |
 
 <a id="upgrading"></a>
 

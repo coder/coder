@@ -8,12 +8,11 @@ import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import { EmptyState } from "#/components/EmptyState/EmptyState";
 import {
+	LabeledSelectTrigger,
 	Select,
 	SelectContent,
 	SelectGroup,
 	SelectItem,
-	SelectTrigger,
-	SelectValue,
 } from "#/components/Select/Select";
 import {
 	SettingsHeader,
@@ -87,7 +86,7 @@ const OrganizationProvisionerJobsPageView: React.FC<
 	if (!organization) {
 		return (
 			<>
-				<title>{pageTitle("Provisioner Jobs")}</title>
+				<title>{pageTitle("Provisioner jobs")}</title>
 
 				<EmptyState message="Organization not found" />
 			</>
@@ -98,16 +97,16 @@ const OrganizationProvisionerJobsPageView: React.FC<
 		<div className="w-full max-w-(--breakpoint-2xl) pb-10">
 			<title>
 				{pageTitle(
-					"Provisioner Jobs",
+					"Provisioner jobs",
 					organization.display_name || organization.name,
 				)}
 			</title>
 
 			<section>
 				<SettingsHeader>
-					<SettingsHeaderTitle>Provisioner Jobs</SettingsHeaderTitle>
+					<SettingsHeaderTitle>Provisioner jobs</SettingsHeaderTitle>
 					<SettingsHeaderDescription>
-						Provisioner Jobs are the individual tasks assigned to Provisioners
+						Provisioner jobs are the individual tasks assigned to provisioners
 						when the workspaces are being built.{" "}
 						<SettingsHeaderDocsLink
 							href={docs("/admin/provisioners/manage-provisioner-jobs")}
@@ -150,9 +149,12 @@ const OrganizationProvisionerJobsPageView: React.FC<
 							});
 						}}
 					>
-						<SelectTrigger className="w-45" data-testid="status-filter">
-							<SelectValue placeholder="All statuses" />
-						</SelectTrigger>
+						<LabeledSelectTrigger
+							label="Status"
+							placeholder="All"
+							showValue={Boolean(filter.status)}
+							className="w-52"
+						/>
 						<SelectContent>
 							<SelectGroup>
 								{StatusFilters.map((status) => (

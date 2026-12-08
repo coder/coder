@@ -52,6 +52,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
 	"github.com/coder/coder/v2/coderd/x/chatd/messagepartbuffer"
 	"github.com/coder/coder/v2/coderd/x/chatfiles"
+	"github.com/coder/coder/v2/coderd/x/previewhost"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/codersdk/x/agenthooks"
@@ -106,6 +107,8 @@ const (
 	// when the admin config omits the field (or sets it to <= 0).
 	// It is intentionally generous relative to the advisor's concise
 	// guidance remit so short plans are not truncated mid-reasoning.
+	// The GET and PUT advisor config @Description text in coderd/exp_chats.go
+	// states this value.
 	defaultAdvisorMaxOutputTokens = 16384
 )
 
@@ -170,15 +173,15 @@ type Server struct {
 	agentInactiveDisconnectTimeout time.Duration
 	dialTimeout                    time.Duration
 	createWorkspaceFn              chattool.CreateWorkspaceFn
-	startWorkspaceFn               chattool.StartWorkspaceFn
-	stopWorkspaceFn                chattool.StopWorkspaceFn
+	buildWorkspaceFn               chattool.BuildWorkspaceFn
 	renderTemplateParametersFn     chattool.RenderTemplateParametersFn
 	pubsub                         pubsub.Pubsub
 	webpushDispatcher              webpush.Dispatcher
 	hooks                          *chathooks.Trigger
-	providerAPIKeys                chatprovider.ProviderAPIKeys
 	allowBYOK                      bool
 	disableCallerSuppliedTools     bool
+	previewsUnavailable            error
+	previewHosts                   *previewhost.Hosts
 	oidcTokenSource                mcpclient.UserOIDCTokenSource
 	mcpHTTPClient                  *http.Client
 	internalMCPServers             []InternalMCPServer
@@ -188,7 +191,6 @@ type Server struct {
 	debugSvcInit                   sync.Once
 	configCache                    *chatConfigCache
 	configCacheUnsubscribe         func()
-	providerCacheUnsubscribe       func()
 
 	usageTracker         *workspacestats.UsageTracker
 	clock                quartz.Clock
@@ -353,6 +355,8 @@ func (p *Server) newAdvisorRuntime(
 		MaxOutputTokens:      maxOutputTokens,
 		StreamSilenceTimeout: p.streamSilenceTimeout,
 		MaxRetries:           p.chatLimits.MaxGenerationRetries,
+		Stages:               p.stages,
+		StageModel:           advisor.stageModel(),
 		PriorUses:            priorUses,
 	})
 	if err != nil {
@@ -1229,10 +1233,8 @@ type Config struct {
 	AgentConn                      AgentConnFunc
 	AgentInactiveDisconnectTimeout time.Duration
 	CreateWorkspace                chattool.CreateWorkspaceFn
-	StartWorkspace                 chattool.StartWorkspaceFn
-	StopWorkspace                  chattool.StopWorkspaceFn
+	BuildWorkspace                 chattool.BuildWorkspaceFn
 	RenderTemplateParameters       chattool.RenderTemplateParametersFn
-	ProviderAPIKeys                chatprovider.ProviderAPIKeys
 	AllowBYOK                      bool
 	AllowBYOKSet                   bool
 	AlwaysEnableDebugLogs          bool
@@ -1247,6 +1249,13 @@ type Config struct {
 	TracerProvider                 trace.TracerProvider
 
 	AgentCapacityUnlock AgentCapacityUnlock
+
+	// PreviewsUnavailable is why the primary deployment serves no previews,
+	// or nil. open_preview then tells the model why.
+	PreviewsUnavailable error
+	// PreviewHosts are the primary deployment's preview hosts, set when
+	// PreviewsUnavailable is nil.
+	PreviewHosts *previewhost.Hosts
 
 	// OIDCTokenSource resolves the calling user's OIDC access
 	// token for MCP servers configured with auth_type=user_oidc.
@@ -1343,15 +1352,15 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 		agentInactiveDisconnectTimeout: cfg.AgentInactiveDisconnectTimeout,
 		dialTimeout:                    defaultDialTimeout,
 		createWorkspaceFn:              cfg.CreateWorkspace,
-		startWorkspaceFn:               cfg.StartWorkspace,
-		stopWorkspaceFn:                cfg.StopWorkspace,
+		buildWorkspaceFn:               cfg.BuildWorkspace,
 		renderTemplateParametersFn:     cfg.RenderTemplateParameters,
 		pubsub:                         ps,
 		webpushDispatcher:              cfg.WebpushDispatcher,
 		hooks:                          chathooks.NewTrigger(hookDispatcher),
-		providerAPIKeys:                cfg.ProviderAPIKeys,
 		allowBYOK:                      allowBYOK,
 		disableCallerSuppliedTools:     cfg.DisableCallerSuppliedTools,
+		previewsUnavailable:            cfg.PreviewsUnavailable,
+		previewHosts:                   cfg.PreviewHosts,
 		oidcTokenSource:                cfg.OIDCTokenSource,
 		mcpHTTPClient:                  mcpHTTPClient,
 		internalMCPServers:             cfg.InternalMCPServers,
@@ -1450,22 +1459,6 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 		p.logger.Error(ctx, "subscribe to chat config events", slog.Error(err))
 	} else {
 		p.configCacheUnsubscribe = cancelConfigSub
-	}
-
-	cancelProviderSub, err := p.pubsub.SubscribeWithErr(
-		coderdpubsub.AIProvidersChangedChannel,
-		func(cbCtx context.Context, _ []byte, err error) {
-			if err != nil {
-				p.logger.Warn(cbCtx, "ai providers changed event error", slog.Error(err))
-				return
-			}
-			p.configCache.InvalidateProviders()
-		},
-	)
-	if err != nil {
-		p.logger.Error(ctx, "subscribe to ai providers changed events", slog.Error(err))
-	} else {
-		p.providerCacheUnsubscribe = cancelProviderSub
 	}
 
 	p.ctx = ctx
@@ -1749,48 +1742,6 @@ func (p *Server) aiProviderConfigFromKeys(provider database.AIProvider, keys []d
 	}, nil
 }
 
-func (p *Server) aiProviderConfigs(ctx context.Context, providers []database.AIProvider) ([]chatprovider.ConfiguredProvider, error) {
-	if len(providers) == 0 {
-		return nil, nil
-	}
-	providerIDs := make([]uuid.UUID, 0, len(providers))
-	for _, provider := range providers {
-		providerIDs = append(providerIDs, provider.ID)
-	}
-	keys, err := p.db.GetAIProviderKeysByProviderIDs(ctx, providerIDs)
-	if err != nil {
-		return nil, xerrors.Errorf("get AI provider keys: %w", err)
-	}
-	keysByProviderID := make(map[uuid.UUID][]database.AIProviderKey, len(providers))
-	for _, key := range keys {
-		keysByProviderID[key.ProviderID] = append(keysByProviderID[key.ProviderID], key)
-	}
-	configuredProviders := make([]chatprovider.ConfiguredProvider, 0, len(providers))
-	for _, provider := range providers {
-		configuredProvider, err := p.aiProviderConfigFromKeys(provider, keysByProviderID[provider.ID])
-		if err != nil {
-			return nil, err
-		}
-		configuredProviders = append(configuredProviders, configuredProvider)
-	}
-	return configuredProviders, nil
-}
-
-func ensureUniqueConfiguredProviderTypes(providers []chatprovider.ConfiguredProvider) error {
-	seen := make(map[string]uuid.UUID, len(providers))
-	for _, provider := range providers {
-		normalizedProvider := chatprovider.NormalizeProvider(provider.Provider)
-		if normalizedProvider == "" {
-			continue
-		}
-		if existingProviderID, ok := seen[normalizedProvider]; ok && existingProviderID != provider.ProviderID {
-			return xerrors.Errorf("multiple enabled AI providers use provider type %q; select an AI provider by ID", normalizedProvider)
-		}
-		seen[normalizedProvider] = provider.ProviderID
-	}
-	return nil
-}
-
 func (p *Server) resolveUserProviderAPIKeysForProvider(
 	ctx context.Context,
 	ownerID uuid.UUID,
@@ -1829,62 +1780,11 @@ func (p *Server) resolveUserProviderAPIKeys(
 	ownerID uuid.UUID,
 	selectedAIProviderID uuid.UUID,
 ) (chatprovider.ProviderAPIKeys, error) {
-	if selectedAIProviderID != uuid.Nil {
-		provider, err := p.db.GetAIProviderByID(ctx, selectedAIProviderID)
-		if err != nil {
-			return chatprovider.ProviderAPIKeys{}, xerrors.Errorf("get AI provider: %w", err)
-		}
-		return p.resolveUserProviderAPIKeysForProvider(ctx, ownerID, provider)
-	}
-
-	providers, err := p.configCache.EnabledProviders(ctx)
+	provider, err := p.db.GetAIProviderByID(ctx, selectedAIProviderID)
 	if err != nil {
-		return chatprovider.ProviderAPIKeys{}, xerrors.Errorf(
-			"get enabled AI providers: %w",
-			err,
-		)
+		return chatprovider.ProviderAPIKeys{}, xerrors.Errorf("get AI provider: %w", err)
 	}
-	configuredProviders, err := p.aiProviderConfigs(ctx, providers)
-	if err != nil {
-		return chatprovider.ProviderAPIKeys{}, err
-	}
-	if err := ensureUniqueConfiguredProviderTypes(configuredProviders); err != nil {
-		return chatprovider.ProviderAPIKeys{}, err
-	}
-
-	userKeys := []chatprovider.UserProviderKey{}
-	if p.allowBYOK {
-		userKeyRows, err := p.db.GetUserAIProviderKeysByUserID(ctx, ownerID)
-		if err != nil {
-			return chatprovider.ProviderAPIKeys{}, xerrors.Errorf(
-				"get user AI provider keys: %w",
-				err,
-			)
-		}
-		userKeys = make([]chatprovider.UserProviderKey, 0, len(userKeyRows))
-		for _, userKey := range userKeyRows {
-			userKeys = append(userKeys, chatprovider.UserProviderKey{
-				ChatProviderID: userKey.AIProviderID,
-				APIKey:         userKey.APIKey,
-			})
-		}
-	}
-
-	keys, _ := chatprovider.ResolveUserProviderKeys(
-		p.providerAPIKeys,
-		configuredProviders,
-		userKeys,
-	)
-	enabledProviders := make(map[string]struct{}, len(configuredProviders))
-	for _, provider := range configuredProviders {
-		normalizedProvider := chatprovider.NormalizeProvider(provider.Provider)
-		if normalizedProvider == "" {
-			continue
-		}
-		enabledProviders[normalizedProvider] = struct{}{}
-	}
-	chatprovider.PruneDisabledProviderKeys(&keys, enabledProviders)
-	return keys, nil
+	return p.resolveUserProviderAPIKeysForProvider(ctx, ownerID, provider)
 }
 
 var errModelConfigOutsideOrganization = xerrors.Errorf("%w: model config belongs to another organization", sql.ErrNoRows)
@@ -1994,7 +1894,8 @@ func (p *Server) resolveUserCompactionThreshold(ctx context.Context, userID uuid
 // prompt from the built-in default and the admin-configured custom
 // prompt stored in site_configs.
 func (p *Server) resolveDeploymentSystemPrompt(ctx context.Context) (string, error) {
-	config, err := p.db.GetChatSystemPromptConfig(ctx)
+	//nolint:gocritic // Chat creators cannot read deployment config, so chatd reads it.
+	config, err := p.db.GetChatSystemPromptConfig(dbauthz.AsChatd(ctx))
 	if err != nil {
 		return "", xerrors.Errorf("get chat system prompt config: %w", err)
 	}
@@ -2663,10 +2564,6 @@ func (p *Server) Close() error {
 		p.configCacheUnsubscribe = nil
 		unsub()
 	}
-	if unsub := p.providerCacheUnsubscribe; unsub != nil {
-		p.providerCacheUnsubscribe = nil
-		unsub()
-	}
 	if p.chatWorker != nil {
 		if err := p.chatWorker.Close(); err != nil {
 			p.logger.Warn(context.Background(), "failed to close chat worker", slog.Error(err))
@@ -2711,7 +2608,7 @@ func (p *Server) recordQueueWait(ctx context.Context, chat database.Chat, queued
 		return
 	}
 	standalone := trace.ContextWithSpanContext(ctx, trace.SpanContext{})
-	standalone = withStageIdentity(standalone, chatloop.ScopeTurn, chatKind(chat))
+	standalone = withStageIdentity(standalone, chatloop.ScopeTurn, chat)
 	p.stages.Record(standalone, chatloop.StageQueueWait, chatloop.StageModel{},
 		queuedAt, p.stages.Now(), nil,
 		attribute.String(chatloop.AttrChatID, chat.ID.String()),
@@ -2720,7 +2617,7 @@ func (p *Server) recordQueueWait(ctx context.Context, chat database.Chat, queued
 
 func (p *Server) inflightChatContext(reqCtx context.Context, chat database.Chat) (context.Context, func()) {
 	ctx, stop := p.inflightContext(reqCtx)
-	return withStageIdentity(ctx, chatloop.ScopeBackground, chatKind(chat)), stop
+	return withStageIdentity(ctx, chatloop.ScopeBackground, chat), stop
 }
 
 func chatKind(chat database.Chat) chatloop.ChatKind {
@@ -2730,8 +2627,24 @@ func chatKind(chat database.Chat) chatloop.ChatKind {
 	return chatloop.ChatKindRoot
 }
 
-func withStageIdentity(ctx context.Context, scope chatloop.Scope, kind chatloop.ChatKind) context.Context {
+func chatIdentity(chat database.Chat) chatloop.ChatIdentity {
+	return chatloop.ChatIdentity{
+		ChatID:         chat.ID,
+		OwnerID:        chat.OwnerID,
+		OrganizationID: chat.OrganizationID,
+		WorkspaceID:    chat.WorkspaceID,
+		ParentChatID:   chat.ParentChatID,
+		RootChatID:     chat.RootChatID,
+	}
+}
+
+func withStageIdentity(ctx context.Context, scope chatloop.Scope, chat database.Chat) context.Context {
+	return stageIdentityContext(ctx, scope, chatKind(chat), chatIdentity(chat))
+}
+
+func stageIdentityContext(ctx context.Context, scope chatloop.Scope, kind chatloop.ChatKind, identity chatloop.ChatIdentity) context.Context {
 	ctx = chatloop.ContextWithScope(ctx, scope)
+	ctx = chatloop.ContextWithChatIdentity(ctx, identity)
 	return chatloop.ContextWithChatKind(ctx, kind)
 }
 
@@ -2764,11 +2677,11 @@ func (p *Server) drainInflight() {
 	p.inflightMu.Unlock()
 }
 
-// refreshExpiredMCPTokens checks each MCP OAuth2 token and refreshes
-// any that are expired (or about to expire). Tokens without a
-// refresh_token or that fail to refresh are returned unchanged so the
-// caller can still attempt the connection (which will likely fail with
-// a 401 for the expired ones).
+// refreshExpiredMCPTokens refreshes each MCP OAuth2 token that is
+// expired (or about to expire). Tokens that fail to refresh are returned
+// unchanged so the caller can still attempt the connection (which will
+// likely fail with a 401 for the expired ones). Every returned error is
+// a database error.
 func (p *Server) refreshExpiredMCPTokens(
 	ctx context.Context,
 	logger slog.Logger,
@@ -2785,26 +2698,13 @@ func (p *Server) refreshExpiredMCPTokens(
 	var eg errgroup.Group
 	for i, tok := range result {
 		cfg, ok := configsByID[tok.MCPServerConfigID]
-		if !ok || cfg.AuthType != "oauth2" {
+		if !ok {
 			continue
 		}
-		if tok.RefreshToken == "" {
-			continue
-		}
-		if tok.OauthRefreshFailureReason != "" {
-			// A previous refresh already failed permanently (e.g.
-			// revoked grant); the user must reconnect. Skip the
-			// provider call entirely.
-			continue
-		}
-
 		eg.Go(func() error {
-			refreshed, err := p.refreshMCPTokenIfNeeded(ctx, logger, cfg, tok)
-			if err != nil {
-				return err
-			}
+			refreshed, err := mcpclient.RefreshUserToken(ctx, logger, p.clock, p.db, p.mcpHTTPClient, cfg, tok)
 			result[i] = refreshed
-			return nil
+			return err
 		})
 	}
 	if err := eg.Wait(); err != nil {
@@ -2812,140 +2712,4 @@ func (p *Server) refreshExpiredMCPTokens(
 	}
 
 	return result, nil
-}
-
-// refreshMCPTokenIfNeeded delegates to mcpclient.RefreshOAuth2Token
-// and persists the result to the database when a refresh occurs.
-// A transient refresh failure is logged and keeps the current token,
-// so every returned error is a database error.
-// The logger should carry chat-scoped fields so log lines can be
-// correlated with specific chat requests.
-func (p *Server) refreshMCPTokenIfNeeded(
-	ctx context.Context,
-	logger slog.Logger,
-	cfg database.MCPServerConfig,
-	tok database.MCPServerUserToken,
-) (database.MCPServerUserToken, error) {
-	result, err := mcpclient.RefreshOAuth2Token(ctx, p.mcpHTTPClient, cfg, tok)
-	if err != nil {
-		if mcpclient.IsPermanentRefreshError(err) {
-			return p.markMCPTokenRefreshFailure(ctx, logger, cfg, tok, err)
-		}
-		logger.Warn(ctx, "failed to refresh MCP oauth2 token",
-			slog.F("server_slug", cfg.Slug),
-			slog.Error(err),
-		)
-		return tok, nil
-	}
-
-	if !result.Refreshed {
-		return tok, nil
-	}
-
-	logger.Info(ctx, "refreshed MCP oauth2 token",
-		slog.F("server_slug", cfg.Slug),
-		slog.F("user_id", tok.UserID),
-	)
-
-	var expiry sql.NullTime
-	if !result.Expiry.IsZero() {
-		expiry = sql.NullTime{Time: result.Expiry, Valid: true}
-	}
-
-	// The chatd subject has no personal-write access; persist the
-	// refresh as a subject scoped to this token's owner.
-	updated, err := p.db.UpdateMCPServerUserTokenFromRefresh(
-		dbauthz.AsChatdTokenOwner(ctx, tok.UserID),
-		database.UpdateMCPServerUserTokenFromRefreshParams{
-			ID:                tok.ID,
-			UpdatedAt:         tok.UpdatedAt,
-			AccessToken:       result.AccessToken,
-			AccessTokenKeyID:  sql.NullString{},
-			RefreshToken:      result.RefreshToken,
-			RefreshTokenKeyID: sql.NullString{},
-			TokenType:         result.TokenType,
-			Expiry:            expiry,
-		},
-	)
-	if err != nil {
-		if xerrors.Is(err, sql.ErrNoRows) {
-			// A disconnect or re-authentication can win the optimistic update.
-			current, readErr := p.db.GetMCPServerUserToken(
-				ctx,
-				database.GetMCPServerUserTokenParams{
-					MCPServerConfigID: tok.MCPServerConfigID,
-					UserID:            tok.UserID,
-				},
-			)
-			if readErr == nil {
-				return current, nil
-			}
-			if !xerrors.Is(readErr, sql.ErrNoRows) {
-				return database.MCPServerUserToken{}, xerrors.Errorf("get MCP oauth2 token after refresh conflict: %w", readErr)
-			}
-			tok.AccessToken = ""
-			tok.RefreshToken = ""
-			tok.Expiry = sql.NullTime{}
-			return tok, nil
-		}
-		return database.MCPServerUserToken{}, xerrors.Errorf("persist refreshed MCP oauth2 token: %w", err)
-	}
-
-	return updated, nil
-}
-
-// markMCPTokenRefreshFailure persists a permanent refresh failure
-// (e.g. the upstream grant was revoked) so the dead token is never
-// attached again and the UI can prompt the user to reconnect.
-func (p *Server) markMCPTokenRefreshFailure(
-	ctx context.Context,
-	logger slog.Logger,
-	cfg database.MCPServerConfig,
-	tok database.MCPServerUserToken,
-	refreshErr error,
-) (database.MCPServerUserToken, error) {
-	logger.Warn(ctx, "mcp oauth2 grant permanently unusable, marking token for reconnect",
-		slog.F("server_slug", cfg.Slug),
-		slog.F("user_id", tok.UserID),
-		slog.Error(refreshErr),
-	)
-
-	// The chatd subject has no personal-write access; persist the
-	// failure as a subject scoped to this token's owner.
-	marked, err := p.db.MarkMCPServerUserTokenRefreshFailure(
-		dbauthz.AsChatdTokenOwner(ctx, tok.UserID),
-		database.MarkMCPServerUserTokenRefreshFailureParams{
-			ID:                        tok.ID,
-			UpdatedAt:                 tok.UpdatedAt,
-			OauthRefreshFailureReason: mcpclient.RefreshFailureReason(refreshErr),
-		},
-	)
-	if err == nil {
-		return marked, nil
-	}
-
-	if xerrors.Is(err, sql.ErrNoRows) {
-		// Optimistic lock miss: a concurrent request refreshed or
-		// replaced the token after we read it, so our failure is
-		// stale. Use the winner's row instead.
-		current, readErr := p.db.GetMCPServerUserToken(
-			ctx,
-			database.GetMCPServerUserTokenParams{
-				MCPServerConfigID: tok.MCPServerConfigID,
-				UserID:            tok.UserID,
-			},
-		)
-		if readErr == nil {
-			return current, nil
-		}
-		if !xerrors.Is(readErr, sql.ErrNoRows) {
-			return database.MCPServerUserToken{}, xerrors.Errorf("get MCP oauth2 token after refresh failure conflict: %w", readErr)
-		}
-		tok.AccessToken = ""
-		tok.RefreshToken = ""
-		tok.Expiry = sql.NullTime{}
-		tok.OauthRefreshFailureReason = mcpclient.RefreshFailureReason(refreshErr)
-		return tok, nil
-	}
-	return database.MCPServerUserToken{}, xerrors.Errorf("mark MCP oauth2 token refresh failure: %w", err)
 }
