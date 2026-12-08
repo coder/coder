@@ -73,13 +73,13 @@ func initDefaultConnection(t TBSubset) error {
 		DBName:   "postgres",
 	}
 	socketDir := os.Getenv("CODER_TEST_PG_SOCKET_DIR")
-	if root := os.Getenv("PG17_SOCKETS"); socketDir == "" && root != "" {
+	if root := os.Getenv("PG_SOCKETS"); socketDir == "" && root != "" {
 		if !strings.HasPrefix(root, "/") {
-			return xerrors.New("PG17_SOCKETS must be an absolute Unix socket directory")
+			return xerrors.New("PG_SOCKETS must be an absolute Unix socket directory")
 		}
-		count, err := strconv.Atoi(os.Getenv("PG17_WORKERS"))
+		count, err := strconv.Atoi(os.Getenv("PG_WORKERS"))
 		if err != nil || count < 1 {
-			return xerrors.New("PG17_WORKERS must be a positive integer")
+			return xerrors.New("PG_WORKERS must be a positive integer")
 		}
 		defaultPostgresWorker, err = lockPostgresWorker(root, count)
 		if err != nil {

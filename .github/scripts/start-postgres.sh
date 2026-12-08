@@ -48,7 +48,7 @@ curl --fail --silent --show-error --location --retry 3 \
 echo "$sha  $jar" | sha256sum --check
 unzip -p "$jar" 'postgres-linux-*.txz' | tar -xJ -C "$clusters"
 # Each cluster checkpoints independently when tests clone databases.
-workers=${PG17_WORKERS:-1}
+workers=${PG_WORKERS:-1}
 max_connections=1000
 if ((workers > 1)); then max_connections=500; fi
 "$clusters/bin/initdb" -D "$clusters/0" -U postgres --locale=en_US.UTF-8 \

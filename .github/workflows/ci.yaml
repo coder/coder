@@ -863,7 +863,7 @@ jobs:
     # some of the preceding steps are slow.
     timeout-minutes: 30
     env:
-      PG17_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
+      PG_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -914,7 +914,7 @@ jobs:
       - name: Test with PostgreSQL Database
         uses: ./.github/actions/test-go-pg
         env:
-          PG17_SOCKETS: ${{ runner.temp }}/pg-sockets
+          PG_SOCKETS: ${{ runner.temp }}/pg-sockets
         with:
           postgres-version: "17"
           # Keep package parallelism within the two-slot capacity per server.
