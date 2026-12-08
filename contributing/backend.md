@@ -154,13 +154,18 @@ fuzz seeds are included automatically. [Benchmark results and further experiment
 
 To measure setup and teardown, take the time from the first runner step to job completion
 and subtract the duration reported by gotestsum. This includes checkout, reporting, and
-post-job cleanup. The Docker-based job spent 46.9 seconds here. Starting the 12 servers
-from a checksum-pinned PostgreSQL 17.12 binary during checkout and tool setup, prefetching
-Go modules, and removing Harden Runner from this job brought that to 14.5 seconds.
-The job checks the full checkout, downloads dependencies with the pinned Go toolchain,
-and verifies authenticated access to every server before starting the suite.
-[Docker run](https://github.com/coder/coder/actions/runs/47955514356/job/147104513236)
-and [native run](https://github.com/coder/coder/actions/runs/48023753094/job/147331640749).
+post-job cleanup. The earlier 32-vCPU Docker job spent 46.9 seconds here. CI now fetches
+the full checkout, starts checksum-pinned PostgreSQL 17.12 on tmpfs, and prepares the
+locked Go, Terraform, and gotestsum tools concurrently. The job checks out every tracked
+file and verifies authenticated access to all 12 servers before starting the suite.
+
+With the per-test timing artifact upload enabled, the full job took 136 seconds. Runner
+startup accounted for 20 seconds, Go for 104.638 seconds, and setup and teardown for
+11.362 seconds. This run and its current main baseline both reported 38,831 test outcomes
+across 405 packages, including 56 skips.
+[Earlier Docker run](https://github.com/coder/coder/actions/runs/47955514356/job/147104513236),
+[main baseline](https://github.com/coder/coder/actions/runs/48024573882/job/147337510753),
+and [optimized run](https://github.com/coder/coder/actions/runs/48026185972/job/147339752288).
 
 ## Quiz
 
