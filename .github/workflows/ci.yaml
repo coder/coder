@@ -913,23 +913,21 @@ jobs:
         with:
           egress-policy: audit
 
-      # Warm Go's module cache while git fetches the full repository. The
-      # checked-out module files and pinned Go toolchain remain authoritative.
-      - name: Prefetch Go modules during checkout
-        if: github.server_url == 'https://github.com' && github.event.repository.visibility == 'public'
-        run: |
-          (
-            set -e
-            cd "$(mktemp -d)"
-            url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA"
-            curl -fsSL --max-time 8 "$url/go.mod" -o go.mod
-            curl -fsSL --max-time 8 "$url/go.sum" -o go.sum
-            GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
-          ) > "$RUNNER_TEMP/go-prefetch.log" 2>&1 < /dev/null &
-
-      - name: Fetch setup files for a public repository
+      - name: Checkout
         if: github.event.repository.visibility == 'public'
         run: |
+          # Warm the module cache while fetching the full repository.
+          if [[ "$GITHUB_SERVER_URL" == "https://github.com" ]]; then
+            (
+              set -e
+              cd "$(mktemp -d)"
+              url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA"
+              curl -fsSL --max-time 8 "$url/go.mod" -o go.mod
+              curl -fsSL --max-time 8 "$url/go.sum" -o go.sum
+              GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
+            ) > "$RUNNER_TEMP/go-prefetch.log" 2>&1 < /dev/null &
+          fi
+
           # Fetch the exact workflow commit, including the merge commit on PRs.
           git init --quiet
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
