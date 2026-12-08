@@ -26,24 +26,19 @@ jobs:
         with:
           egress-policy: audit
 
-      # Set up RAM disks to speed up the rest of the job. This action is in
-      # a separate repository to allow its use before actions/checkout.
-      - name: Setup RAM Disks
-        if: runner.os == 'Windows'
-        uses: coder/setup-ramdisk-action@e1100847ab2d7bcd9d14bcda8f2d1b0f07b36f1b # v0.1.0
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 2dec8e1049e94bff0feaed99fa63ec2c3d96b009
+          ref: d0a220ea5b6df56992c40750c75336e05db4f9bf
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Setup RAM Disks (Windows)
+        uses: ./.github/actions/setup-ramdisk
+
       - name: Start PostgreSQL 13
         if: runner.os == 'Linux'
-        uses: ./.github/actions/start-postgres
-        with:
-          version: "13"
+        run: ./.github/scripts/postgres-background.sh start 13
 
       - name: Setup Go Paths
         uses: ./.github/actions/setup-go-paths
@@ -195,14 +190,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 2dec8e1049e94bff0feaed99fa63ec2c3d96b009
+          ref: d0a220ea5b6df56992c40750c75336e05db4f9bf
           fetch-depth: 1
           persist-credentials: false
 
       - name: Start PostgreSQL 17
-        uses: ./.github/actions/start-postgres
-        with:
-          version: "17"
+        run: ./.github/scripts/postgres-background.sh start 17
 
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
@@ -298,7 +291,7 @@ jobs:
           (
             set -e
             cd "$(mktemp -d)"
-            url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/d26a3aef190fb80fef3b7e12da06a6c21b2e5abe"
+            url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/404c671f49964f42e90acec66a687b377763c1ad"
             curl -fsSL --max-time 8 "$url/go.mod" -o go.mod
             curl -fsSL --max-time 8 "$url/go.sum" -o go.sum
             GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
@@ -311,15 +304,15 @@ jobs:
           git init --quiet
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           git fetch --quiet --no-tags --depth=1 --filter=blob:none origin \
-            "+d26a3aef190fb80fef3b7e12da06a6c21b2e5abe:refs/remotes/${GITHUB_REF#refs/}"
+            "+404c671f49964f42e90acec66a687b377763c1ad:refs/remotes/${GITHUB_REF#refs/}"
           git sparse-checkout set --cone .github scripts
-          git checkout --quiet --detach "d26a3aef190fb80fef3b7e12da06a6c21b2e5abe"
+          git checkout --quiet --detach "404c671f49964f42e90acec66a687b377763c1ad"
 
       - name: Checkout private repository
         if: github.event.repository.visibility != 'public'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: d26a3aef190fb80fef3b7e12da06a6c21b2e5abe
+          ref: 404c671f49964f42e90acec66a687b377763c1ad
           fetch-depth: 1
           persist-credentials: false
 
@@ -332,15 +325,13 @@ jobs:
             trap 'echo $? > "$dir/status"' EXIT
             if [[ $(git config --bool core.sparseCheckout) == true ]]; then
               # Fetch one shallow pack instead of requesting every missing blob.
-              git fetch --quiet --refetch --no-filter --no-tags --depth=1 origin "d26a3aef190fb80fef3b7e12da06a6c21b2e5abe"
+              git fetch --quiet --refetch --no-filter --no-tags --depth=1 origin "404c671f49964f42e90acec66a687b377763c1ad"
               git sparse-checkout disable
             fi
           ) > "$dir/setup.log" 2>&1 < /dev/null &
 
       - name: Start PostgreSQL 17
-        uses: ./.github/actions/start-postgres
-        with:
-          version: "17"
+        run: ./.github/scripts/postgres-background.sh start 17
 
       - name: Prepare locked Go and Terraform tools during checkout
         run: | # zizmor: ignore[github-env] The bin directory is under runner.temp.
