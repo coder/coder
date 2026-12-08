@@ -375,10 +375,6 @@ func (i *interceptionBase) newMessagesService(ctx context.Context, opts ...optio
 		opts = append(opts, option.WithMiddleware(mw))
 	}
 
-	// bedrockCredentialResolutionTimeout bounds the credential
-	// resolution (STS/IRSA) shared by both Bedrock protocols.
-	const bedrockCredentialResolutionTimeout = 30 * time.Second
-
 	if i.isBedrockInvokeModel() {
 		var (
 			bedrockOpts []option.RequestOption
@@ -387,7 +383,7 @@ func (i *interceptionBase) newMessagesService(ctx context.Context, opts ...optio
 		if bedrockBYOK {
 			bedrockOpts, err = i.withBedrockInvokeModelBYOKOptions(byok.Secret)
 		} else {
-			tctx, cancel := context.WithTimeout(ctx, bedrockCredentialResolutionTimeout)
+			tctx, cancel := context.WithTimeout(ctx, awssig.CredentialTimeout)
 			defer cancel()
 			bedrockOpts, err = i.withBedrockInvokeModelOptions(tctx)
 		}
@@ -399,17 +395,13 @@ func (i *interceptionBase) newMessagesService(ctx context.Context, opts ...optio
 	}
 
 	if i.isBedrockMantle() {
-		var (
-			bedrockOpts []option.RequestOption
-			err         error
-		)
-		if bedrockBYOK {
-			bedrockOpts, err = i.withBedrockMantleBYOKOptions(byok.Secret)
-		} else {
-			tctx, cancel := context.WithTimeout(ctx, bedrockCredentialResolutionTimeout)
+		tctx := ctx
+		if !bedrockBYOK {
+			var cancel context.CancelFunc
+			tctx, cancel = context.WithTimeout(ctx, awssig.CredentialTimeout)
 			defer cancel()
-			bedrockOpts, err = i.withBedrockMantleOptions(tctx)
 		}
+		bedrockOpts, err := i.withBedrockMantleOptions(tctx, byok.Secret)
 		if err != nil {
 			return anthropic.MessageService{}, err
 		}
@@ -468,36 +460,9 @@ func (i *interceptionBase) withBedrockInvokeModelOptions(ctx context.Context) ([
 	return out, nil
 }
 
-// withAWSSignedMessagesOptions returns request options for an AWS-signed
-// endpoint that speaks the native Messages wire format. It is used by the
-// Bedrock mantle path to set its base URL and SigV4 middleware.
-//
-// Credentials come from creds, a shared credentials cache, so the per-request
-// Retrieve is served from that cache and does not re-resolve or re-assume on
-// every request. It is called once here to fail fast before signing.
-func withAWSSignedMessagesOptions(ctx context.Context, creds aws.CredentialsProvider, baseURL, region, service string) ([]option.RequestOption, error) {
-	// Fail fast: ensure credentials can be resolved before signing. Served from
-	// the shared cache on most requests (no network); on the cold or refresh
-	// path this performs the actual STS/IMDS call.
-	if _, err := creds.Retrieve(ctx); err != nil {
-		return nil, xerrors.Errorf("resolve AWS credentials: %w", err)
-	}
-
-	var out []option.RequestOption
-	out = append(out, option.WithBaseURL(baseURL))
-	// Appended last so it runs innermost (right before the HTTP send) and signs
-	// the request after all other headers are set.
-	//nolint:bodyclose // awssig.SignMiddleware reads and closes the request body in order to sign it.
-	out = append(out, option.WithMiddleware(awssig.SignMiddleware(creds, region, service)))
-
-	return out, nil
-}
-
-// withBedrockMantleOptions returns request options for the AWS Bedrock mantle
-// endpoint (bedrock-mantle.{region}.api.aws/anthropic/v1/messages). It speaks
-// the native Messages wire format, so this only SigV4-signs the request
-// (service "bedrock-mantle") and forwards it; the response is plain SSE.
-func (i *interceptionBase) withBedrockMantleOptions(ctx context.Context) ([]option.RequestOption, error) {
+// withBedrockMantleOptions sets the upstream URL and authenticates the native
+// Messages request without applying an InvokeModel wire transform.
+func (i *interceptionBase) withBedrockMantleOptions(ctx context.Context, token string) ([]option.RequestOption, error) {
 	if i.bedrock == nil {
 		return nil, xerrors.New("nil bedrock runtime")
 	}
@@ -506,22 +471,18 @@ func (i *interceptionBase) withBedrockMantleOptions(ctx context.Context) ([]opti
 		return nil, xerrors.Errorf("bedrock mantle config: %w", err)
 	}
 
-	// Bedrock traffic carries Coder's PRM attribution marker. Appended before
-	// the signing options so it runs outside them and sets the header before
-	// the request is signed and sent.
-	out := []option.RequestOption{
-		option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
-			awssig.AppendPRMUserAgent(req)
-			return next(req)
-		}),
+	if token == "" {
+		// Fail fast before signing. The signer uses the same credentials cache.
+		if _, err := i.bedrock.Creds.Retrieve(ctx); err != nil {
+			return nil, xerrors.Errorf("resolve AWS credentials: %w", err)
+		}
 	}
 
-	signed, err := withAWSSignedMessagesOptions(ctx, i.bedrock.Creds, cfg.BaseURL, cfg.Region, awssig.ServiceBedrockMantle)
-	if err != nil {
-		return nil, err
-	}
-
-	return append(out, signed...), nil
+	return []option.RequestOption{
+		option.WithBaseURL(cfg.BaseURL),
+		//nolint:bodyclose // The middleware returns the upstream response for the SDK to close.
+		option.WithMiddleware(awssig.MantleAuthMiddleware(i.bedrock.Creds, cfg.Region, token)),
+	}, nil
 }
 
 // withBedrockInvokeModelBYOKOptions authenticates the InvokeModel protocol with
@@ -544,30 +505,6 @@ func (i *interceptionBase) withBedrockInvokeModelBYOKOptions(token string) ([]op
 	out = append(out, option.WithBaseURL(baseURL))
 	//nolint:bodyclose // The middleware returns the upstream response for the SDK to close.
 	out = append(out, option.WithMiddleware(bedrockInvokeModelBearerMiddleware(token)))
-	return out, nil
-}
-
-// withBedrockMantleBYOKOptions authenticates the mantle protocol with a user
-// Bedrock API key (bearer token), resolving no deployment credentials.
-func (i *interceptionBase) withBedrockMantleBYOKOptions(token string) ([]option.RequestOption, error) {
-	if i.bedrock == nil {
-		return nil, xerrors.New("nil bedrock runtime")
-	}
-	cfg := i.bedrock.Cfg
-	if err := cfg.Validate(); err != nil {
-		return nil, xerrors.Errorf("bedrock mantle config: %w", err)
-	}
-
-	// Bedrock traffic carries Coder's PRM attribution marker; the bearer token
-	// replaces SigV4 and resolves no deployment credentials.
-	var out []option.RequestOption
-	out = append(out, option.WithBaseURL(cfg.BaseURL))
-	out = append(out, option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
-		awssig.AppendPRMUserAgent(req)
-		return next(req)
-	}))
-	//nolint:bodyclose // The middleware returns the upstream response for the SDK to close.
-	out = append(out, option.WithMiddleware(awssig.BearerMiddleware(token)))
 	return out, nil
 }
 
