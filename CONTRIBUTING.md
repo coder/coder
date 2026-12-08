@@ -192,63 +192,146 @@ be applied selectively or to discourage anyone from contributing.
 
 ## Releases
 
-Coder releases are managed entirely through the
-[`release.yaml`](./.github/workflows/release.yaml)
-GitHub Actions workflow, triggered manually via "Run workflow" in the Actions
-tab. Release notes are automatically generated from commit titles and PR
-metadata.
+Releases are built from release branches named `release/X.Y`.
+Release notes are generated from commit titles and PR metadata.
 
-### Release types
+How a release is cut depends on its release branch:
 
-| Type                   | Tag           | Source           | Purpose                               |
-|------------------------|---------------|------------------|---------------------------------------|
-| RC (release candidate) | `vX.Y.0-rc.W` | `main` or branch | Pre-release for testing               |
-| Create release branch  | `vX.Y.0-rc.W` | `main`           | Cut `release/X.Y` + tag RC atomically |
-| Release                | `vX.Y.0`      | `release/X.Y`    | First release of a minor version      |
-| Patch                  | `vX.Y.Z`      | `release/X.Y`    | Bug fixes and security patches        |
+| Release branch                                                                           | How a release is cut                                                                                 |
+|------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------|
+| Created after `release-candidate.yaml` and `release-promotion.yaml` were added to `main` | [Cut a release candidate](#cut-a-release-candidate), then [promote it](#promote-a-release-candidate) |
+| Created earlier                                                                          | [Release with the wizard](#release-with-the-wizard)                                                  |
 
-### Workflow
+### Create a release branch
 
-RC tags can be created from `main` or from a release branch. The
-`create-release-branch` type creates `release/X.Y` and tags the next RC in one
-step, continuing the RC numbering sequence.
+A release branch starts at a commit on `main`.
+
+1. Open the [Create release branch](https://github.com/coder/coder/actions/workflows/create-release-branch.yaml) workflow.
+2. Select **Run workflow** and leave **Use workflow from** set to `main`.
+3. Set `version` to the release line, in the form `X.Y`.
+4. Set `commit` to the full SHA of the commit on `main` to branch from.
+5. Select **Run workflow**.
+6. Ask another release manager to approve the `release-refs` environment.
+
+   The run then creates `release/X.Y` at that commit.
+
+### Cut a release candidate
+
+A release candidate is a build of a commit on the release branch, published for testing.
+A candidate of `vX.Y.Z` is tagged `vX.Y.Z-rc.N`.
+To release `vX.Y.Z`, you [promote](#promote-a-release-candidate) its highest candidate.
+Patch releases use the same two workflows as the first release of a minor version.
+
+1. Open the [`release-candidate.yaml`](https://github.com/coder/coder/actions/workflows/release-candidate.yaml) workflow.
+2. Select **Run workflow** and leave **Use workflow from** set to `main`.
+3. Set `version` to the version to release, in the form `vX.Y.Z`.
+4. Set `commit` to the full SHA of the commit on `release/X.Y` to build.
+5. Select **Run workflow**.
+
+   The `plan` job prints what the run will do, as in this example:
+
+   ```txt
+   Candidate  v2.41.0-rc.1
+   Commit     4f1c2ab on release/2.41, 3 commits after v2.41.0-rc.0
+   CI         passed
+   Open PRs   none against release/2.41
+   Notes      41 changes since v2.40.0
+   ```
+
+6. Ask another release manager to approve the `release` environment.
+
+   The run then builds and signs the commit, tags it `vX.Y.Z-rc.N`, and publishes the candidate.
+
+The run publishes the following:
+
+| Artifact                | Published as                                                                                                                                   |
+|-------------------------|------------------------------------------------------------------------------------------------------------------------------------------------|
+| GitHub prerelease       | `vX.Y.Z-rc.N`, with assets named with the final version, such as `coder_X.Y.Z_linux_amd64.tar.gz` and the release chart `coder_helm_X.Y.Z.tgz` |
+| Container image         | `ghcr.io/coder/coder:vX.Y.Z-rc.N`                                                                                                              |
+| Helm charts             | Chart version `X.Y.Z-rc.N`, in `https://helm.coder.com/v2` and `oci://ghcr.io/coder/chart`                                                     |
+| Standalone CLI binaries | `https://releases.coder.com/coder-cli/X.Y.Z-rc.N/`                                                                                             |
+
+A candidate is built with the final version.
+The first line of the `coder version` output shows the final version and doesn't name the candidate, as in this example:
 
 ```txt
-main:  --*--*--*--*--*--*--*--*--*--
-              |  rc.0   rc.1  |
-              |               +--- create-release-branch ---+
-              |                                             |
-              |            release/2.34:  --*-- rc.2 -- rc.3 -- v2.34.0
-              |
-              +-- (more RCs on main for next cycle)
+Coder v2.41.0+4f1c2ab Tue Jan  5 17:02:11 UTC 2027
 ```
 
-1. **RC:** Go to [Actions > Release](https://github.com/coder/coder/actions/workflows/release.yaml),
-   select "Run workflow", select `main` (or a release branch) from the "Use
-   workflow from" dropdown, choose `rc`, and optionally provide a commit SHA
-   (defaults to HEAD). The workflow calculates the next RC version
-   automatically.
-2. **Create release branch:** Select `main` in the dropdown, choose
-   `create-release-branch`, and optionally provide a commit SHA. This creates
-   `release/X.Y` and tags the next RC atomically.
-3. **Release:** Select the release branch (e.g. `release/2.34`) from the
-   dropdown and choose `release`. No other inputs needed.
-4. **Patch:** Cherry-pick fixes onto `release/X.Y` (see
-   [Backporting fixes to release branches](#backporting-fixes-to-release-branches)),
-   select that branch from the dropdown, and choose `release`.
+To install a candidate, pass its version to the install script:
 
-The workflow validates that commits are on the expected branch for each release
-type.
+```sh
+curl -fsSL https://coder.com/install.sh | sh -s -- --version X.Y.Z-rc.N
+```
 
-### Retrying a failed release
+The `plan` job generates the release notes, and the run publishes them on the prerelease.
+You can edit the notes on the prerelease.
 
-If the
-[`release.yaml`](https://github.com/coder/coder/actions/workflows/release.yaml)
-workflow fails after the tag has been pushed, re-run the failed jobs from the
-GitHub Actions UI. The `prepare-release` job is idempotent and will detect
-the existing tag.
+If a candidate run fails before it creates the tag, re-run the failed job or run the workflow again with the same inputs.
+The candidate keeps its number.
+If the run fails after it created the tag, run the workflow again with the same inputs.
+The new run uses the next number.
 
-To test the workflow without publishing, select dry-run.
+### Promote a release candidate
+
+Promotion publishes a candidate's artifacts as the release, without a rebuild.
+
+1. Open the [`release-promotion.yaml`](https://github.com/coder/coder/actions/workflows/release-promotion.yaml) workflow.
+2. Select **Run workflow** and leave **Use workflow from** set to `main`.
+3. Set `version` to the version to release, in the form `vX.Y.Z`.
+4. Set `candidate` to the highest candidate of that version, in the form `vX.Y.Z-rc.N`.
+5. Set `channel` to `mainline` or `stable`.
+6. Select **Run workflow**.
+
+   The `plan` job prints what the run will do.
+7. Ask another release manager to approve the `release` environment.
+
+   The run then tags the candidate's commit `vX.Y.Z` and republishes the candidate's artifacts as the release.
+   It publishes the release charts, with chart version `X.Y.Z`, to the Helm repository.
+   It copies the standalone CLI binaries to `https://releases.coder.com/coder-cli/X.Y.Z/`.
+   It publishes the release notes from the prerelease on the release, with the release candidate note replaced by the text for the `channel`.
+8. Ask another release manager to approve the `release-publish` environment.
+
+   The run then updates the package repositories and winget, and Homebrew when `channel` is `mainline`.
+
+The release is the same binary as the candidate, so `coder version` prints the same line.
+
+The `channel` input sets the following:
+
+| `channel`  | GitHub release                                                                                                   | Homebrew    |
+|------------|------------------------------------------------------------------------------------------------------------------|-------------|
+| `mainline` | Not marked as latest, and the release notes get the mainline note when the version is in the newest release line | Updated     |
+| `stable`   | Marked as latest, and the release notes get the stable header                                                    | Not updated |
+
+The run also passes the `channel` to the package repositories.
+
+If a promotion run fails, select **Re-run failed jobs** or run the workflow again with the same inputs.
+Steps that already finished are skipped.
+
+### Release with the wizard
+
+The release wizard, `./scripts/release.sh`, cuts releases from release branches that were created before the release candidate workflows were added.
+
+1. Check out the release branch, `release/X.Y`.
+2. Run the release wizard:
+
+   ```sh
+   ./scripts/release.sh
+   ```
+
+   The wizard suggests the next version, checks for open PRs against the branch, and generates the release notes, which you can edit.
+   It then starts the [`release.yaml`](https://github.com/coder/coder/actions/workflows/release.yaml) workflow on the release branch.
+3. Ask another release manager to approve the `release` environment.
+
+   The run then tags the commit, then builds, signs, and publishes the release.
+
+After the `release-publish` environment is approved, the run publishes to the package repositories and winget, and to Homebrew for a mainline release.
+The wizard also offers to open a PR that updates the release docs.
+
+If the run fails, re-run it.
+A tag that the failed run created is reused.
+
+To build a release without creating a tag or publishing, run the `release.yaml` workflow with `dry_run` selected.
 
 ### Commit messages
 
