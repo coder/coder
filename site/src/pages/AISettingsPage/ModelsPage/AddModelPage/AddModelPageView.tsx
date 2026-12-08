@@ -5,6 +5,7 @@ import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
 import { OrganizationField } from "#/components/OrganizationAutocomplete/OrganizationAutocomplete";
 import type { ProviderState } from "#/modules/aiModels/providerStates";
+import { CreateModelForm } from "../components/CreateModelForm";
 import { ModelForm } from "../components/ModelForm";
 import { ModelFormBackLink } from "../components/ModelFormHeader";
 import {
@@ -24,6 +25,12 @@ type AddModelPageViewProps = {
 	isSaving: boolean;
 	onProviderChange: (providerKey: string) => void;
 	onCreateModel: (req: TypesGen.CreateChatModelRequest) => Promise<unknown>;
+	/** When set, and not duplicating, renders `CreateModelForm` instead of `ModelForm`. */
+	aiModelCreation?: {
+		chatModels: readonly TypesGen.ChatModel[];
+		canAddConfigurations: boolean;
+		onCreate: (req: TypesGen.CreateAIModelRequest) => Promise<void>;
+	};
 };
 
 const AddModelPageView: React.FC<AddModelPageViewProps> = ({
@@ -37,6 +44,7 @@ const AddModelPageView: React.FC<AddModelPageViewProps> = ({
 	isSaving,
 	onProviderChange,
 	onCreateModel,
+	aiModelCreation,
 }) => {
 	const { organization, accessibleOrganizations, permissionsByOrganization } =
 		useOrganizationModels();
@@ -100,17 +108,29 @@ const AddModelPageView: React.FC<AddModelPageViewProps> = ({
 	return (
 		<div className="flex flex-col gap-4">
 			{refetchError != null && <ErrorAlert error={refetchError} />}
-			<ModelForm
-				duplicateSourceModel={duplicateSourceModel}
-				currentDefaultModel={currentDefaultModel}
-				providerStates={providerStates}
-				selectedProviderState={selectedProviderState}
-				onProviderChange={onProviderChange}
-				isSaving={isSaving}
-				isDeleting={false}
-				onCreateModel={onCreateModel}
-				onUpdateModel={async () => {}}
-			/>
+			{aiModelCreation && !duplicateSourceModel ? (
+				<CreateModelForm
+					providerStates={providerStates}
+					selectedProviderState={selectedProviderState}
+					onProviderChange={onProviderChange}
+					chatModels={aiModelCreation.chatModels}
+					canAddConfigurations={aiModelCreation.canAddConfigurations}
+					isSaving={isSaving}
+					onCreate={aiModelCreation.onCreate}
+				/>
+			) : (
+				<ModelForm
+					duplicateSourceModel={duplicateSourceModel}
+					currentDefaultModel={currentDefaultModel}
+					providerStates={providerStates}
+					selectedProviderState={selectedProviderState}
+					onProviderChange={onProviderChange}
+					isSaving={isSaving}
+					isDeleting={false}
+					onCreateModel={onCreateModel}
+					onUpdateModel={async () => {}}
+				/>
+			)}
 		</div>
 	);
 };

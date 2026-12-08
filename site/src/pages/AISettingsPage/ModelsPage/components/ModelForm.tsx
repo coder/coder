@@ -7,6 +7,8 @@ import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import {
 	buildInitialModelFormValues,
 	buildModelConfigFromForm,
+	compressionThresholdSchema,
+	contextLimitSchema,
 	type ModelFormValues,
 	parsePositiveInteger,
 	parseThresholdInteger,
@@ -23,25 +25,16 @@ import { ModelFormFields, ModelFormOrganizationField } from "./ModelFormFields";
 import { ModelFormBackLink, ModelFormHeader } from "./ModelFormHeader";
 import { ModelFormProviderSelect } from "./ModelFormProviderSelect";
 
-const indefiniteArticle = (word: string): string =>
-	/^[aeiou]/i.test(word) ? "an" : "a";
+/** The add page title for a provider, such as "Add an OpenAI model". */
+export const addModelTitle = (providerLabel: string): string =>
+	`Add ${/^[aeiou]/i.test(providerLabel) ? "an" : "a"} ${providerLabel} model`;
 
 const validationSchema = Yup.object({
 	model: Yup.string().trim().required("Model ID is required."),
 	displayName: Yup.string(),
 	enabled: Yup.boolean(),
-	contextLimit: Yup.string()
-		.required("Context limit is required.")
-		.test(
-			"positive-integer",
-			"Context limit must be a positive integer.",
-			(value) => !value?.trim() || parsePositiveInteger(value) !== null,
-		),
-	compressionThreshold: Yup.string().test(
-		"threshold-range",
-		"Compression threshold must be a number between 0 and 100.",
-		(value) => !value?.trim() || parseThresholdInteger(value) !== null,
-	),
+	contextLimit: contextLimitSchema,
+	compressionThreshold: compressionThresholdSchema,
 	isDefault: Yup.boolean(),
 });
 
@@ -303,7 +296,7 @@ export const ModelForm: React.FC<ModelFormProps> = ({
 			: "Edit model"
 		: isDuplicating
 			? `Duplicate ${providerLabel} model`
-			: `Add ${indefiniteArticle(providerLabel)} ${providerLabel} model`;
+			: addModelTitle(providerLabel);
 
 	return (
 		<>

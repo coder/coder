@@ -4289,6 +4289,18 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
+	/** Lists the organization's AI Governance models for a provider and model. */
+	getAIModels = async (
+		organizationId: string,
+		filter: { provider_id: string; model: string },
+	): Promise<TypesGen.AIModel[]> => {
+		const response = await this.axios.get<TypesGen.AIModel[]>(
+			`/api/experimental/organizations/${organizationId}/ai/models`,
+			{ params: filter },
+		);
+		return response.data;
+	};
+
 	updateChatModel = async (
 		organizationId: string,
 		modelId: string,

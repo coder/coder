@@ -15,12 +15,15 @@ export const ModelFormProviderSelect: React.FC<{
 	onProviderChange: (providerKey: string) => void;
 	disabled: boolean;
 	isEditing: boolean;
+	/** Shows the provider type under the picker. Defaults to true. */
+	showProviderType?: boolean;
 }> = ({
 	providerStates,
 	selectedProviderKey,
 	onProviderChange,
 	disabled,
 	isEditing,
+	showProviderType = true,
 }) => {
 	// Hide disabled providers; the backend rejects new model configs under
 	// them. When editing, keep the selected provider visible so a config
@@ -72,7 +75,7 @@ export const ModelFormProviderSelect: React.FC<{
 					))}
 				</SelectContent>
 			</Select>
-			{selectedProviderType && (
+			{showProviderType && selectedProviderType && (
 				<p className="m-0 text-xs text-content-secondary">
 					Provider type:{" "}
 					<code className="font-mono">{selectedProviderType}</code>

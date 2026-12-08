@@ -47,7 +47,8 @@ import {
 } from "./CoderAgentsConfigurationFields";
 import { ModelFormProviderSelect } from "./ModelFormProviderSelect";
 
-const CollapsibleSection: React.FC<{
+/** A titled section of the model form that expands and collapses. */
+export const CollapsibleSection: React.FC<{
 	title: string;
 	description: React.ReactNode;
 	open: boolean;
