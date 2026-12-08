@@ -17960,6 +17960,565 @@ func (q *sqlQuerier) InsertFile(ctx context.Context, arg InsertFileParams) (File
 	return i, err
 }
 
+const getFoundationBuildByFoundationIDAndBuildNumber = `-- name: GetFoundationBuildByFoundationIDAndBuildNumber :one
+SELECT
+	id, foundation_id, organization_id, foundation_version_id, build_number, action, plan_mode, initiator_id, job_id, plan_build_id, input_state_build_id, module_files_id, plan_summary, created_at, updated_at, has_state, has_plan_file, has_outputs, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+FROM
+	foundation_build_with_user
+WHERE
+	foundation_id = $1 :: uuid
+	AND build_number = $2 :: integer
+`
+
+type GetFoundationBuildByFoundationIDAndBuildNumberParams struct {
+	FoundationID uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	BuildNumber  int32     `db:"build_number" json:"build_number"`
+}
+
+func (q *sqlQuerier) GetFoundationBuildByFoundationIDAndBuildNumber(ctx context.Context, arg GetFoundationBuildByFoundationIDAndBuildNumberParams) (FoundationBuild, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationBuildByFoundationIDAndBuildNumber, arg.FoundationID, arg.BuildNumber)
+	var i FoundationBuild
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.FoundationVersionID,
+		&i.BuildNumber,
+		&i.Action,
+		&i.PlanMode,
+		&i.InitiatorID,
+		&i.JobID,
+		&i.PlanBuildID,
+		&i.InputStateBuildID,
+		&i.ModuleFilesID,
+		&i.PlanSummary,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HasState,
+		&i.HasPlanFile,
+		&i.HasOutputs,
+		&i.InitiatorByAvatarUrl,
+		&i.InitiatorByUsername,
+		&i.InitiatorByName,
+	)
+	return i, err
+}
+
+const getFoundationBuildByID = `-- name: GetFoundationBuildByID :one
+SELECT
+	id, foundation_id, organization_id, foundation_version_id, build_number, action, plan_mode, initiator_id, job_id, plan_build_id, input_state_build_id, module_files_id, plan_summary, created_at, updated_at, has_state, has_plan_file, has_outputs, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+FROM
+	foundation_build_with_user
+WHERE
+	id = $1 :: uuid
+`
+
+func (q *sqlQuerier) GetFoundationBuildByID(ctx context.Context, id uuid.UUID) (FoundationBuild, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationBuildByID, id)
+	var i FoundationBuild
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.FoundationVersionID,
+		&i.BuildNumber,
+		&i.Action,
+		&i.PlanMode,
+		&i.InitiatorID,
+		&i.JobID,
+		&i.PlanBuildID,
+		&i.InputStateBuildID,
+		&i.ModuleFilesID,
+		&i.PlanSummary,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HasState,
+		&i.HasPlanFile,
+		&i.HasOutputs,
+		&i.InitiatorByAvatarUrl,
+		&i.InitiatorByUsername,
+		&i.InitiatorByName,
+	)
+	return i, err
+}
+
+const getFoundationBuildByJobID = `-- name: GetFoundationBuildByJobID :one
+SELECT
+	id, foundation_id, organization_id, foundation_version_id, build_number, action, plan_mode, initiator_id, job_id, plan_build_id, input_state_build_id, module_files_id, plan_summary, created_at, updated_at, has_state, has_plan_file, has_outputs, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+FROM
+	foundation_build_with_user
+WHERE
+	job_id = $1 :: uuid
+`
+
+func (q *sqlQuerier) GetFoundationBuildByJobID(ctx context.Context, jobID uuid.UUID) (FoundationBuild, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationBuildByJobID, jobID)
+	var i FoundationBuild
+	err := row.Scan(
+		&i.ID,
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.FoundationVersionID,
+		&i.BuildNumber,
+		&i.Action,
+		&i.PlanMode,
+		&i.InitiatorID,
+		&i.JobID,
+		&i.PlanBuildID,
+		&i.InputStateBuildID,
+		&i.ModuleFilesID,
+		&i.PlanSummary,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HasState,
+		&i.HasPlanFile,
+		&i.HasOutputs,
+		&i.InitiatorByAvatarUrl,
+		&i.InitiatorByUsername,
+		&i.InitiatorByName,
+	)
+	return i, err
+}
+
+const getFoundationBuildOutputsByID = `-- name: GetFoundationBuildOutputsByID :one
+SELECT
+	foundation_id,
+	organization_id,
+	outputs,
+	outputs_key_id
+FROM
+	foundation_builds
+WHERE
+	id = $1 :: uuid
+`
+
+type GetFoundationBuildOutputsByIDRow struct {
+	FoundationID   uuid.UUID      `db:"foundation_id" json:"foundation_id"`
+	OrganizationID uuid.UUID      `db:"organization_id" json:"organization_id"`
+	Outputs        []byte         `db:"outputs" json:"outputs"`
+	OutputsKeyID   sql.NullString `db:"outputs_key_id" json:"outputs_key_id"`
+}
+
+func (q *sqlQuerier) GetFoundationBuildOutputsByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildOutputsByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationBuildOutputsByID, id)
+	var i GetFoundationBuildOutputsByIDRow
+	err := row.Scan(
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.Outputs,
+		&i.OutputsKeyID,
+	)
+	return i, err
+}
+
+const getFoundationBuildPlanDiffByID = `-- name: GetFoundationBuildPlanDiffByID :one
+SELECT
+	foundation_id,
+	organization_id,
+	plan_diff,
+	plan_diff_key_id
+FROM
+	foundation_builds
+WHERE
+	id = $1 :: uuid
+`
+
+type GetFoundationBuildPlanDiffByIDRow struct {
+	FoundationID   uuid.UUID      `db:"foundation_id" json:"foundation_id"`
+	OrganizationID uuid.UUID      `db:"organization_id" json:"organization_id"`
+	PlanDiff       sql.NullString `db:"plan_diff" json:"plan_diff"`
+	PlanDiffKeyID  sql.NullString `db:"plan_diff_key_id" json:"plan_diff_key_id"`
+}
+
+func (q *sqlQuerier) GetFoundationBuildPlanDiffByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildPlanDiffByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationBuildPlanDiffByID, id)
+	var i GetFoundationBuildPlanDiffByIDRow
+	err := row.Scan(
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.PlanDiff,
+		&i.PlanDiffKeyID,
+	)
+	return i, err
+}
+
+const getFoundationBuildPlanFileByID = `-- name: GetFoundationBuildPlanFileByID :one
+SELECT
+	foundation_id,
+	organization_id,
+	plan_file,
+	plan_file_key_id
+FROM
+	foundation_builds
+WHERE
+	id = $1 :: uuid
+`
+
+type GetFoundationBuildPlanFileByIDRow struct {
+	FoundationID   uuid.UUID      `db:"foundation_id" json:"foundation_id"`
+	OrganizationID uuid.UUID      `db:"organization_id" json:"organization_id"`
+	PlanFile       []byte         `db:"plan_file" json:"plan_file"`
+	PlanFileKeyID  sql.NullString `db:"plan_file_key_id" json:"plan_file_key_id"`
+}
+
+func (q *sqlQuerier) GetFoundationBuildPlanFileByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildPlanFileByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationBuildPlanFileByID, id)
+	var i GetFoundationBuildPlanFileByIDRow
+	err := row.Scan(
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.PlanFile,
+		&i.PlanFileKeyID,
+	)
+	return i, err
+}
+
+const getFoundationBuildProvisionerStateByID = `-- name: GetFoundationBuildProvisionerStateByID :one
+SELECT
+	foundation_id,
+	organization_id,
+	provisioner_state,
+	provisioner_state_key_id
+FROM
+	foundation_builds
+WHERE
+	id = $1 :: uuid
+`
+
+type GetFoundationBuildProvisionerStateByIDRow struct {
+	FoundationID          uuid.UUID      `db:"foundation_id" json:"foundation_id"`
+	OrganizationID        uuid.UUID      `db:"organization_id" json:"organization_id"`
+	ProvisionerState      []byte         `db:"provisioner_state" json:"provisioner_state"`
+	ProvisionerStateKeyID sql.NullString `db:"provisioner_state_key_id" json:"provisioner_state_key_id"`
+}
+
+func (q *sqlQuerier) GetFoundationBuildProvisionerStateByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildProvisionerStateByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationBuildProvisionerStateByID, id)
+	var i GetFoundationBuildProvisionerStateByIDRow
+	err := row.Scan(
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.ProvisionerState,
+		&i.ProvisionerStateKeyID,
+	)
+	return i, err
+}
+
+const getFoundationBuildsByFoundationID = `-- name: GetFoundationBuildsByFoundationID :many
+SELECT
+	id, foundation_id, organization_id, foundation_version_id, build_number, action, plan_mode, initiator_id, job_id, plan_build_id, input_state_build_id, module_files_id, plan_summary, created_at, updated_at, has_state, has_plan_file, has_outputs, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+FROM
+	foundation_build_with_user
+WHERE
+	foundation_id = $1 :: uuid
+	AND CASE
+		-- The pagination cursor is the last ID of the previous page. Builds
+		-- are listed newest first, so the next page holds lower numbers.
+		WHEN $2 :: uuid != '00000000-0000-0000-0000-000000000000' :: uuid THEN (
+			build_number < (
+				SELECT
+					cursor_build.build_number
+				FROM
+					foundation_builds AS cursor_build
+				WHERE
+					cursor_build.id = $2 :: uuid
+					AND cursor_build.foundation_id = $1 :: uuid
+			)
+		)
+		ELSE true
+	END
+ORDER BY
+	build_number DESC OFFSET $3
+LIMIT
+	-- A null limit means "no limit", so 0 means return all
+	NULLIF($4 :: int, 0)
+`
+
+type GetFoundationBuildsByFoundationIDParams struct {
+	FoundationID uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	AfterID      uuid.UUID `db:"after_id" json:"after_id"`
+	OffsetOpt    int32     `db:"offset_opt" json:"offset_opt"`
+	LimitOpt     int32     `db:"limit_opt" json:"limit_opt"`
+}
+
+func (q *sqlQuerier) GetFoundationBuildsByFoundationID(ctx context.Context, arg GetFoundationBuildsByFoundationIDParams) ([]FoundationBuild, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationBuildsByFoundationID,
+		arg.FoundationID,
+		arg.AfterID,
+		arg.OffsetOpt,
+		arg.LimitOpt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FoundationBuild
+	for rows.Next() {
+		var i FoundationBuild
+		if err := rows.Scan(
+			&i.ID,
+			&i.FoundationID,
+			&i.OrganizationID,
+			&i.FoundationVersionID,
+			&i.BuildNumber,
+			&i.Action,
+			&i.PlanMode,
+			&i.InitiatorID,
+			&i.JobID,
+			&i.PlanBuildID,
+			&i.InputStateBuildID,
+			&i.ModuleFilesID,
+			&i.PlanSummary,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.HasState,
+			&i.HasPlanFile,
+			&i.HasOutputs,
+			&i.InitiatorByAvatarUrl,
+			&i.InitiatorByUsername,
+			&i.InitiatorByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertFoundationBuild = `-- name: InsertFoundationBuild :exec
+WITH touched_foundation AS (
+	UPDATE
+		foundations
+	SET
+		updated_at = $3 :: timestamptz
+	WHERE
+		id = $6 :: uuid
+	RETURNING
+		id
+)
+INSERT INTO
+	foundation_builds (
+		id,
+		created_at,
+		updated_at,
+		foundation_id,
+		organization_id,
+		foundation_version_id,
+		build_number,
+		action,
+		plan_mode,
+		initiator_id,
+		job_id,
+		plan_build_id,
+		input_state_build_id,
+		provisioner_state,
+		provisioner_state_key_id
+	)
+VALUES
+	(
+		$1 :: uuid,
+		$2 :: timestamptz,
+		$3 :: timestamptz,
+		(
+			SELECT
+				id
+			FROM
+				touched_foundation
+		),
+		$4 :: uuid,
+		$5 :: uuid,
+		(
+			SELECT
+				COALESCE(MAX(build_number), 0) + 1
+			FROM
+				foundation_builds
+			WHERE
+				foundation_id = $6 :: uuid
+		),
+		$7 :: foundation_build_action,
+		$8 :: foundation_plan_mode,
+		$9 :: uuid,
+		$10 :: uuid,
+		$11 :: uuid,
+		$12 :: uuid,
+		NULLIF($13 :: bytea, '' :: bytea),
+		CASE
+			WHEN NULLIF($13 :: bytea, '' :: bytea) IS NULL THEN NULL
+			ELSE $14 :: text
+		END
+	)
+`
+
+type InsertFoundationBuildParams struct {
+	ID                    uuid.UUID              `db:"id" json:"id"`
+	CreatedAt             time.Time              `db:"created_at" json:"created_at"`
+	UpdatedAt             time.Time              `db:"updated_at" json:"updated_at"`
+	OrganizationID        uuid.UUID              `db:"organization_id" json:"organization_id"`
+	FoundationVersionID   uuid.UUID              `db:"foundation_version_id" json:"foundation_version_id"`
+	FoundationID          uuid.UUID              `db:"foundation_id" json:"foundation_id"`
+	Action                FoundationBuildAction  `db:"action" json:"action"`
+	PlanMode              NullFoundationPlanMode `db:"plan_mode" json:"plan_mode"`
+	InitiatorID           uuid.UUID              `db:"initiator_id" json:"initiator_id"`
+	JobID                 uuid.UUID              `db:"job_id" json:"job_id"`
+	PlanBuildID           uuid.NullUUID          `db:"plan_build_id" json:"plan_build_id"`
+	InputStateBuildID     uuid.NullUUID          `db:"input_state_build_id" json:"input_state_build_id"`
+	ProvisionerState      []byte                 `db:"provisioner_state" json:"provisioner_state"`
+	ProvisionerStateKeyID sql.NullString         `db:"provisioner_state_key_id" json:"provisioner_state_key_id"`
+}
+
+// Sets the foundation's updated_at, then inserts the build with the next
+// build_number of that foundation. Callers hold the foundation's row lock
+// (GetFoundationByIDForUpdate) in a read committed transaction, so two
+// inserts for one foundation cannot read the same number. A caller without
+// the lock waits for it in the update, and then fails on the unique
+// build_number if the holder inserted a build.
+// An empty provisioner_state is stored as NULL, with a NULL key ID.
+func (q *sqlQuerier) InsertFoundationBuild(ctx context.Context, arg InsertFoundationBuildParams) error {
+	_, err := q.db.ExecContext(ctx, insertFoundationBuild,
+		arg.ID,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.OrganizationID,
+		arg.FoundationVersionID,
+		arg.FoundationID,
+		arg.Action,
+		arg.PlanMode,
+		arg.InitiatorID,
+		arg.JobID,
+		arg.PlanBuildID,
+		arg.InputStateBuildID,
+		arg.ProvisionerState,
+		arg.ProvisionerStateKeyID,
+	)
+	return err
+}
+
+const updateFoundationBuildInputStateBuildIDByID = `-- name: UpdateFoundationBuildInputStateBuildIDByID :exec
+UPDATE
+	foundation_builds
+SET
+	input_state_build_id = $1 :: uuid,
+	updated_at = $2 :: timestamptz
+WHERE
+	id = $3 :: uuid
+`
+
+type UpdateFoundationBuildInputStateBuildIDByIDParams struct {
+	InputStateBuildID uuid.NullUUID `db:"input_state_build_id" json:"input_state_build_id"`
+	UpdatedAt         time.Time     `db:"updated_at" json:"updated_at"`
+	ID                uuid.UUID     `db:"id" json:"id"`
+}
+
+func (q *sqlQuerier) UpdateFoundationBuildInputStateBuildIDByID(ctx context.Context, arg UpdateFoundationBuildInputStateBuildIDByIDParams) error {
+	_, err := q.db.ExecContext(ctx, updateFoundationBuildInputStateBuildIDByID, arg.InputStateBuildID, arg.UpdatedAt, arg.ID)
+	return err
+}
+
+const updateFoundationBuildPlanResultByID = `-- name: UpdateFoundationBuildPlanResultByID :execrows
+UPDATE
+	foundation_builds
+SET
+	plan_file = NULLIF($1 :: bytea, '' :: bytea),
+	plan_file_key_id = CASE
+		WHEN NULLIF($1 :: bytea, '' :: bytea) IS NULL THEN NULL
+		ELSE $2 :: text
+	END,
+	module_files_id = $3 :: uuid,
+	plan_summary = $4 :: jsonb,
+	plan_diff = NULLIF($5 :: text, ''),
+	plan_diff_key_id = CASE
+		WHEN NULLIF($5 :: text, '') IS NULL THEN NULL
+		ELSE $6 :: text
+	END,
+	updated_at = $7 :: timestamptz
+WHERE
+	id = $8 :: uuid
+	AND action = 'plan'
+`
+
+type UpdateFoundationBuildPlanResultByIDParams struct {
+	PlanFile      []byte                `db:"plan_file" json:"plan_file"`
+	PlanFileKeyID sql.NullString        `db:"plan_file_key_id" json:"plan_file_key_id"`
+	ModuleFilesID uuid.NullUUID         `db:"module_files_id" json:"module_files_id"`
+	PlanSummary   pqtype.NullRawMessage `db:"plan_summary" json:"plan_summary"`
+	PlanDiff      sql.NullString        `db:"plan_diff" json:"plan_diff"`
+	PlanDiffKeyID sql.NullString        `db:"plan_diff_key_id" json:"plan_diff_key_id"`
+	UpdatedAt     time.Time             `db:"updated_at" json:"updated_at"`
+	ID            uuid.UUID             `db:"id" json:"id"`
+}
+
+// Writes the result of a Plan. A build of another action is left as it is.
+// An empty plan_file or plan_diff is stored as NULL, with a NULL key ID.
+func (q *sqlQuerier) UpdateFoundationBuildPlanResultByID(ctx context.Context, arg UpdateFoundationBuildPlanResultByIDParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateFoundationBuildPlanResultByID,
+		arg.PlanFile,
+		arg.PlanFileKeyID,
+		arg.ModuleFilesID,
+		arg.PlanSummary,
+		arg.PlanDiff,
+		arg.PlanDiffKeyID,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateFoundationBuildStateAndOutputsByID = `-- name: UpdateFoundationBuildStateAndOutputsByID :execrows
+UPDATE
+	foundation_builds
+SET
+	provisioner_state = COALESCE(NULLIF($1 :: bytea, '' :: bytea), provisioner_state),
+	provisioner_state_key_id = CASE
+		WHEN NULLIF($1 :: bytea, '' :: bytea) IS NULL THEN provisioner_state_key_id
+		ELSE $2 :: text
+	END,
+	outputs = COALESCE(NULLIF($3 :: bytea, '' :: bytea), outputs),
+	outputs_key_id = CASE
+		WHEN NULLIF($3 :: bytea, '' :: bytea) IS NULL THEN outputs_key_id
+		ELSE $4 :: text
+	END,
+	updated_at = $5 :: timestamptz
+WHERE
+	id = $6 :: uuid
+	AND action IN ('apply', 'destroy')
+`
+
+type UpdateFoundationBuildStateAndOutputsByIDParams struct {
+	ProvisionerState      []byte         `db:"provisioner_state" json:"provisioner_state"`
+	ProvisionerStateKeyID sql.NullString `db:"provisioner_state_key_id" json:"provisioner_state_key_id"`
+	Outputs               []byte         `db:"outputs" json:"outputs"`
+	OutputsKeyID          sql.NullString `db:"outputs_key_id" json:"outputs_key_id"`
+	UpdatedAt             time.Time      `db:"updated_at" json:"updated_at"`
+	ID                    uuid.UUID      `db:"id" json:"id"`
+}
+
+// Writes the result of an Apply or a Destroy. A Plan is left as it is.
+// An empty provisioner_state or outputs leaves the stored value and its key
+// ID as they are.
+func (q *sqlQuerier) UpdateFoundationBuildStateAndOutputsByID(ctx context.Context, arg UpdateFoundationBuildStateAndOutputsByIDParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateFoundationBuildStateAndOutputsByID,
+		arg.ProvisionerState,
+		arg.ProvisionerStateKeyID,
+		arg.Outputs,
+		arg.OutputsKeyID,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getFoundationByID = `-- name: GetFoundationByID :one
 SELECT
 	id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted

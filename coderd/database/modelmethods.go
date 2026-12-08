@@ -526,6 +526,32 @@ func (v FoundationVersion) RBACObject() rbac.Object {
 		InOrg(v.OrganizationID)
 }
 
+// RBACObject is the object of the build's foundation.
+func (b FoundationBuild) RBACObject() rbac.Object {
+	return rbac.ResourceFoundation.WithID(b.FoundationID).
+		InOrg(b.OrganizationID)
+}
+
+func (r GetFoundationBuildProvisionerStateByIDRow) RBACObject() rbac.Object {
+	return rbac.ResourceFoundation.WithID(r.FoundationID).
+		InOrg(r.OrganizationID)
+}
+
+func (r GetFoundationBuildPlanDiffByIDRow) RBACObject() rbac.Object {
+	return rbac.ResourceFoundation.WithID(r.FoundationID).
+		InOrg(r.OrganizationID)
+}
+
+func (r GetFoundationBuildOutputsByIDRow) RBACObject() rbac.Object {
+	return rbac.ResourceFoundation.WithID(r.FoundationID).
+		InOrg(r.OrganizationID)
+}
+
+func (r GetFoundationBuildPlanFileByIDRow) RBACObject() rbac.Object {
+	return rbac.ResourceFoundation.WithID(r.FoundationID).
+		InOrg(r.OrganizationID)
+}
+
 func (g Group) RBACObject() rbac.Object {
 	return rbac.ResourceGroup.WithID(g.ID).
 		InOrg(g.OrganizationID).
@@ -944,7 +970,8 @@ func (p ProvisionerJob) RBACObject() rbac.Object {
 	switch p.Type {
 	// Only acceptable for known job types at this time because template
 	// admins may not be allowed to view new types.
-	case ProvisionerJobTypeTemplateVersionImport, ProvisionerJobTypeTemplateVersionDryRun, ProvisionerJobTypeWorkspaceBuild:
+	case ProvisionerJobTypeTemplateVersionImport, ProvisionerJobTypeTemplateVersionDryRun, ProvisionerJobTypeWorkspaceBuild,
+		ProvisionerJobTypeFoundationBuild:
 		return rbac.ResourceProvisionerJobs.InOrg(p.OrganizationID)
 
 	default:

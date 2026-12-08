@@ -1,0 +1,221 @@
+-- name: InsertFoundationBuild :exec
+-- Sets the foundation's updated_at, then inserts the build with the next
+-- build_number of that foundation. Callers hold the foundation's row lock
+-- (GetFoundationByIDForUpdate) in a read committed transaction, so two
+-- inserts for one foundation cannot read the same number. A caller without
+-- the lock waits for it in the update, and then fails on the unique
+-- build_number if the holder inserted a build.
+-- An empty provisioner_state is stored as NULL, with a NULL key ID.
+WITH touched_foundation AS (
+	UPDATE
+		foundations
+	SET
+		updated_at = @updated_at :: timestamptz
+	WHERE
+		id = @foundation_id :: uuid
+	RETURNING
+		id
+)
+INSERT INTO
+	foundation_builds (
+		id,
+		created_at,
+		updated_at,
+		foundation_id,
+		organization_id,
+		foundation_version_id,
+		build_number,
+		action,
+		plan_mode,
+		initiator_id,
+		job_id,
+		plan_build_id,
+		input_state_build_id,
+		provisioner_state,
+		provisioner_state_key_id
+	)
+VALUES
+	(
+		@id :: uuid,
+		@created_at :: timestamptz,
+		@updated_at :: timestamptz,
+		(
+			SELECT
+				id
+			FROM
+				touched_foundation
+		),
+		@organization_id :: uuid,
+		@foundation_version_id :: uuid,
+		(
+			SELECT
+				COALESCE(MAX(build_number), 0) + 1
+			FROM
+				foundation_builds
+			WHERE
+				foundation_id = @foundation_id :: uuid
+		),
+		@action :: foundation_build_action,
+		sqlc.narg('plan_mode') :: foundation_plan_mode,
+		@initiator_id :: uuid,
+		@job_id :: uuid,
+		sqlc.narg('plan_build_id') :: uuid,
+		sqlc.narg('input_state_build_id') :: uuid,
+		NULLIF(@provisioner_state :: bytea, '' :: bytea),
+		CASE
+			WHEN NULLIF(@provisioner_state :: bytea, '' :: bytea) IS NULL THEN NULL
+			ELSE sqlc.narg('provisioner_state_key_id') :: text
+		END
+	);
+
+-- name: GetFoundationBuildByID :one
+SELECT
+	*
+FROM
+	foundation_build_with_user
+WHERE
+	id = @id :: uuid;
+
+-- name: GetFoundationBuildByFoundationIDAndBuildNumber :one
+SELECT
+	*
+FROM
+	foundation_build_with_user
+WHERE
+	foundation_id = @foundation_id :: uuid
+	AND build_number = @build_number :: integer;
+
+-- name: GetFoundationBuildByJobID :one
+SELECT
+	*
+FROM
+	foundation_build_with_user
+WHERE
+	job_id = @job_id :: uuid;
+
+-- name: GetFoundationBuildsByFoundationID :many
+SELECT
+	*
+FROM
+	foundation_build_with_user
+WHERE
+	foundation_id = @foundation_id :: uuid
+	AND CASE
+		-- The pagination cursor is the last ID of the previous page. Builds
+		-- are listed newest first, so the next page holds lower numbers.
+		WHEN @after_id :: uuid != '00000000-0000-0000-0000-000000000000' :: uuid THEN (
+			build_number < (
+				SELECT
+					cursor_build.build_number
+				FROM
+					foundation_builds AS cursor_build
+				WHERE
+					cursor_build.id = @after_id :: uuid
+					AND cursor_build.foundation_id = @foundation_id :: uuid
+			)
+		)
+		ELSE true
+	END
+ORDER BY
+	build_number DESC OFFSET @offset_opt
+LIMIT
+	-- A null limit means "no limit", so 0 means return all
+	NULLIF(@limit_opt :: int, 0);
+
+-- name: GetFoundationBuildProvisionerStateByID :one
+SELECT
+	foundation_id,
+	organization_id,
+	provisioner_state,
+	provisioner_state_key_id
+FROM
+	foundation_builds
+WHERE
+	id = @id :: uuid;
+
+-- name: GetFoundationBuildPlanFileByID :one
+SELECT
+	foundation_id,
+	organization_id,
+	plan_file,
+	plan_file_key_id
+FROM
+	foundation_builds
+WHERE
+	id = @id :: uuid;
+
+-- name: GetFoundationBuildPlanDiffByID :one
+SELECT
+	foundation_id,
+	organization_id,
+	plan_diff,
+	plan_diff_key_id
+FROM
+	foundation_builds
+WHERE
+	id = @id :: uuid;
+
+-- name: GetFoundationBuildOutputsByID :one
+SELECT
+	foundation_id,
+	organization_id,
+	outputs,
+	outputs_key_id
+FROM
+	foundation_builds
+WHERE
+	id = @id :: uuid;
+
+-- name: UpdateFoundationBuildInputStateBuildIDByID :exec
+UPDATE
+	foundation_builds
+SET
+	input_state_build_id = sqlc.narg('input_state_build_id') :: uuid,
+	updated_at = @updated_at :: timestamptz
+WHERE
+	id = @id :: uuid;
+
+-- name: UpdateFoundationBuildPlanResultByID :execrows
+-- Writes the result of a Plan. A build of another action is left as it is.
+-- An empty plan_file or plan_diff is stored as NULL, with a NULL key ID.
+UPDATE
+	foundation_builds
+SET
+	plan_file = NULLIF(@plan_file :: bytea, '' :: bytea),
+	plan_file_key_id = CASE
+		WHEN NULLIF(@plan_file :: bytea, '' :: bytea) IS NULL THEN NULL
+		ELSE sqlc.narg('plan_file_key_id') :: text
+	END,
+	module_files_id = sqlc.narg('module_files_id') :: uuid,
+	plan_summary = sqlc.narg('plan_summary') :: jsonb,
+	plan_diff = NULLIF(sqlc.narg('plan_diff') :: text, ''),
+	plan_diff_key_id = CASE
+		WHEN NULLIF(sqlc.narg('plan_diff') :: text, '') IS NULL THEN NULL
+		ELSE sqlc.narg('plan_diff_key_id') :: text
+	END,
+	updated_at = @updated_at :: timestamptz
+WHERE
+	id = @id :: uuid
+	AND action = 'plan';
+
+-- name: UpdateFoundationBuildStateAndOutputsByID :execrows
+-- Writes the result of an Apply or a Destroy. A Plan is left as it is.
+-- An empty provisioner_state or outputs leaves the stored value and its key
+-- ID as they are.
+UPDATE
+	foundation_builds
+SET
+	provisioner_state = COALESCE(NULLIF(@provisioner_state :: bytea, '' :: bytea), provisioner_state),
+	provisioner_state_key_id = CASE
+		WHEN NULLIF(@provisioner_state :: bytea, '' :: bytea) IS NULL THEN provisioner_state_key_id
+		ELSE sqlc.narg('provisioner_state_key_id') :: text
+	END,
+	outputs = COALESCE(NULLIF(@outputs :: bytea, '' :: bytea), outputs),
+	outputs_key_id = CASE
+		WHEN NULLIF(@outputs :: bytea, '' :: bytea) IS NULL THEN outputs_key_id
+		ELSE sqlc.narg('outputs_key_id') :: text
+	END,
+	updated_at = @updated_at :: timestamptz
+WHERE
+	id = @id :: uuid
+	AND action IN ('apply', 'destroy');

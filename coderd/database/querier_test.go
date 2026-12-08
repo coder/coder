@@ -22877,3 +22877,565 @@ func TestTemplateFoundationID(t *testing.T) {
 	require.Equal(t, nullable(otherFoundation.ID), foundationOf(elsewhere))
 	require.False(t, foundationOf(unattached).Valid)
 }
+
+// foundationBuildFixture is a foundation with one version, ready for builds.
+type foundationBuildFixture struct {
+	db         database.Store
+	sqlDB      *sql.DB
+	org        database.Organization
+	user       database.User
+	file       database.File
+	foundation database.Foundation
+	version    database.FoundationVersion
+}
+
+func newFoundationBuildFixture(t *testing.T) foundationBuildFixture {
+	t.Helper()
+
+	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	f := foundationBuildFixture{
+		db:    db,
+		sqlDB: sqlDB,
+		org:   dbgen.Organization(t, db, database.Organization{}),
+		user:  dbgen.User(t, db, database.User{}),
+	}
+	f.file = dbgen.File(t, db, database.File{CreatedBy: f.user.ID})
+	f.foundation, f.version = f.newFoundation(t)
+	return f
+}
+
+func (f foundationBuildFixture) newFoundation(t *testing.T) (database.Foundation, database.FoundationVersion) {
+	t.Helper()
+
+	foundation := dbgen.Foundation(t, f.db, database.Foundation{OrganizationID: f.org.ID, CreatedBy: f.user.ID})
+	version := dbgen.FoundationVersion(t, f.db, database.FoundationVersion{
+		FoundationID:   foundation.ID,
+		OrganizationID: f.org.ID,
+		FileID:         f.file.ID,
+		CreatedBy:      f.user.ID,
+	})
+	return foundation, version
+}
+
+type foundationJobState string
+
+const (
+	// foundationJobQueued has not been picked up by a provisioner.
+	foundationJobQueued foundationJobState = "queued"
+	// foundationJobSucceeded was picked up and completed with no error.
+	foundationJobSucceeded foundationJobState = "succeeded"
+	// foundationJobFailed was picked up and completed with an error.
+	foundationJobFailed foundationJobState = "failed"
+)
+
+func (f foundationBuildFixture) job(t *testing.T, state foundationJobState) database.ProvisionerJob {
+	t.Helper()
+
+	now := sql.NullTime{Time: dbtime.Now(), Valid: true}
+	seed := database.ProvisionerJob{
+		OrganizationID: f.org.ID,
+		InitiatorID:    f.user.ID,
+		Type:           database.ProvisionerJobTypeFoundationBuild,
+	}
+	switch state {
+	case foundationJobQueued:
+	case foundationJobSucceeded:
+		seed.StartedAt = now
+		seed.WorkerID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
+		seed.CompletedAt = now
+	case foundationJobFailed:
+		seed.StartedAt = now
+		seed.WorkerID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
+		seed.CompletedAt = now
+		seed.Error = sql.NullString{String: "terraform failed", Valid: true}
+	default:
+		t.Fatalf("unknown job state %q", state)
+	}
+	return dbgen.ProvisionerJob(t, f.db, nil, seed)
+}
+
+// buildParams returns the arguments for a build of the given foundation,
+// with a new job in the given state.
+func (f foundationBuildFixture) buildParams(t *testing.T, foundation database.Foundation, version database.FoundationVersion, action database.FoundationBuildAction, state foundationJobState) database.InsertFoundationBuildParams {
+	t.Helper()
+
+	now := dbtime.Now()
+	params := database.InsertFoundationBuildParams{
+		ID:                  uuid.New(),
+		CreatedAt:           now,
+		UpdatedAt:           now,
+		FoundationID:        foundation.ID,
+		OrganizationID:      foundation.OrganizationID,
+		FoundationVersionID: version.ID,
+		Action:              action,
+		InitiatorID:         f.user.ID,
+		JobID:               f.job(t, state).ID,
+	}
+	if action == database.FoundationBuildActionPlan {
+		params.PlanMode = database.NullFoundationPlanMode{FoundationPlanMode: database.FoundationPlanModeNormal, Valid: true}
+	}
+	return params
+}
+
+// build inserts a build of the fixture's foundation with the payload the seed
+// holds and a new job in the given state.
+func (f foundationBuildFixture) build(t *testing.T, seed database.FoundationBuildTable, state foundationJobState) database.FoundationBuild {
+	t.Helper()
+
+	seed.FoundationID = f.foundation.ID
+	seed.FoundationVersionID = f.version.ID
+	seed.InitiatorID = f.user.ID
+	seed.JobID = f.job(t, state).ID
+	return dbgen.FoundationBuild(t, f.db, seed)
+}
+
+func TestInsertFoundationBuild(t *testing.T) {
+	t.Parallel()
+
+	t.Run("NumbersFromOnePerFoundation", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFoundationBuildFixture(t)
+		other, otherVersion := f.newFoundation(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		insert := func(foundation database.Foundation, version database.FoundationVersion) database.FoundationBuild {
+			params := f.buildParams(t, foundation, version, database.FoundationBuildActionPlan, foundationJobQueued)
+			// A time no other write to the foundation uses.
+			params.UpdatedAt = params.CreatedAt.Add(time.Hour)
+			require.NoError(t, f.db.InsertFoundationBuild(ctx, params))
+			build, err := f.db.GetFoundationBuildByID(ctx, params.ID)
+			require.NoError(t, err)
+			return build
+		}
+
+		first := insert(f.foundation, f.version)
+		require.EqualValues(t, 1, first.BuildNumber)
+		second := insert(f.foundation, f.version)
+		require.EqualValues(t, 2, second.BuildNumber)
+
+		// Another foundation has its own numbers.
+		otherFirst := insert(other, otherVersion)
+		require.EqualValues(t, 1, otherFirst.BuildNumber)
+
+		// The insert writes the foundation's row.
+		foundation, err := f.db.GetFoundationByID(ctx, f.foundation.ID)
+		require.NoError(t, err)
+		require.True(t, second.UpdatedAt.Equal(foundation.UpdatedAt), "foundation updated_at %s, build updated_at %s", foundation.UpdatedAt, second.UpdatedAt)
+	})
+
+	// Inserts that hold the foundation's row lock take consecutive numbers,
+	// however many run at once.
+	t.Run("ConcurrentUnderRowLock", func(t *testing.T) {
+		t.Parallel()
+
+		const inserts = 8
+		f := newFoundationBuildFixture(t)
+		params := make([]database.InsertFoundationBuildParams, inserts)
+		for i := range params {
+			params[i] = f.buildParams(t, f.foundation, f.version, database.FoundationBuildActionPlan, foundationJobQueued)
+		}
+		ctx := testutil.Context(t, testutil.WaitMedium)
+
+		start := make(chan struct{})
+		var eg errgroup.Group
+		for _, arg := range params {
+			eg.Go(func() error {
+				<-start
+				return f.db.InTx(func(tx database.Store) error {
+					if _, err := tx.GetFoundationByIDForUpdate(ctx, arg.FoundationID); err != nil {
+						return xerrors.Errorf("lock foundation: %w", err)
+					}
+					if err := tx.InsertFoundationBuild(ctx, arg); err != nil {
+						return xerrors.Errorf("insert build: %w", err)
+					}
+					return nil
+				}, nil)
+			})
+		}
+		close(start)
+		require.NoError(t, eg.Wait())
+
+		builds, err := f.db.GetFoundationBuildsByFoundationID(ctx, database.GetFoundationBuildsByFoundationIDParams{FoundationID: f.foundation.ID})
+		require.NoError(t, err)
+		require.Equal(t, []int32{8, 7, 6, 5, 4, 3, 2, 1}, slice.List(builds, func(b database.FoundationBuild) int32 { return b.BuildNumber }))
+	})
+
+	// An insert without the row lock waits for the holder of the lock, and
+	// fails on the build number once the holder has inserted. The holder's
+	// insert does not wait for it.
+	t.Run("WithoutRowLockFailsAlone", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFoundationBuildFixture(t)
+		holderParams := f.buildParams(t, f.foundation, f.version, database.FoundationBuildActionPlan, foundationJobQueued)
+		unlockedParams := f.buildParams(t, f.foundation, f.version, database.FoundationBuildActionPlan, foundationJobQueued)
+		ctx := testutil.Context(t, testutil.WaitMedium)
+
+		locked := make(chan struct{})
+		unlockedWaits := make(chan struct{})
+		holderErr := make(chan error, 1)
+		go func() {
+			holderErr <- f.db.InTx(func(tx database.Store) error {
+				if _, err := tx.GetFoundationByIDForUpdate(ctx, holderParams.FoundationID); err != nil {
+					return xerrors.Errorf("lock foundation: %w", err)
+				}
+				close(locked)
+				select {
+				case <-unlockedWaits:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+				return tx.InsertFoundationBuild(ctx, holderParams)
+			}, nil)
+		}()
+		select {
+		case <-locked:
+		case err := <-holderErr:
+			require.FailNow(t, "transaction ended before it took the lock", "error: %v", err)
+		case <-ctx.Done():
+			require.FailNow(t, "timed out waiting for the lock")
+		}
+
+		unlockedErr := make(chan error, 1)
+		go func() {
+			unlockedErr <- f.db.InsertFoundationBuild(ctx, unlockedParams)
+		}()
+		// The holder inserts only after the other insert waits, so the two
+		// cannot run one after the other by chance.
+		require.Eventually(t, func() bool {
+			if len(unlockedErr) > 0 {
+				return true
+			}
+			var waiting bool
+			err := f.sqlDB.QueryRowContext(ctx, `SELECT EXISTS (
+				SELECT 1 FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%InsertFoundationBuild%'
+			)`).Scan(&waiting)
+			return err == nil && waiting
+		}, testutil.WaitShort, testutil.IntervalFast)
+		close(unlockedWaits)
+
+		require.NoError(t, testutil.RequireReceive(ctx, t, holderErr))
+		err := testutil.RequireReceive(ctx, t, unlockedErr)
+		require.True(t, database.IsUniqueViolation(err, database.UniqueFoundationBuildsFoundationIDBuildNumberKey), "unexpected error: %v", err)
+	})
+
+	// A repeatable read transaction that began before a build was inserted
+	// cannot lock the foundation afterwards.
+	t.Run("FailsLockOfEarlierRepeatableRead", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFoundationBuildFixture(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		snapshotTaken := make(chan struct{})
+		buildInserted := make(chan struct{})
+		txErr := make(chan error, 1)
+		go func() {
+			txErr <- f.db.InTx(func(tx database.Store) error {
+				// The first read fixes the transaction's snapshot.
+				if _, err := tx.GetFoundationByID(ctx, f.foundation.ID); err != nil {
+					return xerrors.Errorf("read foundation: %w", err)
+				}
+				close(snapshotTaken)
+				select {
+				case <-buildInserted:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+				_, err := tx.GetFoundationByIDForUpdate(ctx, f.foundation.ID)
+				return err
+			}, &database.TxOptions{Isolation: sql.LevelRepeatableRead})
+		}()
+
+		select {
+		case <-snapshotTaken:
+		case err := <-txErr:
+			require.FailNow(t, "transaction ended before its first read", "error: %v", err)
+		case <-ctx.Done():
+			require.FailNow(t, "timed out waiting for the transaction's first read")
+		}
+		// Another transaction inserts a build.
+		f.build(t, database.FoundationBuildTable{}, foundationJobQueued)
+		close(buildInserted)
+
+		err := testutil.RequireReceive(ctx, t, txErr)
+		require.True(t, database.IsSerializedError(err), "unexpected error: %v", err)
+	})
+}
+
+func TestFoundationBuildPayloads(t *testing.T) {
+	t.Parallel()
+
+	f := newFoundationBuildFixture(t)
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	// A key ID that no dbcrypt key has. Storing it would break a foreign key.
+	missingKey := sql.NullString{String: "missing-key", Valid: true}
+	require.NoError(t, f.db.InsertDBCryptKey(ctx, database.InsertDBCryptKeyParams{Number: 1, ActiveKeyDigest: "key", Test: "test"}))
+	key := sql.NullString{String: "key", Valid: true}
+
+	// An empty state is no state: the build holds none, and the key ID given
+	// with it is dropped.
+	plan := f.build(t, database.FoundationBuildTable{
+		Action:                database.FoundationBuildActionPlan,
+		ProvisionerState:      []byte{},
+		ProvisionerStateKeyID: missingKey,
+	}, foundationJobSucceeded)
+	require.False(t, plan.HasState)
+	require.False(t, plan.HasPlanFile)
+	require.False(t, plan.HasOutputs)
+	require.Equal(t, database.NullFoundationPlanMode{FoundationPlanMode: database.FoundationPlanModeNormal, Valid: true}, plan.PlanMode)
+	state, err := f.db.GetFoundationBuildProvisionerStateByID(ctx, plan.ID)
+	require.NoError(t, err)
+	require.Empty(t, state.ProvisionerState)
+	require.False(t, state.ProvisionerStateKeyID.Valid)
+
+	// The same holds for the plan file. A plan result with no plan file
+	// stores its diff.
+	rows, err := f.db.UpdateFoundationBuildPlanResultByID(ctx, database.UpdateFoundationBuildPlanResultByIDParams{
+		ID:            plan.ID,
+		PlanFile:      []byte{},
+		PlanFileKeyID: missingKey,
+		PlanDiff:      sql.NullString{String: "diff", Valid: true},
+		UpdatedAt:     dbtime.Now(),
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rows)
+	plan, err = f.db.GetFoundationBuildByID(ctx, plan.ID)
+	require.NoError(t, err)
+	require.False(t, plan.HasPlanFile)
+	planFile, err := f.db.GetFoundationBuildPlanFileByID(ctx, plan.ID)
+	require.NoError(t, err)
+	require.Empty(t, planFile.PlanFile)
+	require.False(t, planFile.PlanFileKeyID.Valid)
+	require.Equal(t, f.foundation.ID, planFile.FoundationID)
+	require.Equal(t, f.foundation.OrganizationID, planFile.OrganizationID)
+	diff, err := f.db.GetFoundationBuildPlanDiffByID(ctx, plan.ID)
+	require.NoError(t, err)
+	require.Equal(t, sql.NullString{String: "diff", Valid: true}, diff.PlanDiff)
+	require.False(t, diff.PlanDiffKeyID.Valid)
+	require.Equal(t, f.foundation.ID, diff.FoundationID)
+	require.Equal(t, f.foundation.OrganizationID, diff.OrganizationID)
+
+	// A plan result with a plan file stores it with the key ID, the module
+	// files and the summary. Its diff is stored with the key ID too.
+	rows, err = f.db.UpdateFoundationBuildPlanResultByID(ctx, database.UpdateFoundationBuildPlanResultByIDParams{
+		ID:            plan.ID,
+		PlanFile:      []byte("plan file"),
+		PlanFileKeyID: key,
+		ModuleFilesID: uuid.NullUUID{UUID: f.file.ID, Valid: true},
+		PlanSummary:   pqtype.NullRawMessage{RawMessage: json.RawMessage(`{"add": 1}`), Valid: true},
+		PlanDiff:      sql.NullString{String: "diff", Valid: true},
+		PlanDiffKeyID: key,
+		UpdatedAt:     dbtime.Now(),
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rows)
+	plan, err = f.db.GetFoundationBuildByID(ctx, plan.ID)
+	require.NoError(t, err)
+	require.True(t, plan.HasPlanFile)
+	require.Equal(t, uuid.NullUUID{UUID: f.file.ID, Valid: true}, plan.ModuleFilesID)
+	require.JSONEq(t, `{"add": 1}`, string(plan.PlanSummary.RawMessage))
+	planFile, err = f.db.GetFoundationBuildPlanFileByID(ctx, plan.ID)
+	require.NoError(t, err)
+	require.Equal(t, []byte("plan file"), planFile.PlanFile)
+	require.Equal(t, key, planFile.PlanFileKeyID)
+	diff, err = f.db.GetFoundationBuildPlanDiffByID(ctx, plan.ID)
+	require.NoError(t, err)
+	require.Equal(t, sql.NullString{String: "diff", Valid: true}, diff.PlanDiff)
+	require.Equal(t, key, diff.PlanDiffKeyID)
+
+	// An empty diff is no diff, and the key ID given with it is dropped.
+	rows, err = f.db.UpdateFoundationBuildPlanResultByID(ctx, database.UpdateFoundationBuildPlanResultByIDParams{
+		ID:            plan.ID,
+		PlanFile:      []byte("plan file"),
+		PlanFileKeyID: key,
+		PlanDiff:      sql.NullString{String: "", Valid: true},
+		PlanDiffKeyID: missingKey,
+		UpdatedAt:     dbtime.Now(),
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rows)
+	diff, err = f.db.GetFoundationBuildPlanDiffByID(ctx, plan.ID)
+	require.NoError(t, err)
+	require.False(t, diff.PlanDiff.Valid)
+	require.False(t, diff.PlanDiffKeyID.Valid)
+
+	// An Apply that stores state and outputs holds both, with their key IDs.
+	apply := f.build(t, database.FoundationBuildTable{
+		Action:                database.FoundationBuildActionApply,
+		PlanBuildID:           uuid.NullUUID{UUID: plan.ID, Valid: true},
+		ProvisionerState:      []byte("state of the apply"),
+		ProvisionerStateKeyID: key,
+		Outputs:               []byte("outputs of the apply"),
+		OutputsKeyID:          key,
+	}, foundationJobSucceeded)
+	require.True(t, apply.HasState)
+	require.True(t, apply.HasOutputs)
+	require.Equal(t, uuid.NullUUID{UUID: plan.ID, Valid: true}, apply.PlanBuildID)
+	requireApplyHoldsBoth := func() {
+		t.Helper()
+		state, err := f.db.GetFoundationBuildProvisionerStateByID(ctx, apply.ID)
+		require.NoError(t, err)
+		require.Equal(t, []byte("state of the apply"), state.ProvisionerState)
+		require.Equal(t, key, state.ProvisionerStateKeyID)
+		outputs, err := f.db.GetFoundationBuildOutputsByID(ctx, apply.ID)
+		require.NoError(t, err)
+		require.Equal(t, []byte("outputs of the apply"), outputs.Outputs)
+		require.Equal(t, key, outputs.OutputsKeyID)
+	}
+	requireApplyHoldsBoth()
+
+	// A second store with no state and no outputs keeps what the Apply
+	// holds, with the key IDs.
+	rows, err = f.db.UpdateFoundationBuildStateAndOutputsByID(ctx, database.UpdateFoundationBuildStateAndOutputsByIDParams{
+		ID:                    apply.ID,
+		ProvisionerState:      []byte{},
+		ProvisionerStateKeyID: missingKey,
+		Outputs:               []byte{},
+		OutputsKeyID:          missingKey,
+		UpdatedAt:             dbtime.Now(),
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rows)
+	requireApplyHoldsBoth()
+
+	// A later Apply that stores no state and no outputs holds neither.
+	failed := f.build(t, database.FoundationBuildTable{Action: database.FoundationBuildActionApply}, foundationJobFailed)
+	rows, err = f.db.UpdateFoundationBuildStateAndOutputsByID(ctx, database.UpdateFoundationBuildStateAndOutputsByIDParams{
+		ID:                    failed.ID,
+		ProvisionerState:      []byte{},
+		ProvisionerStateKeyID: missingKey,
+		Outputs:               []byte{},
+		OutputsKeyID:          missingKey,
+		UpdatedAt:             dbtime.Now(),
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rows)
+	failed, err = f.db.GetFoundationBuildByID(ctx, failed.ID)
+	require.NoError(t, err)
+	require.False(t, failed.HasState)
+	require.False(t, failed.HasOutputs)
+
+	// At pick-up a build records the state build it starts from.
+	require.NoError(t, f.db.UpdateFoundationBuildInputStateBuildIDByID(ctx, database.UpdateFoundationBuildInputStateBuildIDByIDParams{
+		ID:                failed.ID,
+		InputStateBuildID: uuid.NullUUID{UUID: apply.ID, Valid: true},
+		UpdatedAt:         dbtime.Now(),
+	}))
+	failed, err = f.db.GetFoundationBuildByID(ctx, failed.ID)
+	require.NoError(t, err)
+	require.Equal(t, uuid.NullUUID{UUID: apply.ID, Valid: true}, failed.InputStateBuildID)
+
+	// A Plan inserted with state holds it at once, and can name itself as the
+	// build whose state it read.
+	pushedID := uuid.New()
+	pushed := f.build(t, database.FoundationBuildTable{
+		ID:                    pushedID,
+		Action:                database.FoundationBuildActionPlan,
+		InputStateBuildID:     uuid.NullUUID{UUID: pushedID, Valid: true},
+		ProvisionerState:      []byte("pushed state"),
+		ProvisionerStateKeyID: key,
+	}, foundationJobQueued)
+	require.True(t, pushed.HasState)
+	require.Equal(t, uuid.NullUUID{UUID: pushedID, Valid: true}, pushed.InputStateBuildID)
+	state, err = f.db.GetFoundationBuildProvisionerStateByID(ctx, pushed.ID)
+	require.NoError(t, err)
+	require.Equal(t, []byte("pushed state"), state.ProvisionerState)
+	require.Equal(t, key, state.ProvisionerStateKeyID)
+}
+
+// TestFoundationBuildResultStores checks which builds each of the two result
+// stores writes, and the row count each reports.
+func TestFoundationBuildResultStores(t *testing.T) {
+	t.Parallel()
+
+	f := newFoundationBuildFixture(t)
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	plan := f.build(t, database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}, foundationJobSucceeded)
+	apply := f.build(t, database.FoundationBuildTable{Action: database.FoundationBuildActionApply}, foundationJobSucceeded)
+	destroy := f.build(t, database.FoundationBuildTable{Action: database.FoundationBuildActionDestroy}, foundationJobSucceeded)
+	missing := uuid.New()
+
+	storePlanResult := func(id uuid.UUID) int64 {
+		rows, err := f.db.UpdateFoundationBuildPlanResultByID(ctx, database.UpdateFoundationBuildPlanResultByIDParams{
+			ID:        id,
+			PlanFile:  []byte("plan file"),
+			PlanDiff:  sql.NullString{String: "diff", Valid: true},
+			UpdatedAt: dbtime.Now(),
+		})
+		require.NoError(t, err)
+		return rows
+	}
+	storeStateAndOutputs := func(id uuid.UUID) int64 {
+		rows, err := f.db.UpdateFoundationBuildStateAndOutputsByID(ctx, database.UpdateFoundationBuildStateAndOutputsByIDParams{
+			ID:               id,
+			ProvisionerState: []byte("state"),
+			Outputs:          []byte("outputs"),
+			UpdatedAt:        dbtime.Now(),
+		})
+		require.NoError(t, err)
+		return rows
+	}
+	stored := func(id uuid.UUID) database.FoundationBuild {
+		build, err := f.db.GetFoundationBuildByID(ctx, id)
+		require.NoError(t, err)
+		return build
+	}
+
+	require.EqualValues(t, 1, storePlanResult(plan.ID))
+	require.EqualValues(t, 0, storePlanResult(apply.ID))
+	require.EqualValues(t, 0, storePlanResult(destroy.ID))
+	require.EqualValues(t, 0, storePlanResult(missing))
+
+	require.EqualValues(t, 1, storeStateAndOutputs(apply.ID))
+	require.EqualValues(t, 1, storeStateAndOutputs(destroy.ID))
+	require.EqualValues(t, 0, storeStateAndOutputs(plan.ID))
+	require.EqualValues(t, 0, storeStateAndOutputs(missing))
+
+	// A build that a store reported no row for holds none of its values.
+	plan = stored(plan.ID)
+	require.True(t, plan.HasPlanFile)
+	require.False(t, plan.HasState)
+	require.False(t, plan.HasOutputs)
+	for _, id := range []uuid.UUID{apply.ID, destroy.ID} {
+		build := stored(id)
+		require.True(t, build.HasState)
+		require.False(t, build.HasPlanFile)
+	}
+}
+
+func TestGetFoundationBuildsByFoundationID(t *testing.T) {
+	t.Parallel()
+
+	f := newFoundationBuildFixture(t)
+	builds := make([]database.FoundationBuild, 5)
+	for i := range builds {
+		builds[i] = f.build(t, database.FoundationBuildTable{}, foundationJobQueued)
+	}
+	// Another foundation, with builds of its own.
+	other := f
+	other.foundation, other.version = f.newFoundation(t)
+	var otherNewest database.FoundationBuild
+	for range 3 {
+		otherNewest = other.build(t, database.FoundationBuildTable{}, foundationJobQueued)
+	}
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	numbers := func(arg database.GetFoundationBuildsByFoundationIDParams) []int32 {
+		arg.FoundationID = f.foundation.ID
+		page, err := f.db.GetFoundationBuildsByFoundationID(ctx, arg)
+		require.NoError(t, err)
+		return slice.List(page, func(b database.FoundationBuild) int32 { return b.BuildNumber })
+	}
+
+	require.Equal(t, []int32{5, 4, 3, 2, 1}, numbers(database.GetFoundationBuildsByFoundationIDParams{}))
+	require.Equal(t, []int32{4, 3}, numbers(database.GetFoundationBuildsByFoundationIDParams{OffsetOpt: 1, LimitOpt: 2}))
+	// The page after build 4 starts at build 3.
+	require.Equal(t, []int32{3, 2}, numbers(database.GetFoundationBuildsByFoundationIDParams{AfterID: builds[3].ID, LimitOpt: 2}))
+	// A build of another foundation is not a cursor.
+	require.Empty(t, numbers(database.GetFoundationBuildsByFoundationIDParams{AfterID: otherNewest.ID}))
+}

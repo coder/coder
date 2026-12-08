@@ -1799,6 +1799,84 @@ func FoundationVersion(t testing.TB, db database.Store, seed database.Foundation
 	return version
 }
 
+// FoundationBuild inserts a build of a foundation, stores the results the seed
+// holds and returns the build as reads see it. BuildNumber in the seed is not
+// applied: the build takes the next number of its foundation. A Plan is given
+// the normal plan mode unless the seed sets one.
+func FoundationBuild(t testing.TB, db database.Store, seed database.FoundationBuildTable) database.FoundationBuild {
+	id := takeFirst(seed.ID, uuid.New())
+	action := takeFirst(seed.Action, database.FoundationBuildActionPlan)
+	isPlan := action == database.FoundationBuildActionPlan
+
+	organizationID := seed.OrganizationID
+	if organizationID == uuid.Nil && seed.FoundationID != uuid.Nil {
+		foundation, err := db.GetFoundationByID(genCtx, seed.FoundationID)
+		require.NoError(t, err, "get foundation")
+		organizationID = foundation.OrganizationID
+	}
+
+	planMode := seed.PlanMode
+	if isPlan && !planMode.Valid {
+		planMode = database.NullFoundationPlanMode{FoundationPlanMode: database.FoundationPlanModeNormal, Valid: true}
+	}
+	// Only a Plan holds state from the moment it is inserted.
+	var insertedState []byte
+	var insertedStateKeyID sql.NullString
+	if isPlan {
+		insertedState = seed.ProvisionerState
+		insertedStateKeyID = seed.ProvisionerStateKeyID
+	}
+	params := database.InsertFoundationBuildParams{
+		ID:                    id,
+		CreatedAt:             takeFirst(seed.CreatedAt, dbtime.Now()),
+		UpdatedAt:             takeFirst(seed.UpdatedAt, dbtime.Now()),
+		FoundationID:          takeFirst(seed.FoundationID, uuid.New()),
+		OrganizationID:        takeFirst(organizationID, uuid.New()),
+		FoundationVersionID:   takeFirst(seed.FoundationVersionID, uuid.New()),
+		Action:                action,
+		PlanMode:              planMode,
+		InitiatorID:           takeFirst(seed.InitiatorID, uuid.New()),
+		JobID:                 takeFirst(seed.JobID, uuid.New()),
+		PlanBuildID:           seed.PlanBuildID,
+		InputStateBuildID:     seed.InputStateBuildID,
+		ProvisionerState:      insertedState,
+		ProvisionerStateKeyID: insertedStateKeyID,
+	}
+	err := db.InsertFoundationBuild(genCtx, params)
+	require.NoError(t, err, "insert foundation build")
+
+	if len(seed.PlanFile) > 0 || seed.ModuleFilesID.Valid || seed.PlanSummary.Valid || seed.PlanDiff.Valid {
+		rows, err := db.UpdateFoundationBuildPlanResultByID(genCtx, database.UpdateFoundationBuildPlanResultByIDParams{
+			ID:            id,
+			PlanFile:      seed.PlanFile,
+			PlanFileKeyID: seed.PlanFileKeyID,
+			ModuleFilesID: seed.ModuleFilesID,
+			PlanSummary:   seed.PlanSummary,
+			PlanDiff:      seed.PlanDiff,
+			PlanDiffKeyID: seed.PlanDiffKeyID,
+			UpdatedAt:     params.UpdatedAt,
+		})
+		require.NoError(t, err, "store foundation build plan result")
+		require.EqualValues(t, 1, rows, "only a Plan stores a plan result")
+	}
+	if !isPlan && (len(seed.ProvisionerState) > 0 || len(seed.Outputs) > 0) {
+		rows, err := db.UpdateFoundationBuildStateAndOutputsByID(genCtx, database.UpdateFoundationBuildStateAndOutputsByIDParams{
+			ID:                    id,
+			ProvisionerState:      seed.ProvisionerState,
+			ProvisionerStateKeyID: seed.ProvisionerStateKeyID,
+			Outputs:               seed.Outputs,
+			OutputsKeyID:          seed.OutputsKeyID,
+			UpdatedAt:             params.UpdatedAt,
+		})
+		require.NoError(t, err, "store foundation build state and outputs")
+		require.EqualValues(t, 1, rows, "store foundation build state and outputs")
+	}
+
+	build, err := db.GetFoundationBuildByID(genCtx, id)
+	require.NoError(t, err, "get foundation build")
+	return build
+}
+
 func TemplateVersionVariable(t testing.TB, db database.Store, orig database.TemplateVersionVariable) database.TemplateVersionVariable {
 	version, err := db.InsertTemplateVersionVariable(genCtx, database.InsertTemplateVersionVariableParams{
 		TemplateVersionID: takeFirst(orig.TemplateVersionID, uuid.New()),

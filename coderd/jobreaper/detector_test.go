@@ -534,18 +534,53 @@ func TestDetectorPendingOtherJobTypes(t *testing.T) {
 		Input:          input,
 	})
 
+	// Foundation build job.
+	foundation := dbgen.Foundation(t, env.DB, database.Foundation{
+		OrganizationID: org.ID,
+		CreatedBy:      user.ID,
+	})
+	foundationVersion := dbgen.FoundationVersion(t, env.DB, database.FoundationVersion{
+		FoundationID: foundation.ID,
+		FileID:       file.ID,
+		CreatedBy:    user.ID,
+	})
+	foundationBuildJob := dbgen.ProvisionerJob(t, env.DB, env.Pubsub, database.ProvisionerJob{
+		CreatedAt: thirtyFiveMinAgo,
+		UpdatedAt: thirtyFiveMinAgo,
+		StartedAt: sql.NullTime{
+			Time:  time.Time{},
+			Valid: false,
+		},
+		OrganizationID: org.ID,
+		InitiatorID:    user.ID,
+		Provisioner:    database.ProvisionerTypeEcho,
+		StorageMethod:  database.ProvisionerStorageMethodFile,
+		FileID:         file.ID,
+		Type:           database.ProvisionerJobTypeFoundationBuild,
+		Input:          []byte("{}"),
+	})
+	_ = dbgen.FoundationBuild(t, env.DB, database.FoundationBuildTable{
+		FoundationID:        foundation.ID,
+		FoundationVersionID: foundationVersion.ID,
+		InitiatorID:         user.ID,
+		JobID:               foundationBuildJob.ID,
+	})
+
 	t.Log("template import job ID: ", templateImportJob.ID)
 	t.Log("template dry-run job ID: ", templateDryRunJob.ID)
+	t.Log("foundation build job ID: ", foundationBuildJob.ID)
 
 	stats := env.tick(ctx, now)
 	require.NoError(t, stats.Error)
-	require.Len(t, stats.TerminatedJobIDs, 2)
+	require.Len(t, stats.TerminatedJobIDs, 3)
 	require.Contains(t, stats.TerminatedJobIDs, templateImportJob.ID)
 	require.Contains(t, stats.TerminatedJobIDs, templateDryRunJob.ID)
+	require.Contains(t, stats.TerminatedJobIDs, foundationBuildJob.ID)
 
-	// Check that both jobs were terminated as pending.
+	// Check that all three jobs were terminated as pending.
 	requireTerminatedJob(ctx, t, env.DB, templateImportJob.ID, now, jobreaper.Pending)
 	requireTerminatedJob(ctx, t, env.DB, templateDryRunJob.ID, now, jobreaper.Pending)
+	requireTerminatedJob(ctx, t, env.DB, foundationBuildJob.ID, now, jobreaper.Pending)
 }
 
 func TestDetectorHungCanceledJob(t *testing.T) {

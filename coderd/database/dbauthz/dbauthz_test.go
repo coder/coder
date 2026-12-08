@@ -2618,6 +2618,13 @@ func (s *MethodTestSuite) TestProvisionerJob() {
 		dbm.EXPECT().GetTemplateByID(gomock.Any(), tpl.ID).Return(tpl, nil).AnyTimes()
 		check.Args(j.ID).Asserts(v.RBACObject(tpl), policy.ActionRead).Returns(j)
 	}))
+	s.Run("FoundationBuild/GetProvisionerJobByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		j := testutil.Fake(s.T(), faker, database.ProvisionerJob{Type: database.ProvisionerJobTypeFoundationBuild})
+		b := testutil.Fake(s.T(), faker, database.FoundationBuild{JobID: j.ID})
+		dbm.EXPECT().GetProvisionerJobByID(gomock.Any(), j.ID).Return(j, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationBuildByJobID(gomock.Any(), j.ID).Return(b, nil).AnyTimes()
+		check.Args(j.ID).Asserts(b, policy.ActionRead).Returns(j)
+	}))
 	s.Run("Build/UpdateProvisionerJobWithCancelByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		tpl := testutil.Fake(s.T(), faker, database.Template{AllowUserCancelWorkspaceJobs: true})
 		ws := testutil.Fake(s.T(), faker, database.Workspace{TemplateID: tpl.ID})
@@ -3562,6 +3569,98 @@ func (s *MethodTestSuite) TestFoundation() {
 		dbm.EXPECT().GetFoundationByID(gomock.Any(), current.ID).Return(current, nil).AnyTimes()
 		dbm.EXPECT().UpdateTemplateFoundationIDByID(gomock.Any(), arg).Return(int64(1), nil).AnyTimes()
 		check.Args(arg).Asserts(t1, policy.ActionUpdate, current, policy.ActionAttach).Returns(int64(1))
+	}))
+	s.Run("Plan/InsertFoundationBuild", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		arg := database.InsertFoundationBuildParams{ID: uuid.New(), FoundationID: f.ID, OrganizationID: f.OrganizationID, Action: database.FoundationBuildActionPlan}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().InsertFoundationBuild(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionUpdate).Returns()
+	}))
+	s.Run("PlanWithState/InsertFoundationBuild", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		arg := database.InsertFoundationBuildParams{ID: uuid.New(), FoundationID: f.ID, OrganizationID: f.OrganizationID, Action: database.FoundationBuildActionPlan, ProvisionerState: []byte("{}")}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().InsertFoundationBuild(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionApply).Returns()
+	}))
+	s.Run("Apply/InsertFoundationBuild", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		arg := database.InsertFoundationBuildParams{ID: uuid.New(), FoundationID: f.ID, OrganizationID: f.OrganizationID, Action: database.FoundationBuildActionApply}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().InsertFoundationBuild(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionApply).Returns()
+	}))
+	s.Run("Destroy/InsertFoundationBuild", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		arg := database.InsertFoundationBuildParams{ID: uuid.New(), FoundationID: f.ID, OrganizationID: f.OrganizationID, Action: database.FoundationBuildActionDestroy}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().InsertFoundationBuild(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionApply).Returns()
+	}))
+	s.Run("GetFoundationBuildByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		b := testutil.Fake(s.T(), faker, database.FoundationBuild{})
+		dbm.EXPECT().GetFoundationBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
+		check.Args(b.ID).Asserts(rbac.ResourceFoundation.WithID(b.FoundationID).InOrg(b.OrganizationID), policy.ActionRead).Returns(b)
+	}))
+	s.Run("GetFoundationBuildByFoundationIDAndBuildNumber", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		b := testutil.Fake(s.T(), faker, database.FoundationBuild{})
+		arg := database.GetFoundationBuildByFoundationIDAndBuildNumberParams{FoundationID: b.FoundationID, BuildNumber: b.BuildNumber}
+		dbm.EXPECT().GetFoundationBuildByFoundationIDAndBuildNumber(gomock.Any(), arg).Return(b, nil).AnyTimes()
+		check.Args(arg).Asserts(b, policy.ActionRead).Returns(b)
+	}))
+	s.Run("GetFoundationBuildByJobID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		b := testutil.Fake(s.T(), faker, database.FoundationBuild{})
+		dbm.EXPECT().GetFoundationBuildByJobID(gomock.Any(), b.JobID).Return(b, nil).AnyTimes()
+		check.Args(b.JobID).Asserts(b, policy.ActionRead).Returns(b)
+	}))
+	s.Run("GetFoundationBuildsByFoundationID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		a := testutil.Fake(s.T(), faker, database.FoundationBuild{FoundationID: f.ID, OrganizationID: f.OrganizationID})
+		b := testutil.Fake(s.T(), faker, database.FoundationBuild{FoundationID: f.ID, OrganizationID: f.OrganizationID})
+		arg := database.GetFoundationBuildsByFoundationIDParams{FoundationID: f.ID}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationBuildsByFoundationID(gomock.Any(), arg).Return([]database.FoundationBuild{a, b}, nil).AnyTimes()
+		check.Args(arg).Asserts(f, policy.ActionRead).Returns(slice.New(a, b))
+	}))
+	s.Run("GetFoundationBuildProvisionerStateByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		id := uuid.New()
+		row := testutil.Fake(s.T(), faker, database.GetFoundationBuildProvisionerStateByIDRow{})
+		dbm.EXPECT().GetFoundationBuildProvisionerStateByID(gomock.Any(), id).Return(row, nil).AnyTimes()
+		check.Args(id).Asserts(rbac.ResourceFoundation.WithID(row.FoundationID).InOrg(row.OrganizationID), policy.ActionApply).Returns(row)
+	}))
+	s.Run("GetFoundationBuildPlanFileByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		id := uuid.New()
+		row := testutil.Fake(s.T(), faker, database.GetFoundationBuildPlanFileByIDRow{})
+		dbm.EXPECT().GetFoundationBuildPlanFileByID(gomock.Any(), id).Return(row, nil).AnyTimes()
+		check.Args(id).Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(row)
+	}))
+	s.Run("GetFoundationBuildPlanDiffByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		id := uuid.New()
+		row := testutil.Fake(s.T(), faker, database.GetFoundationBuildPlanDiffByIDRow{})
+		dbm.EXPECT().GetFoundationBuildPlanDiffByID(gomock.Any(), id).Return(row, nil).AnyTimes()
+		check.Args(id).Asserts(rbac.ResourceFoundation.WithID(row.FoundationID).InOrg(row.OrganizationID), policy.ActionRead).Returns(row)
+	}))
+	s.Run("GetFoundationBuildOutputsByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		id := uuid.New()
+		row := testutil.Fake(s.T(), faker, database.GetFoundationBuildOutputsByIDRow{})
+		dbm.EXPECT().GetFoundationBuildOutputsByID(gomock.Any(), id).Return(row, nil).AnyTimes()
+		check.Args(id).Asserts(rbac.ResourceFoundation.WithID(row.FoundationID).InOrg(row.OrganizationID), policy.ActionRead).Returns(row)
+	}))
+	s.Run("UpdateFoundationBuildInputStateBuildIDByID", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.UpdateFoundationBuildInputStateBuildIDByIDParams{ID: uuid.New()}
+		dbm.EXPECT().UpdateFoundationBuildInputStateBuildIDByID(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionUpdate).Returns()
+	}))
+	s.Run("UpdateFoundationBuildPlanResultByID", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.UpdateFoundationBuildPlanResultByIDParams{ID: uuid.New()}
+		dbm.EXPECT().UpdateFoundationBuildPlanResultByID(gomock.Any(), arg).Return(int64(1), nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionUpdate).Returns(int64(1))
+	}))
+	s.Run("UpdateFoundationBuildStateAndOutputsByID", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.UpdateFoundationBuildStateAndOutputsByIDParams{ID: uuid.New()}
+		dbm.EXPECT().UpdateFoundationBuildStateAndOutputsByID(gomock.Any(), arg).Return(int64(1), nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionUpdate).Returns(int64(1))
 	}))
 }
 
@@ -5319,6 +5418,15 @@ func (s *MethodTestSuite) TestExtraMethods() {
 			Tags:           tags,
 		})
 		dbgen.WorkspaceBuild(s.T(), db, database.WorkspaceBuild{ID: wbID, WorkspaceID: w.ID, TemplateVersionID: tv.ID, JobID: j2.ID})
+		f := dbgen.Foundation(s.T(), db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+		file := dbgen.File(s.T(), db, database.File{CreatedBy: user.ID})
+		fv := dbgen.FoundationVersion(s.T(), db, database.FoundationVersion{FoundationID: f.ID, FileID: file.ID, CreatedBy: user.ID})
+		j3 := dbgen.ProvisionerJob(s.T(), db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			Type:           database.ProvisionerJobTypeFoundationBuild,
+			Tags:           tags,
+		})
+		dbgen.FoundationBuild(s.T(), db, database.FoundationBuildTable{FoundationID: f.ID, FoundationVersionID: fv.ID, InitiatorID: user.ID, JobID: j3.ID})
 
 		ds, err := db.GetProvisionerJobsByOrganizationAndStatusWithQueuePositionAndProvisioner(context.Background(), database.GetProvisionerJobsByOrganizationAndStatusWithQueuePositionAndProvisionerParams{
 			OrganizationID: org.ID,
@@ -5328,7 +5436,7 @@ func (s *MethodTestSuite) TestExtraMethods() {
 		check.Args(database.GetProvisionerJobsByOrganizationAndStatusWithQueuePositionAndProvisionerParams{
 			OrganizationID: org.ID,
 			InitiatorID:    uuid.Nil,
-		}).Asserts(j1, policy.ActionRead, j2, policy.ActionRead).Returns(ds)
+		}).Asserts(j1, policy.ActionRead, j2, policy.ActionRead, rbac.ResourceProvisionerJobs.InOrg(org.ID), policy.ActionRead).Returns(ds)
 	}))
 }
 

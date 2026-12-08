@@ -332,6 +332,7 @@ var (
 					rbac.ResourceWorkspaceDormant.Type:  {policy.ActionRead, policy.ActionUpdate},
 					rbac.ResourceProvisionerJobs.Type:   {policy.ActionRead, policy.ActionUpdate},
 					rbac.ResourceProvisionerDaemon.Type: {policy.ActionRead},
+					rbac.ResourceFoundation.Type:        {policy.ActionRead},
 				}),
 				User:    []rbac.Permission{},
 				ByOrgID: map[string]rbac.OrgPermissions{},
@@ -1795,6 +1796,12 @@ func (q *querier) authorizeProvisionerJob(ctx context.Context, job database.Prov
 		_, err := authorizedTemplateVersionFromJob(ctx, q, job)
 		if err != nil {
 			return xerrors.Errorf("fetch related template version: %w", err)
+		}
+	case database.ProvisionerJobTypeFoundationBuild:
+		// Authorized call to get foundation build.
+		_, err := q.GetFoundationBuildByJobID(ctx, job.ID)
+		if err != nil {
+			return xerrors.Errorf("fetch related foundation build: %w", err)
 		}
 	default:
 		return xerrors.Errorf("unknown job type: %q", job.Type)
@@ -4386,6 +4393,44 @@ func (q *querier) GetForcedMCPServerConfigsByOrganization(ctx context.Context, o
 	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetForcedMCPServerConfigsByOrganization)(ctx, organizationID)
 }
 
+func (q *querier) GetFoundationBuildByFoundationIDAndBuildNumber(ctx context.Context, arg database.GetFoundationBuildByFoundationIDAndBuildNumberParams) (database.FoundationBuild, error) {
+	return fetch(q.log, q.auth, q.db.GetFoundationBuildByFoundationIDAndBuildNumber)(ctx, arg)
+}
+
+func (q *querier) GetFoundationBuildByID(ctx context.Context, id uuid.UUID) (database.FoundationBuild, error) {
+	return fetch(q.log, q.auth, q.db.GetFoundationBuildByID)(ctx, id)
+}
+
+func (q *querier) GetFoundationBuildByJobID(ctx context.Context, jobID uuid.UUID) (database.FoundationBuild, error) {
+	return fetch(q.log, q.auth, q.db.GetFoundationBuildByJobID)(ctx, jobID)
+}
+
+func (q *querier) GetFoundationBuildOutputsByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildOutputsByIDRow, error) {
+	return fetch(q.log, q.auth, q.db.GetFoundationBuildOutputsByID)(ctx, id)
+}
+
+func (q *querier) GetFoundationBuildPlanDiffByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildPlanDiffByIDRow, error) {
+	return fetch(q.log, q.auth, q.db.GetFoundationBuildPlanDiffByID)(ctx, id)
+}
+
+func (q *querier) GetFoundationBuildPlanFileByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildPlanFileByIDRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return database.GetFoundationBuildPlanFileByIDRow{}, err
+	}
+	return q.db.GetFoundationBuildPlanFileByID(ctx, id)
+}
+
+func (q *querier) GetFoundationBuildProvisionerStateByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildProvisionerStateByIDRow, error) {
+	return fetchWithAction(q.log, q.auth, policy.ActionApply, q.db.GetFoundationBuildProvisionerStateByID)(ctx, id)
+}
+
+func (q *querier) GetFoundationBuildsByFoundationID(ctx context.Context, arg database.GetFoundationBuildsByFoundationIDParams) ([]database.FoundationBuild, error) {
+	if _, err := q.GetFoundationByID(ctx, arg.FoundationID); err != nil {
+		return nil, err
+	}
+	return q.db.GetFoundationBuildsByFoundationID(ctx, arg)
+}
+
 func (q *querier) GetFoundationByID(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
 	return fetch(q.log, q.auth, q.db.GetFoundationByID)(ctx, id)
 }
@@ -6863,6 +6908,22 @@ func (q *querier) InsertFoundation(ctx context.Context, arg database.InsertFound
 	return insert(q.log, q.auth, rbac.ResourceFoundation.InOrg(arg.OrganizationID), q.db.InsertFoundation)(ctx, arg)
 }
 
+func (q *querier) InsertFoundationBuild(ctx context.Context, arg database.InsertFoundationBuildParams) error {
+	foundation, err := q.db.GetFoundationByID(ctx, arg.FoundationID)
+	if err != nil {
+		return err
+	}
+	// A Plan that carries no state needs update. Every other build needs apply.
+	action := policy.ActionApply
+	if arg.Action == database.FoundationBuildActionPlan && len(arg.ProvisionerState) == 0 {
+		action = policy.ActionUpdate
+	}
+	if err := q.authorizeContext(ctx, action, foundation); err != nil {
+		return err
+	}
+	return q.db.InsertFoundationBuild(ctx, arg)
+}
+
 func (q *querier) InsertFoundationVersion(ctx context.Context, arg database.InsertFoundationVersionParams) (database.FoundationVersion, error) {
 	foundation, err := q.db.GetFoundationByID(ctx, arg.FoundationID)
 	if err != nil {
@@ -8488,6 +8549,27 @@ func (q *querier) UpdateExternalAuthLink(ctx context.Context, arg database.Updat
 		return q.db.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{UserID: arg.UserID, ProviderID: arg.ProviderID})
 	}
 	return fetchAndQuery(q.log, q.auth, policy.ActionUpdatePersonal, fetch, q.db.UpdateExternalAuthLink)(ctx, arg)
+}
+
+func (q *querier) UpdateFoundationBuildInputStateBuildIDByID(ctx context.Context, arg database.UpdateFoundationBuildInputStateBuildIDByIDParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
+		return err
+	}
+	return q.db.UpdateFoundationBuildInputStateBuildIDByID(ctx, arg)
+}
+
+func (q *querier) UpdateFoundationBuildPlanResultByID(ctx context.Context, arg database.UpdateFoundationBuildPlanResultByIDParams) (int64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
+		return 0, err
+	}
+	return q.db.UpdateFoundationBuildPlanResultByID(ctx, arg)
+}
+
+func (q *querier) UpdateFoundationBuildStateAndOutputsByID(ctx context.Context, arg database.UpdateFoundationBuildStateAndOutputsByIDParams) (int64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
+		return 0, err
+	}
+	return q.db.UpdateFoundationBuildStateAndOutputsByID(ctx, arg)
 }
 
 func (q *querier) UpdateFoundationDeletedByID(ctx context.Context, arg database.UpdateFoundationDeletedByIDParams) error {

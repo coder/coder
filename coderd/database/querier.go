@@ -721,6 +721,14 @@ type sqlcQuerier interface {
 	// param limit_opt: The limit of notifications to fetch. If the limit is not specified, it defaults to 25
 	GetFilteredInboxNotificationsByUserID(ctx context.Context, arg GetFilteredInboxNotificationsByUserIDParams) ([]InboxNotification, error)
 	GetForcedMCPServerConfigsByOrganization(ctx context.Context, organizationID uuid.UUID) ([]MCPServerConfig, error)
+	GetFoundationBuildByFoundationIDAndBuildNumber(ctx context.Context, arg GetFoundationBuildByFoundationIDAndBuildNumberParams) (FoundationBuild, error)
+	GetFoundationBuildByID(ctx context.Context, id uuid.UUID) (FoundationBuild, error)
+	GetFoundationBuildByJobID(ctx context.Context, jobID uuid.UUID) (FoundationBuild, error)
+	GetFoundationBuildOutputsByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildOutputsByIDRow, error)
+	GetFoundationBuildPlanDiffByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildPlanDiffByIDRow, error)
+	GetFoundationBuildPlanFileByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildPlanFileByIDRow, error)
+	GetFoundationBuildProvisionerStateByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildProvisionerStateByIDRow, error)
+	GetFoundationBuildsByFoundationID(ctx context.Context, arg GetFoundationBuildsByFoundationIDParams) ([]FoundationBuild, error)
 	GetFoundationByID(ctx context.Context, id uuid.UUID) (Foundation, error)
 	GetFoundationByIDForUpdate(ctx context.Context, id uuid.UUID) (Foundation, error)
 	// A deleted foundation frees its name, so only foundations that are not
@@ -1347,6 +1355,14 @@ type sqlcQuerier interface {
 	// prevent_destroy_with_workspaces takes the column default. It is changed
 	// with UpdateFoundationPreventDestroyWithWorkspacesByID.
 	InsertFoundation(ctx context.Context, arg InsertFoundationParams) (Foundation, error)
+	// Sets the foundation's updated_at, then inserts the build with the next
+	// build_number of that foundation. Callers hold the foundation's row lock
+	// (GetFoundationByIDForUpdate) in a read committed transaction, so two
+	// inserts for one foundation cannot read the same number. A caller without
+	// the lock waits for it in the update, and then fails on the unique
+	// build_number if the holder inserted a build.
+	// An empty provisioner_state is stored as NULL, with a NULL key ID.
+	InsertFoundationBuild(ctx context.Context, arg InsertFoundationBuildParams) error
 	// The version takes the next version_number of its foundation. Callers hold
 	// the foundation's row lock (GetFoundationByIDForUpdate) in a read committed
 	// transaction, so two inserts for one foundation cannot read the same number.
@@ -1778,6 +1794,14 @@ type sqlcQuerier interface {
 	UpdateEncryptedWorkspaceSecretValue(ctx context.Context, arg UpdateEncryptedWorkspaceSecretValueParams) (WorkspaceSecret, error)
 	// If a refresh lease is provided, the row is only updated if the lease matches.
 	UpdateExternalAuthLink(ctx context.Context, arg UpdateExternalAuthLinkParams) (ExternalAuthLink, error)
+	UpdateFoundationBuildInputStateBuildIDByID(ctx context.Context, arg UpdateFoundationBuildInputStateBuildIDByIDParams) error
+	// Writes the result of a Plan. A build of another action is left as it is.
+	// An empty plan_file or plan_diff is stored as NULL, with a NULL key ID.
+	UpdateFoundationBuildPlanResultByID(ctx context.Context, arg UpdateFoundationBuildPlanResultByIDParams) (int64, error)
+	// Writes the result of an Apply or a Destroy. A Plan is left as it is.
+	// An empty provisioner_state or outputs leaves the stored value and its key
+	// ID as they are.
+	UpdateFoundationBuildStateAndOutputsByID(ctx context.Context, arg UpdateFoundationBuildStateAndOutputsByIDParams) (int64, error)
 	UpdateFoundationDeletedByID(ctx context.Context, arg UpdateFoundationDeletedByIDParams) error
 	UpdateFoundationMetaByID(ctx context.Context, arg UpdateFoundationMetaByIDParams) (Foundation, error)
 	UpdateFoundationPreventDestroyWithWorkspacesByID(ctx context.Context, arg UpdateFoundationPreventDestroyWithWorkspacesByIDParams) (Foundation, error)
