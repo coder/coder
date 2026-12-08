@@ -42,12 +42,23 @@ Install the tools for the checks you plan to run:
 - [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) version 2 or 3 for the container image SBOM.
 - On Linux and macOS, `jq` to extract the SBOM from the attestation.
 
-The commands on this page use a `VERSION` variable and a `SOURCE_REF` variable.
+The commands on this page use a `VERSION` variable, a `SIGNER_WORKFLOW` variable, and a `SOURCE_REF` variable.
 Set `VERSION` to the release you want to verify, without the leading `v` (for example, `2.38.6`).
-`SOURCE_REF` is the Git ref the release was built from.
-Releases published since November 16, 2026 are built on their release branch, `release/<major>.<minor>`.
+`SIGNER_WORKFLOW` is the workflow that built the release.
+`SOURCE_REF` is the Git ref that the workflow ran on.
+
+The `release-candidate.yaml` workflow runs on `main` and builds each release that was first published as a [release candidate](../../reference/releases.md#release-candidates).
+A release was first published as a release candidate when either of the following is true:
+
+- The first line of the `coder version` output for the release names a release candidate in parentheses, such as `Coder v2.41.0+4f1c2ab (v2.41.0-rc.1)`.
+- The [coder/coder releases page](https://github.com/coder/coder/releases) has a release candidate of that version, `v<version>-rc.<N>`, with files that are named with the release version, such as `coder_<version>_linux_amd64.tar.gz`.
+
+The `release.yaml` workflow builds every other release.
+Of those releases, the ones published on or after November 16, 2026 are built on their release branch, `release/<major>.<minor>`.
 Earlier releases were built from their tag, `refs/tags/v<version>`.
-A release candidate may also be built on `main` (`refs/heads/main`):
+The `release.yaml` workflow can also build a release candidate on `main` (`refs/heads/main`).
+
+Set the variables for the release:
 
 <div class="tabs">
 
@@ -55,21 +66,37 @@ A release candidate may also be built on `main` (`refs/heads/main`):
 
 ```sh
 VERSION="<version>"
+SIGNER_WORKFLOW="coder/coder/.github/workflows/release.yaml"
 SOURCE_REF="refs/heads/release/$(echo "$VERSION" | cut -d. -f1,2)"
 # For a release published before November 16, 2026:
 # SOURCE_REF="refs/tags/v${VERSION}"
+# For a release that was first published as a release candidate:
+# SIGNER_WORKFLOW="coder/coder/.github/workflows/release-candidate.yaml"
+# SOURCE_REF="refs/heads/main"
 ```
 
 ### Windows
 
 ```ps1
 $VERSION = "<version>"
+$SIGNER_WORKFLOW = "coder/coder/.github/workflows/release.yaml"
 $SOURCE_REF = "refs/heads/release/" + (($VERSION -split "\.")[0..1] -join ".")
 # For a release published before November 16, 2026:
 # $SOURCE_REF = "refs/tags/v${VERSION}"
+# For a release that was first published as a release candidate:
+# $SIGNER_WORKFLOW = "coder/coder/.github/workflows/release-candidate.yaml"
+# $SOURCE_REF = "refs/heads/main"
 ```
 
 </div>
+
+To verify a release candidate that has files named with the release version, set `VERSION` to that release version.
+Use the `SIGNER_WORKFLOW` and `SOURCE_REF` values for a release that was first published as a release candidate.
+In the `gh release download` command and in the image references, replace `v${VERSION}` with the candidate's tag, `v<version>-rc.<N>`.
+In the `https://releases.coder.com/coder-cli/` URLs, replace `${VERSION}` with the candidate's version, `<version>-rc.<N>`.
+
+The Helm charts of a release candidate, with chart version `<version>-rc.<N>`, aren't on the GitHub release, so the checksum file doesn't list them.
+Verify them with [build provenance](#verify-build-provenance-with-the-github-cli).
 
 Commands on this page that show no Windows variant run unchanged in PowerShell.
 
@@ -243,10 +270,10 @@ The checksum file, the SBOM file, the offline docs, and the standalone CLI binar
 Run `gh attestation verify` on a file that you downloaded from the GitHub release or from `https://helm.coder.com/v2`:
 
 ```sh
-gh attestation verify "coder_${VERSION}_linux_amd64.tar.gz" --repo coder/coder --signer-workflow coder/coder/.github/workflows/release.yaml --source-ref "${SOURCE_REF}"
+gh attestation verify "coder_${VERSION}_linux_amd64.tar.gz" --repo coder/coder --signer-workflow "${SIGNER_WORKFLOW}" --source-ref "${SOURCE_REF}"
 ```
 
-When the attestation matches, the output ends with the build workflow and the release branch:
+When the attestation matches, the output ends with the build workflow and the Git ref that the workflow ran on:
 
 ```txt
 ✓ Verification succeeded!
@@ -260,6 +287,8 @@ The following 1 attestation matched the policy criteria
   - Signer workflow: .github/workflows/release.yaml@refs/heads/release/<major.minor>
 ```
 
+For a release that was first published as a release candidate, both workflow lines end with `.github/workflows/release-candidate.yaml@refs/heads/main`.
+
 A Helm chart that you pull from `oci://ghcr.io/coder/chart` with `helm pull` has a different file name, such as `coder-<version>.tgz`, and the same contents.
 Run the same command on that file.
 
@@ -271,19 +300,19 @@ For a file on the GitHub release, verify it with the [signed checksum file](#ver
 Pass the image reference with the `oci://` prefix:
 
 ```sh
-gh attestation verify "oci://ghcr.io/coder/coder:v${VERSION}" --repo coder/coder --signer-workflow coder/coder/.github/workflows/release.yaml --source-ref "${SOURCE_REF}"
+gh attestation verify "oci://ghcr.io/coder/coder:v${VERSION}" --repo coder/coder --signer-workflow "${SIGNER_WORKFLOW}" --source-ref "${SOURCE_REF}"
 ```
 
 The output has the same format as the output for a release file.
 The tag points to the multi-architecture image index, and the attestation covers that index digest.
 
 If the command fails with `HTTP 404: Not Found`, verify the [SBOM attestation](#verify-the-container-image-sbom-with-cosign) instead.
-Its signing certificate also identifies the Coder release workflow and the release branch.
+Its signing certificate also identifies the workflow that built the release and the Git ref that the workflow ran on.
 
 ## Verify the container image SBOM with Cosign
 
 The release pipeline generates an SPDX SBOM for `ghcr.io/coder/coder:v<version>` and signs it as an attestation on the image with Sigstore keyless signing.
-The signing certificate identifies the Coder release workflow and the release branch.
+The signing certificate identifies the workflow that built the release and the Git ref that the workflow ran on.
 
 1. Verify the SBOM attestation and save the SBOM.
 
@@ -298,7 +327,7 @@ The signing certificate identifies the Coder release workflow and the release br
    cosign verify-attestation \
      --new-bundle-format=false \
      --type spdxjson \
-     --certificate-identity "https://github.com/coder/coder/.github/workflows/release.yaml@${SOURCE_REF}" \
+     --certificate-identity "https://github.com/${SIGNER_WORKFLOW}@${SOURCE_REF}" \
      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
      "ghcr.io/coder/coder:v${VERSION}" \
      | jq -r '.payload' | base64 -d | jq '.predicate' > "coder_${VERSION}_image_sbom.spdx.json"
@@ -310,7 +339,7 @@ The signing certificate identifies the Coder release workflow and the release br
    $Envelope = cosign verify-attestation `
      --new-bundle-format=false `
      --type spdxjson `
-     --certificate-identity "https://github.com/coder/coder/.github/workflows/release.yaml@${SOURCE_REF}" `
+     --certificate-identity "https://github.com/${SIGNER_WORKFLOW}@${SOURCE_REF}" `
      --certificate-oidc-issuer https://token.actions.githubusercontent.com `
      "ghcr.io/coder/coder:v${VERSION}" | ConvertFrom-Json
    $Statement = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Envelope.payload)) | ConvertFrom-Json
@@ -330,6 +359,8 @@ The signing certificate identifies the Coder release workflow and the release br
    Certificate subject: https://github.com/coder/coder/.github/workflows/release.yaml@refs/heads/release/<major.minor>
    Certificate issuer URL: https://token.actions.githubusercontent.com
    ```
+
+   For a release that was first published as a release candidate, the certificate subject is `https://github.com/coder/coder/.github/workflows/release-candidate.yaml@refs/heads/main`.
 
 2. Open `coder_<version>_image_sbom.spdx.json` in your SBOM or vulnerability scanning tool.
 
