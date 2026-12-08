@@ -927,10 +927,10 @@ jobs:
             GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
           ) > "$RUNNER_TEMP/go-prefetch.log" 2>&1 < /dev/null &
 
-      - name: Fetch setup files for a public pull request
-        if: github.event_name == 'pull_request' && github.event.repository.visibility == 'public'
+      - name: Fetch setup files for a public repository
+        if: github.event.repository.visibility == 'public'
         run: |
-          # GitHub supplies the exact merge commit. It is publicly readable.
+          # Fetch the exact workflow commit, including the merge commit on PRs.
           git init --quiet
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           git fetch --quiet --no-tags --depth=1 --filter=blob:none origin \
@@ -938,31 +938,22 @@ jobs:
           git sparse-checkout set --cone .github scripts
           git checkout --quiet --detach "$GITHUB_SHA"
 
-      - name: Checkout setup files
-        if: github.event_name != 'pull_request' || github.event.repository.visibility != 'public'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-          # Private repositories need the checkout action's temporary credentials
-          # for the entire fetch. Public checkouts can finish anonymously.
-          sparse-checkout: |
-            ${{ github.event.repository.visibility == 'public' && '.github' || '' }}
-            ${{ github.event.repository.visibility == 'public' && 'scripts' || '' }}
-
-      - name: Fetch the full checkout during setup
-        run: |
           dir="$RUNNER_TEMP/pg17-checkout"
           mkdir "$dir"
           (
             set -e
             trap 'echo $? > "$dir/status"' EXIT
-            if [[ $(git config --bool core.sparseCheckout) == true ]]; then
-              # Fetch one shallow pack instead of requesting every missing blob.
-              git fetch --quiet --refetch --no-filter --no-tags --depth=1 origin "$GITHUB_SHA"
-              git sparse-checkout disable
-            fi
+            # Fetch one shallow pack instead of requesting every missing blob.
+            git fetch --quiet --refetch --no-filter --no-tags --depth=1 origin "$GITHUB_SHA"
+            git sparse-checkout disable
           ) > "$dir/setup.log" 2>&1 < /dev/null &
+
+      - name: Checkout private repository
+        if: github.event.repository.visibility != 'public'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
 
       # Overlaps the PostgreSQL start with the setup steps below. The test
       # action waits for it and fails if its settings differ from these.
@@ -987,6 +978,7 @@ jobs:
           key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
 
       - name: Verify the full checkout
+        if: github.event.repository.visibility == 'public'
         run: |
           dir="$RUNNER_TEMP/pg17-checkout"
           until [[ -s "$dir/status" ]]; do
