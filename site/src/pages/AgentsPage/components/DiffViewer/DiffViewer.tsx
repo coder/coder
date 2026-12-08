@@ -14,12 +14,11 @@ import { cn } from "cn";
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
 	type FetchQueryOptions,
-	hashKey,
 	type QueryClient,
 	useQueryClient,
 } from "react-query";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
-import type { ChatDiffFileQueryData } from "#/api/queries/chats";
+import type { ChatDiffFileContents } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import {
@@ -32,6 +31,7 @@ import { countChangedLines } from "../../utils/countChangedLines";
 import { changeColor, changeLabel } from "../../utils/diffColors";
 import { SEPARATOR_CSS } from "../ChatElements/tools/utils";
 import { DiffStatsText } from "./DiffStats";
+import { enableKeyboardDiffExpansion } from "./enableKeyboardDiffExpansion";
 import { restoreDiffFiles } from "./restoreDiffFiles";
 import { useActiveFileTracking } from "./useActiveFileTracking";
 
@@ -73,10 +73,7 @@ type DiffViewerProps = {
 export type GetFileQuery = (
 	path: string,
 	newObjectId: string | undefined,
-) => FetchQueryOptions<ChatDiffFileQueryData> & {
-	/** Returns whether another expansion should reuse this error without a new read. */
-	shouldReuseCachedError?: (error: unknown) => boolean;
-};
+) => FetchQueryOptions<ChatDiffFileContents>;
 
 // The file API follows symlinks and refuses directories, including submodules.
 // The patch line holds the link destination or the submodule commit ID.
@@ -432,44 +429,35 @@ function DiffViewerSkeleton() {
 	);
 }
 
-// A previous read can fail after the requesting view is superseded, so a
-// cached error does not imply that the user has seen it.
-const reportedCachedErrors = new WeakSet<Error>();
-
-// CodeView only logs failures. Skip notifying for superseded diffs, which
-// can mismatch the refreshed file. Rethrow to keep expansion retryable.
+// CodeView only logs loader errors, so surface failures for the current file.
 const loadDiffFiles = async (
 	fileDiff: FileDiffMetadata,
 	queryClient: QueryClient,
 	getFileQuery: GetFileQuery,
-	isCurrent: (fileDiff: FileDiffMetadata) => boolean,
+	isCurrent: () => boolean,
 ) => {
-	let fileQuery: ReturnType<GetFileQuery> | undefined;
 	try {
+		let contents: string;
 		if (fileDiff.mode && SINGLE_LINE_MODES.has(fileDiff.mode)) {
-			return restoreDiffFiles(fileDiff, fileDiff.additionLines.join(""));
+			contents = fileDiff.additionLines.join("");
+		} else {
+			({ contents } = await queryClient.fetchQuery({
+				...getFileQuery(fileDiff.name, fileDiff.newObjectId),
+				gcTime: 0,
+				retry: false,
+			}));
 		}
-		fileQuery = getFileQuery(fileDiff.name, fileDiff.newObjectId);
-		if (fileQuery.shouldReuseCachedError) {
-			const previousError = queryClient.getQueryState(
-				fileQuery.queryKey,
-			)?.error;
-			if (fileQuery.shouldReuseCachedError(previousError)) throw previousError;
-		}
-		const file = await queryClient.fetchQuery(fileQuery);
-		return restoreDiffFiles(fileDiff, file.contents, file.blobVerified);
+		const files = restoreDiffFiles(fileDiff, contents);
+		// Pierre derives the hydrated cache key from this partial one, which
+		// doesn't include the newly loaded lines.
+		delete fileDiff.cacheKey;
+		return files;
 	} catch (error) {
-		if (!isCurrent(fileDiff)) {
-			throw error;
+		if (isCurrent()) {
+			toast.error(getErrorMessage(error, "Failed to load the file."), {
+				description: getErrorDetail(error),
+			});
 		}
-		if (error instanceof Error && fileQuery?.shouldReuseCachedError?.(error)) {
-			if (reportedCachedErrors.has(error)) throw error;
-			reportedCachedErrors.add(error);
-		}
-		toast.error(getErrorMessage(error, "Failed to load the file."), {
-			id: `diff-context:${fileQuery ? hashKey(fileQuery.queryKey) : fileDiff.name}`,
-			description: getErrorDetail(error),
-		});
 		throw error;
 	}
 };
@@ -535,10 +523,11 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 		loadDiffFiles:
 			getFileQuery &&
 			((fileDiff) =>
-				loadDiffFiles(fileDiff, queryClient, getFileQuery, (file) => {
-					const item = codeViewRef.current?.getItem(file.name);
-					return item?.type === "diff" && item.fileDiff === file;
+				loadDiffFiles(fileDiff, queryClient, getFileQuery, () => {
+					const item = codeViewRef.current?.getItem(fileDiff.name);
+					return item?.type === "diff" && item.fileDiff === fileDiff;
 				})),
+		onPostRender: getFileQuery && enableKeyboardDiffExpansion,
 		onLineNumberClick: (props, item) => {
 			if (item.type === "diff" && props.type === "diff-line") {
 				onLineNumberClick(item.item.id, props);

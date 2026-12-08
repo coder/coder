@@ -2635,18 +2635,12 @@ export const chatDiffContents = (
 			API.experimental.getChatDiffContents(chatId, ref, signal),
 	});
 
-/** Diff file data with optional client-side metadata about blob verification. */
-export type ChatDiffFileQueryData = TypesGen.ChatDiffFileContents & {
-	/** When true, the server verified the returned text against the new-side blob ID. */
-	blobVerified?: boolean;
-};
-
-/** Provides a cache entry for each immutable remote revision and path. */
+/** Reads the new side at the revision used to generate the remote diff. */
 export const chatDiffFile = (
 	chatId: string,
 	file: { ref?: TypesGen.DiffStatusRef; sha: string; path: string },
-) => ({
-	...queryOptions<ChatDiffFileQueryData>({
+) =>
+	queryOptions<TypesGen.ChatDiffFileContents>({
 		queryKey: [
 			...chatEntityKey(chatId),
 			"diff-file",
@@ -2656,49 +2650,44 @@ export const chatDiffFile = (
 		],
 		queryFn: ({ signal }) =>
 			API.experimental.getChatDiffFile(chatId, file, signal),
-		staleTime: Number.POSITIVE_INFINITY,
-	}),
-	shouldReuseCachedError: (error: unknown) => {
-		// A 404 can mean the viewer's token needs repository access.
-		const status = getErrorStatus(error);
-		return status === 413 || status === 422;
-	},
-});
+	});
 
-/**
- * Reads the workspace file at `path` under `repoRoot`. The new-side blob ID
- * keys the cache. A missing ID throws before the request. A mismatch returns 412.
- */
+/** Reads the new side only when it can be verified against the diff's blob ID. */
 export const chatDiffLocalFile = (
 	chatId: string,
-	repoRoot: string,
-	path: string,
-	newObjectId: string | undefined,
+	{
+		workspaceId,
+		repoRoot,
+		path,
+		objectId,
+	}: {
+		workspaceId: string;
+		repoRoot: string;
+		path: string;
+		objectId: string | undefined;
+	},
 ) =>
-	queryOptions<ChatDiffFileQueryData>({
+	queryOptions<TypesGen.ChatDiffFileContents>({
 		queryKey: [
 			...chatEntityKey(chatId),
 			"diff-local-file",
+			workspaceId,
 			repoRoot,
 			path,
-			newObjectId,
+			objectId,
 		],
-		gcTime: 0,
-		queryFn: async ({ signal }) => {
-			if (!newObjectId) {
+		queryFn: ({ signal }) => {
+			if (!objectId) {
 				throw new DetailedError(
 					"Cannot verify this file against the diff.",
 					"Refresh to load the latest changes.",
 				);
 			}
-			const file = await API.experimental.getChatDiffLocalFile(
+			return API.experimental.getChatDiffLocalFile(
 				chatId,
-				repoRoot,
-				path,
-				newObjectId,
+				{ repoRoot, path, objectId },
 				signal,
 			);
-			return { ...file, blobVerified: true };
 		},
 	});
 

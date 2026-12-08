@@ -23,11 +23,7 @@ import { DiffViewer } from "../DiffViewer/DiffViewer";
 // Diff content extraction
 // -------------------------------------------------------------------
 
-/**
- * Extract an inclusive line range on the given side, including context lines.
- * For a partial diff, walk the parsed hunks using their side-specific line
- * numbers. For a full diff, slice the requested range from the file's lines.
- */
+/** Extracts an inclusive line range on the given side, including context lines. */
 export function extractDiffContent(
 	parsedFiles: readonly FileDiffMetadata[],
 	fileName: string,

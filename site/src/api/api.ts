@@ -3824,9 +3824,11 @@ class ExperimentalApiMethods {
 	 */
 	getChatDiffLocalFile = async (
 		chatId: string,
-		repoRoot: string,
-		path: string,
-		objectId: string,
+		{
+			repoRoot,
+			path,
+			objectId,
+		}: { repoRoot: string; path: string; objectId: string },
 		signal?: AbortSignal,
 	): Promise<TypesGen.ChatDiffFileContents> => {
 		const response = await this.axios.get<TypesGen.ChatDiffFileContents>(

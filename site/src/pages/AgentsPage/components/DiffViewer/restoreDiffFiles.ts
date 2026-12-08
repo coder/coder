@@ -5,50 +5,18 @@ import {
 } from "@pierre/diffs";
 import { DetailedError } from "#/api/errors";
 
-/**
- * Thrown when the hunks cannot be applied to the supplied file contents.
- */
-export class DiffMismatchError extends DetailedError {
-	constructor() {
-		super(
-			"The file does not match this diff.",
-			"The diff could not be applied to the file contents. Refresh to load the latest changes.",
-		);
-		this.name = "DiffMismatchError";
-	}
-}
+const diffMismatch = () =>
+	new DetailedError(
+		"The file does not match this diff.",
+		"The diff could not be applied to the file contents. Refresh to load the latest changes.",
+	);
 
-/**
- * Reconstructs the old file by reversing the hunks against the new file.
- * If exact matching fails, retry with LF only when `blobVerified` is false,
- * as for remote diff reads, which do not verify blob IDs.
- */
+/** Reverses the hunks at their exact positions against the complete new file. */
 export const restoreDiffFiles = (
 	fileDiff: FileDiffMetadata,
 	newContents: string,
-	blobVerified = false,
 ): FileDiffLoadedFiles => {
-	try {
-		return restoreExact(fileDiff, newContents);
-	} catch (error) {
-		if (
-			blobVerified ||
-			!(error instanceof DiffMismatchError) ||
-			!newContents.includes("\r\n")
-		) {
-			throw error;
-		}
-		return restoreExact(fileDiff, newContents.replaceAll("\r\n", "\n"));
-	}
-};
-
-// Match hunks at their exact positions: jsdiff's applyPatch searches
-// nearby lines and can accept a stale file.
-const restoreExact = (
-	fileDiff: FileDiffMetadata,
-	newContents: string,
-): FileDiffLoadedFiles => {
-	const newLines = newContents.split(SPLIT_WITH_NEWLINES);
+	const newLines = newContents ? newContents.split(SPLIT_WITH_NEWLINES) : [];
 	const oldLines: string[] = [];
 	let newCursor = 0;
 	let oldCursor = 0;
@@ -62,7 +30,7 @@ const restoreExact = (
 			hunk.deletionCount === 0 ? hunk.deletionStart : hunk.deletionStart - 1;
 		const gap = newStart - newCursor;
 		if (gap < 0 || oldStart - oldCursor !== gap || newStart > newLines.length) {
-			throw new DiffMismatchError();
+			throw diffMismatch();
 		}
 		// Spreading a large slice into push can throw a RangeError.
 		for (let i = newCursor; i < newStart; i++) {
@@ -79,7 +47,7 @@ const restoreExact = (
 					newLines[newCursor + i] !==
 					fileDiff.additionLines[content.additionLineIndex + i]
 				) {
-					throw new DiffMismatchError();
+					throw diffMismatch();
 				}
 			}
 			newCursor += additions;

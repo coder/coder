@@ -1,36 +1,66 @@
+import { useQuery } from "react-query";
+import { checkAuthorization } from "#/api/queries/authCheck";
+import { chatDiffLocalFile } from "#/api/queries/chats";
 import type { WorkspaceAgentRepoChanges } from "#/api/typesGenerated";
 import type { ChatMessageInputRef } from "../AgentChatInput";
-import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
-import type { DiffStyle, GetFileQuery } from "../DiffViewer/DiffViewer";
-import { useParsedDiff } from "./useParsedDiff";
+import type { DiffStyle } from "./DiffViewer";
+import { PatchDiffViewer } from "./PatchDiffViewer";
 
 type LocalDiffPanelProps = {
-	getFileQuery?: GetFileQuery;
+	chatId: string;
+	workspaceId: string | undefined;
 	repo: WorkspaceAgentRepoChanges;
 	isExpanded: boolean;
 	diffStyle: DiffStyle;
 	chatInputRef: React.RefObject<ChatMessageInputRef | null>;
 };
 
+/** Shows workspace changes, with expansion gated by workspace SSH access. */
 export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
-	getFileQuery,
+	chatId,
+	workspaceId,
 	repo,
 	isExpanded,
 	diffStyle,
 	chatInputRef,
 }) => {
-	const parsedFiles = useParsedDiff(repo.unified_diff, {
-		canExpand: Boolean(getFileQuery),
+	const permission = useQuery({
+		...checkAuthorization({
+			checks: {
+				canReadFile: {
+					object: { resource_type: "workspace", resource_id: workspaceId },
+					action: "ssh",
+				},
+			},
+		}),
+		enabled: Boolean(workspaceId),
 	});
+	const {
+		repo_root: repoRoot,
+		branch,
+		remote_origin: origin,
+		unified_diff: patch,
+	} = repo;
 
 	return (
-		<CommentableDiffViewer
-			parsedFiles={parsedFiles}
+		<PatchDiffViewer
+			identity={[chatId, workspaceId, repoRoot, branch, origin]}
+			patch={patch}
 			isExpanded={isExpanded}
 			emptyMessage="No file changes."
 			diffStyle={diffStyle}
 			chatInputRef={chatInputRef}
-			getFileQuery={getFileQuery}
+			getFileQuery={
+				workspaceId && permission.isSuccess && permission.data.canReadFile
+					? (path, objectId) =>
+							chatDiffLocalFile(chatId, {
+								workspaceId,
+								repoRoot,
+								path,
+								objectId,
+							})
+					: undefined
+			}
 		/>
 	);
 };

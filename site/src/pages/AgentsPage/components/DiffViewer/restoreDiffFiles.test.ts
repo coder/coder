@@ -1,7 +1,7 @@
 import { createTwoFilesPatch } from "diff";
 import { describe, expect, it } from "vitest";
 import { parseDiffString } from "./parseDiff";
-import { DiffMismatchError, restoreDiffFiles } from "./restoreDiffFiles";
+import { restoreDiffFiles } from "./restoreDiffFiles";
 
 const numberedLines = (count: number, eol = "\n") =>
 	Array.from({ length: count }, (_, i) => `line ${i + 1}${eol}`).join("");
@@ -107,25 +107,14 @@ describe("restoreDiffFiles", () => {
 		expect(files.oldFile?.contents).toBe(oldContents);
 	});
 
-	it("matches a CRLF file to a diff that git converted to LF", () => {
+	it("rejects line ending mismatches instead of normalizing the file", () => {
 		const oldContents = numberedLines(12);
 		const newContents = oldContents.replace("line 9\n", "LINE 9\n");
 		const file = parseChange("win.txt", oldContents, newContents);
 
-		const crlf = newContents.replaceAll("\n", "\r\n");
-		expect(restoreDiffFiles(file, crlf)).toEqual({
-			oldFile: { name: "win.txt", contents: oldContents },
-			newFile: { name: "win.txt", contents: newContents },
-		});
-		expect(() => restoreDiffFiles(file, crlf, true)).toThrow(DiffMismatchError);
 		expect(() =>
-			restoreDiffFiles(
-				file,
-				newContents
-					.replace("line 7\n", "line seven\n")
-					.replaceAll("\n", "\r\n"),
-			),
-		).toThrow(DiffMismatchError);
+			restoreDiffFiles(file, newContents.replaceAll("\n", "\r\n")),
+		).toThrow("The file does not match this diff.");
 	});
 
 	it.each([
@@ -141,20 +130,24 @@ describe("restoreDiffFiles", () => {
 		const file = parseChange("src/app.ts", oldContents, newContents);
 
 		expect(() => restoreDiffFiles(file, mutate(newContents))).toThrow(
-			DiffMismatchError,
+			"The file does not match this diff.",
 		);
 	});
 
-	it("rejects a file that ends before a zero-count hunk side", () => {
-		const file = parseChange(
-			"src/app.ts",
-			numberedLines(10),
-			numberedLines(8),
-			0,
-		);
+	it.each([8, 1])(
+		"rejects a file that ends before a zero-count hunk after line %i",
+		(remaining) => {
+			const file = parseChange(
+				"src/app.ts",
+				numberedLines(10),
+				numberedLines(remaining),
+				0,
+			);
+			const truncated = remaining === 1 ? "" : numberedLines(5);
 
-		expect(() => restoreDiffFiles(file, numberedLines(5))).toThrow(
-			DiffMismatchError,
-		);
-	});
+			expect(() => restoreDiffFiles(file, truncated)).toThrow(
+				"The file does not match this diff.",
+			);
+		},
+	);
 });

@@ -42,13 +42,13 @@ import { originRepoLabel } from "../../utils/originRepoLabel";
 import { parsePullRequestUrl } from "../../utils/pullRequest";
 import type { ChatMessageInputRef } from "../AgentChatInput";
 import { useTabPanelState } from "../ChatsSidebar/tabs/SidebarTabView";
-import { AuthorizedLocalDiffPanel } from "../DiffViewer/AuthorizedLocalDiffPanel";
 import { DiffStatBadge } from "../DiffViewer/DiffStats";
 import {
 	type DiffStyle,
 	loadDiffStyle,
 	saveDiffStyle,
 } from "../DiffViewer/DiffViewer";
+import { LocalDiffPanel } from "../DiffViewer/LocalDiffPanel";
 import { RemoteDiffPanel } from "../DiffViewer/RemoteDiffPanel";
 import {
 	computeRepoStats,
@@ -518,7 +518,6 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 					/>
 				) : (
 					<LocalRepoContent
-						key={effectiveView.repoRoot}
 						chatId={chatId}
 						workspaceId={workspaceId}
 						repoRoot={effectiveView.repoRoot}
@@ -741,7 +740,7 @@ const RemoteContent: React.FC<{
 
 const LocalRepoContent: React.FC<{
 	chatId: string;
-	workspaceId?: string;
+	workspaceId: string | undefined;
 	repoRoot: string;
 	repo: WorkspaceAgentRepoChanges | undefined;
 	diffStats: DiffStats;
@@ -772,7 +771,7 @@ const LocalRepoContent: React.FC<{
 				diffStats={diffStats}
 				onCommit={() => onCommit(repoRoot)}
 			/>
-			<AuthorizedLocalDiffPanel
+			<LocalDiffPanel
 				chatId={chatId}
 				workspaceId={workspaceId}
 				repo={repo}

@@ -3,15 +3,13 @@ import { FileDiff } from "@pierre/diffs/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { createTwoFilesPatch } from "diff";
 import { useState } from "react";
-import { fn, spyOn, userEvent, waitFor, within } from "storybook/test";
-import { API } from "#/api/api";
-import { MockWorkspace } from "#/testHelpers/entities";
+import { fn, userEvent, waitFor, within } from "storybook/test";
+import { chatDiffFile } from "#/api/queries/chats";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
 import { DiffViewer } from "../DiffViewer/DiffViewer";
 import { parseDiffString } from "../DiffViewer/parseDiff";
 import { InlinePromptInput } from "../DiffViewer/RemoteDiffPanel";
-import { AuthorizedLocalDiffPanel } from "./AuthorizedLocalDiffPanel";
 import { generateLargeDiff } from "./testHelpers";
 
 // biome-ignore format: raw diff string must preserve exact whitespace
@@ -138,73 +136,6 @@ export const WithMidFileSeparator: Story = {
 	},
 };
 
-const multiHunkNewContents = [
-	'import express from "express";',
-	'import { port } from "./config";',
-	'import { db } from "./db";',
-	'import { logger } from "./logger";',
-	'import { metrics } from "./metrics";',
-	"",
-	"const app = express();",
-	"",
-	"app.use(express.json());",
-	'app.get("/health", (_req, res) => {',
-	'  res.send("ok");',
-	"});",
-	"",
-	'app.get("/users", async (_req, res) => {',
-	"  const users = await db.users.list();",
-	'  logger.info("listed users");',
-	"  res.json(users);",
-	"});",
-	"",
-	"// Start serving requests.",
-	"app.listen(port, () => {",
-	'  console.log("Listening on port " + port);',
-	'  metrics.record("server.start");',
-	"});",
-].join("\n");
-
-export const ExpandContext: Story = {
-	args: {
-		parsedFiles: parseDiffString(multiHunkDiff),
-		getFileQuery: (path) => ({
-			queryKey: ["expand-context-story", path],
-			queryFn: () => ({ contents: multiHunkNewContents }),
-		}),
-	},
-	play: async ({ canvasElement }) => {
-		await waitForDiffBody(canvasElement, "metrics.record");
-		// CodeView can replace the button during layout and drop a click.
-		await waitFor(
-			async () => {
-				const host = canvasElement.querySelector("diffs-container");
-				if (host?.shadowRoot?.textContent?.includes("listed users")) {
-					return;
-				}
-				const button =
-					host?.shadowRoot?.querySelector<HTMLElement>("[data-expand-both]");
-				if (button) {
-					await userEvent.click(button);
-				}
-				throw new Error("Hidden lines have not rendered yet");
-			},
-			{ timeout: 10000, interval: 500 },
-		);
-	},
-};
-
-export const ExpandContextSplit: Story = {
-	args: {
-		parsedFiles: parseDiffString(multiHunkDiff),
-		diffStyle: "split",
-		getFileQuery: (path) => ({
-			queryKey: ["expand-context-split-story", path],
-			queryFn: () => ({ contents: multiHunkNewContents }),
-		}),
-	},
-};
-
 // A gap over 100 lines gets separate expand-up and expand-down buttons.
 const longGapOld = Array.from({ length: 130 }, (_, i) => `line ${i + 1}`);
 const longGapNew = longGapOld.map((line, i) =>
@@ -224,9 +155,30 @@ export const ExpandContextSplitLongGap: Story = {
 		),
 		diffStyle: "split",
 		getFileQuery: (path) => ({
-			queryKey: ["expand-context-long-gap-story", path],
+			...chatDiffFile("story-chat", {
+				path,
+				sha: "0123456789abcdef0123456789abcdef01234567",
+			}),
 			queryFn: () => ({ contents: `${longGapNew.join("\n")}\n` }),
 		}),
+	},
+	play: async ({ canvasElement }) => {
+		const expand = await waitFor(
+			() => {
+				const root =
+					canvasElement.getElementsByTagName("diffs-container")[0]?.shadowRoot;
+				const pre = Array.from(root?.children ?? []).find(
+					(child) => child.tagName === "PRE",
+				);
+				if (!(pre instanceof HTMLElement)) throw new Error("Diff is not ready");
+				return within(pre).getByRole("button", {
+					name: "Expand context below",
+				});
+			},
+			{ timeout: 5000 },
+		);
+		await userEvent.click(expand);
+		await waitForDiffBody(canvasElement, "line 30");
 	},
 };
 
@@ -619,28 +571,4 @@ const RefreshSamePath: React.FC = () => {
 export const RefreshSamePathInCodeView: StoryObj = {
 	render: () => <RefreshSamePath />,
 	play: ReparseSamePathAfterEdit.play,
-};
-
-export const LocalPermissionCheckUnavailable: Story = {
-	beforeEach: () => {
-		spyOn(API, "checkAuthorization").mockRejectedValue(
-			new Error("Permission check unavailable"),
-		);
-	},
-	render: () => (
-		<div className="flex h-full flex-col">
-			<AuthorizedLocalDiffPanel
-				chatId="chat-1"
-				workspaceId={MockWorkspace.id}
-				repo={{
-					repo_root: "/home/coder/project",
-					branch: "main",
-					unified_diff: sampleDiff,
-				}}
-				isExpanded={false}
-				diffStyle="unified"
-				chatInputRef={{ current: null }}
-			/>
-		</div>
-	),
 };
