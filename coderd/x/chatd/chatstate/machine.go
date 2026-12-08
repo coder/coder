@@ -54,9 +54,10 @@ func NewChatMachine(
 // callbacks. A transition validates against its input's Snapshot when
 // set and reads the chat otherwise.
 type Tx struct {
-	ctx    context.Context
-	store  database.Store
-	chatID uuid.UUID
+	ctx          context.Context
+	store        database.Store
+	chatID       uuid.UUID
+	lastFastMode sql.NullBool
 }
 
 // ChatSnapshot is the locked chat row and its queue state, read by
@@ -212,9 +213,10 @@ func (m *ChatMachine) Update(
 			return xerrors.Errorf("load queue state: %w", err)
 		}
 		tx := &Tx{
-			ctx:    ctx,
-			store:  store,
-			chatID: m.chatID,
+			ctx:          ctx,
+			store:        store,
+			chatID:       m.chatID,
+			lastFastMode: locked.LastFastMode,
 		}
 		if err := fn(tx, store, &ChatSnapshot{Chat: locked, Queue: queue}); err != nil {
 			return err

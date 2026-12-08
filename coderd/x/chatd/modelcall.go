@@ -30,6 +30,8 @@ type modelCallSpec struct {
 	// requestedEffort overrides the config's default reasoning effort,
 	// clamped to the config's max.
 	requestedEffort *string
+	// requestedFastMode applies only to the main user turn.
+	requestedFastMode bool
 	// maxOutputTokens overrides the config's output-token cap and the
 	// package default.
 	maxOutputTokens *int64
@@ -61,15 +63,16 @@ func (e modelCallConfigParseError) Error() string {
 func (e modelCallConfigParseError) Unwrap() error { return e.err }
 
 type resolvedModelCall struct {
-	model            chatprovider.Model
-	dbConfig         database.ChatModelConfig
-	callConfig       codersdk.ChatModelCallConfig
-	providerOptions  fantasy.ProviderOptions
-	resolvedProvider string
-	resolvedModel    string
-	resolvedEffort   string
-	route            aiGatewayModelRoute
-	debugEnabled     bool
+	model                     chatprovider.Model
+	dbConfig                  database.ChatModelConfig
+	callConfig                codersdk.ChatModelCallConfig
+	providerOptions           fantasy.ProviderOptions
+	compactionProviderOptions fantasy.ProviderOptions
+	resolvedProvider          string
+	resolvedModel             string
+	resolvedEffort            string
+	route                     aiGatewayModelRoute
+	debugEnabled              bool
 	// reasoningRejected reports whether the provider rejected encrypted
 	// reasoning replayed into a call to model.
 	reasoningRejected *atomic.Bool
@@ -208,12 +211,26 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 	out.model = model
 
 	// Only the derived provider options see the coerced config; callConfig
-	// stays as configured.
-	out.providerOptions = chatprovider.ProviderOptionsForCall(
-		out.model,
-		coerceBedrockReasoningSummary(out.route.Provider.Type, modelName, out.callConfig),
-		spec.requestedEffort,
-	)
+	// stays as configured. This copy also prevents a per-turn priority request
+	// from changing the shared model configuration.
+	callOptions := coerceBedrockReasoningSummary(out.route.Provider.Type, modelName, out.callConfig)
+	out.providerOptions = chatprovider.ProviderOptionsForCall(out.model, callOptions, spec.requestedEffort)
+	out.compactionProviderOptions = out.providerOptions
+	if spec.requestedFastMode && out.route.Provider.Type == database.AIProviderTypeOpenai &&
+		callOptions.AllowFastMode != nil && *callOptions.AllowFastMode {
+		providers := codersdk.ChatModelProviderOptions{}
+		if callOptions.ProviderOptions != nil {
+			providers = *callOptions.ProviderOptions
+		}
+		openai := codersdk.ChatModelOpenAIProviderOptions{}
+		if providers.OpenAI != nil {
+			openai = *providers.OpenAI
+		}
+		openai.ServiceTier = ptr.Ref("priority")
+		providers.OpenAI = &openai
+		callOptions.ProviderOptions = &providers
+		out.providerOptions = chatprovider.ProviderOptionsForCall(out.model, callOptions, spec.requestedEffort)
+	}
 
 	p.logger.Debug(ctx, "resolved model call",
 		slog.F("purpose", spec.purpose),
@@ -271,6 +288,7 @@ func (r resolvedModelCall) newCall() fantasy.Call {
 // lower it, to the remaining context window.
 func compactionSummaryCall(resolved resolvedModelCall) fantasy.Call {
 	call := resolved.newCall()
+	call.ProviderOptions = resolved.compactionProviderOptions
 	toolChoiceNone := fantasy.ToolChoiceNone
 	call.ToolChoice = &toolChoiceNone
 	return call

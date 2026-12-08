@@ -2,6 +2,7 @@ package chatstate
 
 import (
 	"database/sql"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
@@ -23,6 +24,7 @@ type Message struct {
 	Visibility          database.ChatMessageVisibility
 	ModelConfigID       uuid.NullUUID
 	ReasoningEffort     database.NullChatReasoningEffort
+	FastMode            sql.NullBool
 	CreatedBy           uuid.NullUUID
 	ContentVersion      int16
 	Compressed          bool
@@ -46,13 +48,14 @@ type Message struct {
 //
 // The chat ID is supplied by the caller because Message itself does
 // not carry one (the chat machine already knows the chat).
-func toInsertParams(chatID uuid.UUID, messages []Message) database.InsertChatMessagesParams {
+func toInsertParams(chatID uuid.UUID, messages []Message, lastFastMode sql.NullBool) database.InsertChatMessagesParams {
 	n := len(messages)
 	params := database.InsertChatMessagesParams{
 		ChatID:              chatID,
 		CreatedBy:           make([]uuid.UUID, n),
 		ModelConfigID:       make([]uuid.UUID, n),
 		ReasoningEffort:     make([]string, n),
+		FastMode:            make([]string, n),
 		Role:                make([]database.ChatMessageRole, n),
 		Content:             make([]string, n),
 		ContentVersion:      make([]int16, n),
@@ -74,6 +77,15 @@ func toInsertParams(chatID uuid.UUID, messages []Message) database.InsertChatMes
 		params.ModelConfigID[i] = nullUUIDOrNil(m.ModelConfigID)
 		if m.ReasoningEffort.Valid {
 			params.ReasoningEffort[i] = string(m.ReasoningEffort.ChatReasoningEffort)
+		}
+		if m.FastMode.Valid {
+			params.FastMode[i] = fmt.Sprint(m.FastMode.Bool)
+		}
+		if m.Role == database.ChatMessageRoleUser && m.Visibility == database.ChatMessageVisibilityBoth {
+			if !m.FastMode.Valid {
+				params.FastMode[i] = fmt.Sprint(lastFastMode.Bool)
+			}
+			lastFastMode = sql.NullBool{Bool: params.FastMode[i] == "true", Valid: true}
 		}
 		params.Role[i] = m.Role
 		if m.Content.Valid {

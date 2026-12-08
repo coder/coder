@@ -2,6 +2,7 @@ package chatstate_test
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -11,6 +12,194 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
+
+func TestFastModeQueuedPromotion(t *testing.T) {
+	t.Parallel()
+	f := newTestFixture(t)
+	ctx := testutil.Context(t, testutil.WaitShort)
+	created := createTestChat(t, f)
+	machine := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
+
+	var sent chatstate.SendMessageResult
+	_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+		message := userTextMessage("fast queued turn", f.User.ID, f.Model.ID)
+		message.FastMode = sql.NullBool{Bool: true, Valid: true}
+		var err error
+		sent, err = tx.SendMessage(chatstate.SendMessageInput{Message: message, BusyBehavior: chatstate.BusyBehaviorQueue, MaxQueueSize: codersdk.DefaultChatMaxQueuedMessagesPerChat})
+		return err
+	})
+	require.NoError(t, err)
+	require.NotNil(t, sent.QueuedMessage)
+	require.Equal(t, sql.NullBool{Bool: true, Valid: true}, sent.QueuedMessage.FastMode)
+	queuedChat, err := f.DB.GetChatByID(ctx, created.Chat.ID)
+	require.NoError(t, err)
+	require.Equal(t, sql.NullBool{Bool: false, Valid: true}, queuedChat.LastFastMode)
+
+	var finish chatstate.FinishTurnResult
+	chat, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+		var err error
+		finish, err = tx.FinishTurn(chatstate.FinishTurnInput{})
+		return err
+	})
+	require.NoError(t, err)
+	require.Len(t, finish.PromotedMessages, 1)
+	require.Equal(t, sql.NullBool{Bool: true, Valid: true}, finish.PromotedMessages[0].FastMode)
+	require.Equal(t, sql.NullBool{Bool: true, Valid: true}, chat.LastFastMode)
+
+	_, err = machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+		message := userTextMessage("explicitly off", f.User.ID, f.Model.ID)
+		message.FastMode = sql.NullBool{Bool: false, Valid: true}
+		_, err := tx.SendMessage(chatstate.SendMessageInput{Message: message, BusyBehavior: chatstate.BusyBehaviorSteer, MaxQueueSize: codersdk.DefaultChatMaxQueuedMessagesPerChat})
+		return err
+	})
+	require.NoError(t, err)
+	chat, err = machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+		_, err := tx.FinishTurn(chatstate.FinishTurnInput{})
+		return err
+	})
+	require.NoError(t, err)
+	require.Equal(t, sql.NullBool{Bool: false, Valid: true}, chat.LastFastMode)
+}
+
+func TestFastModeHistorySnapshots(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		queued bool
+		legacy bool
+	}{
+		{name: "direct sends and historical edit"},
+		{name: "queued false then inherited false", queued: true},
+		{name: "legacy unset edit does not inherit future true", legacy: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newTestFixture(t)
+			ctx := testutil.Context(t, testutil.WaitShort)
+			created := createTestChat(t, f)
+			machine := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
+			send := func(fast sql.NullBool) chatstate.SendMessageResult {
+				t.Helper()
+				var result chatstate.SendMessageResult
+				_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+					message := userTextMessage("turn", f.User.ID, f.Model.ID)
+					message.FastMode = fast
+					var err error
+					result, err = tx.SendMessage(chatstate.SendMessageInput{
+						Message: message, BusyBehavior: chatstate.BusyBehaviorQueue,
+						MaxQueueSize: codersdk.DefaultChatMaxQueuedMessagesPerChat,
+					})
+					return err
+				})
+				require.NoError(t, err)
+				return result
+			}
+			finish := func() (database.Chat, chatstate.FinishTurnResult) {
+				t.Helper()
+				var result chatstate.FinishTurnResult
+				chat, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+					var err error
+					result, err = tx.FinishTurn(chatstate.FinishTurnInput{})
+					return err
+				})
+				require.NoError(t, err)
+				return chat, result
+			}
+
+			fast := sql.NullBool{Bool: true, Valid: true}
+			off := sql.NullBool{Valid: true}
+			if tc.legacy {
+				finish()
+				send(fast)
+				finish()
+				legacy := chatstate.NewChatMachine(&legacyFastMessageStore{
+					Store: f.DB, targetID: created.InitialMessages[0].ID,
+				}, f.Pub, created.Chat.ID)
+				var result chatstate.EditMessageResult
+				chat, err := legacy.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+					var err error
+					result, err = tx.EditMessage(chatstate.EditMessageInput{
+						MessageID: created.InitialMessages[0].ID,
+						CreatedBy: f.User.ID,
+						Content:   mustMarshalParts(t, []codersdk.ChatMessagePart{codersdk.ChatMessageText("edited")}),
+					})
+					return err
+				})
+				require.NoError(t, err)
+				require.Equal(t, off, result.ReplacementMessage.FastMode)
+				require.Equal(t, off, chat.LastFastMode)
+				return
+			}
+			if !tc.queued {
+				finish() // Leave the initial turn before sending directly.
+				first := send(fast)
+				require.Equal(t, fast, first.InsertedMessages[0].FastMode)
+				finish()
+				inherited := send(sql.NullBool{})
+				require.Equal(t, fast, inherited.InsertedMessages[0].FastMode)
+				finish()
+				last := send(off)
+				require.Equal(t, off, last.InsertedMessages[0].FastMode)
+				chat, err := f.DB.GetChatByID(ctx, created.Chat.ID)
+				require.NoError(t, err)
+				require.Equal(t, off, chat.LastFastMode)
+
+				var replacement chatstate.EditMessageResult
+				chat, err = machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+					var err error
+					replacement, err = tx.EditMessage(chatstate.EditMessageInput{
+						MessageID: inherited.InsertedMessages[0].ID,
+						CreatedBy: f.User.ID,
+						Content:   mustMarshalParts(t, []codersdk.ChatMessagePart{codersdk.ChatMessageText("edited")}),
+					})
+					return err
+				})
+				require.NoError(t, err)
+				require.Equal(t, fast, replacement.ReplacementMessage.FastMode)
+				require.Equal(t, fast, chat.LastFastMode)
+				return
+			}
+
+			queuedTrue := send(fast)
+			require.Equal(t, fast, queuedTrue.QueuedMessage.FastMode)
+			chat, promoted := finish()
+			require.Equal(t, fast, chat.LastFastMode)
+			require.Equal(t, fast, promoted.PromotedMessages[0].FastMode)
+			queuedFalse := send(off)
+			queuedInherit := send(sql.NullBool{})
+			require.Equal(t, off, queuedFalse.QueuedMessage.FastMode)
+			require.False(t, queuedInherit.QueuedMessage.FastMode.Valid)
+			chat, err := f.DB.GetChatByID(ctx, created.Chat.ID)
+			require.NoError(t, err)
+			require.Equal(t, fast, chat.LastFastMode)
+			chat, promoted = finish()
+			require.Equal(t, off, chat.LastFastMode)
+			require.Equal(t, off, promoted.PromotedMessages[0].FastMode)
+			chat, promoted = finish()
+			require.Equal(t, off, chat.LastFastMode)
+			require.Equal(t, off, promoted.PromotedMessages[0].FastMode)
+		})
+	}
+}
+
+type legacyFastMessageStore struct {
+	database.Store
+	targetID int64
+}
+
+func (s *legacyFastMessageStore) InTx(fn func(database.Store) error, opts *database.TxOptions) error {
+	return s.Store.InTx(func(tx database.Store) error {
+		return fn(&legacyFastMessageStore{Store: tx, targetID: s.targetID})
+	}, opts)
+}
+
+func (s *legacyFastMessageStore) GetChatMessageByID(ctx context.Context, id int64) (database.ChatMessage, error) {
+	message, err := s.Store.GetChatMessageByID(ctx, id)
+	if err == nil && id == s.targetID {
+		message.FastMode = sql.NullBool{}
+	}
+	return message, err
+}
 
 // TestQueuedMessageLinkIdenticalContent verifies that two queued
 // messages with byte-identical content each promote into a distinct
