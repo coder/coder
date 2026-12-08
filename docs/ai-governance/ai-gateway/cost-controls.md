@@ -282,6 +282,34 @@ Price several models at once from a JSON document in the same shape as the price
 coder exp ai-model-prices update prices.json
 ```
 
+To set separate rates for Fast processing, add a `fast` object to a model's JSON price.
+Provide input and output rates, plus each cache rate that has a standard price:
+
+```json
+[
+  {
+    "provider": "openai",
+    "model": "my-model",
+    "input_price": 2000000,
+    "output_price": 8000000,
+    "cache_read_price": 500000,
+    "cache_write_price": null,
+    "fast": {
+      "input_price": 3500000,
+      "output_price": 14000000,
+      "cache_read_price": 875000,
+      "cache_write_price": null
+    }
+  }
+]
+```
+
+Omit `fast` when updating only standard prices to preserve an existing custom Fast price.
+Set `"fast": null` to clear a custom Fast price.
+If you have not set a custom Fast price, Coder can still use a Fast price from its price book.
+Use `--source all` to view both sets of prices when a model has a custom standard price.
+For a single model, you can also provide all four `--fast-*-price` flags alongside the standard price flags.
+
 > [!IMPORTANT]
 >
 > - Prices are not retroactive.

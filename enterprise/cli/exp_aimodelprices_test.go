@@ -104,6 +104,16 @@ func TestAIModelPricesUpdate(t *testing.T) {
 				wantErr: `want a whole number or 'null', got "abc"`,
 			},
 			{
+				name: "IncompleteFastFlags",
+				args: []string{
+					"exp", "ai-model-prices", "update", "--provider", "openai", "--model", "gpt",
+					"--input-price", "100", "--output-price", "200",
+					"--cache-read-price", "null", "--cache-write-price", "null",
+					"--fast-input-price", "300",
+				},
+				wantErr: "all Fast price flags are required",
+			},
+			{
 				name: "DocumentAndFlags",
 				args: []string{
 					"exp", "ai-model-prices", "update", "prices.json",
@@ -244,6 +254,42 @@ func TestAIModelPricesUpdate(t *testing.T) {
 		require.Equal(t, int64(200), *prices[0].OutputPrice)
 		require.Equal(t, int64(300), *prices[0].CacheReadPrice)
 		require.Nil(t, prices[0].CacheWritePrice)
+	})
+
+	t.Run("AppliesFastFlagsAndClearsWithJSON", func(t *testing.T) {
+		t.Parallel()
+		client := setupAIModelPricesCLI(t)
+		inv, conf := newCLI(t,
+			"exp", "ai-model-prices", "update",
+			"--provider", "openai", "--model", "fast-flags-model",
+			"--input-price", "100", "--output-price", "200",
+			"--cache-read-price", "20", "--cache-write-price", "null",
+			"--fast-input-price", "300", "--fast-output-price", "400",
+			"--fast-cache-read-price", "40", "--fast-cache-write-price", "null", "--yes",
+		)
+		clitest.SetupConfig(t, client, conf) //nolint:gocritic // requires owner
+		require.NoError(t, inv.Run())
+		ctx := testutil.Context(t, testutil.WaitLong)
+		exp := codersdk.NewExperimentalClient(client)
+		filter := codersdk.AIModelPricesFilter{Provider: "openai", Model: "fast-flags-model"}
+		prices, err := exp.ListAIModelPrices(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, prices, 1)
+		require.Equal(t, int64(300), *prices[0].Fast.InputPrice)
+		require.Equal(t, int64(40), *prices[0].Fast.CacheReadPrice)
+
+		clear := `[{"provider":"openai","model":"fast-flags-model","input_price":100,"output_price":200,"cache_read_price":20,"cache_write_price":null,"fast":null}]`
+		inv, conf = newCLI(t, "exp", "ai-model-prices", "update")
+		clitest.SetupConfig(t, client, conf) //nolint:gocritic // requires owner
+		inv.Stdin = strings.NewReader(clear)
+		var stdout bytes.Buffer
+		inv.Stdout = &stdout
+		require.NoError(t, inv.Run())
+		require.Contains(t, stdout.String(), "fast.input_price")
+		prices, err = exp.ListAIModelPrices(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, prices, 1)
+		require.Nil(t, prices[0].Fast)
 	})
 
 	t.Run("PreviewsAChangedPrice", func(t *testing.T) {
