@@ -2162,7 +2162,7 @@ type ChatDiffContents struct {
 }
 
 // ChatDiffFileMaxSize is the largest file size, in bytes, returned by
-// GetChatDiffLocalFile. Larger files return HTTP 413.
+// GetChatDiffFile or GetChatDiffLocalFile. Larger files return HTTP 413.
 const ChatDiffFileMaxSize int64 = 1 << 20
 
 // ChatDiffFileContents contains the text used to expand a chat diff.
