@@ -2167,8 +2167,7 @@ type ChatDiffFileContents struct {
 	Contents string `json:"contents"`
 }
 
-// User-visible messages in HTTP 400 responses from chat endpoints that
-// reach the workspace agent.
+// HTTP 400 messages for chat workspace agent errors.
 const (
 	ChatGitWatchNoWorkspaceMessage       = "Chat has no workspace to watch."
 	ChatGitWatchWorkspaceNotFoundMessage = "Chat workspace not found."

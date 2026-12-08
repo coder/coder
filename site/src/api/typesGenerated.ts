@@ -2940,8 +2940,7 @@ export interface ChatFileReferencePart {
 
 // From codersdk/chats.go
 /**
- * User-visible messages in HTTP 400 responses from chat endpoints that
- * reach the workspace agent.
+ * HTTP 400 messages for chat workspace agent errors.
  * ChatGitWatchAgentStatePrefix is the common prefix of the
  * message produced by ChatGitWatchAgentStateMessage.
  */
@@ -2949,23 +2948,20 @@ export const ChatGitWatchAgentStatePrefix = "Agent state is ";
 
 // From codersdk/chats.go
 /**
- * User-visible messages in HTTP 400 responses from chat endpoints that
- * reach the workspace agent.
+ * HTTP 400 messages for chat workspace agent errors.
  */
 export const ChatGitWatchNoEligibleAgentMessage =
 	"No eligible agent found for chat workspace.";
 
 // From codersdk/chats.go
 /**
- * User-visible messages in HTTP 400 responses from chat endpoints that
- * reach the workspace agent.
+ * HTTP 400 messages for chat workspace agent errors.
  */
 export const ChatGitWatchNoWorkspaceMessage = "Chat has no workspace to watch.";
 
 // From codersdk/chats.go
 /**
- * User-visible messages in HTTP 400 responses from chat endpoints that
- * reach the workspace agent.
+ * HTTP 400 messages for chat workspace agent errors.
  */
 export const ChatGitWatchWorkspaceNotFoundMessage = "Chat workspace not found.";
 

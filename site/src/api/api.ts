@@ -3788,23 +3788,6 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
-	/**
-	 * Requires workspace SSH access. `repoRoot` is a caller-selected absolute
-	 * directory; `path` is relative to and must stay within it.
-	 */
-	getChatDiffLocalFile = async (
-		chatId: string,
-		repoRoot: string,
-		path: string,
-		signal?: AbortSignal,
-	): Promise<TypesGen.ChatDiffFileContents> => {
-		const response = await this.axios.get<TypesGen.ChatDiffFileContents>(
-			`/api/v2/chats/${chatId}/diff/local-file`,
-			{ params: { repo_root: repoRoot, path }, signal },
-		);
-		return response.data;
-	};
-
 	getOrganizationAISpendUsers = async (
 		organizationId: string,
 		{ limit, offset, ...filter }: OrganizationAISpendParams,
