@@ -263,9 +263,19 @@ func (i *interceptionBase) hasInjectableTools() bool {
 // recordTokenUsage records the token usage for a single completion, accounting
 // for cache read and write tokens included in the prompt token count.
 func (i *interceptionBase) recordTokenUsage(ctx context.Context, msgID, providerModel string, usage openai.CompletionUsage, serviceTier string) {
+	var requestedTier string
+	if i.req != nil {
+		requestedTier = string(i.req.ServiceTier)
+	}
 	var metadata recorder.Metadata
-	if serviceTier != "" {
-		metadata = recorder.Metadata{recorder.MetadataKeyServiceTier: serviceTier}
+	if serviceTier != "" || requestedTier != "" {
+		metadata = make(recorder.Metadata)
+		if serviceTier != "" {
+			metadata[recorder.MetadataKeyServiceTier] = serviceTier
+		}
+		if requestedTier != "" {
+			metadata[recorder.MetadataKeyRequestedServiceTier] = requestedTier
+		}
 	}
 
 	_ = i.recorder.RecordTokenUsage(ctx, &recorder.TokenUsageRecord{

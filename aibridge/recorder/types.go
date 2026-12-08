@@ -30,7 +30,10 @@ type ToolArgs any
 
 type Metadata map[string]any
 
-const MetadataKeyServiceTier = "service_tier"
+const (
+	MetadataKeyServiceTier          = "service_tier"
+	MetadataKeyRequestedServiceTier = "requested_service_tier"
+)
 
 type InterceptionRecord struct {
 	ID                    string
