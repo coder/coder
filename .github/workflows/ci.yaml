@@ -911,7 +911,7 @@ jobs:
     timeout-minutes: 30
     env:
       POSTGRES_VERSION: "17"
-      PG17_WORKERS: ${{ github.repository_owner == 'coder' && '14' || '2' }}
+      PG17_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
