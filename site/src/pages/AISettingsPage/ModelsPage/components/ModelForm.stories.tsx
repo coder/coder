@@ -675,7 +675,7 @@ export const CostEstimateFieldsAreImmutable: Story = {
 		).toHaveAttribute(
 			"href",
 			expect.stringContaining(
-				"/ai-governance/ai-gateway/cost-controls#configure-model-prices",
+				"/ai-governance/control/cost-controls#configure-model-prices",
 			),
 		);
 

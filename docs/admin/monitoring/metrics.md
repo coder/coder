@@ -31,7 +31,7 @@ Each of these pages covers monitoring for one part of a deployment:
 | External provisioners | [Provisioner metrics](../../install/operate/provisioners/index.md#prometheus-metrics)                      | Yes               |
 | Workspace proxies     | [Workspace proxy observability](../networking/workspace-proxies.md#observability)                          | Yes               |
 | Prebuilt workspaces   | [Prebuilt workspace metrics](../../templates/extending-templates/prebuilt-workspaces.md#available-metrics) | No                |
-| AI Gateway            | [AI Gateway Prometheus metrics](../../ai-governance/ai-gateway/monitoring.md#prometheus-metrics)           | Standalone only   |
+| AI Gateway            | [AI Gateway Prometheus metrics](../../ai-governance/capture/monitoring.md#prometheus-metrics)              | Standalone only   |
 | Agent Relay           | [Agent Relay Prometheus metrics](../../agent-relay/monitoring/index.md#prometheus-metrics)                 | Yes               |
 
 ## All metrics
