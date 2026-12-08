@@ -4443,6 +4443,13 @@ func (q *querier) GetFoundationByOrganizationAndName(ctx context.Context, arg da
 	return fetch(q.log, q.auth, q.db.GetFoundationByOrganizationAndName)(ctx, arg)
 }
 
+func (q *querier) GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Context, foundationID uuid.UUID) ([]database.GetFoundationDependentWorkspaceCountsByTemplateRow, error) {
+	if _, err := q.GetFoundationByID(ctx, foundationID); err != nil {
+		return nil, err
+	}
+	return q.db.GetFoundationDependentWorkspaceCountsByTemplate(ctx, foundationID)
+}
+
 func (q *querier) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg database.GetFoundationVersionByFoundationIDAndNameParams) (database.FoundationVersion, error) {
 	return fetch(q.log, q.auth, q.db.GetFoundationVersionByFoundationIDAndName)(ctx, arg)
 }
@@ -6574,6 +6581,13 @@ func (q *querier) GetWorkspacesForWorkspaceMetrics(ctx context.Context) ([]datab
 		return nil, err
 	}
 	return q.db.GetWorkspacesForWorkspaceMetrics(ctx)
+}
+
+func (q *querier) HasFoundationDependentWorkspaces(ctx context.Context, foundationID uuid.UUID) (bool, error) {
+	if _, err := q.GetFoundationByID(ctx, foundationID); err != nil {
+		return false, err
+	}
+	return q.db.HasFoundationDependentWorkspaces(ctx, foundationID)
 }
 
 func (q *querier) HasProvisionerDaemonMakingProgress(ctx context.Context, arg database.HasProvisionerDaemonMakingProgressParams) (bool, error) {

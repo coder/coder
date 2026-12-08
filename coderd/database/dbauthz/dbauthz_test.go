@@ -3524,6 +3524,24 @@ func (s *MethodTestSuite) TestFoundation() {
 		dbm.EXPECT().GetTemplateIDsByFoundationID(gomock.Any(), f.ID).Return(ids, nil).AnyTimes()
 		check.Args(f.ID).Asserts(f, policy.ActionRead).Returns(ids)
 	}))
+	s.Run("GetFoundationDependentWorkspaceCountsByTemplate", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		rows := []database.GetFoundationDependentWorkspaceCountsByTemplateRow{
+			{TemplateID: uuid.New(), TemplateName: "attached", Attached: true, DependentWorkspaces: 1, RunningWorkspaces: 1},
+			{TemplateID: uuid.New(), TemplateName: "detached", DependentWorkspaces: 1, StoppedWorkspaces: 1},
+		}
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationDependentWorkspaceCountsByTemplate(gomock.Any(), f.ID).Return(rows, nil).AnyTimes()
+		// Only the foundation is checked. The rows are not filtered by
+		// template.
+		check.Args(f.ID).Asserts(f, policy.ActionRead).Returns(rows)
+	}))
+	s.Run("HasFoundationDependentWorkspaces", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		dbm.EXPECT().GetFoundationByID(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		dbm.EXPECT().HasFoundationDependentWorkspaces(gomock.Any(), f.ID).Return(true, nil).AnyTimes()
+		check.Args(f.ID).Asserts(f, policy.ActionRead).Returns(true)
+	}))
 	s.Run("ClearTemplateFoundationIDByFoundationID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		f := testutil.Fake(s.T(), faker, database.Foundation{})
 		ids := []uuid.UUID{uuid.New(), uuid.New()}

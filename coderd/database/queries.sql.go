@@ -18519,6 +18519,134 @@ func (q *sqlQuerier) UpdateFoundationBuildStateAndOutputsByID(ctx context.Contex
 	return result.RowsAffected()
 }
 
+const getFoundationDependentWorkspaceCountsByTemplate = `-- name: GetFoundationDependentWorkspaceCountsByTemplate :many
+WITH dependents AS (
+	SELECT
+		template_id,
+		COUNT(*) AS dependent_workspaces,
+		COUNT(*) FILTER (
+			WHERE latest_build_transition = 'start' :: workspace_transition
+				AND latest_build_job_status = 'succeeded' :: provisioner_job_status
+		) AS running_workspaces,
+		COUNT(*) FILTER (
+			WHERE latest_build_transition = 'stop' :: workspace_transition
+				AND latest_build_job_status = 'succeeded' :: provisioner_job_status
+		) AS stopped_workspaces,
+		COUNT(*) FILTER (
+			WHERE latest_build_pinned
+				AND latest_build_job_status IN (
+					'pending' :: provisioner_job_status,
+					'running' :: provisioner_job_status,
+					'canceling' :: provisioner_job_status
+				)
+		) AS active_builds
+	FROM
+		workspace_foundation_dependencies
+	WHERE
+		foundation_id = $1 :: uuid
+	GROUP BY
+		template_id
+)
+SELECT
+	templates.id AS template_id,
+	templates.name AS template_name,
+	(
+		templates.deleted = false
+		AND templates.foundation_id IS NOT DISTINCT FROM $1 :: uuid
+	) :: boolean AS attached,
+	COALESCE(dependents.dependent_workspaces, 0) :: bigint AS dependent_workspaces,
+	COALESCE(dependents.running_workspaces, 0) :: bigint AS running_workspaces,
+	COALESCE(dependents.stopped_workspaces, 0) :: bigint AS stopped_workspaces,
+	COALESCE(dependents.active_builds, 0) :: bigint AS active_builds
+FROM
+	templates
+LEFT JOIN
+	dependents
+ON
+	dependents.template_id = templates.id
+WHERE
+	dependents.template_id IS NOT NULL
+	OR (
+		templates.foundation_id = $1 :: uuid
+		AND templates.deleted = false
+	)
+ORDER BY
+	templates.name ASC,
+	templates.id ASC
+`
+
+type GetFoundationDependentWorkspaceCountsByTemplateRow struct {
+	TemplateID          uuid.UUID `db:"template_id" json:"template_id"`
+	TemplateName        string    `db:"template_name" json:"template_name"`
+	Attached            bool      `db:"attached" json:"attached"`
+	DependentWorkspaces int64     `db:"dependent_workspaces" json:"dependent_workspaces"`
+	RunningWorkspaces   int64     `db:"running_workspaces" json:"running_workspaces"`
+	StoppedWorkspaces   int64     `db:"stopped_workspaces" json:"stopped_workspaces"`
+	ActiveBuilds        int64     `db:"active_builds" json:"active_builds"`
+}
+
+// Returns every template that is attached to the foundation or has workspaces
+// that depend on it. dependent_workspaces counts all of those workspaces. A
+// workspace is running or stopped when its latest build is a start or a stop
+// that succeeded. An active build is a latest build that is pending, running
+// or canceling and pins one of the foundation's builds. A workspace whose
+// latest build is anything else is in dependent_workspaces only.
+func (q *sqlQuerier) GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Context, foundationID uuid.UUID) ([]GetFoundationDependentWorkspaceCountsByTemplateRow, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationDependentWorkspaceCountsByTemplate, foundationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetFoundationDependentWorkspaceCountsByTemplateRow
+	for rows.Next() {
+		var i GetFoundationDependentWorkspaceCountsByTemplateRow
+		if err := rows.Scan(
+			&i.TemplateID,
+			&i.TemplateName,
+			&i.Attached,
+			&i.DependentWorkspaces,
+			&i.RunningWorkspaces,
+			&i.StoppedWorkspaces,
+			&i.ActiveBuilds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const hasFoundationDependentWorkspaces = `-- name: HasFoundationDependentWorkspaces :one
+SELECT EXISTS (
+	SELECT
+		1
+	FROM
+		workspace_foundation_dependencies
+	WHERE
+		foundation_id = $1 :: uuid
+) :: boolean AS has_dependent_workspaces
+`
+
+// Returns true when a workspace depends on the foundation. That covers a
+// workspace build that is queued or running with the foundation's outputs: it
+// is the latest build of its workspace and pins one of the foundation's
+// builds. A caller that refuses a Destroy or a Delete on the result runs this
+// in a read committed transaction, after it locks the foundation's row. At
+// repeatable read it reads the transaction's snapshot and misses a workspace
+// build that committed after the snapshot was taken.
+func (q *sqlQuerier) HasFoundationDependentWorkspaces(ctx context.Context, foundationID uuid.UUID) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasFoundationDependentWorkspaces, foundationID)
+	var has_dependent_workspaces bool
+	err := row.Scan(&has_dependent_workspaces)
+	return has_dependent_workspaces, err
+}
+
 const getFoundationByID = `-- name: GetFoundationByID :one
 SELECT
 	id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted

@@ -22878,6 +22878,432 @@ func TestTemplateFoundationID(t *testing.T) {
 	require.False(t, foundationOf(unattached).Valid)
 }
 
+// foundationDependentsFixture is two foundations, each with one build that
+// workspace builds can pin. The tests count the workspaces that depend on
+// the first.
+type foundationDependentsFixture struct {
+	db    database.Store
+	sqlDB *sql.DB
+	org   database.Organization
+	user  database.User
+	file  database.File
+	// templateVersion is the version of every workspace build.
+	templateVersion database.TemplateVersion
+
+	foundation      database.Foundation
+	build           database.FoundationBuild
+	otherFoundation database.Foundation
+	otherBuild      database.FoundationBuild
+}
+
+func newFoundationDependentsFixture(t *testing.T) foundationDependentsFixture {
+	t.Helper()
+
+	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	f := foundationDependentsFixture{
+		db:    db,
+		sqlDB: sqlDB,
+		org:   dbgen.Organization(t, db, database.Organization{}),
+		user:  dbgen.User(t, db, database.User{}),
+	}
+	f.file = dbgen.File(t, db, database.File{CreatedBy: f.user.ID})
+	f.templateVersion = dbgen.TemplateVersion(t, db, database.TemplateVersion{
+		OrganizationID: f.org.ID,
+		CreatedBy:      f.user.ID,
+	})
+	f.foundation, f.build = f.newFoundation(t)
+	f.otherFoundation, f.otherBuild = f.newFoundation(t)
+	return f
+}
+
+func (f foundationDependentsFixture) newFoundation(t *testing.T) (database.Foundation, database.FoundationBuild) {
+	t.Helper()
+
+	foundation := dbgen.Foundation(t, f.db, database.Foundation{OrganizationID: f.org.ID, CreatedBy: f.user.ID})
+	version := dbgen.FoundationVersion(t, f.db, database.FoundationVersion{
+		FoundationID: foundation.ID,
+		FileID:       f.file.ID,
+		CreatedBy:    f.user.ID,
+	})
+	job := dbgen.ProvisionerJob(t, f.db, nil, database.ProvisionerJob{
+		OrganizationID: f.org.ID,
+		InitiatorID:    f.user.ID,
+		Type:           database.ProvisionerJobTypeFoundationBuild,
+	})
+	build := dbgen.FoundationBuild(t, f.db, database.FoundationBuildTable{
+		FoundationID:        foundation.ID,
+		OrganizationID:      foundation.OrganizationID,
+		FoundationVersionID: version.ID,
+		Action:              database.FoundationBuildActionApply,
+		InitiatorID:         f.user.ID,
+		JobID:               job.ID,
+	})
+	return foundation, build
+}
+
+// template inserts a template and attaches it to the given foundation.
+// uuid.Nil leaves it attached to none.
+func (f foundationDependentsFixture) template(ctx context.Context, t *testing.T, name string, foundationID uuid.UUID) database.Template {
+	t.Helper()
+
+	return f.templateWithID(ctx, t, uuid.New(), name, foundationID)
+}
+
+func (f foundationDependentsFixture) templateWithID(ctx context.Context, t *testing.T, id uuid.UUID, name string, foundationID uuid.UUID) database.Template {
+	t.Helper()
+
+	template := dbgen.Template(t, f.db, database.Template{ID: id, OrganizationID: f.org.ID, CreatedBy: f.user.ID, Name: name})
+	if foundationID != uuid.Nil {
+		_, err := f.sqlDB.ExecContext(ctx, `UPDATE templates SET foundation_id = $1 WHERE id = $2`, foundationID, template.ID)
+		require.NoError(t, err)
+	}
+	return template
+}
+
+func (f foundationDependentsFixture) deleteTemplate(ctx context.Context, t *testing.T, template database.Template) {
+	t.Helper()
+
+	err := f.db.UpdateTemplateDeletedByID(ctx, database.UpdateTemplateDeletedByIDParams{
+		ID:        template.ID,
+		Deleted:   true,
+		UpdatedAt: dbtime.Now(),
+	})
+	require.NoError(t, err)
+}
+
+func (f foundationDependentsFixture) workspace(t *testing.T, template database.Template) database.WorkspaceTable {
+	t.Helper()
+
+	return dbgen.Workspace(t, f.db, database.WorkspaceTable{
+		OwnerID:        f.user.ID,
+		OrganizationID: f.org.ID,
+		TemplateID:     template.ID,
+	})
+}
+
+// workspaceBuild inserts a build of the workspace whose job has the given
+// status. The build pins the given foundation build, or none for uuid.Nil.
+func (f foundationDependentsFixture) workspaceBuild(
+	ctx context.Context, t *testing.T, workspace database.WorkspaceTable, number int32,
+	transition database.WorkspaceTransition, status database.ProvisionerJobStatus, foundationBuildID uuid.UUID,
+) {
+	t.Helper()
+
+	now := sql.NullTime{Time: dbtime.Now(), Valid: true}
+	seed := database.ProvisionerJob{
+		OrganizationID: f.org.ID,
+		InitiatorID:    f.user.ID,
+		Type:           database.ProvisionerJobTypeWorkspaceBuild,
+	}
+	switch status {
+	case database.ProvisionerJobStatusPending:
+	case database.ProvisionerJobStatusRunning:
+		seed.StartedAt = now
+	case database.ProvisionerJobStatusSucceeded:
+		seed.StartedAt = now
+		seed.CompletedAt = now
+	case database.ProvisionerJobStatusFailed:
+		seed.StartedAt = now
+		seed.CompletedAt = now
+		seed.Error = sql.NullString{String: "terraform failed", Valid: true}
+	case database.ProvisionerJobStatusCanceling:
+		seed.StartedAt = now
+		seed.CanceledAt = now
+	case database.ProvisionerJobStatusCanceled:
+		seed.StartedAt = now
+		seed.CanceledAt = now
+		seed.CompletedAt = now
+	default:
+		t.Fatalf("unsupported job status %q", status)
+	}
+	job := dbgen.ProvisionerJob(t, f.db, nil, seed)
+	require.Equal(t, status, job.JobStatus)
+
+	build := dbgen.WorkspaceBuild(t, f.db, database.WorkspaceBuild{
+		WorkspaceID:       workspace.ID,
+		TemplateVersionID: f.templateVersion.ID,
+		BuildNumber:       number,
+		Transition:        transition,
+		InitiatorID:       f.user.ID,
+		JobID:             job.ID,
+	})
+	if foundationBuildID != uuid.Nil {
+		// No query writes the table yet.
+		pinned, err := f.sqlDB.ExecContext(ctx, `
+			INSERT INTO workspace_build_foundation_builds (workspace_build_id, foundation_id, foundation_build_id)
+			SELECT $1, foundation_id, id FROM foundation_builds WHERE id = $2`, build.ID, foundationBuildID)
+		require.NoError(t, err)
+		rows, err := pinned.RowsAffected()
+		require.NoError(t, err)
+		require.EqualValues(t, 1, rows, "pinned foundation builds")
+	}
+}
+
+// requireDependents reads both queries for the foundation. The rows must equal
+// want, and the yes-or-no test must be true exactly when their totals are
+// above zero.
+func (f foundationDependentsFixture) requireDependents(
+	ctx context.Context, t *testing.T, foundationID uuid.UUID, want []database.GetFoundationDependentWorkspaceCountsByTemplateRow,
+) {
+	t.Helper()
+
+	rows, err := f.db.GetFoundationDependentWorkspaceCountsByTemplate(ctx, foundationID)
+	require.NoError(t, err)
+	require.Equal(t, want, rows)
+
+	var total int64
+	for _, row := range want {
+		total += row.DependentWorkspaces
+	}
+	hasDependents, err := f.db.HasFoundationDependentWorkspaces(ctx, foundationID)
+	require.NoError(t, err)
+	require.Equal(t, total > 0, hasDependents)
+
+	var withoutFoundation int64
+	err = f.sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM workspace_foundation_dependencies WHERE foundation_id IS NULL`).Scan(&withoutFoundation)
+	require.NoError(t, err)
+	require.Zero(t, withoutFoundation, "view rows without a foundation")
+}
+
+func TestFoundationDependentWorkspaces(t *testing.T) {
+	t.Parallel()
+
+	const (
+		start     = database.WorkspaceTransitionStart
+		stop      = database.WorkspaceTransitionStop
+		pending   = database.ProvisionerJobStatusPending
+		running   = database.ProvisionerJobStatusRunning
+		succeeded = database.ProvisionerJobStatusSucceeded
+		failed    = database.ProvisionerJobStatusFailed
+		canceling = database.ProvisionerJobStatusCanceling
+		canceled  = database.ProvisionerJobStatusCanceled
+	)
+	type row = database.GetFoundationDependentWorkspaceCountsByTemplateRow
+	var unpinned, unattached uuid.UUID
+
+	for _, tc := range []struct {
+		name string
+		// setup inserts the templates and workspaces of the case and
+		// returns the rows expected for the fixture's first foundation.
+		setup func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row
+	}{
+		{
+			// Attached templates are listed in name order, with or without
+			// workspaces. The names sort against the IDs.
+			name: "AttachedTemplatesWithoutWorkspaces",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				ids := []uuid.UUID{uuid.New(), uuid.New()}
+				slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+				bravo := f.templateWithID(ctx, t, ids[0], "bravo", f.foundation.ID)
+				alpha := f.templateWithID(ctx, t, ids[1], "alpha", f.foundation.ID)
+				return []row{
+					{TemplateID: alpha.ID, TemplateName: "alpha", Attached: true},
+					{TemplateID: bravo.ID, TemplateName: "bravo", Attached: true},
+				}
+			},
+		},
+		{
+			name: "AttachedTemplateWorkspaceWithoutPinnedBuild",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				template := f.template(ctx, t, "attached", f.foundation.ID)
+				f.workspaceBuild(ctx, t, f.workspace(t, template), 1, start, succeeded, unpinned)
+				return []row{{TemplateID: template.ID, TemplateName: "attached", Attached: true, DependentWorkspaces: 1, RunningWorkspaces: 1}}
+			},
+		},
+		{
+			name: "AttachedTemplateWorkspaceWithoutBuilds",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				template := f.template(ctx, t, "attached", f.foundation.ID)
+				f.workspace(t, template)
+				return []row{{TemplateID: template.ID, TemplateName: "attached", Attached: true, DependentWorkspaces: 1}}
+			},
+		},
+		{
+			// The only dependent is neither running nor stopped.
+			name: "AttachedTemplateFailedLatestBuild",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				template := f.template(ctx, t, "attached", f.foundation.ID)
+				f.workspaceBuild(ctx, t, f.workspace(t, template), 1, start, failed, unpinned)
+				return []row{{TemplateID: template.ID, TemplateName: "attached", Attached: true, DependentWorkspaces: 1}}
+			},
+		},
+		{
+			name: "DetachedTemplatePinnedLatestBuild",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				template := f.template(ctx, t, "detached", unattached)
+				f.workspaceBuild(ctx, t, f.workspace(t, template), 1, stop, succeeded, f.build.ID)
+				return []row{{TemplateID: template.ID, TemplateName: "detached", DependentWorkspaces: 1, StoppedWorkspaces: 1}}
+			},
+		},
+		{
+			name: "SwitchedTemplatePinnedLatestBuild",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				template := f.template(ctx, t, "switched", f.otherFoundation.ID)
+				f.workspaceBuild(ctx, t, f.workspace(t, template), 1, start, succeeded, f.build.ID)
+				// The workspace also depends on the foundation its template
+				// is attached to.
+				f.requireDependents(ctx, t, f.otherFoundation.ID, []row{
+					{TemplateID: template.ID, TemplateName: "switched", Attached: true, DependentWorkspaces: 1, RunningWorkspaces: 1},
+				})
+				return []row{{TemplateID: template.ID, TemplateName: "switched", DependentWorkspaces: 1, RunningWorkspaces: 1}}
+			},
+		},
+		{
+			name: "DeletedTemplatePinnedLatestBuild",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				template := f.template(ctx, t, "deleted", f.foundation.ID)
+				f.workspaceBuild(ctx, t, f.workspace(t, template), 1, start, succeeded, f.build.ID)
+				f.deleteTemplate(ctx, t, template)
+				return []row{{TemplateID: template.ID, TemplateName: "deleted", DependentWorkspaces: 1, RunningWorkspaces: 1}}
+			},
+		},
+		{
+			// A build that is queued with the foundation's outputs makes its
+			// workspace depend on the foundation.
+			name: "DetachedTemplateQueuedBuild",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				template := f.template(ctx, t, "detached", unattached)
+				f.workspaceBuild(ctx, t, f.workspace(t, template), 1, start, pending, f.build.ID)
+				return []row{{TemplateID: template.ID, TemplateName: "detached", DependentWorkspaces: 1, ActiveBuilds: 1}}
+			},
+		},
+		{
+			name: "AttachedTemplatePinnedLatestBuildCountsOnce",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				template := f.template(ctx, t, "attached", f.foundation.ID)
+				f.workspaceBuild(ctx, t, f.workspace(t, template), 1, start, succeeded, f.build.ID)
+				return []row{{TemplateID: template.ID, TemplateName: "attached", Attached: true, DependentWorkspaces: 1, RunningWorkspaces: 1}}
+			},
+		},
+		{
+			// A prebuilt workspace that is not claimed and a dormant
+			// workspace depend like any other.
+			name: "PrebuiltAndDormantWorkspaces",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				attached := f.template(ctx, t, "attached", f.foundation.ID)
+				detached := f.template(ctx, t, "detached", unattached)
+				for _, template := range []database.Template{attached, detached} {
+					prebuilt := dbgen.Workspace(t, f.db, database.WorkspaceTable{
+						OwnerID:        database.PrebuildsSystemUserID,
+						OrganizationID: f.org.ID,
+						TemplateID:     template.ID,
+					})
+					f.workspaceBuild(ctx, t, prebuilt, 1, start, succeeded, f.build.ID)
+					dormant := dbgen.Workspace(t, f.db, database.WorkspaceTable{
+						OwnerID:        f.user.ID,
+						OrganizationID: f.org.ID,
+						TemplateID:     template.ID,
+						DormantAt:      sql.NullTime{Time: dbtime.Now(), Valid: true},
+					})
+					f.workspaceBuild(ctx, t, dormant, 1, stop, succeeded, f.build.ID)
+				}
+				return []row{
+					{TemplateID: attached.ID, TemplateName: "attached", Attached: true, DependentWorkspaces: 2, RunningWorkspaces: 1, StoppedWorkspaces: 1},
+					{TemplateID: detached.ID, TemplateName: "detached", DependentWorkspaces: 2, RunningWorkspaces: 1, StoppedWorkspaces: 1},
+				}
+			},
+		},
+		{
+			name: "OlderPinnedBuild",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				template := f.template(ctx, t, "detached", unattached)
+				workspace := f.workspace(t, template)
+				f.workspaceBuild(ctx, t, workspace, 1, start, succeeded, f.build.ID)
+				f.workspaceBuild(ctx, t, workspace, 2, start, succeeded, unpinned)
+				return nil
+			},
+		},
+		{
+			name: "DeletedWorkspaces",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				attached := f.template(ctx, t, "attached", f.foundation.ID)
+				detached := f.template(ctx, t, "detached", unattached)
+				for _, template := range []database.Template{attached, detached} {
+					workspace := f.workspace(t, template)
+					f.workspaceBuild(ctx, t, workspace, 1, start, succeeded, f.build.ID)
+					require.NoError(t, f.db.UpdateWorkspaceDeletedByID(ctx, database.UpdateWorkspaceDeletedByIDParams{
+						ID:      workspace.ID,
+						Deleted: true,
+					}))
+				}
+				return []row{{TemplateID: attached.ID, TemplateName: "attached", Attached: true}}
+			},
+		},
+		{
+			name: "DeletedTemplate",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				template := f.template(ctx, t, "deleted", f.foundation.ID)
+				f.workspaceBuild(ctx, t, f.workspace(t, template), 1, start, succeeded, unpinned)
+				f.deleteTemplate(ctx, t, template)
+				return nil
+			},
+		},
+		{
+			name: "OtherFoundation",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				attached := f.template(ctx, t, "attached", f.otherFoundation.ID)
+				f.workspaceBuild(ctx, t, f.workspace(t, attached), 1, start, succeeded, f.otherBuild.ID)
+				detached := f.template(ctx, t, "detached", unattached)
+				f.workspaceBuild(ctx, t, f.workspace(t, detached), 1, start, succeeded, f.otherBuild.ID)
+				return nil
+			},
+		},
+		{
+			// One workspace for each state of a latest build. Each has an
+			// older build that is in none of the counts.
+			name: "CountsByLatestBuild",
+			setup: func(ctx context.Context, t *testing.T, f foundationDependentsFixture) []row {
+				template := f.template(ctx, t, "attached", f.foundation.ID)
+				latestBuilds := []struct {
+					transition        database.WorkspaceTransition
+					status            database.ProvisionerJobStatus
+					foundationBuildID uuid.UUID
+				}{
+					// Running.
+					{start, succeeded, f.build.ID},
+					// Stopped.
+					{stop, succeeded, f.build.ID},
+					// Active builds.
+					{start, pending, f.build.ID},
+					{stop, running, f.build.ID},
+					{start, canceling, f.build.ID},
+					// In the total only: these builds are active with no
+					// outputs or another foundation's, or not active.
+					{start, pending, unpinned},
+					{stop, running, f.otherBuild.ID},
+					{start, failed, f.build.ID},
+					{start, canceled, f.build.ID},
+					{stop, failed, f.build.ID},
+					{stop, canceled, f.build.ID},
+				}
+				for _, latest := range latestBuilds {
+					workspace := f.workspace(t, template)
+					f.workspaceBuild(ctx, t, workspace, 1, start, failed, unpinned)
+					f.workspaceBuild(ctx, t, workspace, 2, latest.transition, latest.status, latest.foundationBuildID)
+				}
+				return []row{{
+					TemplateID:          template.ID,
+					TemplateName:        "attached",
+					Attached:            true,
+					DependentWorkspaces: int64(len(latestBuilds)),
+					RunningWorkspaces:   1,
+					StoppedWorkspaces:   1,
+					ActiveBuilds:        3,
+				}}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFoundationDependentsFixture(t)
+			ctx := testutil.Context(t, testutil.WaitShort)
+			want := tc.setup(ctx, t, f)
+			f.requireDependents(ctx, t, f.foundation.ID, want)
+		})
+	}
+}
+
 // foundationBuildFixture is a foundation with one version, ready for builds.
 type foundationBuildFixture struct {
 	db         database.Store

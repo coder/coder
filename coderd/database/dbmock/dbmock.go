@@ -4675,6 +4675,21 @@ func (mr *MockStoreMockRecorder) GetFoundationByOrganizationAndName(ctx, arg any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationByOrganizationAndName", reflect.TypeOf((*MockStore)(nil).GetFoundationByOrganizationAndName), ctx, arg)
 }
 
+// GetFoundationDependentWorkspaceCountsByTemplate mocks base method.
+func (m *MockStore) GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Context, foundationID uuid.UUID) ([]database.GetFoundationDependentWorkspaceCountsByTemplateRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetFoundationDependentWorkspaceCountsByTemplate", ctx, foundationID)
+	ret0, _ := ret[0].([]database.GetFoundationDependentWorkspaceCountsByTemplateRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetFoundationDependentWorkspaceCountsByTemplate indicates an expected call of GetFoundationDependentWorkspaceCountsByTemplate.
+func (mr *MockStoreMockRecorder) GetFoundationDependentWorkspaceCountsByTemplate(ctx, foundationID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationDependentWorkspaceCountsByTemplate", reflect.TypeOf((*MockStore)(nil).GetFoundationDependentWorkspaceCountsByTemplate), ctx, foundationID)
+}
+
 // GetFoundationVersionByFoundationIDAndName mocks base method.
 func (m *MockStore) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg database.GetFoundationVersionByFoundationIDAndNameParams) (database.FoundationVersion, error) {
 	m.ctrl.T.Helper()
@@ -8498,6 +8513,21 @@ func (m *MockStore) GetWorkspacesForWorkspaceMetrics(ctx context.Context) ([]dat
 func (mr *MockStoreMockRecorder) GetWorkspacesForWorkspaceMetrics(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspacesForWorkspaceMetrics", reflect.TypeOf((*MockStore)(nil).GetWorkspacesForWorkspaceMetrics), ctx)
+}
+
+// HasFoundationDependentWorkspaces mocks base method.
+func (m *MockStore) HasFoundationDependentWorkspaces(ctx context.Context, foundationID uuid.UUID) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HasFoundationDependentWorkspaces", ctx, foundationID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasFoundationDependentWorkspaces indicates an expected call of HasFoundationDependentWorkspaces.
+func (mr *MockStoreMockRecorder) HasFoundationDependentWorkspaces(ctx, foundationID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasFoundationDependentWorkspaces", reflect.TypeOf((*MockStore)(nil).HasFoundationDependentWorkspaces), ctx, foundationID)
 }
 
 // HasProvisionerDaemonMakingProgress mocks base method.

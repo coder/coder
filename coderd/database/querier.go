@@ -734,6 +734,13 @@ type sqlcQuerier interface {
 	// A deleted foundation frees its name, so only foundations that are not
 	// deleted are matched.
 	GetFoundationByOrganizationAndName(ctx context.Context, arg GetFoundationByOrganizationAndNameParams) (Foundation, error)
+	// Returns every template that is attached to the foundation or has workspaces
+	// that depend on it. dependent_workspaces counts all of those workspaces. A
+	// workspace is running or stopped when its latest build is a start or a stop
+	// that succeeded. An active build is a latest build that is pending, running
+	// or canceling and pins one of the foundation's builds. A workspace whose
+	// latest build is anything else is in dependent_workspaces only.
+	GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Context, foundationID uuid.UUID) ([]GetFoundationDependentWorkspaceCountsByTemplateRow, error)
 	GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg GetFoundationVersionByFoundationIDAndNameParams) (FoundationVersion, error)
 	GetFoundationVersionByFoundationIDAndVersionNumber(ctx context.Context, arg GetFoundationVersionByFoundationIDAndVersionNumberParams) (FoundationVersion, error)
 	GetFoundationVersionByID(ctx context.Context, id uuid.UUID) (FoundationVersion, error)
@@ -1264,6 +1271,14 @@ type sqlcQuerier interface {
 	// reminder notification (which only stamps a marker, no transition).
 	GetWorkspacesEligibleForLifecycleAction(ctx context.Context, now time.Time) ([]GetWorkspacesEligibleForLifecycleActionRow, error)
 	GetWorkspacesForWorkspaceMetrics(ctx context.Context) ([]GetWorkspacesForWorkspaceMetricsRow, error)
+	// Returns true when a workspace depends on the foundation. That covers a
+	// workspace build that is queued or running with the foundation's outputs: it
+	// is the latest build of its workspace and pins one of the foundation's
+	// builds. A caller that refuses a Destroy or a Delete on the result runs this
+	// in a read committed transaction, after it locks the foundation's row. At
+	// repeatable read it reads the transaction's snapshot and misses a workspace
+	// build that committed after the snapshot was taken.
+	HasFoundationDependentWorkspaces(ctx context.Context, foundationID uuid.UUID) (bool, error)
 	// Returns true when any of the given daemons is making progress, using the
 	// progress rule from GetProvisionerJobsToBeReaped (keep the two in sync). It
 	// does not check heartbeat or eligibility, so callers must pass only online,

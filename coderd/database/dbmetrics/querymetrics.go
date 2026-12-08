@@ -2488,6 +2488,14 @@ func (m queryMetricsStore) GetFoundationByOrganizationAndName(ctx context.Contex
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Context, foundationID uuid.UUID) ([]database.GetFoundationDependentWorkspaceCountsByTemplateRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationDependentWorkspaceCountsByTemplate(ctx, foundationID)
+	m.queryLatencies.WithLabelValues("GetFoundationDependentWorkspaceCountsByTemplate").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationDependentWorkspaceCountsByTemplate").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg database.GetFoundationVersionByFoundationIDAndNameParams) (database.FoundationVersion, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetFoundationVersionByFoundationIDAndName(ctx, arg)
@@ -4509,6 +4517,14 @@ func (m queryMetricsStore) GetWorkspacesForWorkspaceMetrics(ctx context.Context)
 	r0, r1 := m.s.GetWorkspacesForWorkspaceMetrics(ctx)
 	m.queryLatencies.WithLabelValues("GetWorkspacesForWorkspaceMetrics").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetWorkspacesForWorkspaceMetrics").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) HasFoundationDependentWorkspaces(ctx context.Context, foundationID uuid.UUID) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.HasFoundationDependentWorkspaces(ctx, foundationID)
+	m.queryLatencies.WithLabelValues("HasFoundationDependentWorkspaces").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "HasFoundationDependentWorkspaces").Inc()
 	return r0, r1
 }
 
