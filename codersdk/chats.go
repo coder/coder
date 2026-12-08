@@ -2146,6 +2146,10 @@ type ChatDiffContents struct {
 	Branch         *string   `json:"branch,omitempty"`
 	PullRequestURL *string   `json:"pull_request_url,omitempty"`
 	Diff           string    `json:"diff,omitempty"`
+	// HeadSHA is the head commit of the diff. It is empty if the provider
+	// cannot identify it for this diff, for example if the pull request
+	// changed during the read or could not be revalidated.
+	HeadSHA string `json:"head_sha,omitempty"`
 	// ExternalAuthRequired is set when the diff cannot be fetched because
 	// the chat owner has no usable token for the git provider, either
 	// because the account was never linked or because the provider
