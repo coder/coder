@@ -511,6 +511,8 @@ export const FilterComboboxChip: React.FC<FilterComboboxChipProps> = ({
 					type="button"
 					data-slot="combobox-chip-remove"
 					aria-label={resolvedRemoveLabel}
+					// The input is the field's only Tab stop; Backspace removes chips.
+					tabIndex={-1}
 					className={cn(
 						"inline-flex shrink-0 items-center justify-center rounded-sm bg-transparent p-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
 					)}

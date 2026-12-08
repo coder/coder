@@ -126,15 +126,19 @@ function FilterComboboxHarness({
 	const [value, setValue] = useState(initialValue);
 
 	return (
-		<FilterCombobox
-			value={value}
-			onChange={(nextValue) => {
-				onChange(nextValue);
-				setValue(nextValue);
-			}}
-			categories={categories}
-			placeholder="Search and filter"
-		/>
+		<>
+			<FilterCombobox
+				value={value}
+				onChange={(nextValue) => {
+					onChange(nextValue);
+					setValue(nextValue);
+				}}
+				categories={categories}
+				placeholder="Search and filter"
+			/>
+			{/* The next stop in the page's Tab order. */}
+			<button type="button">Next</button>
+		</>
 	);
 }
 
@@ -664,14 +668,27 @@ describe("FilterCombobox", () => {
 		expect(onChange).not.toHaveBeenCalledWith("dock");
 	});
 
-	it("opens from the Filters button with keyboard focus and navigates categories", async () => {
-		const { user, onChange, input, filtersButton } = setup([ownerCategory]);
+	it("is a single Tab stop that Tab leaves while the menu is open", async () => {
+		const { user, onChange, input } = setup(
+			[scopedOwnerCategory, statusCategory],
+			{ initialValue: "owner:alice user:alice" },
+		);
 
 		await user.tab();
-		expect(filtersButton).toHaveFocus();
-		expect(input).toHaveAttribute("aria-expanded", "false");
-		expect(input).not.toHaveAttribute("aria-controls");
-		await user.keyboard("{Enter}");
+		expect(input).toHaveFocus();
+		await screen.findByRole("option", { name: "Owner" });
+		await user.tab();
+
+		expect(screen.getByRole("button", { name: "Next" })).toHaveFocus();
+		await user.tab({ shift: true });
+		expect(input).toHaveFocus();
+		expect(onChange).not.toHaveBeenCalled();
+	});
+
+	it("opens from the input with keyboard focus and navigates categories", async () => {
+		const { user, onChange, input } = setup([ownerCategory]);
+
+		await user.tab();
 		expect(input).toHaveFocus();
 		await user.keyboard("{ArrowDown}");
 		expect(input).toHaveAttribute("aria-expanded", "true");
@@ -835,6 +852,34 @@ describe("FilterCombobox", () => {
 		await waitFor(() =>
 			expect(onChange).toHaveBeenLastCalledWith("owner:alice"),
 		);
+	});
+
+	it("moves the caret with ArrowLeft inside a category with typed text", async () => {
+		const { user, onChange, filtersButton } = setup([
+			ownerCategory,
+			statusCategory,
+		]);
+
+		await user.click(filtersButton);
+		await screen.findByRole("option", { name: "Running" });
+		await user.keyboard("{ArrowRight}");
+		await screen.findByRole("option", { name: "alice" });
+		await user.keyboard("ali{ArrowLeft}{Enter}");
+
+		await waitFor(() =>
+			expect(onChange).toHaveBeenLastCalledWith("owner:alice"),
+		);
+	});
+
+	it("leaves the Owner search field out of the Tab order", async () => {
+		const { user, filtersButton } = setup([manyOwnersCategory]);
+
+		await user.click(filtersButton);
+		await user.keyboard("{ArrowRight}");
+		await screen.findByRole("textbox", { name: "Search Owner" });
+		await user.tab();
+
+		expect(screen.getByRole("button", { name: "Next" })).toHaveFocus();
 	});
 
 	it("keeps search text typed before an inline category prefix", async () => {
