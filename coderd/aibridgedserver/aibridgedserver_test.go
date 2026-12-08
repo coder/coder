@@ -3323,7 +3323,6 @@ func TestRecordTokenUsage(t *testing.T) {
 func TestRecordTokenUsageAuthorized(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitLong)
 	logger := testutil.Logger(t)
 	rawDB, _ := dbtestutil.NewDB(t)
 	authzDB := dbauthz.New(rawDB, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
@@ -3346,6 +3345,7 @@ func TestRecordTokenUsageAuthorized(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
 
 			// Seed prerequisites via the raw (unauthorized) store. The user belongs to a
 			// group with a budget, so the effective group resolves to that group.
