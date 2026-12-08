@@ -366,6 +366,27 @@ enum PrebuiltWorkspaceBuildStage {
   CLAIM = 2;  // A prebuilt workspace is being claimed.
 }
 
+message FoundationOutput {
+  string name = 1;
+  bytes value = 2; // JSON
+  bytes type = 3;  // Terraform type, JSON encoded
+  bool sensitive = 4;
+}
+
+message FoundationPlanSummary {
+  message ResourceChange {
+    string address = 1;
+    repeated string actions = 2;
+  }
+  message OutputChange {
+    string name = 1;
+    repeated string actions = 2;
+    bool after_unknown = 3;
+    bool sensitive = 4; // sensitive before or after the change
+  }
+  repeated ResourceChange resource_changes = 1;
+  repeated OutputChange output_changes = 2;
+}
 
 // Metadata is information about a workspace used in the execution of a build
 message Metadata {
@@ -394,6 +415,8 @@ message Metadata {
   reserved "task_id", "task_prompt";
   string template_version_id = 24;
   string template_version_modules_file = 25;
+  string foundation_id = 26;
+  string foundation_name = 27;
 }
 
 // Config represents execution configuration shared by all subsequent requests in the Session
@@ -405,6 +428,8 @@ message Config {
   optional string template_version_id = 3;
   // Reserved 4 for an experiment `exp_reuse_terraform_workspace` (bool) that was replaced.
   reserved 4;
+  // The session runs a foundation build.
+  bool foundation_build = 5;
 }
 
 // ParseRequest consumes source-code to produce inputs.
@@ -431,6 +456,10 @@ message InitRequest {
 
   // initial_module_tar is the hash of the tar of the terraform module files located in .terraform/modules
   bytes initial_module_tar_hash = 4;
+
+  // Set in a foundation build. The provisioner writes it before
+  // `terraform init`.
+  bytes state = 5;
 }
 
 message InitComplete {
@@ -455,6 +484,9 @@ message PlanRequest {
   // Reserved 7 for `user_secrets` introduced in v1.17 (#24542) and removed
   // in v1.18 along with the rest of the `coder_secret` Terraform integration.
   reserved 7;
+
+  // Outputs of the foundation the template is attached to.
+  repeated FoundationOutput foundation_outputs = 8;
 }
 
 // PlanComplete indicates a request to plan completed.
@@ -466,12 +498,19 @@ message PlanComplete {
   repeated ResourceReplacement resource_replacements = 5;
   reserved 6;
   reserved "ai_task_count";
+  // The three below are set in a foundation build.
+  bytes foundation_plan_file = 7;
+  FoundationPlanSummary foundation_plan_summary = 8;
+  // `terraform show` of the plan, capped at 1 MiB.
+  string foundation_plan_diff = 9;
 }
 
 // ApplyRequest asks the provisioner to apply the changes.  Apply MUST be preceded by a successful plan request/response
 // in the same Session.  The plan data is not transmitted over the wire and is cached by the provisioner in the Session.
 message ApplyRequest {
   Metadata metadata = 1;
+  // Set in a foundation build. The provisioner applies this plan file.
+  bytes foundation_plan_file = 2;
 }
 
 // ApplyComplete indicates a request to apply completed.
@@ -479,6 +518,8 @@ message ApplyComplete {
   bytes state = 1;
   string error = 2;
   repeated Timing timings = 3;
+  // Set in a foundation build: the outputs in the returned state.
+  repeated FoundationOutput foundation_outputs = 4;
 }
 
 enum GraphSource {
@@ -521,7 +562,10 @@ enum TimingState {
 }
 
 // CancelRequest requests that the previous request be canceled gracefully.
-message CancelRequest {}
+message CancelRequest {
+  // Kill the running command now and still answer with what it left behind.
+  bool kill = 1;
+}
 
 message Request {
   oneof type {

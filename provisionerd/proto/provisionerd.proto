@@ -9,6 +9,12 @@ import "provisionersdk/proto/provisioner.proto";
 // Empty indicates a successful request/response.
 message Empty {}
 
+enum FoundationBuildAction {
+  FOUNDATION_PLAN = 0;
+  FOUNDATION_APPLY = 1;
+  FOUNDATION_DESTROY = 2;
+}
+
 // AcquiredJob is returned when a provisioner daemon has a job locked.
 message AcquiredJob {
   message WorkspaceBuild {
@@ -31,10 +37,12 @@ message AcquiredJob {
     // Reserved 12 for `user_secrets` introduced in v1.17 (#24542) and removed
     // in v1.18 along with the rest of the `coder_secret` Terraform integration.
     reserved 12;
+    repeated provisioner.FoundationOutput foundation_outputs = 13;
   }
   message TemplateImport {
     provisioner.Metadata metadata = 1;
     repeated provisioner.VariableValue user_variable_values = 2;
+    repeated provisioner.FoundationOutput foundation_outputs = 3;
   }
   message TemplateDryRun {
     reserved 1;
@@ -42,6 +50,20 @@ message AcquiredJob {
     repeated provisioner.RichParameterValue rich_parameter_values = 2;
     repeated provisioner.VariableValue variable_values = 3;
     provisioner.Metadata metadata = 4;
+    repeated provisioner.FoundationOutput foundation_outputs = 5;
+  }
+  message FoundationBuild {
+    string foundation_build_id = 1;
+    FoundationBuildAction action = 2;
+    // The state the build reads: the current state, or the state it carries
+    // for the Plan a state push created. Empty if there is none.
+    bytes state = 4;
+    provisioner.Metadata metadata = 5;
+    // The reviewed Plan's plan file. Set on an Apply or Destroy.
+    bytes plan_file = 6;
+    // File ID of the module archive the Plan saved. Set on an Apply or
+    // Destroy when the Plan saved one.
+    string plan_module_files_id = 7;
   }
 
   string job_id = 1;
@@ -53,6 +75,7 @@ message AcquiredJob {
     WorkspaceBuild workspace_build = 6;
     TemplateImport template_import = 7;
     TemplateDryRun template_dry_run = 8;
+    FoundationBuild foundation_build = 10;
   }
   // trace_metadata is currently used for tracing information only. It allows
   // jobs to be tied to the request that created them.
@@ -66,6 +89,16 @@ message FailedJob {
   }
   message TemplateImport {}
   message TemplateDryRun {}
+  message FoundationBuild {
+    // Set only if the apply step started.
+    bytes state = 1;
+    repeated provisioner.Timing timings = 2;
+    // The provisioner killed Terraform: on stop, or a cancel on Windows.
+    bool terraform_killed = 3;
+    // Set when a Plan fails after Terraform wrote its plan file.
+    string plan_diff = 4;
+    provisioner.FoundationPlanSummary plan_summary = 5;
+  }
 
   string job_id = 1;
   string error = 2;
@@ -73,6 +106,7 @@ message FailedJob {
     WorkspaceBuild workspace_build = 3;
     TemplateImport template_import = 4;
     TemplateDryRun template_dry_run = 5;
+    FoundationBuild foundation_build = 7;
   }
   string error_code = 6;
 }
@@ -108,12 +142,29 @@ message CompletedJob {
     repeated provisioner.Resource resources = 1;
     repeated provisioner.Module modules = 2;
   }
+  message FoundationBuild {
+    // Apply and Destroy.
+    bytes state = 1;
+    // Apply.
+    repeated provisioner.FoundationOutput outputs = 2;
+    // Plan.
+    bytes plan_file = 3;
+    provisioner.FoundationPlanSummary plan_summary = 4;
+    string plan_diff = 5;
+    repeated provisioner.Timing timings = 6;
+    // Plan. The lock file and remote modules init produced, as for a
+    // template import: a large archive is uploaded first and only the hash
+    // is set.
+    bytes module_files = 7;
+    bytes module_files_hash = 8;
+  }
 
   string job_id = 1;
   oneof type {
     WorkspaceBuild workspace_build = 2;
     TemplateImport template_import = 3;
     TemplateDryRun template_dry_run = 4;
+    FoundationBuild foundation_build = 5;
   }
 }
 
@@ -149,6 +200,9 @@ message UpdateJobResponse {
 
   bool canceled = 1;
   repeated provisioner.VariableValue variable_values = 3;
+  // The job was force canceled. The daemon has the provisioner kill
+  // Terraform and sends the final result.
+  bool stop = 4;
 }
 
 message CommitQuotaRequest {

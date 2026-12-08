@@ -426,6 +426,33 @@ export interface RunningAgentAuthToken {
   token: string;
 }
 
+export interface FoundationOutput {
+  name: string;
+  /** JSON */
+  value: Uint8Array;
+  /** Terraform type, JSON encoded */
+  type: Uint8Array;
+  sensitive: boolean;
+}
+
+export interface FoundationPlanSummary {
+  resourceChanges: FoundationPlanSummary_ResourceChange[];
+  outputChanges: FoundationPlanSummary_OutputChange[];
+}
+
+export interface FoundationPlanSummary_ResourceChange {
+  address: string;
+  actions: string[];
+}
+
+export interface FoundationPlanSummary_OutputChange {
+  name: string;
+  actions: string[];
+  afterUnknown: boolean;
+  /** sensitive before or after the change */
+  sensitive: boolean;
+}
+
 /** Metadata is information about a workspace used in the execution of a build */
 export interface Metadata {
   coderUrl: string;
@@ -452,6 +479,8 @@ export interface Metadata {
   runningAgentAuthTokens: RunningAgentAuthToken[];
   templateVersionId: string;
   templateVersionModulesFile: string;
+  foundationId: string;
+  foundationName: string;
 }
 
 /** Config represents execution configuration shared by all subsequent requests in the Session */
@@ -462,7 +491,11 @@ export interface Config {
     | string
     | undefined;
   /** Dry runs omit version id */
-  templateVersionId?: string | undefined;
+  templateVersionId?:
+    | string
+    | undefined;
+  /** The session runs a foundation build. */
+  foundationBuild: boolean;
 }
 
 /** ParseRequest consumes source-code to produce inputs. */
@@ -494,6 +527,11 @@ export interface InitRequest {
   omitModuleFiles: boolean;
   /** initial_module_tar is the hash of the tar of the terraform module files located in .terraform/modules */
   initialModuleTarHash: Uint8Array;
+  /**
+   * Set in a foundation build. The provisioner writes it before
+   * `terraform init`.
+   */
+  state: Uint8Array;
 }
 
 export interface InitComplete {
@@ -513,6 +551,8 @@ export interface PlanRequest {
   previousParameterValues: RichParameterValue[];
   /** state is the provisioner state (if any) */
   state: Uint8Array;
+  /** Outputs of the foundation the template is attached to. */
+  foundationOutputs: FoundationOutput[];
 }
 
 /** PlanComplete indicates a request to plan completed. */
@@ -522,6 +562,13 @@ export interface PlanComplete {
   plan: Uint8Array;
   dailyCost: number;
   resourceReplacements: ResourceReplacement[];
+  /** The three below are set in a foundation build. */
+  foundationPlanFile: Uint8Array;
+  foundationPlanSummary:
+    | FoundationPlanSummary
+    | undefined;
+  /** `terraform show` of the plan, capped at 1 MiB. */
+  foundationPlanDiff: string;
 }
 
 /**
@@ -529,7 +576,11 @@ export interface PlanComplete {
  * in the same Session.  The plan data is not transmitted over the wire and is cached by the provisioner in the Session.
  */
 export interface ApplyRequest {
-  metadata: Metadata | undefined;
+  metadata:
+    | Metadata
+    | undefined;
+  /** Set in a foundation build. The provisioner applies this plan file. */
+  foundationPlanFile: Uint8Array;
 }
 
 /** ApplyComplete indicates a request to apply completed. */
@@ -537,6 +588,8 @@ export interface ApplyComplete {
   state: Uint8Array;
   error: string;
   timings: Timing[];
+  /** Set in a foundation build: the outputs in the returned state. */
+  foundationOutputs: FoundationOutput[];
 }
 
 export interface GraphRequest {
@@ -566,6 +619,8 @@ export interface Timing {
 
 /** CancelRequest requests that the previous request be canceled gracefully. */
 export interface CancelRequest {
+  /** Kill the running command now and still answer with what it left behind. */
+  kill: boolean;
 }
 
 export interface Request {
@@ -1322,6 +1377,66 @@ export const RunningAgentAuthToken = {
   },
 };
 
+export const FoundationOutput = {
+  encode(message: FoundationOutput, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.name !== "") {
+      writer.uint32(10).string(message.name);
+    }
+    if (message.value.length !== 0) {
+      writer.uint32(18).bytes(message.value);
+    }
+    if (message.type.length !== 0) {
+      writer.uint32(26).bytes(message.type);
+    }
+    if (message.sensitive !== false) {
+      writer.uint32(32).bool(message.sensitive);
+    }
+    return writer;
+  },
+};
+
+export const FoundationPlanSummary = {
+  encode(message: FoundationPlanSummary, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    for (const v of message.resourceChanges) {
+      FoundationPlanSummary_ResourceChange.encode(v!, writer.uint32(10).fork()).ldelim();
+    }
+    for (const v of message.outputChanges) {
+      FoundationPlanSummary_OutputChange.encode(v!, writer.uint32(18).fork()).ldelim();
+    }
+    return writer;
+  },
+};
+
+export const FoundationPlanSummary_ResourceChange = {
+  encode(message: FoundationPlanSummary_ResourceChange, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.address !== "") {
+      writer.uint32(10).string(message.address);
+    }
+    for (const v of message.actions) {
+      writer.uint32(18).string(v!);
+    }
+    return writer;
+  },
+};
+
+export const FoundationPlanSummary_OutputChange = {
+  encode(message: FoundationPlanSummary_OutputChange, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.name !== "") {
+      writer.uint32(10).string(message.name);
+    }
+    for (const v of message.actions) {
+      writer.uint32(18).string(v!);
+    }
+    if (message.afterUnknown !== false) {
+      writer.uint32(24).bool(message.afterUnknown);
+    }
+    if (message.sensitive !== false) {
+      writer.uint32(32).bool(message.sensitive);
+    }
+    return writer;
+  },
+};
+
 export const Metadata = {
   encode(message: Metadata, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
     if (message.coderUrl !== "") {
@@ -1393,6 +1508,12 @@ export const Metadata = {
     if (message.templateVersionModulesFile !== "") {
       writer.uint32(202).string(message.templateVersionModulesFile);
     }
+    if (message.foundationId !== "") {
+      writer.uint32(210).string(message.foundationId);
+    }
+    if (message.foundationName !== "") {
+      writer.uint32(218).string(message.foundationName);
+    }
     return writer;
   },
 };
@@ -1407,6 +1528,9 @@ export const Config = {
     }
     if (message.templateVersionId !== undefined) {
       writer.uint32(26).string(message.templateVersionId);
+    }
+    if (message.foundationBuild !== false) {
+      writer.uint32(40).bool(message.foundationBuild);
     }
     return writer;
   },
@@ -1459,6 +1583,9 @@ export const InitRequest = {
     if (message.initialModuleTarHash.length !== 0) {
       writer.uint32(34).bytes(message.initialModuleTarHash);
     }
+    if (message.state.length !== 0) {
+      writer.uint32(42).bytes(message.state);
+    }
     return writer;
   },
 };
@@ -1504,6 +1631,9 @@ export const PlanRequest = {
     if (message.state.length !== 0) {
       writer.uint32(50).bytes(message.state);
     }
+    for (const v of message.foundationOutputs) {
+      FoundationOutput.encode(v!, writer.uint32(66).fork()).ldelim();
+    }
     return writer;
   },
 };
@@ -1525,6 +1655,15 @@ export const PlanComplete = {
     for (const v of message.resourceReplacements) {
       ResourceReplacement.encode(v!, writer.uint32(42).fork()).ldelim();
     }
+    if (message.foundationPlanFile.length !== 0) {
+      writer.uint32(58).bytes(message.foundationPlanFile);
+    }
+    if (message.foundationPlanSummary !== undefined) {
+      FoundationPlanSummary.encode(message.foundationPlanSummary, writer.uint32(66).fork()).ldelim();
+    }
+    if (message.foundationPlanDiff !== "") {
+      writer.uint32(74).string(message.foundationPlanDiff);
+    }
     return writer;
   },
 };
@@ -1533,6 +1672,9 @@ export const ApplyRequest = {
   encode(message: ApplyRequest, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
     if (message.metadata !== undefined) {
       Metadata.encode(message.metadata, writer.uint32(10).fork()).ldelim();
+    }
+    if (message.foundationPlanFile.length !== 0) {
+      writer.uint32(18).bytes(message.foundationPlanFile);
     }
     return writer;
   },
@@ -1548,6 +1690,9 @@ export const ApplyComplete = {
     }
     for (const v of message.timings) {
       Timing.encode(v!, writer.uint32(26).fork()).ldelim();
+    }
+    for (const v of message.foundationOutputs) {
+      FoundationOutput.encode(v!, writer.uint32(34).fork()).ldelim();
     }
     return writer;
   },
@@ -1620,7 +1765,10 @@ export const Timing = {
 };
 
 export const CancelRequest = {
-  encode(_: CancelRequest, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+  encode(message: CancelRequest, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.kill !== false) {
+      writer.uint32(8).bool(message.kill);
+    }
     return writer;
   },
 };

@@ -110,9 +110,28 @@ import "github.com/coder/coder/v2/apiversion"
 //     from the provisioner to coderd. `dependencies` is empty when the script
 //     has no prerequisites. `resource_address` is empty only for the legacy
 //     agent startup and shutdown scripts.
+//
+// API v1.21:
+//   - Added the `FoundationBuild` job type to `AcquiredJob` (field 10),
+//     `CompletedJob` (field 5) and `FailedJob` (field 7), with the
+//     `FoundationBuildAction` enum and the `provisioner.FoundationOutput` and
+//     `provisioner.FoundationPlanSummary` messages.
+//   - Added `foundation_outputs` to `AcquiredJob.WorkspaceBuild` (field 13),
+//     `AcquiredJob.TemplateImport` (field 3), `AcquiredJob.TemplateDryRun`
+//     (field 5), `provisioner.PlanRequest` (field 8) and
+//     `provisioner.ApplyComplete` (field 4).
+//   - Added `foundation_id` (field 26) and `foundation_name` (field 27) to
+//     `provisioner.Metadata`.
+//   - Added `foundation_build` (field 5) to `provisioner.Config`, `state`
+//     (field 5) to `provisioner.InitRequest`, `foundation_plan_file` (field 7),
+//     `foundation_plan_summary` (field 8) and `foundation_plan_diff` (field 9)
+//     to `provisioner.PlanComplete`, and `foundation_plan_file` (field 2) to
+//     `provisioner.ApplyRequest`.
+//   - Added `stop` (field 4) to `UpdateJobResponse` and `kill` (field 1) to
+//     `provisioner.CancelRequest`.
 const (
 	CurrentMajor = 1
-	CurrentMinor = 20
+	CurrentMinor = 21
 )
 
 // CurrentVersion is the current provisionerd API version.

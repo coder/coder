@@ -741,6 +741,8 @@ const createTemplateVersionTar = async (
 			timings: [],
 			plan: emptyPlan,
 			resourceReplacements: [],
+			foundationPlanFile: new Uint8Array(),
+			foundationPlanDiff: "",
 			...response.plan,
 		} as PlanComplete;
 		tar.addFile(
@@ -833,6 +835,7 @@ const createTemplateVersionTar = async (
 			error: "",
 			state: new Uint8Array(),
 			timings: [],
+			foundationOutputs: [],
 			...response.apply,
 		} as ApplyComplete;
 
