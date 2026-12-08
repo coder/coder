@@ -5,9 +5,11 @@ import {
 	useMemo,
 	useReducer,
 	useRef,
+	useState,
 } from "react";
 import { useQueries, useQuery, useQueryClient } from "react-query";
 import { useDebouncedFunction, useDebouncedValue } from "#/hooks/debounce";
+import { isMac } from "#/utils/platform";
 import {
 	chipToken,
 	collectValueSuggestions,
@@ -24,6 +26,16 @@ import type { FilterComboboxHighlight } from "./primitives";
 import { filterComboboxOptions, SEARCH_DEBOUNCE_MS } from "./queries";
 import type { FilterCategory, FilterOption } from "./types";
 import { categoryChipKeys } from "./types";
+
+/**
+ * Chips selected from the empty input for removal: every chip after Cmd+A
+ * (Ctrl+A off macOS), or one chip or scope pill after Backspace.
+ */
+type ChipHighlight =
+	| { kind: "all" }
+	| { kind: "part"; token: string; pill: boolean };
+
+const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
 
 // Shorter prefixes would list the category for ordinary searches such as `sh`.
 const SCOPE_MATCH_MIN_QUERY_LENGTH = 3;
@@ -1381,6 +1393,8 @@ export const useFilterCombobox = ({
 	};
 
 	const handleInputFocus = () => {
+		// A click moves the caret, so Backspace must edit text again.
+		setChipHighlight(null);
 		if (mode === "category") {
 			return;
 		}
@@ -1496,9 +1510,108 @@ export const useFilterCombobox = ({
 	// the first match stays highlighted.
 	const typingFreeText = hasTypeaheadQuery && typedInlinePrefix === null;
 
+	// Chips and scope pills in the order they render, which Backspace and the
+	// arrow keys step through.
+	const chipParts = (chips: string[]) =>
+		chips.flatMap((token) => {
+			const chip = { kind: "part" as const, token, pill: false };
+			return scopePillCategoryKey(token, chips)
+				? [chip, { ...chip, pill: true }]
+				: [chip];
+		});
+	const [chipHighlightState, setChipHighlight] = useState<ChipHighlight | null>(
+		null,
+	);
+	// A highlight whose chip is gone, such as after a click removes it, lapses.
+	const chipHighlight =
+		chipHighlightState?.kind === "part"
+			? chipParts(chipValues).some(
+					(part) =>
+						part.token === chipHighlightState.token &&
+						part.pill === chipHighlightState.pill,
+				)
+				? chipHighlightState
+				: null
+			: chipValues.length > 0
+				? chipHighlightState
+				: null;
+
+	// Cmd+A (Ctrl+A off macOS) selects every chip once the input's text, if
+	// any, is all selected. While chips are highlighted, Backspace or Delete
+	// removes them, the arrow keys move a single highlight, and any other key
+	// drops it. Returns whether the key was handled.
+	const handleChipSelectionKey = (
+		event: React.KeyboardEvent<HTMLInputElement>,
+	) => {
+		const chips = lastEmittedChips();
+		const input = event.currentTarget;
+		const selectsAll =
+			event.key.toLowerCase() === "a" &&
+			(isMac() ? event.metaKey : event.ctrlKey) &&
+			!event.altKey &&
+			!event.shiftKey;
+		if (
+			selectsAll &&
+			chips.length > 0 &&
+			chipHighlight?.kind !== "all" &&
+			input.selectionStart === 0 &&
+			input.selectionEnd === input.value.length
+		) {
+			event.preventDefault();
+			setChipHighlight({ kind: "all" });
+			return true;
+		}
+		if (chipHighlight === null || MODIFIER_KEYS.has(event.key)) {
+			return false;
+		}
+		if (event.key === "Backspace" || event.key === "Delete") {
+			event.preventDefault();
+			setChipHighlight(null);
+			if (chipHighlight.kind === "all") {
+				clearAll();
+				return true;
+			}
+			const pillCategoryKey = chipHighlight.pill
+				? scopePillCategoryKey(chipHighlight.token, chips)
+				: undefined;
+			if (pillCategoryKey) {
+				removeScopePill(pillCategoryKey);
+			} else {
+				handleRemoveChip(chipHighlight.token);
+			}
+			return true;
+		}
+		if (
+			chipHighlight.kind === "part" &&
+			(event.key === "ArrowLeft" || event.key === "ArrowRight")
+		) {
+			event.preventDefault();
+			const parts = chipParts(chips);
+			const index = parts.findIndex(
+				(part) =>
+					part.token === chipHighlight.token &&
+					part.pill === chipHighlight.pill,
+			);
+			// Left stops at the first chip; Right past the last returns to the
+			// input.
+			setChipHighlight(
+				event.key === "ArrowLeft"
+					? (parts[Math.max(0, index - 1)] ?? null)
+					: (parts[index + 1] ?? null),
+			);
+			return true;
+		}
+		setChipHighlight(null);
+		return false;
+	};
+
 	const handleInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
 		const isBackspaceOrDelete =
 			event.key === "Backspace" || event.key === "Delete";
+
+		if (mode !== "category" && handleChipSelectionKey(event)) {
+			return;
+		}
 
 		if (
 			event.key === "ArrowLeft" &&
@@ -1518,6 +1631,8 @@ export const useFilterCombobox = ({
 		}
 
 		const chips = lastEmittedChips();
+		// The first Backspace highlights the last chip or scope pill, and the
+		// next one removes it.
 		if (
 			isBackspaceOrDelete &&
 			inputValue === "" &&
@@ -1525,16 +1640,7 @@ export const useFilterCombobox = ({
 			chips.length > 0
 		) {
 			event.preventDefault();
-			// A widened chip is followed by its scope pill, so the pill goes first.
-			const pillCategoryKey = scopePillCategoryKey(
-				chips[chips.length - 1],
-				chips,
-			);
-			if (pillCategoryKey) {
-				removeScopePill(pillCategoryKey);
-				return;
-			}
-			updateFromChips(chips.slice(0, -1), "");
+			setChipHighlight(chipParts(chips).at(-1) ?? null);
 			return;
 		}
 
@@ -1703,6 +1809,7 @@ export const useFilterCombobox = ({
 		valueSuggestions,
 		inlineSections,
 		chipValues,
+		chipHighlight,
 		isOptionSelected,
 		highlightRef,
 		scopeState: (categoryKey: string) => {
@@ -1758,6 +1865,7 @@ export const useFilterCombobox = ({
 			toggleValueSuggestion,
 			onInputFocus: handleInputFocus,
 			onInputKeyDown: handleInputKeyDown,
+			clearChipHighlight: () => setChipHighlight(null),
 			onInputValueChange: handleInputValueChange,
 			setHighlightedValue,
 			onHighlightedValueChange: handleHighlightedValueChange,

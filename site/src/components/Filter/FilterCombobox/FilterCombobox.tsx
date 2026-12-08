@@ -135,6 +135,7 @@ export function FilterCombobox({
 		valueSuggestions,
 		inlineSections,
 		chipValues,
+		chipHighlight,
 		isOptionSelected,
 		highlightRef,
 		scopeState,
@@ -509,11 +510,17 @@ export function FilterCombobox({
 								display.value
 							).toLowerCase();
 							const displayText = prefix ? chipToken(prefix, value) : value;
+							const highlightedPart = (pill: boolean) =>
+								chipHighlight?.kind === "all" ||
+								(chipHighlight?.kind === "part" &&
+									chipHighlight.token === token &&
+									chipHighlight.pill === pill);
 							return (
 								<span key={token} className="inline-flex min-w-0 max-w-full">
 									<FilterComboboxChip
 										value={token}
 										removeLabel={`Remove ${displayText}`}
+										highlighted={highlightedPart(false)}
 										className={cn(
 											labelOnly && labelOnlyChipClassName,
 											pillToggle && "rounded-r-none",
@@ -524,6 +531,7 @@ export function FilterCombobox({
 									{category && pillToggle && (
 										<FilterComboboxChip
 											removeLabel={pillToggle.pillRemoveLabel(value)}
+											highlighted={highlightedPart(true)}
 											onRemove={(event) => {
 												// Assistive-technology activation unmounts the focused
 												// pill, so focus moves to the search input.
@@ -585,6 +593,7 @@ export function FilterCombobox({
 									: placeholder
 							}
 							onFocus={actions.onInputFocus}
+							onBlur={actions.clearChipHighlight}
 							// A click on the already focused input reopens a dismissed menu.
 							onClick={actions.onInputFocus}
 							onKeyDown={actions.onInputKeyDown}
@@ -601,6 +610,9 @@ export function FilterCombobox({
 							>
 								<button
 									type="button"
+									// Cmd+A (Ctrl+A off macOS) then Backspace in the input
+									// clears all, so this is a pointer target.
+									tabIndex={-1}
 									// A click does not move focus to the button, so a focused
 									// input keeps it.
 									onMouseDown={(event) => event.preventDefault()}

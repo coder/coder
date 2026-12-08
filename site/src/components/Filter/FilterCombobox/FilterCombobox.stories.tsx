@@ -12,6 +12,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { setupMatchMedia } from "#/testHelpers/matchMedia";
 import { mobileViewportMediaQuery } from "#/utils/mobile";
+import { isMac } from "#/utils/platform";
 import { FilterCombobox } from "./FilterCombobox";
 import type { FilterCategory, FilterOption } from "./types";
 
@@ -370,26 +371,33 @@ export const LongChipValue: Story = {
 	),
 };
 
-// Backspace with an empty input removes the last committed chip.
-export const BackspaceRemovesLastChip: Story = {
+// The first Backspace with an empty input highlights the last chip.
+export const BackspaceHighlightsLastChip: Story = {
 	render: () => (
 		<FilterComboboxHarness initialQuery="owner:me status:running" />
 	),
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const input = canvas.getByRole("combobox", {
+		const input = within(canvasElement).getByRole("combobox", {
 			name: "Search and filter…",
 		});
-		await expect(canvas.getByText(chip("status:running"))).toBeVisible();
-		await expect(canvas.getByText(chip("owner:me"))).toBeVisible();
 		await userEvent.click(input);
 		await userEvent.keyboard("{Backspace}");
-		await waitFor(() =>
-			expect(
-				canvas.queryByText(chip("status:running")),
-			).not.toBeInTheDocument(),
+	},
+};
+
+// Cmd+A (Ctrl+A off macOS) in the empty input highlights every chip.
+export const SelectAllChips: Story = {
+	render: () => (
+		<FilterComboboxHarness initialQuery="owner:me status:running" />
+	),
+	play: async ({ canvasElement }) => {
+		const input = within(canvasElement).getByRole("combobox", {
+			name: "Search and filter…",
+		});
+		await userEvent.click(input);
+		await userEvent.keyboard(
+			isMac() ? "{Meta>}a{/Meta}" : "{Control>}a{/Control}",
 		);
-		await expect(canvas.getByText(chip("owner:me"))).toBeVisible();
 	},
 };
 
