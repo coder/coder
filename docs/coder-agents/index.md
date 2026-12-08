@@ -145,7 +145,7 @@ While a message under **Next step** is being edited, every held message waits.
 
 ### Fast Mode
 
-When an administrator allows Fast Mode for your model, open the model selector in an existing chat's composer and turn on **Fast**.
+When an administrator allows Fast Mode for your model, open the model selector in the chat composer and turn on **Fast**.
 Coder requests priority processing after you send your message.
 Priority processing costs more, and the setting is independent of reasoning effort.
 The displayed chat cost can underestimate what your provider charges for Fast requests.

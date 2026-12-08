@@ -275,6 +275,74 @@ beforeAll(() => {
 	});
 });
 
+describe("AgentCreateForm Fast selection", () => {
+	it("submits Fast independently of reasoning effort", async () => {
+		localStorage.clear();
+		const queryClient = createQueryClient();
+		queryClient.setQueryData(
+			organizationChatModelsKey(MockDefaultOrganization.id),
+			{
+				...mockModelCatalog,
+				models: [
+					{
+						...mockModelCatalog.models[0],
+						model_config: {
+							allow_fast_mode: true,
+							reasoning_effort: { default: "medium", max: "high" },
+						},
+						reasoning_efforts: ["medium", "high"],
+					},
+				],
+			},
+		);
+		const { onCreateChat } = renderForm({}, { queryClient });
+		await user().click(screen.getByRole("combobox", { name: /gpt-5/i }));
+		await user().click(screen.getByRole("switch", { name: "Fast" }));
+		await user().keyboard("{Escape}");
+		await submitMessage("hello");
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat)).toMatchObject({
+			fastMode: true,
+			reasoningEffort: "medium",
+		});
+	});
+	it("resets Fast when switching away from a model and back", async () => {
+		localStorage.clear();
+		const queryClient = createQueryClient();
+		queryClient.setQueryData(
+			organizationChatModelsKey(MockDefaultOrganization.id),
+			{
+				...mockModelCatalog,
+				models: [
+					{
+						...mockModelCatalog.models[0],
+						model_config: { allow_fast_mode: true },
+					},
+					{
+						...mockModelCatalog.models[0],
+						id: "second-model",
+						display_name: "Second model",
+						is_default: false,
+						model_config: { allow_fast_mode: true },
+					},
+				],
+			},
+		);
+		const { onCreateChat } = renderForm({}, { queryClient });
+		await user().click(screen.getByRole("combobox", { name: /gpt-5/i }));
+		await user().click(screen.getByRole("switch", { name: "Fast" }));
+		await user().click(screen.getByRole("option", { name: /Second model/i }));
+		await user().click(screen.getByRole("option", { name: /gpt-5/i }));
+		await user().keyboard("{Escape}");
+		await submitMessage("hello");
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat)).toMatchObject({
+			model: mockModelCatalog.models[0].id,
+			fastMode: false,
+		});
+	});
+});
+
 describe("AgentCreateForm workspace file uploads", () => {
 	beforeEach(() => {
 		localStorage.clear();

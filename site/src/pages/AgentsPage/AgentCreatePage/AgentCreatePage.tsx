@@ -292,6 +292,7 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 		workspaceId,
 		model,
 		reasoningEffort,
+		fastMode,
 		mcpServerIds,
 		organizationId,
 		projectId: formProjectId,
@@ -317,6 +318,7 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 			client_type: "ui",
 			...(model ? { model_config_id: model } : {}),
 			...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+			fast_mode: fastMode,
 			...(formProjectId ? { project_id: formProjectId } : {}),
 		};
 		const createdChat = await createMutation.mutateAsync(createRequest);
@@ -372,6 +374,7 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 					plan_mode: planMode === "plan" ? "plan" : undefined,
 					...(model ? { model_config_id: model } : {}),
 					...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+					fast_mode: fastMode,
 				};
 				const firstMessage = {
 					chatId: createdChat.id,
