@@ -1,10 +1,48 @@
 package dbtestutil
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
 )
+
+func TestNextPostgresSocket(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	const workers = 3
+	workerSockets := []string{
+		filepath.Join(root, "0"),
+		filepath.Join(root, "1"),
+		filepath.Join(root, "2"),
+	}
+	for _, want := range append(workerSockets, workerSockets[0]) {
+		socket, err := nextPostgresSocket(root, workers)
+		require.NoError(t, err)
+		require.Equal(t, want, socket)
+	}
+
+	var assignments errgroup.Group
+	start := make(chan struct{})
+	sockets := make([]string, 4*workers)
+	for i := range sockets {
+		assignments.Go(func() error {
+			<-start
+			socket, err := nextPostgresSocket(root, workers)
+			sockets[i] = socket
+			return err
+		})
+	}
+	close(start)
+	require.NoError(t, assignments.Wait())
+	want := make([]string, 0, len(sockets))
+	for range 4 {
+		want = append(want, workerSockets...)
+	}
+	require.ElementsMatch(t, want, sockets)
+}
 
 func TestCopyStrategyClauseForVersion(t *testing.T) {
 	t.Parallel()
