@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
@@ -201,18 +202,12 @@ func setDBSettings(t testing.TB, dbURL, dbname, tz string) {
 // applyDBSettings sets the time zone of database dbname and disables JIT
 // for it. db can be connected to any database on the server.
 func applyDBSettings(db *sql.DB, dbname, tz string) error {
-	// nolint: gosec // This unfortunately does not work with placeholders.
-	if _, err := db.Exec(fmt.Sprintf("ALTER DATABASE %s SET TIMEZONE TO %q", dbname, tz)); err != nil {
-		return xerrors.Errorf("set timezone for database: %w", err)
-	}
-
-	// The planner misestimates some queries so badly on near-empty test
-	// databases that they exceed jit_above_cost, and Postgres then spends
-	// hundreds of milliseconds LLVM-compiling them on every call. JIT is an
-	// execution optimization with no semantic effect, so turn it off.
-	// nolint: gosec // This unfortunately does not work with placeholders.
-	if _, err := db.Exec(fmt.Sprintf("ALTER DATABASE %s SET jit = off", dbname)); err != nil {
-		return xerrors.Errorf("disable jit for database: %w", err)
+	// JIT can spend hundreds of milliseconds compiling queries on near-empty
+	// test databases. Apply both defaults in one round trip before connecting.
+	target := "ALTER DATABASE " + pq.QuoteIdentifier(dbname) + " SET "
+	_, err := db.Exec(target + "TIMEZONE TO " + pq.QuoteLiteral(tz) + "; " + target + "jit = off")
+	if err != nil {
+		return xerrors.Errorf("set database timezone and disable jit: %w", err)
 	}
 	return nil
 }
