@@ -759,6 +759,31 @@ describe("FilterCombobox", () => {
 		await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
 	});
 
+	it("keeps a chip per inline option in a multi-select category", async () => {
+		const { user, onChange, filtersButton } = setup(
+			[
+				{
+					...statusCategory,
+					select: "multiple",
+					getOptions: async () => [
+						{ label: "Running", value: "running" },
+						{ label: "Stopped", value: "stopped" },
+					],
+				},
+			],
+			{ initialValue: "status:running" },
+		);
+
+		await user.click(filtersButton);
+		await user.click(await screen.findByRole("option", { name: "Stopped" }));
+
+		await waitFor(() =>
+			expect(onChange).toHaveBeenLastCalledWith(
+				"status:running status:stopped",
+			),
+		);
+	});
+
 	it("keeps a just-added chip when removing another before the parent applies it", async () => {
 		const user = userEvent.setup();
 		const onChange = vi.fn();
@@ -2622,6 +2647,36 @@ describe("FilterCombobox", () => {
 				);
 			},
 		);
+
+		it.each([
+			["adds an owner: chip", "owner:me", "owner:me owner:alice"],
+			["replaces a widened user: chip", "user:me", "user:alice"],
+		])("in a multi-select category, %s", async (_, initialValue, expected) => {
+			const { user, onChange, filtersButton } = setup(
+				[{ ...filteredScopedOwnerCategory, select: "multiple" }],
+				{ initialValue, skipHover: true },
+			);
+
+			await user.click(filtersButton);
+			await user.hover(await screen.findByRole("option", { name: "Owner" }));
+			await user.click(await screen.findByRole("button", { name: "alice" }));
+
+			await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(expected));
+		});
+
+		it("in a multi-select category, switches the scope after a typed owner: prefix", async () => {
+			const { user, onChange, input } = setup(
+				[{ ...scopedOwnerCategory, select: "multiple" }],
+				{ initialValue: "user:alice" },
+			);
+			await user.click(input);
+			await user.type(input, "owner:");
+			await user.click(await screen.findByRole("option", { name: "alice" }));
+
+			await waitFor(() =>
+				expect(onChange).toHaveBeenLastCalledWith("owner:alice"),
+			);
+		});
 
 		it("applies a typed owner: prefix only when an option is picked", async () => {
 			const { user, onChange, input } = setup([scopedOwnerCategory], {

@@ -107,6 +107,21 @@ describe("filterQuery", () => {
 		).toEqual(["owner:alice", "status:running"]);
 	});
 
+	it("keeps a chip per distinct value for multi-select keys", () => {
+		const query = "status:running owner:me status:stopped status:running";
+
+		expect(queryToChips(query, CHIP_KEYS, ["status"])).toEqual([
+			"status:running",
+			"owner:me",
+			"status:stopped",
+		]);
+		expect(
+			composeFilterQuery(["status:running", "status:stopped"], CHIP_KEYS, "", [
+				"status",
+			]),
+		).toBe("status:running status:stopped");
+	});
+
 	it("keeps owner and user tokens as separate chips", () => {
 		const chipKeys = ["owner", "user", "status"];
 		const query = "user:me owner:alice status:running";

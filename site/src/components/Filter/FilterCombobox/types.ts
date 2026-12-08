@@ -21,8 +21,11 @@ export type FilterCategory = {
 	/** Cache identity when pages offer different options for the same query key. */
 	optionsKey: string;
 	label: string;
-	/** Picking a value replaces other values in this category. */
-	singleSelect?: boolean;
+	/**
+	 * `single` replaces the category's chips. `multiple` keeps a chip per value,
+	 * except under `scopeToggle.widenedKey`. Unset keeps one chip per query key.
+	 */
+	select?: "single" | "multiple";
 	getOptions: (query: string) => Promise<readonly FilterOption[]>;
 	icon?: React.ReactNode;
 	/** Extra names for this category, matched as typed text or a `name:` prefix. */

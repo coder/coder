@@ -117,7 +117,9 @@ export const ConnectionLogFilter: React.FC<ConnectionLogFilterProps> = ({
 			inlineOptionsIcons: true,
 			getOptions: async (query) => filterOptionsByText(presets, query),
 		});
-		return next.map((category) => ({ ...category, singleSelect: true }));
+		return next.map(
+			(category): FilterCategory => ({ ...category, select: "single" }),
+		);
 	}, [me, permissions.viewAllUsers, queryClient, showOrganizations]);
 
 	const handleChange = (query: string) => {
