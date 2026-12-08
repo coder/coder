@@ -131,6 +131,28 @@ The Coder backend includes a rich suite of unit and end-to-end tests. A variety 
 * Allows manual time advancement
 * Useful for testing time-sensitive or timeout-related logic
 
+### Measuring PostgreSQL 17 CI time
+
+The PG17 job keeps Go's test result cache enabled on pull requests. On main,
+it runs the full suite with `-count=1`. Both paths include `./...` and use the
+`testsmallbatch` build tag. Compare uncached runs at the same revision when
+measuring changes to the runner, database, or test schedule.
+
+To measure setup and teardown, subtract the duration printed by gotestsum
+from the time between GitHub's first `Set up job` step and job completion.
+This excludes runner startup and includes checkout, tool and database setup,
+normalization, reports, artifact uploads, and post-job actions.
+
+| Earlier uncached experiment | Whole job | Runner startup | Go suite | Setup and teardown |
+| --- | ---: | ---: | ---: | ---: |
+| [16 vCPUs, single PostgreSQL server](https://github.com/coder/coder/actions/runs/48024573882/job/147337510753) | 287s | 20s | 198.374s | 68.626s |
+| [32 vCPUs, 12 native servers and concurrent setup](https://github.com/coder/coder/actions/runs/48026185972/job/147339752288) | 136s | 20s | 104.638s | 11.362s |
+
+Both runs reported 38,775 passes and 56 skips across 405 packages. The
+32-vCPU experiment also removed Harden Runner and skipped timestamp and
+Terraform-path normalization. Its timing measures those changes together.
+[Experiment details](https://github.com/coder/coder/pull/33081)
+
 ## Quiz
 
 Try to find answers to these questions before jumping into implementation work — having a solid understanding of how Coder works will save you time and help you contribute effectively.
