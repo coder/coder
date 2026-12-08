@@ -1,0 +1,997 @@
+# Promotes a release candidate to a release. Nothing is rebuilt.
+name: Release promotion
+run-name: Promote ${{ inputs.candidate }} to ${{ inputs.version }} (${{ inputs.channel }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, e.g. v2.41.0.
+        type: string
+        required: true
+      candidate:
+        description: Release candidate to promote, e.g. v2.41.0-rc.1. Must be the highest candidate of the version.
+        type: string
+        required: true
+      channel:
+        description: Release channel
+        type: choice
+        required: true
+        options:
+          - mainline
+          - stable
+
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.plan.outputs.commit }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Fetch tags and release branches
+        run: git fetch --force --tags origin '+refs/heads/release/*:refs/remotes/origin/release/*'
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go"
+          use-cache: "false"
+
+      - name: Plan promotion
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          CANDIDATE: ${{ inputs.candidate }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          go build -o "${RUNNER_TEMP}/releaser" ./scripts/releaser
+          status=0
+          "${RUNNER_TEMP}/releaser" plan-promotion \
+            --version "${VERSION}" \
+            --candidate "${CANDIDATE}" \
+            --channel "${CHANNEL}" \
+            --notes-file "${RUNNER_TEMP}/release-notes.md" >"${RUNNER_TEMP}/plan.txt" 2>&1 || status=$?
+          cat "${RUNNER_TEMP}/plan.txt"
+          {
+            echo '```text'
+            cat "${RUNNER_TEMP}/plan.txt"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          if [[ "${status}" -ne 0 ]]; then
+            message="$(sed -n 's/^Error: //p' "${RUNNER_TEMP}/plan.txt" | head -n 1)"
+            echo "::error::${message:-the promotion was refused}"
+            exit "${status}"
+          fi
+
+      - name: Upload release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+          overwrite: true
+
+  promote:
+    name: Promote
+    needs: plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-4' || 'ubuntu-latest' }}
+    environment: release
+    permissions:
+      contents: read
+      # Staging charts.
+      packages: write
+      # Google Cloud, App tokens and attestations.
+      id-token: write
+      attestations: write
+    outputs:
+      version: ${{ steps.request.outputs.version }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "helm"
+          use-cache: "false"
+
+      - name: Validate request
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          CANDIDATE: ${{ inputs.candidate }}
+          CHANNEL: ${{ inputs.channel }}
+          PLANNED_COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          set -euo pipefail
+          source scripts/release/promotion_lib.sh
+
+          if [[ ! "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must look like v2.41.0, got '${VERSION}'"
+            exit 1
+          fi
+          if [[ ! "${CANDIDATE}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ || "${CANDIDATE%-rc.*}" != "${VERSION}" ]]; then
+            echo "::error::candidate must look like ${VERSION}-rc.0, got '${CANDIDATE}'"
+            exit 1
+          fi
+          if [[ "${CHANNEL}" != "mainline" && "${CHANNEL}" != "stable" ]]; then
+            echo "::error::channel must be mainline or stable, got '${CHANNEL}'"
+            exit 1
+          fi
+
+          commit="$(tag_commit "${CANDIDATE}")"
+          if [[ -z "${commit}" ]]; then
+            echo "::error::tag ${CANDIDATE} does not exist"
+            exit 1
+          fi
+          if [[ "${commit}" != "${PLANNED_COMMIT}" ]]; then
+            echo "::error::tag ${CANDIDATE} points at ${commit}, the plan was made for '${PLANNED_COMMIT}'"
+            exit 1
+          fi
+
+          version="${VERSION#v}"
+          branch="release/${version%.*}"
+          status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${commit}...${branch}" --jq .status)"
+          if [[ "${status}" != "identical" && "${status}" != "ahead" ]]; then
+            echo "::error::${commit} is not on ${branch} (compare status: ${status})"
+            exit 1
+          fi
+
+          tagged=false
+          existing="$(tag_commit "${VERSION}")"
+          if [[ -n "${existing}" ]]; then
+            if [[ "${existing}" != "${commit}" ]]; then
+              echo "::error::tag ${VERSION} already exists at ${existing}, not ${commit}"
+              exit 1
+            fi
+            tagged=true
+          fi
+
+          {
+            echo "version=${version}"
+            echo "candidate_version=${CANDIDATE#v}"
+            echo "linear_version=${version%.*}"
+            echo "commit=${commit}"
+            echo "branch=${branch}"
+            echo "tagged=${tagged}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Promoting ${CANDIDATE} (${commit}) to ${VERSION} on ${CHANNEL}."
+
+      - name: Download candidate assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          set -euo pipefail
+          state="$(gh release view "${CANDIDATE}" --repo "${GITHUB_REPOSITORY}" \
+            --json tagName,isDraft,isPrerelease --jq '"\(.tagName) \(.isDraft) \(.isPrerelease)"')"
+          if [[ "${state}" != "${CANDIDATE} false true" ]]; then
+            echo "::error::${CANDIDATE} is not a published prerelease"
+            exit 1
+          fi
+          gh release download "${CANDIDATE}" --repo "${GITHUB_REPOSITORY}" --dir "${RUNNER_TEMP}/assets"
+          ls -lh "${RUNNER_TEMP}/assets"
+
+      - name: Verify candidate assets
+        id: assets
+        env:
+          VERSION: ${{ steps.request.outputs.version }}
+          CANDIDATE: ${{ inputs.candidate }}
+          COMMIT: ${{ steps.request.outputs.commit }}
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}/assets"
+          checksums="coder_${VERSION}_checksums.txt"
+          manifest="coder_${VERSION}_manifest.json"
+
+          # Signature of the checksums file.
+          mkdir -m 700 "${RUNNER_TEMP}/gnupg"
+          export GNUPGHOME="${RUNNER_TEMP}/gnupg"
+          gpg --batch --import "${GITHUB_WORKSPACE}/release.key"
+          gpg --batch --verify "${checksums}.asc" "${checksums}"
+
+          # Every listed file matches, and every file is listed.
+          sha256sum --check --strict "${checksums}"
+          unlisted="$(LC_ALL=C comm -13 \
+            <(sed -E 's/^[0-9a-f]{64} [ *]//' "${checksums}" | LC_ALL=C sort) \
+            <(find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort) |
+            grep -vxF -e "${checksums}" -e "${checksums}.asc" -e "${checksums}.v2.asc" || true)"
+          if [[ -n "${unlisted}" ]]; then
+            echo "::error::assets missing from ${checksums}:"
+            echo "${unlisted}"
+            exit 1
+          fi
+          for file in "${manifest}" "coder_helm_${VERSION}.tgz" "provisioner_helm_${VERSION}.tgz" "ai-gateway_helm_${VERSION}.tgz"; do
+            if [[ ! -f "${file}" ]]; then
+              echo "::error::${CANDIDATE} has no asset ${file}"
+              exit 1
+            fi
+          done
+
+          # Manifest.
+          if ! jq -e --arg version "v${VERSION}" --arg candidate "${CANDIDATE}" --arg commit "${COMMIT}" \
+            '.version == $version and .candidate == $candidate and .commit == $commit' "${manifest}" >/dev/null; then
+            echo "::error::${manifest} does not describe ${CANDIDATE} at ${COMMIT}"
+            jq '{version, candidate, commit}' "${manifest}"
+            exit 1
+          fi
+          coder="$(jq -r '.images["ghcr.io/coder/coder"]' "${manifest}")"
+          coder_base="$(jq -r '.images["ghcr.io/coder/coder-base"]' "${manifest}")"
+          for digest in "${coder}" "${coder_base}"; do
+            if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::${manifest} has no valid image digest, got '${digest}'"
+              exit 1
+            fi
+          done
+          {
+            echo "coder=${coder}"
+            echo "coder_base=${coder_base}"
+          } >> "${GITHUB_OUTPUT}"
+
+          # Asset names and digests of the release to publish.
+          sha256sum ./* | sed -E 's|^([0-9a-f]{64})  \./(.*)$|\2 sha256:\1|' | LC_ALL=C sort >"${RUNNER_TEMP}/assets.txt"
+
+      - name: Check public images and charts
+        id: public_tags
+        env:
+          VERSION: ${{ steps.request.outputs.version }}
+          CANDIDATE: ${{ inputs.candidate }}
+          DIGEST_CODER: ${{ steps.assets.outputs.coder }}
+          DIGEST_CODER_BASE: ${{ steps.assets.outputs.coder_base }}
+        run: |
+          set -euo pipefail
+          source scripts/release/promotion_lib.sh
+          cd "${RUNNER_TEMP}/assets"
+
+          # Candidate image tags.
+          for image in "coder/coder ${DIGEST_CODER}" "coder/coder-base ${DIGEST_CODER_BASE}"; do
+            got="$(published_digest "${image% *}" "${CANDIDATE}")"
+            if [[ "${got}" != "${image#* }" ]]; then
+              echo "::error::ghcr.io/${image% *}:${CANDIDATE} holds ${got:-nothing}, the manifest has ${image#* }"
+              exit 1
+            fi
+          done
+
+          # Final tags and their expected digests.
+          index="$(mktemp)"
+          status="$(fetch_manifest coder/coder "${DIGEST_CODER}" "${index}")"
+          if [[ "${status}" != "200" || "sha256:$(sha256_of "${index}")" != "${DIGEST_CODER}" ]]; then
+            echo "::error::could not read ghcr.io/coder/coder@${DIGEST_CODER} (HTTP ${status})"
+            exit 1
+          fi
+          {
+            echo "coder/coder v${VERSION} ${DIGEST_CODER}"
+            echo "coder/coder-base v${VERSION} ${DIGEST_CODER_BASE}"
+            for platform in amd64: arm64: arm:v7; do
+              digest="$(jq -r --arg arch "${platform%:*}" --arg variant "${platform#*:}" \
+                '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch and ($variant == "" or .platform.variant == $variant)) | .digest' \
+                "${index}")"
+              if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                echo "::error::expected one linux/${platform%:*} image in ghcr.io/coder/coder@${DIGEST_CODER}, got '${digest}'" >&2
+                exit 1
+              fi
+              echo "coder/coder v${VERSION}-${platform/:/} ${digest}"
+            done
+            echo "coder/chart/coder ${VERSION} sha256:$(sha256_of "coder_helm_${VERSION}.tgz")"
+            echo "coder/chart/coder-provisioner ${VERSION} sha256:$(sha256_of "provisioner_helm_${VERSION}.tgz")"
+            echo "coder/chart/coder-ai-gateway ${VERSION} sha256:$(sha256_of "ai-gateway_helm_${VERSION}.tgz")"
+          } >"${RUNNER_TEMP}/public-tags.txt"
+          cat "${RUNNER_TEMP}/public-tags.txt"
+
+          missing="$(missing_public_tags)"
+          if [[ -z "${missing}" ]]; then
+            echo "published=true" >> "${GITHUB_OUTPUT}"
+            echo "All images and charts are already public."
+          else
+            echo "published=false" >> "${GITHUB_OUTPUT}"
+            echo "Not public yet:"
+            echo "${missing}"
+          fi
+
+      - name: Authenticate to Google Cloud (release artifacts)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_RELEASE_ARTIFACTS_WORKLOAD_ID_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_ARTIFACTS_SERVICE_ACCOUNT }}
+
+      - name: Check CLI binaries
+        env:
+          VERSION: ${{ steps.request.outputs.version }}
+          CANDIDATE_VERSION: ${{ steps.request.outputs.candidate_version }}
+        run: |
+          set -euo pipefail
+          source scripts/release/promotion_lib.sh
+
+          candidate_url="gs://releases.coder.com/coder-cli/${CANDIDATE_VERSION}/"
+          final_url="gs://releases.coder.com/coder-cli/${VERSION}/"
+          list_objects "${candidate_url}" >"${RUNNER_TEMP}/cli-candidate.txt"
+          list_objects "${final_url}" >"${RUNNER_TEMP}/cli-final.txt"
+          if [[ ! -s "${RUNNER_TEMP}/cli-candidate.txt" ]]; then
+            echo "::error::${candidate_url} is empty"
+            exit 1
+          fi
+          unexpected="$(LC_ALL=C comm -13 "${RUNNER_TEMP}/cli-candidate.txt" "${RUNNER_TEMP}/cli-final.txt")"
+          if [[ -n "${unexpected}" ]]; then
+            echo "::error::${final_url} holds objects that are not in ${candidate_url}:"
+            echo "${unexpected}"
+            exit 1
+          fi
+
+          # Signatures of the candidate's binaries.
+          mkdir "${RUNNER_TEMP}/cli"
+          cd "${RUNNER_TEMP}/cli"
+          gcloud storage cp "${candidate_url}*" .
+          export GNUPGHOME="${RUNNER_TEMP}/gnupg"
+          for file in *; do
+            if [[ "${file}" != *.asc ]]; then
+              gpg --batch --verify "${file}.asc" "${file}"
+            fi
+          done
+          sha256sum ./* | sed 's|  \./|  |' >"${RUNNER_TEMP}/cli.sha256"
+
+      - name: Check Helm repository
+        env:
+          VERSION: ${{ steps.request.outputs.version }}
+        run: |
+          set -euo pipefail
+          source scripts/release/promotion_lib.sh
+          missing="$(missing_helm_charts "${VERSION}")"
+          echo "Not on helm.coder.com yet: ${missing:-nothing}"
+
+      - name: Check GitHub release
+        id: github_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          source scripts/release/promotion_lib.sh
+          assets="$(release_assets "${TAG}")"
+          if [[ "${assets}" == "absent" ]]; then
+            echo "released=false" >> "${GITHUB_OUTPUT}"
+            echo "Release ${TAG} does not exist yet."
+          elif [[ "${assets}" == "$(cat "${RUNNER_TEMP}/assets.txt")" ]]; then
+            echo "released=true" >> "${GITHUB_OUTPUT}"
+            echo "Release ${TAG} already exists with the candidate's assets."
+          else
+            echo "::error::release ${TAG} already exists with other assets"
+            diff <(echo "${assets}") "${RUNNER_TEMP}/assets.txt" || true
+            exit 1
+          fi
+
+      - name: Generate release App token for tagging
+        id: tag_app_token
+        if: steps.request.outputs.tagged != 'true'
+        uses: coder/github-app-token-action@00eaec58ee1bfea9c8b48655b7ab7470b07739e5 # main 2026-11-17
+        with:
+          client-id: ${{ secrets.RELEASE_APP_ID }}
+          kms-key: ${{ secrets.RELEASE_APP_KMS_KEY }}
+          workload-identity-provider: ${{ secrets.APP_KEYS_WORKLOAD_ID_PROVIDER }}
+          owner: coder
+          repositories: coder
+          permissions: |
+            contents: write
+            workflows: write
+          skip-token-revoke: true
+
+      - name: Create release tag
+        if: steps.request.outputs.tagged != 'true'
+        env:
+          GH_TOKEN: ${{ steps.tag_app_token.outputs.token }}
+          TAG: ${{ inputs.version }}
+          COMMIT: ${{ steps.request.outputs.commit }}
+        run: |
+          set -euo pipefail
+          tag_object="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags" \
+            -f tag="${TAG}" -f message="Release ${TAG}" -f object="${COMMIT}" -f type=commit \
+            --jq .sha)"
+          gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${tag_object}" >/dev/null
+          echo "Created annotated tag ${TAG} at ${COMMIT}."
+
+      - name: Revoke the tagging token
+        if: ${{ always() && steps.tag_app_token.outputs.token != '' }}
+        env:
+          GH_TOKEN: ${{ steps.tag_app_token.outputs.token }}
+        run: gh api -X DELETE installation/token || echo "::warning::could not revoke the tagging token; it expires within an hour"
+
+      - name: Docker Login
+        if: steps.public_tags.outputs.published != 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push Helm charts to staging
+        id: chart_digests
+        if: steps.public_tags.outputs.published != 'true'
+        env:
+          VERSION: ${{ steps.request.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}/assets"
+          for chart in coder provisioner ai-gateway; do
+            out="$(helm push "${chart}_helm_${VERSION}.tgz" oci://ghcr.io/coder/chart-staging 2>&1)"
+            echo "$out"
+            digest="$(sed -nE 's/^Digest: (sha256:[0-9a-f]{64})$/\1/p' <<<"$out")"
+            if [[ -z "$digest" ]]; then
+              echo "::error::helm push of ${chart} printed no digest"
+              exit 1
+            fi
+            echo "${chart//-/_}=${digest}" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Release attestation predicates
+        id: release_predicates
+        if: steps.public_tags.outputs.published != 'true'
+        env:
+          TAG: ${{ inputs.version }}
+          COMMIT: ${{ steps.request.outputs.commit }}
+        run: |
+          set -euo pipefail
+          for pair in \
+            coder=ghcr.io/coder/coder \
+            coder_base=ghcr.io/coder/coder-base \
+            chart_coder=ghcr.io/coder/chart/coder \
+            chart_provisioner=ghcr.io/coder/chart/coder-provisioner \
+            chart_ai_gateway=ghcr.io/coder/chart/coder-ai-gateway; do
+            predicate="$(jq -nc --arg v "${TAG}" --arg c "${COMMIT}" --arg t "${pair#*=}" \
+              '{version: $v, commit: $c, target: $t}')"
+            echo "${pair%%=*}=${predicate}" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Release attestation for coder image
+        if: steps.public_tags.outputs.published != 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/coder/coder-staging
+          subject-digest: ${{ steps.assets.outputs.coder }}
+          predicate-type: https://coder.com/attestations/release/v1
+          predicate: ${{ steps.release_predicates.outputs.coder }}
+
+      - name: Release attestation for coder-base image
+        if: steps.public_tags.outputs.published != 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/coder/coder-base-staging
+          subject-digest: ${{ steps.assets.outputs.coder_base }}
+          predicate-type: https://coder.com/attestations/release/v1
+          predicate: ${{ steps.release_predicates.outputs.coder_base }}
+
+      - name: Release attestation for coder Helm chart
+        if: steps.public_tags.outputs.published != 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/coder/chart-staging/coder
+          subject-digest: ${{ steps.chart_digests.outputs.coder }}
+          predicate-type: https://coder.com/attestations/release/v1
+          predicate: ${{ steps.release_predicates.outputs.chart_coder }}
+
+      - name: Release attestation for coder-provisioner Helm chart
+        if: steps.public_tags.outputs.published != 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/coder/chart-staging/coder-provisioner
+          subject-digest: ${{ steps.chart_digests.outputs.provisioner }}
+          predicate-type: https://coder.com/attestations/release/v1
+          predicate: ${{ steps.release_predicates.outputs.chart_provisioner }}
+
+      - name: Release attestation for coder-ai-gateway Helm chart
+        if: steps.public_tags.outputs.published != 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/coder/chart-staging/coder-ai-gateway
+          subject-digest: ${{ steps.chart_digests.outputs.ai_gateway }}
+          predicate-type: https://coder.com/attestations/release/v1
+          predicate: ${{ steps.release_predicates.outputs.chart_ai_gateway }}
+
+      - name: Generate coder-ghcr-dispatch token
+        id: promote_app_token
+        if: steps.public_tags.outputs.published != 'true'
+        uses: coder/github-app-token-action@00eaec58ee1bfea9c8b48655b7ab7470b07739e5 # main 2026-11-17
+        with:
+          client-id: ${{ secrets.CODER_GHCR_DISPATCH_APP_ID }}
+          kms-key: ${{ secrets.CODER_GHCR_DISPATCH_APP_KMS_KEY }}
+          workload-identity-provider: ${{ secrets.APP_KEYS_WORKLOAD_ID_PROVIDER }}
+          owner: coder
+          repositories: ghcr-publisher
+          permissions: |
+            contents: write
+          skip-token-revoke: true
+
+      - name: Request promotion of images and charts
+        if: steps.public_tags.outputs.published != 'true'
+        env:
+          GH_TOKEN: ${{ steps.promote_app_token.outputs.token }}
+          TAG: ${{ inputs.version }}
+          DIGEST_CODER: ${{ steps.assets.outputs.coder }}
+          DIGEST_CODER_BASE: ${{ steps.assets.outputs.coder_base }}
+          DIGEST_CHART_CODER: ${{ steps.chart_digests.outputs.coder }}
+          DIGEST_CHART_CODER_PROVISIONER: ${{ steps.chart_digests.outputs.provisioner }}
+          DIGEST_CHART_CODER_AI_GATEWAY: ${{ steps.chart_digests.outputs.ai_gateway }}
+        run: |
+          set -euo pipefail
+          gh api repos/coder/ghcr-publisher/dispatches \
+            -f event_type=promote-coder \
+            -f "client_payload[version]=${TAG}" \
+            -f "client_payload[coder]=${DIGEST_CODER}" \
+            -f "client_payload[coder_base]=${DIGEST_CODER_BASE}" \
+            -f "client_payload[chart_coder]=${DIGEST_CHART_CODER}" \
+            -f "client_payload[chart_coder_provisioner]=${DIGEST_CHART_CODER_PROVISIONER}" \
+            -f "client_payload[chart_coder_ai_gateway]=${DIGEST_CHART_CODER_AI_GATEWAY}"
+
+      - name: Revoke the coder-ghcr-dispatch token
+        if: ${{ always() && steps.promote_app_token.outputs.token != '' }}
+        env:
+          GH_TOKEN: ${{ steps.promote_app_token.outputs.token }}
+        run: gh api -X DELETE installation/token || echo "::warning::could not revoke the promotion token; it expires within an hour"
+
+      - name: Wait for public images and charts
+        run: |
+          set -euo pipefail
+          source scripts/release/promotion_lib.sh
+
+          deadline=$((SECONDS + 1800))
+          while true; do
+            status=0
+            missing="$(missing_public_tags)" || status=$?
+            if [[ "${status}" -eq 2 ]]; then
+              exit 1
+            fi
+            if [[ "${status}" -eq 0 && -z "${missing}" ]]; then
+              echo "All images and charts are public."
+              break
+            fi
+            if ((SECONDS > deadline)); then
+              echo "::error::Promotion did not finish in 30 minutes. Check the latest run of https://github.com/coder/ghcr-publisher/actions/workflows/promote-coder.yaml"
+              echo "Still waiting for:"
+              echo "${missing}"
+              exit 1
+            fi
+            if [[ "${status}" -ne 0 ]]; then
+              echo "Could not read every tag, trying again."
+            fi
+            sleep 20
+          done
+
+      - name: Authenticate to Google Cloud (release artifacts)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_RELEASE_ARTIFACTS_WORKLOAD_ID_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_ARTIFACTS_SERVICE_ACCOUNT }}
+
+      - name: Copy CLI binaries
+        env:
+          VERSION: ${{ steps.request.outputs.version }}
+          CANDIDATE_VERSION: ${{ steps.request.outputs.candidate_version }}
+        run: |
+          set -euo pipefail
+          source scripts/release/promotion_lib.sh
+
+          candidate_url="gs://releases.coder.com/coder-cli/${CANDIDATE_VERSION}/"
+          final_url="gs://releases.coder.com/coder-cli/${VERSION}/"
+          list_objects "${candidate_url}" >"${RUNNER_TEMP}/cli-candidate.txt"
+          list_objects "${final_url}" >"${RUNNER_TEMP}/cli-final.txt"
+          LC_ALL=C comm -23 "${RUNNER_TEMP}/cli-candidate.txt" "${RUNNER_TEMP}/cli-final.txt" >"${RUNNER_TEMP}/cli-missing.txt"
+          while read -r name _; do
+            gcloud storage cp --no-clobber "${candidate_url}${name}" "${final_url}${name}" </dev/null
+          done <"${RUNNER_TEMP}/cli-missing.txt"
+
+          list_objects "${final_url}" >"${RUNNER_TEMP}/cli-final.txt"
+          if ! diff "${RUNNER_TEMP}/cli-candidate.txt" "${RUNNER_TEMP}/cli-final.txt"; then
+            echo "::error::${final_url} differs from ${candidate_url}"
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_ID_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Setup GCloud SDK
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # 3.0.1
+
+      - name: Publish Helm charts
+        env:
+          VERSION: ${{ steps.request.outputs.version }}
+        run: |
+          set -euo pipefail
+          source scripts/release/promotion_lib.sh
+          cd "${RUNNER_TEMP}/assets"
+
+          mkdir -p "${RUNNER_TEMP}/helm"
+          indexed=true
+          index_url=gs://helm.coder.com/v2/index.yaml
+          generation="$(gsutil stat "${index_url}" | awk '/^ *Generation:/ {print $2}')"
+          gsutil cp "${index_url}" "${RUNNER_TEMP}/helm/index.yaml"
+          for file in "coder_helm_${VERSION}.tgz" "provisioner_helm_${VERSION}.tgz" "ai-gateway_helm_${VERSION}.tgz"; do
+            cp "${file}" "${RUNNER_TEMP}/helm"
+            if ! gsutil -q stat "gs://helm.coder.com/v2/${file}"; then
+              gsutil -h "Cache-Control:no-cache,max-age=0" -h "x-goog-if-generation-match:0" cp "${file}" gs://helm.coder.com/v2
+            fi
+            if [[ "$(gsutil cat "gs://helm.coder.com/v2/${file}" | sha256sum | cut -d' ' -f1)" != "$(sha256_of "${file}")" ]]; then
+              echo "::error::gs://helm.coder.com/v2/${file} differs from the candidate's chart"
+              exit 1
+            fi
+            if ! grep -qE "^ +digest: $(sha256_of "${file}")$" "${RUNNER_TEMP}/helm/index.yaml"; then
+              indexed=false
+            fi
+          done
+          if [[ "${indexed}" == "true" ]]; then
+            echo "index.yaml already lists the charts."
+            exit 0
+          fi
+
+          gsutil -h "Cache-Control:no-cache,max-age=0" cp "${GITHUB_WORKSPACE}/helm/artifacthub-repo.yml" gs://helm.coder.com/v2
+          helm repo index "${RUNNER_TEMP}/helm" --url https://helm.coder.com/v2 --merge "${RUNNER_TEMP}/helm/index.yaml"
+          if ! gsutil -h "Cache-Control:no-cache,max-age=0" -h "x-goog-if-generation-match:${generation}" cp "${RUNNER_TEMP}/helm/index.yaml" "${index_url}"; then
+            echo "::error::index.yaml was modified since it was read (generation ${generation}). Re-run this job to merge against the current index." >&2
+            exit 1
+          fi
+
+      - name: Download release notes
+        if: steps.github_release.outputs.released != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes
+
+      - name: Generate release App token
+        id: release_app_token
+        if: steps.github_release.outputs.released != 'true'
+        uses: coder/github-app-token-action@00eaec58ee1bfea9c8b48655b7ab7470b07739e5 # main 2026-11-17
+        with:
+          client-id: ${{ secrets.RELEASE_APP_ID }}
+          kms-key: ${{ secrets.RELEASE_APP_KMS_KEY }}
+          workload-identity-provider: ${{ secrets.APP_KEYS_WORKLOAD_ID_PROVIDER }}
+          owner: coder
+          repositories: coder
+          permissions: |
+            contents: write
+            workflows: write
+          skip-token-revoke: true
+
+      - name: Publish release
+        if: steps.github_release.outputs.released != 'true'
+        env:
+          GH_TOKEN: ${{ steps.release_app_token.outputs.token }}
+          TAG: ${{ inputs.version }}
+          BRANCH: ${{ steps.request.outputs.branch }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          latest=false
+          if [[ "${CHANNEL}" == "stable" ]]; then
+            latest=true
+          fi
+          gh release create "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --verify-tag \
+            --latest="${latest}" \
+            --title "${TAG}" \
+            --target "${BRANCH}" \
+            --notes-file "${RUNNER_TEMP}/release-notes/release-notes.md" \
+            "${RUNNER_TEMP}/assets"/*
+
+      - name: Revoke the release token
+        if: ${{ always() && steps.release_app_token.outputs.token != '' }}
+        env:
+          GH_TOKEN: ${{ steps.release_app_token.outputs.token }}
+        run: gh api -X DELETE installation/token || echo "::warning::could not revoke the release token; it expires within an hour"
+
+      - name: Verify published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.version }}
+          VERSION: ${{ steps.request.outputs.version }}
+          COMMIT: ${{ steps.request.outputs.commit }}
+        run: |
+          set -euo pipefail
+          source scripts/release/promotion_lib.sh
+
+          # Tag.
+          tagged="$(tag_commit "${TAG}")"
+          if [[ "${tagged}" != "${COMMIT}" ]]; then
+            echo "::error::tag ${TAG} points at ${tagged:-nothing}, expected ${COMMIT}"
+            exit 1
+          fi
+
+          # GitHub release.
+          assets="$(release_assets "${TAG}")"
+          if [[ "${assets}" != "$(cat "${RUNNER_TEMP}/assets.txt")" ]]; then
+            echo "::error::the assets of release ${TAG} differ from the candidate's"
+            diff <(echo "${assets}") "${RUNNER_TEMP}/assets.txt" || true
+            exit 1
+          fi
+
+          # Images and OCI charts.
+          missing="$(missing_public_tags)"
+          if [[ -n "${missing}" ]]; then
+            echo "::error::not public:"
+            echo "${missing}"
+            exit 1
+          fi
+
+          # Helm repository.
+          missing="$(missing_helm_charts "${VERSION}")"
+          if [[ -n "${missing}" ]]; then
+            echo "::error::not on helm.coder.com:"
+            echo "${missing}"
+            exit 1
+          fi
+          curl -fsS --retry 3 -o "${RUNNER_TEMP}/index.yaml" https://helm.coder.com/v2/index.yaml
+          for file in "coder_helm_${VERSION}.tgz" "provisioner_helm_${VERSION}.tgz" "ai-gateway_helm_${VERSION}.tgz"; do
+            if ! grep -qE "^ +digest: $(sha256_of "${RUNNER_TEMP}/assets/${file}")$" "${RUNNER_TEMP}/index.yaml"; then
+              echo "::error::https://helm.coder.com/v2/index.yaml does not list ${file}"
+              exit 1
+            fi
+          done
+
+          # CLI binaries.
+          mkdir "${RUNNER_TEMP}/cli-final"
+          cd "${RUNNER_TEMP}/cli-final"
+          while read -r _ name; do
+            curl -fsS --retry 3 -o "${name}" "https://releases.coder.com/coder-cli/${VERSION}/${name}"
+          done <"${RUNNER_TEMP}/cli.sha256"
+          sha256sum --check --strict "${RUNNER_TEMP}/cli.sha256"
+
+          echo "Release ${TAG} matches its candidate."
+
+      - name: Complete Linear release
+        continue-on-error: true
+        uses: linear/linear-release-action@dd4fc407f860b9460d2cf0b3fb1edd8985cf443f # v0.18.2
+        with:
+          access_key: ${{ secrets.LINEAR_ACCESS_KEY }}
+          command: complete
+          version: ${{ steps.request.outputs.linear_version }}
+          timeout: 300
+
+  publish-packages:
+    name: Publish to coder/packages
+    runs-on: ubuntu-latest
+    needs: promote
+    if: github.ref == 'refs/heads/main'
+    environment: release-publish
+    permissions:
+      contents: read
+      # App token.
+      id-token: write
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Generate coder-package-publisher App token
+        id: publisher_token
+        uses: coder/github-app-token-action@00eaec58ee1bfea9c8b48655b7ab7470b07739e5 # main 2026-11-17
+        with:
+          client-id: ${{ secrets.CODER_PACKAGE_PUBLISHER_APP_ID }}
+          kms-key: ${{ secrets.CODER_PACKAGE_PUBLISHER_APP_KMS_KEY }}
+          workload-identity-provider: ${{ secrets.APP_KEYS_WORKLOAD_ID_PROVIDER }}
+          owner: coder
+          repositories: packages
+          permissions: |
+            contents: write
+
+      - name: Send repository-dispatch event
+        uses: peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697 # v4.0.1
+        with:
+          token: ${{ steps.publisher_token.outputs.token }}
+          repository: coder/packages
+          event-type: coder-release
+          client-payload: '{"coder_version": "${{ needs.promote.outputs.version }}", "release_channel": "${{ inputs.channel }}"}'
+
+  publish-homebrew:
+    name: Publish to Homebrew tap
+    runs-on: ubuntu-latest
+    needs: promote
+    if: github.ref == 'refs/heads/main' && inputs.channel == 'mainline'
+    environment: release-publish
+    permissions:
+      contents: read
+      # App token.
+      id-token: write
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Generate coder-package-publisher App token
+        id: publisher_token
+        uses: coder/github-app-token-action@00eaec58ee1bfea9c8b48655b7ab7470b07739e5 # main 2026-11-17
+        with:
+          client-id: ${{ secrets.CODER_PACKAGE_PUBLISHER_APP_ID }}
+          kms-key: ${{ secrets.CODER_PACKAGE_PUBLISHER_APP_KMS_KEY }}
+          workload-identity-provider: ${{ secrets.APP_KEYS_WORKLOAD_ID_PROVIDER }}
+          owner: coder
+          repositories: homebrew-coder
+          permissions: |
+            contents: write
+            pull_requests: write
+
+      - name: Update homebrew
+        env:
+          GH_REPO: coder/homebrew-coder
+          GH_TOKEN: ${{ steps.publisher_token.outputs.token }}
+          RELEASE_READ_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.promote.outputs.version }}
+        run: |
+          # Keep version number around for reference, removing any potential leading v
+          coder_version="$(echo "${VERSION}" | tr -d v)"
+
+          set -euxo pipefail
+
+          # Setup Git
+          git config --global user.email "ci@coder.com"
+          git config --global user.name "Coder CI"
+          git config --global credential.helper "store"
+
+          temp_dir="$(mktemp -d)"
+          cd "$temp_dir"
+
+          # Download checksums
+          checksums_url="$(GH_TOKEN="$RELEASE_READ_TOKEN" gh release view --repo coder/coder "v$coder_version" --json assets \
+            | jq -r ".assets | map(.url) | .[]" \
+            | grep -e ".checksums.txt\$")"
+          wget "$checksums_url" -O checksums.txt
+
+          # Get the SHAs
+          darwin_arm_sha="$(grep "darwin_arm64.zip" checksums.txt | awk '{ print $1 }')"
+          darwin_intel_sha="$(grep "darwin_amd64.zip" checksums.txt | awk '{ print $1 }')"
+          linux_sha="$(grep "linux_amd64.tar.gz" checksums.txt | awk '{ print $1 }')"
+
+          echo "macOS arm64: $darwin_arm_sha"
+          echo "macOS amd64: $darwin_intel_sha"
+          echo "Linux amd64: $linux_sha"
+
+          # Check out the homebrew repo
+          git clone "https://github.com/$GH_REPO" homebrew-coder
+          brew_branch="auto-release/$coder_version"
+          cd homebrew-coder
+
+          # Check if a PR already exists.
+          pr_count="$(gh pr list --search "head:$brew_branch" --json id,closed | jq -r ".[] | select(.closed == false) | .id" | wc -l)"
+          if [ "$pr_count" -gt 0 ]; then
+            echo "Bailing out as PR already exists" 2>&1
+            exit 0
+          fi
+
+          # Set up coder-package-publisher credentials for pushing to homebrew-coder
+          echo "https://x-access-token:$GH_TOKEN@github.com" >> ~/.git-credentials
+          # Update the formulae and push
+          git checkout -b "$brew_branch"
+          ./scripts/update-v2.sh "$coder_version" "$darwin_arm_sha" "$darwin_intel_sha" "$linux_sha"
+          git add .
+          git commit -m "coder $coder_version"
+          git push -u origin -f "$brew_branch"
+
+          # Create PR
+          gh pr create \
+            -B master -H "$brew_branch" \
+            -t "coder $coder_version" \
+            -b "" \
+            -r "${GITHUB_ACTOR}" \
+            -a "${GITHUB_ACTOR}" \
+            -b "This automatic PR was triggered by the release of Coder v$coder_version"
+
+  publish-winget:
+    name: Publish to winget-pkgs
+    runs-on: windows-latest
+    needs: promote
+    if: github.ref == 'refs/heads/main'
+    environment: release-publish
+    permissions:
+      contents: read
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Sync fork
+        run: gh repo sync cdrci/winget-pkgs -b master
+        env:
+          GH_TOKEN: ${{ secrets.CDRCI_GITHUB_TOKEN }}
+
+      # To update, take both values from a newer release at
+      # https://github.com/microsoft/winget-create/releases.
+      - name: Install wingetcreate
+        run: |
+          $ErrorActionPreference = "Stop"
+          Invoke-WebRequest -Uri "https://github.com/microsoft/winget-create/releases/download/$env:WINGETCREATE_VERSION/wingetcreate.exe" -OutFile wingetcreate.exe
+          $hash = (Get-FileHash -Algorithm SHA256 -Path wingetcreate.exe).Hash
+          if ($hash -ne $env:WINGETCREATE_SHA256) {
+            Remove-Item wingetcreate.exe
+            throw "wingetcreate.exe $env:WINGETCREATE_VERSION checksum mismatch: got $hash"
+          }
+        env:
+          WINGETCREATE_VERSION: v1.28.1.0
+          WINGETCREATE_SHA256: 63D980BA79E97042395BD6EB5992C2DB9E01E9E7A8A22958A95C288F27310413
+
+      - name: Submit updated manifest to winget-pkgs
+        run: |
+          # The package version is the same as the tag minus the leading "v".
+          $version = $env:VERSION.Trim('v')
+
+          $release_assets = gh release view --repo coder/coder "v${version}" --json assets | `
+            ConvertFrom-Json
+          # Get the installer URLs from the release assets.
+          $amd64_installer_url = $release_assets.assets | `
+            Where-Object name -Match ".*_windows_amd64_installer.exe$" | `
+            Select -ExpandProperty url
+          $amd64_zip_url = $release_assets.assets | `
+            Where-Object name -Match ".*_windows_amd64.zip$" | `
+            Select -ExpandProperty url
+          $arm64_zip_url = $release_assets.assets | `
+            Where-Object name -Match ".*_windows_arm64.zip$" | `
+            Select -ExpandProperty url
+
+          echo "amd64 Installer URL: ${amd64_installer_url}"
+          echo "amd64 zip URL: ${amd64_zip_url}"
+          echo "arm64 zip URL: ${arm64_zip_url}"
+          echo "Package version: ${version}"
+
+          .\wingetcreate.exe update Coder.Coder `
+            --submit `
+            --version "${version}" `
+            --urls "${amd64_installer_url}" "${amd64_zip_url}" "${arm64_zip_url}"
+
+        env:
+          # For gh CLI.
+          GH_TOKEN: ${{ github.token }}
+          # For wingetcreate: https://aka.ms/winget-create-token
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.CDRCI_GITHUB_TOKEN }}
+          VERSION: ${{ needs.promote.outputs.version }}
+
+      - name: Comment on PR
+        run: |
+          # wait 30 seconds
+          Start-Sleep -Seconds 30.0
+          # Find the PR that wingetcreate just made.
+          $version = $env:VERSION.Trim('v')
+          $pr_list = gh pr list --repo microsoft/winget-pkgs --search "author:cdrci Coder.Coder version ${version}" --limit 1 --json number | `
+            ConvertFrom-Json
+          $pr_number = $pr_list[0].number
+
+          gh pr comment --repo microsoft/winget-pkgs "${pr_number}" --body "🤖 cc: @deansheather @matifali"
+
+        env:
+          # For gh CLI.
+          GH_TOKEN: ${{ secrets.CDRCI_GITHUB_TOKEN }}
+          VERSION: ${{ needs.promote.outputs.version }}
