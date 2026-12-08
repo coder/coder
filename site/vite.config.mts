@@ -198,12 +198,26 @@ export default defineConfig({
 						"src/**/*.test.?(m)ts?(x)",
 						"scripts/**/*.test.?(m)[jt]s?(x)",
 					],
+					exclude: ["src/**/*.browser.test.tsx"],
 					globals: true,
 					environment: "jsdom",
 					setupFiles: [
 						"@testing-library/jest-dom/vitest",
 						"./test/vitestSetup.ts",
 					],
+				},
+			},
+			{
+				extends: true,
+				test: {
+					name: "browser",
+					include: ["src/**/*.browser.test.tsx"],
+					browser: {
+						enabled: true,
+						headless: true,
+						provider: playwright(),
+						instances: [{ browser: "chromium" }],
+					},
 				},
 			},
 			// Storybook story tests via Playwright browser mode.
