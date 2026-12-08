@@ -1,0 +1,7 @@
+title: Kubernetes
+path: ./index.md
+children:
+  - title: Install Coder on K3s in an air-gapped environment
+    path: ./k3s-air-gapped.md
+  - title: Deploy Coder on Azure with an Application Gateway
+    path: ./kubernetes-azure-app-gateway.md

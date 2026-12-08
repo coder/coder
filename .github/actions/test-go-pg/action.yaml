@@ -29,6 +29,13 @@ inputs:
     description: "Packages to test (default: heaviest first, then ./...)"
     required: false
     default: "./coderd ./enterprise/coderd ./cli ./..."
+  skip-packages:
+    # go test has no flag to leave packages out, so the test step expands
+    # test-packages with go list and drops these. go list keeps the order of
+    # test-packages, so the heaviest packages still start first.
+    description: "Packages to leave out of test-packages (for example, ones another job tests)"
+    required: false
+    default: ""
   run-regex:
     description: "Go test name regex passed via RUN"
     required: false
@@ -76,13 +83,15 @@ runs:
       shell: bash
       run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
+    # Waits for a container that the job started in the background with
+    # .github/scripts/postgres-background.sh, or starts one itself.
     - name: Start PostgreSQL Docker container (Linux)
       if: runner.os == 'Linux'
       shell: bash
       env:
         POSTGRES_VERSION: ${{ inputs.postgres-version }}
         TEST_POSTGRES_LOG_STATEMENT: none
-      run: make test-postgres-docker
+      run: ./.github/scripts/postgres-background.sh wait
 
     - name: Start I/O sampler (Linux)
       if: runner.os == 'Linux'
@@ -164,6 +173,7 @@ runs:
         TEST_SHUFFLE: ${{ inputs.test-shuffle }}
         TEST_TIMEOUT: ${{ inputs.test-timeout }}
         TEST_PACKAGES: ${{ inputs.test-packages }}
+        SKIP_PACKAGES: ${{ inputs.skip-packages }}
         RACE_DETECTION: ${{ inputs.race-detection }}
         GOTESTSUM_JSONFILE_INPUT: ${{ inputs.gotestsum-json-file }}
         EMBEDDED_PG_PATH: ${{ steps.postgres-path.outputs.path || inputs.embedded-pg-path }}
@@ -192,6 +202,12 @@ runs:
           fi
         fi
 
+        if [[ -n "${SKIP_PACKAGES}" ]]; then
+          # shellcheck disable=SC2086 # Both lists split on spaces.
+          TEST_PACKAGES=$(go list ${TEST_PACKAGES} | grep -vxF -f <(go list ${SKIP_PACKAGES}) | tr '\n' ' ')
+          export TEST_PACKAGES
+        fi
+
         if [[ ${RUNNER_OS} == Windows ]]; then
           target="test"
           [[ ${RACE_DETECTION} == true ]] && target=test-race
@@ -206,6 +222,40 @@ runs:
         else
           make test
         fi
+
+    # Keep per-test timings so slow tests can be found without Datadog. A
+    # green run keeps only the result events (about 1% of the file); a failed
+    # run keeps the whole file, test output included. A week covers the runs
+    # a CI tuning change compares against.
+    - name: Write gotestsum timings
+      if: success() && inputs.gotestsum-json-file != ''
+      shell: bash
+      env:
+        GOTESTSUM_JSONFILE: ${{ inputs.gotestsum-json-file == 'default' && format('{0}/go-test.json', runner.temp) || inputs.gotestsum-json-file }}
+      run: |
+        set -euo pipefail
+        # grep drops the output events first so jq parses about 2% of the
+        # lines. Test output is JSON-escaped, so it cannot match this pattern.
+        # grep exits 1 when nothing matches, which is not an error here.
+        { grep -E '"Action":"(pass|fail|skip)"' "${GOTESTSUM_JSONFILE}" || [[ $? -eq 1 ]]; } |
+          jq -c '{Package, Test, Action, Elapsed}' > "${RUNNER_TEMP}/go-test-timings.json"
+
+    - name: Upload gotestsum timings
+      if: success() && inputs.gotestsum-json-file != ''
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: go-test-timings-${{ github.job }}-${{ runner.os }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/go-test-timings.json
+        retention-days: 7
+
+    - name: Upload gotestsum JSON
+      if: always() && !success() && inputs.gotestsum-json-file != ''
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: go-test-json-${{ github.job }}-${{ runner.os }}-${{ github.run_attempt }}
+        path: ${{ inputs.gotestsum-json-file == 'default' && format('{0}/go-test.json', runner.temp) || inputs.gotestsum-json-file }}
+        if-no-files-found: ignore
+        retention-days: 7
 
     # Upload steps below use `always() && !success()` instead of
     # `failure()` so they still run when the job timeout cancels the
