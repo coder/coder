@@ -163,7 +163,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          # "Detect changed Markdown" needs the last commit's parent outside
+          # pull requests.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 1 || 2 }}
           persist-credentials: false
 
       - name: Set up mise tools
@@ -195,27 +197,34 @@ jobs:
       # un-overridden upstream Google rules from failing the step. Lives
       # here rather than a standalone workflow so docs lint stays in the
       # single required CI umbrella (see #25608). See DOCS-40.
+      #
+      # Pull requests list their files through the GitHub API, so the
+      # shallow checkout needs no more history. On other events `base`
+      # names the checked-out branch: a push compares with the commit
+      # before it, and any other event uses the last commit, which is why
+      # the checkout above fetches its parent (with depth 1 every file
+      # would count as added). The action warns when `base` is set on a
+      # pull request, so it stays empty there.
+      # Deleted files and the old path of a rename are left out because
+      # Vale cannot lint a missing file.
       - name: Detect changed Markdown
         id: changed-md
         continue-on-error: true
-        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v45.0.7
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
-          files: |
-            **.md
-          separator: ","
+          base: ${{ github.event_name != 'pull_request' && github.ref || '' }}
+          list-files: json
+          filters: |
+            markdown:
+              - added|modified: "**.md"
 
-      # `**.md` (not `docs/**.md`) because the action's globber collapses a
-      # `**` adjacent to `.md` to a single path segment, so `docs/**.md`
-      # only matches top-level docs/*.md and misses nested pages such as
-      # docs/.style/style-guide/README.md. The prose step below re-filters to
-      # docs/ paths.
       # Cache split into restore + conditional save to avoid letting PR
       # runs populate a cache that other branches restore from (the
       # zizmor `cache-poisoning` concern). Only pushes to the default
       # branch may write the cache; PRs may only read it.
       - name: Restore Vale styles
         id: vale-cache
-        if: steps.changed-md.outputs.any_changed == 'true'
+        if: steps.changed-md.outputs.markdown == 'true'
         continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -231,7 +240,7 @@ jobs:
             vale-
 
       - name: Prepare Vale styles
-        if: steps.changed-md.outputs.any_changed == 'true'
+        if: steps.changed-md.outputs.markdown == 'true'
         continue-on-error: true
         env:
           # Non-interactive: let mise auto-install the pinned Vale on first use.
@@ -239,23 +248,18 @@ jobs:
         run: make docs/.style/.vale-synced
 
       - name: Vale prose lint
-        if: steps.changed-md.outputs.any_changed == 'true'
+        if: steps.changed-md.outputs.markdown == 'true'
         continue-on-error: true
         env:
-          ALL_CHANGED_FILES: ${{ steps.changed-md.outputs.all_changed_files }}
+          MARKDOWN_FILES: ${{ steps.changed-md.outputs.markdown_files }}
           # Non-interactive: let mise auto-install the pinned Vale on first use.
           MISE_YES: "1"
         run: |
-          # all_changed_files is ACMRD and so lists paths this PR deleted.
-          # Vale errors on a missing file (--no-exit only suppresses alert
-          # exits, not runtime errors), so keep only docs/ paths still on
-          # disk. See DOCS-40.
-          files=$(printf '%s\n' "$ALL_CHANGED_FILES" \
-            | tr ',' '\n' \
-            | grep -E '^docs/' \
-            | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done || true)
+          # MARKDOWN_FILES is a JSON array of added and modified files, so
+          # every path exists on disk. Vale lints only docs/. See DOCS-40.
+          files=$(jq -r '.[]' <<< "$MARKDOWN_FILES" | grep -E '^docs/' || true)
           if [ -z "$files" ]; then
-            echo "No changed Markdown files under docs/ on disk; skipping Vale."
+            echo "No changed Markdown files under docs/; skipping Vale."
             exit 0
           fi
           # Vale's --output=line strips per-finding severity, so the
@@ -282,7 +286,7 @@ jobs:
         # Only the default branch is trusted to write the cache, so PR
         # runs cannot poison the cache that subsequent runs restore from.
         # Skip when the cache already had an exact key hit (no new content).
-        if: github.ref == 'refs/heads/main' && steps.changed-md.outputs.any_changed == 'true' && steps.vale-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.changed-md.outputs.markdown == 'true' && steps.vale-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
