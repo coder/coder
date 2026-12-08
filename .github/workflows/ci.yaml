@@ -135,6 +135,7 @@ jobs:
               - "scripts/Dockerfile.base"
               - "scripts/helm.sh"
             ci:
+              - ".github/scripts/prepare-pg17-tools.py"
               - ".github/scripts/pg17-test-exec.py"
               - ".github/scripts/start-pg17-workers.sh"
               - ".github/actions/**"
@@ -979,13 +980,24 @@ jobs:
           nohup ./.github/scripts/start-pg17-workers.sh \
             > "$PG17_CLUSTERS/setup.log" 2>&1 < /dev/null &
 
-      - name: Set up mise tools
-        uses: ./.github/actions/setup-mise
-        with:
-          install-args: "go terraform"
-
-      - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
+      - name: Prepare locked Go and Terraform tools during checkout
+        run: | # zizmor: ignore[github-env] The bin directory is under runner.temp.
+          dir="$RUNNER_TEMP/pg17-tools"
+          mkdir -p "$dir/bin"
+          echo "$dir/bin" >> "$GITHUB_PATH"
+          (
+            set -e
+            trap 'echo $? > "$dir/status"' EXIT
+            # Python 3.11 added the standard library TOML parser.
+            for python in python3 "$RUNNER_TOOL_CACHE"/Python/3.1[1-9]*/x64/bin/python3; do
+              if "$python" -c 'import tomllib' 2>/dev/null; then
+                "$python" .github/scripts/prepare-pg17-tools.py
+                exit
+              fi
+            done
+            echo "Python 3.11 or later is required to read mise.lock" >&2
+            exit 1
+          ) > "$dir/setup.log" 2>&1 < /dev/null &
 
       - name: Download Test Cache
         id: download-cache
@@ -993,12 +1005,9 @@ jobs:
         with:
           key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Download Go modules
-        run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
-
-      - name: Verify the full checkout and PostgreSQL startup
+      - name: Verify the full checkout, test tools and PostgreSQL startup
         run: |
-          for dir in "$RUNNER_TEMP/pg17-checkout" "$RUNNER_TEMP/pg17-clusters"; do
+          for dir in "$RUNNER_TEMP/pg17-checkout" "$RUNNER_TEMP/pg17-clusters" "$RUNNER_TEMP/pg17-tools"; do
             until [[ -s "$dir/status" ]]; do
               if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
               sleep 0.1
