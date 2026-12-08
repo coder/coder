@@ -135,6 +135,7 @@ jobs:
               - "scripts/Dockerfile.base"
               - "scripts/helm.sh"
             ci:
+              - ".github/scripts/start-postgres.sh"
               - ".github/actions/**"
               - ".github/workflows/**"
             offlinedocs:
@@ -493,14 +494,21 @@ jobs:
       - name: Download Go modules
         run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
-      - name: Start PostgreSQL container
-        run: make test-postgres-docker
+      - name: Start PostgreSQL for schema generation
+        env:
+          PGPASSWORD: postgres
+          TEST_POSTGRES_LOG_STATEMENT: all
+        run: |
+          ./.github/scripts/start-postgres.sh 13
+          createdb -h 127.0.0.1 -U postgres schema_dump
 
       # Reject an outdated input record before make gen could invoke Terraform.
       - name: Check Terraform fixture record
         run: ./provisioner/terraform/testdata/generate.sh --check
 
       - name: make gen
+        env:
+          DB_DUMP_CONNECTION_URL: postgresql://postgres:postgres@127.0.0.1:5432/schema_dump?sslmode=disable
         timeout-minutes: 8
         run: |
           # Remove golden files to detect discrepancy in generated files.
@@ -513,16 +521,12 @@ jobs:
       - name: Check for unstaged files
         run: ./scripts/check_unstaged.sh
 
-      - name: Collect PostgreSQL logs
-        if: always()
-        run: make test-postgres-docker-logs > postgres.log 2>&1
-
       - name: Upload PostgreSQL logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gen-postgres-logs
-          path: postgres.log
+          path: ${{ runner.temp }}/postgres.log
 
   fmt:
     needs: changes
@@ -757,15 +761,6 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # Overlaps the PostgreSQL start with the setup steps below. The test
-      # action waits for it and fails if its settings differ from these.
-      - name: Start PostgreSQL in the background (Linux)
-        if: runner.os == 'Linux'
-        env:
-          POSTGRES_VERSION: "13"
-          TEST_POSTGRES_LOG_STATEMENT: none
-        run: ./.github/scripts/postgres-background.sh start
-
       - name: Setup RAM Disks (Windows)
         uses: ./.github/actions/setup-ramdisk
 
@@ -919,14 +914,6 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # Overlaps the PostgreSQL start with the setup steps below. The test
-      # action waits for it and fails if its settings differ from these.
-      - name: Start PostgreSQL in the background
-        env:
-          POSTGRES_VERSION: "17"
-          TEST_POSTGRES_LOG_STATEMENT: none
-        run: ./.github/scripts/postgres-background.sh start
-
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
         with:
@@ -1019,14 +1006,6 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-
-      # Overlaps the PostgreSQL start with the setup steps below. The test
-      # action waits for it and fails if its settings differ from these.
-      - name: Start PostgreSQL in the background
-        env:
-          POSTGRES_VERSION: "17"
-          TEST_POSTGRES_LOG_STATEMENT: none
-        run: ./.github/scripts/postgres-background.sh start
 
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
@@ -1563,7 +1542,7 @@ jobs:
         with:
           targets: build-slim
 
-  # sqlc-vet runs a postgres docker container, runs Coder migrations, and then
+  # sqlc-vet starts PostgreSQL, runs Coder migrations, and then
   # runs sqlc-vet to ensure all queries are valid. This catches any mistakes
   # in migrations or sqlc queries that makes a query unable to be prepared.
   sqlc-vet:
@@ -1582,11 +1561,6 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # Overlaps the PostgreSQL start with the setup steps below. See the
-      # script for why it starts before them.
-      - name: Start PostgreSQL in the background
-        run: ./.github/scripts/postgres-background.sh start
-
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
         with:
@@ -1598,9 +1572,8 @@ jobs:
       - name: Download Go modules
         run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
-      - name: Wait for PostgreSQL
-        run: ./.github/scripts/postgres-background.sh wait
-
       - name: Setup and run sqlc vet
         run: |
-          make sqlc-vet
+          ./.github/scripts/start-postgres.sh 17
+          # The Make target normally provisions Docker for local development.
+          make --old-file=test-postgres-docker sqlc-vet
