@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/xerrors"
 
@@ -341,53 +342,117 @@ func (g *githubProvider) FetchPullRequestDiff(
 	token string,
 	ref PRRef,
 ) (string, error) {
-	requestURL := fmt.Sprintf(
-		"%s/repos/%s/%s/pulls/%d",
-		g.apiBaseURL,
-		url.PathEscape(ref.Owner),
-		url.PathEscape(ref.Repo),
-		ref.Number,
-	)
-	return g.fetchDiff(ctx, requestURL, token)
+	return g.fetchDiff(ctx, g.pullRequestAPIURL(ref), token)
 }
 
-func (g *githubProvider) FetchBranchDiff(
-	ctx context.Context,
-	token string,
-	ref BranchRef,
-) (string, error) {
+func (g *githubProvider) pullRequestAPIURL(ref PRRef) string {
+	return fmt.Sprintf("%s/repos/%s/%s/pulls/%d", g.apiBaseURL, url.PathEscape(ref.Owner), url.PathEscape(ref.Repo), ref.Number)
+}
+
+func (g *githubProvider) FetchPullRequestDiffWithHead(ctx context.Context, token string, ref PRRef) (diff, headSHA string, err error) {
+	requestURL := g.pullRequestAPIURL(ref)
+	type revision struct {
+		SHA string `json:"sha"`
+	}
+	type snapshot struct {
+		Base revision `json:"base"`
+		Head revision `json:"head"`
+	}
+	readSnapshot := func() (snapshot, bool) {
+		var rev snapshot
+		body, err := g.fetchExpansionBody(ctx, requestURL, token, "application/vnd.github+json", MaxDiffSize)
+		ok := err == nil && json.Unmarshal(body, &rev) == nil && IsCommitSHA(rev.Base.SHA) && IsCommitSHA(rev.Head.SHA)
+		return rev, ok
+	}
+
+	before, known := readSnapshot()
+	diff, err = g.fetchDiff(ctx, requestURL, token)
+	if err != nil || !known {
+		return diff, "", err
+	}
+	// The PR diff is live. Only advertise its head if both revisions
+	// still match after fetching the patch.
+	if after, ok := readSnapshot(); ok && after == before {
+		return diff, before.Head.SHA, nil
+	}
+	return diff, "", nil
+}
+
+func (g *githubProvider) FetchBranchDiff(ctx context.Context, token string, ref BranchRef) (string, error) {
+	diff, _, err := g.fetchBranchDiff(ctx, token, ref, false)
+	return diff, err
+}
+
+func (g *githubProvider) FetchBranchDiffWithHead(ctx context.Context, token string, ref BranchRef) (diff, headSHA string, err error) {
+	return g.fetchBranchDiff(ctx, token, ref, true)
+}
+
+//nolint:revive // withHead enables the optional head lookup for expansion.
+func (g *githubProvider) fetchBranchDiff(ctx context.Context, token string, ref BranchRef, withHead bool) (string, string, error) {
 	if ref.Owner == "" || ref.Repo == "" || ref.Branch == "" {
-		return "", nil
+		return "", "", nil
 	}
 
 	var repository struct {
 		DefaultBranch string `json:"default_branch"`
 	}
-
-	repositoryURL := fmt.Sprintf(
-		"%s/repos/%s/%s",
-		g.apiBaseURL,
-		url.PathEscape(ref.Owner),
-		url.PathEscape(ref.Repo),
-	)
+	repositoryURL := fmt.Sprintf("%s/repos/%s/%s", g.apiBaseURL, url.PathEscape(ref.Owner), url.PathEscape(ref.Repo))
 	if err := g.decodeJSON(ctx, repositoryURL, token, &repository); err != nil {
-		return "", err
+		return "", "", err
 	}
 	defaultBranch := strings.TrimSpace(repository.DefaultBranch)
 	if defaultBranch == "" {
-		return "", xerrors.New("github repository default branch is empty")
+		return "", "", xerrors.New("github repository default branch is empty")
 	}
 
-	requestURL := fmt.Sprintf(
-		"%s/repos/%s/%s/compare/%s...%s",
-		g.apiBaseURL,
-		url.PathEscape(ref.Owner),
-		url.PathEscape(ref.Repo),
-		url.PathEscape(defaultBranch),
-		url.PathEscape(ref.Branch),
-	)
+	compareURL := repositoryURL + "/compare/" + url.PathEscape(defaultBranch) + "..."
+	if withHead && ref.Branch != defaultBranch {
+		body, err := g.fetchExpansionBody(ctx, repositoryURL+"/commits/"+url.PathEscape(ref.Branch), token, "application/vnd.github.sha", 128)
+		if sha := strings.TrimSpace(string(body)); err == nil && IsCommitSHA(sha) {
+			if diff, err := g.fetchDiff(ctx, compareURL+sha, token); err == nil {
+				return diff, sha, nil
+			}
+		}
+	}
+	// A failure to resolve an expandable snapshot must not hide the patch.
+	diff, err := g.fetchDiff(ctx, compareURL+url.PathEscape(ref.Branch), token)
+	return diff, "", err
+}
 
-	return g.fetchDiff(ctx, requestURL, token)
+// fetchExpansionBody reads a bounded response without using the provider's
+// JSON cache or following redirects.
+func (g *githubProvider) fetchExpansionBody(ctx context.Context, requestURL, token, accept string, limit int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
+	if err != nil {
+		return nil, xerrors.Errorf("create GitHub expansion request: %w", err)
+	}
+	req.Header.Set("Accept", accept)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "coder-chat-diff")
+	req.Header.Set("Cache-Control", "no-cache, no-store")
+	client := *g.httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	if client.Timeout == 0 || client.Timeout > 30*time.Second {
+		client.Timeout = 30 * time.Second
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, xerrors.Errorf("execute GitHub expansion request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, xerrors.Errorf("GitHub expansion request failed with status %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, xerrors.Errorf("read GitHub expansion response: %w", err)
+	}
+	if int64(len(body)) > limit {
+		return nil, xerrors.New("GitHub expansion response exceeds size limit")
+	}
+	return body, nil
 }
 
 func (g *githubProvider) decodeJSON(
