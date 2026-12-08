@@ -1,67 +1,50 @@
 ---
 title: AI Governance
-description: "Govern AI usage at scale with AI Governance: AI Gateway, Agent Firewall, and reporting."
+description: Connect your AI tools to Coder, capture AI activity, and control AI usage and spend.
 icon_path: ./images/icons/ai_intelligence.svg
-state: [premium]
 ---
 
-Coder Workspaces already lets teams run AI tools like [Cursor](https://registry.coder.com/modules/coder/cursor) and [Claude Code](https://registry.coder.com/modules/coder/claude-code) inside their development environments.
-As adoption grows, many enterprises also need observability, management, and policy controls to support secure and auditable AI rollouts.
+Every organization that uses AI coding tools needs some form of AI governance, whether it comes from Coder or from another tool.
+AI Governance helps Coder administrators see what AI did in their deployment and set limits on how AI is used.
 
 AI Governance is included with a Premium license.
-Each Premium user gets access to a set of features that help organizations safely roll out AI tooling at scale:
+Community deployments cannot access its Premium features.
 
-- [AI Gateway](./ai-gateway/index.md): Large language model (LLM) gateway to audit AI sessions, central Model Context Protocol (MCP) server management, and policy enforcement
-- [Agent Firewall](./agent-firewall/index.md): Process-level firewalls for agents, restricting which domains can be accessed by AI agents
+## What AI Governance does
 
-> [!NOTE]
-> AI Gateway and Agent Firewall require a Premium license.
-> Community deployments cannot access these features.
+AI Governance is organized around three jobs:
+
+- [Connect](./connect/index.md): Route AI traffic from your users' agents and IDEs through [AI Gateway](./connect/ai-gateway.md), so users authenticate with Coder instead of with individual provider API keys.
+- [Capture](./capture/index.md): Capture the LLM requests that pass through AI Gateway, attribute each one to a Coder user, review them as sessions, and export metrics, logs, and traces to your observability tools.
+- [Control](./control/index.md): Limit AI spend with group and user budgets, and isolate AI agents in sandboxed workspaces.
+
+## Reactive and proactive controls
+
+AI governance needs two kinds of controls, and neither replaces the other:
+
+- **Reactive controls** act after the fact.
+  They record what happened so you can investigate, report on, and attribute AI activity.
+  The [Capture](./capture/index.md) section covers them.
+- **Proactive controls** act before an agent does something.
+  They prevent or limit an action, such as stopping requests once a budget runs out or restricting the network access of a workspace.
+  The [Control](./control/index.md) section covers them.
 
 ## Who should use AI Governance
 
-AI Governance is for teams that want to extend the Coder platform to support AI-powered IDEs and coding agents in a controlled, observable way.
+Any organization that uses AI coding tools should have an AI governance solution in place.
+Coder's AI Governance is a good fit if you:
 
-It's a good fit if you're:
+- Run AI coding agents or AI-powered IDEs in Coder workspaces, or want them to authenticate through Coder instead of with individual provider API keys
+- Want to attribute AI requests and spend to individual Coder users and groups
+- Need to cap AI spend for groups or users
 
-- Rolling out AI-powered IDEs like Cursor and AI coding agents like Claude Code across teams
-- Looking to centrally observe, audit, and govern AI activity in Coder Workspaces
-- Managing AI workflows against sensitive or regulated codebases
-
-If you already use other AI Governance tools, such as third-party LLM gateways or vendor-managed policies, you can continue using them.
-Coder Workspaces can still serve as the backend for development environments and AI workflows, with or without Coder's AI Governance features.
-
-## Use cases for AI Governance
-
-Organizations adopting AI coding tools at scale often encounter operational and security challenges that traditional developer tooling doesn't address.
-
-### Audit AI activity across teams
-
-Without centralized monitoring, teams have no way to understand how AI tools are being used across the organization.
-AI Gateway provides audit trails of prompts, token usage, and tool invocations, giving administrators insight into AI adoption patterns and potential issues.
-
-### Restrict agent network access
-
-AI agents can make arbitrary network requests, potentially accessing unauthorized services or exfiltrating data.
-Agent Firewall enforces process-level policies that restrict which domains agents can reach and what actions they can perform, preventing unintended data exposure.
-
-### Centralize API key management
-
-Managing individual API keys for AI providers across hundreds of developers creates security risks and administrative overhead.
-AI Gateway centralizes authentication so users authenticate through Coder, eliminating the need to distribute and rotate provider API keys.
-
-### Standardize MCP tools and servers
-
-Different teams might use different MCP servers and tools with varying security postures.
-AI Gateway enables centralized MCP administration, allowing organizations to define approved tools and servers that all users can access.
-
-### Measure AI adoption and spend
-
-Without usage data, it's hard to justify AI tooling investments or identify high-leverage use cases.
-AI Gateway captures metrics on token spend, adoption rates, and usage patterns to inform decisions about AI strategy.
+If you already use other AI governance tools, such as third-party LLM gateways or vendor-managed policies, you can continue using them.
+Coder workspaces can still serve as the backend for development environments and AI workflows, with or without Coder's AI Governance features.
 
 ## GA status and availability
 
-Starting with Coder v2.30 (February 2026), AI Gateway and Agent Firewall are generally available as part of AI Governance.
+Starting with Coder v2.30 (February 2026), AI Gateway is generally available as part of AI Governance.
 
 To learn more about AI Governance, pricing, or trial options, reach out to your [Coder account team](https://coder.com/contact/sales).
+
+<children></children>
