@@ -308,8 +308,9 @@ func TestOAuth2CallbackFlowCookies(t *testing.T) {
 			wantStatus:  http.StatusInternalServerError,
 			wantCleared: true,
 		},
-		// The device flow polls the callback with the same state until the
-		// user authorizes, so a pending exchange keeps the cookies.
+		// The device flow reuses the state across polls and across new
+		// codes after an expired or denied one, so its errors keep the
+		// cookies.
 		{
 			name:        "DeviceFlowPending",
 			query:       "code=test&state=s",
@@ -320,6 +321,18 @@ func TestOAuth2CallbackFlowCookies(t *testing.T) {
 			name:        "DeviceFlowSlowDown",
 			query:       "code=test&state=s",
 			exchangeErr: xerrors.New("slow_down"),
+			wantStatus:  http.StatusBadRequest,
+		},
+		{
+			name:        "DeviceFlowExpiredToken",
+			query:       "code=test&state=s",
+			exchangeErr: xerrors.New("expired_token"),
+			wantStatus:  http.StatusInternalServerError,
+		},
+		{
+			name:        "DeviceFlowAccessDenied",
+			query:       "code=test&state=s",
+			exchangeErr: xerrors.New("access_denied"),
 			wantStatus:  http.StatusInternalServerError,
 		},
 	} {

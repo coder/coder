@@ -71,12 +71,20 @@ func clearOAuth2FlowCookies(rw http.ResponseWriter, cookieCfg codersdk.HTTPCooki
 	}
 }
 
-// isDeviceFlowPending reports whether a code exchange error means the device
-// flow has not finished yet. The client polls the callback again with the
-// same state (RFC 8628 section 3.5), so the flow cookies must survive.
-func isDeviceFlowPending(err error) bool {
-	detail := err.Error()
-	return detail == "authorization_pending" || detail == "slow_down"
+// deviceFlowError reports whether a code exchange error is one of the device
+// access token errors in RFC 8628 section 3.5, and whether the client should
+// poll again. The device flow login page polls the callback with the same
+// state, and after an expired or denied code, reloading the page requests a
+// new code under that state, so these errors keep the flow cookies.
+func deviceFlowError(err error) (isDeviceFlow bool, retryable bool) {
+	switch err.Error() {
+	case "authorization_pending", "slow_down":
+		return true, true
+	case "expired_token", "access_denied":
+		return true, false
+	default:
+		return false, false
+	}
 }
 
 type OAuth2State struct {
@@ -294,7 +302,7 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 				return
 			}
 
-			// This is a callback. Every outcome except a pending device flow
+			// This is a callback. Every outcome except a device flow error
 			// ends the authorization flow, so its cookies are cleared before
 			// the response is written, whether the callback succeeds or not.
 			writeCallbackError := func(status int, resp codersdk.Response) {
@@ -395,18 +403,16 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 
 			oauthToken, err := config.Exchange(ctx, code, exchangeOpts...)
 			if err != nil {
+				isDeviceFlow, retryable := deviceFlowError(err)
 				errorCode := http.StatusInternalServerError
-				detail := err.Error()
-				if detail == "authorization_pending" {
-					// In the device flow, the token may not be immediately
-					// available. This is expected, and the client will retry.
+				if retryable {
 					errorCode = http.StatusBadRequest
 				}
 				resp := codersdk.Response{
 					Message: "Failed exchanging Oauth code.",
-					Detail:  detail,
+					Detail:  err.Error(),
 				}
-				if isDeviceFlowPending(err) {
+				if isDeviceFlow {
 					httpapi.Write(ctx, rw, errorCode, resp)
 					return
 				}
