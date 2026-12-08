@@ -39,8 +39,7 @@ func terminalMessage(classified ClassifiedError) string {
 				" Contact your Coder administrator to review the AI budget settings."
 		}
 		return stringutil.Capitalize(fmt.Sprintf(
-			"%s reports that the account's usage quota or credits are exhausted."+
-				" Check billing for the provider account.",
+			“%s reports that the account’s usage quota or credits are exhausted. Contact your Coder administrator to review billing for the provider account.”
 			subject,
 		))
 
