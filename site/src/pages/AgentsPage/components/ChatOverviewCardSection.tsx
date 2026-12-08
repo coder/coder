@@ -6,6 +6,11 @@ import {
 	GripVerticalIcon,
 } from "lucide-react";
 import { useId } from "react";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "#/components/Collapsible/Collapsible";
 import type { OverviewSectionDragData } from "../utils/overviewSectionDrag";
 import {
 	type OverviewSectionId,
@@ -31,7 +36,6 @@ export const ChatOverviewCardSection: React.FC<
 	ChatOverviewCardSectionProps
 > = ({ section, index, detail, collapsed, onToggle, children }) => {
 	const headingId = useId();
-	const contentId = useId();
 	const name = overviewSectionNames[section];
 	const { ref, handleRef, isDragging } = useSortable({
 		id: section,
@@ -40,49 +44,43 @@ export const ChatOverviewCardSection: React.FC<
 	});
 	const ChevronIcon = collapsed ? ChevronRightIcon : ChevronDownIcon;
 	return (
-		<section
-			ref={ref}
-			aria-labelledby={headingId}
-			className={cn(
-				"group/section flex flex-col bg-surface-secondary px-1.5 py-2",
-				isDragging && "opacity-50",
-			)}
-		>
-			<div className="flex items-center gap-1 pr-1.5">
-				<h3 id={headingId} className="m-0 flex min-w-0 flex-1">
+		<Collapsible asChild open={!collapsed} onOpenChange={onToggle}>
+			<section
+				ref={ref}
+				aria-labelledby={headingId}
+				className={cn(
+					"group/section flex flex-col bg-surface-secondary px-1.5 py-2",
+					isDragging && "opacity-50",
+				)}
+			>
+				<div className="flex items-center gap-1 pr-1.5">
+					<h3 id={headingId} className="m-0 flex min-w-0 flex-1">
+						<CollapsibleTrigger className="flex min-w-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-left text-xs font-medium leading-6 text-content-secondary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link">
+							<span className="truncate">
+								{name}
+								{detail && ` · ${detail}`}
+							</span>
+							<ChevronIcon aria-hidden className="size-3.5 shrink-0" />
+						</CollapsibleTrigger>
+					</h3>
 					<button
+						ref={handleRef}
 						type="button"
-						onClick={onToggle}
-						aria-expanded={!collapsed}
-						aria-controls={collapsed ? undefined : contentId}
-						className="flex min-w-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-left text-xs font-medium leading-6 text-content-secondary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
+						aria-label={`Reorder ${name}`}
+						className={cn(
+							"flex size-6 shrink-0 cursor-grab items-center justify-center rounded-md text-content-secondary opacity-0",
+							"hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
+							"group-hover/section:opacity-100 group-has-focus-visible/section:opacity-100 [@media(hover:none)]:opacity-100",
+							isDragging && "opacity-100",
+						)}
 					>
-						<span className="truncate">
-							{name}
-							{detail && ` · ${detail}`}
-						</span>
-						<ChevronIcon aria-hidden className="size-3.5 shrink-0" />
+						<GripVerticalIcon aria-hidden className="size-4" />
 					</button>
-				</h3>
-				<button
-					ref={handleRef}
-					type="button"
-					aria-label={`Reorder ${name}`}
-					className={cn(
-						"flex size-6 shrink-0 cursor-grab items-center justify-center rounded-md text-content-secondary opacity-0",
-						"hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
-						"group-hover/section:opacity-100 group-has-focus-visible/section:opacity-100 [@media(hover:none)]:opacity-100",
-						isDragging && "opacity-100",
-					)}
-				>
-					<GripVerticalIcon aria-hidden className="size-4" />
-				</button>
-			</div>
-			{!collapsed && (
-				<div id={contentId} className="flex flex-col">
-					{children}
 				</div>
-			)}
-		</section>
+				<CollapsibleContent className="flex flex-col">
+					{children}
+				</CollapsibleContent>
+			</section>
+		</Collapsible>
 	);
 };

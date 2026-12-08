@@ -34,9 +34,12 @@ import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
 import {
 	getPersistedCollapsedSections,
-	togglePersistedCollapsedSection,
+	savePersistedCollapsedSections,
 } from "../utils/overviewCardStorage";
-import { resolveOverviewSectionOrder } from "../utils/overviewSections";
+import {
+	type OverviewSectionId,
+	resolveOverviewSectionOrder,
+} from "../utils/overviewSections";
 import { getOverviewWorkspaceStatus } from "../utils/overviewWorkspace";
 import { prNumber } from "../utils/pullRequest";
 import { getChatCostTreeID } from "./ChatConversation/chatHelpers";
@@ -133,6 +136,15 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	const [collapsedSections, setCollapsedSections] = useState(() =>
 		getPersistedCollapsedSections(chat.id),
 	);
+	// The next state comes from what the card shows, not from storage, which
+	// another tab may have changed since.
+	const toggleSection = (section: OverviewSectionId) => {
+		const next = collapsedSections.includes(section)
+			? collapsedSections.filter((collapsed) => collapsed !== section)
+			: [...collapsedSections, section];
+		setCollapsedSections(next);
+		savePersistedCollapsedSections(chat.id, next);
+	};
 	const queryClient = useQueryClient();
 	const preferencesQuery = useQuery(preferenceSettings());
 	// One scope, so two quick drops save in the order they happened.
@@ -204,9 +216,7 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 				sectionOrderMutation.mutate({ chat_overview_section_order: order })
 			}
 			collapsedSections={collapsedSections}
-			onToggleSection={(section) =>
-				setCollapsedSections(togglePersistedCollapsedSection(chat.id, section))
-			}
+			onToggleSection={toggleSection}
 			earlierAttachmentsRequest={earlierAttachmentsRequest}
 			onOpenTarget={onOpenTarget}
 			className={chatOverviewCardPositionClassName}

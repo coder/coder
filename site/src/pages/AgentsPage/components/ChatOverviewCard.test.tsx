@@ -10,8 +10,38 @@ import {
 import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
 import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
+import {
+	getPersistedCollapsedSections,
+	savePersistedCollapsedSections,
+} from "../utils/overviewCardStorage";
 import { createChatStore } from "./ChatConversation/chatStore";
 import { ChatOverviewCard, getOverviewCost } from "./ChatOverviewCard";
+
+const renderOverviewCard = () =>
+	renderWithAuth(
+		<ChatOverviewCard
+			id="overview"
+			chat={{ ...MockChat, diff_statuses: [MockChatDiffStatus] }}
+			store={createChatStore()}
+			workspace={undefined}
+			workspaceAgent={undefined}
+			isWorkspaceUnavailable={false}
+			repositories={
+				new Map([
+					[
+						"/home/coder/coder",
+						{
+							repo_root: "/home/coder/coder",
+							branch: "main",
+							unified_diff: "+added\n",
+						},
+					],
+				])
+			}
+			hasMoreMessages={false}
+			onOpenTarget={vi.fn()}
+		/>,
+	);
 
 describe("getOverviewCost", () => {
 	const cost = mockChatCost("root", 1_250_000);
@@ -60,6 +90,42 @@ describe("getOverviewCost", () => {
 	);
 });
 
+describe("ChatOverviewCard collapsed sections", () => {
+	afterEach(() => {
+		localStorage.clear();
+	});
+
+	it("remembers a section collapsed from its heading for this chat", async () => {
+		const user = userEvent.setup();
+		renderOverviewCard();
+
+		await user.click(
+			await screen.findByRole("button", { name: "Repositories" }),
+		);
+		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
+			"repositories",
+		]);
+
+		await user.click(screen.getByRole("button", { name: "Repositories" }));
+		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([]);
+	});
+
+	it("collapses the section it shows expanded after another tab collapsed it", async () => {
+		const user = userEvent.setup();
+		renderOverviewCard();
+		const heading = await screen.findByRole("button", {
+			name: "Repositories",
+		});
+		savePersistedCollapsedSections(MockChat.id, ["repositories"]);
+
+		await user.click(heading);
+
+		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
+			"repositories",
+		]);
+	});
+});
+
 describe("ChatOverviewCard section order", () => {
 	beforeEach(stubDragDom);
 
@@ -81,30 +147,7 @@ describe("ChatOverviewCard section order", () => {
 				update.mockResolvedValue(MockUserPreferenceSettings);
 			}
 			const errorToast = vi.spyOn(toast, "error");
-			renderWithAuth(
-				<ChatOverviewCard
-					id="overview"
-					chat={{ ...MockChat, diff_statuses: [MockChatDiffStatus] }}
-					store={createChatStore()}
-					workspace={undefined}
-					workspaceAgent={undefined}
-					isWorkspaceUnavailable={false}
-					repositories={
-						new Map([
-							[
-								"/home/coder/coder",
-								{
-									repo_root: "/home/coder/coder",
-									branch: "main",
-									unified_diff: "+added\n",
-								},
-							],
-						])
-					}
-					hasMoreMessages={false}
-					onOpenTarget={vi.fn()}
-				/>,
-			);
+			renderOverviewCard();
 			// dnd-kit picks the drop target from measured boxes, so the sections
 			// stack in document order and ArrowDown reaches the next one.
 			const handles = await screen.findAllByRole("button", {
