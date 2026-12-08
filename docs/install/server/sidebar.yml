@@ -1,0 +1,21 @@
+title: Install the control plane
+path: ./index.md
+children:
+  - title: Requirements
+    path: ./requirements.md
+  - title: Docker
+    path: ./docker.md
+  - folder: kubernetes
+  - title: Rancher
+    path: ./rancher.md
+  - title: OpenShift
+    path: ./openshift.md
+  - title: RHEL-family Linux
+    path: ./rpm.md
+  - folder: cloud
+  - title: Community install methods
+    path: ./community.md
+  - title: Use an external database
+    path: ./external-database.md
+  - title: PostgreSQL SSL
+    path: ./postgres-ssl.md

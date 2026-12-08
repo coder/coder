@@ -156,7 +156,7 @@ export const DownloadLogsDialog: React.FC<DownloadLogsDialogProps> = ({
 						</Alert>
 					)}
 
-					<ul className="list-none p-0 m-0 flex flex-col gap-2">
+					<ul className="flex flex-col gap-2">
 						{allFiles.map((f) => (
 							<DownloadingItem key={f.name} file={f} />
 						))}

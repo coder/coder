@@ -1,0 +1,28 @@
+title: Coder Agents
+path: ./index.md
+children:
+  - title: Getting started
+    path: ./getting-started.md
+  - title: Architecture
+    path: ./architecture.md
+  - folder: platform-controls
+  - title: Extending agents
+    path: ./extending-agents.md
+  - title: Bring your own MCP servers
+    path: ./bring-your-own-mcp-servers.md
+  - title: ACP subagents
+    path: ./acp-subagents.md
+  - title: Models
+    path: ./models.md
+  - title: Tools
+    path: ./tools.md
+  - title: Chat sharing
+    path: ./chat-sharing.md
+  - title: Projects
+    path: ./projects.md
+  - title: Conversation search syntax
+    path: ./chat-search-syntax.md
+  - title: Licensing & usage
+    path: ./licensing-usage.md
+  - title: Migrate from the Tasks API to the Chats API
+    path: ./tasks-to-chats-migration.md

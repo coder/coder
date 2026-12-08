@@ -26,6 +26,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/tracing"
+	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/healthsdk"
 	"github.com/coder/coder/v2/codersdk/wsjson"
@@ -115,6 +116,7 @@ type AgentConn interface {
 	ListProcesses(ctx context.Context) (ListProcessesResponse, error)
 	ListeningPorts(ctx context.Context) (codersdk.WorkspaceAgentListeningPortsResponse, error)
 	Netcheck(ctx context.Context) (healthsdk.AgentNetcheckReport, error)
+	OpenPreview(ctx context.Context, request OpenPreviewRequest) (OpenPreviewResponse, error)
 	Ping(ctx context.Context) (time.Duration, bool, *ipnstate.PingResult, error)
 	ProcessOutput(ctx context.Context, id string, opts *ProcessOutputOptions) (ProcessOutputResponse, error)
 	PrometheusMetrics(ctx context.Context) ([]byte, error)
@@ -1527,6 +1529,47 @@ type MCPToolContent struct {
 	MediaType string `json:"media_type,omitempty"`
 }
 
+// OpenPreviewRequest publishes an absolute path to an .html file, or
+// to a directory that contains index.html. Publishing a path again keeps its
+// preview ID. Below a published directory, a name that starts with a dot is
+// not served, and neither is a symlink that leads outside the directory.
+type OpenPreviewRequest struct {
+	Path string `json:"path"`
+}
+
+// OpenPreviewResponse describes a published preview. The agent serves it
+// under /api/v0/previews/{id}/ on AgentHTTPAPIServerPort until it restarts.
+// Path is the published path, cleaned. A File preview serves only that file,
+// at the preview's root.
+type OpenPreviewResponse struct {
+	ID   appurl.PreviewID `json:"id"`
+	Path string           `json:"path"`
+	File bool             `json:"file"`
+}
+
+// ErrPreviewsUnsupported is returned by OpenPreview when the workspace agent
+// predates file previews.
+var ErrPreviewsUnsupported = xerrors.New("workspace agent does not support file previews")
+
+// OpenPreview publishes a workspace file or directory as a preview.
+func (c *agentConn) OpenPreview(ctx context.Context, req OpenPreviewRequest) (OpenPreviewResponse, error) {
+	ctx, span := tracing.StartSpan(ctx)
+	defer span.End()
+	res, err := c.apiRequest(ctx, http.MethodPost, "/api/v0/previews", req)
+	if err != nil {
+		return OpenPreviewResponse{}, xerrors.Errorf("do request: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return OpenPreviewResponse{}, ErrPreviewsUnsupported
+	}
+	if res.StatusCode != http.StatusOK {
+		return OpenPreviewResponse{}, codersdk.ReadBodyAsError(res)
+	}
+	var resp OpenPreviewResponse
+	return resp, decodeAgentJSON(res, &resp)
+}
+
 // StartProcess starts a new process on the workspace agent.
 func (c *agentConn) StartProcess(ctx context.Context, req StartProcessRequest) (StartProcessResponse, error) {
 	ctx, span := tracing.StartSpan(ctx)
@@ -1717,6 +1760,14 @@ type agentRequestOptions struct {
 	maxResponseBytes int64
 }
 
+// responseLimit returns the response body limit for the request.
+func (o agentRequestOptions) responseLimit() int64 {
+	if o.maxResponseBytes <= 0 {
+		return agentResponseMaxBytes
+	}
+	return o.maxResponseBytes
+}
+
 // apiRequestWithOptions makes a request to the workspace agent's HTTP API
 // server. Workspace code can impersonate the agent API, so reads of the
 // returned body fail past opts.maxResponseBytes. readAgentError reads
@@ -1769,11 +1820,7 @@ func (c *agentConn) apiRequestWithOptions(ctx context.Context, method, path stri
 	if err != nil {
 		return nil, err
 	}
-	limit := opts.maxResponseBytes
-	if limit <= 0 {
-		limit = agentResponseMaxBytes
-	}
-	res.Body = newLimitedResponseBody(res.Body, limit)
+	res.Body = newLimitedResponseBody(res.Body, opts.responseLimit())
 	return res, nil
 }
 
