@@ -124,12 +124,17 @@ If you want to control what the agent can access, control what the workspace can
 
 This is a deliberate architectural advantage of running the agent loop in the control plane.
 Because all AI functionality (large language model (LLM) inference, tool dispatch, chat state) lives in the control plane, agent workspaces do not need outbound access to any LLM provider.
-The workspace only needs to reach:
+A workspace that only Coder Agents uses needs to reach:
 
-- **The Coder control plane** — required for the workspace daemon to function.
-- **Your git provider** — required for push and pull operations.
+- **The Coder control plane**: required for the workspace daemon to function.
+- **Your git provider**: required for push and pull operations.
 
 Everything else can be blocked at the network level.
+This list doesn't apply to workspaces that developers also work in, which usually need more access.
+
+Allowing your git provider's host allows pushes to any repository on that host that the workspace's git credentials can write to, not only your organization's.
+To limit which repositories the agent can push to, scope those credentials as described in [External service credentials](#external-service-credentials).
+For egress methods and what each one can filter, refer to [Network isolation](../../templates/extending-templates/sandbox-agents.md#network-isolation).
 
 ### Why network boundaries are more effective than process-level controls
 
