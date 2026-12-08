@@ -56,17 +56,21 @@ func TestChatDiffFileCacheEvictsEmptyFiles(t *testing.T) {
 	t.Parallel()
 
 	cache := newChatDiffFileCache()
+	const mebibyte = 1 << 20
 	first := chatDiffFileCacheKey{path: "first"}
 	cache.Set(first, first.entry(nil), chatDiffFileCacheTTL)
 
-	// Reuse the fixture string in memory, but charge the retained key of
-	// every entry. None of these empty files contributes any content bytes.
-	repositoryURL := strings.Repeat("a", 1<<20)
-	var last chatDiffFileCacheKey
-	for range 64 {
-		last = chatDiffFileCacheKey{userID: uuid.New(), repositoryURL: repositoryURL, path: "empty"}
-		cache.Set(last, last.entry(nil), chatDiffFileCacheTTL)
+	// Share the large URL in memory so a few dozen entries can approach
+	// the cache limit. Both per-entry overhead and the last empty slice's
+	// retained backing array are needed to push the total above the limit.
+	repositoryURL := strings.Repeat("a", mebibyte-16)
+	const path = "empty"
+	for range chatDiffFileCacheBytes/mebibyte - 1 {
+		key := chatDiffFileCacheKey{userID: uuid.New(), repositoryURL: repositoryURL, path: path}
+		cache.Set(key, key.entry(nil), chatDiffFileCacheTTL)
 	}
+	last := chatDiffFileCacheKey{path: "last"}
+	cache.Set(last, last.entry(make([]byte, 0, mebibyte)), chatDiffFileCacheTTL)
 
 	_, _, found := cache.Get(first)
 	require.False(t, found, "key and entry costs should evict the oldest empty file")
@@ -87,13 +91,55 @@ func TestResolveChatGitAccess(t *testing.T) {
 			ID:         "unlinked-provider",
 			Type:       "github",
 			Regex:      regexp.MustCompile(`^https://unlinked\.example\.com/`),
-			APIBaseURL: fixture.config.APIBaseURL,
+			APIBaseURL: "https://unlinked.example.com/api/v3",
 		})
 		provider, token, err := fixture.api.resolveChatGitAccess(ctx, fixture.link.UserID, "https://unlinked.example.com/org/repo")
 		require.ErrorIs(t, err, gitsync.ErrNoTokenAvailable)
 		require.Nil(t, provider)
 		require.Empty(t, token)
 	})
+
+	for _, tc := range []struct {
+		name      string
+		firstHost string
+		lookupID  string
+		lookupErr error
+	}{
+		{name: "SkipsUnresolvableProvider", firstHost: "other.example.com", lookupID: "second"},
+		{name: "StopsOnLookupError", firstHost: "git.example.com", lookupID: "first", lookupErr: xerrors.New("link lookup failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			userID := uuid.New()
+			const origin = "https://git.example.com/owner/repo.git"
+			const wantToken = "stored-access-token"
+			match := regexp.MustCompile(`^https://git\.example\.com/`)
+			first := &externalauth.Config{ID: "first", Type: "github", Regex: match, APIBaseURL: "https://" + tc.firstHost + "/api/v3"}
+			second := &externalauth.Config{ID: "second", Type: "github", Regex: match, APIBaseURL: "https://git.example.com/second/api/v3"}
+			db := dbmock.NewMockStore(gomock.NewController(t))
+			db.EXPECT().GetExternalAuthLink(gomock.Any(), database.GetExternalAuthLinkParams{
+				ProviderID: tc.lookupID,
+				UserID:     userID,
+			}).Return(database.ExternalAuthLink{OAuthAccessToken: wantToken}, tc.lookupErr)
+			api := &API{Options: &Options{Database: db, ExternalAuthConfigs: []*externalauth.Config{first, second}, Logger: testutil.Logger(t)}}
+
+			provider, token, err := api.resolveChatGitAccess(ctx, userID, origin)
+			if tc.lookupErr != nil {
+				require.ErrorIs(t, err, tc.lookupErr)
+				require.NotErrorIs(t, err, gitsync.ErrNoTokenAvailable)
+				require.Nil(t, provider)
+				require.Empty(t, token)
+				return
+			}
+			require.NoError(t, err)
+			wantProvider, err := second.Git()
+			require.NoError(t, err)
+			require.Same(t, wantProvider, provider)
+			require.Equal(t, wantToken, token)
+		})
+	}
 
 	for _, lookup := range []struct {
 		name   string
@@ -239,7 +285,7 @@ func newChatGitAuthFixture(
 	config := &externalauth.Config{
 		ID:                       "git-test",
 		Type:                     "github",
-		APIBaseURL:               idp.URL + "/api/v3",
+		APIBaseURL:               "https://git.example.com/api/v3",
 		InstrumentedOAuth2Config: factory.New("git-test", oauthConfig),
 		Regex:                    regexp.MustCompile(`^https://git\.example\.com/`),
 		ValidateURL:              idp.URL + "/validate",
@@ -272,7 +318,7 @@ func newChatGitAuthFixture(
 				ID:         "first-unlinked",
 				Type:       "github",
 				Regex:      config.Regex,
-				APIBaseURL: idp.URL + "/first/api/v3",
+				APIBaseURL: "https://git.example.com/first/api/v3",
 			},
 			config,
 		},

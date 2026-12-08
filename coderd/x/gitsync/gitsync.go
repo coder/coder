@@ -45,7 +45,10 @@ var ErrStalePullRequest = xerrors.New("stale pull request")
 var ErrRateLimitSkipped = xerrors.New("skipped due to rate limit")
 
 // AccessResolver obtains a git provider and the user's token from the same
-// external authentication configuration for an origin.
+// external authentication configuration for an origin. A nil error means
+// the provider is non-nil and the token is non-empty. If none of the matching
+// configurations can supply a token, return ErrNoTokenAvailable (or wrap it)
+// so the worker can apply NoTokenBackoff.
 type AccessResolver func(ctx context.Context, userID uuid.UUID, origin string) (gitprovider.Provider, string, error)
 
 // RefresherOption configures a Refresher.

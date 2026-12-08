@@ -86,9 +86,9 @@ type FileRef struct {
 // Diff is a unified diff and its head commit.
 type Diff struct {
 	Contents string
-	// HeadSHA is the head commit of the diff. Callers read the new side
-	// of each file at this commit. It is empty when the provider does
-	// not report it.
+	// HeadSHA is the head commit of the diff. It is empty if the provider
+	// cannot identify it for this diff, for example if the pull request
+	// changed during the read or could not be revalidated.
 	HeadSHA string
 }
 
@@ -172,7 +172,8 @@ var (
 	// requested commit. Providers also report not found when the
 	// token cannot read the repository.
 	ErrFileNotFound = xerrors.New("file not found")
-	// ErrUnauthorized is returned when the provider denies access.
+	// ErrUnauthorized is returned for HTTP 401 or 403 responses that do
+	// not indicate a rate limit.
 	ErrUnauthorized = xerrors.New("provider denied access")
 	// ErrFileStoredInLFS is returned when a file is a Git LFS
 	// pointer.
@@ -214,12 +215,13 @@ type Provider interface {
 	FetchBranchDiff(ctx context.Context, token string, ref BranchRef) (Diff, error)
 
 	// FetchFileContents returns the contents of a file at a commit.
-	// Returns ErrFileNotFound if the file does not exist or the token
-	// cannot read the repository, ErrUnauthorized if the provider
-	// denies access, ErrFileTooLarge if it exceeds MaxFileSize,
-	// ErrFileStoredInLFS for Git LFS pointers, ErrNotRegularFile if the
-	// path is a submodule or directory, and ErrFileContentsUnsupported
-	// if the provider cannot read files.
+	// GitHub may return the target file's contents for a symlink.
+	// Returns ErrFileNotFound for HTTP 404, including when the provider
+	// hides a repository the token cannot read, ErrUnauthorized for
+	// HTTP 401 or 403 unless rate limited, ErrFileTooLarge if the file
+	// exceeds MaxFileSize, ErrFileStoredInLFS for Git LFS pointers,
+	// ErrNotRegularFile if the path is a submodule or directory, and
+	// ErrFileContentsUnsupported if the provider cannot read files.
 	FetchFileContents(ctx context.Context, token string, ref FileRef) ([]byte, error)
 
 	// ParseRepositoryOrigin parses a remote origin URL (HTTPS

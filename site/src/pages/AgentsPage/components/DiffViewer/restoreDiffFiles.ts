@@ -23,8 +23,8 @@ export class DiffMismatchError extends DetailedError {
 // nearby lines and can accept a stale file.
 /**
  * Reconstructs the old file by reversing the hunks against the new file.
- * Retries with LF for unverified contents because Git can normalize CRLF
- * checkouts. Verified contents must match the hunks without further changes.
+ * The local file endpoint already verifies the returned text. Keep an LF retry
+ * for callers without blob verification, including the remote diff viewer.
  */
 export const restoreDiffFiles = (
 	fileDiff: FileDiffMetadata,

@@ -194,8 +194,12 @@ export const ExpandContext: Story = {
 
 export const ExpandContextSplit: Story = {
 	args: {
-		...ExpandContext.args,
+		parsedFiles: parseDiffString(multiHunkDiff),
 		diffStyle: "split",
+		getFileQuery: (path) => ({
+			queryKey: ["expand-context-split-story", path],
+			queryFn: () => ({ contents: multiHunkNewContents }),
+		}),
 	},
 };
 

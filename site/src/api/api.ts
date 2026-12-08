@@ -3819,7 +3819,8 @@ class ExperimentalApiMethods {
 
 	/**
 	 * Requires workspace SSH access. `path` must stay within the caller-selected
-	 * absolute `repoRoot`. The server verifies the file against `objectId`.
+	 * absolute `repoRoot`. The server returns 409 unless the text matches
+	 * `objectId`, converting CRLF to LF if needed to match.
 	 */
 	getChatDiffLocalFile = async (
 		chatId: string,
