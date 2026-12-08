@@ -7916,6 +7916,49 @@ func TestOrganizationDeleteTrigger(t *testing.T) {
 		require.ErrorContains(t, err, "1 templates")
 	})
 
+	t.Run("FoundationExists", func(t *testing.T) {
+		t.Parallel()
+		db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+
+		orgA := dbfake.Organization(t, db).Do()
+
+		user := dbgen.User(t, db, database.User{})
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		foundationID := uuid.New()
+		_, err := sqlDB.ExecContext(ctx,
+			`INSERT INTO foundations (id, organization_id, name, created_by, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $5)`,
+			foundationID, orgA.Org.ID, testutil.GetRandomName(t), user.ID, dbtime.Now(),
+		)
+		require.NoError(t, err)
+
+		err = db.UpdateOrganizationDeletedByID(ctx, database.UpdateOrganizationDeletedByIDParams{
+			UpdatedAt: dbtime.Now(),
+			ID:        orgA.Org.ID,
+		})
+		require.Error(t, err)
+		// cannot delete organization: organization has 1 foundations that must be deleted first
+		require.ErrorContains(t, err, "cannot delete organization")
+		require.ErrorContains(t, err, "1 foundations")
+
+		// A foundation in another organization does not block the deletion.
+		orgB := dbfake.Organization(t, db).Do()
+		err = db.UpdateOrganizationDeletedByID(ctx, database.UpdateOrganizationDeletedByIDParams{
+			UpdatedAt: dbtime.Now(),
+			ID:        orgB.Org.ID,
+		})
+		require.NoError(t, err)
+
+		// A deleted foundation does not block the deletion.
+		_, err = sqlDB.ExecContext(ctx, `UPDATE foundations SET deleted = true WHERE id = $1`, foundationID)
+		require.NoError(t, err)
+		err = db.UpdateOrganizationDeletedByID(ctx, database.UpdateOrganizationDeletedByIDParams{
+			UpdatedAt: dbtime.Now(),
+			ID:        orgA.Org.ID,
+		})
+		require.NoError(t, err)
+	})
+
 	t.Run("ProvisionerKeyExists", func(t *testing.T) {
 		t.Parallel()
 		db, _ := dbtestutil.NewDB(t)

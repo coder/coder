@@ -195,6 +195,7 @@ func (q *sqlQuerier) GetAuthorizedTemplates(ctx context.Context, arg GetTemplate
 			&i.AgentsAllowed,
 			&i.AllowWorkspaceRenames,
 			&i.BrowserOnly,
+			&i.FoundationID,
 			&i.CreatedByAvatarURL,
 			&i.CreatedByUsername,
 			&i.CreatedByName,

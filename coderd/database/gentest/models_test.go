@@ -84,6 +84,43 @@ func TestViewSubsetWorkspaceBuild(t *testing.T) {
 	}
 }
 
+// TestViewSubsetFoundationBuild ensures FoundationBuild holds every field of
+// FoundationBuildTable except the state, the plan file, the plan diff, the
+// outputs and their key IDs, and holds none of those.
+func TestViewSubsetFoundationBuild(t *testing.T) {
+	t.Parallel()
+	table := reflect.TypeOf(database.FoundationBuildTable{})
+	joined := reflect.TypeOf(database.FoundationBuild{})
+
+	tableFields := fieldNames(allFields(table))
+	joinedFields := fieldNames(allFields(joined))
+
+	excludedFields := map[string]bool{
+		"ProvisionerState":      true,
+		"ProvisionerStateKeyID": true,
+		"PlanFile":              true,
+		"PlanFileKeyID":         true,
+		"PlanDiff":              true,
+		"PlanDiffKeyID":         true,
+		"Outputs":               true,
+		"OutputsKeyID":          true,
+	}
+
+	var filtered []string
+	for _, name := range tableFields {
+		if excludedFields[name] {
+			assert.NotContains(t, joinedFields, name, "the 'foundation_build_with_user' view must not hold this field")
+			continue
+		}
+		filtered = append(filtered, name)
+	}
+
+	if !assert.Subset(t, joinedFields, filtered, "table is not subset") {
+		t.Log("Some fields were added to the FoundationBuild Table without updating the 'foundation_build_with_user' view.")
+		t.Log("See migration 000651_foundations.up.sql to create the view.")
+	}
+}
+
 // TestViewSubsetWorkspace ensures WorkspaceTable is a subset of Workspace
 func TestViewSubsetWorkspace(t *testing.T) {
 	t.Parallel()

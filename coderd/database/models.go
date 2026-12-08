@@ -613,6 +613,13 @@ const (
 	ApiKeyScopeWorkspaceSecretReadSecret           APIKeyScope = "workspace_secret:read_secret"
 	ApiKeyScopeWorkspaceSecretUpdate               APIKeyScope = "workspace_secret:update"
 	ApiKeyScopeAIProviderReadSecret                APIKeyScope = "ai_provider:read_secret"
+	ApiKeyScopeFoundationCreate                    APIKeyScope = "foundation:create"
+	ApiKeyScopeFoundationRead                      APIKeyScope = "foundation:read"
+	ApiKeyScopeFoundationUpdate                    APIKeyScope = "foundation:update"
+	ApiKeyScopeFoundationApply                     APIKeyScope = "foundation:apply"
+	ApiKeyScopeFoundationDelete                    APIKeyScope = "foundation:delete"
+	ApiKeyScopeFoundationAttach                    APIKeyScope = "foundation:attach"
+	ApiKeyScopeFoundation                          APIKeyScope = "foundation:*"
 )
 
 func (e *APIKeyScope) Scan(src interface{}) error {
@@ -916,7 +923,14 @@ func (e APIKeyScope) Valid() bool {
 		ApiKeyScopeWorkspaceSecretRead,
 		ApiKeyScopeWorkspaceSecretReadSecret,
 		ApiKeyScopeWorkspaceSecretUpdate,
-		ApiKeyScopeAIProviderReadSecret:
+		ApiKeyScopeAIProviderReadSecret,
+		ApiKeyScopeFoundationCreate,
+		ApiKeyScopeFoundationRead,
+		ApiKeyScopeFoundationUpdate,
+		ApiKeyScopeFoundationApply,
+		ApiKeyScopeFoundationDelete,
+		ApiKeyScopeFoundationAttach,
+		ApiKeyScopeFoundation:
 		return true
 	}
 	return false
@@ -1189,6 +1203,13 @@ func AllAPIKeyScopeValues() []APIKeyScope {
 		ApiKeyScopeWorkspaceSecretReadSecret,
 		ApiKeyScopeWorkspaceSecretUpdate,
 		ApiKeyScopeAIProviderReadSecret,
+		ApiKeyScopeFoundationCreate,
+		ApiKeyScopeFoundationRead,
+		ApiKeyScopeFoundationUpdate,
+		ApiKeyScopeFoundationApply,
+		ApiKeyScopeFoundationDelete,
+		ApiKeyScopeFoundationAttach,
+		ApiKeyScopeFoundation,
 	}
 }
 
@@ -2544,6 +2565,125 @@ func AllDisplayAppValues() []DisplayApp {
 	}
 }
 
+type FoundationBuildAction string
+
+const (
+	FoundationBuildActionPlan    FoundationBuildAction = "plan"
+	FoundationBuildActionApply   FoundationBuildAction = "apply"
+	FoundationBuildActionDestroy FoundationBuildAction = "destroy"
+)
+
+func (e *FoundationBuildAction) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = FoundationBuildAction(s)
+	case string:
+		*e = FoundationBuildAction(s)
+	default:
+		return fmt.Errorf("unsupported scan type for FoundationBuildAction: %T", src)
+	}
+	return nil
+}
+
+type NullFoundationBuildAction struct {
+	FoundationBuildAction FoundationBuildAction `json:"foundation_build_action"`
+	Valid                 bool                  `json:"valid"` // Valid is true if FoundationBuildAction is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullFoundationBuildAction) Scan(value interface{}) error {
+	if value == nil {
+		ns.FoundationBuildAction, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.FoundationBuildAction.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullFoundationBuildAction) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.FoundationBuildAction), nil
+}
+
+func (e FoundationBuildAction) Valid() bool {
+	switch e {
+	case FoundationBuildActionPlan,
+		FoundationBuildActionApply,
+		FoundationBuildActionDestroy:
+		return true
+	}
+	return false
+}
+
+func AllFoundationBuildActionValues() []FoundationBuildAction {
+	return []FoundationBuildAction{
+		FoundationBuildActionPlan,
+		FoundationBuildActionApply,
+		FoundationBuildActionDestroy,
+	}
+}
+
+type FoundationPlanMode string
+
+const (
+	FoundationPlanModeNormal  FoundationPlanMode = "normal"
+	FoundationPlanModeDestroy FoundationPlanMode = "destroy"
+)
+
+func (e *FoundationPlanMode) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = FoundationPlanMode(s)
+	case string:
+		*e = FoundationPlanMode(s)
+	default:
+		return fmt.Errorf("unsupported scan type for FoundationPlanMode: %T", src)
+	}
+	return nil
+}
+
+type NullFoundationPlanMode struct {
+	FoundationPlanMode FoundationPlanMode `json:"foundation_plan_mode"`
+	Valid              bool               `json:"valid"` // Valid is true if FoundationPlanMode is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullFoundationPlanMode) Scan(value interface{}) error {
+	if value == nil {
+		ns.FoundationPlanMode, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.FoundationPlanMode.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullFoundationPlanMode) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.FoundationPlanMode), nil
+}
+
+func (e FoundationPlanMode) Valid() bool {
+	switch e {
+	case FoundationPlanModeNormal,
+		FoundationPlanModeDestroy:
+		return true
+	}
+	return false
+}
+
+func AllFoundationPlanModeValues() []FoundationPlanMode {
+	return []FoundationPlanMode{
+		FoundationPlanModeNormal,
+		FoundationPlanModeDestroy,
+	}
+}
+
 type GroupSource string
 
 const (
@@ -3700,6 +3840,7 @@ const (
 	ProvisionerJobTypeTemplateVersionImport ProvisionerJobType = "template_version_import"
 	ProvisionerJobTypeWorkspaceBuild        ProvisionerJobType = "workspace_build"
 	ProvisionerJobTypeTemplateVersionDryRun ProvisionerJobType = "template_version_dry_run"
+	ProvisionerJobTypeFoundationBuild       ProvisionerJobType = "foundation_build"
 )
 
 func (e *ProvisionerJobType) Scan(src interface{}) error {
@@ -3741,7 +3882,8 @@ func (e ProvisionerJobType) Valid() bool {
 	switch e {
 	case ProvisionerJobTypeTemplateVersionImport,
 		ProvisionerJobTypeWorkspaceBuild,
-		ProvisionerJobTypeTemplateVersionDryRun:
+		ProvisionerJobTypeTemplateVersionDryRun,
+		ProvisionerJobTypeFoundationBuild:
 		return true
 	}
 	return false
@@ -3752,6 +3894,7 @@ func AllProvisionerJobTypeValues() []ProvisionerJobType {
 		ProvisionerJobTypeTemplateVersionImport,
 		ProvisionerJobTypeWorkspaceBuild,
 		ProvisionerJobTypeTemplateVersionDryRun,
+		ProvisionerJobTypeFoundationBuild,
 	}
 }
 
@@ -3919,6 +4062,9 @@ const (
 	ResourceTypeChatProjectInstructions      ResourceType = "chat_project_instructions"
 	ResourceTypeOrganizationSkill            ResourceType = "organization_skill"
 	ResourceTypeChatProjectSkill             ResourceType = "chat_project_skill"
+	ResourceTypeFoundation                   ResourceType = "foundation"
+	ResourceTypeFoundationVersion            ResourceType = "foundation_version"
+	ResourceTypeFoundationBuild              ResourceType = "foundation_build"
 )
 
 func (e *ResourceType) Scan(src interface{}) error {
@@ -4005,7 +4151,10 @@ func (e ResourceType) Valid() bool {
 		ResourceTypeChatOrganizationSystemPrompt,
 		ResourceTypeChatProjectInstructions,
 		ResourceTypeOrganizationSkill,
-		ResourceTypeChatProjectSkill:
+		ResourceTypeChatProjectSkill,
+		ResourceTypeFoundation,
+		ResourceTypeFoundationVersion,
+		ResourceTypeFoundationBuild:
 		return true
 	}
 	return false
@@ -4061,6 +4210,9 @@ func AllResourceTypeValues() []ResourceType {
 		ResourceTypeChatProjectInstructions,
 		ResourceTypeOrganizationSkill,
 		ResourceTypeChatProjectSkill,
+		ResourceTypeFoundation,
+		ResourceTypeFoundationVersion,
+		ResourceTypeFoundationBuild,
 	}
 }
 
@@ -5903,6 +6055,101 @@ type File struct {
 	ID        uuid.UUID `db:"id" json:"id"`
 }
 
+type Foundation struct {
+	ID             uuid.UUID       `db:"id" json:"id"`
+	OrganizationID uuid.UUID       `db:"organization_id" json:"organization_id"`
+	Name           string          `db:"name" json:"name"`
+	DisplayName    string          `db:"display_name" json:"display_name"`
+	Description    string          `db:"description" json:"description"`
+	Icon           string          `db:"icon" json:"icon"`
+	Provisioner    ProvisionerType `db:"provisioner" json:"provisioner"`
+	// Routing for foundation builds
+	ProvisionerTags              StringMap `db:"provisioner_tags" json:"provisioner_tags"`
+	PreventDestroyWithWorkspaces bool      `db:"prevent_destroy_with_workspaces" json:"prevent_destroy_with_workspaces"`
+	CreatedBy                    uuid.UUID `db:"created_by" json:"created_by"`
+	CreatedAt                    time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt                    time.Time `db:"updated_at" json:"updated_at"`
+	// Soft delete
+	Deleted bool `db:"deleted" json:"deleted"`
+}
+
+type FoundationBuild struct {
+	ID                   uuid.UUID              `db:"id" json:"id"`
+	FoundationID         uuid.UUID              `db:"foundation_id" json:"foundation_id"`
+	OrganizationID       uuid.UUID              `db:"organization_id" json:"organization_id"`
+	FoundationVersionID  uuid.UUID              `db:"foundation_version_id" json:"foundation_version_id"`
+	BuildNumber          int32                  `db:"build_number" json:"build_number"`
+	Action               FoundationBuildAction  `db:"action" json:"action"`
+	PlanMode             NullFoundationPlanMode `db:"plan_mode" json:"plan_mode"`
+	InitiatorID          uuid.UUID              `db:"initiator_id" json:"initiator_id"`
+	JobID                uuid.UUID              `db:"job_id" json:"job_id"`
+	PlanBuildID          uuid.NullUUID          `db:"plan_build_id" json:"plan_build_id"`
+	InputStateBuildID    uuid.NullUUID          `db:"input_state_build_id" json:"input_state_build_id"`
+	ModuleFilesID        uuid.NullUUID          `db:"module_files_id" json:"module_files_id"`
+	PlanSummary          pqtype.NullRawMessage  `db:"plan_summary" json:"plan_summary"`
+	CreatedAt            time.Time              `db:"created_at" json:"created_at"`
+	UpdatedAt            time.Time              `db:"updated_at" json:"updated_at"`
+	HasState             bool                   `db:"has_state" json:"has_state"`
+	HasPlanFile          bool                   `db:"has_plan_file" json:"has_plan_file"`
+	HasOutputs           bool                   `db:"has_outputs" json:"has_outputs"`
+	InitiatorByAvatarUrl string                 `db:"initiator_by_avatar_url" json:"initiator_by_avatar_url"`
+	InitiatorByUsername  string                 `db:"initiator_by_username" json:"initiator_by_username"`
+	InitiatorByName      string                 `db:"initiator_by_name" json:"initiator_by_name"`
+}
+
+type FoundationBuildTable struct {
+	ID                  uuid.UUID             `db:"id" json:"id"`
+	FoundationID        uuid.UUID             `db:"foundation_id" json:"foundation_id"`
+	OrganizationID      uuid.UUID             `db:"organization_id" json:"organization_id"`
+	FoundationVersionID uuid.UUID             `db:"foundation_version_id" json:"foundation_version_id"`
+	BuildNumber         int32                 `db:"build_number" json:"build_number"`
+	Action              FoundationBuildAction `db:"action" json:"action"`
+	// normal or destroy. NULL if not Plan
+	PlanMode    NullFoundationPlanMode `db:"plan_mode" json:"plan_mode"`
+	InitiatorID uuid.UUID              `db:"initiator_id" json:"initiator_id"`
+	JobID       uuid.UUID              `db:"job_id" json:"job_id"`
+	// The reviewed Plan an Apply runs. Set for every Apply/Destroy, NULL otherwise
+	PlanBuildID uuid.NullUUID `db:"plan_build_id" json:"plan_build_id"`
+	// State build this build started from
+	InputStateBuildID uuid.NullUUID `db:"input_state_build_id" json:"input_state_build_id"`
+	// Apply and Destroy only (and manual state pushes)
+	ProvisionerState []byte `db:"provisioner_state" json:"provisioner_state"`
+	// The ID of the key used to encrypt the provisioner state. If this is NULL, the provisioner state is not encrypted.
+	ProvisionerStateKeyID sql.NullString `db:"provisioner_state_key_id" json:"provisioner_state_key_id"`
+	// The saved TF plan file. Set on successful Plan operation.
+	PlanFile []byte `db:"plan_file" json:"plan_file"`
+	// The ID of the key used to encrypt the plan file. If this is NULL, the plan file is not encrypted.
+	PlanFileKeyID sql.NullString `db:"plan_file_key_id" json:"plan_file_key_id"`
+	// The lock file and modules produced by init during the Plan
+	ModuleFilesID uuid.NullUUID `db:"module_files_id" json:"module_files_id"`
+	// Resource and output change metadata. No values live here.
+	PlanSummary pqtype.NullRawMessage `db:"plan_summary" json:"plan_summary"`
+	// Terraform's rendered plan, capped at 1 MiB. Stored when the build finishes
+	PlanDiff sql.NullString `db:"plan_diff" json:"plan_diff"`
+	// The ID of the key used to encrypt the plan diff. If this is NULL, the plan diff is not encrypted.
+	PlanDiffKeyID sql.NullString `db:"plan_diff_key_id" json:"plan_diff_key_id"`
+	// Set by a successful Apply. name -> {type, sensitive, value}
+	Outputs []byte `db:"outputs" json:"outputs"`
+	// The ID of the key used to encrypt the outputs. If this is NULL, the outputs are not encrypted.
+	OutputsKeyID sql.NullString `db:"outputs_key_id" json:"outputs_key_id"`
+	CreatedAt    time.Time      `db:"created_at" json:"created_at"`
+	UpdatedAt    time.Time      `db:"updated_at" json:"updated_at"`
+}
+
+type FoundationVersion struct {
+	ID uuid.UUID `db:"id" json:"id"`
+	// Counts up from 1 for each foundation (latest is highest).
+	VersionNumber  int32     `db:"version_number" json:"version_number"`
+	FoundationID   uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	Name           string    `db:"name" json:"name"`
+	Message        string    `db:"message" json:"message"`
+	// The tar archive
+	FileID    uuid.UUID `db:"file_id" json:"file_id"`
+	CreatedBy uuid.UUID `db:"created_by" json:"created_by"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
 type GitSSHKey struct {
 	UserID     uuid.UUID `db:"user_id" json:"user_id"`
 	CreatedAt  time.Time `db:"created_at" json:"created_at"`
@@ -6287,6 +6534,8 @@ type ProvisionerDaemon struct {
 	APIVersion     string    `db:"api_version" json:"api_version"`
 	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
 	KeyID          uuid.UUID `db:"key_id" json:"key_id"`
+	// Job types this daemon accepts. Declared by the daemon when it connects.
+	JobTypes []ProvisionerJobType `db:"job_types" json:"job_types"`
 }
 
 type ProvisionerJob struct {
@@ -6478,6 +6727,7 @@ type Template struct {
 	AgentsAllowed                 bool            `db:"agents_allowed" json:"agents_allowed"`
 	AllowWorkspaceRenames         bool            `db:"allow_workspace_renames" json:"allow_workspace_renames"`
 	BrowserOnly                   bool            `db:"browser_only" json:"browser_only"`
+	FoundationID                  uuid.NullUUID   `db:"foundation_id" json:"foundation_id"`
 	CreatedByAvatarURL            string          `db:"created_by_avatar_url" json:"created_by_avatar_url"`
 	CreatedByUsername             string          `db:"created_by_username" json:"created_by_username"`
 	CreatedByName                 string          `db:"created_by_name" json:"created_by_name"`
@@ -6536,6 +6786,8 @@ type TemplateTable struct {
 	AllowWorkspaceRenames bool `db:"allow_workspace_renames" json:"allow_workspace_renames"`
 	// Whether coderd refuses non-browser client connections, such as SSH, port forwarding and desktop IDEs, to workspaces built from this template. The deployment-wide browser_only setting applies on top of this.
 	BrowserOnly bool `db:"browser_only" json:"browser_only"`
+	// Foundation whose outputs new workspace builds of this template pin.
+	FoundationID uuid.NullUUID `db:"foundation_id" json:"foundation_id"`
 }
 
 // Records aggregated usage statistics for templates/users. All usage is rounded up to the nearest minute.
@@ -7212,6 +7464,14 @@ type WorkspaceBuild struct {
 	InitiatorByName          string              `db:"initiator_by_name" json:"initiator_by_name"`
 }
 
+// The foundation builds that a workspace build pins, at most one for each foundation.
+type WorkspaceBuildFoundationBuild struct {
+	WorkspaceBuildID uuid.UUID `db:"workspace_build_id" json:"workspace_build_id"`
+	FoundationID     uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	// Foundation Apply whose outputs the workspace's resources were last built with.
+	FoundationBuildID uuid.UUID `db:"foundation_build_id" json:"foundation_build_id"`
+}
+
 // Tracks durable follow-up workspace build operations, such as server-side restart, where one child build is created after a parent build completes successfully.
 type WorkspaceBuildOrchestration struct {
 	ID        uuid.UUID `db:"id" json:"id"`
@@ -7264,6 +7524,19 @@ type WorkspaceBuildTable struct {
 	HasExternalAgent        sql.NullBool        `db:"has_external_agent" json:"has_external_agent"`
 	// The autostop deadline value that an autostop reminder notification was last sent for. Used for idempotence: when it equals the build deadline the reminder has already been sent, and it re-arms automatically when the deadline changes.
 	NotifiedAutostopDeadline time.Time `db:"notified_autostop_deadline" json:"notified_autostop_deadline"`
+}
+
+// One row for each foundation a workspace depends on. A workspace that is not deleted depends on a foundation when its template is attached to the foundation and not deleted, or its latest build pins one of the foundation's builds.
+type WorkspaceFoundationDependency struct {
+	FoundationID uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	WorkspaceID  uuid.UUID `db:"workspace_id" json:"workspace_id"`
+	TemplateID   uuid.UUID `db:"template_id" json:"template_id"`
+	// NULL if the workspace has no build.
+	LatestBuildTransition NullWorkspaceTransition `db:"latest_build_transition" json:"latest_build_transition"`
+	// NULL if the workspace has no build.
+	LatestBuildJobStatus NullProvisionerJobStatus `db:"latest_build_job_status" json:"latest_build_job_status"`
+	// True if the latest build pins one of the foundation's builds.
+	LatestBuildPinned bool `db:"latest_build_pinned" json:"latest_build_pinned"`
 }
 
 type WorkspaceLatestBuild struct {

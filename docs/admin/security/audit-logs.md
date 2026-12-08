@@ -483,6 +483,73 @@ Actions: `write`
 </tbody>
 </table>
 
+### Foundation
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>created_at</code></td><td>No</td></tr>
+<tr><td><code>created_by</code></td><td>Yes</td></tr>
+<tr><td><code>deleted</code></td><td>No</td></tr>
+<tr><td><code>description</code></td><td>Yes</td></tr>
+<tr><td><code>display_name</code></td><td>Yes</td></tr>
+<tr><td><code>icon</code></td><td>Yes</td></tr>
+<tr><td><code>id</code></td><td>Yes</td></tr>
+<tr><td><code>name</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>prevent_destroy_with_workspaces</code></td><td>Yes</td></tr>
+<tr><td><code>provisioner</code></td><td>Yes</td></tr>
+<tr><td><code>provisioner_tags</code></td><td>Yes</td></tr>
+<tr><td><code>updated_at</code></td><td>No</td></tr>
+</tbody>
+</table>
+
+### FoundationBuild
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>action</code></td><td>Yes</td></tr>
+<tr><td><code>build_number</code></td><td>No</td></tr>
+<tr><td><code>created_at</code></td><td>No</td></tr>
+<tr><td><code>foundation_id</code></td><td>No</td></tr>
+<tr><td><code>foundation_version_id</code></td><td>Yes</td></tr>
+<tr><td><code>has_outputs</code></td><td>No</td></tr>
+<tr><td><code>has_plan_file</code></td><td>No</td></tr>
+<tr><td><code>has_state</code></td><td>No</td></tr>
+<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>initiator_by_avatar_url</code></td><td>No</td></tr>
+<tr><td><code>initiator_by_name</code></td><td>No</td></tr>
+<tr><td><code>initiator_by_username</code></td><td>No</td></tr>
+<tr><td><code>initiator_id</code></td><td>No</td></tr>
+<tr><td><code>input_state_build_id</code></td><td>No</td></tr>
+<tr><td><code>job_id</code></td><td>No</td></tr>
+<tr><td><code>module_files_id</code></td><td>No</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>plan_build_id</code></td><td>Yes</td></tr>
+<tr><td><code>plan_mode</code></td><td>Yes</td></tr>
+<tr><td><code>plan_summary</code></td><td>No</td></tr>
+<tr><td><code>updated_at</code></td><td>No</td></tr>
+</tbody>
+</table>
+
+### FoundationVersion
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>created_at</code></td><td>No</td></tr>
+<tr><td><code>created_by</code></td><td>Yes</td></tr>
+<tr><td><code>file_id</code></td><td>Yes</td></tr>
+<tr><td><code>foundation_id</code></td><td>Yes</td></tr>
+<tr><td><code>id</code></td><td>Yes</td></tr>
+<tr><td><code>message</code></td><td>No</td></tr>
+<tr><td><code>name</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>version_number</code></td><td>Yes</td></tr>
+</tbody>
+</table>
+
 ### GitSSHKey
 
 Actions: `create`
@@ -778,6 +845,7 @@ Actions: `write`, `delete`
 <tr><td><code>disable_module_cache</code></td><td>Yes</td></tr>
 <tr><td><code>display_name</code></td><td>Yes</td></tr>
 <tr><td><code>failure_ttl</code></td><td>Yes</td></tr>
+<tr><td><code>foundation_id</code></td><td>Yes</td></tr>
 <tr><td><code>group_acl</code></td><td>Yes</td></tr>
 <tr><td><code>icon</code></td><td>Yes</td></tr>
 <tr><td><code>id</code></td><td>Yes</td></tr>

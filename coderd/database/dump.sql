@@ -313,7 +313,14 @@ CREATE TYPE api_key_scope AS ENUM (
     'workspace_secret:read',
     'workspace_secret:read_secret',
     'workspace_secret:update',
-    'ai_provider:read_secret'
+    'ai_provider:read_secret',
+    'foundation:create',
+    'foundation:read',
+    'foundation:update',
+    'foundation:apply',
+    'foundation:delete',
+    'foundation:attach',
+    'foundation:*'
 );
 
 CREATE TYPE app_sharing_level AS ENUM (
@@ -464,6 +471,17 @@ CREATE TYPE display_app AS ENUM (
     'port_forwarding_helper'
 );
 
+CREATE TYPE foundation_build_action AS ENUM (
+    'plan',
+    'apply',
+    'destroy'
+);
+
+CREATE TYPE foundation_plan_mode AS ENUM (
+    'normal',
+    'destroy'
+);
+
 CREATE TYPE group_source AS ENUM (
     'user',
     'oidc'
@@ -604,7 +622,8 @@ CREATE TYPE provisioner_job_timing_stage AS ENUM (
 CREATE TYPE provisioner_job_type AS ENUM (
     'template_version_import',
     'workspace_build',
-    'template_version_dry_run'
+    'template_version_dry_run',
+    'foundation_build'
 );
 
 CREATE TYPE provisioner_storage_method AS ENUM (
@@ -664,7 +683,10 @@ CREATE TYPE resource_type AS ENUM (
     'chat_organization_system_prompt',
     'chat_project_instructions',
     'organization_skill',
-    'chat_project_skill'
+    'chat_project_skill',
+    'foundation',
+    'foundation_version',
+    'foundation_build'
 );
 
 CREATE TYPE shareable_workspace_owners AS ENUM (
@@ -1473,6 +1495,7 @@ CREATE FUNCTION protect_deleting_organizations() RETURNS trigger
 DECLARE
     workspace_count int;
     template_count int;
+    foundation_count int;
     group_count int;
     member_count int;
     provisioner_keys_count int;
@@ -1489,6 +1512,13 @@ BEGIN
         WHERE
             templates.organization_id = OLD.id
             AND templates.deleted = false
+    );
+
+    foundation_count := (
+        SELECT count(*) as count FROM foundations
+        WHERE
+            foundations.organization_id = OLD.id
+            AND foundations.deleted = false
     );
 
     group_count := (
@@ -1517,12 +1547,13 @@ BEGIN
     -- Fail the deletion if one of the following:
     -- * the organization has 1 or more workspaces
     -- * the organization has 1 or more templates
+    -- * the organization has 1 or more foundations
     -- * the organization has 1 or more groups other than "Everyone" group
     -- * the organization has 1 or more members other than the organization owner
     -- * the organization has 1 or more provisioner keys
 
     -- Only create error message for resources that actually exist
-    IF (workspace_count + template_count + provisioner_keys_count) > 0 THEN
+    IF (workspace_count + template_count + foundation_count + provisioner_keys_count) > 0 THEN
         DECLARE
             error_message text := 'cannot delete organization: organization has ';
             error_parts text[] := '{}';
@@ -1530,15 +1561,19 @@ BEGIN
             IF workspace_count > 0 THEN
                 error_parts := array_append(error_parts, workspace_count || ' workspaces');
             END IF;
-            
+
             IF template_count > 0 THEN
                 error_parts := array_append(error_parts, template_count || ' templates');
             END IF;
-            
+
+            IF foundation_count > 0 THEN
+                error_parts := array_append(error_parts, foundation_count || ' foundations');
+            END IF;
+
             IF provisioner_keys_count > 0 THEN
                 error_parts := array_append(error_parts, provisioner_keys_count || ' provisioner keys');
             END IF;
-            
+
             error_message := error_message || array_to_string(error_parts, ', ') || ' that must be deleted first';
             RAISE EXCEPTION '%', error_message;
         END;
@@ -2813,6 +2848,119 @@ CREATE TABLE files (
     id uuid DEFAULT gen_random_uuid() NOT NULL
 );
 
+CREATE TABLE foundation_builds (
+    id uuid NOT NULL,
+    foundation_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    foundation_version_id uuid NOT NULL,
+    build_number integer NOT NULL,
+    action foundation_build_action NOT NULL,
+    plan_mode foundation_plan_mode,
+    initiator_id uuid NOT NULL,
+    job_id uuid NOT NULL,
+    plan_build_id uuid,
+    input_state_build_id uuid,
+    provisioner_state bytea,
+    provisioner_state_key_id text,
+    plan_file bytea,
+    plan_file_key_id text,
+    module_files_id uuid,
+    plan_summary jsonb,
+    plan_diff text,
+    plan_diff_key_id text,
+    outputs bytea,
+    outputs_key_id text,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL
+);
+
+COMMENT ON COLUMN foundation_builds.plan_mode IS 'normal or destroy. NULL if not Plan';
+
+COMMENT ON COLUMN foundation_builds.plan_build_id IS 'The reviewed Plan an Apply runs. Set for every Apply/Destroy, NULL otherwise';
+
+COMMENT ON COLUMN foundation_builds.input_state_build_id IS 'State build this build started from';
+
+COMMENT ON COLUMN foundation_builds.provisioner_state IS 'Apply and Destroy only (and manual state pushes)';
+
+COMMENT ON COLUMN foundation_builds.provisioner_state_key_id IS 'The ID of the key used to encrypt the provisioner state. If this is NULL, the provisioner state is not encrypted.';
+
+COMMENT ON COLUMN foundation_builds.plan_file IS 'The saved TF plan file. Set on successful Plan operation.';
+
+COMMENT ON COLUMN foundation_builds.plan_file_key_id IS 'The ID of the key used to encrypt the plan file. If this is NULL, the plan file is not encrypted.';
+
+COMMENT ON COLUMN foundation_builds.module_files_id IS 'The lock file and modules produced by init during the Plan';
+
+COMMENT ON COLUMN foundation_builds.plan_summary IS 'Resource and output change metadata. No values live here.';
+
+COMMENT ON COLUMN foundation_builds.plan_diff IS 'Terraform''s rendered plan, capped at 1 MiB. Stored when the build finishes';
+
+COMMENT ON COLUMN foundation_builds.plan_diff_key_id IS 'The ID of the key used to encrypt the plan diff. If this is NULL, the plan diff is not encrypted.';
+
+COMMENT ON COLUMN foundation_builds.outputs IS 'Set by a successful Apply. name -> {type, sensitive, value}';
+
+COMMENT ON COLUMN foundation_builds.outputs_key_id IS 'The ID of the key used to encrypt the outputs. If this is NULL, the outputs are not encrypted.';
+
+CREATE VIEW foundation_build_with_user AS
+ SELECT foundation_builds.id,
+    foundation_builds.foundation_id,
+    foundation_builds.organization_id,
+    foundation_builds.foundation_version_id,
+    foundation_builds.build_number,
+    foundation_builds.action,
+    foundation_builds.plan_mode,
+    foundation_builds.initiator_id,
+    foundation_builds.job_id,
+    foundation_builds.plan_build_id,
+    foundation_builds.input_state_build_id,
+    foundation_builds.module_files_id,
+    foundation_builds.plan_summary,
+    foundation_builds.created_at,
+    foundation_builds.updated_at,
+    (foundation_builds.provisioner_state IS NOT NULL) AS has_state,
+    (foundation_builds.plan_file IS NOT NULL) AS has_plan_file,
+    (foundation_builds.outputs IS NOT NULL) AS has_outputs,
+    COALESCE(visible_users.avatar_url, ''::text) AS initiator_by_avatar_url,
+    COALESCE(visible_users.username, ''::text) AS initiator_by_username,
+    COALESCE(visible_users.name, ''::text) AS initiator_by_name
+   FROM (foundation_builds
+     LEFT JOIN visible_users ON ((foundation_builds.initiator_id = visible_users.id)));
+
+CREATE TABLE foundation_versions (
+    id uuid NOT NULL,
+    version_number integer NOT NULL,
+    foundation_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    name character varying(64) NOT NULL,
+    message character varying(1048576) DEFAULT ''::character varying NOT NULL,
+    file_id uuid NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone NOT NULL
+);
+
+COMMENT ON COLUMN foundation_versions.version_number IS 'Counts up from 1 for each foundation (latest is highest).';
+
+COMMENT ON COLUMN foundation_versions.file_id IS 'The tar archive';
+
+CREATE TABLE foundations (
+    id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    name character varying(64) NOT NULL,
+    display_name character varying(64) DEFAULT ''::character varying NOT NULL,
+    description character varying(128) DEFAULT ''::character varying NOT NULL,
+    icon character varying(256) DEFAULT ''::character varying NOT NULL,
+    provisioner provisioner_type DEFAULT 'terraform'::provisioner_type NOT NULL,
+    provisioner_tags jsonb DEFAULT '{}'::jsonb NOT NULL,
+    prevent_destroy_with_workspaces boolean DEFAULT true NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    deleted boolean DEFAULT false NOT NULL
+);
+
+COMMENT ON COLUMN foundations.provisioner_tags IS 'Routing for foundation builds';
+
+COMMENT ON COLUMN foundations.deleted IS 'Soft delete';
+
 CREATE TABLE gitsshkeys (
     user_id uuid NOT NULL,
     created_at timestamp with time zone NOT NULL,
@@ -3278,10 +3426,13 @@ CREATE TABLE provisioner_daemons (
     version text DEFAULT ''::text NOT NULL,
     api_version text DEFAULT '1.0'::text NOT NULL,
     organization_id uuid NOT NULL,
-    key_id uuid NOT NULL
+    key_id uuid NOT NULL,
+    job_types provisioner_job_type[] DEFAULT '{template_version_import,workspace_build,template_version_dry_run}'::provisioner_job_type[] NOT NULL
 );
 
 COMMENT ON COLUMN provisioner_daemons.api_version IS 'The API version of the provisioner daemon';
+
+COMMENT ON COLUMN provisioner_daemons.job_types IS 'Job types this daemon accepts. Declared by the daemon when it connects.';
 
 CREATE TABLE provisioner_job_logs (
     job_id uuid NOT NULL,
@@ -3742,7 +3893,8 @@ CREATE TABLE templates (
     time_til_autostop_notify bigint DEFAULT 0 NOT NULL,
     agents_allowed boolean DEFAULT true NOT NULL,
     allow_workspace_renames boolean DEFAULT false NOT NULL,
-    browser_only boolean DEFAULT false NOT NULL
+    browser_only boolean DEFAULT false NOT NULL,
+    foundation_id uuid
 );
 
 COMMENT ON COLUMN templates.default_ttl IS 'The default duration for autostop for workspaces created from this template.';
@@ -3772,6 +3924,8 @@ COMMENT ON COLUMN templates.agents_allowed IS 'Whether Coder Agents can create w
 COMMENT ON COLUMN templates.allow_workspace_renames IS 'Whether workspaces built from this template may be renamed. Renaming can be destructive for templates whose Terraform references the workspace name.';
 
 COMMENT ON COLUMN templates.browser_only IS 'Whether coderd refuses non-browser client connections, such as SSH, port forwarding and desktop IDEs, to workspaces built from this template. The deployment-wide browser_only setting applies on top of this.';
+
+COMMENT ON COLUMN templates.foundation_id IS 'Foundation whose outputs new workspace builds of this template pin.';
 
 CREATE VIEW template_with_names AS
  SELECT templates.id,
@@ -3809,6 +3963,7 @@ CREATE VIEW template_with_names AS
     templates.agents_allowed,
     templates.allow_workspace_renames,
     templates.browser_only,
+    templates.foundation_id,
     COALESCE(visible_users.avatar_url, ''::text) AS created_by_avatar_url,
     COALESCE(visible_users.username, ''::text) AS created_by_username,
     COALESCE(visible_users.name, ''::text) AS created_by_name,
@@ -4328,6 +4483,16 @@ COMMENT ON COLUMN workspace_apps.hidden IS 'Determines if the app is not shown i
 
 COMMENT ON COLUMN workspace_apps.tooltip IS 'Markdown text that is displayed when hovering over workspace apps.';
 
+CREATE TABLE workspace_build_foundation_builds (
+    workspace_build_id uuid NOT NULL,
+    foundation_id uuid NOT NULL,
+    foundation_build_id uuid NOT NULL
+);
+
+COMMENT ON TABLE workspace_build_foundation_builds IS 'The foundation builds that a workspace build pins, at most one for each foundation.';
+
+COMMENT ON COLUMN workspace_build_foundation_builds.foundation_build_id IS 'Foundation Apply whose outputs the workspace''s resources were last built with.';
+
 CREATE TABLE workspace_build_orchestrations (
     id uuid NOT NULL,
     created_at timestamp with time zone NOT NULL,
@@ -4448,6 +4613,53 @@ CREATE TABLE workspaces (
 );
 
 COMMENT ON COLUMN workspaces.favorite IS 'Favorite is true if the workspace owner has favorited the workspace.';
+
+CREATE VIEW workspace_foundation_dependencies AS
+ SELECT templates.foundation_id,
+    workspaces.id AS workspace_id,
+    workspaces.template_id,
+    latest_build.transition AS latest_build_transition,
+    latest_build.job_status AS latest_build_job_status,
+    (pin.workspace_build_id IS NOT NULL) AS latest_build_pinned
+   FROM (((templates
+     JOIN workspaces ON ((workspaces.template_id = templates.id)))
+     LEFT JOIN LATERAL ( SELECT workspace_builds.id,
+            workspace_builds.transition,
+            provisioner_jobs.job_status
+           FROM (workspace_builds
+             JOIN provisioner_jobs ON ((provisioner_jobs.id = workspace_builds.job_id)))
+          WHERE (workspace_builds.workspace_id = workspaces.id)
+          ORDER BY workspace_builds.build_number DESC
+         LIMIT 1) latest_build ON (true))
+     LEFT JOIN workspace_build_foundation_builds pin ON (((pin.workspace_build_id = latest_build.id) AND (pin.foundation_id = templates.foundation_id))))
+  WHERE ((templates.foundation_id IS NOT NULL) AND (templates.deleted = false) AND (workspaces.deleted = false))
+UNION ALL
+ SELECT pin.foundation_id,
+    workspaces.id AS workspace_id,
+    workspaces.template_id,
+    latest_build.transition AS latest_build_transition,
+    provisioner_jobs.job_status AS latest_build_job_status,
+    true AS latest_build_pinned
+   FROM ((((workspaces
+     JOIN LATERAL ( SELECT workspace_builds.id,
+            workspace_builds.transition,
+            workspace_builds.job_id
+           FROM workspace_builds
+          WHERE (workspace_builds.workspace_id = workspaces.id)
+          ORDER BY workspace_builds.build_number DESC
+         LIMIT 1) latest_build ON (true))
+     JOIN workspace_build_foundation_builds pin ON ((pin.workspace_build_id = latest_build.id)))
+     JOIN provisioner_jobs ON ((provisioner_jobs.id = latest_build.job_id)))
+     JOIN templates ON ((templates.id = workspaces.template_id)))
+  WHERE ((workspaces.deleted = false) AND (templates.deleted OR (templates.foundation_id IS DISTINCT FROM pin.foundation_id)));
+
+COMMENT ON VIEW workspace_foundation_dependencies IS 'One row for each foundation a workspace depends on. A workspace that is not deleted depends on a foundation when its template is attached to the foundation and not deleted, or its latest build pins one of the foundation''s builds.';
+
+COMMENT ON COLUMN workspace_foundation_dependencies.latest_build_transition IS 'NULL if the workspace has no build.';
+
+COMMENT ON COLUMN workspace_foundation_dependencies.latest_build_job_status IS 'NULL if the workspace has no build.';
+
+COMMENT ON COLUMN workspace_foundation_dependencies.latest_build_pinned IS 'True if the latest build pins one of the foundation''s builds.';
 
 CREATE VIEW workspace_latest_builds AS
  SELECT latest_build.id,
@@ -4840,6 +5052,36 @@ ALTER TABLE ONLY files
 ALTER TABLE ONLY files
     ADD CONSTRAINT files_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_foundation_id_build_number_key UNIQUE (foundation_id, build_number);
+
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_id_foundation_id_key UNIQUE (id, foundation_id);
+
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_job_id_key UNIQUE (job_id);
+
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY foundation_versions
+    ADD CONSTRAINT foundation_versions_foundation_id_name_key UNIQUE (foundation_id, name);
+
+ALTER TABLE ONLY foundation_versions
+    ADD CONSTRAINT foundation_versions_foundation_id_version_number_key UNIQUE (foundation_id, version_number);
+
+ALTER TABLE ONLY foundation_versions
+    ADD CONSTRAINT foundation_versions_id_foundation_id_key UNIQUE (id, foundation_id);
+
+ALTER TABLE ONLY foundation_versions
+    ADD CONSTRAINT foundation_versions_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY foundations
+    ADD CONSTRAINT foundations_id_organization_id_key UNIQUE (id, organization_id);
+
+ALTER TABLE ONLY foundations
+    ADD CONSTRAINT foundations_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY external_auth_links
     ADD CONSTRAINT git_auth_links_provider_id_user_id_key UNIQUE (provider_id, user_id);
 
@@ -5107,6 +5349,9 @@ ALTER TABLE ONLY workspace_apps
 ALTER TABLE ONLY workspace_apps
     ADD CONSTRAINT workspace_apps_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY workspace_build_foundation_builds
+    ADD CONSTRAINT workspace_build_foundation_builds_pkey PRIMARY KEY (workspace_build_id, foundation_id);
+
 ALTER TABLE ONLY workspace_build_orchestrations
     ADD CONSTRAINT workspace_build_orchestrations_child_build_id_key UNIQUE (child_build_id);
 
@@ -5169,6 +5414,12 @@ COMMENT ON INDEX api_keys_last_used_idx IS 'Index for optimizing api_keys querie
 CREATE INDEX chat_heartbeats_heartbeat_at_idx ON chat_heartbeats USING btree (heartbeat_at);
 
 CREATE UNIQUE INDEX chat_queued_messages_one_editing_per_chat ON chat_queued_messages USING btree (chat_id) WHERE (editing_since IS NOT NULL);
+
+CREATE INDEX foundation_builds_foundation_id_build_number_apply_destroy_idx ON foundation_builds USING btree (foundation_id, build_number DESC) WHERE (action = ANY (ARRAY['apply'::foundation_build_action, 'destroy'::foundation_build_action]));
+
+CREATE INDEX foundation_builds_foundation_id_build_number_state_idx ON foundation_builds USING btree (foundation_id, build_number DESC) WHERE (provisioner_state IS NOT NULL);
+
+CREATE UNIQUE INDEX foundations_organization_id_name_idx ON foundations USING btree (organization_id, lower((name)::text)) WHERE (deleted = false);
 
 CREATE INDEX idx_agent_stats_created_at ON workspace_agent_stats USING btree (created_at);
 
@@ -5444,6 +5695,8 @@ CREATE UNIQUE INDEX template_usage_stats_start_time_template_id_user_id_idx ON t
 
 COMMENT ON INDEX template_usage_stats_start_time_template_id_user_id_idx IS 'Index for primary key.';
 
+CREATE INDEX templates_foundation_id_idx ON templates USING btree (foundation_id) WHERE ((foundation_id IS NOT NULL) AND (deleted = false));
+
 CREATE UNIQUE INDEX templates_organization_id_name_idx ON templates USING btree (organization_id, lower((name)::text)) WHERE (deleted = false);
 
 CREATE UNIQUE INDEX user_links_linked_id_login_type_idx ON user_links USING btree (linked_id, login_type) WHERE (linked_id <> ''::text);
@@ -5491,6 +5744,8 @@ COMMENT ON INDEX workspace_app_stats_session_ended_at_idx IS 'Supports the sessi
 CREATE INDEX workspace_app_stats_workspace_id_idx ON workspace_app_stats USING btree (workspace_id);
 
 CREATE INDEX workspace_app_statuses_app_id_idx ON workspace_app_statuses USING btree (app_id, created_at DESC);
+
+CREATE INDEX workspace_build_foundation_builds_foundation_id_idx ON workspace_build_foundation_builds USING btree (foundation_id, workspace_build_id);
 
 CREATE INDEX workspace_modules_created_at_idx ON workspace_modules USING btree (created_at);
 
@@ -5839,6 +6094,54 @@ ALTER TABLE ONLY chat_debug_steps
 ALTER TABLE ONLY oauth2_provider_app_tokens
     ADD CONSTRAINT fk_oauth2_provider_app_tokens_user_id FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_foundation_id_fkey FOREIGN KEY (foundation_id, organization_id) REFERENCES foundations(id, organization_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_foundation_version_id_fkey FOREIGN KEY (foundation_version_id, foundation_id) REFERENCES foundation_versions(id, foundation_id);
+
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_initiator_id_fkey FOREIGN KEY (initiator_id) REFERENCES users(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_input_state_build_id_fkey FOREIGN KEY (input_state_build_id, foundation_id) REFERENCES foundation_builds(id, foundation_id);
+
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_job_id_fkey FOREIGN KEY (job_id) REFERENCES provisioner_jobs(id);
+
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_module_files_id_fkey FOREIGN KEY (module_files_id) REFERENCES files(id);
+
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_outputs_key_id_fkey FOREIGN KEY (outputs_key_id) REFERENCES dbcrypt_keys(active_key_digest);
+
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_plan_build_id_fkey FOREIGN KEY (plan_build_id, foundation_id) REFERENCES foundation_builds(id, foundation_id);
+
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_plan_diff_key_id_fkey FOREIGN KEY (plan_diff_key_id) REFERENCES dbcrypt_keys(active_key_digest);
+
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_plan_file_key_id_fkey FOREIGN KEY (plan_file_key_id) REFERENCES dbcrypt_keys(active_key_digest);
+
+ALTER TABLE ONLY foundation_builds
+    ADD CONSTRAINT foundation_builds_provisioner_state_key_id_fkey FOREIGN KEY (provisioner_state_key_id) REFERENCES dbcrypt_keys(active_key_digest);
+
+ALTER TABLE ONLY foundation_versions
+    ADD CONSTRAINT foundation_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY foundation_versions
+    ADD CONSTRAINT foundation_versions_file_id_fkey FOREIGN KEY (file_id) REFERENCES files(id);
+
+ALTER TABLE ONLY foundation_versions
+    ADD CONSTRAINT foundation_versions_foundation_id_fkey FOREIGN KEY (foundation_id, organization_id) REFERENCES foundations(id, organization_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY foundations
+    ADD CONSTRAINT foundations_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY foundations
+    ADD CONSTRAINT foundations_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY external_auth_links
     ADD CONSTRAINT git_auth_links_oauth_access_token_key_id_fkey FOREIGN KEY (oauth_access_token_key_id) REFERENCES dbcrypt_keys(active_key_digest);
 
@@ -6029,6 +6332,9 @@ ALTER TABLE ONLY templates
     ADD CONSTRAINT templates_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT;
 
 ALTER TABLE ONLY templates
+    ADD CONSTRAINT templates_foundation_id_fkey FOREIGN KEY (foundation_id, organization_id) REFERENCES foundations(id, organization_id);
+
+ALTER TABLE ONLY templates
     ADD CONSTRAINT templates_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY user_ai_budget_overrides
@@ -6138,6 +6444,12 @@ ALTER TABLE ONLY workspace_app_statuses
 
 ALTER TABLE ONLY workspace_apps
     ADD CONSTRAINT workspace_apps_agent_id_fkey FOREIGN KEY (agent_id) REFERENCES workspace_agents(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workspace_build_foundation_builds
+    ADD CONSTRAINT workspace_build_foundation_builds_foundation_build_id_fkey FOREIGN KEY (foundation_build_id, foundation_id) REFERENCES foundation_builds(id, foundation_id);
+
+ALTER TABLE ONLY workspace_build_foundation_builds
+    ADD CONSTRAINT workspace_build_foundation_builds_workspace_build_id_fkey FOREIGN KEY (workspace_build_id) REFERENCES workspace_builds(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY workspace_build_orchestrations
     ADD CONSTRAINT workspace_build_orchestrations_child_build_workspace_id_fkey FOREIGN KEY (child_build_id, workspace_id) REFERENCES workspace_builds(id, workspace_id) ON DELETE CASCADE;

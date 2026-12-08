@@ -145,6 +145,7 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"agents_allowed":                    ActionTrack,
 		"allow_workspace_renames":           ActionTrack,
 		"browser_only":                      ActionTrack,
+		"foundation_id":                     ActionTrack,
 	},
 	&database.TemplateVersion{}: {
 		"id":                             ActionTrack,
@@ -691,6 +692,55 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"value_key_id": ActionIgnore,
 		"created_at":   ActionIgnore,
 		"updated_at":   ActionIgnore,
+	},
+	&database.Foundation{}: {
+		"id":                              ActionTrack,
+		"organization_id":                 ActionIgnore, // Never changes.
+		"name":                            ActionTrack,
+		"display_name":                    ActionTrack,
+		"description":                     ActionTrack,
+		"icon":                            ActionTrack,
+		"provisioner":                     ActionTrack,
+		"provisioner_tags":                ActionTrack,
+		"prevent_destroy_with_workspaces": ActionTrack,
+		"created_by":                      ActionTrack,
+		"created_at":                      ActionIgnore, // Never changes, but is implicit and not helpful in a diff.
+		"updated_at":                      ActionIgnore, // Changes, but is implicit and not helpful in a diff.
+		"deleted":                         ActionIgnore, // Changes, but is implicit when a delete event is fired.
+	},
+	&database.FoundationVersion{}: {
+		"id":              ActionTrack,
+		"version_number":  ActionTrack,
+		"foundation_id":   ActionTrack,
+		"organization_id": ActionIgnore, // Never changes.
+		"name":            ActionTrack,
+		"message":         ActionIgnore, // Never changes after creation.
+		"file_id":         ActionTrack,
+		"created_by":      ActionTrack,
+		"created_at":      ActionIgnore, // Never changes, but is implicit and not helpful in a diff.
+	},
+	&database.FoundationBuild{}: {
+		"id":                      ActionIgnore,
+		"foundation_id":           ActionIgnore,
+		"organization_id":         ActionIgnore,
+		"foundation_version_id":   ActionTrack,
+		"build_number":            ActionIgnore,
+		"action":                  ActionTrack,
+		"plan_mode":               ActionTrack,
+		"initiator_id":            ActionIgnore,
+		"job_id":                  ActionIgnore,
+		"plan_build_id":           ActionTrack,
+		"input_state_build_id":    ActionIgnore,
+		"module_files_id":         ActionIgnore,
+		"plan_summary":            ActionIgnore,
+		"created_at":              ActionIgnore,
+		"updated_at":              ActionIgnore,
+		"has_state":               ActionIgnore,
+		"has_plan_file":           ActionIgnore,
+		"has_outputs":             ActionIgnore,
+		"initiator_by_avatar_url": ActionIgnore,
+		"initiator_by_username":   ActionIgnore,
+		"initiator_by_name":       ActionIgnore,
 	},
 }
 

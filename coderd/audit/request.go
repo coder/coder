@@ -183,6 +183,12 @@ func ResourceTarget[T Auditable](tgt T) string {
 		return ""
 	case database.ExperimentRule:
 		return typed.Experiment
+	case database.Foundation:
+		return typed.Name
+	case database.FoundationVersion:
+		return typed.Name
+	case database.FoundationBuild:
+		return ""
 	default:
 		panic(fmt.Sprintf("unknown resource %T for ResourceTarget", tgt))
 	}
@@ -309,6 +315,12 @@ func ResourceID[T Auditable](tgt T) uuid.UUID {
 	case database.ExperimentRule:
 		// Derived from the experiment name by experiments.AuditRecord.
 		return typed.ID
+	case database.Foundation:
+		return typed.ID
+	case database.FoundationVersion:
+		return typed.ID
+	case database.FoundationBuild:
+		return typed.ID
 	default:
 		panic(fmt.Sprintf("unknown resource %T for ResourceID", tgt))
 	}
@@ -407,6 +419,12 @@ func ResourceType[T Auditable](tgt T) database.ResourceType {
 		return database.ResourceTypeChatOrganizationSystemPrompt
 	case database.ExperimentRule:
 		return database.ResourceTypeExperimentRule
+	case database.Foundation:
+		return database.ResourceTypeFoundation
+	case database.FoundationVersion:
+		return database.ResourceTypeFoundationVersion
+	case database.FoundationBuild:
+		return database.ResourceTypeFoundationBuild
 	default:
 		panic(fmt.Sprintf("unknown resource %T for ResourceType", typed))
 	}
@@ -522,6 +540,8 @@ func ResourceRequiresOrgID[T Auditable]() bool {
 	case database.ExperimentRule:
 		// Deployment settings, not scoped to any organization.
 		return false
+	case database.Foundation, database.FoundationVersion, database.FoundationBuild:
+		return true
 	default:
 		panic(fmt.Sprintf("unknown resource %T for ResourceRequiresOrgID", tgt))
 	}

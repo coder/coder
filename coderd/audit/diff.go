@@ -53,7 +53,10 @@ type Auditable interface {
 		database.ChatInstructionSettings |
 		database.ChatOperationalSettings |
 		database.ChatOrganizationSystemPrompt |
-		database.ExperimentRule
+		database.ExperimentRule |
+		database.Foundation |
+		database.FoundationVersion |
+		database.FoundationBuild
 }
 
 // Map is a map of changed fields in an audited resource. It maps field names to
