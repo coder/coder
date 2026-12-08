@@ -204,6 +204,18 @@ func TestRowSamePrices(t *testing.T) {
 			want: false,
 		},
 		{
+			name: "Fast prices differ",
+			a:    pricebook.Row{Fast: &pricebook.TokenPrices{InputPrice: int64Ptr(1)}},
+			b:    pricebook.Row{Fast: &pricebook.TokenPrices{InputPrice: int64Ptr(2)}},
+			want: false,
+		},
+		{
+			name: "Fast bundle absent",
+			a:    pricebook.Row{},
+			b:    pricebook.Row{Fast: &pricebook.TokenPrices{InputPrice: int64Ptr(0)}},
+			want: false,
+		},
+		{
 			// Zero is a populated price, distinct from an absent one.
 			name: "null and zero",
 			a:    pricebook.Row{},
