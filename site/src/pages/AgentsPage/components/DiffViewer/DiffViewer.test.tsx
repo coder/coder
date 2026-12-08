@@ -103,7 +103,7 @@ describe("Local diff context loading", () => {
 					{ status: 412 },
 				);
 			},
-			thrown: "status code 412",
+			status: 412,
 			message: "Workspace file no longer matches the text in the diff.",
 			description:
 				"Refresh the diff and try again. Some Git clean filters are not supported.",
@@ -118,18 +118,20 @@ describe("Local diff context loading", () => {
 					},
 					{ status: 413 },
 				),
-			thrown: "status code 413",
+			status: 413,
 			message: "File is too large to expand.",
 			description: "Files larger than 1 MiB cannot load hidden context lines.",
 		},
 	])(
 		"rejects and toasts the reason when $name",
-		async ({ response, thrown, message, description }) => {
+		async ({ response, status, message, description }) => {
 			server.use(http.get(localFileEndpoint, response));
 			const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
 			renderComponent(<TestLocalDiffPanel patch={patch} />);
 
-			await expect(loadFirstDiff()).rejects.toThrow(thrown);
+			await expect(loadFirstDiff()).rejects.toMatchObject({
+				response: { status },
+			});
 			expect(toastError).toHaveBeenCalledWith(message, { description });
 		},
 	);
