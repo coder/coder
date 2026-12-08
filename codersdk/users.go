@@ -294,6 +294,9 @@ type UserPreferenceSettings struct {
 	CodeDiffDisplayMode    AgentDisplayMode      `json:"code_diff_display_mode"`
 	CollapseAssistantSteps bool                  `json:"collapse_assistant_steps"`
 	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut"`
+	// ChatOverviewSectionOrder lists every chat overview section exactly
+	// once, in display order.
+	ChatOverviewSectionOrder []ChatOverviewSection `json:"chat_overview_section_order"`
 }
 
 type UpdateUserPreferenceSettingsRequest struct {
@@ -302,6 +305,30 @@ type UpdateUserPreferenceSettingsRequest struct {
 	CodeDiffDisplayMode    AgentDisplayMode      `json:"code_diff_display_mode,omitempty"`
 	CollapseAssistantSteps *bool                 `json:"collapse_assistant_steps,omitempty"`
 	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut,omitempty"`
+	// ChatOverviewSectionOrder may list a subset of the valid sections.
+	// The server appends omitted sections in default order. An empty
+	// value leaves the stored order unchanged.
+	ChatOverviewSectionOrder []ChatOverviewSection `json:"chat_overview_section_order,omitempty"`
+}
+
+// ChatOverviewSection identifies a reorderable section of the chat
+// overview card.
+type ChatOverviewSection string
+
+const (
+	ChatOverviewSectionRepositories ChatOverviewSection = "repositories"
+	ChatOverviewSectionPullRequests ChatOverviewSection = "pull_requests"
+	ChatOverviewSectionSubagents    ChatOverviewSection = "subagents"
+	ChatOverviewSectionAttachments  ChatOverviewSection = "attachments"
+)
+
+// ValidChatOverviewSections lists every chat overview section in the
+// default display order.
+var ValidChatOverviewSections = []ChatOverviewSection{
+	ChatOverviewSectionRepositories,
+	ChatOverviewSectionPullRequests,
+	ChatOverviewSectionSubagents,
+	ChatOverviewSectionAttachments,
 }
 
 type AgentChatSendShortcut string

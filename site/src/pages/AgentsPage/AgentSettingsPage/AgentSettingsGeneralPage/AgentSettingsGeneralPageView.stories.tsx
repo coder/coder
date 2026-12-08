@@ -3,6 +3,7 @@ import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { API } from "#/api/api";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import type { AgentChatSendShortcut } from "#/api/typesGenerated";
+import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import {
 	AgentSettingsGeneralPageView,
 	type AgentSettingsGeneralPageViewProps,
@@ -14,6 +15,8 @@ const preferencesData = {
 	code_diff_display_mode: "auto" as const,
 	collapse_assistant_steps: false,
 	agent_chat_send_shortcut: "enter" as const,
+	chat_overview_section_order:
+		MockUserPreferenceSettings.chat_overview_section_order,
 };
 
 const baseArgs: AgentSettingsGeneralPageViewProps = {

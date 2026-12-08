@@ -24116,6 +24116,21 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.ChatOverviewSection": {
+            "type": "string",
+            "enum": [
+                "repositories",
+                "pull_requests",
+                "subagents",
+                "attachments"
+            ],
+            "x-enum-varnames": [
+                "ChatOverviewSectionRepositories",
+                "ChatOverviewSectionPullRequests",
+                "ChatOverviewSectionSubagents",
+                "ChatOverviewSectionAttachments"
+            ]
+        },
         "codersdk.ChatPersonalModelOverride": {
             "type": "object",
             "properties": {
@@ -34620,6 +34635,13 @@ const docTemplate = `{
                 "agent_chat_send_shortcut": {
                     "$ref": "#/definitions/codersdk.AgentChatSendShortcut"
                 },
+                "chat_overview_section_order": {
+                    "description": "ChatOverviewSectionOrder may list a subset of the valid sections.\nThe server appends omitted sections in default order. An empty\nvalue leaves the stored order unchanged.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.ChatOverviewSection"
+                    }
+                },
                 "code_diff_display_mode": {
                     "$ref": "#/definitions/codersdk.AgentDisplayMode"
                 },
@@ -35323,6 +35345,13 @@ const docTemplate = `{
             "properties": {
                 "agent_chat_send_shortcut": {
                     "$ref": "#/definitions/codersdk.AgentChatSendShortcut"
+                },
+                "chat_overview_section_order": {
+                    "description": "ChatOverviewSectionOrder lists every chat overview section exactly\nonce, in display order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.ChatOverviewSection"
+                    }
                 },
                 "code_diff_display_mode": {
                     "$ref": "#/definitions/codersdk.AgentDisplayMode"
