@@ -2778,8 +2778,7 @@ export interface ChatDiffContents {
 
 // From codersdk/chats.go
 /**
- * ChatDiffFileContents is the response for local workspace and remote
- * repository file reads used to expand a chat diff.
+ * ChatDiffFileContents contains the text used to expand a chat diff.
  */
 export interface ChatDiffFileContents {
 	readonly contents: string;
