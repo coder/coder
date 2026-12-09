@@ -148,7 +148,7 @@ export const CloseableTabs: Story = {
 				isPanelOpen
 				isExpanded={false}
 				onToggleExpanded={() => {}}
-				addTabControl={addTabButton()}
+				addTabControl={() => addTabButton()}
 			>
 				{gitTab}
 				<SidebarTab id="terminal" label="Terminal">
@@ -209,6 +209,6 @@ export const CloseableTabLabelFocusedWithKeyboard: Story = {
 
 export const AddTabControlDisabled: Story = {
 	args: {
-		addTabControl: addTabButton(true),
+		addTabControl: () => addTabButton(true),
 	},
 };

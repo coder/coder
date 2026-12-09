@@ -16,7 +16,6 @@ import {
 	useEffect,
 	useEffectEvent,
 	useId,
-	useImperativeHandle,
 	useRef,
 	useState,
 } from "react";
@@ -33,8 +32,8 @@ type SidebarTabProps = {
 	icon?: React.ReactNode;
 	badge?: React.ReactNode;
 	/**
-	 * Called when the user closes the tab. `nextActiveTabId` is the
-	 * neighbouring tab to select when the closed tab was the active one.
+	 * Called when the tab closes. `nextActiveTabId` is the neighbouring tab to
+	 * select when the closed tab was the active one.
 	 */
 	onClose?: (nextActiveTabId: string | undefined) => void;
 	/** The panel. It stays mounted while the tab is inactive. */
@@ -67,6 +66,7 @@ type SidebarTabViewContextValue = {
 	tabIdPrefix: string;
 	isPanelOpen: boolean;
 	isExpanded: boolean;
+	closeTab: (tabId: string) => string | undefined;
 };
 
 const SidebarTabViewContext = createContext<SidebarTabViewContextValue | null>(
@@ -82,6 +82,12 @@ const useParentTabView = () => {
 
 	return view;
 };
+
+/**
+ * Returns the view's `closeTab`, which closes a tab the same way its close
+ * button does and returns the `nextActiveTabId` it passed to `onClose`.
+ */
+export const useCloseTab = () => useParentTabView().closeTab;
 
 /**
  * One tab of a `SidebarTabView`. It must be a direct child of the view,
@@ -117,16 +123,7 @@ export const SidebarTab: React.FC<SidebarTabProps> = ({ id, children }) => {
 	);
 };
 
-export type SidebarTabViewHandle = {
-	/**
-	 * Closes a tab the same way its close button does, and returns the ID
-	 * of the tab that became active, if any.
-	 */
-	closeTab: (tabId: string) => string | undefined;
-};
-
 type SidebarTabViewProps = {
-	ref?: React.Ref<SidebarTabViewHandle>;
 	/** `SidebarTab` elements, in display order. */
 	children: React.ReactNode;
 	/**
@@ -146,7 +143,11 @@ type SidebarTabViewProps = {
 	chatTitle?: string;
 	/** Callback to close the panel (used on mobile). */
 	onClose?: () => void;
-	addTabControl?: React.ReactNode;
+	/**
+	 * Renders the add-tab control. `closeTab` closes a tab the same way its
+	 * close button does, so a menu toggle selects the same neighbour.
+	 */
+	addTabControl?: (closeTab: (tabId: string) => void) => React.ReactNode;
 	/** Each new value moves keyboard focus to the active tab. */
 	focusRequestId?: number;
 	/**
@@ -254,7 +255,6 @@ const ScrollChevronButton: React.FC<ScrollChevronButtonProps> = ({
 };
 
 export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
-	ref,
 	children,
 	activeTabId,
 	onActiveTabChange,
@@ -319,7 +319,6 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 		tab.onClose(nextActiveTabId);
 		return nextActiveTabId;
 	};
-	useImperativeHandle(ref, () => ({ closeTab }));
 
 	if (tabs.length === 0) {
 		return (
@@ -346,7 +345,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 							</span>
 						)}
 					</div>
-					{addTabControl}
+					{addTabControl?.(closeTab)}
 					<Button
 						variant="subtle"
 						size="icon"
@@ -479,7 +478,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 								</div>
 							);
 						})}
-						{addTabControl}
+						{addTabControl?.(closeTab)}
 					</div>
 					{canScrollRight && (
 						<ScrollChevronButton
@@ -513,6 +512,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 						tabIdPrefix,
 						isPanelOpen,
 						isExpanded,
+						closeTab,
 					}}
 				>
 					{children}

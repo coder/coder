@@ -33,10 +33,6 @@ type TerminalPanelProps = {
 	 * switches to it. A pending terminal holds live resources while hidden.
 	 */
 	isPending: boolean;
-	/**
-	 * Whether the terminal may take keyboard focus when its tab becomes
-	 * active.
-	 */
 	canAutoFocus: boolean;
 	/**
 	 * Fires once the terminal is ready to be shown: the first output has
@@ -45,9 +41,8 @@ type TerminalPanelProps = {
 	 */
 	onReady: () => void;
 	/**
-	 * Fires when the shell exits, with whether the terminal held keyboard
-	 * focus. A terminal with an `initialCommand` does not fire it and shows an
-	 * exit notice instead.
+	 * A terminal with an `initialCommand` does not fire it and shows an exit
+	 * notice instead.
 	 */
 	onShellExit: (hadFocus: boolean) => void;
 	workspace: TypesGen.Workspace;

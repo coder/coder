@@ -499,6 +499,9 @@ describe("AgentChatPage", () => {
 					mockCommandTab,
 				]),
 			);
+			expect(
+				getPersistedDefaultTerminalReconnectionToken(mockWorkspaceChat.id),
+			).toBeNull();
 			const nextShellConnection = await terminalServer.connection(1);
 			expect(reconnectionTokenOf(nextShellConnection)).toBe(
 				mockNextShellTab.reconnectionToken,

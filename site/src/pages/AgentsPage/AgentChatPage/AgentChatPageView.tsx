@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ArchiveIcon, TriangleAlertIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { UrlTransform } from "streamdown";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { ChatMessagePart } from "#/api/typesGenerated";
@@ -44,7 +44,6 @@ import { ChatSummaryPanel } from "../components/ChatSummaryPanel";
 import {
 	SidebarTab,
 	SidebarTabView,
-	type SidebarTabViewHandle,
 } from "../components/ChatsSidebar/tabs/SidebarTabView";
 import { ChatTopBar } from "../components/ChatTopBar";
 import { useEmbedContext } from "../components/EmbedContext";
@@ -318,7 +317,6 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		Record<string, number>
 	>({});
 	const [autoFocusBlockedTabId, setAutoFocusBlockedTabId] = useState<string>();
-	const tabViewRef = useRef<SidebarTabViewHandle>(null);
 	// One client session ID per page visit, shared by every terminal in this
 	// chat. It regenerates when this view remounts (switching chats or
 	// reloading), independent of any terminal's reconnection token.
@@ -652,7 +650,11 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		}
 	};
 
-	const handleTerminalShellExit = (tabId: string, hadFocus: boolean) => {
+	const handleTerminalShellExit = (
+		tabId: string,
+		hadFocus: boolean,
+		nextActiveTabId: string | undefined,
+	) => {
 		// The agent starts no new shell under a finished session's reconnection
 		// token, so the built-in Terminal needs a new token to reopen.
 		if (tabId === "terminal") {
@@ -665,12 +667,10 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 				);
 			}
 		}
-		const nextActiveTabId = tabViewRef.current?.closeTab(tabId);
+
 		if (hadFocus) {
 			setPanelFocusRequestId((id) => (id ?? 0) + 1);
 		} else if (nextActiveTabId) {
-			// The keyboard is elsewhere, so the tab that became active must not
-			// take it.
 			setAutoFocusBlockedTabId(nextActiveTabId);
 		}
 	};
@@ -856,7 +856,6 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 						onVisualExpandedChange={setDragVisualExpanded}
 					>
 						<SidebarTabView
-							ref={tabViewRef}
 							activeTabId={sidebarTabId}
 							onActiveTabChange={handleActiveTabChange}
 							isPanelOpen={showSidebarPanel}
@@ -870,7 +869,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									current === id ? undefined : current,
 								)
 							}
-							addTabControl={
+							addTabControl={(closeTab) => (
 								<RightPanelAddTabControl
 									workspace={workspace}
 									agent={workspaceAgent}
@@ -880,7 +879,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									visibleSingletonTabs={shownSingletonTabs}
 									onToggleSingletonTab={(tabId) =>
 										isSingletonTabShown(tabId)
-											? tabViewRef.current?.closeTab(tabId)
+											? closeTab(tabId)
 											: showSingletonTab(tabId)
 									}
 									onNewTerminal={handleAddTerminalTab}
@@ -888,7 +887,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									onOpenCommandApp={handleOpenCommandAppTab}
 									onOpenPort={handleOpenPortTab}
 								/>
-							}
+							)}
 						>
 							<SidebarTab id="summary" label="Summary">
 								<ChatSummaryPanel
