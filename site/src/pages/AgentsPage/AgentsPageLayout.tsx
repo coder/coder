@@ -42,6 +42,7 @@ import {
 	shouldInvalidateChatSearches,
 	shouldInvalidateChatsByWorkspace,
 	updateChatTitle,
+	updateChildInParentCache,
 	updateInfiniteChatsCache,
 	userChatPersonalModelOverrides,
 } from "#/api/queries/chats";
@@ -404,6 +405,12 @@ const AgentsPageLayout: React.FC = () => {
 			});
 			return changed ? next : chats;
 		});
+		// Subagents are nested in their root's children, not listed as rows.
+		updateChildInParentCache(
+			queryClient,
+			(child) => (child.has_unread ? { ...child, has_unread: false } : child),
+			agentId,
+		);
 		void invalidateChatSearches(queryClient);
 		// Opening the chat marks it read, which changes its project's unread count.
 		invalidateProjectSummariesSoon();

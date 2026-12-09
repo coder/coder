@@ -483,6 +483,37 @@ describe("AgentsPageLayout chat selection", () => {
 		await act(async () => {});
 		expect(getChats).toHaveBeenCalledTimes(listRequests);
 	});
+
+	it("clears an opened subagent's unread state in its root's cached children", async () => {
+		const mockChildChat: Chat = {
+			...MockChat,
+			id: "select-child",
+			title: "Child agent",
+			parent_chat_id: "select-root",
+			has_unread: true,
+		};
+		const mockRootChat: Chat = {
+			...MockChat,
+			id: "select-root",
+			title: "Root agent",
+			children: [mockChildChat],
+		};
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([mockRootChat]);
+		vi.spyOn(API.experimental, "getChat").mockResolvedValue(mockChildChat);
+		const { router, queryClient } = renderLayout();
+		const cachedChild = () =>
+			queryClient
+				.getQueriesData<InfiniteData<Chat[]>>({ queryKey: chatListFamilyKey })
+				.flatMap(([, data]) => data?.pages.flat() ?? [])
+				.flatMap((chat) => chat.children ?? [])
+				.find((child) => child.id === mockChildChat.id);
+		await screen.findByRole("link", { name: /Root agent/ });
+		expect(cachedChild()?.has_unread).toBe(true);
+
+		await act(() => router.navigate(`/agents/${mockChildChat.id}`));
+
+		await waitFor(() => expect(cachedChild()?.has_unread).toBe(false));
+	});
 });
 
 describe("AgentsPageLayout archive state", () => {
