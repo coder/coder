@@ -34,6 +34,7 @@ func (api *API) registerExperimentalOrganizationFoundationRoutes(r chi.Router) {
 		r.Post("/", api.postFoundation)
 		r.Route("/{foundation}", func(r chi.Router) {
 			r.Use(httpmw.ExtractFoundationParam(api.Database))
+			r.Get("/", api.foundation)
 			r.Patch("/", api.patchFoundation)
 			r.Delete("/", api.deleteFoundation)
 			r.Get("/versions", api.foundationVersions)
@@ -181,6 +182,48 @@ func (api *API) postFoundation(rw http.ResponseWriter, r *http.Request) {
 
 	// A foundation that was just created has no version and no build.
 	httpapi.Write(ctx, rw, http.StatusCreated, convertFoundation(foundation, foundations.Summary{FoundationID: foundation.ID}))
+}
+
+// @Summary Get foundation
+// @ID get-foundation
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Organizations
+// @Param organization path string true "Organization ID or name"
+// @Param foundation path string true "Foundation ID or name"
+// @Success 200 {object} codersdk.Foundation
+// @Router /api/experimental/organizations/{organization}/foundations/{foundation} [get]
+// @x-apidocgen {"skip": true}
+func (api *API) foundation(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx        = r.Context()
+		foundation = httpmw.FoundationParam(r)
+	)
+
+	summary, err := foundations.SummaryByID(ctx, api.Database, foundation.ID)
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, err)
+		return
+	}
+	apiFoundation := convertFoundation(foundation, summary)
+
+	outputs, err := summary.PublishedOutputs(ctx, api.Database)
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, err)
+		return
+	}
+	apiFoundation.Outputs = convertFoundationOutputs(outputs)
+
+	// Every template that is attached to the foundation or has workspaces
+	// that depend on it is listed, with its name.
+	templates, err := api.Database.GetFoundationDependentWorkspaceCountsByTemplate(ctx, foundation.ID)
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, xerrors.Errorf("get dependent workspace counts: %w", err))
+		return
+	}
+	apiFoundation.Templates = convertFoundationTemplates(templates)
+
+	httpapi.Write(ctx, rw, http.StatusOK, apiFoundation)
 }
 
 // @Summary Update foundation

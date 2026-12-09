@@ -160,6 +160,12 @@ func (c *ExperimentalClient) CreateFoundation(ctx context.Context, organizationI
 	return requestJSON[Foundation](ctx, c.Client, http.MethodPost, foundationPath(organizationID), http.StatusCreated, req)
 }
 
+// Foundation returns a foundation, which is named by its name or ID, with its
+// outputs and its templates.
+func (c *ExperimentalClient) Foundation(ctx context.Context, organizationID uuid.UUID, foundation string) (Foundation, error) {
+	return requestJSON[Foundation](ctx, c.Client, http.MethodGet, foundationPath(organizationID, foundation), http.StatusOK, nil)
+}
+
 // UpdateFoundation changes the settings of a foundation, which is named by
 // its name or ID.
 func (c *ExperimentalClient) UpdateFoundation(ctx context.Context, organizationID uuid.UUID, foundation string, req UpdateFoundationRequest) (Foundation, error) {

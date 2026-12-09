@@ -1344,3 +1344,201 @@ func TestDeleteFoundationWaitsForTheRowLock(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, stored.Deleted)
 }
+
+func TestFoundation(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+
+	t.Run("Applied", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := dbgen.Foundation(t, ft.db, database.Foundation{
+			OrganizationID:  ft.orgID,
+			CreatedBy:       ft.plannerID,
+			Provisioner:     database.ProvisionerTypeTerraform,
+			Name:            "network",
+			DisplayName:     "Network",
+			Description:     "The network.",
+			Icon:            "/emojis/1f310.png",
+			ProvisionerTags: database.StringMap{"cluster": "a"},
+		})
+		version := ft.version(t, foundation)
+		apply := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionApply,
+			ProvisionerState: foundationStateFile,
+			Outputs: []byte(`{
+				"vpc_id": {"type": "string", "sensitive": false, "value": "vpc-1"},
+				"token": {"type": "string", "sensitive": true, "value": "hunter2"}
+			}`),
+		}, 0)
+
+		// An attached template with a workspace that has no build and one
+		// that is running.
+		attached := ft.dependentWorkspace(ctx, t, foundation)
+		attachedVersion := dbgen.TemplateVersion(t, ft.db, database.TemplateVersion{
+			OrganizationID: ft.orgID,
+			TemplateID:     uuid.NullUUID{UUID: attached.ID, Valid: true},
+			CreatedBy:      ft.userID,
+		})
+		ft.workspaceWithBuild(ctx, t, attached, attachedVersion.ID, database.WorkspaceTransitionStart, succeededFoundationJob(4), uuid.Nil)
+		// A template that is attached to no foundation, with a workspace
+		// whose queued start runs with the outputs of the Apply.
+		detached := ft.template(t)
+		detachedVersion := dbgen.TemplateVersion(t, ft.db, database.TemplateVersion{
+			OrganizationID: ft.orgID,
+			TemplateID:     uuid.NullUUID{UUID: detached.ID, Valid: true},
+			CreatedBy:      ft.userID,
+		})
+		ft.workspaceWithBuild(ctx, t, detached, detachedVersion.ID, database.WorkspaceTransitionStart, database.ProvisionerJob{}, apply.ID)
+
+		stored, err := ft.db.GetFoundationByID(ctx, foundation.ID)
+		require.NoError(t, err)
+		want := codersdk.Foundation{
+			ID:                           foundation.ID,
+			OrganizationID:               ft.orgID,
+			Name:                         "network",
+			DisplayName:                  "Network",
+			Description:                  "The network.",
+			Icon:                         "/emojis/1f310.png",
+			Provisioner:                  codersdk.ProvisionerTypeTerraform,
+			ProvisionerTags:              map[string]string{"cluster": "a"},
+			PreventDestroyWithWorkspaces: true,
+			CreatedByID:                  ft.plannerID,
+			CreatedAt:                    stored.CreatedAt,
+			UpdatedAt:                    stored.UpdatedAt,
+			Status:                       codersdk.FoundationStatusApplied,
+			LatestVersionID:              &version.ID,
+			AppliedBuildID:               &apply.ID,
+			StateBuildID:                 &apply.ID,
+		}
+		wantTemplates := map[uuid.UUID]codersdk.FoundationTemplate{
+			attached.ID: {
+				ID:                  attached.ID,
+				Name:                attached.Name,
+				Attached:            true,
+				DependentWorkspaces: 2,
+				RunningWorkspaces:   1,
+			},
+			detached.ID: {
+				ID:                  detached.ID,
+				Name:                detached.Name,
+				DependentWorkspaces: 1,
+				ActiveBuilds:        1,
+			},
+		}
+
+		// The reader holds read on the organization's foundations and
+		// nothing else.
+		for _, name := range []string{"network", foundation.ID.String()} {
+			got, err := ft.reader.Foundation(ctx, ft.orgID, name)
+			require.NoError(t, err)
+
+			// The outputs are ordered by name, and the value of a sensitive
+			// one is left out.
+			require.Len(t, got.Outputs, 2)
+			require.Equal(t, "token", got.Outputs[0].Name)
+			require.True(t, got.Outputs[0].Sensitive)
+			require.JSONEq(t, `"string"`, string(got.Outputs[0].Type))
+			require.Empty(t, got.Outputs[0].Value)
+			require.Equal(t, "vpc_id", got.Outputs[1].Name)
+			require.False(t, got.Outputs[1].Sensitive)
+			require.JSONEq(t, `"string"`, string(got.Outputs[1].Type))
+			require.JSONEq(t, `"vpc-1"`, string(got.Outputs[1].Value))
+
+			gotTemplates := make(map[uuid.UUID]codersdk.FoundationTemplate, len(got.Templates))
+			for _, template := range got.Templates {
+				gotTemplates[template.ID] = template
+			}
+			require.Len(t, got.Templates, len(wantTemplates))
+			require.Equal(t, wantTemplates, gotTemplates)
+
+			got.Outputs, got.Templates = nil, nil
+			requireFoundationsEqual(t, []codersdk.Foundation{want}, []codersdk.Foundation{got})
+		}
+
+		// The reader cannot read either template.
+		for _, template := range []database.Template{attached, detached} {
+			_, err := ft.reader.Template(ctx, template.ID)
+			requireStatus(t, err, http.StatusNotFound)
+		}
+	})
+
+	t.Run("NoBuild", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		got, err := ft.reader.Foundation(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		requireFoundationsEqual(t, []codersdk.Foundation{{
+			ID:                           foundation.ID,
+			OrganizationID:               ft.orgID,
+			Name:                         foundation.Name,
+			Provisioner:                  codersdk.ProvisionerTypeTerraform,
+			ProvisionerTags:              map[string]string{},
+			PreventDestroyWithWorkspaces: true,
+			CreatedByID:                  ft.userID,
+			CreatedAt:                    foundation.CreatedAt,
+			UpdatedAt:                    foundation.UpdatedAt,
+			Status:                       codersdk.FoundationStatusNeverApplied,
+		}}, []codersdk.Foundation{got})
+	})
+
+	t.Run("DestroyCreated", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		apply := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionApply,
+			ProvisionerState: foundationStateFile,
+			Outputs:          []byte(`{"vpc_id": {"type": "string", "sensitive": false, "value": "vpc-1"}}`),
+		}, 0)
+		destroyPlan := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:            database.FoundationBuildActionPlan,
+			PlanMode:          database.NullFoundationPlanMode{FoundationPlanMode: database.FoundationPlanModeDestroy, Valid: true},
+			InputStateBuildID: uuid.NullUUID{UUID: apply.ID, Valid: true},
+		}, 2)
+		// A template with no workspace is attached. It is listed before and
+		// after the Destroy.
+		template := ft.attachedTemplate(ctx, t, foundation)
+		wantTemplates := []codersdk.FoundationTemplate{{ID: template.ID, Name: template.Name, Attached: true}}
+
+		got, err := ft.reader.Foundation(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		require.Equal(t, &apply.ID, got.AppliedBuildID)
+		require.Len(t, got.Outputs, 1)
+		require.Equal(t, wantTemplates, got.Templates)
+
+		// A Destroy that no provisioner has picked up.
+		destroy := ft.build(t, version, database.FoundationBuildTable{
+			Action:      database.FoundationBuildActionDestroy,
+			PlanBuildID: uuid.NullUUID{UUID: destroyPlan.ID, Valid: true},
+		}, database.ProvisionerJob{})
+
+		got, err = ft.reader.Foundation(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		require.Empty(t, got.Outputs)
+		require.Equal(t, wantTemplates, got.Templates)
+		require.Nil(t, got.AppliedBuildID)
+		require.Equal(t, &destroy.ID, got.InProgressBuildID)
+		require.Equal(t, &apply.ID, got.StateBuildID)
+		require.Equal(t, codersdk.FoundationStatusApplied, got.Status)
+	})
+
+	t.Run("RefusedCallers", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		// A member with no role, a caller with create and no read, and an
+		// admin of another organization.
+		for _, client := range []*codersdk.ExperimentalClient{ft.member, ft.creator, ft.otherOrgAdmin} {
+			_, err := client.Foundation(ctx, ft.orgID, foundation.ID.String())
+			requireStatus(t, err, http.StatusNotFound)
+		}
+	})
+}
