@@ -710,6 +710,7 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 			opts: sshConfigOptions{
 				coderBinaryPath:  "/usr/bin/coder",
 				globalConfigPath: "/tmp/coder",
+				userHostPrefix:   "coder.",
 				hostnameSuffix:   "coder",
 				noWildcard:       true,
 				hostNames: []string{
