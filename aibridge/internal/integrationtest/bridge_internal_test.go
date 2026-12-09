@@ -1412,6 +1412,15 @@ func TestOpenAIChatCompletions(t *testing.T) {
 				expectedToolArgs:     `{"path":"README.md"}`,
 			},
 			{
+				name:                 "streaming/proxy",
+				streaming:            true,
+				proxy:                true,
+				expectedInputTokens:  60,
+				expectedOutputTokens: 15,
+				expectedToolCallID:   "call_HjeqP7YeRkoNj0de9e3U4X4B",
+				expectedToolArgs:     `{"path":"README.md"}`,
+			},
+			{
 				name:                 "non-streaming/proxy",
 				proxy:                true,
 				expectedInputTokens:  60,
@@ -1458,6 +1467,10 @@ func TestOpenAIChatCompletions(t *testing.T) {
 					require.NoError(t, err)
 				}
 				bridgeServer.awaitRecordings(t)
+
+				received := upstream.ReceivedRequests()
+				require.Len(t, received, 1)
+				assert.Equal(t, tc.streaming, gjson.GetBytes(received[0].Body, "stream_options.include_usage").Bool())
 
 				tokenUsages := bridgeServer.Recorder.RecordedTokenUsages()
 				require.Len(t, tokenUsages, 1)
@@ -1851,10 +1864,6 @@ func TestSimple(t *testing.T) {
 
 			for _, streaming := range []bool{true, false} {
 				t.Run(fmt.Sprintf("streaming=%v", streaming), func(t *testing.T) {
-					if tc.proxy && streaming && tc.path == pathOpenAIChatCompletions {
-						// TODO: record streamed chat completions in proxy mode.
-						t.Skip("AIGOV-617: proxy mode does not record streamed chat completions yet")
-					}
 					t.Parallel()
 
 					ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
@@ -2601,7 +2610,7 @@ func TestErrorHandling(t *testing.T) {
 
 	// Tests that errors which occur *during* a streaming response are handled as expected.
 	t.Run("mid-stream error", func(t *testing.T) {
-		anthropicResponseHandler := func(resp *http.Response) {
+		assertAnthropicMidStreamError := func(t *testing.T, resp *http.Response) {
 			// Server responds first with 200 OK then starts streaming.
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -2611,11 +2620,26 @@ func TestErrorHandling(t *testing.T) {
 			require.Contains(t, sp.EventsByType("error")[0].Data, "Overloaded")
 		}
 
+		assertOpenAIMidStreamError := func(t *testing.T, resp *http.Response) {
+			// Server responds first with 200 OK then starts streaming.
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			sp := sse.NewParser()
+			require.NoError(t, sp.Parse(resp.Body))
+			// OpenAI sends all events under the same type. The interceptor ends
+			// the stream with [DONE] while proxy mode relays it as received.
+			errEvents := slices.DeleteFunc(sp.MessageEvents(), func(event sse.Event) bool {
+				return !gjson.Get(event.Data, "error").Exists()
+			})
+			require.Len(t, errEvents, 1)
+			require.Contains(t, errEvents[0].Data, "The server had an error while processing your request. Sorry about that!")
+		}
+
 		cases := []struct {
 			name              string
 			fixture           []byte
 			path              string
-			responseHandlerFn func(resp *http.Response)
+			responseHandlerFn func(t *testing.T, resp *http.Response)
 			proxy             bool
 			// expectedErrorType and expectedErrorMessage describe the recorded
 			// end in proxy mode.
@@ -2626,37 +2650,35 @@ func TestErrorHandling(t *testing.T) {
 				name:              config.ProviderAnthropic,
 				fixture:           fixtures.AntMidStreamError,
 				path:              pathAnthropicMessages,
-				responseHandlerFn: anthropicResponseHandler,
+				responseHandlerFn: assertAnthropicMidStreamError,
 			},
 			{
 				name:              config.ProviderAnthropic + "/proxy",
 				proxy:             true,
 				fixture:           fixtures.AntMidStreamError,
 				path:              pathAnthropicMessages,
-				responseHandlerFn: anthropicResponseHandler,
+				responseHandlerFn: assertAnthropicMidStreamError,
 				// The error event's api_error type, not the 200 response status,
 				// classifies the end.
 				expectedErrorType:    recorder.ErrorTypeServerError,
 				expectedErrorMessage: "Overloaded",
 			},
 			{
-				name:    config.ProviderOpenAI,
-				fixture: fixtures.OaiChatMidStreamError,
-				path:    pathOpenAIChatCompletions,
-				responseHandlerFn: func(resp *http.Response) {
-					// Server responds first with 200 OK then starts streaming.
-					require.Equal(t, http.StatusOK, resp.StatusCode)
-
-					sp := sse.NewParser()
-					require.NoError(t, sp.Parse(resp.Body))
-					// OpenAI sends all events under the same type.
-					messageEvents := sp.MessageEvents()
-					require.NotEmpty(t, messageEvents)
-
-					errEvent := sp.MessageEvents()[len(sp.MessageEvents())-2] // Last event is termination marker ("[DONE]").
-					require.NotEmpty(t, errEvent)
-					require.Contains(t, errEvent.Data, "The server had an error while processing your request. Sorry about that!")
-				},
+				name:              config.ProviderOpenAI,
+				fixture:           fixtures.OaiChatMidStreamError,
+				path:              pathOpenAIChatCompletions,
+				responseHandlerFn: assertOpenAIMidStreamError,
+			},
+			{
+				name:              config.ProviderOpenAI + "/proxy",
+				proxy:             true,
+				fixture:           fixtures.OaiChatMidStreamError,
+				path:              pathOpenAIChatCompletions,
+				responseHandlerFn: assertOpenAIMidStreamError,
+				// The error event's server_error type, not the 200 response
+				// status, classifies the end.
+				expectedErrorType:    recorder.ErrorTypeServerError,
+				expectedErrorMessage: "The server had an error while processing your request. Sorry about that!",
 			},
 		}
 
@@ -2678,7 +2700,7 @@ func TestErrorHandling(t *testing.T) {
 				require.NoError(t, err)
 				defer resp.Body.Close()
 
-				tc.responseHandlerFn(resp)
+				tc.responseHandlerFn(t, resp)
 				bridgeServer.awaitRecordings(t)
 				bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
 				if tc.proxy {
