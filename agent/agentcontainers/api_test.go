@@ -5292,3 +5292,33 @@ func TestDevcontainerPrebuildSupport(t *testing.T) {
 	// And: We expect this app to have the post-claim URL.
 	require.Equal(t, userAppURL, secondApp.URL)
 }
+
+type fakeEnvInfo struct {
+	usershell.SystemEnvInfo
+	environ []string
+}
+
+func (e fakeEnvInfo) Environ() []string {
+	return e.environ
+}
+
+func TestExpandAllDevcontainerPathsUsesEnvInfo(t *testing.T) {
+	t.Parallel()
+
+	logger := testutil.Logger(t)
+	workspaceDir := filepath.Join(t.TempDir(), "workspace")
+	envInfo := fakeEnvInfo{environ: []string{"DC_CONFIG_DIR=custom-cfg"}}
+
+	expanded := agentcontainers.ExpandAllDevcontainerPaths(
+		logger,
+		envInfo,
+		func(p string) (string, error) { return p, nil },
+		[]codersdk.WorkspaceAgentDevcontainer{{
+			Name:            "demo",
+			WorkspaceFolder: workspaceDir,
+			ConfigPath:      "$DC_CONFIG_DIR/devcontainer.json",
+		}},
+	)
+	require.Len(t, expanded, 1)
+	require.Equal(t, filepath.Join(workspaceDir, "custom-cfg", "devcontainer.json"), expanded[0].ConfigPath)
+}

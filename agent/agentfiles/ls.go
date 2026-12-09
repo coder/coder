@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/afero"
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/agent/usershell"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
@@ -43,7 +44,7 @@ func (api *API) HandleLS(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := listFiles(api.filesystem, path, req)
+	resp, err := listFiles(api.filesystem, api.envInfo, path, req)
 	if err != nil {
 		status := http.StatusInternalServerError
 		switch {
@@ -62,7 +63,10 @@ func (api *API) HandleLS(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusOK, resp)
 }
 
-func listFiles(fs afero.Fs, path string, query workspacesdk.LSRequest) (workspacesdk.LSResponse, error) {
+func listFiles(fs afero.Fs, envInfo usershell.EnvInfoer, path string, query workspacesdk.LSRequest) (workspacesdk.LSResponse, error) {
+	if envInfo == nil {
+		envInfo = usershell.SystemEnvInfo{}
+	}
 	absolutePathString := path
 	if absolutePathString != "" {
 		if !filepath.IsAbs(path) {
@@ -72,7 +76,7 @@ func listFiles(fs afero.Fs, path string, query workspacesdk.LSRequest) (workspac
 		var fullPath []string
 		switch query.Relativity {
 		case workspacesdk.LSRelativityHome:
-			home, err := os.UserHomeDir()
+			home, err := envInfo.HomeDir()
 			if err != nil {
 				return workspacesdk.LSResponse{}, xerrors.Errorf("failed to get user home directory: %w", err)
 			}
