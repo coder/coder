@@ -122,6 +122,7 @@ func TestResolveModelCallStageModel(t *testing.T) {
 	tests := []struct {
 		name            string
 		providerType    database.AIProviderType
+		reasoning       *bool
 		reasoningEffort *codersdk.ChatModelReasoningEffortConfig
 		requestedEffort *string
 		wantEffort      string
@@ -137,6 +138,13 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			name:         "EmptyWithoutConfig",
 			providerType: database.AIProviderTypeOpenai,
 			wantEffort:   "",
+		},
+		{
+			name:            "EmptyWhenReasoningOff",
+			providerType:    database.AIProviderTypeOpenai,
+			reasoning:       ptr.Ref(false),
+			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low")},
+			wantEffort:      "",
 		},
 		{
 			// gpt-5 infers openai, so the provider type must come from the
@@ -159,7 +167,10 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			providerID := uuid.New()
 			config := titleOverrideModelConfig("gpt-5", true)
 			config.AIProviderID = uuid.NullUUID{UUID: providerID, Valid: true}
-			options, err := json.Marshal(codersdk.ChatModelCallConfig{ReasoningEffort: tt.reasoningEffort})
+			options, err := json.Marshal(codersdk.ChatModelCallConfig{
+				Capabilities:    codersdk.ChatModelCapabilities{Reasoning: tt.reasoning},
+				ReasoningEffort: tt.reasoningEffort,
+			})
 			require.NoError(t, err)
 			config.Options = options
 			chat.LastModelConfigID = config.ID

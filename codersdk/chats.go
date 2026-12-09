@@ -156,17 +156,19 @@ const (
 
 // Chat represents a chat session with an AI agent.
 type Chat struct {
-	ID                  uuid.UUID  `json:"id" format:"uuid"`
-	OrganizationID      uuid.UUID  `json:"organization_id" format:"uuid"`
-	OwnerID             uuid.UUID  `json:"owner_id" format:"uuid"`
-	OwnerUsername       string     `json:"owner_username,omitempty"`
-	OwnerName           string     `json:"owner_name,omitempty"`
-	WorkspaceID         *uuid.UUID `json:"workspace_id,omitempty" format:"uuid"`
-	ProjectID           *uuid.UUID `json:"project_id,omitempty" format:"uuid"`
-	BuildID             *uuid.UUID `json:"build_id,omitempty" format:"uuid"`
-	AgentID             *uuid.UUID `json:"agent_id,omitempty" format:"uuid"`
-	ParentChatID        *uuid.UUID `json:"parent_chat_id,omitempty" format:"uuid"`
-	RootChatID          *uuid.UUID `json:"root_chat_id,omitempty" format:"uuid"`
+	ID             uuid.UUID  `json:"id" format:"uuid"`
+	OrganizationID uuid.UUID  `json:"organization_id" format:"uuid"`
+	OwnerID        uuid.UUID  `json:"owner_id" format:"uuid"`
+	OwnerUsername  string     `json:"owner_username,omitempty"`
+	OwnerName      string     `json:"owner_name,omitempty"`
+	WorkspaceID    *uuid.UUID `json:"workspace_id,omitempty" format:"uuid"`
+	ProjectID      *uuid.UUID `json:"project_id,omitempty" format:"uuid"`
+	BuildID        *uuid.UUID `json:"build_id,omitempty" format:"uuid"`
+	AgentID        *uuid.UUID `json:"agent_id,omitempty" format:"uuid"`
+	ParentChatID   *uuid.UUID `json:"parent_chat_id,omitempty" format:"uuid"`
+	RootChatID     *uuid.UUID `json:"root_chat_id,omitempty" format:"uuid"`
+	// AutomationID is the chat automation whose run created this chat.
+	AutomationID        *uuid.UUID `json:"automation_id,omitempty" format:"uuid"`
 	LastModelConfigID   uuid.UUID  `json:"last_model_config_id" format:"uuid"`
 	LastReasoningEffort *string    `json:"last_reasoning_effort,omitempty"`
 	Title               string     `json:"title"`
@@ -536,6 +538,8 @@ type ChatMessage struct {
 	// without it) or when a server version that did not record the link created
 	// it.
 	QueuedMessageID *int64 `json:"queued_message_id,omitempty"`
+	// AutomationID is the chat automation whose run sent this message.
+	AutomationID *uuid.UUID `json:"automation_id,omitempty" format:"uuid"`
 }
 
 // ChatMessageUsage contains token usage information for a chat message.
@@ -2005,15 +2009,22 @@ type ChatModelCallConfig struct {
 	PresencePenalty  *float64                        `json:"presence_penalty,omitempty" description:"Penalty for tokens that have already appeared in the output"`
 	FrequencyPenalty *float64                        `json:"frequency_penalty,omitempty" description:"Penalty for tokens based on their frequency in the output"`
 	ReasoningEffort  *ChatModelReasoningEffortConfig `json:"reasoning_effort,omitempty" description:"Default and max reasoning effort for the model"`
+	Capabilities     ChatModelCapabilities           `json:"capabilities,omitzero" description:"Overrides of what Coder detects the model supports"`
 	OpenAIConfig     *ChatModelOpenAIConfig          `json:"openai_config,omitempty" description:"OpenAI client construction settings" providers:"openai"`
 	ProviderOptions  *ChatModelProviderOptions       `json:"provider_options,omitempty" description:"Provider-specific option overrides"`
+}
+
+// ChatModelCapabilities overrides what Coder detects a model supports.
+type ChatModelCapabilities struct {
+	Reasoning *bool `json:"reasoning,omitempty" label:"Reasoning" unset_label:"Auto" description:"Whether this is a reasoning model (Auto detects it from the model identifier)"`
 }
 
 // ChatModelOpenAIConfig holds settings applied once when the OpenAI client
 // is built, not per request, including OpenAI-format models on Bedrock.
 type ChatModelOpenAIConfig struct {
 	UseResponsesAPI *bool `json:"use_responses_api,omitempty" label:"Use Responses API" description:"Override which OpenAI API this model uses. Leave unset to decide from the provider SDK's known-model list, true to force the Responses API, false to force Chat Completions. Azure OpenAI providers ignore this and always follow the known-model list."`
-	ReasoningModel  *bool `json:"reasoning_model,omitempty" label:"Reasoning Model" providers:"openai,bedrock,azure" description:"Override whether this OpenAI-format model is treated as a reasoning model (temperature and top_p are dropped, Chat Completions sends max_completion_tokens instead of max_tokens, and the Responses API sends reasoning effort and summary). Leave unset to decide from the model name, true for models newer than the provider SDK knows or Azure OpenAI deployments whose name does not identify the model, false to force plain sampling. Ignored for Anthropic models on Bedrock."`
+	// Deprecated: use ChatModelCapabilities.Reasoning.
+	ReasoningModel *bool `json:"reasoning_model,omitempty" hidden:"true"`
 }
 
 // UnmarshalStrict rejects unknown fields except for removed pricing fields,

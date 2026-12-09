@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -948,8 +949,51 @@ func (s *Server) workspaceAgentPTY(rw http.ResponseWriter, r *http.Request) {
 		s.collectStats(report)
 	}()
 
-	agentssh.Bicopy(ctx, wsNetConn, ptNetConn)
+	// The agent ends the stream both when the session's process exits and when
+	// something goes wrong. Ask the agent which it was before the websocket
+	// closes, so the browser knows whether to reconnect.
+	ptyConn := &ptyEOFConn{Conn: ptNetConn, onEOF: func() {
+		statusCtx, cancel := context.WithTimeout(ctx, ptyStatusTimeout)
+		defer cancel()
+		status, err := agentConn.ReconnectingPTYStatus(statusCtx, reconnect)
+		if err != nil {
+			// Older agents do not report status. Close as usual and let the
+			// browser reconnect.
+			log.Debug(ctx, "get reconnecting pty status", slog.Error(err))
+			return
+		}
+		if !status.Exited {
+			return
+		}
+		reason := ""
+		if status.ExitCode != nil {
+			reason = strconv.Itoa(*status.ExitCode)
+		}
+		_ = conn.Close(workspacesdk.ReconnectingPTYExitedCloseCode, reason)
+	}}
+
+	agentssh.Bicopy(ctx, wsNetConn, ptyConn)
 	log.Debug(ctx, "pty Bicopy finished")
+}
+
+// ptyStatusTimeout bounds how long closing a terminal websocket waits on the
+// agent to report whether the session's process exited.
+const ptyStatusTimeout = 5 * time.Second
+
+// ptyEOFConn calls onEOF once when the agent ends the stream, before the read
+// returns.
+type ptyEOFConn struct {
+	net.Conn
+	once  sync.Once
+	onEOF func()
+}
+
+func (c *ptyEOFConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if errors.Is(err, io.EOF) {
+		c.once.Do(c.onEOF)
+	}
+	return n, err
 }
 
 func (s *Server) collectStats(stats StatsReport) {
