@@ -17,6 +17,9 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
+// TestGitHubStatusConcurrentIsolation verifies that concurrent lookups across
+// multiple tokens and pull requests return each caller's own status without
+// cache cross-talk, both when the cache is empty and when entries are cached.
 func TestGitHubStatusConcurrentIsolation(t *testing.T) {
 	t.Parallel()
 
@@ -92,8 +95,7 @@ func TestGitHubStatusConcurrentIsolation(t *testing.T) {
 	require.NoError(t, err)
 	tokens := []string{"token-a", "token-b"}
 
-	// Concurrent lookups across tokens and pull requests must retain their own
-	// status with both cold and warm response caches.
+	// First round populates the cache; second round exercises concurrent hits.
 	for range 2 {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		group, ctx := errgroup.WithContext(ctx)

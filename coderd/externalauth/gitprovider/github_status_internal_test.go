@@ -19,29 +19,28 @@ import (
 	"github.com/coder/quartz"
 )
 
-// githubStatusServer serves the issue, pull, and reviews endpoints and counts
-// requests by endpoint. The pull ETag changes on every request, as when
-// unrelated branches are pushed, unless pullETag is set. The issue ETag
-// changes with issueVersion.
+// githubStatusServer fakes the GitHub issue, pull, and reviews endpoints and
+// records request counts by endpoint. By default the pull ETag changes on
+// every request to simulate unrelated repository pushes churning the pull
+// response while the issue ETag stays stable until issueVersion increments.
 type githubStatusServer struct {
-	mu      sync.Mutex
-	issue   map[string]any
-	pull    map[string]any
-	reviews []map[string]any
-	// issueVersion numbers the issue ETag.
+	mu           sync.Mutex
+	issue        map[string]any
+	pull         map[string]any
+	reviews      []map[string]any
 	issueVersion int
-	// pullRequests counts pull requests and numbers the changing pull ETag.
 	pullRequests int
-	// pullETag, when set, replaces the changing pull ETag.
+	// pullETag overrides the per-request pull ETag when non-empty.
 	pullETag string
-	// requests counts requests by endpoint. charged counts the requests
-	// that cost primary rate limit: every response except a 304.
+	// requests counts all requests by endpoint; charged counts non-304
+	// responses, which are the ones that count against the primary GitHub rate
+	// limit.
 	requests map[string]int
 	charged  map[string]int
-	// issueHeaders replace the default rate-limit headers of the same name on
-	// issue responses.
+	// issueHeaders overrides the default rate-limit headers on issue responses.
 	issueHeaders http.Header
-	// A non-zero status makes every request to that endpoint fail with it.
+	// issueStatus and pullStatus force every request to that endpoint to fail
+	// with the given HTTP status when non-zero.
 	issueStatus int
 	pullStatus  int
 }
@@ -169,15 +168,16 @@ func (s *githubStatusServer) change(fn func()) {
 	fn()
 }
 
-// lastPullETag returns the changing pull ETag of the latest pull response.
-// Setting pullETag to it makes the next conditional pull request return 304.
-// The caller holds s.mu.
+// lastPullETag returns the ETag sent on the most recent pull response so a
+// test can pin pullETag to make the next conditional pull request return 304.
+// The caller must hold s.mu.
 func (s *githubStatusServer) lastPullETag() string {
 	return fmt.Sprintf(`"pull-%d"`, s.pullRequests)
 }
 
-// assertRequests checks the requests by endpoint since the last call, then
-// resets the counts. A nil charged skips the check of charged requests.
+// assertRequests checks total and rate-limited request counts by endpoint
+// since the previous call, then resets both maps. Pass nil for charged to skip
+// the rate-limited count assertion.
 func (s *githubStatusServer) assertRequests(t *testing.T, requests, charged map[string]int) {
 	t.Helper()
 	s.mu.Lock()
@@ -192,6 +192,9 @@ func (s *githubStatusServer) assertRequests(t *testing.T, requests, charged map[
 	clear(s.charged)
 }
 
+// TestGitHubStatusIssueGate verifies that unchanged issues skip /pulls/N
+// requests (consuming zero primary rate limit) and that issue changes trigger
+// a fresh pull fetch.
 func TestGitHubStatusIssueGate(t *testing.T) {
 	t.Parallel()
 
@@ -256,6 +259,9 @@ func TestGitHubStatusIssueGate(t *testing.T) {
 	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
 }
 
+// TestGitHubStatusPullOnlyChange verifies that changes visible only on
+// /pulls/N are picked up once githubPullRequestMaxAge elapses, and that a 304
+// pull re-check starts a new window without counting against the rate limit.
 func TestGitHubStatusPullOnlyChange(t *testing.T) {
 	t.Parallel()
 
@@ -269,8 +275,6 @@ func TestGitHubStatusPullOnlyChange(t *testing.T) {
 	require.NoError(t, err)
 	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
 
-	// A pull change that leaves the issue unchanged is visible once the
-	// snapshot reaches githubPullRequestMaxAge.
 	state.change(func() {
 		state.pull["additions"] = 200
 		state.pull["base"] = map[string]any{"ref": "new-base"}
@@ -292,8 +296,8 @@ func TestGitHubStatusPullOnlyChange(t *testing.T) {
 	require.NoError(t, err)
 	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
 
-	// A quiet repository's periodic pull request is also conditional, and a
-	// 304 starts a new maximum-age window without charging a request.
+	// Pin the pull ETag to verify that a 304 on the hourly re-check refreshes
+	// the window without counting against the primary rate limit.
 	state.change(func() { state.pullETag = state.lastPullETag() })
 	clock.Advance(time.Hour)
 	_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
@@ -306,6 +310,9 @@ func TestGitHubStatusPullOnlyChange(t *testing.T) {
 	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
 }
 
+// TestGitHubStatusMergedPullDoesNotExpire verifies that a merged pull snapshot
+// skips the hourly pull re-check while its issue is unchanged, but still
+// refreshes if the issue itself changes.
 func TestGitHubStatusMergedPullDoesNotExpire(t *testing.T) {
 	t.Parallel()
 
@@ -327,14 +334,12 @@ func TestGitHubStatusMergedPullDoesNotExpire(t *testing.T) {
 	require.NoError(t, err)
 	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, nil)
 
-	// Past githubPullRequestMaxAge, an unchanged issue still skips the pull.
 	clock.Advance(2 * githubPullRequestMaxAge)
 	status, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 	require.NoError(t, err)
 	assert.Equal(t, PRStateMerged, status.State)
 	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
 
-	// An issue change still fetches the pull.
 	state.change(func() {
 		state.issueVersion++
 		state.issue["title"] = "Renamed"
@@ -346,14 +351,18 @@ func TestGitHubStatusMergedPullDoesNotExpire(t *testing.T) {
 	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, nil)
 }
 
+// TestGitHubStatusEndpointLag verifies that when /issues/N reflects a change
+// before /pulls/N catches up, the snapshot is not trusted until both endpoints
+// agree, so subsequent 304 issue responses cannot hide the lagging pull update.
 func TestGitHubStatusEndpointLag(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name string
-		// issue holds the issue fields that change before the pull catches up.
+		// issue overrides the fields that change on /issues/N before /pulls/N
+		// catches up.
 		issue map[string]any
-		// lagWithNotModified makes the lagging pull return 304.
+		// lagWithNotModified pins the pull ETag so the lagging pull returns 304.
 		lagWithNotModified      bool
 		cold                    bool
 		initialCharges          map[string]int
@@ -438,7 +447,6 @@ func TestGitHubStatusEndpointLag(t *testing.T) {
 				state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
 			}
 
-			// The issue changes while the pull still returns the old fields.
 			state.change(func() {
 				state.issueVersion++
 				for key, value := range tc.issue {
@@ -452,8 +460,8 @@ func TestGitHubStatusEndpointLag(t *testing.T) {
 			require.NoError(t, err)
 			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, tc.initialCharges)
 
-			// An unchanged issue does not hide a disagreement, even when the
-			// conditional pull also returns 304.
+			// Even with an unchanged issue and a 304 pull, the pull must be
+			// queried again while the cached snapshot still disagrees.
 			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 			require.NoError(t, err)
 			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, tc.unchangedCharges)
@@ -471,8 +479,6 @@ func TestGitHubStatusEndpointLag(t *testing.T) {
 				state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"pull": 1})
 			}
 
-			// The pull catches up with the issue and changes its ETag. The
-			// disagreement left the snapshot expired, so the pull is requested.
 			state.change(func() {
 				state.pullETag = ""
 				state.pull["updated_at"] = state.issue["updated_at"]
@@ -494,7 +500,8 @@ func TestGitHubStatusEndpointLag(t *testing.T) {
 			}
 			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"pull": 1})
 
-			// Once they agree, the issue gates the pull again.
+			// Once the pull catches up and agrees with the issue, unchanged
+			// issues skip /pulls/N again.
 			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 			require.NoError(t, err)
 			state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
@@ -502,12 +509,15 @@ func TestGitHubStatusEndpointLag(t *testing.T) {
 	}
 }
 
+// TestGitHubStatusTokenIsolationAndEviction verifies that cached snapshots
+// drop large unprojected fields, isolate entries by token, and fall back to
+// full fetches after LRU eviction.
 func TestGitHubStatusTokenIsolationAndEviction(t *testing.T) {
 	t.Parallel()
 
 	state, srv := newGitHubStatusServer(t)
-	// Large descriptions and an embedded repository, which the snapshot must
-	// not keep.
+	// Attach oversized bodies and embedded repo metadata to verify the cached
+	// snapshot projection excludes them.
 	state.change(func() {
 		state.issue["body"] = strings.Repeat("description", 5_000)
 		state.pull["body"] = state.issue["body"]
@@ -521,8 +531,8 @@ func TestGitHubStatusTokenIsolationAndEviction(t *testing.T) {
 	require.NoError(t, err)
 	github, ok := provider.(*githubProvider)
 	require.True(t, ok)
-	// One token's lookup stores two entries, the snapshot and the reviews, so
-	// a lookup with another token evicts both.
+	// Size the cache to hold one lookup's snapshot and reviews entries so a
+	// second token's lookup evicts both.
 	github.cache = newResponseCache(2)
 	ref := PRRef{Owner: "owner", Repo: "repo", Number: 1}
 	first, err := provider.FetchPullRequestStatus(t.Context(), "token-a", ref)
@@ -538,7 +548,6 @@ func TestGitHubStatusTokenIsolationAndEviction(t *testing.T) {
 	require.NoError(t, err)
 	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
 
-	// token-b gets its own pull response, not token-a's snapshot.
 	state.change(func() {
 		state.pull["head"] = map[string]any{"sha": "private-sha", "ref": "private-branch"}
 	})
@@ -548,7 +557,7 @@ func TestGitHubStatusTokenIsolationAndEviction(t *testing.T) {
 	assert.Equal(t, "private-sha", second.HeadSHA)
 	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
 
-	// token-b's lookup evicted token-a's entries, so every request is charged.
+	// token-b's lookup evicted token-a's entries, so every request returns 200.
 	state.change(func() {
 		state.pull["head"] = map[string]any{"sha": "abc123", "ref": "feature"}
 	})
@@ -558,6 +567,10 @@ func TestGitHubStatusTokenIsolationAndEviction(t *testing.T) {
 	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
 }
 
+// TestGitHubStatusIssueRejectionFallback verifies that when /issues/N returns
+// 403, 404, or 410 for a readable PR, the provider skips /issues/N across the
+// whole repository (case-insensitively) for githubIssueRejectionTTL while
+// continuing to serve fresh pull updates, and resumes issue checks after expiry.
 func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 	t.Parallel()
 
@@ -593,8 +606,6 @@ func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 			require.True(t, ok)
 			ref := PRRef{Owner: owner, Repo: repo, Number: 1}
 
-			// The issue is rejected and the pull is readable, so the rejection
-			// is remembered.
 			first, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 			require.NoError(t, err)
 			assert.Equal(t, "Original title", first.Title)
@@ -602,7 +613,6 @@ func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 			assert.Equal(t, int32(1), first.ReviewerCount)
 			state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
 
-			// While the rejection is remembered, the issue is not requested.
 			clock.Advance(59 * time.Minute)
 			second, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 			require.NoError(t, err)
@@ -610,8 +620,6 @@ func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 			require.Equal(t, first, second)
 			state.assertRequests(t, map[string]int{"pull": 1, "reviews": 1}, map[string]int{})
 
-			// The pull is requested on every lookup, so its changes are visible
-			// at once.
 			state.change(func() {
 				state.pull["head"] = map[string]any{"sha": "updated-head", "ref": "feature"}
 				state.pull["additions"] = 20
@@ -626,15 +634,14 @@ func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 			assert.Equal(t, int32(20), changed.DiffStats.Additions)
 			state.assertRequests(t, map[string]int{"pull": 1, "reviews": 1}, map[string]int{"pull": 1})
 
-			// The rejection applies to the repository, not only this PR.
+			// Another PR in the same repository shares the rejection marker.
 			otherRef := PRRef{Owner: "owner", Repo: "repo", Number: 2}
 			otherPR, err := provider.FetchPullRequestStatus(t.Context(), "test-token", otherRef)
 			require.NoError(t, err)
 			assert.Equal(t, 2, otherPR.PRNumber)
 			state.assertRequests(t, map[string]int{"pull": 1, "reviews": 1}, map[string]int{"pull": 1, "reviews": 1})
 
-			// The rejection expires after githubIssueRejectionTTL, and a
-			// readable issue restores the gate.
+			// After githubIssueRejectionTTL, issue access is checked again.
 			state.change(func() { state.issueStatus = 0 })
 			clock.Advance(time.Minute)
 			_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
@@ -648,6 +655,9 @@ func TestGitHubStatusIssueRejectionFallback(t *testing.T) {
 	}
 }
 
+// TestGitHubStatusIssueRejectionIsolationAndEviction verifies that issue
+// rejection markers are scoped per token and evicted alongside responses under
+// the shared cache entry limit.
 func TestGitHubStatusIssueRejectionIsolationAndEviction(t *testing.T) {
 	t.Parallel()
 
@@ -660,27 +670,24 @@ func TestGitHubStatusIssueRejectionIsolationAndEviction(t *testing.T) {
 	require.NoError(t, err)
 	github, ok := provider.(*githubProvider)
 	require.True(t, ok)
+	// Capacity 6 holds two lookups that each store a rejection marker, a
+	// snapshot, and reviews, so two later lookups evict token-a's entries.
 	github.cache = newResponseCache(6)
 	ref := PRRef{Owner: "owner", Repo: "repo", Number: 1}
 	_, err = provider.FetchPullRequestStatus(t.Context(), "token-a", ref)
 	require.NoError(t, err)
 	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
 
-	// token-a's rejection does not apply to token-b.
 	state.change(func() { state.issueStatus = 0 })
 	_, err = provider.FetchPullRequestStatus(t.Context(), "token-b", ref)
 	require.NoError(t, err)
 	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
 
-	// token-a's rejection is still remembered.
 	state.change(func() { state.issueStatus = http.StatusForbidden })
 	_, err = provider.FetchPullRequestStatus(t.Context(), "token-a", ref)
 	require.NoError(t, err)
 	state.assertRequests(t, map[string]int{"pull": 1, "reviews": 1}, map[string]int{})
 
-	// Rejection markers compete with responses for the same entry limit. Two
-	// more lookups that each store a marker, a snapshot, and reviews evict
-	// token-a's entries, including its marker, so its issue is requested again.
 	_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
 	require.NoError(t, err)
 	otherRepoRef := PRRef{Owner: "owner", Repo: "other", Number: 1}
@@ -693,13 +700,17 @@ func TestGitHubStatusIssueRejectionIsolationAndEviction(t *testing.T) {
 	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, map[string]int{"issue": 1, "pull": 1, "reviews": 1})
 }
 
+// TestGitHubStatusIssueErrors verifies that rate limits, auth failures, and
+// transport errors on /issues/N surface directly to the caller instead of
+// falling back to /pulls/N or recording a rejection marker.
 func TestGitHubStatusIssueErrors(t *testing.T) {
 	t.Parallel()
 
 	transportErr := xerrors.New("issue transport error")
 
-	// Default issue headers include a positive remaining count and a reset
-	// time. The reset alone must not turn a failure into a rate limit.
+	// The fake server sets a positive X-Ratelimit-Remaining alongside
+	// X-Ratelimit-Reset; a reset header alone must not classify a failure as a
+	// rate limit.
 	for _, tc := range []struct {
 		name           string
 		status         int
@@ -775,6 +786,9 @@ func TestGitHubStatusIssueErrors(t *testing.T) {
 	}
 }
 
+// TestGitHubStatusMissingPull verifies that a 404 on both /issues/N and
+// /pulls/N returns the pull error without recording a repository rejection
+// marker that would disable issue checks for other PRs in the same repository.
 func TestGitHubStatusMissingPull(t *testing.T) {
 	t.Parallel()
 
@@ -808,6 +822,10 @@ func TestGitHubStatusMissingPull(t *testing.T) {
 	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
 }
 
+// TestGitHubStatusRequestFailure verifies that a failed /pulls/N request after
+// an issue change does not overwrite the cached issue ETag, so the next lookup
+// retries the pull instead of seeing a 304 issue response and serving stale
+// data.
 func TestGitHubStatusRequestFailure(t *testing.T) {
 	t.Parallel()
 

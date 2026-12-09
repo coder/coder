@@ -39,7 +39,8 @@ func TestConfigGitRequestMetrics(t *testing.T) {
 		var body string
 		switch r.URL.Path {
 		case "/api/v3/repos/owner/repo/issues/1":
-			// Omit a validator so issue calls have counts distinct from pulls.
+			// Omit ETag so repeated calls return 200 instead of 304, keeping
+			// issue request counts distinct from pull request counts.
 			_, _ = w.Write([]byte(`{"title":"PR","state":"open"}`))
 			return
 		case "/api/v3/repos/owner/repo/pulls/1":
