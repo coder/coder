@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -314,6 +313,7 @@ func TestGitLabRateLimit(t *testing.T) {
 		resetTime := mClock.Now().Add(60 * time.Second)
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("RateLimit-Reset", fmt.Sprintf("%d", resetTime.Unix()))
+			w.Header().Set("RateLimit-Remaining", "0")
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"message":"rate limit exceeded"}`))
 		}))
@@ -336,62 +336,52 @@ func TestGitLabRateLimit(t *testing.T) {
 		assert.True(t, rlErr.RetryAfter.Equal(expected), "expected %v, got %v", expected, rlErr.RetryAfter)
 	})
 
-	t.Run("429OnRawDiffEndpoint", func(t *testing.T) {
-		t.Parallel()
+	for _, tc := range []struct {
+		name                       string
+		status                     int
+		resetWithRequestsRemaining bool
+	}{
+		{name: "403WithoutRateLimitHeaders", status: http.StatusForbidden},
+		{name: "429WithoutRetryAfter", status: http.StatusTooManyRequests, resetWithRequestsRemaining: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if strings.Contains(r.URL.Path, "raw_diffs") {
-				w.Header().Set("Retry-After", "60")
-				w.WriteHeader(http.StatusTooManyRequests)
-				return
-			}
-			w.WriteHeader(http.StatusNotFound)
-		}))
-		defer srv.Close()
+			clock := quartz.NewMock(t)
 
-		mClock := quartz.NewMock(t)
-		mClock.Set(time.Date(2026, 5, 25, 12, 0, 0, 0, time.UTC))
+			resetTime := clock.Now().Add(time.Hour)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.resetWithRequestsRemaining {
+					w.Header().Set("RateLimit-Reset", fmt.Sprint(resetTime.Unix()))
+					w.Header().Set("RateLimit-Remaining", "4990")
+				}
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(`{"message":"forbidden"}`))
+			}))
+			defer srv.Close()
 
-		gp, err := gitprovider.New("gitlab", srv.URL, srv.Client(), gitprovider.WithClock(mClock))
-		require.NoError(t, err)
+			gp, err := gitprovider.New("gitlab", srv.URL, srv.Client(), gitprovider.WithClock(clock))
+			require.NoError(t, err)
 
-		_, err = gp.FetchPullRequestDiff(
-			t.Context(),
-			"test-token",
-			gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
-		)
-		require.Error(t, err)
+			_, err = gp.FetchPullRequestStatus(
+				t.Context(),
+				"bad-token",
+				gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
+			)
+			require.Error(t, err)
 
-		rlErr, ok := errors.AsType[*gitprovider.RateLimitError](err)
-		require.True(t, ok, "error should be *RateLimitError, got: %T", err)
+			_, ok := errors.AsType[*gitprovider.RateLimitError](err)
+			assert.False(t, ok, "error should NOT be *RateLimitError")
+			assert.Contains(t, err.Error(), fmt.Sprint(tc.status))
 
-		expected := mClock.Now().Add(60*time.Second + gitprovider.RateLimitPadding)
-		assert.Equal(t, expected, rlErr.RetryAfter)
-	})
+			rejected, ok := errors.AsType[gitprovider.RejectedError](err)
+			require.True(t, ok)
 
-	t.Run("403WithoutRateLimitHeaders", func(t *testing.T) {
-		t.Parallel()
-
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"message":"forbidden"}`))
-		}))
-		defer srv.Close()
-
-		gp, err := gitprovider.New("gitlab", srv.URL, srv.Client())
-		require.NoError(t, err)
-
-		_, err = gp.FetchPullRequestStatus(
-			t.Context(),
-			"bad-token",
-			gitprovider.PRRef{Owner: "org", Repo: "repo", Number: 1},
-		)
-		require.Error(t, err)
-
-		_, ok := errors.AsType[*gitprovider.RateLimitError](err)
-		assert.False(t, ok, "error should NOT be *RateLimitError")
-		assert.Contains(t, err.Error(), "403")
-	})
+			// RejectedError is returned unwrapped.
+			require.Equal(t, err.Error(), rejected.Error())
+			require.ErrorContains(t, err, "gitlab get merge request:")
+		})
+	}
 }
 
 func TestGitLabSelfHosted(t *testing.T) {

@@ -4010,6 +4010,9 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "is_default": true,
   "model": "string",
   "model_config": {
+    "capabilities": {
+      "reasoning": true
+    },
     "frequency_penalty": 0,
     "max_output_tokens": 0,
     "openai_config": {
@@ -4297,6 +4300,9 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ```json
 {
+  "capabilities": {
+    "reasoning": true
+  },
   "frequency_penalty": 0,
   "max_output_tokens": 0,
   "openai_config": {
@@ -4457,6 +4463,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 | Name                | Type                                                                               | Required | Restrictions | Description |
 |---------------------|------------------------------------------------------------------------------------|----------|--------------|-------------|
+| `capabilities`      | [codersdk.ChatModelCapabilities](#codersdkchatmodelcapabilities)                   | false    |              |             |
 | `frequency_penalty` | number                                                                             | false    |              |             |
 | `max_output_tokens` | integer                                                                            | false    |              |             |
 | `openai_config`     | [codersdk.ChatModelOpenAIConfig](#codersdkchatmodelopenaiconfig)                   | false    |              |             |
@@ -4466,6 +4473,20 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `temperature`       | number                                                                             | false    |              |             |
 | `top_k`             | integer                                                                            | false    |              |             |
 | `top_p`             | number                                                                             | false    |              |             |
+
+## codersdk.ChatModelCapabilities
+
+```json
+{
+  "reasoning": true
+}
+```
+
+### Properties
+
+| Name        | Type    | Required | Restrictions | Description |
+|-------------|---------|----------|--------------|-------------|
+| `reasoning` | boolean | false    |              |             |
 
 ## codersdk.ChatModelGoogleProviderOptions
 
@@ -4557,10 +4578,10 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ### Properties
 
-| Name                | Type    | Required | Restrictions | Description |
-|---------------------|---------|----------|--------------|-------------|
-| `reasoning_model`   | boolean | false    |              |             |
-| `use_responses_api` | boolean | false    |              |             |
+| Name                | Type    | Required | Restrictions | Description                                      |
+|---------------------|---------|----------|--------------|--------------------------------------------------|
+| `reasoning_model`   | boolean | false    |              | Deprecated: use ChatModelCapabilities.Reasoning. |
+| `use_responses_api` | boolean | false    |              |                                                  |
 
 ## codersdk.ChatModelOpenAIProviderOptions
 
@@ -7138,6 +7159,9 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "is_default": true,
   "model": "string",
   "model_config": {
+    "capabilities": {
+      "reasoning": true
+    },
     "frequency_penalty": 0,
     "max_output_tokens": 0,
     "openai_config": {
@@ -13220,6 +13244,9 @@ Deprecated: Use `mapping` instead.|
       "is_default": true,
       "model": "string",
       "model_config": {
+        "capabilities": {
+          "reasoning": true
+        },
         "frequency_penalty": 0,
         "max_output_tokens": 0,
         "openai_config": {
@@ -17614,6 +17641,9 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
   "is_default": true,
   "model": "string",
   "model_config": {
+    "capabilities": {
+      "reasoning": true
+    },
     "frequency_penalty": 0,
     "max_output_tokens": 0,
     "openai_config": {

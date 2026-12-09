@@ -837,6 +837,11 @@ lint/go:
 	go run ./scripts/intxcheck ./...
 .PHONY: lint/go
 
+# `helm dependency update` in lint/helm briefly creates and deletes
+# helm/<chart>/tmpcharts-<pid> inside the Go module, which fails any concurrent
+# Go package walk of ./... that lists the directory before Helm removes it.
+lint/go lint/go/new-code: | lint/helm
+
 # Revision whose merge base with HEAD bounds the lines lint/go/new-code checks.
 GO_LINT_NEW_CODE_BASE ?= origin/main
 
