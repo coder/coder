@@ -160,8 +160,14 @@
 						},
 						{
 							"title": "Linux",
-							"description": "Install the Coder control plane as a systemd service on Ubuntu, Debian, Red Hat Enterprise Linux, and other Linux distributions.",
+							"description": "Install the Coder control plane as a systemd service on Ubuntu, Debian, SUSE, Alpine, and other Linux distributions.",
 							"path": "./install/server/linux.md",
+							"icon_path": "./images/icons/system.svg"
+						},
+						{
+							"title": "RHEL-family Linux",
+							"description": "Install the Coder control plane from an RPM package on Red Hat Enterprise Linux and other RHEL-family distributions.",
+							"path": "./install/server/rpm.md",
 							"icon_path": "./images/icons/system.svg"
 						},
 						{

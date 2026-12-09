@@ -6,6 +6,8 @@ children:
   - folder: kubernetes
   - title: Linux
     path: ./linux.md
+  - title: RHEL-family Linux
+    path: ./rpm.md
   - title: Docker
     path: ./docker.md
   - folder: cloud

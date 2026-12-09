@@ -1244,12 +1244,7 @@
   },
   {
     "source": "install/rpm",
-    "destination": "install/server/linux",
-    "permanent": false
-  },
-  {
-    "source": "install/server/rpm",
-    "destination": "install/server/linux",
+    "destination": "install/server/rpm",
     "permanent": false
   },
   {

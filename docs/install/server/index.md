@@ -33,11 +33,12 @@ Kubernetes is the recommended platform for deployments that others depend on, an
 These guides run one control plane on one machine, on premises or in any cloud.
 They suit a proof of concept or a small team.
 
-| Guide                               | Use it when                                                                                               |
-|-------------------------------------|-----------------------------------------------------------------------------------------------------------|
-| [Linux](./linux.md)                 | You run Coder as a `systemd` service on Ubuntu, Debian, Red Hat Enterprise Linux, or another distribution |
-| [Docker](./docker.md)               | You already run containers with Docker or Docker Compose                                                  |
-| [Cloud providers](./cloud/index.md) | You want a marketplace listing or a guide for AWS, Google Cloud, or Azure                                 |
+| Guide                                              | Use it when                                                                                   |
+|----------------------------------------------------|-----------------------------------------------------------------------------------------------|
+| [Linux](./linux.md)                                | You run Coder as a `systemd` service on Ubuntu, Debian, SUSE, Alpine, or another distribution |
+| [Red Hat Enterprise Linux (RHEL) family](./rpm.md) | You run Coder from the RPM on RHEL, Rocky Linux, AlmaLinux, or Amazon Linux                   |
+| [Docker](./docker.md)                              | You already run containers with Docker or Docker Compose                                      |
+| [Cloud providers](./cloud/index.md)                | You want a marketplace listing or a guide for AWS, Google Cloud, or Azure                     |
 
 ### Other platforms
 

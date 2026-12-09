@@ -1,6 +1,6 @@
 ---
 title: Install Coder on Linux
-description: Install the Coder control plane as a systemd service on Ubuntu, Debian, Red Hat Enterprise Linux, and other Linux distributions.
+description: Install the Coder control plane as a systemd service on Ubuntu, Debian, SUSE, Alpine, and other Linux distributions.
 icon_path: ./images/icons/system.svg
 ---
 
@@ -9,19 +9,23 @@ Coder publishes deb, RPM, and apk packages with every release, and each package 
 For a multi-replica deployment, refer to [Kubernetes](./kubernetes/index.md) or [OpenShift](./kubernetes/openshift.md) instead.
 To install the CLI on a client machine that connects to an existing deployment, visit the [Coder downloads page](https://coder.com/downloads).
 
+> [!TIP]
+> On Red Hat Enterprise Linux (RHEL), Rocky Linux, AlmaLinux, CentOS Stream, Amazon Linux, or Fedora, follow [Install Coder on RHEL-family Linux](./rpm.md).
+> It covers the RPM, SELinux, and hardened base images.
+
 ## Supported distributions
 
 Each release publishes a deb, an RPM, an apk, and a standalone `tar.gz` archive for `amd64`, `arm64`, and `armv7`.
 The install script reads `/etc/os-release` and selects the package format from `ID_LIKE`, or from `ID` when `ID_LIKE` names no family it knows.
 
-| Distribution family | Examples                                                                               | Package    | Matched `ID` or `ID_LIKE` |
-|---------------------|----------------------------------------------------------------------------------------|------------|---------------------------|
-| Debian              | Ubuntu, Debian, Linux Mint                                                             | deb        | `debian`                  |
-| Red Hat             | Red Hat Enterprise Linux (RHEL) 8 to 10, Rocky Linux, AlmaLinux, CentOS Stream, Fedora | RPM        | `fedora`                  |
-| Amazon Linux        | Amazon Linux 2, Amazon Linux 2023                                                      | RPM        | `fedora`                  |
-| SUSE                | openSUSE Leap, openSUSE Tumbleweed                                                     | RPM        | `opensuse`                |
-| Alpine              | Alpine Linux                                                                           | apk        | `alpine`                  |
-| Other               | Any other distribution                                                                 | Standalone | Anything else             |
+| Distribution family | Examples                                                                                            | Package    | Matched `ID` or `ID_LIKE` |
+|---------------------|-----------------------------------------------------------------------------------------------------|------------|---------------------------|
+| Debian              | Ubuntu, Debian, Linux Mint                                                                          | deb        | `debian`                  |
+| Red Hat             | RHEL 8 to 10, Rocky Linux, AlmaLinux, CentOS Stream, Fedora, refer to [RHEL-family Linux](./rpm.md) | RPM        | `fedora`                  |
+| Amazon Linux        | Amazon Linux 2, Amazon Linux 2023, refer to [RHEL-family Linux](./rpm.md)                           | RPM        | `fedora`                  |
+| SUSE                | openSUSE Leap, openSUSE Tumbleweed                                                                  | RPM        | `opensuse`                |
+| Alpine              | Alpine Linux                                                                                        | apk        | `alpine`                  |
+| Other               | Any other distribution                                                                              | Standalone | Anything else             |
 
 A standalone install copies the `coder` binary to `/usr/local/bin` and installs no `systemd` units, configuration file, or `coder` user.
 To run Coder as a service from a standalone install, write your own unit, or run `coder server` under the process manager your distribution uses.
@@ -61,16 +65,14 @@ Pass `--dry-run` to print the commands without running them.
    sudo apt install ./coder_<version>_linux_amd64.deb
    ```
 
-### Red Hat and SUSE
+### SUSE
 
 1. Download the RPM for your architecture from [GitHub releases](https://github.com/coder/coder/releases).
 2. Install the package.
 
    ```sh
-   sudo dnf install ./coder_<version>_linux_amd64.rpm
+   sudo zypper install ./coder_<version>_linux_amd64.rpm
    ```
-
-On hosts that use `yum` or `zypper`, run `sudo yum install` or `sudo zypper install` instead.
 
 ### Alpine
 
@@ -145,19 +147,6 @@ For every server option, refer to the [configuration reference](../../admin/setu
    ```
 
 To test a configuration change without the service manager, run `coder server` in the foreground.
-
-## Red Hat Enterprise Linux notes
-
-### SELinux and container runtimes in workspaces
-
-SELinux affects workspaces that run their own container runtime.
-If your templates run Docker or Podman inside a workspace on a RHEL-family node, refer to [Docker in workspaces](../../templates/extending-templates/docker-in-workspaces.md) for the runtime requirements.
-
-### Hardened base images
-
-Coder publishes a container image built on Red Hat's Universal Base Image 9 (UBI9)-minimal base through [Iron Bank](https://ironbank.dso.mil/), the Department of Defense hardened container registry.
-Choose that image when your security policy requires hardened, vulnerability-scanned base images from Iron Bank.
-The Iron Bank image is a container image, so deploy it with [Kubernetes](./kubernetes/index.md) or [OpenShift](./kubernetes/openshift.md) rather than through the RPM.
 
 ## Learn more
 
