@@ -95,7 +95,7 @@ type ChatOverviewCardViewProps = {
 	isLoading?: boolean;
 	/** Every section, in the user's order. Sections without rows stay hidden. */
 	sectionOrder: readonly OverviewSectionId[];
-	/** Absent until the saved order loads, which hides the reorder controls. */
+	/** Absent hides the reorder controls. */
 	onReorderSections: ((order: OverviewSectionId[]) => void) | undefined;
 	collapsedSections: readonly OverviewSectionId[];
 	onToggleSection: (section: OverviewSectionId) => void;

@@ -73,10 +73,9 @@ const SortableSection: React.FC<SortableSectionProps> = ({
 		index,
 		data: { name } satisfies OverviewSectionDragData,
 	});
-	// An arrow can move this section's element, which takes the focus from
-	// the arrow and, with it, the reason the controls show. After a keyboard
-	// press they stay shown, so the arrow gets the focus back, until the
-	// focus leaves them.
+	// Moving the section's element drops the focus, and React can only return
+	// it to an arrow that is still shown. So after a keyboard press the
+	// controls stay shown until the focus leaves them.
 	const [keepsControlsShown, setKeepsControlsShown] = useState(false);
 	const moveByArrow = (to: number, isKeyboardPress: boolean) => {
 		setKeepsControlsShown(isKeyboardPress);

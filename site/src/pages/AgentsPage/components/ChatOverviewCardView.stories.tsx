@@ -142,9 +142,10 @@ export const ReorderedSections: Story = {
  */
 export const SectionReorderControls: Story = {
 	play: async ({ canvasElement }) => {
+		// The first section, so the capture has an arrow that cannot move it.
 		const canvas = within(canvasElement);
-		canvas.getByRole("button", { name: "Pull requests" }).focus();
-		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
+		canvas.getByRole("button", { name: "Repositories" }).focus();
+		canvas.getByRole("button", { name: "Reorder Repositories" }).focus();
 	},
 };
 

@@ -186,4 +186,36 @@ describe("ChatOverviewCard section order", () => {
 			}
 		},
 	);
+
+	it("keeps the focus on an arrow that moves its section with the keyboard", async () => {
+		const user = userEvent.setup();
+		let saved = MockUserPreferenceSettings;
+		const load = vi
+			.spyOn(API, "getUserPreferenceSettings")
+			.mockImplementation(async () => saved);
+		vi.spyOn(API, "updateUserPreferenceSettings").mockImplementation(
+			async (request) => {
+				saved = {
+					...saved,
+					chat_overview_section_order: [
+						...(request.chat_overview_section_order ?? []),
+					],
+				};
+				return saved;
+			},
+		);
+		renderOverviewCard();
+		const arrow = await screen.findByRole("button", {
+			name: "Move Repositories down",
+		});
+
+		act(() => arrow.focus());
+		await user.keyboard("{Enter}");
+		// The saved order loads again once the move is saved and shown.
+		await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+
+		expect(
+			screen.getByRole("button", { name: "Move Repositories down" }),
+		).toHaveFocus();
+	});
 });
