@@ -160,9 +160,7 @@ jobs:
           mkdir engine
           tar -C engine -xzf "${ARTIFACT_DIR}/engine.tgz"
 
-      # The engine builds the API reference from coderd/apidoc/swagger.json
-      # and keeps the Markdown API pages when it is missing, so the preview
-      # needs it to match the published site.
+      # The engine builds the API reference from coderd/apidoc/swagger.json.
       - name: Check out the pull request's docs/ and coderd/apidoc/ trees
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -190,14 +188,15 @@ jobs:
 
       # docs/ and coderd/ hold no symbolic links. One added by a PR could pull
       # files from elsewhere on this runner into a public preview, whatever
-      # the pinned engine does with it. DOCS_PUBLISH makes the engine fail
-      # when it finds no Swagger document instead of keeping the Markdown API
-      # reference.
+      # the pinned engine does with it. Without DOCS_PUBLISH the engine keeps
+      # the Markdown API reference when it finds no Swagger document; with it,
+      # the build fails instead. At the pinned engine, the offline export reads
+      # DOCS_PUBLISH for nothing else, so recheck that when moving
+      # docs/.engine-ref.
       - name: Build the static export
         working-directory: engine
         env:
           DOCS_ROOT: ${{ github.workspace }}/content/docs
-          CODERD_ROOT: ${{ github.workspace }}/content/coderd
           DOCS_PUBLISH: "1"
         run: |
           set -euo pipefail
@@ -205,8 +204,10 @@ jobs:
             echo "::error::docs/ must be a directory with no symbolic links in it." >&2
             exit 1
           fi
-          if [ -n "$(find "$CODERD_ROOT" -type l -print -quit)" ]; then
-            echo "::error::coderd/ must hold no symbolic links." >&2
+          # The engine reads coderd/ from the directory above DOCS_ROOT.
+          coderd_root="$(dirname "$DOCS_ROOT")/coderd"
+          if [ -L "$coderd_root" ] || [ ! -d "$coderd_root" ] || [ -n "$(find "$coderd_root" -type l -print -quit)" ]; then
+            echo "::error::coderd/ must be a directory with no symbolic links in it." >&2
             exit 1
           fi
           pnpm turbo run build --filter=@coder/offlinedocs
