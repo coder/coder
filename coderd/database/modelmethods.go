@@ -537,6 +537,11 @@ func (g GetGroupsRow) RBACObject() rbac.Object {
 	return g.Group.RBACObject()
 }
 
+// RBACObject returns the authorization object for a group in a list.
+func (g GetGroupsByOrganizationIDPaginatedRow) RBACObject() rbac.Object {
+	return g.Group.RBACObject()
+}
+
 func (g GetOrganizationGroupsAISpendRow) RBACObject() rbac.Object {
 	return Group{ID: g.GroupID, OrganizationID: g.OrganizationID}.RBACObject()
 }
