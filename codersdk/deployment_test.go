@@ -57,6 +57,7 @@ func TestExperimentDisplayNames(t *testing.T) {
 		codersdk.ExperimentChatAutomations:           "Chat Automations",
 		codersdk.ExperimentAgentPlugins:              "Agent Plugins",
 		codersdk.ExperimentOpenPreview:               "Open Preview",
+		codersdk.ExperimentFoundations:               "Foundations",
 	}
 
 	require.Len(t, expected, len(codersdk.ExperimentsKnown))

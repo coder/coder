@@ -1044,6 +1044,11 @@ func (api *API) convertTemplate(
 	portSharer := *(api.PortSharer.Load())
 	maxPortShareLevel := portSharer.ConvertMaxLevel(template.MaxPortSharingLevel)
 
+	var foundationID *uuid.UUID
+	if template.FoundationID.Valid {
+		foundationID = &template.FoundationID.UUID
+	}
+
 	return codersdk.Template{
 		ID:                             template.ID,
 		CreatedAt:                      template.CreatedAt,
@@ -1091,6 +1096,7 @@ func (api *API) convertTemplate(
 		AgentsAllowed:                   template.AgentsAllowed,
 		AllowWorkspaceRenames:           template.AllowWorkspaceRenames,
 		BrowserOnly:                     template.BrowserOnly,
+		FoundationID:                    foundationID,
 	}
 }
 

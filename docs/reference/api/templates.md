@@ -77,6 +77,7 @@ To include deprecated templates, specify `deprecated:true` in the search query.
     "disable_module_cache": true,
     "display_name": "string",
     "failure_ttl_ms": 0,
+    "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
     "icon": "string",
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "max_port_share_level": "owner",
@@ -141,6 +142,7 @@ Restarts will only happen on weekdays in this list on weeks which line up with W
 |`» disable_module_cache`|boolean|false||Disable module cache disables the use of cached Terraform modules during provisioning for this template. It is read-only while ModuleCacheDisabledByDeployment is true.|
 |`» display_name`|string|false|||
 |`» failure_ttl_ms`|integer|false||Failure ttl ms TimeTilDormantMillis, and TimeTilDormantAutoDeleteMillis are Premium features. Their values are used if your license is entitled to use the advanced template scheduling feature.|
+|`» foundation_id`|string(uuid)|false||Foundation ID is the foundation the template is attached to.|
 |`» icon`|string|false|||
 |`» id`|string(uuid)|false|||
 |`» max_port_share_level`|[codersdk.WorkspaceAgentPortShareLevel](schemas.md#codersdkworkspaceagentportsharelevel)|false|||
@@ -277,6 +279,7 @@ curl -X POST http://coder-server:8080/api/v2/organizations/{organization}/templa
   "disable_module_cache": true,
   "display_name": "string",
   "failure_ttl_ms": 0,
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
   "icon": "string",
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "max_port_share_level": "owner",
@@ -434,6 +437,7 @@ curl -X GET http://coder-server:8080/api/v2/organizations/{organization}/templat
   "disable_module_cache": true,
   "display_name": "string",
   "failure_ttl_ms": 0,
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
   "icon": "string",
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "max_port_share_level": "owner",
@@ -863,6 +867,7 @@ To include deprecated templates, specify `deprecated:true` in the search query.
     "disable_module_cache": true,
     "display_name": "string",
     "failure_ttl_ms": 0,
+    "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
     "icon": "string",
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "max_port_share_level": "owner",
@@ -927,6 +932,7 @@ Restarts will only happen on weekdays in this list on weeks which line up with W
 |`» disable_module_cache`|boolean|false||Disable module cache disables the use of cached Terraform modules during provisioning for this template. It is read-only while ModuleCacheDisabledByDeployment is true.|
 |`» display_name`|string|false|||
 |`» failure_ttl_ms`|integer|false||Failure ttl ms TimeTilDormantMillis, and TimeTilDormantAutoDeleteMillis are Premium features. Their values are used if your license is entitled to use the advanced template scheduling feature.|
+|`» foundation_id`|string(uuid)|false||Foundation ID is the foundation the template is attached to.|
 |`» icon`|string|false|||
 |`» id`|string(uuid)|false|||
 |`» max_port_share_level`|[codersdk.WorkspaceAgentPortShareLevel](schemas.md#codersdkworkspaceagentportsharelevel)|false|||
@@ -1077,6 +1083,7 @@ curl -X GET http://coder-server:8080/api/v2/templates/{template} \
   "disable_module_cache": true,
   "display_name": "string",
   "failure_ttl_ms": 0,
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
   "icon": "string",
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "max_port_share_level": "owner",
@@ -1260,6 +1267,7 @@ curl -X PATCH http://coder-server:8080/api/v2/templates/{template} \
   "disable_module_cache": true,
   "display_name": "string",
   "failure_ttl_ms": 0,
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
   "icon": "string",
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "max_port_share_level": "owner",
@@ -1499,12 +1507,12 @@ Status Code **200**
 
 #### Enumerated Values
 
-| Property                     | Value(s)                                                                          |
-|------------------------------|-----------------------------------------------------------------------------------|
-| `error_code`                 | `INSUFFICIENT_QUOTA`, `MISSING_TEMPLATE_PARAMETER`, `REQUIRED_TEMPLATE_VARIABLES` |
-| `workspace_build_transition` | `delete`, `start`, `stop`                                                         |
-| `status`                     | `canceled`, `canceling`, `failed`, `pending`, `running`, `succeeded`, `unknown`   |
-| `type`                       | `template_version_dry_run`, `template_version_import`, `workspace_build`          |
+| Property                     | Value(s)                                                                                     |
+|------------------------------|----------------------------------------------------------------------------------------------|
+| `error_code`                 | `INSUFFICIENT_QUOTA`, `MISSING_TEMPLATE_PARAMETER`, `REQUIRED_TEMPLATE_VARIABLES`            |
+| `workspace_build_transition` | `delete`, `start`, `stop`                                                                    |
+| `status`                     | `canceled`, `canceling`, `failed`, `pending`, `running`, `succeeded`, `unknown`              |
+| `type`                       | `foundation_build`, `template_version_dry_run`, `template_version_import`, `workspace_build` |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
@@ -1782,12 +1790,12 @@ Status Code **200**
 
 #### Enumerated Values
 
-| Property                     | Value(s)                                                                          |
-|------------------------------|-----------------------------------------------------------------------------------|
-| `error_code`                 | `INSUFFICIENT_QUOTA`, `MISSING_TEMPLATE_PARAMETER`, `REQUIRED_TEMPLATE_VARIABLES` |
-| `workspace_build_transition` | `delete`, `start`, `stop`                                                         |
-| `status`                     | `canceled`, `canceling`, `failed`, `pending`, `running`, `succeeded`, `unknown`   |
-| `type`                       | `template_version_dry_run`, `template_version_import`, `workspace_build`          |
+| Property                     | Value(s)                                                                                     |
+|------------------------------|----------------------------------------------------------------------------------------------|
+| `error_code`                 | `INSUFFICIENT_QUOTA`, `MISSING_TEMPLATE_PARAMETER`, `REQUIRED_TEMPLATE_VARIABLES`            |
+| `workspace_build_transition` | `delete`, `start`, `stop`                                                                    |
+| `status`                     | `canceled`, `canceling`, `failed`, `pending`, `running`, `succeeded`, `unknown`              |
+| `type`                       | `foundation_build`, `template_version_dry_run`, `template_version_import`, `workspace_build` |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 

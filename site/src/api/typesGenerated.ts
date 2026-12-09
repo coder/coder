@@ -4929,6 +4929,70 @@ export interface CreateFirstUserTrialInfo {
 	readonly developers: string;
 }
 
+// From codersdk/foundationbuilds.go
+/**
+ * CreateFoundationApplyRequest starts an Apply that runs a Plan.
+ */
+export interface CreateFoundationApplyRequest {
+	/**
+	 * PlanBuildID is a normal Plan that succeeded and is not stale.
+	 */
+	readonly plan_build_id: string;
+}
+
+// From codersdk/foundationbuilds.go
+/**
+ * CreateFoundationDestroyRequest starts a Destroy that runs a destroy Plan.
+ */
+export interface CreateFoundationDestroyRequest {
+	/**
+	 * PlanBuildID is a destroy Plan that succeeded and is not stale.
+	 */
+	readonly plan_build_id: string;
+}
+
+// From codersdk/foundationbuilds.go
+/**
+ * CreateFoundationPlanRequest starts a Plan of a foundation.
+ */
+export interface CreateFoundationPlanRequest {
+	/**
+	 * VersionID defaults to the latest version for a normal Plan, and to the
+	 * version of the build that holds the current state for a destroy Plan.
+	 */
+	readonly version_id?: string;
+	/**
+	 * PlanMode defaults to normal.
+	 */
+	readonly plan_mode?: FoundationPlanMode;
+}
+
+// From codersdk/foundations.go
+/**
+ * CreateFoundationRequest creates a foundation in an organization.
+ */
+export interface CreateFoundationRequest {
+	readonly name: string;
+	readonly display_name?: string;
+	readonly description?: string;
+	readonly icon?: string;
+	readonly provisioner_tags?: Record<string, string>;
+}
+
+// From codersdk/foundationversions.go
+/**
+ * CreateFoundationVersionRequest stores uploaded Terraform files as the next
+ * version of a foundation.
+ */
+export interface CreateFoundationVersionRequest {
+	/**
+	 * Name is generated when empty.
+	 */
+	readonly name?: string;
+	readonly message?: string;
+	readonly file_id: string;
+}
+
 // From codersdk/groups.go
 export interface CreateGroupRequest {
 	readonly name: string;
@@ -5762,6 +5826,35 @@ export interface DeleteExternalAuthByIDResponse {
 	readonly token_revocation_error?: string;
 }
 
+// From codersdk/foundations.go
+/**
+ * DeleteFoundationOptions are the query parameters of a foundation delete.
+ */
+export interface DeleteFoundationOptions {
+	/**
+	 * Orphan deletes a foundation whose state still holds resources, and
+	 * leaves the resources in place. It needs apply.
+	 */
+	readonly orphan?: boolean;
+	/**
+	 * Force deletes a foundation that templates are attached to, and
+	 * detaches them. It needs attach.
+	 */
+	readonly force?: boolean;
+}
+
+// From codersdk/foundations.go
+/**
+ * DeleteTemplateFoundationOptions are the query parameters of detaching a
+ * template from its foundation.
+ */
+export interface DeleteTemplateFoundationOptions {
+	/**
+	 * Force detaches although the foundation publishes outputs.
+	 */
+	readonly force?: boolean;
+}
+
 // From codersdk/notifications.go
 export interface DeleteWebpushSubscription {
 	readonly endpoint: string;
@@ -6163,6 +6256,7 @@ export type Experiment =
 	| "chat-virtual-desktop"
 	| "enable-ai-workspace-debug"
 	| "example"
+	| "foundations"
 	| "mcp-server-http"
 	| "no_nats_pubsub"
 	| "notifications"
@@ -6245,6 +6339,7 @@ export const Experiments: Experiment[] = [
 	"chat-virtual-desktop",
 	"enable-ai-workspace-debug",
 	"example",
+	"foundations",
 	"mcp-server-http",
 	"no_nats_pubsub",
 	"notifications",
@@ -6547,6 +6642,281 @@ export const FeatureSets: FeatureSet[] = ["enterprise", "", "premium"];
 
 // From codersdk/files.go
 export const FormatZip = "zip";
+
+// From codersdk/foundations.go
+/**
+ * Foundation is Terraform infrastructure that the templates attached to it
+ * share.
+ */
+export interface Foundation {
+	readonly id: string;
+	readonly organization_id: string;
+	readonly name: string;
+	readonly display_name: string;
+	readonly description: string;
+	readonly icon: string;
+	readonly provisioner: ProvisionerType;
+	/**
+	 * ProvisionerTags select the provisioners that run the foundation's
+	 * builds.
+	 */
+	readonly provisioner_tags: Record<string, string>;
+	/**
+	 * PreventDestroyWithWorkspaces refuses a Destroy and a delete while
+	 * workspaces depend on the foundation.
+	 */
+	readonly prevent_destroy_with_workspaces: boolean;
+	readonly created_by_id: string;
+	readonly created_at: string;
+	readonly updated_at: string;
+	readonly status: FoundationStatus;
+	/**
+	 * StateMayBeIncomplete is true when the current state may lack resources
+	 * that Terraform created.
+	 */
+	readonly state_may_be_incomplete: boolean;
+	/**
+	 * LatestVersionID is the version with the highest number.
+	 */
+	readonly latest_version_id?: string;
+	/**
+	 * AppliedBuildID is the Apply whose outputs new workspace builds get.
+	 */
+	readonly applied_build_id?: string;
+	/**
+	 * StateBuildID is the build that holds the current state.
+	 */
+	readonly state_build_id?: string;
+	/**
+	 * InProgressBuildID is the Apply or Destroy that has not finished.
+	 */
+	readonly in_progress_build_id?: string;
+	/**
+	 * Outputs and Templates are only set when a single foundation is
+	 * fetched.
+	 */
+	readonly outputs?: readonly FoundationOutput[];
+	readonly templates?: readonly FoundationTemplate[];
+}
+
+// From codersdk/foundationbuilds.go
+/**
+ * FoundationBuild is a Plan, an Apply or a Destroy of one version of a
+ * foundation.
+ */
+export interface FoundationBuild {
+	readonly id: string;
+	readonly foundation_id: string;
+	readonly foundation_version_id: string;
+	readonly foundation_version_name: string;
+	readonly build_number: number;
+	readonly action: FoundationBuildAction;
+	/**
+	 * PlanMode is only set on a Plan.
+	 */
+	readonly plan_mode?: FoundationPlanMode;
+	readonly initiator_id: string;
+	readonly initiator_name: string;
+	readonly job: ProvisionerJob;
+	/**
+	 * PlanBuildID is the Plan that an Apply or a Destroy runs.
+	 */
+	readonly plan_build_id?: string;
+	/**
+	 * InputStateBuildID is the build that held the current state when this
+	 * build started.
+	 */
+	readonly input_state_build_id?: string;
+	/**
+	 * HasState is true when the build holds state. A Plan only holds state
+	 * when a state push created it.
+	 */
+	readonly has_state: boolean;
+	readonly created_at: string;
+	readonly updated_at: string;
+	/**
+	 * LastHeartbeatAt is when a provisioner last updated the build's job.
+	 */
+	readonly last_heartbeat_at?: string;
+	/**
+	 * PlanSummary is only set on a Plan that succeeded.
+	 */
+	readonly plan_summary?: FoundationPlanSummary;
+	/**
+	 * PlanDiff, PlanReview and Outputs are only set when a single build is
+	 * fetched. PlanDiff is Terraform's rendering of a Plan. PlanReview is
+	 * set on a Plan that succeeded, and Outputs on an Apply that succeeded.
+	 */
+	readonly plan_diff?: string;
+	readonly plan_review?: FoundationPlanReview;
+	readonly outputs?: readonly FoundationOutput[];
+}
+
+// From codersdk/foundationbuilds.go
+export type FoundationBuildAction = "apply" | "destroy" | "plan";
+
+export const FoundationBuildActions: FoundationBuildAction[] = [
+	"apply",
+	"destroy",
+	"plan",
+];
+
+// From codersdk/foundations.go
+/**
+ * FoundationOutput is a Terraform output of an Apply.
+ */
+export interface FoundationOutput {
+	readonly name: string;
+	/**
+	 * Type is the Terraform type of the output, as JSON.
+	 */
+	readonly type: unknown;
+	readonly sensitive: boolean;
+	/**
+	 * Value is the output's value, as JSON. It is not set when the output is
+	 * sensitive.
+	 */
+	readonly value?: unknown;
+}
+
+// From codersdk/foundationbuilds.go
+/**
+ * FoundationOutputChange is an output that a Plan changes.
+ */
+export interface FoundationOutputChange {
+	readonly name: string;
+	/**
+	 * Actions are Terraform's change actions, such as create or delete.
+	 */
+	readonly actions: readonly string[];
+	/**
+	 * AfterUnknown is true when the value is only known after the Apply.
+	 */
+	readonly after_unknown: boolean;
+	/**
+	 * Sensitive is true when the output is sensitive before or after the
+	 * change.
+	 */
+	readonly sensitive: boolean;
+}
+
+// From codersdk/foundationbuilds.go
+export type FoundationPlanBlockedReason =
+	| "build_in_progress"
+	| "destroy_protection"
+	| "stale"
+	| "too_large";
+
+export const FoundationPlanBlockedReasons: FoundationPlanBlockedReason[] = [
+	"build_in_progress",
+	"destroy_protection",
+	"stale",
+	"too_large",
+];
+
+// From codersdk/foundationbuilds.go
+export type FoundationPlanMode = "destroy" | "normal";
+
+export const FoundationPlanModes: FoundationPlanMode[] = ["destroy", "normal"];
+
+// From codersdk/foundationbuilds.go
+/**
+ * FoundationPlanReview is whether a Plan can be run, and the templates whose
+ * workspaces running it may affect. It is computed when the Plan is fetched.
+ */
+export interface FoundationPlanReview {
+	readonly can_apply: boolean;
+	/**
+	 * BlockedReason is only set when CanApply is false.
+	 */
+	readonly blocked_reason?: FoundationPlanBlockedReason;
+	readonly templates: readonly FoundationTemplate[];
+}
+
+// From codersdk/foundationbuilds.go
+/**
+ * FoundationPlanSummary lists what a Plan changes, without any values.
+ */
+export interface FoundationPlanSummary {
+	readonly resource_changes: readonly FoundationResourceChange[];
+	readonly output_changes: readonly FoundationOutputChange[];
+}
+
+// From codersdk/foundationbuilds.go
+/**
+ * FoundationResourceChange is a resource that a Plan changes.
+ */
+export interface FoundationResourceChange {
+	/**
+	 * Address is the Terraform address of the resource.
+	 */
+	readonly address: string;
+	/**
+	 * Actions are Terraform's change actions, such as create or delete.
+	 */
+	readonly actions: readonly string[];
+}
+
+// From codersdk/foundations.go
+export type FoundationStatus =
+	| "applied"
+	| "destroyed"
+	| "failed"
+	| "never_applied";
+
+export const FoundationStatuses: FoundationStatus[] = [
+	"applied",
+	"destroyed",
+	"failed",
+	"never_applied",
+];
+
+// From codersdk/foundations.go
+/**
+ * FoundationTemplate is a template that is attached to a foundation, or that
+ * has workspaces that depend on it. It is listed whether or not the caller
+ * can read the template.
+ */
+export interface FoundationTemplate {
+	readonly id: string;
+	readonly name: string;
+	readonly attached: boolean;
+	/**
+	 * DependentWorkspaces counts the template's workspaces that depend on
+	 * the foundation, whatever their latest build is.
+	 */
+	readonly dependent_workspaces: number;
+	/**
+	 * RunningWorkspaces and StoppedWorkspaces count the dependent workspaces
+	 * whose latest build is a start or a stop that succeeded.
+	 */
+	readonly running_workspaces: number;
+	readonly stopped_workspaces: number;
+	/**
+	 * ActiveBuilds counts the workspace builds that are queued or running
+	 * with the foundation's outputs.
+	 */
+	readonly active_builds: number;
+}
+
+// From codersdk/foundationversions.go
+/**
+ * FoundationVersion is the Terraform files of a foundation as they were
+ * pushed.
+ */
+export interface FoundationVersion {
+	readonly id: string;
+	readonly foundation_id: string;
+	/**
+	 * VersionNumber counts up from 1 for each foundation, in push order.
+	 */
+	readonly version_number: number;
+	readonly name: string;
+	readonly message: string;
+	readonly file_id: string;
+	readonly created_by_id: string;
+	readonly created_at: string;
+}
 
 // From codersdk/parameters.go
 /**
@@ -9538,11 +9908,13 @@ export const ProvisionerJobStatuses: ProvisionerJobStatus[] = [
 
 // From codersdk/provisionerdaemons.go
 export type ProvisionerJobType =
+	| "foundation_build"
 	| "template_version_dry_run"
 	| "template_version_import"
 	| "workspace_build";
 
 export const ProvisionerJobTypes: ProvisionerJobType[] = [
+	"foundation_build",
 	"template_version_dry_run",
 	"template_version_import",
 	"workspace_build",
@@ -10567,6 +10939,33 @@ export interface SessionLifetime {
  */
 export const SessionTokenHeader = "Coder-Session-Token";
 
+// From codersdk/foundationbuilds.go
+/**
+ * SetFoundationStateRequest replaces the state of a foundation.
+ */
+export interface SetFoundationStateRequest {
+	/**
+	 * State is the Terraform state file. JSON carries it as a base64 string.
+	 */
+	readonly state: string;
+	/**
+	 * ExpectedStateBuildID is the build the caller takes to hold the current
+	 * state. It is unset when the foundation has no state.
+	 */
+	readonly expected_state_build_id?: string;
+	/**
+	 * Force skips the comparison of the pushed state's lineage and serial
+	 * with the current state's.
+	 */
+	readonly force?: boolean;
+	/**
+	 * VersionID is the version the Plan that carries the state runs. It
+	 * defaults to the version of the build whose state is replaced, and is
+	 * required when the foundation has no state.
+	 */
+	readonly version_id?: string;
+}
+
 // From codersdk/workspacesharing.go
 export type ShareableWorkspaceOwners = "everyone" | "none" | "service_accounts";
 
@@ -11005,6 +11404,10 @@ export interface Template {
 	 * this one.
 	 */
 	readonly browser_only: boolean;
+	/**
+	 * FoundationID is the foundation the template is attached to.
+	 */
+	readonly foundation_id?: string;
 }
 
 // From codersdk/templates.go
@@ -11892,6 +12295,20 @@ export interface UpdateCheckResponse {
 	readonly url: string;
 }
 
+// From codersdk/foundations.go
+/**
+ * UpdateFoundationRequest changes the fields that are set and keeps the
+ * others.
+ */
+export interface UpdateFoundationRequest {
+	readonly name?: string;
+	readonly display_name?: string;
+	readonly description?: string;
+	readonly icon?: string;
+	readonly provisioner_tags?: Record<string, string>;
+	readonly prevent_destroy_with_workspaces?: boolean;
+}
+
 // From healthsdk/healthsdk.go
 export interface UpdateHealthSettings {
 	readonly dismissed_healthchecks: readonly HealthSection[];
@@ -12091,6 +12508,20 @@ export interface UpdateTemplateACL {
 	 * (available as a constant named codersdk.TemplateRoleDeleted)
 	 */
 	readonly group_perms?: Record<string, TemplateRole>;
+}
+
+// From codersdk/foundations.go
+/**
+ * UpdateTemplateFoundationRequest attaches a template to a foundation, or
+ * switches it to another one.
+ */
+export interface UpdateTemplateFoundationRequest {
+	readonly foundation_id: string;
+	/**
+	 * Force switches although the new foundation does not publish an output
+	 * that the current one does.
+	 */
+	readonly force?: boolean;
 }
 
 // From codersdk/templates.go

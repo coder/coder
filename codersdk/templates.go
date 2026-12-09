@@ -90,6 +90,9 @@ type Template struct {
 	// template. The deployment-wide browser-only setting applies on top of
 	// this one.
 	BrowserOnly bool `json:"browser_only"`
+
+	// FoundationID is the foundation the template is attached to.
+	FoundationID *uuid.UUID `json:"foundation_id,omitempty" format:"uuid"`
 }
 
 // WeekdaysToBitmap converts a list of weekdays to a bitmap in accordance with

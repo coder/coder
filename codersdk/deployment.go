@@ -5665,6 +5665,7 @@ const (
 	ExperimentChatAutomations           Experiment = "chat-automations"            // Enables webhook and scheduled automations that deliver prompts to agent chats.
 	ExperimentAgentPlugins              Experiment = "agent-plugins"               // Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.
 	ExperimentOpenPreview               Experiment = "open-preview"                // Enables workspace previews in Coder Agents.
+	ExperimentFoundations               Experiment = "foundations"                 // Enables Foundations, Terraform infrastructure that templates share.
 )
 
 func (e Experiment) DisplayName() string {
@@ -5705,6 +5706,8 @@ func (e Experiment) DisplayName() string {
 		return "Agent Plugins"
 	case ExperimentOpenPreview:
 		return "Open Preview"
+	case ExperimentFoundations:
+		return "Foundations"
 	default:
 		// Split on hyphen and convert to title case
 		// e.g. "mcp-server-http" -> "Mcp Server Http"
@@ -5734,6 +5737,7 @@ var ExperimentsKnown = Experiments{
 	ExperimentChatAutomations,
 	ExperimentAgentPlugins,
 	ExperimentOpenPreview,
+	ExperimentFoundations,
 }
 
 // ExperimentsSafe should include all experiments that are safe for

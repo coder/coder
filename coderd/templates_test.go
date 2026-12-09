@@ -86,6 +86,36 @@ func TestTemplate(t *testing.T) {
 		_, err := client.Template(ctx, template.ID)
 		require.NoError(t, err)
 	})
+
+	t.Run("FoundationID", func(t *testing.T) {
+		t.Parallel()
+		ownerClient, db := coderdtest.NewWithDatabase(t, nil)
+		owner := coderdtest.CreateFirstUser(t, ownerClient)
+		client, _ := coderdtest.CreateAnotherUser(t, ownerClient, owner.OrganizationID, rbac.ScopedRoleOrgTemplateAdmin(owner.OrganizationID))
+		foundation := dbgen.Foundation(t, db, database.Foundation{OrganizationID: owner.OrganizationID, CreatedBy: owner.UserID})
+		template := dbgen.Template(t, db, database.Template{OrganizationID: owner.OrganizationID, CreatedBy: owner.UserID})
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		got, err := client.Template(ctx, template.ID)
+		require.NoError(t, err)
+		require.Nil(t, got.FoundationID)
+
+		ownerUser, err := ownerClient.User(ctx, codersdk.Me)
+		require.NoError(t, err)
+		attached, err := db.UpdateTemplateFoundationIDByID(dbauthz.As(ctx, coderdtest.AuthzUserSubject(ownerUser)), database.UpdateTemplateFoundationIDByIDParams{
+			FoundationID:        uuid.NullUUID{UUID: foundation.ID, Valid: true},
+			UpdatedAt:           dbtime.Now(),
+			ID:                  template.ID,
+			CurrentFoundationID: uuid.NullUUID{},
+		})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, attached)
+
+		got, err = client.Template(ctx, template.ID)
+		require.NoError(t, err)
+		require.Equal(t, &foundation.ID, got.FoundationID)
+	})
 }
 
 func TestPostTemplateByOrganization(t *testing.T) {

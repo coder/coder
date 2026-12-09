@@ -1425,6 +1425,7 @@ func New(options *Options) *API {
 				httpmw.ExtractOrganizationParam(options.Database),
 			)
 			api.registerExperimentalOrganizationChatRoutes(r)
+			api.registerExperimentalOrganizationFoundationRoutes(r)
 			// These stay outside /skills, where {skillName} would capture them.
 			r.Route("/skill-settings", func(r chi.Router) {
 				r.Get("/", api.getOrganizationSkillSettings)

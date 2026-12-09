@@ -1,0 +1,30 @@
+package codersdk
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// FoundationVersion is the Terraform files of a foundation as they were
+// pushed.
+type FoundationVersion struct {
+	ID           uuid.UUID `json:"id" format:"uuid"`
+	FoundationID uuid.UUID `json:"foundation_id" format:"uuid"`
+	// VersionNumber counts up from 1 for each foundation, in push order.
+	VersionNumber int32     `json:"version_number"`
+	Name          string    `json:"name"`
+	Message       string    `json:"message"`
+	FileID        uuid.UUID `json:"file_id" format:"uuid"`
+	CreatedByID   uuid.UUID `json:"created_by_id" format:"uuid"`
+	CreatedAt     time.Time `json:"created_at" format:"date-time"`
+}
+
+// CreateFoundationVersionRequest stores uploaded Terraform files as the next
+// version of a foundation.
+type CreateFoundationVersionRequest struct {
+	// Name is generated when empty.
+	Name    string    `json:"name,omitempty" validate:"omitempty,template_version_name"`
+	Message string    `json:"message,omitempty" validate:"lt=1048577"`
+	FileID  uuid.UUID `json:"file_id" format:"uuid" validate:"required"`
+}

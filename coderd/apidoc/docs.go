@@ -27194,7 +27194,8 @@ const docTemplate = `{
                 "chat-acp-subagents",
                 "chat-automations",
                 "agent-plugins",
-                "open-preview"
+                "open-preview",
+                "foundations"
             ],
             "x-enum-comments": {
                 "ExperimentAIGatewayReverseProxy": "Uses stateless reverse proxy routing when MCP injection is not configured.",
@@ -27209,6 +27210,7 @@ const docTemplate = `{
                 "ExperimentChatVirtualDesktop": "Enables virtual desktop and computer use for agents.",
                 "ExperimentEnableAIWorkspaceDebug": "Enables debugging failed workspace builds with Coder Agents.",
                 "ExperimentExample": "This isn't used for anything.",
+                "ExperimentFoundations": "Enables Foundations, Terraform infrastructure that templates share.",
                 "ExperimentMCPServerHTTP": "Enables the MCP HTTP server functionality.",
                 "ExperimentNoNATSPubsub": "Disables the embedded NATS pubsub, falling back to PostgreSQL pubsub.",
                 "ExperimentNotifications": "Sends notifications via SMTP and webhooks following certain events.",
@@ -27236,7 +27238,8 @@ const docTemplate = `{
                 "Enables workspace-local ACP subagent tools in root chats.",
                 "Enables webhook and scheduled automations that deliver prompts to agent chats.",
                 "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
-                "Enables workspace previews in Coder Agents."
+                "Enables workspace previews in Coder Agents.",
+                "Enables Foundations, Terraform infrastructure that templates share."
             ],
             "x-enum-varnames": [
                 "ExperimentExample",
@@ -27257,7 +27260,8 @@ const docTemplate = `{
                 "ExperimentChatACPSubagents",
                 "ExperimentChatAutomations",
                 "ExperimentAgentPlugins",
-                "ExperimentOpenPreview"
+                "ExperimentOpenPreview",
+                "ExperimentFoundations"
             ]
         },
         "codersdk.ExperimentRule": {
@@ -31369,12 +31373,14 @@ const docTemplate = `{
             "enum": [
                 "template_version_import",
                 "workspace_build",
-                "template_version_dry_run"
+                "template_version_dry_run",
+                "foundation_build"
             ],
             "x-enum-varnames": [
                 "ProvisionerJobTypeTemplateVersionImport",
                 "ProvisionerJobTypeWorkspaceBuild",
-                "ProvisionerJobTypeTemplateVersionDryRun"
+                "ProvisionerJobTypeTemplateVersionDryRun",
+                "ProvisionerJobTypeFoundationBuild"
             ]
         },
         "codersdk.ProvisionerKey": {
@@ -32605,6 +32611,11 @@ const docTemplate = `{
                 "failure_ttl_ms": {
                     "description": "FailureTTLMillis, TimeTilDormantMillis, and TimeTilDormantAutoDeleteMillis are Premium features. Their\nvalues are used if your license is entitled to use the advanced\ntemplate scheduling feature.",
                     "type": "integer"
+                },
+                "foundation_id": {
+                    "description": "FoundationID is the foundation the template is attached to.",
+                    "type": "string",
+                    "format": "uuid"
                 },
                 "icon": {
                     "type": "string"

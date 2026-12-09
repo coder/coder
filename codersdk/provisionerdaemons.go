@@ -159,6 +159,7 @@ const (
 	ProvisionerJobTypeTemplateVersionImport ProvisionerJobType = "template_version_import"
 	ProvisionerJobTypeWorkspaceBuild        ProvisionerJobType = "workspace_build"
 	ProvisionerJobTypeTemplateVersionDryRun ProvisionerJobType = "template_version_dry_run"
+	ProvisionerJobTypeFoundationBuild       ProvisionerJobType = "foundation_build"
 )
 
 // JobErrorCode defines the error code returned by job runner.

@@ -10257,9 +10257,9 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 
 #### Enumerated Values
 
-| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `agent-lifecycle-hooks`, `agent-plugins`, `ai-gateway-reverse-proxy`, `ai-gateway-seat-exclusion`, `chat-acp-subagents`, `chat-automations`, `chat-inline-mcp-servers`, `chat-project-sharing`, `chat-stage-metrics`, `chat-virtual-desktop`, `enable-ai-workspace-debug`, `example`, `mcp-server-http`, `no_nats_pubsub`, `notifications`, `open-preview`, `workspace-build-updates`, `workspace-capable-licensing`, `workspace-usage` |
+| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `agent-lifecycle-hooks`, `agent-plugins`, `ai-gateway-reverse-proxy`, `ai-gateway-seat-exclusion`, `chat-acp-subagents`, `chat-automations`, `chat-inline-mcp-servers`, `chat-project-sharing`, `chat-stage-metrics`, `chat-virtual-desktop`, `enable-ai-workspace-debug`, `example`, `foundations`, `mcp-server-http`, `no_nats_pubsub`, `notifications`, `open-preview`, `workspace-build-updates`, `workspace-capable-licensing`, `workspace-usage` |
 
 ## codersdk.ExperimentRule
 
@@ -14770,9 +14770,9 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 #### Enumerated Values
 
-| Value(s)                                                                 |
-|--------------------------------------------------------------------------|
-| `template_version_dry_run`, `template_version_import`, `workspace_build` |
+| Value(s)                                                                                     |
+|----------------------------------------------------------------------------------------------|
+| `foundation_build`, `template_version_dry_run`, `template_version_import`, `workspace_build` |
 
 ## codersdk.ProvisionerKey
 
@@ -15882,6 +15882,7 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
   "disable_module_cache": true,
   "display_name": "string",
   "failure_ttl_ms": 0,
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
   "icon": "string",
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "max_port_share_level": "owner",
@@ -15929,6 +15930,7 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 | `disable_module_cache`                | boolean                                                                        | false    |              | Disable module cache disables the use of cached Terraform modules during provisioning for this template. It is read-only while ModuleCacheDisabledByDeployment is true.                                                      |
 | `display_name`                        | string                                                                         | false    |              |                                                                                                                                                                                                                              |
 | `failure_ttl_ms`                      | integer                                                                        | false    |              | Failure ttl ms TimeTilDormantMillis, and TimeTilDormantAutoDeleteMillis are Premium features. Their values are used if your license is entitled to use the advanced template scheduling feature.                             |
+| `foundation_id`                       | string                                                                         | false    |              | Foundation ID is the foundation the template is attached to.                                                                                                                                                                 |
 | `icon`                                | string                                                                         | false    |              |                                                                                                                                                                                                                              |
 | `id`                                  | string                                                                         | false    |              |                                                                                                                                                                                                                              |
 | `max_port_share_level`                | [codersdk.WorkspaceAgentPortShareLevel](#codersdkworkspaceagentportsharelevel) | false    |              |                                                                                                                                                                                                                              |
@@ -16377,6 +16379,7 @@ Restarts will only happen on weekdays in this list on weeks which line up with W
     "disable_module_cache": true,
     "display_name": "string",
     "failure_ttl_ms": 0,
+    "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
     "icon": "string",
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "max_port_share_level": "owner",
