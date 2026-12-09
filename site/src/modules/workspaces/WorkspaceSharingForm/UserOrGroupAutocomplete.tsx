@@ -22,6 +22,7 @@ type UserOrGroupAutocompleteProps = {
 	value: UserOrGroupAutocompleteValue;
 	onChange: (value: UserOrGroupAutocompleteValue) => void;
 	organizationId: string;
+	groupQueryOptions?: ReturnType<typeof groupsByOrganization>;
 	exclude: ExcludableOption[];
 	label?: string;
 	className?: string;
@@ -43,6 +44,7 @@ export const UserOrGroupAutocomplete: React.FC<
 	value,
 	onChange,
 	organizationId,
+	groupQueryOptions = groupsByOrganization(organizationId),
 	exclude,
 	label = "Search for user or group",
 	className = "w-full sm:w-80",
@@ -73,7 +75,7 @@ export const UserOrGroupAutocomplete: React.FC<
 	});
 
 	const groupsQuery = useQuery({
-		...groupsByOrganization(organizationId),
+		...groupQueryOptions,
 		enabled: open,
 		placeholderData: keepPreviousData,
 	});

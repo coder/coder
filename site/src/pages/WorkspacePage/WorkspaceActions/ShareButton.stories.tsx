@@ -162,7 +162,10 @@ export const MemberSelected: Story = {
 		],
 	},
 	beforeEach: () => {
-		spyOn(API, "getGroupsByOrganization").mockResolvedValue([]);
+		spyOn(API, "getOrganizationPaginatedGroups").mockResolvedValue({
+			groups: [],
+			count: 0,
+		});
 		spyOn(API, "getOrganizationPaginatedMembers").mockResolvedValue({
 			members: [MockOrganizationMember],
 			count: 1,
