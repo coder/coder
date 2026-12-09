@@ -17,10 +17,10 @@ export const chatOverviewCardPositionClassName = cn(
 /**
  * Apply while the card is open. Sets `--chat-overview-reserve`, the right
  * padding the transcript and composer leave so the card does not cover them.
- * From 84rem the centered transcript already clears the card.
+ * From 89.5rem the centered transcript already clears the card.
  */
 export const chatOverviewReserveClassName =
-	"@min-[72rem]/chat:@max-[84rem]/chat:[--chat-overview-reserve:18rem]";
+	"@min-[72rem]/chat:@max-[89.5rem]/chat:[--chat-overview-reserve:20.75rem]";
 
 type ChatOverviewCardShellProps = React.PropsWithChildren<{
 	id?: string;
@@ -45,7 +45,7 @@ export const ChatOverviewCardShell: React.FC<ChatOverviewCardShellProps> = ({
 			aria-labelledby={headingId}
 			aria-busy={isLoading}
 			className={cn(
-				"flex w-64 flex-col divide-y divide-solid divide-border overflow-y-auto rounded-lg border border-solid border-border bg-surface-secondary text-sm shadow-md",
+				"flex w-75 flex-col divide-y divide-solid divide-border overflow-y-auto rounded-lg border border-solid border-border bg-surface-secondary text-sm shadow-md",
 				className,
 			)}
 			style={{
@@ -66,8 +66,11 @@ export const ChatOverviewCardLoadingRows: React.FC = () => (
 		<span className="sr-only">Loading overview</span>
 		{[0, 1, 2].map((row) => (
 			<div key={row} aria-hidden className="flex items-center gap-2">
-				<Skeleton variant="circular" className="size-4 shrink-0" />
-				<Skeleton variant="text" className="flex-1" />
+				<Skeleton
+					variant="circular"
+					className="size-4 shrink-0 bg-surface-quaternary"
+				/>
+				<Skeleton variant="text" className="flex-1 bg-surface-quaternary" />
 			</div>
 		))}
 	</div>
