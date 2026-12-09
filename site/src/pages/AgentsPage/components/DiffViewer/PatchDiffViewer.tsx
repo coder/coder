@@ -23,6 +23,9 @@ const ParsedPatch: React.FC<Omit<PatchDiffViewerProps, "identity">> = ({
 	...props
 }) => {
 	// CodeView hydrates this metadata in place; never reuse it for a new patch.
-	const [files] = useState(() => parseDiffString(patch));
+	// A partial patch key cannot identify the hidden lines after hydration.
+	const [files] = useState(() =>
+		parseDiffString(patch, { cacheHighlighting: !props.getFileQuery }),
+	);
 	return <CommentableDiffViewer {...props} parsedFiles={files} />;
 };

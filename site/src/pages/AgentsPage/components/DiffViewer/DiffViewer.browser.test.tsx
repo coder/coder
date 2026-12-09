@@ -1,9 +1,9 @@
 import "#/index.css";
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { createTwoFilesPatch } from "diff";
 import { QueryClient, QueryClientProvider } from "react-query";
 import { expect, test, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { API } from "#/api/api";
 import { DiffsWorkerPoolProvider } from "#/contexts/DiffsWorkerPoolProvider";
 import themes from "#/theme";
@@ -37,7 +37,7 @@ test("one local split-view expansion click loads context that can be quoted in c
 		.mockResolvedValue({ contents: newContents });
 	const addFileReference = vi.fn();
 	const queryClient = new QueryClient();
-	const { unmount } = render(
+	const { container, unmount } = render(
 		<ThemeContextProvider theme={themes.light}>
 			<QueryClientProvider client={queryClient}>
 				<DiffsWorkerPoolProvider>
@@ -75,13 +75,18 @@ test("one local split-view expansion click loads context that can be quoted in c
 	);
 	try {
 		// Pierre's split layout renders the two directional controls in shadow DOM.
-		const expand = page.getByRole("button", {
-			name: "Expand context below",
-			exact: true,
-		});
-		await expand.findElement({ timeout: 4000 });
+		const expand = await waitFor(
+			() => {
+				const button = container
+					.querySelector("diffs-container")
+					?.shadowRoot?.querySelector<HTMLElement>("[data-expand-down]");
+				if (!button) throw new Error("Expansion control is not ready");
+				return button;
+			},
+			{ timeout: 4000 },
+		);
 		expect(readFile).not.toHaveBeenCalled();
-		await expand.click();
+		await userEvent.click(expand);
 		await expect
 			.poll(() => readFile.mock.calls.length, { timeout: 4000 })
 			.toBe(1);
