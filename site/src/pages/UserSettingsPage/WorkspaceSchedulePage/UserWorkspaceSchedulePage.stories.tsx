@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { spyOn } from "storybook/test";
+import { spyOn, userEvent, within } from "storybook/test";
 import { API } from "#/api/api";
 import { userDefaultWorkspaceScheduleKey } from "#/api/queries/settings";
 import {
@@ -48,6 +48,32 @@ export const NoSchedule: Story = {
 				data: mockNoSchedule,
 			},
 		],
+	},
+};
+
+export const SaveError: Story = {
+	parameters: {
+		queries: [
+			{
+				key: userDefaultWorkspaceScheduleKey(MockUserOwner.id),
+				data: MockUserDefaultWorkspaceSchedule,
+			},
+		],
+	},
+	beforeEach: () => {
+		spyOn(API, "updateUserDefaultWorkspaceSchedule").mockRejectedValue(
+			mockApiError({ message: "Failed to save the default schedule." }),
+		);
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("switch", { name: "Auto-stop" }));
+		// Waits out the autosave delay so the screenshot shows the error.
+		await canvas.findByText(
+			"Failed to save the default schedule.",
+			{},
+			{ timeout: 3000 },
+		);
 	},
 };
 
