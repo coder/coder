@@ -905,6 +905,13 @@ type sqlcQuerier interface {
 	GetProvisionerKeyByName(ctx context.Context, arg GetProvisionerKeyByNameParams) (ProvisionerKey, error)
 	GetProvisionerLogsAfterID(ctx context.Context, arg GetProvisionerLogsAfterIDParams) ([]ProvisionerJobLog, error)
 	GetQuotaAllowanceForUser(ctx context.Context, arg GetQuotaAllowanceForUserParams) (int64, error)
+	// Sum the daily cost of the latest build of each of the user's workspaces in
+	// the organization. The LATERAL subquery reads one row per workspace through
+	// the unique (workspace_id, build_number) index instead of every build in the
+	// user's history. CommitQuota runs this query under SERIALIZABLE isolation,
+	// so reading only those rows keeps the SSI predicate locks narrow. A wider
+	// read (for example a sequential scan of workspace_builds) is promoted to a
+	// relation lock, and then unrelated users' quota commits conflict.
 	GetQuotaConsumedForUser(ctx context.Context, arg GetQuotaConsumedForUserParams) (int64, error)
 	// Count regular workspaces: only those whose first successful 'start' build
 	// was not initiated by the prebuild system user.

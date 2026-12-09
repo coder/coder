@@ -198,6 +198,7 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 		licenseMetricsCollector: &license.MetricsCollector{
 			Entitlements: options.Entitlements,
 		},
+		quotaLocks: newQuotaLocks(),
 	}
 	// This must happen before coderd initialization!
 	options.PostAuthAdditionalHeadersFunc = api.writeEntitlementWarningsHeader
@@ -950,6 +951,11 @@ type API struct {
 
 	aibridgeproxydHandler http.Handler
 	aiSeatTracker         *aiseats.SeatTracker
+
+	// quotaLocks serializes this replica's quota commits per owner and
+	// organization. It lives here rather than on the committer because the
+	// committer is rebuilt when entitlements change.
+	quotaLocks *quotaLocks
 }
 
 // writeEntitlementWarningsHeader writes the entitlement warnings to the response header
@@ -1076,6 +1082,7 @@ func (api *API) updateEntitlements(ctx context.Context) error {
 					Log:      api.Logger.Named("quota_committer"),
 					Database: api.Database,
 					Clock:    api.Clock,
+					Locks:    api.quotaLocks,
 				}
 				qcPtr := proto.QuotaCommitter(&committer)
 				api.AGPL.QuotaCommitter.Store(&qcPtr)
