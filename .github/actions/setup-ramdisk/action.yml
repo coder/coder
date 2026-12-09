@@ -1,0 +1,58 @@
+name: "Setup RAM disks (Windows)"
+description: |
+  Creates two RAM disks on Windows runners with Arsenal Image Mounter: R:
+  for Postgres data, and one mounted over RUNNER_TEMP for caches and
+  temporary files. The system disk of these runners is very slow.
+  This is a no-op on non-Windows runners.
+runs:
+  using: "composite"
+  steps:
+    - name: Install Arsenal Image Mounter
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        base_url="https://github.com/ArsenalRecon/Arsenal-Image-Mounter/raw/5961f922c5b99ec29acc4af4b60b909b402eed95"
+
+        fetch() {
+          local name="$1" sha256="$2" url="$3"
+          curl \
+            --retry 5 \
+            --retry-delay 5 \
+            --fail \
+            --retry-all-errors \
+            -L \
+            -C - \
+            -o "$name.zip" \
+            "$url"
+          echo "$sha256  $name.zip" | sha256sum --check
+          mkdir "$name"
+          # Git Bash has no unzip and its tar cannot read zip archives.
+          # The tar that ships with Windows can.
+          "$SYSTEMROOT/System32/tar.exe" -xf "$name.zip" -C "$name"
+        }
+
+        mkdir ~/aim
+        cd ~/aim
+        fetch aim_ll a628fd0bb4b1657b2b89fd8972937b4d9c4b1292ea16764208fa63fc0ce84d54 \
+          "$base_url/Command%20line%20applications/aim_ll.zip"
+        fetch DriverFiles cc03472b689f23b1c66d1764b7a12e7212146b5c1f70e2613666efcd93b97192 \
+          "$base_url/DriverSetup/DriverFiles.zip"
+
+        aim_ll/x64/aim_ll.exe --install DriverFiles
+
+    - name: Create RAM disks
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        aim_ll=~/aim/aim_ll/x64/aim_ll.exe
+
+        "$aim_ll" -a -s "20%" -m R: -p "/fs:ntfs /q /y"
+
+        # Earlier steps already keep files in RUNNER_TEMP that later steps
+        # rely on, so carry its contents over to the RAM disk.
+        mkdir "$RUNNER_TEMP"_tmp
+        cp -r "$RUNNER_TEMP"/. "$RUNNER_TEMP"_tmp
+        rm -rf "$RUNNER_TEMP"/*
+        "$aim_ll" -a -s "40%" -m "$RUNNER_TEMP" -p "/fs:ntfs /q /y"
+        cp -r "$RUNNER_TEMP"_tmp/. "$RUNNER_TEMP"
+        rm -rf "$RUNNER_TEMP"_tmp

@@ -56,10 +56,15 @@ func TestResolveModelCallReasoningModeWire(t *testing.T) {
 			server.aibridgeTransportFactory = aibridgeTestFactoryPointer(factory)
 			chat := database.Chat{ID: uuid.New(), OwnerID: uuid.New()}
 			var baseline map[string]any
-			for _, mode := range []string{"", "pro", ""} {
+			for _, tc := range []struct {
+				mode      string
+				reasoning *bool
+			}{{}, {mode: "pro"}, {}, {mode: "pro", reasoning: ptr.Ref(false)}} {
+				mode := tc.mode
 				config := titleOverrideModelConfig("gpt-5.6-sol", true)
 				config.AIProviderID = uuid.NullUUID{UUID: provider.ID, Valid: true}
 				callConfig := codersdk.ChatModelCallConfig{
+					Capabilities:    codersdk.ChatModelCapabilities{Reasoning: tc.reasoning},
 					ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref(codersdk.ChatModelReasoningEffortHigh), Max: ptr.Ref(codersdk.ChatModelReasoningEffortHigh)},
 					ProviderOptions: &codersdk.ChatModelProviderOptions{OpenAI: &codersdk.ChatModelOpenAIProviderOptions{
 						ReasoningSummary: ptr.Ref("detailed"), ServiceTier: ptr.Ref("priority"),
@@ -93,6 +98,10 @@ func TestResolveModelCallReasoningModeWire(t *testing.T) {
 					require.NoError(t, err)
 				}
 				got := <-seen
+				if tc.reasoning != nil {
+					require.NotContains(t, got, "reasoning")
+					continue
+				}
 				reasoning, ok := got["reasoning"].(map[string]any)
 				require.True(t, ok)
 				require.Equal(t, "medium", reasoning["effort"])

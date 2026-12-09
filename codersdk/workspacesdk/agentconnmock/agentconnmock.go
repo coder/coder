@@ -574,6 +574,21 @@ func (mr *MockAgentConnMockRecorder) ReconnectingPTY(ctx, id, height, width, com
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReconnectingPTY", reflect.TypeOf((*MockAgentConn)(nil).ReconnectingPTY), varargs...)
 }
 
+// ReconnectingPTYStatus mocks base method.
+func (m *MockAgentConn) ReconnectingPTYStatus(ctx context.Context, id uuid.UUID) (workspacesdk.ReconnectingPTYStatus, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReconnectingPTYStatus", ctx, id)
+	ret0, _ := ret[0].(workspacesdk.ReconnectingPTYStatus)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReconnectingPTYStatus indicates an expected call of ReconnectingPTYStatus.
+func (mr *MockAgentConnMockRecorder) ReconnectingPTYStatus(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReconnectingPTYStatus", reflect.TypeOf((*MockAgentConn)(nil).ReconnectingPTYStatus), ctx, id)
+}
+
 // RecreateDevcontainer mocks base method.
 func (m *MockAgentConn) RecreateDevcontainer(ctx context.Context, devcontainerID string) (codersdk.Response, error) {
 	m.ctrl.T.Helper()
