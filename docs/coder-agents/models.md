@@ -247,6 +247,24 @@ Each model has two reasoning effort settings.
 **Max Reasoning Effort** is the highest level a user can select.
 Both accept `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
 
+Coder detects a reasoning model from the model identifier.
+Coder treats a Gemini 3 or later model as a reasoning model, including a model released after your Coder version.
+To override the detection for a model, expand **Advanced** in the model form and set **Reasoning** to one of these values:
+
+- **Auto**: Coder uses its own detection.
+- **On**: Select this value for a reasoning model that Coder doesn't detect, such as a model released after your Coder version.
+  A Gemini model receives a thinking configuration and shows its thoughts, and Coder maps the selected reasoning effort to `low`, `medium`, or `high`.
+  For a model on an OpenAI or Azure OpenAI provider, or a non-Claude model on AWS Bedrock, Coder omits **Temperature** and **Top P**.
+  Chat Completions requests to an Azure OpenAI model use `max_completion_tokens` instead of `max_tokens`.
+  **On** changes no other model, and it doesn't change a model that Coder already detects as a reasoning model.
+- **Off**: Select this value for a model that rejects reasoning settings.
+  Coder sends no reasoning effort and no Gemini thinking configuration.
+  Coder also sends no **Thinking Budget Tokens**, **Reasoning Mode**, **Reasoning Summary**, or thinking options in the [Google](#google) table.
+  Coder keeps the saved values.
+  Users can't select a reasoning effort for the model.
+  For a model on an OpenAI or Azure OpenAI provider, or a non-Claude model on AWS Bedrock, Coder sends **Temperature** and **Top P**.
+  Chat Completions requests to an Azure OpenAI model use `max_tokens`.
+
 ### Provider-specific options
 
 Each provider type exposes additional options relevant to its models.
@@ -261,17 +279,17 @@ These fields appear dynamically in the admin UI when you select a provider.
 
 #### OpenAI
 
-| Option                | Description                                                                                                                                                                                                                                                                                                                                          |
-|-----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Max Completion Tokens | Cap on completion tokens for Chat Completions requests.                                                                                                                                                                                                                                                                                              |
-| Parallel Tool Calls   | Whether the model can call multiple tools at once.                                                                                                                                                                                                                                                                                                   |
-| Reasoning Mode        | Set to `pro` to use OpenAI's Pro reasoning mode. Supported from the GPT-5.6 Sol generation; requests fail on models that do not support it. Pro increases model work, latency, and token usage. It requires the Responses API and a reasoning model, so it is rejected when the **Use Responses API** or **Reasoning Model** override is set to Off. |
+| Option                | Description                                                                                                                                                                                                                                                                                                 |
+|-----------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Max Completion Tokens | Cap on completion tokens for Chat Completions requests.                                                                                                                                                                                                                                                     |
+| Parallel Tool Calls   | Whether the model can call multiple tools at once.                                                                                                                                                                                                                                                          |
+| Reasoning Mode        | Set to `pro` to use OpenAI's Pro reasoning mode. Supported from the GPT-5.6 Sol generation; requests fail on models that do not support it. Pro increases model work, latency, and token usage. It requires the Responses API, so it is rejected when the **Use Responses API** override is set to **Off**. |
 
 #### Azure OpenAI
 
 Coder detects a reasoning model from the model identifier.
 For Azure OpenAI, the identifier is the Azure deployment name, so Coder can't detect a reasoning model that you deployed under a name such as `my-prod`.
-For that model, expand **Advanced** in the model form and set **Reasoning Model** to **On**.
+For that model, expand **Advanced** in the model form and set **Reasoning** to **On**.
 Otherwise, requests to the model might fail with `'max_tokens' is not supported with this model`.
 
 #### Google

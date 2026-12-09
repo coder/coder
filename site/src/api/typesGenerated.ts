@@ -3430,8 +3430,17 @@ export interface ChatModelCallConfig {
 	readonly presence_penalty?: number;
 	readonly frequency_penalty?: number;
 	readonly reasoning_effort?: ChatModelReasoningEffortConfig;
+	readonly capabilities?: ChatModelCapabilities;
 	readonly openai_config?: ChatModelOpenAIConfig;
 	readonly provider_options?: ChatModelProviderOptions;
+}
+
+// From codersdk/chats.go
+/**
+ * ChatModelCapabilities overrides what Coder detects a model supports.
+ */
+export interface ChatModelCapabilities {
+	readonly reasoning?: boolean;
 }
 
 // From codersdk/chats.go
@@ -3480,6 +3489,9 @@ export interface ChatModelOpenAICompatProviderOptions {
  */
 export interface ChatModelOpenAIConfig {
 	readonly use_responses_api?: boolean;
+	/**
+	 * @deprecated use ChatModelCapabilities.Reasoning.
+	 */
 	readonly reasoning_model?: boolean;
 }
 

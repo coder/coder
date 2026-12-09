@@ -24148,6 +24148,9 @@ const docTemplate = `{
         "codersdk.ChatModelCallConfig": {
             "type": "object",
             "properties": {
+                "capabilities": {
+                    "$ref": "#/definitions/codersdk.ChatModelCapabilities"
+                },
                 "frequency_penalty": {
                     "type": "number"
                 },
@@ -24174,6 +24177,14 @@ const docTemplate = `{
                 },
                 "top_p": {
                     "type": "number"
+                }
+            }
+        },
+        "codersdk.ChatModelCapabilities": {
+            "type": "object",
+            "properties": {
+                "reasoning": {
+                    "type": "boolean"
                 }
             }
         },
@@ -24237,6 +24248,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "reasoning_model": {
+                    "description": "Deprecated: use ChatModelCapabilities.Reasoning.",
                     "type": "boolean"
                 },
                 "use_responses_api": {
