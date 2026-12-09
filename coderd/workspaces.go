@@ -218,6 +218,41 @@ func (api *API) workspaces(rw http.ResponseWriter, r *http.Request) {
 	// We need the technical row to present the correct count on every page.
 	filter.WithSummary = true
 
+	// The outdated: filter makes the query compare each workspace's
+	// latest build with its template's active version without
+	// checking template:read. Build a template filter to restrict the
+	// search, so the query only matches on templates the requester is
+	// authorized to read. Converting the workspaces below also uses
+	// the templates fetched here instead of fetching them again.
+	var readableTemplates []database.Template
+	if filter.UsingActive.Valid {
+		var err error
+		readableTemplates, err = api.Database.GetTemplatesWithFilter(ctx, database.GetTemplatesWithFilterParams{
+			OrganizationID: filter.OrganizationID,
+			IDs:            filter.TemplateIDs,
+		})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+				Message: "Internal error fetching templates.",
+				Detail:  err.Error(),
+			})
+			return
+		}
+		// An empty filter.TemplateIDs means no template filter, so the query
+		// would match on templates the requester is not authorized to read.
+		if len(readableTemplates) == 0 {
+			httpapi.Write(ctx, rw, http.StatusOK, codersdk.WorkspacesResponse{
+				Workspaces: []codersdk.Workspace{},
+				Count:      0,
+			})
+			return
+		}
+		filter.TemplateIDs = make([]uuid.UUID, 0, len(readableTemplates))
+		for _, template := range readableTemplates {
+			filter.TemplateIDs = append(filter.TemplateIDs, template.ID)
+		}
+	}
+
 	// GetWorkspaces authorizes the query itself, so we don't prepare a SQL
 	// filter here.
 	workspaceRows, err := api.Database.GetWorkspaces(ctx, filter)
@@ -263,13 +298,20 @@ func (api *API) workspaces(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data, err := api.workspaceData(ctx, workspaces, wsrelated.All())
+	relatedCfg := wsrelated.All()
+	if filter.UsingActive.Valid {
+		relatedCfg.Template = false
+	}
+	data, err := api.workspaceData(ctx, workspaces, relatedCfg)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error fetching workspace resources.",
 			Detail:  err.Error(),
 		})
 		return
+	}
+	if filter.UsingActive.Valid {
+		data.templates = readableTemplates
 	}
 
 	wss, err := convertWorkspaces(
@@ -2928,10 +2970,11 @@ var errWorkspaceBuildNotFound = xerrors.New("workspace build not found")
 
 // singleWorkspaceData loads related data for one workspace. Unlike the batch
 // workspaceData, which omits templates the actor cannot read so list endpoints
-// can skip them, it returns errWorkspaceTemplateUnauthorized when the template
-// was requested but is absent, and errWorkspaceBuildNotFound when the latest
-// build was requested but is absent. Callers map those errors to the response
-// their endpoint requires (403, 404, or an SSE error).
+// can return those workspaces without template data, it returns
+// errWorkspaceTemplateUnauthorized when the template was requested but is
+// absent, and errWorkspaceBuildNotFound when the latest build was requested but
+// is absent. Callers map those errors to the response their endpoint requires
+// (403, 404, or an SSE error).
 func (api *API) singleWorkspaceData(ctx context.Context, workspace database.Workspace, cfg wsrelated.Config) (workspaceData, error) {
 	data, err := api.workspaceData(ctx, []database.Workspace{workspace}, cfg)
 	if err != nil {
@@ -3008,19 +3051,19 @@ func convertWorkspaces(
 
 	apiWorkspaces := make([]codersdk.Workspace, 0, len(workspaces))
 	for _, workspace := range workspaces {
-		// If any data is missing from the workspace, just skip returning
-		// this workspace. This is not ideal, but the user cannot read
-		// all the workspace's data, so do not show them.
-		// Ideally we could just return some sort of "unknown" for the missing
-		// fields?
+		// Every workspace has a build, and builds are loaded as the system,
+		// so a missing build means inconsistent data, not a permission
+		// problem. Since the latest build is a core part of the workspace,
+		// degrade by skipping the workspace.
 		build, exists := buildByWorkspaceID[workspace.ID]
 		if !exists {
 			continue
 		}
-		template, exists := templateByID[workspace.TemplateID]
-		if !exists {
-			continue
-		}
+		// The template is absent when the requester can't read it or
+		// it is deleted. Return the workspace anyway so the response
+		// matches the count from GetWorkspaces; convertWorkspace
+		// reports the missing template through TemplateAccessible.
+		template := templateByID[workspace.TemplateID]
 		appStatus := appStatusesByWorkspaceID[workspace.ID]
 
 		w, err := convertWorkspace(
@@ -3091,11 +3134,20 @@ func convertWorkspace(
 		}
 	}
 
-	ttlMillis := convertWorkspaceTTLMillis(workspace.Ttl)
-	// If the template doesn't allow a workspace-configured value, then report the
-	// template value instead.
-	if !template.AllowUserAutostop {
-		ttlMillis = convertWorkspaceTTLMillis(sql.NullInt64{Valid: true, Int64: template.DefaultTTL})
+	// Not loaded means not requested, the requester can't read it, or it is
+	// deleted. Template-derived values must not be computed from it.
+	templateLoaded := template.ID != uuid.Nil
+
+	// Without the template the effective TTL is unknown, and the stored TTL
+	// may be a copy of the template's default, so leave it unset.
+	var ttlMillis *int64
+	if templateLoaded {
+		ttlMillis = convertWorkspaceTTLMillis(workspace.Ttl)
+		// If the template doesn't allow a workspace-configured value, then report the
+		// template value instead.
+		if !template.AllowUserAutostop {
+			ttlMillis = convertWorkspaceTTLMillis(sql.NullInt64{Valid: true, Int64: template.DefaultTTL})
+		}
 	}
 
 	// Only show favorite status if you own the workspace.
@@ -3125,7 +3177,8 @@ func convertWorkspace(
 		TemplateActiveVersionID:              template.ActiveVersionID,
 		TemplateRequireActiveVersion:         template.RequireActiveVersion,
 		TemplateUseClassicParameterFlow:      template.UseClassicParameterFlow,
-		Outdated:                             workspaceBuild.TemplateVersionID.String() != template.ActiveVersionID.String(),
+		TemplateAccessible:                   templateLoaded,
+		Outdated:                             templateLoaded && workspaceBuild.TemplateVersionID.String() != template.ActiveVersionID.String(),
 		Name:                                 workspace.Name,
 		AutostartSchedule:                    autostartSchedule,
 		TTLMillis:                            ttlMillis,

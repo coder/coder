@@ -79,6 +79,13 @@ type Workspace struct {
 	// returns false.
 	IsPrebuild bool                   `json:"is_prebuild" wsrelated:""`
 	SharedWith []SharedWorkspaceActor `json:"shared_with,omitempty" wsrelated:""`
+	// Whether the fields that need the workspace's template are populated.
+	// It is false when the requester can't read the template, the template
+	// is deleted, or `include_related` leaves out `template`. Most of those
+	// fields then hold zero values, `ttl_ms` is omitted, and `outdated` is
+	// false because it can't be determined. `template_name`,
+	// `template_display_name`, and `template_icon` are always populated.
+	TemplateAccessible bool `json:"template_accessible" wsrelated:"template"`
 }
 
 func (w Workspace) FullName() string {

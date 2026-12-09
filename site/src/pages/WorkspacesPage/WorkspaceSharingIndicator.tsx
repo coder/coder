@@ -10,7 +10,8 @@ import {
 
 type WorkspaceSharingIndicatorProps = {
 	sharedWith: readonly SharedWorkspaceActor[];
-	settingsPath: string;
+	/** The "Change permissions" link is hidden when this is undefined. */
+	settingsPath: string | undefined;
 };
 
 export const WorkspaceSharingIndicator: React.FC<
@@ -35,7 +36,7 @@ export const WorkspaceSharingIndicator: React.FC<
 			>
 				<UsersIcon className="size-icon-xs" />
 			</TooltipTrigger>
-			<TooltipContent className="w-56 p-0">
+			<TooltipContent className="w-56 p-0 pb-3">
 				<div className="px-3 py-2">
 					<h2 className="m-0 text-sm font-semibold text-content-primary">
 						Workspace permissions
@@ -59,16 +60,18 @@ export const WorkspaceSharingIndicator: React.FC<
 						);
 					})}
 				</ul>
-				<div className="px-3 pb-3 pt-4">
-					<Link
-						href={settingsPath}
-						className="text-sm text-content-link font-medium"
-						onClick={(e) => e.stopPropagation()}
-						showExternalIcon={false}
-					>
-						Change permissions
-					</Link>
-				</div>
+				{settingsPath && (
+					<div className="px-3 pt-4">
+						<Link
+							href={settingsPath}
+							className="text-sm text-content-link font-medium"
+							onClick={(e) => e.stopPropagation()}
+							showExternalIcon={false}
+						>
+							Change permissions
+						</Link>
+					</div>
+				)}
 			</TooltipContent>
 		</Tooltip>
 	);

@@ -343,6 +343,7 @@ of the template will be used.
       ]
     }
   ],
+  "template_accessible": true,
   "template_active_version_id": "b0da9c29-67d8-4c87-888c-bafe356f7f3c",
   "template_allow_user_cancel_workspace_jobs": true,
   "template_display_name": "string",
@@ -733,6 +734,7 @@ Use it when you know the workspace name but not its ID.
       ]
     }
   ],
+  "template_accessible": true,
   "template_active_version_id": "b0da9c29-67d8-4c87-888c-bafe356f7f3c",
   "template_allow_user_cancel_workspace_jobs": true,
   "template_display_name": "string",
@@ -1091,6 +1093,7 @@ of the template will be used.
       ]
     }
   ],
+  "template_accessible": true,
   "template_active_version_id": "b0da9c29-67d8-4c87-888c-bafe356f7f3c",
   "template_allow_user_cancel_workspace_jobs": true,
   "template_display_name": "string",
@@ -1388,6 +1391,7 @@ Use it to find workspaces by owner, template, or status, for example `owner:me s
           ]
         }
       ],
+      "template_accessible": true,
       "template_active_version_id": "b0da9c29-67d8-4c87-888c-bafe356f7f3c",
       "template_allow_user_cancel_workspace_jobs": true,
       "template_display_name": "string",
@@ -1717,6 +1721,7 @@ Use `include_related` to return only part of the related data.
       ]
     }
   ],
+  "template_accessible": true,
   "template_active_version_id": "b0da9c29-67d8-4c87-888c-bafe356f7f3c",
   "template_allow_user_cancel_workspace_jobs": true,
   "template_display_name": "string",
@@ -2388,6 +2393,7 @@ Requires permission to update the workspace.
       ]
     }
   ],
+  "template_accessible": true,
   "template_active_version_id": "b0da9c29-67d8-4c87-888c-bafe356f7f3c",
   "template_allow_user_cancel_workspace_jobs": true,
   "template_display_name": "string",

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, userEvent, waitFor } from "storybook/test";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import type { SharedWorkspaceActor } from "#/api/typesGenerated";
 import { generateUUID } from "#/utils/random";
 import { WorkspaceSharingIndicator } from "./WorkspaceSharingIndicator";
@@ -61,6 +61,21 @@ export const SingleUser: Story = {
 				expect(screen.getByRole("dialog")).toHaveTextContent("alice"),
 			);
 		});
+	},
+};
+
+export const WithoutChangePermissionsLink: Story = {
+	args: {
+		sharedWith: [mockUser("alice")],
+		settingsPath: undefined,
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.hover(
+			within(canvasElement).getByRole("button", {
+				name: "Workspace permissions",
+			}),
+		);
+		await screen.findByRole("dialog");
 	},
 };
 

@@ -91,6 +91,8 @@ For full command details, see [`coder sharing`](../reference/cli/sharing/index.m
 - `admin` allows for all of the above, as well as the ability to rename the workspace, update at any time, and invite others with the `use` role.
 - Neither role allows for the user to delete the workspace.
 - After removing a user/group, a workspace restart is required for the removal to take effect.
+- The users and groups you share with also need permission to view the workspace's template.
+  Refer to [Use a shared workspace](#use-a-shared-workspace).
 
 <a id="using-a-shared-workspace"></a>
 
@@ -99,6 +101,11 @@ For full command details, see [`coder sharing`](../reference/cli/sharing/index.m
 Once a workspace is shared, you can find the shared workspace by filtering for "Shared" in the Workspaces page.
 
 ![Sharing with a user or group](../images/user-guides/workspace-sharing-shared-view.png)
+
+To open or manage a shared workspace, you also need permission to view its template.
+[Template permissions](../templates/template-permissions.md) can restrict who has it.
+Without it, the workspace still appears on the **Workspaces** page, with a warning icon next to its name, but you can't open, start, or stop it.
+Ask an administrator for access to the template.
 
 <a id="accessing-workspace-apps-in-shared-workspaces"></a>
 
