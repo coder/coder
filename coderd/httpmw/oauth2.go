@@ -36,6 +36,7 @@ type ExtractOAuth2Option func(*extractOAuth2Options)
 
 type extractOAuth2Options struct {
 	allowMergeState bool
+	deviceFlow      bool
 }
 
 // WithOAuth2MergeState lets the oidc_merge_state query parameter supply the
@@ -45,6 +46,15 @@ type extractOAuth2Options struct {
 func WithOAuth2MergeState() ExtractOAuth2Option {
 	return func(o *extractOAuth2Options) {
 		o.allowMergeState = true
+	}
+}
+
+// WithOAuth2DeviceFlow marks a route whose config exchanges device codes. The
+// device login page reuses the state for every poll and, after a reload, for a
+// new code, so a failed exchange keeps the flow cookies.
+func WithOAuth2DeviceFlow() ExtractOAuth2Option {
+	return func(o *extractOAuth2Options) {
+		o.deviceFlow = true
 	}
 }
 
@@ -71,20 +81,11 @@ func clearOAuth2FlowCookies(rw http.ResponseWriter, cookieCfg codersdk.HTTPCooki
 	}
 }
 
-// deviceFlowError reports whether a code exchange error is one of the device
-// access token errors in RFC 8628 section 3.5, and whether the client should
-// poll again. The device flow login page polls the callback with the same
-// state, and after an expired or denied code, reloading the page requests a
-// new code under that state, so these errors keep the flow cookies.
-func deviceFlowError(err error) (isDeviceFlow bool, retryable bool) {
-	switch err.Error() {
-	case "authorization_pending", "slow_down":
-		return true, true
-	case "expired_token", "access_denied":
-		return true, false
-	default:
-		return false, false
-	}
+// isDeviceFlowPending reports whether err is an RFC 8628 section 3.5 device
+// access token error that asks the client to poll again.
+func isDeviceFlowPending(err error) bool {
+	detail := err.Error()
+	return detail == "authorization_pending" || detail == "slow_down"
 }
 
 type OAuth2State struct {
@@ -300,8 +301,8 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 				return
 			}
 
-			// Every callback outcome except a device flow error ends the
-			// authorization flow and clears its cookies.
+			// Every callback outcome except a failed device code exchange
+			// ends the authorization flow and clears its cookies.
 			writeCallbackError := func(status int, resp codersdk.Response) {
 				clearOAuth2FlowCookies(rw, cookieCfg)
 				httpapi.Write(ctx, rw, status, resp)
@@ -399,16 +400,15 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 
 			oauthToken, err := config.Exchange(ctx, code, exchangeOpts...)
 			if err != nil {
-				isDeviceFlow, retryable := deviceFlowError(err)
 				errorCode := http.StatusInternalServerError
-				if retryable {
+				if isDeviceFlowPending(err) {
 					errorCode = http.StatusBadRequest
 				}
 				resp := codersdk.Response{
 					Message: "Failed exchanging Oauth code.",
 					Detail:  err.Error(),
 				}
-				if isDeviceFlow {
+				if o.deviceFlow {
 					httpapi.Write(ctx, rw, errorCode, resp)
 					return
 				}

@@ -1754,9 +1754,13 @@ func New(options *Options) *API {
 				r.Route("/oauth2", func(r chi.Router) {
 					r.Get("/github/device", api.userOAuth2GithubDevice)
 					r.Route("/github", func(r chi.Router) {
+						githubOpts := []httpmw.ExtractOAuth2Option{httpmw.WithOAuth2MergeState()}
+						if options.GithubOAuth2Config != nil && options.GithubOAuth2Config.DeviceFlowEnabled {
+							githubOpts = append(githubOpts, httpmw.WithOAuth2DeviceFlow())
+						}
 						r.Use(
 							// Github supports PKCE S256
-							httpmw.ExtractOAuth2(options.GithubOAuth2Config, options.HTTPClient, options.DeploymentValues.HTTPCookies, nil, options.GithubOAuth2Config.PKCESupported(), nil, "", httpmw.WithOAuth2MergeState()),
+							httpmw.ExtractOAuth2(options.GithubOAuth2Config, options.HTTPClient, options.DeploymentValues.HTTPCookies, nil, options.GithubOAuth2Config.PKCESupported(), nil, "", githubOpts...),
 						)
 						r.Get("/callback", api.userOAuth2Github)
 					})

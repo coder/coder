@@ -284,6 +284,7 @@ func TestOAuth2CallbackFlowCookies(t *testing.T) {
 		name        string
 		query       string
 		exchangeErr error
+		deviceFlow  bool
 		wantStatus  int
 		wantCleared bool
 	}{
@@ -306,31 +307,32 @@ func TestOAuth2CallbackFlowCookies(t *testing.T) {
 			wantStatus:  http.StatusInternalServerError,
 			wantCleared: true,
 		},
-		// The device flow reuses the state across polls and across new
-		// codes after an expired or denied one, so its errors keep the
-		// cookies.
+		{
+			name:        "DeviceFlowSuccess",
+			query:       "code=test&state=s",
+			deviceFlow:  true,
+			wantStatus:  http.StatusOK,
+			wantCleared: true,
+		},
 		{
 			name:        "DeviceFlowPending",
 			query:       "code=test&state=s",
 			exchangeErr: xerrors.New("authorization_pending"),
+			deviceFlow:  true,
 			wantStatus:  http.StatusBadRequest,
 		},
 		{
 			name:        "DeviceFlowSlowDown",
 			query:       "code=test&state=s",
 			exchangeErr: xerrors.New("slow_down"),
+			deviceFlow:  true,
 			wantStatus:  http.StatusBadRequest,
 		},
 		{
-			name:        "DeviceFlowExpiredToken",
+			name:        "DeviceFlowExchangeFails",
 			query:       "code=test&state=s",
-			exchangeErr: xerrors.New("expired_token"),
-			wantStatus:  http.StatusInternalServerError,
-		},
-		{
-			name:        "DeviceFlowAccessDenied",
-			query:       "code=test&state=s",
-			exchangeErr: xerrors.New("access_denied"),
+			exchangeErr: xerrors.New("connection reset by peer"),
+			deviceFlow:  true,
 			wantStatus:  http.StatusInternalServerError,
 		},
 	} {
@@ -340,8 +342,12 @@ func TestOAuth2CallbackFlowCookies(t *testing.T) {
 			for _, name := range flowCookies {
 				req.AddCookie(&http.Cookie{Name: name, Value: "s"})
 			}
+			var opts []httpmw.ExtractOAuth2Option
+			if tc.deviceFlow {
+				opts = append(opts, httpmw.WithOAuth2DeviceFlow())
+			}
 			res := httptest.NewRecorder()
-			httpmw.ExtractOAuth2(&callbackProvider{err: tc.exchangeErr}, nil, codersdk.HTTPCookieConfig{}, nil, nil, nil, "")(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+			httpmw.ExtractOAuth2(&callbackProvider{err: tc.exchangeErr}, nil, codersdk.HTTPCookieConfig{}, nil, nil, nil, "", opts...)(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
 				rw.WriteHeader(http.StatusOK)
 			})).ServeHTTP(res, req)
 			require.Equal(t, tc.wantStatus, res.Result().StatusCode)

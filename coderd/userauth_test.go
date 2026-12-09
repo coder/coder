@@ -1181,7 +1181,10 @@ func TestUserOAuth2Github(t *testing.T) {
 					}}, nil
 				},
 				DeviceFlowEnabled: true,
-				ExchangeDeviceCode: func(_ context.Context, _ string) (*oauth2.Token, error) {
+				ExchangeDeviceCode: func(_ context.Context, deviceCode string) (*oauth2.Token, error) {
+					if deviceCode == "expired" {
+						return nil, xerrors.New("expired_token")
+					}
 					return &oauth2.Token{
 						AccessToken:  "access_token",
 						RefreshToken: "refresh_token",
@@ -1217,6 +1220,28 @@ func TestUserOAuth2Github(t *testing.T) {
 		require.Equal(t, "/login/device", location.Path)
 		query := location.Query()
 		require.NotEmpty(t, query.Get("state"))
+
+		// A failed exchange keeps the state cookie, so reloading the device
+		// page can poll again with a new code under the same state.
+		oauthURL, err = client.URL.Parse("/api/v2/users/oauth2/github/callback?code=expired&state=somestate")
+		require.NoError(t, err)
+		req, err = http.NewRequestWithContext(context.Background(), "GET", oauthURL.String(), nil)
+		require.NoError(t, err)
+		req.AddCookie(&http.Cookie{
+			Name:  "oauth_state",
+			Value: "somestate",
+		})
+		req.AddCookie(&http.Cookie{
+			Name:  codersdk.OAuth2PKCEVerifier,
+			Value: oauth2.GenerateVerifier(),
+		})
+		res, err = client.HTTPClient.Do(req)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, http.StatusInternalServerError, res.StatusCode)
+		for _, cookie := range res.Cookies() {
+			require.NotEqual(t, codersdk.OAuth2StateCookie, cookie.Name, "failed device code exchange must not change the state cookie")
+		}
 
 		// Ensure that we return a JSON response when the code is successfully exchanged.
 		oauthURL, err = client.URL.Parse("/api/v2/users/oauth2/github/callback?code=hey&state=somestate")
