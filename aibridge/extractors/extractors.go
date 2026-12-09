@@ -1,5 +1,6 @@
 // Package extractors derives recording facts from the bytes proxy mode
-// forwards, without changing them.
+// forwards. Requests are rewritten only to ask upstream for facts it omits by
+// default.
 package extractors
 
 import (
@@ -16,10 +17,13 @@ import (
 )
 
 // Extractor provides a way to extract facts from a request and response body.
-// It is request-scoped. Each phase runs at most once, request first.
+// It is request-scoped. Each method runs at most once, in declaration order.
 type Extractor interface {
 	// ExtractRequest adds Model and CorrelatingToolCallID to the start record.
 	ExtractRequest(reqBody []byte, start *recorder.InterceptionRecord) error
+	// RewriteRequest returns the request body to forward upstream. reqBody
+	// must not be modified. On error, the caller forwards reqBody.
+	RewriteRequest(reqBody []byte) ([]byte, error)
 	// ExtractResponse returns the recording facts of the final upstream
 	// response. body is the completed capture, partial if capture failed, and
 	// nil if no response was received, which yields an empty result. On error,
