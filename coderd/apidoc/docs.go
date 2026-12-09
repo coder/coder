@@ -5187,6 +5187,18 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/codersdk.ChatDiffContents"
                         }
+                    },
+                    "429": {
+                        "description": "The Git provider rate limits the request.",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Response"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying."
+                            }
+                        }
                     }
                 },
                 "security": [
@@ -23476,6 +23488,10 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "diff": {
+                    "type": "string"
+                },
+                "head_sha": {
+                    "description": "HeadSHA is the head commit of the diff. It is empty if the provider\ncannot identify it for this diff, for example if the pull request\nchanged during the read or could not be revalidated.",
                     "type": "string"
                 },
                 "provider": {

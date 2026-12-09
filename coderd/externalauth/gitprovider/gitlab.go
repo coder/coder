@@ -229,7 +229,7 @@ func (g *gitlabProvider) FetchPullRequestDiff(
 	ctx context.Context,
 	token string,
 	ref PRRef,
-) (string, error) {
+) (Diff, error) {
 	pid := gitLabPID(ref.Owner, ref.Repo)
 
 	// Make a direct HTTP request instead of using the library's
@@ -240,7 +240,7 @@ func (g *gitlabProvider) FetchPullRequestDiff(
 		g.client.BaseURL().String(), url.PathEscape(pid), ref.Number)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return "", g.wrapError(err, "create raw diffs request")
+		return Diff{}, g.wrapError(err, "create raw diffs request")
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -248,22 +248,22 @@ func (g *gitlabProvider) FetchPullRequestDiff(
 
 	resp, err := g.client.HTTPClient().Do(req)
 	if err != nil {
-		return "", g.wrapError(err, "get merge request raw diffs")
+		return Diff{}, g.wrapError(err, "get merge request raw diffs")
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		if rlErr := checkRateLimitError(resp, g.clock, "RateLimit-Reset"); rlErr != nil {
-			return "", rlErr
+		if rlErr := checkRateLimitError(resp, g.clock, gitlabRateLimitHeaders); rlErr != nil {
+			return Diff{}, rlErr
 		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
 		if readErr != nil {
-			return "", g.wrapError(
+			return Diff{}, g.wrapError(
 				xerrors.Errorf("unexpected status %d", resp.StatusCode),
 				"get merge request raw diffs",
 			)
 		}
-		return "", g.wrapError(
+		return Diff{}, g.wrapError(
 			xerrors.Errorf("unexpected status %d: %s", resp.StatusCode, strings.TrimSpace(string(body))),
 			"get merge request raw diffs",
 		)
@@ -271,12 +271,12 @@ func (g *gitlabProvider) FetchPullRequestDiff(
 
 	buf, err := io.ReadAll(io.LimitReader(resp.Body, MaxDiffSize+1))
 	if err != nil {
-		return "", g.wrapError(err, "read merge request raw diffs")
+		return Diff{}, g.wrapError(err, "read merge request raw diffs")
 	}
 	if len(buf) > MaxDiffSize {
-		return "", ErrDiffTooLarge
+		return Diff{}, ErrDiffTooLarge
 	}
-	return string(buf), nil
+	return Diff{Contents: string(buf)}, nil
 }
 
 // compareResponse is the subset of GitLab's compare endpoint response
@@ -300,9 +300,9 @@ func (g *gitlabProvider) FetchBranchDiff(
 	ctx context.Context,
 	token string,
 	ref BranchRef,
-) (string, error) {
+) (Diff, error) {
 	if ref.Owner == "" || ref.Repo == "" || ref.Branch == "" {
-		return "", nil
+		return Diff{}, nil
 	}
 
 	pid := gitLabPID(ref.Owner, ref.Repo)
@@ -311,11 +311,11 @@ func (g *gitlabProvider) FetchBranchDiff(
 	// Get the default branch from the project.
 	project, _, err := g.client.Projects.GetProject(pid, nil, opts...)
 	if err != nil {
-		return "", g.wrapError(err, "get project")
+		return Diff{}, g.wrapError(err, "get project")
 	}
 	defaultBranch := strings.TrimSpace(project.DefaultBranch)
 	if defaultBranch == "" {
-		return "", xerrors.New("gitlab project default branch is empty")
+		return Diff{}, xerrors.New("gitlab project default branch is empty")
 	}
 
 	// Use raw HTTP with io.LimitReader to bound memory. The library's
@@ -329,7 +329,7 @@ func (g *gitlabProvider) FetchBranchDiff(
 	)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, compareURL, nil)
 	if err != nil {
-		return "", g.wrapError(err, "create compare request")
+		return Diff{}, g.wrapError(err, "create compare request")
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -337,22 +337,22 @@ func (g *gitlabProvider) FetchBranchDiff(
 
 	resp, err := g.client.HTTPClient().Do(req)
 	if err != nil {
-		return "", g.wrapError(err, "compare branches")
+		return Diff{}, g.wrapError(err, "compare branches")
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		if rlErr := checkRateLimitError(resp, g.clock, "RateLimit-Reset"); rlErr != nil {
-			return "", rlErr
+		if rlErr := checkRateLimitError(resp, g.clock, gitlabRateLimitHeaders); rlErr != nil {
+			return Diff{}, rlErr
 		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
 		if readErr != nil {
-			return "", g.wrapError(
+			return Diff{}, g.wrapError(
 				xerrors.Errorf("unexpected status %d", resp.StatusCode),
 				"compare branches",
 			)
 		}
-		return "", g.wrapError(
+		return Diff{}, g.wrapError(
 			xerrors.Errorf("unexpected status %d: %s", resp.StatusCode, strings.TrimSpace(string(body))),
 			"compare branches",
 		)
@@ -364,18 +364,18 @@ func (g *gitlabProvider) FetchBranchDiff(
 	maxRead := int64(MaxDiffSize) + int64(MaxDiffSize/10) + 4096
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxRead+1))
 	if err != nil {
-		return "", g.wrapError(err, "read compare response")
+		return Diff{}, g.wrapError(err, "read compare response")
 	}
 	if int64(len(body)) > maxRead {
-		return "", ErrDiffTooLarge
+		return Diff{}, ErrDiffTooLarge
 	}
 
 	var compare compareResponse
 	if err := json.Unmarshal(body, &compare); err != nil {
-		return "", g.wrapError(err, "decode compare response")
+		return Diff{}, g.wrapError(err, "decode compare response")
 	}
 	if compare.CompareTimeout {
-		return "", xerrors.New("gitlab compare timed out; diff may be incomplete")
+		return Diff{}, xerrors.New("gitlab compare timed out; diff may be incomplete")
 	}
 
 	// Reconstruct unified diff from individual file diffs.
@@ -385,7 +385,7 @@ func (g *gitlabProvider) FetchBranchDiff(
 		estimated += len(d.Diff) + len(d.OldPath) + len(d.NewPath) + 20
 	}
 	if estimated > MaxDiffSize {
-		return "", ErrDiffTooLarge
+		return Diff{}, ErrDiffTooLarge
 	}
 	sb.Grow(estimated)
 	for _, d := range compare.Diffs {
@@ -418,9 +418,13 @@ func (g *gitlabProvider) FetchBranchDiff(
 
 	result := sb.String()
 	if len(result) > MaxDiffSize {
-		return "", ErrDiffTooLarge
+		return Diff{}, ErrDiffTooLarge
 	}
-	return result, nil
+	return Diff{Contents: result}, nil
+}
+
+func (*gitlabProvider) FetchFileContents(context.Context, string, FileRef) ([]byte, error) {
+	return nil, ErrFileContentsUnsupported
 }
 
 // ParseRepositoryOrigin preserves slashes in owner because GitLab supports
@@ -586,7 +590,7 @@ func (g *gitlabProvider) BuildPullRequestURL(ref PRRef) string {
 // wrapError converts library errors to our domain errors (e.g. rate limits).
 func (g *gitlabProvider) wrapError(err error, action string) error {
 	if errResp, ok := errors.AsType[*gitlab.ErrorResponse](err); ok {
-		if rlErr := checkRateLimitError(errResp.Response, g.clock, "RateLimit-Reset"); rlErr != nil {
+		if rlErr := checkRateLimitError(errResp.Response, g.clock, gitlabRateLimitHeaders); rlErr != nil {
 			return rlErr
 		}
 	}

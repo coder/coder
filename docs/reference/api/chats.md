@@ -2734,6 +2734,7 @@ Set `origin` and `branch` together to pick one tracked ref, or omit both to use 
   "branch": "string",
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "diff": "string",
+  "head_sha": "string",
   "provider": "string",
   "pull_request_url": "string",
   "remote_origin": "string"
@@ -2742,9 +2743,16 @@ Set `origin` and `branch` together to pick one tracked ref, or omit both to use 
 
 ### Responses
 
-| Status | Meaning                                                 | Description | Schema                                                           |
-|--------|---------------------------------------------------------|-------------|------------------------------------------------------------------|
-| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatDiffContents](schemas.md#codersdkchatdiffcontents) |
+| Status | Meaning                                                            | Description                               | Schema                                                           |
+|--------|--------------------------------------------------------------------|-------------------------------------------|------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)            | OK                                        | [codersdk.ChatDiffContents](schemas.md#codersdkchatdiffcontents) |
+| 429    | [Too Many Requests](https://tools.ietf.org/html/rfc6585#section-4) | The Git provider rate limits the request. | [codersdk.Response](schemas.md#codersdkresponse)                 |
+
+### Response Headers
+
+| Status | Header      | Type    | Format | Description                      |
+|--------|-------------|---------|--------|----------------------------------|
+| 429    | Retry-After | integer |        | Seconds to wait before retrying. |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
