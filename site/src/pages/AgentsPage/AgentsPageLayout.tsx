@@ -33,6 +33,7 @@ import {
 	invalidateChatListQueries,
 	invalidateChatSearches,
 	invalidateChatsByWorkspace,
+	invalidateStatusFilteredChatLists,
 	mergeWatchedChatIntoCaches,
 	prependToInfiniteChatsCache,
 	proposeChatTitle,
@@ -513,6 +514,13 @@ const AgentsPageLayout: React.FC = () => {
 							)
 						) {
 							void invalidateChatListQueries(queryClient);
+						} else if (
+							chatEvent.kind === "status_change" &&
+							!updatedChat.parent_chat_id
+						) {
+							// Lists cached under other filters still need a refetch
+							// once they are shown again.
+							void invalidateStatusFilteredChatLists(queryClient);
 						}
 						if (shouldInvalidateChatSearches(chatEvent.kind)) {
 							void invalidateChatSearches(queryClient);

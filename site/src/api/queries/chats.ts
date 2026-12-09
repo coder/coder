@@ -1063,6 +1063,52 @@ export const invalidateChatListQueries = (queryClient: QueryClient) =>
 		queryClient.invalidateQueries({ queryKey: chatProjectListFamilyKey }),
 	]);
 
+const hasStatusOrReadFilter = (params: unknown): boolean => {
+	if (!params || typeof params !== "object") {
+		return false;
+	}
+	if (
+		"status" in params &&
+		typeof params.status === "string" &&
+		params.status !== "all"
+	) {
+		return true;
+	}
+	if (!("statuses" in params) || !Array.isArray(params.statuses)) {
+		return false;
+	}
+	const statuses = canonicalizeChatListStatuses(params.statuses);
+	return (
+		statuses.length > 0 && statuses.length < CHAT_STATUS_FILTER_ORDER.length
+	);
+};
+
+/**
+ * Marks stale every cached chat list whose status or read filter can gain or
+ * lose a chat when its status changes. The watch merge writes the new status
+ * into these lists without rechecking their filters, so a list cached under
+ * an earlier sidebar filter would otherwise show the chat until it refetches.
+ * Keys follow chatListKey and projectFolderChatsKey; project page lists have
+ * no filters.
+ */
+export const invalidateStatusFilteredChatLists = (queryClient: QueryClient) =>
+	Promise.all(
+		[
+			{ queryKey: chatListFamilyKey, paramsIndex: chatListFamilyKey.length },
+			{
+				queryKey: chatProjectListFamilyKey,
+				paramsIndex: chatProjectListFamilyKey.length + 1,
+			},
+		].map(({ queryKey, paramsIndex }) =>
+			queryClient.invalidateQueries({
+				queryKey,
+				predicate: (query) =>
+					query.queryKey.length === paramsIndex + 1 &&
+					hasStatusOrReadFilter(query.queryKey[paramsIndex]),
+			}),
+		),
+	);
+
 // Event kinds that can change which chat is newest for a workspace.
 const BY_WORKSPACE_AFFECTING_EVENT_KINDS = new Set<TypesGen.ChatWatchEventKind>(
 	["status_change", "action_required"],

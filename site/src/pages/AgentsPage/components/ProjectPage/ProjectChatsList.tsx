@@ -5,6 +5,7 @@ import type { ChatProject } from "#/api/typesGenerated";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import type { AgentsPageOutletContext } from "../../AgentsPageLayout";
+import { compareChatsByRecentActivity } from "../ChatsSidebar/chats/projectGrouping";
 import { ProjectChatsListView } from "./ProjectChatsListView";
 
 type ProjectChatsListProps = {
@@ -23,10 +24,12 @@ export const ProjectChatsList: React.FC<ProjectChatsListProps> = ({
 	const chatsQuery = useInfiniteQuery(projectChats(project.id));
 	// Watch events and moves update cached rows in place, so a chat archived
 	// or moved away after the page loads stays in the cache until the next
-	// refetch.
+	// refetch, and a chat with new activity keeps its old position unless
+	// the list sorts again.
 	const chats = chatsQuery.data?.pages
 		.flat()
-		.filter((chat) => !chat.archived && chat.project_id === project.id);
+		.filter((chat) => !chat.archived && chat.project_id === project.id)
+		.sort(compareChatsByRecentActivity);
 
 	return (
 		<ProjectChatsListView

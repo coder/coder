@@ -26,6 +26,8 @@ import {
 	chatEntityKey,
 	chatListFamilyKey,
 	infiniteChats,
+	projectFolderChatsKey,
+	toChatListParams,
 } from "#/api/queries/chats";
 import type {
 	Chat,
@@ -1325,6 +1327,43 @@ describe("AgentsPageLayout project chats", () => {
 		}
 
 		expect(getSummaries.mock.calls.length).toBeGreaterThan(1);
+	});
+
+	it("marks a folder list cached under a status filter stale on a status change", async () => {
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		const publishChatWatchEvent = mockChatWatchSocket();
+		const { queryClient } = renderLayout();
+		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+		// Left behind when the user opened the folder under the Running filter
+		// and then switched to all statuses.
+		const runningFolderKey = projectFolderChatsKey(
+			"project-a",
+			toChatListParams({ statuses: ["running"] }),
+		);
+		const mockRunningChat: Chat = {
+			...MockChat,
+			project_id: "project-a",
+			status: "running",
+		};
+		queryClient.setQueryData(runningFolderKey, {
+			pages: [[mockRunningChat]],
+			pageParams: [0],
+		});
+
+		publishChatWatchEvent({
+			kind: "status_change",
+			chat: {
+				...mockRunningChat,
+				status: "waiting",
+				updated_at: new Date().toISOString(),
+			},
+		});
+
+		await waitFor(() =>
+			expect(queryClient.getQueryState(runningFolderKey)?.isInvalidated).toBe(
+				true,
+			),
+		);
 	});
 
 	it("does not refresh project summaries on a chat_summary_change event", async () => {

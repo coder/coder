@@ -38,6 +38,7 @@ import {
 	applyWatchedChatCreatedOrUnarchived,
 	archiveAndDeleteChat,
 	archiveChat,
+	CHAT_STATUS_FILTER_ORDER,
 	type ChatListInput,
 	cancelChatEntity,
 	cancelChatListQueries,
@@ -90,6 +91,7 @@ import {
 	invalidateChatPrompts,
 	invalidateChatSearches,
 	invalidateChatsByWorkspace,
+	invalidateStatusFilteredChatLists,
 	markChatRead,
 	markChatUnread,
 	mcpServerConfigACL,
@@ -732,6 +734,37 @@ describe("invalidateChatListQueries", () => {
 			}
 		},
 	);
+});
+
+describe("invalidateStatusFilteredChatLists", () => {
+	it("invalidates only the lists a status change can add a chat to or remove it from", async () => {
+		const queryClient = createTestQueryClient();
+		const data = { pages: [[makeChat("chat-1")]], pageParams: [0] };
+		const keys = {
+			unfiltered: chatListKey(toChatListParams()),
+			allStatuses: chatListKey(
+				toChatListParams({ statuses: [...CHAT_STATUS_FILTER_ORDER] }),
+			),
+			running: chatListKey(toChatListParams({ statuses: ["running"] })),
+			unread: chatListKey(toChatListParams({ chatStatus: "unread" })),
+			unfilteredFolder: projectFolderChatsKey("project-1", toChatListParams()),
+			runningFolder: projectFolderChatsKey(
+				"project-1",
+				toChatListParams({ statuses: ["running"] }),
+			),
+			projectPage: projectChatsKey("project-1"),
+		};
+		for (const key of Object.values(keys)) {
+			queryClient.setQueryData(key, data);
+		}
+
+		await invalidateStatusFilteredChatLists(queryClient);
+
+		const invalidated = Object.entries(keys)
+			.filter(([, key]) => queryClient.getQueryState(key)?.isInvalidated)
+			.map(([name]) => name);
+		expect(invalidated).toEqual(["running", "unread", "runningFolder"]);
+	});
 });
 
 describe("planModeFieldsForCreateMessage", () => {

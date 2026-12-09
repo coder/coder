@@ -188,6 +188,35 @@ describe("ProjectChatsList", () => {
 		);
 	});
 
+	it("lists the most recently active chat first", async () => {
+		const now = Date.now();
+		// The watch merge gives a cached row a newer updated_at without moving
+		// it, so the cache can hold rows out of activity order.
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([
+			{
+				...mockProjectChat,
+				id: "earlier-chat",
+				title: "Earlier chat",
+				updated_at: new Date(now - 60_000).toISOString(),
+			},
+			{
+				...mockProjectChat,
+				id: "updated-chat",
+				title: "Updated chat",
+				updated_at: new Date(now).toISOString(),
+			},
+		]);
+
+		renderList();
+
+		await screen.findByRole("link", { name: /Earlier chat/ });
+		expect(
+			screen
+				.getAllByRole("link", { name: /(Earlier|Updated) chat/ })
+				.map((link) => link.getAttribute("href")),
+		).toEqual(["/agents/updated-chat", "/agents/earlier-chat"]);
+	});
+
 	it("hides the cost without the AI Gateway", async () => {
 		featureVisibility.aibridge = false;
 		vi.spyOn(API.experimental, "getChats").mockResolvedValue(buildChats(1));
