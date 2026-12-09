@@ -1,22 +1,16 @@
 import { ExternalLinkIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import type {
-	Workspace,
-	WorkspaceAgent,
-	WorkspaceAgentStatus,
-} from "#/api/typesGenerated";
+import type { Workspace, WorkspaceAgent } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
-import { Spinner } from "#/components/Spinner/Spinner";
-import {
-	type DesktopConnectionStatus,
-	useDesktopConnection,
-} from "../../hooks/useDesktopConnection";
+import { useDesktopConnection } from "../../hooks/useDesktopConnection";
 import { useZoomShortcuts } from "../../hooks/useZoomShortcuts";
 import { useTabPanelState } from "../ChatsSidebar/tabs/SidebarTabView";
-import { DesktopToolbar, type ScaleMode } from "./DesktopToolbar";
 import {
-	DesktopWorkspaceState,
-	type DesktopWorkspaceStateProps,
+	DesktopSessionView,
+	type DesktopSessionViewProps,
+} from "./DesktopSessionView";
+import type { ScaleMode } from "./DesktopToolbar";
+import {
 	isDesktopReachable,
 	useStartDesktopWorkspace,
 } from "./DesktopWorkspaceState";
@@ -142,112 +136,14 @@ export const DesktopPanel: React.FC<DesktopPanelProps> = ({
 	);
 };
 
-export type DesktopPanelViewProps = DesktopWorkspaceStateProps & {
-	status: DesktopConnectionStatus;
-	agentStatus: WorkspaceAgentStatus | undefined;
-	reconnect: () => void;
-	attach: (container: HTMLElement) => void;
-	scaleMode: ScaleMode;
-	onScaleModeChange: (mode: ScaleMode) => void;
-	isControlling: boolean;
-	onTakeControl: () => void;
-	onReleaseControl: () => void;
+export type DesktopPanelViewProps = Omit<
+	DesktopSessionViewProps,
+	"workspace" | "onPopOut" | "isPoppedOut"
+> & {
+	workspace: Workspace;
 	onPopOut: () => void;
 };
 
-export const DesktopPanelView: React.FC<DesktopPanelViewProps> = ({
-	status,
-	workspace,
-	agentStatus,
-	onStartWorkspace,
-	isStartingWorkspace,
-	reconnect,
-	attach,
-	scaleMode,
-	onScaleModeChange,
-	isControlling,
-	onTakeControl,
-	onReleaseControl,
-	onPopOut,
-}) => {
-	if (!isDesktopReachable(workspace.latest_build.status, agentStatus)) {
-		return (
-			<DesktopWorkspaceState
-				workspace={workspace}
-				onStartWorkspace={onStartWorkspace}
-				isStartingWorkspace={isStartingWorkspace}
-			/>
-		);
-	}
-
-	if (status === "connecting") {
-		return (
-			<div className="flex h-full flex-col items-center justify-center gap-2 text-content-secondary">
-				<Spinner loading className="size-6" />
-				<span className="text-sm">Connecting to desktop...</span>
-			</div>
-		);
-	}
-
-	if (status === "disconnected") {
-		return (
-			<div className="flex h-full flex-col items-center justify-center gap-2 text-content-secondary">
-				<Spinner loading className="size-6" />
-				<span className="text-sm">Desktop disconnected. Reconnecting...</span>
-			</div>
-		);
-	}
-
-	if (status === "error") {
-		return (
-			<div className="flex h-full flex-col items-center justify-center gap-3 text-content-secondary">
-				<span className="text-center text-sm">
-					Failed to connect to the desktop session. The agent may not be
-					connected or the desktop environment may not be available.
-				</span>
-				<Button variant="outline" size="sm" onClick={reconnect}>
-					Reconnect
-				</Button>
-			</div>
-		);
-	}
-
-	if (status === "idle") {
-		return (
-			<div className="flex h-full flex-col items-center justify-center gap-2 text-content-secondary">
-				<Spinner loading className="size-6" />
-				<span className="text-sm">Initializing desktop...</span>
-			</div>
-		);
-	}
-
-	// status === "connected"
-	return (
-		<div className="flex size-full flex-col">
-			<DesktopToolbar
-				scaleMode={scaleMode}
-				onScaleModeChange={onScaleModeChange}
-				isControlling={isControlling}
-				onTakeControl={onTakeControl}
-				onReleaseControl={onReleaseControl}
-				onPopOut={onPopOut}
-			/>
-
-			<div className="min-h-0 flex-1 overflow-hidden bg-surface-secondary">
-				<div
-					ref={(el) => {
-						if (el) attach(el);
-					}}
-					className="size-full"
-					inert={!isControlling ? true : undefined}
-					role="application"
-					aria-label={
-						isControlling
-							? "Remote desktop (interactive)"
-							: "Remote desktop (view only, take control to interact)"
-					}
-				/>
-			</div>
-		</div>
-	);
-};
+export const DesktopPanelView: React.FC<DesktopPanelViewProps> = (props) => (
+	<DesktopSessionView {...props} />
+);
