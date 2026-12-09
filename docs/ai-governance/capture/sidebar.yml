@@ -1,0 +1,7 @@
+title: Capture
+path: ./index.md
+children:
+  - title: AI sessions
+    path: ./ai-sessions.md
+  - title: Monitoring
+    path: ./monitoring.md
