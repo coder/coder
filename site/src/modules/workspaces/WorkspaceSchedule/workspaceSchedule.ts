@@ -16,7 +16,7 @@ export type Day = (typeof DAYS)[number];
  * of the page's copy. January 1, 2024 was a Monday, so day i of DAYS falls on
  * January i + 1.
  */
-const formatDay = (day: Day, format: "long" | "short"): string =>
+export const formatDay = (day: Day, format: "long" | "short"): string =>
 	new Intl.DateTimeFormat("en-US", { weekday: format, timeZone: "UTC" }).format(
 		Date.UTC(2024, 0, 1 + DAYS.indexOf(day)),
 	);
@@ -25,7 +25,6 @@ const STOP_AFTER_HOURS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 24];
 
 /**
  * Formats "HH:mm" as a 12-hour time, for example "9:30 AM".
- * @public
  */
 export const formatStartTime = (time: string): string => {
 	const [hh, mm] = time.split(":").map(Number);
@@ -58,7 +57,6 @@ export const stopAfterOptions = (current: number): number[] =>
 
 /**
  * Formats a whole number of hours, for example "1 hour" or "8 hours".
- * @public
  */
 export const formatHours = (hours: number): string =>
 	`${hours} ${hours === 1 ? "hour" : "hours"}`;
