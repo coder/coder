@@ -43,10 +43,17 @@ func mcpHTTPClient() *http.Client {
 	if flag.Lookup("test.v") == nil {
 		return nil
 	}
+	var tr *http.Transport
 	if dt, ok := http.DefaultTransport.(*http.Transport); ok {
-		return &http.Client{Transport: dt.Clone()}
+		tr = dt.Clone()
+	} else {
+		tr = &http.Transport{
+			Proxy: http.ProxyFromEnvironment,
+		}
 	}
-	return &http.Client{Transport: &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-	}}
+	// Each client gets its own cloned transport that nothing closes, so
+	// close connections when their streams finish instead of leaving pooled
+	// HTTP/2 readLoop goroutines running in tests.
+	tr.DisableKeepAlives = true
+	return &http.Client{Transport: tr}
 }
