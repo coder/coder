@@ -27,6 +27,15 @@ func CheckTexts(displayName, description, icon string) error {
 	return nil
 }
 
+// CheckVersionMessage refuses, with a NULCharacterError that names the
+// field, a message of a version that holds a NUL character.
+func CheckVersionMessage(message string) error {
+	if holdsNUL(message) {
+		return NULCharacterError{Field: "message"}
+	}
+	return nil
+}
+
 // CheckProvisionerTags refuses provisioner tags of a foundation. It refuses
 // with:
 //   - ReservedTagsError when the tags hold the scope key or the owner key.

@@ -31,6 +31,7 @@ type foundationsTest struct {
 	otherOrgID uuid.UUID
 	// userID owns the rows the tests seed.
 	userID uuid.UUID
+	file   database.File
 	// auditor records the audit entries of the deployment.
 	auditor *audit.MockAuditor
 
@@ -153,6 +154,7 @@ func newFoundationsTest(t *testing.T) *foundationsTest {
 		orgID:         owner.OrganizationID,
 		otherOrgID:    otherOrg.ID,
 		userID:        owner.UserID,
+		file:          dbgen.File(t, db, database.File{CreatedBy: owner.UserID}),
 		auditor:       auditor,
 		admin:         codersdk.NewExperimentalClient(admin),
 		reader:        codersdk.NewExperimentalClient(reader),

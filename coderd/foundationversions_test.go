@@ -1,16 +1,22 @@
 package coderd_test
 
 import (
+	"bytes"
+	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/foundations/foundationstest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -133,6 +139,409 @@ func TestFoundationVersions(t *testing.T) {
 			requireStatus(t, err, http.StatusNotFound)
 		}
 	})
+}
+
+// foundationModule is the Terraform files of a version that declares no
+// variable.
+var foundationModule = map[string]string{
+	"main.tf": `resource "null_resource" "network" {}` + "\n" + `output "subnet" { value = "10.0.0.0/24" }` + "\n",
+}
+
+// uploadFoundationFiles uploads the files as a tar archive, as the caller,
+// and returns the ID of the file.
+func uploadFoundationFiles(ctx context.Context, t *testing.T, caller *codersdk.ExperimentalClient, files map[string]string) uuid.UUID {
+	t.Helper()
+	uploaded, err := caller.Upload(ctx, codersdk.ContentTypeTar, bytes.NewReader(testutil.CreateTar(t, files)))
+	require.NoError(t, err)
+	return uploaded.ID
+}
+
+func TestPostFoundationVersion(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+
+	stored := func(ctx context.Context, t *testing.T, foundation database.Foundation) []database.FoundationVersion {
+		t.Helper()
+		versions, err := ft.db.GetFoundationVersionsByFoundationID(ctx, database.GetFoundationVersionsByFoundationIDParams{
+			FoundationID: foundation.ID,
+		})
+		require.NoError(t, err)
+		return versions
+	}
+
+	t.Run("Pushed", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		// The planner holds read and update, and uploaded the files.
+		fileID := uploadFoundationFiles(ctx, t, ft.planner, foundationModule)
+		got, err := ft.planner.CreateFoundationVersion(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationVersionRequest{
+			Name:    "v1.0",
+			Message: "The network.",
+			FileID:  fileID,
+		})
+		require.NoError(t, err)
+
+		rows := stored(ctx, t, foundation)
+		require.Len(t, rows, 1)
+		require.Equal(t, database.FoundationVersion{
+			ID:             got.ID,
+			VersionNumber:  1,
+			FoundationID:   foundation.ID,
+			OrganizationID: ft.orgID,
+			Name:           "v1.0",
+			Message:        "The network.",
+			FileID:         fileID,
+			CreatedBy:      ft.plannerID,
+			CreatedAt:      rows[0].CreatedAt,
+		}, rows[0])
+		require.WithinDuration(t, dbtime.Now(), rows[0].CreatedAt, testutil.WaitLong)
+		require.True(t, rows[0].CreatedAt.After(foundation.CreatedAt), "created_at is the time of the push")
+		requireFoundationVersionsEqual(t, []codersdk.FoundationVersion{{
+			ID:            rows[0].ID,
+			FoundationID:  foundation.ID,
+			VersionNumber: 1,
+			Name:          "v1.0",
+			Message:       "The network.",
+			FileID:        fileID,
+			CreatedByID:   ft.plannerID,
+			CreatedAt:     rows[0].CreatedAt,
+		}}, []codersdk.FoundationVersion{got})
+
+		require.True(t, ft.auditor.Contains(t, database.AuditLog{
+			Action:         database.AuditActionCreate,
+			ResourceType:   database.ResourceTypeFoundationVersion,
+			ResourceID:     got.ID,
+			ResourceTarget: "v1.0",
+			UserID:         ft.plannerID,
+			OrganizationID: ft.orgID,
+			StatusCode:     http.StatusCreated,
+		}), "audit entry of the push")
+
+		// The next version gets the next number, and a name when the
+		// request has none. The foundation is named by its ID.
+		next, err := ft.planner.CreateFoundationVersion(ctx, ft.orgID, foundation.ID.String(), codersdk.CreateFoundationVersionRequest{
+			FileID: fileID,
+		})
+		require.NoError(t, err)
+		require.EqualValues(t, 2, next.VersionNumber)
+		require.NotEmpty(t, next.Name)
+		require.NotEqual(t, got.Name, next.Name)
+		require.Empty(t, next.Message)
+
+		// A push starts no build.
+		builds, err := ft.db.GetFoundationBuildsByFoundationID(ctx, database.GetFoundationBuildsByFoundationIDParams{
+			FoundationID: foundation.ID,
+		})
+		require.NoError(t, err)
+		require.Empty(t, builds)
+	})
+
+	t.Run("NotAllowed", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+
+		// These callers can read the foundation and hold no update. Each
+		// uploaded the files itself.
+		for name, caller := range map[string]*codersdk.ExperimentalClient{
+			"reader":  ft.reader,
+			"applier": ft.applier,
+			"deleter": ft.deleter,
+		} {
+			fileID := uploadFoundationFiles(ctx, t, caller, foundationModule)
+			_, err := caller.CreateFoundationVersion(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationVersionRequest{FileID: fileID})
+			require.Error(t, err, name)
+			requireStatus(t, err, http.StatusForbidden)
+		}
+		// They are told so, whatever the request holds.
+		_, err := ft.reader.CreateFoundationVersion(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationVersionRequest{FileID: uuid.New()})
+		requireStatus(t, err, http.StatusForbidden)
+
+		// These cannot read it.
+		for name, caller := range map[string]*codersdk.ExperimentalClient{
+			"member":        ft.member,
+			"creator":       ft.creator,
+			"otherOrgAdmin": ft.otherOrgAdmin,
+		} {
+			_, err := caller.CreateFoundationVersion(ctx, ft.orgID, foundation.ID.String(), codersdk.CreateFoundationVersionRequest{FileID: uuid.New()})
+			require.Error(t, err, name)
+			requireStatus(t, err, http.StatusNotFound)
+		}
+		require.Empty(t, stored(ctx, t, foundation))
+	})
+
+	t.Run("Refused", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		fileID := uploadFoundationFiles(ctx, t, ft.planner, foundationModule)
+		push := func(req codersdk.CreateFoundationVersionRequest) error {
+			_, err := ft.planner.CreateFoundationVersion(ctx, ft.orgID, foundation.Name, req)
+			return err
+		}
+
+		// A variable is refused with or without a default.
+		for _, variable := range []string{
+			`variable "region" { default = "eu" }`,
+			`variable "region" { type = string }`,
+		} {
+			withVariable := uploadFoundationFiles(ctx, t, ft.planner, map[string]string{
+				"main.tf":      foundationModule["main.tf"],
+				"variables.tf": variable + "\n",
+			})
+			apiErr := requireStatus(t, push(codersdk.CreateFoundationVersionRequest{FileID: withVariable}), http.StatusBadRequest)
+			require.Equal(t, "The version declares variables.", apiErr.Message)
+			require.Contains(t, apiErr.Detail, "region")
+		}
+
+		notTerraform := uploadFoundationFiles(ctx, t, ft.planner, map[string]string{"main.tf": `resource "null_resource" {` + "\n"})
+		apiErr := requireStatus(t, push(codersdk.CreateFoundationVersionRequest{FileID: notTerraform}), http.StatusBadRequest)
+		require.Equal(t, "The files cannot be read as a Terraform module.", apiErr.Message)
+
+		// A file that does not exist, and one that the planner cannot
+		// read, get the same answer.
+		for _, id := range []uuid.UUID{uuid.New(), ft.file.ID} {
+			apiErr = requireStatus(t, push(codersdk.CreateFoundationVersionRequest{FileID: id}), http.StatusNotFound)
+			require.Equal(t, "The file does not exist.", apiErr.Message)
+			require.Len(t, apiErr.Validations, 1)
+			require.Equal(t, "file_id", apiErr.Validations[0].Field)
+		}
+
+		// 32 hexadecimal digits are a valid name and a UUID without hyphens.
+		apiErr = requireStatus(t, push(codersdk.CreateFoundationVersionRequest{
+			Name:   "0123456789abcdef0123456789abcdef",
+			FileID: fileID,
+		}), http.StatusBadRequest)
+		require.Equal(t, "The name parses as an ID.", apiErr.Message)
+
+		// The request's own fields.
+		for _, tc := range []struct {
+			field string
+			req   codersdk.CreateFoundationVersionRequest
+		}{
+			{field: "name", req: codersdk.CreateFoundationVersionRequest{Name: "not a name", FileID: fileID}},
+			{field: "message", req: codersdk.CreateFoundationVersionRequest{Message: strings.Repeat("a", 1<<20+1), FileID: fileID}},
+			// A NUL character.
+			{field: "message", req: codersdk.CreateFoundationVersionRequest{Message: "a\x00b", FileID: fileID}},
+			{field: "file_id", req: codersdk.CreateFoundationVersionRequest{}},
+		} {
+			apiErr = requireStatus(t, push(tc.req), http.StatusBadRequest)
+			require.Len(t, apiErr.Validations, 1, tc.field)
+			require.Equal(t, tc.field, apiErr.Validations[0].Field)
+		}
+
+		require.Empty(t, stored(ctx, t, foundation))
+	})
+
+	t.Run("FilesAreCheckedBeforeTheLock", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		withVariable := uploadFoundationFiles(ctx, t, ft.planner, map[string]string{
+			"main.tf": foundationModule["main.tf"] + `variable "region" {}` + "\n",
+		})
+
+		// Another transaction holds the foundation's row. The refusal of
+		// the files is answered while it does.
+		release, held := ft.holdFoundationRow(ctx, t, foundation.ID, func(database.Store, database.Foundation) error { return nil })
+		pushCtx := testutil.Context(t, testutil.WaitShort)
+		_, err := ft.planner.CreateFoundationVersion(pushCtx, ft.orgID, foundation.ID.String(), codersdk.CreateFoundationVersionRequest{FileID: withVariable})
+		apiErr := requireStatus(t, err, http.StatusBadRequest)
+		require.Equal(t, "The version declares variables.", apiErr.Message)
+
+		close(release)
+		require.NoError(t, testutil.TryReceive(ctx, t, held))
+	})
+
+	t.Run("NameTaken", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		fileID := uploadFoundationFiles(ctx, t, ft.planner, foundationModule)
+		req := codersdk.CreateFoundationVersionRequest{Name: "Taken.v1", FileID: fileID}
+
+		_, err := ft.planner.CreateFoundationVersion(ctx, ft.orgID, foundation.Name, req)
+		require.NoError(t, err)
+		_, err = ft.planner.CreateFoundationVersion(ctx, ft.orgID, foundation.Name, req)
+		apiErr := requireStatus(t, err, http.StatusConflict)
+		require.Equal(t, `A version named "Taken.v1" already exists for this foundation.`, apiErr.Message)
+		require.Len(t, stored(ctx, t, foundation), 1)
+
+		// Another foundation may have a version of that name.
+		_, err = ft.planner.CreateFoundationVersion(ctx, ft.orgID, ft.foundation(t).Name, req)
+		require.NoError(t, err)
+	})
+
+	t.Run("AtOnce", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		fileID := uploadFoundationFiles(ctx, t, ft.planner, foundationModule)
+
+		const pushes = 6
+		start := make(chan struct{})
+		numbers := make(chan int32, pushes)
+		errs := make(chan error, pushes)
+		for range pushes {
+			go func() {
+				<-start
+				version, err := ft.planner.CreateFoundationVersion(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationVersionRequest{FileID: fileID})
+				errs <- err
+				numbers <- version.VersionNumber
+			}()
+		}
+		close(start)
+		var got []int32
+		for range pushes {
+			require.NoError(t, testutil.TryReceive(ctx, t, errs))
+			got = append(got, testutil.TryReceive(ctx, t, numbers))
+		}
+		require.ElementsMatch(t, []int32{1, 2, 3, 4, 5, 6}, got)
+	})
+}
+
+// TestPostFoundationVersionWaitsForLock shows that a push takes its number
+// with the foundation locked.
+func TestPostFoundationVersionWaitsForLock(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	foundation := ft.foundation(t)
+	fileID := uploadFoundationFiles(ctx, t, ft.planner, foundationModule)
+
+	// Another push holds the foundation and has stored the first version.
+	release, first := ft.holdFoundationRow(ctx, t, foundation.ID, func(tx database.Store, current database.Foundation) error {
+		_, err := tx.InsertFoundationVersion(ctx, database.InsertFoundationVersionParams{
+			ID:             uuid.New(),
+			FoundationID:   current.ID,
+			OrganizationID: current.OrganizationID,
+			Name:           "first",
+			Message:        "",
+			FileID:         fileID,
+			CreatedBy:      ft.userID,
+			CreatedAt:      dbtime.Now(),
+		})
+		return err
+	})
+
+	type pushed struct {
+		version codersdk.FoundationVersion
+		err     error
+	}
+	second := make(chan pushed, 1)
+	go func() {
+		version, err := ft.planner.CreateFoundationVersion(ctx, ft.orgID, foundation.ID.String(), codersdk.CreateFoundationVersionRequest{FileID: fileID})
+		second <- pushed{version: version, err: err}
+	}()
+	foundationstest.RequireWaitsForLock(ctx, t, ft.sqlDB)
+	close(release)
+	require.NoError(t, testutil.TryReceive(ctx, t, first))
+
+	got := testutil.TryReceive(ctx, t, second)
+	require.NoError(t, got.err)
+	require.EqualValues(t, 2, got.version.VersionNumber)
+}
+
+// TestPostFoundationVersionInsertsUnderLock shows that a push stores its
+// version while it holds the foundation's row lock.
+func TestPostFoundationVersionInsertsUnderLock(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	foundation := ft.foundation(t)
+	fileID := uploadFoundationFiles(ctx, t, ft.planner, foundationModule)
+
+	// A transaction that does not hold the foundation's row has stored a
+	// version and stays open. A push takes the same number, so its insert
+	// waits for this transaction.
+	errRollBack := xerrors.New("roll back")
+	stored, release, blocker := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		blocker <- ft.db.InTx(func(tx database.Store) error {
+			_, err := tx.InsertFoundationVersion(ctx, database.InsertFoundationVersionParams{
+				ID:             uuid.New(),
+				FoundationID:   foundation.ID,
+				OrganizationID: foundation.OrganizationID,
+				Name:           "blocker",
+				Message:        "",
+				FileID:         fileID,
+				CreatedBy:      ft.userID,
+				CreatedAt:      dbtime.Now(),
+			})
+			if err != nil {
+				return err
+			}
+			close(stored)
+			select {
+			case <-release:
+				return errRollBack
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}, nil)
+	}()
+	testutil.TryReceive(ctx, t, stored)
+
+	type pushed struct {
+		version codersdk.FoundationVersion
+		err     error
+	}
+	push := make(chan pushed, 1)
+	go func() {
+		version, err := ft.planner.CreateFoundationVersion(ctx, ft.orgID, foundation.ID.String(), codersdk.CreateFoundationVersionRequest{FileID: fileID})
+		push <- pushed{version: version, err: err}
+	}()
+
+	// A backend that inserts into foundation_versions waits for another
+	// transaction: the push is at its insert.
+	const waitsAtInsert = `
+SELECT EXISTS (
+	SELECT
+		1
+	FROM
+		pg_locks AS waiting
+	INNER JOIN
+		pg_locks AS at_table ON at_table.pid = waiting.pid
+	WHERE
+		NOT waiting.granted
+		AND waiting.locktype = 'transactionid'
+		AND at_table.locktype = 'relation'
+		AND at_table.mode = 'RowExclusiveLock'
+		AND at_table.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+		AND at_table.relation = 'foundation_versions' :: regclass
+)`
+	require.Eventually(t, func() bool {
+		var waits bool
+		if err := ft.sqlDB.QueryRowContext(ctx, waitsAtInsert).Scan(&waits); err != nil {
+			return false
+		}
+		return waits
+	}, testutil.WaitShort, testutil.IntervalFast, "the push does not wait at its insert")
+
+	// The push holds the foundation's row meanwhile, so nobody else gets it.
+	tx, err := ft.sqlDB.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	_, lockErr := tx.ExecContext(ctx, `SELECT 1 FROM foundations WHERE id = $1 FOR NO KEY UPDATE NOWAIT`, foundation.ID)
+	require.NoError(t, tx.Rollback())
+	var pqErr *pq.Error
+	require.ErrorAs(t, lockErr, &pqErr, "the foundation's row is not locked while the push inserts")
+	require.Equal(t, "lock_not_available", pqErr.Code.Name())
+
+	close(release)
+	require.ErrorIs(t, testutil.TryReceive(ctx, t, blocker), errRollBack)
+	got := testutil.TryReceive(ctx, t, push)
+	require.NoError(t, got.err)
+	require.EqualValues(t, 1, got.version.VersionNumber)
 }
 
 func TestFoundationVersion(t *testing.T) {

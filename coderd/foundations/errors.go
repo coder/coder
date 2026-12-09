@@ -75,6 +75,9 @@ var (
 	// ErrStateMayBeIncomplete refuses a delete while the current state may
 	// lack resources that Terraform created.
 	ErrStateMayBeIncomplete = xerrors.New("state may be incomplete")
+	// ErrVersionFileNotFound refuses a version that names a file that does
+	// not exist or that the caller cannot read.
+	ErrVersionFileNotFound = xerrors.New("file of the version does not exist")
 )
 
 // BuildInProgressError refuses a request while an Apply or a Destroy of the
@@ -205,7 +208,8 @@ func (e ReservedTagsError) Error() string {
 }
 
 // NULCharacterError refuses a display name, a description, an icon or
-// provisioner tags of a foundation that hold a NUL character.
+// provisioner tags of a foundation, or a message of a version, that hold a
+// NUL character.
 type NULCharacterError struct {
 	// Field is the field of the request that holds it.
 	Field string
@@ -228,4 +232,36 @@ func (e EmptyTagError) Error() string {
 		return "provisioner tags hold an empty key"
 	}
 	return fmt.Sprintf("provisioner tag %q has an empty value", e.Key)
+}
+
+// VersionNameTakenError refuses a name that another version of the
+// foundation has.
+type VersionNameTakenError struct {
+	Name string
+}
+
+func (e VersionNameTakenError) Error() string {
+	return fmt.Sprintf("a version named %q exists", e.Name)
+}
+
+// VersionFilesInvalidError refuses a version whose files cannot be read as a
+// Terraform module.
+type VersionFilesInvalidError struct {
+	Reason string
+}
+
+func (e VersionFilesInvalidError) Error() string {
+	return "files are not a terraform module: " + e.Reason
+}
+
+// VersionVariablesError refuses a version whose Terraform module declares
+// variables.
+type VersionVariablesError struct {
+	// Names are the names of the variables, in the order of their
+	// declarations.
+	Names []string
+}
+
+func (e VersionVariablesError) Error() string {
+	return "version declares variables: " + strings.Join(e.Names, ", ")
 }

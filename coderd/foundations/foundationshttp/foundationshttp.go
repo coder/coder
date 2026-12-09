@@ -57,6 +57,9 @@ func refusal(err error) (int, codersdk.Response, bool) {
 		reservedTags      foundations.ReservedTagsError
 		nulCharacter      foundations.NULCharacterError
 		emptyTag          foundations.EmptyTagError
+		versionNameTaken  foundations.VersionNameTakenError
+		filesInvalid      foundations.VersionFilesInvalidError
+		versionVariables  foundations.VersionVariablesError
 	)
 	switch {
 	case errors.Is(err, foundations.ErrNotSucceededPlan):
@@ -262,6 +265,40 @@ func refusal(err error) (int, codersdk.Response, bool) {
 			Validations: []codersdk.ValidationError{{
 				Field:  "provisioner_tags",
 				Detail: "Must not hold an empty key or an empty value.",
+			}},
+		}, true
+	case errors.As(err, &versionNameTaken):
+		return http.StatusConflict, codersdk.Response{
+			Message: fmt.Sprintf("A version named %q already exists for this foundation.", versionNameTaken.Name),
+			Validations: []codersdk.ValidationError{{
+				Field:  "name",
+				Detail: "This value is already in use and should be unique.",
+			}},
+		}, true
+	case errors.Is(err, foundations.ErrVersionFileNotFound):
+		return http.StatusNotFound, codersdk.Response{
+			Message: "The file does not exist.",
+			Validations: []codersdk.ValidationError{{
+				Field:  "file_id",
+				Detail: "Must be the ID of an uploaded file.",
+			}},
+		}, true
+	case errors.As(err, &filesInvalid):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: "The files cannot be read as a Terraform module.",
+			Detail:  filesInvalid.Reason,
+			Validations: []codersdk.ValidationError{{
+				Field:  "file_id",
+				Detail: "Must be an archive of a Terraform module.",
+			}},
+		}, true
+	case errors.As(err, &versionVariables):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: "The version declares variables.",
+			Detail:  fmt.Sprintf("A version of a foundation cannot declare variables. It declares: %s.", strings.Join(versionVariables.Names, ", ")),
+			Validations: []codersdk.ValidationError{{
+				Field:  "file_id",
+				Detail: "Must not declare variables.",
 			}},
 		}, true
 	default:

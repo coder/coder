@@ -37,6 +37,12 @@ func (c *ExperimentalClient) FoundationVersions(ctx context.Context, organizatio
 	return requestJSON[[]FoundationVersion](ctx, c.Client, http.MethodGet, foundationPath(organizationID, foundation, "versions"), http.StatusOK, nil, pagination.asRequestOption())
 }
 
+// CreateFoundationVersion stores uploaded Terraform files as the next version
+// of a foundation, which is named by its name or ID.
+func (c *ExperimentalClient) CreateFoundationVersion(ctx context.Context, organizationID uuid.UUID, foundation string, req CreateFoundationVersionRequest) (FoundationVersion, error) {
+	return requestJSON[FoundationVersion](ctx, c.Client, http.MethodPost, foundationPath(organizationID, foundation, "versions"), http.StatusCreated, req)
+}
+
 // FoundationVersion returns a version of a foundation. The foundation and the
 // version are each named by their name or ID.
 func (c *ExperimentalClient) FoundationVersion(ctx context.Context, organizationID uuid.UUID, foundation string, version string) (FoundationVersion, error) {

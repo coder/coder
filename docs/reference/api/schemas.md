@@ -7582,6 +7582,24 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `provisioner_tags` | object | false    |              |             |
 | » `[any property]` | string | false    |              |             |
 
+## codersdk.CreateFoundationVersionRequest
+
+```json
+{
+  "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
+  "message": "string",
+  "name": "string"
+}
+```
+
+### Properties
+
+| Name      | Type   | Required | Restrictions | Description                   |
+|-----------|--------|----------|--------------|-------------------------------|
+| `file_id` | string | true     |              |                               |
+| `message` | string | false    |              |                               |
+| `name`    | string | false    |              | Name is generated when empty. |
+
 ## codersdk.CreateGroupRequest
 
 ```json
