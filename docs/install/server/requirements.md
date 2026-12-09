@@ -43,7 +43,7 @@ For production, use an [external PostgreSQL database](./external-database.md) wi
 | [Docker](./docker.md)                              | Docker on a Linux host                                                                                                                               |
 | [Linux](./linux.md)                                | A [supported distribution](./linux.md#supported-distributions) and `root` or `sudo` access                                                           |
 | [Red Hat Enterprise Linux (RHEL) family](./rpm.md) | A [supported distribution](./rpm.md#supported-distributions) and `root` or `sudo` access                                                             |
-| [Cloud platforms](./cloud/index.md)                | The cloud account permissions that each guide lists                                                                                                  |
+| [Cloud providers](./cloud/index.md)                | The cloud account permissions that each guide lists                                                                                                  |
 
 ## Network
 

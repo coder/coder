@@ -135,24 +135,24 @@
 							"icon_path": "./images/icons/kubernetes.svg",
 							"children": [
 								{
-									"title": "Install on Rancher",
+									"title": "Rancher",
 									"description": "Deploy Coder on Rancher as a Kubernetes workload using the Rancher UI and Helm.",
 									"path": "./install/server/kubernetes/rancher.md",
 									"icon_path": "./images/icons/rancher.svg"
 								},
 								{
-									"title": "Install on OpenShift",
+									"title": "OpenShift",
 									"description": "Install Coder on a Red Hat OpenShift cluster using Helm, with the required security context settings.",
 									"path": "./install/server/kubernetes/openshift.md",
 									"icon_path": "./images/icons/openshift.svg"
 								},
 								{
-									"title": "Install air-gapped on K3s",
+									"title": "Air-gapped K3s",
 									"description": "Install Coder on a single-node K3s cluster with no internet access, using artifacts staged on a connected workstation.",
 									"path": "./install/server/kubernetes/k3s-air-gapped.md"
 								},
 								{
-									"title": "Install on Azure with Application Gateway",
+									"title": "AKS with Application Gateway",
 									"description": "Deploy Coder on Azure Kubernetes Service behind an Azure Application Gateway ingress controller.",
 									"path": "./install/server/kubernetes/kubernetes-azure-app-gateway.md"
 								}
@@ -183,12 +183,12 @@
 							"icon_path": "./images/icons/cloud.svg",
 							"children": [
 								{
-									"title": "AWS Marketplace",
+									"title": "AWS",
 									"description": "Install Coder on Amazon EKS with Helm, or launch a proof of concept from the AWS Marketplace.",
 									"path": "./install/server/cloud/aws-marketplace.md"
 								},
 								{
-									"title": "Google Cloud Marketplace",
+									"title": "Google Cloud",
 									"description": "Deploy the Coder control plane on a Google Cloud Compute Engine virtual machine.",
 									"path": "./install/server/cloud/compute-engine.md"
 								},
@@ -200,13 +200,13 @@
 							]
 						},
 						{
-							"title": "Community install methods",
+							"title": "Community methods",
 							"description": "Community-contributed methods for installing Coder on platforms Coder doesn't package itself.",
 							"path": "./install/server/community.md",
 							"icon_path": "./images/icons/generic.svg"
 						},
 						{
-							"title": "Use an external database",
+							"title": "External database",
 							"description": "Configure Coder to use an external PostgreSQL database for production deployments.",
 							"path": "./install/server/external-database.md"
 						},

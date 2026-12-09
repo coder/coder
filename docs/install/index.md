@@ -23,10 +23,10 @@ This section is for a Coder deployment administrator who installs and runs the C
 
 <div class="cards">
 
+- [Production deployment in five phases](./production-deployment.md): Plan, prepare, install, validate, and operate a deployment that other people depend on.
 - [Reference architectures](./plan/sizing/index.md): Size the control plane, database, and workspace nodes for 600 to 20,000 concurrent workspaces.
 - [Air-gapped deployments](./prepare/airgap.md): Find what Coder and your templates download from the internet, and how to provide each download in a network with no internet access.
 - [Use an external database](./server/external-database.md): Create a PostgreSQL role and database for the control plane, connect Coder to it, and use a custom schema if you need one.
-- [TLS and reverse proxies](../admin/setup/index.md#tls--reverse-proxy): Serve Coder over HTTPS with its own TLS certificates, or behind Apache, Caddy, or NGINX.
 - [High availability](../admin/networking/high-availability.md): Run more than one control plane replica for horizontal scale and failover.
 - [Security best practices](../admin/security/security-best-practices.md): Harden the control plane, database, provisioners, and workspaces, and audit the settings that weaken defaults.
 

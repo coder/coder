@@ -1,5 +1,5 @@
 ---
-title: Deploy Coder on Rancher
+title: Install Coder on Rancher
 description: Deploy Coder on Rancher as a Kubernetes workload using the Rancher UI and Helm.
 icon_path: ./images/icons/rancher.svg
 ---

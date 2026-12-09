@@ -39,7 +39,7 @@ To run Coder as a `systemd` service on SLES, install the RPM yourself, as the op
   For production sizing, refer to the [Coder Validated Architecture](../plan/sizing/index.md).
 - `root` or `sudo` access.
 - An external PostgreSQL database for anything beyond a proof of concept.
-  Refer to [Using an external database](external-database.md).
+  Refer to [Use an external database](external-database.md).
 
 ## Install the package
 

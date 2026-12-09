@@ -1,11 +1,11 @@
 title: Kubernetes
 path: ./index.md
 children:
-  - title: Install on Rancher
+  - title: Rancher
     path: ./rancher.md
-  - title: Install on OpenShift
+  - title: OpenShift
     path: ./openshift.md
-  - title: Install air-gapped on K3s
+  - title: Air-gapped K3s
     path: ./k3s-air-gapped.md
-  - title: Install on Azure with Application Gateway
+  - title: AKS with Application Gateway
     path: ./kubernetes-azure-app-gateway.md

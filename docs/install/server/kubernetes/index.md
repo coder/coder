@@ -9,7 +9,7 @@ Coder runs on most Kubernetes distributions, including Amazon Elastic Kubernetes
 Kubernetes is the recommended platform for deployments that others depend on.
 
 If your cluster is not connected to the internet, follow the [air-gapped installation guide](../../prepare/airgap.md) for the container image and Helm values.
-To evaluate an offline installation on a single machine, follow [Install Coder on K3s in an air-gapped environment](./k3s-air-gapped.md).
+To evaluate an offline installation on a single machine, follow [Install Coder on air-gapped K3s](./k3s-air-gapped.md).
 
 ## Requirements
 

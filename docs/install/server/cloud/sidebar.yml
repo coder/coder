@@ -1,9 +1,9 @@
 title: Cloud providers
 path: ./index.md
 children:
-  - title: AWS Marketplace
+  - title: AWS
     path: ./aws-marketplace.md
-  - title: Google Cloud Marketplace
+  - title: Google Cloud
     path: ./compute-engine.md
   - title: Azure
     path: ./azure-vm.md
