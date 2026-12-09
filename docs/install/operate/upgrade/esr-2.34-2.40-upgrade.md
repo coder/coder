@@ -1,5 +1,6 @@
 ---
 title: Upgrade from ESR 2.34 to 2.40
+description: A step-by-step guide to upgrade a Coder deployment from Extended Support Release 2.34 to 2.40.
 ---
 
 ## Guide overview
