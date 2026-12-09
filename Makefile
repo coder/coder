@@ -1696,6 +1696,10 @@ GOTEST_FLAGS += -exec "$(TEST_EXEC)"
 endif
 endif
 
+ifdef PG17_TRACE_DIR
+GOTEST_FLAGS += -debug-trace="$(PG17_TRACE_DIR)/exec.trace.json"
+endif
+
 ifdef TEST_SHORT
 GOTEST_FLAGS += -short
 endif
@@ -1723,9 +1727,13 @@ endif
 TEST_PACKAGES ?= ./...
 
 test:
+ifdef PG17_TRACE_DIR
+	mkdir -p "$(PG17_TRACE_DIR)"
+endif
 ifdef PG17_BENCH_DIRECT
 	$(GIT_FLAGS) gotestsum --format standard-quiet --raw-command -- \
 		./.github/scripts/pg17-test-exec.py --direct --reuse-binaries --uncached \
+		--prelink-parallelism $(or $(PG17_PRELINK_PARALLELISM),1) \
 		--package-parallelism $(TEST_PARALLEL_PACKAGES) $(TEST_PACKAGES)
 else
 	$(GIT_FLAGS) gotestsum --format standard-quiet \

@@ -3,6 +3,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import json
 import os
 from pathlib import Path
 import shutil
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Lock
+import time
 
 
 # The disjoint prefixes balance the estimated cost of top-level tests.
@@ -46,16 +48,29 @@ def run_direct(repo, args):
     parser.add_argument("--uncached", action="store_true", help="run with -count=1")
     parser.add_argument("--reuse-binaries", action="store_true", help="link each split package once")
     parser.add_argument("--package-parallelism", type=int, default=8)
+    parser.add_argument("--prelink-parallelism", type=int, default=1)
     parser.add_argument("packages", nargs="*", default=["./..."])
     options = parser.parse_args(args)
-    if options.package_parallelism < 1:
-        parser.error("package parallelism must be positive")
+    if min(options.package_parallelism, options.prelink_parallelism) < 1:
+        parser.error("parallelism must be positive")
+
+    trace_path = os.getenv("PG17_TRACE_DIR")
+    trace_dir = Path(trace_path) if trace_path else None
+
+    def record(name, data):
+        if trace_dir:
+            (trace_dir / f"{name}.timing.json").write_text(json.dumps(data) + "\n")
+
+    if trace_dir:
+        trace_dir.mkdir(parents=True, exist_ok=True)
 
     tags = "-tags=testsmallbatch"
+    list_start = time.time_ns()
     directories = subprocess.check_output(
         ["go", "list", "-find", tags, "-f", "{{.Dir}}", *options.packages],
         cwd=repo, text=True,
     ).splitlines()
+    record("go-list", {"start_ns": list_start, "end_ns": time.time_ns()})
     command = ["go", "test", "-json", tags, "-v", "-timeout=25m"]
     if options.uncached:
         command.append("-count=1")
@@ -74,13 +89,21 @@ def run_direct(repo, args):
 
     output_lock = Lock()
 
-    def run(arguments):
+    def run(arguments, label=None, go_trace=False):
         # Each Go command emits JSON. Keep whole lines together for gotestsum.
-        with subprocess.Popen(command + arguments, cwd=repo, stdout=subprocess.PIPE) as process:
+        trace = [f"-debug-trace={trace_dir / (label + '.trace.json')}"] if trace_dir and go_trace else []
+        start = time.time_ns()
+        first_test = None
+        with subprocess.Popen(command + trace + arguments, cwd=repo, stdout=subprocess.PIPE) as process:
             for line in process.stdout:
+                if trace_dir and label and first_test is None and b'"Action":"start"' in line:
+                    first_test = json.loads(line)["Time"]
                 with output_lock:
                     sys.stdout.buffer.write(line)
-            return process.wait()
+            status = process.wait()
+        if label:
+            record(label, {"start_ns": start, "end_ns": time.time_ns(), "first_test": first_test})
+        return status
 
     def shard_arguments(package, selection):
         return ["-p=1", "-parallel=3", *("-" + flag.removeprefix("-test.") for flag in selection), package]
@@ -90,8 +113,9 @@ def run_direct(repo, args):
         outputs.mkdir()
         binary = outputs / (Path(package).name + ".test")
         # The usual temporary go test binaries are linked without DWARF.
-        link_flags = ["-ldflags=-w", "-p=1"]
-        status = run([*link_flags, "-c", "-o", str(binary), package])
+        link_flags = ["-ldflags=-w", f"-p={options.prelink_parallelism}"]
+        label = package.removeprefix("./").replace("/", "-")
+        status = run([*link_flags, "-c", "-o", str(binary), package], f"{label}-prelink", True)
         if status:
             return status
 
@@ -102,7 +126,11 @@ def run_direct(repo, args):
             output.symlink_to(binary)
             commands.append(["-ldflags=-w", "-o", str(output), *shard_arguments(package, selection)])
         with ThreadPoolExecutor(max_workers=len(commands)) as pool:
-            statuses = list(pool.map(run, commands))
+            futures = [
+                pool.submit(run, command, f"{label}-shard-{i}", i == 0)
+                for i, command in enumerate(commands)
+            ]
+            statuses = [future.result() for future in as_completed(futures)]
         return int(any(statuses))
 
     shard_count = sum(len(groups) for _, groups in split_packages)
@@ -123,7 +151,7 @@ def run_direct(repo, args):
             futures = []
             if whole_packages:
                 futures.append(pool.submit(
-                    run, [f"-p={whole_slots}", f"-parallel={whole_parallelism}", *whole_packages],
+                    run, [f"-p={whole_slots}", f"-parallel={whole_parallelism}", *whole_packages], "whole",
                 ))
             if options.reuse_binaries:
                 for i, (package, groups) in enumerate(split_packages):
