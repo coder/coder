@@ -12,28 +12,19 @@ import type { FileTreeSortComparator, GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { cn } from "cn";
 import { Fragment, useEffect, useRef, useState } from "react";
-import {
-	type FetchQueryOptions,
-	type QueryClient,
-	useQueryClient,
-} from "react-query";
-import { getErrorDetail, getErrorMessage } from "#/api/errors";
-import type { ChatDiffFileContents } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import {
 	DIFFS_GIT_COLOR_CSS,
 	DIFFS_GIT_COLOR_STYLE,
 } from "#/components/SyntaxHighlighter/diffsGitColors";
-import { toast } from "#/components/Toaster/toast";
 import { useTheme } from "#/theme/context";
 import { countChangedLines } from "../../utils/countChangedLines";
 import { changeColor, changeLabel } from "../../utils/diffColors";
 import { SEPARATOR_CSS } from "../ChatElements/tools/utils";
 import { DiffStatsText } from "./DiffStats";
-import { enableKeyboardDiffExpansion } from "./enableKeyboardDiffExpansion";
-import { restoreDiffFiles } from "./restoreDiffFiles";
 import { useActiveFileTracking } from "./useActiveFileTracking";
+import { type GetFileQuery, useDiffFileLoader } from "./useDiffFileLoader";
 
 type DiffViewerProps = {
 	parsedFiles: readonly FileDiffMetadata[];
@@ -64,20 +55,6 @@ type DiffViewerProps = {
 	onScrollToFileComplete?: () => void;
 	getFileQuery?: GetFileQuery;
 };
-
-/**
- * Returns the query for a file's new side. `path` is the file's
- * repository-relative path from the diff, and `newObjectId` is the blob ID
- * when the diff has one.
- */
-export type GetFileQuery = (
-	path: string,
-	newObjectId: string | undefined,
-) => FetchQueryOptions<ChatDiffFileContents>;
-
-// The file API follows symlinks and refuses directories, including submodules.
-// The patch line holds the link destination or the submodule commit ID.
-const SINGLE_LINE_MODES = new Set(["120000", "160000"]);
 
 export type DiffStyle = "unified" | "split";
 const DIFF_STYLE_KEY = "agents.diff-view-style";
@@ -429,39 +406,6 @@ function DiffViewerSkeleton() {
 	);
 }
 
-// CodeView only logs loader errors, so surface failures for the current file.
-const loadDiffFiles = async (
-	fileDiff: FileDiffMetadata,
-	queryClient: QueryClient,
-	getFileQuery: GetFileQuery,
-	isCurrent: () => boolean,
-) => {
-	try {
-		let contents: string;
-		if (fileDiff.mode && SINGLE_LINE_MODES.has(fileDiff.mode)) {
-			contents = fileDiff.additionLines.join("");
-		} else {
-			({ contents } = await queryClient.fetchQuery({
-				...getFileQuery(fileDiff.name, fileDiff.newObjectId),
-				gcTime: 0,
-				retry: false,
-			}));
-		}
-		const files = restoreDiffFiles(fileDiff, contents);
-		// Pierre derives the hydrated cache key from this partial one, which
-		// doesn't include the newly loaded lines.
-		delete fileDiff.cacheKey;
-		return files;
-	} catch (error) {
-		if (isCurrent()) {
-			toast.error(getErrorMessage(error, "Failed to load the file."), {
-				description: getErrorDetail(error),
-			});
-		}
-		throw error;
-	}
-};
-
 export const DiffViewer: React.FC<DiffViewerProps> = ({
 	parsedFiles,
 	version,
@@ -480,9 +424,9 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 	onScrollToFileComplete,
 	getFileQuery,
 }) => {
-	const queryClient = useQueryClient();
 	const theme = useTheme();
 	const codeViewRef = useRef<CodeViewHandle<string, undefined>>(null);
+	const loadDiffFiles = useDiffFileLoader(getFileQuery, codeViewRef);
 	const isDark = theme.mode === "dark";
 	const [activeFile, setActiveFile] = useState<string | null>(null);
 
@@ -520,14 +464,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 		theme: isDark ? "github-dark-high-contrast" : "github-light",
 		enableLineSelection: true,
 		enableGutterUtility: true,
-		loadDiffFiles:
-			getFileQuery &&
-			((fileDiff) =>
-				loadDiffFiles(fileDiff, queryClient, getFileQuery, () => {
-					const item = codeViewRef.current?.getItem(fileDiff.name);
-					return item?.type === "diff" && item.fileDiff === fileDiff;
-				})),
-		onPostRender: getFileQuery && enableKeyboardDiffExpansion,
+		loadDiffFiles,
 		onLineNumberClick: (props, item) => {
 			if (item.type === "diff" && props.type === "diff-line") {
 				onLineNumberClick(item.item.id, props);
