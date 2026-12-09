@@ -330,7 +330,10 @@ jobs:
 
       - name: Test migrations from current ref to main
         run: |
-          POSTGRES_VERSION=13 make test-migrations
+          # The selected release commit can predate the native PostgreSQL launcher.
+          git show "$GITHUB_SHA:.github/scripts/start-postgres.sh" | bash -s -- 13
+          # The Make target normally provisions Docker for local development.
+          make --old-file=test-postgres-docker test-migrations
 
       - name: Determine base image tag
         id: image-base-tag

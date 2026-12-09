@@ -460,45 +460,65 @@ func TestAIGatewayModelBedrockInferredOpenAIDefaultsToResponses(t *testing.T) {
 func TestAIGatewayModelBedrockReasoningModelOverride(t *testing.T) {
 	t.Parallel()
 
-	bodies := make(chan []byte, 1)
-	factory := &aibridgeTestFactory{rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		bodyBytes, err := io.ReadAll(req.Body)
-		if err != nil {
-			return nil, err
-		}
-		bodies <- bodyBytes
-		body := `{"id":"resp_test","object":"response","created_at":0,"status":"completed","model":"openai.brand-new-model","output":[{"id":"msg_test","type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
-		if strings.HasSuffix(req.URL.Path, "/chat/completions") {
-			body = `{"id":"chatcmpl_test","object":"chat.completion","created":0,"model":"openai.brand-new-model","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`
-		}
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Header:     http.Header{"Content-Type": []string{"application/json"}},
-			Body:       io.NopCloser(strings.NewReader(body)),
-			Request:    req,
-		}, nil
-	})}
-	server := &Server{aibridgeTransportFactory: aibridgeTestFactoryPointer(factory)}
-	provider := aibridgeTestAIProvider(uuid.New(), "primary-bedrock", database.AIProviderTypeBedrock)
-	route := newAIGatewayModelRoute(provider, string(provider.Type), aiGatewayProviderAuth{})
-	req := aibridgeTestRequest(database.Chat{ID: uuid.New(), OwnerID: uuid.New()}, "openai.brand-new-model")
-	req.CallConfig = codersdk.ChatModelCallConfig{
-		OpenAIConfig:    &codersdk.ChatModelOpenAIConfig{ReasoningModel: new(true)},
-		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new(codersdk.ChatModelReasoningEffortHigh), Max: new(codersdk.ChatModelReasoningEffortHigh)},
-	}
-	model, err := server.newModel(t.Context(), req, route, modelBuildOptions{ActiveAPIKeyID: uuid.NewString()})
-	require.NoError(t, err)
-	_, err = model.LanguageModel().Generate(t.Context(), fantasy.Call{Temperature: new(0.7), TopP: new(0.9), ProviderOptions: chatprovider.ProviderOptionsForCall(model, req.CallConfig, nil), Prompt: []fantasy.Message{{
-		Role:    fantasy.MessageRoleUser,
-		Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}},
-	}}})
-	require.NoError(t, err)
+	// Each row overrides what the SDK decides from the model name.
+	for _, tt := range []struct {
+		name      string
+		model     string
+		reasoning bool
+	}{
+		{name: "On", model: "openai.gpt-4o", reasoning: true},
+		{name: "Off", model: "openai.brand-new-model", reasoning: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	var body map[string]any
-	require.NoError(t, json.Unmarshal(<-bodies, &body))
-	require.Equal(t, map[string]any{"effort": "high"}, body["reasoning"])
-	require.NotContains(t, body, "temperature")
-	require.NotContains(t, body, "top_p")
+			bodies := make(chan []byte, 1)
+			factory := &aibridgeTestFactory{rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				bodyBytes, err := io.ReadAll(req.Body)
+				if err != nil {
+					return nil, err
+				}
+				bodies <- bodyBytes
+				body := `{"id":"resp_test","object":"response","created_at":0,"status":"completed","model":"openai.brand-new-model","output":[{"id":"msg_test","type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
+				if strings.HasSuffix(req.URL.Path, "/chat/completions") {
+					body = `{"id":"chatcmpl_test","object":"chat.completion","created":0,"model":"openai.brand-new-model","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(body)),
+					Request:    req,
+				}, nil
+			})}
+			server := &Server{aibridgeTransportFactory: aibridgeTestFactoryPointer(factory)}
+			provider := aibridgeTestAIProvider(uuid.New(), "primary-bedrock", database.AIProviderTypeBedrock)
+			route := newAIGatewayModelRoute(provider, string(provider.Type), aiGatewayProviderAuth{})
+			req := aibridgeTestRequest(database.Chat{ID: uuid.New(), OwnerID: uuid.New()}, tt.model)
+			req.CallConfig = codersdk.ChatModelCallConfig{
+				Capabilities:    codersdk.ChatModelCapabilities{Reasoning: new(tt.reasoning)},
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new(codersdk.ChatModelReasoningEffortHigh), Max: new(codersdk.ChatModelReasoningEffortHigh)},
+			}
+			model, err := server.newModel(t.Context(), req, route, modelBuildOptions{ActiveAPIKeyID: uuid.NewString()})
+			require.NoError(t, err)
+			_, err = model.LanguageModel().Generate(t.Context(), fantasy.Call{Temperature: new(0.7), TopP: new(0.9), ProviderOptions: chatprovider.ProviderOptionsForCall(model, req.CallConfig, nil), Prompt: []fantasy.Message{{
+				Role:    fantasy.MessageRoleUser,
+				Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}},
+			}}})
+			require.NoError(t, err)
+
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(<-bodies, &body))
+			if !tt.reasoning {
+				require.NotContains(t, body, "reasoning")
+				require.Equal(t, 0.7, body["temperature"])
+				require.Equal(t, 0.9, body["top_p"])
+				return
+			}
+			require.Equal(t, map[string]any{"effort": "high"}, body["reasoning"])
+			require.NotContains(t, body, "temperature")
+			require.NotContains(t, body, "top_p")
+		})
+	}
 }
 
 func TestBedrockReasoningSummary(t *testing.T) {
@@ -747,7 +767,7 @@ func TestAIGatewayModelChatCompletionsTokenLimitField(t *testing.T) {
 			providerType: database.AIProviderTypeOpenaiCompat,
 			model:        "qwen/qwen3",
 			callConfig: codersdk.ChatModelCallConfig{
-				OpenAIConfig: &codersdk.ChatModelOpenAIConfig{ReasoningModel: new(true)},
+				Capabilities: codersdk.ChatModelCapabilities{Reasoning: new(true)},
 			},
 			wantField:   "max_tokens",
 			wantLimit:   float64(callLimit),
@@ -766,7 +786,7 @@ func TestAIGatewayModelChatCompletionsTokenLimitField(t *testing.T) {
 			providerType: database.AIProviderTypeAzure,
 			model:        "my-deployment",
 			callConfig: codersdk.ChatModelCallConfig{
-				OpenAIConfig: &codersdk.ChatModelOpenAIConfig{ReasoningModel: new(true)},
+				Capabilities: codersdk.ChatModelCapabilities{Reasoning: new(true)},
 			},
 			wantField:   "max_completion_tokens",
 			wantLimit:   float64(callLimit),
@@ -777,7 +797,7 @@ func TestAIGatewayModelChatCompletionsTokenLimitField(t *testing.T) {
 			providerType: database.AIProviderTypeAzure,
 			model:        "gpt-6-luna",
 			callConfig: codersdk.ChatModelCallConfig{
-				OpenAIConfig: &codersdk.ChatModelOpenAIConfig{ReasoningModel: new(false)},
+				Capabilities: codersdk.ChatModelCapabilities{Reasoning: new(false)},
 			},
 			wantField:   "max_tokens",
 			wantLimit:   float64(callLimit),
@@ -824,6 +844,101 @@ func TestAIGatewayModelChatCompletionsTokenLimitField(t *testing.T) {
 			require.NoError(t, json.Unmarshal(<-bodies, &body))
 			require.Equal(t, tt.wantLimit, body[tt.wantField])
 			require.NotContains(t, body, tt.absentField)
+		})
+	}
+}
+
+func TestResolveModelCallReasoningCapability(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name               string
+		providerType       database.AIProviderType
+		model              string
+		options            string
+		wantReasoningShape bool
+		wantEffort         string
+		wantThinkingConfig map[string]any
+	}{
+		{
+			// Stored by a release that only had the OpenAI override.
+			name:               "LegacyReasoningModelOnAzure",
+			providerType:       database.AIProviderTypeAzure,
+			model:              "my-deployment",
+			options:            `{"openai_config":{"reasoning_model":true}}`,
+			wantReasoningShape: true,
+		},
+		{
+			// The name rules do not know this model, so only the admin's
+			// answer makes it think. It must not change the sampling shape.
+			name:               "ReasoningOnUnknownGemini",
+			providerType:       database.AIProviderTypeGoogle,
+			model:              "gemini-robotics-er-2-preview",
+			options:            `{"capabilities":{"reasoning":true},"reasoning_effort":{"default":"none","max":"high"}}`,
+			wantEffort:         "low",
+			wantThinkingConfig: map[string]any{"include_thoughts": true, "thinking_level": "low"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			bodies := make(chan []byte, 1)
+			factory := &aibridgeTestFactory{rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				bodyBytes, err := io.ReadAll(req.Body)
+				if err != nil {
+					return nil, err
+				}
+				bodies <- bodyBytes
+				body := `{"id":"chatcmpl_test","object":"chat.completion","created":0,"model":"test","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(body)),
+					Request:    req,
+				}, nil
+			})}
+			provider := aibridgeTestAIProvider(uuid.New(), "test-provider", tt.providerType)
+			db := dbmock.NewMockStore(gomock.NewController(t))
+			db.EXPECT().GetAIProviderByID(gomock.Any(), provider.ID).Return(provider, nil)
+			server := &Server{
+				db:                       db,
+				logger:                   slogtest.Make(t, nil),
+				aibridgeTransportFactory: aibridgeTestFactoryPointer(factory),
+			}
+			resolved, err := server.resolveModelCall(t.Context(), modelCallSpec{
+				chat: database.Chat{ID: uuid.New(), OwnerID: uuid.New()},
+				explicitConfig: &database.ChatModelConfig{
+					ID:           uuid.New(),
+					Model:        tt.model,
+					AIProviderID: uuid.NullUUID{UUID: provider.ID, Valid: true},
+					Options:      json.RawMessage(tt.options),
+				},
+				buildOptions: modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
+			})
+			require.NoError(t, err)
+			call := resolved.newCall()
+			call.Prompt = []fantasy.Message{{
+				Role:    fantasy.MessageRoleUser,
+				Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}},
+			}}
+			_, err = resolved.model.LanguageModel().Generate(t.Context(), call)
+			require.NoError(t, err)
+
+			var body struct {
+				MaxTokens           *int64 `json:"max_tokens"`
+				MaxCompletionTokens *int64 `json:"max_completion_tokens"`
+				ReasoningEffort     string `json:"reasoning_effort"`
+				ExtraBody           struct {
+					Google struct {
+						ThinkingConfig map[string]any `json:"thinking_config"`
+					} `json:"google"`
+				} `json:"extra_body"`
+			}
+			require.NoError(t, json.Unmarshal(<-bodies, &body))
+			require.Equal(t, tt.wantReasoningShape, body.MaxCompletionTokens != nil)
+			require.Equal(t, !tt.wantReasoningShape, body.MaxTokens != nil)
+			require.Equal(t, tt.wantEffort, body.ReasoningEffort)
+			require.Equal(t, tt.wantThinkingConfig, body.ExtraBody.Google.ThinkingConfig)
 		})
 	}
 }

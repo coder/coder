@@ -215,6 +215,7 @@ func TestCheckReportsUnlistedPages(t *testing.T) {
 				files[name] = body
 			}
 			dir := writeDocs(t, files)
+			require.NoError(t, run([]string{"build", "-docs", dir}))
 
 			err := run([]string{"check", "-docs", dir})
 			if tc.want == "" {
