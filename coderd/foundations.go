@@ -45,6 +45,7 @@ func (api *API) registerExperimentalOrganizationFoundationRoutes(r chi.Router) {
 			r.Route("/builds/{build}", func(r chi.Router) {
 				r.Use(httpmw.ExtractFoundationBuildParam(api.Database))
 				r.Get("/", api.foundationBuild)
+				r.Get("/logs", api.foundationBuildLogs)
 			})
 		})
 	})

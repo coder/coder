@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"regexp"
@@ -1539,6 +1540,94 @@ func TestFoundationBuild(t *testing.T) {
 		requireStatus(t, err, http.StatusNotFound)
 		_, err = ft.admin.FoundationBuild(ctx, ft.orgID, foundation.Name, "latest")
 		requireStatus(t, err, http.StatusBadRequest)
+	})
+}
+
+func TestFoundationBuildLogs(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	// logged returns a foundation whose first build finished and logged the
+	// given lines. A second build logged a line of its own.
+	logged := func(t *testing.T, lines ...string) (database.Foundation, []database.ProvisionerJobLog) {
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		build := ft.finishedBuild(t, version, database.FoundationBuildTable{}, 0)
+		logs := make([]database.ProvisionerJobLog, 0, len(lines))
+		for _, line := range lines {
+			logs = append(logs, dbgen.ProvisionerJobLog(t, ft.db, database.ProvisionerJobLog{JobID: build.JobID, Stage: "Planning", Output: line}))
+		}
+		other := ft.finishedBuild(t, version, database.FoundationBuildTable{}, 2)
+		dbgen.ProvisionerJobLog(t, ft.db, database.ProvisionerJobLog{JobID: other.JobID, Output: "of the second build"})
+		return foundation, logs
+	}
+	// outputs reads a stream of logs to its end.
+	outputs := func(ctx context.Context, t *testing.T, logs <-chan codersdk.ProvisionerJobLog) []string {
+		t.Helper()
+		var got []string
+		for {
+			select {
+			case log, ok := <-logs:
+				if !ok {
+					return got
+				}
+				got = append(got, log.Output)
+			case <-ctx.Done():
+				require.FailNow(t, "the stream of logs did not end")
+			}
+		}
+	}
+
+	t.Run("Follow", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, seeded := logged(t, "first", "second", "third")
+		// A caller who can only read the foundation follows the logs of a
+		// build that finished to their end.
+		logs, closer, err := ft.reader.FoundationBuildLogsAfter(ctx, ft.orgID, foundation.Name, "1", 0)
+		require.NoError(t, err)
+		defer closer.Close()
+		require.Equal(t, []string{"first", "second", "third"}, outputs(ctx, t, logs))
+
+		// Only the logs after the given one.
+		logs, closer, err = ft.reader.FoundationBuildLogsAfter(ctx, ft.orgID, foundation.ID.String(), "1", seeded[0].ID)
+		require.NoError(t, err)
+		defer closer.Close()
+		require.Equal(t, []string{"second", "third"}, outputs(ctx, t, logs))
+	})
+
+	t.Run("NotFollowed", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, seeded := logged(t, "first", "second")
+		res, err := ft.reader.Request(ctx, http.MethodGet, fmt.Sprintf("/api/experimental/organizations/%s/foundations/%s/builds/1/logs", ft.orgID, foundation.Name), nil)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, http.StatusOK, res.StatusCode)
+		var logs []codersdk.ProvisionerJobLog
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&logs))
+		require.Len(t, logs, 2)
+		require.Equal(t, seeded[0].ID, logs[0].ID)
+		require.Equal(t, "first", logs[0].Output)
+		require.Equal(t, "Planning", logs[0].Stage)
+		require.Equal(t, "second", logs[1].Output)
+	})
+
+	t.Run("RefusedCallers", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, _ := logged(t, "first")
+		other := ft.foundation(t)
+		for _, client := range []*codersdk.ExperimentalClient{ft.member, ft.otherOrgAdmin} {
+			_, _, err := client.FoundationBuildLogsAfter(ctx, ft.orgID, foundation.Name, "1", 0)
+			requireStatus(t, err, http.StatusNotFound)
+		}
+		// A foundation with no such build.
+		_, _, err := ft.reader.FoundationBuildLogsAfter(ctx, ft.orgID, other.Name, "1", 0)
+		requireStatus(t, err, http.StatusNotFound)
 	})
 }
 

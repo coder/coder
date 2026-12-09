@@ -2,6 +2,7 @@ package codersdk
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"time"
 
@@ -186,4 +187,12 @@ func (c *ExperimentalClient) FoundationBuilds(ctx context.Context, organizationI
 // or ID. The build is named by its build number or ID.
 func (c *ExperimentalClient) FoundationBuild(ctx context.Context, organizationID uuid.UUID, foundation string, build string) (FoundationBuild, error) {
 	return requestJSON[FoundationBuild](ctx, c.Client, http.MethodGet, foundationPath(organizationID, foundation, "builds", build), http.StatusOK, nil)
+}
+
+// FoundationBuildLogsAfter streams the logs of a build of a foundation until
+// the build has finished. It leaves out the logs up to the one with the ID
+// after. The foundation is named by its name or ID, and the build by its
+// build number or ID.
+func (c *ExperimentalClient) FoundationBuildLogsAfter(ctx context.Context, organizationID uuid.UUID, foundation string, build string, after int64) (<-chan ProvisionerJobLog, io.Closer, error) {
+	return c.provisionerJobLogsAfter(ctx, foundationPath(organizationID, foundation, "builds", build, "logs"), after)
 }

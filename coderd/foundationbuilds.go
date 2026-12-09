@@ -219,6 +219,33 @@ func (api *API) foundationBuild(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusOK, apiBuild)
 }
 
+// @Summary Get foundation build logs
+// @ID get-foundation-build-logs
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Organizations
+// @Param organization path string true "Organization ID or name"
+// @Param foundation path string true "Foundation ID or name"
+// @Param build path string true "Build number or ID"
+// @Param after query int false "After log id"
+// @Param follow query bool false "Follow log stream"
+// @Param format query string false "Log output format. Accepted: 'json' (default), 'text' (plain text with RFC3339 timestamps and ANSI colors). Not supported with follow=true." Enums(json,text)
+// @Success 200 {array} codersdk.ProvisionerJobLog
+// @Router /api/experimental/organizations/{organization}/foundations/{foundation}/builds/{build}/logs [get]
+// @x-apidocgen {"skip": true}
+func (api *API) foundationBuildLogs(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx   = r.Context()
+		build = httpmw.FoundationBuildParam(r)
+	)
+	job, err := api.Database.GetProvisionerJobByID(ctx, build.JobID)
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, xerrors.Errorf("get job of build %s: %w", build.ID, err))
+		return
+	}
+	api.provisionerJobLogs(rw, r, job)
+}
+
 // foundationPlanReview returns whether a Plan that succeeded can be run now,
 // and the templates whose workspaces running it may affect.
 func (api *API) foundationPlanReview(ctx context.Context, foundation database.Foundation, plan database.FoundationBuild, planJob database.ProvisionerJob) (codersdk.FoundationPlanReview, error) {
