@@ -21,7 +21,7 @@ const aiGatewayBaseURL = "http://coder-aibridge/v1"
 
 // generateOpenAICompatRequest returns the chat completions body an
 // openai-compat client sends to AI Gateway.
-func generateOpenAICompatRequest(t *testing.T, modelID string, providerOptions ...fantasy.ProviderOptions) map[string]any {
+func generateOpenAICompatRequest(t *testing.T, modelID string, callConfig codersdk.ChatModelCallConfig) map[string]any {
 	t.Helper()
 
 	transport := &captureChatCompletionTransport{}
@@ -43,13 +43,10 @@ func generateOpenAICompatRequest(t *testing.T, modelID string, providerOptions .
 	)
 	require.NoError(t, err)
 
-	call := fantasy.Call{
-		Prompt: geminiOpenAICompatToolPrompt(),
-	}
-	if len(providerOptions) > 0 {
-		call.ProviderOptions = providerOptions[0]
-	}
-	_, err = model.LanguageModel().Generate(t.Context(), call)
+	_, err = model.LanguageModel().Generate(t.Context(), fantasy.Call{
+		Prompt:          geminiOpenAICompatToolPrompt(),
+		ProviderOptions: chatprovider.ProviderOptionsForCall(model, callConfig, nil),
+	})
 	require.NoError(t, err)
 	require.NotNil(t, transport.body)
 	return transport.body
@@ -149,9 +146,8 @@ func geminiOpenAICompatToolPrompt() []fantasy.Message {
 func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 	t.Parallel()
 
-	effort := fantasyopenai.ReasoningEffort("medium")
-	effortOptions := fantasy.ProviderOptions{
-		fantasyopenaicompat.Name: &fantasyopenaicompat.ProviderOptions{ReasoningEffort: &effort},
+	effortConfig := codersdk.ChatModelCallConfig{
+		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("medium"), Max: ptr.Ref("max")},
 	}
 
 	// Only AI Gateway knows the upstream, so the effort travels in both
@@ -159,7 +155,7 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 	t.Run("Gemini 3 states the effort as a thinking level too", func(t *testing.T) {
 		t.Parallel()
 
-		body := generateOpenAICompatRequest(t, "google/gemini-3-flash-preview", effortOptions)
+		body := generateOpenAICompatRequest(t, "google/gemini-3-flash-preview", effortConfig)
 
 		require.Equal(t, "medium", body["reasoning_effort"])
 		extraBody := body["extra_body"].(map[string]any)
@@ -173,7 +169,7 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 	t.Run("Gemini 2.5 states the effort as a thinking budget too", func(t *testing.T) {
 		t.Parallel()
 
-		body := generateOpenAICompatRequest(t, "gemini-2.5-flash", effortOptions)
+		body := generateOpenAICompatRequest(t, "gemini-2.5-flash", effortConfig)
 
 		require.Equal(t, "medium", body["reasoning_effort"])
 		extraBody := body["extra_body"].(map[string]any)
@@ -187,9 +183,8 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 	t.Run("Gemini 4 Neon states xhigh as thinking_level xhigh", func(t *testing.T) {
 		t.Parallel()
 
-		xhigh := fantasyopenai.ReasoningEffortXHigh
-		body := generateOpenAICompatRequest(t, "google/gemini-4-neon", fantasy.ProviderOptions{
-			fantasyopenaicompat.Name: &fantasyopenaicompat.ProviderOptions{ReasoningEffort: &xhigh},
+		body := generateOpenAICompatRequest(t, "google/gemini-4-neon", codersdk.ChatModelCallConfig{
+			ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("xhigh"), Max: ptr.Ref("max")},
 		})
 
 		require.Equal(t, "xhigh", body["reasoning_effort"])
@@ -199,6 +194,22 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 			"include_thoughts": true,
 			"thinking_level":   "xhigh",
 		}, google["thinking_config"])
+	})
+
+	t.Run("Reasoning off sends neither form", func(t *testing.T) {
+		t.Parallel()
+
+		config := effortConfig
+		config.Capabilities.Reasoning = ptr.Ref(false)
+		config.ProviderOptions = &codersdk.ChatModelProviderOptions{
+			Google: &codersdk.ChatModelGoogleProviderOptions{
+				ThinkingConfig: &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: ptr.Ref("high")},
+			},
+		}
+		body := generateOpenAICompatRequest(t, "gemini-3-flash-preview", chatprovider.DropReasoningSettingsWhenOff(config))
+
+		require.NotContains(t, body, "reasoning_effort")
+		require.NotContains(t, body, "extra_body")
 	})
 }
 
