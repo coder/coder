@@ -247,8 +247,8 @@ func TestGoogleCompatReasoningEffort(t *testing.T) {
 		{modelID: "gemini-4-neon", effort: "unknown", want: "high", wantOK: true},
 		// A Gemini model the name rules do not know takes the pre-Gemini-3
 		// values. Once the admin says it reasons, none clamps up to low.
-		{modelID: "gemini-4-helium", effort: "none", want: "none", wantOK: true},
-		{modelID: "gemini-4-helium", reasoning: new(true), effort: "none", want: "low", wantOK: true},
+		{modelID: "gemini-robotics-er-2-preview", effort: "none", want: "none", wantOK: true},
+		{modelID: "gemini-robotics-er-2-preview", reasoning: new(true), effort: "none", want: "low", wantOK: true},
 		// Model ID prefixes used by gateways and the Google API.
 		{modelID: "models/gemini-3.1-pro-preview", effort: "xhigh", want: "high", wantOK: true},
 		{modelID: "google/gemini-3.1-pro-preview", effort: "xhigh", want: "high", wantOK: true},
@@ -304,12 +304,17 @@ func TestGoogleSupportedThinkingLevels(t *testing.T) {
 		{modelID: "gemini-pro-latest", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-3-pro-image-preview", want: []fantasygoogle.ThinkingLevel{high}},
 		{modelID: "gemini-3.1-flash-image", want: []fantasygoogle.ThinkingLevel{minimal, high}},
+		{modelID: "gemini-3.1-pro-preview-customtools", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
+		{modelID: "gemini-3-ultra", want: []fantasygoogle.ThinkingLevel{low, high}},
 		// Specialized variants reject thinking_level or generateContent
-		// outright, and unknown families fail closed with them.
+		// outright.
 		{modelID: "gemini-3.1-flash-live-preview", want: nil},
 		{modelID: "gemini-3.1-flash-tts-preview", want: nil},
+		{modelID: "gemini-3.5-transcribe", want: nil},
+		{modelID: "gemini-3.5-flash-native-audio-preview", want: nil},
+		{modelID: "gemini-4-translate", want: nil},
+		{modelID: "gemini-4-embedding", want: nil},
 		{modelID: "gemini-omni-flash-preview", want: nil},
-		{modelID: "gemini-3-ultra", want: nil},
 		{modelID: "gemini-2.5-flash", want: nil},
 		{modelID: "gemini-2.0-flash", want: nil},
 		{modelID: "gemini-1.5-flash-latest", want: nil},

@@ -128,21 +128,21 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 			// A model the name rules do not know takes the levels every
 			// thinking Gemini 3+ model accepts, which leaves out minimal.
 			name:      "ReasoningOnUnknownModelClampsToLow",
-			modelID:   "gemini-4-helium",
+			modelID:   "gemini-robotics-er-2-preview",
 			reasoning: new(true),
 			effort:    new("none"),
 			want:      map[string]any{"include_thoughts": true, "thinking_level": "low"},
 		},
 		{
 			name:      "ReasoningOnUnknownModelKeepsMedium",
-			modelID:   "gemini-4-helium",
+			modelID:   "gemini-robotics-er-2-preview",
 			reasoning: new(true),
 			effort:    new("medium"),
 			want:      map[string]any{"include_thoughts": true, "thinking_level": "medium"},
 		},
 		{
 			name:      "ReasoningOnUnknownModelClampsToHigh",
-			modelID:   "gemini-4-helium",
+			modelID:   "gemini-robotics-er-2-preview",
 			reasoning: new(true),
 			effort:    new("max"),
 			want:      map[string]any{"include_thoughts": true, "thinking_level": "high"},

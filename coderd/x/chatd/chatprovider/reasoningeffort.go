@@ -229,11 +229,10 @@ var googleThinkingLevelsAscending = []fantasygoogle.ThinkingLevel{
 // release of their family, which has been Gemini 3+ since the aliases were
 // introduced. Gemini 4 Argon, Carbon, Neon, and Hydrogen accept the same
 // levels as 3.1 Pro, and Neon and Hydrogen also accept XHIGH (verified live).
-// Only these and the Pro and Flash chat families qualify; specialized
-// variants such as live, TTS, and audio models reject thinking_level or
-// generateContent entirely (verified live), so unrecognized name tokens fail
-// closed and keep the previous request shape, matching
-// googleSupportsThinkingBudget.
+// A Gemini 3+ name with no known family word takes the Pro levels of its
+// version, so a model released after this code still thinks. Speech, live,
+// and embedding variants reject thinking_level or generateContent entirely
+// (verified live), so their name tokens keep the previous request shape.
 func googleSupportedThinkingLevels(modelID string) []fantasygoogle.ThinkingLevel {
 	normalized := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(modelID)), "models/")
 	rest, ok := strings.CutPrefix(normalized, "gemini-")
@@ -251,30 +250,18 @@ func googleSupportedThinkingLevels(modelID string) []fantasygoogle.ThinkingLevel
 		return nil
 	}
 
-	family := segments
-	if hasVersion {
-		family = segments[1:]
-	}
-	isPro, isFlash, isImage, hasXHigh := false, false, false, false
-	for _, segment := range family {
+	isFlash, isImage, hasXHigh := false, false, false
+	for _, segment := range segments {
 		switch segment {
-		case "pro", "argon", "carbon":
-			isPro = true
+		case "tts", "live", "audio", "transcribe", "translate", "embedding":
+			return nil
 		case "neon", "hydrogen":
-			isPro, hasXHigh = true, true
+			hasXHigh = true
 		case "flash":
 			isFlash = true
 		case "image":
 			isImage = true
-		case "lite", "preview", "exp", "latest":
-		default:
-			if _, err := strconv.Atoi(segment); err != nil {
-				return nil
-			}
 		}
-	}
-	if !isPro && !isFlash {
-		return nil
 	}
 
 	switch {

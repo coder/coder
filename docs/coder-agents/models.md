@@ -248,6 +248,7 @@ Each model has two reasoning effort settings.
 Both accept `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
 
 Coder detects a reasoning model from the model identifier.
+Coder treats a Gemini 3 or later model as a reasoning model, including a model released after your Coder version.
 To override the detection for a model, expand **Advanced** in the model form and set **Reasoning** to one of these values:
 
 - **Auto**: Coder uses its own detection.
