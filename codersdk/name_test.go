@@ -17,6 +17,7 @@ type nameOpts struct {
 	length      bool
 	periods     bool
 	underscores bool
+	terraform   bool
 }
 
 // Common name cases.
@@ -63,19 +64,34 @@ func nameCases(allowed nameOpts) []struct {
 		{" a1b2c3d4e5f6g7h8i9j0k", false},
 		{"a1b2c3d4e5f6g7h8i9j0k ", false},
 
-		// Dash, underscore, and period forms that are always disallowed.
+		// Dots and dashes.
 		{"wow-test", true},
-		{"test--now", false},
-		{"_bananas", false},
-		{"bananas__wow", false},
-		{"bananas_", false},
+		{"wow-this-test", true},
 		{".bananas", false},
 		{"bananas.", false},
 		{"bananas..wow", false},
+		{"-bananas", false},
+		{"--bananas", false},
+		{"bananas--", false},
+		{"bananas--wow", false},
 
-		// Dash, underscore, and period forms that may be allowed.
+		// Underscores may be found in agent names and legacy workspace names.
 		{"bananas_wow", allowed.underscores},
 		{"bananas_wow_wow_wow", allowed.underscores},
+
+		// Repeating underscores and dashes/underscores at the start/end may be
+		// found in Terraform names, specifically agent names in precreated dev
+		// containers that are not subject to the usual regex found in the
+		// provisioner.
+		{"bananas__wow", allowed.terraform},
+		{"_bananas", allowed.terraform},
+		{"__bananas", allowed.terraform},
+		{"bananas_", allowed.terraform},
+		{"bananas__", allowed.terraform},
+		{"bananas-", allowed.terraform},
+		{"bananas-_-wow", allowed.terraform},
+
+		// Periods may be found in host names.
 		{"bananas.wow", allowed.periods},
 		{"dev.bananas.wow.alice", allowed.periods},
 		{"dev.bananas_wow.alice", allowed.periods && allowed.underscores},
@@ -89,11 +105,7 @@ func nameCases(allowed nameOpts) []struct {
 
 func TestUsernameValid(t *testing.T) {
 	t.Parallel()
-	for _, testCase := range nameCases(nameOpts{
-		length:      false,
-		periods:     false,
-		underscores: false,
-	}) {
+	for _, testCase := range nameCases(nameOpts{}) {
 		t.Run(testCase.Name, func(t *testing.T) {
 			t.Parallel()
 			valid := codersdk.NameValid(testCase.Name)
@@ -363,8 +375,6 @@ func TestOAuth2AppNameValid(t *testing.T) {
 func TestLegacyNameValid(t *testing.T) {
 	t.Parallel()
 	for _, testCase := range nameCases(nameOpts{
-		length:      false,
-		periods:     false,
 		underscores: true,
 	}) {
 		t.Run(testCase.Name, func(t *testing.T) {
@@ -375,9 +385,25 @@ func TestLegacyNameValid(t *testing.T) {
 	}
 }
 
+func TestAgentNameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range nameCases(nameOpts{
+		terraform:   true,
+		length:      true,
+		underscores: true,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			valid := codersdk.AgentNameValid(testCase.Name)
+			require.Equal(t, testCase.Valid, valid == nil)
+		})
+	}
+}
+
 func TestHostnameValid(t *testing.T) {
 	t.Parallel()
 	for _, testCase := range nameCases(nameOpts{
+		terraform:   true,
 		length:      true,
 		periods:     true,
 		underscores: true,

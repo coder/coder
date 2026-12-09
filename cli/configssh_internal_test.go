@@ -776,10 +776,10 @@ func Test_noWildcardHostNames(t *testing.T) {
 		},
 	}
 
-	got := noWildcardHostNames(io.Discard, []codersdk.Workspace{
+	workspaces := []codersdk.Workspace{
 		// Agents of a running workspace come from its latest build, sorted,
 		// skipping names that are unsafe to interpolate into SSH config.
-		workspace("running", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "web", "dev", "dev_box", "bad name", "bad\nname", "bad*", "bad.name", "bad;name", "-bad", "bad--name")),
+		workspace("running", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "web", "dev", "dev_box", "bad name", "bad\nname", "bad*", "bad.name", "bad;name", "-bad", "bad--name", "__dev__")),
 		// A stopped workspace uses its last successful start resources.
 		workspace("stopped", "alice", fetched, resource(codersdk.WorkspaceTransitionStop)),
 		// If previous start resources could not be fetched, only the workspace
@@ -791,18 +791,41 @@ func Test_noWildcardHostNames(t *testing.T) {
 		// Invalid workspace and owner names are ignored.
 		workspace("d\n\tProxyCommand pwned'\nHost x", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
 		workspace("foo", "a\n\tProxyCommand pwnd'\nHost x", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
-	}, workspaceResources)
+	}
 
-	require.Equal(t, []string{
-		"running",
-		"dev.running.alice",
-		"dev_box.running.alice",
-		"web.running.alice",
-		"stopped",
-		"main.stopped.alice",
-		"unknown",
-		"legacy_name",
-	}, got)
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+		got := noWildcardHostNames(io.Discard, workspaces, workspaceResources)
+		require.Equal(t, []string{
+			"running",
+			"__dev__.running.alice",
+			"dev.running.alice",
+			"dev_box.running.alice",
+			"web.running.alice",
+			"stopped",
+			"main.stopped.alice",
+			"unknown",
+			"legacy_name",
+		}, got)
+	})
+
+	// Ensure that what noWildcardHostNames returns, writeToBuffer accepts.
+	// Essentially a sanity check that writeToBuffer's validation is a superset of
+	// the workspace, owner, and agent name validations.
+	t.Run("writeToBuffer", func(t *testing.T) {
+		t.Parallel()
+		var buf bytes.Buffer
+		opts := sshConfigOptions{
+			coderBinaryPath:  "/usr/bin/coder",
+			globalConfigPath: "/tmp/coder",
+			hostnameSuffix:   "coder",
+			noWildcard:       true,
+			hostNames:        noWildcardHostNames(io.Discard, workspaces, workspaceResources),
+			waitEnum:         "auto",
+		}
+		err := opts.writeToBuffer(&buf)
+		require.NoError(t, err)
+	})
 }
 
 func Test_previousStartResources(t *testing.T) {

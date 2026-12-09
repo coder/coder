@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -144,7 +143,7 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 	// Hosts should have already been validated; if not this is developer error.
 	// Check here as a safeguard.
 	if o.noWildcard {
-		for i, host := range o.hostNames {
+		for _, host := range o.hostNames {
 			if err := codersdk.HostnameValid(host); err != nil {
 				return err
 			}
@@ -1117,10 +1116,6 @@ func noWildcardHostNames(stderr io.Writer, workspaces []codersdk.Workspace, work
 	return names
 }
 
-// Precreated devcontainer agents retain Terraform labels, including underscores.
-// Hostname components must exclude SSH syntax and doubled-hyphen delimiters.
-var sshAgentNameRegex = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
-
 // startAgentNames returns sorted, SSH-config-safe agent names from start resources.
 func startAgentNames(resources []codersdk.WorkspaceResource) []string {
 	var names []string
@@ -1129,7 +1124,7 @@ func startAgentNames(resources []codersdk.WorkspaceResource) []string {
 			continue
 		}
 		for _, agent := range resource.Agents {
-			if sshAgentNameRegex.MatchString(agent.Name) && !strings.Contains(agent.Name, "--") {
+			if codersdk.AgentNameValid(agent.Name) == nil {
 				names = append(names, agent.Name)
 			}
 		}
