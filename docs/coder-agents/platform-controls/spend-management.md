@@ -17,10 +17,10 @@ Coder Agents spend is controlled by AI Gateway budgets, which cap all AI Gateway
   set a custom budget for an individual user, attributed to one of their groups.
   Per-user overrides take priority over group budgets in the organization of the override's assigned group.
 
-For budget settings, limits, and how Coder picks a user's budget group, refer to [AI Governance cost control](../../ai-governance/ai-gateway/cost-controls.md).
+For budget settings, limits, and how Coder picks a user's budget group, refer to [AI Governance cost control](../../ai-governance/control/cost-controls.md).
 
 A chat uses the budgets of the chat's organization.
-For users in several organizations, refer to [Request organization](../../ai-governance/ai-gateway/request-organization.md).
+For users in several organizations, refer to [Request organization](../../ai-governance/control/request-organization.md).
 
 > [!IMPORTANT]
 > Budget controls in the Coder UI, the group budget endpoints (`/api/v2/groups/{group}/ai/budget`), and the AI spend status and reporting endpoints all require the AI Gateway entitlement.
@@ -43,7 +43,7 @@ The API reference documents how to [get](../../reference/api/enterprise.md#get-g
 
 The usage indicator on the Agents page and the summary in the user menu both show the signed-in user's current AI spend, their budget, and the period reset date.
 Both appear only when the deployment has the AI Gateway entitlement.
-For a user in several organizations, both can show a different budget from the one that applies to a chat, as [Where spend reports can differ](../../ai-governance/ai-gateway/request-organization.md#where-spend-reports-can-differ) explains.
+For a user in several organizations, both can show a different budget from the one that applies to a chat, as [Where spend reports can differ](../../ai-governance/control/request-organization.md#where-spend-reports-can-differ) explains.
 
 ### Export native cost data before you upgrade
 
@@ -75,7 +75,7 @@ Spend is shown where it is actionable:
 
 - **Admin settings** > **AI** > **Spend**:
   AI Gateway spend for an organization, in total and per user.
-  Refer to [Spend page](../../ai-governance/ai-gateway/cost-controls.md#spend-page).
+  Refer to [Spend page](../../ai-governance/control/cost-controls.md#spend-page).
 - **Agents page and user menu**:
   the signed-in user's spend against their budget, as described previously.
 - **Group settings**:
@@ -86,9 +86,9 @@ Spend is shown where it is actionable:
 - **Chat overview card**:
   the same chat tree cost, in the card at the top right of a wide chat.
 
-For organization spend exports, refer to [AI Gateway spend export](../../ai-governance/ai-gateway/cost-controls.md#spend-export).
+For organization spend exports, refer to [AI Gateway spend export](../../ai-governance/control/cost-controls.md#spend-export).
 
-The AI Gateway [sessions views](../../ai-governance/ai-gateway/audit.md#navigate-the-ui) show per-request token usage, which is the input to those costs rather than the costs themselves.
+The AI Gateway [sessions views](../../ai-governance/capture/ai-sessions.md#navigate-the-ui) show per-request token usage, which is the input to those costs rather than the costs themselves.
 
-AI Gateway data is subject to its own [retention period](../../ai-governance/ai-gateway/monitoring.md#data-retention), 60&nbsp;days by default, which is configured independently of chat retention.
+AI Gateway data is subject to its own [retention period](../../ai-governance/capture/monitoring.md#data-retention), 60&nbsp;days by default, which is configured independently of chat retention.
 Spend for requests older than that period is no longer reported, so a chat for which gateway records have been pruned reports no cost.

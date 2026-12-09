@@ -378,6 +378,20 @@ describe("WorkspacesPageView", () => {
 		await waitFor(() => expect(trigger).toHaveFocus());
 	});
 
+	it("does not fetch template versions while the change version dialog is closed", async () => {
+		const getTemplateVersions = vi.spyOn(API, "getTemplateVersions");
+		renderWithAuth(
+			<WorkspacesPageView
+				{...defaultProps}
+				workspaces={[MockWorkspace]}
+				count={1}
+			/>,
+		);
+
+		await screen.findByRole("button", { name: "Workspace actions" });
+		expect(getTemplateVersions).not.toHaveBeenCalled();
+	});
+
 	it("returns focus to the overflow menu trigger when the update parameters dialog closes", async () => {
 		const user = userEvent.setup();
 		server.use(

@@ -30,8 +30,6 @@ children:
     path: ./jetbrains-airgapped.md
   - title: Docker in workspaces
     path: ./docker-in-workspaces.md
-  - title: Sandbox agents
-    path: ./sandbox-agents.md
   - title: Workspace tags
     path: ./workspace-tags.md
   - title: Provider authentication

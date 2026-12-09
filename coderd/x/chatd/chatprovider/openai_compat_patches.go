@@ -80,9 +80,7 @@ func patchChatCompletionsBody(body []byte) []byte {
 		return body
 	}
 
-	changed := rewriteOpenAICompatSingleToolChoice(payload)
-	changed = rewriteGoogleCompatThinkingConfig(payload) || changed
-	if !changed {
+	if !rewriteOpenAICompatSingleToolChoice(payload) {
 		return body
 	}
 
