@@ -1,6 +1,8 @@
 package codersdk
 
 import (
+	"context"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
@@ -153,4 +155,10 @@ type SetFoundationStateRequest struct {
 	// defaults to the version of the build whose state is replaced, and is
 	// required when the foundation has no state.
 	VersionID *uuid.UUID `json:"version_id,omitempty" format:"uuid"`
+}
+
+// CreateFoundationPlan starts a Plan of a foundation, which is named by its
+// name or ID.
+func (c *ExperimentalClient) CreateFoundationPlan(ctx context.Context, organizationID uuid.UUID, foundation string, req CreateFoundationPlanRequest) (FoundationBuild, error) {
+	return requestJSON[FoundationBuild](ctx, c.Client, http.MethodPost, foundationPath(organizationID, foundation, "plan"), http.StatusCreated, req)
 }

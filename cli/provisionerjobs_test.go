@@ -127,6 +127,14 @@ func TestProvisionerJobs(t *testing.T) {
 			return job
 		}
 
+		// Test helper to create a foundation build job with a predefined input.
+		prepareFoundationBuildJob := func(t *testing.T) database.ProvisionerJob {
+			t.Helper()
+			input, err := json.Marshal(map[string]string{"foundation_build_id": uuid.NewString()})
+			require.NoError(t, err)
+			return prepareJob(t, database.ProvisionerJobTypeFoundationBuild, input)
+		}
+
 		// Run the cancellation test suite.
 		for _, tt := range []struct {
 			role          string
@@ -141,6 +149,7 @@ func TestProvisionerJobs(t *testing.T) {
 			{"TemplateAdmin", templateAdminClient, "WorkspaceBuild", prepareWorkspaceBuildJob, false},
 			{"TemplateAdmin", templateAdminClient, "TemplateVersionImport", prepareTemplateVersionImportJob, true},
 			{"TemplateAdmin", templateAdminClient, "TemplateVersionImportDryRun", prepareTemplateVersionImportJobDryRun, false},
+			{"TemplateAdmin", templateAdminClient, "FoundationBuild", prepareFoundationBuildJob, false},
 			{"Member", memberClient, "WorkspaceBuild", prepareWorkspaceBuildJob, false},
 			{"Member", memberClient, "TemplateVersionImport", prepareTemplateVersionImportJob, false},
 			{"Member", memberClient, "TemplateVersionImportDryRun", prepareTemplateVersionImportJobDryRun, false},

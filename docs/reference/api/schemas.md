@@ -7506,6 +7506,28 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `last_name`    | string | false    |              |             |
 | `phone_number` | string | false    |              |             |
 
+## codersdk.CreateFoundationPlanRequest
+
+```json
+{
+  "plan_mode": "normal",
+  "version_id": "9e94c502-ca41-4342-a7f7-af96b444512c"
+}
+```
+
+### Properties
+
+| Name         | Type                                                       | Required | Restrictions | Description                                                                                                                                   |
+|--------------|------------------------------------------------------------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
+| `plan_mode`  | [codersdk.FoundationPlanMode](#codersdkfoundationplanmode) | false    |              | Plan mode defaults to normal.                                                                                                                 |
+| `version_id` | string                                                     | false    |              | Version ID defaults to the latest version for a normal Plan, and to the version of the build that holds the current state for a destroy Plan. |
+
+#### Enumerated Values
+
+| Property    | Value(s)            |
+|-------------|---------------------|
+| `plan_mode` | `destroy`, `normal` |
+
 ## codersdk.CreateFoundationRequest
 
 ```json
@@ -10693,6 +10715,152 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 |---------------|-------------|
 | `provisioner` | `terraform` |
 
+## codersdk.FoundationBuild
+
+```json
+{
+  "action": "plan",
+  "build_number": 0,
+  "created_at": "2019-08-24T14:15:22Z",
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+  "foundation_version_id": "80736e73-32b3-4b75-894b-48c741cf1ff5",
+  "foundation_version_name": "string",
+  "has_state": true,
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
+  "initiator_name": "string",
+  "input_state_build_id": "e5254b59-9020-4cc9-9d91-1e5385e7dd89",
+  "job": {
+    "available_workers": [
+      "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+    ],
+    "canceled_at": "2019-08-24T14:15:22Z",
+    "completed_at": "2019-08-24T14:15:22Z",
+    "created_at": "2019-08-24T14:15:22Z",
+    "error": "string",
+    "error_code": "REQUIRED_TEMPLATE_VARIABLES",
+    "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
+    "input": {
+      "error": "string",
+      "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
+      "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
+    },
+    "logs_overflowed": true,
+    "metadata": {
+      "template_display_name": "string",
+      "template_icon": "string",
+      "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+      "template_name": "string",
+      "template_version_name": "string",
+      "workspace_build_transition": "start",
+      "workspace_id": "0967198e-ec7b-4c6b-b4d3-f71244cadbe9",
+      "workspace_name": "string"
+    },
+    "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+    "queue_position": 0,
+    "queue_size": 0,
+    "started_at": "2019-08-24T14:15:22Z",
+    "status": "pending",
+    "tags": {
+      "property1": "string",
+      "property2": "string"
+    },
+    "type": "template_version_import",
+    "worker_id": "ae5fa6f7-c55b-40c1-b40a-b36ac467652b",
+    "worker_name": "string"
+  },
+  "last_heartbeat_at": "2019-08-24T14:15:22Z",
+  "outputs": [
+    {
+      "name": "string",
+      "sensitive": true,
+      "type": {},
+      "value": {}
+    }
+  ],
+  "plan_build_id": "26bcc05f-9b8f-4823-b437-d738089b6483",
+  "plan_diff": "string",
+  "plan_mode": "normal",
+  "plan_review": {
+    "blocked_reason": "stale",
+    "can_apply": true,
+    "templates": [
+      {
+        "active_builds": 0,
+        "attached": true,
+        "dependent_workspaces": 0,
+        "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+        "name": "string",
+        "running_workspaces": 0,
+        "stopped_workspaces": 0
+      }
+    ]
+  },
+  "plan_summary": {
+    "output_changes": [
+      {
+        "actions": [
+          "string"
+        ],
+        "after_unknown": true,
+        "name": "string",
+        "sensitive": true
+      }
+    ],
+    "resource_changes": [
+      {
+        "actions": [
+          "string"
+        ],
+        "address": "string"
+      }
+    ]
+  },
+  "updated_at": "2019-08-24T14:15:22Z"
+}
+```
+
+### Properties
+
+| Name                      | Type                                                             | Required | Restrictions | Description                                                                                                                                                                                                    |
+|---------------------------|------------------------------------------------------------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `action`                  | [codersdk.FoundationBuildAction](#codersdkfoundationbuildaction) | false    |              |                                                                                                                                                                                                                |
+| `build_number`            | integer                                                          | false    |              |                                                                                                                                                                                                                |
+| `created_at`              | string                                                           | false    |              |                                                                                                                                                                                                                |
+| `foundation_id`           | string                                                           | false    |              |                                                                                                                                                                                                                |
+| `foundation_version_id`   | string                                                           | false    |              |                                                                                                                                                                                                                |
+| `foundation_version_name` | string                                                           | false    |              |                                                                                                                                                                                                                |
+| `has_state`               | boolean                                                          | false    |              | Has state is true when the build holds state. A Plan only holds state when a state push created it.                                                                                                            |
+| `id`                      | string                                                           | false    |              |                                                                                                                                                                                                                |
+| `initiator_id`            | string                                                           | false    |              |                                                                                                                                                                                                                |
+| `initiator_name`          | string                                                           | false    |              |                                                                                                                                                                                                                |
+| `input_state_build_id`    | string                                                           | false    |              | Input state build ID is the build that held the current state when this build started.                                                                                                                         |
+| `job`                     | [codersdk.ProvisionerJob](#codersdkprovisionerjob)               | false    |              |                                                                                                                                                                                                                |
+| `last_heartbeat_at`       | string                                                           | false    |              | Last heartbeat at is when a provisioner last updated the build's job.                                                                                                                                          |
+| `outputs`                 | array of [codersdk.FoundationOutput](#codersdkfoundationoutput)  | false    |              |                                                                                                                                                                                                                |
+| `plan_build_id`           | string                                                           | false    |              | Plan build ID is the Plan that an Apply or a Destroy runs.                                                                                                                                                     |
+| `plan_diff`               | string                                                           | false    |              | Plan diff PlanReview and Outputs are only set when a single build is fetched. PlanDiff is Terraform's rendering of a Plan. PlanReview is set on a Plan that succeeded, and Outputs on an Apply that succeeded. |
+| `plan_mode`               | [codersdk.FoundationPlanMode](#codersdkfoundationplanmode)       | false    |              | Plan mode is only set on a Plan.                                                                                                                                                                               |
+| `plan_review`             | [codersdk.FoundationPlanReview](#codersdkfoundationplanreview)   | false    |              |                                                                                                                                                                                                                |
+| `plan_summary`            | [codersdk.FoundationPlanSummary](#codersdkfoundationplansummary) | false    |              | Plan summary is only set on a Plan that succeeded.                                                                                                                                                             |
+| `updated_at`              | string                                                           | false    |              |                                                                                                                                                                                                                |
+
+## codersdk.FoundationBuildAction
+
+```json
+"plan"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                   |
+|----------------------------|
+| `apply`, `destroy`, `plan` |
+
 ## codersdk.FoundationOutput
 
 ```json
@@ -10712,6 +10880,134 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 | `sensitive` | boolean | false    |              |                                                                                   |
 | `type`      | object  | false    |              | Type is the Terraform type of the output, as JSON.                                |
 | `value`     | object  | false    |              | Value is the output's value, as JSON. It is not set when the output is sensitive. |
+
+## codersdk.FoundationOutputChange
+
+```json
+{
+  "actions": [
+    "string"
+  ],
+  "after_unknown": true,
+  "name": "string",
+  "sensitive": true
+}
+```
+
+### Properties
+
+| Name            | Type            | Required | Restrictions | Description                                                                |
+|-----------------|-----------------|----------|--------------|----------------------------------------------------------------------------|
+| `actions`       | array of string | false    |              | Actions are Terraform's change actions, such as create or delete.          |
+| `after_unknown` | boolean         | false    |              | After unknown is true when the value is only known after the Apply.        |
+| `name`          | string          | false    |              |                                                                            |
+| `sensitive`     | boolean         | false    |              | Sensitive is true when the output is sensitive before or after the change. |
+
+## codersdk.FoundationPlanBlockedReason
+
+```json
+"stale"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                                                        |
+|-----------------------------------------------------------------|
+| `build_in_progress`, `destroy_protection`, `stale`, `too_large` |
+
+## codersdk.FoundationPlanMode
+
+```json
+"normal"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)            |
+|---------------------|
+| `destroy`, `normal` |
+
+## codersdk.FoundationPlanReview
+
+```json
+{
+  "blocked_reason": "stale",
+  "can_apply": true,
+  "templates": [
+    {
+      "active_builds": 0,
+      "attached": true,
+      "dependent_workspaces": 0,
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "name": "string",
+      "running_workspaces": 0,
+      "stopped_workspaces": 0
+    }
+  ]
+}
+```
+
+### Properties
+
+| Name             | Type                                                                         | Required | Restrictions | Description                                        |
+|------------------|------------------------------------------------------------------------------|----------|--------------|----------------------------------------------------|
+| `blocked_reason` | [codersdk.FoundationPlanBlockedReason](#codersdkfoundationplanblockedreason) | false    |              | Blocked reason is only set when CanApply is false. |
+| `can_apply`      | boolean                                                                      | false    |              |                                                    |
+| `templates`      | array of [codersdk.FoundationTemplate](#codersdkfoundationtemplate)          | false    |              |                                                    |
+
+## codersdk.FoundationPlanSummary
+
+```json
+{
+  "output_changes": [
+    {
+      "actions": [
+        "string"
+      ],
+      "after_unknown": true,
+      "name": "string",
+      "sensitive": true
+    }
+  ],
+  "resource_changes": [
+    {
+      "actions": [
+        "string"
+      ],
+      "address": "string"
+    }
+  ]
+}
+```
+
+### Properties
+
+| Name               | Type                                                                            | Required | Restrictions | Description |
+|--------------------|---------------------------------------------------------------------------------|----------|--------------|-------------|
+| `output_changes`   | array of [codersdk.FoundationOutputChange](#codersdkfoundationoutputchange)     | false    |              |             |
+| `resource_changes` | array of [codersdk.FoundationResourceChange](#codersdkfoundationresourcechange) | false    |              |             |
+
+## codersdk.FoundationResourceChange
+
+```json
+{
+  "actions": [
+    "string"
+  ],
+  "address": "string"
+}
+```
+
+### Properties
+
+| Name      | Type            | Required | Restrictions | Description                                                       |
+|-----------|-----------------|----------|--------------|-------------------------------------------------------------------|
+| `actions` | array of string | false    |              | Actions are Terraform's change actions, such as create or delete. |
+| `address` | string          | false    |              | Address is the Terraform address of the resource.                 |
 
 ## codersdk.FoundationStatus
 

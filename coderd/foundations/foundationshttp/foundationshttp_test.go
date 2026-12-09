@@ -62,6 +62,18 @@ func TestWriteError(t *testing.T) {
 			wantField:   "plan_build_id",
 		},
 		{
+			name:        "NoState",
+			err:         foundations.ErrDestroyPlanNeedsState,
+			wantStatus:  http.StatusConflict,
+			wantMessage: "The foundation has no state.",
+		},
+		{
+			name:        "NoVersion",
+			err:         foundations.ErrNoVersion,
+			wantStatus:  http.StatusConflict,
+			wantMessage: "The foundation has no version.",
+		},
+		{
 			name:        "VersionNotOfFoundation",
 			err:         foundations.ErrVersionNotOfFoundation,
 			wantStatus:  http.StatusBadRequest,

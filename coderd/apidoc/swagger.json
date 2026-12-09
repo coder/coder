@@ -1743,6 +1743,56 @@
 				}
 			}
 		},
+		"/api/experimental/organizations/{organization}/foundations/{foundation}/plan": {
+			"post": {
+				"consumes": ["application/json"],
+				"produces": ["application/json"],
+				"tags": ["Organizations"],
+				"summary": "Create foundation plan",
+				"operationId": "create-foundation-plan",
+				"parameters": [
+					{
+						"type": "string",
+						"description": "Organization ID or name",
+						"name": "organization",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "Foundation ID or name",
+						"name": "foundation",
+						"in": "path",
+						"required": true
+					},
+					{
+						"description": "Create foundation plan request",
+						"name": "request",
+						"in": "body",
+						"required": true,
+						"schema": {
+							"$ref": "#/definitions/codersdk.CreateFoundationPlanRequest"
+						}
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Created",
+						"schema": {
+							"$ref": "#/definitions/codersdk.FoundationBuild"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				],
+				"x-apidocgen": {
+					"skip": true
+				}
+			}
+		},
 		"/api/experimental/organizations/{organization}/foundations/{foundation}/versions": {
 			"get": {
 				"produces": ["application/json"],
@@ -23507,6 +23557,25 @@
 				}
 			}
 		},
+		"codersdk.CreateFoundationPlanRequest": {
+			"type": "object",
+			"properties": {
+				"plan_mode": {
+					"description": "PlanMode defaults to normal.",
+					"enum": ["normal", "destroy"],
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.FoundationPlanMode"
+						}
+					]
+				},
+				"version_id": {
+					"description": "VersionID defaults to the latest version for a normal Plan, and to the\nversion of the build that holds the current state for a destroy Plan.",
+					"type": "string",
+					"format": "uuid"
+				}
+			}
+		},
 		"codersdk.CreateFoundationRequest": {
 			"type": "object",
 			"required": ["name"],
@@ -25596,6 +25665,107 @@
 				}
 			}
 		},
+		"codersdk.FoundationBuild": {
+			"type": "object",
+			"properties": {
+				"action": {
+					"$ref": "#/definitions/codersdk.FoundationBuildAction"
+				},
+				"build_number": {
+					"type": "integer"
+				},
+				"created_at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"foundation_id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"foundation_version_id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"foundation_version_name": {
+					"type": "string"
+				},
+				"has_state": {
+					"description": "HasState is true when the build holds state. A Plan only holds state\nwhen a state push created it.",
+					"type": "boolean"
+				},
+				"id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"initiator_id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"initiator_name": {
+					"type": "string"
+				},
+				"input_state_build_id": {
+					"description": "InputStateBuildID is the build that held the current state when this\nbuild started.",
+					"type": "string",
+					"format": "uuid"
+				},
+				"job": {
+					"$ref": "#/definitions/codersdk.ProvisionerJob"
+				},
+				"last_heartbeat_at": {
+					"description": "LastHeartbeatAt is when a provisioner last updated the build's job.",
+					"type": "string",
+					"format": "date-time"
+				},
+				"outputs": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/codersdk.FoundationOutput"
+					}
+				},
+				"plan_build_id": {
+					"description": "PlanBuildID is the Plan that an Apply or a Destroy runs.",
+					"type": "string",
+					"format": "uuid"
+				},
+				"plan_diff": {
+					"description": "PlanDiff, PlanReview and Outputs are only set when a single build is\nfetched. PlanDiff is Terraform's rendering of a Plan. PlanReview is\nset on a Plan that succeeded, and Outputs on an Apply that succeeded.",
+					"type": "string"
+				},
+				"plan_mode": {
+					"description": "PlanMode is only set on a Plan.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.FoundationPlanMode"
+						}
+					]
+				},
+				"plan_review": {
+					"$ref": "#/definitions/codersdk.FoundationPlanReview"
+				},
+				"plan_summary": {
+					"description": "PlanSummary is only set on a Plan that succeeded.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.FoundationPlanSummary"
+						}
+					]
+				},
+				"updated_at": {
+					"type": "string",
+					"format": "date-time"
+				}
+			}
+		},
+		"codersdk.FoundationBuildAction": {
+			"type": "string",
+			"enum": ["plan", "apply", "destroy"],
+			"x-enum-varnames": [
+				"FoundationBuildActionPlan",
+				"FoundationBuildActionApply",
+				"FoundationBuildActionDestroy"
+			]
+		},
 		"codersdk.FoundationOutput": {
 			"type": "object",
 			"properties": {
@@ -25612,6 +25782,102 @@
 				"value": {
 					"description": "Value is the output's value, as JSON. It is not set when the output is\nsensitive.",
 					"type": "object"
+				}
+			}
+		},
+		"codersdk.FoundationOutputChange": {
+			"type": "object",
+			"properties": {
+				"actions": {
+					"description": "Actions are Terraform's change actions, such as create or delete.",
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"after_unknown": {
+					"description": "AfterUnknown is true when the value is only known after the Apply.",
+					"type": "boolean"
+				},
+				"name": {
+					"type": "string"
+				},
+				"sensitive": {
+					"description": "Sensitive is true when the output is sensitive before or after the\nchange.",
+					"type": "boolean"
+				}
+			}
+		},
+		"codersdk.FoundationPlanBlockedReason": {
+			"type": "string",
+			"enum": ["stale", "build_in_progress", "destroy_protection", "too_large"],
+			"x-enum-varnames": [
+				"FoundationPlanBlockedReasonStale",
+				"FoundationPlanBlockedReasonBuildInProgress",
+				"FoundationPlanBlockedReasonDestroyProtection",
+				"FoundationPlanBlockedReasonTooLarge"
+			]
+		},
+		"codersdk.FoundationPlanMode": {
+			"type": "string",
+			"enum": ["normal", "destroy"],
+			"x-enum-varnames": [
+				"FoundationPlanModeNormal",
+				"FoundationPlanModeDestroy"
+			]
+		},
+		"codersdk.FoundationPlanReview": {
+			"type": "object",
+			"properties": {
+				"blocked_reason": {
+					"description": "BlockedReason is only set when CanApply is false.",
+					"allOf": [
+						{
+							"$ref": "#/definitions/codersdk.FoundationPlanBlockedReason"
+						}
+					]
+				},
+				"can_apply": {
+					"type": "boolean"
+				},
+				"templates": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/codersdk.FoundationTemplate"
+					}
+				}
+			}
+		},
+		"codersdk.FoundationPlanSummary": {
+			"type": "object",
+			"properties": {
+				"output_changes": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/codersdk.FoundationOutputChange"
+					}
+				},
+				"resource_changes": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/codersdk.FoundationResourceChange"
+					}
+				}
+			}
+		},
+		"codersdk.FoundationResourceChange": {
+			"type": "object",
+			"properties": {
+				"actions": {
+					"description": "Actions are Terraform's change actions, such as create or delete.",
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"address": {
+					"description": "Address is the Terraform address of the resource.",
+					"type": "string"
 				}
 			}
 		},

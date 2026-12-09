@@ -28,6 +28,11 @@ var (
 	// ErrPlanStale refuses a Plan after the state changed, or an Apply or a
 	// Destroy ran, since the Plan started.
 	ErrPlanStale = xerrors.New("plan is stale")
+	// ErrDestroyPlanNeedsState refuses a destroy Plan of a foundation that has no state.
+	ErrDestroyPlanNeedsState = xerrors.New("foundation has no state")
+	// ErrNoVersion refuses a Plan that names no version when the foundation
+	// has none.
+	ErrNoVersion = xerrors.New("foundation has no version")
 	// ErrVersionNotOfFoundation refuses a version that is not a version of
 	// the foundation.
 	ErrVersionNotOfFoundation = xerrors.New("version is not a version of the foundation")

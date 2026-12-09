@@ -3465,6 +3465,11 @@ type WorkspaceProvisionJob struct {
 	PrebuiltWorkspaceBuildStage sdkproto.PrebuiltWorkspaceBuildStage `json:"prebuilt_workspace_stage,omitempty"`
 }
 
+// FoundationBuildJob is the payload for the "foundation_build" job type.
+type FoundationBuildJob struct {
+	FoundationBuildID uuid.UUID `json:"foundation_build_id"`
+}
+
 // TemplateVersionDryRunJob is the payload for the "template_version_dry_run" job type.
 type TemplateVersionDryRunJob struct {
 	TemplateVersionID   uuid.UUID                          `json:"template_version_id"`

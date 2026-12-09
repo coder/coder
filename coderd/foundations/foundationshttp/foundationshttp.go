@@ -83,6 +83,16 @@ func refusal(err error) (int, codersdk.Response, bool) {
 				Detail: "Must be a normal Plan for an Apply, and a destroy Plan for a Destroy.",
 			}},
 		}, true
+	case errors.Is(err, foundations.ErrDestroyPlanNeedsState):
+		return http.StatusConflict, codersdk.Response{
+			Message: "The foundation has no state.",
+			Detail:  "A destroy Plan plans the removal of what the state holds.",
+		}, true
+	case errors.Is(err, foundations.ErrNoVersion):
+		return http.StatusConflict, codersdk.Response{
+			Message: "The foundation has no version.",
+			Detail:  "Push a version first.",
+		}, true
 	case errors.Is(err, foundations.ErrVersionNotOfFoundation):
 		return http.StatusBadRequest, codersdk.Response{
 			Message: "The version is not a version of this foundation.",

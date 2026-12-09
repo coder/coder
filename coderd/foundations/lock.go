@@ -135,6 +135,57 @@ func (l *Locked) CheckDestroyProtection(ctx context.Context) error {
 	return nil
 }
 
+// PlanRequest is a request for a new Plan of a foundation.
+type PlanRequest struct {
+	Mode database.FoundationPlanMode
+	// VersionID is the version to plan. It is not valid when the request
+	// names none.
+	VersionID uuid.NullUUID
+}
+
+// CheckPlan returns the version that a new Plan of the foundation runs. A
+// request that names no version gets the latest version for a normal Plan,
+// and the version of the build that holds the current state for a destroy
+// Plan. It refuses with:
+//   - ErrDestroyPlanNeedsState for a destroy Plan of a foundation that has no state.
+//   - ErrVersionNotFound when the request names a version that does not
+//     exist or that the caller cannot read.
+//   - ErrVersionNotOfFoundation when the request names a version that is not
+//     a version of the foundation.
+//   - ErrNoVersion when the request names no version and the foundation has
+//     none.
+func (l *Locked) CheckPlan(ctx context.Context, req PlanRequest) (database.FoundationVersion, error) {
+	switch req.Mode {
+	case database.FoundationPlanModeNormal, database.FoundationPlanModeDestroy:
+	default:
+		return database.FoundationVersion{}, xerrors.Errorf("unknown plan mode %q", req.Mode)
+	}
+	summary, err := l.Summary(ctx)
+	if err != nil {
+		return database.FoundationVersion{}, err
+	}
+	if req.Mode == database.FoundationPlanModeDestroy && !summary.StateBuildID.Valid {
+		return database.FoundationVersion{}, ErrDestroyPlanNeedsState
+	}
+
+	versionID := req.VersionID
+	switch {
+	case versionID.Valid:
+	case req.Mode == database.FoundationPlanModeDestroy:
+		stateBuild, err := l.tx.GetFoundationBuildByID(ctx, summary.StateBuildID.UUID)
+		if err != nil {
+			return database.FoundationVersion{}, xerrors.Errorf("get state build %s: %w", summary.StateBuildID.UUID, err)
+		}
+		versionID = uuid.NullUUID{UUID: stateBuild.FoundationVersionID, Valid: true}
+	default:
+		versionID = summary.LatestVersionID
+	}
+	if !versionID.Valid {
+		return database.FoundationVersion{}, ErrNoVersion
+	}
+	return l.version(ctx, versionID.UUID)
+}
+
 // version returns the version with the given ID. It refuses, with
 // ErrVersionNotFound, an ID that names no version that the caller can read
 // or a version of a deleted foundation, and with ErrVersionNotOfFoundation,
