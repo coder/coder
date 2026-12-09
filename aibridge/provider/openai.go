@@ -222,10 +222,10 @@ func (*OpenAI) CategorizeError(err error) *recorder.ErrorType {
 
 // OpenAI stream errors report an error type rather than an HTTP status.
 var openAIStreamErrorCategories = map[string]recorder.ErrorType{
-	"invalid_request_error":          recorder.ErrorTypeBadRequest,
-	intercept.OpenAIErrTypeRateLimit: recorder.ErrorTypeRateLimited,
-	intercept.OpenAIErrTypeAPI:       recorder.ErrorTypeServerError,
-	"server_error":                   recorder.ErrorTypeServerError,
+	intercept.OpenAIErrTypeInvalidRequest: recorder.ErrorTypeBadRequest,
+	intercept.OpenAIErrTypeRateLimit:      recorder.ErrorTypeRateLimited,
+	intercept.OpenAIErrTypeAPI:            recorder.ErrorTypeServerError,
+	intercept.OpenAIErrTypeServer:         recorder.ErrorTypeServerError,
 }
 
 // categorizeOpenAIError categorizes a terminal error from an OpenAI-compatible
