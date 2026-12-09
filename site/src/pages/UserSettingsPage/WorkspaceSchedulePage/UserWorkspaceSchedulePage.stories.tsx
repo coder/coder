@@ -63,6 +63,20 @@ export const AutostartOnly: Story = {
 	},
 };
 
+export const ApplyToExisting: Story = {
+	parameters: {
+		queries: [
+			{
+				key: userDefaultWorkspaceScheduleKey(MockUserOwner.id),
+				data: {
+					...MockUserDefaultWorkspaceSchedule,
+					apply_to_existing_workspaces: true,
+				},
+			},
+		],
+	},
+};
+
 export const SaveError: Story = {
 	parameters: {
 		queries: [
