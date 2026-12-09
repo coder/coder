@@ -11,6 +11,7 @@ import type { DiffStyle } from "../DiffViewer/DiffViewer";
 import { DiffViewer } from "../DiffViewer/DiffViewer";
 import { parseDiffString } from "../DiffViewer/parseDiff";
 import { InlinePromptInput } from "../DiffViewer/RemoteDiffPanel";
+import { PatchDiffViewer } from "./PatchDiffViewer";
 import { generateLargeDiff } from "./testHelpers";
 
 // biome-ignore format: raw diff string must preserve exact whitespace
@@ -149,20 +150,26 @@ const longGapDiff = createTwoFilesPatch(
 	`${longGapNew.join("\n")}\n`,
 );
 
+const longGapBlobID = "2222222";
+
 export const ExpandContextSplitLongGap: Story = {
-	args: {
-		parsedFiles: parseDiffString(
-			`diff --git a/src/long.ts b/src/long.ts\nindex 1111111..2222222 100644\n${longGapDiff}`,
-		),
-		diffStyle: "split",
-		getFileQuery: (path, objectId) =>
-			chatDiffLocalFile("story-chat", {
-				workspaceId: "story-workspace",
-				repoRoot: "/home/coder/project",
-				path,
-				objectId,
-			}),
-	},
+	render: () => (
+		<PatchDiffViewer
+			identity={["story-chat"]}
+			patch={`diff --git a/src/long.ts b/src/long.ts\nindex 1111111..${longGapBlobID} 100644\n${longGapDiff}`}
+			diffStyle="split"
+			isExpanded={false}
+			chatInputRef={{ current: null }}
+			getFileQuery={(path) =>
+				chatDiffLocalFile("story-chat", {
+					workspaceId: "story-workspace",
+					repoRoot: "/home/coder/project",
+					path,
+					objectId: longGapBlobID,
+				})
+			}
+		/>
+	),
 	beforeEach: () => {
 		spyOn(API.experimental, "getChatDiffLocalFile").mockResolvedValue({
 			contents: `${longGapNew.join("\n")}\n`,
@@ -173,13 +180,9 @@ export const ExpandContextSplitLongGap: Story = {
 			() => {
 				const root =
 					canvasElement.getElementsByTagName("diffs-container")[0]?.shadowRoot;
-				const pre = Array.from(root?.children ?? []).find(
-					(child) => child.tagName === "PRE",
-				);
-				if (!(pre instanceof HTMLElement)) throw new Error("Diff is not ready");
-				return within(pre).getByRole("button", {
-					name: "Expand context below",
-				});
+				const button = root?.querySelector<HTMLElement>("[data-expand-down]");
+				if (!button) throw new Error("Diff is not ready");
+				return button;
 			},
 			{ timeout: 5000 },
 		);
