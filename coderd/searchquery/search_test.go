@@ -561,12 +561,13 @@ func TestSearchWorkspace(t *testing.T) {
 		},
 	}
 
+	store, _ := dbtestutil.NewDB(t)
 	for _, c := range testCases {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
-			// TODO: Replace this with the mock database.
-			db, _ := dbtestutil.NewDB(t)
+			db := store
 			if c.Setup != nil {
+				db = dbtestutil.StartRolledBackTx(t, store)
 				c.Setup(t, db)
 			}
 			values, errs := searchquery.Workspaces(context.Background(), db, c.Query, codersdk.Pagination{}, 0, c.ActorID)
@@ -589,8 +590,7 @@ func TestSearchWorkspace(t *testing.T) {
 
 		query := ``
 		timeout := 1337 * time.Second
-		db, _ := dbtestutil.NewDB(t)
-		values, errs := searchquery.Workspaces(context.Background(), db, query, codersdk.Pagination{}, timeout, uuid.Nil)
+		values, errs := searchquery.Workspaces(context.Background(), store, query, codersdk.Pagination{}, timeout, uuid.Nil)
 		require.Empty(t, errs)
 		require.Equal(t, int64(timeout.Seconds()), values.AgentInactiveDisconnectTimeoutSeconds)
 	})
@@ -643,12 +643,10 @@ func TestSearchAudit(t *testing.T) {
 		},
 	}
 
+	db, _ := dbtestutil.NewDB(t)
 	for _, c := range testCases {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
-			// Do not use a real database, this is only used for an
-			// organization lookup.
-			db, _ := dbtestutil.NewDB(t)
 			values, countValues, errs := searchquery.AuditLogs(context.Background(), db, c.Query)
 			if c.ExpectedErrorContains != "" {
 				require.True(t, len(errs) > 0, "expect some errors")
@@ -1193,12 +1191,10 @@ func TestSearchTemplates(t *testing.T) {
 		},
 	}
 
+	db, _ := dbtestutil.NewDB(t)
 	for _, c := range testCases {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
-			// Do not use a real database, this is only used for an
-			// organization lookup.
-			db, _ := dbtestutil.NewDB(t)
 			values, errs := searchquery.Templates(context.Background(), db, userID, c.Query)
 			if c.ExpectedErrorContains != "" {
 				require.True(t, len(errs) > 0, "expect some errors")

@@ -199,7 +199,8 @@ type OpenOptions struct {
 	LogDSN bool
 	// timezone, when set, makes the broker apply the NewDB settings to the
 	// new database through its own connection.
-	timezone string
+	timezone     string
+	initTemplate func(*sql.DB) error
 }
 
 // withDBSettings makes Open apply the settings of NewDB, with the given time
@@ -217,6 +218,18 @@ type OpenOption func(*OpenOptions)
 func WithDBFrom(dbFrom string) OpenOption {
 	return func(o *OpenOptions) {
 		o.DBFrom = &dbFrom
+		o.initTemplate = nil
+	}
+}
+
+// WithDBTemplate initializes a template on first use and clones it for each
+// test. The key must identify all inputs used by initialize.
+func WithDBTemplate(key string, initialize func(*sql.DB) error) OpenOption {
+	digest := sha256.Sum256([]byte(key))
+	name := "tpl_" + hex.EncodeToString(digest[:16])
+	return func(o *OpenOptions) {
+		o.DBFrom = &name
+		o.initTemplate = initialize
 	}
 }
 
@@ -246,11 +259,11 @@ func Open(t TBSubset, opts ...OpenOption) (string, error) {
 // If templateDBName is empty, it will create a new template database based on
 // the current migrations, and name it "tpl_<migrations_hash>". Or if it's
 // already been created, it will use that.
-func createDatabaseFromTemplate(t TBSubset, connParams ConnectionParams, db *sql.DB, newDBName string, templateDBName string) error {
+func createDatabaseFromTemplate(t TBSubset, connParams ConnectionParams, db *sql.DB, newDBName string, templateDBName string, initialize func(*sql.DB) error) error {
 	t.Helper()
 
-	emptyTemplateDBName := templateDBName == ""
-	if emptyTemplateDBName {
+	if templateDBName == "" {
+		initialize = func(db *sql.DB) error { return migrations.Up(db) }
 		templateDBName = fmt.Sprintf("tpl_%s", migrations.GetMigrationsHash()[:32])
 	}
 	err := copyDatabaseFromTemplate(t, db, newDBName, templateDBName)
@@ -259,23 +272,11 @@ func createDatabaseFromTemplate(t TBSubset, connParams ConnectionParams, db *sql
 		return nil
 	}
 	tplDBDoesNotExistOccurred := strings.Contains(err.Error(), "template database") && strings.Contains(err.Error(), "does not exist")
-	if (tplDBDoesNotExistOccurred && !emptyTemplateDBName) || !tplDBDoesNotExistOccurred {
-		// First and case: user passed a templateDBName that doesn't exist.
-		// Second and case: some other error.
+	if !tplDBDoesNotExistOccurred || initialize == nil {
 		return xerrors.Errorf("create db with template: %w", err)
 	}
-	if !emptyTemplateDBName {
-		// sanity check
-		panic("templateDBName is not empty. there's a bug in the code above")
-	}
 
-	// The templateDBName is empty, so we need to create the template database.
-	err = createAndInitDatabase(t, connParams, db, templateDBName, func(tplDb *sql.DB) error {
-		if err := migrations.Up(tplDb); err != nil {
-			return xerrors.Errorf("migrate template db: %w", err)
-		}
-		return nil
-	})
+	err = createAndInitDatabase(t, connParams, db, templateDBName, initialize)
 	if err != nil {
 		return xerrors.Errorf("create template database: %w", err)
 	}

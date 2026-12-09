@@ -30,7 +30,7 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 		"UTC",              // Baseline
 	}
 
-	for _, tt := range []struct {
+	cases := []struct {
 		name                          string
 		transition                    database.WorkspaceTransition
 		jobCompletedAt                sql.NullTime
@@ -155,8 +155,10 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 			templateActivityBump: -1, // negative values get changed to 0 in the test
 			expectedBump:         0,
 		},
-	} {
-		for _, tz := range timezones {
+	}
+	for _, tz := range timezones {
+		db, _ := dbtestutil.NewDB(t, dbtestutil.WithTimezone(tz))
+		for _, tt := range cases {
 			t.Run(tt.name+"/"+tz, func(t *testing.T) {
 				t.Parallel()
 				nextAutostart := tt.nextAutostart
@@ -165,12 +167,11 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 				}
 
 				var (
-					now   = dbtime.Now()
-					ctx   = testutil.Context(t, testutil.WaitLong)
-					log   = testutil.Logger(t)
-					db, _ = dbtestutil.NewDB(t, dbtestutil.WithTimezone(tz))
-					org   = dbgen.Organization(t, db, database.Organization{})
-					user  = dbgen.User(t, db, database.User{
+					now  = dbtime.Now()
+					ctx  = testutil.Context(t, testutil.WaitLong)
+					log  = testutil.Logger(t)
+					org  = dbgen.Organization(t, db, database.Organization{})
+					user = dbgen.User(t, db, database.User{
 						Status: database.UserStatusActive,
 					})
 					_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{

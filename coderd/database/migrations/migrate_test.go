@@ -3,6 +3,7 @@ package migrations_test
 import (
 	"context"
 	"database/sql"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -92,7 +93,25 @@ func testSQLDB(t testing.TB) *sql.DB {
 	// dbtestutil.Open clones an already migrated template database, but this
 	// package tests the migrations themselves, so start from Postgres' stock
 	// empty template instead.
-	connection, err := dbtestutil.Open(t, dbtestutil.WithDBFrom("template1"))
+	return openSQLDB(t, dbtestutil.WithDBFrom("template1"))
+}
+
+//go:embed 000[0-4]*.sql
+var migrationsBefore500 embed.FS
+
+// Tests of later migrations can start with a private copy of version 499.
+// Include the migration hash in the name so edits rebuild the template.
+func historicalDB(t testing.TB) *sql.DB {
+	t.Helper()
+	key := "before500:" + migrations.GetMigrationsHash()
+	return openSQLDB(t, dbtestutil.WithDBTemplate(key, func(db *sql.DB) error {
+		return migrations.Up(db, migrations.WithFS(migrationsBefore500))
+	}))
+}
+
+func openSQLDB(t testing.TB, from dbtestutil.OpenOption) *sql.DB {
+	t.Helper()
+	connection, err := dbtestutil.Open(t, from)
 	require.NoError(t, err)
 
 	db, err := sql.Open("postgres", connection)
@@ -1201,7 +1220,7 @@ func TestMigration000593RemoveHasAITaskAndTaskBuildReasons(t *testing.T) {
 	t.Parallel()
 
 	const migrationVersion = 593
-	sqlDB := testSQLDB(t)
+	sqlDB := historicalDB(t)
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
 	for {
@@ -1328,7 +1347,7 @@ func TestMigration000593TaskBuildReasonRewriteTiming(t *testing.T) {
 		taskReasonBuilds   = 3 * buildCount / 10
 	)
 
-	sqlDB := testSQLDB(t)
+	sqlDB := historicalDB(t)
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
 	for {
@@ -2027,7 +2046,7 @@ func TestMigration000504AIProvidersBackfill(t *testing.T) {
 
 	const migrationVersion = 504
 
-	sqlDB := testSQLDB(t)
+	sqlDB := historicalDB(t)
 
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
@@ -2259,7 +2278,7 @@ func TestMigration000504AIProvidersBackfillOverridesNameConflict(t *testing.T) {
 
 	const migrationVersion = 504
 
-	sqlDB := testSQLDB(t)
+	sqlDB := historicalDB(t)
 
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
@@ -2422,7 +2441,7 @@ func TestMigration000542ChatReasoningEffortBackfill(t *testing.T) {
 
 	const priorMigrationVersion = 539
 
-	sqlDB := testSQLDB(t)
+	sqlDB := historicalDB(t)
 
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
@@ -2540,7 +2559,7 @@ func TestMigration000555LegacyNoneLoginToPassword(t *testing.T) {
 
 	const priorMigrationVersion = 554
 
-	sqlDB := testSQLDB(t)
+	sqlDB := historicalDB(t)
 
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
@@ -2880,7 +2899,7 @@ func setupMigration000563Templates(t *testing.T) (
 
 	const migrationVersion = 562
 
-	sqlDB = testSQLDB(t)
+	sqlDB = historicalDB(t)
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
 	for {
@@ -3563,7 +3582,7 @@ func TestMigration000562OAuth2PublicClientTokensBackfill(t *testing.T) {
 
 	const priorMigrationVersion = 561
 
-	sqlDB := testSQLDB(t)
+	sqlDB := historicalDB(t)
 
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
@@ -3651,7 +3670,7 @@ func setupMigration000565Apps(t *testing.T) (*sql.DB, context.Context, map[strin
 
 	const priorMigrationVersion = 564
 
-	sqlDB := testSQLDB(t)
+	sqlDB := historicalDB(t)
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
 	for {
@@ -4029,7 +4048,7 @@ func TestMigration000580ChatModelConfigOrganization(t *testing.T) {
 	const migrationVersion = 580
 	const previousMigrationVersion = 579
 
-	sqlDB := testSQLDB(t)
+	sqlDB := historicalDB(t)
 
 	// Migrate up to the migration before the org-scoping migration.
 	next, err := migrations.Stepper(sqlDB)
@@ -4405,7 +4424,7 @@ func TestMigration000599OAuth2RedirectURIsPrimary(t *testing.T) {
 
 	const migrationVersion = 599
 
-	sqlDB := testSQLDB(t)
+	sqlDB := historicalDB(t)
 
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)

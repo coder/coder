@@ -5,6 +5,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,10 @@ PRIORITY_PACKAGES = (
     "enterprise/coderd",
     "cli",
     "enterprise/wsproxy",
+    "enterprise",
+    "enterprise/coderd/prebuilds",
+    "scaletest/createworkspaces",
+    "scaletest/reconnectingpty",
     "coderd/database/migrations",
     "coderd/database/pubsub",
     "tailnet",
@@ -77,8 +82,14 @@ def main():
 
     repo = Path(__file__).resolve().parents[2]
     tags = "-tags=testsmallbatch"
+    # Several Go drivers and linkers run concurrently. Cap each driver's GC
+    # workers independently of the number of packages it can schedule.
+    uncached = options.count is not None
+    if uncached:
+        os.environ.setdefault("GOMAXPROCS", str(min(4, options.p)))
+        os.environ.setdefault("GOGC", "175")
     listing = subprocess.run(
-        ["go", "list", "-find", tags, "-f", "{{.Dir}}", *options.packages],
+        ["go", "list", "-find", tags, "-f", "{{.ImportPath}} {{.Dir}}", *options.packages],
         cwd=repo, stdout=subprocess.PIPE, text=True,
     )
     if listing.returncode:
@@ -87,7 +98,11 @@ def main():
     if options.count is not None:
         command.append(f"-count={options.count}")
 
-    packages = [str(Path(directory).relative_to(repo)) for directory in listing.stdout.splitlines()]
+    imports = {}
+    for line in listing.stdout.splitlines():
+        import_path, directory = line.split(" ", 1)
+        imports[str(Path(directory).relative_to(repo))] = import_path
+    packages = list(imports)
     priority = {package: index for index, package in enumerate(PRIORITY_PACKAGES)}
     packages.sort(key=lambda package: priority.get(package, len(priority)))
 
@@ -104,22 +119,50 @@ def main():
 
     output_lock = Lock()
 
-    def run(arguments):
+    def emit(args, cwd=repo):
         # Each Go command emits JSON. Keep whole lines together for gotestsum.
-        with subprocess.Popen(command + arguments, cwd=repo, stdout=subprocess.PIPE) as process:
+        with subprocess.Popen(args, cwd=cwd, stdout=subprocess.PIPE) as process:
             for line in process.stdout:
                 with output_lock:
                     sys.stdout.buffer.write(line)
             return process.wait()
+
+    link_flags = "-ldflags=-w"
+    converter = None
+    if uncached:
+        # The external linker writes go.o under TMPDIR, independently of
+        # GOTMPDIR. Keep it on the same tmpfs as the final test binaries.
+        if os.getenv("GOTMPDIR"):
+            os.environ["TMPDIR"] = os.environ["GOTMPDIR"]
+        if shutil.which("ld.lld"):
+            link_flags += " -extldflags=-fuse-ld=lld"
+        converter = subprocess.check_output(["go", "tool", "-n", "test2json"], text=True).strip()
+
+    def run(arguments):
+        return emit(command + arguments)
 
     def run_shards(package, filters):
         with tempfile.TemporaryDirectory(dir=os.getenv("GOTMPDIR")) as directory:
             binary = Path(directory) / "package.test"
             # Match the usual temporary test binary (no DWARF). In CI, four build
             # and vet workers let shards start sooner than a single worker.
-            status = run(["-ldflags=-w", f"-p={min(4, options.p)}", "-c", "-o", str(binary), package])
+            status = run([link_flags, f"-p={min(4, options.p)}", "-c", "-o", str(binary), package])
             if status:
                 return status
+
+            if uncached and binary.exists():
+                # Go has already built and vetted this package. Feed each
+                # binary's events directly to the same converter go test uses.
+                directory = package.removeprefix("./")
+                def shard(selection):
+                    return emit([
+                        converter, "-t", "-p", imports[directory], str(binary),
+                        "-test.v=test2json", "-test.paniconexit0",
+                        f"-test.timeout={options.timeout}", f"-test.count={options.count}",
+                        f"-test.parallel={SHARD_PARALLELISM}", "-test." + selection.lstrip("-"),
+                    ], cwd=repo / directory)
+                with ThreadPoolExecutor(max_workers=len(filters)) as pool:
+                    return int(any(list(pool.map(shard, filters))))
 
             commands = []
             for i, selection in enumerate(filters):
@@ -140,7 +183,7 @@ def main():
         if whole_packages:
             whole_slots = max(1, options.p - len(split_packages))
             runs.append(pool.submit(
-                run, [f"-p={whole_slots}", f"-parallel={options.parallel}", *whole_packages],
+                run, [*([link_flags] if uncached else []), f"-p={whole_slots}", f"-parallel={options.parallel}", *whole_packages],
             ))
         for package, filters in split_packages:
             runs.append(pool.submit(run_shards, package, filters))

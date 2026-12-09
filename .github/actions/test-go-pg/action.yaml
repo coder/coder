@@ -2,6 +2,10 @@ name: "Test Go with PostgreSQL"
 description: "Run Go tests with PostgreSQL database"
 
 inputs:
+  dependencies-ready:
+    description: "The caller has downloaded Go modules and started the Linux PostgreSQL server"
+    required: false
+    default: "false"
   postgres-version:
     description: "PostgreSQL version to use"
     required: false
@@ -80,11 +84,12 @@ runs:
         sudo mount -t tmpfs -o size=16g tmpfs "${GOTMPDIR}"
 
     - name: Download Go modules
+      if: inputs.dependencies-ready != 'true'
       shell: bash
       run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
     - name: Start native PostgreSQL (Linux)
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' && inputs.dependencies-ready != 'true'
       shell: bash
       env:
         POSTGRES_VERSION: ${{ inputs.postgres-version }}

@@ -7,12 +7,14 @@ package terraform_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -20,6 +22,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/go-version"
+	tfjson "github.com/hashicorp/terraform-json"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -185,4 +188,9 @@ func TestInstall(t *testing.T) {
 
 	modTime3 := checkBinModTime()
 	require.Greater(t, modTime3, modTime2)
+	out, err := exec.CommandContext(ctx, binPath, "version", "-json").Output()
+	require.NoError(t, err)
+	var installed tfjson.VersionOutput
+	require.NoError(t, json.Unmarshal(out, &installed))
+	require.Equal(t, version2.String(), installed.Version)
 }

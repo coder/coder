@@ -39,18 +39,18 @@ func Eventually(ctx context.Context, t testing.TB, condition func(ctx context.Co
 
 	ticker := time.NewTicker(tick)
 	defer ticker.Stop()
-	for tick := ticker.C; ; {
+	for {
+		if !assert.NoError(t, ctx.Err(), msg) {
+			return false
+		}
+		if condition(ctx) {
+			return true
+		}
 		select {
 		case <-ctx.Done():
 			assert.NoError(t, ctx.Err(), msg)
 			return false
-		case <-tick:
-			if !assert.NoError(t, ctx.Err(), msg) {
-				return false
-			}
-			if condition(ctx) {
-				return true
-			}
+		case <-ticker.C:
 		}
 	}
 }

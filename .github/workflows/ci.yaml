@@ -15,6 +15,11 @@ on:
 
   pull_request:
   workflow_dispatch:
+    inputs:
+      pg17_only:
+        description: Run only the uncached PostgreSQL 17 Go suite
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,10 +36,10 @@ jobs:
     # For create events, only run on release branches to avoid
     # triggering CI for every feature branch creation.
     if: |
-      github.event_name != 'create' || (
+      !inputs.pg17_only && (github.event_name != 'create' || (
         github.event.ref_type == 'branch' &&
         startsWith(github.event.ref, 'release/')
-      )
+      ))
     outputs:
       docs-only: ${{ steps.filter.outputs.docs_count == steps.filter.outputs.all_count }}
       docs: ${{ steps.filter.outputs.docs }}
@@ -857,15 +862,30 @@ jobs:
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
     needs:
       - changes
-    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
+    if: |
+      !cancelled() && (inputs.pg17_only || (needs.changes.result == 'success' &&
+        (needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main')))
     # This timeout must be greater than the timeout set by `go test` in
     # `make test` to ensure we receive a trace of running goroutines.
     # Setting this to the timeout +5m should work quite well even if
     # some of the preceding steps are slow.
     timeout-minutes: 30
     env:
+      PG17_TEST_COUNT: ${{ (github.ref == 'refs/heads/main' || inputs.pg17_only) && '1' || '' }}
       PG_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
+      - name: Prefetch Go modules during checkout
+        if: env.PG17_TEST_COUNT != '' && github.server_url == 'https://github.com' && github.event.repository.visibility == 'public'
+        run: |
+          # The setup step verifies the download with the checked-out module files.
+          (
+            cd "$(mktemp -d)"
+            url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA"
+            curl -fsSL --max-time 8 "$url/go.mod" -o go.mod
+            curl -fsSL --max-time 8 "$url/go.sum" -o go.sum
+            GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
+          ) > "$RUNNER_TEMP/pg17-prefetch.log" 2>&1 < /dev/null &
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -877,8 +897,20 @@ jobs:
         with:
           install-args: "go terraform"
 
-      - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
+      - name: Prepare PostgreSQL, Go modules and test tools
+        shell: bash
+        run: |
+          ./.github/scripts/start-postgres.sh 17 &
+          database=$!
+          ./.github/scripts/retry.sh --timeout 120 -- go mod download &
+          modules=$!
+          tools=(go:gotest.tools/gotestsum)
+          if [[ -z "$PG17_TEST_COUNT" ]]; then
+            tools+=(go:github.com/slsyy/mtimehash/cmd/mtimehash)
+          fi
+          ./.github/scripts/retry.sh -- mise install --locked "${tools[@]}"
+          wait "$modules"
+          wait "$database"
 
       - name: Download Test Cache
         id: download-cache
@@ -887,6 +919,7 @@ jobs:
           key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
 
       - name: Normalize File and Directory Timestamps
+        if: env.PG17_TEST_COUNT == ''
         shell: bash
         # Normalize file modification timestamps so that go test can use the
         # cache from the previous CI run. See https://github.com/golang/go/issues/58571
@@ -904,6 +937,7 @@ jobs:
           find . -type d ! -path ./.git/\*\* -exec touch -t 200601010000 {} +
 
       - name: Normalize Terraform Path for Caching
+        if: env.PG17_TEST_COUNT == ''
         shell: bash
         # Terraform gets installed in a random directory, so we need to normalize
         # the path or many cached tests will be invalidated.
@@ -920,15 +954,15 @@ jobs:
           TEST_PG_SHARDS: "1"
         with:
           postgres-version: "17"
+          dependencies-ready: "true"
           # Other repository owners run on smaller GitHub-hosted runners.
-          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
+          test-parallelism-packages: ${{ github.repository_owner == 'coder' && (env.PG17_TEST_COUNT == '' && '24' || '28') || '8' }}
           # Keep the existing PR parallelism for whole packages so their cache keys still match.
           # The shard runner caps concurrency within each shard separately.
           # See https://github.com/coder/coder/pull/33129 for the tuning rationale.
-          test-parallelism-tests: ${{ github.ref == 'refs/heads/main' && '3' || (github.repository_owner == 'coder' && '16' || '8') }}
-          # By default, run tests with cache for improved speed (possibly at the expense of correctness).
-          # On main, run tests without cache for the inverse.
-          test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
+          test-parallelism-tests: ${{ env.PG17_TEST_COUNT == '' && (github.repository_owner == 'coder' && '16' || '8') || '4' }}
+          # The PG17-only dispatch runs the same uncached suite as a push to main.
+          test-count: ${{ env.PG17_TEST_COUNT }}
           test-packages: ./...
           gotestsum-json-file: default
 
@@ -1414,7 +1448,7 @@ jobs:
       - check-build
     # Allow this job to run even if the needed jobs fail, are skipped or
     # cancelled.
-    if: always()
+    if: always() && !inputs.pg17_only
     steps:
       - name: Ensure required checks
         run: | # zizmor: ignore[template-injection] We're just reading needs.x.result here, no risk of injection

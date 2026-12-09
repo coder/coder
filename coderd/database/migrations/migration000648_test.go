@@ -15,7 +15,7 @@ import (
 func TestMigration000648ChatDiffStatusesRootChats(t *testing.T) {
 	t.Parallel()
 
-	sqlDB := testSQLDB(t)
+	sqlDB := historicalDB(t)
 	stepTo(t, sqlDB, 647)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
