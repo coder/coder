@@ -16,8 +16,9 @@ import {
 	selectedLinesForBox,
 } from "../../utils/diffCommentSelection";
 import type { ChatMessageInputRef } from "../AgentChatInput";
-import type { DiffStyle, GetFileQuery } from "../DiffViewer/DiffViewer";
+import type { DiffStyle } from "../DiffViewer/DiffViewer";
 import { DiffViewer } from "../DiffViewer/DiffViewer";
+import type { GetFileQuery } from "./useDiffFileLoader";
 
 // -------------------------------------------------------------------
 // Diff content extraction
