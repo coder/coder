@@ -102,6 +102,9 @@ jobs:
   # release managers merge a deliberate exception by bypassing the ruleset.
   # Never skip this job by event type, because a skipped job reports success.
   migration-guard:
+    # One run at a time per PR, so concurrent runs don't post duplicate comments.
+    concurrency:
+      group: migration-guard-${{ github.event.pull_request.number }}
     permissions:
       contents: read
       pull-requests: write
@@ -128,10 +131,12 @@ jobs:
           fi
 
           # Migrations are expected on a release branch until its minor ships.
-          tag="v${BASH_REMATCH[1]}.0"
-          refs="$(gh api "repos/${GH_REPO}/git/matching-refs/tags/${tag}" --jq '.[].ref')"
-          if ! grep -qx "refs/tags/${tag}" <<<"${refs}"; then
-            echo "${tag} isn't released yet, so migration changes are allowed."
+          # Any vX.Y.Z tag counts, in case vX.Y.0 was skipped. Release candidate
+          # tags don't count.
+          minor="v${BASH_REMATCH[1]}"
+          tag="$(gh api "repos/${GH_REPO}/git/matching-refs/tags/${minor}." --paginate --jq '.[].ref | ltrimstr("refs/tags/") | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sort -V | sed -n 1p)"
+          if [[ -z "${tag}" ]]; then
+            echo "${minor} isn't released yet, so migration changes are allowed."
             exit 0
           fi
 
