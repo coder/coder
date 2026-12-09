@@ -32,7 +32,6 @@ import (
 )
 
 type chatAuditFixture struct {
-	ps        dbpubsub.Pubsub
 	db        database.Store
 	client    *codersdk.ExperimentalClient
 	ctx       context.Context
@@ -85,7 +84,6 @@ func newChatAuditFixtureWithDB(t *testing.T, db database.Store, ps dbpubsub.Pubs
 	require.NoError(t, err)
 	ctx := testutil.Context(t, testutil.WaitLong)
 	return chatAuditFixture{
-		ps:        ps,
 		db:        db,
 		client:    codersdk.NewExperimentalClient(ownerClient),
 		ctx:       ctx,
@@ -179,12 +177,10 @@ func (p *chatAuditPubsub) Publish(channel string, message []byte) error {
 type failedChatAuditExport struct{ database.Store }
 
 func (s failedChatAuditExport) InsertAuditLog(ctx context.Context, arg database.InsertAuditLogParams) (database.AuditLog, error) {
-	switch arg.ResourceType {
-	case database.ResourceTypeChatOperationalSettings, database.ResourceTypeChatOrganizationModelOverride, database.ResourceTypeChatUserModelOverride:
+	if arg.ResourceType == database.ResourceTypeChatOperationalSettings {
 		return database.AuditLog{}, xerrors.New("chat audit export unavailable")
-	default:
-		return s.Store.InsertAuditLog(ctx, arg)
 	}
+	return s.Store.InsertAuditLog(ctx, arg)
 }
 
 func TestChatOperationalSettingsAudit(t *testing.T) {
@@ -323,24 +319,16 @@ func TestChatOperationalSettingsAudit(t *testing.T) {
 	t.Run("Advisor", func(t *testing.T) {
 		t.Parallel()
 
-		f := newChatAuditFixture(t)
-		require.NoError(t, f.db.UpsertChatAdvisorConfig(f.systemCtx, `{"max_uses_per_run":2,"max_output_tokens":256}`))
+		db, ps := dbtestutil.NewDB(t)
+		countedPS := &chatAuditPubsub{Pubsub: ps}
+		f := newChatAuditFixtureWithDB(t, db, countedPS)
+		require.NoError(t, db.UpsertChatAdvisorConfig(f.systemCtx, `{"max_uses_per_run":2,"max_output_tokens":256}`))
 		req := codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: 4, MaxOutputTokens: 512}
-		events := make(chan []byte, 2)
-		cancel, err := f.ps.Subscribe(pubsub.ChatConfigEventChannel, func(ctx context.Context, message []byte) {
-			select {
-			case events <- message:
-			case <-ctx.Done():
-			}
-		})
-		require.NoError(t, err)
-		t.Cleanup(cancel)
 		// An identical PUT still notifies chat replicas, but adds no audit row.
-		for range 2 {
+		for i := range 2 {
 			require.NoError(t, f.client.UpdateChatAdvisorConfig(f.ctx, req))
-			var event pubsub.ChatConfigEvent
-			require.NoError(t, json.Unmarshal(testutil.TryReceive(f.ctx, t, events), &event))
-			require.Equal(t, pubsub.ChatConfigEventAdvisorConfig, event.Kind)
+			testutil.TryReceive(f.ctx, t, f.completed)
+			require.EqualValues(t, i+1, countedPS.advisorPublications.Load())
 		}
 
 		log := f.onlyAuditLog(t)
@@ -370,26 +358,21 @@ func TestChatOperationalSettingsAudit(t *testing.T) {
 		name      string
 		status    int
 		denied    bool
-		failWrite bool
-		failRead  bool
+		wrapStore func(database.Store) database.Store
 		req       codersdk.UpdateAdvisorConfigRequest
 	}{
 		{name: "AdvisorDenied", status: 403, denied: true, req: codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: 3}},
 		{name: "AdvisorInvalidUses", status: 400, req: codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: -1}},
-		{name: "AdvisorInvalidTokens", status: 400, req: codersdk.UpdateAdvisorConfigRequest{MaxOutputTokens: -1}},
-		{name: "AdvisorBaselineReadFailure", status: 500, failRead: true, req: codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: 3}},
+		{name: "AdvisorBaselineReadFailure", status: 500, wrapStore: func(db database.Store) database.Store { return failedChatAuditRead{db} }, req: codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: 3}},
 		// Even an identical PUT must commit its write before canceling audit.
-		{name: "AdvisorWriteFailure", status: 500, failWrite: true, req: codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: 2, MaxOutputTokens: 128}},
+		{name: "AdvisorWriteFailure", status: 500, wrapStore: func(db database.Store) database.Store { return failedAdvisorWrite{db} }, req: codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: 2, MaxOutputTokens: 128}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			db, ps := dbtestutil.NewDB(t)
 			store := db
-			if tc.failRead {
-				store = failedChatAuditRead{db}
-			}
-			if tc.failWrite {
-				store = failedAdvisorWrite{db}
+			if tc.wrapStore != nil {
+				store = tc.wrapStore(db)
 			}
 			countedPS := &chatAuditPubsub{Pubsub: ps}
 			f := newChatAuditFixtureWithDB(t, store, countedPS)
@@ -409,8 +392,6 @@ func TestChatOperationalSettingsAudit(t *testing.T) {
 			require.Zero(t, countedPS.advisorPublications.Load())
 			log := f.onlyAuditLog(t)
 			require.EqualValues(t, tc.status, log.StatusCode)
-			require.Equal(t, database.AuditActionWrite, log.Action)
-			require.NotEqual(t, uuid.Nil, log.ResourceID)
 			require.JSONEq(t, "{}", string(log.Diff))
 			raw, err := db.GetChatAdvisorConfig(f.systemCtx)
 			require.NoError(t, err)

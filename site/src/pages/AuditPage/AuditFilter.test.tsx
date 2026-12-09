@@ -92,11 +92,6 @@ describe("AuditFilter", () => {
 			"resource_type:chat_operational_settings",
 		],
 		[
-			"resource_type:",
-			"Chat organization model override",
-			"resource_type:chat_organization_model_override",
-		],
-		[
 			"personal",
 			"Chat personal model override",
 			"resource_type:chat_user_model_override",

@@ -334,7 +334,9 @@ Both are stored per organization and resolve from the chat's organization:
   Users in more than one organization pick which organization to configure.
 
 The **Coder Agents** page is visible to deployment admins and to organization members with model access.
-To change an organization override, you need permission to edit that organization's models.
+To set an organization override, you need permission to read and edit that organization's model override settings.
+Clearing an organization override does not require read access to the override.
+To save a personal override, you need permission to read and edit the affected user's personal settings.
 The **Deployment settings** section is visible only to deployment admins.
 
 > [!IMPORTANT]

@@ -5834,10 +5834,8 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 		})
 		return
 	}
-	// The explicit ActionUpdate authorization above gates this endpoint. Look
-	// the referenced model up under a system context so a custom role that
-	// grants update without read can still use the endpoint; organization
-	// ownership is enforced inside the validation.
+	// Validation checks the referenced model belongs to this organization
+	// without requiring the caller to have access to that model.
 	//nolint:gocritic // See above.
 	status, validationResponse := validateChatModelOverride(
 		dbauthz.AsSystemRestricted(ctx),
@@ -5855,8 +5853,7 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 	var old, row database.ChatOrganizationModelOverride
 	err = api.Database.InTx(func(tx database.Store) error {
 		var err error
-		//nolint:gocritic // The caller-authorized upsert gates this audit-only snapshot.
-		old, err = tx.GetChatOrganizationModelOverride(dbauthz.AsSystemRestricted(ctx), database.GetChatOrganizationModelOverrideParams{
+		old, err = tx.GetChatOrganizationModelOverride(ctx, database.GetChatOrganizationModelOverrideParams{
 			OrganizationID: organization.ID, Context: string(overrideContext),
 		})
 		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
@@ -5875,6 +5872,10 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 	if err != nil {
+		if httpapi.Is404Error(err) {
+			httpapi.ResourceNotFound(rw)
+			return
+		}
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: fmt.Sprintf("Internal error updating %s model override.", overrideContext),
 			Detail:  err.Error(),
@@ -6313,8 +6314,7 @@ func (api *API) putUserChatPersonalModelOverride(rw http.ResponseWriter, r *http
 	var old, row database.ChatUserModelOverride
 	err = api.Database.InTx(func(tx database.Store) error {
 		var err error
-		//nolint:gocritic // The caller-authorized upsert gates this audit-only snapshot.
-		old, err = tx.GetChatUserModelOverride(dbauthz.AsSystemRestricted(ctx), database.GetChatUserModelOverrideParams{
+		old, err = tx.GetChatUserModelOverride(ctx, database.GetChatUserModelOverrideParams{
 			UserID: member.UserID, OrganizationID: organization.ID, Context: string(overrideContext),
 		})
 		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
