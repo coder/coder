@@ -82,6 +82,51 @@ export const NoWorkspaces: Story = {
 	},
 };
 
+export const ExcludeWorkspaces: Story = {
+	parameters: {
+		queries: [
+			{
+				key: userDefaultWorkspaceScheduleKey(MockUserOwner.id),
+				data: {
+					...MockUserDefaultWorkspaceSchedule,
+					apply_to_existing_workspaces: true,
+					excluded_workspace_ids: [mockPixelGardenWorkspace.id],
+				},
+			},
+			{ key: workspacesKey({ q: "owner:me" }), data: mockMyWorkspaces },
+		],
+	},
+};
+
+export const ExcludeWorkspacesPicker: Story = {
+	...ExcludeWorkspaces,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Exclude workspaces" }),
+		);
+	},
+};
+
+export const AllWorkspacesExcluded: Story = {
+	parameters: {
+		queries: [
+			{
+				key: userDefaultWorkspaceScheduleKey(MockUserOwner.id),
+				data: {
+					...MockUserDefaultWorkspaceSchedule,
+					apply_to_existing_workspaces: true,
+					excluded_workspace_ids: [mockPixelGardenWorkspace.id],
+				},
+			},
+			{
+				key: workspacesKey({ q: "owner:me" }),
+				data: { count: 1, workspaces: [mockPixelGardenWorkspace] },
+			},
+		],
+	},
+};
+
 /** Auto-start on and auto-stop off, so one section is dimmed. */
 export const AutostartOnly: Story = {
 	parameters: {
@@ -90,21 +135,6 @@ export const AutostartOnly: Story = {
 				key: userDefaultWorkspaceScheduleKey(MockUserOwner.id),
 				data: { ...MockUserDefaultWorkspaceSchedule, ttl_ms: undefined },
 			},
-		],
-	},
-};
-
-export const ApplyToExisting: Story = {
-	parameters: {
-		queries: [
-			{
-				key: userDefaultWorkspaceScheduleKey(MockUserOwner.id),
-				data: {
-					...MockUserDefaultWorkspaceSchedule,
-					apply_to_existing_workspaces: true,
-				},
-			},
-			{ key: workspacesKey({ q: "owner:me" }), data: mockMyWorkspaces },
 		],
 	},
 };

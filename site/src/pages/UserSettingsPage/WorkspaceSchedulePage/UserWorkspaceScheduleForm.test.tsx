@@ -13,6 +13,7 @@ import { UserWorkspaceScheduleForm } from "./UserWorkspaceScheduleForm";
 const eightHours = 8 * 60 * 60 * 1000;
 
 type OnSave = (request: UpdateUserDefaultWorkspaceScheduleRequest) => void;
+const mockOtherWorkspace = { ...MockWorkspace, id: "other-id", name: "other" };
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -27,7 +28,7 @@ const renderForm = (schedule: Partial<UserDefaultWorkspaceSchedule> = {}) => {
 	renderComponent(
 		<UserWorkspaceScheduleForm
 			initialSchedule={{ autostart_schedule: "", ...schedule }}
-			workspaces={[MockWorkspace]}
+			workspaces={[MockWorkspace, mockOtherWorkspace]}
 			now={new Date("2026-01-15T12:00:00Z")}
 			saveError={undefined}
 			onSave={onSave}
@@ -85,14 +86,37 @@ test("turning off auto-stop saves no TTL", async () => {
 	});
 });
 
-test("checking the scope option saves it with the schedule", async () => {
+const exclude = async (
+	user: ReturnType<typeof userEvent.setup>,
+	name: RegExp,
+) => {
+	await user.click(screen.getByRole("button", { name: "Exclude workspaces" }));
+	await user.click(screen.getByRole("option", { name }));
+};
+
+test("saves the scope option and the excluded workspaces with the schedule", async () => {
 	const { onSave, user } = renderForm({ ttl_ms: eightHours });
 	await user.click(
 		screen.getByRole("checkbox", { name: "Apply to my existing workspaces" }),
 	);
+	await exclude(user, /^other/);
 	expect(await savedRequest(onSave)).toEqual({
 		autostart_schedule: "",
 		ttl_ms: eightHours,
 		apply_to_existing_workspaces: true,
+		excluded_workspace_ids: [mockOtherWorkspace.id],
 	});
+});
+
+test("does not save when every workspace is excluded", async () => {
+	const { onSave, user } = renderForm({
+		apply_to_existing_workspaces: true,
+		excluded_workspace_ids: [mockOtherWorkspace.id],
+	});
+	await exclude(user, new RegExp(`^${MockWorkspace.name}`));
+	await vi.runAllTimersAsync();
+	expect(
+		screen.getByRole("button", { name: "Exclude workspaces" }),
+	).toHaveAccessibleDescription(/All workspaces are excluded/);
+	expect(onSave).not.toHaveBeenCalled();
 });
