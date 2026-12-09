@@ -1246,6 +1246,55 @@ describe("ChatsSidebar sections", () => {
 				.compareDocumentPosition(recentNode) & Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 	});
+
+	it("shows a new filter's list in its own order while the pointer is over the list", async () => {
+		const user = userEvent.setup();
+		const queryClient = createTestQueryClient();
+		const now = Date.now();
+		const mockRecentChat = buildChat({
+			id: "recent-chat",
+			title: "Recent chat",
+			updated_at: new Date(now - 1000).toISOString(),
+		});
+		const mockOlderChat = buildChat({ id: "older-chat", title: "Older chat" });
+		const renderChats = (
+			chats: readonly Chat[],
+			sidebarFilters: AgentSidebarFilters,
+		) => (
+			<Wrapper queryClient={queryClient}>
+				<ChatsSidebar
+					{...defaultProps}
+					chats={chats}
+					sidebarFilters={sidebarFilters}
+				/>
+			</Wrapper>
+		);
+		const { rerender } = render(
+			renderChats([mockRecentChat, mockOlderChat], defaultSidebarFilters),
+		);
+		const recentNode = screen.getByTestId("agents-tree-node-recent-chat");
+
+		await user.hover(recentNode);
+		// New filters fetch a new list, here with the older chat updated.
+		rerender(
+			renderChats(
+				[
+					{ ...mockOlderChat, updated_at: new Date(now).toISOString() },
+					mockRecentChat,
+				],
+				{ ...defaultSidebarFilters, prStatuses: ["open"] },
+			),
+		);
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (2)",
+		);
+		expect(
+			screen
+				.getByTestId("agents-tree-node-older-chat")
+				.compareDocumentPosition(recentNode) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	});
 });
 
 describe("ChatsSidebar pin actions", () => {

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { reconcileStableOrder } from "../utils/stableOrder";
 
 type UseStableOrderOptions<T> = {
 	readonly getId: (item: T) => string;
@@ -18,46 +19,6 @@ type UseStableOrderOptions<T> = {
 };
 
 const keepCurrent = <T>(_frozenItem: T, item: T): T => item;
-
-/**
- * Orders `items` like `frozenItems`, keeping the rows of `frozenItems` that
- * are still in `items` where they were. A row that is new to the list goes
- * after the nearest row that precedes it in `items`, or first if none does,
- * so no kept row changes its order relative to another.
- */
-const reconcileStableOrder = <T>(
-	frozenItems: readonly T[],
-	items: readonly T[],
-	getId: (item: T) => string,
-	keep: (frozenItem: T, item: T) => T,
-): T[] => {
-	const itemById = new Map(items.map((item) => [getId(item), item]));
-	const result: T[] = [];
-	const resultIds = new Set<string>();
-	for (const frozenItem of frozenItems) {
-		const id = getId(frozenItem);
-		const item = itemById.get(id);
-		if (item !== undefined && !resultIds.has(id)) {
-			result.push(keep(frozenItem, item));
-			resultIds.add(id);
-		}
-	}
-	if (resultIds.size === itemById.size) {
-		return result;
-	}
-	let insertAt = 0;
-	for (const item of items) {
-		const id = getId(item);
-		if (resultIds.has(id)) {
-			insertAt = result.findIndex((kept) => getId(kept) === id) + 1;
-			continue;
-		}
-		result.splice(insertAt, 0, item);
-		resultIds.add(id);
-		insertAt++;
-	}
-	return result;
-};
 
 const haveSameIds = <T>(
 	a: readonly T[],
