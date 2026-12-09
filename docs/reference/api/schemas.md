@@ -10588,6 +10588,145 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 | `soft_limit`   | integer                                      | false    |              | Soft limit is the advisory warning threshold that accompanies Limit for features whose license carries it. For these features, Limit carries the purchased allocation; an unlimited allocation has no thresholds, so SoftLimit is omitted alongside the omitted Limit. Only FeatureAgentRuntimeHours sets this field.                                                                                                                                                       |
 | `usage_period` | [codersdk.UsagePeriod](#codersdkusageperiod) | false    |              | Usage period denotes that the usage is a counter that accumulates over this period (and most likely resets with the issuance of the next license). These dates are determined from the license that this entitlement comes from, see enterprise/coderd/license/license.go. Only FeatureManagedAgentLimit and FeatureAgentRuntimeHours set this field.                                                                                                                       |
 
+## codersdk.Foundation
+
+```json
+{
+  "applied_build_id": "3e5d754f-078b-459f-b1e0-fde23e7a9633",
+  "created_at": "2019-08-24T14:15:22Z",
+  "created_by_id": "9377d689-01fb-4abf-8450-3368d2c1924f",
+  "description": "string",
+  "display_name": "string",
+  "icon": "string",
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "in_progress_build_id": "3ae9cff5-1160-4bb7-9c02-c77e37f3d8cd",
+  "latest_version_id": "8562ca50-d99e-4ec5-9529-9c17b0fd462e",
+  "name": "string",
+  "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+  "outputs": [
+    {
+      "name": "string",
+      "sensitive": true,
+      "type": {},
+      "value": {}
+    }
+  ],
+  "prevent_destroy_with_workspaces": true,
+  "provisioner": "terraform",
+  "provisioner_tags": {
+    "property1": "string",
+    "property2": "string"
+  },
+  "state_build_id": "4690a886-e8d2-4061-8481-fcebf8f49c0e",
+  "state_may_be_incomplete": true,
+  "status": "never_applied",
+  "templates": [
+    {
+      "active_builds": 0,
+      "attached": true,
+      "dependent_workspaces": 0,
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "name": "string",
+      "running_workspaces": 0,
+      "stopped_workspaces": 0
+    }
+  ],
+  "updated_at": "2019-08-24T14:15:22Z"
+}
+```
+
+### Properties
+
+| Name                              | Type                                                                | Required | Restrictions | Description                                                                                               |
+|-----------------------------------|---------------------------------------------------------------------|----------|--------------|-----------------------------------------------------------------------------------------------------------|
+| `applied_build_id`                | string                                                              | false    |              | Applied build ID is the Apply whose outputs new workspace builds get.                                     |
+| `created_at`                      | string                                                              | false    |              |                                                                                                           |
+| `created_by_id`                   | string                                                              | false    |              |                                                                                                           |
+| `description`                     | string                                                              | false    |              |                                                                                                           |
+| `display_name`                    | string                                                              | false    |              |                                                                                                           |
+| `icon`                            | string                                                              | false    |              |                                                                                                           |
+| `id`                              | string                                                              | false    |              |                                                                                                           |
+| `in_progress_build_id`            | string                                                              | false    |              | In progress build ID is the Apply or Destroy that has not finished.                                       |
+| `latest_version_id`               | string                                                              | false    |              | Latest version ID is the version with the highest number.                                                 |
+| `name`                            | string                                                              | false    |              |                                                                                                           |
+| `organization_id`                 | string                                                              | false    |              |                                                                                                           |
+| `outputs`                         | array of [codersdk.FoundationOutput](#codersdkfoundationoutput)     | false    |              | Outputs and Templates are only set when a single foundation is fetched.                                   |
+| `prevent_destroy_with_workspaces` | boolean                                                             | false    |              | Prevent destroy with workspaces refuses a Destroy and a delete while workspaces depend on the foundation. |
+| `provisioner`                     | string                                                              | false    |              |                                                                                                           |
+| `provisioner_tags`                | object                                                              | false    |              | Provisioner tags select the provisioners that run the foundation's builds.                                |
+| » `[any property]`                | string                                                              | false    |              |                                                                                                           |
+| `state_build_id`                  | string                                                              | false    |              | State build ID is the build that holds the current state.                                                 |
+| `state_may_be_incomplete`         | boolean                                                             | false    |              | State may be incomplete is true when the current state may lack resources that Terraform created.         |
+| `status`                          | [codersdk.FoundationStatus](#codersdkfoundationstatus)              | false    |              |                                                                                                           |
+| `templates`                       | array of [codersdk.FoundationTemplate](#codersdkfoundationtemplate) | false    |              |                                                                                                           |
+| `updated_at`                      | string                                                              | false    |              |                                                                                                           |
+
+#### Enumerated Values
+
+| Property      | Value(s)    |
+|---------------|-------------|
+| `provisioner` | `terraform` |
+
+## codersdk.FoundationOutput
+
+```json
+{
+  "name": "string",
+  "sensitive": true,
+  "type": {},
+  "value": {}
+}
+```
+
+### Properties
+
+| Name        | Type    | Required | Restrictions | Description                                                                       |
+|-------------|---------|----------|--------------|-----------------------------------------------------------------------------------|
+| `name`      | string  | false    |              |                                                                                   |
+| `sensitive` | boolean | false    |              |                                                                                   |
+| `type`      | object  | false    |              | Type is the Terraform type of the output, as JSON.                                |
+| `value`     | object  | false    |              | Value is the output's value, as JSON. It is not set when the output is sensitive. |
+
+## codersdk.FoundationStatus
+
+```json
+"never_applied"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                                          |
+|---------------------------------------------------|
+| `applied`, `destroyed`, `failed`, `never_applied` |
+
+## codersdk.FoundationTemplate
+
+```json
+{
+  "active_builds": 0,
+  "attached": true,
+  "dependent_workspaces": 0,
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "name": "string",
+  "running_workspaces": 0,
+  "stopped_workspaces": 0
+}
+```
+
+### Properties
+
+| Name                   | Type    | Required | Restrictions | Description                                                                                                                     |
+|------------------------|---------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------------|
+| `active_builds`        | integer | false    |              | Active builds counts the workspace builds that are queued or running with the foundation's outputs.                             |
+| `attached`             | boolean | false    |              |                                                                                                                                 |
+| `dependent_workspaces` | integer | false    |              | Dependent workspaces counts the template's workspaces that depend on the foundation, whatever their latest build is.            |
+| `id`                   | string  | false    |              |                                                                                                                                 |
+| `name`                 | string  | false    |              |                                                                                                                                 |
+| `running_workspaces`   | integer | false    |              | Running workspaces and StoppedWorkspaces count the dependent workspaces whose latest build is a start or a stop that succeeded. |
+| `stopped_workspaces`   | integer | false    |              |                                                                                                                                 |
+
 ## codersdk.FriendlyDiagnostic
 
 ```json

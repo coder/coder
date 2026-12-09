@@ -1,7 +1,11 @@
 package codersdk
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -132,4 +136,19 @@ type UpdateTemplateFoundationRequest struct {
 type DeleteTemplateFoundationOptions struct {
 	// Force detaches although the foundation publishes outputs.
 	Force bool `json:"force,omitempty"`
+}
+
+// foundationPath returns the path of the foundations of an organization,
+// followed by the given elements.
+func foundationPath(organizationID uuid.UUID, elements ...string) string {
+	path := fmt.Sprintf("/api/experimental/organizations/%s/foundations", organizationID)
+	if len(elements) == 0 {
+		return path
+	}
+	return path + "/" + strings.Join(elements, "/")
+}
+
+// Foundations lists the foundations of an organization, ordered by name.
+func (c *ExperimentalClient) Foundations(ctx context.Context, organizationID uuid.UUID) ([]Foundation, error) {
+	return requestJSON[[]Foundation](ctx, c.Client, http.MethodGet, foundationPath(organizationID), http.StatusOK, nil)
 }

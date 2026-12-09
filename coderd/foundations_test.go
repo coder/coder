@@ -9,6 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
@@ -62,4 +65,175 @@ func TestFoundationsExperiment(t *testing.T) {
 			require.Contains(t, sdkErr.Message, tc.wantMessage)
 		})
 	}
+}
+
+// requireFoundationsEqual compares foundations as the API returns them. Times
+// are compared as instants.
+func requireFoundationsEqual(t *testing.T, want, got []codersdk.Foundation) {
+	t.Helper()
+	require.Len(t, got, len(want))
+	for i := range want {
+		require.True(t, want[i].CreatedAt.Equal(got[i].CreatedAt), "created_at of %q", want[i].Name)
+		require.True(t, want[i].UpdatedAt.Equal(got[i].UpdatedAt), "updated_at of %q", want[i].Name)
+		got[i].CreatedAt = want[i].CreatedAt
+		got[i].UpdatedAt = want[i].UpdatedAt
+	}
+	require.Equal(t, want, got)
+}
+
+func TestFoundationsByOrganization(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	// Three foundations that differ in every field the list shows, one that
+	// is deleted and one of another organization.
+	neverApplied := dbgen.Foundation(t, ft.db, database.Foundation{
+		OrganizationID:  ft.orgID,
+		CreatedBy:       ft.userID,
+		Provisioner:     database.ProvisionerTypeTerraform,
+		Name:            "alpha",
+		DisplayName:     "Alpha",
+		Description:     "The network.",
+		Icon:            "/emojis/1f310.png",
+		ProvisionerTags: database.StringMap{"cluster": "a"},
+	})
+
+	// The names differ in case, and the list ignores it.
+	applied := dbgen.Foundation(t, ft.db, database.Foundation{
+		OrganizationID: ft.orgID,
+		CreatedBy:      ft.readerID,
+		Provisioner:    database.ProvisionerTypeTerraform,
+		Name:           "Bravo",
+	})
+	appliedVersion := ft.version(t, applied)
+	state := []byte(`{"version": 4, "serial": 1, "lineage": "a", "resources": []}`)
+	appliedBuild := ft.build(t, appliedVersion, database.FoundationBuildTable{
+		Action:           database.FoundationBuildActionApply,
+		ProvisionerState: state,
+	}, succeededFoundationJob(0))
+	// A Plan that carries pushed state holds the current state from then on.
+	stateBuild := ft.build(t, appliedVersion, database.FoundationBuildTable{
+		Action:           database.FoundationBuildActionPlan,
+		ProvisionerState: state,
+	}, succeededFoundationJob(2))
+
+	// An Apply failed and left no state, and the next one is running. The
+	// second version is the latest.
+	// Its tags are stored as a JSON null.
+	failed, err := ft.db.InsertFoundation(ctx, database.InsertFoundationParams{
+		ID:              uuid.New(),
+		CreatedAt:       dbtime.Now(),
+		UpdatedAt:       dbtime.Now(),
+		OrganizationID:  ft.orgID,
+		Name:            "charlie",
+		DisplayName:     "",
+		Description:     "",
+		Icon:            "",
+		Provisioner:     database.ProvisionerTypeTerraform,
+		ProvisionerTags: nil,
+		CreatedBy:       ft.userID,
+	})
+	require.NoError(t, err)
+	require.Nil(t, failed.ProvisionerTags)
+	failed, err = ft.db.UpdateFoundationPreventDestroyWithWorkspacesByID(ctx, database.UpdateFoundationPreventDestroyWithWorkspacesByIDParams{
+		ID:                           failed.ID,
+		UpdatedAt:                    dbtime.Now(),
+		PreventDestroyWithWorkspaces: false,
+	})
+	require.NoError(t, err)
+	failedVersion := ft.version(t, failed)
+	ft.build(t, failedVersion, database.FoundationBuildTable{Action: database.FoundationBuildActionApply}, failedFoundationJob(0))
+	failedLatestVersion := ft.version(t, failed)
+	inProgressBuild := ft.build(t, failedLatestVersion, database.FoundationBuildTable{Action: database.FoundationBuildActionApply}, runningFoundationJob(2))
+
+	dbgen.Foundation(t, ft.db, database.Foundation{
+		OrganizationID: ft.orgID,
+		CreatedBy:      ft.userID,
+		Provisioner:    database.ProvisionerTypeTerraform,
+		Name:           "delta",
+		Deleted:        true,
+	})
+	dbgen.Foundation(t, ft.db, database.Foundation{
+		OrganizationID: ft.otherOrgID,
+		CreatedBy:      ft.userID,
+		Provisioner:    database.ProvisionerTypeTerraform,
+		Name:           "echo",
+	})
+
+	// Inserting a build updates the foundation, so the times are read back.
+	applied, err = ft.db.GetFoundationByID(ctx, applied.ID)
+	require.NoError(t, err)
+	failed, err = ft.db.GetFoundationByID(ctx, failed.ID)
+	require.NoError(t, err)
+
+	want := []codersdk.Foundation{
+		{
+			ID:                           neverApplied.ID,
+			OrganizationID:               ft.orgID,
+			Name:                         "alpha",
+			DisplayName:                  "Alpha",
+			Description:                  "The network.",
+			Icon:                         "/emojis/1f310.png",
+			Provisioner:                  codersdk.ProvisionerTypeTerraform,
+			ProvisionerTags:              map[string]string{"cluster": "a"},
+			PreventDestroyWithWorkspaces: true,
+			CreatedByID:                  ft.userID,
+			CreatedAt:                    neverApplied.CreatedAt,
+			UpdatedAt:                    neverApplied.UpdatedAt,
+			Status:                       codersdk.FoundationStatusNeverApplied,
+		},
+		{
+			ID:                           applied.ID,
+			OrganizationID:               ft.orgID,
+			Name:                         "Bravo",
+			Provisioner:                  codersdk.ProvisionerTypeTerraform,
+			ProvisionerTags:              map[string]string{},
+			PreventDestroyWithWorkspaces: true,
+			CreatedByID:                  ft.readerID,
+			CreatedAt:                    applied.CreatedAt,
+			UpdatedAt:                    applied.UpdatedAt,
+			Status:                       codersdk.FoundationStatusApplied,
+			LatestVersionID:              &appliedVersion.ID,
+			AppliedBuildID:               &appliedBuild.ID,
+			StateBuildID:                 &stateBuild.ID,
+		},
+		{
+			ID:                   failed.ID,
+			OrganizationID:       ft.orgID,
+			Name:                 "charlie",
+			Provisioner:          codersdk.ProvisionerTypeTerraform,
+			ProvisionerTags:      map[string]string{},
+			CreatedByID:          ft.userID,
+			CreatedAt:            failed.CreatedAt,
+			UpdatedAt:            failed.UpdatedAt,
+			Status:               codersdk.FoundationStatusFailed,
+			StateMayBeIncomplete: true,
+			LatestVersionID:      &failedLatestVersion.ID,
+			InProgressBuildID:    &inProgressBuild.ID,
+		},
+	}
+
+	// The reader holds read and nothing else.
+	got, err := ft.reader.Foundations(ctx, ft.orgID)
+	require.NoError(t, err)
+	requireFoundationsEqual(t, want, got)
+
+	// A member with no role reads the organization and none of its
+	// foundations.
+	got, err = ft.member.Foundations(ctx, ft.orgID)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	require.Empty(t, got)
+
+	// A caller with create and no read is in the same position.
+	got, err = ft.creator.Foundations(ctx, ft.orgID)
+	require.NoError(t, err)
+	require.Empty(t, got)
+
+	_, err = ft.otherOrgAdmin.Foundations(ctx, ft.orgID)
+	var apiErr *codersdk.Error
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
 }

@@ -1616,6 +1616,42 @@
 				}
 			}
 		},
+		"/api/experimental/organizations/{organization}/foundations": {
+			"get": {
+				"produces": ["application/json"],
+				"tags": ["Organizations"],
+				"summary": "List foundations",
+				"operationId": "list-foundations",
+				"parameters": [
+					{
+						"type": "string",
+						"description": "Organization ID or name",
+						"name": "organization",
+						"in": "path",
+						"required": true
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"type": "array",
+							"items": {
+								"$ref": "#/definitions/codersdk.Foundation"
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				],
+				"x-apidocgen": {
+					"skip": true
+				}
+			}
+		},
 		"/api/experimental/organizations/{organization}/members/{user}/skill-preferences": {
 			"get": {
 				"produces": ["application/json"],
@@ -25239,6 +25275,157 @@
 							"$ref": "#/definitions/codersdk.UsagePeriod"
 						}
 					]
+				}
+			}
+		},
+		"codersdk.Foundation": {
+			"type": "object",
+			"properties": {
+				"applied_build_id": {
+					"description": "AppliedBuildID is the Apply whose outputs new workspace builds get.",
+					"type": "string",
+					"format": "uuid"
+				},
+				"created_at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"created_by_id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"description": {
+					"type": "string"
+				},
+				"display_name": {
+					"type": "string"
+				},
+				"icon": {
+					"type": "string"
+				},
+				"id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"in_progress_build_id": {
+					"description": "InProgressBuildID is the Apply or Destroy that has not finished.",
+					"type": "string",
+					"format": "uuid"
+				},
+				"latest_version_id": {
+					"description": "LatestVersionID is the version with the highest number.",
+					"type": "string",
+					"format": "uuid"
+				},
+				"name": {
+					"type": "string"
+				},
+				"organization_id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"outputs": {
+					"description": "Outputs and Templates are only set when a single foundation is\nfetched.",
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/codersdk.FoundationOutput"
+					}
+				},
+				"prevent_destroy_with_workspaces": {
+					"description": "PreventDestroyWithWorkspaces refuses a Destroy and a delete while\nworkspaces depend on the foundation.",
+					"type": "boolean"
+				},
+				"provisioner": {
+					"type": "string",
+					"enum": ["terraform"]
+				},
+				"provisioner_tags": {
+					"description": "ProvisionerTags select the provisioners that run the foundation's\nbuilds.",
+					"type": "object",
+					"additionalProperties": {
+						"type": "string"
+					}
+				},
+				"state_build_id": {
+					"description": "StateBuildID is the build that holds the current state.",
+					"type": "string",
+					"format": "uuid"
+				},
+				"state_may_be_incomplete": {
+					"description": "StateMayBeIncomplete is true when the current state may lack resources\nthat Terraform created.",
+					"type": "boolean"
+				},
+				"status": {
+					"$ref": "#/definitions/codersdk.FoundationStatus"
+				},
+				"templates": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/codersdk.FoundationTemplate"
+					}
+				},
+				"updated_at": {
+					"type": "string",
+					"format": "date-time"
+				}
+			}
+		},
+		"codersdk.FoundationOutput": {
+			"type": "object",
+			"properties": {
+				"name": {
+					"type": "string"
+				},
+				"sensitive": {
+					"type": "boolean"
+				},
+				"type": {
+					"description": "Type is the Terraform type of the output, as JSON.",
+					"type": "object"
+				},
+				"value": {
+					"description": "Value is the output's value, as JSON. It is not set when the output is\nsensitive.",
+					"type": "object"
+				}
+			}
+		},
+		"codersdk.FoundationStatus": {
+			"type": "string",
+			"enum": ["never_applied", "applied", "failed", "destroyed"],
+			"x-enum-varnames": [
+				"FoundationStatusNeverApplied",
+				"FoundationStatusApplied",
+				"FoundationStatusFailed",
+				"FoundationStatusDestroyed"
+			]
+		},
+		"codersdk.FoundationTemplate": {
+			"type": "object",
+			"properties": {
+				"active_builds": {
+					"description": "ActiveBuilds counts the workspace builds that are queued or running\nwith the foundation's outputs.",
+					"type": "integer"
+				},
+				"attached": {
+					"type": "boolean"
+				},
+				"dependent_workspaces": {
+					"description": "DependentWorkspaces counts the template's workspaces that depend on\nthe foundation, whatever their latest build is.",
+					"type": "integer"
+				},
+				"id": {
+					"type": "string",
+					"format": "uuid"
+				},
+				"name": {
+					"type": "string"
+				},
+				"running_workspaces": {
+					"description": "RunningWorkspaces and StoppedWorkspaces count the dependent workspaces\nwhose latest build is a start or a stop that succeeded.",
+					"type": "integer"
+				},
+				"stopped_workspaces": {
+					"type": "integer"
 				}
 			}
 		},
