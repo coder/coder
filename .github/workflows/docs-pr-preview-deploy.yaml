@@ -190,20 +190,23 @@ jobs:
 
       # docs/ and coderd/ hold no symbolic links. One added by a PR could pull
       # files from elsewhere on this runner into a public preview, whatever
-      # the pinned engine does with it.
+      # the pinned engine does with it. DOCS_PUBLISH makes the engine fail
+      # when it finds no Swagger document instead of keeping the Markdown API
+      # reference.
       - name: Build the static export
         working-directory: engine
         env:
           DOCS_ROOT: ${{ github.workspace }}/content/docs
           CODERD_ROOT: ${{ github.workspace }}/content/coderd
+          DOCS_PUBLISH: "1"
         run: |
           set -euo pipefail
           if [ -L "$DOCS_ROOT" ] || [ ! -d "$DOCS_ROOT" ] || [ -n "$(find "$DOCS_ROOT" -type l -print -quit)" ]; then
             echo "::error::docs/ must be a directory with no symbolic links in it." >&2
             exit 1
           fi
-          if [ ! -f "$CODERD_ROOT/apidoc/swagger.json" ] || [ -n "$(find "$CODERD_ROOT" -type l -print -quit)" ]; then
-            echo "::error::coderd/apidoc/swagger.json must be a file, and coderd/ must hold no symbolic links." >&2
+          if [ -n "$(find "$CODERD_ROOT" -type l -print -quit)" ]; then
+            echo "::error::coderd/ must hold no symbolic links." >&2
             exit 1
           fi
           pnpm turbo run build --filter=@coder/offlinedocs
