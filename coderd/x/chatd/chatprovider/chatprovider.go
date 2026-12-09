@@ -554,6 +554,69 @@ func ClientProvider(providerType database.AIProviderType, model string) string {
 	}
 }
 
+// UsesOpenAIReasoningShape reports whether the client chatd builds for a model
+// can apply OpenAI's reasoning-model request shape: the OpenAI client, and
+// Azure OpenAI on the OpenAI-compatible client.
+func UsesOpenAIReasoningShape(providerType database.AIProviderType, model string) bool {
+	return providerType == database.AIProviderTypeAzure ||
+		ClientProvider(providerType, model) == fantasyopenai.Name
+}
+
+// MoveReasoningModelOverride returns config with the deprecated
+// openai_config.reasoning_model moved to capabilities.reasoning, which wins
+// when both are set. The old field had no effect on a model that does not take
+// OpenAI's reasoning-model request shape, so its value is dropped there.
+func MoveReasoningModelOverride(
+	config codersdk.ChatModelCallConfig,
+	providerType database.AIProviderType,
+	model string,
+) codersdk.ChatModelCallConfig {
+	if config.OpenAIConfig == nil || config.OpenAIConfig.ReasoningModel == nil {
+		return config
+	}
+	if config.Capabilities.Reasoning == nil && UsesOpenAIReasoningShape(providerType, model) {
+		config.Capabilities.Reasoning = config.OpenAIConfig.ReasoningModel
+	}
+	openAIConfig := *config.OpenAIConfig
+	openAIConfig.ReasoningModel = nil
+	config.OpenAIConfig = &openAIConfig
+	if openAIConfig == (codersdk.ChatModelOpenAIConfig{}) {
+		config.OpenAIConfig = nil
+	}
+	return config
+}
+
+// DropReasoningSettingsWhenOff returns config as a model call uses it. With
+// capabilities.reasoning set to false, the reasoning settings stay stored but
+// none of them reaches a request.
+func DropReasoningSettingsWhenOff(config codersdk.ChatModelCallConfig) codersdk.ChatModelCallConfig {
+	if reasoning := config.Capabilities.Reasoning; reasoning == nil || *reasoning {
+		return config
+	}
+	config.ReasoningEffort = nil
+	if config.ProviderOptions == nil {
+		return config
+	}
+	options := *config.ProviderOptions
+	if options.OpenAI != nil {
+		openAI := *options.OpenAI
+		openAI.ReasoningMode, openAI.ReasoningSummary = nil, nil
+		options.OpenAI = &openAI
+	}
+	if options.Anthropic != nil {
+		anthropic := *options.Anthropic
+		anthropic.Thinking = nil
+		options.Anthropic = &anthropic
+	}
+	if options.Google != nil {
+		google := *options.Google
+		google.ThinkingConfig = nil
+		options.Google = &google
+	}
+	config.ProviderOptions = &options
+	return config
+}
+
 // ComputerUseModelRequirement describes the models that ComputerUseProvider
 // accepts.
 const ComputerUseModelRequirement = "a model from an Anthropic or OpenAI AI provider, a Claude model from an AWS Bedrock AI provider, or a model from an OpenAI-compatible AI provider"
@@ -721,12 +784,13 @@ func openAIResponsesAPIOverride(config *codersdk.ChatModelOpenAIConfig) *bool {
 // effectiveOpenAIConfig fills the Responses API and reasoning-model overrides
 // a configured reasoning mode implies when the config leaves them unset,
 // because the SDK's known-model list cannot vouch for an alias it has never seen.
-func effectiveOpenAIConfig(callConfig *codersdk.ChatModelCallConfig) *codersdk.ChatModelOpenAIConfig {
+func effectiveOpenAIConfig(callConfig *codersdk.ChatModelCallConfig) (openAIConfig *codersdk.ChatModelOpenAIConfig, reasoning *bool) {
 	if callConfig == nil {
-		return nil
+		return nil, nil
 	}
+	reasoning = callConfig.Capabilities.Reasoning
 	if chatopenai.ReasoningMode(callConfig) == nil {
-		return callConfig.OpenAIConfig
+		return callConfig.OpenAIConfig, reasoning
 	}
 	var config codersdk.ChatModelOpenAIConfig
 	if callConfig.OpenAIConfig != nil {
@@ -735,10 +799,10 @@ func effectiveOpenAIConfig(callConfig *codersdk.ChatModelCallConfig) *codersdk.C
 	if config.UseResponsesAPI == nil {
 		config.UseResponsesAPI = ptr.Ref(true)
 	}
-	if config.ReasoningModel == nil {
-		config.ReasoningModel = ptr.Ref(true)
+	if reasoning == nil {
+		reasoning = ptr.Ref(true)
 	}
-	return &config
+	return &config, reasoning
 }
 
 // ModelFromConfig resolves a provider/model pair and constructs a fantasy
@@ -747,7 +811,8 @@ func effectiveOpenAIConfig(callConfig *codersdk.ChatModelCallConfig) *codersdk.C
 // API request. extraHeaders, when non-nil, are sent as additional
 // HTTP headers on every request. httpClient, when non-nil, is used for
 // all provider HTTP requests. callConfig carries the model's client-scoped
-// OpenAI settings applied here: the transport override and reasoning mode.
+// settings applied here: the transport override, the reasoning mode, and the
+// reasoning override.
 func ModelFromConfig(
 	providerHint string,
 	modelName string,
@@ -765,7 +830,7 @@ func ModelFromConfig(
 	if err := chatopenai.ValidateReasoningMode(provider, callConfig); err != nil {
 		return Model{}, err
 	}
-	openAIConfig := effectiveOpenAIConfig(callConfig)
+	openAIConfig, reasoning := effectiveOpenAIConfig(callConfig)
 
 	apiKey := providerKeys.APIKey(provider)
 	if apiKey == "" {
@@ -809,8 +874,8 @@ func ModelFromConfig(
 		if httpClient != nil {
 			options = append(options, fantasyopenai.WithHTTPClient(httpClient))
 		}
-		if openAIConfig != nil && openAIConfig.ReasoningModel != nil {
-			reasoningModel := *openAIConfig.ReasoningModel
+		if reasoning != nil {
+			reasoningModel := *reasoning
 			options = append(options, fantasyopenai.WithReasoningModelFunc(func(string) bool { return reasoningModel }))
 		}
 		// The pinned SDK reinterprets pre-serialization overlay keys as JSON paths.
@@ -834,8 +899,8 @@ func ModelFromConfig(
 		if httpClient != nil {
 			options = append(options, fantasyopenaicompat.WithHTTPClient(httpClient))
 		}
-		if openAIConfig != nil && openAIConfig.ReasoningModel != nil {
-			reasoningModel := *openAIConfig.ReasoningModel
+		if reasoning != nil {
+			reasoningModel := *reasoning
 			options = append(options, fantasyopenaicompat.WithLanguageModelOptions(
 				fantasyopenai.WithLanguageModelReasoningModelFunc(func(string) bool { return reasoningModel }),
 			))
@@ -880,7 +945,8 @@ func ProviderOptionsForCall(
 ) fantasy.ProviderOptions {
 	options := providerOptionsFromChatModelConfig(model, config.ProviderOptions)
 	effort := ResolveReasoningEffort(requestedEffort, config.ReasoningEffort)
-	options = applyReasoningEffort(model, options, effort)
+	options = applyReasoningEffort(model, options, config.Capabilities.Reasoning, effort)
+	options = applyGoogleCompatThinkingConfig(model, options, config, effort)
 	return ensureOpenAIResponsesIncludes(model, options)
 }
 
@@ -928,17 +994,6 @@ func providerOptionsFromChatModelConfig(
 		result[fantasyopenaicompat.Name] = openAICompatProviderOptionsFromChatConfig(
 			options.OpenAICompat,
 		)
-	}
-
-	// Google models route through the OpenAI-compatible client, so a pinned
-	// thinking configuration travels as the compat request's extra_body for
-	// the transport patch to honor it.
-	if options.Google != nil && options.Google.ThinkingConfig != nil &&
-		model.Valid() && NormalizeProvider(model.Provider()) == fantasyopenaicompat.Name {
-		if extraBody := googleCompatExtraBodyFromThinkingConfig(model.ModelID(), options.Google.ThinkingConfig); extraBody != nil {
-			compatOptions := ensureProviderOptions[fantasyopenaicompat.ProviderOptions](result, fantasyopenaicompat.Name)
-			compatOptions.ExtraBody = extraBody
-		}
 	}
 
 	if len(result) == 0 {

@@ -233,20 +233,15 @@ func (p *Server) newModel(
 		force := true
 		openAIConfig.UseResponsesAPI = &force
 	}
-	switch route.Provider.Type {
-	case database.AIProviderTypeOpenai, database.AIProviderTypeBedrock, database.AIProviderTypeAzure:
-	default:
-		// The other provider types on the OpenAI-compatible client do not
-		// take the reasoning model override.
-		if openAIConfig != nil && openAIConfig.ReasoningModel != nil {
-			withoutOverride := *openAIConfig
-			withoutOverride.ReasoningModel = nil
-			openAIConfig = &withoutOverride
-		}
-	}
 	extraHeaders := mergeConfigBetaHeaders(req.ExtraHeaders, config.ProviderHint, req.CallConfig)
 	callConfig := req.CallConfig
 	callConfig.OpenAIConfig = openAIConfig
+	if !chatprovider.UsesOpenAIReasoningShape(route.Provider.Type, req.ModelName) {
+		// The OpenAI-compatible client would give every model with the
+		// override OpenAI's reasoning-model shape. Per-call options read
+		// the override from the caller's config, not from this copy.
+		callConfig.Capabilities.Reasoning = nil
+	}
 	model, err := newLanguageModel(
 		config.ProviderHint,
 		req.ModelName,

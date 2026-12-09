@@ -125,13 +125,6 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 	if err != nil {
 		return resolvedModelCall{}, modelCallConfigParseError{err: err}
 	}
-	out.callConfig = clientCallConfig
-	switch {
-	case spec.maxOutputTokens != nil:
-		out.callConfig.MaxOutputTokens = spec.maxOutputTokens
-	case out.callConfig.MaxOutputTokens == nil:
-		out.callConfig.MaxOutputTokens = ptr.Ref(defaultChatMaxOutputTokens)
-	}
 
 	routeCtx := ctx
 	if spec.chatdScopedRoute {
@@ -141,6 +134,15 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 	out.route, err = p.resolveModelRouteForConfig(routeCtx, spec.chat.OwnerID, out.dbConfig)
 	if err != nil {
 		return resolvedModelCall{}, err
+	}
+	clientCallConfig = chatprovider.MoveReasoningModelOverride(clientCallConfig, out.route.Provider.Type, modelName)
+	clientCallConfig = chatprovider.DropReasoningSettingsWhenOff(clientCallConfig)
+	out.callConfig = clientCallConfig
+	switch {
+	case spec.maxOutputTokens != nil:
+		out.callConfig.MaxOutputTokens = spec.maxOutputTokens
+	case out.callConfig.MaxOutputTokens == nil:
+		out.callConfig.MaxOutputTokens = ptr.Ref(defaultChatMaxOutputTokens)
 	}
 	if spec.requireOpenAIResponses &&
 		chatprovider.NormalizeProvider(string(out.route.Provider.Type)) == fantasyopenai.Name {

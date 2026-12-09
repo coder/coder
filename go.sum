@@ -359,8 +359,8 @@ github.com/coder/terraform-provider-coder/v2 v2.20.0 h1:fGZydUV8TKQ8sOd9RlMOpVMw
 github.com/coder/terraform-provider-coder/v2 v2.20.0/go.mod h1:TLHOsPHY5iOdTVK2twRtdGJ7pd9lQDyW7y9OJhnlOVU=
 github.com/coder/trivy v0.0.0-20261026151418-65abc04915bd h1:jk0mHRZDV/1Ip+ahmPxuHL1CcXW9gg+2KapjZts7b1o=
 github.com/coder/trivy v0.0.0-20261026151418-65abc04915bd/go.mod h1:+zF17ZBOdhFWwD3+GkLxZ/vkmKLudoOtt+hgnc1TQpA=
-github.com/coder/websocket v1.8.14 h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9g=
-github.com/coder/websocket v1.8.14/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
+github.com/coder/websocket v1.8.16 h1:3u7G2/C4IF5ncN2CgWFzJDxi6r2YcAkrH4iuhW9Ufwo=
+github.com/coder/websocket v1.8.16/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=
 github.com/coder/wgtunnel v0.2.1 h1:R1Uq2YDAS2mtC6Kiuvdt9MLO5ShifBO0A+nS4aGcj38=
 github.com/coder/wgtunnel v0.2.1/go.mod h1:gQ2h9h8sfHYzAoazwANUq/ea+CPvK2qqz6fbJw2D3pM=
 github.com/coder/wireguard-go v0.0.0-20260113101225-9b7a56210e49 h1:go72mN+u8M26ji5XE3N2qV+h136Ie0ZBjq+Ccf4wig0=
