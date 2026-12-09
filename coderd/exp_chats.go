@@ -14,6 +14,7 @@ import (
 	"hash"
 	"io"
 	"io/fs"
+	"iter"
 	"math"
 	"mime"
 	"net/http"
@@ -119,11 +120,13 @@ type chatRepositoryRef struct {
 	Provider     string
 	RemoteOrigin string
 	Branch       string
-	Owner        string
-	Repo         string
 }
 
 type chatDiffReference struct {
+	// Origin is used for external auth matching. It is the trimmed stored
+	// origin, before provider normalization, or a repository URL derived
+	// from the stored pull request URL if no origin was stored.
+	Origin         string
 	PullRequestURL string
 	RepositoryRef  *chatRepositoryRef
 }
@@ -4815,22 +4818,37 @@ func writeGitProviderRateLimited(
 }
 
 const (
-	// Limit cached file contents across all users.
+	// Limit cached file entries across all users.
 	chatDiffFileCacheMaxBytes = 64 << 20
-	chatDiffFileCacheTTL      = 24 * time.Hour
+	// Approximate per-entry bookkeeping (map and list entries, expiry and
+	// key/value headers), not a measured heap size.
+	chatDiffFileCacheEntryOverhead = 512
+	// Cached reads do not recheck provider permissions during this window.
+	chatDiffFileCacheTTL = 5 * time.Minute
 )
 
 type chatDiffFileCacheKey struct {
-	userID        uuid.UUID
-	repositoryURL string
-	sha           string
-	path          string
+	userID         uuid.UUID
+	externalAuthID string
+	repositoryURL  string
+	sha            string
+	path           string
 }
 
-func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, []byte] {
-	return tlru.New[chatDiffFileCacheKey](func(contents []byte) int {
-		return len(contents)
-	}, chatDiffFileCacheMaxBytes)
+type chatDiffFileCacheEntry struct {
+	contents []byte
+	cost     int
+}
+
+func (key chatDiffFileCacheKey) entry(contents []byte) chatDiffFileCacheEntry {
+	return chatDiffFileCacheEntry{
+		contents: contents,
+		cost:     chatDiffFileCacheEntryOverhead + len(key.externalAuthID) + len(key.repositoryURL) + len(key.sha) + len(key.path) + cap(contents),
+	}
+}
+
+func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, chatDiffFileCacheEntry] {
+	return tlru.New[chatDiffFileCacheKey](func(entry chatDiffFileCacheEntry) int { return entry.cost }, chatDiffFileCacheMaxBytes)
 }
 
 // EXPERIMENTAL: this endpoint is experimental and is subject to change.
@@ -4847,7 +4865,7 @@ func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, []byte] {
 // @Param path query string true "File path relative to the repository root"
 // @Success 200 {object} codersdk.ChatDiffFileContents
 // @Failure 400 {object} codersdk.Response "Invalid query parameters"
-// @Failure 403 {object} codersdk.Response "Missing or rejected external auth token, or insufficient API key permissions"
+// @Failure 403 {object} codersdk.Response "Missing external auth token, git provider denied access (check repository permissions or relink external authentication), or insufficient API key permissions"
 // @Failure 404 {object} codersdk.Response "Untracked ref, or file absent or hidden from the caller"
 // @Failure 413 {object} codersdk.Response "File exceeds the size limit"
 // @Failure 422 {object} codersdk.Response "File contents are not valid UTF-8, Git LFS file, submodule, directory, unsupported provider, or unresolved repository"
@@ -4857,6 +4875,7 @@ func newChatDiffFileCache() *tlru.Cache[chatDiffFileCacheKey, []byte] {
 // @Router /api/v2/chats/{chat}/diff/file [get]
 // @Description Reads path at commit sha in the chat's repository using the caller's external auth token.
 // @Description To expand the diff, pass the diff's head_sha as sha.
+// @Description Successful reads may be cached per user for up to five minutes without rechecking provider permissions.
 // @Description Rate limit responses include a Retry-After header.
 func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -4926,25 +4945,32 @@ func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reference := api.chatDiffReferenceFromStatus(ctx, status)
-	repository, problem := api.resolveChatDiffRepository(ctx, reference)
-	if problem != "" {
-		detail := strings.TrimSpace(status.GitRemoteOrigin)
-		if reference.RepositoryRef != nil {
-			detail = reference.RepositoryRef.RemoteOrigin
-		} else if detail == "" {
-			detail = reference.PullRequestURL
-		}
-		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{Message: problem, Detail: detail})
+	callerID := httpmw.APIKey(r).UserID
+	var repository chatDiffRepository
+	var token string
+	if reference.RepositoryRef != nil && reference.Origin != "" {
+		repository, token, err = api.resolveChatGitRepositoryAccess(ctx, callerID, reference.Origin, reference.PullRequestURL, gitAccessForFile)
+	}
+	if errors.Is(err, gitprovider.ErrFileContentsUnsupported) {
+		writeChatDiffFileError(ctx, rw, err, "")
 		return
 	}
-	if strings.EqualFold(repository.ExternalAuthConfig.Type, string(codersdk.EnhancedExternalAuthProviderGitLab)) {
-		writeChatDiffFileError(ctx, rw, gitprovider.ErrFileContentsUnsupported, "")
+	if repository.Provider == nil {
+		message := "No matching external auth git provider is configured for the chat's repository."
+		if errors.Is(err, errChatGitOriginUnparsable) {
+			message = "The chat's repository URL does not name an owner and repository."
+		} else if reference.RepositoryRef == nil && reference.PullRequestURL != "" {
+			message = "The chat's pull request URL does not identify a repository for a configured external auth git provider."
+		}
+		detail := reference.Origin
+		if detail == "" {
+			detail = reference.PullRequestURL
+		}
+		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{Message: message, Detail: detail})
 		return
 	}
 
-	callerID := httpmw.APIKey(r).UserID
-	externalAuthName := repository.ExternalAuthConfig.DisplayName
-	token, err := api.resolveChatGitAccessTokenForConfig(ctx, repository.ExternalAuthConfig, callerID)
+	externalAuthName := repository.ExternalAuthName
 	switch {
 	case errors.Is(err, gitsync.ErrNoTokenAvailable):
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
@@ -4963,14 +4989,15 @@ func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	cacheKey := chatDiffFileCacheKey{
-		userID:        callerID,
-		repositoryURL: repository.RepositoryURL,
-		sha:           sha,
-		path:          filePath,
+		userID:         callerID,
+		externalAuthID: repository.ExternalAuthID,
+		repositoryURL:  repository.RepositoryURL,
+		sha:            sha,
+		path:           filePath,
 	}
-	contents, _, cached := api.chatDiffFileCache.Get(cacheKey)
+	entry, _, cached := api.chatDiffFileCache.Get(cacheKey)
 	if !cached {
-		contents, err = repository.Provider.FetchFileContents(ctx, token, gitprovider.FileRef{
+		contents, err := repository.Provider.FetchFileContents(ctx, token, gitprovider.FileRef{
 			Owner: repository.Owner,
 			Repo:  repository.Repo,
 			SHA:   sha,
@@ -4986,14 +5013,15 @@ func (api *API) serveChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		api.chatDiffFileCache.Set(cacheKey, contents, chatDiffFileCacheTTL)
+		entry = cacheKey.entry(contents)
+		api.chatDiffFileCache.Set(cacheKey, entry, chatDiffFileCacheTTL)
 	}
 
 	// The browser cache is not keyed by user, so a cached response could
 	// reach a later user of the same browser without a token check. The
 	// per-user server cache above serves repeat reads instead.
 	rw.Header().Set("Cache-Control", "no-store")
-	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(entry.contents)})
 }
 
 func writeChatDiffFileError(ctx context.Context, rw http.ResponseWriter, err error, externalAuthName string) {
@@ -5008,7 +5036,7 @@ func writeChatDiffFileError(ctx context.Context, rw http.ResponseWriter, err err
 		})
 	case errors.Is(err, gitprovider.ErrUnauthorized):
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
-			Message: fmt.Sprintf("Your external auth token for the chat's repository was rejected. Relink %s under Account settings, External authentication.", externalAuthName),
+			Message: fmt.Sprintf("The git provider denied access to the file. Check that your %s account has access to the repository, or relink %s under Account settings, External authentication.", externalAuthName, externalAuthName),
 			Detail:  err.Error(),
 		})
 	case errors.Is(err, gitprovider.ErrFileTooLarge):
@@ -5223,13 +5251,29 @@ func (api *API) resolveChatDiffContents(
 	if err != nil {
 		return result, err
 	}
+	//nolint:gocritic // Diff contents use the chat owner's external auth link.
+	repository, token, err := api.resolveChatDiffAccess(dbauthz.AsSystemRestricted(ctx), chat.OwnerID, reference)
 	if reference.RepositoryRef != nil {
-		provider := strings.TrimSpace(reference.RepositoryRef.Provider)
+		// Keep the stored reference's metadata if no repository resolves.
+		provider := reference.RepositoryRef.Provider
+		origin := reference.RepositoryRef.RemoteOrigin
+		if repository.Provider != nil {
+			provider = repository.ProviderType
+			origin = repository.RepositoryURL
+			// For a branch ref, report the workspace's origin even when
+			// the selected provider fetches a pull request from a fork.
+			if reference.RepositoryRef.Branch != "" {
+				if _, _, normalized, ok := repository.Provider.ParseRepositoryOrigin(reference.Origin); ok {
+					origin = normalized
+				}
+			}
+		}
+		provider = strings.TrimSpace(provider)
 		if provider != "" {
 			result.Provider = &provider
 		}
 
-		origin := strings.TrimSpace(reference.RepositoryRef.RemoteOrigin)
+		origin = strings.TrimSpace(origin)
 		if origin != "" {
 			result.RemoteOrigin = &origin
 		}
@@ -5240,6 +5284,9 @@ func (api *API) resolveChatDiffContents(
 		}
 	}
 
+	if repository.PullRequest != nil {
+		reference.PullRequestURL = repository.Provider.NormalizePullRequestURL(reference.PullRequestURL)
+	}
 	if reference.PullRequestURL != "" {
 		pullRequestURL := strings.TrimSpace(reference.PullRequestURL)
 		result.PullRequestURL = &pullRequestURL
@@ -5262,13 +5309,7 @@ func (api *API) resolveChatDiffContents(
 		}
 	}
 
-	repository, problem := api.resolveChatDiffRepository(ctx, reference)
-	if problem != "" {
-		return result, nil
-	}
-
-	token, err := api.resolveChatGitAccessToken(ctx, chat.OwnerID, reference.RepositoryRef.RemoteOrigin)
-	if errors.Is(err, gitsync.ErrNoTokenAvailable) || token == nil {
+	if errors.Is(err, gitsync.ErrNoTokenAvailable) {
 		// No token available; return metadata without fetching diff.
 		return result, nil
 	} else if err != nil {
@@ -5280,9 +5321,9 @@ func (api *API) resolveChatDiffContents(
 		if repository.PullRequest == nil {
 			return result, xerrors.Errorf("invalid pull request URL %q", reference.PullRequestURL)
 		}
-		diff, err = repository.Provider.FetchPullRequestDiff(ctx, *token, *repository.PullRequest)
+		diff, err = repository.Provider.FetchPullRequestDiff(ctx, token, *repository.PullRequest)
 	} else {
-		diff, err = repository.Provider.FetchBranchDiff(ctx, *token, gitprovider.BranchRef{
+		diff, err = repository.Provider.FetchBranchDiff(ctx, token, gitprovider.BranchRef{
 			Owner: repository.Owner, Repo: repository.Repo, Branch: reference.RepositoryRef.Branch,
 		})
 	}
@@ -5314,34 +5355,35 @@ func (api *API) resolveChatDiffReference(
 	// If we have a repo ref with a branch, try to resolve the
 	// current open PR. This picks up new PRs after the previous
 	// one was closed.
-	if reference.RepositoryRef != nil && reference.RepositoryRef.Owner != "" {
-		gp := api.resolveGitProvider(ctx, reference.RepositoryRef.RemoteOrigin)
-		if gp != nil {
-			token, err := api.resolveChatGitAccessToken(ctx, chat.OwnerID, reference.RepositoryRef.RemoteOrigin)
-			if token == nil || errors.Is(err, gitsync.ErrNoTokenAvailable) {
-				// No token available yet.
-				return reference, nil
-			} else if err != nil {
-				return chatDiffReference{}, xerrors.Errorf("resolve git access token: %w", err)
-			}
-			prRef, lookupErr := gp.ResolveBranchPullRequest(ctx, *token, gitprovider.BranchRef{
-				Owner:  reference.RepositoryRef.Owner,
-				Repo:   reference.RepositoryRef.Repo,
-				Branch: reference.RepositoryRef.Branch,
-			})
-			if lookupErr != nil {
-				api.Logger.Debug(ctx, "failed to resolve pull request from repository reference",
-					slog.F("chat_id", chat.ID),
-					slog.F("provider", reference.RepositoryRef.Provider),
-					slog.F("remote_origin", reference.RepositoryRef.RemoteOrigin),
-					slog.F("branch", reference.RepositoryRef.Branch),
-					slog.Error(lookupErr),
-				)
-			} else if prRef != nil {
-				reference.PullRequestURL = gp.BuildPullRequestURL(*prRef)
-			}
-			reference.PullRequestURL = gp.NormalizePullRequestURL(reference.PullRequestURL)
+	if reference.RepositoryRef != nil && reference.RepositoryRef.Branch != "" {
+		branchReference := reference
+		branchReference.PullRequestURL = ""
+		//nolint:gocritic // Pull request discovery uses the chat owner's external auth link.
+		repository, token, err := api.resolveChatDiffAccess(dbauthz.AsSystemRestricted(ctx), chat.OwnerID, branchReference)
+		if errors.Is(err, gitsync.ErrNoTokenAvailable) {
+			return reference, nil
+		} else if err != nil {
+			return chatDiffReference{}, xerrors.Errorf("resolve git access token: %w", err)
 		}
+		gp := repository.Provider
+		prRef, lookupErr := gp.ResolveBranchPullRequest(ctx, token, gitprovider.BranchRef{
+			Owner:  repository.Owner,
+			Repo:   repository.Repo,
+			Branch: reference.RepositoryRef.Branch,
+		})
+		if lookupErr != nil {
+			api.Logger.Debug(ctx, "failed to resolve pull request from repository reference",
+				slog.F("chat_id", chat.ID),
+				slog.F("provider", repository.ProviderType),
+				slog.F("external_auth_id", repository.ExternalAuthID),
+				slog.F("remote_origin", reference.Origin),
+				slog.F("branch", reference.RepositoryRef.Branch),
+				slog.Error(lookupErr),
+			)
+		} else if prRef != nil {
+			reference.PullRequestURL = gp.BuildPullRequestURL(*prRef)
+		}
+		reference.PullRequestURL = gp.NormalizePullRequestURL(reference.PullRequestURL)
 	}
 
 	return reference, nil
@@ -5349,6 +5391,7 @@ func (api *API) resolveChatDiffReference(
 
 func (api *API) chatDiffReferenceFromStatus(ctx context.Context, status database.ChatDiffStatus) chatDiffReference {
 	reference := chatDiffReference{
+		Origin:         strings.TrimSpace(status.GitRemoteOrigin),
 		PullRequestURL: strings.TrimSpace(status.Url.String),
 		RepositoryRef:  api.buildChatRepositoryRefFromStatus(ctx, status),
 	}
@@ -5364,9 +5407,10 @@ func (api *API) chatDiffReferenceFromStatus(ctx context.Context, status database
 			if parsed, ok := gp.ParsePullRequestURL(reference.PullRequestURL); ok {
 				reference.RepositoryRef = &chatRepositoryRef{
 					Provider:     strings.ToLower(extAuth.Type),
-					Owner:        parsed.Owner,
-					Repo:         parsed.Repo,
 					RemoteOrigin: gp.BuildRepositoryURL(parsed.Owner, parsed.Repo),
+				}
+				if reference.Origin == "" {
+					reference.Origin = reference.RepositoryRef.RemoteOrigin
 				}
 				break
 			}
@@ -5376,46 +5420,94 @@ func (api *API) chatDiffReferenceFromStatus(ctx context.Context, status database
 }
 
 type chatDiffRepository struct {
-	Owner              string
-	Repo               string
-	RepositoryURL      string
-	Provider           gitprovider.Provider
-	ExternalAuthConfig *externalauth.Config
-	PullRequest        *gitprovider.PRRef
+	Owner            string
+	Repo             string
+	RepositoryURL    string
+	Provider         gitprovider.Provider
+	ProviderType     string
+	ExternalAuthID   string
+	ExternalAuthName string
+	PullRequest      *gitprovider.PRRef
 }
 
-// resolveChatDiffRepository uses the pull request's base repository when its
-// URL can be parsed. If no usable repository is found, it returns a diagnostic.
-func (api *API) resolveChatDiffRepository(ctx context.Context, reference chatDiffReference) (chatDiffRepository, string) {
-	const noProvider = "No matching external auth git provider is configured for the chat's repository."
-	ref := reference.RepositoryRef
-	if ref == nil {
-		if reference.PullRequestURL != "" {
-			return chatDiffRepository{}, "The chat's pull request URL does not identify a repository for a configured external auth git provider."
+// resolveChatDiffAccess resolves the repository and looks up its token using the
+// actor in ctx. It requires a repository reference and its origin.
+func (api *API) resolveChatDiffAccess(ctx context.Context, userID uuid.UUID, reference chatDiffReference) (chatDiffRepository, string, error) {
+	if reference.RepositoryRef == nil || reference.Origin == "" {
+		return chatDiffRepository{}, "", gitsync.ErrNoTokenAvailable
+	}
+	repository, token, err := api.resolveChatGitRepositoryAccess(ctx, userID, reference.Origin, reference.PullRequestURL, gitAccessForDiff)
+	if errors.Is(err, errChatGitOriginUnparsable) {
+		// An unresolved repository leaves diff metadata available without a fetch.
+		err = gitsync.ErrNoTokenAvailable
+	}
+	return repository, token, err
+}
+
+var errChatGitOriginUnparsable = xerrors.New("no matching Git provider can parse the repository origin")
+
+type chatGitAccessKind uint8
+
+const (
+	gitAccessForDiff chatGitAccessKind = iota
+	gitAccessForFile
+)
+
+// resolveChatGitRepositoryAccess tries Git providers in deployment order,
+// using the actor in ctx to look up tokens. For a non-empty origin, it tries
+// only matching configurations and skips providers that can parse neither the
+// pull request URL nor the origin. For an empty origin after trimming, it
+// tries Git providers regardless of their regex and leaves repository details
+// unset for providers that cannot parse the pull request URL.
+// File reads skip providers without file support before looking up a token.
+// Missing tokens allow the search to continue; other lookup errors stop it.
+// For a non-empty origin, if providers match but none can parse either input,
+// it returns errChatGitOriginUnparsable. Otherwise, if no token is available,
+// it returns ErrNoTokenAvailable with the first repository for which it looked
+// up a token, or a nil Provider if none qualified.
+func (api *API) resolveChatGitRepositoryAccess(ctx context.Context, userID uuid.UUID, origin, pullRequestURL string, kind chatGitAccessKind) (chatDiffRepository, string, error) {
+	origin = strings.TrimSpace(origin)
+	var first chatDiffRepository
+	var originRejected, fileUnsupported bool
+	for config, gp := range api.gitProvidersForOrigin(ctx, origin) {
+		repo := chatDiffRepository{
+			Provider:         gp,
+			ProviderType:     strings.ToLower(config.Type),
+			ExternalAuthID:   config.ID,
+			ExternalAuthName: config.DisplayName,
 		}
-		return chatDiffRepository{}, noProvider
+		if pr, ok := gp.ParsePullRequestURL(pullRequestURL); ok {
+			repo.Owner, repo.Repo = pr.Owner, pr.Repo
+			repo.RepositoryURL = gp.BuildRepositoryURL(pr.Owner, pr.Repo)
+			repo.PullRequest = &pr
+		} else if origin != "" {
+			owner, name, repositoryURL, ok := gp.ParseRepositoryOrigin(origin)
+			if !ok {
+				originRejected = true
+				continue
+			}
+			repo.Owner, repo.Repo, repo.RepositoryURL = owner, name, repositoryURL
+		}
+		if kind == gitAccessForFile && strings.EqualFold(config.Type, string(codersdk.EnhancedExternalAuthProviderGitLab)) {
+			fileUnsupported = true
+			continue
+		}
+		if first.Provider == nil {
+			first = repo
+		}
+		token, err := api.resolveChatGitAccessTokenForConfig(ctx, config, userID)
+		if errors.Is(err, gitsync.ErrNoTokenAvailable) {
+			continue
+		}
+		return repo, token, err
 	}
-	config, gp := api.resolveExternalAuthConfig(ctx, ref.RemoteOrigin)
-	if gp == nil {
-		return chatDiffRepository{}, noProvider
+	if fileUnsupported && first.Provider == nil {
+		return chatDiffRepository{}, "", gitprovider.ErrFileContentsUnsupported
 	}
-	repository := chatDiffRepository{
-		Owner:              ref.Owner,
-		Repo:               ref.Repo,
-		RepositoryURL:      ref.RemoteOrigin,
-		Provider:           gp,
-		ExternalAuthConfig: config,
+	if originRejected && first.Provider == nil {
+		return chatDiffRepository{}, "", errChatGitOriginUnparsable
 	}
-	if prRef, ok := gp.ParsePullRequestURL(reference.PullRequestURL); ok {
-		repository.Owner = prRef.Owner
-		repository.Repo = prRef.Repo
-		repository.RepositoryURL = gp.BuildRepositoryURL(prRef.Owner, prRef.Repo)
-		repository.PullRequest = &prRef
-	}
-	if repository.Owner == "" || repository.Repo == "" {
-		return chatDiffRepository{}, "The chat's repository URL does not name an owner and repository."
-	}
-	return repository, ""
+	return first, "", gitsync.ErrNoTokenAvailable
 }
 
 // buildChatRepositoryRefFromStatus constructs a chatRepositoryRef
@@ -5428,20 +5520,16 @@ func (api *API) buildChatRepositoryRefFromStatus(ctx context.Context, status dat
 		return nil
 	}
 
-	config, gp := api.resolveExternalAuthConfig(ctx, origin)
-	if config == nil {
-		return nil
+	for config, gp := range api.gitProvidersForOrigin(ctx, origin) {
+		ref := &chatRepositoryRef{
+			Provider: strings.ToLower(strings.TrimSpace(config.Type)), RemoteOrigin: origin, Branch: branch,
+		}
+		if _, _, normalized, ok := gp.ParseRepositoryOrigin(origin); ok {
+			ref.RemoteOrigin = normalized
+		}
+		return ref
 	}
-	repoRef := &chatRepositoryRef{
-		Provider:     strings.ToLower(strings.TrimSpace(config.Type)),
-		RemoteOrigin: origin,
-		Branch:       branch,
-	}
-	if owner, repo, normalizedOrigin, ok := gp.ParseRepositoryOrigin(origin); ok {
-		repoRef.RemoteOrigin, repoRef.Owner, repoRef.Repo = normalizedOrigin, owner, repo
-	}
-
-	return repoRef
+	return nil
 }
 
 // selectChatDiffStatus returns the status row a diff request targets.
@@ -5466,88 +5554,52 @@ func selectChatDiffStatus(
 	return database.ChatDiffStatus{}, false
 }
 
-func (api *API) resolveExternalAuthConfig(ctx context.Context, origin string) (*externalauth.Config, gitprovider.Provider) {
+// gitProvidersForOrigin yields matching Git configurations in deployment
+// order. Only an empty origin allows a fallback to unrelated configurations.
+func (api *API) gitProvidersForOrigin(ctx context.Context, origin string) iter.Seq2[*externalauth.Config, gitprovider.Provider] {
 	origin = strings.TrimSpace(origin)
-	if origin == "" {
-		return nil, nil
-	}
-	for _, extAuth := range api.ExternalAuthConfigs {
-		if extAuth.Regex == nil || !extAuth.Regex.MatchString(origin) {
-			continue
-		}
-		p, err := extAuth.Git()
-		if err != nil {
-			api.Logger.Warn(ctx, "failed to construct git provider",
-				slog.F("provider_id", extAuth.ID),
-				slog.F("provider_type", extAuth.Type),
-				slog.Error(err),
-			)
-			continue
-		}
-		if p == nil {
-			continue
-		}
-		return extAuth, p
-	}
-	return nil, nil
-}
-
-// resolveGitProvider finds the external auth config matching the
-// given remote origin URL and returns its git provider. Returns
-// nil if no matching git provider is configured.
-func (api *API) resolveGitProvider(ctx context.Context, origin string) gitprovider.Provider {
-	_, gp := api.resolveExternalAuthConfig(ctx, origin)
-	return gp
-}
-
-// resolveChatGitAccessToken returns userID's external-auth access token,
-// preferring the config matching origin and falling back to any config.
-// It skips provider validation for tokens passing OAuthToken().Valid(),
-// because provider validation would not change which token is returned.
-// When RefreshToken returns an error, the resolver returns the access token
-// read before that call.
-func (api *API) resolveChatGitAccessToken(
-	ctx context.Context,
-	userID uuid.UUID,
-	origin string,
-) (*string, error) {
-	origin = strings.TrimSpace(origin)
-	//nolint:gocritic // The gitsync worker reads links and writes refreshes as system.
-	ctx = dbauthz.AsSystemRestricted(ctx)
-
-	// If we have an origin, find the specific matching config first.
-	// This ensures multi-provider setups (github.com + GHE) get the
-	// correct token.
-	if origin != "" {
+	return func(yield func(*externalauth.Config, gitprovider.Provider) bool) {
 		for _, config := range api.ExternalAuthConfigs {
-			if config.Regex == nil || !config.Regex.MatchString(origin) {
+			if origin != "" && (config.Regex == nil || !config.Regex.MatchString(origin)) {
 				continue
 			}
-			token, err := api.resolveChatGitAccessTokenForConfig(ctx, config, userID)
+			gp, err := config.Git()
 			if err != nil {
+				api.Logger.Warn(ctx, "failed to construct git provider",
+					slog.F("provider_id", config.ID),
+					slog.F("provider_type", config.Type),
+					slog.Error(err),
+				)
 				continue
 			}
-			return &token, nil
+			if gp != nil && !yield(config, gp) {
+				return
+			}
 		}
 	}
+}
 
-	// Fallback: iterate all external auth configs.
-	// Used when origin is empty (inline refresh from HTTP handler)
-	// or when the origin-specific lookup above failed.
-	for _, config := range api.ExternalAuthConfigs {
-		token, err := api.resolveChatGitAccessTokenForConfig(ctx, config, userID)
-		if err != nil {
-			continue
-		}
-		return &token, nil
+// resolveChatGitAccess reads the chat owner's external auth link with system
+// access because the Git sync worker has no user actor. The worker groups rows
+// by origin. An empty origin matches all Git configurations and returns the
+// first one with a token, without parsing a repository.
+func (api *API) resolveChatGitAccess(ctx context.Context, userID uuid.UUID, origin string) (gitprovider.Provider, string, error) {
+	//nolint:gocritic // System access is needed to read the chat owner's link from the worker.
+	repository, token, err := api.resolveChatGitRepositoryAccess(dbauthz.AsSystemRestricted(ctx), userID, origin, "", gitAccessForDiff)
+	if errors.Is(err, gitsync.ErrNoTokenAvailable) && repository.Provider == nil {
+		return nil, "", xerrors.Errorf("no provider for origin %q", origin)
 	}
-
-	return nil, gitsync.ErrNoTokenAvailable
+	if err != nil {
+		return nil, "", err
+	}
+	return repository.Provider, token, nil
 }
 
 // resolveChatGitAccessTokenForConfig uses the actor in ctx to authorize the
 // link read and any refresh writes. It returns gitsync.ErrNoTokenAvailable
 // for a missing link or empty token. If refresh fails, it uses the stored token.
+// A locally valid token skips provider validation because validation would
+// not change which token is returned.
 func (api *API) resolveChatGitAccessTokenForConfig(ctx context.Context, config *externalauth.Config, userID uuid.UUID) (string, error) {
 	link, err := api.Database.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
 		ProviderID: config.ID,

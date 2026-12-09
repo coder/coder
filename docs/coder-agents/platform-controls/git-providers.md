@@ -72,6 +72,24 @@ CODER_EXTERNAL_AUTH_0_REGEX=gitlab\.example\.com
 
 ## Known limitations
 
+### Multiple providers matching a repository
+
+For chat diffs, status checks, and file expansion, Coder uses the first matching configuration that can resolve the repository and supply a token.
+Chat diffs and status checks use the chat owner's linked account.
+Expanding a file in a diff uses the viewer's own linked account, so viewers can see a shared diff without being able to expand its files.
+
+Coder checks explicitly configured providers in this order:
+
+1. Configuration file entries in the order they appear.
+1. `CODER_EXTERNAL_AUTH_<n>` entries in ascending numeric index order.
+1. Legacy `CODER_GITAUTH_<n>` entries in ascending numeric index order.
+
+To prefer one configuration over another under the same environment variable prefix, give it a lower index.
+For each prefix, keep provider indices consecutive starting at `0`.
+To avoid relying on order, use nonoverlapping `_REGEX` patterns (`regex` in the configuration file).
+If the Git provider denies access with the selected token, Coder does not retry with another configuration.
+Workspace Git authentication can use a different configuration because it considers providers declared by the workspace template.
+
 ### GitLab
 
 The GitLab provider has some semantic differences compared to the GitHub provider:
@@ -98,4 +116,5 @@ The chat owner must have linked their account through the relevant external auth
 
 ### Check logs
 
-Look for gitsync warnings such as `no provider for origin` or `resolve token` errors.
+Enable [server debug logging](../../admin/monitoring/logs.md#coderd-logs).
+Look for `refresh chat diff status` entries with `resolve git access` errors, such as `no provider for origin`.

@@ -172,8 +172,9 @@ var (
 	// requested commit. Providers also report not found when the
 	// token cannot read the repository.
 	ErrFileNotFound = xerrors.New("file not found")
-	// ErrUnauthorized is returned when the provider rejects the token.
-	ErrUnauthorized = xerrors.New("provider rejected the token")
+	// ErrUnauthorized is returned for HTTP 401 or 403 responses that do
+	// not indicate a rate limit.
+	ErrUnauthorized = xerrors.New("provider denied access")
 	// ErrFileStoredInLFS is returned when a file is a Git LFS
 	// pointer.
 	ErrFileStoredInLFS = xerrors.New("file is stored in Git LFS")
