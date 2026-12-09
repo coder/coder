@@ -8771,34 +8771,55 @@ func TestChatAuthorization_CachedRBAC(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	t.Run("CachedDeniedFallsBackToRead", func(t *testing.T) {
+	t.Run("RealAuthorizer", func(t *testing.T) {
 		t.Parallel()
 
-		// Only the fetched row carries ACLs, so an ACL-only grant must
-		// still authorize through the slow path.
-		shared := chat
-		shared.UserACL = database.ChatACL{uuid.NewString(): {Permissions: []policy.Action{policy.ActionUpdate}}}
-		authz := &coderdtest.FakeAuthorizer{
-			ConditionalReturn: func(_ context.Context, _ rbac.Subject, _ policy.Action, obj rbac.Object) error {
-				if len(obj.ACLUserList) == 0 {
-					return xerrors.New("denied")
-				}
-				return nil
-			},
+		auth := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+		memberRole, err := rbac.RoleByName(rbac.RoleMember())
+		require.NoError(t, err)
+		agentsAccessRole, err := rbac.RoleByName(rbac.ScopedRoleAgentsAccess(orgID))
+		require.NoError(t, err)
+		member := func(id uuid.UUID) rbac.Subject {
+			return rbac.Subject{
+				ID:    id.String(),
+				Roles: rbac.Roles{memberRole, agentsAccessRole},
+				Scope: rbac.ScopeAll,
+			}.WithCachedASTValue()
 		}
 
-		ctx := dbauthz.As(context.Background(), actor)
-		ctx, err := dbauthz.WithChatRBAC(ctx, dbauthz.CacheableChatRBAC(chat))
+		// The owner authorizes from the cached object without a read.
+		dbm := dbmock.NewMockStore(gomock.NewController(t))
+		dbm.EXPECT().Wrappers().Return([]string{})
+		dbm.EXPECT().GetChatQueuedMessageHead(gomock.Any(), chat.ID).Return(database.ChatQueuedMessage{}, nil)
+		q := dbauthz.New(dbm, auth, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		ctx, err := dbauthz.WithChatRBAC(dbauthz.As(context.Background(), member(ownerID)), dbauthz.CacheableChatRBAC(chat))
+		require.NoError(t, err)
+		_, err = q.GetChatQueuedMessageHead(ctx, chat.ID)
 		require.NoError(t, err)
 
-		ctrl := gomock.NewController(t)
-		dbm := dbmock.NewMockStore(ctrl)
+		// A non-owner without an ACL grant is denied by both paths.
+		dbm = dbmock.NewMockStore(gomock.NewController(t))
+		dbm.EXPECT().Wrappers().Return([]string{})
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(chat, nil)
+		q = dbauthz.New(dbm, auth, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), coderdtest.AccessControlStorePointer())
+		ctx, err = dbauthz.WithChatRBAC(dbauthz.As(context.Background(), member(uuid.New())), dbauthz.CacheableChatRBAC(chat))
+		require.NoError(t, err)
+		_, err = q.GetChatQueuedMessageHead(ctx, chat.ID)
+		require.True(t, dbauthz.IsNotAuthorizedError(err), "want not authorized, got %v", err)
+
+		// The cached object carries no ACLs, so a user the chat is shared
+		// with is authorized by the slow path's read.
+		sharedUserID := uuid.New()
+		shared := chat
+		shared.UserACL = database.ChatACL{sharedUserID.String(): {Permissions: []policy.Action{policy.ActionRead}}}
+		dbm = dbmock.NewMockStore(gomock.NewController(t))
 		dbm.EXPECT().Wrappers().Return([]string{})
 		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(shared, nil)
-		dbm.EXPECT().UpdateChatExecutionState(gomock.Any(), gomock.Any()).Return(shared, nil)
-		q := dbauthz.New(dbm, authz, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
-
-		_, err = q.UpdateChatExecutionState(ctx, database.UpdateChatExecutionStateParams{ID: chat.ID})
+		dbm.EXPECT().GetChatQueuedMessageHead(gomock.Any(), chat.ID).Return(database.ChatQueuedMessage{}, nil)
+		q = dbauthz.New(dbm, auth, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+		ctx, err = dbauthz.WithChatRBAC(dbauthz.As(context.Background(), member(sharedUserID)), dbauthz.CacheableChatRBAC(chat))
+		require.NoError(t, err)
+		_, err = q.GetChatQueuedMessageHead(ctx, chat.ID)
 		require.NoError(t, err)
 	})
 }
