@@ -76,6 +76,21 @@ Commands on this page that show no Windows variant run unchanged in PowerShell.
 ## Import the Coder release key
 
 The Coder release key signs the checksum file and the standalone CLI binaries.
+Coder holds the key in Google Cloud Key Management Service (KMS).
+The `release.key` file also holds the previous release key, which Coder managed manually before the move to Cloud KMS.
+
+| Key          | Fingerprint                                          | Signature files it verifies                                                                 |
+|--------------|------------------------------------------------------|---------------------------------------------------------------------------------------------|
+| Current key  | `0F68 5EFE 0AE5 A818 2A47  3DD8 6E3A 8E56 1370 7520` | Every `.v2.asc` file, and each `.asc` file made after its release branch moved to Cloud KMS |
+| Previous key | `21C9 6B1C B950 7188 74F6  4DBD 6A5A 671B 5E40 A3B9` | Each `.asc` file made before that move                                                      |
+
+The procedures on this page verify `.v2.asc` files, so they rely on the current key.
+The `Primary key fingerprint` line in the `gpg --verify` output shows which key made a signature.
+
+If you imported `release.key` before the move to Cloud KMS, your keyring holds only the previous key.
+For a signature made with the current key, `gpg --verify` then prints `Can't check signature: No public key`.
+Repeat the following steps to import the current key.
+For the previous key, the import output shows `not changed` instead of `imported`.
 
 1. Download the Coder release key:
 
@@ -95,38 +110,43 @@ The Coder release key signs the checksum file and the standalone CLI binaries.
 
    </div>
 
-2. Display the key and its fingerprint:
+2. Display the keys and their fingerprints:
 
    ```sh
    gpg --show-keys --with-fingerprint release.key
    ```
 
-   The user ID is `Coder Release Signing Key <security@coder.com>`.
+   The output lists two keys, each with the user ID `Coder Release Signing Key <security@coder.com>`.
    GPG also prints `WARNING: No valid encryption subkey left over.`
-   The warning is about the key's encryption subkey, which signature checks don't use.
+   The warning is about the previous key's encryption subkey, which signature checks don't use.
 
-3. Confirm that the primary key fingerprint matches the published fingerprint:
+3. Confirm that the two fingerprints match the published fingerprints:
 
    ```txt
+   0F68 5EFE 0AE5 A818 2A47  3DD8 6E3A 8E56 1370 7520
    21C9 6B1C B950 7188 74F6  4DBD 6A5A 671B 5E40 A3B9
    ```
 
-4. Import the key:
+4. Import the keys:
 
    ```sh
    gpg --import release.key
    ```
 
-   The output confirms the import:
+   The output confirms the import of both keys:
 
    ```txt
-   gpg: key <key ID>: public key "Coder Release Signing Key <security@coder.com>" imported
+   gpg: key 6E3A8E5613707520: public key "Coder Release Signing Key <security@coder.com>" imported
+   gpg: key 6A5A671B5E40A3B9: public key "Coder Release Signing Key <security@coder.com>" imported
    ```
 
 ## Verify a release file with GPG
 
 The `coder_<version>_checksums.txt` file lists the SHA-256 hash of every other file that the release pipeline uploads to the GitHub release.
-The `coder_<version>_checksums.txt.asc` file is its detached GPG signature.
+The `coder_<version>_checksums.txt.v2.asc` file is its detached GPG signature, made with the current release key.
+
+If the GitHub release has no `coder_<version>_checksums.txt.v2.asc` file, verify `coder_<version>_checksums.txt.asc` in the same way.
+The previous release key made that signature.
 
 1. Import the Coder release key, as [Import the Coder release key](#import-the-coder-release-key) describes.
 2. Download the checksum file, its signature, and the artifact you want to verify.
@@ -140,13 +160,14 @@ The `coder_<version>_checksums.txt.asc` file is its detached GPG signature.
 3. Verify the signature on the checksum file:
 
    ```sh
-   gpg --verify "coder_${VERSION}_checksums.txt.asc" "coder_${VERSION}_checksums.txt"
+   gpg --verify "coder_${VERSION}_checksums.txt.v2.asc" "coder_${VERSION}_checksums.txt"
    ```
 
-   The output includes a good signature from the Coder release key:
+   The output includes a good signature and the fingerprint of the current key:
 
    ```txt
    gpg: Good signature from "Coder Release Signing Key <security@coder.com>" [unknown]
+   Primary key fingerprint: 0F68 5EFE 0AE5 A818 2A47  3DD8 6E3A 8E56 1370 7520
    ```
 
    GPG also warns that the key is not certified with a trusted signature.
@@ -192,7 +213,7 @@ If the signature check or the hash check fails, do not install the artifact.
 
 ## Verify a standalone CLI binary with GPG
 
-Coder publishes standalone CLI binaries for each release at `https://releases.coder.com/coder-cli/<version>/`, each with a detached `.asc` signature.
+Coder publishes standalone CLI binaries for each release at `https://releases.coder.com/coder-cli/<version>/`, each with a detached `.v2.asc` signature made with the current release key.
 The binaries are named `coder-<os>-<arch>`:
 
 - `coder-darwin-amd64` and `coder-darwin-arm64`
@@ -209,7 +230,7 @@ The binaries are named `coder-<os>-<arch>`:
    ```sh
    BINARY="coder-linux-amd64"
    curl -fsSLO "https://releases.coder.com/coder-cli/${VERSION}/${BINARY}"
-   curl -fsSLO "https://releases.coder.com/coder-cli/${VERSION}/${BINARY}.asc"
+   curl -fsSLO "https://releases.coder.com/coder-cli/${VERSION}/${BINARY}.v2.asc"
    ```
 
    ### Windows
@@ -217,7 +238,7 @@ The binaries are named `coder-<os>-<arch>`:
    ```ps1
    $BINARY = "coder-windows-amd64.exe"
    Invoke-WebRequest -Uri "https://releases.coder.com/coder-cli/${VERSION}/${BINARY}" -OutFile $BINARY
-   Invoke-WebRequest -Uri "https://releases.coder.com/coder-cli/${VERSION}/${BINARY}.asc" -OutFile "${BINARY}.asc"
+   Invoke-WebRequest -Uri "https://releases.coder.com/coder-cli/${VERSION}/${BINARY}.v2.asc" -OutFile "${BINARY}.v2.asc"
    ```
 
    </div>
@@ -225,10 +246,10 @@ The binaries are named `coder-<os>-<arch>`:
 3. Verify the signature:
 
    ```sh
-   gpg --verify "${BINARY}.asc" "${BINARY}"
+   gpg --verify "${BINARY}.v2.asc" "${BINARY}"
    ```
 
-   The output includes `Good signature from "Coder Release Signing Key <security@coder.com>"`.
+   The output includes `Good signature from "Coder Release Signing Key <security@coder.com>"` and the fingerprint of the current key.
 
 ## Verify build provenance with the GitHub CLI
 
