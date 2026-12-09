@@ -142,33 +142,49 @@ func (d *pgTxnDriver) SetVersion(version int, dirty bool) error {
 func (d *pgTxnDriver) Version() (version int, dirty bool, err error) {
 	// If the transaction is valid (we hold the exclusive lock), use the txn for
 	// the query.
-	var q interface {
-		QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-	} = d.tx
+	var q queryRower = d.tx
 	// If we don't hold the lock just use the database. This only happens in the
 	// `Stepper` function and is only used in tests.
 	if d.tx == nil {
 		q = d.db
 	}
 
-	query := `SELECT version, dirty FROM ` + migrationsTableName + ` LIMIT 1`
-	err = q.QueryRowContext(context.Background(), query).Scan(&version, &dirty)
-	switch {
-	case err == sql.ErrNoRows:
-		version, dirty = database.NilVersion, false
-
-	case err != nil:
-		var pgErr *pq.Error
-		if !xerrors.As(err, &pgErr) || pgErr.Code.Name() != "undefined_table" {
-			return 0, false, &database.Error{OrigErr: err, Query: []byte(query)}
-		}
-		version, dirty = database.NilVersion, false
+	version, dirty, err = readVersion(context.Background(), q)
+	if err != nil {
+		return 0, false, err
 	}
 
 	if d.tx != nil && !dirty {
 		d.reporter.versionRead(version)
 	}
 	return version, dirty, nil
+}
+
+type queryRower interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// readVersion reads the version recorded in schema_migrations. A missing or
+// empty table returns database.NilVersion.
+func readVersion(ctx context.Context, q queryRower) (version int, dirty bool, err error) {
+	query := `SELECT version, dirty FROM ` + migrationsTableName + ` LIMIT 1`
+	err = q.QueryRowContext(ctx, query).Scan(&version, &dirty)
+	switch {
+	case err == sql.ErrNoRows:
+		version, dirty = database.NilVersion, false
+
+	case err != nil:
+		if !isUndefinedTable(err) {
+			return 0, false, &database.Error{OrigErr: err, Query: []byte(query)}
+		}
+		version, dirty = database.NilVersion, false
+	}
+	return version, dirty, nil
+}
+
+func isUndefinedTable(err error) bool {
+	var pgErr *pq.Error
+	return xerrors.As(err, &pgErr) && pgErr.Code.Name() == "undefined_table"
 }
 
 func (*pgTxnDriver) Drop() error {

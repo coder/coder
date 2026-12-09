@@ -82,10 +82,10 @@ func (s *GoldenSink) String() string {
 	return out
 }
 
-// RequireGolden compares got with testdata/reporter/name.golden.
+// RequireGolden compares got with testdata/name.golden.
 func RequireGolden(t *testing.T, name, got string) {
 	t.Helper()
-	path := filepath.Join("testdata", "reporter", name+".golden")
+	path := filepath.Join("testdata", name+".golden")
 	if *updateGoldenFiles {
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 		require.NoError(t, os.WriteFile(path, []byte(got), 0o600))
