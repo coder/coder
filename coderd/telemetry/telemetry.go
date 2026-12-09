@@ -2453,8 +2453,7 @@ type DatabaseMigrationAttempt struct {
 	TransactionStatus    *string    `json:"transaction_status"`
 }
 
-// DatabaseMigrationVersion is the duration of one migration that an attempt
-// committed.
+// DatabaseMigrationVersion is the duration of one migration that an attempt committed.
 type DatabaseMigrationVersion struct {
 	AttemptID  uuid.UUID `json:"attempt_id"`
 	Version    int64     `json:"version"`

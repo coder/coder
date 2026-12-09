@@ -6050,11 +6050,11 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 	}))
 	s.Run("GetDatabaseMigrationAttempts", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		dbm.EXPECT().GetDatabaseMigrationAttempts(gomock.Any()).Return([]database.DatabaseMigrationAttempt{}, nil).AnyTimes()
-		check.Args().Asserts(rbac.ResourceSystem, policy.ActionRead)
+		check.Args().Asserts(rbac.ResourceDatabaseMigrationAttempt, policy.ActionRead)
 	}))
 	s.Run("GetDatabaseMigrationVersions", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		dbm.EXPECT().GetDatabaseMigrationVersions(gomock.Any()).Return([]database.DatabaseMigrationVersion{}, nil).AnyTimes()
-		check.Args().Asserts(rbac.ResourceSystem, policy.ActionRead)
+		check.Args().Asserts(rbac.ResourceDatabaseMigrationAttempt, policy.ActionRead)
 	}))
 	s.Run("InsertTelemetryItemIfNotExists", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		arg := database.InsertTelemetryItemIfNotExistsParams{Key: "test", Value: "value"}

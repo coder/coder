@@ -4170,14 +4170,14 @@ func (q *querier) GetDERPMeshKey(ctx context.Context) (string, error) {
 }
 
 func (q *querier) GetDatabaseMigrationAttempts(ctx context.Context) ([]database.DatabaseMigrationAttempt, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDatabaseMigrationAttempt); err != nil {
 		return nil, err
 	}
 	return q.db.GetDatabaseMigrationAttempts(ctx)
 }
 
 func (q *querier) GetDatabaseMigrationVersions(ctx context.Context) ([]database.DatabaseMigrationVersion, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDatabaseMigrationAttempt); err != nil {
 		return nil, err
 	}
 	return q.db.GetDatabaseMigrationVersions(ctx)
