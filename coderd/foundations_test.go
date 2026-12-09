@@ -1,8 +1,10 @@
 package coderd_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -236,4 +238,224 @@ func TestFoundationsByOrganization(t *testing.T) {
 	var apiErr *codersdk.Error
 	require.ErrorAs(t, err, &apiErr)
 	require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
+}
+
+func TestPostFoundation(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+
+	// stored returns the organization's foundations with the given name,
+	// deleted or not, as they are stored.
+	stored := func(ctx context.Context, t *testing.T, name string) []database.Foundation {
+		t.Helper()
+		var found []database.Foundation
+		for _, deleted := range []bool{false, true} {
+			rows, err := ft.db.GetFoundationsByOrganizationID(ctx, database.GetFoundationsByOrganizationIDParams{
+				OrganizationID: ft.orgID,
+				Deleted:        deleted,
+			})
+			require.NoError(t, err)
+			for _, row := range rows {
+				if strings.EqualFold(row.Name, name) {
+					found = append(found, row)
+				}
+			}
+		}
+		return found
+	}
+
+	t.Run("Created", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// The creator holds create and nothing else.
+		got, err := ft.creator.CreateFoundation(ctx, ft.orgID, codersdk.CreateFoundationRequest{
+			Name:            "Network-A",
+			DisplayName:     "Created",
+			Description:     "The network.",
+			Icon:            "/emojis/1f310.png",
+			ProvisionerTags: map[string]string{"cluster": "a"},
+		})
+		require.NoError(t, err)
+
+		rows := stored(ctx, t, "Network-A")
+		require.Len(t, rows, 1)
+		row := rows[0]
+		require.Equal(t, database.Foundation{
+			ID:                           got.ID,
+			OrganizationID:               ft.orgID,
+			Name:                         "Network-A",
+			DisplayName:                  "Created",
+			Description:                  "The network.",
+			Icon:                         "/emojis/1f310.png",
+			Provisioner:                  database.ProvisionerTypeTerraform,
+			ProvisionerTags:              database.StringMap{"cluster": "a"},
+			PreventDestroyWithWorkspaces: true,
+			CreatedBy:                    ft.creatorID,
+			CreatedAt:                    row.CreatedAt,
+			UpdatedAt:                    row.CreatedAt,
+			Deleted:                      false,
+		}, row)
+		require.WithinDuration(t, dbtime.Now(), row.CreatedAt, testutil.WaitLong)
+
+		requireFoundationsEqual(t, []codersdk.Foundation{{
+			ID:                           row.ID,
+			OrganizationID:               ft.orgID,
+			Name:                         "Network-A",
+			DisplayName:                  "Created",
+			Description:                  "The network.",
+			Icon:                         "/emojis/1f310.png",
+			Provisioner:                  codersdk.ProvisionerTypeTerraform,
+			ProvisionerTags:              map[string]string{"cluster": "a"},
+			PreventDestroyWithWorkspaces: true,
+			CreatedByID:                  ft.creatorID,
+			CreatedAt:                    row.CreatedAt,
+			UpdatedAt:                    row.UpdatedAt,
+			Status:                       codersdk.FoundationStatusNeverApplied,
+		}}, []codersdk.Foundation{got})
+
+		require.True(t, ft.auditor.Contains(t, database.AuditLog{
+			Action:         database.AuditActionCreate,
+			ResourceType:   database.ResourceTypeFoundation,
+			ResourceID:     row.ID,
+			ResourceTarget: "Network-A",
+			UserID:         ft.creatorID,
+			OrganizationID: ft.orgID,
+			StatusCode:     http.StatusCreated,
+		}), "audit entry of the create")
+	})
+
+	t.Run("TagsNotGiven", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		for name, tags := range map[string]map[string]string{
+			"tags-absent": nil,
+			"tags-empty":  {},
+		} {
+			got, err := ft.creator.CreateFoundation(ctx, ft.orgID, codersdk.CreateFoundationRequest{
+				Name:            name,
+				ProvisionerTags: tags,
+			})
+			require.NoError(t, err)
+			require.Equal(t, map[string]string{}, got.ProvisionerTags)
+
+			// The row holds an empty map, not a JSON null.
+			rows := stored(ctx, t, name)
+			require.Len(t, rows, 1)
+			require.Equal(t, database.StringMap{}, rows[0].ProvisionerTags)
+		}
+	})
+
+	t.Run("NotAllowed", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// None of these callers holds create. The planner holds read and
+		// update, and the deleter read and delete.
+		for name, caller := range map[string]*codersdk.ExperimentalClient{
+			"reader":  ft.reader,
+			"planner": ft.planner,
+			"deleter": ft.deleter,
+			"member":  ft.member,
+		} {
+			_, err := caller.CreateFoundation(ctx, ft.orgID, codersdk.CreateFoundationRequest{Name: "refused-" + name})
+			requireStatus(t, err, http.StatusForbidden)
+			require.Empty(t, stored(ctx, t, "refused-"+name))
+		}
+
+		// A caller without create is told so, whatever the request holds.
+		_, err := ft.member.CreateFoundation(ctx, ft.orgID, codersdk.CreateFoundationRequest{Name: "not a name"})
+		requireStatus(t, err, http.StatusForbidden)
+
+		_, err = ft.otherOrgAdmin.CreateFoundation(ctx, ft.orgID, codersdk.CreateFoundationRequest{Name: "refused-other-org"})
+		requireStatus(t, err, http.StatusNotFound)
+		require.Empty(t, stored(ctx, t, "refused-other-org"))
+	})
+
+	t.Run("NameParsesAsID", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// 32 hexadecimal digits are a valid name and a UUID without hyphens.
+		const name = "0123456789abcdef0123456789abcdef"
+		_, err := ft.creator.CreateFoundation(ctx, ft.orgID, codersdk.CreateFoundationRequest{Name: name})
+		apiErr := requireStatus(t, err, http.StatusBadRequest)
+		require.Equal(t, "The name parses as an ID.", apiErr.Message)
+		require.Len(t, apiErr.Validations, 1)
+		require.Equal(t, "name", apiErr.Validations[0].Field)
+		require.Empty(t, stored(ctx, t, name))
+	})
+
+	t.Run("ReservedTags", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		for name, tags := range map[string]map[string]string{
+			"tags-scope": {"cluster": "a", "scope": "organization"},
+			"tags-owner": {"owner": ""},
+		} {
+			_, err := ft.creator.CreateFoundation(ctx, ft.orgID, codersdk.CreateFoundationRequest{
+				Name:            name,
+				ProvisionerTags: tags,
+			})
+			apiErr := requireStatus(t, err, http.StatusBadRequest)
+			require.Equal(t, "The provisioner tags hold a key that a foundation cannot set.", apiErr.Message)
+			require.Len(t, apiErr.Validations, 1)
+			require.Equal(t, "provisioner_tags", apiErr.Validations[0].Field)
+			require.Empty(t, stored(ctx, t, name))
+		}
+	})
+
+	t.Run("NameTaken", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		first, err := ft.creator.CreateFoundation(ctx, ft.orgID, codersdk.CreateFoundationRequest{Name: "taken"})
+		require.NoError(t, err)
+
+		// Names differ by more than their case.
+		_, err = ft.creator.CreateFoundation(ctx, ft.orgID, codersdk.CreateFoundationRequest{Name: "Taken"})
+		apiErr := requireStatus(t, err, http.StatusConflict)
+		require.Equal(t, `A foundation named "Taken" already exists in the organization.`, apiErr.Message)
+		require.Len(t, apiErr.Validations, 1)
+		require.Equal(t, "name", apiErr.Validations[0].Field)
+		require.Len(t, stored(ctx, t, "taken"), 1)
+
+		// The name of a deleted foundation is free.
+		err = ft.db.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{
+			ID:        first.ID,
+			UpdatedAt: dbtime.Now(),
+		})
+		require.NoError(t, err)
+		second, err := ft.creator.CreateFoundation(ctx, ft.orgID, codersdk.CreateFoundationRequest{Name: "Taken"})
+		require.NoError(t, err)
+		require.NotEqual(t, first.ID, second.ID)
+	})
+
+	t.Run("InvalidRequest", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		for _, tc := range []struct {
+			field string
+			req   codersdk.CreateFoundationRequest
+		}{
+			{field: "name", req: codersdk.CreateFoundationRequest{Name: "not a name"}},
+			{field: "display_name", req: codersdk.CreateFoundationRequest{Name: "invalid-display-name", DisplayName: " padded "}},
+			{field: "description", req: codersdk.CreateFoundationRequest{Name: "invalid-description", Description: strings.Repeat("a", 129)}},
+			{field: "icon", req: codersdk.CreateFoundationRequest{Name: "invalid-icon", Icon: strings.Repeat("a", 257)}},
+			// A NUL character.
+			{field: "display_name", req: codersdk.CreateFoundationRequest{Name: "nul-display-name", DisplayName: "a\x00b"}},
+			{field: "description", req: codersdk.CreateFoundationRequest{Name: "nul-description", Description: "a\x00b"}},
+			{field: "icon", req: codersdk.CreateFoundationRequest{Name: "nul-icon", Icon: "a\x00b"}},
+		} {
+			_, err := ft.creator.CreateFoundation(ctx, ft.orgID, tc.req)
+			apiErr := requireStatus(t, err, http.StatusBadRequest)
+			require.Len(t, apiErr.Validations, 1, tc.field)
+			require.Equal(t, tc.field, apiErr.Validations[0].Field)
+			require.Empty(t, stored(ctx, t, tc.req.Name), tc.field)
+		}
+	})
 }

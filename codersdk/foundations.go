@@ -152,3 +152,8 @@ func foundationPath(organizationID uuid.UUID, elements ...string) string {
 func (c *ExperimentalClient) Foundations(ctx context.Context, organizationID uuid.UUID) ([]Foundation, error) {
 	return requestJSON[[]Foundation](ctx, c.Client, http.MethodGet, foundationPath(organizationID), http.StatusOK, nil)
 }
+
+// CreateFoundation creates a foundation in an organization.
+func (c *ExperimentalClient) CreateFoundation(ctx context.Context, organizationID uuid.UUID, req CreateFoundationRequest) (Foundation, error) {
+	return requestJSON[Foundation](ctx, c.Client, http.MethodPost, foundationPath(organizationID), http.StatusCreated, req)
+}

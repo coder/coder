@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
@@ -28,6 +29,8 @@ type foundationsTest struct {
 	otherOrgID uuid.UUID
 	// userID owns the rows the tests seed.
 	userID uuid.UUID
+	// auditor records the audit entries of the deployment.
+	auditor *audit.MockAuditor
 
 	// admin is a template admin of the organization.
 	admin *codersdk.ExperimentalClient
@@ -63,9 +66,11 @@ func newFoundationsTest(t *testing.T) *foundationsTest {
 	// The tests seed and inspect rows through db, which is the store
 	// without the authorization that the deployment wraps it in.
 	db, ps := dbtestutil.NewDB(t)
+	auditor := audit.NewMock()
 	ownerClient := coderdtest.New(t, &coderdtest.Options{
 		Database: db,
 		Pubsub:   ps,
+		Auditor:  auditor,
 		DeploymentValues: coderdtest.DeploymentValues(t, func(v *codersdk.DeploymentValues) {
 			v.Experiments = []string{string(codersdk.ExperimentFoundations)}
 		}),
@@ -125,6 +130,7 @@ func newFoundationsTest(t *testing.T) *foundationsTest {
 		orgID:         owner.OrganizationID,
 		otherOrgID:    otherOrg.ID,
 		userID:        owner.UserID,
+		auditor:       auditor,
 		admin:         codersdk.NewExperimentalClient(admin),
 		reader:        codersdk.NewExperimentalClient(reader),
 		readerID:      readerUser.ID,

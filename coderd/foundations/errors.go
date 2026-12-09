@@ -138,3 +138,61 @@ type TemplatesAttachedError struct {
 func (e TemplatesAttachedError) Error() string {
 	return fmt.Sprintf("%d templates are attached to the foundation", len(e.TemplateIDs))
 }
+
+// NameIsIDError refuses a name of a foundation or of a version that parses
+// as an ID. A request names a foundation or a version by its name or its ID,
+// so nothing could reach it by that name.
+type NameIsIDError struct {
+	Name string
+}
+
+func (e NameIsIDError) Error() string {
+	return fmt.Sprintf("name %q parses as an ID", e.Name)
+}
+
+// NameTakenError refuses a name that another foundation of the organization
+// has.
+type NameTakenError struct {
+	Name string
+}
+
+func (e NameTakenError) Error() string {
+	return fmt.Sprintf("a foundation named %q exists", e.Name)
+}
+
+// ReservedTagsError refuses provisioner tags of a foundation that hold the
+// scope key or the owner key.
+type ReservedTagsError struct {
+	// Keys are the keys of that kind that the tags hold, scope first.
+	Keys []string
+}
+
+func (e ReservedTagsError) Error() string {
+	return "provisioner tags hold the keys: " + strings.Join(e.Keys, ", ")
+}
+
+// NULCharacterError refuses a display name, a description, an icon or
+// provisioner tags of a foundation that hold a NUL character.
+type NULCharacterError struct {
+	// Field is the field of the request that holds it.
+	Field string
+}
+
+func (e NULCharacterError) Error() string {
+	return e.Field + " holds a NUL character"
+}
+
+// EmptyTagError refuses provisioner tags of a foundation that hold an empty
+// key or an empty value.
+type EmptyTagError struct {
+	// Key is the key of the tag whose value is empty. It is empty when the
+	// key is the empty one.
+	Key string
+}
+
+func (e EmptyTagError) Error() string {
+	if e.Key == "" {
+		return "provisioner tags hold an empty key"
+	}
+	return fmt.Sprintf("provisioner tag %q has an empty value", e.Key)
+}

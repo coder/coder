@@ -51,6 +51,11 @@ func refusal(err error) (int, codersdk.Response, bool) {
 		stateBuild        foundations.StateBuildChangedError
 		droppedOutputs    foundations.DroppedOutputsError
 		templatesAttached foundations.TemplatesAttachedError
+		nameIsID          foundations.NameIsIDError
+		nameTaken         foundations.NameTakenError
+		reservedTags      foundations.ReservedTagsError
+		nulCharacter      foundations.NULCharacterError
+		emptyTag          foundations.EmptyTagError
 	)
 	switch {
 	case errors.Is(err, foundations.ErrNotSucceededPlan):
@@ -175,6 +180,48 @@ func refusal(err error) (int, codersdk.Response, bool) {
 			Message: "The foundation's state may be incomplete.",
 			Detail:  "Set orphan to true to delete the foundation and leave its resources in place.",
 		}, true
+	case errors.As(err, &nameIsID):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: "The name parses as an ID.",
+			Detail:  "A foundation and a version are named by their name or their ID, so a name cannot parse as a UUID.",
+			Validations: []codersdk.ValidationError{{
+				Field:  "name",
+				Detail: "Must not parse as a UUID.",
+			}},
+		}, true
+	case errors.As(err, &nameTaken):
+		return http.StatusConflict, codersdk.Response{
+			Message: fmt.Sprintf("A foundation named %q already exists in the organization.", nameTaken.Name),
+			Validations: []codersdk.ValidationError{{
+				Field:  "name",
+				Detail: "This value is already in use and should be unique.",
+			}},
+		}, true
+	case errors.As(err, &reservedTags):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: "The provisioner tags hold a key that a foundation cannot set.",
+			Detail:  fmt.Sprintf("The tags hold %s.", joinQuoted(reservedTags.Keys)),
+			Validations: []codersdk.ValidationError{{
+				Field:  "provisioner_tags",
+				Detail: "Must not hold the scope key or the owner key.",
+			}},
+		}, true
+	case errors.As(err, &nulCharacter):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: fmt.Sprintf("The field %q holds a NUL character.", nulCharacter.Field),
+			Validations: []codersdk.ValidationError{{
+				Field:  nulCharacter.Field,
+				Detail: "Must not hold a NUL character.",
+			}},
+		}, true
+	case errors.As(err, &emptyTag):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: describeEmptyTag(emptyTag),
+			Validations: []codersdk.ValidationError{{
+				Field:  "provisioner_tags",
+				Detail: "Must not hold an empty key or an empty value.",
+			}},
+		}, true
 	default:
 		return 0, codersdk.Response{}, false
 	}
@@ -201,4 +248,20 @@ func joinIDs(ids []uuid.UUID) string {
 		names = append(names, id.String())
 	}
 	return strings.Join(names, ", ")
+}
+
+func describeEmptyTag(tag foundations.EmptyTagError) string {
+	if tag.Key == "" {
+		return "A provisioner tag has an empty key."
+	}
+	return fmt.Sprintf("The provisioner tag %q has an empty value.", tag.Key)
+}
+
+// joinQuoted quotes each key and joins them with "and".
+func joinQuoted(keys []string) string {
+	quoted := make([]string, 0, len(keys))
+	for _, key := range keys {
+		quoted = append(quoted, fmt.Sprintf("%q", key))
+	}
+	return strings.Join(quoted, " and ")
 }
