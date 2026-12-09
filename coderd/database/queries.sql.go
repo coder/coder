@@ -22409,6 +22409,119 @@ func (q *sqlQuerier) UpsertMCPServerUserToken(ctx context.Context, arg UpsertMCP
 	return i, err
 }
 
+const getMCPServerProducerEventsAfter = `-- name: GetMCPServerProducerEventsAfter :many
+SELECT
+    id, xid, event_type, organization_id, owner_id, resource_id, data, created_at
+FROM
+    mcp_server_producer_events
+WHERE
+    event_type = $1
+    AND (xid, id) > ($2::bigint, $3::bigint)
+    AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+    AND created_at >= $4::timestamptz
+ORDER BY
+    xid, id
+LIMIT
+    $5::int
+`
+
+type GetMCPServerProducerEventsAfterParams struct {
+	EventType    string    `db:"event_type" json:"event_type"`
+	AfterXid     int64     `db:"after_xid" json:"after_xid"`
+	AfterID      int64     `db:"after_id" json:"after_id"`
+	CreatedAfter time.Time `db:"created_after" json:"created_after"`
+	LimitCount   int32     `db:"limit_count" json:"limit_count"`
+}
+
+// Rows after the cursor whose writing transaction is older than every
+// transaction still in progress. A row of a transaction that is still open
+// waits for the next read instead of being skipped.
+func (q *sqlQuerier) GetMCPServerProducerEventsAfter(ctx context.Context, arg GetMCPServerProducerEventsAfterParams) ([]MCPServerProducerEvent, error) {
+	rows, err := q.db.QueryContext(ctx, getMCPServerProducerEventsAfter,
+		arg.EventType,
+		arg.AfterXid,
+		arg.AfterID,
+		arg.CreatedAfter,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MCPServerProducerEvent
+	for rows.Next() {
+		var i MCPServerProducerEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.Xid,
+			&i.EventType,
+			&i.OrganizationID,
+			&i.OwnerID,
+			&i.ResourceID,
+			&i.Data,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getMCPServerProducerEventsHead = `-- name: GetMCPServerProducerEventsHead :one
+SELECT pg_snapshot_xmin(pg_current_snapshot())::text::bigint AS xmin
+`
+
+// The oldest transaction that may still commit. Every row with a smaller xid
+// is visible or will never exist, so (xmin, 0) is a cursor for "now".
+func (q *sqlQuerier) GetMCPServerProducerEventsHead(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getMCPServerProducerEventsHead)
+	var xmin int64
+	err := row.Scan(&xmin)
+	return xmin, err
+}
+
+const insertMCPServerProducerEvent = `-- name: InsertMCPServerProducerEvent :exec
+INSERT INTO mcp_server_producer_events (
+    event_type,
+    organization_id,
+    owner_id,
+    resource_id,
+    data
+) VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5
+)
+`
+
+type InsertMCPServerProducerEventParams struct {
+	EventType      string          `db:"event_type" json:"event_type"`
+	OrganizationID uuid.UUID       `db:"organization_id" json:"organization_id"`
+	OwnerID        uuid.UUID       `db:"owner_id" json:"owner_id"`
+	ResourceID     uuid.UUID       `db:"resource_id" json:"resource_id"`
+	Data           json.RawMessage `db:"data" json:"data"`
+}
+
+func (q *sqlQuerier) InsertMCPServerProducerEvent(ctx context.Context, arg InsertMCPServerProducerEventParams) error {
+	_, err := q.db.ExecContext(ctx, insertMCPServerProducerEvent,
+		arg.EventType,
+		arg.OrganizationID,
+		arg.OwnerID,
+		arg.ResourceID,
+		arg.Data,
+	)
+	return err
+}
+
 const acquireNotificationMessages = `-- name: AcquireNotificationMessages :many
 WITH acquired AS (
     UPDATE

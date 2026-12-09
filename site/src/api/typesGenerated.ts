@@ -6300,6 +6300,7 @@ export type Experiment =
 	| "enable-ai-workspace-debug"
 	| "example"
 	| "mcp-server-http"
+	| "mcp-server-producer-events"
 	| "no_nats_pubsub"
 	| "notifications"
 	| "open-preview"
@@ -6381,6 +6382,7 @@ export const Experiments: Experiment[] = [
 	"enable-ai-workspace-debug",
 	"example",
 	"mcp-server-http",
+	"mcp-server-producer-events",
 	"no_nats_pubsub",
 	"notifications",
 	"open-preview",

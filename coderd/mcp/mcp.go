@@ -34,16 +34,45 @@ type Server struct {
 	mcpServer *mcp.Server
 
 	handler http.Handler
+
+	// eventsEnabled reports whether the server advertises the MCP Events
+	// extension.
+	eventsEnabled bool
+}
+
+// ServerOption configures NewServer.
+type ServerOption func(*serverOptions)
+
+type serverOptions struct {
+	events bool
+}
+
+// WithEvents advertises the MCP Events extension in the server
+// capabilities. Call RegisterEvents to serve its methods.
+func WithEvents() ServerOption {
+	return func(o *serverOptions) { o.events = true }
 }
 
 // NewServer creates a new MCP HTTP server
-func NewServer(logger slog.Logger) (*Server, error) {
+func NewServer(logger slog.Logger, opts ...ServerOption) (*Server, error) {
+	var o serverOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	var caps *mcp.ServerCapabilities
+	if o.events {
+		// Setting Capabilities replaces the SDK default, which is only
+		// logging, so keep logging.
+		caps = &mcp.ServerCapabilities{Logging: &mcp.LoggingCapabilities{}}
+		caps.AddExtension(EventsExtensionID, nil)
+	}
 	mcpSrv := mcp.NewServer(&mcp.Implementation{
 		Name:    MCPServerName,
 		Version: buildinfo.Version(),
 	}, &mcp.ServerOptions{
 		Instructions: MCPServerInstructions,
 		Logger:       stdslog.New(&slogHandler{logger: logger}),
+		Capabilities: caps,
 	})
 
 	// Stateless mode runs each request as its own short-lived session,
@@ -64,9 +93,10 @@ func NewServer(logger slog.Logger) (*Server, error) {
 	})
 
 	return &Server{
-		Logger:    logger,
-		mcpServer: mcpSrv,
-		handler:   handler,
+		Logger:        logger,
+		mcpServer:     mcpSrv,
+		handler:       handler,
+		eventsEnabled: o.events,
 	}, nil
 }
 

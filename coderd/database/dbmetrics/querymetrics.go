@@ -2680,6 +2680,22 @@ func (m queryMetricsStore) GetMCPServerConfigsByOrganization(ctx context.Context
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetMCPServerProducerEventsAfter(ctx context.Context, arg database.GetMCPServerProducerEventsAfterParams) ([]database.MCPServerProducerEvent, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetMCPServerProducerEventsAfter(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetMCPServerProducerEventsAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerEventsAfter").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetMCPServerProducerEventsHead(ctx context.Context) (int64, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetMCPServerProducerEventsHead(ctx)
+	m.queryLatencies.WithLabelValues("GetMCPServerProducerEventsHead").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerEventsHead").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetMCPServerUserToken(ctx context.Context, arg database.GetMCPServerUserTokenParams) (database.MCPServerUserToken, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetMCPServerUserToken(ctx, arg)
@@ -4750,6 +4766,14 @@ func (m queryMetricsStore) InsertMCPServerConfig(ctx context.Context, arg databa
 	m.queryLatencies.WithLabelValues("InsertMCPServerConfig").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertMCPServerConfig").Inc()
 	return r0, r1
+}
+
+func (m queryMetricsStore) InsertMCPServerProducerEvent(ctx context.Context, arg database.InsertMCPServerProducerEventParams) error {
+	start := time.Now()
+	r0 := m.s.InsertMCPServerProducerEvent(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertMCPServerProducerEvent").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertMCPServerProducerEvent").Inc()
+	return r0
 }
 
 func (m queryMetricsStore) InsertMemoryResourceMonitor(ctx context.Context, arg database.InsertMemoryResourceMonitorParams) (database.WorkspaceAgentMemoryResourceMonitor, error) {

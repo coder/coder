@@ -3073,6 +3073,28 @@ CREATE TABLE mcp_server_configs (
     CONSTRAINT mcp_server_configs_user_acl_is_object CHECK ((jsonb_typeof(user_acl) = 'object'::text))
 );
 
+CREATE TABLE mcp_server_producer_events (
+    id bigint NOT NULL,
+    xid bigint DEFAULT ((pg_current_xact_id())::text)::bigint NOT NULL,
+    event_type text NOT NULL,
+    organization_id uuid NOT NULL,
+    owner_id uuid NOT NULL,
+    resource_id uuid NOT NULL,
+    data jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+COMMENT ON TABLE mcp_server_producer_events IS 'Outbox of MCP Events that the Coder MCP server produces.';
+
+CREATE SEQUENCE mcp_server_producer_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE mcp_server_producer_events_id_seq OWNED BY mcp_server_producer_events.id;
+
 CREATE TABLE mcp_server_user_tokens (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     mcp_server_config_id uuid NOT NULL,
@@ -4760,6 +4782,8 @@ ALTER TABLE ONLY chat_usage_limit_config ALTER COLUMN id SET DEFAULT nextval('ch
 
 ALTER TABLE ONLY licenses ALTER COLUMN id SET DEFAULT nextval('licenses_id_seq'::regclass);
 
+ALTER TABLE ONLY mcp_server_producer_events ALTER COLUMN id SET DEFAULT nextval('mcp_server_producer_events_id_seq'::regclass);
+
 ALTER TABLE ONLY provisioner_job_logs ALTER COLUMN id SET DEFAULT nextval('provisioner_job_logs_id_seq'::regclass);
 
 ALTER TABLE ONLY workspace_agent_logs ALTER COLUMN id SET DEFAULT nextval('workspace_agent_startup_logs_id_seq'::regclass);
@@ -4964,6 +4988,9 @@ ALTER TABLE ONLY mcp_server_configs
 
 ALTER TABLE ONLY mcp_server_configs
     ADD CONSTRAINT mcp_server_configs_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY mcp_server_producer_events
+    ADD CONSTRAINT mcp_server_producer_events_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY mcp_server_user_tokens
     ADD CONSTRAINT mcp_server_user_tokens_mcp_server_config_id_user_id_key UNIQUE (mcp_server_config_id, user_id);
@@ -5516,6 +5543,10 @@ CREATE INDEX idx_workspace_app_statuses_workspace_id_created_at ON workspace_app
 CREATE INDEX idx_workspace_build_orchestrations_pending ON workspace_build_orchestrations USING btree (created_at) WHERE (status = 'pending'::text);
 
 CREATE INDEX idx_workspace_builds_initiator_id ON workspace_builds USING btree (initiator_id);
+
+CREATE INDEX mcp_server_producer_events_created_at_idx ON mcp_server_producer_events USING btree (created_at);
+
+CREATE INDEX mcp_server_producer_events_type_xid_id_idx ON mcp_server_producer_events USING btree (event_type, xid, id);
 
 CREATE UNIQUE INDEX notification_messages_dedupe_hash_idx ON notification_messages USING btree (dedupe_hash);
 

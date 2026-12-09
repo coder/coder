@@ -11,6 +11,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/mcp"
@@ -33,7 +34,15 @@ const (
 func (api *API) mcpHTTPHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Create MCP server instance for each request
-		mcpServer, err := mcp.NewServer(api.Logger.Named("mcp"))
+		// The ChatGPT toolset is kept minimal, so only the standard
+		// toolset offers events.
+		producerEvents := api.Experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) &&
+			MCPToolset(r.URL.Query().Get("toolset")) != MCPToolsetChatGPT
+		var serverOpts []mcp.ServerOption
+		if producerEvents {
+			serverOpts = append(serverOpts, mcp.WithEvents())
+		}
+		mcpServer, err := mcp.NewServer(api.Logger.Named("mcp"), serverOpts...)
 		if err != nil {
 			api.Logger.Error(r.Context(), "failed to create MCP server", slog.Error(err))
 			httpapi.Write(r.Context(), w, http.StatusInternalServerError, codersdk.Response{
@@ -104,6 +113,12 @@ func (api *API) mcpHTTPHandler() http.Handler {
 				api.Logger.Warn(r.Context(), "failed to register MCP tools", slog.Error(err))
 			}
 			mcpServer.RegisterPrompts()
+			if producerEvents {
+				src := &mcpProducerEventSource{db: api.Database, now: dbtime.Now}
+				if err := mcpServer.RegisterEvents(r.Context(), src); err != nil {
+					api.Logger.Warn(r.Context(), "failed to register MCP events methods", slog.Error(err))
+				}
+			}
 		case MCPToolsetChatGPT:
 			if err := mcpServer.RegisterChatGPTTools(authenticatedClient, toolOpt); err != nil {
 				api.Logger.Warn(r.Context(), "failed to register MCP tools", slog.Error(err))

@@ -6253,6 +6253,18 @@ type MCPServerConfig struct {
 	OAuth2ClientRegistration string         `db:"oauth2_client_registration" json:"oauth2_client_registration"`
 }
 
+// Outbox of MCP Events that the Coder MCP server produces.
+type MCPServerProducerEvent struct {
+	ID             int64           `db:"id" json:"id"`
+	Xid            int64           `db:"xid" json:"xid"`
+	EventType      string          `db:"event_type" json:"event_type"`
+	OrganizationID uuid.UUID       `db:"organization_id" json:"organization_id"`
+	OwnerID        uuid.UUID       `db:"owner_id" json:"owner_id"`
+	ResourceID     uuid.UUID       `db:"resource_id" json:"resource_id"`
+	Data           json.RawMessage `db:"data" json:"data"`
+	CreatedAt      time.Time       `db:"created_at" json:"created_at"`
+}
+
 type MCPServerUserToken struct {
 	ID                        uuid.UUID      `db:"id" json:"id"`
 	MCPServerConfigID         uuid.UUID      `db:"mcp_server_config_id" json:"mcp_server_config_id"`
