@@ -56,7 +56,7 @@ Template Insights provides detailed analytics and usage metrics for your Coder t
 
 ### Premium Feature Callout
 
-For Premium-only features, add `(Premium)` suffix to the H1 heading. The documentation system automatically links these to premium pricing information. You should also add a premium badge in the `docs/manifest.json` file with `"state": ["premium"]`.
+For Premium-only features, add `(Premium)` suffix to the H1 heading. The documentation system automatically links these to premium pricing information. You should also add `state: ["premium"]` to the page's front matter; the manifest build copies it into `docs/manifest.json`.
 
 ```markdown
 # Template Insights (Premium)
@@ -278,6 +278,10 @@ Document exact values from code:
 ## Documentation Manifest
 
 Add every documentation page to the `sidebar.yml` in its own folder; pages missing from the sidebar do not appear in navigation. `docs/sidebar.yml` lists the top-level routes in sidebar order. Each `sidebar.yml` holds one route and its direct children, with paths relative to its folder; a child with children of its own lives in the `sidebar.yml` of a subfolder, such as `docs/admin/users/sidebar.yml`, and the parent lists it with `- folder: users`. Find the `sidebar.yml` for the parent page and place new pages in logical sections matching the existing hierarchy. Run `make gen/docs-manifest` to format the sources and rebuild `docs/manifest.json`, which is generated and must not be edited directly.
+
+A `sidebar.yml` sets only a route's title, path, `folder`, and children.
+A page sets its own `description`, `icon_path`, and `state` in its front matter.
+Generated reference pages get this metadata from their generator, usually from the `overlays.yml` file in the generator's `scripts/` directory.
 
 ## Documentation lands with the change
 

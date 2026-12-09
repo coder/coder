@@ -1,5 +1,7 @@
 ---
 title: Install Coder on Kubernetes
+description: Install Coder on a Kubernetes cluster using the official Helm chart for production deployments.
+icon_path: ./images/icons/kubernetes.svg
 ---
 
 You can install Coder on Kubernetes (K8s) using Helm.
@@ -189,9 +191,9 @@ helm upgrade coder coder-v2/coder \
 
 ## Standalone AI gateway chart
 
-Coder also publishes a chart, `oci://ghcr.io/coder/chart/coder-ai-gateway`, that runs [AI Gateway](../../../ai-governance/ai-gateway/index.md) as its own Deployment alongside the control plane.
+Coder also publishes a chart, `oci://ghcr.io/coder/chart/coder-ai-gateway`, that runs [AI Gateway](../../../ai-governance/connect/ai-gateway.md) as its own Deployment alongside the control plane.
 Use it when you want to scale AI traffic independently of `coderd`.
-For installation and configuration, refer to [Deploy AI Gateway as a standalone service](../../../ai-governance/ai-gateway/standalone.md) and the [AI Gateway Helm chart README](../../../../helm/ai-gateway/README.md).
+For installation and configuration, refer to [Deploy AI Gateway as a standalone service](../../../ai-governance/connect/standalone.md) and the [AI Gateway Helm chart README](../../../../helm/ai-gateway/README.md).
 
 ## Coder Observability Chart
 

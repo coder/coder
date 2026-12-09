@@ -687,7 +687,9 @@ func seedWorkspaceBinding(
 		Transition: database.WorkspaceTransitionStart,
 		JobID:      job.ID,
 	})
-	agent := dbgen.WorkspaceAgent(t, db, database.WorkspaceAgent{ResourceID: resource.ID})
+	// Random fixture names hold underscores, which agent names and preview
+	// hostnames do not allow.
+	agent := dbgen.WorkspaceAgent(t, db, database.WorkspaceAgent{ResourceID: resource.ID, Name: "main"})
 	return workspace, build, agent
 }
 

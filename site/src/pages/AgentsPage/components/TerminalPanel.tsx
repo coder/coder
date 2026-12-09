@@ -35,7 +35,8 @@ type TerminalPanelProps = {
 	isPending: boolean;
 	/**
 	 * Fires once the terminal is ready to be shown: the first output has
-	 * painted, the connection dropped, or a brief fallback timeout elapsed.
+	 * painted, the connection dropped, the process exited, or a brief fallback
+	 * timeout elapsed.
 	 */
 	onReady: () => void;
 	workspace: TypesGen.Workspace;
@@ -66,6 +67,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 	const [isWarm, setIsWarm] = useState(isHot);
 	const [connectionStatus, setConnectionStatus] =
 		useState<ConnectionStatus>("initializing");
+	const [exitCode, setExitCode] = useState<number>();
 	const detachTerminal = useEffectEvent(() => {
 		setIsWarm(false);
 		setConnectionStatus("initializing");
@@ -95,9 +97,10 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 	};
 	const handleStatusChange = (status: ConnectionStatus) => {
 		setConnectionStatus(status);
-		// A dropped connection produces no output, so signal readiness to surface
-		// the terminal alerts instead of waiting on the fallback timer.
-		if (status === "disconnected") {
+		// A dropped connection or exited process may produce no output, so
+		// signal readiness to surface the terminal alerts instead of waiting on
+		// the fallback timer.
+		if (status === "disconnected" || status === "exited") {
 			signalReady();
 		}
 	};
@@ -149,11 +152,6 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<WorkspaceTerminalAlerts
-				agent={workspaceAgent}
-				status={connectionStatus}
-				onAlertChange={handleAlertChange}
-			/>
 			<div className="min-h-0 flex-1">
 				{shouldMountTerminal && (
 					<WorkspaceTerminal
@@ -166,6 +164,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 						// oxlint-disable-next-line jsx-a11y/no-autofocus -- The visible terminal takes keyboard input when its tab becomes active.
 						autoFocus={isPanelOpen && isActive}
 						onStatusChange={handleStatusChange}
+						onExit={setExitCode}
 						onContentReady={signalReady}
 						onError={handleTerminalError}
 						reconnectionToken={reconnectionToken}
@@ -181,6 +180,12 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 					/>
 				)}
 			</div>
+			<WorkspaceTerminalAlerts
+				agent={workspaceAgent}
+				status={connectionStatus}
+				exitCode={exitCode}
+				onAlertChange={handleAlertChange}
+			/>
 		</div>
 	);
 };
