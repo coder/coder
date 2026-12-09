@@ -72,9 +72,8 @@ func ResolveReasoningEffort(
 	return effective
 }
 
-func SelectableReasoningEfforts(
-	config *codersdk.ChatModelReasoningEffortConfig,
-) []string {
+func SelectableReasoningEfforts(callConfig codersdk.ChatModelCallConfig) []string {
+	config := DropReasoningSettingsWhenOff(callConfig).ReasoningEffort
 	if config == nil || config.Max == nil {
 		return nil
 	}
@@ -89,6 +88,7 @@ func SelectableReasoningEfforts(
 func applyReasoningEffort(
 	model Model,
 	options fantasy.ProviderOptions,
+	reasoning *bool,
 	effort *string,
 ) fantasy.ProviderOptions {
 	if effort == nil || !model.Valid() {
@@ -123,7 +123,7 @@ func applyReasoningEffort(
 		providerOptions.Effort = &providerEffort
 	case fantasyopenaicompat.Name:
 		providerEffort := fantasyopenai.ReasoningEffort(*effort)
-		if compatEffort, ok := googleCompatReasoningEffort(model.ModelID(), *effort); ok {
+		if compatEffort, ok := googleCompatReasoningEffort(model.ModelID(), reasoning, *effort); ok {
 			providerEffort = fantasyopenai.ReasoningEffort(compatEffort)
 		}
 		providerOptions := ensureProviderOptions[fantasyopenaicompat.ProviderOptions](options, fantasyopenaicompat.Name)
@@ -180,13 +180,13 @@ func anthropicReasoningEffort(modelID, effort string) string {
 // layer translates reasoning_effort into the model's thinking configuration
 // but validates instead of clamping, so values the model does not accept
 // (such as Coder's max) fail the whole request with HTTP 400.
-func googleCompatReasoningEffort(modelID, effort string) (string, bool) {
+func googleCompatReasoningEffort(modelID string, reasoning *bool, effort string) (string, bool) {
 	normalized := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(modelID)), "models/")
 	normalized = strings.TrimPrefix(normalized, "google/")
 	if !strings.HasPrefix(normalized, "gemini-") {
 		return "", false
 	}
-	if supported := googleSupportedThinkingLevels(normalized); len(supported) > 0 {
+	if supported := googleCompatThinkingLevels(normalized, reasoning); len(supported) > 0 {
 		level := clampGoogleThinkingLevel(googleThinkingLevel(effort), supported)
 		return strings.ToLower(level), true
 	}
