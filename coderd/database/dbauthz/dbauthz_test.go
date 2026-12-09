@@ -3462,6 +3462,13 @@ func (s *MethodTestSuite) TestFoundation() {
 		dbm.EXPECT().GetFoundationsByOrganizationID(gomock.Any(), arg).Return([]database.Foundation{a, b}, nil).AnyTimes()
 		check.Args(arg).Asserts(a, policy.ActionRead, b, policy.ActionRead).Returns(slice.New(a, b))
 	}))
+	s.Run("GetFoundationSummariesByIDs", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		a := testutil.Fake(s.T(), faker, database.GetFoundationSummariesByIDsRow{})
+		b := testutil.Fake(s.T(), faker, database.GetFoundationSummariesByIDsRow{})
+		ids := []uuid.UUID{a.FoundationID, b.FoundationID}
+		dbm.EXPECT().GetFoundationSummariesByIDs(gomock.Any(), ids).Return([]database.GetFoundationSummariesByIDsRow{a, b}, nil).AnyTimes()
+		check.Args(ids).Asserts(a, policy.ActionRead, b, policy.ActionRead).Returns(slice.New(a, b))
+	}))
 	s.Run("UpdateFoundationMetaByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		f := testutil.Fake(s.T(), faker, database.Foundation{})
 		arg := database.UpdateFoundationMetaByIDParams{ID: f.ID, Name: f.Name}

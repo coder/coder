@@ -751,6 +751,25 @@ type sqlcQuerier interface {
 	// or canceling and pins one of the foundation's builds. A workspace whose
 	// latest build is anything else is in dependent_workspaces only.
 	GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Context, foundationID uuid.UUID) ([]GetFoundationDependentWorkspaceCountsByTemplateRow, error)
+	// Returns one row for each of the given foundations that exists, deleted or
+	// not, with its latest version and the builds that its status, its outputs
+	// and its state are derived from:
+	//   - The latest version has the highest version_number.
+	//   - The state build is the newest build that holds state.
+	//   - The unfinished build is the newest Apply or Destroy whose job is
+	//     pending, running or canceling, picked up by a provisioner or not.
+	//   - The finished build is the newest Apply or Destroy whose job completed
+	//     after a provisioner picked it up. One that completed while still queued
+	//     is skipped.
+	//   - The applied build is the newest successful Apply, unless a later
+	//     Destroy has not completed or was picked up by a provisioner.
+	// A foundation that has none of one of these has NULLs in its columns.
+	// The unfinished builds are read from the unfinished jobs, which are few,
+	// and not from each foundation's builds, which only grow in number.
+	// The picks are materialized so that each is computed once for a foundation
+	// and the rows it names are then read by their primary keys. Inlined, the
+	// planner joins on the subqueries and reads every build of the deployment.
+	GetFoundationSummariesByIDs(ctx context.Context, ids []uuid.UUID) ([]GetFoundationSummariesByIDsRow, error)
 	GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg GetFoundationVersionByFoundationIDAndNameParams) (FoundationVersion, error)
 	GetFoundationVersionByFoundationIDAndVersionNumber(ctx context.Context, arg GetFoundationVersionByFoundationIDAndVersionNumberParams) (FoundationVersion, error)
 	GetFoundationVersionByID(ctx context.Context, id uuid.UUID) (FoundationVersion, error)
@@ -1068,6 +1087,9 @@ type sqlcQuerier interface {
 	// usage_events retention policy ever lands, this must move to the daily
 	// rollup and accept day-granularity bounds.
 	GetTotalUsageHBAgentRuntimeV1(ctx context.Context, arg GetTotalUsageHBAgentRuntimeV1Params) (int64, error)
+	// Returns the isolation level of the current transaction, as PostgreSQL
+	// names it: "read committed", "repeatable read" or "serializable".
+	GetTransactionIsolation(ctx context.Context) (string, error)
 	GetUnexpiredLicenses(ctx context.Context) ([]License, error)
 	// Returns, for each live provider, the requested models with unpriced token
 	// usage in the [period_start, period_end) window, most unpriced tokens first.

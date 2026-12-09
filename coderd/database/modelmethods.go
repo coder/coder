@@ -520,6 +520,12 @@ func (f Foundation) RBACObject() rbac.Object {
 		InOrg(f.OrganizationID)
 }
 
+// RBACObject is the object of the row's foundation.
+func (r GetFoundationSummariesByIDsRow) RBACObject() rbac.Object {
+	return rbac.ResourceFoundation.WithID(r.FoundationID).
+		InOrg(r.OrganizationID)
+}
+
 // RBACObject is the object of the version's foundation.
 func (v FoundationVersion) RBACObject() rbac.Object {
 	return rbac.ResourceFoundation.WithID(v.FoundationID).

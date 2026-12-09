@@ -2504,6 +2504,14 @@ func (m queryMetricsStore) GetFoundationDependentWorkspaceCountsByTemplate(ctx c
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetFoundationSummariesByIDs(ctx context.Context, ids []uuid.UUID) ([]database.GetFoundationSummariesByIDsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationSummariesByIDs(ctx, ids)
+	m.queryLatencies.WithLabelValues("GetFoundationSummariesByIDs").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationSummariesByIDs").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg database.GetFoundationVersionByFoundationIDAndNameParams) (database.FoundationVersion, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetFoundationVersionByFoundationIDAndName(ctx, arg)
@@ -3677,6 +3685,14 @@ func (m queryMetricsStore) GetTotalUsageHBAgentRuntimeV1(ctx context.Context, ar
 	r0, r1 := m.s.GetTotalUsageHBAgentRuntimeV1(ctx, arg)
 	m.queryLatencies.WithLabelValues("GetTotalUsageHBAgentRuntimeV1").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetTotalUsageHBAgentRuntimeV1").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetTransactionIsolation(ctx context.Context) (string, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetTransactionIsolation(ctx)
+	m.queryLatencies.WithLabelValues("GetTransactionIsolation").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetTransactionIsolation").Inc()
 	return r0, r1
 }
 

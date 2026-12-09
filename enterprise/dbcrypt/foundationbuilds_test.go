@@ -303,6 +303,11 @@ func TestFoundationBuilds(t *testing.T) {
 			Outputs:               empty,
 			OutputsKeyID:          keyID,
 		}))
+		// None of these stores made a build the state build.
+		summaries, err := cryptDB.GetFoundationSummariesByIDs(ctx, []uuid.UUID{seed.foundation.ID})
+		require.NoError(t, err)
+		require.Len(t, summaries, 1)
+		require.False(t, summaries[0].StateBuildID.Valid)
 		requireFoundationBuildEncrypted(ctx, t, rawDB, cipher, foundationBuildPayloads{ID: apply.ID})
 	})
 

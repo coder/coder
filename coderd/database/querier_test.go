@@ -23705,11 +23705,24 @@ type foundationJobState string
 const (
 	// foundationJobQueued has not been picked up by a provisioner.
 	foundationJobQueued foundationJobState = "queued"
+	// foundationJobRunning was picked up and has not completed.
+	foundationJobRunning foundationJobState = "running"
 	// foundationJobSucceeded was picked up and completed with no error.
 	foundationJobSucceeded foundationJobState = "succeeded"
 	// foundationJobFailed was picked up and completed with an error.
 	foundationJobFailed foundationJobState = "failed"
+	// foundationJobCanceledWhileQueued completed without being picked up.
+	foundationJobCanceledWhileQueued foundationJobState = "canceled-while-queued"
+	// foundationJobCanceling was picked up and canceled, and has not
+	// completed.
+	foundationJobCanceling foundationJobState = "canceling"
+	// foundationJobCanceledWhileRunning was picked up and canceled, and
+	// completed with no error.
+	foundationJobCanceledWhileRunning foundationJobState = "canceled-while-running"
 )
+
+// foundationJobErrorCode is the error code of a job in foundationJobFailed.
+var foundationJobErrorCode = sql.NullString{String: "TEST_ERROR_CODE", Valid: true}
 
 func (f foundationBuildFixture) job(t *testing.T, state foundationJobState) database.ProvisionerJob {
 	t.Helper()
@@ -23720,17 +23733,23 @@ func (f foundationBuildFixture) job(t *testing.T, state foundationJobState) data
 		InitiatorID:    f.user.ID,
 		Type:           database.ProvisionerJobTypeFoundationBuild,
 	}
-	switch state {
-	case foundationJobQueued:
-	case foundationJobSucceeded:
+	if state != foundationJobQueued && state != foundationJobCanceledWhileQueued {
 		seed.StartedAt = now
 		seed.WorkerID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
+	}
+	switch state {
+	case foundationJobQueued, foundationJobRunning:
+	case foundationJobSucceeded:
 		seed.CompletedAt = now
 	case foundationJobFailed:
-		seed.StartedAt = now
-		seed.WorkerID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
 		seed.CompletedAt = now
 		seed.Error = sql.NullString{String: "terraform failed", Valid: true}
+		seed.ErrorCode = foundationJobErrorCode
+	case foundationJobCanceledWhileQueued, foundationJobCanceledWhileRunning:
+		seed.CanceledAt = now
+		seed.CompletedAt = now
+	case foundationJobCanceling:
+		seed.CanceledAt = now
 	default:
 		t.Fatalf("unknown job state %q", state)
 	}
@@ -24221,6 +24240,378 @@ func TestGetFoundationBuildsByFoundationID(t *testing.T) {
 	require.Equal(t, []int32{3, 2}, numbers(database.GetFoundationBuildsByFoundationIDParams{AfterID: builds[3].ID, LimitOpt: 2}))
 	// A build of another foundation is not a cursor.
 	require.Empty(t, numbers(database.GetFoundationBuildsByFoundationIDParams{AfterID: otherNewest.ID}))
+}
+
+func TestGetFoundationSummariesByIDs(t *testing.T) {
+	t.Parallel()
+
+	const (
+		plan    = database.FoundationBuildActionPlan
+		apply   = database.FoundationBuildActionApply
+		destroy = database.FoundationBuildActionDestroy
+	)
+
+	summarize := func(ctx context.Context, t *testing.T, db database.Store, foundationID uuid.UUID) database.GetFoundationSummariesByIDsRow {
+		t.Helper()
+		rows, err := db.GetFoundationSummariesByIDs(ctx, []uuid.UUID{foundationID})
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Equal(t, foundationID, rows[0].FoundationID)
+		return rows[0]
+	}
+
+	t.Run("ApplyOrDestroy", func(t *testing.T) {
+		t.Parallel()
+
+		type buildSpec struct {
+			action database.FoundationBuildAction
+			job    foundationJobState
+		}
+
+		// Each case lists builds in build number order, starting at 1, and
+		// names the build number of each build the query picks. 0 means no
+		// build.
+		testCases := []struct {
+			name               string
+			builds             []buildSpec
+			unfinished         int32
+			unfinishedPickedUp bool
+			finished           int32
+			finishedStatus     database.ProvisionerJobStatus
+			applied            int32
+		}{
+			{
+				name:   "PlansOnly",
+				builds: []buildSpec{{plan, foundationJobSucceeded}, {plan, foundationJobRunning}},
+			},
+			{
+				name:           "SuccessfulApply",
+				builds:         []buildSpec{{plan, foundationJobSucceeded}, {apply, foundationJobSucceeded}, {plan, foundationJobSucceeded}},
+				finished:       2,
+				finishedStatus: database.ProvisionerJobStatusSucceeded,
+				applied:        2,
+			},
+			{
+				name:           "ApplyCanceledWhileQueued",
+				builds:         []buildSpec{{apply, foundationJobSucceeded}, {apply, foundationJobCanceledWhileQueued}},
+				finished:       1,
+				finishedStatus: database.ProvisionerJobStatusSucceeded,
+				applied:        1,
+			},
+			{
+				name:           "DestroyCanceledWhileQueued",
+				builds:         []buildSpec{{apply, foundationJobSucceeded}, {destroy, foundationJobCanceledWhileQueued}},
+				finished:       1,
+				finishedStatus: database.ProvisionerJobStatusSucceeded,
+				applied:        1,
+			},
+			{
+				name:               "RunningApply",
+				builds:             []buildSpec{{apply, foundationJobSucceeded}, {apply, foundationJobRunning}},
+				unfinished:         2,
+				unfinishedPickedUp: true,
+				finished:           1,
+				finishedStatus:     database.ProvisionerJobStatusSucceeded,
+				applied:            1,
+			},
+			{
+				name:           "FailedApply",
+				builds:         []buildSpec{{apply, foundationJobSucceeded}, {apply, foundationJobFailed}},
+				finished:       2,
+				finishedStatus: database.ProvisionerJobStatusFailed,
+				applied:        1,
+			},
+			{
+				name:           "QueuedDestroy",
+				builds:         []buildSpec{{apply, foundationJobSucceeded}, {destroy, foundationJobQueued}},
+				unfinished:     2,
+				finished:       1,
+				finishedStatus: database.ProvisionerJobStatusSucceeded,
+			},
+			{
+				name:               "RunningDestroy",
+				builds:             []buildSpec{{apply, foundationJobSucceeded}, {destroy, foundationJobRunning}},
+				unfinished:         2,
+				unfinishedPickedUp: true,
+				finished:           1,
+				finishedStatus:     database.ProvisionerJobStatusSucceeded,
+			},
+			{
+				name:           "FailedDestroy",
+				builds:         []buildSpec{{apply, foundationJobSucceeded}, {destroy, foundationJobFailed}},
+				finished:       2,
+				finishedStatus: database.ProvisionerJobStatusFailed,
+			},
+			{
+				name:           "ApplyAfterDestroy",
+				builds:         []buildSpec{{apply, foundationJobSucceeded}, {destroy, foundationJobSucceeded}, {apply, foundationJobSucceeded}},
+				finished:       3,
+				finishedStatus: database.ProvisionerJobStatusSucceeded,
+				applied:        3,
+			},
+			{
+				name:           "FailedApplyAfterDestroy",
+				builds:         []buildSpec{{apply, foundationJobSucceeded}, {destroy, foundationJobSucceeded}, {apply, foundationJobFailed}},
+				finished:       3,
+				finishedStatus: database.ProvisionerJobStatusFailed,
+			},
+			{
+				// A build that is being canceled has not finished.
+				name:               "CancelingApply",
+				builds:             []buildSpec{{apply, foundationJobSucceeded}, {apply, foundationJobCanceling}},
+				unfinished:         2,
+				unfinishedPickedUp: true,
+				finished:           1,
+				finishedStatus:     database.ProvisionerJobStatusSucceeded,
+				applied:            1,
+			},
+			{
+				name:               "CancelingDestroy",
+				builds:             []buildSpec{{apply, foundationJobSucceeded}, {destroy, foundationJobCanceling}},
+				unfinished:         2,
+				unfinishedPickedUp: true,
+				finished:           1,
+				finishedStatus:     database.ProvisionerJobStatusSucceeded,
+			},
+			{
+				name:           "ApplyCanceledWhileRunning",
+				builds:         []buildSpec{{apply, foundationJobSucceeded}, {apply, foundationJobCanceledWhileRunning}},
+				finished:       2,
+				finishedStatus: database.ProvisionerJobStatusCanceled,
+				applied:        1,
+			},
+			{
+				name:           "DestroyCanceledWhileRunning",
+				builds:         []buildSpec{{apply, foundationJobSucceeded}, {destroy, foundationJobCanceledWhileRunning}},
+				finished:       2,
+				finishedStatus: database.ProvisionerJobStatusCanceled,
+			},
+			{
+				// The newest unfinished build is picked, also behind a
+				// finished one.
+				name:           "UnfinishedBehindFinished",
+				builds:         []buildSpec{{apply, foundationJobQueued}, {apply, foundationJobSucceeded}},
+				unfinished:     1,
+				finished:       2,
+				finishedStatus: database.ProvisionerJobStatusSucceeded,
+				applied:        2,
+			},
+			{
+				// Of two unfinished builds the newest is picked.
+				name:               "TwoUnfinished",
+				builds:             []buildSpec{{apply, foundationJobQueued}, {destroy, foundationJobRunning}},
+				unfinished:         2,
+				unfinishedPickedUp: true,
+			},
+		}
+
+		fixture := newFoundationBuildFixture(t)
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				f := fixture
+				f.foundation, f.version = fixture.newFoundation(t)
+				builds := make([]database.FoundationBuild, 0, len(tc.builds))
+				for _, spec := range tc.builds {
+					builds = append(builds, f.build(t, database.FoundationBuildTable{Action: spec.action}, spec.job))
+				}
+				// byNumber returns the picked build, or nothing for 0.
+				byNumber := func(number int32) (uuid.NullUUID, sql.NullInt32) {
+					if number == 0 {
+						return uuid.NullUUID{}, sql.NullInt32{}
+					}
+					return uuid.NullUUID{UUID: builds[number-1].ID, Valid: true}, sql.NullInt32{Int32: number, Valid: true}
+				}
+				ctx := testutil.Context(t, testutil.WaitShort)
+
+				got := summarize(ctx, t, f.db, f.foundation.ID)
+
+				unfinishedID, unfinishedNumber := byNumber(tc.unfinished)
+				require.Equal(t, unfinishedID, got.UnfinishedBuildID)
+				require.Equal(t, unfinishedNumber, got.UnfinishedBuildNumber)
+				require.Equal(t, tc.unfinishedPickedUp, got.UnfinishedJobWorkerID.Valid)
+				if tc.unfinished == 0 {
+					require.False(t, got.UnfinishedBuildAction.Valid)
+					require.False(t, got.UnfinishedJobUpdatedAt.Valid)
+				} else {
+					unfinished := builds[tc.unfinished-1]
+					require.Equal(t, database.NullFoundationBuildAction{FoundationBuildAction: unfinished.Action, Valid: true}, got.UnfinishedBuildAction)
+					job, err := f.db.GetProvisionerJobByID(ctx, unfinished.JobID)
+					require.NoError(t, err)
+					require.Equal(t, job.WorkerID, got.UnfinishedJobWorkerID)
+					require.True(t, got.UnfinishedJobUpdatedAt.Valid)
+					require.True(t, job.UpdatedAt.Equal(got.UnfinishedJobUpdatedAt.Time))
+				}
+
+				finishedID, finishedNumber := byNumber(tc.finished)
+				require.Equal(t, finishedID, got.FinishedBuildID)
+				require.Equal(t, finishedNumber, got.FinishedBuildNumber)
+				require.False(t, got.FinishedBuildHasState)
+				if tc.finished == 0 {
+					require.False(t, got.FinishedBuildAction.Valid)
+					require.False(t, got.FinishedJobStatus.Valid)
+					require.False(t, got.FinishedJobErrorCode.Valid)
+					require.False(t, got.FinishedJobCompletedAt.Valid)
+				} else {
+					finished := builds[tc.finished-1]
+					require.Equal(t, database.NullFoundationBuildAction{FoundationBuildAction: finished.Action, Valid: true}, got.FinishedBuildAction)
+					require.Equal(t, database.NullProvisionerJobStatus{ProvisionerJobStatus: tc.finishedStatus, Valid: true}, got.FinishedJobStatus)
+					wantErrorCode := sql.NullString{}
+					if tc.finishedStatus == database.ProvisionerJobStatusFailed {
+						wantErrorCode = foundationJobErrorCode
+					}
+					require.Equal(t, wantErrorCode, got.FinishedJobErrorCode)
+					job, err := f.db.GetProvisionerJobByID(ctx, finished.JobID)
+					require.NoError(t, err)
+					require.True(t, got.FinishedJobCompletedAt.Valid)
+					require.True(t, job.CompletedAt.Time.Equal(got.FinishedJobCompletedAt.Time))
+				}
+
+				appliedID, _ := byNumber(tc.applied)
+				require.Equal(t, appliedID, got.AppliedBuildID)
+
+				// None of these builds holds state.
+				require.False(t, got.StateBuildID.Valid)
+				require.False(t, got.StateBuildNumber.Valid)
+			})
+		}
+	})
+
+	t.Run("StateBuild", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFoundationBuildFixture(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		// Another foundation holds state. It is never this foundation's state
+		// build.
+		other := f
+		other.foundation, other.version = f.newFoundation(t)
+		otherPlan := other.build(t, database.FoundationBuildTable{
+			Action:           plan,
+			ProvisionerState: []byte("state of another foundation"),
+		}, foundationJobQueued)
+
+		requireStateBuild := func(want database.FoundationBuild) {
+			t.Helper()
+			got := summarize(ctx, t, f.db, f.foundation.ID)
+			require.Equal(t, uuid.NullUUID{UUID: want.ID, Valid: true}, got.StateBuildID)
+			require.Equal(t, sql.NullInt32{Int32: want.BuildNumber, Valid: true}, got.StateBuildNumber)
+		}
+
+		// An empty state is no state.
+		f.build(t, database.FoundationBuildTable{Action: plan, ProvisionerState: []byte{}}, foundationJobSucceeded)
+		got := summarize(ctx, t, f.db, f.foundation.ID)
+		require.False(t, got.StateBuildID.Valid)
+		require.False(t, got.StateBuildNumber.Valid)
+
+		// An Apply that stores state is the state build, and holds state as
+		// the finished build.
+		applied := f.build(t, database.FoundationBuildTable{Action: apply, ProvisionerState: []byte("state of the apply")}, foundationJobSucceeded)
+		requireStateBuild(applied)
+		got = summarize(ctx, t, f.db, f.foundation.ID)
+		require.Equal(t, uuid.NullUUID{UUID: applied.ID, Valid: true}, got.FinishedBuildID)
+		require.True(t, got.FinishedBuildHasState)
+
+		// A second store with no state keeps what the Apply holds.
+		rows, err := f.db.UpdateFoundationBuildStateAndOutputsByID(ctx, database.UpdateFoundationBuildStateAndOutputsByIDParams{
+			ID:               applied.ID,
+			ProvisionerState: []byte{},
+			Outputs:          []byte{},
+			UpdatedAt:        dbtime.Now(),
+		})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, rows)
+		requireStateBuild(applied)
+
+		// A later Apply that stores no state is the finished build, and the
+		// state build stays the same.
+		failed := f.build(t, database.FoundationBuildTable{Action: apply}, foundationJobFailed)
+		requireStateBuild(applied)
+		got = summarize(ctx, t, f.db, f.foundation.ID)
+		require.Equal(t, uuid.NullUUID{UUID: failed.ID, Valid: true}, got.FinishedBuildID)
+		require.False(t, got.FinishedBuildHasState)
+
+		// A Plan inserted with state is the state build at once.
+		pushed := f.build(t, database.FoundationBuildTable{Action: plan, ProvisionerState: []byte("pushed state")}, foundationJobQueued)
+		requireStateBuild(pushed)
+
+		// The other foundation's state build is its own.
+		got = summarize(ctx, t, f.db, other.foundation.ID)
+		require.Equal(t, uuid.NullUUID{UUID: otherPlan.ID, Valid: true}, got.StateBuildID)
+	})
+
+	t.Run("LatestVersion", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFoundationBuildFixture(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		// The fixture's foundation has one version. A second one is the
+		// latest.
+		got := summarize(ctx, t, f.db, f.foundation.ID)
+		require.Equal(t, uuid.NullUUID{UUID: f.version.ID, Valid: true}, got.LatestVersionID)
+		second := dbgen.FoundationVersion(t, f.db, database.FoundationVersion{
+			FoundationID: f.foundation.ID,
+			FileID:       f.file.ID,
+			CreatedBy:    f.user.ID,
+		})
+		got = summarize(ctx, t, f.db, f.foundation.ID)
+		require.Equal(t, uuid.NullUUID{UUID: second.ID, Valid: true}, got.LatestVersionID)
+
+		// Another foundation has its own latest version.
+		other, otherVersion := f.newFoundation(t)
+		got = summarize(ctx, t, f.db, other.ID)
+		require.Equal(t, uuid.NullUUID{UUID: otherVersion.ID, Valid: true}, got.LatestVersionID)
+	})
+
+	t.Run("ManyFoundations", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFoundationBuildFixture(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		// A foundation with no version and no build.
+		empty := dbgen.Foundation(t, f.db, database.Foundation{OrganizationID: f.org.ID, CreatedBy: f.user.ID})
+		// A deleted foundation with an applied build.
+		deleted := f
+		deleted.foundation, deleted.version = f.newFoundation(t)
+		deletedApply := deleted.build(t, database.FoundationBuildTable{Action: apply}, foundationJobSucceeded)
+		require.NoError(t, f.db.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{ID: deleted.foundation.ID, UpdatedAt: dbtime.Now()}))
+		// The fixture's foundation, with an applied build and a queued
+		// Destroy.
+		f.build(t, database.FoundationBuildTable{Action: apply}, foundationJobSucceeded)
+		queued := f.build(t, database.FoundationBuildTable{Action: destroy}, foundationJobQueued)
+
+		// An ID that is no foundation's gets no row, and an ID given twice
+		// gets one.
+		ids := []uuid.UUID{f.foundation.ID, uuid.New(), empty.ID, deleted.foundation.ID, f.foundation.ID}
+		rows, err := f.db.GetFoundationSummariesByIDs(ctx, ids)
+		require.NoError(t, err)
+		require.Len(t, rows, 3)
+		byID := make(map[uuid.UUID]database.GetFoundationSummariesByIDsRow, len(rows))
+		for _, row := range rows {
+			require.Equal(t, f.org.ID, row.OrganizationID)
+			byID[row.FoundationID] = row
+		}
+		require.Len(t, byID, 3)
+
+		require.Equal(t, database.GetFoundationSummariesByIDsRow{
+			FoundationID:   empty.ID,
+			OrganizationID: f.org.ID,
+		}, byID[empty.ID])
+		require.Equal(t, uuid.NullUUID{UUID: deletedApply.ID, Valid: true}, byID[deleted.foundation.ID].AppliedBuildID)
+		require.Equal(t, uuid.NullUUID{UUID: deleted.version.ID, Valid: true}, byID[deleted.foundation.ID].LatestVersionID)
+		require.False(t, byID[deleted.foundation.ID].UnfinishedBuildID.Valid)
+		require.Equal(t, uuid.NullUUID{UUID: queued.ID, Valid: true}, byID[f.foundation.ID].UnfinishedBuildID)
+		require.False(t, byID[f.foundation.ID].AppliedBuildID.Valid)
+
+		// No ID gets no row.
+		rows, err = f.db.GetFoundationSummariesByIDs(ctx, nil)
+		require.NoError(t, err)
+		require.Empty(t, rows)
+	})
 }
 
 func TestGetFoundationBuildPayloadsForUpdate(t *testing.T) {

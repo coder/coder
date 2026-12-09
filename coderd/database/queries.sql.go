@@ -18934,6 +18934,243 @@ func (q *sqlQuerier) GetFoundationByOrganizationAndName(ctx context.Context, arg
 	return i, err
 }
 
+const getFoundationSummariesByIDs = `-- name: GetFoundationSummariesByIDs :many
+WITH unfinished AS MATERIALIZED (
+	SELECT DISTINCT ON (fb.foundation_id)
+		fb.foundation_id,
+		fb.id
+	FROM
+		provisioner_jobs AS pj
+	INNER JOIN
+		foundation_builds AS fb ON fb.job_id = pj.id
+	WHERE
+		pj.job_status IN ('pending', 'running', 'canceling')
+		AND pj.type = 'foundation_build'
+		AND fb.foundation_id = ANY($1 :: uuid[])
+		AND fb.action IN ('apply', 'destroy')
+	ORDER BY
+		fb.foundation_id ASC,
+		fb.build_number DESC
+),
+picked AS MATERIALIZED (
+	SELECT
+		f.id AS foundation_id,
+		f.organization_id,
+		(
+			SELECT
+				fv.id
+			FROM
+				foundation_versions AS fv
+			WHERE
+				fv.foundation_id = f.id
+			ORDER BY
+				fv.version_number DESC
+			LIMIT
+				1
+		) AS latest_version_id,
+		(
+			SELECT
+				fb.id
+			FROM
+				foundation_builds AS fb
+			WHERE
+				fb.foundation_id = f.id
+				AND fb.provisioner_state IS NOT NULL
+			ORDER BY
+				fb.build_number DESC
+			LIMIT
+				1
+		) AS state_build_id,
+		(
+			SELECT
+				unfinished.id
+			FROM
+				unfinished
+			WHERE
+				unfinished.foundation_id = f.id
+		) AS unfinished_build_id,
+		(
+			SELECT
+				fb.id
+			FROM
+				foundation_builds AS fb
+			INNER JOIN
+				provisioner_jobs AS pj ON pj.id = fb.job_id
+			WHERE
+				fb.foundation_id = f.id
+				AND fb.action IN ('apply', 'destroy')
+				AND pj.completed_at IS NOT NULL
+				AND pj.worker_id IS NOT NULL
+			ORDER BY
+				fb.build_number DESC
+			LIMIT
+				1
+		) AS finished_build_id,
+		(
+			SELECT
+				newest_apply.id
+			FROM
+				(
+					SELECT
+						fb.id,
+						fb.build_number
+					FROM
+						foundation_builds AS fb
+					INNER JOIN
+						provisioner_jobs AS pj ON pj.id = fb.job_id
+					WHERE
+						fb.foundation_id = f.id
+						AND fb.action = 'apply'
+						AND pj.job_status = 'succeeded'
+					ORDER BY
+						fb.build_number DESC
+					LIMIT
+						1
+				) AS newest_apply
+			WHERE
+				NOT EXISTS (
+					SELECT
+						1
+					FROM
+						foundation_builds AS later
+					INNER JOIN
+						provisioner_jobs AS later_job ON later_job.id = later.job_id
+					WHERE
+						later.foundation_id = f.id
+						AND later.action = 'destroy'
+						AND later.build_number > newest_apply.build_number
+						AND (
+							later_job.completed_at IS NULL
+							OR later_job.worker_id IS NOT NULL
+						)
+				)
+		) AS applied_build_id
+	FROM
+		foundations AS f
+	WHERE
+		f.id = ANY($1 :: uuid[])
+)
+SELECT
+	picked.foundation_id,
+	picked.organization_id,
+	latest_version.id AS latest_version_id,
+	state_build.id AS state_build_id,
+	state_build.build_number AS state_build_number,
+	applied_build.id AS applied_build_id,
+	unfinished_build.id AS unfinished_build_id,
+	unfinished_build.build_number AS unfinished_build_number,
+	unfinished_build.action AS unfinished_build_action,
+	unfinished_job.worker_id AS unfinished_job_worker_id,
+	unfinished_job.updated_at AS unfinished_job_updated_at,
+	finished_build.id AS finished_build_id,
+	finished_build.build_number AS finished_build_number,
+	finished_build.action AS finished_build_action,
+	(finished_build.provisioner_state IS NOT NULL) :: boolean AS finished_build_has_state,
+	finished_job.job_status AS finished_job_status,
+	finished_job.error_code AS finished_job_error_code,
+	finished_job.completed_at AS finished_job_completed_at
+FROM
+	picked
+LEFT JOIN
+	foundation_versions AS latest_version ON latest_version.id = picked.latest_version_id
+LEFT JOIN
+	foundation_builds AS state_build ON state_build.id = picked.state_build_id
+LEFT JOIN
+	foundation_builds AS applied_build ON applied_build.id = picked.applied_build_id
+LEFT JOIN
+	foundation_builds AS unfinished_build ON unfinished_build.id = picked.unfinished_build_id
+LEFT JOIN
+	provisioner_jobs AS unfinished_job ON unfinished_job.id = unfinished_build.job_id
+LEFT JOIN
+	foundation_builds AS finished_build ON finished_build.id = picked.finished_build_id
+LEFT JOIN
+	provisioner_jobs AS finished_job ON finished_job.id = finished_build.job_id
+ORDER BY
+	picked.foundation_id ASC
+`
+
+type GetFoundationSummariesByIDsRow struct {
+	FoundationID           uuid.UUID                 `db:"foundation_id" json:"foundation_id"`
+	OrganizationID         uuid.UUID                 `db:"organization_id" json:"organization_id"`
+	LatestVersionID        uuid.NullUUID             `db:"latest_version_id" json:"latest_version_id"`
+	StateBuildID           uuid.NullUUID             `db:"state_build_id" json:"state_build_id"`
+	StateBuildNumber       sql.NullInt32             `db:"state_build_number" json:"state_build_number"`
+	AppliedBuildID         uuid.NullUUID             `db:"applied_build_id" json:"applied_build_id"`
+	UnfinishedBuildID      uuid.NullUUID             `db:"unfinished_build_id" json:"unfinished_build_id"`
+	UnfinishedBuildNumber  sql.NullInt32             `db:"unfinished_build_number" json:"unfinished_build_number"`
+	UnfinishedBuildAction  NullFoundationBuildAction `db:"unfinished_build_action" json:"unfinished_build_action"`
+	UnfinishedJobWorkerID  uuid.NullUUID             `db:"unfinished_job_worker_id" json:"unfinished_job_worker_id"`
+	UnfinishedJobUpdatedAt sql.NullTime              `db:"unfinished_job_updated_at" json:"unfinished_job_updated_at"`
+	FinishedBuildID        uuid.NullUUID             `db:"finished_build_id" json:"finished_build_id"`
+	FinishedBuildNumber    sql.NullInt32             `db:"finished_build_number" json:"finished_build_number"`
+	FinishedBuildAction    NullFoundationBuildAction `db:"finished_build_action" json:"finished_build_action"`
+	FinishedBuildHasState  bool                      `db:"finished_build_has_state" json:"finished_build_has_state"`
+	FinishedJobStatus      NullProvisionerJobStatus  `db:"finished_job_status" json:"finished_job_status"`
+	FinishedJobErrorCode   sql.NullString            `db:"finished_job_error_code" json:"finished_job_error_code"`
+	FinishedJobCompletedAt sql.NullTime              `db:"finished_job_completed_at" json:"finished_job_completed_at"`
+}
+
+// Returns one row for each of the given foundations that exists, deleted or
+// not, with its latest version and the builds that its status, its outputs
+// and its state are derived from:
+//   - The latest version has the highest version_number.
+//   - The state build is the newest build that holds state.
+//   - The unfinished build is the newest Apply or Destroy whose job is
+//     pending, running or canceling, picked up by a provisioner or not.
+//   - The finished build is the newest Apply or Destroy whose job completed
+//     after a provisioner picked it up. One that completed while still queued
+//     is skipped.
+//   - The applied build is the newest successful Apply, unless a later
+//     Destroy has not completed or was picked up by a provisioner.
+//
+// A foundation that has none of one of these has NULLs in its columns.
+// The unfinished builds are read from the unfinished jobs, which are few,
+// and not from each foundation's builds, which only grow in number.
+// The picks are materialized so that each is computed once for a foundation
+// and the rows it names are then read by their primary keys. Inlined, the
+// planner joins on the subqueries and reads every build of the deployment.
+func (q *sqlQuerier) GetFoundationSummariesByIDs(ctx context.Context, ids []uuid.UUID) ([]GetFoundationSummariesByIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationSummariesByIDs, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetFoundationSummariesByIDsRow
+	for rows.Next() {
+		var i GetFoundationSummariesByIDsRow
+		if err := rows.Scan(
+			&i.FoundationID,
+			&i.OrganizationID,
+			&i.LatestVersionID,
+			&i.StateBuildID,
+			&i.StateBuildNumber,
+			&i.AppliedBuildID,
+			&i.UnfinishedBuildID,
+			&i.UnfinishedBuildNumber,
+			&i.UnfinishedBuildAction,
+			&i.UnfinishedJobWorkerID,
+			&i.UnfinishedJobUpdatedAt,
+			&i.FinishedBuildID,
+			&i.FinishedBuildNumber,
+			&i.FinishedBuildAction,
+			&i.FinishedBuildHasState,
+			&i.FinishedJobStatus,
+			&i.FinishedJobErrorCode,
+			&i.FinishedJobCompletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getFoundationsByOrganizationID = `-- name: GetFoundationsByOrganizationID :many
 SELECT
 	id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted
@@ -22261,6 +22498,19 @@ SELECT pg_advisory_xact_lock($1)
 func (q *sqlQuerier) AcquireLock(ctx context.Context, pgAdvisoryXactLock int64) error {
 	_, err := q.db.ExecContext(ctx, acquireLock, pgAdvisoryXactLock)
 	return err
+}
+
+const getTransactionIsolation = `-- name: GetTransactionIsolation :one
+SELECT current_setting('transaction_isolation') :: text AS transaction_isolation
+`
+
+// Returns the isolation level of the current transaction, as PostgreSQL
+// names it: "read committed", "repeatable read" or "serializable".
+func (q *sqlQuerier) GetTransactionIsolation(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, getTransactionIsolation)
+	var transaction_isolation string
+	err := row.Scan(&transaction_isolation)
+	return transaction_isolation, err
 }
 
 const setTransactionLockTimeout = `-- name: SetTransactionLockTimeout :exec

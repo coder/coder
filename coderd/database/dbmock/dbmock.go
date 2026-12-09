@@ -4705,6 +4705,21 @@ func (mr *MockStoreMockRecorder) GetFoundationDependentWorkspaceCountsByTemplate
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationDependentWorkspaceCountsByTemplate", reflect.TypeOf((*MockStore)(nil).GetFoundationDependentWorkspaceCountsByTemplate), ctx, foundationID)
 }
 
+// GetFoundationSummariesByIDs mocks base method.
+func (m *MockStore) GetFoundationSummariesByIDs(ctx context.Context, ids []uuid.UUID) ([]database.GetFoundationSummariesByIDsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetFoundationSummariesByIDs", ctx, ids)
+	ret0, _ := ret[0].([]database.GetFoundationSummariesByIDsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetFoundationSummariesByIDs indicates an expected call of GetFoundationSummariesByIDs.
+func (mr *MockStoreMockRecorder) GetFoundationSummariesByIDs(ctx, ids any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationSummariesByIDs", reflect.TypeOf((*MockStore)(nil).GetFoundationSummariesByIDs), ctx, ids)
+}
+
 // GetFoundationVersionByFoundationIDAndName mocks base method.
 func (m *MockStore) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg database.GetFoundationVersionByFoundationIDAndNameParams) (database.FoundationVersion, error) {
 	m.ctrl.T.Helper()
@@ -6938,6 +6953,21 @@ func (m *MockStore) GetTotalUsageHBAgentRuntimeV1(ctx context.Context, arg datab
 func (mr *MockStoreMockRecorder) GetTotalUsageHBAgentRuntimeV1(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTotalUsageHBAgentRuntimeV1", reflect.TypeOf((*MockStore)(nil).GetTotalUsageHBAgentRuntimeV1), ctx, arg)
+}
+
+// GetTransactionIsolation mocks base method.
+func (m *MockStore) GetTransactionIsolation(ctx context.Context) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetTransactionIsolation", ctx)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetTransactionIsolation indicates an expected call of GetTransactionIsolation.
+func (mr *MockStoreMockRecorder) GetTransactionIsolation(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTransactionIsolation", reflect.TypeOf((*MockStore)(nil).GetTransactionIsolation), ctx)
 }
 
 // GetUnexpiredLicenses mocks base method.

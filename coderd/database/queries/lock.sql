@@ -17,3 +17,8 @@ SELECT pg_try_advisory_xact_lock($1);
 -- A wait longer than lock_timeout_ms fails with lock_not_available
 -- instead of blocking. The setting reverts when the transaction ends.
 SELECT set_config('lock_timeout', format('%sms', @lock_timeout_ms::bigint), true);
+
+-- name: GetTransactionIsolation :one
+-- Returns the isolation level of the current transaction, as PostgreSQL
+-- names it: "read committed", "repeatable read" or "serializable".
+SELECT current_setting('transaction_isolation') :: text AS transaction_isolation;

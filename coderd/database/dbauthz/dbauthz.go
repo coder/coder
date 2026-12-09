@@ -4460,6 +4460,10 @@ func (q *querier) GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Co
 	return q.db.GetFoundationDependentWorkspaceCountsByTemplate(ctx, foundationID)
 }
 
+func (q *querier) GetFoundationSummariesByIDs(ctx context.Context, ids []uuid.UUID) ([]database.GetFoundationSummariesByIDsRow, error) {
+	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetFoundationSummariesByIDs)(ctx, ids)
+}
+
 func (q *querier) GetFoundationVersionByFoundationIDAndName(ctx context.Context, arg database.GetFoundationVersionByFoundationIDAndNameParams) (database.FoundationVersion, error) {
 	return fetch(q.log, q.auth, q.db.GetFoundationVersionByFoundationIDAndName)(ctx, arg)
 }
@@ -5658,6 +5662,12 @@ func (q *querier) GetTotalUsageHBAgentRuntimeV1(ctx context.Context, arg databas
 		return 0, err
 	}
 	return q.db.GetTotalUsageHBAgentRuntimeV1(ctx, arg)
+}
+
+// GetTransactionIsolation reads a session setting of the current transaction
+// and no data, like SetTransactionLockTimeout.
+func (q *querier) GetTransactionIsolation(ctx context.Context) (string, error) {
+	return q.db.GetTransactionIsolation(ctx)
 }
 
 func (q *querier) GetUnexpiredLicenses(ctx context.Context) ([]database.License, error) {
