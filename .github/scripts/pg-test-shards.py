@@ -11,6 +11,26 @@ import tempfile
 from threading import Lock
 
 
+# Queue slow packages early so they can overlap with the rest of the suite.
+PRIORITY_PACKAGES = (
+    "coderd",
+    "enterprise/coderd",
+    "cli",
+    "enterprise/wsproxy",
+    "coderd/database/migrations",
+    "coderd/database/pubsub",
+    "tailnet",
+    "scaletest/workspacebuild",
+    "provisioner/terraform",
+    "coderd/x/chatd",
+    "codersdk/toolsdk",
+    "enterprise/cli",
+    "support",
+    "scaletest/dashboard",
+    "enterprise/tailnet",
+    "provisionersdk",
+)
+
 # The disjoint prefixes balance the estimated cost of top-level tests.
 # See https://github.com/coder/coder/pull/33129 for the calculation.
 # A final batch always includes the complement, including examples and fuzz seeds.
@@ -67,10 +87,13 @@ def main():
     if options.count is not None:
         command.append(f"-count={options.count}")
 
+    packages = [str(Path(directory).relative_to(repo)) for directory in listing.stdout.splitlines()]
+    priority = {package: index for index, package in enumerate(PRIORITY_PACKAGES)}
+    packages.sort(key=lambda package: priority.get(package, len(priority)))
+
     split_packages = []
     whole_packages = []
-    for directory in listing.stdout.splitlines():
-        package = str(Path(directory).relative_to(repo))
+    for package in packages:
         filters = selections(package)
         if filters:
             split_packages.append((f"./{package}", filters))

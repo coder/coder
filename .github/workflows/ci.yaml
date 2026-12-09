@@ -929,12 +929,7 @@ jobs:
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
           test-count: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
-          test-packages: >-
-            ./coderd ./enterprise/coderd ./cli ./enterprise/wsproxy ./coderd/database/migrations
-            ./coderd/database/pubsub ./tailnet ./scaletest/workspacebuild
-            ./provisioner/terraform ./coderd/x/chatd ./codersdk/toolsdk
-            ./enterprise/cli ./support ./scaletest/dashboard
-            ./enterprise/tailnet ./provisionersdk ./...
+          test-packages: ./...
           gotestsum-json-file: default
 
       - name: Publish Go test failure report
