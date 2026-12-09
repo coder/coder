@@ -18,12 +18,10 @@ export class DiffMismatchError extends DetailedError {
 	}
 }
 
-// Match hunks at their exact positions: jsdiff's applyPatch searches
-// nearby lines and can accept a stale file.
 /**
  * Reconstructs the old file by reversing the hunks against the new file.
  * If exact matching fails, retry with LF only when `blobVerified` is false,
- * as for the remote expansion added later in this stack.
+ * as for remote diff reads, which do not verify blob IDs.
  */
 export const restoreDiffFiles = (
 	fileDiff: FileDiffMetadata,
@@ -44,6 +42,8 @@ export const restoreDiffFiles = (
 	}
 };
 
+// Match hunks at their exact positions: jsdiff's applyPatch searches
+// nearby lines and can accept a stale file.
 const restoreExact = (
 	fileDiff: FileDiffMetadata,
 	newContents: string,

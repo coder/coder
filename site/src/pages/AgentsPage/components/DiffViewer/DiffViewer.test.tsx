@@ -2,17 +2,18 @@ import type {
 	CodeViewHandle,
 	ControlledCodeViewProps,
 } from "@pierre/diffs/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { useImperativeHandle, useState } from "react";
-import { QueryClientProvider } from "react-query";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { useImperativeHandle } from "react";
+import { QueryClient, QueryClientProvider } from "react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { authorizationKey } from "#/api/queries/authCheck";
+import type { AuthorizationRequest } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
-import {
-	createTestQueryClient,
-	renderComponent,
-} from "#/testHelpers/renderHelpers";
+import { renderComponent } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
-import { LocalDiffPanel } from "./LocalDiffPanel";
+import { AuthorizedLocalDiffPanel } from "./AuthorizedLocalDiffPanel";
 import { DiffMismatchError } from "./restoreDiffFiles";
 
 // jsdom's stylesheet parser throws on CodeView's shadow-DOM styles, so
@@ -54,15 +55,23 @@ const patch = [
 const fileContents = `${"hidden context\n".repeat(19)}line 20\nnew\nline 22\n`;
 
 const chatId = "chat-1";
+const allowedWorkspaceId = crypto.randomUUID();
 const repoRoot = "/home/coder/project";
 const localFileEndpoint = `/api/v2/chats/${chatId}/diff/local-file`;
 
-const TestLocalDiffPanel = ({ patch }: { patch: string }) => {
-	const [queryClient] = useState(createTestQueryClient);
+let queryClient: QueryClient;
+const TestLocalDiffPanel = ({
+	patch,
+	workspaceId = allowedWorkspaceId,
+}: {
+	patch: string;
+	workspaceId?: string;
+}) => {
 	return (
 		<QueryClientProvider client={queryClient}>
-			<LocalDiffPanel
+			<AuthorizedLocalDiffPanel
 				chatId={chatId}
+				workspaceId={workspaceId}
 				repo={{ repo_root: repoRoot, branch: "main", unified_diff: patch }}
 				isExpanded={false}
 				diffStyle="unified"
@@ -81,8 +90,33 @@ function loadFirstDiff() {
 	return loadDiffFiles(item.fileDiff);
 }
 
+const waitForLoader = () =>
+	waitFor(() => expect(codeView.current?.options?.loadDiffFiles).toBeDefined());
+
 describe("Local diff context loading", () => {
+	beforeEach(() => {
+		queryClient = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		server.use(
+			http.post<never, AuthorizationRequest>(
+				"/api/v2/authcheck",
+				async ({ request }) => {
+					const { checks } = await request.json();
+					const check = checks.canReadFile;
+					return HttpResponse.json({
+						canReadFile:
+							check?.action === "ssh" &&
+							check.object.resource_type === "workspace" &&
+							check.object.resource_id === allowedWorkspaceId,
+					});
+				},
+			),
+		);
+	});
+
 	afterEach(() => {
+		queryClient.clear();
 		codeView.current = undefined;
 		vi.restoreAllMocks();
 	});
@@ -126,13 +160,19 @@ describe("Local diff context loading", () => {
 		"rejects and toasts the reason when $name",
 		async ({ response, status, message, description }) => {
 			server.use(http.get(localFileEndpoint, response));
-			const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
 			renderComponent(<TestLocalDiffPanel patch={patch} />);
+			await waitForLoader();
 
-			await expect(loadFirstDiff()).rejects.toMatchObject({
-				response: { status },
-			});
-			expect(toastError).toHaveBeenCalledWith(message, { description });
+			for (let attempt = 0; attempt < 2; attempt++) {
+				await expect(loadFirstDiff()).rejects.toMatchObject({
+					response: { status },
+				});
+			}
+			const failures = toast
+				.getToasts()
+				.filter((entry) => "title" in entry && entry.title === message);
+			expect(failures).toEqual([expect.objectContaining({ description })]);
+			for (const failure of failures) toast.dismiss(failure.id);
 		},
 	);
 
@@ -157,6 +197,7 @@ describe("Local diff context loading", () => {
 		const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
 
 		const { rerender } = renderComponent(<TestLocalDiffPanel patch={patch} />);
+		await waitForLoader();
 		const oldLoad = loadFirstDiff();
 		await firstReadStarted.promise;
 
@@ -175,6 +216,67 @@ describe("Local diff context loading", () => {
 		expect(query?.get("repo_root")).toBe(repoRoot);
 		expect(query?.get("path")).toBe("a.ts");
 		expect(query?.get("object_id")).toBe("3333333");
+		await waitFor(() =>
+			expect(
+				queryClient.getQueriesData({}).map(([, data]) => data),
+			).not.toContainEqual(expect.objectContaining({ contents: context })),
+		);
+	});
+
+	it("keeps expansion disabled until the current workspace passes the SSH check", async () => {
+		const { rerender } = renderComponent(<TestLocalDiffPanel patch={patch} />);
+		await waitForLoader();
+		const item = codeView.current?.items[0];
+		if (item?.type !== "diff") throw new Error("Expected a diff item");
+		// The real renderer hydrates this metadata in place.
+		item.fileDiff.additionLines.push("previously loaded context\n");
+
+		const deny = Promise.withResolvers<undefined>();
+		server.use(
+			http.post(
+				"/api/v2/authcheck",
+				async () => {
+					await deny.promise;
+					return HttpResponse.json({ canReadFile: false });
+				},
+				{ once: true },
+			),
+		);
+		rerender(
+			<TestLocalDiffPanel patch={patch} workspaceId={crypto.randomUUID()} />,
+		);
+		expect(codeView.current?.options?.loadDiffFiles).toBeUndefined();
+		deny.resolve(undefined);
+		await waitFor(() =>
+			expect(
+				queryClient.getQueriesData({ queryKey: authorizationKey }),
+			).toContainEqual([expect.anything(), { canReadFile: false }]),
+		);
+		const deniedItem = codeView.current?.items[0];
+		if (deniedItem?.type !== "diff") throw new Error("Expected a diff item");
+		expect(deniedItem.fileDiff.additionLines).toContain("new\n");
+		expect(deniedItem.fileDiff.additionLines).not.toContain(
+			"previously loaded context\n",
+		);
+		expect(codeView.current?.options?.loadDiffFiles).toBeUndefined();
+	});
+
+	it("can retry an unavailable permission check without losing the diff", async () => {
+		server.use(
+			http.post(
+				"/api/v2/authcheck",
+				() => new HttpResponse(null, { status: 503 }),
+				{ once: true },
+			),
+		);
+		renderComponent(<TestLocalDiffPanel patch={patch} />);
+		const retry = await screen.findByRole("button", {
+			name: "Retry permission check",
+		});
+		expect(codeView.current?.items[0]).toMatchObject({ id: "a.ts" });
+		expect(codeView.current?.options?.loadDiffFiles).toBeUndefined();
+		await userEvent.click(retry);
+		await waitForLoader();
 	});
 
 	it("does not read a local file without a blob ID", async () => {
@@ -185,13 +287,14 @@ describe("Local diff context loading", () => {
 			<TestLocalDiffPanel patch={patch.replace(/^index .*\n/m, "")} />,
 		);
 
+		await waitForLoader();
 		await expect(loadFirstDiff()).rejects.toThrow("Cannot verify this file");
 		expect(readFile).not.toHaveBeenCalled();
 		expect(toastError).toHaveBeenCalledWith(
 			"Cannot verify this file against the diff.",
-			{
+			expect.objectContaining({
 				description: "Refresh to load the latest changes.",
-			},
+			}),
 		);
 	});
 
@@ -218,6 +321,7 @@ describe("Local diff context loading", () => {
 		].join("\n");
 		renderComponent(<TestLocalDiffPanel patch={linkPatch} />);
 
+		await waitForLoader();
 		const files = await loadFirstDiff();
 		expect(files?.oldFile?.contents).toBe("old-target");
 		expect(files?.newFile?.contents).toBe("new-target");

@@ -3,12 +3,15 @@ import { FileDiff } from "@pierre/diffs/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { createTwoFilesPatch } from "diff";
 import { useState } from "react";
-import { fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, spyOn, userEvent, waitFor, within } from "storybook/test";
+import { API } from "#/api/api";
+import { MockWorkspace } from "#/testHelpers/entities";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
 import { DiffViewer } from "../DiffViewer/DiffViewer";
 import { parseDiffString } from "../DiffViewer/parseDiff";
 import { InlinePromptInput } from "../DiffViewer/RemoteDiffPanel";
+import { AuthorizedLocalDiffPanel } from "./AuthorizedLocalDiffPanel";
 import { generateLargeDiff } from "./testHelpers";
 
 // biome-ignore format: raw diff string must preserve exact whitespace
@@ -172,8 +175,7 @@ export const ExpandContext: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		await waitForDiffBody(canvasElement, "metrics.record");
-		// CodeView can replace the button while it lays out the diff, which
-		// drops a click, so click until the hidden lines appear.
+		// CodeView can replace the button during layout and drop a click.
 		await waitFor(
 			async () => {
 				const host = canvasElement.querySelector("diffs-container");
@@ -617,4 +619,28 @@ const RefreshSamePath: React.FC = () => {
 export const RefreshSamePathInCodeView: StoryObj = {
 	render: () => <RefreshSamePath />,
 	play: ReparseSamePathAfterEdit.play,
+};
+
+export const LocalPermissionCheckUnavailable: Story = {
+	beforeEach: () => {
+		spyOn(API, "checkAuthorization").mockRejectedValue(
+			new Error("Permission check unavailable"),
+		);
+	},
+	render: () => (
+		<div className="flex h-full flex-col">
+			<AuthorizedLocalDiffPanel
+				chatId="chat-1"
+				workspaceId={MockWorkspace.id}
+				repo={{
+					repo_root: "/home/coder/project",
+					branch: "main",
+					unified_diff: sampleDiff,
+				}}
+				isExpanded={false}
+				diffStyle="unified"
+				chatInputRef={{ current: null }}
+			/>
+		</div>
+	),
 };

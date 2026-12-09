@@ -1,7 +1,7 @@
 import { ArrowLeftIcon, CopyIcon, GitBranchIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useQuery } from "react-query";
-import { chatDiffContents } from "#/api/queries/chats";
+import { chatDiffContents, chatDiffFile } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import { CheckIcon } from "#/components/AnimatedIcons/Check";
 import { CopiedStatus } from "#/components/CopyButton/CopyButton";
@@ -16,7 +16,7 @@ import type { ChatMessageInputRef } from "../AgentChatInput";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import { DiffStatBadge } from "../DiffViewer/DiffStats";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
-import { parseDiffString } from "../DiffViewer/parseDiff";
+import { useParsedDiff } from "./useParsedDiff";
 
 export { InlinePromptInput } from "../DiffViewer/CommentableDiffViewer";
 
@@ -84,9 +84,10 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 		enabled: hasPrUrl || hasRefSelector,
 	});
 
-	const diffContent = diffContentsQuery.data?.diff;
-
-	const parsedFiles = parseDiffString(diffContent);
+	const headSha = diffContentsQuery.data?.head_sha;
+	const parsedFiles = useParsedDiff(diffContentsQuery.data?.diff, {
+		canExpand: Boolean(headSha),
+	});
 
 	// ---------------------------------------------------------------
 	// Scroll-to-file from chat input chip clicks
@@ -166,6 +167,13 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 				chatInputRef={chatInputRef}
 				scrollToFile={scrollTarget}
 				onScrollToFileComplete={handleScrollComplete}
+				getFileQuery={
+					// Providers without file reads omit head_sha, disabling expansion.
+					headSha
+						? (path) =>
+								chatDiffFile(chatId, { ref: remoteRef, sha: headSha, path })
+						: undefined
+				}
 			/>
 		</div>
 	);

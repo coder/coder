@@ -55,6 +55,7 @@ import {
 	chatDebugRunsKey,
 	chatDiffContents,
 	chatDiffContentsKey,
+	chatDiffFile,
 	chatEntitiesFamilyKey,
 	chatEntityKey,
 	chatListFamilyKey,
@@ -148,6 +149,7 @@ vi.mock("#/api/api", () => ({
 			getChatAttachments: vi.fn(),
 			getChatCost: vi.fn(),
 			getChatDiffContents: vi.fn(),
+			getChatDiffFile: vi.fn(),
 			getChatMessages: vi.fn(),
 			createChatMessage: vi.fn(),
 			editChatMessage: vi.fn(),
@@ -4444,6 +4446,14 @@ describe("semantic cache operations: exact invalidations", () => {
 		const queryClient = createTestQueryClient();
 		queryClient.setQueryData(chatDiffContentsKey("chat-1"), { files: [] });
 		queryClient.setQueryData(chatEntityKey("chat-1"), makeChat("chat-1"));
+		const file = chatDiffFile("chat-1", {
+			sha: "0123456789abcdef0123456789abcdef01234567",
+			path: "README.md",
+		});
+		vi.mocked(API.experimental.getChatDiffFile).mockResolvedValue({
+			contents: "first line\n",
+		});
+		await queryClient.fetchQuery(file);
 
 		await invalidateChatDiffContents(queryClient, "chat-1");
 
@@ -4454,6 +4464,11 @@ describe("semantic cache operations: exact invalidations", () => {
 			queryClient.getQueryState(chatEntityKey("chat-1"))?.isInvalidated,
 			"detail entry should NOT be invalidated",
 		).not.toBe(true);
+		expect(queryClient.getQueryState(file.queryKey)?.isInvalidated).toBe(false);
+		await expect(queryClient.fetchQuery(file)).resolves.toEqual({
+			contents: "first line\n",
+		});
+		expect(API.experimental.getChatDiffFile).toHaveBeenCalledTimes(1);
 	});
 
 	it("invalidateChatPrompts touches only the prompts entry", async () => {

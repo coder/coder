@@ -2617,15 +2617,13 @@ export const editChatQueuedMessage = (
 	},
 });
 
+const diffRefKeyParts = (ref?: TypesGen.DiffStatusRef) =>
+	[ref?.remote_origin ?? "", ref?.git_branch ?? ""] as const;
+
 export const chatDiffContentsKey = (
 	chatId: string,
 	ref?: TypesGen.DiffStatusRef,
-) =>
-	[
-		...chatDiffContentsFamilyKey(chatId),
-		ref?.remote_origin ?? "",
-		ref?.git_branch ?? "",
-	] as const;
+) => [...chatDiffContentsFamilyKey(chatId), ...diffRefKeyParts(ref)] as const;
 
 export const chatDiffContents = (
 	chatId: string,
@@ -2643,6 +2641,30 @@ export type ChatDiffFileQueryData = TypesGen.ChatDiffFileContents & {
 	blobVerified?: boolean;
 };
 
+/** Provides a cache entry for each immutable remote revision and path. */
+export const chatDiffFile = (
+	chatId: string,
+	file: { ref?: TypesGen.DiffStatusRef; sha: string; path: string },
+) => ({
+	...queryOptions<ChatDiffFileQueryData>({
+		queryKey: [
+			...chatEntityKey(chatId),
+			"diff-file",
+			...diffRefKeyParts(file.ref),
+			file.sha,
+			file.path,
+		],
+		queryFn: ({ signal }) =>
+			API.experimental.getChatDiffFile(chatId, file, signal),
+		staleTime: Number.POSITIVE_INFINITY,
+	}),
+	shouldReuseCachedError: (error: unknown) => {
+		// A 404 can mean the viewer's token needs repository access.
+		const status = getErrorStatus(error);
+		return status === 413 || status === 422;
+	},
+});
+
 /**
  * Reads the workspace file at `path` under `repoRoot`. The new-side blob ID
  * keys the cache. A missing ID throws before the request. A mismatch returns 412.
@@ -2651,7 +2673,7 @@ export const chatDiffLocalFile = (
 	chatId: string,
 	repoRoot: string,
 	path: string,
-	objectId: string | undefined,
+	newObjectId: string | undefined,
 ) =>
 	queryOptions<ChatDiffFileQueryData>({
 		queryKey: [
@@ -2659,10 +2681,11 @@ export const chatDiffLocalFile = (
 			"diff-local-file",
 			repoRoot,
 			path,
-			objectId,
+			newObjectId,
 		],
+		gcTime: 0,
 		queryFn: async ({ signal }) => {
-			if (!objectId) {
+			if (!newObjectId) {
 				throw new DetailedError(
 					"Cannot verify this file against the diff.",
 					"Refresh to load the latest changes.",
@@ -2672,7 +2695,7 @@ export const chatDiffLocalFile = (
 				chatId,
 				repoRoot,
 				path,
-				objectId,
+				newObjectId,
 				signal,
 			);
 			return { ...file, blobVerified: true };

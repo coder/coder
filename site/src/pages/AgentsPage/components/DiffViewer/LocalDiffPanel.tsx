@@ -1,14 +1,11 @@
-import type { FileDiffMetadata } from "@pierre/diffs";
-import { useState } from "react";
-import { chatDiffLocalFile } from "#/api/queries/chats";
 import type { WorkspaceAgentRepoChanges } from "#/api/typesGenerated";
 import type { ChatMessageInputRef } from "../AgentChatInput";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
-import type { DiffStyle } from "../DiffViewer/DiffViewer";
-import { parseDiffString, reparseDiffString } from "../DiffViewer/parseDiff";
+import type { DiffStyle, GetFileQuery } from "../DiffViewer/DiffViewer";
+import { useParsedDiff } from "./useParsedDiff";
 
 type LocalDiffPanelProps = {
-	chatId: string;
+	getFileQuery?: GetFileQuery;
 	repo: WorkspaceAgentRepoChanges;
 	isExpanded: boolean;
 	diffStyle: DiffStyle;
@@ -16,36 +13,24 @@ type LocalDiffPanelProps = {
 };
 
 export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
-	chatId,
+	getFileQuery,
 	repo,
 	isExpanded,
 	diffStyle,
 	chatInputRef,
 }) => {
-	const [parsed, setParsed] = useState<{
-		diff: string | undefined;
-		files: readonly FileDiffMetadata[];
-	}>(() => ({
-		diff: repo.unified_diff,
-		files: parseDiffString(repo.unified_diff),
-	}));
-	if (parsed.diff !== repo.unified_diff) {
-		setParsed({
-			diff: repo.unified_diff,
-			files: reparseDiffString(parsed.files, repo.unified_diff),
-		});
-	}
+	const parsedFiles = useParsedDiff(repo.unified_diff, {
+		canExpand: Boolean(getFileQuery),
+	});
 
 	return (
 		<CommentableDiffViewer
-			parsedFiles={parsed.files}
+			parsedFiles={parsedFiles}
 			isExpanded={isExpanded}
 			emptyMessage="No file changes."
 			diffStyle={diffStyle}
 			chatInputRef={chatInputRef}
-			getFileQuery={(path, objectId) =>
-				chatDiffLocalFile(chatId, repo.repo_root, path, objectId)
-			}
+			getFileQuery={getFileQuery}
 		/>
 	);
 };
