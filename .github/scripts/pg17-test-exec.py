@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""Run the binary supplied by go test on an available PostgreSQL 17 server."""
+"""Run selected groups of Go tests in parallel."""
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import contextmanager
-import fcntl
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 
 
 # The disjoint prefixes group top-level tests by their measured runtime.
@@ -41,41 +38,16 @@ def selections(package):
     ]
 
 
-@contextmanager
-def worker():
-    root = Path(os.environ["PG_SOCKETS"])
-    count = int(os.environ["PG_WORKERS"])
-    # Two processes can share a server while a test waits on external I/O.
-    while True:
-        for slot in range(2):
-            for offset in range(count):
-                index = (os.getpid() + offset) % count
-                with (root / f"worker-{index}-{slot}.lock").open("a") as lock:
-                    try:
-                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    except BlockingIOError:
-                        continue
-                    yield os.environ | {
-                        "CODER_TEST_PG_SOCKET_DIR": str(root / str(index)),
-                        "GOMAXPROCS": "2",
-                    }
-                    return
-        time.sleep(0.05)
-
-
-def run(flags, output):
-    with worker() as env:
-        return subprocess.run(sys.argv[1:] + flags, stdout=output, stderr=subprocess.STDOUT,
-                              env=env).returncode
-
-
 def main():
     repo = Path(__file__).resolve().parents[2]
     package = str(Path.cwd().relative_to(repo))
     flags = selections(package)
-    if len(flags) == 1 or any(arg.startswith(("-test.run=", "-test.skip=", "-test.list="))
-                              for arg in sys.argv[2:]):
-        return run([], None)
+    command = sys.argv[1:]
+    if len(flags) == 1 or any(
+        arg.startswith(("-test.run=", "-test.skip=", "-test.list="))
+        for arg in command[1:]
+    ):
+        return subprocess.run(command, stderr=subprocess.STDOUT).returncode
 
     # All batches of a package share Go's test2json converter. Replay each
     # child's output intact so subtest failures retain their original names.
@@ -85,7 +57,9 @@ def main():
             def batch(i, selection):
                 path = Path(directory) / str(i)
                 with path.open("wb") as out:
-                    status = run(selection, out)
+                    status = subprocess.run(
+                        command + selection, stdout=out, stderr=subprocess.STDOUT,
+                    ).returncode
                 return path, status
 
             futures = [pool.submit(batch, i, selection) for i, selection in enumerate(flags)]
