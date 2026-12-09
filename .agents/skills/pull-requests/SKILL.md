@@ -13,13 +13,13 @@ Follow the title and scope rules in [AGENTS.md](../../../AGENTS.md#workflow) and
 
 ## Body
 
-Default to 1 or 2 short prose paragraphs covering why the change exists, what behavior changes, and what the diff cannot show. For larger changes with multiple non-obvious decisions, tradeoffs, or known limitations, a short flat bullet list after the opening paragraph(s) is fine. Use one sentence or an upstream link for chores and dependency bumps.
+Default to 1 or 2 short prose paragraphs explaining why the change exists, what behavior changes, and what the diff cannot show. For larger changes with multiple non-obvious decisions, tradeoffs, or limitations, a short flat bullet list after the opening paragraph(s) is fine. Use one sentence or an upstream link for chores and dependency bumps.
 
-Mention a decision only when a future reader might otherwise undo it or a reviewer needs to scrutinize it: state what was chosen or rejected and why. Distinguish operator or review constraints from choices you made when not specified, without adding a mandatory decisions or caveats slot to every PR. Do not invent reasons or results.
+Mention a decision only when a future reader might undo it or a reviewer needs to scrutinize it: state what was chosen or rejected and why, distinguishing operator or review constraints from unspecified choices you made without adding a mandatory decisions or caveats slot. Do not invent reasons or results.
 
-Include constraints, breaking or migration notes, stacked UI screenshots (`![description](url)`), concise benchmarks or measurements (before/after numbers or short `benchstat` output in a fenced block), and brief notes on verification beyond CI (such as E2E or UAT checks against a local dev server or live service) only when relevant. Omit routine CI-covered test, lint, or build commands and reports, implementation plans, decision logs, per-file or per-function change lists, test plans, and transient status. Do not use Markdown headings, tables, or `<details>` blocks in the body.
+Include constraints, breaking or migration notes, stacked UI screenshots (`![description](url)`), distilled benchmark or measurement signal (key numbers and methodology in prose or a small table when clearer, not raw dumps), and brief notes on verification beyond CI (such as E2E or UAT checks against a dev server or live service) only when relevant. Omit routine CI-covered test, lint, or build commands and reports, implementation plans, decision logs, per-file or per-function change lists, test plans, transient status, Markdown headings, `<details>` blocks, and summary, check-status, or decision tables.
 
-Write each paragraph and bullet on one line so GitHub soft-wraps it. Put issue or ticket references (`Closes CODAGT-123`, `Refs #123`, `Part of ...`) on their own line at the bottom after a blank line, with no trailing period. Keep everything that belongs with the PR in the body; post a PR comment only for raw dumps that cannot live cleanly in `git log` (long reproduction logs, profiler dumps), never as a companion summary or to relocate omitted boilerplate.
+Soft-wrap each paragraph and bullet on one line. Put issue or ticket references (`Closes CODAGT-123`, `Refs #123`, `Part of ...`) on their own line at the bottom after a blank line, with no trailing period. Keep PR context in the body; post a PR comment only for raw dumps that do not belong in `git log` (long reproduction logs, profiler dumps), never as a companion summary or to relocate omitted boilerplate.
 
 ## Examples
 
