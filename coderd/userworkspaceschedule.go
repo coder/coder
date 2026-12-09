@@ -11,6 +11,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/codersdk"
@@ -63,6 +64,10 @@ func (api *API) userDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.Req
 	)
 
 	sched, err := getDefaultWorkspaceSchedule(ctx, api.Database, user.ID)
+	if dbauthz.IsNotAuthorizedError(err) {
+		httpapi.Forbidden(rw)
+		return
+	}
 	if err != nil {
 		writeUserSettingsReadError(ctx, rw, err)
 		return
