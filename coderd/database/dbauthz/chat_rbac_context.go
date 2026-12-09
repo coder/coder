@@ -14,10 +14,11 @@ import (
 // owner, and organization never change for a chat, so the object is safe
 // to cache; ACLs are left out because sharing changes at runtime.
 func CacheableChatRBAC(chat database.Chat) rbac.Object {
-	return rbac.ResourceChat.
-		WithID(chat.ID).
-		WithOwner(chat.OwnerID.String()).
-		InOrg(chat.OrganizationID)
+	return database.Chat{
+		ID:             chat.ID,
+		OwnerID:        chat.OwnerID,
+		OrganizationID: chat.OrganizationID,
+	}.RBACObject()
 }
 
 func isChatRBACObjectEmpty(rbacObj rbac.Object) bool {
