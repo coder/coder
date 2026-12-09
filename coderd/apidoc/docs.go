@@ -2326,6 +2326,44 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/organizations/{organization}/foundations/{foundation}/state": {
+            "get": {
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Get foundation state",
+                "operationId": "get-foundation-state",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Foundation ID or name",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/organizations/{organization}/foundations/{foundation}/versions": {
             "get": {
                 "produces": [

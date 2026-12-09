@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/xerrors"
 )
 
 // FoundationBuildAction is what a foundation build runs.
@@ -205,19 +206,36 @@ const FoundationStateBuildIDHeader = "Coder-Foundation-State-Build-Id"
 // foundation holds. The foundation is named by its name or ID, and the build
 // by its build number or ID.
 func (c *ExperimentalClient) FoundationBuildState(ctx context.Context, organizationID uuid.UUID, foundation string, build string) ([]byte, error) {
-	return c.foundationStateFile(ctx, foundationPath(organizationID, foundation, "builds", build, "state"))
+	state, _, err := c.foundationStateFile(ctx, foundationPath(organizationID, foundation, "builds", build, "state"))
+	return state, err
+}
+
+// FoundationState returns the Terraform state file that is the current state
+// of a foundation, which is named by its name or ID, and the ID of the build
+// that holds it. A push that replaces this state names that build as its
+// ExpectedStateBuildID.
+func (c *ExperimentalClient) FoundationState(ctx context.Context, organizationID uuid.UUID, foundation string) ([]byte, uuid.UUID, error) {
+	return c.foundationStateFile(ctx, foundationPath(organizationID, foundation, "state"))
 }
 
 // foundationStateFile requests a route that responds with a Terraform state
-// file.
-func (c *ExperimentalClient) foundationStateFile(ctx context.Context, path string) ([]byte, error) {
+// file. It returns the file and the ID of the build that holds it.
+func (c *ExperimentalClient) foundationStateFile(ctx context.Context, path string) ([]byte, uuid.UUID, error) {
 	res, err := c.Request(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return nil, err
+		return nil, uuid.Nil, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, ReadBodyAsError(res)
+		return nil, uuid.Nil, ReadBodyAsError(res)
 	}
-	return io.ReadAll(res.Body)
+	buildID, err := uuid.Parse(res.Header.Get(FoundationStateBuildIDHeader))
+	if err != nil {
+		return nil, uuid.Nil, xerrors.Errorf("parse the %s header: %w", FoundationStateBuildIDHeader, err)
+	}
+	state, err := io.ReadAll(res.Body)
+	if err != nil {
+		return nil, uuid.Nil, xerrors.Errorf("read the state file: %w", err)
+	}
+	return state, buildID, nil
 }

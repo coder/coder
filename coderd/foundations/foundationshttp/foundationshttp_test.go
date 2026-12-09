@@ -197,6 +197,12 @@ func TestWriteError(t *testing.T) {
 			wantMessage: "The build holds no state.",
 		},
 		{
+			name:        "FoundationStateNotFound",
+			err:         foundations.ErrFoundationStateNotFound,
+			wantStatus:  http.StatusNotFound,
+			wantMessage: "The foundation has no state.",
+		},
+		{
 			name:        "DeleteNeedsApply",
 			err:         foundations.ErrDeleteNeedsApply,
 			wantStatus:  http.StatusForbidden,

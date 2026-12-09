@@ -48,6 +48,7 @@ func (api *API) registerExperimentalOrganizationFoundationRoutes(r chi.Router) {
 				r.Get("/logs", api.foundationBuildLogs)
 				r.Get("/state", api.foundationBuildState)
 			})
+			r.Get("/state", api.foundationState)
 		})
 	})
 }

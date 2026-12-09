@@ -269,6 +269,36 @@ func (api *API) foundationBuildState(rw http.ResponseWriter, r *http.Request) {
 	api.writeFoundationBuildState(ctx, rw, build.ID)
 }
 
+// @Summary Get foundation state
+// @ID get-foundation-state
+// @Security CoderSessionToken
+// @Tags Organizations
+// @Param organization path string true "Organization ID or name"
+// @Param foundation path string true "Foundation ID or name"
+// @Success 200
+// @Router /api/experimental/organizations/{organization}/foundations/{foundation}/state [get]
+// @x-apidocgen {"skip": true}
+func (api *API) foundationState(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx        = r.Context()
+		foundation = httpmw.FoundationParam(r)
+	)
+	if !api.Authorize(r, policy.ActionApply, foundation) {
+		httpapi.Forbidden(rw)
+		return
+	}
+	summary, err := foundations.SummaryByID(ctx, api.Database, foundation.ID)
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, err)
+		return
+	}
+	if !summary.StateBuildID.Valid {
+		foundationshttp.WriteError(ctx, rw, foundations.ErrFoundationStateNotFound)
+		return
+	}
+	api.writeFoundationBuildState(ctx, rw, summary.StateBuildID.UUID)
+}
+
 // writeFoundationBuildState writes the Terraform state file that a build
 // holds as the response, with the build's ID in a header. A build that holds
 // none gets 404.

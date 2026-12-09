@@ -174,6 +174,10 @@ func refusal(err error) (int, codersdk.Response, bool) {
 		return http.StatusNotFound, codersdk.Response{
 			Message: "The build holds no state.",
 		}, true
+	case errors.Is(err, foundations.ErrFoundationStateNotFound):
+		return http.StatusNotFound, codersdk.Response{
+			Message: "The foundation has no state.",
+		}, true
 	case errors.Is(err, foundations.ErrDeleteNeedsApply):
 		return http.StatusForbidden, codersdk.Response{
 			Message: "Deleting this foundation needs the apply permission.",

@@ -48,6 +48,9 @@ var (
 	// ErrBuildStateNotFound refuses a read of the state of a build that
 	// holds none.
 	ErrBuildStateNotFound = xerrors.New("build holds no state")
+	// ErrFoundationStateNotFound refuses a read of the current state of a
+	// foundation that has none.
+	ErrFoundationStateNotFound = xerrors.New("foundation has no state to read")
 	// ErrDeleteNeedsApply refuses an orphan delete, and a delete of a
 	// foundation that has state, from a caller who may not apply the
 	// foundation.
