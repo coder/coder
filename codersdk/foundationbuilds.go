@@ -168,3 +168,9 @@ func (c *ExperimentalClient) CreateFoundationPlan(ctx context.Context, organizat
 func (c *ExperimentalClient) CreateFoundationApply(ctx context.Context, organizationID uuid.UUID, foundation string, req CreateFoundationApplyRequest) (FoundationBuild, error) {
 	return requestJSON[FoundationBuild](ctx, c.Client, http.MethodPost, foundationPath(organizationID, foundation, "apply"), http.StatusCreated, req)
 }
+
+// CreateFoundationDestroy starts a Destroy that runs a destroy Plan of a
+// foundation, which is named by its name or ID.
+func (c *ExperimentalClient) CreateFoundationDestroy(ctx context.Context, organizationID uuid.UUID, foundation string, req CreateFoundationDestroyRequest) (FoundationBuild, error) {
+	return requestJSON[FoundationBuild](ctx, c.Client, http.MethodPost, foundationPath(organizationID, foundation, "destroy"), http.StatusCreated, req)
+}

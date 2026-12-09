@@ -1793,6 +1793,56 @@
 				}
 			}
 		},
+		"/api/experimental/organizations/{organization}/foundations/{foundation}/destroy": {
+			"post": {
+				"consumes": ["application/json"],
+				"produces": ["application/json"],
+				"tags": ["Organizations"],
+				"summary": "Create foundation destroy",
+				"operationId": "create-foundation-destroy",
+				"parameters": [
+					{
+						"type": "string",
+						"description": "Organization ID or name",
+						"name": "organization",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "Foundation ID or name",
+						"name": "foundation",
+						"in": "path",
+						"required": true
+					},
+					{
+						"description": "Create foundation destroy request",
+						"name": "request",
+						"in": "body",
+						"required": true,
+						"schema": {
+							"$ref": "#/definitions/codersdk.CreateFoundationDestroyRequest"
+						}
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Created",
+						"schema": {
+							"$ref": "#/definitions/codersdk.FoundationBuild"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				],
+				"x-apidocgen": {
+					"skip": true
+				}
+			}
+		},
 		"/api/experimental/organizations/{organization}/foundations/{foundation}/plan": {
 			"post": {
 				"consumes": ["application/json"],
@@ -23613,6 +23663,17 @@
 			"properties": {
 				"plan_build_id": {
 					"description": "PlanBuildID is a normal Plan that succeeded and is not stale.",
+					"type": "string",
+					"format": "uuid"
+				}
+			}
+		},
+		"codersdk.CreateFoundationDestroyRequest": {
+			"type": "object",
+			"required": ["plan_build_id"],
+			"properties": {
+				"plan_build_id": {
+					"description": "PlanBuildID is a destroy Plan that succeeded and is not stale.",
 					"type": "string",
 					"format": "uuid"
 				}

@@ -49,6 +49,26 @@ func (ft *foundationsTest) planJobTags(ctx context.Context, t *testing.T, plan d
 	return tags
 }
 
+// dependentWorkspace attaches a new template to the foundation and gives the
+// template a workspace.
+func (ft *foundationsTest) dependentWorkspace(ctx context.Context, t *testing.T, foundation database.Foundation) {
+	t.Helper()
+	template := dbgen.Template(t, ft.db, database.Template{OrganizationID: ft.orgID, CreatedBy: ft.userID})
+	attached, err := ft.db.UpdateTemplateFoundationIDByID(ctx, database.UpdateTemplateFoundationIDByIDParams{
+		FoundationID:        uuid.NullUUID{UUID: foundation.ID, Valid: true},
+		UpdatedAt:           dbtime.Now(),
+		ID:                  template.ID,
+		CurrentFoundationID: uuid.NullUUID{},
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, attached)
+	dbgen.Workspace(t, ft.db, database.WorkspaceTable{
+		OwnerID:        ft.userID,
+		OrganizationID: ft.orgID,
+		TemplateID:     template.ID,
+	})
+}
+
 // completePlan ends the job of a Plan that a route created as a provisioner
 // would end one that succeeded, and stores a plan file.
 func (ft *foundationsTest) completePlan(ctx context.Context, t *testing.T, plan codersdk.FoundationBuild) {
@@ -766,6 +786,140 @@ func TestPostFoundationApply(t *testing.T) {
 		requireStatus(t, err, http.StatusNotFound)
 
 		require.Empty(t, applies(ctx, t, foundation))
+	})
+}
+
+func TestPostFoundationDestroy(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	destroyMode := database.NullFoundationPlanMode{FoundationPlanMode: database.FoundationPlanModeDestroy, Valid: true}
+	destroy := func(ctx context.Context, client *codersdk.ExperimentalClient, foundation database.Foundation, planBuildID uuid.UUID) (codersdk.FoundationBuild, error) {
+		return client.CreateFoundationDestroy(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationDestroyRequest{PlanBuildID: planBuildID})
+	}
+	applied := ft.appliedFoundation
+	// destroys returns the foundation's stored Destroys.
+	destroys := func(ctx context.Context, t *testing.T, foundation database.Foundation) []database.FoundationBuild {
+		var found []database.FoundationBuild
+		for _, build := range ft.builds(ctx, t, foundation) {
+			if build.Action == database.FoundationBuildActionDestroy {
+				found = append(found, build)
+			}
+		}
+		return found
+	}
+
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, destroyPlan, _ := applied(t)
+		// A caller who can read and apply the foundation, and nothing else.
+		build, err := destroy(ctx, ft.applier, foundation, destroyPlan.ID)
+		require.NoError(t, err)
+		me, err := ft.applier.User(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, me.ID, build.InitiatorID)
+		require.Equal(t, codersdk.FoundationBuildActionDestroy, build.Action)
+		require.Empty(t, build.PlanMode)
+		require.Equal(t, &destroyPlan.ID, build.PlanBuildID)
+		require.Equal(t, destroyPlan.FoundationVersionID, build.FoundationVersionID)
+		require.Equal(t, codersdk.ProvisionerJobPending, build.Job.Status)
+		require.Equal(t, ft.planJobTags(ctx, t, destroyPlan), build.Job.Tags)
+
+		stored := destroys(ctx, t, foundation)
+		require.Len(t, stored, 1)
+		require.Equal(t, build.ID, stored[0].ID)
+		require.Equal(t, uuid.NullUUID{UUID: destroyPlan.ID, Valid: true}, stored[0].PlanBuildID)
+
+		// A second Destroy is refused while the first has not finished.
+		_, err = destroy(ctx, ft.applier, foundation, destroyPlan.ID)
+		sdkErr := requireStatus(t, err, http.StatusConflict)
+		require.Contains(t, sdkErr.Detail, build.ID.String())
+		require.Len(t, destroys(ctx, t, foundation), 1)
+	})
+
+	t.Run("NormalPlan", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, _, normalPlan := applied(t)
+		_, err := destroy(ctx, ft.admin, foundation, normalPlan.ID)
+		sdkErr := requireStatus(t, err, http.StatusBadRequest)
+		require.Len(t, sdkErr.Validations, 1)
+		require.Equal(t, "plan_build_id", sdkErr.Validations[0].Field)
+
+		// The destroy Plan of a foundation of another organization answers
+		// as an ID that names no build.
+		otherOrgFoundation := dbgen.Foundation(t, ft.db, database.Foundation{OrganizationID: ft.otherOrgID, CreatedBy: ft.userID})
+		otherOrgPlan := ft.finishedBuild(t, ft.version(t, otherOrgFoundation), database.FoundationBuildTable{
+			Action:   database.FoundationBuildActionPlan,
+			PlanMode: destroyMode,
+		}, 0)
+		for _, planBuildID := range []uuid.UUID{otherOrgPlan.ID, uuid.New()} {
+			_, err := destroy(ctx, ft.admin, foundation, planBuildID)
+			sdkErr := requireStatus(t, err, http.StatusNotFound)
+			require.Equal(t, "The Plan does not exist.", sdkErr.Message)
+		}
+		require.Empty(t, destroys(ctx, t, foundation))
+		require.Empty(t, destroys(ctx, t, otherOrgFoundation))
+	})
+
+	t.Run("DependentWorkspaces", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, destroyPlan, _ := applied(t)
+		ft.dependentWorkspace(ctx, t, foundation)
+
+		_, err := destroy(ctx, ft.admin, foundation, destroyPlan.ID)
+		sdkErr := requireStatus(t, err, http.StatusConflict)
+		require.Contains(t, sdkErr.Detail, "prevent_destroy_with_workspaces")
+		require.Empty(t, destroys(ctx, t, foundation))
+
+		// With the protection off the same request goes ahead.
+		_, err = ft.db.UpdateFoundationPreventDestroyWithWorkspacesByID(ctx, database.UpdateFoundationPreventDestroyWithWorkspacesByIDParams{
+			ID:                           foundation.ID,
+			PreventDestroyWithWorkspaces: false,
+			UpdatedAt:                    dbtime.Now(),
+		})
+		require.NoError(t, err)
+		_, err = destroy(ctx, ft.admin, foundation, destroyPlan.ID)
+		require.NoError(t, err)
+		require.Len(t, destroys(ctx, t, foundation), 1)
+
+		// The protection does not hold an Apply back.
+		protected, _, protectedNormalPlan := applied(t)
+		ft.dependentWorkspace(ctx, t, protected)
+		_, err = ft.admin.CreateFoundationApply(ctx, ft.orgID, protected.Name, codersdk.CreateFoundationApplyRequest{PlanBuildID: protectedNormalPlan.ID})
+		require.NoError(t, err)
+	})
+
+	t.Run("RefusedCallers", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, destroyPlan, _ := applied(t)
+		_, err := destroy(ctx, ft.planner, foundation, destroyPlan.ID)
+		requireStatus(t, err, http.StatusForbidden)
+		_, err = destroy(ctx, ft.reader, foundation, destroyPlan.ID)
+		requireStatus(t, err, http.StatusForbidden)
+		// Neither is told what a Destroy would be refused for.
+		for _, client := range []*codersdk.ExperimentalClient{ft.planner, ft.reader} {
+			_, err = destroy(ctx, client, foundation, uuid.New())
+			requireStatus(t, err, http.StatusForbidden)
+		}
+		// The permission is asked before the body is read.
+		_, err = destroy(ctx, ft.applier, foundation, uuid.Nil)
+		requireStatus(t, err, http.StatusBadRequest)
+		_, err = destroy(ctx, ft.reader, foundation, uuid.Nil)
+		requireStatus(t, err, http.StatusForbidden)
+		_, err = destroy(ctx, ft.member, foundation, destroyPlan.ID)
+		requireStatus(t, err, http.StatusNotFound)
+		_, err = destroy(ctx, ft.otherOrgAdmin, foundation, destroyPlan.ID)
+		requireStatus(t, err, http.StatusNotFound)
+
+		require.Empty(t, destroys(ctx, t, foundation))
 	})
 }
 

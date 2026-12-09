@@ -118,6 +118,31 @@ func (api *API) postFoundationApply(rw http.ResponseWriter, r *http.Request) {
 	api.runFoundationPlan(rw, r, database.FoundationBuildActionApply, req.PlanBuildID)
 }
 
+// @Summary Create foundation destroy
+// @ID create-foundation-destroy
+// @Security CoderSessionToken
+// @Accept json
+// @Produce json
+// @Tags Organizations
+// @Param organization path string true "Organization ID or name"
+// @Param foundation path string true "Foundation ID or name"
+// @Param request body codersdk.CreateFoundationDestroyRequest true "Create foundation destroy request"
+// @Success 201 {object} codersdk.FoundationBuild
+// @Router /api/experimental/organizations/{organization}/foundations/{foundation}/destroy [post]
+// @x-apidocgen {"skip": true}
+func (api *API) postFoundationDestroy(rw http.ResponseWriter, r *http.Request) {
+	if !api.Authorize(r, policy.ActionApply, httpmw.FoundationParam(r)) {
+		httpapi.Forbidden(rw)
+		return
+	}
+
+	var req codersdk.CreateFoundationDestroyRequest
+	if !httpapi.Read(r.Context(), rw, r, &req) {
+		return
+	}
+	api.runFoundationPlan(rw, r, database.FoundationBuildActionDestroy, req.PlanBuildID)
+}
+
 // runFoundationPlan creates the Apply or the Destroy, which is what action
 // names, that runs the Plan with the given ID, and writes the response.
 func (api *API) runFoundationPlan(rw http.ResponseWriter, r *http.Request, action database.FoundationBuildAction, planBuildID uuid.UUID) {
