@@ -13,13 +13,22 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
-func TestUsernameValid(t *testing.T) {
-	t.Parallel()
-	// Tests whether usernames are valid or not.
-	testCases := []struct {
-		Username string
-		Valid    bool
+type nameOpts struct {
+	length      bool
+	periods     bool
+	underscores bool
+}
+
+// Common name cases.
+func nameCases(allowed nameOpts) []struct {
+	Name  string
+	Valid bool
+} {
+	return []struct {
+		Name  string
+		Valid bool
 	}{
+		// Simple alphanumeric.
 		{"1", true},
 		{"12", true},
 		{"123", true},
@@ -34,8 +43,8 @@ func TestUsernameValid(t *testing.T) {
 		{"abc", true},
 		{"abcdefghijklmnopqrst", true},
 		{"abcdefghijklmnopqrstu", true},
-		{"wow-test", true},
 
+		// Spaces.
 		{"", false},
 		{" ", false},
 		{" a", false},
@@ -53,17 +62,41 @@ func TestUsernameValid(t *testing.T) {
 		{" 123456789012345678901", false},
 		{" a1b2c3d4e5f6g7h8i9j0k", false},
 		{"a1b2c3d4e5f6g7h8i9j0k ", false},
-		{"bananas_wow", false},
-		{"test--now", false},
 
-		{"123456789012345678901234567890123", false},
-		{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false},
-		{"123456789012345678901234567890123123456789012345678901234567890123", false},
+		// Dash, underscore, and period forms that are always disallowed.
+		{"wow-test", true},
+		{"test--now", false},
+		{"_bananas", false},
+		{"bananas__wow", false},
+		{"bananas_", false},
+		{".bananas", false},
+		{"bananas.", false},
+		{"bananas..wow", false},
+
+		// Dash, underscore, and period forms that may be allowed.
+		{"bananas_wow", allowed.underscores},
+		{"bananas_wow_wow_wow", allowed.underscores},
+		{"bananas.wow", allowed.periods},
+		{"dev.bananas.wow.alice", allowed.periods},
+		{"dev.bananas_wow.alice", allowed.periods && allowed.underscores},
+
+		// Length.
+		{"123456789012345678901234567890123", allowed.length},
+		{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", allowed.length},
+		{"123456789012345678901234567890123123456789012345678901234567890123", allowed.length},
 	}
-	for _, testCase := range testCases {
-		t.Run(testCase.Username, func(t *testing.T) {
+}
+
+func TestUsernameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range nameCases(nameOpts{
+		length:      false,
+		periods:     false,
+		underscores: false,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
 			t.Parallel()
-			valid := codersdk.NameValid(testCase.Username)
+			valid := codersdk.NameValid(testCase.Name)
 			require.Equal(t, testCase.Valid, valid == nil)
 		})
 	}
@@ -323,6 +356,36 @@ func TestOAuth2AppNameValid(t *testing.T) {
 			if len(testCase.Name) > codersdk.OAuth2AppNameMaxBytes {
 				assert.EqualError(t, err, fmt.Sprintf("must be <= %d bytes", codersdk.OAuth2AppNameMaxBytes))
 			}
+		})
+	}
+}
+
+func TestLegacyNameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range nameCases(nameOpts{
+		length:      false,
+		periods:     false,
+		underscores: true,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			valid := codersdk.LegacyNameValid(testCase.Name)
+			require.Equal(t, testCase.Valid, valid == nil)
+		})
+	}
+}
+
+func TestHostnameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range nameCases(nameOpts{
+		length:      true,
+		periods:     true,
+		underscores: true,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			valid := codersdk.HostnameValid(testCase.Name)
+			require.Equal(t, testCase.Valid, valid == nil)
 		})
 	}
 }

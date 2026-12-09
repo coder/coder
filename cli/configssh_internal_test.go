@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -554,6 +555,7 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 		opts    sshConfigOptions
 		want    []string // substrings that must appear
 		notWant []string // substrings that must not appear
+		error   string   // expected error, if any
 	}{
 		{
 			name: "wildcard suffix",
@@ -703,6 +705,22 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 			},
 			notWant: []string{"Host coder.*", "Host *.testy"},
 		},
+		{
+			name: "no-wildcard with invalid host",
+			opts: sshConfigOptions{
+				coderBinaryPath:  "/usr/bin/coder",
+				globalConfigPath: "/tmp/coder",
+				hostnameSuffix:   "coder",
+				noWildcard:       true,
+				hostNames: []string{
+					"workspace1",
+					"d\n\tProxyCommand pwned'\nHost x",
+					"workspace2",
+				},
+				waitEnum: "auto",
+			},
+			error: "must be alphanumeric",
+		},
 	}
 
 	for _, tt := range tests {
@@ -711,14 +729,17 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 
 			var buf bytes.Buffer
 			err := tt.opts.writeToBuffer(&buf)
-			require.NoError(t, err)
-
-			got := buf.String()
-			for _, w := range tt.want {
-				assert.Contains(t, got, w, "expected substring not found")
-			}
-			for _, nw := range tt.notWant {
-				assert.NotContains(t, got, nw, "unexpected substring found")
+			if tt.error != "" {
+				require.ErrorContains(t, err, tt.error)
+			} else {
+				require.NoError(t, err)
+				got := buf.String()
+				for _, w := range tt.want {
+					assert.Contains(t, got, w, "expected substring not found")
+				}
+				for _, nw := range tt.notWant {
+					assert.NotContains(t, got, nw, "unexpected substring found")
+				}
 			}
 		})
 	}
@@ -734,11 +755,11 @@ func Test_noWildcardHostNames(t *testing.T) {
 		}
 		return r
 	}
-	workspace := func(name string, workspaceID uuid.UUID, resources ...codersdk.WorkspaceResource) codersdk.Workspace {
+	workspace := func(name, ownerName string, workspaceID uuid.UUID, resources ...codersdk.WorkspaceResource) codersdk.Workspace {
 		return codersdk.Workspace{
 			ID:        workspaceID,
 			Name:      name,
-			OwnerName: "alice",
+			OwnerName: ownerName,
 			LatestBuild: codersdk.WorkspaceBuild{
 				TemplateVersionID: uuid.New(),
 				Resources:         resources,
@@ -755,18 +776,21 @@ func Test_noWildcardHostNames(t *testing.T) {
 		},
 	}
 
-	got := noWildcardHostNames([]codersdk.Workspace{
+	got := noWildcardHostNames(io.Discard, []codersdk.Workspace{
 		// Agents of a running workspace come from its latest build, sorted,
 		// skipping names that are unsafe to interpolate into SSH config.
-		workspace("running", fetched, resource(codersdk.WorkspaceTransitionStart, "web", "dev", "dev_box", "bad name", "bad\nname", "bad*", "bad.name", "bad;name", "-bad", "bad--name")),
+		workspace("running", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "web", "dev", "dev_box", "bad name", "bad\nname", "bad*", "bad.name", "bad;name", "-bad", "bad--name")),
 		// A stopped workspace uses its last successful start resources.
-		workspace("stopped", fetched, resource(codersdk.WorkspaceTransitionStop)),
+		workspace("stopped", "alice", fetched, resource(codersdk.WorkspaceTransitionStop)),
 		// If previous start resources could not be fetched, only the workspace
 		// itself gets an entry.
-		workspace("unknown", missing),
+		workspace("unknown", "alice", missing),
 		// So does a workspace whose name is not a valid name, such as one
 		// created before underscores were rejected.
-		workspace("legacy_name", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+		workspace("legacy_name", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+		// Invalid workspace and owner names are ignored.
+		workspace("d\n\tProxyCommand pwned'\nHost x", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+		workspace("foo", "a\n\tProxyCommand pwnd'\nHost x", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
 	}, workspaceResources)
 
 	require.Equal(t, []string{

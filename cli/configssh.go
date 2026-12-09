@@ -165,6 +165,11 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 	if o.userHostPrefix != "" {
 		if o.noWildcard {
 			for i, host := range o.hostNames {
+				// Hosts should have already been validated; if not this is developer
+				// error.  Check here as a safeguard.
+				if err := codersdk.HostnameValid(host); err != nil {
+					return err
+				}
 				if i > 0 {
 					_, _ = buf.WriteString("\n")
 				}
@@ -212,6 +217,11 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 
 	if o.noWildcard {
 		for _, host := range o.hostNames {
+			// Hosts should have already been validated; if not this is developer
+			// error.  Check here as a safeguard.
+			if err := codersdk.HostnameValid(host); err != nil {
+				return err
+			}
 			hostname := host + "." + o.hostnameSuffix
 			_, _ = fmt.Fprintf(buf, "\nHost %s\n", hostname)
 			for _, v := range o.sshOptions {
@@ -517,7 +527,7 @@ func (r *RootCmd) configSSH() *serpent.Command {
 					offset += pageSize
 				}
 				workspaceResources = workspaceAgentResources(ctx, inv.Stderr, client, workspaces)
-				configOptions.hostNames = noWildcardHostNames(workspaces, workspaceResources)
+				configOptions.hostNames = noWildcardHostNames(inv.Stderr, workspaces, workspaceResources)
 			}
 
 			err = configOptions.writeToBuffer(buf)
@@ -1074,14 +1084,26 @@ func diffBytes(name string, b1, b2 []byte, color bool) ([]byte, error) {
 // dashboard and served by Coder Connect. While a workspace runs, its latest
 // build also lists devcontainer sub-agents, so they get entries too. A
 // workspace whose latest build has no agents, such as a stopped one, uses the
-// resources of its most recent successful start build instead. Agent entries
-// are only written when every name in them is valid, so a server-supplied value
-// can never be written into ssh_config as syntax.
-func noWildcardHostNames(workspaces []codersdk.Workspace, workspaceResources map[uuid.UUID][]codersdk.WorkspaceResource) []string {
+// resources of its most recent successful start build instead. Entries are only
+// written when every name in them is valid, so a server-supplied value can
+// never be written into ssh_config as syntax.
+func noWildcardHostNames(stderr io.Writer, workspaces []codersdk.Workspace, workspaceResources map[uuid.UUID][]codersdk.WorkspaceResource) []string {
 	var names []string
 	for _, ws := range workspaces {
+		// Ignore invalid workspace or owner names.  For backwards compatibility,
+		// still list the workspace if it uses the legacy format (with underscores),
+		// but do not list its agents individually.
+		if err := codersdk.LegacyNameValid(ws.Name); err != nil {
+			cliui.Warnf(stderr, "Skipping workspace %q: invalid name: %v", ws.Name, err)
+			continue
+		}
+		if err := codersdk.LegacyNameValid(ws.OwnerName); err != nil {
+			cliui.Warnf(stderr, "Skipping workspace %q: invalid owner name %q: %v", ws.Name, ws.OwnerName, err)
+			continue
+		}
 		names = append(names, ws.Name)
-		if codersdk.NameValid(ws.Name) != nil || codersdk.NameValid(ws.OwnerName) != nil {
+		if err := codersdk.NameValid(ws.Name); err != nil {
+			cliui.Warnf(stderr, "Skipping workspace %q agents: invalid name: %v", ws.Name, err)
 			continue
 		}
 		agents := startAgentNames(ws.LatestBuild.Resources)
