@@ -119,29 +119,22 @@ def main():
 
     output_lock = Lock()
 
-    def emit(args, cwd=repo):
+    def emit(args, cwd=repo, env=None):
         # Each Go command emits JSON. Keep whole lines together for gotestsum.
-        with subprocess.Popen(args, cwd=cwd, stdout=subprocess.PIPE) as process:
+        with subprocess.Popen(args, cwd=cwd, env=env, stdout=subprocess.PIPE) as process:
             for line in process.stdout:
                 with output_lock:
                     sys.stdout.buffer.write(line)
             return process.wait()
 
     link_flags = "-ldflags=-w"
-    converter = None
-    if uncached:
-        # The external linker writes go.o under TMPDIR, independently of
-        # GOTMPDIR. Keep it on the same tmpfs as the final test binaries.
-        if os.getenv("GOTMPDIR"):
-            os.environ["TMPDIR"] = os.environ["GOTMPDIR"]
-        if shutil.which("ld.lld"):
-            link_flags += " -extldflags=-fuse-ld=lld"
-        converter = subprocess.check_output(["go", "tool", "-n", "test2json"], text=True).strip()
+    if uncached and shutil.which("ld.lld"):
+        link_flags += " -extldflags=-fuse-ld=lld"
 
     def run(arguments):
         return emit(command + arguments)
 
-    def run_shards(package, filters):
+    def run_shards(package, filters, tools):
         with tempfile.TemporaryDirectory(dir=os.getenv("GOTMPDIR")) as directory:
             binary = Path(directory) / "package.test"
             # Match the usual temporary test binary (no DWARF). In CI, four build
@@ -150,17 +143,22 @@ def main():
             if status:
                 return status
 
-            if uncached and binary.exists():
+            if tools is not None and binary.exists():
                 # Go has already built and vetted this package. Feed each
                 # binary's events directly to the same converter go test uses.
                 directory = package.removeprefix("./")
+                converter, goroot = tools.result()
+                cwd = repo / directory
+                env = dict(os.environ, PWD=str(cwd), PATH=f"{goroot}/bin{os.pathsep}{os.environ['PATH']}")
+
                 def shard(selection):
                     return emit([
                         converter, "-t", "-p", imports[directory], str(binary),
                         "-test.v=test2json", "-test.paniconexit0",
                         f"-test.timeout={options.timeout}", f"-test.count={options.count}",
                         f"-test.parallel={SHARD_PARALLELISM}", "-test." + selection.lstrip("-"),
-                    ], cwd=repo / directory)
+                    ], cwd=cwd, env=env)
+
                 with ThreadPoolExecutor(max_workers=len(filters)) as pool:
                     return int(any(list(pool.map(shard, filters))))
 
@@ -178,7 +176,18 @@ def main():
                 statuses = list(pool.map(run, commands))
             return int(any(statuses))
 
-    with ThreadPoolExecutor(max_workers=options.p) as pool:
+    def build_tools(tool_dir):
+        # With GOCACHEPROG, go tool -n can return a path removed at exit.
+        converter = str(Path(tool_dir) / "test2json")
+        subprocess.run(["go", "build", "-o", converter, "cmd/test2json"], check=True)
+        goroot = subprocess.check_output(["go", "env", "GOROOT"], text=True).strip()
+        return converter, goroot
+
+    with (
+        tempfile.TemporaryDirectory(dir=os.getenv("GOTMPDIR")) as tool_dir,
+        ThreadPoolExecutor(max_workers=options.p) as pool,
+    ):
+        tools = pool.submit(build_tools, tool_dir) if uncached and split_packages else None
         runs = []
         if whole_packages:
             whole_slots = max(1, options.p - len(split_packages))
@@ -186,7 +195,7 @@ def main():
                 run, [*([link_flags] if uncached else []), f"-p={whole_slots}", f"-parallel={options.parallel}", *whole_packages],
             ))
         for package, filters in split_packages:
-            runs.append(pool.submit(run_shards, package, filters))
+            runs.append(pool.submit(run_shards, package, filters, tools))
         statuses = [future.result() for future in runs]
     return int(any(statuses))
 
