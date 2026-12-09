@@ -234,6 +234,25 @@ export const NoEligibleWorkspaces: Story = {
 	},
 };
 
+export const TemplateInaccessible: Story = {
+	args: {
+		workspaces: [
+			createWorkspace("accessible", "stopped"),
+			{
+				...createWorkspace("inaccessible", "stopped"),
+				template_accessible: false,
+			},
+		],
+		count: 2,
+	},
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("button", { name: "Template permission required" })
+			.focus();
+		await screen.findByRole("dialog");
+	},
+};
+
 export const SelectedIneligibleWorkspaces: Story = {
 	args: {
 		...NoEligibleWorkspaces.args,
