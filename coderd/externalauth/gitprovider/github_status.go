@@ -16,16 +16,17 @@ import (
 )
 
 // githubPullRequestMaxAge bounds how long a cached pull snapshot can be reused
-// when the issue endpoint returns 304. Pull-only updates (such as base branch
-// pushes changing diff stats) do not change the issue ETag; one hour keeps
-// those fields reasonably current without polling the pull endpoint on every
-// refresh.
+// when the issue endpoint returns 304. Fields carried only by the pull
+// response (such as diff stats, commit count, head, and base) are not compared
+// against the issue; one hour keeps them reasonably current without polling
+// the pull endpoint on every refresh.
 const githubPullRequestMaxAge = time.Hour
 
-// githubIssueRejectionTTL bounds how long a rejected issue request (403, 404,
-// or 410) is remembered for a token and repository before retrying the issue
-// endpoint. One hour avoids sending repeated failing issue requests on every
-// refresh while still picking up restored issue permissions within an hour.
+// githubIssueRejectionTTL bounds how long a rejected issue request is
+// remembered for a token and repository before retrying the issue endpoint.
+// While active, lookups still fetch the pull directly so pull status updates
+// are not delayed; one hour avoids repeated failing issue requests while still
+// picking up restored issue access within an hour.
 const githubIssueRejectionTTL = time.Hour
 
 type githubPullRequest struct {
@@ -166,9 +167,9 @@ func (g *githubProvider) pullRequestLookup(token string, ref PRRef, pullEndpoint
 }
 
 // checkIssue fetches the issue endpoint, sending If-None-Match when etag is
-// non-empty. A 304 Not Modified returns previous as the issue state; a 403,
-// 404, or 410 without a rate-limit retry time returns rejected=true instead of
-// an error so the lookup can fall back to the pull endpoint.
+// non-empty. A 304 Not Modified returns previous as the issue state. An issue
+// rejection returns rejected=true with a nil error instead of failing the
+// lookup.
 func (g *githubProvider) checkIssue(
 	ctx context.Context,
 	lookup githubPullRequestLookup,
@@ -208,10 +209,11 @@ func (g *githubProvider) checkIssue(
 	}, nil
 }
 
-// isIssueRejection reports whether an issue error indicates missing issue
-// access (403, 404, or 410) rather than a rate limit or transport failure.
-// GitHub can return 403 for tokens without issues:read, 404 for hidden issues
-// or fine-grained tokens, and 410 when repository issues are disabled.
+// isIssueRejection reports whether resp is an HTTP 403, 404, or 410 that did
+// not produce a RateLimitError. A 403 rate limit without a usable retry time
+// cannot be distinguished from a permission denial here and is treated as a
+// rejection, which only costs one extra pull fetch per lookup until the marker
+// expires.
 func isIssueRejection(resp *http.Response, err error) bool {
 	if resp == nil {
 		return false

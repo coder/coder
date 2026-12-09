@@ -35,8 +35,8 @@ type cachedResponse struct {
 	key  string
 	etag string
 	body []byte
-	// expiresAt is an optional deadline after which the entry is considered
-	// stale. A zero value means no deadline is set.
+	// expiresAt is the time after which the entry is expired. A zero value is
+	// always expired.
 	expiresAt time.Time
 }
 
