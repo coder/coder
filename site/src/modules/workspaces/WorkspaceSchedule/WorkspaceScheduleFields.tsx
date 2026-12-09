@@ -31,7 +31,6 @@ type ScheduleSectionProps = {
 
 /**
  * Titled settings section, separated from the next one by a rule.
- * @public
  */
 export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
 	title,
@@ -63,7 +62,6 @@ type ScheduleSwitchProps = {
 
 /**
  * Switch that turns a schedule setting on or off, with a one-line hint.
- * @public
  */
 export const ScheduleSwitch: React.FC<ScheduleSwitchProps> = ({
 	label,
@@ -137,7 +135,6 @@ const ScheduleSelect: React.FC<ScheduleSelectProps> = ({
 
 /**
  * Start time in 30-minute steps. Values use the "HH:mm" format.
- * @public
  */
 export const StartTimeSelect: React.FC<FieldProps<string>> = (props) => (
 	<ScheduleSelect
@@ -157,7 +154,6 @@ type TimezoneSelectProps = FieldProps<string> & {
 
 /**
  * Timezone select whose trigger adds the zone's UTC offset.
- * @public
  */
 export const TimezoneSelect: React.FC<TimezoneSelectProps> = ({
 	now,
@@ -176,7 +172,6 @@ export const TimezoneSelect: React.FC<TimezoneSelectProps> = ({
 /**
  * Hours after a workspace starts until it stops. Callers keep a positive
  * value even while auto-stop is off, so the trigger always shows one.
- * @public
  */
 export const StopAfterSelect: React.FC<FieldProps<number>> = ({
 	value,

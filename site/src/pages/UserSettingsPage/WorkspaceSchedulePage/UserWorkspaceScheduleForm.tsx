@@ -1,0 +1,124 @@
+import { cn } from "cn";
+import { useState } from "react";
+import type {
+	UpdateUserDefaultWorkspaceScheduleRequest,
+	UserDefaultWorkspaceSchedule,
+} from "#/api/typesGenerated";
+import { ErrorAlert } from "#/components/Alert/ErrorAlert";
+import { useDebouncedFunction } from "#/hooks/debounce";
+import {
+	DaysOfWeekToggle,
+	ScheduleSection,
+	ScheduleSwitch,
+	StartTimeSelect,
+	StopAfterSelect,
+	TimezoneSelect,
+} from "#/modules/workspaces/WorkspaceSchedule/WorkspaceScheduleFields";
+import { DAYS } from "#/modules/workspaces/WorkspaceSchedule/workspaceSchedule";
+import {
+	formValuesToAutostartRequest,
+	formValuesToTTLRequest,
+} from "#/pages/WorkspaceSettingsPage/WorkspaceSchedulePage/formToRequest";
+import type { WorkspaceScheduleFormValues } from "#/pages/WorkspaceSettingsPage/WorkspaceSchedulePage/WorkspaceScheduleForm";
+import { scheduleToFormValues } from "./userWorkspaceSchedule";
+
+/** How long the form waits after the last edit before it saves. */
+const SAVE_DELAY_MS = 1000;
+
+type UserWorkspaceScheduleFormProps = {
+	schedule: UserDefaultWorkspaceSchedule;
+	/** The time whose UTC offset the timezone field shows. */
+	now: Date;
+	saveError: unknown;
+	onSave: (request: UpdateUserDefaultWorkspaceScheduleRequest) => void;
+};
+
+const hasNoDays = (values: WorkspaceScheduleFormValues) =>
+	values.autostartEnabled && !DAYS.some((day) => values[day]);
+
+export const UserWorkspaceScheduleForm: React.FC<
+	UserWorkspaceScheduleFormProps
+> = ({ schedule, now, saveError, onSave }) => {
+	// Seeded once, so the refetch after a save keeps edits made since.
+	const [values, setValues] = useState(() => scheduleToFormValues(schedule));
+	const { debounced: saveLater } = useDebouncedFunction(
+		(next: WorkspaceScheduleFormValues) => {
+			if (hasNoDays(next)) {
+				return;
+			}
+			onSave({
+				autostart_schedule: formValuesToAutostartRequest(next).schedule ?? "",
+				ttl_ms: formValuesToTTLRequest(next).ttl_ms ?? undefined,
+			});
+		},
+		SAVE_DELAY_MS,
+	);
+
+	const edit = (patch: Partial<WorkspaceScheduleFormValues>) => {
+		const next = { ...values, ...patch };
+		setValues(next);
+		saveLater(next);
+	};
+	// A switched-off section stays editable, and editing it turns it on.
+	const editAutostart = (patch: Partial<WorkspaceScheduleFormValues>) =>
+		edit({ ...patch, autostartEnabled: true });
+
+	return (
+		<div className="flex flex-col gap-4 pt-3">
+			{Boolean(saveError) && <ErrorAlert error={saveError} />}
+
+			<ScheduleSection
+				title="Auto-start"
+				description="Select the days and time on which your workspaces start automatically."
+			>
+				<ScheduleSwitch
+					label="Auto-start"
+					description="Start your workspace before you begin your work."
+					checked={values.autostartEnabled}
+					onCheckedChange={(autostartEnabled) => edit({ autostartEnabled })}
+				/>
+				<div
+					className={cn(
+						"flex flex-col gap-6",
+						!values.autostartEnabled && "opacity-50",
+					)}
+				>
+					<div className="flex flex-wrap gap-6">
+						<StartTimeSelect
+							value={values.startTime}
+							onValueChange={(startTime) => editAutostart({ startTime })}
+						/>
+						<TimezoneSelect
+							value={values.timezone}
+							onValueChange={(timezone) => editAutostart({ timezone })}
+							now={now}
+						/>
+					</div>
+					<DaysOfWeekToggle
+						value={values}
+						onToggle={(day, pressed) => editAutostart({ [day]: pressed })}
+						error={hasNoDays(values) ? "Select at least one day." : undefined}
+					/>
+				</div>
+			</ScheduleSection>
+
+			<ScheduleSection
+				title="Auto-stop"
+				description="Stop workspaces a set number of hours after they start. They stay on while you're connected."
+			>
+				<ScheduleSwitch
+					label="Auto-stop"
+					description="Stop your workspace when you're done to save costs."
+					checked={values.autostopEnabled}
+					onCheckedChange={(autostopEnabled) => edit({ autostopEnabled })}
+				/>
+				<div className={cn(!values.autostopEnabled && "opacity-50")}>
+					<StopAfterSelect
+						value={values.ttl}
+						onValueChange={(ttl) => edit({ ttl, autostopEnabled: true })}
+					/>
+				</div>
+			</ScheduleSection>
+		</div>
+	);
+};
