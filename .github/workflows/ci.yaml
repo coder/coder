@@ -136,6 +136,7 @@ jobs:
               - "scripts/helm.sh"
             ci:
               - ".github/scripts/pg-test-shards.py"
+              - ".github/scripts/install-postgres.sh"
               - ".github/scripts/start-postgres.sh"
               - ".github/actions/**"
               - ".github/workflows/**"
@@ -879,11 +880,8 @@ jobs:
         env:
           PUBLIC_GITHUB: ${{ github.server_url == 'https://github.com' && github.event.repository.visibility == 'public' }}
         run: |
-          # The CLI container tests and the pubsub disconnect test start these
-          # images on demand. Let those pulls overlap checkout and compilation.
-          for image in busybox:latest us-docker.pkg.dev/coder-v2-images-public/public/postgres:13; do
-            docker pull --quiet "$image" > /dev/null 2>&1 < /dev/null &
-          done
+          # The CLI container tests start this image on demand.
+          docker pull --quiet busybox:latest > /dev/null 2>&1 < /dev/null &
           [[ "$PUBLIC_GITHUB" == true ]] || exit 0
           # The setup step verifies the download with the checked-out module files.
           (
@@ -910,6 +908,8 @@ jobs:
         run: |
           ./.github/scripts/start-postgres.sh 17 &
           database=$!
+          ./.github/scripts/install-postgres.sh 13.21 "$RUNNER_TEMP/pubsub-postgres-13" &
+          disconnect_server=$!
           ./.github/scripts/retry.sh --timeout 120 -- go mod download &
           modules=$!
           tools=(go:gotest.tools/gotestsum)
@@ -919,6 +919,7 @@ jobs:
           ./.github/scripts/retry.sh -- mise install --locked "${tools[@]}"
           wait "$modules"
           wait "$database"
+          wait "$disconnect_server"
 
       - name: Download Test Cache
         id: download-cache
@@ -957,6 +958,7 @@ jobs:
       - name: Test with PostgreSQL Database
         uses: ./.github/actions/test-go-pg
         env:
+          CODER_TEST_DISCONNECT_PG13: ${{ runner.temp }}/pubsub-postgres-13
           PG_SOCKETS: ${{ runner.temp }}/pg-sockets
           GOTESTSUM_JUNITFILE: gotests.xml
           TEST_PG_SHARDS: "1"

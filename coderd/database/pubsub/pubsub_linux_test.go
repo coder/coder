@@ -6,10 +6,13 @@ import (
 	"database/sql"
 	"fmt"
 	"math/rand"
+	"os"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
+	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -19,6 +22,7 @@ import (
 	"cdr.dev/slog/v3/sloggers/sloghuman"
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	"github.com/coder/coder/v2/coderd/database/migrations"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/database/pubsub/psmock"
 	"github.com/coder/coder/v2/coderd/healthcheck/health"
@@ -160,11 +164,7 @@ const disconnectTestPort = 26892
 
 // nolint: paralleltest
 func TestPubsub_Disconnect(t *testing.T) {
-	// we always use a Docker container for this test, even in CI, since we need to be able to kill
-	// postgres and bring it back on the same port.
-	connectionURL, closePg, err := dbtestutil.OpenContainerized(t, dbtestutil.DBContainerOptions{Port: disconnectTestPort})
-	require.NoError(t, err)
-	defer closePg()
+	connectionURL, closePg := startDisconnectPostgres(t)
 	db, err := sql.Open("postgres", connectionURL)
 	require.NoError(t, err)
 	defer db.Close()
@@ -241,9 +241,7 @@ func TestPubsub_Disconnect(t *testing.T) {
 
 	// restart postgres on the same port --- since we only use LISTEN/NOTIFY it doesn't
 	// matter that the new postgres doesn't have any persisted state from before.
-	_, closeNewPg, err := dbtestutil.OpenContainerized(t, dbtestutil.DBContainerOptions{Port: disconnectTestPort})
-	require.NoError(t, err)
-	defer closeNewPg()
+	startDisconnectPostgres(t)
 
 	// now write messages until we DON'T hit an error -- pubsub is back up.
 	for {
@@ -303,6 +301,42 @@ func TestPubsub_Disconnect(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return ps.HealthReport(ctx).Severity == health.SeverityOK
 	}, testutil.WaitLong, testutil.IntervalFast)
+}
+
+// Each server binds the same TCP port. Stopping the first must break both
+// existing connections and new connection attempts during the outage.
+func startDisconnectPostgres(t *testing.T) (string, func()) {
+	t.Helper()
+	binaries := os.Getenv("CODER_TEST_DISCONNECT_PG13")
+	if binaries == "" {
+		dsn, stop, err := dbtestutil.OpenContainerized(t, dbtestutil.DBContainerOptions{Port: disconnectTestPort})
+		require.NoError(t, err)
+		stop = sync.OnceFunc(stop)
+		t.Cleanup(stop)
+		return dsn, stop
+	}
+
+	server := embeddedpostgres.NewDatabase(embeddedpostgres.DefaultConfig().
+		Version(embeddedpostgres.V13).
+		Port(disconnectTestPort).
+		BinariesPath(binaries).
+		RuntimePath(t.TempDir()).
+		StartParameters(map[string]string{"unix_socket_directories": ""}).
+		Logger(t.Output()))
+	require.NoError(t, server.Start())
+	stop := sync.OnceFunc(func() { assert.NoError(t, server.Stop()) })
+	t.Cleanup(stop)
+
+	params := dbtestutil.ConnectionParams{
+		Username: "postgres", Password: "postgres", Host: "127.0.0.1",
+		Port: strconv.Itoa(disconnectTestPort), DBName: "postgres",
+	}
+	dsn := params.DSN()
+	db, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
+	defer db.Close()
+	require.NoError(t, migrations.Up(db))
+	return dsn, stop
 }
 
 func TestMeasureLatency(t *testing.T) {
