@@ -183,8 +183,9 @@ The card returns when you close the right panel.
 Select a section's heading to collapse or expand that section.
 Your browser remembers the collapsed sections of each chat.
 
-To reorder the sections, point to a section and drag the handle that appears at the right of its heading.
-With the keyboard, move focus to the handle, press <kbd>Space</kbd>, move the section with the arrow keys, and press <kbd>Space</kbd> again.
+To reorder the sections, point to a section and use the controls that appear at the right of its heading.
+Select the up or down arrow to move the section one place, or drag the handle to move it to any place.
+With the keyboard, move focus from the heading to the handle, press <kbd>Space</kbd>, move the section with the arrow keys, and press <kbd>Space</kbd> again.
 Coder saves the order to your account and uses it for every chat.
 
 The card shows by default.

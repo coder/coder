@@ -136,14 +136,25 @@ export const ReorderedSections: Story = {
 };
 
 /**
- * Keyboard focus inside a section shows its drag handle, as hovering does.
- * The handle is hidden until then, so focus reaches it through the heading.
+ * Keyboard focus inside a section shows its reorder controls, as hovering
+ * does. They are hidden until then, so focus reaches them through the
+ * heading.
  */
-export const SectionDragHandle: Story = {
+export const SectionReorderControls: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		canvas.getByRole("button", { name: "Pull requests" }).focus();
 		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
+	},
+};
+
+/** Until the saved order loads, a section has no reorder controls to show. */
+export const SectionWithoutSavedOrder: Story = {
+	args: { onReorderSections: undefined },
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("button", { name: "Pull requests" })
+			.focus();
 	},
 };
 

@@ -212,8 +212,11 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 				earlierAttachmentsRequest.isLoading
 			}
 			sectionOrder={resolveOverviewSectionOrder(storedSectionOrder ?? [])}
-			onReorderSections={(order) =>
-				sectionOrderMutation.mutate({ chat_overview_section_order: order })
+			onReorderSections={
+				// A move saves the whole order, so it waits for the saved one.
+				preferencesQuery.data &&
+				((order) =>
+					sectionOrderMutation.mutate({ chat_overview_section_order: order }))
 			}
 			collapsedSections={collapsedSections}
 			onToggleSection={toggleSection}

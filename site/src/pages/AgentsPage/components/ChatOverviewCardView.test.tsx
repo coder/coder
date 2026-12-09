@@ -81,17 +81,18 @@ const stubTextWidths = () => {
 const renderCard = (overview = mockChatOverview) => {
 	const onOpenTarget = vi.fn<(target: OverviewTarget) => void>();
 	const onToggleSection = vi.fn<(section: OverviewSectionId) => void>();
+	const onReorderSections = vi.fn<(order: OverviewSectionId[]) => void>();
 	const { router } = render(
 		<ChatOverviewCardView
 			overview={overview}
 			sectionOrder={overviewSectionIds}
-			onReorderSections={vi.fn()}
+			onReorderSections={onReorderSections}
 			collapsedSections={[]}
 			onToggleSection={onToggleSection}
 			onOpenTarget={onOpenTarget}
 		/>,
 	);
-	return { onOpenTarget, onToggleSection, router };
+	return { onOpenTarget, onToggleSection, onReorderSections, router };
 };
 
 const withSubagentStatuses = (statuses: ChatStatus[]): ChatOverview => ({
@@ -134,6 +135,26 @@ describe("ChatOverviewCardView", () => {
 			expect(onToggleSection).toHaveBeenCalledExactlyOnceWith(section);
 		},
 	);
+
+	it("moves a section one place from its arrows, but not past the first place", async () => {
+		const user = userEvent.setup();
+		const { onReorderSections } = renderCard();
+
+		await user.click(
+			screen.getByRole("button", { name: "Move Repositories up" }),
+		);
+		expect(onReorderSections).not.toHaveBeenCalled();
+
+		await user.click(
+			screen.getByRole("button", { name: "Move Repositories down" }),
+		);
+		expect(onReorderSections).toHaveBeenCalledExactlyOnceWith([
+			"pull_requests",
+			"repositories",
+			"subagents",
+			"attachments",
+		]);
+	});
 
 	it("opens nothing from a repository without changes", async () => {
 		const user = userEvent.setup();

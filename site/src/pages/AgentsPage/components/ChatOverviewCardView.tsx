@@ -95,7 +95,8 @@ type ChatOverviewCardViewProps = {
 	isLoading?: boolean;
 	/** Every section, in the user's order. Sections without rows stay hidden. */
 	sectionOrder: readonly OverviewSectionId[];
-	onReorderSections: (order: OverviewSectionId[]) => void;
+	/** Absent until the saved order loads, which hides the reorder controls. */
+	onReorderSections: ((order: OverviewSectionId[]) => void) | undefined;
 	collapsedSections: readonly OverviewSectionId[];
 	onToggleSection: (section: OverviewSectionId) => void;
 	/** A failed request shows its error and a retry in Attachments. */
@@ -132,9 +133,19 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 			Boolean(earlierAttachmentsRequest?.error),
 	};
 	const shownSections = sectionOrder.filter((section) => hasContent[section]);
+	const moveSection =
+		onReorderSections &&
+		((from: number, to: number) => {
+			const order = moveOverviewSection(sectionOrder, shownSections, from, to);
+			if (order) {
+				onReorderSections(order);
+			}
+		});
 	const getSectionProps = (section: OverviewSectionId) => ({
 		section,
 		index: shownSections.indexOf(section),
+		count: shownSections.length,
+		onMove: moveSection,
 		collapsed: collapsedSections.includes(section),
 		onToggle: () => onToggleSection(section),
 	});
@@ -239,17 +250,8 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 				modifiers={[RestrictToVerticalAxis]}
 				onDragOver={(_event, manager) => refocusKeyboardSortableDrag(manager)}
 				onDragEnd={({ operation: { source }, canceled }) => {
-					if (canceled || !isSortable(source)) {
-						return;
-					}
-					const order = moveOverviewSection(
-						sectionOrder,
-						shownSections,
-						source.initialIndex,
-						source.index,
-					);
-					if (order) {
-						onReorderSections(order);
+					if (!canceled && isSortable(source)) {
+						moveSection?.(source.initialIndex, source.index);
 					}
 				}}
 			>
