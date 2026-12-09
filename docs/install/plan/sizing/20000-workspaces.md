@@ -1,5 +1,6 @@
 ---
 title: "Reference architecture: up to 20,000 concurrent workspaces"
+description: Hardware specifications for Coder deployments that run up to 20,000 concurrent workspaces.
 ---
 
 This architecture supports up to 20,000 concurrent running workspaces.

@@ -58,11 +58,14 @@ func run(args []string) error {
 		return formatSources(*docsDir)
 	case "check":
 		var errs []error
-		if _, err := docgenenv.BuildManifest(*docsDir); err != nil {
+		if m, err := docgenenv.BuildManifest(*docsDir); err != nil {
 			errs = append(errs, err)
 		} else {
-			errs = append(errs, repeatedStates(*docsDir)...)
+			errs = append(errs, repeatedStates(m)...)
 			errs = append(errs, unlistedPagesIn(*docsDir)...)
+			if err := staleManifest(*docsDir, m); err != nil {
+				errs = append(errs, err)
+			}
 		}
 		unformatted, err := unformattedSources(*docsDir)
 		if err != nil {

@@ -1,5 +1,6 @@
 ---
 title: Respond to a security incident
+description: Contain a security incident, cut off access to workspaces when needed, and restore access.
 ---
 
 This guide is for Coder deployment administrators who respond to a security incident, such as a leaked credential, a compromised account, or exposed data.
