@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/xerrors"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/quartz"
 )
 
@@ -25,6 +26,9 @@ type githubProvider struct {
 	webBaseURL string
 	httpClient *http.Client
 	clock      quartz.Clock
+	logger     slog.Logger
+	metrics    *Metrics
+	providerID string
 
 	// cache stores ETags and response bodies so JSON reads can be
 	// issued as conditional requests, letting unchanged pull
@@ -37,7 +41,14 @@ type githubProvider struct {
 	repositorySSHPathPattern *regexp.Regexp
 }
 
-func newGitHub(apiBaseURL string, httpClient *http.Client, clock quartz.Clock) (Provider, error) {
+func newGitHub(
+	apiBaseURL string,
+	httpClient *http.Client,
+	clock quartz.Clock,
+	logger slog.Logger,
+	metrics *Metrics,
+	providerID string,
+) (Provider, error) {
 	if apiBaseURL == "" {
 		apiBaseURL = defaultGitHubAPIBaseURL
 	}
@@ -62,6 +73,9 @@ func newGitHub(apiBaseURL string, httpClient *http.Client, clock quartz.Clock) (
 		webBaseURL: webBaseURL,
 		httpClient: httpClient,
 		clock:      clock,
+		logger:     logger,
+		metrics:    metrics,
+		providerID: providerID,
 		cache:      newResponseCache(defaultResponseCacheEntries),
 		pullRequestPathPattern: regexp.MustCompile(
 			`^https://` + escapedHost + `/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/([0-9]+)(?:[/?#].*)?$`,
@@ -416,10 +430,13 @@ func (g *githubProvider) decodeJSON(
 		cachedBody []byte
 		haveCached bool
 	)
+	lookupResult := cacheLookupMiss
 	if etag, body, ok := g.cache.load(cacheKey); ok {
 		req.Header.Set("If-None-Match", etag)
 		cachedBody, haveCached = body, true
+		lookupResult = cacheLookupHit
 	}
+	g.metrics.recordLookup(g.providerID, lookupResult)
 
 	resp, err := g.httpClient.Do(req)
 	if err != nil {
@@ -429,6 +446,7 @@ func (g *githubProvider) decodeJSON(
 
 	// Nothing changed since the cached response: reuse the stored body.
 	if resp.StatusCode == http.StatusNotModified && haveCached {
+		g.metrics.recordNotModified(g.providerID)
 		if err := json.Unmarshal(cachedBody, dest); err != nil {
 			return xerrors.Errorf("decode cached github response: %w", err)
 		}
@@ -464,7 +482,14 @@ func (g *githubProvider) decodeJSON(
 
 	// Only cache bodies we could successfully decode, so a malformed
 	// response does not poison the cache.
-	g.cache.store(cacheKey, resp.Header.Get("ETag"), body)
+	if g.cache.store(cacheKey, resp.Header.Get("ETag"), body) {
+		// Frequent evictions mean the polled working set exceeds the
+		// cache, which degrades the hit rate.
+		g.logger.Debug(ctx, "evicted least-recently-used github response cache entry",
+			slog.F("provider_id", g.providerID),
+			slog.F("max_entries", g.cache.maxSize),
+		)
+	}
 	return nil
 }
 
