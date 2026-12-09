@@ -71,10 +71,10 @@ assert_signer() {
 	# key fingerprint the last.
 	local -a fields
 	read -r -a fields <<<"${valid[0]}"
-	local signing_fpr="${fields[2]}"
-	local primary_fpr="${fields[${#fields[@]} - 1]}"
-	if [[ "$signing_fpr" != "$RELEASE_KEY_FINGERPRINT" || "$primary_fpr" != "$RELEASE_KEY_FINGERPRINT" ]]; then
-		error "Signature $signature was made by $signing_fpr, expected $RELEASE_KEY_FINGERPRINT"
+	local signing_fingerprint="${fields[2]}"
+	local primary_fingerprint="${fields[${#fields[@]} - 1]}"
+	if [[ "$signing_fingerprint" != "$RELEASE_KEY_FINGERPRINT" || "$primary_fingerprint" != "$RELEASE_KEY_FINGERPRINT" ]]; then
+		error "Signature $signature was made by $signing_fingerprint, expected $RELEASE_KEY_FINGERPRINT"
 	fi
 }
 
