@@ -129,49 +129,49 @@
 							"path": "./install/server/requirements.md"
 						},
 						{
-							"title": "Docker",
-							"description": "Install and run Coder using the official Docker images for a quick single-machine deployment.",
-							"path": "./install/server/docker.md",
-							"icon_path": "./images/icons/docker.svg"
-						},
-						{
 							"title": "Kubernetes",
 							"description": "Install Coder on a Kubernetes cluster using the official Helm chart for production deployments.",
 							"path": "./install/server/kubernetes/index.md",
 							"icon_path": "./images/icons/kubernetes.svg",
 							"children": [
 								{
-									"title": "Install Coder on K3s in an air-gapped environment",
+									"title": "Install on Rancher",
+									"description": "Deploy Coder on Rancher as a Kubernetes workload using the Rancher UI and Helm.",
+									"path": "./install/server/kubernetes/rancher.md",
+									"icon_path": "./images/icons/rancher.svg"
+								},
+								{
+									"title": "Install on OpenShift",
+									"description": "Install Coder on a Red Hat OpenShift cluster using Helm, with the required security context settings.",
+									"path": "./install/server/kubernetes/openshift.md",
+									"icon_path": "./images/icons/openshift.svg"
+								},
+								{
+									"title": "Install air-gapped on K3s",
 									"description": "Install Coder on a single-node K3s cluster with no internet access, using artifacts staged on a connected workstation.",
 									"path": "./install/server/kubernetes/k3s-air-gapped.md"
 								},
 								{
-									"title": "Deploy Coder on Azure with an Application Gateway",
+									"title": "Install on Azure with Application Gateway",
 									"description": "Deploy Coder on Azure Kubernetes Service behind an Azure Application Gateway ingress controller.",
 									"path": "./install/server/kubernetes/kubernetes-azure-app-gateway.md"
 								}
 							]
 						},
 						{
-							"title": "Rancher",
-							"description": "Deploy Coder on Rancher as a Kubernetes workload using the Rancher UI and Helm.",
-							"path": "./install/server/rancher.md",
-							"icon_path": "./images/icons/rancher.svg"
-						},
-						{
-							"title": "OpenShift",
-							"description": "Install Coder on a Red Hat OpenShift cluster using Helm, with the required security context settings.",
-							"path": "./install/server/openshift.md",
-							"icon_path": "./images/icons/openshift.svg"
-						},
-						{
-							"title": "RHEL-family Linux",
-							"description": "Install the Coder control plane from an RPM package on Red Hat Enterprise Linux and other RHEL-family distributions.",
-							"path": "./install/server/rpm.md",
+							"title": "Linux",
+							"description": "Install the Coder control plane as a systemd service on Ubuntu, Debian, Red Hat Enterprise Linux, and other Linux distributions.",
+							"path": "./install/server/linux.md",
 							"icon_path": "./images/icons/system.svg"
 						},
 						{
-							"title": "Cloud platforms",
+							"title": "Docker",
+							"description": "Install and run Coder using the official Docker images for a quick single-machine deployment.",
+							"path": "./install/server/docker.md",
+							"icon_path": "./images/icons/docker.svg"
+						},
+						{
+							"title": "Cloud providers",
 							"description": "Install guides and example templates for deploying Coder on AWS, Google Cloud, and Azure.",
 							"path": "./install/server/cloud/index.md",
 							"icon_path": "./images/icons/cloud.svg",
@@ -182,12 +182,12 @@
 									"path": "./install/server/cloud/aws-marketplace.md"
 								},
 								{
-									"title": "GCP Compute Engine",
+									"title": "Google Cloud Marketplace",
 									"description": "Deploy the Coder control plane on a Google Cloud Compute Engine virtual machine.",
 									"path": "./install/server/cloud/compute-engine.md"
 								},
 								{
-									"title": "Azure VM",
+									"title": "Azure",
 									"description": "Set up the Coder control plane on a Microsoft Azure virtual machine, step by step.",
 									"path": "./install/server/cloud/azure-vm.md"
 								}
