@@ -10954,6 +10954,7 @@ export const SessionTokenHeader = "Coder-Session-Token";
 export interface SetFoundationStateRequest {
 	/**
 	 * State is the Terraform state file. JSON carries it as a base64 string.
+	 * The route checks its size. The field has no validation tag for it.
 	 */
 	readonly state: string;
 	/**

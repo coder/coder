@@ -299,6 +299,87 @@ func (api *API) foundationState(rw http.ResponseWriter, r *http.Request) {
 	api.writeFoundationBuildState(ctx, rw, summary.StateBuildID.UUID)
 }
 
+// maxFoundationStateRequestBytes bounds the body of a state push. The state
+// file travels as base64: a file of foundations.MaxStateBytes is about 43 MiB
+// on one line, and about 45.3 MiB in lines of 64 characters that end in CR
+// and LF.
+const maxFoundationStateRequestBytes = 46 << 20
+
+// @Summary Push foundation state
+// @ID push-foundation-state
+// @Security CoderSessionToken
+// @Accept json
+// @Produce json
+// @Tags Organizations
+// @Param organization path string true "Organization ID or name"
+// @Param foundation path string true "Foundation ID or name"
+// @Param request body codersdk.SetFoundationStateRequest true "Set foundation state request"
+// @Success 201 {object} codersdk.FoundationBuild
+// @Router /api/experimental/organizations/{organization}/foundations/{foundation}/state [put]
+// @x-apidocgen {"skip": true}
+func (api *API) putFoundationState(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx        = r.Context()
+		apiKey     = httpmw.APIKey(r)
+		foundation = httpmw.FoundationParam(r)
+	)
+	if !api.Authorize(r, policy.ActionApply, foundation) {
+		httpapi.Forbidden(rw)
+		return
+	}
+
+	var req codersdk.SetFoundationStateRequest
+	if !httpapi.ReadLimit(ctx, rw, r, maxFoundationStateRequestBytes, &req) {
+		return
+	}
+	if err := foundations.CheckStateSize(req.State); err != nil {
+		foundationshttp.WriteError(ctx, rw, err)
+		return
+	}
+	state, err := foundations.ParseState(req.State)
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, err)
+		return
+	}
+	push := foundations.StatePush{
+		State:                state,
+		ExpectedStateBuildID: uuid.NullUUID{},
+		Force:                req.Force,
+		VersionID:            uuid.NullUUID{},
+	}
+	if req.ExpectedStateBuildID != nil {
+		push.ExpectedStateBuildID = uuid.NullUUID{UUID: *req.ExpectedStateBuildID, Valid: true}
+	}
+	if req.VersionID != nil {
+		push.VersionID = uuid.NullUUID{UUID: *req.VersionID, Valid: true}
+	}
+
+	var created createdFoundationBuild
+	err = foundations.WithLock(ctx, api.Database, api.Authorizer, foundation, policy.ActionApply, func(tx database.Store, locked *foundations.Locked) error {
+		version, err := locked.CheckStatePush(ctx, push)
+		if err != nil {
+			return err
+		}
+		created, err = insertFoundationBuild(ctx, tx, newFoundationBuild{
+			Foundation:  locked.Foundation(),
+			Version:     version,
+			InitiatorID: apiKey.UserID,
+			Action:      database.FoundationBuildActionPlan,
+			PlanMode:    database.NullFoundationPlanMode{FoundationPlanMode: database.FoundationPlanModeNormal, Valid: true},
+			PlanBuildID: uuid.NullUUID{},
+			Tags:        locked.Foundation().ProvisionerTags,
+			State:       req.State,
+		})
+		return err
+	})
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, err)
+		return
+	}
+
+	api.writeCreatedFoundationBuild(ctx, rw, created)
+}
+
 // writeFoundationBuildState writes the Terraform state file that a build
 // holds as the response, with the build's ID in a header. A build that holds
 // none gets 404.
@@ -548,6 +629,9 @@ type newFoundationBuild struct {
 	// Tags are the provisioner tags of the build's job: the foundation's
 	// for a Plan, and those of the Plan's job for an Apply or a Destroy.
 	Tags map[string]string
+	// State is the Terraform state file that the Plan of a state push
+	// carries.
+	State []byte
 }
 
 // createdFoundationBuild is a build as it was created, with the job that
@@ -569,6 +653,12 @@ func insertFoundationBuild(ctx context.Context, tx database.Store, build newFoun
 	traceMetadata, err := json.Marshal(tracing.MetadataFromContext(ctx))
 	if err != nil {
 		return createdFoundationBuild{}, xerrors.Errorf("marshal job metadata: %w", err)
+	}
+
+	// A Plan that carries state reads the state it carries.
+	inputStateBuildID := uuid.NullUUID{}
+	if len(build.State) > 0 {
+		inputStateBuildID = uuid.NullUUID{UUID: buildID, Valid: true}
 	}
 
 	now := dbtime.Now()
@@ -605,8 +695,8 @@ func insertFoundationBuild(ctx context.Context, tx database.Store, build newFoun
 		InitiatorID:           build.InitiatorID,
 		JobID:                 job.ID,
 		PlanBuildID:           build.PlanBuildID,
-		InputStateBuildID:     uuid.NullUUID{},
-		ProvisionerState:      nil,
+		InputStateBuildID:     inputStateBuildID,
+		ProvisionerState:      build.State,
 		ProvisionerStateKeyID: sql.NullString{},
 	})
 	if err != nil {

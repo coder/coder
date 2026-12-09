@@ -119,3 +119,14 @@ func TestCheckStateContinues(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckStateSize(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, foundations.CheckStateSize(make([]byte, foundations.MaxStateBytes)))
+
+	err := foundations.CheckStateSize(make([]byte, foundations.MaxStateBytes+1))
+	var tooLarge foundations.StateTooLargeError
+	require.ErrorAs(t, err, &tooLarge)
+	require.Equal(t, foundations.MaxStateBytes+1, tooLarge.Size)
+}

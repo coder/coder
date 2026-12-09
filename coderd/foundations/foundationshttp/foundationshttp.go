@@ -46,6 +46,7 @@ func refusal(err error) (int, codersdk.Response, bool) {
 	var (
 		inProgress        foundations.BuildInProgressError
 		stateInvalid      foundations.StateInvalidError
+		stateTooLarge     foundations.StateTooLargeError
 		stateLineage      foundations.StateLineageError
 		stateSerial       foundations.StateSerialError
 		stateBuild        foundations.StateBuildChangedError
@@ -143,6 +144,14 @@ func refusal(err error) (int, codersdk.Response, bool) {
 			Validations: []codersdk.ValidationError{{
 				Field:  "state",
 				Detail: "Is not a Terraform state file: " + stateInvalid.Reason + ".",
+			}},
+		}, true
+	case errors.As(err, &stateTooLarge):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: "The state is too large.",
+			Validations: []codersdk.ValidationError{{
+				Field:  "state",
+				Detail: fmt.Sprintf("Is %d bytes, and a state file may hold at most %d.", stateTooLarge.Size, foundations.MaxStateBytes),
 			}},
 		}, true
 	case errors.As(err, &stateLineage):

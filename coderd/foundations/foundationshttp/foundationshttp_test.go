@@ -139,6 +139,13 @@ func TestWriteError(t *testing.T) {
 			wantField:   "state",
 		},
 		{
+			name:        "StateTooLarge",
+			err:         foundations.StateTooLargeError{Size: foundations.MaxStateBytes + 1},
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "The state is too large.",
+			wantField:   "state",
+		},
+		{
 			name:        "StateLineage",
 			err:         foundations.StateLineageError{Previous: "lineage-a", Next: "lineage-b"},
 			wantStatus:  http.StatusBadRequest,

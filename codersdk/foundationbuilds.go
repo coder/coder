@@ -147,6 +147,7 @@ type CreateFoundationDestroyRequest struct {
 // SetFoundationStateRequest replaces the state of a foundation.
 type SetFoundationStateRequest struct {
 	// State is the Terraform state file. JSON carries it as a base64 string.
+	// The route checks its size. The field has no validation tag for it.
 	State []byte `json:"state" swaggertype:"string" format:"byte" validate:"required"`
 	// ExpectedStateBuildID is the build the caller takes to hold the current
 	// state. It is unset when the foundation has no state.
@@ -216,6 +217,12 @@ func (c *ExperimentalClient) FoundationBuildState(ctx context.Context, organizat
 // ExpectedStateBuildID.
 func (c *ExperimentalClient) FoundationState(ctx context.Context, organizationID uuid.UUID, foundation string) ([]byte, uuid.UUID, error) {
 	return c.foundationStateFile(ctx, foundationPath(organizationID, foundation, "state"))
+}
+
+// SetFoundationState replaces the state of a foundation, which is named by
+// its name or ID. It returns the Plan that carries the pushed state.
+func (c *ExperimentalClient) SetFoundationState(ctx context.Context, organizationID uuid.UUID, foundation string, req SetFoundationStateRequest) (FoundationBuild, error) {
+	return requestJSON[FoundationBuild](ctx, c.Client, http.MethodPut, foundationPath(organizationID, foundation, "state"), http.StatusCreated, req)
 }
 
 // foundationStateFile requests a route that responds with a Terraform state

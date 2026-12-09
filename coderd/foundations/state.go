@@ -35,6 +35,19 @@ const terraformResourceModeManaged = "managed"
 // keep their resources elsewhere, so ParseState could not count them.
 const terraformStateVersion = 4
 
+// MaxStateBytes is the size of the largest Terraform state file that a
+// foundation stores.
+const MaxStateBytes = 32 << 20
+
+// CheckStateSize refuses, with a StateTooLargeError, a Terraform state file
+// that is larger than MaxStateBytes.
+func CheckStateSize(raw []byte) error {
+	if len(raw) > MaxStateBytes {
+		return StateTooLargeError{Size: len(raw)}
+	}
+	return nil
+}
+
 // ParseState reads a Terraform state file. The error is a StateInvalidError
 // when raw is not one.
 func ParseState(raw []byte) (State, error) {

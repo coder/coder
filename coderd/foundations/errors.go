@@ -89,6 +89,17 @@ func (e StateInvalidError) Error() string {
 	return "state is not a terraform state file: " + e.Reason
 }
 
+// StateTooLargeError refuses a Terraform state file that is larger than
+// MaxStateBytes.
+type StateTooLargeError struct {
+	// Size is the size of the state file in bytes.
+	Size int
+}
+
+func (e StateTooLargeError) Error() string {
+	return fmt.Sprintf("state is %d bytes, and at most %d are stored", e.Size, MaxStateBytes)
+}
+
 // StateLineageError refuses a state whose lineage is not that of the state
 // before it.
 type StateLineageError struct {

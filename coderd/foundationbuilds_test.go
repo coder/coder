@@ -1,6 +1,7 @@
 package coderd_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/foundations"
 	"github.com/coder/coder/v2/coderd/foundations/foundationstest"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/codersdk"
@@ -1803,6 +1806,471 @@ func TestFoundationState(t *testing.T) {
 	})
 }
 
+func TestPutFoundationState(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	stateFile := func(lineage string, serial int) []byte {
+		return []byte(fmt.Sprintf(`{"version": 4, "serial": %d, "lineage": %q, "resources": []}`, serial, lineage))
+	}
+	push := func(ctx context.Context, client *codersdk.ExperimentalClient, foundation database.Foundation, req codersdk.SetFoundationStateRequest) (codersdk.FoundationBuild, error) {
+		return client.SetFoundationState(ctx, ft.orgID, foundation.Name, req)
+	}
+	// applied returns a foundation whose state, of lineage "a" and serial 5,
+	// is on an Apply that finished.
+	applied := func(t *testing.T) (database.Foundation, database.FoundationVersion, database.FoundationBuild) {
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		stateBuild := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionApply,
+			ProvisionerState: stateFile("a", 5),
+		}, 0)
+		return foundation, version, stateBuild
+	}
+	// stateBuilds returns the foundation's stored builds that hold state,
+	// newest first.
+	stateBuilds := func(ctx context.Context, t *testing.T, foundation database.Foundation) []database.FoundationBuild {
+		var found []database.FoundationBuild
+		for _, build := range ft.builds(ctx, t, foundation) {
+			if build.HasState {
+				found = append(found, build)
+			}
+		}
+		return found
+	}
+
+	t.Run("FirstState", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// The foundation's stored tags name a user's provisioners.
+		foundation := dbgen.Foundation(t, ft.db, database.Foundation{
+			OrganizationID:  ft.orgID,
+			CreatedBy:       ft.userID,
+			Provisioner:     database.ProvisionerTypeTerraform,
+			ProvisionerTags: database.StringMap{provisionersdk.TagScope: provisionersdk.ScopeUser, provisionersdk.TagOwner: ft.readerID.String(), "environment": "production"},
+		})
+		version := ft.version(t, foundation)
+		// A newer version, which the push does not name.
+		ft.version(t, foundation)
+
+		// A caller who can apply the foundation and cannot update it.
+		state := stateFile("a", 1)
+		build, err := push(ctx, ft.applier, foundation, codersdk.SetFoundationStateRequest{State: state, VersionID: &version.ID})
+		require.NoError(t, err)
+		me, err := ft.applier.User(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, me.ID, build.InitiatorID)
+		require.Equal(t, codersdk.FoundationBuildActionPlan, build.Action)
+		require.Equal(t, codersdk.FoundationPlanModeNormal, build.PlanMode)
+		require.True(t, build.HasState)
+		require.Equal(t, version.ID, build.FoundationVersionID)
+		require.Nil(t, build.PlanBuildID)
+		require.Equal(t, codersdk.ProvisionerJobPending, build.Job.Status)
+		// The job has the foundation's tags, for the organization's
+		// provisioners.
+		require.Equal(t, map[string]string{
+			provisionersdk.TagScope: provisionersdk.ScopeOrganization,
+			provisionersdk.TagOwner: "",
+			"environment":           "production",
+		}, build.Job.Tags)
+
+		// The pushed state is the current state, on the Plan.
+		stored := stateBuilds(ctx, t, foundation)
+		require.Len(t, stored, 1)
+		require.Equal(t, build.ID, stored[0].ID)
+		current, _, err := ft.applier.FoundationState(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		require.Equal(t, state, current)
+	})
+
+	t.Run("ReplacesState", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, version, stateBuild := applied(t)
+		// A newer version. The Plan runs the version of the build whose
+		// state is replaced.
+		ft.version(t, foundation)
+
+		next := stateFile("a", 6)
+		build, err := push(ctx, ft.applier, foundation, codersdk.SetFoundationStateRequest{State: next, ExpectedStateBuildID: &stateBuild.ID})
+		require.NoError(t, err)
+		require.Equal(t, version.ID, build.FoundationVersionID)
+
+		current, _, err := ft.applier.FoundationState(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		require.Equal(t, next, current)
+		// The Apply keeps the state it wrote.
+		previous, err := ft.applier.FoundationBuildState(ctx, ft.orgID, foundation.Name, stateBuild.ID.String())
+		require.NoError(t, err)
+		require.Equal(t, stateFile("a", 5), previous)
+	})
+
+	// The Plan of a push read the state it carries, so it can be applied
+	// once a provisioner ran it.
+	t.Run("PlanCanBeApplied", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, _, stateBuild := applied(t)
+		plan, err := push(ctx, ft.applier, foundation, codersdk.SetFoundationStateRequest{State: stateFile("a", 6), ExpectedStateBuildID: &stateBuild.ID})
+		require.NoError(t, err)
+		require.Equal(t, &plan.ID, plan.InputStateBuildID)
+
+		ft.completePlan(ctx, t, plan)
+
+		_, err = ft.applier.CreateFoundationApply(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationApplyRequest{PlanBuildID: plan.ID})
+		require.NoError(t, err)
+	})
+
+	// Two editors pull the same state and each push an edit of it. The
+	// second push names a build that no longer holds the state.
+	t.Run("TwoEditors", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, _, stateBuild := applied(t)
+		_, firstPulled, err := ft.applier.FoundationState(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		_, secondPulled, err := ft.applier.FoundationState(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		require.Equal(t, stateBuild.ID, firstPulled)
+		require.Equal(t, stateBuild.ID, secondPulled)
+
+		first, err := push(ctx, ft.applier, foundation, codersdk.SetFoundationStateRequest{State: stateFile("a", 6), ExpectedStateBuildID: &firstPulled})
+		require.NoError(t, err)
+		_, err = push(ctx, ft.applier, foundation, codersdk.SetFoundationStateRequest{State: stateFile("a", 6), ExpectedStateBuildID: &secondPulled})
+		requireStatus(t, err, http.StatusConflict)
+
+		// The first edit is the current state.
+		_, current, err := ft.applier.FoundationState(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		require.Equal(t, first.ID, current)
+	})
+
+	// A state file larger than a foundation stores is refused, although the
+	// request is within the limit of its body.
+	t.Run("TooLarge", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		state := []byte(fmt.Sprintf(`{"version": 4, "serial": 1, "lineage": "a", "resources": [], "padding": %q}`, strings.Repeat("x", foundations.MaxStateBytes)))
+		_, err := push(ctx, ft.applier, foundation, codersdk.SetFoundationStateRequest{State: state, VersionID: &version.ID})
+		sdkErr := requireStatus(t, err, http.StatusBadRequest)
+		require.Equal(t, "The state is too large.", sdkErr.Message)
+		require.Len(t, sdkErr.Validations, 1)
+		require.Equal(t, "state", sdkErr.Validations[0].Field)
+		require.Empty(t, ft.builds(ctx, t, foundation))
+	})
+
+	t.Run("Forced", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// Another lineage and a lower serial.
+		foundation, _, stateBuild := applied(t)
+		forced := stateFile("b", 1)
+		_, err := push(ctx, ft.applier, foundation, codersdk.SetFoundationStateRequest{State: forced, ExpectedStateBuildID: &stateBuild.ID, Force: true})
+		require.NoError(t, err)
+		current, _, err := ft.applier.FoundationState(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		require.Equal(t, forced, current)
+	})
+
+	t.Run("Refused", func(t *testing.T) {
+		t.Parallel()
+
+		type testCase struct {
+			foundation database.Foundation
+			req        codersdk.SetFoundationStateRequest
+			status     int
+			// field is the field of the one validation, if any.
+			field string
+		}
+		for name, setup := range map[string]func(t *testing.T) testCase{
+			"NotAStateFile": func(t *testing.T) testCase {
+				foundation, _, stateBuild := applied(t)
+				return testCase{
+					foundation: foundation,
+					req:        codersdk.SetFoundationStateRequest{State: []byte("not a state file"), ExpectedStateBuildID: &stateBuild.ID},
+					status:     http.StatusBadRequest,
+					field:      "state",
+				}
+			},
+			"AnotherLineage": func(t *testing.T) testCase {
+				foundation, _, stateBuild := applied(t)
+				return testCase{
+					foundation: foundation,
+					req:        codersdk.SetFoundationStateRequest{State: stateFile("b", 6), ExpectedStateBuildID: &stateBuild.ID},
+					status:     http.StatusBadRequest,
+				}
+			},
+			"LowerSerial": func(t *testing.T) testCase {
+				foundation, _, stateBuild := applied(t)
+				return testCase{
+					foundation: foundation,
+					req:        codersdk.SetFoundationStateRequest{State: stateFile("a", 4), ExpectedStateBuildID: &stateBuild.ID},
+					status:     http.StatusBadRequest,
+				}
+			},
+			"NoExpectedBuild": func(t *testing.T) testCase {
+				foundation, _, _ := applied(t)
+				return testCase{
+					foundation: foundation,
+					req:        codersdk.SetFoundationStateRequest{State: stateFile("a", 6)},
+					status:     http.StatusConflict,
+				}
+			},
+			"AnotherExpectedBuild": func(t *testing.T) testCase {
+				foundation, version, _ := applied(t)
+				plan := ft.finishedBuild(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}, 2)
+				return testCase{
+					foundation: foundation,
+					req:        codersdk.SetFoundationStateRequest{State: stateFile("a", 6), ExpectedStateBuildID: &plan.ID},
+					status:     http.StatusConflict,
+				}
+			},
+			"ForcedWithAnotherExpectedBuild": func(t *testing.T) testCase {
+				foundation, version, _ := applied(t)
+				plan := ft.finishedBuild(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}, 2)
+				return testCase{
+					foundation: foundation,
+					req:        codersdk.SetFoundationStateRequest{State: stateFile("a", 6), ExpectedStateBuildID: &plan.ID, Force: true},
+					status:     http.StatusConflict,
+				}
+			},
+			"ExpectedBuildButNoState": func(t *testing.T) testCase {
+				foundation := ft.foundation(t)
+				version := ft.version(t, foundation)
+				plan := ft.finishedBuild(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}, 0)
+				return testCase{
+					foundation: foundation,
+					req:        codersdk.SetFoundationStateRequest{State: stateFile("a", 1), ExpectedStateBuildID: &plan.ID, VersionID: &version.ID},
+					status:     http.StatusConflict,
+				}
+			},
+			"ForcedWhileAnApplyHasNotFinished": func(t *testing.T) testCase {
+				foundation, version, stateBuild := applied(t)
+				ft.build(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionApply}, runningFoundationJob(2))
+				return testCase{
+					foundation: foundation,
+					req:        codersdk.SetFoundationStateRequest{State: stateFile("a", 6), ExpectedStateBuildID: &stateBuild.ID, Force: true},
+					status:     http.StatusConflict,
+				}
+			},
+			"NoVersionAndNoState": func(t *testing.T) testCase {
+				foundation := ft.foundation(t)
+				ft.version(t, foundation)
+				return testCase{
+					foundation: foundation,
+					req:        codersdk.SetFoundationStateRequest{State: stateFile("a", 1)},
+					status:     http.StatusBadRequest,
+					field:      "version_id",
+				}
+			},
+			// A version that the caller cannot read answers as one that
+			// does not exist.
+			"VersionOfAnotherOrganization": func(t *testing.T) testCase {
+				foundation, _, stateBuild := applied(t)
+				otherOrgFoundation := dbgen.Foundation(t, ft.db, database.Foundation{OrganizationID: ft.otherOrgID, CreatedBy: ft.userID})
+				otherOrgVersion := ft.version(t, otherOrgFoundation)
+				return testCase{
+					foundation: foundation,
+					req:        codersdk.SetFoundationStateRequest{State: stateFile("a", 6), ExpectedStateBuildID: &stateBuild.ID, VersionID: &otherOrgVersion.ID},
+					status:     http.StatusNotFound,
+					field:      "version_id",
+				}
+			},
+			"UnknownVersion": func(t *testing.T) testCase {
+				foundation, _, stateBuild := applied(t)
+				unknown := uuid.New()
+				return testCase{
+					foundation: foundation,
+					req:        codersdk.SetFoundationStateRequest{State: stateFile("a", 6), ExpectedStateBuildID: &stateBuild.ID, VersionID: &unknown},
+					status:     http.StatusNotFound,
+					field:      "version_id",
+				}
+			},
+			"VersionOfAnotherFoundation": func(t *testing.T) testCase {
+				foundation, _, stateBuild := applied(t)
+				otherVersion := ft.version(t, ft.foundation(t))
+				return testCase{
+					foundation: foundation,
+					req:        codersdk.SetFoundationStateRequest{State: stateFile("a", 6), ExpectedStateBuildID: &stateBuild.ID, VersionID: &otherVersion.ID},
+					status:     http.StatusBadRequest,
+					field:      "version_id",
+				}
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
+
+				tc := setup(t)
+				before := len(ft.builds(ctx, t, tc.foundation))
+				_, err := push(ctx, ft.applier, tc.foundation, tc.req)
+				sdkErr := requireStatus(t, err, tc.status)
+				if tc.field == "" {
+					require.Empty(t, sdkErr.Validations)
+				} else {
+					require.Len(t, sdkErr.Validations, 1)
+					require.Equal(t, tc.field, sdkErr.Validations[0].Field)
+				}
+				// Nothing is stored.
+				require.Len(t, ft.builds(ctx, t, tc.foundation), before)
+			})
+		}
+	})
+
+	t.Run("LargerThanOtherRequestBodies", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		// Other routes read a body of at most 4 MiB.
+		state := []byte(fmt.Sprintf(`{"version": 4, "serial": 1, "lineage": "a", "resources": [], "padding": %q}`, strings.Repeat("x", 5<<20)))
+		_, err := push(ctx, ft.applier, foundation, codersdk.SetFoundationStateRequest{State: state, VersionID: &version.ID})
+		require.NoError(t, err)
+		current, _, err := ft.applier.FoundationState(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		require.True(t, bytes.Equal(state, current), "the stored state is not the pushed state")
+	})
+
+	t.Run("AtOnce", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		const requests = 8
+		foundation, _, stateBuild := applied(t)
+
+		start := make(chan struct{})
+		results := make(chan error, requests)
+		for i := range requests {
+			go func() {
+				<-start
+				_, err := push(ctx, ft.applier, foundation, codersdk.SetFoundationStateRequest{State: stateFile("a", 6+i), ExpectedStateBuildID: &stateBuild.ID})
+				results <- err
+			}()
+		}
+		close(start)
+
+		// Every push expects the Apply to hold the state, so one replaces it
+		// and the others are refused.
+		created := 0
+		for range requests {
+			err := testutil.RequireReceive(ctx, t, results)
+			if err == nil {
+				created++
+				continue
+			}
+			requireStatus(t, err, http.StatusConflict)
+		}
+		require.Equal(t, 1, created)
+		require.Len(t, stateBuilds(ctx, t, foundation), 2)
+	})
+
+	t.Run("AtOnceWithAnApply", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// Each round is a foundation with a Plan that can be applied. Its
+		// Apply and a push of its state are requested at the same moment.
+		const rounds = 8
+		type round struct {
+			foundation database.Foundation
+			applied    chan error
+			pushed     chan error
+		}
+		start := make(chan struct{})
+		all := make([]round, rounds)
+		for i := range all {
+			foundation, version, stateBuild := applied(t)
+			plan := ft.finishedBuild(t, version, database.FoundationBuildTable{
+				Action:            database.FoundationBuildActionPlan,
+				InputStateBuildID: uuid.NullUUID{UUID: stateBuild.ID, Valid: true},
+			}, 2)
+			// Before the two requests the Plan can be applied, so each of
+			// them can be the one that comes first.
+			seeded, err := ft.applier.FoundationBuild(ctx, ft.orgID, foundation.Name, plan.ID.String())
+			require.NoError(t, err)
+			require.NotNil(t, seeded.PlanReview)
+			require.True(t, seeded.PlanReview.CanApply, seeded.PlanReview.BlockedReason)
+			all[i] = round{foundation: foundation, applied: make(chan error, 1), pushed: make(chan error, 1)}
+			go func() {
+				<-start
+				_, err := ft.applier.CreateFoundationApply(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationApplyRequest{PlanBuildID: plan.ID})
+				all[i].applied <- err
+			}()
+			go func() {
+				<-start
+				_, err := push(ctx, ft.applier, foundation, codersdk.SetFoundationStateRequest{State: stateFile("a", 6), ExpectedStateBuildID: &stateBuild.ID})
+				all[i].pushed <- err
+			}()
+		}
+		close(start)
+
+		for _, round := range all {
+			applyErr := testutil.RequireReceive(ctx, t, round.applied)
+			pushErr := testutil.RequireReceive(ctx, t, round.pushed)
+			var applies int
+			for _, build := range ft.builds(ctx, t, round.foundation) {
+				if build.Action == database.FoundationBuildActionApply {
+					applies++
+				}
+			}
+			pushes := len(stateBuilds(ctx, t, round.foundation)) - 1
+			if applyErr == nil {
+				// The Apply came first, and the push is refused because
+				// it has not finished.
+				sdkErr := requireStatus(t, pushErr, http.StatusConflict)
+				require.Equal(t, "An Apply or a Destroy of this foundation has not finished.", sdkErr.Message)
+				require.Equal(t, 2, applies)
+				require.Equal(t, 0, pushes)
+				continue
+			}
+			// The push came first, and the Apply is refused because its
+			// Plan is stale, and for nothing else.
+			sdkErr := requireStatus(t, applyErr, http.StatusConflict)
+			require.Equal(t, "The Plan is stale.", sdkErr.Message)
+			require.NoError(t, pushErr)
+			require.Equal(t, 1, applies)
+			require.Equal(t, 1, pushes)
+		}
+	})
+
+	t.Run("RefusedCallers", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, _, stateBuild := applied(t)
+		req := codersdk.SetFoundationStateRequest{State: stateFile("a", 6), ExpectedStateBuildID: &stateBuild.ID}
+		notAStateFile := codersdk.SetFoundationStateRequest{State: []byte("not a state file"), ExpectedStateBuildID: &stateBuild.ID}
+		// Callers who can read the foundation and cannot apply it, whatever
+		// they push.
+		for _, client := range []*codersdk.ExperimentalClient{ft.planner, ft.reader} {
+			_, err := push(ctx, client, foundation, req)
+			requireStatus(t, err, http.StatusForbidden)
+			_, err = push(ctx, client, foundation, notAStateFile)
+			requireStatus(t, err, http.StatusForbidden)
+		}
+		// The permission is asked before the body is read.
+		_, err := push(ctx, ft.applier, foundation, codersdk.SetFoundationStateRequest{})
+		requireStatus(t, err, http.StatusBadRequest)
+		_, err = push(ctx, ft.reader, foundation, codersdk.SetFoundationStateRequest{})
+		requireStatus(t, err, http.StatusForbidden)
+		_, err = push(ctx, ft.member, foundation, req)
+		requireStatus(t, err, http.StatusNotFound)
+		_, err = push(ctx, ft.otherOrgAdmin, foundation, req)
+		requireStatus(t, err, http.StatusNotFound)
+
+		require.Len(t, stateBuilds(ctx, t, foundation), 1)
+	})
+}
+
 // A request that creates a build waits while another transaction holds the
 // foundation's row lock, and then answers from what that transaction
 // committed.
@@ -1811,12 +2279,22 @@ func TestFoundationBuildRoutesWaitForTheRowLock(t *testing.T) {
 
 	for _, tc := range []struct {
 		name    string
-		request func(ctx context.Context, ft *foundationsTest, foundation database.Foundation, plan database.FoundationBuild) error
+		request func(ctx context.Context, ft *foundationsTest, foundation database.Foundation, plan, stateBuild database.FoundationBuild) error
 	}{
 		{
 			name: "Apply",
-			request: func(ctx context.Context, ft *foundationsTest, foundation database.Foundation, plan database.FoundationBuild) error {
+			request: func(ctx context.Context, ft *foundationsTest, foundation database.Foundation, plan, _ database.FoundationBuild) error {
 				_, err := ft.applier.CreateFoundationApply(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationApplyRequest{PlanBuildID: plan.ID})
+				return err
+			},
+		},
+		{
+			name: "StatePush",
+			request: func(ctx context.Context, ft *foundationsTest, foundation database.Foundation, _, stateBuild database.FoundationBuild) error {
+				_, err := ft.applier.SetFoundationState(ctx, ft.orgID, foundation.Name, codersdk.SetFoundationStateRequest{
+					State:                []byte(`{"version": 4, "serial": 2, "lineage": "a", "resources": []}`),
+					ExpectedStateBuildID: &stateBuild.ID,
+				})
 				return err
 			},
 		},
@@ -1845,7 +2323,7 @@ func TestFoundationBuildRoutesWaitForTheRowLock(t *testing.T) {
 
 			request := make(chan error, 1)
 			go func() {
-				request <- tc.request(ctx, ft, foundation, plan)
+				request <- tc.request(ctx, ft, foundation, plan, stateBuild)
 			}()
 			foundationstest.RequireWaitsForLock(ctx, t, ft.sqlDB)
 			select {

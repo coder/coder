@@ -16073,6 +16073,26 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 | `max_token_lifetime`       | integer | false    |              |                                                                                                                                                                                        |
 | `refresh_default_duration` | integer | false    |              | Refresh default duration is the default lifetime for OAuth2 refresh tokens. This should generally be longer than access token lifetimes to allow refreshing after access token expiry. |
 
+## codersdk.SetFoundationStateRequest
+
+```json
+{
+  "expected_state_build_id": "91c912a3-19b6-4ee9-a3fd-62431d9489af",
+  "force": true,
+  "state": "string",
+  "version_id": "9e94c502-ca41-4342-a7f7-af96b444512c"
+}
+```
+
+### Properties
+
+| Name                      | Type    | Required | Restrictions | Description                                                                                                                                                                        |
+|---------------------------|---------|----------|--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `expected_state_build_id` | string  | false    |              | Expected state build ID is the build the caller takes to hold the current state. It is unset when the foundation has no state.                                                     |
+| `force`                   | boolean | false    |              | Force skips the comparison of the pushed state's lineage and serial with the current state's.                                                                                      |
+| `state`                   | string  | true     |              | State is the Terraform state file. JSON carries it as a base64 string. The route checks its size. The field has no validation tag for it.                                          |
+| `version_id`              | string  | false    |              | Version ID is the version the Plan that carries the state runs. It defaults to the version of the build whose state is replaced, and is required when the foundation has no state. |
+
 ## codersdk.ShareableWorkspaceOwners
 
 ```json
