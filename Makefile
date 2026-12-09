@@ -1691,6 +1691,9 @@ GOTEST_FLAGS = -tags=testsmallbatch -v -timeout $(GOTEST_TIMEOUT) -p $(TEST_PARA
 # The most common use is to set TEST_COUNT=1 to avoid Go's test cache.
 ifdef TEST_COUNT
 GOTEST_FLAGS += -count=$(TEST_COUNT)
+ifdef TEST_EXEC
+GOTEST_FLAGS += -exec "$(TEST_EXEC)"
+endif
 endif
 
 ifdef TEST_SHORT
@@ -1720,11 +1723,17 @@ endif
 TEST_PACKAGES ?= ./...
 
 test:
+ifdef PG17_BENCH_DIRECT
+	$(GIT_FLAGS) gotestsum --format standard-quiet --raw-command -- \
+		./.github/scripts/pg17-test-exec.py --direct --reuse-binaries --uncached \
+		--package-parallelism $(TEST_PARALLEL_PACKAGES) $(TEST_PACKAGES)
+else
 	$(GIT_FLAGS) gotestsum --format standard-quiet \
 		$(GOTESTSUM_RETRY_FLAGS) \
 		--packages="$(TEST_PACKAGES)" \
 		-- \
 		$(GOTEST_FLAGS)
+endif
 .PHONY: test
 
 test-race: TEST_PARALLEL_PACKAGES := $(RACE_PARALLEL_PACKAGES)
