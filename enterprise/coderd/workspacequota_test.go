@@ -764,18 +764,24 @@ func TestWorkspaceQuota(t *testing.T) {
 		require.EqualValues(t, 40, consumed(user.ID, otherOrg.ID))
 	})
 
-	// ConsumedPredicateLocks checks that the consumed quota query does not
-	// take an SSI predicate lock on the whole workspace_builds table for a user
-	// with a long build history. Quota commits run this query under
-	// SERIALIZABLE isolation, and a relation-level SIRead lock makes every
-	// concurrent quota commit conflict with it, even for unrelated users.
+	// ConsumedPredicateLocks guards against the consumed quota query reading
+	// the owner's whole build history. Quota commits run this query under
+	// SERIALIZABLE isolation, and the sequential scan that such a read gets
+	// takes a relation-level SIRead lock on workspace_builds, which makes every
+	// concurrent quota commit conflict with it.
+	//
+	// This does not prove that unrelated owners' commits never conflict.
+	// Postgres promotes tuple locks to a page lock above
+	// max_pred_locks_per_page (2 by default) locked rows on one page, and
+	// latest builds created together share heap pages. It promotes them to a
+	// relation lock on the index above max_pred_locks_per_relation (32 by
+	// default), so the owner here stays well below 32 workspaces.
 	//
 	// The lock granularity follows the query plan, so this test depends on
-	// the planner. It seeds enough history and refreshes table statistics so
-	// that a query reading every build gets a sequential scan, as it does in
-	// production. Postgres also promotes tuple locks to a relation lock once a
-	// transaction holds more than max_pred_locks_per_relation (32 by default)
-	// on one relation, so this holds only for users with fewer workspaces.
+	// the planner. It seeds enough history, interleaved across workspaces and
+	// owners as real builds are, and refreshes table statistics so that a
+	// query reading every build gets a sequential scan, as it does in
+	// production.
 	t.Run("ConsumedPredicateLocks", func(t *testing.T) {
 		t.Parallel()
 
@@ -790,20 +796,25 @@ func TestWorkspaceQuota(t *testing.T) {
 			otherUserWorkspaces = 2
 			buildsPerWorkspace  = 60
 		)
-		seed := func(ownerID uuid.UUID, workspaces int) {
-			t.Helper()
-			for range workspaces {
-				ws := database.WorkspaceTable{OwnerID: ownerID, OrganizationID: org.ID}
-				for n := int32(1); n <= buildsPerWorkspace; n++ {
-					ws = dbfake.WorkspaceBuild(t, db, ws).Seed(database.WorkspaceBuild{
-						BuildNumber: n,
-						DailyCost:   1,
-					}).Do().Workspace
-				}
+		// Alternate owners so that their workspaces, and later their builds,
+		// are interleaved.
+		workspaces := make([]database.WorkspaceTable, 0, userWorkspaces+otherUserWorkspaces)
+		for i := range userWorkspaces {
+			workspaces = append(workspaces, database.WorkspaceTable{OwnerID: user.ID, OrganizationID: org.ID})
+			if i < otherUserWorkspaces {
+				workspaces = append(workspaces, database.WorkspaceTable{OwnerID: otherUser.ID, OrganizationID: org.ID})
 			}
 		}
-		seed(user.ID, userWorkspaces)
-		seed(otherUser.ID, otherUserWorkspaces)
+		// Create builds round-robin, one build number at a time across every
+		// workspace.
+		for n := int32(1); n <= buildsPerWorkspace; n++ {
+			for i := range workspaces {
+				workspaces[i] = dbfake.WorkspaceBuild(t, db, workspaces[i]).Seed(database.WorkspaceBuild{
+					BuildNumber: n,
+					DailyCost:   1,
+				}).Do().Workspace
+			}
+		}
 
 		_, err := sqlDB.ExecContext(ctx, "ANALYZE workspace_builds, workspaces")
 		require.NoError(t, err)
@@ -817,25 +828,31 @@ func TestWorkspaceQuota(t *testing.T) {
 		require.EqualValues(t, userWorkspaces, consumed)
 
 		// SIRead locks stay in pg_locks while the transaction is open. Count
-		// them on workspace_builds from another connection.
-		var relationLocks, finerLocks int
+		// them on workspace_builds and its (workspace_id, build_number) index
+		// from another connection.
+		var tableRelationLocks, indexRelationLocks, finerLocks int
 		err = sqlDB.QueryRowContext(ctx, `
 			SELECT
-				count(*) FILTER (WHERE locktype = 'relation'),
+				count(*) FILTER (WHERE locktype = 'relation' AND relation = 'workspace_builds'::regclass),
+				count(*) FILTER (WHERE locktype = 'relation' AND relation = 'workspace_builds_workspace_id_build_number_key'::regclass),
 				count(*) FILTER (WHERE locktype IN ('page', 'tuple'))
 			FROM pg_locks
 			WHERE
 				mode = 'SIReadLock' AND
 				database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND
-				relation = 'workspace_builds'::regclass
-		`).Scan(&relationLocks, &finerLocks)
+				relation IN (
+					'workspace_builds'::regclass,
+					'workspace_builds_workspace_id_build_number_key'::regclass
+				)
+		`).Scan(&tableRelationLocks, &indexRelationLocks, &finerLocks)
 		require.NoError(t, err)
 		require.NoError(t, tx.Done())
 
-		require.Zero(t, relationLocks, "quota query must not lock the whole workspace_builds table")
-		// Guard against a vacuous pass: the read did take predicate locks,
-		// just narrow ones.
-		require.Positive(t, finerLocks, "expected page or tuple SIRead locks on workspace_builds")
+		require.Zero(t, tableRelationLocks, "quota query must not lock the whole workspace_builds table")
+		require.Zero(t, indexRelationLocks, "quota query must not lock the whole workspace_builds_workspace_id_build_number_key index")
+		// Guard against a vacuous pass: the read did take page or tuple
+		// predicate locks.
+		require.Positive(t, finerLocks, "expected page or tuple SIRead locks on workspace_builds or its index")
 	})
 }
 
