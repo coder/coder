@@ -22,4 +22,4 @@
 #
 # After a rebase finishes, run fix_migration_numbers.sh once and commit
 # the result.
-000650_mcp_server_oauth2_client_metadata_document
+000651_chat_automations
