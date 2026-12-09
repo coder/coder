@@ -1920,6 +1920,62 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/organizations/{organization}/foundations/{foundation}/apply": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Create foundation apply",
+                "operationId": "create-foundation-apply",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Foundation ID or name",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Create foundation apply request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.CreateFoundationApplyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.FoundationBuild"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/organizations/{organization}/foundations/{foundation}/plan": {
             "post": {
                 "consumes": [
@@ -25881,6 +25937,19 @@ const docTemplate = `{
                 },
                 "phone_number": {
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.CreateFoundationApplyRequest": {
+            "type": "object",
+            "required": [
+                "plan_build_id"
+            ],
+            "properties": {
+                "plan_build_id": {
+                    "description": "PlanBuildID is a normal Plan that succeeded and is not stale.",
+                    "type": "string",
+                    "format": "uuid"
                 }
             }
         },

@@ -2,21 +2,30 @@ package coderd_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"regexp"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/foundations/foundationstest"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk"
 	"github.com/coder/coder/v2/testutil"
 )
+
+// rfc3339Time matches a time as time.RFC3339 formats it.
+var rfc3339Time = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})`)
 
 // foundationStateFile is a Terraform state file that holds no resources.
 var foundationStateFile = []byte(`{"version": 4, "serial": 1, "lineage": "a", "resources": []}`)
@@ -26,6 +35,78 @@ var foundationStateFile = []byte(`{"version": 4, "serial": 1, "lineage": "a", "r
 func (ft *foundationsTest) finishedBuild(t *testing.T, version database.FoundationVersion, seed database.FoundationBuildTable, minute int) database.FoundationBuild {
 	t.Helper()
 	return ft.build(t, version, seed, succeededFoundationJob(minute))
+}
+
+// planJobTags returns the tags that an Apply or a Destroy of the Plan gets:
+// those of the Plan's job, for the organization's provisioners.
+func (ft *foundationsTest) planJobTags(ctx context.Context, t *testing.T, plan database.FoundationBuild) map[string]string {
+	t.Helper()
+	job, err := ft.db.GetProvisionerJobByID(ctx, plan.JobID)
+	require.NoError(t, err)
+	tags := maps.Clone(map[string]string(job.Tags))
+	tags[provisionersdk.TagScope] = provisionersdk.ScopeOrganization
+	tags[provisionersdk.TagOwner] = ""
+	return tags
+}
+
+// completePlan ends the job of a Plan that a route created as a provisioner
+// would end one that succeeded, and stores a plan file.
+func (ft *foundationsTest) completePlan(ctx context.Context, t *testing.T, plan codersdk.FoundationBuild) {
+	t.Helper()
+	now := dbtime.Now()
+	require.NoError(t, ft.db.UpdateProvisionerJobWithCompleteWithStartedAtByID(ctx, database.UpdateProvisionerJobWithCompleteWithStartedAtByIDParams{
+		ID:          plan.Job.ID,
+		UpdatedAt:   now,
+		StartedAt:   sql.NullTime{Time: now, Valid: true},
+		CompletedAt: sql.NullTime{Time: now, Valid: true},
+	}))
+	stored, err := ft.db.UpdateFoundationBuildPlanResultByID(ctx, database.UpdateFoundationBuildPlanResultByIDParams{
+		ID:        plan.ID,
+		PlanFile:  []byte("plan file"),
+		UpdatedAt: now,
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, stored)
+}
+
+// insertQueuedApply inserts an Apply of the Plan with a job that waits for a
+// provisioner, through the given store.
+func (ft *foundationsTest) insertQueuedApply(ctx context.Context, store database.Store, version database.FoundationVersion, plan database.FoundationBuild) error {
+	now := dbtime.Now()
+	job, err := store.InsertProvisionerJob(ctx, database.InsertProvisionerJobParams{
+		ID:             uuid.New(),
+		CreatedAt:      now,
+		UpdatedAt:      now,
+		OrganizationID: ft.orgID,
+		InitiatorID:    ft.userID,
+		Provisioner:    database.ProvisionerTypeTerraform,
+		StorageMethod:  database.ProvisionerStorageMethodFile,
+		FileID:         version.FileID,
+		Type:           database.ProvisionerJobTypeFoundationBuild,
+		Input:          []byte("{}"),
+		Tags:           database.StringMap{},
+		TraceMetadata:  pqtype.NullRawMessage{},
+		LogsOverflowed: false,
+	})
+	if err != nil {
+		return err
+	}
+	return store.InsertFoundationBuild(ctx, database.InsertFoundationBuildParams{
+		ID:                    uuid.New(),
+		CreatedAt:             now,
+		UpdatedAt:             now,
+		FoundationID:          version.FoundationID,
+		OrganizationID:        ft.orgID,
+		FoundationVersionID:   version.ID,
+		Action:                database.FoundationBuildActionApply,
+		PlanMode:              database.NullFoundationPlanMode{},
+		InitiatorID:           ft.userID,
+		JobID:                 job.ID,
+		PlanBuildID:           uuid.NullUUID{UUID: plan.ID, Valid: true},
+		InputStateBuildID:     uuid.NullUUID{},
+		ProvisionerState:      nil,
+		ProvisionerStateKeyID: sql.NullString{},
+	})
 }
 
 // builds returns the foundation's builds as they are stored, newest first.
@@ -347,4 +428,403 @@ func TestPostFoundationPlan(t *testing.T) {
 			require.NotEqual(t, ft.readerID, job.InitiatorID)
 		}
 	})
+}
+
+func TestPostFoundationApply(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	normalPlan := database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}
+	apply := func(ctx context.Context, client *codersdk.ExperimentalClient, foundation database.Foundation, planBuildID uuid.UUID) (codersdk.FoundationBuild, error) {
+		return client.CreateFoundationApply(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationApplyRequest{PlanBuildID: planBuildID})
+	}
+	// applies returns the foundation's stored Applies.
+	applies := func(ctx context.Context, t *testing.T, foundation database.Foundation) []database.FoundationBuild {
+		var found []database.FoundationBuild
+		for _, build := range ft.builds(ctx, t, foundation) {
+			if build.Action == database.FoundationBuildActionApply {
+				found = append(found, build)
+			}
+		}
+		return found
+	}
+
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		planned := ft.version(t, foundation)
+		plan := ft.finishedBuild(t, planned, normalPlan, 0)
+		// A version pushed after the Plan is not the one the Apply runs.
+		ft.version(t, foundation)
+
+		// A caller who can read and apply the foundation, and nothing else.
+		build, err := apply(ctx, ft.applier, foundation, plan.ID)
+		require.NoError(t, err)
+		me, err := ft.applier.User(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, me.ID, build.InitiatorID)
+		require.Equal(t, me.ID, build.Job.InitiatorID)
+		require.Equal(t, codersdk.FoundationBuildActionApply, build.Action)
+		require.Empty(t, build.PlanMode)
+		require.Equal(t, &plan.ID, build.PlanBuildID)
+		require.Equal(t, planned.ID, build.FoundationVersionID)
+		require.Equal(t, planned.Name, build.FoundationVersionName)
+		require.EqualValues(t, 2, build.BuildNumber)
+		require.Equal(t, codersdk.ProvisionerJobPending, build.Job.Status)
+		require.Equal(t, codersdk.ProvisionerJobTypeFoundationBuild, build.Job.Type)
+		require.Equal(t, planned.FileID, build.Job.FileID)
+		require.Equal(t, ft.planJobTags(ctx, t, plan), build.Job.Tags)
+
+		stored := applies(ctx, t, foundation)
+		require.Len(t, stored, 1)
+		require.Equal(t, build.ID, stored[0].ID)
+		require.Equal(t, uuid.NullUUID{UUID: plan.ID, Valid: true}, stored[0].PlanBuildID)
+		job, err := ft.db.GetProvisionerJobByID(ctx, stored[0].JobID)
+		require.NoError(t, err)
+		var input provisionerdserver.FoundationBuildJob
+		require.NoError(t, json.Unmarshal(job.Input, &input))
+		require.Equal(t, build.ID, input.FoundationBuildID)
+	})
+
+	// A Plan that read the current state, after the Apply that wrote it
+	// finished, can be applied.
+	t.Run("WithState", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		stateBuild := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionApply,
+			ProvisionerState: foundationStateFile,
+		}, 0)
+		plan := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:            database.FoundationBuildActionPlan,
+			InputStateBuildID: uuid.NullUUID{UUID: stateBuild.ID, Valid: true},
+		}, 2)
+
+		build, err := apply(ctx, ft.admin, foundation, plan.ID)
+		require.NoError(t, err)
+		require.Equal(t, &plan.ID, build.PlanBuildID)
+	})
+
+	t.Run("NotAPlanThatCanBeApplied", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		other := ft.foundation(t)
+		otherPlan := ft.finishedBuild(t, ft.version(t, other), normalPlan, 0)
+		otherOrgFoundation := dbgen.Foundation(t, ft.db, database.Foundation{OrganizationID: ft.otherOrgID, CreatedBy: ft.userID})
+		otherOrgPlan := ft.finishedBuild(t, ft.version(t, otherOrgFoundation), normalPlan, 0)
+		failedPlan := ft.build(t, version, normalPlan, failedFoundationJob(0))
+		runningPlan := ft.build(t, version, normalPlan, runningFoundationJob(0))
+		destroyPlan := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:   database.FoundationBuildActionPlan,
+			PlanMode: database.NullFoundationPlanMode{FoundationPlanMode: database.FoundationPlanModeDestroy, Valid: true},
+		}, 0)
+		canceledApply := ft.build(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionApply}, database.ProvisionerJob{
+			CanceledAt:  sql.NullTime{Time: foundationJobBase, Valid: true},
+			CompletedAt: sql.NullTime{Time: foundationJobBase, Valid: true},
+		})
+
+		for name, planBuildID := range map[string]uuid.UUID{
+			"no ID":                        uuid.Nil,
+			"a Plan of another foundation": otherPlan.ID,
+			"a Plan that failed":           failedPlan.ID,
+			"a Plan that has not finished": runningPlan.ID,
+			"a destroy Plan":               destroyPlan.ID,
+			"a build that is not a Plan":   canceledApply.ID,
+		} {
+			_, err := apply(ctx, ft.admin, foundation, planBuildID)
+			sdkErr := requireStatus(t, err, http.StatusBadRequest)
+			require.Len(t, sdkErr.Validations, 1, name)
+			require.Equal(t, "plan_build_id", sdkErr.Validations[0].Field, name)
+		}
+		// A Plan that the caller cannot read answers as an ID that names no
+		// build.
+		for name, planBuildID := range map[string]uuid.UUID{
+			"no build": uuid.New(),
+			"a Plan of another organization's foundation": otherOrgPlan.ID,
+		} {
+			_, err := apply(ctx, ft.admin, foundation, planBuildID)
+			sdkErr := requireStatus(t, err, http.StatusNotFound)
+			require.Equal(t, "The Plan does not exist.", sdkErr.Message, name)
+		}
+		require.Len(t, applies(ctx, t, foundation), 1, "only the seeded Apply")
+		require.Empty(t, applies(ctx, t, other))
+		require.Empty(t, applies(ctx, t, otherOrgFoundation))
+	})
+
+	// An Apply's job has the tags of its Plan's job, whatever the
+	// foundation's tags have become since.
+	t.Run("TagsOfThePlan", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		const environment = "environment"
+		withTags := func(tags database.StringMap) database.Foundation {
+			return dbgen.Foundation(t, ft.db, database.Foundation{
+				OrganizationID:  ft.orgID,
+				CreatedBy:       ft.userID,
+				Provisioner:     database.ProvisionerTypeTerraform,
+				ProvisionerTags: tags,
+			})
+		}
+
+		foundation := withTags(database.StringMap{environment: "production"})
+		ft.version(t, foundation)
+		plan, err := ft.planner.CreateFoundationPlan(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationPlanRequest{})
+		require.NoError(t, err)
+		ft.completePlan(ctx, t, plan)
+		// The foundation's tags change after the Plan.
+		_, err = ft.db.UpdateFoundationMetaByID(ctx, database.UpdateFoundationMetaByIDParams{
+			ID:              foundation.ID,
+			UpdatedAt:       dbtime.Now(),
+			Name:            foundation.Name,
+			DisplayName:     foundation.DisplayName,
+			Description:     foundation.Description,
+			Icon:            foundation.Icon,
+			ProvisionerTags: database.StringMap{environment: "staging"},
+		})
+		require.NoError(t, err)
+
+		build, err := apply(ctx, ft.applier, foundation, plan.ID)
+		require.NoError(t, err)
+		require.Equal(t, map[string]string{
+			provisionersdk.TagScope: provisionersdk.ScopeOrganization,
+			provisionersdk.TagOwner: "",
+			environment:             "production",
+		}, build.Job.Tags)
+
+		// The job of this Plan names the provisioners of a user.
+		userTagged := withTags(database.StringMap{})
+		planJob := succeededFoundationJob(0)
+		planJob.Tags = database.StringMap{
+			provisionersdk.TagScope: provisionersdk.ScopeUser,
+			provisionersdk.TagOwner: ft.readerID.String(),
+			environment:             "production",
+		}
+		userPlan := ft.build(t, ft.version(t, userTagged), database.FoundationBuildTable{
+			Action:   database.FoundationBuildActionPlan,
+			PlanFile: []byte("plan file"),
+		}, planJob)
+		storedPlanJob, err := ft.db.GetProvisionerJobByID(ctx, userPlan.JobID)
+		require.NoError(t, err)
+		require.Equal(t, provisionersdk.ScopeUser, storedPlanJob.Tags[provisionersdk.TagScope])
+		require.Equal(t, ft.readerID.String(), storedPlanJob.Tags[provisionersdk.TagOwner])
+
+		// The scope and the owner are replaced, and the other tags stay.
+		build, err = apply(ctx, ft.applier, userTagged, userPlan.ID)
+		require.NoError(t, err)
+		require.Equal(t, ft.planJobTags(ctx, t, userPlan), build.Job.Tags)
+		require.Equal(t, "production", build.Job.Tags[environment])
+	})
+
+	// A Plan whose plan file is no longer stored cannot be applied.
+	t.Run("PlanFileMissing", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		plan := ft.finishedBuild(t, ft.version(t, foundation), database.FoundationBuildTable{
+			Action:   database.FoundationBuildActionPlan,
+			PlanFile: []byte{},
+		}, 0)
+
+		_, err := apply(ctx, ft.admin, foundation, plan.ID)
+		sdkErr := requireStatus(t, err, http.StatusConflict)
+		require.Contains(t, sdkErr.Message, "plan file")
+		require.Empty(t, applies(ctx, t, foundation))
+	})
+
+	t.Run("StalePlan", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		plan := ft.finishedBuild(t, version, normalPlan, 0)
+		// A state push after the Plan: the state is now on another build
+		// than the one the Plan read.
+		ft.build(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionPlan,
+			ProvisionerState: foundationStateFile,
+		}, database.ProvisionerJob{})
+
+		_, err := apply(ctx, ft.admin, foundation, plan.ID)
+		sdkErr := requireStatus(t, err, http.StatusConflict)
+		require.Contains(t, sdkErr.Message, "stale")
+		require.Empty(t, applies(ctx, t, foundation))
+	})
+
+	t.Run("AnotherInProgress", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		for name, action := range map[string]database.FoundationBuildAction{
+			"an Apply":  database.FoundationBuildActionApply,
+			"a Destroy": database.FoundationBuildActionDestroy,
+		} {
+			foundation := ft.foundation(t)
+			version := ft.version(t, foundation)
+			plan := ft.finishedBuild(t, version, normalPlan, 0)
+			inProgress := ft.build(t, version, database.FoundationBuildTable{Action: action}, runningFoundationJob(2))
+
+			_, err := apply(ctx, ft.admin, foundation, plan.ID)
+			sdkErr := requireStatus(t, err, http.StatusConflict)
+			// The response names the build and when its provisioner was
+			// last heard from.
+			require.Contains(t, sdkErr.Detail, inProgress.ID.String(), name)
+			heardFrom, err := time.Parse(time.RFC3339, rfc3339Time.FindString(sdkErr.Detail))
+			require.NoError(t, err, "%s: no time in %q", name, sdkErr.Detail)
+			require.WithinDuration(t, foundationJobBase.Add(2*time.Minute), heardFrom, time.Second, name)
+			require.Len(t, ft.builds(ctx, t, foundation), 2, name)
+		}
+	})
+
+	// The same Plan cannot be applied again while its Apply has not
+	// finished.
+	t.Run("Repeated", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		plan := ft.finishedBuild(t, ft.version(t, foundation), normalPlan, 0)
+
+		first, err := apply(ctx, ft.admin, foundation, plan.ID)
+		require.NoError(t, err)
+		_, err = apply(ctx, ft.admin, foundation, plan.ID)
+		sdkErr := requireStatus(t, err, http.StatusConflict)
+		require.Contains(t, sdkErr.Detail, first.ID.String())
+		require.Len(t, applies(ctx, t, foundation), 1)
+	})
+
+	// Requests that arrive at once create one Apply between them.
+	t.Run("AtOnce", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		const requests = 8
+		foundation := ft.foundation(t)
+		plan := ft.finishedBuild(t, ft.version(t, foundation), normalPlan, 0)
+
+		start := make(chan struct{})
+		results := make(chan error, requests)
+		for range requests {
+			go func() {
+				<-start
+				_, err := apply(ctx, ft.admin, foundation, plan.ID)
+				results <- err
+			}()
+		}
+		close(start)
+
+		created := 0
+		for range requests {
+			err := testutil.RequireReceive(ctx, t, results)
+			if err == nil {
+				created++
+				continue
+			}
+			requireStatus(t, err, http.StatusConflict)
+		}
+		require.Equal(t, 1, created)
+		require.Len(t, applies(ctx, t, foundation), 1)
+	})
+
+	t.Run("RefusedCallers", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		plan := ft.finishedBuild(t, ft.version(t, foundation), normalPlan, 0)
+
+		// A caller who may plan the foundation may not apply it, and
+		// neither may one who can only read it.
+		_, err := apply(ctx, ft.planner, foundation, plan.ID)
+		requireStatus(t, err, http.StatusForbidden)
+		_, err = apply(ctx, ft.reader, foundation, plan.ID)
+		requireStatus(t, err, http.StatusForbidden)
+		// Neither is told what an Apply would be refused for.
+		for _, client := range []*codersdk.ExperimentalClient{ft.planner, ft.reader} {
+			_, err = apply(ctx, client, foundation, uuid.New())
+			requireStatus(t, err, http.StatusForbidden)
+		}
+		// The permission is asked before the body is read.
+		_, err = apply(ctx, ft.applier, foundation, uuid.Nil)
+		requireStatus(t, err, http.StatusBadRequest)
+		_, err = apply(ctx, ft.reader, foundation, uuid.Nil)
+		requireStatus(t, err, http.StatusForbidden)
+		// The others cannot see it.
+		_, err = apply(ctx, ft.member, foundation, plan.ID)
+		requireStatus(t, err, http.StatusNotFound)
+		_, err = apply(ctx, ft.otherOrgAdmin, foundation, plan.ID)
+		requireStatus(t, err, http.StatusNotFound)
+
+		require.Empty(t, applies(ctx, t, foundation))
+	})
+}
+
+// A request that creates a build waits while another transaction holds the
+// foundation's row lock, and then answers from what that transaction
+// committed.
+func TestFoundationBuildRoutesWaitForTheRowLock(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		request func(ctx context.Context, ft *foundationsTest, foundation database.Foundation, plan database.FoundationBuild) error
+	}{
+		{
+			name: "Apply",
+			request: func(ctx context.Context, ft *foundationsTest, foundation database.Foundation, plan database.FoundationBuild) error {
+				_, err := ft.applier.CreateFoundationApply(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationApplyRequest{PlanBuildID: plan.ID})
+				return err
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			// A database of its own: the wait is looked for in all of it.
+			ft := newFoundationsTest(t)
+			ctx := testutil.Context(t, testutil.WaitLong)
+			foundation := ft.foundation(t)
+			version := ft.version(t, foundation)
+			stateBuild := ft.finishedBuild(t, version, database.FoundationBuildTable{
+				Action:           database.FoundationBuildActionApply,
+				ProvisionerState: foundationStateFile,
+			}, 0)
+			plan := ft.finishedBuild(t, version, database.FoundationBuildTable{
+				Action:            database.FoundationBuildActionPlan,
+				InputStateBuildID: uuid.NullUUID{UUID: stateBuild.ID, Valid: true},
+			}, 2)
+
+			// The holder locks the row and creates an Apply.
+			release, holder := ft.holdFoundationRow(ctx, t, foundation.ID, func(tx database.Store, _ database.Foundation) error {
+				return ft.insertQueuedApply(ctx, tx, version, plan)
+			})
+
+			request := make(chan error, 1)
+			go func() {
+				request <- tc.request(ctx, ft, foundation, plan)
+			}()
+			foundationstest.RequireWaitsForLock(ctx, t, ft.sqlDB)
+			select {
+			case err := <-request:
+				require.FailNow(t, "the request finished while the row lock was held", "error: %v", err)
+			default:
+			}
+
+			close(release)
+			require.NoError(t, testutil.TryReceive(ctx, t, holder))
+			requireStatus(t, testutil.TryReceive(ctx, t, request), http.StatusConflict)
+			// The state build, the Plan and the holder's Apply.
+			require.Len(t, ft.builds(ctx, t, foundation), 3)
+		})
+	}
 }

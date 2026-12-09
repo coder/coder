@@ -7506,6 +7506,20 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `last_name`    | string | false    |              |             |
 | `phone_number` | string | false    |              |             |
 
+## codersdk.CreateFoundationApplyRequest
+
+```json
+{
+  "plan_build_id": "26bcc05f-9b8f-4823-b437-d738089b6483"
+}
+```
+
+### Properties
+
+| Name            | Type   | Required | Restrictions | Description                                                     |
+|-----------------|--------|----------|--------------|-----------------------------------------------------------------|
+| `plan_build_id` | string | true     |              | Plan build ID is a normal Plan that succeeded and is not stale. |
+
 ## codersdk.CreateFoundationPlanRequest
 
 ```json

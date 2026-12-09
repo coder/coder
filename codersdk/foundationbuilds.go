@@ -162,3 +162,9 @@ type SetFoundationStateRequest struct {
 func (c *ExperimentalClient) CreateFoundationPlan(ctx context.Context, organizationID uuid.UUID, foundation string, req CreateFoundationPlanRequest) (FoundationBuild, error) {
 	return requestJSON[FoundationBuild](ctx, c.Client, http.MethodPost, foundationPath(organizationID, foundation, "plan"), http.StatusCreated, req)
 }
+
+// CreateFoundationApply starts an Apply that runs a Plan of a foundation,
+// which is named by its name or ID.
+func (c *ExperimentalClient) CreateFoundationApply(ctx context.Context, organizationID uuid.UUID, foundation string, req CreateFoundationApplyRequest) (FoundationBuild, error) {
+	return requestJSON[FoundationBuild](ctx, c.Client, http.MethodPost, foundationPath(organizationID, foundation, "apply"), http.StatusCreated, req)
+}

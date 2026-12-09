@@ -93,6 +93,78 @@ func (api *API) postFoundationPlan(rw http.ResponseWriter, r *http.Request) {
 	}))
 }
 
+// @Summary Create foundation apply
+// @ID create-foundation-apply
+// @Security CoderSessionToken
+// @Accept json
+// @Produce json
+// @Tags Organizations
+// @Param organization path string true "Organization ID or name"
+// @Param foundation path string true "Foundation ID or name"
+// @Param request body codersdk.CreateFoundationApplyRequest true "Create foundation apply request"
+// @Success 201 {object} codersdk.FoundationBuild
+// @Router /api/experimental/organizations/{organization}/foundations/{foundation}/apply [post]
+// @x-apidocgen {"skip": true}
+func (api *API) postFoundationApply(rw http.ResponseWriter, r *http.Request) {
+	if !api.Authorize(r, policy.ActionApply, httpmw.FoundationParam(r)) {
+		httpapi.Forbidden(rw)
+		return
+	}
+
+	var req codersdk.CreateFoundationApplyRequest
+	if !httpapi.Read(r.Context(), rw, r, &req) {
+		return
+	}
+	api.runFoundationPlan(rw, r, database.FoundationBuildActionApply, req.PlanBuildID)
+}
+
+// runFoundationPlan creates the Apply or the Destroy, which is what action
+// names, that runs the Plan with the given ID, and writes the response.
+func (api *API) runFoundationPlan(rw http.ResponseWriter, r *http.Request, action database.FoundationBuildAction, planBuildID uuid.UUID) {
+	var (
+		ctx        = r.Context()
+		apiKey     = httpmw.APIKey(r)
+		foundation = httpmw.FoundationParam(r)
+	)
+
+	var created createdFoundationBuild
+	err := foundations.WithLock(ctx, api.Database, api.Authorizer, foundation, policy.ActionApply, func(tx database.Store, locked *foundations.Locked) error {
+		plan, err := locked.CheckRun(ctx, planBuildID, action)
+		if err != nil {
+			return err
+		}
+		planJob, err := tx.GetProvisionerJobByID(ctx, plan.JobID)
+		if err != nil {
+			return xerrors.Errorf("get job of plan build %s: %w", plan.ID, err)
+		}
+		version, err := tx.GetFoundationVersionByID(ctx, plan.FoundationVersionID)
+		if err != nil {
+			return xerrors.Errorf("get version of plan build %s: %w", plan.ID, err)
+		}
+		created, err = insertFoundationBuild(ctx, tx, newFoundationBuild{
+			Foundation:  locked.Foundation(),
+			Version:     version,
+			InitiatorID: apiKey.UserID,
+			Action:      action,
+			PlanMode:    database.NullFoundationPlanMode{},
+			PlanBuildID: uuid.NullUUID{UUID: plan.ID, Valid: true},
+			Tags:        planJob.Tags,
+		})
+		return err
+	})
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, err)
+		return
+	}
+
+	api.postFoundationBuildJob(ctx, created.Job)
+	httpapi.Write(ctx, rw, http.StatusCreated, convertFoundationBuild(created.Build, created.Version.Name, database.GetProvisionerJobsByIDsWithQueuePositionRow{
+		ProvisionerJob: created.Job,
+		QueuePosition:  0,
+		QueueSize:      0,
+	}))
+}
+
 // newFoundationBuild is a build to create.
 type newFoundationBuild struct {
 	Foundation  database.Foundation
