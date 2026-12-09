@@ -1,0 +1,25 @@
+package codersdk
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+)
+
+// UserDefaultWorkspaceSchedule is the autostart and autostop schedule that
+// new workspaces of a user get when their create request sets neither.
+// A user who has not saved a default gets both fields empty.
+type UserDefaultWorkspaceSchedule struct {
+	// AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.
+	// Empty means autostart is off.
+	AutostartSchedule string `json:"autostart_schedule"`
+	// TTLMillis is how long a workspace runs after it starts. Nil means the
+	// workspace uses the template's default TTL.
+	TTLMillis *int64 `json:"ttl_ms,omitempty"`
+}
+
+// UserDefaultWorkspaceSchedule fetches the default workspace schedule of a
+// user.
+func (c *Client) UserDefaultWorkspaceSchedule(ctx context.Context, user string) (UserDefaultWorkspaceSchedule, error) {
+	return requestJSON[UserDefaultWorkspaceSchedule](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/users/%s/workspace-schedule", user), http.StatusOK, nil)
+}

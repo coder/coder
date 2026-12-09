@@ -12917,6 +12917,25 @@ export interface UserChatProviderConfig {
 	readonly byok_enabled: boolean;
 }
 
+// From codersdk/userworkspaceschedule.go
+/**
+ * UserDefaultWorkspaceSchedule is the autostart and autostop schedule that
+ * new workspaces of a user get when their create request sets neither.
+ * A user who has not saved a default gets both fields empty.
+ */
+export interface UserDefaultWorkspaceSchedule {
+	/**
+	 * AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.
+	 * Empty means autostart is off.
+	 */
+	readonly autostart_schedule: string;
+	/**
+	 * TTLMillis is how long a workspace runs after it starts. Nil means the
+	 * workspace uses the template's default TTL.
+	 */
+	readonly ttl_ms?: number;
+}
+
 // From codersdk/insights.go
 /**
  * UserLatency shows the connection latency for a user.
