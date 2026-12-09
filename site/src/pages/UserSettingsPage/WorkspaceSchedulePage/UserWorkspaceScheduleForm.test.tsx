@@ -82,3 +82,15 @@ test("turning off auto-stop saves no TTL", async () => {
 		ttl_ms: undefined,
 	});
 });
+
+test("checking the scope option saves it with the schedule", async () => {
+	const { onSave, user } = renderForm({ ttl_ms: eightHours });
+	await user.click(
+		screen.getByRole("checkbox", { name: "Apply to my existing workspaces" }),
+	);
+	expect(await savedRequest(onSave)).toEqual({
+		autostart_schedule: "",
+		ttl_ms: eightHours,
+		apply_to_existing_workspaces: true,
+	});
+});
