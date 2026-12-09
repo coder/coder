@@ -44,21 +44,23 @@ export const getOverviewWorkspaceStatus = (
 	if (!startup && !workspace.health.healthy) {
 		return { kind: "issue", label: "Unhealthy" };
 	}
-	const untilStop = deadline ? dayjs(deadline).diff(now) : Number.NaN;
-	if (untilStop <= 0) {
-		return { kind: "in_progress", label: "Stopping" };
-	}
-	if (
-		Number.isFinite(untilStop) &&
-		(isShutdownSoon(workspace, dayjs(now)) ||
-			isRequiredStopSoon(workspace, dayjs(now)))
-	) {
-		// Rounds up, so the last minute reads "1m" and not "0s".
-		const minutes = Math.ceil(untilStop / MINUTE_MS);
-		return {
-			kind: "stopping_soon",
-			label: `Stops in ${humanDurationShort(minutes * MINUTE_MS)}`,
-		};
+	if (deadline) {
+		const untilStop = dayjs(deadline).diff(now);
+		if (untilStop <= 0) {
+			return { kind: "in_progress", label: "Stopping" };
+		}
+		if (
+			isShutdownSoon(workspace, dayjs(now)) ||
+			isRequiredStopSoon(workspace, dayjs(now))
+		) {
+			// Rounds up to whole minutes, so the label shows no seconds and the
+			// last minute reads "1m".
+			const minutes = Math.ceil(untilStop / MINUTE_MS);
+			return {
+				kind: "stopping_soon",
+				label: `Stops in ${humanDurationShort(minutes * MINUTE_MS)}`,
+			};
+		}
 	}
 	if (startup) {
 		return { kind: "in_progress", label: startup.text };
