@@ -18101,6 +18101,34 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 | `url`     | string  | false    |              | URL to download the latest release of Coder.                            |
 | `version` | string  | false    |              | Version is the semantic version for the latest release of Coder.        |
 
+## codersdk.UpdateFoundationRequest
+
+```json
+{
+  "description": "string",
+  "display_name": "string",
+  "icon": "string",
+  "name": "string",
+  "prevent_destroy_with_workspaces": true,
+  "provisioner_tags": {
+    "property1": "string",
+    "property2": "string"
+  }
+}
+```
+
+### Properties
+
+| Name                              | Type    | Required | Restrictions | Description                                                                             |
+|-----------------------------------|---------|----------|--------------|-----------------------------------------------------------------------------------------|
+| `description`                     | string  | false    |              |                                                                                         |
+| `display_name`                    | string  | false    |              |                                                                                         |
+| `icon`                            | string  | false    |              |                                                                                         |
+| `name`                            | string  | false    |              |                                                                                         |
+| `prevent_destroy_with_workspaces` | boolean | false    |              | Changing prevent_destroy_with_workspaces needs apply. Naming the value it has does not. |
+| `provisioner_tags`                | object  | false    |              |                                                                                         |
+| » `[any property]`                | string  | false    |              |                                                                                         |
+
 ## codersdk.UpdateMCPServerConfigACLRequest
 
 ```json

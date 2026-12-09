@@ -1693,6 +1693,56 @@
 				}
 			}
 		},
+		"/api/experimental/organizations/{organization}/foundations/{foundation}": {
+			"patch": {
+				"consumes": ["application/json"],
+				"produces": ["application/json"],
+				"tags": ["Organizations"],
+				"summary": "Update foundation",
+				"operationId": "update-foundation",
+				"parameters": [
+					{
+						"type": "string",
+						"description": "Organization ID or name",
+						"name": "organization",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "Foundation ID or name",
+						"name": "foundation",
+						"in": "path",
+						"required": true
+					},
+					{
+						"description": "Update foundation request",
+						"name": "request",
+						"in": "body",
+						"required": true,
+						"schema": {
+							"$ref": "#/definitions/codersdk.UpdateFoundationRequest"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Foundation"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				],
+				"x-apidocgen": {
+					"skip": true
+				}
+			}
+		},
 		"/api/experimental/organizations/{organization}/members/{user}/skill-preferences": {
 			"get": {
 				"produces": ["application/json"],
@@ -31819,6 +31869,35 @@
 				"version": {
 					"description": "Version is the semantic version for the latest release of Coder.",
 					"type": "string"
+				}
+			}
+		},
+		"codersdk.UpdateFoundationRequest": {
+			"type": "object",
+			"properties": {
+				"description": {
+					"type": "string",
+					"maxLength": 128
+				},
+				"display_name": {
+					"type": "string"
+				},
+				"icon": {
+					"type": "string",
+					"maxLength": 256
+				},
+				"name": {
+					"type": "string"
+				},
+				"prevent_destroy_with_workspaces": {
+					"description": "Changing prevent_destroy_with_workspaces needs apply. Naming the value\nit has does not.",
+					"type": "boolean"
+				},
+				"provisioner_tags": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "string"
+					}
 				}
 			}
 		},

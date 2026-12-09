@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -14,6 +15,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/foundations/foundationstest"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
@@ -458,4 +460,564 @@ func TestPostFoundation(t *testing.T) {
 			require.Empty(t, stored(ctx, t, tc.req.Name), tc.field)
 		}
 	})
+}
+
+func TestPatchFoundation(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+
+	// seed inserts a foundation with every setting set, so that a request
+	// that leaves one out can be seen to keep it.
+	seed := func(t *testing.T) database.Foundation {
+		t.Helper()
+		return dbgen.Foundation(t, ft.db, database.Foundation{
+			OrganizationID:  ft.orgID,
+			CreatedBy:       ft.userID,
+			Provisioner:     database.ProvisionerTypeTerraform,
+			Name:            "before-" + uuid.NewString()[:8],
+			DisplayName:     "Before",
+			Description:     "Before the edit.",
+			Icon:            "/emojis/1f3d7.png",
+			ProvisionerTags: database.StringMap{"cluster": "a"},
+			CreatedAt:       dbtime.Now().Add(-time.Hour),
+			UpdatedAt:       dbtime.Now().Add(-time.Hour),
+		})
+	}
+	stored := func(ctx context.Context, t *testing.T, id uuid.UUID) database.Foundation {
+		t.Helper()
+		row, err := ft.db.GetFoundationByID(ctx, id)
+		require.NoError(t, err)
+		return row
+	}
+
+	t.Run("EverySetting", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		before := seed(t)
+		version := ft.version(t, before)
+
+		// The operator holds read, update and apply.
+		got, err := ft.operator.UpdateFoundation(ctx, ft.orgID, before.Name, codersdk.UpdateFoundationRequest{
+			Name:                         new("after-" + before.ID.String()[:8]),
+			DisplayName:                  new("After"),
+			Description:                  new("After the edit."),
+			Icon:                         new("/emojis/1f310.png"),
+			ProvisionerTags:              &map[string]string{"cluster": "b", "region": "c"},
+			PreventDestroyWithWorkspaces: new(false),
+		})
+		require.NoError(t, err)
+
+		row := stored(ctx, t, before.ID)
+		require.True(t, row.UpdatedAt.After(before.UpdatedAt), "updated_at")
+		require.Equal(t, database.Foundation{
+			ID:                           before.ID,
+			OrganizationID:               ft.orgID,
+			Name:                         "after-" + before.ID.String()[:8],
+			DisplayName:                  "After",
+			Description:                  "After the edit.",
+			Icon:                         "/emojis/1f310.png",
+			Provisioner:                  database.ProvisionerTypeTerraform,
+			ProvisionerTags:              database.StringMap{"cluster": "b", "region": "c"},
+			PreventDestroyWithWorkspaces: false,
+			CreatedBy:                    ft.userID,
+			CreatedAt:                    before.CreatedAt,
+			UpdatedAt:                    row.UpdatedAt,
+			Deleted:                      false,
+		}, row)
+
+		// The answer is the foundation as it is stored, with what its
+		// versions and builds say about it.
+		requireFoundationsEqual(t, []codersdk.Foundation{{
+			ID:                           row.ID,
+			OrganizationID:               ft.orgID,
+			Name:                         row.Name,
+			DisplayName:                  "After",
+			Description:                  "After the edit.",
+			Icon:                         "/emojis/1f310.png",
+			Provisioner:                  codersdk.ProvisionerTypeTerraform,
+			ProvisionerTags:              map[string]string{"cluster": "b", "region": "c"},
+			PreventDestroyWithWorkspaces: false,
+			CreatedByID:                  ft.userID,
+			CreatedAt:                    row.CreatedAt,
+			UpdatedAt:                    row.UpdatedAt,
+			Status:                       codersdk.FoundationStatusNeverApplied,
+			LatestVersionID:              &version.ID,
+		}}, []codersdk.Foundation{got})
+
+		require.True(t, ft.auditor.Contains(t, database.AuditLog{
+			Action:         database.AuditActionWrite,
+			ResourceType:   database.ResourceTypeFoundation,
+			ResourceID:     row.ID,
+			ResourceTarget: row.Name,
+			UserID:         ft.operatorID,
+			OrganizationID: ft.orgID,
+			StatusCode:     http.StatusOK,
+		}), "audit entry of the edit")
+		audited, auditedAfter := ft.audited(t, database.AuditActionWrite, row.ID)
+		require.Equal(t, before.Name, audited.Name)
+		require.True(t, audited.PreventDestroyWithWorkspaces)
+		require.Equal(t, row.Name, auditedAfter.Name)
+		require.False(t, auditedAfter.PreventDestroyWithWorkspaces)
+	})
+
+	t.Run("KeepsWhatIsNotNamed", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// Each request names one setting. The planner holds read and update.
+		// The foundation is named by its ID.
+		for _, tc := range []struct {
+			setting string
+			req     codersdk.UpdateFoundationRequest
+			want    func(row *database.Foundation)
+		}{
+			{
+				setting: "name",
+				req:     codersdk.UpdateFoundationRequest{Name: new("Only-This")},
+				want:    func(row *database.Foundation) { row.Name = "Only-This" },
+			},
+			{
+				setting: "display_name",
+				req:     codersdk.UpdateFoundationRequest{DisplayName: new("Only This")},
+				want:    func(row *database.Foundation) { row.DisplayName = "Only This" },
+			},
+			{
+				setting: "description",
+				req:     codersdk.UpdateFoundationRequest{Description: new("Only this.")},
+				want:    func(row *database.Foundation) { row.Description = "Only this." },
+			},
+			{
+				setting: "icon",
+				req:     codersdk.UpdateFoundationRequest{Icon: new("/emojis/1f310.png")},
+				want:    func(row *database.Foundation) { row.Icon = "/emojis/1f310.png" },
+			},
+			{
+				// Tags that are set to an empty map are stored as one.
+				setting: "provisioner_tags",
+				req:     codersdk.UpdateFoundationRequest{ProvisionerTags: &map[string]string{}},
+				want:    func(row *database.Foundation) { row.ProvisionerTags = database.StringMap{} },
+			},
+		} {
+			before := seed(t)
+			got, err := ft.planner.UpdateFoundation(ctx, ft.orgID, before.ID.String(), tc.req)
+			require.NoError(t, err, tc.setting)
+
+			want := before
+			tc.want(&want)
+			row := stored(ctx, t, before.ID)
+			require.True(t, row.UpdatedAt.After(before.UpdatedAt), "updated_at after an edit of %s", tc.setting)
+			want.UpdatedAt = row.UpdatedAt
+			require.Equal(t, want, row, tc.setting)
+
+			require.Equal(t, want.Name, got.Name, tc.setting)
+			require.Equal(t, want.DisplayName, got.DisplayName, tc.setting)
+			require.Equal(t, want.Description, got.Description, tc.setting)
+			require.Equal(t, want.Icon, got.Icon, tc.setting)
+			require.Equal(t, map[string]string(want.ProvisionerTags), got.ProvisionerTags, tc.setting)
+		}
+	})
+
+	t.Run("NothingToChange", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		before := seed(t)
+		for _, req := range []codersdk.UpdateFoundationRequest{
+			{},
+			{
+				Name:                         new(before.Name),
+				DisplayName:                  new(before.DisplayName),
+				Description:                  new(before.Description),
+				Icon:                         new(before.Icon),
+				ProvisionerTags:              &map[string]string{"cluster": "a"},
+				PreventDestroyWithWorkspaces: new(true),
+			},
+		} {
+			got, err := ft.planner.UpdateFoundation(ctx, ft.orgID, before.Name, req)
+			require.NoError(t, err)
+			require.Equal(t, before.ID, got.ID)
+			require.Equal(t, before, stored(ctx, t, before.ID))
+		}
+	})
+
+	t.Run("PreventDestroyWithWorkspaces", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		before := seed(t)
+		require.True(t, before.PreventDestroyWithWorkspaces)
+
+		// The planner cannot change it, and nothing else of the request is
+		// stored either.
+		_, err := ft.planner.UpdateFoundation(ctx, ft.orgID, before.Name, codersdk.UpdateFoundationRequest{
+			Description:                  new("Not stored."),
+			PreventDestroyWithWorkspaces: new(false),
+		})
+		apiErr := requireStatus(t, err, http.StatusForbidden)
+		require.Equal(t, "Changing prevent_destroy_with_workspaces needs the apply permission.", apiErr.Message)
+		require.Equal(t, before, stored(ctx, t, before.ID))
+
+		// The applier holds read and apply, and not update.
+		_, err = ft.applier.UpdateFoundation(ctx, ft.orgID, before.Name, codersdk.UpdateFoundationRequest{
+			PreventDestroyWithWorkspaces: new(false),
+		})
+		requireStatus(t, err, http.StatusForbidden)
+		require.Equal(t, before, stored(ctx, t, before.ID))
+
+		got, err := ft.operator.UpdateFoundation(ctx, ft.orgID, before.Name, codersdk.UpdateFoundationRequest{
+			PreventDestroyWithWorkspaces: new(false),
+		})
+		require.NoError(t, err)
+		require.False(t, got.PreventDestroyWithWorkspaces)
+		row := stored(ctx, t, before.ID)
+		require.False(t, row.PreventDestroyWithWorkspaces)
+		require.True(t, row.UpdatedAt.After(before.UpdatedAt), "updated_at")
+
+		// The planner may name the value it has.
+		got, err = ft.planner.UpdateFoundation(ctx, ft.orgID, before.Name, codersdk.UpdateFoundationRequest{
+			Description:                  new("Stored."),
+			PreventDestroyWithWorkspaces: new(false),
+		})
+		require.NoError(t, err)
+		require.Equal(t, "Stored.", got.Description)
+		require.False(t, got.PreventDestroyWithWorkspaces)
+	})
+
+	t.Run("NotAllowed", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		before := seed(t)
+		req := codersdk.UpdateFoundationRequest{Description: new("Not stored.")}
+
+		// These callers can read the foundation and hold no update.
+		for name, caller := range map[string]*codersdk.ExperimentalClient{
+			"reader":  ft.reader,
+			"applier": ft.applier,
+			"deleter": ft.deleter,
+		} {
+			_, err := caller.UpdateFoundation(ctx, ft.orgID, before.Name, req)
+			requireStatus(t, err, http.StatusForbidden)
+			require.Equal(t, before, stored(ctx, t, before.ID), name)
+		}
+		// They are told so, whatever the request holds.
+		_, err := ft.reader.UpdateFoundation(ctx, ft.orgID, before.Name, codersdk.UpdateFoundationRequest{Name: new("not a name")})
+		requireStatus(t, err, http.StatusForbidden)
+
+		// These cannot read it.
+		for name, caller := range map[string]*codersdk.ExperimentalClient{
+			"member":        ft.member,
+			"creator":       ft.creator,
+			"otherOrgAdmin": ft.otherOrgAdmin,
+		} {
+			_, err := caller.UpdateFoundation(ctx, ft.orgID, before.Name, req)
+			requireStatus(t, err, http.StatusNotFound)
+			require.Equal(t, before, stored(ctx, t, before.ID), name)
+		}
+	})
+
+	t.Run("Refused", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		before := seed(t)
+		other := seed(t)
+
+		_, err := ft.planner.UpdateFoundation(ctx, ft.orgID, before.Name, codersdk.UpdateFoundationRequest{
+			Name: new("0123456789abcdef0123456789abcdef"),
+		})
+		apiErr := requireStatus(t, err, http.StatusBadRequest)
+		require.Equal(t, "The name parses as an ID.", apiErr.Message)
+
+		for _, tags := range []map[string]string{
+			{"scope": "organization"},
+			{"cluster": "b", "owner": ""},
+		} {
+			_, err = ft.planner.UpdateFoundation(ctx, ft.orgID, before.Name, codersdk.UpdateFoundationRequest{
+				Description:     new("Not stored."),
+				ProvisionerTags: &tags,
+			})
+			apiErr = requireStatus(t, err, http.StatusBadRequest)
+			require.Equal(t, "The provisioner tags hold a key that a foundation cannot set.", apiErr.Message)
+		}
+
+		// The name of another foundation, in another case.
+		taken := strings.ToUpper(other.Name)
+		_, err = ft.planner.UpdateFoundation(ctx, ft.orgID, before.Name, codersdk.UpdateFoundationRequest{
+			Description: new("Not stored."),
+			Name:        &taken,
+		})
+		apiErr = requireStatus(t, err, http.StatusConflict)
+		require.Equal(t, fmt.Sprintf("A foundation named %q already exists in the organization.", taken), apiErr.Message)
+
+		for _, tc := range []struct {
+			field string
+			req   codersdk.UpdateFoundationRequest
+		}{
+			{field: "name", req: codersdk.UpdateFoundationRequest{Name: new("not a name")}},
+			{field: "name", req: codersdk.UpdateFoundationRequest{Name: new("")}},
+			{field: "display_name", req: codersdk.UpdateFoundationRequest{DisplayName: new(" padded ")}},
+			{field: "description", req: codersdk.UpdateFoundationRequest{Description: new(strings.Repeat("a", 129))}},
+			{field: "icon", req: codersdk.UpdateFoundationRequest{Icon: new(strings.Repeat("a", 257))}},
+			// A NUL character.
+			{field: "display_name", req: codersdk.UpdateFoundationRequest{DisplayName: new("a\x00b")}},
+			{field: "description", req: codersdk.UpdateFoundationRequest{Description: new("a\x00b")}},
+			{field: "icon", req: codersdk.UpdateFoundationRequest{Icon: new("a\x00b")}},
+		} {
+			_, err = ft.planner.UpdateFoundation(ctx, ft.orgID, before.Name, tc.req)
+			apiErr = requireStatus(t, err, http.StatusBadRequest)
+			require.Len(t, apiErr.Validations, 1, tc.field)
+			require.Equal(t, tc.field, apiErr.Validations[0].Field)
+		}
+
+		require.Equal(t, before, stored(ctx, t, before.ID))
+
+		// Its own name in another case is not taken.
+		own := strings.ToUpper(before.Name)
+		got, err := ft.planner.UpdateFoundation(ctx, ft.orgID, before.Name, codersdk.UpdateFoundationRequest{Name: &own})
+		require.NoError(t, err)
+		require.Equal(t, own, got.Name)
+	})
+
+	t.Run("TakenNameDoesNotWait", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		before := seed(t)
+		other := seed(t)
+
+		// Another edit holds the row of the other foundation and has given
+		// its name up, and has not committed. A write of that name waits
+		// for it.
+		release, holder := ft.holdFoundationRow(ctx, t, other.ID, func(tx database.Store, current database.Foundation) error {
+			_, err := tx.UpdateFoundationMetaByID(ctx, database.UpdateFoundationMetaByIDParams{
+				ID:              current.ID,
+				UpdatedAt:       dbtime.Now(),
+				Name:            "given-up-" + current.ID.String()[:8],
+				DisplayName:     current.DisplayName,
+				Description:     current.Description,
+				Icon:            current.Icon,
+				ProvisionerTags: current.ProvisionerTags,
+			})
+			return err
+		})
+
+		// The edit is answered while the row is held.
+		_, err := ft.planner.UpdateFoundation(ctx, ft.orgID, before.Name, codersdk.UpdateFoundationRequest{Name: &other.Name})
+		apiErr := requireStatus(t, err, http.StatusConflict)
+		require.Equal(t, fmt.Sprintf("A foundation named %q already exists in the organization.", other.Name), apiErr.Message)
+
+		close(release)
+		require.NoError(t, testutil.TryReceive(ctx, t, holder))
+		require.Equal(t, before, stored(ctx, t, before.ID))
+	})
+
+	t.Run("Deleted", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		deleted := dbgen.Foundation(t, ft.db, database.Foundation{
+			OrganizationID: ft.orgID,
+			CreatedBy:      ft.userID,
+			Provisioner:    database.ProvisionerTypeTerraform,
+			Deleted:        true,
+		})
+		_, err := ft.planner.UpdateFoundation(ctx, ft.orgID, deleted.ID.String(), codersdk.UpdateFoundationRequest{
+			Description: new("Not stored."),
+		})
+		requireStatus(t, err, http.StatusNotFound)
+		require.Empty(t, stored(ctx, t, deleted.ID).Description)
+	})
+}
+
+// holdFoundationRow locks the row of a foundation in a transaction, runs
+// change in it and keeps the transaction open. It returns when the row is
+// locked and changed. Closing release commits the transaction, and done then
+// receives its error.
+func (ft *foundationsTest) holdFoundationRow(ctx context.Context, t *testing.T, id uuid.UUID, change func(tx database.Store, current database.Foundation) error) (release chan<- struct{}, done <-chan error) {
+	t.Helper()
+
+	locked, releaseCh, doneCh := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		doneCh <- ft.db.InTx(func(tx database.Store) error {
+			current, err := tx.GetFoundationByIDForUpdate(ctx, id)
+			if err != nil {
+				return err
+			}
+			if err := change(tx, current); err != nil {
+				return err
+			}
+			close(locked)
+			select {
+			case <-releaseCh:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}, nil)
+	}()
+	testutil.TryReceive(ctx, t, locked)
+	return releaseCh, doneCh
+}
+
+// TestPatchFoundationKeepsConcurrentEdit shows that an edit keeps what
+// another edit of the same foundation stored while it waited.
+func TestPatchFoundationKeepsConcurrentEdit(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	before := ft.foundation(t)
+
+	// Another edit holds the row and has changed the description.
+	release, first := ft.holdFoundationRow(ctx, t, before.ID, func(tx database.Store, current database.Foundation) error {
+		_, err := tx.UpdateFoundationMetaByID(ctx, database.UpdateFoundationMetaByIDParams{
+			ID:              current.ID,
+			UpdatedAt:       dbtime.Now(),
+			Name:            current.Name,
+			DisplayName:     current.DisplayName,
+			Description:     "From the first edit.",
+			Icon:            current.Icon,
+			ProvisionerTags: current.ProvisionerTags,
+		})
+		return err
+	})
+
+	second := make(chan error, 1)
+	go func() {
+		_, err := ft.planner.UpdateFoundation(ctx, ft.orgID, before.ID.String(), codersdk.UpdateFoundationRequest{
+			Icon: new("/emojis/1f310.png"),
+		})
+		second <- err
+	}()
+	foundationstest.RequireWaitsForLock(ctx, t, ft.sqlDB)
+	close(release)
+	require.NoError(t, testutil.TryReceive(ctx, t, first))
+	require.NoError(t, testutil.TryReceive(ctx, t, second))
+
+	row, err := ft.db.GetFoundationByID(ctx, before.ID)
+	require.NoError(t, err)
+	require.Equal(t, "From the first edit.", row.Description)
+	require.Equal(t, "/emojis/1f310.png", row.Icon)
+
+	// The audit entry of the second edit starts from what the first stored.
+	audited, auditedAfter := ft.audited(t, database.AuditActionWrite, before.ID)
+	require.Equal(t, "From the first edit.", audited.Description)
+	require.Empty(t, audited.Icon)
+	require.Equal(t, "/emojis/1f310.png", auditedAfter.Icon)
+}
+
+// TestPatchFoundationSettingChangedMeanwhile shows that an edit compares
+// prevent_destroy_with_workspaces with the value the foundation has when its
+// row is locked. Each edit names true, the value the foundation has when the
+// edit is sent, while another edit holds the row and has turned it off.
+func TestPatchFoundationSettingChangedMeanwhile(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		caller func(ft *foundationsTest) *codersdk.ExperimentalClient
+		// wantStatus is 0 when the edit is stored.
+		wantStatus int
+	}{
+		{
+			// The operator holds apply. The value it names is stored.
+			name:   "WithApply",
+			caller: func(ft *foundationsTest) *codersdk.ExperimentalClient { return ft.operator },
+		},
+		{
+			// The planner holds no apply. Its edit is refused.
+			name:       "WithoutApply",
+			caller:     func(ft *foundationsTest) *codersdk.ExperimentalClient { return ft.planner },
+			wantStatus: http.StatusForbidden,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ft := newFoundationsTest(t)
+			ctx := testutil.Context(t, testutil.WaitLong)
+			before := ft.foundation(t)
+			require.True(t, before.PreventDestroyWithWorkspaces)
+
+			release, first := ft.holdFoundationRow(ctx, t, before.ID, func(tx database.Store, current database.Foundation) error {
+				_, err := tx.UpdateFoundationPreventDestroyWithWorkspacesByID(ctx, database.UpdateFoundationPreventDestroyWithWorkspacesByIDParams{
+					ID:                           current.ID,
+					UpdatedAt:                    dbtime.Now(),
+					PreventDestroyWithWorkspaces: false,
+				})
+				return err
+			})
+
+			second := make(chan error, 1)
+			go func() {
+				_, err := tc.caller(ft).UpdateFoundation(ctx, ft.orgID, before.ID.String(), codersdk.UpdateFoundationRequest{
+					Description:                  new("With the setting."),
+					PreventDestroyWithWorkspaces: new(true),
+				})
+				second <- err
+			}()
+			foundationstest.RequireWaitsForLock(ctx, t, ft.sqlDB)
+			close(release)
+			require.NoError(t, testutil.TryReceive(ctx, t, first))
+			err := testutil.TryReceive(ctx, t, second)
+
+			row, getErr := ft.db.GetFoundationByID(ctx, before.ID)
+			require.NoError(t, getErr)
+			if tc.wantStatus == 0 {
+				require.NoError(t, err)
+				require.True(t, row.PreventDestroyWithWorkspaces)
+				require.Equal(t, "With the setting.", row.Description)
+				return
+			}
+			apiErr := requireStatus(t, err, tc.wantStatus)
+			require.Equal(t, "Changing prevent_destroy_with_workspaces needs the apply permission.", apiErr.Message)
+			require.False(t, row.PreventDestroyWithWorkspaces)
+			require.Empty(t, row.Description)
+		})
+	}
+}
+
+// TestPatchFoundationEditsAtOnce sends two edits of one foundation at the
+// same moment, with nothing holding its row, and requires that both are
+// stored.
+func TestPatchFoundationEditsAtOnce(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	const rounds = 8
+	type round struct {
+		id   uuid.UUID
+		errs chan error
+	}
+	start := make(chan struct{})
+	all := make([]round, rounds)
+	for i := range all {
+		foundation := ft.foundation(t)
+		all[i] = round{id: foundation.ID, errs: make(chan error, 2)}
+		for _, req := range []codersdk.UpdateFoundationRequest{
+			{Description: new("At once.")},
+			{Icon: new("/emojis/1f310.png")},
+		} {
+			go func() {
+				<-start
+				_, err := ft.planner.UpdateFoundation(ctx, ft.orgID, foundation.ID.String(), req)
+				all[i].errs <- err
+			}()
+		}
+	}
+	close(start)
+
+	for _, round := range all {
+		require.NoError(t, testutil.TryReceive(ctx, t, round.errs))
+		require.NoError(t, testutil.TryReceive(ctx, t, round.errs))
+		row, err := ft.db.GetFoundationByID(ctx, round.id)
+		require.NoError(t, err)
+		require.Equal(t, "At once.", row.Description)
+		require.Equal(t, "/emojis/1f310.png", row.Icon)
+	}
 }

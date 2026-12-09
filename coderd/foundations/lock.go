@@ -410,6 +410,24 @@ func (l *Locked) checkDeleteNeedsAttach(ctx context.Context, overrides DeleteOve
 	return err
 }
 
+// CheckDestroyProtectionChange refuses, with ErrProtectionChangeNeedsApply,
+// a request that names the given value for prevent_destroy_with_workspaces
+// from a caller who may not apply the foundation. Changing
+// prevent_destroy_with_workspaces needs apply. Naming the value it has does
+// not.
+//
+// revive:disable-next-line:flag-parameter // requested is the value the request names, not a mode of the check.
+func (l *Locked) CheckDestroyProtectionChange(ctx context.Context, requested bool) error {
+	if requested == l.foundation.PreventDestroyWithWorkspaces {
+		return nil
+	}
+	err := authorize(ctx, l.auth, policy.ActionApply, l.foundation)
+	if isUnauthorized(err) {
+		return ErrProtectionChangeNeedsApply
+	}
+	return err
+}
+
 // isNotFound reports whether a read found no row that the caller can read.
 func isNotFound(err error) bool {
 	return errors.Is(err, sql.ErrNoRows) || isUnauthorized(err)

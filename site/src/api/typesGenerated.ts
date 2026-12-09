@@ -12306,6 +12306,10 @@ export interface UpdateFoundationRequest {
 	readonly description?: string;
 	readonly icon?: string;
 	readonly provisioner_tags?: Record<string, string>;
+	/**
+	 * Changing prevent_destroy_with_workspaces needs apply. Naming the value
+	 * it has does not.
+	 */
 	readonly prevent_destroy_with_workspaces?: boolean;
 }
 

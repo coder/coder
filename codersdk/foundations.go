@@ -104,12 +104,14 @@ type CreateFoundationRequest struct {
 // UpdateFoundationRequest changes the fields that are set and keeps the
 // others.
 type UpdateFoundationRequest struct {
-	Name                         *string            `json:"name,omitempty" validate:"omitempty,template_name"`
-	DisplayName                  *string            `json:"display_name,omitempty" validate:"omitempty,template_display_name"`
-	Description                  *string            `json:"description,omitempty" validate:"omitempty,lte=128"`
-	Icon                         *string            `json:"icon,omitempty" validate:"omitempty,lte=256"`
-	ProvisionerTags              *map[string]string `json:"provisioner_tags,omitempty"`
-	PreventDestroyWithWorkspaces *bool              `json:"prevent_destroy_with_workspaces,omitempty"`
+	Name            *string            `json:"name,omitempty" validate:"omitempty,template_name"`
+	DisplayName     *string            `json:"display_name,omitempty" validate:"omitempty,template_display_name"`
+	Description     *string            `json:"description,omitempty" validate:"omitempty,lte=128"`
+	Icon            *string            `json:"icon,omitempty" validate:"omitempty,lte=256"`
+	ProvisionerTags *map[string]string `json:"provisioner_tags,omitempty"`
+	// Changing prevent_destroy_with_workspaces needs apply. Naming the value
+	// it has does not.
+	PreventDestroyWithWorkspaces *bool `json:"prevent_destroy_with_workspaces,omitempty"`
 }
 
 // DeleteFoundationOptions are the query parameters of a foundation delete.
@@ -156,4 +158,10 @@ func (c *ExperimentalClient) Foundations(ctx context.Context, organizationID uui
 // CreateFoundation creates a foundation in an organization.
 func (c *ExperimentalClient) CreateFoundation(ctx context.Context, organizationID uuid.UUID, req CreateFoundationRequest) (Foundation, error) {
 	return requestJSON[Foundation](ctx, c.Client, http.MethodPost, foundationPath(organizationID), http.StatusCreated, req)
+}
+
+// UpdateFoundation changes the settings of a foundation, which is named by
+// its name or ID.
+func (c *ExperimentalClient) UpdateFoundation(ctx context.Context, organizationID uuid.UUID, foundation string, req UpdateFoundationRequest) (Foundation, error) {
+	return requestJSON[Foundation](ctx, c.Client, http.MethodPatch, foundationPath(organizationID, foundation), http.StatusOK, req)
 }

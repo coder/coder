@@ -47,6 +47,10 @@ var (
 	// ErrDeleteNeedsAttach refuses a forced delete from a caller who may
 	// not attach templates to the foundation.
 	ErrDeleteNeedsAttach = xerrors.New("delete needs attach")
+	// ErrProtectionChangeNeedsApply refuses a change of
+	// prevent_destroy_with_workspaces from a caller who may not apply the
+	// foundation.
+	ErrProtectionChangeNeedsApply = xerrors.New("change of prevent_destroy_with_workspaces needs apply")
 	// ErrStateHoldsResources refuses a delete while the current state holds
 	// resources.
 	ErrStateHoldsResources = xerrors.New("state holds resources")

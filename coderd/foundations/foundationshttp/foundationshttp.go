@@ -170,6 +170,11 @@ func refusal(err error) (int, codersdk.Response, bool) {
 			Message: "Deleting this foundation with force needs the attach permission.",
 			Detail:  "A delete needs attach when force is set.",
 		}, true
+	case errors.Is(err, foundations.ErrProtectionChangeNeedsApply):
+		return http.StatusForbidden, codersdk.Response{
+			Message: "Changing prevent_destroy_with_workspaces needs the apply permission.",
+			Detail:  "Naming the value the setting has does not.",
+		}, true
 	case errors.Is(err, foundations.ErrStateHoldsResources):
 		return http.StatusConflict, codersdk.Response{
 			Message: "The foundation's state holds resources.",

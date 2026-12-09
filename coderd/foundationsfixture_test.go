@@ -2,6 +2,7 @@ package coderd_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 // callers the Foundations routes are tested with.
 type foundationsTest struct {
 	db    database.Store
+	sqlDB *sql.DB
 	orgID uuid.UUID
 	// otherOrgID is an organization that only otherOrgAdmin belongs to.
 	otherOrgID uuid.UUID
@@ -49,6 +51,10 @@ type foundationsTest struct {
 	// applier can read and apply the organization's foundations, which
 	// covers the state and not a Plan.
 	applier *codersdk.ExperimentalClient
+	// operator can read, update and apply the organization's foundations,
+	// which covers every setting.
+	operator   *codersdk.ExperimentalClient
+	operatorID uuid.UUID
 	// deleter can read and delete the organization's foundations.
 	deleter *codersdk.ExperimentalClient
 	// attacher can read the organization's foundations and attach templates
@@ -65,8 +71,16 @@ func newFoundationsTest(t *testing.T) *foundationsTest {
 
 	// The tests seed and inspect rows through db, which is the store
 	// without the authorization that the deployment wraps it in.
-	db, ps := dbtestutil.NewDB(t)
-	auditor := audit.NewMock()
+	db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	// An audit entry of a foundation holds the foundation before and after.
+	auditor := audit.NewMockWithDiffFn(func(old, newVal any) audit.Map {
+		before, isOld := old.(database.Foundation)
+		after, isNew := newVal.(database.Foundation)
+		if !isOld || !isNew {
+			return audit.Map{}
+		}
+		return audit.Map{"foundation": {Old: before, New: after}}
+	})
 	ownerClient := coderdtest.New(t, &coderdtest.Options{
 		Database: db,
 		Pubsub:   ps,
@@ -102,6 +116,7 @@ func newFoundationsTest(t *testing.T) *foundationsTest {
 	creatorRole := customRole("foundation-creator", policy.ActionCreate)
 	plannerRole := customRole("foundation-planner", policy.ActionRead, policy.ActionUpdate)
 	applierRole := customRole("foundation-applier", policy.ActionRead, policy.ActionApply)
+	operatorRole := customRole("foundation-operator", policy.ActionRead, policy.ActionUpdate, policy.ActionApply)
 	deleterRole := customRole("foundation-deleter", policy.ActionRead, policy.ActionDelete)
 	attacherRole := customRole("foundation-attacher", policy.ActionRead, policy.ActionAttach)
 
@@ -110,6 +125,7 @@ func newFoundationsTest(t *testing.T) *foundationsTest {
 	creator, creatorUser := coderdtest.CreateAnotherUser(t, ownerClient, owner.OrganizationID, creatorRole)
 	planner, plannerUser := coderdtest.CreateAnotherUser(t, ownerClient, owner.OrganizationID, plannerRole)
 	applier, _ := coderdtest.CreateAnotherUser(t, ownerClient, owner.OrganizationID, applierRole)
+	operator, operatorUser := coderdtest.CreateAnotherUser(t, ownerClient, owner.OrganizationID, operatorRole)
 	deleter, _ := coderdtest.CreateAnotherUser(t, ownerClient, owner.OrganizationID, deleterRole)
 	attacher, _ := coderdtest.CreateAnotherUser(t, ownerClient, owner.OrganizationID, attacherRole)
 	member, _ := coderdtest.CreateAnotherUser(t, ownerClient, owner.OrganizationID)
@@ -127,6 +143,7 @@ func newFoundationsTest(t *testing.T) *foundationsTest {
 
 	return &foundationsTest{
 		db:            db,
+		sqlDB:         sqlDB,
 		orgID:         owner.OrganizationID,
 		otherOrgID:    otherOrg.ID,
 		userID:        owner.UserID,
@@ -139,11 +156,40 @@ func newFoundationsTest(t *testing.T) *foundationsTest {
 		planner:       codersdk.NewExperimentalClient(planner),
 		plannerID:     plannerUser.ID,
 		applier:       codersdk.NewExperimentalClient(applier),
+		operator:      codersdk.NewExperimentalClient(operator),
+		operatorID:    operatorUser.ID,
 		deleter:       codersdk.NewExperimentalClient(deleter),
 		attacher:      codersdk.NewExperimentalClient(attacher),
 		member:        codersdk.NewExperimentalClient(member),
 		otherOrgAdmin: codersdk.NewExperimentalClient(otherOrgAdmin),
 	}
+}
+
+// audited returns the foundation before and after, as the newest audit entry
+// of the given action for it holds them.
+func (ft *foundationsTest) audited(t *testing.T, action database.AuditAction, foundationID uuid.UUID) (before, after database.Foundation) {
+	t.Helper()
+	logs := ft.auditor.AuditLogs()
+	for i := len(logs) - 1; i >= 0; i-- {
+		if logs[i].Action != action || logs[i].ResourceType != database.ResourceTypeFoundation || logs[i].ResourceID != foundationID {
+			continue
+		}
+		var diff map[string]struct{ Old, New database.Foundation }
+		require.NoError(t, json.Unmarshal(logs[i].Diff, &diff))
+		return diff["foundation"].Old, diff["foundation"].New
+	}
+	require.FailNow(t, "no audit entry", "%s of foundation %s", action, foundationID)
+	return database.Foundation{}, database.Foundation{}
+}
+
+// foundation inserts a foundation with no version.
+func (ft *foundationsTest) foundation(t *testing.T) database.Foundation {
+	t.Helper()
+	return dbgen.Foundation(t, ft.db, database.Foundation{
+		OrganizationID: ft.orgID,
+		CreatedBy:      ft.userID,
+		Provisioner:    database.ProvisionerTypeTerraform,
+	})
 }
 
 // version inserts a version of the foundation, with a file of its own.

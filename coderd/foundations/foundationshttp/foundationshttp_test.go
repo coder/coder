@@ -193,6 +193,13 @@ func TestWriteError(t *testing.T) {
 			wantDetail:  []string{"force is set"},
 		},
 		{
+			name:        "ProtectionChangeNeedsApply",
+			err:         foundations.ErrProtectionChangeNeedsApply,
+			wantStatus:  http.StatusForbidden,
+			wantMessage: "Changing prevent_destroy_with_workspaces needs the apply permission.",
+			wantDetail:  []string{"the value the setting has"},
+		},
+		{
 			name:        "NameIsID",
 			err:         foundations.NameIsIDError{Name: "0123456789abcdef0123456789abcdef"},
 			wantStatus:  http.StatusBadRequest,

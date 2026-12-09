@@ -1,6 +1,8 @@
 package coderd
 
 import (
+	"context"
+	"maps"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -16,6 +18,7 @@ import (
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -29,6 +32,7 @@ func (api *API) registerExperimentalOrganizationFoundationRoutes(r chi.Router) {
 		r.Post("/", api.postFoundation)
 		r.Route("/{foundation}", func(r chi.Router) {
 			r.Use(httpmw.ExtractFoundationParam(api.Database))
+			r.Patch("/", api.patchFoundation)
 			r.Route("/versions/{version}", func(r chi.Router) {
 				r.Use(httpmw.ExtractFoundationVersionParam(api.Database))
 			})
@@ -165,6 +169,146 @@ func (api *API) postFoundation(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusCreated, convertFoundation(foundation, foundations.Summary{FoundationID: foundation.ID}))
 }
 
+// @Summary Update foundation
+// @ID update-foundation
+// @Security CoderSessionToken
+// @Accept json
+// @Produce json
+// @Tags Organizations
+// @Param organization path string true "Organization ID or name"
+// @Param foundation path string true "Foundation ID or name"
+// @Param request body codersdk.UpdateFoundationRequest true "Update foundation request"
+// @Success 200 {object} codersdk.Foundation
+// @Router /api/experimental/organizations/{organization}/foundations/{foundation} [patch]
+// @x-apidocgen {"skip": true}
+func (api *API) patchFoundation(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx               = r.Context()
+		foundation        = httpmw.FoundationParam(r)
+		auditor           = *api.Auditor.Load()
+		aReq, commitAudit = audit.InitRequest[database.Foundation](rw, &audit.RequestParams{
+			Audit:          auditor,
+			Log:            api.Logger,
+			Request:        r,
+			Action:         database.AuditActionWrite,
+			OrganizationID: foundation.OrganizationID,
+		})
+	)
+	defer commitAudit()
+	aReq.Old = foundation
+
+	if !api.Authorize(r, policy.ActionUpdate, foundation) {
+		httpapi.Forbidden(rw)
+		return
+	}
+
+	var req codersdk.UpdateFoundationRequest
+	if !httpapi.Read(ctx, rw, r, &req) {
+		return
+	}
+	if req.Name != nil {
+		if err := checkFoundationName(*req.Name); err != nil {
+			foundationshttp.WriteError(ctx, rw, err)
+			return
+		}
+	}
+	if err := foundations.CheckTexts(ptr.NilToEmpty(req.DisplayName), ptr.NilToEmpty(req.Description), ptr.NilToEmpty(req.Icon)); err != nil {
+		foundationshttp.WriteError(ctx, rw, err)
+		return
+	}
+	if req.ProvisionerTags != nil {
+		if err := foundations.CheckProvisionerTags(*req.ProvisionerTags); err != nil {
+			foundationshttp.WriteError(ctx, rw, err)
+			return
+		}
+	}
+
+	var (
+		updated database.Foundation
+		summary foundations.Summary
+	)
+	err := foundations.WithLock(ctx, api.Database, api.Authorizer, foundation, policy.ActionUpdate, func(tx database.Store, locked *foundations.Locked) error {
+		// The settings that the request does not name are kept as they are
+		// now, so they are read from the locked row.
+		current := locked.Foundation()
+		aReq.Old = current
+		updated = current
+
+		if req.PreventDestroyWithWorkspaces != nil {
+			if err := locked.CheckDestroyProtectionChange(ctx, *req.PreventDestroyWithWorkspaces); err != nil {
+				return err
+			}
+		}
+
+		var err error
+		meta := database.UpdateFoundationMetaByIDParams{
+			ID:              current.ID,
+			UpdatedAt:       dbtime.Now(),
+			Name:            current.Name,
+			DisplayName:     current.DisplayName,
+			Description:     current.Description,
+			Icon:            current.Icon,
+			ProvisionerTags: current.ProvisionerTags,
+		}
+		if req.Name != nil {
+			meta.Name = *req.Name
+		}
+		if req.DisplayName != nil {
+			meta.DisplayName = *req.DisplayName
+		}
+		if req.Description != nil {
+			meta.Description = *req.Description
+		}
+		if req.Icon != nil {
+			meta.Icon = *req.Icon
+		}
+		if req.ProvisionerTags != nil {
+			meta.ProvisionerTags = storedProvisionerTags(*req.ProvisionerTags)
+		}
+		if meta.Name != current.Name {
+			if err := checkFoundationNameFree(ctx, tx, current, meta.Name); err != nil {
+				return err
+			}
+		}
+		metaChanged := meta.Name != current.Name ||
+			meta.DisplayName != current.DisplayName ||
+			meta.Description != current.Description ||
+			meta.Icon != current.Icon ||
+			!maps.Equal(meta.ProvisionerTags, current.ProvisionerTags)
+		if metaChanged {
+			updated, err = tx.UpdateFoundationMetaByID(ctx, meta)
+			if err != nil {
+				return xerrors.Errorf("update foundation: %w", err)
+			}
+		}
+		if req.PreventDestroyWithWorkspaces != nil && *req.PreventDestroyWithWorkspaces != current.PreventDestroyWithWorkspaces {
+			updated, err = tx.UpdateFoundationPreventDestroyWithWorkspacesByID(ctx, database.UpdateFoundationPreventDestroyWithWorkspacesByIDParams{
+				ID:                           current.ID,
+				UpdatedAt:                    meta.UpdatedAt,
+				PreventDestroyWithWorkspaces: *req.PreventDestroyWithWorkspaces,
+			})
+			if err != nil {
+				return xerrors.Errorf("update prevent_destroy_with_workspaces: %w", err)
+			}
+		}
+		// The summary is read in the transaction, so that nothing can fail
+		// after the commit.
+		summary, err = locked.Summary(ctx)
+		return err
+	})
+	if database.IsUniqueViolation(err, database.UniqueFoundationsOrganizationIDNameIndex) {
+		foundationshttp.WriteError(ctx, rw, foundations.NameTakenError{Name: *req.Name})
+		return
+	}
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, err)
+		return
+	}
+	aReq.New = updated
+
+	httpapi.Write(ctx, rw, http.StatusOK, convertFoundation(updated, summary))
+}
+
 // checkFoundationName refuses a name of a foundation or of a version that
 // the routes read as an ID.
 func checkFoundationName(name string) error {
@@ -172,6 +316,26 @@ func checkFoundationName(name string) error {
 		return foundations.NameIsIDError{Name: name}
 	}
 	return nil
+}
+
+// checkFoundationNameFree refuses, with a NameTakenError, a new name of the
+// foundation that another foundation of its organization has.
+func checkFoundationNameFree(ctx context.Context, tx database.Store, foundation database.Foundation, name string) error {
+	other, err := tx.GetFoundationByOrganizationAndName(ctx, database.GetFoundationByOrganizationAndNameParams{
+		OrganizationID: foundation.OrganizationID,
+		Name:           name,
+	})
+	if err != nil {
+		if httpapi.Is404Error(err) {
+			// The unique index decides when the read finds no foundation.
+			return nil
+		}
+		return xerrors.Errorf("get foundation by name: %w", err)
+	}
+	if other.ID == foundation.ID {
+		return nil
+	}
+	return foundations.NameTakenError{Name: name}
 }
 
 // storedProvisionerTags returns the tags as a foundation stores them: tags
