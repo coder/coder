@@ -976,6 +976,7 @@ func New(options *Options) *API {
 				PreviewHosts:                   api.previewHosts,
 				Experiments:                    experiments,
 				AutomationsEnabled:             api.chatAutomationsEnabled,
+				AccessURL:                      options.AccessURL,
 				AgentConn:                      api.agentProvider.AgentConn,
 				AgentInactiveDisconnectTimeout: api.AgentInactiveDisconnectTimeout,
 				CreateWorkspace:                api.chatCreateWorkspace,
