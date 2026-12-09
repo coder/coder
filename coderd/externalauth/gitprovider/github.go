@@ -420,10 +420,12 @@ func (g *githubProvider) decodeJSON(
 	return nil
 }
 
-// requestJSON sends a GET request for a JSON resource, conditional on etag
-// when it is not empty. On 200 or 304 it returns the response with its body
-// open. On other statuses it closes the body and returns the response with an
-// error. The response is nil when sending the request fails.
+// requestJSON sends a GET request for a GitHub JSON endpoint, adding
+// If-None-Match when etag is non-empty. On 200 or 304 it returns the response
+// with an open body. On other HTTP statuses it closes the body and returns
+// both the response and an error so the HTTP status and headers remain
+// inspectable. The response is nil only when creating or executing the HTTP
+// request fails.
 func (g *githubProvider) requestJSON(
 	ctx context.Context,
 	requestURL string,

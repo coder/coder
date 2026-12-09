@@ -35,9 +35,8 @@ type cachedResponse struct {
 	key  string
 	etag string
 	body []byte
-	// expiresAt is optional and set through storeEntry. load and loadEntry do
-	// not filter on it, so an expired response can still validate a conditional
-	// request. An entry stored only for its expiry has no etag or body.
+	// expiresAt is an optional deadline after which the entry is considered
+	// stale. A zero value means no deadline is set.
 	expiresAt time.Time
 }
 
@@ -76,9 +75,10 @@ func (c *responseCache) load(key string) (etag string, body []byte, ok bool) {
 	return entry.etag, entry.body, ok
 }
 
-// loadEntry returns a copy of the entry for key, if present, and marks the
-// entry as most-recently-used. The body aliases the cache's copy and must not
-// be mutated.
+// loadEntry returns a copy of the entry for key, if present, and marks it as
+// most-recently-used. Expired entries are still returned so their ETag can
+// validate a conditional request. The returned body aliases the cache's copy
+// and must not be mutated.
 func (c *responseCache) loadEntry(key string) (cachedResponse, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -101,8 +101,10 @@ func (c *responseCache) store(key, etag string, body []byte) {
 	c.storeEntry(cachedResponse{key: key, etag: etag, body: body})
 }
 
-// storeEntry records an entry regardless of ETag, subject to the body limit and
-// LRU eviction.
+// storeEntry inserts or replaces entry, evicting the least-recently-used entry
+// when the cache is full. Unlike store, it allows empty ETags and bodies (for
+// example, expiry-only markers) while still rejecting bodies larger than
+// maxCachedBodyBytes.
 func (c *responseCache) storeEntry(entry cachedResponse) {
 	if len(entry.body) > maxCachedBodyBytes {
 		return
@@ -131,9 +133,8 @@ func (c *responseCache) storeEntry(entry cachedResponse) {
 	}
 }
 
-// active reports whether key is present and now is before its expiresAt. It
-// deletes the entry once expiresAt has passed, so it suits only entries that
-// are not needed after they expire.
+// active reports whether key exists and now is before its expiresAt. An
+// expired entry is removed from the cache and returns false.
 func (c *responseCache) active(key string, now time.Time) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()

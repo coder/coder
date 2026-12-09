@@ -15,14 +15,17 @@ import (
 	"github.com/coder/coder/v2/coderd/promoauth"
 )
 
-// githubPullRequestMaxAge limits unseen pull-only changes to one hour while
-// the issue is unchanged. Issue changes still trigger immediate pull fetches.
+// githubPullRequestMaxAge bounds how long a cached pull snapshot can be reused
+// when the issue endpoint returns 304. Pull-only updates (such as base branch
+// pushes changing diff stats) do not change the issue ETag; one hour keeps
+// those fields reasonably current without polling the pull endpoint on every
+// refresh.
 const githubPullRequestMaxAge = time.Hour
 
-// githubIssueRejectionTTL bounds how long rejected issue access is remembered
-// for a token and repository. Pulls are still fetched on every lookup, so one
-// hour avoids repeated issue failures without delaying pull status changes.
-// Evicting the marker permits an earlier issue request.
+// githubIssueRejectionTTL bounds how long a rejected issue request (403, 404,
+// or 410) is remembered for a token and repository before retrying the issue
+// endpoint. One hour avoids sending repeated failing issue requests on every
+// refresh while still picking up restored issue permissions within an hour.
 const githubIssueRejectionTTL = time.Hour
 
 type githubPullRequest struct {
@@ -64,41 +67,40 @@ type githubIssueState struct {
 }
 
 // githubPullRequestSnapshot is the JSON projection stored under the issue's
-// cache key. The entry's etag is the issue ETag, and PullETag validates Pull.
-// Descriptions and embedded repositories are not decoded, so they are not
-// stored.
+// cache key, validated by the issue ETag on the cache entry. PullETag validates
+// conditional requests to the pull endpoint itself. Only fields needed for
+// PRStatus and issue comparison are decoded, keeping large PR descriptions and
+// embedded repository payloads out of the cache.
 type githubPullRequestSnapshot struct {
 	Pull     githubPullRequest `json:"pull"`
 	Issue    githubIssueState  `json:"issue"`
 	PullETag string            `json:"pull_etag"`
 }
 
-// githubPullRequestLookup holds the endpoints and cache keys for one pull
-// request lookup.
 type githubPullRequestLookup struct {
 	token         string
 	issueEndpoint string
 	pullEndpoint  string
-	// snapshotKey is the issue endpoint's cache key. Its entry holds the
-	// githubPullRequestSnapshot.
-	snapshotKey string
-	// rejectionKey is the key of the repository's rejection marker.
-	rejectionKey string
+	snapshotKey   string
+	rejectionKey  string
 }
 
-// githubIssueResult is the outcome of the issue step of a lookup.
 type githubIssueResult struct {
 	state    githubIssueState
 	etag     string
 	rejected bool
-	// unchanged means the issue request returned 304.
+	// unchanged is true when the issue endpoint returned 304 Not Modified.
 	unchanged bool
 }
 
-// fetchPullRequest returns pull fields, using the issue endpoint as a gate.
-// Embedded repository fields can change the pull ETag without changing the
-// issue. An unchanged issue reuses the snapshot until its maximum age. When
-// the token cannot read issues, the pull is requested on every lookup.
+// fetchPullRequest returns the GitHub pull request fields while avoiding
+// unnecessary requests to /pulls/N. GitHub serves every pull request at
+// /issues/N as well; unlike /pulls/N, the issue response omits embedded
+// repository metadata, so unrelated pushes to the repository do not churn its
+// ETag. When /issues/N returns 304 Not Modified (which does not count against
+// the primary GitHub rate limit) and the cached snapshot is still fresh, the
+// cached pull fields are reused without requesting /pulls/N. If the token
+// cannot read issues, lookups fall back directly to /pulls/N.
 func (g *githubProvider) fetchPullRequest(
 	ctx context.Context,
 	token string,
@@ -131,9 +133,10 @@ func (g *githubProvider) fetchPullRequest(
 	return g.fetchAndStorePull(ctx, lookup, snapshot, issue)
 }
 
-// snapshotFresh reports whether a snapshot can be reused while its issue is
-// unchanged. A merged pull's head, diff stats and commit count no longer
-// change, so a merged snapshot that agrees with its issue does not expire.
+// snapshotFresh reports whether a cached snapshot can be reused after an
+// unchanged issue response. A merged pull's head SHA, diff stats, and commit
+// count can no longer change, so a merged snapshot that agrees with its issue
+// never needs the hourly pull re-check.
 func (g *githubProvider) snapshotFresh(entry cachedResponse, snapshot githubPullRequestSnapshot) bool {
 	if snapshot.Pull.Merged && pullMatchesIssue(snapshot.Pull, snapshot.Issue) {
 		return true
@@ -147,8 +150,8 @@ func (g *githubProvider) pullRequestLookup(token string, ref PRRef, pullEndpoint
 	repositoryEndpoint := fmt.Sprintf("%s/repos/%s/%s", g.apiBaseURL, owner, repo)
 	issueEndpoint := fmt.Sprintf("%s/issues/%d", repositoryEndpoint, ref.Number)
 
-	// GitHub matches owner and repository names case-insensitively, so refs
-	// that differ only in case share one rejection marker.
+	// GitHub matches owner and repository names case-insensitively, so
+	// references that differ only in case share one rejection marker.
 	normalizedRepository := strings.ToLower(repositoryEndpoint)
 
 	return githubPullRequestLookup{
@@ -156,12 +159,16 @@ func (g *githubProvider) pullRequestLookup(token string, ref PRRef, pullEndpoint
 		issueEndpoint: issueEndpoint,
 		pullEndpoint:  pullEndpoint,
 		snapshotKey:   responseCacheKey(issueEndpoint, token),
-		rejectionKey:  "issue-rejection:" + responseCacheKey(normalizedRepository, token),
+		// Prefix the key so a repository rejection marker cannot collide with
+		// cached responses for /repos/owner/repo.
+		rejectionKey: "issue-rejection:" + responseCacheKey(normalizedRepository, token),
 	}
 }
 
-// checkIssue requests the issue, conditional on etag. On 304 the result
-// carries previous as its state.
+// checkIssue fetches the issue endpoint, sending If-None-Match when etag is
+// non-empty. A 304 Not Modified returns previous as the issue state; a 403,
+// 404, or 410 without a rate-limit retry time returns rejected=true instead of
+// an error so the lookup can fall back to the pull endpoint.
 func (g *githubProvider) checkIssue(
 	ctx context.Context,
 	lookup githubPullRequestLookup,
@@ -201,8 +208,10 @@ func (g *githubProvider) checkIssue(
 	}, nil
 }
 
-// isIssueRejection reports whether resp is a 403, 404, or 410 without a
-// usable retry time.
+// isIssueRejection reports whether an issue error indicates missing issue
+// access (403, 404, or 410) rather than a rate limit or transport failure.
+// GitHub can return 403 for tokens without issues:read, 404 for hidden issues
+// or fine-grained tokens, and 410 when repository issues are disabled.
 func isIssueRejection(resp *http.Response, err error) bool {
 	if resp == nil {
 		return false
@@ -220,8 +229,9 @@ func isIssueRejection(resp *http.Response, err error) bool {
 	}
 }
 
-// fetchAndStorePull requests the pull and stores the updated snapshot, and
-// the rejection marker when the issue request was rejected.
+// fetchAndStorePull fetches the pull endpoint and updates the cached snapshot.
+// When the issue endpoint rejected the request, it also records a repository
+// rejection marker once the pull request succeeds.
 func (g *githubProvider) fetchAndStorePull(
 	ctx context.Context,
 	lookup githubPullRequestLookup,
@@ -238,8 +248,8 @@ func (g *githubProvider) fetchAndStorePull(
 	snapshot.PullETag = pullETag
 	snapshot.Issue = issue.state
 
-	// A snapshot that disagrees with the issue keeps a zero expiry, so the
-	// next lookup requests the pull even when the issue returns 304.
+	// Leave expiresAt zero when the pull disagrees with the issue so the next
+	// lookup fetches the pull again even if the issue returns 304.
 	var expiresAt time.Time
 	if pullMatchesIssue(pull, issue.state) {
 		expiresAt = checkedAt.Add(githubPullRequestMaxAge)
@@ -250,7 +260,9 @@ func (g *githubProvider) fetchAndStorePull(
 		return githubPullRequest{}, xerrors.Errorf("encode github pull request snapshot: %w", err)
 	}
 
-	// Only a readable pull confirms that the rejection is specific to issues.
+	// Record the rejection only after the pull succeeds; if the pull also fails
+	// (for example, a deleted PR or revoked token), the failure is not specific
+	// to the issue endpoint and must not disable issue checks for the repo.
 	if issue.rejected {
 		g.cache.storeEntry(cachedResponse{
 			key:       lookup.rejectionKey,
@@ -266,8 +278,9 @@ func (g *githubProvider) fetchAndStorePull(
 	return pull, nil
 }
 
-// requestPull requests the pull, conditional on cached.PullETag, and returns
-// it with its ETag. On 304 it returns cached.Pull.
+// requestPull fetches the pull endpoint, sending If-None-Match when
+// cached.PullETag is non-empty, and returns the pull with its ETag. On 304 Not
+// Modified it returns cached.Pull.
 func (g *githubProvider) requestPull(
 	ctx context.Context,
 	lookup githubPullRequestLookup,
@@ -299,10 +312,11 @@ func (g *githubProvider) requestPull(
 	return pull, resp.Header.Get("ETag"), nil
 }
 
-// pullMatchesIssue reports whether the pull response reflects the issue
-// response, so the issue ETag can stand in for the pull until
-// githubPullRequestMaxAge. They disagree when a newer issue is visible before
-// the pull response catches up.
+// pullMatchesIssue reports whether pull reflects every PR field shared with
+// issue. GitHub's /issues/N and /pulls/N endpoints can briefly disagree right
+// after a change; caching a lagging pull under the newer issue's ETag would
+// hide the update behind subsequent 304 issue responses until the snapshot
+// expired.
 func pullMatchesIssue(pull githubPullRequest, issue githubIssueState) bool {
 	return !issue.UpdatedAt.IsZero() &&
 		!pull.UpdatedAt.Before(issue.UpdatedAt) &&
