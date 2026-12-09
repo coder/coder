@@ -451,7 +451,7 @@ type ToolCallErrorDetailProps = {
 
 /** Shows a failed call's error message in the expanded row body. */
 const ErrorDetail: React.FC<ToolCallErrorDetailProps> = ({ children }) => (
-	<pre className="m-0 mt-1.5 whitespace-pre-wrap wrap-break-word bg-transparent p-0 font-mono text-xs leading-5 text-content-destructive">
+	<pre className="mt-1.5 whitespace-pre-wrap wrap-break-word bg-transparent font-mono text-xs leading-5 text-content-destructive">
 		{children}
 	</pre>
 );
@@ -475,11 +475,15 @@ type ToolCallScrollableProps = Omit<
 
 /**
  * Keyboard-focusable scroll region for tool-call output. Callers own the
- * box styling, including the height cap on the viewport.
+ * box styling, including the height cap on the viewport. Vertical regions
+ * hold their content to the viewport width, so long lines wrap or truncate
+ * instead of being clipped.
  */
 const Scrollable: React.FC<ToolCallScrollableProps> = ({
 	ariaLabel,
 	followEnd = false,
+	orientation = "vertical",
+	viewportClassName,
 	children,
 	...props
 }) => {
@@ -508,6 +512,14 @@ const Scrollable: React.FC<ToolCallScrollableProps> = ({
 			viewportAriaLabel={ariaLabel}
 			scrollBarClassName="w-1.5"
 			horizontalScrollBarClassName="h-1.5"
+			orientation={orientation}
+			viewportClassName={cn(
+				// Radix wraps content in display:table, which vertical-only regions
+				// clip at the widest line. Horizontal regions keep the table so
+				// the scrollbar spans it.
+				orientation === "vertical" && "[&>div]:block!",
+				viewportClassName,
+			)}
 			{...props}
 		>
 			{followEnd ? <div ref={contentRef}>{children}</div> : children}

@@ -53,12 +53,6 @@
 			"aliases": ["claude-haiku-4-5-20251001"],
 			"displayName": "Claude Haiku 4.5",
 			"thinkingBudgetTokens": 8192
-		},
-		{
-			"modelIdentifier": "claude-sonnet-4-5",
-			"aliases": ["claude-sonnet-4-5-20250929"],
-			"displayName": "Claude Sonnet 4.5",
-			"thinkingBudgetTokens": 8192
 		}
 	],
 	"azure": [
@@ -67,9 +61,6 @@
 		},
 		{
 			"modelIdentifier": "claude-fable-5"
-		},
-		{
-			"modelIdentifier": "claude-mythos-5"
 		},
 		{
 			"modelIdentifier": "claude-opus-5-5"
@@ -185,6 +176,15 @@
 		},
 		{
 			"modelIdentifier": "gemini-3.6-flash"
+		},
+		{
+			"modelIdentifier": "gemini-4-neon"
+		},
+		{
+			"modelIdentifier": "gemini-4-hydrogen"
+		},
+		{
+			"modelIdentifier": "gemini-4-carbon"
 		},
 		{
 			"modelIdentifier": "gemini-4-argon"
@@ -343,6 +343,15 @@
 			"modelIdentifier": "anthropic/claude-haiku-4.5"
 		},
 		{
+			"modelIdentifier": "google/gemini-4-neon"
+		},
+		{
+			"modelIdentifier": "google/gemini-4-hydrogen"
+		},
+		{
+			"modelIdentifier": "google/gemini-4-carbon"
+		},
+		{
 			"modelIdentifier": "google/gemini-4-argon"
 		},
 		{
@@ -464,6 +473,15 @@
 		},
 		{
 			"modelIdentifier": "anthropic/claude-haiku-4.5"
+		},
+		{
+			"modelIdentifier": "google/gemini-4-neon"
+		},
+		{
+			"modelIdentifier": "google/gemini-4-hydrogen"
+		},
+		{
+			"modelIdentifier": "google/gemini-4-carbon"
 		},
 		{
 			"modelIdentifier": "google/gemini-4-argon"

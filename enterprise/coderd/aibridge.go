@@ -157,13 +157,17 @@ func aiGatewayBYOKGuard(cfg codersdk.AIBridgeConfig) func(http.Handler) http.Han
 // aiBridgeListSessions returns AI Bridge sessions (aggregated interceptions).
 //
 // @Summary List AI Gateway sessions
-// @Description Alias: also available at /api/v2/aibridge/sessions for backward compatibility.
+// @Description Returns AI Gateway sessions, most recently active first, where each session groups the interceptions that share the session ID their client sets.
+// @Description Returns only the sessions you can read.
+// @Description Requires permission to read AI Gateway interceptions.
+// @Description Requires a Premium license.
+// @Description Also available at `GET /api/v2/aibridge/sessions` for backward compatibility.
 // @ID list-ai-gateway-sessions
 // @Security CoderSessionToken
 // @Produce json
 // @Tags AI Gateway
 // @Param q query string false "Search query in the format `key:value`. Available keys are: initiator, provider, provider_name, model, client, session_id, organization, started_after, started_before."
-// @Param limit query int false "Page limit"
+// @Param limit query int false "Maximum number of sessions to return. The default is `100` and the maximum is `1000`."
 // @Param after_session_id query string false "Cursor pagination after session ID (cannot be used with offset)"
 // @Param offset query int false "Offset pagination (cannot be used with after_session_id)"
 // @Success 200 {object} codersdk.AIBridgeListSessionsResponse
@@ -285,7 +289,11 @@ func (api *API) aiBridgeListSessions(rw http.ResponseWriter, r *http.Request) {
 // threads including agentic actions and thinking blocks.
 //
 // @Summary Get AI Gateway session threads
-// @Description Alias: also available at /api/v2/aibridge/sessions/{session_id} for backward compatibility.
+// @Description Returns one AI Gateway session with a page of its threads, including the agentic actions and model thinking in each thread.
+// @Description Returns `404` if the session doesn't exist or you can't read it.
+// @Description Requires permission to read AI Gateway interceptions.
+// @Description Requires a Premium license.
+// @Description Also available at `GET /api/v2/aibridge/sessions/{session_id}` for backward compatibility.
 // @ID get-ai-gateway-session-threads
 // @Security CoderSessionToken
 // @Produce json
@@ -518,7 +526,10 @@ var likePatternEscaper = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
 // aiBridgeListModels returns all AI Bridge models a user can see.
 //
 // @Summary List AI Gateway models
-// @Description Alias: also available at /api/v2/aibridge/models for backward compatibility.
+// @Description Returns the models recorded in the completed AI Gateway interceptions you can read, in alphabetical order.
+// @Description Requires permission to read AI Gateway interceptions.
+// @Description Requires a Premium license.
+// @Description Also available at `GET /api/v2/aibridge/models` for backward compatibility.
 // @ID list-ai-gateway-models
 // @Security CoderSessionToken
 // @Produce json
@@ -590,7 +601,10 @@ func (api *API) aiBridgeListModels(rw http.ResponseWriter, r *http.Request) {
 // aiBridgeListClients returns all AI Bridge clients a user can see.
 //
 // @Summary List AI Gateway clients
-// @Description Alias: also available at /api/v2/aibridge/clients for backward compatibility.
+// @Description Returns the clients recorded in the completed AI Gateway interceptions you can read, in alphabetical order, with `Unknown` for interceptions that have no client.
+// @Description Requires permission to read AI Gateway interceptions.
+// @Description Requires a Premium license.
+// @Description Also available at `GET /api/v2/aibridge/clients` for backward compatibility.
 // @ID list-ai-gateway-clients
 // @Security CoderSessionToken
 // @Produce json
@@ -644,46 +658,26 @@ func (api *API) aiBridgeListClients(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusOK, clients)
 }
 
-// aiBridgeListProviders returns the provider metadata used to filter AI
-// Gateway sessions by provider_name. It reads ai_providers rather than
-// scanning interceptions so the response stays cheap on large deployments,
-// and is authorized on interception read (see dbauthz), so session viewers
-// get labels and icons without access to provider configuration.
+// aiGatewayRetention returns the AI Gateway data retention. It holds no usage
+// data, so any authenticated user can read it when the AI Gateway feature is
+// enabled, without access to the deployment config.
 //
-// @Summary List AI Gateway providers
-// @ID list-ai-gateway-providers
+// EXPERIMENTAL: this endpoint is experimental and is subject to change.
+//
+// @Summary Get AI Gateway data retention
+// @ID get-ai-gateway-data-retention
 // @Security CoderSessionToken
 // @Produce json
 // @Tags AI Gateway
-// @Success 200 {array} codersdk.AIBridgeProvider
-// @Router /api/v2/ai-gateway/providers [get]
-func (api *API) aiBridgeListProviders(rw http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-
-	rows, err := api.Database.GetAIProviderFilterOptions(ctx)
-	if httpapi.Is404Error(err) {
-		httpapi.ResourceNotFound(rw)
-		return
-	}
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Internal error getting AI Gateway providers.",
-			Detail:  err.Error(),
-		})
-		return
-	}
-
-	providers := make([]codersdk.AIBridgeProvider, 0, len(rows))
-	for _, row := range rows {
-		providers = append(providers, codersdk.AIBridgeProvider{
-			Name:        row.Name,
-			Type:        codersdk.AIProviderType(row.Type),
-			DisplayName: row.DisplayName.String,
-			Icon:        row.Icon,
-		})
-	}
-
-	httpapi.Write(ctx, rw, http.StatusOK, providers)
+// @Success 200 {object} codersdk.AIGatewayRetention
+// @Router /api/experimental/ai-gateway/retention [get]
+// @x-apidocgen {"skip": true}
+func (api *API) aiGatewayRetention(rw http.ResponseWriter, r *http.Request) {
+	retention := api.DeploymentValues.AI.BridgeConfig.Retention.Value()
+	httpapi.Write(r.Context(), rw, http.StatusOK, codersdk.AIGatewayRetention{
+		// A retention of zero or less disables purging.
+		RetentionMillis: max(retention.Milliseconds(), 0),
+	})
 }
 
 // validateInterceptionCursor checks that a pagination cursor refers to an
@@ -705,6 +699,10 @@ func validateInterceptionCursor(ctx context.Context, db database.Store, cursorID
 }
 
 // @Summary Get group AI budget
+// @Description Returns the AI budget of a group, which is the spend limit that applies to each of its members.
+// @Description Returns `404` if the group has no budget.
+// @Description Requires permission to read the group.
+// @Description Requires a Premium license.
 // @ID get-group-ai-budget
 // @Security CoderSessionToken
 // @Produce json
@@ -747,13 +745,16 @@ func validAISpendLimit(ctx context.Context, rw http.ResponseWriter, spendLimitMi
 }
 
 // @Summary Upsert group AI budget
+// @Description Creates or replaces the AI budget of a group, which is the spend limit that applies to each of its members.
+// @Description Requires permission to update the group.
+// @Description Requires a Premium license.
 // @ID upsert-group-ai-budget
 // @Security CoderSessionToken
 // @Accept json
 // @Produce json
 // @Tags Enterprise
 // @Param group path string true "Group ID" format(uuid)
-// @Param request body codersdk.UpsertGroupAIBudgetRequest true "Upsert group AI budget request"
+// @Param request body codersdk.UpsertGroupAIBudgetRequest true "AI budget for the group. `spend_limit_micros` is the limit per member for each budget period, in millionths of a dollar, from `0` to `1000000000000`."
 // @Success 200 {object} codersdk.GroupAIBudget
 // @Router /api/v2/groups/{group}/ai/budget [put]
 func (api *API) upsertGroupAIBudget(rw http.ResponseWriter, r *http.Request) {
@@ -808,6 +809,10 @@ func (api *API) upsertGroupAIBudget(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Delete group AI budget
+// @Description Deletes the AI budget of a group, so the group no longer sets a spend limit for its members.
+// @Description Returns `404` if the group has no budget.
+// @Description Requires permission to update the group.
+// @Description Requires a Premium license.
 // @ID delete-group-ai-budget
 // @Security CoderSessionToken
 // @Tags Enterprise
@@ -845,11 +850,15 @@ func (api *API) deleteGroupAIBudget(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get user AI budget override
+// @Description Returns the AI budget override of a user, which replaces the budgets of their groups.
+// @Description Returns `404` if the user has no override.
+// @Description Requires permission to read the user, which you have for yourself.
+// @Description Requires a Premium license.
 // @ID get-user-ai-budget-override
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Enterprise
-// @Param user path string true "User ID, username, or me"
+// @Param user path string true "User ID, username, or `me` for the authenticated user."
 // @Success 200 {object} codersdk.UserAIBudgetOverride
 // @Router /api/v2/users/{user}/ai/budget/override [get]
 func (api *API) userAIBudgetOverride(rw http.ResponseWriter, r *http.Request) {
@@ -871,13 +880,17 @@ func (api *API) userAIBudgetOverride(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Upsert user AI budget override
+// @Description Creates or replaces the AI budget override of a user, which sets their spend limit instead of the budgets of their groups and attributes their spend to the group in `group_id`.
+// @Description The user must be a member of that group, and you can't set an override for a system user.
+// @Description Requires permission to update both the user and the group.
+// @Description Requires a Premium license.
 // @ID upsert-user-ai-budget-override
 // @Security CoderSessionToken
 // @Accept json
 // @Produce json
 // @Tags Enterprise
-// @Param user path string true "User ID, username, or me"
-// @Param request body codersdk.UpsertUserAIBudgetOverrideRequest true "Upsert user AI budget override request"
+// @Param user path string true "User ID, username, or `me` for the authenticated user."
+// @Param request body codersdk.UpsertUserAIBudgetOverrideRequest true "AI budget override for the user. `group_id` is the group that the user's spend is attributed to. `spend_limit_micros` is the user's limit for each budget period, in millionths of a dollar, from `0` to `1000000000000`."
 // @Success 200 {object} codersdk.UserAIBudgetOverride
 // @Router /api/v2/users/{user}/ai/budget/override [put]
 func (api *API) upsertUserAIBudgetOverride(rw http.ResponseWriter, r *http.Request) {
@@ -979,10 +992,14 @@ func (api *API) upsertUserAIBudgetOverride(rw http.ResponseWriter, r *http.Reque
 }
 
 // @Summary Delete user AI budget override
+// @Description Deletes the AI budget override of a user, which returns them to the budget of their effective group.
+// @Description Returns `404` if the user has no override.
+// @Description Requires permission to update both the user and the group the override attributes spend to.
+// @Description Requires a Premium license.
 // @ID delete-user-ai-budget-override
 // @Security CoderSessionToken
 // @Tags Enterprise
-// @Param user path string true "User ID, username, or me"
+// @Param user path string true "User ID, username, or `me` for the authenticated user."
 // @Success 204
 // @Router /api/v2/users/{user}/ai/budget/override [delete]
 func (api *API) deleteUserAIBudgetOverride(rw http.ResponseWriter, r *http.Request) {
@@ -1048,11 +1065,13 @@ func (api *API) currentAIBudgetWindow() (budget.PeriodWindow, error) {
 // @Description The effective group is resolved across all of the user's organizations, the same way AI Gateway resolves a budget for a request that is not scoped to an organization.
 // @Description The response does not depend on which organizations the caller can read.
 // @Description To see spend per organization, use GET /users/{user}/ai/spend/organizations.
+// @Description Requires permission to read the user, which you have for yourself.
+// @Description Requires a Premium license.
 // @ID get-user-ai-spend
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Enterprise
-// @Param user path string true "User ID, username, or me"
+// @Param user path string true "User ID, username, or `me` for the authenticated user."
 // @Success 200 {object} codersdk.UserAISpendStatus
 // @Router /api/v2/users/{user}/ai/spend [get]
 func (api *API) userAISpendStatus(rw http.ResponseWriter, r *http.Request) {
@@ -1091,12 +1110,7 @@ func (api *API) userAISpendStatus(rw http.ResponseWriter, r *http.Request) {
 
 	if ok {
 		resp.EffectiveGroupID = &effectiveGroup.GroupID
-		if effectiveGroup.Limit != nil {
-			resp.EffectiveBudget = &codersdk.AIBudgetLimit{
-				SpendLimitMicros: effectiveGroup.Limit.SpendLimitMicros,
-				LimitSource:      effectiveGroup.Limit.Source,
-			}
-		}
+		resp.EffectiveBudget = aiBudgetLimitToSDK(effectiveGroup.Limit)
 		logger = logger.With(slog.F("effective_group_id", effectiveGroup.GroupID))
 
 		spend, err := api.Database.GetUserAISpendSince(ctx, database.GetUserAISpendSinceParams{
@@ -1210,9 +1224,11 @@ func (api *API) userOrganizationsAISpend(ctx context.Context, userID uuid.UUID, 
 			continue
 		}
 		entries = append(entries, codersdk.UserOrganizationAISpend{
-			Organization:     db2sdk.Organization(org).MinimalOrganization,
-			EffectiveGroupID: group.GroupID,
-			EffectiveBudget:  aiBudgetLimitToSDK(group.Limit),
+			Organization: db2sdk.Organization(org).MinimalOrganization,
+			AISpendBudgetStatus: codersdk.AISpendBudgetStatus{
+				EffectiveGroupID: group.GroupID,
+				EffectiveBudget:  aiBudgetLimitToSDK(group.Limit),
+			},
 		})
 		groupIDs = append(groupIDs, group.GroupID)
 	}
@@ -1255,7 +1271,7 @@ func aiBudgetLimitToSDK(limit *budget.Limit) *codersdk.AIBudgetLimit {
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Enterprise
-// @Param organization path string true "Organization ID" format(uuid)
+// @Param organization path string true "Organization ID, name, or `default` for the default organization."
 // @Param group_ids query string true "Comma-separated list of group IDs (maximum 100)"
 // @Success 200 {object} codersdk.OrganizationGroupsAISpend
 // @Router /api/v2/organizations/{organization}/groups/ai/spend [get]
@@ -1386,20 +1402,17 @@ func (api *API) organizationMemberAISpendStatus(rw http.ResponseWriter, r *http.
 	}
 
 	resp := codersdk.OrganizationMemberAISpendStatus{
-		OrganizationID:   org.ID,
-		UserID:           member.UserID,
-		EffectiveGroupID: effectiveGroup.GroupID,
+		OrganizationID: org.ID,
+		UserID:         member.UserID,
+		AISpendBudgetStatus: codersdk.AISpendBudgetStatus{
+			EffectiveGroupID:   effectiveGroup.GroupID,
+			EffectiveBudget:    aiBudgetLimitToSDK(effectiveGroup.Limit),
+			CurrentSpendMicros: spend.SpendMicros,
+		},
 		AISpendPeriodWindow: codersdk.AISpendPeriodWindow{
 			PeriodStart: periodWindow.Start,
 			PeriodEnd:   periodWindow.End,
 		},
-		CurrentSpendMicros: spend.SpendMicros,
-	}
-	if effectiveGroup.Limit != nil {
-		resp.EffectiveBudget = &codersdk.AIBudgetLimit{
-			SpendLimitMicros: effectiveGroup.Limit.SpendLimitMicros,
-			LimitSource:      effectiveGroup.Limit.Source,
-		}
 	}
 
 	httpapi.Write(ctx, rw, http.StatusOK, resp)
@@ -1427,13 +1440,9 @@ func escapeCSVCell(value string) string {
 	return "'" + value
 }
 
-// aiSpendPeriod is the applied [start, end) report window and, when the
-// retention window applies, its start.
+// aiSpendPeriod is the applied [start, end) report window.
 type aiSpendPeriod struct {
 	start, end time.Time
-	// retentionStart is zero when retention is disabled or the period is not
-	// subject to data retention.
-	retentionStart time.Time
 }
 
 // aiSpendPeriod resolves the report window from the request, ignoring AI
@@ -1494,7 +1503,7 @@ func (api *API) aiSpendPeriod(ctx context.Context, rw http.ResponseWriter, r *ht
 // aiSpendRetainedPeriod is aiSpendPeriod limited to the AI Gateway data
 // retention window. Use it for raw AI Gateway data, which is subject to data
 // retention. It narrows a default period to the window, rejects an explicit
-// period that starts before it, and sets retentionStart.
+// period that starts before it.
 func (api *API) aiSpendRetainedPeriod(ctx context.Context, rw http.ResponseWriter, r *http.Request, parser *httpapi.QueryParamParser) (period aiSpendPeriod, ok bool) {
 	period, ok = api.aiSpendPeriod(ctx, rw, r, parser)
 	if !ok {
@@ -1505,8 +1514,8 @@ func (api *API) aiSpendRetainedPeriod(ctx context.Context, rw http.ResponseWrite
 	if retention <= 0 {
 		return period, true
 	}
-	period.retentionStart = api.Clock.Now().Add(-retention)
-	if !period.start.Before(period.retentionStart) {
+	retentionStart := api.Clock.Now().Add(-retention)
+	if !period.start.Before(retentionStart) {
 		return period, true
 	}
 	// aiSpendPeriod already rejected a single bound, so period_start means the
@@ -1517,7 +1526,7 @@ func (api *API) aiSpendRetainedPeriod(ctx context.Context, rw http.ResponseWrite
 		})
 		return aiSpendPeriod{}, false
 	}
-	period.start = period.retentionStart
+	period.start = retentionStart
 	return period, true
 }
 
@@ -1531,14 +1540,14 @@ func (api *API) aiSpendRetainedPeriod(ctx context.Context, rw http.ResponseWrite
 // @Security CoderSessionToken
 // @Produce text/csv
 // @Tags Enterprise
-// @Param organization path string true "Organization ID" format(uuid)
+// @Param organization path string true "Organization ID, name, or `default` for the default organization."
 // @Param period_start query string false "Inclusive lower bound (RFC3339)" format(date-time)
 // @Param period_end query string false "Exclusive upper bound (RFC3339)" format(date-time)
-// @Param user_id query string false "User ID" format(uuid)
-// @Param group_id query string false "Effective group ID" format(uuid)
-// @Param provider_name query string false "Configured provider name"
-// @Param model query string false "Model name"
-// @Param client query string false "Client name, or Unknown for usage without a recorded client"
+// @Param user_id query string false "Only include spend by this user. Accepts a user ID." format(uuid)
+// @Param group_id query string false "Only include spend attributed to this group." format(uuid)
+// @Param provider_name query string false "Only include spend through the AI provider with this configured name."
+// @Param model query string false "Only include spend on this model."
+// @Param client query string false "Only include spend from this client. Use `Unknown` for usage without a recorded client."
 // @Success 200
 // @Router /api/v2/organizations/{organization}/ai/spend/export [get]
 func (api *API) exportOrganizationAISpend(rw http.ResponseWriter, r *http.Request) {
@@ -1918,9 +1927,6 @@ func (api *API) organizationAISpendUsers(rw http.ResponseWriter, r *http.Request
 		AISpendPeriodWindow: codersdk.AISpendPeriodWindow{PeriodStart: period.start, PeriodEnd: period.end},
 		Users:               users,
 	}
-	if !period.retentionStart.IsZero() {
-		report.RetentionStart = &period.retentionStart
-	}
 	if len(totals) > 0 {
 		report.Count = totals[0].Count
 		report.Totals = codersdk.OrganizationAISpendTotals{
@@ -1991,8 +1997,8 @@ func (api *API) groupAISpend(rw http.ResponseWriter, r *http.Request) {
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Enterprise
-// @Param organization path string true "Organization ID" format(uuid)
-// @Param groupName path string true "Group name"
+// @Param organization path string true "Organization ID, name, or `default` for the default organization."
+// @Param groupName path string true "Group name in the organization. Matching is case-insensitive."
 // @Param user_ids query string true "Comma-separated list of user IDs (maximum 100)"
 // @Success 200 {object} codersdk.GroupMembersAISpend
 // @Router /api/v2/organizations/{organization}/groups/{groupName}/members/ai/spend [get]

@@ -17,11 +17,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	aibclient "github.com/coder/coder/v2/aibridge/client"
 	"github.com/coder/coder/v2/aibridge/fixtures"
+	"github.com/coder/coder/v2/cli"
 	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
 	aibridgedtest "github.com/coder/coder/v2/coderd/aibridgedtest"
 	"github.com/coder/coder/v2/coderd/audit"
@@ -1679,17 +1681,13 @@ func TestAIBridgeListClients(t *testing.T) {
 	}
 }
 
-func TestAIBridgeListProviders(t *testing.T) {
+func TestAIGatewayRetention(t *testing.T) {
 	t.Parallel()
 
 	t.Run("RequiresLicenseFeature", func(t *testing.T) {
 		t.Parallel()
 
-		dv := coderdtest.DeploymentValues(t)
 		client, _ := coderdenttest.New(t, &coderdenttest.Options{
-			Options: &coderdtest.Options{
-				DeploymentValues: dv,
-			},
 			LicenseOptions: &coderdenttest.LicenseOptions{
 				Features: license.Features{},
 			},
@@ -1697,145 +1695,26 @@ func TestAIBridgeListProviders(t *testing.T) {
 
 		ctx := testutil.Context(t, testutil.WaitLong)
 		//nolint:gocritic // Owner role is irrelevant here.
-		_, err := client.AIBridgeListProviders(ctx)
+		_, err := codersdk.NewExperimentalClient(client).AIGatewayRetention(ctx)
 		var sdkErr *codersdk.Error
 		require.ErrorAs(t, err, &sdkErr)
 		require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
 	})
 
-	t.Run("NotAliasedUnderAIBridge", func(t *testing.T) {
+	t.Run("MemberReadsRetention", func(t *testing.T) {
 		t.Parallel()
 
-		client, _ := coderdenttest.New(t, aibridgeOpts(t))
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		//nolint:gocritic // Owner role is irrelevant here.
-		res, err := client.Request(ctx, http.MethodGet, "/api/v2/aibridge/providers", nil)
-		require.NoError(t, err)
-		defer res.Body.Close()
-		require.Equal(t, http.StatusNotFound, res.StatusCode)
-	})
-
-	t.Run("ReturnsMetadataIncludingDeletedAndDisabled", func(t *testing.T) {
-		t.Parallel()
-
-		client, db, _ := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
-
-		dbgen.AIProvider(t, db, database.AIProvider{
-			Type:        database.AIProviderTypeAnthropic,
-			Name:        "anthropic-prod",
-			DisplayName: sql.NullString{String: "Anthropic (prod)", Valid: true},
-			Icon:        "/icon/custom.svg",
-		})
-		dbgen.AIProvider(t, db, database.AIProvider{
-			Type:    database.AIProviderTypeOpenai,
-			Name:    "openai-disabled",
-			Enabled: false,
-		})
-		deleted := dbgen.AIProvider(t, db, database.AIProvider{
-			Type: database.AIProviderTypeOpenai,
-			Name: "openai-old",
-		})
-		ctx := testutil.Context(t, testutil.WaitLong)
-		require.NoError(t, db.DeleteAIProviderByID(dbauthz.AsSystemRestricted(ctx), deleted.ID))
-
-		providers, err := client.AIBridgeListProviders(ctx)
-		require.NoError(t, err)
-		require.Equal(t, []codersdk.AIBridgeProvider{
-			{Name: "anthropic-prod", Type: codersdk.AIProviderTypeAnthropic, DisplayName: "Anthropic (prod)", Icon: "/icon/custom.svg"},
-			{Name: "openai-disabled", Type: codersdk.AIProviderTypeOpenAI, DisplayName: "openai-disabled"},
-			{Name: "openai-old", Type: codersdk.AIProviderTypeOpenAI, DisplayName: "openai-old"},
-		}, providers)
-	})
-
-	t.Run("ReusedNamePrefersLiveRow", func(t *testing.T) {
-		t.Parallel()
-
-		client, db, _ := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		old := dbgen.AIProvider(t, db, database.AIProvider{
-			Type:        database.AIProviderTypeOpenai,
-			Name:        "shared",
-			DisplayName: sql.NullString{String: "Old", Valid: true},
-		})
-		require.NoError(t, db.DeleteAIProviderByID(dbauthz.AsSystemRestricted(ctx), old.ID))
-		dbgen.AIProvider(t, db, database.AIProvider{
-			Type:        database.AIProviderTypeAnthropic,
-			Name:        "shared",
-			DisplayName: sql.NullString{String: "New", Valid: true},
-		})
-
-		providers, err := client.AIBridgeListProviders(ctx)
-		require.NoError(t, err)
-		require.Equal(t, []codersdk.AIBridgeProvider{
-			{Name: "shared", Type: codersdk.AIProviderTypeAnthropic, DisplayName: "New"},
-		}, providers)
-	})
-
-	t.Run("EmptyIsArray", func(t *testing.T) {
-		t.Parallel()
-
-		client, _ := coderdenttest.New(t, aibridgeOpts(t))
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		//nolint:gocritic // Owner role is irrelevant here.
-		res, err := client.Request(ctx, http.MethodGet, "/api/v2/ai-gateway/providers", nil)
-		require.NoError(t, err)
-		defer res.Body.Close()
-		require.Equal(t, http.StatusOK, res.StatusCode)
-		body, err := io.ReadAll(res.Body)
-		require.NoError(t, err)
-		require.JSONEq(t, "[]", string(body))
-	})
-
-	t.Run("AuditorWithoutAIProviderRead", func(t *testing.T) {
-		t.Parallel()
-
-		adminClient, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
-		auditorClient, auditorUser := coderdtest.CreateAnotherUser(t, adminClient, firstUser.OrganizationID, rbac.RoleAuditor())
-
-		dbgen.AIProvider(t, db, database.AIProvider{
-			Type: database.AIProviderTypeAnthropic,
-			Name: "anthropic-prod",
-		})
-		now := dbtime.Now()
-		endedAt := now.Add(time.Minute)
-		dbgen.AIBridgeInterception(t, db, database.InsertAIBridgeInterceptionParams{
-			InitiatorID:  auditorUser.ID,
-			Provider:     "anthropic",
-			ProviderName: "anthropic-prod",
-			StartedAt:    now,
-		}, &endedAt)
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		// Auditors cannot read provider configuration.
-		_, err := auditorClient.AIProviders(ctx)
-		require.Error(t, err)
-
-		providers, err := auditorClient.AIBridgeListProviders(ctx)
-		require.NoError(t, err)
-		require.Len(t, providers, 1)
-		require.Equal(t, "anthropic-prod", providers[0].Name)
-
-		sessions, err := auditorClient.AIBridgeListSessions(ctx, codersdk.AIBridgeListSessionsFilter{
-			ProviderName: "anthropic-prod",
-		})
-		require.NoError(t, err)
-		require.EqualValues(t, 1, sessions.Count)
-	})
-
-	t.Run("MemberDenied", func(t *testing.T) {
-		t.Parallel()
-
-		adminClient, firstUser := coderdenttest.New(t, aibridgeOpts(t))
+		opts := aibridgeOpts(t)
+		opts.DeploymentValues.AI.BridgeConfig.Retention = serpent.Duration(14 * 24 * time.Hour)
+		adminClient, firstUser := coderdenttest.New(t, opts)
 		memberClient, _ := coderdtest.CreateAnotherUser(t, adminClient, firstUser.OrganizationID)
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		_, err := memberClient.AIBridgeListProviders(ctx)
-		var sdkErr *codersdk.Error
-		require.ErrorAs(t, err, &sdkErr)
-		require.Equal(t, http.StatusNotFound, sdkErr.StatusCode())
+		retention, err := codersdk.NewExperimentalClient(memberClient).AIGatewayRetention(ctx)
+		require.NoError(t, err)
+		require.Equal(t, codersdk.AIGatewayRetention{
+			RetentionMillis: (14 * 24 * time.Hour).Milliseconds(),
+		}, retention)
 	})
 }
 
@@ -1898,6 +1777,114 @@ func TestAIBridgeRouting(t *testing.T) {
 			require.Equal(t, tc.expectedPath, string(body))
 		})
 	}
+}
+
+// signalReadBody closes read once the first bytes arrive from the client.
+type signalReadBody struct {
+	io.ReadCloser
+	read chan struct{}
+	once sync.Once
+}
+
+func (b *signalReadBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if n > 0 {
+		b.once.Do(func() { close(b.read) })
+	}
+	return n, err
+}
+
+// Forced gateway shutdown cancels a proxy request whose body stalls mid-read,
+// and the stalled HTTP/1 client receives the rejection through the coderd
+// router without first sending the rest of its body.
+func TestAIGatewayProxyStalledBodyShutdown(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("stalled requests must not reach upstream")
+	}))
+	t.Cleanup(upstream.Close)
+
+	dv := coderdtest.DeploymentValues(t)
+	dv.AI.BridgeConfig.Enabled = serpent.Bool(true)
+	dv.Experiments = []string{string(codersdk.ExperimentAIGatewayReverseProxy)}
+	db, ps := dbtestutil.NewDB(t)
+	client, _, api, firstUser := coderdenttest.NewWithAPI(t, &coderdenttest.Options{
+		Options: &coderdtest.Options{DeploymentValues: dv, Database: db, Pubsub: ps},
+		LicenseOptions: &coderdenttest.LicenseOptions{
+			Features: license.Features{codersdk.FeatureAIBridge: 1},
+		},
+	})
+	//nolint:gocritic // Owner role is needed for provider management.
+	_, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+		Type:    codersdk.AIProviderTypeOpenAI,
+		Name:    "openai",
+		Enabled: true,
+		BaseURL: upstream.URL,
+		APIKeys: []string{"sk-embedded"},
+	})
+	require.NoError(t, err)
+
+	srv, unsubscribe, err := cli.NewAIBridgeDaemon(ctx, cli.AIBridgeDaemonOptions{
+		API:        api.AGPL,
+		Config:     api.DeploymentValues.AI.BridgeConfig,
+		Registerer: prometheus.NewRegistry(),
+	})
+	require.NoError(t, err)
+	t.Cleanup(unsubscribe)
+	t.Cleanup(func() { _ = srv.Close() })
+	// Only the request body is wrapped, behind the coderd middleware chain, so
+	// the gateway replies through the production ResponseWriter.
+	reading := make(chan struct{})
+	api.AGPL.RegisterInMemoryAIBridgedHTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = &signalReadBody{ReadCloser: r.Body, read: reading}
+		srv.ServeHTTP(w, r)
+	}))
+	// The proxy backend is selected before the daemon reports ready.
+	require.Eventually(t, srv.Ready, testutil.WaitShort, testutil.IntervalFast)
+
+	userClient, _ := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+	// The client sends one byte, then stalls until cleanup ends the body.
+	body, stall := io.Pipe()
+	t.Cleanup(func() { _ = stall.Close() })
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, userClient.URL.String()+"/api/v2/ai-gateway/openai/v1/chat/completions", body)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+userClient.SessionToken())
+	type reply struct {
+		status int
+		body   string
+	}
+	replies := make(chan reply, 1)
+	go func() {
+		resp, err := (&http.Client{}).Do(req)
+		if !assert.NoError(t, err, "client must receive the rejection") {
+			replies <- reply{}
+			return
+		}
+		defer resp.Body.Close()
+		respBody, err := io.ReadAll(resp.Body)
+		assert.NoError(t, err)
+		replies <- reply{status: resp.StatusCode, body: string(respBody)}
+	}()
+	_, err = stall.Write([]byte("{"))
+	require.NoError(t, err)
+	testutil.TryReceive(ctx, t, reading)
+
+	// A done context forces shutdown, canceling admitted requests instead of
+	// waiting for them to drain.
+	forced, cancel := context.WithCancel(ctx)
+	cancel()
+	require.ErrorIs(t, srv.Shutdown(forced), context.Canceled)
+
+	// Full duplex lets the reply reach the client without draining the
+	// stalled body first.
+	got := testutil.TryReceive(testutil.Context(t, testutil.WaitShort), t, replies)
+	require.Equal(t, http.StatusServiceUnavailable, got.status, "cancellation is not a client error")
+	require.Equal(t, "request canceled\n", got.body, "the reply must come from the canceled body read")
+	interceptions, err := db.GetAIBridgeInterceptions(ctx)
+	require.NoError(t, err)
+	require.Empty(t, interceptions, "canceled requests must not record a start")
 }
 
 func TestAIBridgeActorHeaderNames(t *testing.T) {
@@ -4643,10 +4630,12 @@ func TestUserOrganizationsAISpendStatus(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, &defaultOrg.ID, got.OrganizationID)
 		require.Equal(t, []codersdk.UserOrganizationAISpend{{
-			Organization:       defaultOrg.MinimalOrganization,
-			EffectiveGroupID:   group.ID,
-			EffectiveBudget:    groupLimit(1_000_000_000),
-			CurrentSpendMicros: 250_000_000,
+			Organization: defaultOrg.MinimalOrganization,
+			AISpendBudgetStatus: codersdk.AISpendBudgetStatus{
+				EffectiveGroupID:   group.ID,
+				EffectiveBudget:    groupLimit(1_000_000_000),
+				CurrentSpendMicros: 250_000_000,
+			},
 		}}, got.Organizations)
 
 		// The single entry agrees with the site-wide endpoint.
@@ -4677,16 +4666,20 @@ func TestUserOrganizationsAISpendStatus(t *testing.T) {
 
 		want := []codersdk.UserOrganizationAISpend{
 			{
-				Organization:       otherOrg.MinimalOrganization,
-				EffectiveGroupID:   otherGroup.ID,
-				EffectiveBudget:    groupLimit(5_000_000_000),
-				CurrentSpendMicros: 300_000_000,
+				Organization: otherOrg.MinimalOrganization,
+				AISpendBudgetStatus: codersdk.AISpendBudgetStatus{
+					EffectiveGroupID:   otherGroup.ID,
+					EffectiveBudget:    groupLimit(5_000_000_000),
+					CurrentSpendMicros: 300_000_000,
+				},
 			},
 			{
-				Organization:       defaultOrg.MinimalOrganization,
-				EffectiveGroupID:   defaultGroup.ID,
-				EffectiveBudget:    groupLimit(1_000_000_000),
-				CurrentSpendMicros: 100_000_000,
+				Organization: defaultOrg.MinimalOrganization,
+				AISpendBudgetStatus: codersdk.AISpendBudgetStatus{
+					EffectiveGroupID:   defaultGroup.ID,
+					EffectiveBudget:    groupLimit(1_000_000_000),
+					CurrentSpendMicros: 100_000_000,
+				},
 			},
 		}
 		readers := map[string]*codersdk.Client{
@@ -4739,10 +4732,12 @@ func TestUserOrganizationsAISpendStatus(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, got.Organizations, 2)
 		require.Equal(t, codersdk.UserOrganizationAISpend{
-			Organization:       otherOrg.MinimalOrganization,
-			EffectiveGroupID:   otherOrg.ID,
-			EffectiveBudget:    nil,
-			CurrentSpendMicros: 40_000_000,
+			Organization: otherOrg.MinimalOrganization,
+			AISpendBudgetStatus: codersdk.AISpendBudgetStatus{
+				EffectiveGroupID:   otherOrg.ID,
+				EffectiveBudget:    nil,
+				CurrentSpendMicros: 40_000_000,
+			},
 		}, got.Organizations[0])
 	})
 
@@ -4908,22 +4903,26 @@ func TestOrganizationMemberAISpendStatus(t *testing.T) {
 	}
 
 	wantBudgeted := codersdk.OrganizationMemberAISpendStatus{
-		OrganizationID:   budgetedOrgID,
-		UserID:           target.ID,
-		EffectiveGroupID: group.ID,
-		EffectiveBudget: &codersdk.AIBudgetLimit{
-			SpendLimitMicros: 1_000_000_000,
-			LimitSource:      codersdk.AIBudgetLimitSourceGroup,
+		OrganizationID: budgetedOrgID,
+		UserID:         target.ID,
+		AISpendBudgetStatus: codersdk.AISpendBudgetStatus{
+			EffectiveGroupID: group.ID,
+			EffectiveBudget: &codersdk.AIBudgetLimit{
+				SpendLimitMicros: 1_000_000_000,
+				LimitSource:      codersdk.AIBudgetLimitSourceGroup,
+			},
+			CurrentSpendMicros: 250_000_000,
 		},
 		AISpendPeriodWindow: wantPeriod,
-		CurrentSpendMicros:  250_000_000,
 	}
 	wantUnbudgeted := codersdk.OrganizationMemberAISpendStatus{
-		OrganizationID:      unbudgetedOrg.ID,
-		UserID:              target.ID,
-		EffectiveGroupID:    unbudgetedEveryoneGroupID,
+		OrganizationID: unbudgetedOrg.ID,
+		UserID:         target.ID,
+		AISpendBudgetStatus: codersdk.AISpendBudgetStatus{
+			EffectiveGroupID:   unbudgetedEveryoneGroupID,
+			CurrentSpendMicros: 700_000_000,
+		},
 		AISpendPeriodWindow: wantPeriod,
-		CurrentSpendMicros:  700_000_000,
 	}
 
 	cases := []struct {
@@ -6320,8 +6319,6 @@ func TestOrganizationAISpendUsers(t *testing.T) {
 	inMonth := time.Date(2026, time.March, 10, 8, 0, 0, 0, time.UTC)
 	monthStart := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
 	monthEnd := time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC)
-	// setupAICostControlTest keeps the default 60d retention.
-	defaultRetentionStart := now.Add(-60 * 24 * time.Hour)
 
 	t.Run("PaginationValidation", func(t *testing.T) {
 		t.Parallel()
@@ -6498,7 +6495,6 @@ func TestOrganizationAISpendUsers(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, codersdk.OrganizationAISpendReport{
 				AISpendPeriodWindow: window,
-				RetentionStart:      &defaultRetentionStart,
 				Count:               2,
 				Totals:              codersdk.OrganizationAISpendTotals{CostMicros: 4500, HasUnpricedUsage: true},
 				Users:               []codersdk.OrganizationAISpendUser{otherUserSpend, targetUserSpend},
@@ -6527,7 +6523,6 @@ func TestOrganizationAISpendUsers(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, codersdk.OrganizationAISpendReport{
 				AISpendPeriodWindow: window,
-				RetentionStart:      &defaultRetentionStart,
 				Count:               2,
 				Totals:              codersdk.OrganizationAISpendTotals{CostMicros: 4500, HasUnpricedUsage: true},
 				Users:               []codersdk.OrganizationAISpendUser{},
@@ -6545,7 +6540,7 @@ func TestOrganizationAISpendUsers(t *testing.T) {
 					name:   "UserIDs",
 					filter: codersdk.OrganizationAISpendFilter{UserIDs: []uuid.UUID{targetUser.ID}},
 					want: codersdk.OrganizationAISpendReport{
-						AISpendPeriodWindow: window, RetentionStart: &defaultRetentionStart, Count: 1, Totals: codersdk.OrganizationAISpendTotals{CostMicros: 1500, HasUnpricedUsage: true},
+						AISpendPeriodWindow: window, Count: 1, Totals: codersdk.OrganizationAISpendTotals{CostMicros: 1500, HasUnpricedUsage: true},
 						Users: []codersdk.OrganizationAISpendUser{targetUserSpend},
 					},
 				},
@@ -6555,15 +6550,15 @@ func TestOrganizationAISpendUsers(t *testing.T) {
 					name:   "GroupID",
 					filter: codersdk.OrganizationAISpendFilter{GroupID: uuid.New()},
 					want: codersdk.OrganizationAISpendReport{
-						AISpendPeriodWindow: window, RetentionStart: &defaultRetentionStart,
-						Users: []codersdk.OrganizationAISpendUser{},
+						AISpendPeriodWindow: window,
+						Users:               []codersdk.OrganizationAISpendUser{},
 					},
 				},
 				{
 					name:   "ProviderName",
 					filter: codersdk.OrganizationAISpendFilter{ProviderName: "openai-prod"},
 					want: codersdk.OrganizationAISpendReport{
-						AISpendPeriodWindow: window, RetentionStart: &defaultRetentionStart, Count: 1, Totals: codersdk.OrganizationAISpendTotals{CostMicros: 500, HasUnpricedUsage: true},
+						AISpendPeriodWindow: window, Count: 1, Totals: codersdk.OrganizationAISpendTotals{CostMicros: 500, HasUnpricedUsage: true},
 						Users: []codersdk.OrganizationAISpendUser{targetUserOpenAISpend},
 					},
 				},
@@ -6571,7 +6566,7 @@ func TestOrganizationAISpendUsers(t *testing.T) {
 					name:   "Model",
 					filter: codersdk.OrganizationAISpendFilter{Model: "claude-4"},
 					want: codersdk.OrganizationAISpendReport{
-						AISpendPeriodWindow: window, RetentionStart: &defaultRetentionStart, Count: 2, Totals: codersdk.OrganizationAISpendTotals{CostMicros: 4000},
+						AISpendPeriodWindow: window, Count: 2, Totals: codersdk.OrganizationAISpendTotals{CostMicros: 4000},
 						Users: []codersdk.OrganizationAISpendUser{otherUserSpend, targetUserClaudeSpend},
 					},
 				},
@@ -6579,7 +6574,7 @@ func TestOrganizationAISpendUsers(t *testing.T) {
 					name:   "Client",
 					filter: codersdk.OrganizationAISpendFilter{Client: "cursor"},
 					want: codersdk.OrganizationAISpendReport{
-						AISpendPeriodWindow: window, RetentionStart: &defaultRetentionStart, Count: 1, Totals: codersdk.OrganizationAISpendTotals{CostMicros: 3000},
+						AISpendPeriodWindow: window, Count: 1, Totals: codersdk.OrganizationAISpendTotals{CostMicros: 3000},
 						Users: []codersdk.OrganizationAISpendUser{otherUserSpend},
 					},
 				},
@@ -6587,7 +6582,7 @@ func TestOrganizationAISpendUsers(t *testing.T) {
 					name:   "UnknownClient",
 					filter: codersdk.OrganizationAISpendFilter{Client: "Unknown"},
 					want: codersdk.OrganizationAISpendReport{
-						AISpendPeriodWindow: window, RetentionStart: &defaultRetentionStart, Count: 1, Totals: codersdk.OrganizationAISpendTotals{CostMicros: 500, HasUnpricedUsage: true},
+						AISpendPeriodWindow: window, Count: 1, Totals: codersdk.OrganizationAISpendTotals{CostMicros: 500, HasUnpricedUsage: true},
 						Users: []codersdk.OrganizationAISpendUser{targetUserOpenAISpend},
 					},
 				},
@@ -6597,7 +6592,7 @@ func TestOrganizationAISpendUsers(t *testing.T) {
 					name:   "Combined",
 					filter: codersdk.OrganizationAISpendFilter{ProviderName: "anthropic-prod", Model: "claude-4", Client: "vscode"},
 					want: codersdk.OrganizationAISpendReport{
-						AISpendPeriodWindow: window, RetentionStart: &defaultRetentionStart, Count: 1, Totals: codersdk.OrganizationAISpendTotals{CostMicros: 1000},
+						AISpendPeriodWindow: window, Count: 1, Totals: codersdk.OrganizationAISpendTotals{CostMicros: 1000},
 						Users: []codersdk.OrganizationAISpendUser{targetUserClaudeSpend},
 					},
 				},
@@ -6608,7 +6603,6 @@ func TestOrganizationAISpendUsers(t *testing.T) {
 					},
 					want: codersdk.OrganizationAISpendReport{
 						AISpendPeriodWindow: codersdk.AISpendPeriodWindow{PeriodStart: inMonth.Add(time.Hour), PeriodEnd: inMonth.Add(2 * time.Hour)},
-						RetentionStart:      &defaultRetentionStart,
 						Users:               []codersdk.OrganizationAISpendUser{},
 					},
 				},
@@ -6667,8 +6661,6 @@ func TestOrganizationAISpendUsers(t *testing.T) {
 		report, err := codersdk.NewExperimentalClient(adminClient).OrganizationAISpendUsers(ctx, group.OrganizationID, codersdk.OrganizationAISpendFilter{}, codersdk.OrganizationAISpendPage{})
 		require.NoError(t, err)
 		require.Equal(t, codersdk.AISpendPeriodWindow{PeriodStart: retentionStart, PeriodEnd: monthEnd}, report.AISpendPeriodWindow)
-		require.NotNil(t, report.RetentionStart)
-		require.Equal(t, retentionStart, *report.RetentionStart)
 
 		// An explicit period before retention is rejected like the export.
 		_, err = codersdk.NewExperimentalClient(adminClient).OrganizationAISpendUsers(ctx, group.OrganizationID, codersdk.OrganizationAISpendFilter{
@@ -6695,7 +6687,6 @@ func TestOrganizationAISpendUsers(t *testing.T) {
 		report, err := codersdk.NewExperimentalClient(adminClient).OrganizationAISpendUsers(ctx, group.OrganizationID, codersdk.OrganizationAISpendFilter{}, codersdk.OrganizationAISpendPage{})
 		require.NoError(t, err)
 		require.Equal(t, codersdk.AISpendPeriodWindow{PeriodStart: monthStart, PeriodEnd: monthEnd}, report.AISpendPeriodWindow)
-		require.Nil(t, report.RetentionStart)
 	})
 }
 

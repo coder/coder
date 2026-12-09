@@ -575,9 +575,22 @@ export const MockChatProject: TypesGen.ChatProject = {
 	limit_templates: false,
 	templates: [],
 	hidden_template_count: 0,
+	member_count: 1,
+	group_count: 0,
+	shared_with_everyone: false,
 	created_at: "2026-09-01T12:00:00Z",
 	updated_at: "2026-09-02T12:00:00Z",
 	permissions: { update: true, delete: true, share: true },
+};
+
+export const MockChatProjectSummary: TypesGen.ChatProjectSummary = {
+	project_id: MockChatProject.id,
+	pinned: true,
+	pin_order: 1,
+	own_chat_count: 0,
+	own_unread_count: 0,
+	own_running: false,
+	own_needs_attention: false,
 };
 
 export const MockChatProjectInstructions: TypesGen.ChatProjectInstructions = {
@@ -3595,7 +3608,7 @@ export const MockPermissions: Permissions = {
 	deleteAnyMCPServerConfig: true,
 	viewAnyMembers: true,
 	viewAnyAIBridgeInterception: true,
-	viewAnyAIProvider: true,
+	viewAnyAIProviderConfig: true,
 	viewAIGatewayKeys: true,
 	createOAuth2App: true,
 	editOAuth2App: true,
@@ -3643,7 +3656,7 @@ export const MockNoPermissions: Permissions = {
 	deleteAnyMCPServerConfig: false,
 	viewAnyMembers: false,
 	viewAnyAIBridgeInterception: false,
-	viewAnyAIProvider: false,
+	viewAnyAIProviderConfig: false,
 	viewAIGatewayKeys: false,
 	createOAuth2App: false,
 	editOAuth2App: false,
@@ -5774,6 +5787,7 @@ export const MockAIProviderOpenAI: TypesGen.AIProvider = {
 	icon: "",
 	base_url: "https://api.openai.com",
 	enabled: false,
+	deleted: false,
 	api_keys: [
 		{
 			id: "6d7c1f3a-1f0b-4a12-a1b5-0fb1f8e72e01",
@@ -5794,6 +5808,7 @@ export const MockAIProviderAnthropic: TypesGen.AIProvider = {
 	icon: "",
 	base_url: "https://api.anthropic.com",
 	enabled: false,
+	deleted: false,
 	api_keys: [],
 	settings: null as unknown as TypesGen.AIProviderSettings,
 	created_at: "2026-05-14T10:00:00Z",
@@ -5814,6 +5829,7 @@ export const MockAIProviderBedrock: TypesGen.AIProvider = {
 	icon: "",
 	base_url: "https://bedrock-runtime.us-east-2.amazonaws.com",
 	enabled: true,
+	deleted: false,
 	api_keys: [],
 	settings: {
 		_type: "bedrock",
@@ -5840,6 +5856,7 @@ export const MockAIProviderClaudePlatformAWS: TypesGen.AIProvider = {
 	icon: "",
 	base_url: "https://aws-external-anthropic.us-east-1.api.aws",
 	enabled: true,
+	deleted: false,
 	api_keys: [],
 	settings: {
 		_type: "claude_platform_aws",
@@ -5874,6 +5891,7 @@ export const MockAIProviderCopilot: TypesGen.AIProvider = {
 	icon: "",
 	base_url: "https://api.business.githubcopilot.com",
 	enabled: true,
+	deleted: false,
 	api_keys: [],
 	settings: null as unknown as TypesGen.AIProviderSettings,
 	created_at: "2026-05-14T10:00:00Z",
@@ -5922,7 +5940,6 @@ export const MockOrganizationAISpendReport: TypesGen.OrganizationAISpendReport =
 	{
 		period_start: "2026-02-10T00:00:00Z",
 		period_end: "2026-03-12T00:00:00Z",
-		retention_start: "2026-01-11T15:30:00Z",
 		count: 2,
 		totals: { cost_micros: 3_500_000, has_unpriced_usage: false },
 		users: [

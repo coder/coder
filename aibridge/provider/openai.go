@@ -16,6 +16,7 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge/config"
 	"github.com/coder/coder/v2/aibridge/credential"
+	"github.com/coder/coder/v2/aibridge/extractors"
 	aibheaders "github.com/coder/coder/v2/aibridge/headers"
 	"github.com/coder/coder/v2/aibridge/intercept"
 	"github.com/coder/coder/v2/aibridge/intercept/chatcompletions"
@@ -155,6 +156,15 @@ func (p *OpenAI) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trace
 	return interceptor, nil
 }
 
+// CreateExtractor serves the chat completions route. The responses route has
+// no extractor yet.
+func (p *OpenAI) CreateExtractor(path string) extractors.Extractor {
+	if path == p.RoutePrefix()+routeChatCompletions {
+		return extractors.NewChatCompletions()
+	}
+	return nil
+}
+
 // ResolveCredential determines the upstream credential for a request.
 // Coder authentication credentials must already have been removed from it.
 // A remaining Authorization header is interpreted as a BYOK token. Otherwise
@@ -210,6 +220,14 @@ func (*OpenAI) CategorizeError(err error) *recorder.ErrorType {
 	return categorizeOpenAIError(err)
 }
 
+// OpenAI stream errors report an error type rather than an HTTP status.
+var openAIStreamErrorCategories = map[string]recorder.ErrorType{
+	intercept.OpenAIErrTypeInvalidRequest: recorder.ErrorTypeBadRequest,
+	intercept.OpenAIErrTypeRateLimit:      recorder.ErrorTypeRateLimited,
+	intercept.OpenAIErrTypeAPI:            recorder.ErrorTypeServerError,
+	intercept.OpenAIErrTypeServer:         recorder.ErrorTypeServerError,
+}
+
 // categorizeOpenAIError categorizes a terminal error from an OpenAI-compatible
 // provider using the OpenAI response envelope and SDK error shapes. It returns
 // nil when err is not an OpenAI-shaped error.
@@ -219,6 +237,11 @@ func categorizeOpenAIError(err error) *recorder.ErrorType {
 	switch {
 	case errors.As(err, &envErr):
 		status = envErr.StatusCode
+		if status == 0 && envErr.ErrorObject != nil {
+			if category, ok := openAIStreamErrorCategories[envErr.ErrorObject.Type]; ok {
+				return &category
+			}
+		}
 	default:
 		apiErr := intercept.ResponseErrorFromAPIError(err)
 		if apiErr == nil {
