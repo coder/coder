@@ -306,6 +306,46 @@ func TestGitHubStatusPullOnlyChange(t *testing.T) {
 	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
 }
 
+func TestGitHubStatusMergedPullDoesNotExpire(t *testing.T) {
+	t.Parallel()
+
+	state, srv := newGitHubStatusServer(t)
+	state.change(func() {
+		state.issue["state"] = "closed"
+		state.issue["pull_request"] = map[string]any{"merged_at": "2026-11-13T12:00:00Z"}
+		state.pull["state"] = "closed"
+		state.pull["merged"] = true
+	})
+
+	clock := quartz.NewMock(t)
+	clock.Set(time.Date(2026, 11, 13, 12, 1, 0, 0, time.UTC))
+	provider, err := New("github", srv.URL+"/api/v3", srv.Client(), WithClock(clock))
+	require.NoError(t, err)
+	ref := PRRef{Owner: "owner", Repo: "repo", Number: 1}
+
+	_, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
+	require.NoError(t, err)
+	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, nil)
+
+	// Past githubPullRequestMaxAge, an unchanged issue still skips the pull.
+	clock.Advance(2 * githubPullRequestMaxAge)
+	status, err := provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
+	require.NoError(t, err)
+	assert.Equal(t, PRStateMerged, status.State)
+	state.assertRequests(t, map[string]int{"issue": 1, "reviews": 1}, map[string]int{})
+
+	// An issue change still fetches the pull.
+	state.change(func() {
+		state.issueVersion++
+		state.issue["title"] = "Renamed"
+		state.pull["title"] = "Renamed"
+	})
+	status, err = provider.FetchPullRequestStatus(t.Context(), "test-token", ref)
+	require.NoError(t, err)
+	assert.Equal(t, "Renamed", status.Title)
+	state.assertRequests(t, map[string]int{"issue": 1, "pull": 1, "reviews": 1}, nil)
+}
+
 func TestGitHubStatusEndpointLag(t *testing.T) {
 	t.Parallel()
 

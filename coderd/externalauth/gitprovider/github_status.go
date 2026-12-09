@@ -124,11 +124,21 @@ func (g *githubProvider) fetchPullRequest(
 	if err != nil {
 		return githubPullRequest{}, err
 	}
-	if issue.unchanged && g.clock.Now().Before(entry.expiresAt) {
+	if issue.unchanged && g.snapshotFresh(entry, snapshot) {
 		return snapshot.Pull, nil
 	}
 
 	return g.fetchAndStorePull(ctx, lookup, snapshot, issue)
+}
+
+// snapshotFresh reports whether a snapshot can be reused while its issue is
+// unchanged. A merged pull's head, diff stats and commit count no longer
+// change, so a merged snapshot that agrees with its issue does not expire.
+func (g *githubProvider) snapshotFresh(entry cachedResponse, snapshot githubPullRequestSnapshot) bool {
+	if snapshot.Pull.Merged && pullMatchesIssue(snapshot.Pull, snapshot.Issue) {
+		return true
+	}
+	return g.clock.Now().Before(entry.expiresAt)
 }
 
 func (g *githubProvider) pullRequestLookup(token string, ref PRRef, pullEndpoint string) githubPullRequestLookup {
