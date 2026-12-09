@@ -57,19 +57,7 @@ func (ft *foundationsTest) planJobTags(ctx context.Context, t *testing.T, plan d
 // template a workspace. The template is shared with nobody.
 func (ft *foundationsTest) dependentWorkspace(ctx context.Context, t *testing.T, foundation database.Foundation) database.Template {
 	t.Helper()
-	template := dbgen.Template(t, ft.db, database.Template{
-		OrganizationID: ft.orgID,
-		CreatedBy:      ft.userID,
-		GroupACL:       database.TemplateACL{},
-	})
-	attached, err := ft.db.UpdateTemplateFoundationIDByID(ctx, database.UpdateTemplateFoundationIDByIDParams{
-		FoundationID:        uuid.NullUUID{UUID: foundation.ID, Valid: true},
-		UpdatedAt:           dbtime.Now(),
-		ID:                  template.ID,
-		CurrentFoundationID: uuid.NullUUID{},
-	})
-	require.NoError(t, err)
-	require.EqualValues(t, 1, attached)
+	template := ft.attachedTemplate(ctx, t, foundation)
 	dbgen.Workspace(t, ft.db, database.WorkspaceTable{
 		OwnerID:        ft.userID,
 		OrganizationID: ft.orgID,

@@ -210,6 +210,20 @@ func TestWriteError(t *testing.T) {
 			wantMessage: "The foundation has no state.",
 		},
 		{
+			name:        "FoundationNotFound",
+			err:         foundations.ErrFoundationNotFound,
+			wantStatus:  http.StatusNotFound,
+			wantMessage: "The foundation was not found.",
+			wantDetail:  []string{"the template's organization"},
+		},
+		{
+			name:        "TemplateFoundationChanged",
+			err:         foundations.ErrTemplateFoundationChanged,
+			wantStatus:  http.StatusConflict,
+			wantMessage: "The template's foundation changed while the request ran.",
+			wantDetail:  []string{"send the request again"},
+		},
+		{
 			name:        "DeleteNeedsApply",
 			err:         foundations.ErrDeleteNeedsApply,
 			wantStatus:  http.StatusForbidden,

@@ -187,6 +187,16 @@ func refusal(err error) (int, codersdk.Response, bool) {
 		return http.StatusNotFound, codersdk.Response{
 			Message: "The foundation has no state.",
 		}, true
+	case errors.Is(err, foundations.ErrFoundationNotFound):
+		return http.StatusNotFound, codersdk.Response{
+			Message: "The foundation was not found.",
+			Detail:  "It is not a foundation of the template's organization that you can read.",
+		}, true
+	case errors.Is(err, foundations.ErrTemplateFoundationChanged):
+		return http.StatusConflict, codersdk.Response{
+			Message: "The template's foundation changed while the request ran.",
+			Detail:  "Read the template and send the request again.",
+		}, true
 	case errors.Is(err, foundations.ErrDeleteNeedsApply):
 		return http.StatusForbidden, codersdk.Response{
 			Message: "Deleting this foundation needs the apply permission.",

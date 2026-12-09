@@ -18764,6 +18764,22 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 | `user_perms`       | object                                         | false    |              | User perms is a mapping from valid user UUIDs to the template role they should be granted. To remove a user from the template, use "" as the role (available as a constant named codersdk.TemplateRoleDeleted)    |
 | » `[any property]` | [codersdk.TemplateRole](#codersdktemplaterole) | false    |              |                                                                                                                                                                                                                   |
 
+## codersdk.UpdateTemplateFoundationRequest
+
+```json
+{
+  "force": true,
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1"
+}
+```
+
+### Properties
+
+| Name            | Type    | Required | Restrictions | Description                                                                                      |
+|-----------------|---------|----------|--------------|--------------------------------------------------------------------------------------------------|
+| `force`         | boolean | false    |              | Force switches although the new foundation does not publish an output that the current one does. |
+| `foundation_id` | string  | true     |              |                                                                                                  |
+
 ## codersdk.UpdateTemplateMeta
 
 ```json

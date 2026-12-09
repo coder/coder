@@ -1419,6 +1419,7 @@ func New(options *Options) *API {
 			})
 		})
 		api.registerExperimentalChatRoutes(r, apiKeyMiddleware)
+		api.registerExperimentalTemplateFoundationRoutes(r, apiKeyMiddleware)
 		r.Route("/organizations/{organization}", func(r chi.Router) {
 			r.Use(
 				apiKeyMiddleware,

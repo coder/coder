@@ -51,6 +51,13 @@ var (
 	// ErrFoundationStateNotFound refuses a read of the current state of a
 	// foundation that has none.
 	ErrFoundationStateNotFound = xerrors.New("foundation has no state to read")
+	// ErrFoundationNotFound refuses a foundation that a request names in
+	// its body and that does not exist, is in another organization, or
+	// cannot be read by the caller.
+	ErrFoundationNotFound = xerrors.New("foundation not found")
+	// ErrTemplateFoundationChanged refuses to change the foundation of a
+	// template whose foundation changed while the request ran.
+	ErrTemplateFoundationChanged = xerrors.New("foundation of the template changed")
 	// ErrDeleteNeedsApply refuses an orphan delete, and a delete of a
 	// foundation that has state, from a caller who may not apply the
 	// foundation.

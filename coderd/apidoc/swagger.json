@@ -2817,6 +2817,50 @@
 				}
 			}
 		},
+		"/api/experimental/templates/{template}/foundation": {
+			"put": {
+				"consumes": ["application/json"],
+				"produces": ["application/json"],
+				"tags": ["Templates"],
+				"summary": "Update template foundation",
+				"operationId": "update-template-foundation",
+				"parameters": [
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "Template ID",
+						"name": "template",
+						"in": "path",
+						"required": true
+					},
+					{
+						"description": "Update template foundation request",
+						"name": "request",
+						"in": "body",
+						"required": true,
+						"schema": {
+							"$ref": "#/definitions/codersdk.UpdateTemplateFoundationRequest"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Template"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				],
+				"x-apidocgen": {
+					"skip": true
+				}
+			}
+		},
 		"/api/experimental/users/email": {
 			"put": {
 				"consumes": ["application/json"],
@@ -33016,6 +33060,20 @@
 						"4df59e74-c027-470b-ab4d-cbba8963a5e9": "use",
 						"\u003cuser_id\u003e": "admin"
 					}
+				}
+			}
+		},
+		"codersdk.UpdateTemplateFoundationRequest": {
+			"type": "object",
+			"required": ["foundation_id"],
+			"properties": {
+				"force": {
+					"description": "Force switches although the new foundation does not publish an output\nthat the current one does.",
+					"type": "boolean"
+				},
+				"foundation_id": {
+					"type": "string",
+					"format": "uuid"
 				}
 			}
 		},

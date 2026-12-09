@@ -165,3 +165,15 @@ func (c *ExperimentalClient) CreateFoundation(ctx context.Context, organizationI
 func (c *ExperimentalClient) UpdateFoundation(ctx context.Context, organizationID uuid.UUID, foundation string, req UpdateFoundationRequest) (Foundation, error) {
 	return requestJSON[Foundation](ctx, c.Client, http.MethodPatch, foundationPath(organizationID, foundation), http.StatusOK, req)
 }
+
+// templateFoundationPath returns the path of the routes that change which
+// foundation a template is attached to.
+func templateFoundationPath(templateID uuid.UUID) string {
+	return fmt.Sprintf("/api/experimental/templates/%s/foundation", templateID)
+}
+
+// UpdateTemplateFoundation attaches a template to a foundation, or switches
+// it to another one.
+func (c *ExperimentalClient) UpdateTemplateFoundation(ctx context.Context, templateID uuid.UUID, req UpdateTemplateFoundationRequest) (Template, error) {
+	return requestJSON[Template](ctx, c.Client, http.MethodPut, templateFoundationPath(templateID), http.StatusOK, req)
+}

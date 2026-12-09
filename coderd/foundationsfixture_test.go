@@ -72,14 +72,20 @@ func newFoundationsTest(t *testing.T) *foundationsTest {
 	// The tests seed and inspect rows through db, which is the store
 	// without the authorization that the deployment wraps it in.
 	db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
-	// An audit entry of a foundation holds the foundation before and after.
+	// An audit entry of a foundation holds the foundation before and after,
+	// and one of a template holds the template.
 	auditor := audit.NewMockWithDiffFn(func(old, newVal any) audit.Map {
-		before, isOld := old.(database.Foundation)
-		after, isNew := newVal.(database.Foundation)
-		if !isOld || !isNew {
-			return audit.Map{}
+		switch before := old.(type) {
+		case database.Foundation:
+			if after, ok := newVal.(database.Foundation); ok {
+				return audit.Map{"foundation": {Old: before, New: after}}
+			}
+		case database.Template:
+			if after, ok := newVal.(database.Template); ok {
+				return audit.Map{"template": {Old: before, New: after}}
+			}
 		}
-		return audit.Map{"foundation": {Old: before, New: after}}
+		return audit.Map{}
 	})
 	ownerClient := coderdtest.New(t, &coderdtest.Options{
 		Database: db,
@@ -250,4 +256,35 @@ func (ft *foundationsTest) build(t *testing.T, version database.FoundationVersio
 		seed.PlanFile = []byte("plan file")
 	}
 	return dbgen.FoundationBuild(t, ft.db, seed)
+}
+
+// caller returns a client of a new member of the organization whose only
+// role grants the given permissions on the organization's resources, and the
+// member's ID.
+func (ft *foundationsTest) caller(t *testing.T, permissions database.CustomRolePermissions) (*codersdk.ExperimentalClient, uuid.UUID) {
+	t.Helper()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	role := "caller-" + uuid.NewString()[:8]
+	_, err := ft.db.InsertCustomRole(ctx, database.InsertCustomRoleParams{
+		Name:              role,
+		DisplayName:       role,
+		OrganizationID:    uuid.NullUUID{UUID: ft.orgID, Valid: true},
+		SitePermissions:   database.CustomRolePermissions{},
+		OrgPermissions:    permissions,
+		UserPermissions:   database.CustomRolePermissions{},
+		MemberPermissions: database.CustomRolePermissions{},
+		IsSystem:          false,
+	})
+	require.NoError(t, err)
+	user := dbgen.User(t, ft.db, database.User{})
+	dbgen.OrganizationMember(t, ft.db, database.OrganizationMember{
+		UserID:         user.ID,
+		OrganizationID: ft.orgID,
+		Roles:          []string{role},
+	})
+	_, token := dbgen.APIKey(t, ft.db, database.APIKey{UserID: user.ID})
+	client := codersdk.New(ft.admin.URL)
+	client.SetSessionToken(token)
+	return codersdk.NewExperimentalClient(client), user.ID
 }
