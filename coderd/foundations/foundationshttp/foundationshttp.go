@@ -170,6 +170,10 @@ func refusal(err error) (int, codersdk.Response, bool) {
 			Message: "Templates are attached to this foundation.",
 			Detail:  fmt.Sprintf("Templates: %s. Set force to true to delete the foundation and detach them.", joinIDs(templatesAttached.TemplateIDs)),
 		}, true
+	case errors.Is(err, foundations.ErrBuildStateNotFound):
+		return http.StatusNotFound, codersdk.Response{
+			Message: "The build holds no state.",
+		}, true
 	case errors.Is(err, foundations.ErrDeleteNeedsApply):
 		return http.StatusForbidden, codersdk.Response{
 			Message: "Deleting this foundation needs the apply permission.",

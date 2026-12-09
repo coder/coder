@@ -196,3 +196,28 @@ func (c *ExperimentalClient) FoundationBuild(ctx context.Context, organizationID
 func (c *ExperimentalClient) FoundationBuildLogsAfter(ctx context.Context, organizationID uuid.UUID, foundation string, build string, after int64) (<-chan ProvisionerJobLog, io.Closer, error) {
 	return c.provisionerJobLogsAfter(ctx, foundationPath(organizationID, foundation, "builds", build, "logs"), after)
 }
+
+// FoundationStateBuildIDHeader is a header of the responses that carry a
+// Terraform state file. It holds the ID of the build that holds the state.
+const FoundationStateBuildIDHeader = "Coder-Foundation-State-Build-Id"
+
+// FoundationBuildState returns the Terraform state file that a build of a
+// foundation holds. The foundation is named by its name or ID, and the build
+// by its build number or ID.
+func (c *ExperimentalClient) FoundationBuildState(ctx context.Context, organizationID uuid.UUID, foundation string, build string) ([]byte, error) {
+	return c.foundationStateFile(ctx, foundationPath(organizationID, foundation, "builds", build, "state"))
+}
+
+// foundationStateFile requests a route that responds with a Terraform state
+// file.
+func (c *ExperimentalClient) foundationStateFile(ctx context.Context, path string) ([]byte, error) {
+	res, err := c.Request(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, ReadBodyAsError(res)
+	}
+	return io.ReadAll(res.Body)
+}

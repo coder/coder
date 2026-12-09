@@ -6858,6 +6858,13 @@ export interface FoundationResourceChange {
 	readonly actions: readonly string[];
 }
 
+// From codersdk/foundationbuilds.go
+/**
+ * FoundationStateBuildIDHeader is a header of the responses that carry a
+ * Terraform state file. It holds the ID of the build that holds the state.
+ */
+export const FoundationStateBuildIDHeader = "Coder-Foundation-State-Build-Id";
+
 // From codersdk/foundations.go
 export type FoundationStatus =
 	| "applied"

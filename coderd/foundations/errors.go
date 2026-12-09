@@ -45,6 +45,9 @@ var (
 	// ErrDestroyProtected refuses a Destroy and a delete while workspaces
 	// depend on the foundation and prevent_destroy_with_workspaces is on.
 	ErrDestroyProtected = xerrors.New("workspaces depend on the foundation")
+	// ErrBuildStateNotFound refuses a read of the state of a build that
+	// holds none.
+	ErrBuildStateNotFound = xerrors.New("build holds no state")
 	// ErrDeleteNeedsApply refuses an orphan delete, and a delete of a
 	// foundation that has state, from a caller who may not apply the
 	// foundation.

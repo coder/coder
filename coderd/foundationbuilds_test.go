@@ -1631,6 +1631,93 @@ func TestFoundationBuildLogs(t *testing.T) {
 	})
 }
 
+func TestFoundationBuildState(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		first := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionApply,
+			ProvisionerState: foundationStateFile,
+		}, 0)
+		secondState := []byte(`{"version": 4, "serial": 2, "lineage": "a", "resources": []}`)
+		second := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionApply,
+			ProvisionerState: secondState,
+		}, 2)
+
+		// Each build returns the state it wrote, by its number and by its
+		// ID, to a caller who can apply the foundation.
+		state, err := ft.applier.FoundationBuildState(ctx, ft.orgID, foundation.Name, "1")
+		require.NoError(t, err)
+		require.Equal(t, foundationStateFile, state)
+		state, err = ft.applier.FoundationBuildState(ctx, ft.orgID, foundation.Name, first.ID.String())
+		require.NoError(t, err)
+		require.Equal(t, foundationStateFile, state)
+		state, err = ft.applier.FoundationBuildState(ctx, ft.orgID, foundation.Name, second.ID.String())
+		require.NoError(t, err)
+		require.Equal(t, secondState, state)
+
+		// The response says which build holds the state.
+		res, err := ft.applier.Request(ctx, http.MethodGet, fmt.Sprintf("/api/experimental/organizations/%s/foundations/%s/builds/2/state", ft.orgID, foundation.Name), nil)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, http.StatusOK, res.StatusCode)
+		require.Equal(t, "application/json", res.Header.Get("Content-Type"))
+		require.Equal(t, second.ID.String(), res.Header.Get(codersdk.FoundationStateBuildIDHeader))
+	})
+
+	t.Run("NoState", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionApply,
+			ProvisionerState: foundationStateFile,
+		}, 0)
+		// A Plan reads the state and holds none.
+		plan := ft.finishedBuild(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}, 2)
+
+		_, err := ft.applier.FoundationBuildState(ctx, ft.orgID, foundation.Name, plan.ID.String())
+		sdkErr := requireStatus(t, err, http.StatusNotFound)
+		require.Equal(t, "The build holds no state.", sdkErr.Message)
+	})
+
+	t.Run("RefusedCallers", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		build := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionApply,
+			ProvisionerState: foundationStateFile,
+		}, 0)
+		plan := ft.finishedBuild(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}, 2)
+
+		// Callers who can read the foundation and cannot apply it, for a
+		// build with state and for one without.
+		for _, client := range []*codersdk.ExperimentalClient{ft.planner, ft.reader} {
+			_, err := client.FoundationBuildState(ctx, ft.orgID, foundation.Name, build.ID.String())
+			requireStatus(t, err, http.StatusForbidden)
+			_, err = client.FoundationBuildState(ctx, ft.orgID, foundation.Name, plan.ID.String())
+			requireStatus(t, err, http.StatusForbidden)
+		}
+		_, err := ft.member.FoundationBuildState(ctx, ft.orgID, foundation.Name, build.ID.String())
+		requireStatus(t, err, http.StatusNotFound)
+		_, err = ft.otherOrgAdmin.FoundationBuildState(ctx, ft.orgID, foundation.Name, build.ID.String())
+		requireStatus(t, err, http.StatusNotFound)
+	})
+}
+
 // A request that creates a build waits while another transaction holds the
 // foundation's row lock, and then answers from what that transaction
 // committed.

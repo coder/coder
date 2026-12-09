@@ -246,6 +246,50 @@ func (api *API) foundationBuildLogs(rw http.ResponseWriter, r *http.Request) {
 	api.provisionerJobLogs(rw, r, job)
 }
 
+// @Summary Get foundation build state
+// @ID get-foundation-build-state
+// @Security CoderSessionToken
+// @Tags Organizations
+// @Param organization path string true "Organization ID or name"
+// @Param foundation path string true "Foundation ID or name"
+// @Param build path string true "Build number or ID"
+// @Success 200
+// @Router /api/experimental/organizations/{organization}/foundations/{foundation}/builds/{build}/state [get]
+// @x-apidocgen {"skip": true}
+func (api *API) foundationBuildState(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx        = r.Context()
+		foundation = httpmw.FoundationParam(r)
+		build      = httpmw.FoundationBuildParam(r)
+	)
+	if !api.Authorize(r, policy.ActionApply, foundation) {
+		httpapi.Forbidden(rw)
+		return
+	}
+	api.writeFoundationBuildState(ctx, rw, build.ID)
+}
+
+// writeFoundationBuildState writes the Terraform state file that a build
+// holds as the response, with the build's ID in a header. A build that holds
+// none gets 404.
+func (api *API) writeFoundationBuildState(ctx context.Context, rw http.ResponseWriter, buildID uuid.UUID) {
+	row, err := api.Database.GetFoundationBuildProvisionerStateByID(ctx, buildID)
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, xerrors.Errorf("get state of build %s: %w", buildID, err))
+		return
+	}
+	if len(row.ProvisionerState) == 0 {
+		foundationshttp.WriteError(ctx, rw, foundations.ErrBuildStateNotFound)
+		return
+	}
+	rw.Header().Set(codersdk.FoundationStateBuildIDHeader, buildID.String())
+	rw.Header().Set("Content-Type", "application/json")
+	rw.WriteHeader(http.StatusOK)
+	if _, err := rw.Write(row.ProvisionerState); err != nil {
+		api.Logger.Debug(ctx, "failed to write foundation build state response", slog.F("foundation_build_id", buildID), slog.Error(err))
+	}
+}
+
 // foundationPlanReview returns whether a Plan that succeeded can be run now,
 // and the templates whose workspaces running it may affect.
 func (api *API) foundationPlanReview(ctx context.Context, foundation database.Foundation, plan database.FoundationBuild, planJob database.ProvisionerJob) (codersdk.FoundationPlanReview, error) {

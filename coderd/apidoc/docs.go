@@ -2169,6 +2169,51 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/organizations/{organization}/foundations/{foundation}/builds/{build}/state": {
+            "get": {
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Get foundation build state",
+                "operationId": "get-foundation-build-state",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Foundation ID or name",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Build number or ID",
+                        "name": "build",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/organizations/{organization}/foundations/{foundation}/destroy": {
             "post": {
                 "consumes": [

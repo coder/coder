@@ -191,6 +191,12 @@ func TestWriteError(t *testing.T) {
 			wantDetail:  []string{"Set orphan to true"},
 		},
 		{
+			name:        "BuildStateNotFound",
+			err:         foundations.ErrBuildStateNotFound,
+			wantStatus:  http.StatusNotFound,
+			wantMessage: "The build holds no state.",
+		},
+		{
 			name:        "DeleteNeedsApply",
 			err:         foundations.ErrDeleteNeedsApply,
 			wantStatus:  http.StatusForbidden,
