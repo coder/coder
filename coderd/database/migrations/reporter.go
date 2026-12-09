@@ -189,13 +189,13 @@ func (r *reporter) lockAcquired(phase string) {
 // It's not called for a dirty schema.
 func (r *reporter) versionRead(version int) {
 	if version != database.NilVersion {
-		if _, ok := r.name(version); !ok {
+		if _, ok := migrationName(r.source, version); !ok {
 			// The database is newer than this binary.
 			// golang-migrate fails the run with its own error.
 			return
 		}
 	}
-	pending := r.pendingFrom(version)
+	pending := pendingFrom(r.source, version)
 	names := make(map[int]string, len(pending))
 	for _, m := range pending {
 		names[m.version] = m.name
@@ -390,41 +390,38 @@ func backendActivity(ctx context.Context, db *sql.DB, pid int) ([]slog.Field, er
 	return fields, nil
 }
 
-// pendingFrom lists the source's migrations after version, in order.
-func (r *reporter) pendingFrom(version int) []migrationRef {
-	if r.source == nil {
-		return nil
-	}
+// pendingFrom lists the migrations in src after version, in order.
+func pendingFrom(src source.Driver, version int) []migrationRef {
 	var (
 		next uint
 		err  error
 	)
 	if version < 0 {
-		next, err = r.source.First()
+		next, err = src.First()
 	} else {
 		//nolint:gosec // Guarded by version >= 0 above.
-		next, err = r.source.Next(uint(version))
+		next, err = src.Next(uint(version))
 	}
 	var pending []migrationRef
 	for err == nil {
 		v := int(next) //nolint:gosec // Migration versions are small sequential numbers.
-		name, _ := r.name(v)
+		name, _ := migrationName(src, v)
 		pending = append(pending, migrationRef{version: v, name: name})
-		next, err = r.source.Next(next)
+		next, err = src.Next(next)
 	}
 	return pending
 }
 
-// name returns the identifier golang-migrate parses from the file name, for
-// example "workspace_agent_session_counts" for
+// migrationName returns the identifier golang-migrate parses from the file
+// name, for example "workspace_agent_session_counts" for
 // 000590_workspace_agent_session_counts.up.sql.
-// ok is false when the source has no such migration.
-func (r *reporter) name(version int) (name string, ok bool) {
-	if r.source == nil || version < 0 {
+// ok is false when src has no such migration.
+func migrationName(src source.Driver, version int) (name string, ok bool) {
+	if version < 0 {
 		return "", false
 	}
 	//nolint:gosec // Guarded by version >= 0 above.
-	rc, identifier, err := r.source.ReadUp(uint(version))
+	rc, identifier, err := src.ReadUp(uint(version))
 	if err != nil {
 		return "", false
 	}

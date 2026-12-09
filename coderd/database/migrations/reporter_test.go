@@ -31,7 +31,7 @@ func migrationFS(stmts ...string) fstest.MapFS {
 // requireGolden compares the sink's output with testdata/reporter/name.golden.
 func requireGolden(t *testing.T, sink *migrations.GoldenSink, name string) {
 	t.Helper()
-	migrations.RequireGolden(t, name, sink.String())
+	migrations.RequireGolden(t, "reporter/"+name, sink.String())
 }
 
 // waitForLockWait waits until the migration connection, identified by its

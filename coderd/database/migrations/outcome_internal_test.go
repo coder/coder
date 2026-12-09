@@ -165,7 +165,7 @@ func TestFinish(t *testing.T) {
 		sink := NewGoldenSink()
 		err := tc.run(t, sink.Logger())
 		require.EqualError(t, err, tc.wantErr, tc.name)
-		RequireGolden(t, "finish_"+tc.name, sink.String())
+		RequireGolden(t, "reporter/finish_"+tc.name, sink.String())
 	}
 }
 

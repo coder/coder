@@ -16,13 +16,14 @@ coder server [flags]
 
 ## Subcommands
 
-| Name                                                               | Purpose                                                                                                |
-|--------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
-| [<code>create-admin-user</code>](./create-admin-user.md)           | Create a new admin user with the given username, email and password and adds it to every organization. |
-| [<code>postgres-builtin-url</code>](./postgres-builtin-url.md)     | Output the connection URL for the built-in PostgreSQL deployment.                                      |
-| [<code>postgres-builtin-serve</code>](./postgres-builtin-serve.md) | Run the built-in PostgreSQL deployment.                                                                |
-| [<code>fix-oidc-links</code>](./fix-oidc-links.md)                 | Reset OIDC linked IDs that do not match the expected issuer, allowing users to re-authenticate.        |
-| [<code>dbcrypt</code>](./dbcrypt/index.md)                         | Manage database encryption.                                                                            |
+| Name                                                                     | Purpose                                                                                                |
+|--------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
+| [<code>create-admin-user</code>](./create-admin-user.md)                 | Create a new admin user with the given username, email and password and adds it to every organization. |
+| [<code>postgres-builtin-url</code>](./postgres-builtin-url.md)           | Output the connection URL for the built-in PostgreSQL deployment.                                      |
+| [<code>postgres-builtin-serve</code>](./postgres-builtin-serve.md)       | Run the built-in PostgreSQL deployment.                                                                |
+| [<code>fix-oidc-links</code>](./fix-oidc-links.md)                       | Reset OIDC linked IDs that do not match the expected issuer, allowing users to re-authenticate.        |
+| [<code>migration-preflight-check</code>](./migration-preflight-check.md) | Show the pending database migrations and the tables they change, without applying them.                |
+| [<code>dbcrypt</code>](./dbcrypt/index.md)                               | Manage database encryption.                                                                            |
 
 ## Options
 
