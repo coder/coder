@@ -40,6 +40,7 @@ import {
 	mockApiError,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
+import { MockResizeObserver } from "#/testHelpers/resizeObserver";
 import { server } from "#/testHelpers/server";
 import { MockSkill } from "#/testHelpers/skills";
 import {
@@ -145,6 +146,7 @@ const findOverviewToggle = ({ expanded }: { expanded: boolean }) =>
 	screen.findByRole("button", { name: "Toggle overview", expanded });
 
 afterEach(() => {
+	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 	localStorage.clear();
 });
@@ -422,7 +424,7 @@ describe("AgentChatPage", () => {
 		);
 	});
 
-	it("focuses a row's panel tab and hides the docked overview card while the panel is open", async () => {
+	it("focuses a row's panel tab and keeps the docked overview card beside a chat that still has room", async () => {
 		mockChatPageApi(mockPullRequestChat);
 		mockWideChat();
 		const updatePreferences = vi.spyOn(API, "updateUserPreferenceSettings");
@@ -435,13 +437,40 @@ describe("AgentChatPage", () => {
 		});
 		await user.click(within(card).getByRole("button", { name: /#123/ }));
 		expect(screen.getByRole("tab", { name: "Git" })).toHaveFocus();
+		screen.getByRole("button", { name: "Toggle panel", expanded: true });
+		await findOverviewToggle({ expanded: true });
+		expect(updatePreferences).not.toHaveBeenCalled();
+	});
+
+	it("hides the docked overview card while the chat is too narrow for it, without saving", async () => {
+		mockChatPageApi(MockChat);
+		MockResizeObserver.reset();
+		vi.stubGlobal("ResizeObserver", MockResizeObserver);
+		const chatWidth = mockWideChat();
+		// The right panel and the window resize the chat the same way.
+		const resizeChat = (width: number) => {
+			chatWidth.mockReturnValue(width);
+			act(() => {
+				for (const observer of MockResizeObserver.instances) {
+					observer.simulateResize(width);
+				}
+			});
+		};
+		const updatePreferences = vi.spyOn(API, "updateUserPreferenceSettings");
+		const user = userEvent.setup();
+		renderChatPage(MockChat);
+		await waitForLoadedChat();
+		await findOverviewToggle({ expanded: true });
+
+		resizeChat(1000);
+		await user.click(await findOverviewToggle({ expanded: false }));
+		await findOverviewToggle({ expanded: true });
+
+		resizeChat(1920);
+		await findOverviewToggle({ expanded: true });
+		resizeChat(1000);
 		await findOverviewToggle({ expanded: false });
 
-		await user.click(
-			screen.getByRole("button", { name: "Toggle panel", expanded: true }),
-		);
-		screen.getByRole("button", { name: "Toggle panel", expanded: false });
-		await findOverviewToggle({ expanded: true });
 		expect(updatePreferences).not.toHaveBeenCalled();
 	});
 

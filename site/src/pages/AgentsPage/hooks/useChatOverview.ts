@@ -6,23 +6,53 @@ import {
 	updatePreferenceSettings,
 } from "#/api/queries/users";
 import { toast } from "#/components/Toaster/toast";
-import { CHAT_OVERVIEW_DOCKED_MIN_WIDTH_REM } from "../components/ChatOverviewCardShell";
+import {
+	CHAT_OVERVIEW_CLEAR_MIN_WIDTH_REM,
+	CHAT_OVERVIEW_DOCKED_MIN_WIDTH_REM,
+} from "../components/ChatOverviewCardShell";
 import type { ChatOverviewToggleProps } from "../components/ChatTopBar";
 import { useEmbedContext } from "../components/EmbedContext";
 import { useChatFullWidth } from "./useChatFullWidth";
 
 const FALLBACK_ROOT_FONT_SIZE_PX = 16;
 
+/**
+ * What the chat column's width leaves a docked card: no room, room once the
+ * transcript moves aside, or room beside the centered transcript.
+ */
+type DockRoom = "none" | "reserved" | "clear";
+
+const measureDockRoom = (chatColumn: HTMLElement): DockRoom => {
+	const rootFontSize = Number.parseFloat(
+		getComputedStyle(document.documentElement).fontSize,
+	);
+	const widthRem =
+		chatColumn.clientWidth /
+		(Number.isFinite(rootFontSize) ? rootFontSize : FALLBACK_ROOT_FONT_SIZE_PX);
+	if (widthRem < CHAT_OVERVIEW_DOCKED_MIN_WIDTH_REM) {
+		return "none";
+	}
+	return widthRem < CHAT_OVERVIEW_CLEAR_MIN_WIDTH_REM ? "reserved" : "clear";
+};
+
 type ChatOverviewLayout = {
-	/** Ref for the chat container, whose width decides where the card goes. */
-	overviewContainerRef: React.RefCallback<HTMLElement>;
+	/**
+	 * Ref for the chat column, whose width decides where the card goes. The
+	 * column excludes the right panel, so an open panel leaves it less room.
+	 */
+	chatColumnRef: React.RefCallback<HTMLElement>;
 	overviewCardRef: React.RefObject<HTMLElement | null>;
 	overviewCardId: string;
 	/** Undefined in an embedded chat. */
 	overviewToggle: ChatOverviewToggleProps | undefined;
 	isOverviewCardShown: boolean;
-	/** The shown card sits beside the transcript, which leaves room for it. */
+	/** The shown card sits beside the transcript. */
 	isOverviewCardDocked: boolean;
+	/**
+	 * The docked card would cover the centered transcript, so the transcript
+	 * and composer must leave it room with `chatOverviewReserveClassName`.
+	 */
+	isOverviewReserveNeeded: boolean;
 	/** Hides a card that covers the transcript. A docked card stays. */
 	closeOverviewOverlay: () => void;
 };
@@ -32,42 +62,27 @@ type ChatOverviewLayout = {
  * the saved preference. Elsewhere the card covers the transcript: it starts
  * closed, opens on request, and its state is never saved.
  */
-export function useChatOverview({
-	isRightPanelOpen,
-}: {
-	isRightPanelOpen: boolean;
-}): ChatOverviewLayout {
+export function useChatOverview(): ChatOverviewLayout {
 	const cardId = useId();
 	const cardRef = useRef<HTMLElement>(null);
 	const toggleRef = useRef<HTMLButtonElement>(null);
 	const { isEmbedded } = useEmbedContext();
 	const [chatFullWidth] = useChatFullWidth();
 
-	const [hasRoomToDock, setHasRoomToDock] = useState(true);
-	const containerRef = (container: HTMLElement | null) => {
-		if (!container) {
+	const [dockRoom, setDockRoom] = useState<DockRoom>("clear");
+	const chatColumnRef = (chatColumn: HTMLElement | null) => {
+		if (!chatColumn) {
 			return;
 		}
-		const measure = () => {
-			const rootFontSize = Number.parseFloat(
-				getComputedStyle(document.documentElement).fontSize,
-			);
-			setHasRoomToDock(
-				container.clientWidth >=
-					CHAT_OVERVIEW_DOCKED_MIN_WIDTH_REM *
-						(Number.isFinite(rootFontSize)
-							? rootFontSize
-							: FALLBACK_ROOT_FONT_SIZE_PX),
-			);
-		};
+		const measure = () => setDockRoom(measureDockRoom(chatColumn));
 		// Measure now, not on the observer's first report, so a narrow chat
 		// never paints a docked card.
 		measure();
 		const observer = new ResizeObserver(measure);
-		observer.observe(container);
+		observer.observe(chatColumn);
 		return () => observer.disconnect();
 	};
-	const isOverlay = isRightPanelOpen || chatFullWidth || !hasRoomToDock;
+	const isOverlay = chatFullWidth || dockRoom === "none";
 
 	const queryClient = useQueryClient();
 	// An embedded chat has no overview, and its route skeleton renders
@@ -142,7 +157,7 @@ export function useChatOverview({
 	}, [isOverlayCardShown]);
 
 	return {
-		overviewContainerRef: containerRef,
+		chatColumnRef,
 		overviewCardRef: cardRef,
 		overviewCardId: cardId,
 		overviewToggle: isEmbedded
@@ -163,6 +178,8 @@ export function useChatOverview({
 				},
 		isOverviewCardShown: isCardShown,
 		isOverviewCardDocked: isCardShown && !isOverlay,
+		isOverviewReserveNeeded:
+			isCardShown && !isOverlay && dockRoom === "reserved",
 		closeOverviewOverlay: () => setIsOverlayOpen(false),
 	};
 }

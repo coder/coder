@@ -7,7 +7,6 @@ import {
 	ChatOverviewCardLoadingRows,
 	ChatOverviewCardShell,
 	chatOverviewCardPositionClassName,
-	chatOverviewContainerClassName,
 	chatOverviewReserveClassName,
 } from "./ChatOverviewCardShell";
 import { loadPersistedLeftSidebarWidth } from "./ChatsSidebar/sidebarWidth";
@@ -185,22 +184,16 @@ export const AgentChatPageSkeleton: React.FC = () => {
 	const rightPanel = getRightPanelState();
 	const [chatFullWidth] = useChatFullWidth();
 	// Nothing here opens the card on request, so it shows only docked.
-	const { overviewContainerRef, isOverviewCardDocked } = useChatOverview({
-		isRightPanelOpen: rightPanel.open,
-	});
+	const { chatColumnRef, isOverviewCardDocked, isOverviewReserveNeeded } =
+		useChatOverview();
 
 	return (
-		<div
-			ref={overviewContainerRef}
-			className={cn(
-				"relative flex h-full min-h-0 min-w-0 flex-1",
-				chatOverviewContainerClassName,
-			)}
-		>
+		<div className="relative flex h-full min-h-0 min-w-0 flex-1">
 			<div
+				ref={chatColumnRef}
 				className={cn(
 					"relative flex h-full min-h-0 min-w-0 flex-1 flex-col",
-					isOverviewCardDocked && chatOverviewReserveClassName,
+					isOverviewReserveNeeded && chatOverviewReserveClassName,
 				)}
 			>
 				<div className="relative z-10 flex shrink-0 items-center gap-2 px-4 py-1">

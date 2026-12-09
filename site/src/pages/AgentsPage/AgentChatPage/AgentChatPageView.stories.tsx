@@ -1032,22 +1032,33 @@ export const OverviewCardOverNarrowTranscript: Story = {
 	play: openOverview,
 };
 
+const renderOverviewCardStoryWithRightPanel = () => (
+	<StoryAgentChatPageView
+		store={overviewCardStore}
+		chat={mockOverviewCardChat}
+		gitWatcher={mockOverviewCardGitWatcher}
+		showSidebarPanel
+	/>
+);
+
 /**
- * The open right panel hides a docked card. The toggle shows the card on
- * top of the transcript, and the panel's toggle fills while the panel is
- * open.
+ * The open right panel leaves the chat at least 72rem, so the card stays
+ * beside the transcript. The panel's toggle fills while the panel is open.
+ */
+export const OverviewCardBesideTranscriptWithRightPanel: Story = {
+	decorators: [overviewCardFrame(2560 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
+	beforeEach: resetChatFullWidthStorage,
+	render: renderOverviewCardStoryWithRightPanel,
+};
+
+/**
+ * The open right panel leaves the chat less than 72rem, so the card starts
+ * hidden. The toggle shows it on top of the transcript.
  */
 export const OverviewCardOverTranscriptWithRightPanel: Story = {
 	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
 	beforeEach: resetChatFullWidthStorage,
-	render: () => (
-		<StoryAgentChatPageView
-			store={overviewCardStore}
-			chat={mockOverviewCardChat}
-			gitWatcher={mockOverviewCardGitWatcher}
-			showSidebarPanel
-		/>
-	),
+	render: renderOverviewCardStoryWithRightPanel,
 	play: openOverview,
 };
 

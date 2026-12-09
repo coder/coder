@@ -177,19 +177,23 @@ To show or hide the card, select **Toggle overview** (the list icon) in the chat
 Where the card appears depends on the room the chat has:
 
 - **Beside the conversation.**
-  A wide chat with the right panel closed has room for the card beside the conversation, where the card covers nothing.
+  A wide chat has room for the card beside the conversation, where the card covers nothing.
   The card shows by default.
   When you hide or show the card, Coder saves the choice to your account, so the choice applies to every chat in every browser.
 - **Over the conversation.**
-  A narrow chat, a chat with the right panel open, and a chat that uses the full width start with the card hidden.
+  A narrow chat and a chat that uses the full width start with the card hidden.
+  The right panel takes its width from the chat, so a chat with the right panel open can be too narrow on a display where the chat alone is wide enough.
   **Toggle overview** shows the card over the conversation, which keeps its width.
   To hide the card again, select **Toggle overview**, press <kbd>Esc</kbd>, or select anywhere outside the card.
   Coder doesn't save this choice.
 
 Select a row to open the matching tab in the right panel, or select a subagent to open its chat.
-If the row opens the right panel, the card hides.
-A card beside the conversation returns when you close the right panel.
-If the right panel is already open, the card stays, so you can select another row.
+What the card does when a row opens the right panel depends on where the card is:
+
+- A card beside the conversation stays if the chat still has room for it.
+  If the chat is now too narrow, the card hides, and it returns when you close the right panel.
+- A card over the conversation hides.
+  If the right panel is already open, the card stays, so you can select another row.
 
 ## Security benefits of the control plane architecture
 

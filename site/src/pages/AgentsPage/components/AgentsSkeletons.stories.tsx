@@ -6,7 +6,9 @@ import {
 	AgentChatPageSkeleton,
 	AgentsPageLayoutSkeleton,
 } from "./AgentsSkeletons";
+import { LEFT_SIDEBAR_DEFAULT_WIDTH } from "./ChatsSidebar/sidebarWidth";
 import { EmbedContext } from "./EmbedContext";
+import { RIGHT_PANEL_OPEN_KEY } from "./RightPanel/RightPanel";
 
 const meta: Meta<typeof AgentsPageLayoutSkeleton> = {
 	title: "pages/AgentsPage/AgentsSkeletons",
@@ -55,6 +57,32 @@ export const DetailOverviewCardReservesTranscript: Story = {
 		<OverviewCardReserveFrame>
 			<AgentChatPageSkeleton />
 		</OverviewCardReserveFrame>
+	),
+};
+
+/**
+ * The open right panel leaves the chat at least 72rem, so the card's
+ * skeleton stays beside the transcript.
+ */
+export const DetailOverviewCardBesideRightPanel: Story = {
+	beforeEach: () => {
+		const resetChatFullWidth = resetChatFullWidthStorage();
+		localStorage.setItem(RIGHT_PANEL_OPEN_KEY, "true");
+		return () => {
+			resetChatFullWidth();
+			localStorage.removeItem(RIGHT_PANEL_OPEN_KEY);
+		};
+	},
+	render: () => (
+		<div
+			style={{
+				display: "flex",
+				height: 600,
+				width: 2560 - LEFT_SIDEBAR_DEFAULT_WIDTH,
+			}}
+		>
+			<AgentChatPageSkeleton />
+		</div>
 	),
 };
 

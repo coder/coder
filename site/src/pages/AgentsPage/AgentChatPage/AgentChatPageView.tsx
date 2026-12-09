@@ -30,10 +30,7 @@ import { QueuedForCapacityCallout } from "../components/ChatConversation/QueuedF
 import type { EditingTarget } from "../components/ChatConversation/types";
 import { DesktopPanelContext } from "../components/ChatElements/tools/DesktopPanelContext";
 import { ChatOverviewCard } from "../components/ChatOverviewCard";
-import {
-	chatOverviewContainerClassName,
-	chatOverviewReserveClassName,
-} from "../components/ChatOverviewCardShell";
+import { chatOverviewReserveClassName } from "../components/ChatOverviewCardShell";
 import type { OverviewTarget } from "../components/ChatOverviewCardView";
 import type { SendChatMessageOptions } from "../components/ChatPageContent";
 import { ChatPageInput, ChatPageTimeline } from "../components/ChatPageContent";
@@ -239,14 +236,14 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	const liveChatStatus =
 		useChatSelector(store, selectChatStatus) ?? chat.status;
 	const {
-		overviewContainerRef,
+		chatColumnRef,
 		overviewCardRef,
 		overviewCardId,
 		overviewToggle,
 		isOverviewCardShown,
-		isOverviewCardDocked,
+		isOverviewReserveNeeded,
 		closeOverviewOverlay,
-	} = useChatOverview({ isRightPanelOpen: showSidebarPanel });
+	} = useChatOverview();
 	// A row opens the right panel and unmounts the focused row, so the panel
 	// focuses its active tab once per id, and clears it so a remount does not
 	// move focus again.
@@ -636,19 +633,14 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	return (
 		<TerminalClientSessionContext value={clientSessionId}>
 			<DesktopPanelContext value={desktopPanelCtx}>
-				<div
-					ref={overviewContainerRef}
-					className={cn(
-						"relative flex h-full min-h-0 min-w-0 flex-1 sm:[--agents-chat-panel-min-width:360px]",
-						chatOverviewContainerClassName,
-					)}
-				>
+				<div className="relative flex h-full min-h-0 min-w-0 flex-1 sm:[--agents-chat-panel-min-width:360px]">
 					<div
+						ref={chatColumnRef}
 						className={cn(
 							"relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden sm:min-w-(--agents-chat-panel-min-width,0px)",
 							visualExpanded && "hidden",
 							showSidebarPanel && "max-lg:hidden",
-							isOverviewCardDocked && chatOverviewReserveClassName,
+							isOverviewReserveNeeded && chatOverviewReserveClassName,
 						)}
 					>
 						<div className="relative z-10 shrink-0 overflow-visible">
@@ -1007,25 +999,20 @@ export const AgentChatPageLoadingView: React.FC<
 }) => {
 	const [chatFullWidth] = useChatFullWidth();
 	const {
-		overviewContainerRef,
+		chatColumnRef,
 		overviewCardRef,
 		overviewCardId,
 		overviewToggle,
 		isOverviewCardShown,
-		isOverviewCardDocked,
-	} = useChatOverview({ isRightPanelOpen: showRightPanel });
+		isOverviewReserveNeeded,
+	} = useChatOverview();
 	return (
-		<div
-			ref={overviewContainerRef}
-			className={cn(
-				"relative flex h-full min-h-0 min-w-0 flex-1 sm:[--agents-chat-panel-min-width:360px]",
-				chatOverviewContainerClassName,
-			)}
-		>
+		<div className="relative flex h-full min-h-0 min-w-0 flex-1 sm:[--agents-chat-panel-min-width:360px]">
 			<div
+				ref={chatColumnRef}
 				className={cn(
 					"relative flex h-full min-h-0 min-w-0 flex-1 flex-col sm:min-w-(--agents-chat-panel-min-width,0px)",
-					isOverviewCardDocked && chatOverviewReserveClassName,
+					isOverviewReserveNeeded && chatOverviewReserveClassName,
 				)}
 			>
 				<div className="relative z-10 shrink-0">
