@@ -110,9 +110,18 @@ You must have the certificate `.key` and `.crt` files in your working directory 
 Coder uses a PostgreSQL database to store users, workspace metadata, and other deployment information.
 Use `CODER_PG_CONNECTION_URL` to set the database that Coder connects to.
 If unset, PostgreSQL binaries will be downloaded from Maven (<https://repo1.maven.org/maven2>) and store all data in the config root.
-If neither `postgres/data` nor `postgres/data-v2` exists in the config root, Coder starts a PostgreSQL 18 database in `postgres/data-v2`.
-An existing PostgreSQL 13 database in `postgres/data` continues to use 13, while an existing PostgreSQL 18 database in `postgres/data-v2` continues to use 18.
-If either directory has a missing or unsupported `PG_VERSION`, or both directories exist, Coder refuses to start without changing the data.
+With `CODER_PG_CONNECTION_URL` unset, Coder selects the built-in database using the directories in the config root:
+
+| `postgres/data`                                   | `postgres/data-v2`                                | Coder startup                                         |
+|---------------------------------------------------|---------------------------------------------------|-------------------------------------------------------|
+| Missing                                           | Missing                                           | Initializes PostgreSQL 18 in `postgres/data-v2`.      |
+| `PG_VERSION` is `13`                              | Missing                                           | Opens the existing PostgreSQL 13 database.            |
+| Missing                                           | `PG_VERSION` is `18`                              | Opens the existing PostgreSQL 18 database.            |
+| Present                                           | Present                                           | Refuses to start without changing either directory.   |
+| Missing `PG_VERSION` or any value other than `13` | Missing                                           | Refuses to start without changing `postgres/data`.    |
+| Missing                                           | Missing `PG_VERSION` or any value other than `18` | Refuses to start without changing `postgres/data-v2`. |
+
+Coder also refuses to start if it cannot inspect either directory.
 Updating Coder does not upgrade an existing built-in PostgreSQL 13 database to 18.
 
 > [!NOTE]
