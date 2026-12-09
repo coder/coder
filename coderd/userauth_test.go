@@ -1221,14 +1221,12 @@ func TestUserOAuth2Github(t *testing.T) {
 		query := location.Query()
 		require.NotEmpty(t, query.Get("state"))
 
-		// A failed exchange keeps the state cookie, so reloading the device
-		// page can poll again with a new code under the same state.
 		oauthURL, err = client.URL.Parse("/api/v2/users/oauth2/github/callback?code=expired&state=somestate")
 		require.NoError(t, err)
 		req, err = http.NewRequestWithContext(context.Background(), "GET", oauthURL.String(), nil)
 		require.NoError(t, err)
 		req.AddCookie(&http.Cookie{
-			Name:  "oauth_state",
+			Name:  codersdk.OAuth2StateCookie,
 			Value: "somestate",
 		})
 		req.AddCookie(&http.Cookie{
@@ -1249,7 +1247,7 @@ func TestUserOAuth2Github(t *testing.T) {
 
 		req, err = http.NewRequestWithContext(context.Background(), "GET", oauthURL.String(), nil)
 		req.AddCookie(&http.Cookie{
-			Name:  "oauth_state",
+			Name:  codersdk.OAuth2StateCookie,
 			Value: "somestate",
 		})
 		req.AddCookie(&http.Cookie{
