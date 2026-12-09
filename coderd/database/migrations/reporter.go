@@ -66,10 +66,10 @@ type migrationRef struct {
 // separate connection and never change what the driver executes.
 //
 // The driver calls it one call at a time, so it has no mutex. Only heartbeats
-// and record writes run concurrently. Heartbeats share nothing but
-// observerFailed; record writes get a copy of the record. A Lock that
-// golang-migrate abandoned after LockTimeout can still call it after Up
-// returns; cancel stops that Lock's heartbeat too.
+// and the attempt start write run concurrently. Heartbeats share nothing but
+// observerFailed; the start write gets a copy of the record, and the end
+// write waits for it. A Lock that golang-migrate abandoned after LockTimeout
+// can still call it after Up returns; cancel stops that Lock's heartbeat too.
 type reporter struct {
 	logger     slog.Logger
 	appName    string
@@ -78,12 +78,15 @@ type reporter struct {
 	observerDB *sql.DB
 	source     source.Driver
 
-	// record is set by Up, so only upgrades leave a record.
-	record bool
-	// attemptID identifies this run's record. It is set once migrations
-	// are known to be pending.
-	attemptID uuid.UUID
-	lockWait  time.Duration
+	// recordAttempts is set by Up, so only upgrades leave a record. Stepper
+	// also runs pending migrations, but it never finishes a run, so it would
+	// leave only starts.
+	recordAttempts bool
+	// attemptID identifies this run's record. It is set when the start of
+	// the record is saved.
+	attemptID    uuid.UUID
+	attemptStart sync.WaitGroup
+	lockWait     time.Duration
 
 	// cancel is called once the run has returned. It stops every heartbeat of
 	// the run, including one an abandoned Lock starts later, without waiting.
@@ -221,7 +224,6 @@ func (r *reporter) versionRead(version int) {
 	r.names = names
 	r.total = len(pending)
 	r.position = 0
-	r.startRecord()
 
 	if len(pending) == 0 {
 		// Debug level: most starts have nothing to migrate, and they should
@@ -229,6 +231,7 @@ func (r *reporter) versionRead(version int) {
 		r.logger.Debug(r.runCtx, msgUpToDate, versionField("version", version)...)
 		return
 	}
+	r.recordAttemptStart()
 	fields := versionField("from_version", version)
 	fields = append(fields,
 		slog.F("target_version", pending[len(pending)-1].version),

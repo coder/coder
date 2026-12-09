@@ -454,6 +454,12 @@ var RBACPermissions = map[string]PermissionDefinition{
 			ActionUpdate: "update usage events",
 		},
 	},
+	"database_migration_attempt": {
+		Actions: map[Action]ActionDefinition{
+			ActionRead:   "read database migration attempts",
+			ActionUpdate: "upsert database migration attempts",
+		},
+	},
 	"aibridge_interception": {
 		Actions: map[Action]ActionDefinition{
 			ActionRead:   "read aibridge interceptions & related records",

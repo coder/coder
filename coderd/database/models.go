@@ -613,6 +613,9 @@ const (
 	ApiKeyScopeWorkspaceSecretReadSecret           APIKeyScope = "workspace_secret:read_secret"
 	ApiKeyScopeWorkspaceSecretUpdate               APIKeyScope = "workspace_secret:update"
 	ApiKeyScopeAIProviderReadSecret                APIKeyScope = "ai_provider:read_secret"
+	ApiKeyScopeDatabaseMigrationAttempt            APIKeyScope = "database_migration_attempt:*"
+	ApiKeyScopeDatabaseMigrationAttemptRead        APIKeyScope = "database_migration_attempt:read"
+	ApiKeyScopeDatabaseMigrationAttemptUpdate      APIKeyScope = "database_migration_attempt:update"
 )
 
 func (e *APIKeyScope) Scan(src interface{}) error {
@@ -916,7 +919,10 @@ func (e APIKeyScope) Valid() bool {
 		ApiKeyScopeWorkspaceSecretRead,
 		ApiKeyScopeWorkspaceSecretReadSecret,
 		ApiKeyScopeWorkspaceSecretUpdate,
-		ApiKeyScopeAIProviderReadSecret:
+		ApiKeyScopeAIProviderReadSecret,
+		ApiKeyScopeDatabaseMigrationAttempt,
+		ApiKeyScopeDatabaseMigrationAttemptRead,
+		ApiKeyScopeDatabaseMigrationAttemptUpdate:
 		return true
 	}
 	return false
@@ -1189,6 +1195,9 @@ func AllAPIKeyScopeValues() []APIKeyScope {
 		ApiKeyScopeWorkspaceSecretReadSecret,
 		ApiKeyScopeWorkspaceSecretUpdate,
 		ApiKeyScopeAIProviderReadSecret,
+		ApiKeyScopeDatabaseMigrationAttempt,
+		ApiKeyScopeDatabaseMigrationAttemptRead,
+		ApiKeyScopeDatabaseMigrationAttemptUpdate,
 	}
 }
 
@@ -5892,6 +5901,8 @@ type DatabaseMigrationAttempt struct {
 	TransactionID interface{} `db:"transaction_id" json:"transaction_id"`
 	// pg_xact_status of the migration transaction. NULL until known.
 	TransactionStatus sql.NullString `db:"transaction_status" json:"transaction_status"`
+	// pg_control_system().system_identifier of the server that ran the migration. transaction_id is only looked up on that server.
+	SystemIdentifier int64 `db:"system_identifier" json:"system_identifier"`
 }
 
 // Duration of each migration that a committed attempt applied.

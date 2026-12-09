@@ -87,6 +87,14 @@ type sqlcQuerier interface {
 	// Calculates the telemetry summary for a given provider, model, and client
 	// combination for telemetry reporting.
 	CalculateAIBridgeInterceptionsTelemetrySummary(ctx context.Context, arg CalculateAIBridgeInterceptionsTelemetrySummaryParams) (CalculateAIBridgeInterceptionsTelemetrySummaryRow, error)
+	// Claims the right to refresh a token for @lease_seconds by moving
+	// updated_at that far into the future. It matches only the version the
+	// caller read, and never a live claim (updated_at still ahead of NOW()),
+	// so concurrent refreshers of one token make one provider call without
+	// holding a transaction across it. The claimant persists its result
+	// against the returned updated_at; other writers set NOW(), which ends
+	// the claim.
+	ClaimMCPServerUserTokenRefresh(ctx context.Context, arg ClaimMCPServerUserTokenRefreshParams) (time.Time, error)
 	ClaimPrebuiltWorkspace(ctx context.Context, arg ClaimPrebuiltWorkspaceParams) (ClaimPrebuiltWorkspaceRow, error)
 	CleanTailnetCoordinators(ctx context.Context) error
 	CleanTailnetLostPeers(ctx context.Context) error
@@ -1562,6 +1570,10 @@ type sqlcQuerier interface {
 	ReindexStaleChatMessagesSearchTsv(ctx context.Context, batchSize int32) (int64, error)
 	// The lease is only removed if it is the current lease.
 	ReleaseExternalAuthLinkRefreshLease(ctx context.Context, arg ReleaseExternalAuthLinkRefreshLeaseParams) error
+	// Ends a refresh claim that got no token, so the next refresher can claim
+	// at once. It matches only the claim's updated_at, so a write that ended
+	// the claim first keeps its version.
+	ReleaseMCPServerUserTokenRefresh(ctx context.Context, arg ReleaseMCPServerUserTokenRefreshParams) error
 	RemoveUserFromGroups(ctx context.Context, arg RemoveUserFromGroupsParams) ([]uuid.UUID, error)
 	// Renews (chat_id, runner_id) leases that are still fresh and still own
 	// their chat, and returns the renewed pairs. A stale lease is never
@@ -1751,6 +1763,9 @@ type sqlcQuerier interface {
 	UpdateGroupByID(ctx context.Context, arg UpdateGroupByIDParams) (Group, error)
 	UpdateInactiveUsersToDormant(ctx context.Context, arg UpdateInactiveUsersToDormantParams) ([]UpdateInactiveUsersToDormantRow, error)
 	UpdateInboxNotificationReadStatus(ctx context.Context, arg UpdateInboxNotificationReadStatusParams) error
+	// Sets transaction_status of attempts whose instance stopped before it saved
+	// the end. It skips transactions that are still in progress.
+	UpdateInterruptedDatabaseMigrationAttempts(ctx context.Context) error
 	UpdateMCPServerConfig(ctx context.Context, arg UpdateMCPServerConfigParams) (MCPServerConfig, error)
 	UpdateMCPServerConfigACLByID(ctx context.Context, arg UpdateMCPServerConfigACLByIDParams) error
 	// Refresh persistence must not recreate a token deleted by disconnect.
@@ -1914,6 +1929,10 @@ type sqlcQuerier interface {
 	UpsertChatUserModelOverride(ctx context.Context, arg UpsertChatUserModelOverrideParams) error
 	UpsertChatWorkspaceTTL(ctx context.Context, workspaceTtl string) error
 	UpsertCodernautsEnabled(ctx context.Context, enabled bool) error
+	// Inserts the attempt, or updates it with the end of the attempt, and inserts
+	// the durations of its migrations. It is one statement, so both tables are
+	// saved or neither is.
+	UpsertDatabaseMigrationAttempt(ctx context.Context, arg UpsertDatabaseMigrationAttemptParams) error
 	// The default proxy is implied and not actually stored in the database.
 	// So we need to store it's configuration here for display purposes.
 	// The functional values are immutable and controlled implicitly.

@@ -103,6 +103,10 @@ export const RBACResourceActions: Partial<
 		read: "read crypto keys",
 		update: "update crypto keys",
 	},
+	database_migration_attempt: {
+		read: "read database migration attempts",
+		update: "upsert database migration attempts",
+	},
 	debug_info: {
 		read: "access to debug routes",
 	},

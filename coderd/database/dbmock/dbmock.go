@@ -337,6 +337,21 @@ func (mr *MockStoreMockRecorder) CalculateAIBridgeInterceptionsTelemetrySummary(
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CalculateAIBridgeInterceptionsTelemetrySummary", reflect.TypeOf((*MockStore)(nil).CalculateAIBridgeInterceptionsTelemetrySummary), ctx, arg)
 }
 
+// ClaimMCPServerUserTokenRefresh mocks base method.
+func (m *MockStore) ClaimMCPServerUserTokenRefresh(ctx context.Context, arg database.ClaimMCPServerUserTokenRefreshParams) (time.Time, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClaimMCPServerUserTokenRefresh", ctx, arg)
+	ret0, _ := ret[0].(time.Time)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ClaimMCPServerUserTokenRefresh indicates an expected call of ClaimMCPServerUserTokenRefresh.
+func (mr *MockStoreMockRecorder) ClaimMCPServerUserTokenRefresh(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClaimMCPServerUserTokenRefresh", reflect.TypeOf((*MockStore)(nil).ClaimMCPServerUserTokenRefresh), ctx, arg)
+}
+
 // ClaimPrebuiltWorkspace mocks base method.
 func (m *MockStore) ClaimPrebuiltWorkspace(ctx context.Context, arg database.ClaimPrebuiltWorkspaceParams) (database.ClaimPrebuiltWorkspaceRow, error) {
 	m.ctrl.T.Helper()
@@ -10472,6 +10487,20 @@ func (mr *MockStoreMockRecorder) ReleaseExternalAuthLinkRefreshLease(ctx, arg an
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseExternalAuthLinkRefreshLease", reflect.TypeOf((*MockStore)(nil).ReleaseExternalAuthLinkRefreshLease), ctx, arg)
 }
 
+// ReleaseMCPServerUserTokenRefresh mocks base method.
+func (m *MockStore) ReleaseMCPServerUserTokenRefresh(ctx context.Context, arg database.ReleaseMCPServerUserTokenRefreshParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReleaseMCPServerUserTokenRefresh", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReleaseMCPServerUserTokenRefresh indicates an expected call of ReleaseMCPServerUserTokenRefresh.
+func (mr *MockStoreMockRecorder) ReleaseMCPServerUserTokenRefresh(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseMCPServerUserTokenRefresh", reflect.TypeOf((*MockStore)(nil).ReleaseMCPServerUserTokenRefresh), ctx, arg)
+}
+
 // RemoveUserFromGroups mocks base method.
 func (m *MockStore) RemoveUserFromGroups(ctx context.Context, arg database.RemoveUserFromGroupsParams) ([]uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -11379,6 +11408,20 @@ func (m *MockStore) UpdateInboxNotificationReadStatus(ctx context.Context, arg d
 func (mr *MockStoreMockRecorder) UpdateInboxNotificationReadStatus(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateInboxNotificationReadStatus", reflect.TypeOf((*MockStore)(nil).UpdateInboxNotificationReadStatus), ctx, arg)
+}
+
+// UpdateInterruptedDatabaseMigrationAttempts mocks base method.
+func (m *MockStore) UpdateInterruptedDatabaseMigrationAttempts(ctx context.Context) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateInterruptedDatabaseMigrationAttempts", ctx)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateInterruptedDatabaseMigrationAttempts indicates an expected call of UpdateInterruptedDatabaseMigrationAttempts.
+func (mr *MockStoreMockRecorder) UpdateInterruptedDatabaseMigrationAttempts(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateInterruptedDatabaseMigrationAttempts", reflect.TypeOf((*MockStore)(nil).UpdateInterruptedDatabaseMigrationAttempts), ctx)
 }
 
 // UpdateMCPServerConfig mocks base method.
@@ -13200,6 +13243,20 @@ func (m *MockStore) UpsertCodernautsEnabled(ctx context.Context, enabled bool) e
 func (mr *MockStoreMockRecorder) UpsertCodernautsEnabled(ctx, enabled any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertCodernautsEnabled", reflect.TypeOf((*MockStore)(nil).UpsertCodernautsEnabled), ctx, enabled)
+}
+
+// UpsertDatabaseMigrationAttempt mocks base method.
+func (m *MockStore) UpsertDatabaseMigrationAttempt(ctx context.Context, arg database.UpsertDatabaseMigrationAttemptParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertDatabaseMigrationAttempt", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertDatabaseMigrationAttempt indicates an expected call of UpsertDatabaseMigrationAttempt.
+func (mr *MockStoreMockRecorder) UpsertDatabaseMigrationAttempt(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertDatabaseMigrationAttempt", reflect.TypeOf((*MockStore)(nil).UpsertDatabaseMigrationAttempt), ctx, arg)
 }
 
 // UpsertDefaultProxy mocks base method.

@@ -71,6 +71,7 @@ func TestIsExternalScope(t *testing.T) {
 	require.True(t, IsExternalScope("deployment_config:update"))
 	require.True(t, IsExternalScope("organization_member:read"))
 	require.True(t, IsExternalScope("assign_role:read"))
+	require.True(t, IsExternalScope("group:*"))
 	require.True(t, IsExternalScope("inbox_notification:read"))
 	require.False(t, IsExternalScope("inbox_notification:create")) // internal-only
 	require.False(t, IsExternalScope("debug_info:read"))           // internal-only

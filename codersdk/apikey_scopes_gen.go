@@ -93,6 +93,9 @@ const (
 	APIKeyScopeCryptoKeyDelete                     APIKeyScope = "crypto_key:delete"
 	APIKeyScopeCryptoKeyRead                       APIKeyScope = "crypto_key:read"
 	APIKeyScopeCryptoKeyUpdate                     APIKeyScope = "crypto_key:update"
+	APIKeyScopeDatabaseMigrationAttemptAll         APIKeyScope = "database_migration_attempt:*"
+	APIKeyScopeDatabaseMigrationAttemptRead        APIKeyScope = "database_migration_attempt:read"
+	APIKeyScopeDatabaseMigrationAttemptUpdate      APIKeyScope = "database_migration_attempt:update"
 	APIKeyScopeDebugInfoAll                        APIKeyScope = "debug_info:*"
 	APIKeyScopeDebugInfoRead                       APIKeyScope = "debug_info:read"
 	APIKeyScopeDeploymentConfigAll                 APIKeyScope = "deployment_config:*"
@@ -314,6 +317,12 @@ var PublicAPIKeyScopes = []APIKeyScope{
 	APIKeyScopeFileAll,
 	APIKeyScopeFileCreate,
 	APIKeyScopeFileRead,
+	APIKeyScopeGroupAll,
+	APIKeyScopeGroupCreate,
+	APIKeyScopeGroupDelete,
+	APIKeyScopeGroupRead,
+	APIKeyScopeGroupUpdate,
+	APIKeyScopeGroupMemberRead,
 	APIKeyScopeInboxNotificationRead,
 	APIKeyScopeInboxNotificationUpdate,
 	APIKeyScopeMcpServerConfigAll,

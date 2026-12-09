@@ -18,7 +18,7 @@ import (
 // as step_1.
 func attemptsFS(t *testing.T, stmts ...string) fstest.MapFS {
 	t.Helper()
-	tables, err := os.ReadFile("000650_database_migration_attempts.up.sql")
+	tables, err := os.ReadFile("000651_database_migration_attempts.up.sql")
 	require.NoError(t, err)
 	return migrationFS(append([]string{string(tables)}, stmts...)...)
 }
@@ -142,49 +142,6 @@ func TestAttempts(t *testing.T) {
 		require.NoError(t, migrations.Up(db, migrations.WithFS(fsys)))
 		require.NoError(t, migrations.Up(db, migrations.WithFS(fsys)))
 		require.Len(t, attemptRows(t, db), 1)
-	})
-
-	// A record whose instance was stopped gets only its transaction_status
-	// on the next start, unless that transaction is still in progress.
-	t.Run("Interrupted", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-		db := testSQLDB(t)
-		require.NoError(t, migrations.Up(db, migrations.WithFS(attemptsFS(t))))
-
-		insertStarted := func(name string) *sql.Tx {
-			tx, err := db.BeginTx(ctx, nil)
-			require.NoError(t, err)
-			var xid string
-			require.NoError(t, tx.QueryRowContext(ctx, `SELECT pg_current_xact_id()::text`).Scan(&xid))
-			_, err = db.ExecContext(ctx, `
-				INSERT INTO database_migration_attempts (
-					id, coder_version, initial_schema_version, target_schema_version,
-					started_at, transaction_id
-				)
-				VALUES (gen_random_uuid(), $1, 1, 2, now(), $2::xid8)
-			`, name, xid)
-			require.NoError(t, err)
-			return tx
-		}
-		stopped := insertStarted("stopped")
-		require.NoError(t, stopped.Rollback())
-		running := insertStarted("running")
-		defer func() { _ = running.Rollback() }()
-
-		require.NoError(t, migrations.Up(db, migrations.WithFS(attemptsFS(t, `CREATE TABLE a (id int);`))))
-
-		status := map[string]sql.NullString{}
-		for _, a := range attemptRows(t, db) {
-			if a.CoderVersion == "stopped" || a.CoderVersion == "running" {
-				require.False(t, a.Finished)
-				status[a.CoderVersion] = a.XactStatus
-			}
-		}
-		require.Equal(t, map[string]sql.NullString{
-			"stopped": {String: "aborted", Valid: true},
-			"running": {},
-		}, status)
 	})
 
 	// The start of the record is saved while the migration runs.

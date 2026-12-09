@@ -37,8 +37,8 @@ export const mockClaude: ChatModel = {
 	...mockGPT5,
 	id: "model-claude",
 	ai_provider_id: "prov-anthropic",
-	model: "claude-sonnet-4-5",
-	display_name: "Claude Sonnet 4.5",
+	model: "claude-sonnet-4-6",
+	display_name: "Claude Sonnet 4.6",
 	is_default: false,
 };
 

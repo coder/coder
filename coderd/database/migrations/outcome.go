@@ -140,7 +140,7 @@ func (r *reporter) finish(err error) error {
 	})
 
 	r.logOutcome(res, err)
-	r.finishRecord(res)
+	r.recordAttemptEnd(res)
 
 	if err != nil {
 		if r.failed != nil {

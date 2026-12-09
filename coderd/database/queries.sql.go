@@ -17446,7 +17446,7 @@ func (q *sqlQuerier) UpdateCryptoKeyDeletesAt(ctx context.Context, arg UpdateCry
 }
 
 const getDatabaseMigrationAttempts = `-- name: GetDatabaseMigrationAttempts :many
-SELECT id, coder_version, initial_schema_version, target_schema_version, final_schema_version, started_at, finished_at, lock_wait_ms, applied, failed_version, failed_sqlstate, transaction_id, transaction_status FROM database_migration_attempts
+SELECT id, coder_version, initial_schema_version, target_schema_version, final_schema_version, started_at, finished_at, lock_wait_ms, applied, failed_version, failed_sqlstate, transaction_id, transaction_status, system_identifier FROM database_migration_attempts
 `
 
 func (q *sqlQuerier) GetDatabaseMigrationAttempts(ctx context.Context) ([]DatabaseMigrationAttempt, error) {
@@ -17472,6 +17472,7 @@ func (q *sqlQuerier) GetDatabaseMigrationAttempts(ctx context.Context) ([]Databa
 			&i.FailedSqlstate,
 			&i.TransactionID,
 			&i.TransactionStatus,
+			&i.SystemIdentifier,
 		); err != nil {
 			return nil, err
 		}
@@ -17516,6 +17517,93 @@ func (q *sqlQuerier) GetDatabaseMigrationVersions(ctx context.Context) ([]Databa
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateInterruptedDatabaseMigrationAttempts = `-- name: UpdateInterruptedDatabaseMigrationAttempts :exec
+UPDATE database_migration_attempts
+SET transaction_status = pg_xact_status(transaction_id)
+WHERE transaction_status IS NULL
+	-- A transaction ID is only looked up on the server that ran the
+	-- migration: on another server it belongs to an unrelated transaction,
+	-- or is in the future, which pg_xact_status rejects.
+	AND CASE WHEN system_identifier = (SELECT system_identifier FROM pg_control_system())
+		THEN pg_xact_status(transaction_id) IN ('committed', 'aborted')
+	END
+`
+
+// Sets transaction_status of attempts whose instance stopped before it saved
+// the end. It skips transactions that are still in progress.
+func (q *sqlQuerier) UpdateInterruptedDatabaseMigrationAttempts(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, updateInterruptedDatabaseMigrationAttempts)
+	return err
+}
+
+const upsertDatabaseMigrationAttempt = `-- name: UpsertDatabaseMigrationAttempt :exec
+WITH attempt AS (
+	INSERT INTO database_migration_attempts (
+		id, coder_version, initial_schema_version, target_schema_version,
+		final_schema_version, started_at, finished_at, lock_wait_ms, applied,
+		failed_version, failed_sqlstate, transaction_id, transaction_status,
+		system_identifier
+	)
+	VALUES (
+		$1, $5, $6, $7,
+		$8, $9, $10, $11, cardinality($2::bigint[]),
+		$12, $13, ($14::text)::xid8, $15,
+		(SELECT system_identifier FROM pg_control_system())
+	)
+	ON CONFLICT (id) DO UPDATE SET
+		final_schema_version = EXCLUDED.final_schema_version,
+		finished_at = EXCLUDED.finished_at,
+		applied = EXCLUDED.applied,
+		failed_version = EXCLUDED.failed_version,
+		failed_sqlstate = EXCLUDED.failed_sqlstate,
+		transaction_status = EXCLUDED.transaction_status
+)
+INSERT INTO database_migration_versions (attempt_id, version, name, duration_ms)
+SELECT $1, unnest($2::bigint[]), unnest($3::text[]), unnest($4::bigint[])
+`
+
+type UpsertDatabaseMigrationAttemptParams struct {
+	ID                   uuid.UUID      `db:"id" json:"id"`
+	Versions             []int64        `db:"versions" json:"versions"`
+	Names                []string       `db:"names" json:"names"`
+	DurationsMs          []int64        `db:"durations_ms" json:"durations_ms"`
+	CoderVersion         string         `db:"coder_version" json:"coder_version"`
+	InitialSchemaVersion int64          `db:"initial_schema_version" json:"initial_schema_version"`
+	TargetSchemaVersion  int64          `db:"target_schema_version" json:"target_schema_version"`
+	FinalSchemaVersion   sql.NullInt64  `db:"final_schema_version" json:"final_schema_version"`
+	StartedAt            time.Time      `db:"started_at" json:"started_at"`
+	FinishedAt           sql.NullTime   `db:"finished_at" json:"finished_at"`
+	LockWaitMs           int64          `db:"lock_wait_ms" json:"lock_wait_ms"`
+	FailedVersion        sql.NullInt64  `db:"failed_version" json:"failed_version"`
+	FailedSqlstate       sql.NullString `db:"failed_sqlstate" json:"failed_sqlstate"`
+	TransactionID        string         `db:"transaction_id" json:"transaction_id"`
+	TransactionStatus    sql.NullString `db:"transaction_status" json:"transaction_status"`
+}
+
+// Inserts the attempt, or updates it with the end of the attempt, and inserts
+// the durations of its migrations. It is one statement, so both tables are
+// saved or neither is.
+func (q *sqlQuerier) UpsertDatabaseMigrationAttempt(ctx context.Context, arg UpsertDatabaseMigrationAttemptParams) error {
+	_, err := q.db.ExecContext(ctx, upsertDatabaseMigrationAttempt,
+		arg.ID,
+		pq.Array(arg.Versions),
+		pq.Array(arg.Names),
+		pq.Array(arg.DurationsMs),
+		arg.CoderVersion,
+		arg.InitialSchemaVersion,
+		arg.TargetSchemaVersion,
+		arg.FinalSchemaVersion,
+		arg.StartedAt,
+		arg.FinishedAt,
+		arg.LockWaitMs,
+		arg.FailedVersion,
+		arg.FailedSqlstate,
+		arg.TransactionID,
+		arg.TransactionStatus,
+	)
+	return err
 }
 
 const getDBCryptKeys = `-- name: GetDBCryptKeys :many
@@ -20897,6 +20985,38 @@ func (q *sqlQuerier) TryAcquireLock(ctx context.Context, pgTryAdvisoryXactLock i
 	return pg_try_advisory_xact_lock, err
 }
 
+const claimMCPServerUserTokenRefresh = `-- name: ClaimMCPServerUserTokenRefresh :one
+UPDATE mcp_server_user_tokens
+SET
+    updated_at = NOW() + make_interval(secs => $1::double precision)
+WHERE
+    id = $2::uuid
+    AND updated_at = $3::timestamptz
+    AND updated_at <= NOW()
+RETURNING
+    updated_at
+`
+
+type ClaimMCPServerUserTokenRefreshParams struct {
+	LeaseSeconds float64   `db:"lease_seconds" json:"lease_seconds"`
+	ID           uuid.UUID `db:"id" json:"id"`
+	UpdatedAt    time.Time `db:"updated_at" json:"updated_at"`
+}
+
+// Claims the right to refresh a token for @lease_seconds by moving
+// updated_at that far into the future. It matches only the version the
+// caller read, and never a live claim (updated_at still ahead of NOW()),
+// so concurrent refreshers of one token make one provider call without
+// holding a transaction across it. The claimant persists its result
+// against the returned updated_at; other writers set NOW(), which ends
+// the claim.
+func (q *sqlQuerier) ClaimMCPServerUserTokenRefresh(ctx context.Context, arg ClaimMCPServerUserTokenRefreshParams) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, claimMCPServerUserTokenRefresh, arg.LeaseSeconds, arg.ID, arg.UpdatedAt)
+	var updated_at time.Time
+	err := row.Scan(&updated_at)
+	return updated_at, err
+}
+
 const cleanupDeletedMCPServerIDsFromChats = `-- name: CleanupDeletedMCPServerIDsFromChats :exec
 UPDATE chats
 SET mcp_server_ids = (
@@ -21788,6 +21908,28 @@ func (q *sqlQuerier) MarkMCPServerUserTokenRefreshFailure(ctx context.Context, a
 		&i.OauthRefreshFailureReason,
 	)
 	return i, err
+}
+
+const releaseMCPServerUserTokenRefresh = `-- name: ReleaseMCPServerUserTokenRefresh :exec
+UPDATE mcp_server_user_tokens
+SET
+    updated_at = NOW()
+WHERE
+    id = $1::uuid
+    AND updated_at = $2::timestamptz
+`
+
+type ReleaseMCPServerUserTokenRefreshParams struct {
+	ID        uuid.UUID `db:"id" json:"id"`
+	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+}
+
+// Ends a refresh claim that got no token, so the next refresher can claim
+// at once. It matches only the claim's updated_at, so a write that ended
+// the claim first keeps its version.
+func (q *sqlQuerier) ReleaseMCPServerUserTokenRefresh(ctx context.Context, arg ReleaseMCPServerUserTokenRefreshParams) error {
+	_, err := q.db.ExecContext(ctx, releaseMCPServerUserTokenRefresh, arg.ID, arg.UpdatedAt)
+	return err
 }
 
 const updateMCPServerConfig = `-- name: UpdateMCPServerConfig :one
