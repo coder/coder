@@ -88,21 +88,15 @@ func (api *API) foundationBuilds(rw http.ResponseWriter, r *http.Request) {
 // convertFoundationBuilds converts builds with the jobs and the version
 // names they need, which it reads for all of them at once.
 func (api *API) convertFoundationBuilds(ctx context.Context, builds []database.FoundationBuild) ([]codersdk.FoundationBuild, error) {
-	jobIDs := make([]uuid.UUID, 0, len(builds))
 	versionIDs := make([]uuid.UUID, 0, len(builds))
 	for _, build := range builds {
-		jobIDs = append(jobIDs, build.JobID)
 		if !slices.Contains(versionIDs, build.FoundationVersionID) {
 			versionIDs = append(versionIDs, build.FoundationVersionID)
 		}
 	}
-	jobs, err := api.provisionerJobsByIDs(ctx, jobIDs, wsrelated.Job{QueuePosition: true})
+	jobsByID, err := api.foundationBuildJobs(ctx, builds)
 	if err != nil {
-		return nil, xerrors.Errorf("get provisioner jobs: %w", err)
-	}
-	jobsByID := make(map[uuid.UUID]database.GetProvisionerJobsByIDsWithQueuePositionRow, len(jobs))
-	for _, job := range jobs {
-		jobsByID[job.ProvisionerJob.ID] = job
+		return nil, err
 	}
 	versions, err := api.Database.GetFoundationVersionsByIDs(ctx, versionIDs)
 	if err != nil {
@@ -115,21 +109,174 @@ func (api *API) convertFoundationBuilds(ctx context.Context, builds []database.F
 
 	apiBuilds := make([]codersdk.FoundationBuild, 0, len(builds))
 	for _, build := range builds {
-		job, ok := jobsByID[build.JobID]
-		if !ok {
-			return nil, xerrors.Errorf("foundation build %s has no job", build.ID)
-		}
 		versionName, ok := versionNames[build.FoundationVersionID]
 		if !ok {
 			return nil, xerrors.Errorf("foundation build %s has no version", build.ID)
 		}
-		apiBuild, err := convertFoundationBuild(build, versionName, job)
+		apiBuild, err := convertFoundationBuild(build, versionName, jobsByID[build.JobID])
 		if err != nil {
 			return nil, err
 		}
 		apiBuilds = append(apiBuilds, apiBuild)
 	}
 	return apiBuilds, nil
+}
+
+// foundationBuildJobs returns the job of each build, with its place in the
+// queue, by the job's ID.
+func (api *API) foundationBuildJobs(ctx context.Context, builds []database.FoundationBuild) (map[uuid.UUID]database.GetProvisionerJobsByIDsWithQueuePositionRow, error) {
+	jobIDs := make([]uuid.UUID, 0, len(builds))
+	for _, build := range builds {
+		jobIDs = append(jobIDs, build.JobID)
+	}
+	jobs, err := api.provisionerJobsByIDs(ctx, jobIDs, wsrelated.Job{QueuePosition: true})
+	if err != nil {
+		return nil, xerrors.Errorf("get provisioner jobs: %w", err)
+	}
+	jobsByID := make(map[uuid.UUID]database.GetProvisionerJobsByIDsWithQueuePositionRow, len(jobs))
+	for _, job := range jobs {
+		jobsByID[job.ProvisionerJob.ID] = job
+	}
+	for _, build := range builds {
+		if _, ok := jobsByID[build.JobID]; !ok {
+			return nil, xerrors.Errorf("foundation build %s has no job", build.ID)
+		}
+	}
+	return jobsByID, nil
+}
+
+// @Summary Get foundation build
+// @ID get-foundation-build
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Organizations
+// @Param organization path string true "Organization ID or name"
+// @Param foundation path string true "Foundation ID or name"
+// @Param build path string true "Build number or ID"
+// @Success 200 {object} codersdk.FoundationBuild
+// @Router /api/experimental/organizations/{organization}/foundations/{foundation}/builds/{build} [get]
+// @x-apidocgen {"skip": true}
+func (api *API) foundationBuild(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx        = r.Context()
+		foundation = httpmw.FoundationParam(r)
+		build      = httpmw.FoundationBuildParam(r)
+	)
+
+	jobs, err := api.foundationBuildJobs(ctx, []database.FoundationBuild{build})
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, err)
+		return
+	}
+	job := jobs[build.JobID]
+	version, err := api.Database.GetFoundationVersionByID(ctx, build.FoundationVersionID)
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, xerrors.Errorf("get foundation version: %w", err))
+		return
+	}
+	apiBuild, err := convertFoundationBuild(build, version.Name, job)
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, err)
+		return
+	}
+
+	succeeded := job.ProvisionerJob.JobStatus == database.ProvisionerJobStatusSucceeded
+	switch build.Action {
+	case database.FoundationBuildActionPlan:
+		diff, err := api.Database.GetFoundationBuildPlanDiffByID(ctx, build.ID)
+		if err != nil {
+			foundationshttp.WriteError(ctx, rw, xerrors.Errorf("get plan diff: %w", err))
+			return
+		}
+		apiBuild.PlanDiff = diff.PlanDiff.String
+		if succeeded {
+			review, err := api.foundationPlanReview(ctx, foundation, build, job.ProvisionerJob)
+			if err != nil {
+				foundationshttp.WriteError(ctx, rw, err)
+				return
+			}
+			apiBuild.PlanReview = &review
+		}
+	case database.FoundationBuildActionApply:
+		if succeeded {
+			row, err := api.Database.GetFoundationBuildOutputsByID(ctx, build.ID)
+			if err != nil {
+				foundationshttp.WriteError(ctx, rw, xerrors.Errorf("get outputs: %w", err))
+				return
+			}
+			outputs, err := foundations.ParseOutputs(row.Outputs)
+			if err != nil {
+				foundationshttp.WriteError(ctx, rw, xerrors.Errorf("parse outputs of build %s: %w", build.ID, err))
+				return
+			}
+			apiBuild.Outputs = convertFoundationOutputs(outputs)
+		}
+	case database.FoundationBuildActionDestroy:
+	default:
+		foundationshttp.WriteError(ctx, rw, xerrors.Errorf("unhandled foundation build action %q", build.Action))
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, apiBuild)
+}
+
+// foundationPlanReview returns whether a Plan that succeeded can be run now,
+// and the templates whose workspaces running it may affect.
+func (api *API) foundationPlanReview(ctx context.Context, foundation database.Foundation, plan database.FoundationBuild, planJob database.ProvisionerJob) (codersdk.FoundationPlanReview, error) {
+	summary, err := foundations.SummaryByID(ctx, api.Database, foundation.ID)
+	if err != nil {
+		return codersdk.FoundationPlanReview{}, err
+	}
+	dependents, err := api.Database.GetFoundationDependentWorkspaceCountsByTemplate(ctx, foundation.ID)
+	if err != nil {
+		return codersdk.FoundationPlanReview{}, xerrors.Errorf("get dependent workspace counts: %w", err)
+	}
+	review := codersdk.FoundationPlanReview{
+		CanApply:      true,
+		BlockedReason: "",
+		Templates:     convertFoundationTemplates(dependents),
+	}
+	if err := summary.ReviewPlan(foundation, plan, planJob, dependents); err != nil {
+		reason, ok := foundationshttp.PlanBlockedReason(err)
+		if !ok {
+			return codersdk.FoundationPlanReview{}, xerrors.Errorf("review plan build %s: %w", plan.ID, err)
+		}
+		review.CanApply = false
+		review.BlockedReason = reason
+	}
+	return review, nil
+}
+
+// convertFoundationOutputs converts outputs as coderd/foundations returns
+// them, which is without the values of sensitive outputs.
+func convertFoundationOutputs(outputs []foundations.Output) []codersdk.FoundationOutput {
+	apiOutputs := make([]codersdk.FoundationOutput, 0, len(outputs))
+	for _, output := range outputs {
+		apiOutputs = append(apiOutputs, codersdk.FoundationOutput{
+			Name:      output.Name,
+			Type:      output.Type,
+			Sensitive: output.Sensitive,
+			Value:     output.Value,
+		})
+	}
+	return apiOutputs
+}
+
+// convertFoundationTemplates converts the templates that are attached to a
+// foundation or have workspaces that depend on it.
+func convertFoundationTemplates(templates []database.GetFoundationDependentWorkspaceCountsByTemplateRow) []codersdk.FoundationTemplate {
+	apiTemplates := make([]codersdk.FoundationTemplate, 0, len(templates))
+	for _, template := range templates {
+		apiTemplates = append(apiTemplates, codersdk.FoundationTemplate{
+			ID:                  template.TemplateID,
+			Name:                template.TemplateName,
+			Attached:            template.Attached,
+			DependentWorkspaces: template.DependentWorkspaces,
+			RunningWorkspaces:   template.RunningWorkspaces,
+			StoppedWorkspaces:   template.StoppedWorkspaces,
+			ActiveBuilds:        template.ActiveBuilds,
+		})
+	}
+	return apiTemplates
 }
 
 // @Summary Create foundation plan

@@ -50,10 +50,14 @@ func (ft *foundationsTest) planJobTags(ctx context.Context, t *testing.T, plan d
 }
 
 // dependentWorkspace attaches a new template to the foundation and gives the
-// template a workspace.
-func (ft *foundationsTest) dependentWorkspace(ctx context.Context, t *testing.T, foundation database.Foundation) {
+// template a workspace. The template is shared with nobody.
+func (ft *foundationsTest) dependentWorkspace(ctx context.Context, t *testing.T, foundation database.Foundation) database.Template {
 	t.Helper()
-	template := dbgen.Template(t, ft.db, database.Template{OrganizationID: ft.orgID, CreatedBy: ft.userID})
+	template := dbgen.Template(t, ft.db, database.Template{
+		OrganizationID: ft.orgID,
+		CreatedBy:      ft.userID,
+		GroupACL:       database.TemplateACL{},
+	})
 	attached, err := ft.db.UpdateTemplateFoundationIDByID(ctx, database.UpdateTemplateFoundationIDByIDParams{
 		FoundationID:        uuid.NullUUID{UUID: foundation.ID, Valid: true},
 		UpdatedAt:           dbtime.Now(),
@@ -67,6 +71,7 @@ func (ft *foundationsTest) dependentWorkspace(ctx context.Context, t *testing.T,
 		OrganizationID: ft.orgID,
 		TemplateID:     template.ID,
 	})
+	return template
 }
 
 // completePlan ends the job of a Plan that a route created as a provisioner
@@ -127,6 +132,39 @@ func (ft *foundationsTest) insertQueuedApply(ctx context.Context, store database
 		ProvisionerState:      nil,
 		ProvisionerStateKeyID: sql.NullString{},
 	})
+}
+
+// workspaceWithBuild gives the template a workspace whose only build has the
+// given transition and job. pinned, when it is set, is the foundation build
+// whose outputs the workspace build runs with.
+func (ft *foundationsTest) workspaceWithBuild(ctx context.Context, t *testing.T, template database.Template, templateVersionID uuid.UUID, transition database.WorkspaceTransition, job database.ProvisionerJob, pinned uuid.UUID) {
+	t.Helper()
+	workspace := dbgen.Workspace(t, ft.db, database.WorkspaceTable{
+		OwnerID:        ft.userID,
+		OrganizationID: ft.orgID,
+		TemplateID:     template.ID,
+	})
+	job.OrganizationID = ft.orgID
+	job.InitiatorID = ft.userID
+	job.Type = database.ProvisionerJobTypeWorkspaceBuild
+	build := dbgen.WorkspaceBuild(t, ft.db, database.WorkspaceBuild{
+		WorkspaceID:       workspace.ID,
+		TemplateVersionID: templateVersionID,
+		BuildNumber:       1,
+		Transition:        transition,
+		InitiatorID:       ft.userID,
+		JobID:             dbgen.ProvisionerJob(t, ft.db, nil, job).ID,
+	})
+	if pinned != uuid.Nil {
+		// No query writes the table yet.
+		inserted, err := ft.sqlDB.ExecContext(ctx, `
+			INSERT INTO workspace_build_foundation_builds (workspace_build_id, foundation_id, foundation_build_id)
+			SELECT $1, foundation_id, id FROM foundation_builds WHERE id = $2`, build.ID, pinned)
+		require.NoError(t, err)
+		rows, err := inserted.RowsAffected()
+		require.NoError(t, err)
+		require.EqualValues(t, 1, rows, "pinned foundation builds")
+	}
 }
 
 // builds returns the foundation's builds as they are stored, newest first.
@@ -1053,6 +1091,11 @@ func TestFoundationBuilds(t *testing.T) {
 		require.EqualValues(t, 2, builds[0].Job.QueueSize)
 		require.EqualValues(t, 1, builds[1].Job.QueuePosition)
 		require.EqualValues(t, 2, builds[1].Job.QueueSize)
+
+		build, err := ft.reader.FoundationBuild(ctx, ft.orgID, foundation.Name, "2")
+		require.NoError(t, err)
+		require.EqualValues(t, 2, build.Job.QueuePosition)
+		require.EqualValues(t, 2, build.Job.QueueSize)
 	})
 
 	t.Run("NoBuilds", func(t *testing.T) {
@@ -1112,6 +1155,390 @@ func TestFoundationBuilds(t *testing.T) {
 		requireStatus(t, err, http.StatusNotFound)
 		_, err = ft.otherOrgAdmin.FoundationBuilds(ctx, ft.orgID, foundation.Name, codersdk.Pagination{})
 		requireStatus(t, err, http.StatusNotFound)
+	})
+}
+
+func TestFoundationBuild(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	destroyMode := database.NullFoundationPlanMode{FoundationPlanMode: database.FoundationPlanModeDestroy, Valid: true}
+	// review returns the review of a Plan, as a caller who can only read
+	// the foundation gets it.
+	review := func(ctx context.Context, t *testing.T, foundation database.Foundation, plan database.FoundationBuild) codersdk.FoundationPlanReview {
+		t.Helper()
+		build, err := ft.reader.FoundationBuild(ctx, ft.orgID, foundation.Name, plan.ID.String())
+		require.NoError(t, err)
+		require.NotNil(t, build.PlanReview)
+		return *build.PlanReview
+	}
+	// applied returns a foundation whose state is on an Apply that finished,
+	// and its version.
+	applied := func(t *testing.T) (database.Foundation, database.FoundationVersion, database.FoundationBuild) {
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		stateBuild := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionApply,
+			ProvisionerState: foundationStateFile,
+		}, 0)
+		return foundation, version, stateBuild
+	}
+
+	t.Run("Plan", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		const diff = "  # null_resource.a will be created\n  + resource \"null_resource\" \"a\" {}\n"
+		plan := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:      database.FoundationBuildActionPlan,
+			PlanDiff:    sql.NullString{String: diff, Valid: true},
+			PlanSummary: pqtype.NullRawMessage{Valid: true, RawMessage: json.RawMessage(`{"resource_changes": [{"address": "null_resource.a", "actions": ["create"]}], "output_changes": []}`)},
+		}, 0)
+		template := ft.dependentWorkspace(ctx, t, foundation)
+
+		// A caller who can only read the foundation gets the build, by its
+		// number and by its ID.
+		for _, name := range []string{"1", plan.ID.String()} {
+			got, err := ft.reader.FoundationBuild(ctx, ft.orgID, foundation.Name, name)
+			require.NoError(t, err)
+			require.Equal(t, plan.ID, got.ID)
+			require.Equal(t, codersdk.FoundationBuildActionPlan, got.Action)
+			require.Equal(t, codersdk.FoundationPlanModeNormal, got.PlanMode)
+			require.Equal(t, version.Name, got.FoundationVersionName)
+			require.Equal(t, codersdk.ProvisionerJobSucceeded, got.Job.Status)
+			require.Equal(t, &codersdk.FoundationPlanSummary{
+				ResourceChanges: []codersdk.FoundationResourceChange{{Address: "null_resource.a", Actions: []string{"create"}}},
+				OutputChanges:   []codersdk.FoundationOutputChange{},
+			}, got.PlanSummary)
+			require.Equal(t, diff, got.PlanDiff)
+			require.Equal(t, &codersdk.FoundationPlanReview{
+				CanApply: true,
+				Templates: []codersdk.FoundationTemplate{{
+					ID:                  template.ID,
+					Name:                template.Name,
+					Attached:            true,
+					DependentWorkspaces: 1,
+				}},
+			}, got.PlanReview)
+			require.Empty(t, got.Outputs)
+		}
+
+		// The review lists the template although the caller cannot read it.
+		_, err := ft.admin.Template(ctx, template.ID)
+		require.NoError(t, err)
+		_, err = ft.reader.Template(ctx, template.ID)
+		requireStatus(t, err, http.StatusNotFound)
+	})
+
+	t.Run("PlanNotSucceeded", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		// A Plan that failed after Terraform wrote its plan keeps the diff.
+		failed := ft.build(t, version, database.FoundationBuildTable{
+			Action:   database.FoundationBuildActionPlan,
+			PlanDiff: sql.NullString{String: "  + resource", Valid: true},
+		}, failedFoundationJob(0))
+		queued := ft.build(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}, database.ProvisionerJob{})
+
+		got, err := ft.reader.FoundationBuild(ctx, ft.orgID, foundation.Name, failed.ID.String())
+		require.NoError(t, err)
+		require.Equal(t, codersdk.ProvisionerJobFailed, got.Job.Status)
+		require.Equal(t, "  + resource", got.PlanDiff)
+		require.Nil(t, got.PlanReview)
+
+		got, err = ft.reader.FoundationBuild(ctx, ft.orgID, foundation.Name, queued.ID.String())
+		require.NoError(t, err)
+		require.Equal(t, codersdk.ProvisionerJobPending, got.Job.Status)
+		require.Empty(t, got.PlanDiff)
+		require.Nil(t, got.PlanReview)
+	})
+
+	// A Plan whose plan file is no longer stored needs a new Plan.
+	t.Run("PlanFileMissing", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		plan := ft.finishedBuild(t, ft.version(t, foundation), database.FoundationBuildTable{
+			Action:   database.FoundationBuildActionPlan,
+			PlanFile: []byte{},
+		}, 0)
+		require.Equal(t, codersdk.FoundationPlanReview{
+			CanApply:      false,
+			BlockedReason: codersdk.FoundationPlanBlockedReasonStale,
+			Templates:     []codersdk.FoundationTemplate{},
+		}, review(ctx, t, foundation, plan))
+	})
+
+	t.Run("PlanStale", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		plan := ft.finishedBuild(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}, 0)
+		second := ft.finishedBuild(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}, 0)
+		require.Equal(t, codersdk.FoundationPlanReview{
+			CanApply:  true,
+			Templates: []codersdk.FoundationTemplate{},
+		}, review(ctx, t, foundation, second))
+
+		// The Apply of the first Plan wrote state that the second did not
+		// read.
+		ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionApply,
+			PlanBuildID:      uuid.NullUUID{UUID: plan.ID, Valid: true},
+			ProvisionerState: foundationStateFile,
+		}, 2)
+		require.Equal(t, codersdk.FoundationPlanReview{
+			CanApply:      false,
+			BlockedReason: codersdk.FoundationPlanBlockedReasonStale,
+			Templates:     []codersdk.FoundationTemplate{},
+		}, review(ctx, t, foundation, second))
+	})
+
+	t.Run("PlanWhileBuildInProgress", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		plan := ft.finishedBuild(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}, 0)
+		second := ft.finishedBuild(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}, 0)
+		ft.build(t, version, database.FoundationBuildTable{
+			Action:      database.FoundationBuildActionApply,
+			PlanBuildID: uuid.NullUUID{UUID: plan.ID, Valid: true},
+		}, runningFoundationJob(2))
+
+		require.Equal(t, codersdk.FoundationPlanReview{
+			CanApply:      false,
+			BlockedReason: codersdk.FoundationPlanBlockedReasonBuildInProgress,
+			Templates:     []codersdk.FoundationTemplate{},
+		}, review(ctx, t, foundation, second))
+	})
+
+	t.Run("DestroyPlanWithDependentWorkspaces", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, version, stateBuild := applied(t)
+		readState := uuid.NullUUID{UUID: stateBuild.ID, Valid: true}
+		destroyPlan := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:            database.FoundationBuildActionPlan,
+			PlanMode:          destroyMode,
+			InputStateBuildID: readState,
+		}, 2)
+		normalPlan := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:            database.FoundationBuildActionPlan,
+			InputStateBuildID: readState,
+		}, 2)
+		require.Equal(t, codersdk.FoundationPlanReview{
+			CanApply:  true,
+			Templates: []codersdk.FoundationTemplate{},
+		}, review(ctx, t, foundation, destroyPlan))
+
+		template := ft.dependentWorkspace(ctx, t, foundation)
+		templates := []codersdk.FoundationTemplate{{
+			ID:                  template.ID,
+			Name:                template.Name,
+			Attached:            true,
+			DependentWorkspaces: 1,
+		}}
+		require.Equal(t, codersdk.FoundationPlanReview{
+			CanApply:      false,
+			BlockedReason: codersdk.FoundationPlanBlockedReasonDestroyProtection,
+			Templates:     templates,
+		}, review(ctx, t, foundation, destroyPlan))
+		// The protection does not block a normal Plan.
+		require.Equal(t, codersdk.FoundationPlanReview{
+			CanApply:  true,
+			Templates: templates,
+		}, review(ctx, t, foundation, normalPlan))
+
+		// With the protection off the destroy Plan can be run.
+		_, err := ft.db.UpdateFoundationPreventDestroyWithWorkspacesByID(ctx, database.UpdateFoundationPreventDestroyWithWorkspacesByIDParams{
+			ID:                           foundation.ID,
+			PreventDestroyWithWorkspaces: false,
+			UpdatedAt:                    dbtime.Now(),
+		})
+		require.NoError(t, err)
+		require.Equal(t, codersdk.FoundationPlanReview{
+			CanApply:  true,
+			Templates: templates,
+		}, review(ctx, t, foundation, destroyPlan))
+	})
+
+	// The review carries each count of each template, also of one that is
+	// no longer attached.
+	t.Run("PlanTemplates", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, version, stateBuild := applied(t)
+		plan := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:            database.FoundationBuildActionPlan,
+			InputStateBuildID: uuid.NullUUID{UUID: stateBuild.ID, Valid: true},
+		}, 2)
+
+		// An attached template with one running and two stopped workspaces.
+		attached := ft.dependentWorkspace(ctx, t, foundation)
+		attachedVersion := dbgen.TemplateVersion(t, ft.db, database.TemplateVersion{
+			OrganizationID: ft.orgID,
+			TemplateID:     uuid.NullUUID{UUID: attached.ID, Valid: true},
+			CreatedBy:      ft.userID,
+		})
+		ft.workspaceWithBuild(ctx, t, attached, attachedVersion.ID, database.WorkspaceTransitionStart, succeededFoundationJob(4), uuid.Nil)
+		ft.workspaceWithBuild(ctx, t, attached, attachedVersion.ID, database.WorkspaceTransitionStop, succeededFoundationJob(4), uuid.Nil)
+		ft.workspaceWithBuild(ctx, t, attached, attachedVersion.ID, database.WorkspaceTransitionStop, succeededFoundationJob(4), uuid.Nil)
+		// A template that is not attached, with a workspace whose queued
+		// start runs with the outputs of the foundation's Apply.
+		detached := dbgen.Template(t, ft.db, database.Template{OrganizationID: ft.orgID, CreatedBy: ft.userID})
+		detachedVersion := dbgen.TemplateVersion(t, ft.db, database.TemplateVersion{
+			OrganizationID: ft.orgID,
+			TemplateID:     uuid.NullUUID{UUID: detached.ID, Valid: true},
+			CreatedBy:      ft.userID,
+		})
+		ft.workspaceWithBuild(ctx, t, detached, detachedVersion.ID, database.WorkspaceTransitionStart, database.ProvisionerJob{}, stateBuild.ID)
+
+		got := review(ctx, t, foundation, plan)
+		require.True(t, got.CanApply)
+		byID := make(map[uuid.UUID]codersdk.FoundationTemplate, len(got.Templates))
+		for _, template := range got.Templates {
+			byID[template.ID] = template
+		}
+		require.Equal(t, map[uuid.UUID]codersdk.FoundationTemplate{
+			attached.ID: {
+				ID:       attached.ID,
+				Name:     attached.Name,
+				Attached: true,
+				// dependentWorkspace gave the template a workspace with no
+				// build.
+				DependentWorkspaces: 4,
+				RunningWorkspaces:   1,
+				StoppedWorkspaces:   2,
+			},
+			detached.ID: {
+				ID:                  detached.ID,
+				Name:                detached.Name,
+				DependentWorkspaces: 1,
+				ActiveBuilds:        1,
+			},
+		}, byID)
+	})
+
+	t.Run("Destroy", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, version, stateBuild := applied(t)
+		destroyPlan := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:            database.FoundationBuildActionPlan,
+			PlanMode:          destroyMode,
+			PlanDiff:          sql.NullString{String: "  - resource", Valid: true},
+			InputStateBuildID: uuid.NullUUID{UUID: stateBuild.ID, Valid: true},
+		}, 2)
+		destroyed := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionDestroy,
+			PlanBuildID:      uuid.NullUUID{UUID: destroyPlan.ID, Valid: true},
+			ProvisionerState: foundationStateFile,
+		}, 4)
+
+		got, err := ft.reader.FoundationBuild(ctx, ft.orgID, foundation.Name, destroyed.ID.String())
+		require.NoError(t, err)
+		require.Equal(t, codersdk.FoundationBuildActionDestroy, got.Action)
+		require.Equal(t, codersdk.ProvisionerJobSucceeded, got.Job.Status)
+		require.Equal(t, &destroyPlan.ID, got.PlanBuildID)
+		require.True(t, got.HasState)
+		require.Empty(t, got.PlanMode)
+		require.Empty(t, got.PlanDiff)
+		require.Nil(t, got.PlanReview)
+		require.Empty(t, got.Outputs)
+	})
+
+	t.Run("Apply", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		outputs := []byte(`{
+			"vpc_id": {"type": "string", "sensitive": false, "value": "vpc-1"},
+			"token": {"type": "string", "sensitive": true, "value": "hunter2"},
+			"subnets": {"type": ["list", "string"], "sensitive": false, "value": ["a", "b"]}
+		}`)
+		plan := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:   database.FoundationBuildActionPlan,
+			PlanDiff: sql.NullString{String: "  + resource", Valid: true},
+		}, 0)
+		failed := ft.build(t, version, database.FoundationBuildTable{
+			Action:      database.FoundationBuildActionApply,
+			PlanBuildID: uuid.NullUUID{UUID: plan.ID, Valid: true},
+			Outputs:     outputs,
+		}, failedFoundationJob(2))
+		succeeded := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionApply,
+			PlanBuildID:      uuid.NullUUID{UUID: plan.ID, Valid: true},
+			ProvisionerState: foundationStateFile,
+			Outputs:          outputs,
+		}, 4)
+
+		// The outputs are ordered by name, and the value of a sensitive one
+		// is left out.
+		got, err := ft.reader.FoundationBuild(ctx, ft.orgID, foundation.Name, succeeded.ID.String())
+		require.NoError(t, err)
+		require.Equal(t, codersdk.FoundationBuildActionApply, got.Action)
+		require.Equal(t, &plan.ID, got.PlanBuildID)
+		require.True(t, got.HasState)
+		require.Len(t, got.Outputs, 3)
+		require.Equal(t, "subnets", got.Outputs[0].Name)
+		require.False(t, got.Outputs[0].Sensitive)
+		require.JSONEq(t, `["list", "string"]`, string(got.Outputs[0].Type))
+		require.JSONEq(t, `["a", "b"]`, string(got.Outputs[0].Value))
+		require.Equal(t, "token", got.Outputs[1].Name)
+		require.True(t, got.Outputs[1].Sensitive)
+		require.JSONEq(t, `"string"`, string(got.Outputs[1].Type))
+		require.Empty(t, got.Outputs[1].Value)
+		require.Equal(t, "vpc_id", got.Outputs[2].Name)
+		require.JSONEq(t, `"vpc-1"`, string(got.Outputs[2].Value))
+		// An Apply carries nothing of its Plan.
+		require.Empty(t, got.PlanDiff)
+		require.Nil(t, got.PlanReview)
+
+		// An Apply that failed shows no outputs.
+		got, err = ft.reader.FoundationBuild(ctx, ft.orgID, foundation.Name, failed.ID.String())
+		require.NoError(t, err)
+		require.Equal(t, codersdk.ProvisionerJobFailed, got.Job.Status)
+		require.Empty(t, got.Outputs)
+	})
+
+	t.Run("NotFound", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		build := ft.finishedBuild(t, ft.version(t, foundation), database.FoundationBuildTable{}, 0)
+		other := ft.foundation(t)
+		otherBuild := ft.finishedBuild(t, ft.version(t, other), database.FoundationBuildTable{}, 0)
+
+		// A caller who cannot read the foundation.
+		_, err := ft.member.FoundationBuild(ctx, ft.orgID, foundation.Name, build.ID.String())
+		requireStatus(t, err, http.StatusNotFound)
+		_, err = ft.otherOrgAdmin.FoundationBuild(ctx, ft.orgID, foundation.Name, build.ID.String())
+		requireStatus(t, err, http.StatusNotFound)
+
+		// A build of another foundation, and a build number that is not
+		// taken.
+		_, err = ft.admin.FoundationBuild(ctx, ft.orgID, foundation.Name, otherBuild.ID.String())
+		requireStatus(t, err, http.StatusNotFound)
+		_, err = ft.admin.FoundationBuild(ctx, ft.orgID, foundation.Name, "2")
+		requireStatus(t, err, http.StatusNotFound)
+		_, err = ft.admin.FoundationBuild(ctx, ft.orgID, foundation.Name, "latest")
+		requireStatus(t, err, http.StatusBadRequest)
 	})
 }
 

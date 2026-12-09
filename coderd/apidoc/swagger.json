@@ -1855,6 +1855,53 @@
 				}
 			}
 		},
+		"/api/experimental/organizations/{organization}/foundations/{foundation}/builds/{build}": {
+			"get": {
+				"produces": ["application/json"],
+				"tags": ["Organizations"],
+				"summary": "Get foundation build",
+				"operationId": "get-foundation-build",
+				"parameters": [
+					{
+						"type": "string",
+						"description": "Organization ID or name",
+						"name": "organization",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "Foundation ID or name",
+						"name": "foundation",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "Build number or ID",
+						"name": "build",
+						"in": "path",
+						"required": true
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.FoundationBuild"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				],
+				"x-apidocgen": {
+					"skip": true
+				}
+			}
+		},
 		"/api/experimental/organizations/{organization}/foundations/{foundation}/destroy": {
 			"post": {
 				"consumes": ["application/json"],

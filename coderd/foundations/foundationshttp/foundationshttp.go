@@ -242,6 +242,22 @@ func refusal(err error) (int, codersdk.Response, bool) {
 	}
 }
 
+// PlanBlockedReason returns why a Plan cannot be run, from the refusal that
+// Summary.ReviewPlan gave it. It reports false for any other error.
+func PlanBlockedReason(err error) (codersdk.FoundationPlanBlockedReason, bool) {
+	var inProgress foundations.BuildInProgressError
+	switch {
+	case errors.Is(err, foundations.ErrPlanStale), errors.Is(err, foundations.ErrPlanFileMissing):
+		return codersdk.FoundationPlanBlockedReasonStale, true
+	case errors.As(err, &inProgress):
+		return codersdk.FoundationPlanBlockedReasonBuildInProgress, true
+	case errors.Is(err, foundations.ErrDestroyProtected):
+		return codersdk.FoundationPlanBlockedReasonDestroyProtection, true
+	default:
+		return "", false
+	}
+}
+
 func describeInProgress(build foundations.InProgressBuild) string {
 	if !build.PickedUp {
 		return fmt.Sprintf("Build %d (%s, %s) is waiting for a provisioner.", build.Number, build.Action, build.ID)

@@ -181,3 +181,9 @@ func (c *ExperimentalClient) CreateFoundationDestroy(ctx context.Context, organi
 func (c *ExperimentalClient) FoundationBuilds(ctx context.Context, organizationID uuid.UUID, foundation string, pagination Pagination) ([]FoundationBuild, error) {
 	return requestJSON[[]FoundationBuild](ctx, c.Client, http.MethodGet, foundationPath(organizationID, foundation, "builds"), http.StatusOK, nil, pagination.asRequestOption())
 }
+
+// FoundationBuild returns a build of a foundation, which is named by its name
+// or ID. The build is named by its build number or ID.
+func (c *ExperimentalClient) FoundationBuild(ctx context.Context, organizationID uuid.UUID, foundation string, build string) (FoundationBuild, error) {
+	return requestJSON[FoundationBuild](ctx, c.Client, http.MethodGet, foundationPath(organizationID, foundation, "builds", build), http.StatusOK, nil)
+}
