@@ -64,6 +64,7 @@ func (api *API) userDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.Req
 }
 
 // @Summary Update user default workspace schedule
+// @Description Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.
 // @ID update-user-default-workspace-schedule
 // @Security CoderSessionToken
 // @Accept json
@@ -91,8 +92,7 @@ func (api *API) putUserDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.
 		})
 		return
 	}
-	// A zero template default keeps an omitted TTL unset, so the template's
-	// own default applies to each workspace.
+	// A zero default keeps an omitted TTL unset, so each template's default applies.
 	ttl, err := validWorkspaceTTLMillis(req.TTLMillis, 0)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{

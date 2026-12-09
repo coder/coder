@@ -31,8 +31,7 @@ func (c *Client) UserDefaultWorkspaceSchedule(ctx context.Context, user string) 
 	return requestJSON[UserDefaultWorkspaceSchedule](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/users/%s/workspace-schedule", user), http.StatusOK, nil)
 }
 
-// UpdateUserDefaultWorkspaceSchedule saves the default workspace schedule of
-// a user.
+// UpdateUserDefaultWorkspaceSchedule saves a user's default workspace schedule.
 func (c *Client) UpdateUserDefaultWorkspaceSchedule(ctx context.Context, user string, req UpdateUserDefaultWorkspaceScheduleRequest) (UserDefaultWorkspaceSchedule, error) {
 	return requestJSON[UserDefaultWorkspaceSchedule](ctx, c, http.MethodPut, fmt.Sprintf("/api/v2/users/%s/workspace-schedule", user), http.StatusOK, req)
 }

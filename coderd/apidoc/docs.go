@@ -16941,6 +16941,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.",
                 "consumes": [
                     "application/json"
                 ],
