@@ -43,9 +43,24 @@ describe("getOverviewWorkspaceStatus", () => {
 			expected: { kind: "stopping_soon", label: "Stops in 58m" },
 		},
 		{
+			name: "the last seconds before a stop",
+			build: { deadline: inMinutes(0.5) },
+			expected: { kind: "stopping_soon", label: "Stops in 1m" },
+		},
+		{
 			name: "a stop that is already due",
 			build: { deadline: inMinutes(-2) },
-			expected: { kind: "stopping_soon", label: "Stops in 1m" },
+			expected: { kind: "in_progress", label: "Stopping" },
+		},
+		{
+			name: "a required stop under two hours away",
+			build: { deadline: inMinutes(112), max_deadline: inMinutes(112) },
+			expected: { kind: "stopping_soon", label: "Stops in 1h 52m" },
+		},
+		{
+			name: "a stop over an hour away that can still be extended",
+			build: { deadline: inMinutes(112), max_deadline: inMinutes(600) },
+			expected: { kind: "running", label: "Running" },
 		},
 		{
 			name: "a stop an hour away",
@@ -58,8 +73,9 @@ describe("getOverviewWorkspaceStatus", () => {
 			expected: { kind: "running", label: "Running" },
 		},
 		{
-			name: "an agent that is still starting",
-			lifecycle: "starting",
+			name: "an agent that has not connected yet, which the API calls unhealthy",
+			unhealthy: true,
+			lifecycle: "created",
 			expected: { kind: "in_progress", label: "Preparing" },
 		},
 		{

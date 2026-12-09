@@ -1015,7 +1015,7 @@ export const OverviewCardHiddenWhenNarrow: Story = {
 };
 
 /**
- * From 72rem to 84rem the card is open and the transcript leaves 18rem
+ * From 72rem to 89.5rem the card is open and the transcript leaves 20.75rem
  * clear on the right, instead of staying centered underneath it.
  */
 export const OverviewCardReservesTranscript: Story = {
@@ -1025,7 +1025,7 @@ export const OverviewCardReservesTranscript: Story = {
 };
 
 /**
- * The loading view shows the card's skeleton and reserves the same 18rem as
+ * The loading view shows the card's skeleton and reserves the same 20.75rem as
  * the loaded chat, so the transcript does not move when the chat loads.
  */
 export const LoadingOverviewCardReservesTranscript: Story = {
