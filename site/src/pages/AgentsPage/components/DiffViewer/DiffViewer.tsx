@@ -12,6 +12,7 @@ import type { FileTreeSortComparator, GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { cn } from "cn";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "react-query";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import {
@@ -23,8 +24,8 @@ import { countChangedLines } from "../../utils/countChangedLines";
 import { changeColor, changeLabel } from "../../utils/diffColors";
 import { SEPARATOR_CSS } from "../ChatElements/tools/utils";
 import { DiffStatsText } from "./DiffStats";
+import { type GetFileQuery, loadDiffFile } from "./diffFileLoader";
 import { useActiveFileTracking } from "./useActiveFileTracking";
-import { type GetFileQuery, useDiffFileLoader } from "./useDiffFileLoader";
 
 type DiffViewerProps = {
 	parsedFiles: readonly FileDiffMetadata[];
@@ -426,7 +427,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 }) => {
 	const theme = useTheme();
 	const codeViewRef = useRef<CodeViewHandle<string, undefined>>(null);
-	const loadDiffFiles = useDiffFileLoader(getFileQuery, codeViewRef);
+	const queryClient = useQueryClient();
 	const isDark = theme.mode === "dark";
 	const [activeFile, setActiveFile] = useState<string | null>(null);
 
@@ -464,7 +465,12 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 		theme: isDark ? "github-dark-high-contrast" : "github-light",
 		enableLineSelection: true,
 		enableGutterUtility: true,
-		loadDiffFiles,
+		loadDiffFiles:
+			getFileQuery &&
+			((file) =>
+				loadDiffFile(file, queryClient, getFileQuery, (name) =>
+					codeViewRef.current?.getItem(name),
+				)),
 		onLineNumberClick: (props, item) => {
 			if (item.type === "diff" && props.type === "diff-line") {
 				onLineNumberClick(item.item.id, props);

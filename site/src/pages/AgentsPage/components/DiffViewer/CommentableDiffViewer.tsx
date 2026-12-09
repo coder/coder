@@ -18,7 +18,7 @@ import {
 import type { ChatMessageInputRef } from "../AgentChatInput";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
 import { DiffViewer } from "../DiffViewer/DiffViewer";
-import type { GetFileQuery } from "./useDiffFileLoader";
+import type { GetFileQuery } from "./diffFileLoader";
 
 // -------------------------------------------------------------------
 // Diff content extraction
