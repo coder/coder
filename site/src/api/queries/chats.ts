@@ -781,6 +781,28 @@ const mergeDiffStatuses = (
 };
 
 /**
+ * Statuses in which a turn is in progress and can still add assistant
+ * messages.
+ */
+const TURN_IN_PROGRESS_STATUSES: ReadonlySet<TypesGen.ChatStatus> = new Set([
+	"running",
+	"interrupting",
+]);
+
+/**
+ * Reports whether a status change ends a turn. The server counts a chat as
+ * unread only once an assistant message lands past the read cursor, so
+ * other changes, such as paused to waiting after the last queued message is
+ * deleted, leave the cached unread state as it was. A turn that ends without
+ * assistant output still reads as unread until the list refetches.
+ */
+const endsTurn = (
+	from: TypesGen.ChatStatus,
+	to: TypesGen.ChatStatus,
+): boolean =>
+	TURN_IN_PROGRESS_STATUSES.has(from) && !TURN_IN_PROGRESS_STATUSES.has(to);
+
+/**
  * Merges event-scoped chat fields into a cached summary. Row fields,
  * including the model config, are ordered by updated_at. Title fields come
  * only from title_change events and are ordered by title_updated_at.
@@ -899,7 +921,10 @@ export const mergeWatchedChatSummary = (
 		? watchedChat.summary
 		: cachedChat.summary;
 	const nextHasUnread =
-		adoptsRowFields && isStatusEvent && watchedChat.id !== activeChatId
+		adoptsRowFields &&
+		isStatusEvent &&
+		watchedChat.id !== activeChatId &&
+		endsTurn(cachedChat.status, watchedChat.status)
 			? true
 			: cachedChat.has_unread;
 	const nextUpdatedAt = adoptsRowFields

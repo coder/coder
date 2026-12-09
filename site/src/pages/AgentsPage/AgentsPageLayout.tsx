@@ -123,9 +123,10 @@ export const shouldInvalidateFilteredChatList = (
 		// refetch. Only a PR status filter can gain or lose the chat.
 		case "diff_status_change":
 			return filters.prStatuses.length > 0;
-		// The merge writes the new status and marks the chat unread, so cached
-		// rows need no refetch. Only a status filter, or the unread filter,
-		// whose server results leave out read chats, can gain the chat.
+		// The merge writes the new status, and marks the chat unread when a
+		// turn ends, so cached rows need no refetch. Only a status filter, or
+		// the unread filter, whose server results leave out read chats, can
+		// gain the chat.
 		case "status_change":
 			return (
 				filters.chatStatuses.length !== AGENT_CHAT_STATUS_ORDER.length ||
