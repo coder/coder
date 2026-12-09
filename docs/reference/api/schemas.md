@@ -10753,6 +10753,34 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 | `running_workspaces`   | integer | false    |              | Running workspaces and StoppedWorkspaces count the dependent workspaces whose latest build is a start or a stop that succeeded. |
 | `stopped_workspaces`   | integer | false    |              |                                                                                                                                 |
 
+## codersdk.FoundationVersion
+
+```json
+{
+  "created_at": "2019-08-24T14:15:22Z",
+  "created_by_id": "9377d689-01fb-4abf-8450-3368d2c1924f",
+  "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "message": "string",
+  "name": "string",
+  "version_number": 0
+}
+```
+
+### Properties
+
+| Name             | Type    | Required | Restrictions | Description                                                         |
+|------------------|---------|----------|--------------|---------------------------------------------------------------------|
+| `created_at`     | string  | false    |              |                                                                     |
+| `created_by_id`  | string  | false    |              |                                                                     |
+| `file_id`        | string  | false    |              |                                                                     |
+| `foundation_id`  | string  | false    |              |                                                                     |
+| `id`             | string  | false    |              |                                                                     |
+| `message`        | string  | false    |              |                                                                     |
+| `name`           | string  | false    |              |                                                                     |
+| `version_number` | integer | false    |              | Version number counts up from 1 for each foundation, in push order. |
+
 ## codersdk.FriendlyDiagnostic
 
 ```json

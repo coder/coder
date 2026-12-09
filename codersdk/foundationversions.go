@@ -1,6 +1,8 @@
 package codersdk
 
 import (
+	"context"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,4 +29,10 @@ type CreateFoundationVersionRequest struct {
 	Name    string    `json:"name,omitempty" validate:"omitempty,template_version_name"`
 	Message string    `json:"message,omitempty" validate:"lt=1048577"`
 	FileID  uuid.UUID `json:"file_id" format:"uuid" validate:"required"`
+}
+
+// FoundationVersions lists the versions of a foundation, which is named by
+// its name or ID, newest first.
+func (c *ExperimentalClient) FoundationVersions(ctx context.Context, organizationID uuid.UUID, foundation string, pagination Pagination) ([]FoundationVersion, error) {
+	return requestJSON[[]FoundationVersion](ctx, c.Client, http.MethodGet, foundationPath(organizationID, foundation, "versions"), http.StatusOK, nil, pagination.asRequestOption())
 }

@@ -1920,6 +1920,72 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/organizations/{organization}/foundations/{foundation}/versions": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "List foundation versions",
+                "operationId": "list-foundation-versions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Foundation ID or name",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "After ID",
+                        "name": "after_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page limit",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.FoundationVersion"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/organizations/{organization}/members/{user}/skill-preferences": {
             "get": {
                 "produces": [
@@ -27926,6 +27992,41 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "stopped_workspaces": {
+                    "type": "integer"
+                }
+            }
+        },
+        "codersdk.FoundationVersion": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "created_by_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "file_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "foundation_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "version_number": {
+                    "description": "VersionNumber counts up from 1 for each foundation, in push order.",
                     "type": "integer"
                 }
             }
