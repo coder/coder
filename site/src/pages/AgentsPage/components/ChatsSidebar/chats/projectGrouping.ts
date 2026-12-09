@@ -7,6 +7,15 @@ import type {
 import { isOwnPinnedChat } from "../../../utils/pinnedChats";
 import { canManageChat } from "../../ChatActionsMenuItems";
 
+/**
+ * Orders chats by most recent activity first, as the chat list endpoint
+ * does for unpinned chats. Watch events change updated_at in place, so lists
+ * built from cached rows sort again to match.
+ */
+export const compareChatsByRecentActivity = (a: Chat, b: Chat): number =>
+	Date.parse(b.updated_at) - Date.parse(a.updated_at) ||
+	b.id.localeCompare(a.id);
+
 type ChatsGroupedByProject = {
 	readonly chatsByProjectId: ReadonlyMap<string, readonly Chat[]>;
 	readonly unfiledChats: readonly Chat[];
@@ -96,11 +105,7 @@ export const mergeProjectFolderChats = ({
 			chatsById.set(chat.id, chat);
 		}
 	}
-	return [...chatsById.values()].sort(
-		(a, b) =>
-			Date.parse(b.updated_at) - Date.parse(a.updated_at) ||
-			b.id.localeCompare(a.id),
-	);
+	return [...chatsById.values()].sort(compareChatsByRecentActivity);
 };
 
 type CountProjectFolderPinsOptions = {

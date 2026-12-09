@@ -1205,11 +1205,11 @@ describe("ChatsSidebar sections", () => {
 	it("keeps rows in their section and order while the pointer is over the list", async () => {
 		const user = userEvent.setup();
 		const queryClient = createTestQueryClient();
-		const now = new Date().toISOString();
+		const now = Date.now();
 		const mockRecentChat = buildChat({
 			id: "recent-chat",
 			title: "Recent chat",
-			updated_at: now,
+			updated_at: new Date(now - 1000).toISOString(),
 		});
 		const mockOlderChat = buildChat({ id: "older-chat", title: "Older chat" });
 		const renderChats = (chats: readonly Chat[]) => (
@@ -1224,7 +1224,7 @@ describe("ChatsSidebar sections", () => {
 		// A watch event or refetch moves the older chat to the top of Today.
 		const mockUpdatedOlderChat = {
 			...mockOlderChat,
-			updated_at: now,
+			updated_at: new Date(now).toISOString(),
 		};
 		rerender(renderChats([mockUpdatedOlderChat, mockRecentChat]));
 
@@ -2066,7 +2066,11 @@ describe("ChatsSidebar project drops", () => {
 				<ChatsSidebar
 					{...defaultProps}
 					chats={[
-						buildChat({ id: "c1", title: "Fix invoice dates" }),
+						buildChat({
+							id: "c1",
+							title: "Fix invoice dates",
+							updated_at: new Date(Date.parse(oneWeekAgo) + 1000).toISOString(),
+						}),
 						buildChat({ id: "c2", title: "Draft release notes" }),
 					]}
 				/>
