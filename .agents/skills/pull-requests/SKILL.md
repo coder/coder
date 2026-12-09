@@ -13,13 +13,13 @@ Follow the title and scope rules in [AGENTS.md](../../../AGENTS.md#workflow) and
 
 ## Body
 
-Default to 1 or 2 short prose paragraphs covering why the change exists, what behavior changes, and what the diff cannot show. Include constraints, measurements, breaking or migration notes, stacked UI screenshots (`![description](url)`), and links (`Closes #123`) only when relevant. Use one sentence or an upstream link for chores and dependency bumps.
+Default to 1 or 2 short prose paragraphs covering why the change exists, what behavior changes, and what the diff cannot show. For larger changes with multiple non-obvious decisions, tradeoffs, or known limitations, a short flat bullet list after the opening paragraph(s) is fine. Use one sentence or an upstream link for chores and dependency bumps.
 
-Mention a decision only when a future reader might otherwise undo it: state what was rejected and why, noting who decided when it was not you. Do not invent reasons or results.
+Mention a decision only when a future reader might otherwise undo it or a reviewer needs to scrutinize it: state what was chosen or rejected and why. Distinguish operator or review constraints from choices you made when not specified, without adding a mandatory decisions or caveats slot to every PR. Do not invent reasons or results.
 
-Omit implementation plans, decision logs, per-file or per-function change lists, test plans, verification reports, transient status, and lists of commands you ran. Do not use Markdown headings, tables, or `<details>` blocks in the body.
+Include constraints, measurements, breaking or migration notes, stacked UI screenshots (`![description](url)`), and brief plain-prose notes of manual verification that CI cannot run only when relevant. Omit routine CI-covered commands, implementation plans, decision logs, per-file or per-function change lists, test plans, verification reports, and transient status. Do not use Markdown headings, tables, or `<details>` blocks in the body.
 
-Write each paragraph on one line so GitHub soft-wraps it. Post a PR comment only for reviewer-needed evidence or actionable concerns that do not belong in `git log` (raw benchmark output, reproduction logs), never to relocate omitted boilerplate.
+Write each paragraph and bullet on one line so GitHub soft-wraps it. Put issue or ticket references (`Closes CODAGT-123`, `Refs #123`, `Part of ...`) on their own line at the bottom after a blank line, with no trailing period. Keep everything that belongs with the PR in the body; post a PR comment only for raw artifacts that cannot live in `git log` (benchmark output, reproduction logs), never as a companion summary or to relocate omitted boilerplate.
 
 ## Examples
 
@@ -39,6 +39,19 @@ Because the `wintun` package doesn't expose an easy `Load() error` method for us
 So, we call that function so the `wintun` package loads the DLL and configures the logging properly, then we try to load the DLL ourselves. `LoadLibraryEx` will not load the library multiple times and returns a reference to the existing library.
 
 Closes https://github.com/coder/coder-desktop-windows/issues/24
+```
+
+Larger change with decisions and manual verification:
+
+```markdown
+Coder decides whether a chat model reasons from its name, so unrecognized Gemini models show no thoughts and custom Azure deployments like `my-prod` fail with a 400. This adds a `capabilities.reasoning` setting (`off`, `on`, or `auto`) to every chat model across all provider types.
+
+- Legacy `openai_config.reasoning_model` stays accepted on input and maps to `capabilities.reasoning` on provider types that honored it so no database migration is required; API responses return only the new field.
+- Setting Reasoning to `off` suppresses effort and thinking parameters while keeping saved values intact (not specified; chosen over clearing stored config so toggling back preserves previous settings).
+- `on` only overrides models unknown to the name rules; per-model effort levels are left for a follow-up.
+- Verified manually on a local build against a live AI Gateway: an unknown Gemini model returned thoughts only with `on`, a custom-named Azure deployment answered only with `on`, and `off` stopped effort and pinned Google thinking options from being sent.
+
+Part of CODAGT-123
 ```
 
 ## Lifecycle and CI
