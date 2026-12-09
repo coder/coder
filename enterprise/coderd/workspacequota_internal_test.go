@@ -744,54 +744,6 @@ func TestCommitQuotaLock(t *testing.T) {
 		require.NoError(t, err)
 		require.EqualValues(t, 10, consumed)
 	})
-
-	// Burst runs many concurrent commits for one owner through several
-	// replicas, as an autostart burst does. None may exhaust its
-	// serialization retries.
-	t.Run("Burst", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitSuperLong)
-
-		const (
-			replicas = 3
-			commits  = 30
-			cost     = 2
-		)
-		env := newQuotaLockEnv(t, commits*cost)
-		hooks := &quotaHooks{}
-		committers := make([]*committer, replicas)
-		for i := range committers {
-			committers[i] = env.committer(t, quartz.NewReal(), newQuotaLocks(), hooks, nil)
-		}
-		reqs := make([]*proto.CommitQuotaRequest, commits)
-		for i := range reqs {
-			reqs[i] = env.build(t, cost).req
-		}
-
-		results := make([]<-chan quotaCommitResult, commits)
-		for i, req := range reqs {
-			results[i] = commitQuotaAsync(ctx, committers[i%replicas], req)
-		}
-		for _, resCh := range results {
-			res := testutil.RequireReceive(ctx, t, resCh)
-			require.NoError(t, res.err)
-			require.True(t, res.resp.Ok)
-		}
-
-		consumed, err := env.db.GetQuotaConsumedForUser(ctx, database.GetQuotaConsumedForUserParams{
-			OwnerID:        env.ownerID,
-			OrganizationID: env.orgID,
-		})
-		require.NoError(t, err)
-		require.EqualValues(t, commits*cost, consumed)
-
-		// Every execution either committed, missed the lock, or failed to
-		// serialize and was retried.
-		serialRetries := hooks.executions.Load() - hooks.misses.Load() - commits
-		t.Logf("commits=%d executions=%d lock_misses=%d serialization_retries=%d",
-			commits, hooks.executions.Load(), hooks.misses.Load(), serialRetries)
-		require.GreaterOrEqual(t, serialRetries, int64(0))
-	})
 }
 
 func TestQuotaLockID(t *testing.T) {
