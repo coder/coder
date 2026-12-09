@@ -49,6 +49,8 @@ def run_direct(repo, args):
     parser.add_argument("--reuse-binaries", action="store_true", help="link each split package once")
     parser.add_argument("--package-parallelism", type=int, default=8)
     parser.add_argument("--prelink-parallelism", type=int, default=1)
+    parser.add_argument("--prelink-first", action="store_true", help="prelink explicit packages before listing the suite")
+    parser.add_argument("--skip-repeated-vet", action="store_true", help="vet reused binaries only during prelink")
     parser.add_argument("packages", nargs="*", default=["./..."])
     options = parser.parse_args(args)
     if min(options.package_parallelism, options.prelink_parallelism) < 1:
@@ -63,29 +65,32 @@ def run_direct(repo, args):
 
     if trace_dir:
         trace_dir.mkdir(parents=True, exist_ok=True)
+        record("direct-start", {"start_ns": time.time_ns()})
 
     tags = "-tags=testsmallbatch"
-    list_start = time.time_ns()
-    directories = subprocess.check_output(
-        ["go", "list", "-find", tags, "-f", "{{.Dir}}", *options.packages],
-        cwd=repo, text=True,
-    ).splitlines()
-    record("go-list", {"start_ns": list_start, "end_ns": time.time_ns()})
     command = ["go", "test", "-json", tags, "-v", "-timeout=25m"]
     if options.uncached:
         command.append("-count=1")
 
-    split_packages = []
-    whole_packages = []
-    for directory in directories:
-        package = str(Path(directory).relative_to(repo))
-        groups = selections(package)
-        if len(groups) == 1:
-            whole_packages.append("./" + package)
-        else:
-            split_packages.append(("./" + package, groups))
-    if not split_packages and not whole_packages:
-        parser.error("no test packages matched")
+    def package_plan():
+        list_start = time.time_ns()
+        directories = subprocess.check_output(
+            ["go", "list", "-find", tags, "-f", "{{.Dir}}", *options.packages],
+            cwd=repo, text=True,
+        ).splitlines()
+        record("go-list", {"start_ns": list_start, "end_ns": time.time_ns()})
+        split_packages = []
+        whole_packages = []
+        for directory in directories:
+            package = str(Path(directory).relative_to(repo))
+            groups = selections(package)
+            if len(groups) == 1:
+                whole_packages.append("./" + package)
+            else:
+                split_packages.append(("./" + package, groups))
+        if not split_packages and not whole_packages:
+            parser.error("no test packages matched")
+        return split_packages, whole_packages
 
     output_lock = Lock()
 
@@ -108,23 +113,32 @@ def run_direct(repo, args):
     def shard_arguments(package, selection):
         return ["-p=1", "-parallel=3", *("-" + flag.removeprefix("-test.") for flag in selection), package]
 
-    def run_prelinked(index, package, groups, directory):
-        outputs = Path(directory) / str(index)
-        outputs.mkdir()
+    def prelink(package, directory):
+        outputs = Path(directory) / package.removeprefix("./")
+        outputs.mkdir(parents=True, exist_ok=True)
         binary = outputs / (Path(package).name + ".test")
         # The usual temporary go test binaries are linked without DWARF.
         link_flags = ["-ldflags=-w", f"-p={options.prelink_parallelism}"]
         label = package.removeprefix("./").replace("/", "-")
         status = run([*link_flags, "-c", "-o", str(binary), package], f"{label}-prelink", True)
+        return binary, status
+
+    def run_prelinked(package, groups, directory, pending):
+        binary, status = pending.result() if pending else prelink(package, directory)
         if status:
             return status
 
+        label = package.removeprefix("./").replace("/", "-")
+        binary_flags = ["-ldflags=-w"]
+        if options.skip_repeated_vet:
+            # The prelink command already vetted this package before saving its binary.
+            binary_flags.append("-vet=off")
         commands = []
         for i, selection in enumerate(groups):
             # Each invocation has its own output path and Go checks its build ID.
-            output = outputs / f"{i}.test"
+            output = binary.with_name(f"{i}.test")
             output.symlink_to(binary)
-            commands.append(["-ldflags=-w", "-o", str(output), *shard_arguments(package, selection)])
+            commands.append([*binary_flags, "-o", str(output), *shard_arguments(package, selection)])
         with ThreadPoolExecutor(max_workers=len(commands)) as pool:
             futures = [
                 pool.submit(run, command, f"{label}-shard-{i}", i == 0)
@@ -133,20 +147,30 @@ def run_direct(repo, args):
             statuses = [future.result() for future in as_completed(futures)]
         return int(any(statuses))
 
-    shard_count = sum(len(groups) for _, groups in split_packages)
-    # A direct invocation on a cache miss can run its own linker. Reserve
-    # some of the package budget for shards and the rest for whole packages.
-    shard_budget = options.package_parallelism
-    if whole_packages:
-        shard_budget = max(1, shard_budget // 2)
-    shard_slots = min(shard_count, shard_budget)
-    if options.reuse_binaries:
-        shard_slots = min(len(split_packages), max(1, options.package_parallelism - bool(whole_packages)))
-    whole_slots = max(1, options.package_parallelism - shard_slots)
-    # Preserve the Go test cache keys of whole packages on the PR path.
-    whole_parallelism = 3 if options.uncached else 16
-    workers = min(options.package_parallelism, shard_slots + bool(whole_packages))
-    with tempfile.TemporaryDirectory(dir=os.getenv("GOTMPDIR")) as directory:
+    with tempfile.TemporaryDirectory(dir=os.getenv("GOTMPDIR")) as directory, \
+            ThreadPoolExecutor(max_workers=max(1, options.package_parallelism - 1)) as builders:
+        pending = {}
+        if options.reuse_binaries and options.prelink_first:
+            # The workflow names the slow packages explicitly. Start linking them
+            # while go list expands the rest of the suite.
+            for package in dict.fromkeys(options.packages):
+                if package.startswith("./") and len(selections(package[2:])) > 1:
+                    pending[package] = builders.submit(prelink, package, directory)
+
+        split_packages, whole_packages = package_plan()
+        shard_count = sum(len(groups) for _, groups in split_packages)
+        # A direct invocation on a cache miss can run its own linker. Reserve
+        # some of the package budget for shards and the rest for whole packages.
+        shard_budget = options.package_parallelism
+        if whole_packages:
+            shard_budget = max(1, shard_budget // 2)
+        shard_slots = min(shard_count, shard_budget)
+        if options.reuse_binaries:
+            shard_slots = min(len(split_packages), max(1, options.package_parallelism - bool(whole_packages)))
+        whole_slots = max(1, options.package_parallelism - shard_slots)
+        # Preserve the Go test cache keys of whole packages on the PR path.
+        whole_parallelism = 3 if options.uncached else 16
+        workers = min(options.package_parallelism, shard_slots + bool(whole_packages))
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = []
             if whole_packages:
@@ -154,8 +178,8 @@ def run_direct(repo, args):
                     run, [f"-p={whole_slots}", f"-parallel={whole_parallelism}", *whole_packages], "whole",
                 ))
             if options.reuse_binaries:
-                for i, (package, groups) in enumerate(split_packages):
-                    futures.append(pool.submit(run_prelinked, i, package, groups, directory))
+                for package, groups in split_packages:
+                    futures.append(pool.submit(run_prelinked, package, groups, directory, pending.get(package)))
             else:
                 # Give each split package a chance to start before queuing its next shard.
                 for i in range(max((len(groups) for _, groups in split_packages), default=0)):

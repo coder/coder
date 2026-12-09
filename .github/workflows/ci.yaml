@@ -215,99 +215,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  pg17-direct:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
-    permissions:
-      contents: read
-    # This timeout must be greater than the timeout set by `go test` in
-    # `make test` to ensure we receive a trace of running goroutines.
-    # Setting this to the timeout +5m should work quite well even if
-    # some of the preceding steps are slow.
-    timeout-minutes: 30
-    env:
-      PG_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Set up mise tools
-        uses: ./.github/actions/setup-mise
-        with:
-          install-args: "go terraform"
-
-      - name: Install Go mise tools
-        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
-
-      - name: Download Test Cache
-        id: download-cache
-        uses: ./.github/actions/test-cache/download
-        with:
-          key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Normalize File and Directory Timestamps
-        shell: bash
-        # Normalize file modification timestamps so that go test can use the
-        # cache from the previous CI run. See https://github.com/golang/go/issues/58571
-        # for more details. Without this, packages that read files (testdata,
-        # golden files, etc.) never hit the test cache in this job.
-        #
-        # mtimehash only optimizes cache hits, so a missing binary must not
-        # fail the job before any tests run (coder/internal#1630).
-        run: |
-          if command -v mtimehash >/dev/null 2>&1; then
-            find . -type f ! -path ./.git/\*\* | mtimehash
-          else
-            echo "::warning::mtimehash not found; skipping file timestamp normalization (Go test cache may be cold)"
-          fi
-          find . -type d ! -path ./.git/\*\* -exec touch -t 200601010000 {} +
-
-      - name: Normalize Terraform Path for Caching
-        shell: bash
-        # Terraform gets installed in a random directory, so we need to normalize
-        # the path or many cached tests will be invalidated.
-        run: |
-          mkdir -p "$RUNNER_TEMP/sym"
-          source scripts/normalize_path.sh
-          normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
-
-      - name: Test with PostgreSQL Database
-        uses: ./.github/actions/test-go-pg
-        env:
-          PG_SOCKETS: ${{ runner.temp }}/pg-sockets
-          PG17_TRACE_DIR: ${{ runner.temp }}/pg17-traces
-          PG17_BENCH_DIRECT: "1"
-        with:
-          postgres-version: "17"
-          test-parallelism-packages: "24"
-          test-parallelism-tests: "3"
-          test-count: "1"
-          test-packages: >-
-            ./coderd ./enterprise/coderd ./cli ./enterprise/wsproxy ./coderd/database/migrations
-            ./coderd/database/pubsub ./tailnet ./scaletest/workspacebuild
-            ./provisioner/terraform ./coderd/x/chatd ./codersdk/toolsdk
-            ./enterprise/cli ./support ./scaletest/dashboard
-            ./enterprise/tailnet ./provisionersdk ./...
-          gotestsum-json-file: default
-
-      - name: Publish Go test failure report
-        if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
-        uses: ./.github/actions/go-test-failure-report
-        with:
-          artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
-
-
-      - name: Upload Go startup traces
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: go-startup-trace-${{ github.job }}
-          path: ${{ runner.temp }}/pg17-traces
-          if-no-files-found: ignore
-          retention-days: 7
-
   pg17-direct-p4:
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
     permissions:
@@ -373,6 +280,101 @@ jobs:
           PG17_TRACE_DIR: ${{ runner.temp }}/pg17-traces
           PG17_BENCH_DIRECT: "1"
           PG17_PRELINK_PARALLELISM: "4"
+        with:
+          postgres-version: "17"
+          test-parallelism-packages: "24"
+          test-parallelism-tests: "3"
+          test-count: "1"
+          test-packages: >-
+            ./coderd ./enterprise/coderd ./cli ./enterprise/wsproxy ./coderd/database/migrations
+            ./coderd/database/pubsub ./tailnet ./scaletest/workspacebuild
+            ./provisioner/terraform ./coderd/x/chatd ./codersdk/toolsdk
+            ./enterprise/cli ./support ./scaletest/dashboard
+            ./enterprise/tailnet ./provisionersdk ./...
+          gotestsum-json-file: default
+
+      - name: Publish Go test failure report
+        if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
+        uses: ./.github/actions/go-test-failure-report
+        with:
+          artifact-name: go-test-failures-${{ github.job }}-${{ github.sha }}
+
+
+      - name: Upload Go startup traces
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: go-startup-trace-${{ github.job }}
+          path: ${{ runner.temp }}/pg17-traces
+          if-no-files-found: ignore
+          retention-days: 7
+
+  pg17-direct-early:
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+    # This timeout must be greater than the timeout set by `go test` in
+    # `make test` to ensure we receive a trace of running goroutines.
+    # Setting this to the timeout +5m should work quite well even if
+    # some of the preceding steps are slow.
+    timeout-minutes: 30
+    env:
+      PG_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up mise tools
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go terraform"
+
+      - name: Install Go mise tools
+        run: ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
+
+      - name: Download Test Cache
+        id: download-cache
+        uses: ./.github/actions/test-cache/download
+        with:
+          key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Normalize File and Directory Timestamps
+        shell: bash
+        # Normalize file modification timestamps so that go test can use the
+        # cache from the previous CI run. See https://github.com/golang/go/issues/58571
+        # for more details. Without this, packages that read files (testdata,
+        # golden files, etc.) never hit the test cache in this job.
+        #
+        # mtimehash only optimizes cache hits, so a missing binary must not
+        # fail the job before any tests run (coder/internal#1630).
+        run: |
+          if command -v mtimehash >/dev/null 2>&1; then
+            find . -type f ! -path ./.git/\*\* | mtimehash
+          else
+            echo "::warning::mtimehash not found; skipping file timestamp normalization (Go test cache may be cold)"
+          fi
+          find . -type d ! -path ./.git/\*\* -exec touch -t 200601010000 {} +
+
+      - name: Normalize Terraform Path for Caching
+        shell: bash
+        # Terraform gets installed in a random directory, so we need to normalize
+        # the path or many cached tests will be invalidated.
+        run: |
+          mkdir -p "$RUNNER_TEMP/sym"
+          source scripts/normalize_path.sh
+          normalize_path_with_symlinks "$RUNNER_TEMP/sym" "$(dirname "$(which terraform)")"
+
+      - name: Test with PostgreSQL Database
+        uses: ./.github/actions/test-go-pg
+        env:
+          PG_SOCKETS: ${{ runner.temp }}/pg-sockets
+          PG17_TRACE_DIR: ${{ runner.temp }}/pg17-traces
+          PG17_BENCH_DIRECT: "1"
+          PG17_PRELINK_PARALLELISM: "4"
+          PG17_BENCH_OPTIMIZED: "1"
         with:
           postgres-version: "17"
           test-parallelism-packages: "24"

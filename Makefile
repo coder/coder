@@ -1700,6 +1700,10 @@ ifdef PG17_TRACE_DIR
 GOTEST_FLAGS += -debug-trace="$(PG17_TRACE_DIR)/exec.trace.json"
 endif
 
+ifdef PG17_BENCH_OPTIMIZED
+PG17_BENCH_DIRECT_FLAGS := --prelink-first --skip-repeated-vet
+endif
+
 ifdef TEST_SHORT
 GOTEST_FLAGS += -short
 endif
@@ -1734,6 +1738,7 @@ ifdef PG17_BENCH_DIRECT
 	$(GIT_FLAGS) gotestsum --format standard-quiet --raw-command -- \
 		./.github/scripts/pg17-test-exec.py --direct --reuse-binaries --uncached \
 		--prelink-parallelism $(or $(PG17_PRELINK_PARALLELISM),1) \
+		$(PG17_BENCH_DIRECT_FLAGS) \
 		--package-parallelism $(TEST_PARALLEL_PACKAGES) $(TEST_PACKAGES)
 else
 	$(GIT_FLAGS) gotestsum --format standard-quiet \
