@@ -160,7 +160,7 @@
 						},
 						{
 							"title": "Linux",
-							"description": "Install the Coder control plane as a systemd service on Ubuntu, Debian, SUSE, Alpine, and other Linux distributions.",
+							"description": "Install the Coder control plane as a service on Ubuntu, Debian, openSUSE, SLES, Alpine, and other Linux distributions.",
 							"path": "./install/server/linux.md",
 							"icon_path": "./images/icons/system.svg"
 						},

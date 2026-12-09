@@ -27,8 +27,6 @@ ignorePatterns:
   - pattern: "windsurf.com"
   - pattern: "devin.ai"
   - pattern: "www.emacswiki.org"
-  # ironbank.dso.mil resets connections from GitHub runner IPs.
-  - pattern: "ironbank.dso.mil"
   - pattern: "linux.die.net/man"
   - pattern: "www.gnu.org"
   - pattern: "wiki.ubuntu.com"

@@ -1,11 +1,12 @@
 ---
 title: Install Coder on Linux
-description: Install the Coder control plane as a systemd service on Ubuntu, Debian, SUSE, Alpine, and other Linux distributions.
+description: Install the Coder control plane as a service on Ubuntu, Debian, openSUSE, SLES, Alpine, and other Linux distributions.
 icon_path: ./images/icons/system.svg
 ---
 
-This guide is for a Coder deployment administrator who runs the Coder control plane as a `systemd` service on one Linux machine, such as an Ubuntu server or a virtual machine in any cloud.
-Coder publishes deb, RPM, and apk packages with every release, and each package installs a `systemd` unit that manages the server like any other service.
+This guide is for a Coder deployment administrator who runs the Coder control plane as a service on one Linux machine, such as an Ubuntu server or a virtual machine in any cloud.
+Coder publishes deb, RPM, and apk packages with every release.
+The deb and RPM packages install a `systemd` unit that manages the server like any other service.
 For a multi-replica deployment, refer to [Kubernetes](./kubernetes/index.md) or [OpenShift](./kubernetes/openshift.md) instead.
 To install the CLI on a client machine that connects to an existing deployment, visit the [Coder downloads page](https://coder.com/downloads).
 
@@ -23,12 +24,13 @@ The install script reads `/etc/os-release` and selects the package format from `
 | Debian              | Ubuntu, Debian, Linux Mint                                                                          | deb        | `debian`                  |
 | Red Hat             | RHEL 8 to 10, Rocky Linux, AlmaLinux, CentOS Stream, Fedora, refer to [RHEL-family Linux](./rpm.md) | RPM        | `fedora`                  |
 | Amazon Linux        | Amazon Linux 2, Amazon Linux 2023, refer to [RHEL-family Linux](./rpm.md)                           | RPM        | `fedora`                  |
-| SUSE                | openSUSE Leap, openSUSE Tumbleweed                                                                  | RPM        | `opensuse`                |
+| openSUSE            | openSUSE Leap, openSUSE Tumbleweed                                                                  | RPM        | `opensuse`                |
 | Alpine              | Alpine Linux                                                                                        | apk        | `alpine`                  |
 | Other               | Any other distribution                                                                              | Standalone | Anything else             |
 
-A standalone install copies the `coder` binary to `/usr/local/bin` and installs no `systemd` units, configuration file, or `coder` user.
-To run Coder as a service from a standalone install, write your own unit, or run `coder server` under the process manager your distribution uses.
+A distribution that isn't listed gets its family's package when its `ID_LIKE` includes a matched value, such as Oracle Linux, which sets `ID_LIKE="fedora"`.
+SUSE Linux Enterprise Server (SLES) sets `ID_LIKE="suse"`, which the script doesn't match, so the script installs the standalone binary there.
+To run Coder as a `systemd` service on SLES, install the RPM yourself, as the openSUSE and SLES tab describes.
 
 ## Requirements
 
@@ -42,11 +44,6 @@ To run Coder as a service from a standalone install, write your own unit, or run
 ## Install the package
 
 The install script detects the distribution and installs the matching package.
-Install the package yourself when the host can't run a piped shell script, or when you stage packages yourself.
-
-<div class="tabs">
-
-### Install script
 
 ```sh
 curl -fsSL https://coder.com/install.sh | sh
@@ -56,46 +53,51 @@ The script installs the latest mainline release.
 Pass `--stable` for the latest stable release, or `--version X.Y.Z` for a specific version.
 Pass `--dry-run` to print the commands without running them.
 
+To install the package yourself, download it for your architecture from the [Coder downloads page](https://coder.com/downloads).
+For a specific older version, use [GitHub releases](https://github.com/coder/coder/releases).
+Select your distribution for its install command and the notes that apply to it.
+
+<div class="tabs">
+
 ### Ubuntu and Debian
 
-1. Download the deb for your architecture from [GitHub releases](https://github.com/coder/coder/releases).
-2. Install the package.
+```sh
+sudo apt install ./coder_<version>_linux_amd64.deb
+```
 
-   ```sh
-   sudo apt install ./coder_<version>_linux_amd64.deb
-   ```
+### openSUSE and SLES
 
-### SUSE
+```sh
+sudo zypper install --allow-unsigned-rpm ./coder_<version>_linux_amd64.rpm
+```
 
-1. Download the RPM for your architecture from [GitHub releases](https://github.com/coder/coder/releases).
-2. Install the package.
-
-   ```sh
-   sudo zypper install ./coder_<version>_linux_amd64.rpm
-   ```
+The RPM isn't signed, so `zypper` stops at the signature check without `--allow-unsigned-rpm`.
+On a host that can't reach its package repositories, run `sudo rpm -U coder_<version>_linux_amd64.rpm` instead.
 
 ### Alpine
 
-1. Download the apk for your architecture from [GitHub releases](https://github.com/coder/coder/releases).
-2. Install the package.
+```sh
+sudo apk add --allow-untrusted ./coder_<version>_linux_amd64.apk
+```
 
-   ```sh
-   sudo apk add --allow-untrusted ./coder_<version>_linux_amd64.apk
-   ```
+Alpine uses OpenRC rather than `systemd`, so the package's `systemd` units don't run there.
+Write an OpenRC service that runs `coder server`, or run it under another process manager, instead of following [Start the service](#start-the-service).
 
-### Standalone binary
+### Other distributions
 
-1. Download the `tar.gz` archive for your architecture from [GitHub releases](https://github.com/coder/coder/releases).
-2. Extract the `coder` binary to a directory on your `PATH`.
+Extract the `coder` binary from the `tar.gz` archive to a directory on your `PATH`.
 
-   ```sh
-   sudo tar -C /usr/local/bin -xzf coder_<version>_linux_amd64.tar.gz coder
-   ```
+```sh
+sudo tar -C /usr/local/bin -xzf coder_<version>_linux_amd64.tar.gz coder
+```
+
+A standalone install has no `systemd` units, configuration file, or `coder` user.
+To run Coder as a service, write your own unit, or run `coder server` under the process manager your distribution uses.
 
 </div>
 
 The deb, RPM, and apk packages install the `coder` binary to `/usr/bin/coder`, the configuration file to `/etc/coder.d/coder.env`, and two `systemd` units: `coder.service` for the control plane and `coder-workspace-proxy.service` for an optional [workspace proxy](../../admin/networking/workspace-proxies.md).
-It also creates the unprivileged `coder` user that the service runs as.
+Each package also creates the unprivileged `coder` user that the service runs as.
 
 To stage the package on a host with no internet access, refer to [Air-gapped deployments](../prepare/airgap.md).
 
