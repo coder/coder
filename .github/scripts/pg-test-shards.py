@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Run the PG suite, splitting the slowest Go test packages."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from threading import Lock
+
+
+# The disjoint prefixes balance the estimated cost of top-level tests.
+# See https://github.com/coder/coder/pull/33129 for the calculation.
+# A final batch always includes the complement, including examples and fuzz seeds.
+INITIALS = {
+    "coderd": ["W", "P", "C", "O", "AV", "TE", "UNFB", "GRL", "MD_"],
+    "cli": ["S", "_BIWN", "CULV", "TRDFH"],
+    "enterprise/coderd": ["A", "P_", "GL", "WOD", "UTRMV"],
+    "coderd/x/chatd": ["AQUV", "SOG_IH", "PMDELN"],
+}
+
+# Limit concurrency within each shard since all shards of a package run together.
+# See https://github.com/coder/coder/pull/33129 for the tuning rationale.
+SHARD_PARALLELISM = 3
+
+
+def selections(package):
+    if package == "enterprise/wsproxy":
+        # This test and its BlockDirect counterpart each exercise a full proxy.
+        match = "^TestWorkspaceProxyWorkspaceApps$"
+        return [f"-run={match}", f"-skip={match}"]
+
+    groups = INITIALS.get(package, [])
+    if not groups:
+        return []
+    letters = "".join(groups)
+    if len(letters) != len(set(letters)):
+        raise ValueError(f"overlapping test groups for {package}")
+    return [
+        *[f"-run=^Test[{group}]" for group in groups],
+        f"-skip=^Test[{letters}]",
+    ]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-p", type=int, default=8, help="package parallelism")
+    parser.add_argument("-parallel", type=int, default=8, help="test parallelism for whole packages")
+    parser.add_argument("-timeout", default="25m")
+    parser.add_argument("-count", type=int)
+    parser.add_argument("packages", nargs="*", default=["./..."])
+    options = parser.parse_args()
+    if options.p < 1 or options.parallel < 1:
+        parser.error("parallelism must be positive")
+
+    repo = Path(__file__).resolve().parents[2]
+    tags = "-tags=testsmallbatch"
+    listing = subprocess.run(
+        ["go", "list", "-find", tags, "-f", "{{.Dir}}", *options.packages],
+        cwd=repo, stdout=subprocess.PIPE, text=True,
+    )
+    if listing.returncode:
+        return listing.returncode
+    command = ["go", "test", "-json", tags, "-v", f"-timeout={options.timeout}"]
+    if options.count is not None:
+        command.append(f"-count={options.count}")
+
+    split_packages = []
+    whole_packages = []
+    for directory in listing.stdout.splitlines():
+        package = str(Path(directory).relative_to(repo))
+        filters = selections(package)
+        if filters:
+            split_packages.append((f"./{package}", filters))
+        else:
+            whole_packages.append(f"./{package}")
+    if not split_packages and not whole_packages:
+        parser.error("no test packages matched")
+
+    output_lock = Lock()
+
+    def run(arguments):
+        # Each Go command emits JSON. Keep whole lines together for gotestsum.
+        with subprocess.Popen(command + arguments, cwd=repo, stdout=subprocess.PIPE) as process:
+            for line in process.stdout:
+                with output_lock:
+                    sys.stdout.buffer.write(line)
+            return process.wait()
+
+    def run_shards(package, filters):
+        with tempfile.TemporaryDirectory(dir=os.getenv("GOTMPDIR")) as directory:
+            binary = Path(directory) / "package.test"
+            # Match the usual temporary test binary (no DWARF). In CI, four build
+            # and vet workers let shards start sooner than a single worker.
+            status = run(["-ldflags=-w", f"-p={min(4, options.p)}", "-c", "-o", str(binary), package])
+            if status:
+                return status
+
+            commands = []
+            for i, selection in enumerate(filters):
+                # Each shard has its own output path. Go reuses the linked binary
+                # when its build ID matches and caches the result for this filter.
+                output = binary.with_name(f"shard-{i}.test")
+                output.symlink_to(binary)
+                commands.append([
+                    "-ldflags=-w", "-p=1", f"-parallel={SHARD_PARALLELISM}",
+                    "-o", str(output), selection, package,
+                ])
+            with ThreadPoolExecutor(max_workers=len(commands)) as pool:
+                statuses = list(pool.map(run, commands))
+            return int(any(statuses))
+
+    with ThreadPoolExecutor(max_workers=options.p) as pool:
+        runs = []
+        if whole_packages:
+            whole_slots = max(1, options.p - len(split_packages))
+            runs.append(pool.submit(
+                run, [f"-p={whole_slots}", f"-parallel={options.parallel}", *whole_packages],
+            ))
+        for package, filters in split_packages:
+            runs.append(pool.submit(run_shards, package, filters))
+        statuses = [future.result() for future in runs]
+    return int(any(statuses))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
