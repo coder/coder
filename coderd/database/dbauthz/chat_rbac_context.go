@@ -21,10 +21,10 @@ func CacheableChatRBAC(chat database.Chat) rbac.Object {
 	}.RBACObject()
 }
 
-func isChatRBACObjectEmpty(rbacObj rbac.Object) bool {
-	return rbacObj.ID == "" || rbacObj.ID == uuid.Nil.String() ||
-		rbacObj.Owner == "" || rbacObj.Owner == uuid.Nil.String() ||
-		rbacObj.OrgID == "" || rbacObj.OrgID == uuid.Nil.String()
+func isChatRBACObjectValid(rbacObj rbac.Object) bool {
+	return rbacObj.ID != "" && rbacObj.ID != uuid.Nil.String() &&
+		rbacObj.Owner != "" && rbacObj.Owner != uuid.Nil.String() &&
+		rbacObj.OrgID != "" && rbacObj.OrgID != uuid.Nil.String()
 }
 
 type chatRBACContextKey struct{}
@@ -36,8 +36,8 @@ func WithChatRBAC(ctx context.Context, rbacObj rbac.Object) (context.Context, er
 	if rbacObj.Type != rbac.ResourceChat.Type {
 		return ctx, xerrors.New("RBAC object must be of type Chat")
 	}
-	if isChatRBACObjectEmpty(rbacObj) {
-		return ctx, xerrors.Errorf("cannot attach empty chat RBAC object to context: %+v", rbacObj)
+	if !isChatRBACObjectValid(rbacObj) {
+		return ctx, xerrors.Errorf("cannot attach incomplete chat RBAC object to context: %+v", rbacObj)
 	}
 	if len(rbacObj.ACLGroupList) != 0 || len(rbacObj.ACLUserList) != 0 {
 		return ctx, xerrors.New("chat RBAC object must not carry ACLs: they change at runtime and must not be cached")
