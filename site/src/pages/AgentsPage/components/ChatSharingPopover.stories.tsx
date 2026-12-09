@@ -1,10 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { Share2Icon } from "lucide-react";
+import { useState } from "react";
 import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { API } from "#/api/api";
 import { chatACLKey } from "#/api/queries/chats";
 import { getGroupsByOrganizationQueryKey } from "#/api/queries/groups";
 import { organizationMembersKey } from "#/api/queries/organizations";
 import type * as TypesGen from "#/api/typesGenerated";
+import { TopbarButton } from "#/components/FullPageLayout/Topbar";
+import { Popover, PopoverTrigger } from "#/components/Popover/Popover";
 import {
 	MockDefaultOrganization,
 	MockGroup,
@@ -19,7 +23,39 @@ import {
 	withDashboardProvider,
 	withToaster,
 } from "#/testHelpers/storybook";
-import { ChatShareButton } from "./ChatSharingPopover";
+import { ChatSharingPopoverContent } from "./ChatSharingPopover";
+
+const ChatSharingPopoverStory: React.FC<{
+	chatId: string;
+	organizationId: string;
+}> = ({ chatId, organizationId }) => {
+	const [open, setOpen] = useState(false);
+	const [contentGeneration, setContentGeneration] = useState(0);
+	return (
+		<Popover
+			open={open}
+			onOpenChange={(nextOpen) => {
+				if (nextOpen) {
+					setContentGeneration((generation) => generation + 1);
+				}
+				setOpen(nextOpen);
+			}}
+		>
+			<PopoverTrigger asChild>
+				<TopbarButton data-testid="chat-share-button">
+					<Share2Icon />
+					Share
+				</TopbarButton>
+			</PopoverTrigger>
+			<ChatSharingPopoverContent
+				key={contentGeneration}
+				chatId={chatId}
+				organizationId={organizationId}
+				open={open}
+			/>
+		</Popover>
+	);
+};
 
 const chatId = "chat-1";
 const organizationId = MockDefaultOrganization.id;
@@ -173,9 +209,9 @@ const MobileFrame = (Story: React.FC) => (
 	</div>
 );
 
-const meta: Meta<typeof ChatShareButton> = {
+const meta: Meta<typeof ChatSharingPopoverStory> = {
 	title: "pages/AgentsPage/ChatSharingPopover",
-	component: ChatShareButton,
+	component: ChatSharingPopoverStory,
 	decorators: [withAuthProvider, withDashboardProvider],
 	parameters: {
 		user: MockUserOwner,
@@ -187,7 +223,7 @@ const meta: Meta<typeof ChatShareButton> = {
 };
 
 export default meta;
-type Story = StoryObj<typeof ChatShareButton>;
+type Story = StoryObj<typeof ChatSharingPopoverStory>;
 
 export const EmptyACL: Story = {
 	beforeEach: () => mockDialogRequests(),

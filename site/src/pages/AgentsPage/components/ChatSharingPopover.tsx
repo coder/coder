@@ -1,9 +1,4 @@
-import {
-	EllipsisVerticalIcon,
-	LinkIcon,
-	Share2Icon,
-	UserPlusIcon,
-} from "lucide-react";
+import { EllipsisVerticalIcon, LinkIcon, UserPlusIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import {
@@ -24,13 +19,8 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
-import { TopbarButton } from "#/components/FullPageLayout/Topbar";
 import { Label } from "#/components/Label/Label";
-import {
-	Popover,
-	PopoverContent,
-	PopoverTrigger,
-} from "#/components/Popover/Popover";
+import { PopoverContent } from "#/components/Popover/Popover";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
 	Table,
@@ -50,12 +40,9 @@ import {
 } from "#/modules/workspaces/WorkspaceSharingForm/UserOrGroupAutocomplete";
 import { getBuiltinImageDescription } from "#/theme/builtinImages";
 
-type ChatShareButtonProps = {
+type ChatSharingPopoverContentProps = {
 	chatId: string;
 	organizationId: string;
-};
-
-type ChatSharingPopoverContentProps = ChatShareButtonProps & {
 	open: boolean;
 };
 
@@ -126,13 +113,15 @@ const AddChatMemberForm: React.FC<AddChatMemberFormProps> = ({
 	</form>
 );
 
-type MemberIdentityProps =
+type SharedMemberEntry =
 	| { kind: "group"; group: TypesGen.ChatGroup }
 	| { kind: "user"; user: TypesGen.ChatUser };
 
-const MemberIdentity: React.FC<MemberIdentityProps> = (props) => {
-	if (props.kind === "group") {
-		const { group } = props;
+const MemberIdentity: React.FC<{ member: SharedMemberEntry }> = ({
+	member,
+}) => {
+	if (member.kind === "group") {
+		const { group } = member;
 		return (
 			<AvatarData
 				title={group.display_name || group.name}
@@ -150,7 +139,7 @@ const MemberIdentity: React.FC<MemberIdentityProps> = (props) => {
 		);
 	}
 
-	const { user } = props;
+	const { user } = member;
 	return (
 		<AvatarData
 			title={user.username}
@@ -189,26 +178,6 @@ const CopyChatLinkButton: React.FC<CopyChatLinkButtonProps> = ({ chatId }) => {
 	);
 };
 
-type MobileMemberRowProps = {
-	children: React.ReactNode;
-	disabled: boolean;
-	onRemove: () => void;
-};
-
-const MobileMemberRow: React.FC<MobileMemberRowProps> = ({
-	children,
-	disabled,
-	onRemove,
-}) => (
-	<div className="flex items-center justify-between gap-3 border-b last:border-b-0 px-1 py-3">
-		<div className="min-w-0 flex-1">{children}</div>
-		<div className="flex shrink-0 items-center gap-2">
-			<ReadRoleBadge />
-			<MemberRowMenu disabled={disabled} onRemove={onRemove} />
-		</div>
-	</div>
-);
-
 export const ChatSharingPopoverContent: React.FC<
 	ChatSharingPopoverContentProps
 > = ({ chatId, organizationId, open }) => {
@@ -240,84 +209,59 @@ export const ChatSharingPopoverContent: React.FC<
 	const mutationError = userRoleError ?? groupRoleError;
 	const isMutating = isUserRolePending || isGroupRolePending;
 
-	const resetMutationErrors = () => {
-		resetUserRole();
-		resetGroupRole();
-	};
-
 	const acl = aclQuery.data;
 	const users = (acl?.users ?? []).filter((user) => user.id !== currentUser.id);
 	const groups = acl?.groups ?? [];
 	const excludeFromAutocomplete = [...users, ...groups, currentUser];
+	const sharedMembers: readonly SharedMemberEntry[] = [
+		...groups.map((group) => ({ kind: "group" as const, group })),
+		...users.map((user) => ({ kind: "user" as const, user })),
+	];
+
+	const updateRole = (
+		kind: "group" | "user",
+		id: string,
+		role: TypesGen.ChatRole | "",
+		onSuccess: () => void,
+	) => {
+		if (isMutating) {
+			return;
+		}
+		resetUserRole();
+		resetGroupRole();
+		if (kind === "group") {
+			mutateGroupRole({ chatId, groupId: id, role }, { onSuccess });
+		} else {
+			mutateUserRole({ chatId, userId: id, role }, { onSuccess });
+		}
+	};
 
 	const handleAddMember = () => {
-		if (!selectedOption || isMutating) {
+		if (
+			!selectedOption ||
+			(!isGroup(selectedOption) && selectedOption.id === currentUser.id)
+		) {
 			return;
 		}
-
-		if (!isGroup(selectedOption) && selectedOption.id === currentUser.id) {
-			return;
-		}
-
-		resetMutationErrors();
-
-		if (isGroup(selectedOption)) {
-			mutateGroupRole(
-				{
-					chatId,
-					groupId: selectedOption.id,
-					role: "read",
-				},
-				{
-					onSuccess: () => {
-						setSelectedOption(null);
-						toast.success("Group added to chat.");
-					},
-				},
+		const kind = isGroup(selectedOption) ? "group" : "user";
+		updateRole(kind, selectedOption.id, "read", () => {
+			setSelectedOption(null);
+			toast.success(
+				kind === "group" ? "Group added to chat." : "Member added to chat.",
 			);
-			return;
-		}
-
-		mutateUserRole(
-			{
-				chatId,
-				userId: selectedOption.id,
-				role: "read",
-			},
-			{
-				onSuccess: () => {
-					setSelectedOption(null);
-					toast.success("Member added to chat.");
-				},
-			},
-		);
+		});
 	};
 
-	const handleRemoveUser = (user: TypesGen.ChatUser) => {
-		if (isMutating) {
-			return;
-		}
-
-		resetMutationErrors();
-		mutateUserRole(
-			{ chatId, userId: user.id, role: "" },
-			{ onSuccess: () => toast.success("Member removed from chat.") },
-		);
+	const handleRemoveMember = (member: SharedMemberEntry) => {
+		const id = member.kind === "group" ? member.group.id : member.user.id;
+		updateRole(member.kind, id, "", () => {
+			toast.success(
+				member.kind === "group"
+					? "Group removed from chat."
+					: "Member removed from chat.",
+			);
+		});
 	};
-
-	const handleRemoveGroup = (group: TypesGen.ChatGroup) => {
-		if (isMutating) {
-			return;
-		}
-
-		resetMutationErrors();
-		mutateGroupRole(
-			{ chatId, groupId: group.id, role: "" },
-			{ onSuccess: () => toast.success("Group removed from chat.") },
-		);
-	};
-
-	const isEmpty = groups.length === 0 && users.length === 0;
 
 	return (
 		<PopoverContent
@@ -360,7 +304,7 @@ export const ChatSharingPopoverContent: React.FC<
 							</div>
 						</AddChatMemberForm>
 
-						{isEmpty ? (
+						{sharedMembers.length === 0 ? (
 							<div className="flex min-h-44 flex-col items-center justify-center px-6 py-6 text-center">
 								<h4 className="m-0 text-sm text-content-secondary">
 									No shared members or groups yet
@@ -370,120 +314,79 @@ export const ChatSharingPopoverContent: React.FC<
 								</p>
 							</div>
 						) : (
-							<div className="max-h-[min(60vh,24rem)] overflow-y-auto rounded-md border sm:hidden">
-								{groups.map((group) => (
-									<MobileMemberRow
-										key={group.id}
-										disabled={isMutating}
-										onRemove={() => handleRemoveGroup(group)}
+							<>
+								<div className="max-h-[min(60vh,24rem)] overflow-y-auto rounded-md border sm:hidden">
+									{sharedMembers.map((member) => (
+										<div
+											key={
+												member.kind === "group"
+													? member.group.id
+													: member.user.id
+											}
+											className="flex items-center justify-between gap-3 border-b last:border-b-0 px-1 py-3"
+										>
+											<div className="min-w-0 flex-1">
+												<MemberIdentity member={member} />
+											</div>
+											<div className="flex shrink-0 items-center gap-2">
+												<ReadRoleBadge />
+												<MemberRowMenu
+													disabled={isMutating}
+													onRemove={() => handleRemoveMember(member)}
+												/>
+											</div>
+										</div>
+									))}
+								</div>
+								<div className="hidden sm:block">
+									<Table
+										aria-label="Shared chat members and groups"
+										wrapperClassName="max-h-60 overflow-y-auto"
 									>
-										<MemberIdentity kind="group" group={group} />
-									</MobileMemberRow>
-								))}
-								{users.map((user) => (
-									<MobileMemberRow
-										key={user.id}
-										disabled={isMutating}
-										onRemove={() => handleRemoveUser(user)}
-									>
-										<MemberIdentity kind="user" user={user} />
-									</MobileMemberRow>
-								))}
-							</div>
-						)}
-
-						{!isEmpty && (
-							<div className="hidden sm:block">
-								<Table
-									aria-label="Shared chat members and groups"
-									wrapperClassName="max-h-60 overflow-y-auto"
-								>
-									<TableHeader>
-										<TableRow>
-											<TableHead className="sticky top-0 z-10 w-[50%] bg-surface-primary py-2">
-												Member
-											</TableHead>
-											<TableHead className="sticky top-0 z-10 w-[40%] bg-surface-primary py-2">
-												Role
-											</TableHead>
-											<TableHead className="sticky top-0 z-10 w-[10%] bg-surface-primary py-2">
-												<span className="sr-only">Actions</span>
-											</TableHead>
-										</TableRow>
-									</TableHeader>
-									<TableBody>
-										{groups.map((group) => (
-											<TableRow key={group.id}>
-												<TableCell className="py-2 w-[50%]">
-													<MemberIdentity kind="group" group={group} />
-												</TableCell>
-												<TableCell className="py-2 w-[40%]">
-													<ReadRoleBadge />
-												</TableCell>
-												<TableCell className="py-2 w-[10%]">
-													<MemberRowMenu
-														disabled={isMutating}
-														onRemove={() => handleRemoveGroup(group)}
-													/>
-												</TableCell>
+										<TableHeader>
+											<TableRow>
+												<TableHead className="sticky top-0 z-10 w-[50%] bg-surface-primary py-2">
+													Member
+												</TableHead>
+												<TableHead className="sticky top-0 z-10 w-[40%] bg-surface-primary py-2">
+													Role
+												</TableHead>
+												<TableHead className="sticky top-0 z-10 w-[10%] bg-surface-primary py-2">
+													<span className="sr-only">Actions</span>
+												</TableHead>
 											</TableRow>
-										))}
-										{users.map((user) => (
-											<TableRow key={user.id}>
-												<TableCell className="py-2 w-[50%]">
-													<MemberIdentity kind="user" user={user} />
-												</TableCell>
-												<TableCell className="py-2 w-[40%]">
-													<ReadRoleBadge />
-												</TableCell>
-												<TableCell className="py-2 w-[10%]">
-													<MemberRowMenu
-														disabled={isMutating}
-														onRemove={() => handleRemoveUser(user)}
-													/>
-												</TableCell>
-											</TableRow>
-										))}
-									</TableBody>
-								</Table>
-							</div>
+										</TableHeader>
+										<TableBody>
+											{sharedMembers.map((member) => (
+												<TableRow
+													key={
+														member.kind === "group"
+															? member.group.id
+															: member.user.id
+													}
+												>
+													<TableCell className="py-2 w-[50%]">
+														<MemberIdentity member={member} />
+													</TableCell>
+													<TableCell className="py-2 w-[40%]">
+														<ReadRoleBadge />
+													</TableCell>
+													<TableCell className="py-2 w-[10%]">
+														<MemberRowMenu
+															disabled={isMutating}
+															onRemove={() => handleRemoveMember(member)}
+														/>
+													</TableCell>
+												</TableRow>
+											))}
+										</TableBody>
+									</Table>
+								</div>
+							</>
 						)}
 					</>
 				) : null}
 			</div>
 		</PopoverContent>
-	);
-};
-
-export const ChatShareButton: React.FC<ChatShareButtonProps> = ({
-	chatId,
-	organizationId,
-}) => {
-	const [open, setOpen] = useState(false);
-	const [contentGeneration, setContentGeneration] = useState(0);
-
-	const handleOpenChange = (nextOpen: boolean) => {
-		if (nextOpen) {
-			setContentGeneration((generation) => generation + 1);
-		}
-
-		setOpen(nextOpen);
-	};
-
-	return (
-		<Popover open={open} onOpenChange={handleOpenChange}>
-			<PopoverTrigger asChild>
-				<TopbarButton data-testid="chat-share-button">
-					<Share2Icon />
-					Share
-				</TopbarButton>
-			</PopoverTrigger>
-			<ChatSharingPopoverContent
-				key={contentGeneration}
-				chatId={chatId}
-				organizationId={organizationId}
-				open={open}
-			/>
-		</Popover>
 	);
 };

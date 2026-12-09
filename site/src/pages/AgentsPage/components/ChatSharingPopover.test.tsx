@@ -1,10 +1,31 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
+import { Popover, PopoverTrigger } from "#/components/Popover/Popover";
 import { MockGroup } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
-import { ChatShareButton } from "./ChatSharingPopover";
+import { ChatSharingPopoverContent } from "./ChatSharingPopover";
+
+const TestChatSharingPopover: React.FC<{
+	chatId: string;
+	organizationId: string;
+}> = ({ chatId, organizationId }) => {
+	const [open, setOpen] = useState(false);
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger asChild>
+				<button type="button">Share</button>
+			</PopoverTrigger>
+			<ChatSharingPopoverContent
+				chatId={chatId}
+				organizationId={organizationId}
+				open={open}
+			/>
+		</Popover>
+	);
+};
 
 const chatId = "chat-1";
 
@@ -38,7 +59,9 @@ describe("ChatSharingPopover", () => {
 			.spyOn(API.experimental, "updateChatACL")
 			.mockResolvedValue();
 		const user = userEvent.setup();
-		renderWithAuth(<ChatShareButton chatId={chatId} organizationId="org-1" />);
+		renderWithAuth(
+			<TestChatSharingPopover chatId={chatId} organizationId="org-1" />,
+		);
 
 		await user.click(await screen.findByRole("button", { name: "Share" }));
 		await user.click(
@@ -80,7 +103,9 @@ describe("ChatSharingPopover", () => {
 			.spyOn(navigator.clipboard, "writeText")
 			.mockResolvedValue();
 
-		renderWithAuth(<ChatShareButton chatId={chatId} organizationId="org-1" />);
+		renderWithAuth(
+			<TestChatSharingPopover chatId={chatId} organizationId="org-1" />,
+		);
 
 		await user.click(await screen.findByRole("button", { name: "Share" }));
 		await user.click(await screen.findByRole("button", { name: "Copy link" }));
