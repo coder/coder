@@ -1,8 +1,11 @@
+import dayjs from "dayjs";
 import type { Workspace, WorkspaceAgent } from "#/api/typesGenerated";
+import { isRequiredStopSoon, isShutdownSoon } from "#/utils/schedule";
+import { humanDurationShort } from "#/utils/time";
 import { getDisplayWorkspaceStatus } from "#/utils/workspace";
 import { getAgentStartupStatus } from "../components/StatusIcon";
 
-const STOPPING_SOON_MINUTES = 60;
+const MINUTE_MS = 60_000;
 
 /** The five groups the overview card shows a workspace in. */
 export type OverviewWorkspaceStatus = {
@@ -12,8 +15,8 @@ export type OverviewWorkspaceStatus = {
 
 /**
  * Groups a workspace for the overview card. A running workspace reports the
- * most urgent thing about it: an issue first, then a deadline under an hour
- * away, then an agent that is still starting.
+ * most urgent thing about it: an issue first, then a stop that is near, then
+ * an agent that is still starting.
  */
 export const getOverviewWorkspaceStatus = (
 	workspace: Workspace,
@@ -36,17 +39,26 @@ export const getOverviewWorkspaceStatus = (
 	if (startup?.type === "warning") {
 		return { kind: "issue", label: startup.text };
 	}
-	if (!workspace.health.healthy) {
+	// The API counts an agent that has not connected yet as unhealthy, so a
+	// workspace that is still starting is not an issue.
+	if (!startup && !workspace.health.healthy) {
 		return { kind: "issue", label: "Unhealthy" };
 	}
-	if (deadline) {
-		const minutesLeft = Math.ceil((Date.parse(deadline) - now) / 60_000);
-		if (minutesLeft < STOPPING_SOON_MINUTES) {
-			return {
-				kind: "stopping_soon",
-				label: `Stops in ${Math.max(1, minutesLeft)}m`,
-			};
-		}
+	const untilStop = deadline ? dayjs(deadline).diff(now) : Number.NaN;
+	if (untilStop <= 0) {
+		return { kind: "in_progress", label: "Stopping" };
+	}
+	if (
+		Number.isFinite(untilStop) &&
+		(isShutdownSoon(workspace, dayjs(now)) ||
+			isRequiredStopSoon(workspace, dayjs(now)))
+	) {
+		// Rounds up, so the last minute reads "1m" and not "0s".
+		const minutes = Math.ceil(untilStop / MINUTE_MS);
+		return {
+			kind: "stopping_soon",
+			label: `Stops in ${humanDurationShort(minutes * MINUTE_MS)}`,
+		};
 	}
 	if (startup) {
 		return { kind: "in_progress", label: startup.text };
