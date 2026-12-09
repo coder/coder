@@ -29,8 +29,6 @@ before they see the PR.
    must carry `file:line` and a one-line reason.
 4. Fix all FAIL findings with the smallest safe diff. Re-run the audit until
    every rule passes or a remaining finding is explicitly justified.
-5. Include unresolved justifications in the PR description so reviewers see
-   them up front.
 
 ## Per-rule diff checklist
 
