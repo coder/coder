@@ -29,7 +29,7 @@ protoc-gen-go = "1.30.0"
 # version should let us use the native mise backend and GitHub release binaries.
 "go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = "v2.0.2"
 "go:github.com/golang-migrate/migrate/v4/cmd/migrate" = "v4.19.0"
-"go:github.com/goreleaser/nfpm/v2/cmd/nfpm" = "v2.35.1"
+"go:github.com/goreleaser/nfpm/v2/cmd/nfpm" = "v2.49.0"
 "go:github.com/slsyy/mtimehash/cmd/mtimehash" = "v1.0.0"
 "go:github.com/tc-hib/go-winres" = "v0.3.3"
 "go:github.com/mikefarah/yq/v4" = "v4.44.3"
@@ -50,16 +50,16 @@ protoc-gen-go = "1.30.0"
 # the full backend key here and at call sites. Consequence: `mise exec
 # actionlint` resolves to the aqua release, so always use the full key.
 "go:github.com/rhysd/actionlint/cmd/actionlint" = "011a6d15e749bb3f2d771eed9c7aa0e7e3e10ee7"
-"aqua:ahmetb/kubectx/kubens" = "0.9.4"
-cosign = "2.4.3"
+"aqua:ahmetb/kubectx/kubens" = "0.11.0"
+cosign = "2.6.6"
 # The dogfood workflow uses crane to load the `mise oci build` output
 # into Docker through a local registry. Sourced here so it travels with
 # the rest of the mise toolset (one source of truth, deterministic
 # version, no apt drift across CI).
 crane = "0.21.6"
 helm = "3.21.0"
-kubectx = "0.9.4"
-syft = "1.26.1"
+kubectx = "0.11.0"
+syft = "1.57.2"
 terraform = "1.17.2"
 zizmor = "1.11.0"
 
@@ -76,7 +76,7 @@ zizmor = "1.11.0"
 "aqua:errata-ai/vale" = "3.7.1"
 "aqua:jj-vcs/jj" = "0.41.0"
 "aqua:watchexec/watchexec" = "2.5.1"
-doctl = "1.158.0"
+doctl = "1.186.0"
 lazygit = "0.61.1"
 
 # Pre-installs the binary so the upstream devcontainers-cli coder
