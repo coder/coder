@@ -9,10 +9,11 @@ import (
 )
 
 const (
-	// defaultResponseCacheEntries is set high because an evicted entry turns
-	// the next conditional request for it into a charged one. The map, list
-	// and entry overhead that sizeBytes does not count stays under 200 bytes
-	// per entry, under 13 MiB at this limit.
+	// defaultResponseCacheEntries is high because the next request for an
+	// evicted key sends no If-None-Match, so GitHub returns a 200 that counts
+	// against the primary rate limit. The map, list and entry overhead that
+	// sizeBytes does not count stays under 200 bytes per entry, under 13 MiB
+	// at this limit.
 	defaultResponseCacheEntries = 65536
 
 	// defaultResponseCacheBytes limits the sum of cachedResponse.sizeBytes,
