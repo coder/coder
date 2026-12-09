@@ -20797,6 +20797,24 @@ func (q *sqlQuerier) AcquireLock(ctx context.Context, pgAdvisoryXactLock int64) 
 	return err
 }
 
+const setTransactionIdleTimeout = `-- name: SetTransactionIdleTimeout :exec
+SELECT set_config('idle_in_transaction_session_timeout', format('%sms', $1::bigint), true)
+FROM pg_catalog.pg_settings
+WHERE name = 'idle_in_transaction_session_timeout'
+	AND (setting::bigint = 0 OR setting::bigint > $1::bigint)
+`
+
+// Bounds how long the current transaction may sit idle between statements.
+// After idle_timeout_ms of idleness the server ends the session, which
+// rolls back the transaction and releases its locks. The setting only
+// tightens: it is left alone when idle_in_transaction_session_timeout is
+// already at most idle_timeout_ms. The setting reverts when the
+// transaction ends.
+func (q *sqlQuerier) SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error {
+	_, err := q.db.ExecContext(ctx, setTransactionIdleTimeout, idleTimeoutMs)
+	return err
+}
+
 const setTransactionLockTimeout = `-- name: SetTransactionLockTimeout :exec
 SELECT set_config('lock_timeout', format('%sms', $1::bigint), true)
 `

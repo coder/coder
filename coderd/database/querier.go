@@ -1609,6 +1609,13 @@ type sqlcQuerier interface {
 	// refresh endpoint. Does not bump updated_at: context pinning is
 	// background state and must not reorder chat lists.
 	SetChatContextSnapshot(ctx context.Context, arg SetChatContextSnapshotParams) error
+	// Bounds how long the current transaction may sit idle between statements.
+	// After idle_timeout_ms of idleness the server ends the session, which
+	// rolls back the transaction and releases its locks. The setting only
+	// tightens: it is left alone when idle_in_transaction_session_timeout is
+	// already at most idle_timeout_ms. The setting reverts when the
+	// transaction ends.
+	SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error
 	// Bounds how long later lock waits in the current transaction may block.
 	// A wait longer than lock_timeout_ms fails with lock_not_available
 	// instead of blocking. The setting reverts when the transaction ends.

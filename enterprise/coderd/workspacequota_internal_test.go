@@ -2,6 +2,7 @@ package coderd
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -10,10 +11,14 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"github.com/prometheus/client_golang/prometheus"
+	promtest "github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
+	agplcoderd "github.com/coder/coder/v2/coderd"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
@@ -281,6 +286,8 @@ func TestCommitQuotaLock(t *testing.T) {
 		hooksB := &quotaHooks{}
 		replicaA := env.committer(t, clock, newQuotaLocks(), hooksA, identityJitter)
 		replicaB := env.committer(t, clock, newQuotaLocks(), hooksB, identityJitter)
+		metricsB := newTestQuotaMetrics(t)
+		replicaB.Metrics = metricsB
 
 		reqA, reqB := env.build(t, 10).req, env.build(t, 10).req
 		resA := commitQuotaAsync(ctx, replicaA, reqA)
@@ -311,6 +318,18 @@ func TestCommitQuotaLock(t *testing.T) {
 		require.EqualValues(t, 2, hooksB.executions.Load())
 		require.Equal(t, []string{commitQuotaTxID}, hooksA.txIDs())
 		require.Equal(t, []string{commitQuotaLockMissTxID, commitQuotaTxID}, hooksB.txIDs())
+		// The idle timeout is set only once the lock is held, and before
+		// any read.
+		require.Equal(t, []string{
+			quotaStmtLockMiss,
+			quotaStmtLock, quotaStmtIdleTimeout, quotaStmtConsumed,
+		}, hooksB.statements())
+
+		// B waited one poll interval for the lock.
+		count, sum := lockWaitSamples(t, metricsB)
+		require.EqualValues(t, 1, count)
+		require.Equal(t, commitQuotaLockPollBase.Seconds(), sum)
+		require.Zero(t, promtest.ToFloat64(metricsB.lockTimeouts))
 	})
 
 	t.Run("SameReplica", func(t *testing.T) {
@@ -376,6 +395,8 @@ func TestCommitQuotaLock(t *testing.T) {
 		hooksB := &quotaHooks{}
 		committerA := env.committer(t, clock, locks, hooksA, identityJitter)
 		committerB := env.committer(t, clock, locks, hooksB, identityJitter)
+		metricsB := newTestQuotaMetrics(t)
+		committerB.Metrics = metricsB
 
 		reqA, reqB := env.build(t, 10).req, env.build(t, 10).req
 		resA := commitQuotaAsync(ctx, committerA, reqA)
@@ -389,6 +410,11 @@ func TestCommitQuotaLock(t *testing.T) {
 		require.ErrorIs(t, b.err, context.Canceled)
 		require.ErrorContains(t, b.err, "wait for workspace quota lock")
 		require.EqualValues(t, 0, hooksB.executions.Load())
+		// A cancellation is not a lock wait timeout, and B never held the
+		// lock.
+		require.Zero(t, promtest.ToFloat64(metricsB.lockTimeouts))
+		count, _ := lockWaitSamples(t, metricsB)
+		require.Zero(t, count)
 		// A still holds its key.
 		require.Equal(t, 1, locks.len())
 
@@ -416,6 +442,8 @@ func TestCommitQuotaLock(t *testing.T) {
 		locksB := newQuotaLocks()
 		replicaA := env.committer(t, clock, newQuotaLocks(), hooksA, identityJitter)
 		replicaB := env.committer(t, clock, locksB, hooksB, identityJitter)
+		metricsB := newTestQuotaMetrics(t)
+		replicaB.Metrics = metricsB
 
 		reqA, reqB := env.build(t, 10).req, env.build(t, 10).req
 		resA := commitQuotaAsync(ctx, replicaA, reqA)
@@ -431,6 +459,9 @@ func TestCommitQuotaLock(t *testing.T) {
 		require.ErrorContains(t, b.err, "wait for workspace quota lock")
 		require.EqualValues(t, 1, hooksB.executions.Load())
 		require.Zero(t, locksB.len())
+		require.Zero(t, promtest.ToFloat64(metricsB.lockTimeouts))
+		count, _ := lockWaitSamples(t, metricsB)
+		require.Zero(t, count)
 
 		close(resumeA)
 		a := testutil.RequireReceive(ctx, t, resA)
@@ -457,6 +488,8 @@ func TestCommitQuotaLock(t *testing.T) {
 		}}
 		committerA := env.committer(t, clock, locks, hooksA, identityJitter)
 		committerB := env.committer(t, clock, locks, &quotaHooks{}, identityJitter)
+		metricsB := newTestQuotaMetrics(t)
+		committerB.Metrics = metricsB
 
 		reqA, reqB := env.build(t, 10).req, env.build(t, 10).req
 		resA := commitQuotaAsync(ctx, committerA, reqA)
@@ -472,6 +505,11 @@ func TestCommitQuotaLock(t *testing.T) {
 		clock.Advance(commitQuotaLockWaitTimeout).MustWait(ctx)
 		b := testutil.RequireReceive(ctx, t, resB)
 		require.ErrorIs(t, b.err, errCommitQuotaLockTimeout)
+		// The commit fails closed.
+		require.Nil(t, b.resp)
+		require.EqualValues(t, 1, promtest.ToFloat64(metricsB.lockTimeouts))
+		count, _ := lockWaitSamples(t, metricsB)
+		require.Zero(t, count)
 
 		close(resumeA)
 		a := testutil.RequireReceive(ctx, t, resA)
@@ -479,6 +517,117 @@ func TestCommitQuotaLock(t *testing.T) {
 		require.True(t, a.resp.Ok)
 		require.EqualValues(t, 10, a.resp.CreditsConsumed)
 		require.Zero(t, locks.len())
+		// Only A's cost is charged.
+		require.EqualValues(t, 10, env.consumed(ctx, t))
+	})
+
+	t.Run("WaitTimeoutPolling", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env := newQuotaLockEnv(t, 100)
+		clock := quartz.NewMock(t)
+		lockWait := clock.Trap().NewTimer("CommitQuota", "lock_wait")
+		defer lockWait.Close()
+
+		pausedA, resumeA := make(chan int64), make(chan struct{})
+		hooksA := &quotaHooks{afterConsumed: func(_ int, consumed int64) {
+			pausedA <- consumed
+			<-resumeA
+		}}
+		hooksB := &quotaHooks{}
+		replicaA := env.committer(t, clock, newQuotaLocks(), hooksA, identityJitter)
+		replicaB := env.committer(t, clock, newQuotaLocks(), hooksB, identityJitter)
+		metricsB := newTestQuotaMetrics(t)
+		replicaB.Metrics = metricsB
+
+		reqA, reqB := env.build(t, 10).req, env.build(t, 10).req
+		resA := commitQuotaAsync(ctx, replicaA, reqA)
+		testutil.RequireReceive(ctx, t, pausedA)
+
+		// B misses the lock and is about to wait to poll again when its
+		// lock wait times out.
+		resB := commitQuotaAsync(ctx, replicaB, reqB)
+		call := lockWait.MustWait(ctx)
+		clock.Advance(commitQuotaLockWaitTimeout).MustWait(ctx)
+		call.MustRelease(ctx)
+
+		b := testutil.RequireReceive(ctx, t, resB)
+		require.ErrorIs(t, b.err, errCommitQuotaLockTimeout)
+		// The commit fails closed.
+		require.Nil(t, b.resp)
+		require.EqualValues(t, 1, hooksB.executions.Load())
+		require.EqualValues(t, 1, promtest.ToFloat64(metricsB.lockTimeouts))
+		count, _ := lockWaitSamples(t, metricsB)
+		require.Zero(t, count)
+
+		close(resumeA)
+		a := testutil.RequireReceive(ctx, t, resA)
+		require.NoError(t, a.err)
+		require.True(t, a.resp.Ok)
+		require.EqualValues(t, 10, env.consumed(ctx, t))
+	})
+
+	// RetryThenLockMiss covers a commit that fails to serialize and then
+	// finds the lock taken by another replica on its retry. The miss gets its
+	// own transaction identifier, so commit_quota_lock_miss never carries
+	// serialization retries.
+	t.Run("RetryThenLockMiss", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env := newQuotaLockEnv(t, 100)
+		clock := quartz.NewMock(t)
+		backoff := clock.Trap().NewTimer("CommitQuota", "backoff")
+		defer backoff.Close()
+		lockWait := clock.Trap().NewTimer("CommitQuota", "lock_wait")
+		defer lockWait.Close()
+
+		pausedA, resumeA := make(chan int64), make(chan struct{})
+		hooksA := &quotaHooks{afterConsumed: func(_ int, consumed int64) {
+			pausedA <- consumed
+			<-resumeA
+		}}
+		hooksB := &quotaHooks{consumedErr: func(execution int) error {
+			if execution == 1 {
+				return &pq.Error{Code: pq.ErrorCode("40001")}
+			}
+			return nil
+		}}
+		replicaA := env.committer(t, clock, newQuotaLocks(), hooksA, identityJitter)
+		replicaB := env.committer(t, clock, newQuotaLocks(), hooksB, identityJitter)
+		metricsB := newTestQuotaMetrics(t)
+		replicaB.Metrics = metricsB
+		reqA, reqB := env.build(t, 10).req, env.build(t, 10).req
+
+		// B fails to serialize and backs off, releasing the lock.
+		resB := commitQuotaAsync(ctx, replicaB, reqB)
+		retry := backoff.MustWait(ctx)
+		// A takes the lock meanwhile.
+		resA := commitQuotaAsync(ctx, replicaA, reqA)
+		testutil.RequireReceive(ctx, t, pausedA)
+		retry.MustRelease(ctx)
+		clock.Advance(retry.Duration).MustWait(ctx)
+
+		// B's retry misses the lock, ending the transaction.
+		poll := lockWait.MustWait(ctx)
+		close(resumeA)
+		a := testutil.RequireReceive(ctx, t, resA)
+		require.NoError(t, a.err)
+		poll.MustRelease(ctx)
+		clock.Advance(poll.Duration).MustWait(ctx)
+
+		b := testutil.RequireReceive(ctx, t, resB)
+		require.NoError(t, b.err)
+		require.True(t, b.resp.Ok)
+		require.EqualValues(t, 20, b.resp.CreditsConsumed)
+		require.EqualValues(t, 3, hooksB.executions.Load())
+		require.EqualValues(t, 1, hooksB.misses.Load())
+		require.Equal(t, []string{commitQuotaRetryLockMissTxID, commitQuotaTxID}, hooksB.txIDs())
+
+		// B held the lock twice but its wait is observed once, when it first
+		// held the lock without waiting.
+		count, sum := lockWaitSamples(t, metricsB)
+		require.EqualValues(t, 1, count)
+		require.Zero(t, sum)
 	})
 
 	// StaleSnapshot covers a holder that commits after an attempt's snapshot
@@ -705,6 +854,130 @@ func TestQuotaLocks(t *testing.T) {
 	require.Zero(t, locks.len())
 }
 
+// TestNewQuotaCommitter checks that every committer the API builds shares
+// the API's quota locks and metrics, so a rebuilt committer stays serialized
+// with commits that are in flight.
+func TestNewQuotaCommitter(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	clock := quartz.NewMock(t)
+	metrics := newTestQuotaMetrics(t)
+	api := &API{
+		Options: &Options{Options: &agplcoderd.Options{
+			Logger:   testutil.Logger(t),
+			Database: db,
+			Clock:    clock,
+		}},
+		quotaLocks:   newQuotaLocks(),
+		quotaMetrics: metrics,
+	}
+
+	first, second := api.newQuotaCommitter(), api.newQuotaCommitter()
+	for _, c := range []*committer{first, second} {
+		require.Same(t, api.quotaLocks, c.Locks)
+		require.Same(t, metrics, c.Metrics)
+		require.Equal(t, db, c.Database)
+		require.Equal(t, quartz.Clock(clock), c.Clock)
+	}
+}
+
+// TestQuotaLockIdleTimeout covers the idle timeout that bounds how long a
+// stalled quota lock holder blocks other commits.
+func TestQuotaLockIdleTimeout(t *testing.T) {
+	t.Parallel()
+
+	t.Run("OnlyTightens", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		_, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+		// One connection, so that the store's queries run in the
+		// transaction the test opens on it.
+		sqlDB.SetMaxOpenConns(1)
+		store := database.New(sqlDB)
+
+		const requested = int64(15000)
+		idleTimeoutMs := func() int64 {
+			t.Helper()
+			var ms int64
+			err := sqlDB.QueryRowContext(ctx,
+				"SELECT setting::bigint FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'").Scan(&ms)
+			require.NoError(t, err)
+			return ms
+		}
+		baseline := idleTimeoutMs()
+
+		for _, tc := range []struct {
+			current string
+			want    int64
+		}{
+			{current: "0", want: requested},
+			{current: "5s", want: 5000},
+			{current: "1min", want: requested},
+		} {
+			_, err := sqlDB.ExecContext(ctx, "BEGIN")
+			require.NoError(t, err)
+			_, err = sqlDB.ExecContext(ctx, "SET LOCAL idle_in_transaction_session_timeout = '"+tc.current+"'")
+			require.NoError(t, err)
+			require.NoError(t, store.SetTransactionIdleTimeout(ctx, requested))
+			assert.Equal(t, tc.want, idleTimeoutMs(), "current setting %s", tc.current)
+			_, err = sqlDB.ExecContext(ctx, "COMMIT")
+			require.NoError(t, err)
+			require.Equal(t, baseline, idleTimeoutMs(), "setting must revert after the transaction")
+		}
+	})
+
+	// FrozenHolderReleasesLock covers a holder that stalls while it holds the
+	// quota lock. The database must end its session so that another commit
+	// can take the lock.
+	t.Run("FrozenHolderReleasesLock", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		db, _ := dbtestutil.NewDB(t)
+		lockID := quotaLockID(uuid.New(), uuid.New())
+
+		held, resume := make(chan struct{}), make(chan struct{})
+		release := sync.OnceFunc(func() { close(resume) })
+		defer release()
+		holderErr := make(chan error, 1)
+		go func() {
+			holderErr <- db.InTx(func(tx database.Store) error {
+				locked, err := tx.TryAcquireLock(ctx, lockID)
+				if err != nil {
+					return err
+				}
+				if !locked {
+					return xerrors.New("holder did not get the lock")
+				}
+				if err := tx.SetTransactionIdleTimeout(ctx, 500); err != nil {
+					return err
+				}
+				held <- struct{}{}
+				// Stall with the transaction open and idle.
+				<-resume
+				return nil
+			}, &database.TxOptions{Isolation: sql.LevelSerializable})
+		}()
+		testutil.RequireReceive(ctx, t, held)
+
+		tryLock := func(ctx context.Context) bool {
+			var locked bool
+			err := db.InTx(func(tx database.Store) error {
+				var err error
+				locked, err = tx.TryAcquireLock(ctx, lockID)
+				return err
+			}, nil)
+			return assert.NoError(t, err) && locked
+		}
+		require.False(t, tryLock(ctx), "holder must hold the lock")
+		testutil.Eventually(ctx, t, tryLock, testutil.IntervalMedium)
+
+		// The holder's session was ended, so its commit fails.
+		release()
+		require.Error(t, testutil.RequireReceive(ctx, t, holderErr))
+	})
+}
+
 type quotaCommitResult struct {
 	resp *proto.CommitQuotaResponse
 	err  error
@@ -732,6 +1005,33 @@ func newQuotaLockEnv(t *testing.T, allowance int) quotaLockEnv {
 	user := dbgen.User(t, db, database.User{})
 	org := dbfake.Organization(t, db).EveryoneAllowance(allowance).Members(user).Do()
 	return quotaLockEnv{db: db, ownerID: user.ID, orgID: org.Org.ID}
+}
+
+// consumed returns the credits the owner's workspaces consume.
+func (e quotaLockEnv) consumed(ctx context.Context, t *testing.T) int64 {
+	t.Helper()
+	consumed, err := e.db.GetQuotaConsumedForUser(ctx, database.GetQuotaConsumedForUserParams{
+		OwnerID:        e.ownerID,
+		OrganizationID: e.orgID,
+	})
+	require.NoError(t, err)
+	return consumed
+}
+
+func newTestQuotaMetrics(t *testing.T) *quotaCommitMetrics {
+	t.Helper()
+	m, err := newQuotaCommitMetrics(prometheus.NewRegistry())
+	require.NoError(t, err)
+	return m
+}
+
+// lockWaitSamples returns the number and the sum of the lock wait
+// observations.
+func lockWaitSamples(t *testing.T, m *quotaCommitMetrics) (uint64, float64) {
+	t.Helper()
+	var metric dto.Metric
+	require.NoError(t, m.lockWait.Write(&metric))
+	return metric.GetHistogram().GetSampleCount(), metric.GetHistogram().GetSampleSum()
 }
 
 type quotaLockBuild struct {
@@ -776,10 +1076,33 @@ type quotaHooks struct {
 	beforeTryLock func(execution int, tx database.Store)
 	// afterConsumed runs after GetQuotaConsumedForUser returns.
 	afterConsumed func(execution int, consumed int64)
+	// consumedErr, if it returns non-nil, fails GetQuotaConsumedForUser.
+	consumedErr func(execution int) error
 
 	mu       sync.Mutex
 	ids      []string
 	consumed []int64
+	stmts    []string
+}
+
+// Statements recorded by quotaHooks, in the order a committer issues them.
+const (
+	quotaStmtLock        = "lock"
+	quotaStmtLockMiss    = "lock_miss"
+	quotaStmtIdleTimeout = "idle_timeout"
+	quotaStmtConsumed    = "consumed"
+)
+
+func (h *quotaHooks) record(stmt string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.stmts = append(h.stmts, stmt)
+}
+
+func (h *quotaHooks) statements() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.stmts)
 }
 
 func (h *quotaHooks) txIDs() []string {
@@ -819,13 +1142,29 @@ func (s *quotaHookStore) TryAcquireLock(ctx context.Context, id int64) (bool, er
 		return true, nil
 	}
 	locked, err := s.Store.TryAcquireLock(ctx, id)
-	if err == nil && !locked {
-		s.hooks.misses.Add(1)
+	if err == nil {
+		if locked {
+			s.hooks.record(quotaStmtLock)
+		} else {
+			s.hooks.misses.Add(1)
+			s.hooks.record(quotaStmtLockMiss)
+		}
 	}
 	return locked, err
 }
 
+func (s *quotaHookStore) SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error {
+	s.hooks.record(quotaStmtIdleTimeout)
+	return s.Store.SetTransactionIdleTimeout(ctx, idleTimeoutMs)
+}
+
 func (s *quotaHookStore) GetQuotaConsumedForUser(ctx context.Context, arg database.GetQuotaConsumedForUserParams) (int64, error) {
+	s.hooks.record(quotaStmtConsumed)
+	if s.hooks.consumedErr != nil {
+		if err := s.hooks.consumedErr(s.execution); err != nil {
+			return 0, err
+		}
+	}
 	consumed, err := s.Store.GetQuotaConsumedForUser(ctx, arg)
 	if err != nil {
 		return 0, err

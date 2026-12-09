@@ -5560,6 +5560,14 @@ func (m queryMetricsStore) SetChatContextSnapshot(ctx context.Context, arg datab
 	return r0
 }
 
+func (m queryMetricsStore) SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error {
+	start := time.Now()
+	r0 := m.s.SetTransactionIdleTimeout(ctx, idleTimeoutMs)
+	m.queryLatencies.WithLabelValues("SetTransactionIdleTimeout").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SetTransactionIdleTimeout").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) SetTransactionLockTimeout(ctx context.Context, lockTimeoutMspgCatalogint8 int64) error {
 	start := time.Now()
 	r0 := m.s.SetTransactionLockTimeout(ctx, lockTimeoutMspgCatalogint8)

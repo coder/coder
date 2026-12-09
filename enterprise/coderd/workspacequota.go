@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
@@ -47,12 +48,33 @@ const (
 	commitQuotaLockWaitTimeout = 2 * time.Minute
 )
 
-// Transaction identifiers for the tx metrics. Attempts that find the quota
-// lock held by another replica are counted separately, so lock contention is
-// not mistaken for serialization retries.
+// A commit that holds the quota lock and then stalls, for example because
+// its process is frozen or partitioned from the database, keeps its
+// transaction open and blocks every other commit for the owner until TCP
+// keepalive notices, which can take hours. commitQuotaHolderIdleTimeout
+// bounds how long the holder's transaction may sit idle before the database
+// ends its session and releases the lock. It is set only after the lock is
+// taken: under SERIALIZABLE the first statement fixes the snapshot, so any
+// statement before the lock would widen the window in which the attempt
+// reads data from before the previous holder committed.
+const commitQuotaHolderIdleTimeout = 15 * time.Second
+
+// Transaction identifiers for the tx metrics. The metrics record one
+// identifier for each InTx call, including its serialization retries, so the
+// identifiers keep lock contention apart from serialization failures.
+//   - commit_quota: the transaction held the quota lock on its last
+//     execution. Its retries are serialization retries, and its failure is a
+//     failed commit.
+//   - commit_quota_lock_miss: the only execution of the transaction found
+//     the lock held by another replica. It never has retries, and the commit
+//     polls for the lock again.
+//   - commit_quota_retry_lock_miss: the transaction failed to serialize and
+//     then found the lock held on a retry. Its retries are serialization
+//     retries, and the commit polls for the lock again.
 const (
-	commitQuotaTxID         = "commit_quota"
-	commitQuotaLockMissTxID = "commit_quota_lock_miss"
+	commitQuotaTxID              = "commit_quota"
+	commitQuotaLockMissTxID      = "commit_quota_lock_miss"
+	commitQuotaRetryLockMissTxID = "commit_quota_retry_lock_miss"
 )
 
 var (
@@ -154,6 +176,52 @@ func (l *quotaLocks) len() int {
 	return len(l.locks)
 }
 
+// quotaCommitMetrics records how long quota commits wait for the quota lock.
+// A nil *quotaCommitMetrics records nothing.
+type quotaCommitMetrics struct {
+	lockWait     prometheus.Histogram
+	lockTimeouts prometheus.Counter
+}
+
+func newQuotaCommitMetrics(reg prometheus.Registerer) (*quotaCommitMetrics, error) {
+	m := &quotaCommitMetrics{
+		lockWait: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Namespace: "coderd",
+			Subsystem: "workspace_quota",
+			Name:      "lock_wait_seconds",
+			Help: "Time a workspace quota commit waited for the quota lock of its owner and organization, " +
+				"on this replica and in the database.",
+			Buckets: []float64{0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120},
+		}),
+		lockTimeouts: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: "coderd",
+			Subsystem: "workspace_quota",
+			Name:      "lock_wait_timeouts_total",
+			Help:      "Workspace quota commits that failed because they waited too long for the quota lock.",
+		}),
+	}
+	for _, c := range []prometheus.Collector{m.lockWait, m.lockTimeouts} {
+		if err := reg.Register(c); err != nil {
+			return nil, xerrors.Errorf("register workspace quota metric: %w", err)
+		}
+	}
+	return m, nil
+}
+
+func (m *quotaCommitMetrics) observeLockWait(wait time.Duration) {
+	if m == nil {
+		return
+	}
+	m.lockWait.Observe(wait.Seconds())
+}
+
+func (m *quotaCommitMetrics) lockTimedOut() {
+	if m == nil {
+		return
+	}
+	m.lockTimeouts.Inc()
+}
+
 type committer struct {
 	Log      slog.Logger
 	Database database.Store
@@ -162,10 +230,26 @@ type committer struct {
 	// committer of an API. If nil, commits are serialized only by the
 	// database advisory lock.
 	Locks *quotaLocks
+	// Metrics records quota lock waits and timeouts. It is shared by every
+	// committer of an API. If nil, nothing is recorded.
+	Metrics *quotaCommitMetrics
 
 	// jitter picks the backoff from [0, maxBackoff]. Defaults to a uniform
 	// random duration.
 	jitter func(maxBackoff time.Duration) time.Duration
+}
+
+// newQuotaCommitter returns the committer for the API's quota commits. Every
+// committer of an API shares its quota locks and metrics, so commits that
+// are in flight when the API rebuilds its committer stay serialized.
+func (api *API) newQuotaCommitter() *committer {
+	return &committer{
+		Log:      api.Logger.Named("quota_committer"),
+		Database: api.Database,
+		Clock:    api.Clock,
+		Locks:    api.quotaLocks,
+		Metrics:  api.quotaMetrics,
+	}
 }
 
 func fullJitter(maxBackoff time.Duration) time.Duration {
@@ -204,14 +288,18 @@ func (c *committer) waitForQuotaLock(waitCtx context.Context, misses int) error 
 	defer timer.Stop()
 	select {
 	case <-waitCtx.Done():
-		return quotaLockWaitError(waitCtx)
+		return c.lockWaitError(waitCtx)
 	case <-timer.C:
 		return nil
 	}
 }
 
-func quotaLockWaitError(waitCtx context.Context) error {
+// lockWaitError returns the error for a wait for the quota lock that ended
+// because waitCtx is done. A wait that timed out is counted; a wait the
+// caller canceled is not.
+func (c *committer) lockWaitError(waitCtx context.Context) error {
 	if errors.Is(context.Cause(waitCtx), errCommitQuotaLockTimeout) {
+		c.Metrics.lockTimedOut()
 		return xerrors.Errorf("wait for workspace quota lock after %s: %w", commitQuotaLockWaitTimeout, errCommitQuotaLockTimeout)
 	}
 	return xerrors.Errorf("wait for workspace quota lock: %w", waitCtx.Err())
@@ -241,6 +329,11 @@ func (c *committer) CommitQuota(
 		slog.F("organization_id", workspace.OrganizationID),
 	)
 
+	// The lock wait covers the in-process lock and the database polling. It
+	// is observed the first time the commit holds the database lock.
+	waitStart := c.Clock.Now()
+	lockWaitObserved := false
+
 	// Only waits for the quota lock use waitCtx. Once a commit holds the
 	// lock, the timeout must not abort its queries.
 	waitCtx, cancelWait := context.WithCancelCause(ctx)
@@ -256,7 +349,7 @@ func (c *committer) CommitQuota(
 			organizationID: workspace.OrganizationID,
 		})
 		if err != nil {
-			return nil, quotaLockWaitError(waitCtx)
+			return nil, c.lockWaitError(waitCtx)
 		}
 		defer unlock()
 	}
@@ -275,6 +368,7 @@ func (c *committer) CommitQuota(
 			}
 		}
 
+		executions := 0
 		txOpts := &database.TxOptions{
 			Isolation:         sql.LevelSerializable,
 			TxIdentifier:      commitQuotaTxID,
@@ -285,6 +379,7 @@ func (c *committer) CommitQuota(
 			},
 		}
 		err = c.Database.InTx(func(s database.Store) error {
+			executions++
 			// Reset results so a rolled back attempt cannot leak into the response.
 			consumed, budget, permit = 0, 0, false
 
@@ -302,9 +397,25 @@ func (c *committer) CommitQuota(
 				return err
 			}
 			if !locked {
-				// The tx metrics read the identifier after InTx returns.
+				// The tx metrics read the identifier after InTx returns. A
+				// miss on a retry gets its own identifier, so that
+				// commit_quota_lock_miss never carries serialization retries.
 				txOpts.TxIdentifier = commitQuotaLockMissTxID
+				if executions > 1 {
+					txOpts.TxIdentifier = commitQuotaRetryLockMissTxID
+				}
 				return errCommitQuotaLockBusy
+			}
+			if !lockWaitObserved {
+				lockWaitObserved = true
+				c.Metrics.observeLockWait(c.Clock.Since(waitStart))
+			}
+
+			// See commitQuotaHolderIdleTimeout. This must stay after the
+			// lock, never before it.
+			err = s.SetTransactionIdleTimeout(ctx, commitQuotaHolderIdleTimeout.Milliseconds())
+			if err != nil {
+				return xerrors.Errorf("set quota holder idle timeout: %w", err)
 			}
 
 			consumed, err = s.GetQuotaConsumedForUser(ctx, database.GetQuotaConsumedForUserParams{
