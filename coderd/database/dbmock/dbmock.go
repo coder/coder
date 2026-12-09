@@ -11380,6 +11380,20 @@ func (mr *MockStoreMockRecorder) UpdateInboxNotificationReadStatus(ctx, arg any)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateInboxNotificationReadStatus", reflect.TypeOf((*MockStore)(nil).UpdateInboxNotificationReadStatus), ctx, arg)
 }
 
+// UpdateInterruptedDatabaseMigrationAttempts mocks base method.
+func (m *MockStore) UpdateInterruptedDatabaseMigrationAttempts(ctx context.Context) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateInterruptedDatabaseMigrationAttempts", ctx)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateInterruptedDatabaseMigrationAttempts indicates an expected call of UpdateInterruptedDatabaseMigrationAttempts.
+func (mr *MockStoreMockRecorder) UpdateInterruptedDatabaseMigrationAttempts(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateInterruptedDatabaseMigrationAttempts", reflect.TypeOf((*MockStore)(nil).UpdateInterruptedDatabaseMigrationAttempts), ctx)
+}
+
 // UpdateMCPServerConfig mocks base method.
 func (m *MockStore) UpdateMCPServerConfig(ctx context.Context, arg database.UpdateMCPServerConfigParams) (database.MCPServerConfig, error) {
 	m.ctrl.T.Helper()
@@ -13199,6 +13213,20 @@ func (m *MockStore) UpsertCodernautsEnabled(ctx context.Context, enabled bool) e
 func (mr *MockStoreMockRecorder) UpsertCodernautsEnabled(ctx, enabled any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertCodernautsEnabled", reflect.TypeOf((*MockStore)(nil).UpsertCodernautsEnabled), ctx, enabled)
+}
+
+// UpsertDatabaseMigrationAttempt mocks base method.
+func (m *MockStore) UpsertDatabaseMigrationAttempt(ctx context.Context, arg database.UpsertDatabaseMigrationAttemptParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertDatabaseMigrationAttempt", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertDatabaseMigrationAttempt indicates an expected call of UpsertDatabaseMigrationAttempt.
+func (mr *MockStoreMockRecorder) UpsertDatabaseMigrationAttempt(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertDatabaseMigrationAttempt", reflect.TypeOf((*MockStore)(nil).UpsertDatabaseMigrationAttempt), ctx, arg)
 }
 
 // UpsertDefaultProxy mocks base method.

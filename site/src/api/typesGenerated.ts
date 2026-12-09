@@ -919,6 +919,9 @@ export type APIKeyScope =
 	| "crypto_key:delete"
 	| "crypto_key:read"
 	| "crypto_key:update"
+	| "database_migration_attempt:*"
+	| "database_migration_attempt:read"
+	| "database_migration_attempt:update"
 	| "debug_info:*"
 	| "debug_info:read"
 	| "deployment_config:*"
@@ -1188,6 +1191,9 @@ export const APIKeyScopes: APIKeyScope[] = [
 	"crypto_key:delete",
 	"crypto_key:read",
 	"crypto_key:update",
+	"database_migration_attempt:*",
+	"database_migration_attempt:read",
+	"database_migration_attempt:update",
 	"debug_info:*",
 	"debug_info:read",
 	"deployment_config:*",
@@ -9757,6 +9763,7 @@ export type RBACResource =
 	| "chat_project_memory"
 	| "connection_log"
 	| "crypto_key"
+	| "database_migration_attempt"
 	| "debug_info"
 	| "deployment_config"
 	| "deployment_stats"
@@ -9815,6 +9822,7 @@ export const RBACResources: RBACResource[] = [
 	"chat_project_memory",
 	"connection_log",
 	"crypto_key",
+	"database_migration_attempt",
 	"debug_info",
 	"deployment_config",
 	"deployment_stats",

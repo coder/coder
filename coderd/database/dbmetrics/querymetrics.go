@@ -6009,6 +6009,14 @@ func (m queryMetricsStore) UpdateInboxNotificationReadStatus(ctx context.Context
 	return r0
 }
 
+func (m queryMetricsStore) UpdateInterruptedDatabaseMigrationAttempts(ctx context.Context) error {
+	start := time.Now()
+	r0 := m.s.UpdateInterruptedDatabaseMigrationAttempts(ctx)
+	m.queryLatencies.WithLabelValues("UpdateInterruptedDatabaseMigrationAttempts").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateInterruptedDatabaseMigrationAttempts").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) UpdateMCPServerConfig(ctx context.Context, arg database.UpdateMCPServerConfigParams) (database.MCPServerConfig, error) {
 	start := time.Now()
 	r0, r1 := m.s.UpdateMCPServerConfig(ctx, arg)
@@ -7014,6 +7022,14 @@ func (m queryMetricsStore) UpsertCodernautsEnabled(ctx context.Context, enabled 
 	r0 := m.s.UpsertCodernautsEnabled(ctx, enabled)
 	m.queryLatencies.WithLabelValues("UpsertCodernautsEnabled").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpsertCodernautsEnabled").Inc()
+	return r0
+}
+
+func (m queryMetricsStore) UpsertDatabaseMigrationAttempt(ctx context.Context, arg database.UpsertDatabaseMigrationAttemptParams) error {
+	start := time.Now()
+	r0 := m.s.UpsertDatabaseMigrationAttempt(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpsertDatabaseMigrationAttempt").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpsertDatabaseMigrationAttempt").Inc()
 	return r0
 }
 

@@ -313,7 +313,10 @@ CREATE TYPE api_key_scope AS ENUM (
     'workspace_secret:read',
     'workspace_secret:read_secret',
     'workspace_secret:update',
-    'ai_provider:read_secret'
+    'ai_provider:read_secret',
+    'database_migration_attempt:*',
+    'database_migration_attempt:read',
+    'database_migration_attempt:update'
 );
 
 CREATE TYPE app_sharing_level AS ENUM (
@@ -2794,7 +2797,8 @@ CREATE TABLE database_migration_attempts (
     failed_version bigint,
     failed_sqlstate text,
     transaction_id xid8,
-    transaction_status text
+    transaction_status text,
+    system_identifier bigint NOT NULL
 );
 
 COMMENT ON TABLE database_migration_attempts IS 'One row per Coder start that applied database migrations. Written outside the migration transaction, so failed attempts are kept. An empty finished_at means the instance was stopped during the attempt.';
@@ -2806,6 +2810,8 @@ COMMENT ON COLUMN database_migration_attempts.final_schema_version IS 'Schema ve
 COMMENT ON COLUMN database_migration_attempts.transaction_id IS 'ID of the migration transaction, used to find out how an interrupted attempt ended.';
 
 COMMENT ON COLUMN database_migration_attempts.transaction_status IS 'pg_xact_status of the migration transaction. NULL until known.';
+
+COMMENT ON COLUMN database_migration_attempts.system_identifier IS 'pg_control_system().system_identifier of the server that ran the migration. transaction_id is only looked up on that server.';
 
 CREATE TABLE database_migration_versions (
     attempt_id uuid NOT NULL,
