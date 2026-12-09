@@ -141,6 +141,16 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 		return xerrors.Errorf("escape global config for ProxyCommand failed: %w", err)
 	}
 
+	// Hosts should have already been validated; if not this is developer error.
+	// Check here as a safeguard.
+	if o.noWildcard {
+		for i, host := range o.hostNames {
+			if err := codersdk.HostnameValid(host); err != nil {
+				return err
+			}
+		}
+	}
+
 	rootFlags := fmt.Sprintf("--global-config %s", escapedGlobalConfig)
 	for _, h := range o.header {
 		rootFlags += fmt.Sprintf(" --header %q", h)
@@ -165,11 +175,6 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 	if o.userHostPrefix != "" {
 		if o.noWildcard {
 			for i, host := range o.hostNames {
-				// Hosts should have already been validated; if not this is developer
-				// error.  Check here as a safeguard.
-				if err := codersdk.HostnameValid(host); err != nil {
-					return err
-				}
 				if i > 0 {
 					_, _ = buf.WriteString("\n")
 				}
@@ -217,11 +222,6 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 
 	if o.noWildcard {
 		for _, host := range o.hostNames {
-			// Hosts should have already been validated; if not this is developer
-			// error.  Check here as a safeguard.
-			if err := codersdk.HostnameValid(host); err != nil {
-				return err
-			}
 			hostname := host + "." + o.hostnameSuffix
 			_, _ = fmt.Fprintf(buf, "\nHost %s\n", hostname)
 			for _, v := range o.sshOptions {
