@@ -78,9 +78,10 @@ func (s *ChatSnapshot) State() ExecutionState {
 	return ClassifyExecutionState(s.Chat, s.Queue, true)
 }
 
-// Ctx returns the context for store calls in the surrounding
-// [ChatMachine.Update] callback. It carries the locked chat's RBAC object,
-// so dbauthz authorizes those calls without reading the chat again.
+// Ctx returns the context that store calls and helpers in the surrounding
+// [ChatMachine.Update] callback should use. It carries the locked chat's RBAC
+// object, which allows downstream callers to authorize against that RBAC
+// object instead of reading from the db again.
 func (tx *Tx) Ctx() context.Context { return tx.ctx }
 
 // ChatID returns the chat ID this transaction is scoped to.
