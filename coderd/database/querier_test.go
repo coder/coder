@@ -22482,3 +22482,278 @@ func TestGetWorkspaceBuildParametersByBuildIDsAndNames(t *testing.T) {
 		"agent_relay_cursor_pool_name": "pool",
 	}, got)
 }
+
+// quotaTestFixture seeds workspaces and builds for the quota query tests.
+type quotaTestFixture struct {
+	t  *testing.T
+	db database.Store
+}
+
+func (f quotaTestFixture) templateVersion(org database.Organization, user database.User) (database.Template, database.TemplateVersion) {
+	f.t.Helper()
+	tpl := dbgen.Template(f.t, f.db, database.Template{OrganizationID: org.ID, CreatedBy: user.ID})
+	ver := dbgen.TemplateVersion(f.t, f.db, database.TemplateVersion{
+		OrganizationID: org.ID,
+		CreatedBy:      user.ID,
+		TemplateID:     uuid.NullUUID{UUID: tpl.ID, Valid: true},
+	})
+	return tpl, ver
+}
+
+func (f quotaTestFixture) workspace(org database.Organization, owner database.User, tpl database.Template) database.WorkspaceTable {
+	f.t.Helper()
+	return dbgen.Workspace(f.t, f.db, database.WorkspaceTable{
+		OrganizationID: org.ID,
+		OwnerID:        owner.ID,
+		TemplateID:     tpl.ID,
+	})
+}
+
+func (f quotaTestFixture) build(ws database.WorkspaceTable, ver database.TemplateVersion, number int32, transition database.WorkspaceTransition, cost int32, job database.ProvisionerJob) database.WorkspaceBuild {
+	f.t.Helper()
+	if job.ID == uuid.Nil {
+		job = dbgen.ProvisionerJob(f.t, f.db, nil, database.ProvisionerJob{
+			OrganizationID: ws.OrganizationID,
+			InitiatorID:    ws.OwnerID,
+			CompletedAt:    sql.NullTime{Time: dbtime.Now(), Valid: true},
+			StartedAt:      sql.NullTime{Time: dbtime.Now(), Valid: true},
+		})
+	}
+	return dbgen.WorkspaceBuild(f.t, f.db, database.WorkspaceBuild{
+		WorkspaceID:       ws.ID,
+		TemplateVersionID: ver.ID,
+		BuildNumber:       number,
+		Transition:        transition,
+		InitiatorID:       ws.OwnerID,
+		JobID:             job.ID,
+		DailyCost:         cost,
+	})
+}
+
+func TestGetQuotaConsumedForUser(t *testing.T) {
+	t.Parallel()
+
+	t.Run("LatestBuildPerWorkspace", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		db, _ := dbtestutil.NewDB(t)
+		f := quotaTestFixture{t: t, db: db}
+
+		org := dbgen.Organization(t, db, database.Organization{})
+		otherOrg := dbgen.Organization(t, db, database.Organization{})
+		owner := dbgen.User(t, db, database.User{})
+		other := dbgen.User(t, db, database.User{})
+		tpl, ver := f.templateVersion(org, owner)
+		otherTpl, otherVer := f.templateVersion(otherOrg, owner)
+
+		// Only the latest build counts: 5.
+		ws := f.workspace(org, owner, tpl)
+		f.build(ws, ver, 1, database.WorkspaceTransitionStart, 10, database.ProvisionerJob{})
+		f.build(ws, ver, 2, database.WorkspaceTransitionStart, 5, database.ProvisionerJob{})
+		// A latest build without cost shadows older builds: 0.
+		ws = f.workspace(org, owner, tpl)
+		f.build(ws, ver, 1, database.WorkspaceTransitionStart, 9, database.ProvisionerJob{})
+		f.build(ws, ver, 2, database.WorkspaceTransitionStop, 0, database.ProvisionerJob{})
+		// A single build: 7.
+		ws = f.workspace(org, owner, tpl)
+		f.build(ws, ver, 1, database.WorkspaceTransitionStart, 7, database.ProvisionerJob{})
+		// A workspace without builds contributes nothing.
+		f.workspace(org, owner, tpl)
+		// Deleted workspaces are excluded.
+		ws = f.workspace(org, owner, tpl)
+		f.build(ws, ver, 1, database.WorkspaceTransitionStart, 100, database.ProvisionerJob{})
+		require.NoError(t, db.UpdateWorkspaceDeletedByID(ctx, database.UpdateWorkspaceDeletedByIDParams{ID: ws.ID, Deleted: true}))
+		// Other owners and other organizations are excluded.
+		ws = f.workspace(org, other, tpl)
+		f.build(ws, ver, 1, database.WorkspaceTransitionStart, 50, database.ProvisionerJob{})
+		ws = f.workspace(otherOrg, owner, otherTpl)
+		f.build(ws, otherVer, 1, database.WorkspaceTransitionStart, 60, database.ProvisionerJob{})
+
+		consumed, err := db.GetQuotaConsumedForUser(ctx, database.GetQuotaConsumedForUserParams{
+			OwnerID:        owner.ID,
+			OrganizationID: org.ID,
+		})
+		require.NoError(t, err)
+		require.Equal(t, int64(12), consumed)
+
+		consumed, err = db.GetQuotaConsumedForUser(ctx, database.GetQuotaConsumedForUserParams{
+			OwnerID:        owner.ID,
+			OrganizationID: otherOrg.ID,
+		})
+		require.NoError(t, err)
+		require.Equal(t, int64(60), consumed)
+
+		consumed, err = db.GetQuotaConsumedForUser(ctx, database.GetQuotaConsumedForUserParams{
+			OwnerID:        uuid.New(),
+			OrganizationID: org.ID,
+		})
+		require.NoError(t, err)
+		require.Equal(t, int64(0), consumed)
+	})
+
+	// CommitQuota runs this query in a SERIALIZABLE transaction. A relation
+	// level SIRead lock on workspace_builds makes every concurrent quota
+	// commit conflict with it, including other users' commits.
+	t.Run("NoRelationPredicateLock", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+		f := quotaTestFixture{t: t, db: db}
+
+		org := dbgen.Organization(t, db, database.Organization{})
+		owner := dbgen.User(t, db, database.User{})
+		tpl, ver := f.templateVersion(org, owner)
+		users := []database.User{owner}
+		for range 3 {
+			users = append(users, dbgen.User(t, db, database.User{}))
+		}
+		for _, user := range users {
+			for range 5 {
+				ws := f.workspace(org, user, tpl)
+				for n := int32(1); n <= 15; n++ {
+					f.build(ws, ver, n, database.WorkspaceTransitionStart, 1, database.ProvisionerJob{})
+				}
+			}
+		}
+		// The SIRead locks the query takes depend on its plan, and the plan
+		// depends on table statistics and size. Seed enough build history that
+		// scanning it is more expensive than an index lookup, as it is in real
+		// deployments, and analyze so the planner sees it. On a handful of
+		// rows Postgres seq scans workspace_builds whatever the query shape.
+		_, err := sqlDB.ExecContext(ctx, "ANALYZE workspace_builds, workspaces")
+		require.NoError(t, err)
+
+		var siReadLocks, relationLocks int
+		err = db.InTx(func(tx database.Store) error {
+			consumed, err := tx.GetQuotaConsumedForUser(ctx, database.GetQuotaConsumedForUserParams{
+				OwnerID:        owner.ID,
+				OrganizationID: org.ID,
+			})
+			if err != nil {
+				return err
+			}
+			if consumed != 5 {
+				return xerrors.Errorf("unexpected consumed %d", consumed)
+			}
+			// SIRead locks are visible to other sessions while the
+			// transaction is open. The database is unique to this test, so
+			// the only SIRead locks in it belong to this transaction.
+			return sqlDB.QueryRowContext(ctx, `
+				SELECT
+					COUNT(*),
+					COUNT(*) FILTER (WHERE locktype = 'relation')
+				FROM pg_locks
+				WHERE
+					mode = 'SIReadLock' AND
+					database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND
+					relation = 'workspace_builds'::regclass
+			`).Scan(&siReadLocks, &relationLocks)
+		}, &database.TxOptions{Isolation: sql.LevelSerializable})
+		require.NoError(t, err)
+		require.Positive(t, siReadLocks, "expected the query to take SIRead locks on workspace_builds")
+		require.Zero(t, relationLocks, "expected no relation level SIRead lock on workspace_builds")
+	})
+}
+
+func TestCountInFlightQuotaBuildsForUser(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, _ := dbtestutil.NewDB(t)
+	f := quotaTestFixture{t: t, db: db}
+
+	org := dbgen.Organization(t, db, database.Organization{})
+	otherOrg := dbgen.Organization(t, db, database.Organization{})
+	owner := dbgen.User(t, db, database.User{})
+	other := dbgen.User(t, db, database.User{})
+	tpl, ver := f.templateVersion(org, owner)
+	otherTpl, otherVer := f.templateVersion(otherOrg, owner)
+
+	now := dbtime.Now()
+	pending := func(ws database.WorkspaceTable) database.ProvisionerJob {
+		return dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: ws.OrganizationID,
+			InitiatorID:    ws.OwnerID,
+		})
+	}
+	running := func(ws database.WorkspaceTable) database.ProvisionerJob {
+		return dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: ws.OrganizationID,
+			InitiatorID:    ws.OwnerID,
+			StartedAt:      sql.NullTime{Time: now, Valid: true},
+		})
+	}
+	failed := func(ws database.WorkspaceTable) database.ProvisionerJob {
+		return dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: ws.OrganizationID,
+			InitiatorID:    ws.OwnerID,
+			StartedAt:      sql.NullTime{Time: now, Valid: true},
+			CompletedAt:    sql.NullTime{Time: now, Valid: true},
+			Error:          sql.NullString{String: "failed", Valid: true},
+		})
+	}
+	canceled := func(ws database.WorkspaceTable) database.ProvisionerJob {
+		return dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: ws.OrganizationID,
+			InitiatorID:    ws.OwnerID,
+			CanceledAt:     sql.NullTime{Time: now, Valid: true},
+			CompletedAt:    sql.NullTime{Time: now, Valid: true},
+		})
+	}
+	// succeeded is the default job of quotaTestFixture.build.
+	succeeded := func(database.WorkspaceTable) database.ProvisionerJob { return database.ProvisionerJob{} }
+
+	var want int64
+	for _, tc := range []struct {
+		name       string
+		owner      database.User
+		inOtherOrg bool
+		transition database.WorkspaceTransition
+		cost       int32
+		job        func(database.WorkspaceTable) database.ProvisionerJob
+		// olderPending adds a pending build before the latest one.
+		olderPending bool
+		counted      bool
+	}{
+		{name: "PendingStart", owner: owner, transition: database.WorkspaceTransitionStart, job: pending, counted: true},
+		{name: "RunningStart", owner: owner, transition: database.WorkspaceTransitionStart, job: running, counted: true},
+		{name: "PendingStop", owner: owner, transition: database.WorkspaceTransitionStop, job: pending, counted: true},
+		{name: "PendingDelete", owner: owner, transition: database.WorkspaceTransitionDelete, job: pending},
+		{name: "Charged", owner: owner, transition: database.WorkspaceTransitionStart, cost: 3, job: running},
+		{name: "Succeeded", owner: owner, transition: database.WorkspaceTransitionStart, job: succeeded},
+		{name: "Failed", owner: owner, transition: database.WorkspaceTransitionStart, job: failed},
+		{name: "Canceled", owner: owner, transition: database.WorkspaceTransitionStart, job: canceled},
+		{name: "OnlyLatestBuild", owner: owner, transition: database.WorkspaceTransitionStart, job: succeeded, olderPending: true},
+		{name: "OtherOwner", owner: other, transition: database.WorkspaceTransitionStart, job: pending},
+		{name: "OtherOrganization", owner: owner, inOtherOrg: true, transition: database.WorkspaceTransitionStart, job: pending},
+	} {
+		wsOrg, wsTpl, wsVer := org, tpl, ver
+		if tc.inOtherOrg {
+			wsOrg, wsTpl, wsVer = otherOrg, otherTpl, otherVer
+		}
+		ws := f.workspace(wsOrg, tc.owner, wsTpl)
+		number := int32(1)
+		if tc.olderPending {
+			f.build(ws, wsVer, number, database.WorkspaceTransitionStart, 0, pending(ws))
+			number++
+		}
+		f.build(ws, wsVer, number, tc.transition, tc.cost, tc.job(ws))
+		if tc.counted {
+			want++
+		}
+	}
+	// Deleted workspaces are excluded.
+	deleted := f.workspace(org, owner, tpl)
+	f.build(deleted, ver, 1, database.WorkspaceTransitionStart, 0, pending(deleted))
+	require.NoError(t, db.UpdateWorkspaceDeletedByID(ctx, database.UpdateWorkspaceDeletedByIDParams{ID: deleted.ID, Deleted: true}))
+
+	count, err := db.CountInFlightQuotaBuildsForUser(ctx, database.CountInFlightQuotaBuildsForUserParams{
+		OwnerID:        owner.ID,
+		OrganizationID: org.ID,
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(3), want, "test table changed")
+	require.Equal(t, want, count)
+}

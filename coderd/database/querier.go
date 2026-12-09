@@ -115,6 +115,13 @@ type sqlcQuerier interface {
 	CountChatProjectsByOwnerID(ctx context.Context, ownerID uuid.UUID) (int64, error)
 	CountChatQueuedMessages(ctx context.Context, chatID uuid.UUID) (int64, error)
 	CountConnectionLogs(ctx context.Context, arg CountConnectionLogsParams) (int64, error)
+	// Counts the user's workspaces in the organization whose latest build is a
+	// start or stop that has not been charged by CommitQuota yet and whose job is
+	// still pending or running. CommitQuota stores the build's daily cost when it
+	// charges a build, so a build with a non-zero daily cost has already passed
+	// it. Builds that cost nothing never call CommitQuota and are counted until
+	// their job finishes.
+	CountInFlightQuotaBuildsForUser(ctx context.Context, arg CountInFlightQuotaBuildsForUserParams) (int64, error)
 	// CountInProgressPrebuilds returns the number of in-progress prebuilds, grouped by preset ID and transition.
 	// Prebuild considered in-progress if it's in the "pending", "starting", "stopping", or "deleting" state.
 	CountInProgressPrebuilds(ctx context.Context) ([]CountInProgressPrebuildsRow, error)
@@ -905,6 +912,13 @@ type sqlcQuerier interface {
 	GetProvisionerKeyByName(ctx context.Context, arg GetProvisionerKeyByNameParams) (ProvisionerKey, error)
 	GetProvisionerLogsAfterID(ctx context.Context, arg GetProvisionerLogsAfterIDParams) ([]ProvisionerJobLog, error)
 	GetQuotaAllowanceForUser(ctx context.Context, arg GetQuotaAllowanceForUserParams) (int64, error)
+	// Sums the daily cost of the latest build of each of the user's workspaces in
+	// the organization. The lateral subquery walks
+	// workspace_builds_workspace_id_build_number_key backwards and stops at the
+	// first row, so a SERIALIZABLE caller (CommitQuota) only takes SIRead locks on
+	// the latest build of each workspace instead of on every build in the user's
+	// history, which would otherwise escalate to a lock on the whole
+	// workspace_builds relation and conflict with unrelated users' quota commits.
 	GetQuotaConsumedForUser(ctx context.Context, arg GetQuotaConsumedForUserParams) (int64, error)
 	// Count regular workspaces: only those whose first successful 'start' build
 	// was not initiated by the prebuild system user.

@@ -28518,6 +28518,53 @@ func (q *sqlQuerier) UpdateWorkspaceProxyDeleted(ctx context.Context, arg Update
 	return err
 }
 
+const countInFlightQuotaBuildsForUser = `-- name: CountInFlightQuotaBuildsForUser :one
+SELECT
+	COUNT(*)::BIGINT
+FROM
+	workspaces
+CROSS JOIN LATERAL (
+	SELECT
+		workspace_builds.transition,
+		workspace_builds.daily_cost,
+		workspace_builds.job_id
+	FROM
+		workspace_builds
+	WHERE
+		workspace_builds.workspace_id = workspaces.id
+	ORDER BY
+		workspace_builds.build_number DESC
+	LIMIT 1
+) AS latest_build
+INNER JOIN
+	provisioner_jobs ON provisioner_jobs.id = latest_build.job_id
+WHERE
+	NOT workspaces.deleted AND
+	workspaces.owner_id = $1 AND
+	workspaces.organization_id = $2 AND
+	latest_build.transition IN ('start'::workspace_transition, 'stop'::workspace_transition) AND
+	latest_build.daily_cost = 0 AND
+	provisioner_jobs.job_status IN ('pending'::provisioner_job_status, 'running'::provisioner_job_status)
+`
+
+type CountInFlightQuotaBuildsForUserParams struct {
+	OwnerID        uuid.UUID `db:"owner_id" json:"owner_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+}
+
+// Counts the user's workspaces in the organization whose latest build is a
+// start or stop that has not been charged by CommitQuota yet and whose job is
+// still pending or running. CommitQuota stores the build's daily cost when it
+// charges a build, so a build with a non-zero daily cost has already passed
+// it. Builds that cost nothing never call CommitQuota and are counted until
+// their job finishes.
+func (q *sqlQuerier) CountInFlightQuotaBuildsForUser(ctx context.Context, arg CountInFlightQuotaBuildsForUserParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countInFlightQuotaBuildsForUser, arg.OwnerID, arg.OrganizationID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getQuotaAllowanceForUser = `-- name: GetQuotaAllowanceForUser :one
 SELECT
 	coalesce(SUM(groups.quota_allowance), 0)::BIGINT
@@ -28547,32 +28594,26 @@ func (q *sqlQuerier) GetQuotaAllowanceForUser(ctx context.Context, arg GetQuotaA
 }
 
 const getQuotaConsumedForUser = `-- name: GetQuotaConsumedForUser :one
-WITH latest_builds AS (
 SELECT
-	DISTINCT ON
-	(wb.workspace_id) wb.workspace_id,
-	wb.daily_cost
+	coalesce(SUM(latest_build.daily_cost), 0)::BIGINT
 FROM
-	workspace_builds wb
- -- This INNER JOIN prevents a seq scan of the workspace_builds table.
- -- Limit the rows to the absolute minimum required, which is all workspaces
- -- in a given organization for a given user.
-INNER JOIN
-	workspaces on wb.workspace_id = workspaces.id
+	workspaces
+CROSS JOIN LATERAL (
+	SELECT
+		workspace_builds.daily_cost
+	FROM
+		workspace_builds
+	WHERE
+		workspace_builds.workspace_id = workspaces.id
+	ORDER BY
+		workspace_builds.build_number DESC
+	LIMIT 1
+) AS latest_build
 WHERE
-	-- Only return workspaces that match the user + organization.
 	-- Quotas are calculated per user per organization.
 	NOT workspaces.deleted AND
 	workspaces.owner_id = $1 AND
 	workspaces.organization_id = $2
-ORDER BY
-	wb.workspace_id,
-	wb.build_number DESC
-)
-SELECT
-	coalesce(SUM(daily_cost), 0)::BIGINT
-FROM
-	latest_builds
 `
 
 type GetQuotaConsumedForUserParams struct {
@@ -28580,6 +28621,13 @@ type GetQuotaConsumedForUserParams struct {
 	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
 }
 
+// Sums the daily cost of the latest build of each of the user's workspaces in
+// the organization. The lateral subquery walks
+// workspace_builds_workspace_id_build_number_key backwards and stops at the
+// first row, so a SERIALIZABLE caller (CommitQuota) only takes SIRead locks on
+// the latest build of each workspace instead of on every build in the user's
+// history, which would otherwise escalate to a lock on the whole
+// workspace_builds relation and conflict with unrelated users' quota commits.
 func (q *sqlQuerier) GetQuotaConsumedForUser(ctx context.Context, arg GetQuotaConsumedForUserParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, getQuotaConsumedForUser, arg.OwnerID, arg.OrganizationID)
 	var column_1 int64
@@ -44344,6 +44392,8 @@ const getWorkspacesEligibleForLifecycleAction = `-- name: GetWorkspacesEligibleF
 SELECT
 	workspaces.id,
 	workspaces.name,
+	workspaces.owner_id,
+	workspaces.organization_id,
 	workspace_builds.template_version_id as build_template_version_id
 FROM
 	workspaces
@@ -44526,6 +44576,8 @@ WHERE
 type GetWorkspacesEligibleForLifecycleActionRow struct {
 	ID                     uuid.UUID     `db:"id" json:"id"`
 	Name                   string        `db:"name" json:"name"`
+	OwnerID                uuid.UUID     `db:"owner_id" json:"owner_id"`
+	OrganizationID         uuid.UUID     `db:"organization_id" json:"organization_id"`
 	BuildTemplateVersionID uuid.NullUUID `db:"build_template_version_id" json:"build_template_version_id"`
 }
 
@@ -44542,7 +44594,13 @@ func (q *sqlQuerier) GetWorkspacesEligibleForLifecycleAction(ctx context.Context
 	var items []GetWorkspacesEligibleForLifecycleActionRow
 	for rows.Next() {
 		var i GetWorkspacesEligibleForLifecycleActionRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.BuildTemplateVersionID); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.OwnerID,
+			&i.OrganizationID,
+			&i.BuildTemplateVersionID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

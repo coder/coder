@@ -478,6 +478,9 @@ coderd_license_warnings 0
 # HELP coderd_lifecycle_autobuild_execution_duration_seconds Duration of each autobuild execution.
 # TYPE coderd_lifecycle_autobuild_execution_duration_seconds histogram
 coderd_lifecycle_autobuild_execution_duration_seconds 0
+# HELP coderd_lifecycle_autostart_deferred_total Number of autostarts deferred to a later tick because the owner had too many quota-charged builds in flight.
+# TYPE coderd_lifecycle_autostart_deferred_total counter
+coderd_lifecycle_autostart_deferred_total 0
 # HELP coderd_notifications_dispatcher_send_seconds The time taken to dispatch notifications.
 # TYPE coderd_notifications_dispatcher_send_seconds histogram
 coderd_notifications_dispatcher_send_seconds{method=""} 0

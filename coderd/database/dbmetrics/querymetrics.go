@@ -392,6 +392,14 @@ func (m queryMetricsStore) CountConnectionLogs(ctx context.Context, arg database
 	return r0, r1
 }
 
+func (m queryMetricsStore) CountInFlightQuotaBuildsForUser(ctx context.Context, arg database.CountInFlightQuotaBuildsForUserParams) (int64, error) {
+	start := time.Now()
+	r0, r1 := m.s.CountInFlightQuotaBuildsForUser(ctx, arg)
+	m.queryLatencies.WithLabelValues("CountInFlightQuotaBuildsForUser").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "CountInFlightQuotaBuildsForUser").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) CountInProgressPrebuilds(ctx context.Context) ([]database.CountInProgressPrebuildsRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.CountInProgressPrebuilds(ctx)

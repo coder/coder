@@ -804,6 +804,8 @@ FROM pending_workspaces, building_workspaces, running_workspaces, failed_workspa
 SELECT
 	workspaces.id,
 	workspaces.name,
+	workspaces.owner_id,
+	workspaces.organization_id,
 	workspace_builds.template_version_id as build_template_version_id
 FROM
 	workspaces

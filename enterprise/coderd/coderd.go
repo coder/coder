@@ -27,6 +27,7 @@ import (
 	"github.com/coder/coder/v2/coderd"
 	"github.com/coder/coder/v2/coderd/appearance"
 	agplaudit "github.com/coder/coder/v2/coderd/audit"
+	"github.com/coder/coder/v2/coderd/autobuild"
 	"github.com/coder/coder/v2/coderd/boundaryusage"
 	agplconnectionlog "github.com/coder/coder/v2/coderd/connectionlog"
 	"github.com/coder/coder/v2/coderd/cryptokeys"
@@ -1244,6 +1245,20 @@ func (api *API) updateEntitlements(ctx context.Context) error {
 		// Always use the enterprise usage checker
 		var checker wsbuilder.UsageChecker = api
 		api.AGPL.BuildUsageChecker.Store(&checker)
+
+		// Partition lifecycle executor work across replicas only when high
+		// availability is enabled, since that is when replicas run together.
+		autobuildCoordinator := autobuildReplicaCoordinator{}
+		if reloadedEntitlements.Features[codersdk.FeatureHighAvailability].Enabled {
+			autobuildCoordinator.replicas = api.replicaManager
+		}
+		// Template RBAC installs the quota committer above, so only cap
+		// in-flight quota-charged autostarts when quotas are enforced.
+		if reloadedEntitlements.Features[codersdk.FeatureTemplateRBAC].Enabled {
+			autobuildCoordinator.quotaBuildInFlightLimit = quotaBuildInFlightLimit
+		}
+		var replicaCoordinator autobuild.ReplicaCoordinator = autobuildCoordinator
+		api.AGPL.AutobuildReplicaCoordinator.Store(&replicaCoordinator)
 
 		return reloadedEntitlements, nil
 	})

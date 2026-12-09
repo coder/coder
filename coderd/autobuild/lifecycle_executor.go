@@ -52,12 +52,14 @@ type Executor struct {
 	reg                     prometheus.Registerer
 	experiments             codersdk.Experiments
 	workspaceBuilderMetrics *wsbuilder.Metrics
+	replicaCoordinator      *atomic.Pointer[ReplicaCoordinator]
 
 	metrics executorMetrics
 }
 
 type executorMetrics struct {
 	autobuildExecutionDuration prometheus.Histogram
+	autostartDeferred          prometheus.Counter
 }
 
 // Stats contains information about one run of Executor.
@@ -94,6 +96,12 @@ func NewExecutor(ctx context.Context, db database.Store, ps pubsub.Pubsub, fc *f
 				Help:      "Duration of each autobuild execution.",
 				Buckets:   prometheus.DefBuckets,
 			}),
+			autostartDeferred: factory.NewCounter(prometheus.CounterOpts{
+				Namespace: "coderd",
+				Subsystem: "lifecycle",
+				Name:      "autostart_deferred_total",
+				Help:      "Number of autostarts deferred to a later tick because the owner had too many quota-charged builds in flight.",
+			}),
 		},
 	}
 	return le
@@ -104,6 +112,23 @@ func NewExecutor(ctx context.Context, db database.Store, ps pubsub.Pubsub, fc *f
 func (e *Executor) WithStatsChannel(ch chan<- Stats) *Executor {
 	e.statsCh = ch
 	return e
+}
+
+// WithReplicaCoordinator sets how the executor shares lifecycle work with
+// other coderd replicas. Without a coordinator, or while it holds nil, the
+// executor acts on every eligible workspace.
+func (e *Executor) WithReplicaCoordinator(c *atomic.Pointer[ReplicaCoordinator]) *Executor {
+	e.replicaCoordinator = c
+	return e
+}
+
+func (e *Executor) loadReplicaCoordinator() ReplicaCoordinator {
+	if e.replicaCoordinator != nil {
+		if c := e.replicaCoordinator.Load(); c != nil && *c != nil {
+			return *c
+		}
+	}
+	return AGPLReplicaCoordinator{}
 }
 
 // Run will cause executor to start or stop workspaces on every
@@ -195,6 +220,24 @@ func (e *Executor) runOnce(t time.Time) Stats {
 		return stats
 	}
 
+	// Only act on workspaces whose owner this replica is responsible for.
+	// Eligibility is re-evaluated on every tick, so a workspace skipped here
+	// is picked up by whichever replica owns it once replicas agree on
+	// membership.
+	coordinator := e.loadReplicaCoordinator()
+	ownsOwner := coordinator.WorkspaceOwnerFilter()
+	owned := workspaces[:0]
+	for _, ws := range workspaces {
+		if ownsOwner(ws.OwnerID) {
+			owned = append(owned, ws)
+		}
+	}
+	if skipped := len(workspaces) - len(owned); skipped > 0 {
+		e.log.Debug(e.ctx, "skipping workspaces owned by other replicas", slog.F("count", skipped))
+	}
+	workspaces = owned
+	quotaLimiter := newQuotaBuildLimiter(coordinator.QuotaBuildInFlightLimit())
+
 	// Sort the workspaces by build template version ID so that we can group
 	// identical template versions together. This is a slight (and imperfect)
 	// optimization.
@@ -239,6 +282,7 @@ func (e *Executor) runOnce(t time.Time) Stats {
 					ws                    database.Workspace
 					tmpl                  database.Template
 					didAutoUpdate         bool
+					releaseQuotaSlot      func()
 				)
 				err := e.db.InTx(func(tx database.Store) error {
 					var err error
@@ -353,6 +397,31 @@ func (e *Executor) runOnce(t time.Time) Stats {
 						return nil // Skip this workspace
 					}
 
+					// Starts can carry a quota charge, which the build commits
+					// later from whichever provisioner runs it. Hold the start
+					// back while the owner has too many uncommitted builds, so
+					// their quota commits do not exhaust serialization retries.
+					if nextTransition == database.WorkspaceTransitionStart {
+						if releaseQuotaSlot != nil {
+							releaseQuotaSlot()
+							releaseQuotaSlot = nil
+						}
+						release, inFlight, ok, err := quotaLimiter.reserve(e.ctx, tx, ws.OwnerID, ws.OrganizationID)
+						if err != nil {
+							return xerrors.Errorf("reserve quota build slot: %w", err)
+						}
+						if !ok {
+							log.Info(e.ctx, "deferring autostart, owner has too many quota-charged builds in flight",
+								slog.F("owner_id", ws.OwnerID),
+								slog.F("organization_id", ws.OrganizationID),
+								slog.F("in_flight", inFlight),
+								slog.F("limit", quotaLimiter.limit),
+							)
+							return errAutostartDeferred
+						}
+						releaseQuotaSlot = release
+					}
+
 					if nextTransition != "" {
 						builder := wsbuilder.New(ws, nextTransition, *e.buildUsageChecker.Load()).
 							SetLastWorkspaceBuildInTx(&latestBuild).
@@ -442,6 +511,15 @@ func (e *Executor) runOnce(t time.Time) Stats {
 					Isolation:    sql.LevelRepeatableRead,
 					TxIdentifier: "lifecycle",
 				})
+				// A build that was not committed does not count against the
+				// owner's in-flight limit.
+				if err != nil && releaseQuotaSlot != nil {
+					releaseQuotaSlot()
+				}
+				if xerrors.Is(err, errAutostartDeferred) {
+					e.metrics.autostartDeferred.Inc()
+					return nil
+				}
 				// A concurrent build (e.g. from the API or another lifecycle
 				// executor) may have already inserted a build with the same
 				// number. This is a benign race; the other actor's build

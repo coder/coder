@@ -53,6 +53,7 @@ import (
 	_ "github.com/coder/coder/v2/coderd/apidoc" // Used for swagger docs.
 	"github.com/coder/coder/v2/coderd/appearance"
 	"github.com/coder/coder/v2/coderd/audit"
+	"github.com/coder/coder/v2/coderd/autobuild"
 	"github.com/coder/coder/v2/coderd/awsidentity"
 	"github.com/coder/coder/v2/coderd/azureidentity"
 	"github.com/coder/coder/v2/coderd/boundaryusage"
@@ -234,6 +235,10 @@ type Options struct {
 	UserQuietHoursScheduleStore    *atomic.Pointer[schedule.UserQuietHoursScheduleStore]
 	AccessControlStore             *atomic.Pointer[dbauthz.AccessControlStore]
 	UsageInserter                  *atomic.Pointer[usage.Inserter]
+	// AutobuildReplicaCoordinator decides how the lifecycle executor shares
+	// work with other replicas. It is shared with the executor, so enterprise
+	// can replace the AGPL coordinator after the API is created.
+	AutobuildReplicaCoordinator *atomic.Pointer[autobuild.ReplicaCoordinator]
 	// CoordinatorResumeTokenProvider is used to provide and validate resume
 	// tokens issued by and passed to the coordinator DRPC API.
 	CoordinatorResumeTokenProvider tailnet.ResumeTokenProvider
@@ -433,6 +438,12 @@ func New(options *Options) *API {
 		options.AccessControlStore = &atomic.Pointer[dbauthz.AccessControlStore]{}
 		var tacs dbauthz.AccessControlStore = dbauthz.AGPLTemplateAccessControlStore{}
 		options.AccessControlStore.Store(&tacs)
+	}
+
+	if options.AutobuildReplicaCoordinator == nil {
+		options.AutobuildReplicaCoordinator = &atomic.Pointer[autobuild.ReplicaCoordinator]{}
+		var coordinator autobuild.ReplicaCoordinator = autobuild.AGPLReplicaCoordinator{}
+		options.AutobuildReplicaCoordinator.Store(&coordinator)
 	}
 
 	options.Database = dbauthz.New(
@@ -723,6 +734,7 @@ func New(options *Options) *API {
 		TemplateScheduleStore:       options.TemplateScheduleStore,
 		UserQuietHoursScheduleStore: options.UserQuietHoursScheduleStore,
 		AccessControlStore:          options.AccessControlStore,
+		AutobuildReplicaCoordinator: options.AutobuildReplicaCoordinator,
 		BuildUsageChecker:           &buildUsageChecker,
 		UsageInserter:               options.UsageInserter,
 		FileCache:                   files.New(options.PrometheusRegistry, options.Authorizer),
@@ -2289,6 +2301,9 @@ type API struct {
 	// BuildUsageChecker is a pointer as it's passed around to multiple
 	// components.
 	BuildUsageChecker *atomic.Pointer[wsbuilder.UsageChecker]
+	// AutobuildReplicaCoordinator is a pointer to an atomic pointer because
+	// the lifecycle executor holds the same reference.
+	AutobuildReplicaCoordinator *atomic.Pointer[autobuild.ReplicaCoordinator]
 	// UsageInserter is a pointer to an atomic pointer because it is passed to
 	// multiple components.
 	UsageInserter *atomic.Pointer[usage.Inserter]

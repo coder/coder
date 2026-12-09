@@ -433,6 +433,11 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	var noopUsageChecker wsbuilder.UsageChecker = wsbuilder.NoopUsageChecker{}
 	buildUsageChecker.Store(&noopUsageChecker)
 
+	// Shared with the API so enterprise can install its coordinator.
+	var autobuildReplicaCoordinator atomic.Pointer[autobuild.ReplicaCoordinator]
+	var agplReplicaCoordinator autobuild.ReplicaCoordinator = autobuild.AGPLReplicaCoordinator{}
+	autobuildReplicaCoordinator.Store(&agplReplicaCoordinator)
+
 	ctx, cancelFunc := context.WithCancel(context.Background())
 	experiments := coderd.ReadExperiments(*options.Logger, options.DeploymentValues.Experiments)
 	lifecycleExecutor := autobuild.NewExecutor(
@@ -450,7 +455,8 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 		options.NotificationsEnqueuer,
 		experiments,
 		options.WorkspaceBuilderMetrics,
-	).WithStatsChannel(options.AutobuildStats)
+	).WithStatsChannel(options.AutobuildStats).
+		WithReplicaCoordinator(&autobuildReplicaCoordinator)
 
 	lifecycleExecutor.Run()
 
@@ -672,6 +678,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 			Telemetry:                          options.TelemetryReporter,
 			TemplateScheduleStore:              &templateScheduleStore,
 			AccessControlStore:                 accessControlStore,
+			AutobuildReplicaCoordinator:        &autobuildReplicaCoordinator,
 			TLSCertificates:                    options.TLSCertificates,
 			TrialGenerator:                     options.TrialGenerator,
 			RefreshEntitlements:                options.RefreshEntitlements,

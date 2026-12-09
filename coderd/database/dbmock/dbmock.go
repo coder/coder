@@ -615,6 +615,21 @@ func (mr *MockStoreMockRecorder) CountConnectionLogs(ctx, arg any) *gomock.Call 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountConnectionLogs", reflect.TypeOf((*MockStore)(nil).CountConnectionLogs), ctx, arg)
 }
 
+// CountInFlightQuotaBuildsForUser mocks base method.
+func (m *MockStore) CountInFlightQuotaBuildsForUser(ctx context.Context, arg database.CountInFlightQuotaBuildsForUserParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CountInFlightQuotaBuildsForUser", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CountInFlightQuotaBuildsForUser indicates an expected call of CountInFlightQuotaBuildsForUser.
+func (mr *MockStoreMockRecorder) CountInFlightQuotaBuildsForUser(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountInFlightQuotaBuildsForUser", reflect.TypeOf((*MockStore)(nil).CountInFlightQuotaBuildsForUser), ctx, arg)
+}
+
 // CountInProgressPrebuilds mocks base method.
 func (m *MockStore) CountInProgressPrebuilds(ctx context.Context) ([]database.CountInProgressPrebuildsRow, error) {
 	m.ctrl.T.Helper()
