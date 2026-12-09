@@ -449,11 +449,6 @@ func (c *Client) PostWorkspaceUsage(ctx context.Context, id uuid.UUID) error {
 // process.
 func (c *Client) UpdateWorkspaceUsageWithBodyContext(ctx context.Context, workspaceID uuid.UUID, req PostWorkspaceUsageRequest) func() {
 	hbCtx, hbCancel := context.WithCancel(ctx)
-	// Perform one initial update
-	err := c.PostWorkspaceUsageWithBody(hbCtx, workspaceID, req)
-	if err != nil {
-		c.logger.Warn(ctx, "failed to post workspace usage", slog.Error(err))
-	}
 	ticker := time.NewTicker(time.Minute)
 	doneCh := make(chan struct{})
 	go func() {
@@ -461,6 +456,14 @@ func (c *Client) UpdateWorkspaceUsageWithBodyContext(ctx context.Context, worksp
 			ticker.Stop()
 			close(doneCh)
 		}()
+		// Perform one initial update. A session that ends before it completes
+		// still counts as usage, so send it on a detached ctx.
+		initCtx, initCancel := context.WithTimeout(context.WithoutCancel(hbCtx), 5*time.Second)
+		err := c.PostWorkspaceUsageWithBody(initCtx, workspaceID, req)
+		initCancel()
+		if err != nil {
+			c.logger.Warn(ctx, "failed to post workspace usage", slog.Error(err))
+		}
 		for {
 			select {
 			case <-ticker.C:
@@ -485,35 +488,7 @@ func (c *Client) UpdateWorkspaceUsageWithBodyContext(ctx context.Context, worksp
 // process.
 // Deprecated: use UpdateWorkspaceUsageContextWithBody instead
 func (c *Client) UpdateWorkspaceUsageContext(ctx context.Context, workspaceID uuid.UUID) func() {
-	hbCtx, hbCancel := context.WithCancel(ctx)
-	// Perform one initial update
-	err := c.PostWorkspaceUsage(hbCtx, workspaceID)
-	if err != nil {
-		c.logger.Warn(ctx, "failed to post workspace usage", slog.Error(err))
-	}
-	ticker := time.NewTicker(time.Minute)
-	doneCh := make(chan struct{})
-	go func() {
-		defer func() {
-			ticker.Stop()
-			close(doneCh)
-		}()
-		for {
-			select {
-			case <-ticker.C:
-				err := c.PostWorkspaceUsage(hbCtx, workspaceID)
-				if err != nil {
-					c.logger.Warn(ctx, "failed to post workspace usage in background", slog.Error(err))
-				}
-			case <-hbCtx.Done():
-				return
-			}
-		}
-	}()
-	return func() {
-		hbCancel()
-		<-doneCh
-	}
+	return c.UpdateWorkspaceUsageWithBodyContext(ctx, workspaceID, PostWorkspaceUsageRequest{})
 }
 
 // UpdateWorkspaceDormancy is a request to activate or make a workspace dormant.
