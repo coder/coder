@@ -1,0 +1,211 @@
+package foundations_test
+
+import (
+	"database/sql"
+	"encoding/json"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/foundations"
+	"github.com/coder/coder/v2/testutil"
+)
+
+func TestOutputs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Parse", func(t *testing.T) {
+		t.Parallel()
+
+		outputs, err := foundations.ParseOutputs([]byte(`{
+			"vpc_id": {"type": "string", "sensitive": false, "value": "vpc-1"},
+			"db_password": {"type": "string", "sensitive": true, "value": "hunter2"},
+			"subnets": {"type": ["list", "string"], "sensitive": false, "value": ["a", "b"]}
+		}`))
+		require.NoError(t, err)
+		require.Equal(t, []foundations.Output{
+			// The value of a sensitive output is left out.
+			{Name: "db_password", Type: json.RawMessage(`"string"`), Sensitive: true, Value: nil},
+			{Name: "subnets", Type: json.RawMessage(`["list", "string"]`), Sensitive: false, Value: json.RawMessage(`["a", "b"]`)},
+			{Name: "vpc_id", Type: json.RawMessage(`"string"`), Sensitive: false, Value: json.RawMessage(`"vpc-1"`)},
+		}, outputs)
+	})
+
+	t.Run("ParseNone", func(t *testing.T) {
+		t.Parallel()
+
+		for _, raw := range [][]byte{nil, {}, []byte(`{}`)} {
+			outputs, err := foundations.ParseOutputs(raw)
+			require.NoError(t, err)
+			require.Empty(t, outputs)
+		}
+	})
+
+	t.Run("ParseInvalid", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := foundations.ParseOutputs([]byte(`["vpc_id"]`))
+		require.Error(t, err)
+	})
+}
+
+func TestDroppedOutputs(t *testing.T) {
+	t.Parallel()
+
+	output := func(name, typ string, sensitive bool) foundations.Output {
+		return foundations.Output{Name: name, Type: json.RawMessage(typ), Sensitive: sensitive, Value: json.RawMessage(`null`)}
+	}
+	current := []foundations.Output{
+		output("vpc_id", `"string"`, false),
+		output("subnets", `["list","string"]`, false),
+		output("db", `["object",{"host":"string","port":"number"}]`, true),
+	}
+	for _, tc := range []struct {
+		name string
+		next []foundations.Output
+		want []string
+	}{
+		{
+			name: "SameOutputs",
+			next: current,
+			want: nil,
+		},
+		{
+			// Spacing and the order of an object's keys are not part of
+			// a type, and neither is the value.
+			name: "SameTypesWrittenDifferently",
+			next: []foundations.Output{
+				output("db", `["object", {"port": "number", "host": "string"}]`, true),
+				output("subnets", `[ "list", "string" ]`, false),
+				{Name: "vpc_id", Type: json.RawMessage(`"string"`), Value: json.RawMessage(`"vpc-2"`)},
+			},
+			want: nil,
+		},
+		{
+			name: "MoreOutputs",
+			next: append([]foundations.Output{output("extra", `"string"`, false)}, current...),
+			want: nil,
+		},
+		{
+			name: "NoOutputs",
+			next: nil,
+			want: []string{"db", "subnets", "vpc_id"},
+		},
+		{
+			name: "OneMissing",
+			next: []foundations.Output{current[0], current[2]},
+			want: []string{"subnets"},
+		},
+		{
+			name: "AnotherType",
+			next: []foundations.Output{current[0], output("subnets", `["set","string"]`, false), current[2]},
+			want: []string{"subnets"},
+		},
+		{
+			name: "NoLongerSensitive",
+			next: []foundations.Output{current[0], current[1], output("db", `["object",{"host":"string","port":"number"}]`, false)},
+			want: []string{"db"},
+		},
+		{
+			name: "NowSensitive",
+			next: []foundations.Output{output("vpc_id", `"string"`, true), current[1], current[2]},
+			want: []string{"vpc_id"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, foundations.DroppedOutputs(current, tc.next))
+		})
+	}
+}
+
+func TestCheckOutputsKept(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+
+	withOutputs := func(raw string) testFoundation {
+		foundation := f.foundation(t, database.Foundation{})
+		foundation.build(t, database.FoundationBuildTable{
+			Action:  actionApply,
+			Outputs: []byte(raw),
+		}, succeededJob(minute(0), minute(1)))
+		return foundation
+	}
+	network := withOutputs(`{
+		"vpc_id": {"type": "string", "sensitive": false, "value": "vpc-1"},
+		"token": {"type": "string", "sensitive": true, "value": "one"}
+	}`)
+	sameOutputs := withOutputs(`{
+		"vpc_id": {"type": "string", "sensitive": false, "value": "vpc-2"},
+		"token": {"type": "string", "sensitive": true, "value": "two"},
+		"region": {"type": "string", "sensitive": false, "value": "eu"}
+	}`)
+	fewerOutputs := withOutputs(`{
+		"vpc_id": {"type": ["list", "string"], "sensitive": false, "value": ["vpc-3"]}
+	}`)
+	neverApplied := f.foundation(t, database.Foundation{})
+	// A Destroy that waits for a provisioner withdraws the outputs of the
+	// Apply before it.
+	destroying := withOutputs(`{"vpc_id": {"type": "string", "sensitive": false, "value": "vpc-4"}}`)
+	destroying.build(t, database.FoundationBuildTable{Action: actionDestroy}, queuedJob())
+
+	t.Run("PublishedOutputs", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		published, err := foundations.PublishedOutputs(f.asAdmin(ctx), f.db, network.ID)
+		require.NoError(t, err)
+		require.Equal(t, []foundations.Output{
+			{Name: "token", Type: json.RawMessage(`"string"`), Sensitive: true, Value: nil},
+			{Name: "vpc_id", Type: json.RawMessage(`"string"`), Sensitive: false, Value: json.RawMessage(`"vpc-1"`)},
+		}, published)
+		for _, foundation := range []testFoundation{neverApplied, destroying} {
+			published, err = foundations.PublishedOutputs(f.asAdmin(ctx), f.db, foundation.ID)
+			require.NoError(t, err)
+			require.Empty(t, published)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		from uuid.NullUUID
+		to   uuid.NullUUID
+		want []string
+	}{
+		{name: "FirstAttach", from: uuid.NullUUID{}, to: nullUUID(fewerOutputs.ID)},
+		{name: "SameFoundation", from: nullUUID(network.ID), to: nullUUID(network.ID)},
+		{name: "SwitchKeepsOutputs", from: nullUUID(network.ID), to: nullUUID(sameOutputs.ID)},
+		{name: "SwitchDropsOutputs", from: nullUUID(network.ID), to: nullUUID(fewerOutputs.ID), want: []string{"token", "vpc_id"}},
+		{name: "SwitchToNeverApplied", from: nullUUID(network.ID), to: nullUUID(neverApplied.ID), want: []string{"token", "vpc_id"}},
+		{name: "SwitchToDestroying", from: nullUUID(network.ID), to: nullUUID(destroying.ID), want: []string{"token", "vpc_id"}},
+		{name: "SwitchFromNeverApplied", from: nullUUID(neverApplied.ID), to: nullUUID(fewerOutputs.ID)},
+		{name: "Detach", from: nullUUID(network.ID), to: uuid.NullUUID{}, want: []string{"token", "vpc_id"}},
+		{name: "DetachFromNeverApplied", from: nullUUID(neverApplied.ID), to: uuid.NullUUID{}},
+		{name: "DetachFromDestroying", from: nullUUID(destroying.ID), to: uuid.NullUUID{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
+
+			err := foundations.CheckOutputsKept(f.asAdmin(ctx), f.db, tc.from, tc.to)
+			if tc.want == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.Equal(t, foundations.DroppedOutputsError{Outputs: tc.want}, err)
+		})
+	}
+
+	t.Run("FoundationNotReadable", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		err := foundations.CheckOutputsKept(f.asMember(ctx), f.db, nullUUID(network.ID), nullUUID(sameOutputs.ID))
+		require.ErrorIs(t, err, sql.ErrNoRows)
+		err = foundations.CheckOutputsKept(f.asAdmin(ctx), f.db, nullUUID(network.ID), nullUUID(uuid.New()))
+		require.ErrorIs(t, err, sql.ErrNoRows)
+	})
+}

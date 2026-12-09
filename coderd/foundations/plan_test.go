@@ -1,0 +1,274 @@
+package foundations_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/foundations"
+)
+
+func TestSummary_ReviewPlan(t *testing.T) {
+	t.Parallel()
+
+	var (
+		foundationID = uuid.UUID{1}
+		stateBuildID = nullUUID(uuid.UUID{2})
+		planID       = uuid.UUID{3}
+		jobID        = uuid.UUID{4}
+		// The Plan is build 5. Its job started at minute 10.
+		planStartedAt = minute(10)
+	)
+
+	// With nothing changed, the foundation's state is on build 4, an Apply
+	// that finished before the Plan started.
+	type inputs struct {
+		foundation database.Foundation
+		summary    foundations.Summary
+		plan       database.FoundationBuild
+		job        database.ProvisionerJob
+		dependents []database.GetFoundationDependentWorkspaceCountsByTemplateRow
+	}
+	base := func() inputs {
+		return inputs{
+			foundation: database.Foundation{ID: foundationID, PreventDestroyWithWorkspaces: true},
+			summary: foundations.Summary{
+				FoundationID:     foundationID,
+				StateBuildID:     stateBuildID,
+				StateBuildNumber: 4,
+				Finished: &foundations.FinishedBuild{
+					ID:          stateBuildID.UUID,
+					Number:      4,
+					Action:      actionApply,
+					JobStatus:   database.ProvisionerJobStatusSucceeded,
+					CompletedAt: minute(5).Time,
+					HasState:    true,
+				},
+			},
+			plan: database.FoundationBuild{
+				ID:                planID,
+				FoundationID:      foundationID,
+				BuildNumber:       5,
+				Action:            actionPlan,
+				PlanMode:          planModeNormal,
+				JobID:             jobID,
+				InputStateBuildID: stateBuildID,
+				HasPlanFile:       true,
+			},
+			job: database.ProvisionerJob{
+				ID:          jobID,
+				StartedAt:   planStartedAt,
+				CompletedAt: minute(11),
+				JobStatus:   database.ProvisionerJobStatusSucceeded,
+			},
+		}
+	}
+	inProgress := foundations.InProgressBuild{ID: uuid.UUID{6}, Number: 6, Action: actionApply}
+	// One template is attached and has no workspace. The other has one.
+	attachedOnly := database.GetFoundationDependentWorkspaceCountsByTemplateRow{TemplateID: uuid.UUID{7}, Attached: true}
+	withWorkspace := database.GetFoundationDependentWorkspaceCountsByTemplateRow{TemplateID: uuid.UUID{8}, DependentWorkspaces: 1, StoppedWorkspaces: 1}
+	dependents := []database.GetFoundationDependentWorkspaceCountsByTemplateRow{attachedOnly, withWorkspace}
+
+	for _, tc := range []struct {
+		name   string
+		change func(in *inputs)
+		// want is the refusal. nil means the Plan can be run.
+		want error
+		// wantError is set when the answer is an error that is no refusal.
+		wantError bool
+	}{
+		{
+			name:   "CanBeRun",
+			change: func(*inputs) {},
+		},
+		{
+			name: "CanBeRunWithNoState",
+			change: func(in *inputs) {
+				in.summary.StateBuildID, in.summary.StateBuildNumber, in.summary.Finished = uuid.NullUUID{}, 0, nil
+				in.plan.InputStateBuildID = uuid.NullUUID{}
+			},
+		},
+		{
+			name:   "PlanOfAnotherFoundation",
+			change: func(in *inputs) { in.plan.FoundationID = uuid.UUID{9} },
+			want:   foundations.ErrNotSucceededPlan,
+		},
+		{
+			name:   "NotAPlan",
+			change: func(in *inputs) { in.plan.Action = actionApply },
+			want:   foundations.ErrNotSucceededPlan,
+		},
+		{
+			name:   "PlanFailed",
+			change: func(in *inputs) { in.job.JobStatus = database.ProvisionerJobStatusFailed },
+			want:   foundations.ErrNotSucceededPlan,
+		},
+		{
+			name:   "PlanRunning",
+			change: func(in *inputs) { in.job.JobStatus = database.ProvisionerJobStatusRunning },
+			want:   foundations.ErrNotSucceededPlan,
+		},
+		{
+			name:   "PlanWithNoMode",
+			change: func(in *inputs) { in.plan.PlanMode = database.NullFoundationPlanMode{} },
+			want:   foundations.ErrPlanModeMismatch,
+		},
+		{
+			name:      "JobOfAnotherBuild",
+			change:    func(in *inputs) { in.job.ID = uuid.UUID{9} },
+			wantError: true,
+		},
+		{
+			name:   "PlanFileMissing",
+			change: func(in *inputs) { in.plan.HasPlanFile = false },
+			want:   foundations.ErrPlanFileMissing,
+		},
+		{
+			// A missing plan file is reported before a build in progress.
+			name: "PlanFileMissingAndBuildInProgress",
+			change: func(in *inputs) {
+				in.plan.HasPlanFile = false
+				in.summary.InProgress = &inProgress
+			},
+			want: foundations.ErrPlanFileMissing,
+		},
+		{
+			name:   "BuildInProgress",
+			change: func(in *inputs) { in.summary.InProgress = &inProgress },
+			want:   foundations.BuildInProgressError{Build: inProgress},
+		},
+		{
+			// A build in progress is reported before a stale Plan.
+			name: "BuildInProgressAndStale",
+			change: func(in *inputs) {
+				in.summary.InProgress = &inProgress
+				in.summary.StateBuildID = nullUUID(uuid.UUID{7})
+			},
+			want: foundations.BuildInProgressError{Build: inProgress},
+		},
+		{
+			name:   "StateOnAnotherBuild",
+			change: func(in *inputs) { in.summary.StateBuildID, in.summary.StateBuildNumber = nullUUID(uuid.UUID{7}), 7 },
+			want:   foundations.ErrPlanStale,
+		},
+		{
+			name:   "StateAppeared",
+			change: func(in *inputs) { in.plan.InputStateBuildID = uuid.NullUUID{} },
+			want:   foundations.ErrPlanStale,
+		},
+		{
+			name:   "StateGone",
+			change: func(in *inputs) { in.summary.StateBuildID, in.summary.StateBuildNumber = uuid.NullUUID{}, 0 },
+			want:   foundations.ErrPlanStale,
+		},
+		{
+			// A later Apply that failed and saved no state leaves the
+			// state build as it was.
+			name: "LaterApplyFinished",
+			change: func(in *inputs) {
+				in.summary.Finished = &foundations.FinishedBuild{
+					Number:      6,
+					Action:      actionApply,
+					JobStatus:   database.ProvisionerJobStatusFailed,
+					CompletedAt: minute(20).Time,
+				}
+			},
+			want: foundations.ErrPlanStale,
+		},
+		{
+			// The Plan waited for a provisioner while a later Apply ran,
+			// and then read that Apply's state.
+			name: "LaterApplyFinishedBeforePlanStarted",
+			change: func(in *inputs) {
+				in.summary.Finished = &foundations.FinishedBuild{
+					ID:          uuid.UUID{6},
+					Number:      6,
+					Action:      actionApply,
+					JobStatus:   database.ProvisionerJobStatusSucceeded,
+					CompletedAt: planStartedAt.Time.Add(-time.Minute),
+					HasState:    true,
+				}
+				in.summary.StateBuildID, in.summary.StateBuildNumber = nullUUID(uuid.UUID{6}), 6
+				in.plan.InputStateBuildID = nullUUID(uuid.UUID{6})
+			},
+			want: foundations.ErrPlanStale,
+		},
+		{
+			name:   "EarlierApplyFinishedAfterPlanStarted",
+			change: func(in *inputs) { in.summary.Finished.CompletedAt = planStartedAt.Time.Add(time.Second) },
+			want:   foundations.ErrPlanStale,
+		},
+		{
+			name:   "EarlierApplyFinishedWhenPlanStarted",
+			change: func(in *inputs) { in.summary.Finished.CompletedAt = planStartedAt.Time },
+			want:   foundations.ErrPlanStale,
+		},
+		{
+			name:   "EarlierApplyFinishedBeforePlanStarted",
+			change: func(in *inputs) { in.summary.Finished.CompletedAt = planStartedAt.Time.Add(-time.Second) },
+		},
+		{
+			// An Apply is not held back by destroy protection.
+			name:   "NormalPlanWithDependents",
+			change: func(in *inputs) { in.dependents = dependents },
+		},
+		{
+			name:   "DestroyPlan",
+			change: func(in *inputs) { in.plan.PlanMode = planModeDestroy },
+		},
+		{
+			name: "DestroyPlanWithDependents",
+			change: func(in *inputs) {
+				in.plan.PlanMode = planModeDestroy
+				in.dependents = dependents
+			},
+			want: foundations.ErrDestroyProtected,
+		},
+		{
+			name: "DestroyPlanWithAnAttachedTemplateThatHasNoWorkspace",
+			change: func(in *inputs) {
+				in.plan.PlanMode = planModeDestroy
+				in.dependents = []database.GetFoundationDependentWorkspaceCountsByTemplateRow{attachedOnly}
+			},
+		},
+		{
+			name: "DestroyPlanWithDependentsAndNoProtection",
+			change: func(in *inputs) {
+				in.plan.PlanMode = planModeDestroy
+				in.dependents = dependents
+				in.foundation.PreventDestroyWithWorkspaces = false
+			},
+		},
+		{
+			// A stale Plan is reported before destroy protection.
+			name: "DestroyPlanStaleWithDependents",
+			change: func(in *inputs) {
+				in.plan.PlanMode = planModeDestroy
+				in.dependents = dependents
+				in.plan.InputStateBuildID = uuid.NullUUID{}
+			},
+			want: foundations.ErrPlanStale,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			in := base()
+			tc.change(&in)
+			err := in.summary.ReviewPlan(in.foundation, in.plan, in.job, in.dependents)
+			switch {
+			case tc.wantError:
+				require.Error(t, err)
+				require.NotErrorIs(t, err, foundations.ErrNotSucceededPlan)
+				require.NotErrorIs(t, err, foundations.ErrPlanStale)
+			case tc.want == nil:
+				require.NoError(t, err)
+			default:
+				require.Equal(t, tc.want, err)
+			}
+		})
+	}
+}

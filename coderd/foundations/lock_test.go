@@ -1,0 +1,970 @@
+package foundations_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
+
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/foundations"
+	"github.com/coder/coder/v2/coderd/foundations/foundationstest"
+	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/testutil"
+)
+
+func TestWithLock(t *testing.T) {
+	t.Parallel()
+
+	t.Run("NoFoundation", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFixture(t)
+		readable := f.foundation(t, database.Foundation{})
+		deleted := f.foundation(t, database.Foundation{Deleted: true})
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		unknown := readable
+		unknown.ID = uuid.New()
+		for name, tc := range map[string]struct {
+			ctx        context.Context
+			foundation testFoundation
+		}{
+			"Unknown":     {ctx: f.asAdmin(ctx), foundation: unknown},
+			"Deleted":     {ctx: f.asAdmin(ctx), foundation: deleted},
+			"NotReadable": {ctx: f.asMember(ctx), foundation: readable},
+		} {
+			called := false
+			err := f.withLock(tc.ctx, tc.foundation, policy.ActionApply, func(database.Store, *foundations.Locked) error {
+				called = true
+				return nil
+			})
+			require.ErrorIs(t, err, sql.ErrNoRows, name)
+			require.False(t, httpapi.IsUnauthorizedError(err), name)
+			require.False(t, called, name)
+		}
+	})
+
+	// A change that another transaction commits while the lock is held is
+	// seen by the next check.
+	t.Run("ReadsCommittedChanges", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFixture(t)
+		foundation := f.foundation(t, database.Foundation{})
+		apply := foundation.build(t, database.FoundationBuildTable{Action: actionApply}, runningJob(minute(0)))
+		ctx := f.asAdmin(testutil.Context(t, testutil.WaitShort))
+
+		err := f.withLock(ctx, foundation, policy.ActionApply, func(_ database.Store, locked *foundations.Locked) error {
+			err := locked.CheckNoBuildInProgress(ctx)
+			var inProgress foundations.BuildInProgressError
+			if !errors.As(err, &inProgress) {
+				return xerrors.Errorf("the running apply is not reported: %v", err)
+			}
+			if inProgress.Build.ID != apply.ID {
+				return xerrors.Errorf("build %s is reported", inProgress.Build.ID)
+			}
+
+			now := dbtime.Now()
+			err = f.seedDB.UpdateProvisionerJobWithCompleteByID(ctx, database.UpdateProvisionerJobWithCompleteByIDParams{
+				ID:          apply.JobID,
+				UpdatedAt:   now,
+				CompletedAt: sql.NullTime{Time: now, Valid: true},
+			})
+			if err != nil {
+				return err
+			}
+			return locked.CheckNoBuildInProgress(ctx)
+		})
+		require.NoError(t, err)
+	})
+
+	// A request waits while another holds the lock, and then sees what the
+	// other committed.
+	t.Run("WaitsForTheLock", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFixture(t)
+		foundation := f.foundation(t, database.Foundation{})
+		ctx := f.asAdmin(testutil.Context(t, testutil.WaitLong))
+
+		// The first request passes the check and holds the lock until
+		// released. Only then does it create its Apply.
+		locked, release := make(chan struct{}), make(chan struct{})
+		first := make(chan error, 1)
+		go func() {
+			first <- f.withLock(ctx, foundation, policy.ActionApply, func(tx database.Store, l *foundations.Locked) error {
+				if err := l.CheckNoBuildInProgress(ctx); err != nil {
+					return err
+				}
+				close(locked)
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+				return foundation.insertApply(ctx, tx)
+			})
+		}()
+		testutil.TryReceive(ctx, t, locked)
+
+		second := make(chan error, 1)
+		go func() {
+			second <- f.withLock(ctx, foundation, policy.ActionApply, func(_ database.Store, l *foundations.Locked) error {
+				return l.CheckNoBuildInProgress(ctx)
+			})
+		}()
+
+		foundationstest.RequireWaitsForLock(ctx, t, f.sqlDB)
+		select {
+		case err := <-second:
+			require.FailNow(t, "the second request finished while the first held the lock", "error: %v", err)
+		default:
+		}
+
+		close(release)
+		require.NoError(t, testutil.TryReceive(ctx, t, first))
+		var inProgress foundations.BuildInProgressError
+		require.ErrorAs(t, testutil.TryReceive(ctx, t, second), &inProgress)
+		require.Equal(t, actionApply, inProgress.Build.Action)
+		require.False(t, inProgress.Build.PickedUp)
+	})
+
+	// The caller's permission is asked before the lock is taken: a caller
+	// who may not act is refused while another request holds the lock.
+	t.Run("NotAuthorized", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFixture(t)
+		foundation := f.foundation(t, database.Foundation{})
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		locked, release := make(chan struct{}), make(chan struct{})
+		holder := make(chan error, 1)
+		go func() {
+			holder <- f.withLock(f.asAdmin(ctx), foundation, policy.ActionApply, func(database.Store, *foundations.Locked) error {
+				close(locked)
+				select {
+				case <-release:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			})
+		}()
+		testutil.TryReceive(ctx, t, locked)
+
+		for name, tc := range map[string]struct {
+			as     []policy.Action
+			action policy.Action
+		}{
+			"ApplyByReader":   {as: []policy.Action{policy.ActionRead}, action: policy.ActionApply},
+			"ApplyByPlanner":  {as: []policy.Action{policy.ActionRead, policy.ActionUpdate}, action: policy.ActionApply},
+			"UpdateByReader":  {as: []policy.Action{policy.ActionRead}, action: policy.ActionUpdate},
+			"DeleteByApplier": {as: []policy.Action{policy.ActionRead, policy.ActionApply}, action: policy.ActionDelete},
+		} {
+			// The lock is held for longer than this request may take.
+			callerCtx, cancel := context.WithTimeout(f.as(ctx, tc.as...), testutil.WaitShort)
+			called := false
+			err := f.withLock(callerCtx, foundation, tc.action, func(database.Store, *foundations.Locked) error {
+				called = true
+				return nil
+			})
+			cancel()
+			require.True(t, httpapi.IsUnauthorizedError(err), "%s: unexpected error: %v", name, err)
+			require.NotErrorIs(t, err, sql.ErrNoRows, name)
+			require.False(t, called, name)
+		}
+
+		close(release)
+		require.NoError(t, testutil.TryReceive(ctx, t, holder))
+	})
+
+	// Inside a transaction of another isolation level the checks would read
+	// that transaction's snapshot, so the lock is refused.
+	t.Run("NotReadCommitted", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFixture(t)
+		foundation := f.foundation(t, database.Foundation{})
+		ctx := f.asAdmin(testutil.Context(t, testutil.WaitShort))
+
+		for _, isolation := range []sql.IsolationLevel{sql.LevelRepeatableRead, sql.LevelSerializable} {
+			called := false
+			err := f.db.InTx(func(tx database.Store) error {
+				return foundations.WithLock(ctx, tx, f.auth, foundation.Foundation, policy.ActionApply, func(database.Store, *foundations.Locked) error {
+					called = true
+					return nil
+				})
+			}, &database.TxOptions{Isolation: isolation})
+			require.ErrorContains(t, err, "read committed", isolation.String())
+			require.False(t, called, isolation.String())
+		}
+
+		// A read committed transaction of the caller is used as it is.
+		called := false
+		err := f.db.InTx(func(tx database.Store) error {
+			return foundations.WithLock(ctx, tx, f.auth, foundation.Foundation, policy.ActionApply, func(database.Store, *foundations.Locked) error {
+				called = true
+				return nil
+			})
+		}, &database.TxOptions{Isolation: sql.LevelReadCommitted})
+		require.NoError(t, err)
+		require.True(t, called)
+	})
+}
+
+func TestLocked_CheckDestroyProtection(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name          string
+		protected     bool
+		hasDependents bool
+		want          error
+	}{
+		{name: "ProtectedWithDependents", protected: true, hasDependents: true, want: foundations.ErrDestroyProtected},
+		{name: "ProtectedWithoutDependents", protected: true, hasDependents: false},
+		{name: "UnprotectedWithDependents", protected: false, hasDependents: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			foundation := f.foundation(t, database.Foundation{})
+			ctx := f.asAdmin(testutil.Context(t, testutil.WaitShort))
+			if tc.hasDependents {
+				foundation.dependentWorkspace(ctx, t)
+			}
+			// The setting is read when the row is locked, not from the
+			// foundation as it was read earlier.
+			require.True(t, foundation.PreventDestroyWithWorkspaces)
+			if !tc.protected {
+				foundation.disableDestroyProtection(ctx, t)
+			}
+
+			err := f.withLock(ctx, foundation, policy.ActionApply, func(_ database.Store, locked *foundations.Locked) error {
+				if locked.Foundation().PreventDestroyWithWorkspaces != tc.protected {
+					return xerrors.New("the locked foundation has another setting")
+				}
+				return locked.CheckDestroyProtection(ctx)
+			})
+			if tc.want == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, tc.want)
+		})
+	}
+}
+
+func TestLocked_CheckRun(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	otherOrg := dbgen.Organization(t, f.seedDB, database.Organization{})
+
+	// appliedFoundation returns a foundation whose build 1 is an Apply that
+	// holds the state and finished at minute 1.
+	appliedFoundation := func(t *testing.T) (testFoundation, database.FoundationBuild) {
+		foundation := f.foundation(t, database.Foundation{})
+		apply := foundation.build(t, database.FoundationBuildTable{
+			Action:           actionApply,
+			ProvisionerState: []byte("state"),
+		}, succeededJob(minute(0), minute(1)))
+		return foundation, apply
+	}
+	// planOf returns a Plan that read the state of the given build, started
+	// at minute 2 and succeeded.
+	planOf := func(t *testing.T, foundation testFoundation, stateBuild database.FoundationBuild, mode database.NullFoundationPlanMode) database.FoundationBuild {
+		return foundation.build(t, database.FoundationBuildTable{
+			Action:            actionPlan,
+			PlanMode:          mode,
+			InputStateBuildID: nullUUID(stateBuild.ID),
+		}, succeededJob(minute(2), minute(3)))
+	}
+
+	type testCase struct {
+		// foundation is the foundation that is locked, planBuildID the
+		// build that is asked for, and action what it is to be run as.
+		foundation  testFoundation
+		planBuildID uuid.UUID
+		action      database.FoundationBuildAction
+		// want is the refusal. nil means the Plan may be run.
+		want error
+		// wantInProgress is the build a BuildInProgressError names.
+		wantInProgress uuid.UUID
+		// wantError is set when the answer is an error that is no refusal.
+		wantError bool
+	}
+	for name, setup := range map[string]func(ctx context.Context, t *testing.T) testCase{
+		"Apply": func(_ context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planOf(t, foundation, apply, planModeNormal)
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply}
+		},
+		"FirstApply": func(_ context.Context, t *testing.T) testCase {
+			foundation := f.foundation(t, database.Foundation{})
+			plan := foundation.build(t, database.FoundationBuildTable{Action: actionPlan}, succeededJob(minute(2), minute(3)))
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply}
+		},
+		"Destroy": func(_ context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planOf(t, foundation, apply, planModeDestroy)
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionDestroy}
+		},
+		"UnknownBuild": func(_ context.Context, t *testing.T) testCase {
+			foundation, _ := appliedFoundation(t)
+			return testCase{foundation: foundation, planBuildID: uuid.New(), action: actionApply, want: foundations.ErrPlanBuildNotFound}
+		},
+		"PlanOfAnotherFoundation": func(_ context.Context, t *testing.T) testCase {
+			foundation, _ := appliedFoundation(t)
+			other, otherApply := appliedFoundation(t)
+			plan := planOf(t, other, otherApply, planModeNormal)
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, want: foundations.ErrNotSucceededPlan}
+		},
+		"PlanOfAFoundationThatIsNotReadable": func(_ context.Context, t *testing.T) testCase {
+			foundation, _ := appliedFoundation(t)
+			unreadable := testFoundation{f: f, Foundation: dbgen.Foundation(t, f.seedDB, database.Foundation{OrganizationID: otherOrg.ID, CreatedBy: f.admin.ID})}
+			unreadable.version = dbgen.FoundationVersion(t, f.seedDB, database.FoundationVersion{FoundationID: unreadable.ID, FileID: f.file.ID, CreatedBy: f.admin.ID})
+			plan := unreadable.build(t, database.FoundationBuildTable{Action: actionPlan}, succeededJob(minute(2), minute(3)))
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, want: foundations.ErrPlanBuildNotFound}
+		},
+		"PlanOfADeletedFoundation": func(_ context.Context, t *testing.T) testCase {
+			foundation, _ := appliedFoundation(t)
+			deleted := f.foundation(t, database.Foundation{Deleted: true})
+			plan := deleted.build(t, database.FoundationBuildTable{Action: actionPlan}, succeededJob(minute(2), minute(3)))
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, want: foundations.ErrPlanBuildNotFound}
+		},
+		"BuildIsAnApply": func(_ context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			return testCase{foundation: foundation, planBuildID: apply.ID, action: actionApply, want: foundations.ErrNotSucceededPlan}
+		},
+		"PlanFailed": func(_ context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := foundation.build(t, database.FoundationBuildTable{Action: actionPlan, InputStateBuildID: nullUUID(apply.ID)}, failedJob(minute(2), minute(3), ""))
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, want: foundations.ErrNotSucceededPlan}
+		},
+		"PlanRunning": func(_ context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := foundation.build(t, database.FoundationBuildTable{Action: actionPlan, InputStateBuildID: nullUUID(apply.ID)}, runningJob(minute(2)))
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, want: foundations.ErrNotSucceededPlan}
+		},
+		"PlanQueued": func(_ context.Context, t *testing.T) testCase {
+			foundation, _ := appliedFoundation(t)
+			plan := foundation.build(t, database.FoundationBuildTable{Action: actionPlan}, queuedJob())
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, want: foundations.ErrNotSucceededPlan}
+		},
+		"DestroyPlanAsApply": func(_ context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planOf(t, foundation, apply, planModeDestroy)
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, want: foundations.ErrPlanModeMismatch}
+		},
+		"NormalPlanAsDestroy": func(_ context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planOf(t, foundation, apply, planModeNormal)
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionDestroy, want: foundations.ErrPlanModeMismatch}
+		},
+		"AsAPlan": func(_ context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planOf(t, foundation, apply, planModeNormal)
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionPlan, wantError: true}
+		},
+		"ApplyQueued": func(_ context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planOf(t, foundation, apply, planModeNormal)
+			queued := foundation.build(t, database.FoundationBuildTable{Action: actionApply}, queuedJob())
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, wantInProgress: queued.ID}
+		},
+		"DestroyRunning": func(_ context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planOf(t, foundation, apply, planModeNormal)
+			running := foundation.build(t, database.FoundationBuildTable{Action: actionDestroy}, runningJob(minute(4)))
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, wantInProgress: running.ID}
+		},
+		"StatePushedSince": func(_ context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planOf(t, foundation, apply, planModeNormal)
+			foundation.build(t, database.FoundationBuildTable{Action: actionPlan, ProvisionerState: []byte("pushed state")}, queuedJob())
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, want: foundations.ErrPlanStale}
+		},
+		"ApplyFailedSince": func(_ context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planOf(t, foundation, apply, planModeNormal)
+			foundation.build(t, database.FoundationBuildTable{Action: actionApply}, failedJob(minute(4), minute(5), ""))
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, want: foundations.ErrPlanStale}
+		},
+		"ApplyCanceledWhileQueuedSince": func(_ context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planOf(t, foundation, apply, planModeNormal)
+			foundation.build(t, database.FoundationBuildTable{Action: actionApply}, canceledWhileQueuedJob(minute(4)))
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply}
+		},
+		"ApplyFinishedWhileThePlanRan": func(_ context.Context, t *testing.T) testCase {
+			// The Apply saved no state, so the state build is the same
+			// before and after it.
+			foundation := f.foundation(t, database.Foundation{})
+			foundation.build(t, database.FoundationBuildTable{Action: actionApply}, failedJob(minute(0), minute(5), ""))
+			plan := foundation.build(t, database.FoundationBuildTable{Action: actionPlan}, succeededJob(minute(2), minute(3)))
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, want: foundations.ErrPlanStale}
+		},
+		"DestroyWithDependents": func(ctx context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planOf(t, foundation, apply, planModeDestroy)
+			foundation.dependentWorkspace(ctx, t)
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionDestroy, want: foundations.ErrDestroyProtected}
+		},
+		"ApplyWithDependents": func(ctx context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planOf(t, foundation, apply, planModeNormal)
+			foundation.dependentWorkspace(ctx, t)
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := f.asAdmin(testutil.Context(t, testutil.WaitShort))
+
+			tc := setup(ctx, t)
+			var got database.FoundationBuild
+			err := f.withLock(ctx, tc.foundation, policy.ActionApply, func(_ database.Store, locked *foundations.Locked) error {
+				plan, err := locked.CheckRun(ctx, tc.planBuildID, tc.action)
+				got = plan
+				return err
+			})
+			switch {
+			case tc.wantError:
+				require.Error(t, err)
+				require.NotErrorIs(t, err, foundations.ErrNotSucceededPlan)
+				require.NotErrorIs(t, err, foundations.ErrPlanModeMismatch)
+			case tc.wantInProgress != uuid.Nil:
+				var inProgress foundations.BuildInProgressError
+				require.ErrorAs(t, err, &inProgress)
+				require.Equal(t, tc.wantInProgress, inProgress.Build.ID)
+			case tc.want != nil:
+				require.ErrorIs(t, err, tc.want)
+			default:
+				require.NoError(t, err)
+				require.Equal(t, tc.planBuildID, got.ID)
+			}
+			if err != nil {
+				require.Equal(t, database.FoundationBuild{}, got)
+			}
+		})
+	}
+}
+
+func TestLocked_CheckStatePush(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	stateFile := func(lineage string, serial int64) []byte {
+		return []byte(fmt.Sprintf(`{"version": 4, "serial": %d, "lineage": %q, "resources": []}`, serial, lineage))
+	}
+	// withState returns a foundation whose build 1 holds the given state.
+	withState := func(t *testing.T, state []byte) (testFoundation, database.FoundationBuild) {
+		foundation := f.foundation(t, database.Foundation{})
+		apply := foundation.build(t, database.FoundationBuildTable{
+			Action:           actionApply,
+			ProvisionerState: state,
+		}, succeededJob(minute(0), minute(1)))
+		return foundation, apply
+	}
+
+	// otherVersion returns a second, newer version of the foundation.
+	otherVersion := func(t *testing.T, foundation testFoundation) database.FoundationVersion {
+		return dbgen.FoundationVersion(t, f.seedDB, database.FoundationVersion{FoundationID: foundation.ID, FileID: f.file.ID, CreatedBy: f.admin.ID})
+	}
+
+	type testCase struct {
+		foundation testFoundation
+		pushed     foundations.State
+		expected   uuid.NullUUID
+		force      bool
+		// version is the version the push names. Not valid means none.
+		version uuid.NullUUID
+		// wantVersion is the version the Plan of the push runs. It is only
+		// compared when the state may be pushed, and uuid.Nil stands for the
+		// foundation's first version.
+		wantVersion uuid.UUID
+		// want is the refusal. nil means the state may be pushed.
+		want error
+		// wantInProgress is the build a BuildInProgressError names.
+		wantInProgress uuid.UUID
+		// wantError is set when the answer is an error that is no refusal.
+		wantError bool
+	}
+	for name, setup := range map[string]func(t *testing.T) testCase{
+		"NoStateYet": func(t *testing.T) testCase {
+			foundation := f.foundation(t, database.Foundation{})
+			return testCase{foundation: foundation, pushed: foundations.State{Lineage: "b", Serial: 0}, version: nullUUID(foundation.version.ID)}
+		},
+		"NoStateYetAndNoVersion": func(t *testing.T) testCase {
+			return testCase{
+				foundation: f.foundation(t, database.Foundation{}),
+				pushed:     foundations.State{Lineage: "b", Serial: 0},
+				want:       foundations.ErrStatePushNeedsVersion,
+			}
+		},
+		"NoStateYetButOneExpected": func(t *testing.T) testCase {
+			foundation := f.foundation(t, database.Foundation{})
+			expected := nullUUID(uuid.New())
+			return testCase{
+				foundation: foundation,
+				pushed:     foundations.State{Lineage: "b", Serial: 0},
+				expected:   expected,
+				version:    nullUUID(foundation.version.ID),
+				want:       foundations.StateBuildChangedError{Expected: expected, Current: uuid.NullUUID{}},
+			}
+		},
+		"VersionOfTheStateBuildAlthoughANewerOneExists": func(t *testing.T) testCase {
+			foundation, apply := withState(t, stateFile("a", 5))
+			otherVersion(t, foundation)
+			return testCase{foundation: foundation, pushed: foundations.State{Lineage: "a", Serial: 6}, expected: nullUUID(apply.ID)}
+		},
+		"NamedVersion": func(t *testing.T) testCase {
+			foundation, apply := withState(t, stateFile("a", 5))
+			named := otherVersion(t, foundation)
+			return testCase{
+				foundation:  foundation,
+				pushed:      foundations.State{Lineage: "a", Serial: 6},
+				expected:    nullUUID(apply.ID),
+				version:     nullUUID(named.ID),
+				wantVersion: named.ID,
+			}
+		},
+		"VersionOfAnotherFoundation": func(t *testing.T) testCase {
+			foundation, apply := withState(t, stateFile("a", 5))
+			return testCase{
+				foundation: foundation,
+				pushed:     foundations.State{Lineage: "a", Serial: 6},
+				expected:   nullUUID(apply.ID),
+				version:    nullUUID(f.foundation(t, database.Foundation{}).version.ID),
+				want:       foundations.ErrVersionNotOfFoundation,
+			}
+		},
+		"VersionOfADeletedFoundation": func(t *testing.T) testCase {
+			foundation, apply := withState(t, stateFile("a", 5))
+			return testCase{
+				foundation: foundation,
+				pushed:     foundations.State{Lineage: "a", Serial: 6},
+				expected:   nullUUID(apply.ID),
+				version:    nullUUID(f.foundation(t, database.Foundation{Deleted: true}).version.ID),
+				want:       foundations.ErrVersionNotFound,
+			}
+		},
+		"UnknownVersion": func(t *testing.T) testCase {
+			return testCase{
+				foundation: f.foundation(t, database.Foundation{}),
+				pushed:     foundations.State{Lineage: "b", Serial: 0},
+				version:    nullUUID(uuid.New()),
+				want:       foundations.ErrVersionNotFound,
+			}
+		},
+		"VersionOfAFoundationThatIsNotReadable": func(t *testing.T) testCase {
+			otherOrg := dbgen.Organization(t, f.seedDB, database.Organization{})
+			unreadable := dbgen.Foundation(t, f.seedDB, database.Foundation{OrganizationID: otherOrg.ID, CreatedBy: f.admin.ID})
+			version := dbgen.FoundationVersion(t, f.seedDB, database.FoundationVersion{FoundationID: unreadable.ID, FileID: f.file.ID, CreatedBy: f.admin.ID})
+			return testCase{
+				foundation: f.foundation(t, database.Foundation{}),
+				pushed:     foundations.State{Lineage: "b", Serial: 0},
+				version:    nullUUID(version.ID),
+				want:       foundations.ErrVersionNotFound,
+			}
+		},
+		"StateButNoneExpected": func(t *testing.T) testCase {
+			foundation, apply := withState(t, stateFile("a", 5))
+			return testCase{
+				foundation: foundation,
+				pushed:     foundations.State{Lineage: "a", Serial: 6},
+				want:       foundations.StateBuildChangedError{Expected: uuid.NullUUID{}, Current: nullUUID(apply.ID)},
+			}
+		},
+		"StateOnAnotherBuildThanExpected": func(t *testing.T) testCase {
+			foundation, apply := withState(t, stateFile("a", 5))
+			pushed := foundation.build(t, database.FoundationBuildTable{Action: actionPlan, ProvisionerState: stateFile("a", 6)}, queuedJob())
+			return testCase{
+				foundation: foundation,
+				pushed:     foundations.State{Lineage: "a", Serial: 7},
+				expected:   nullUUID(apply.ID),
+				want:       foundations.StateBuildChangedError{Expected: nullUUID(apply.ID), Current: nullUUID(pushed.ID)},
+			}
+		},
+		"HigherSerial": func(t *testing.T) testCase {
+			foundation, apply := withState(t, stateFile("a", 5))
+			return testCase{foundation: foundation, pushed: foundations.State{Lineage: "a", Serial: 6}, expected: nullUUID(apply.ID)}
+		},
+		"EqualSerial": func(t *testing.T) testCase {
+			foundation, apply := withState(t, stateFile("a", 5))
+			return testCase{foundation: foundation, pushed: foundations.State{Lineage: "a", Serial: 5}, expected: nullUUID(apply.ID)}
+		},
+		"LowerSerial": func(t *testing.T) testCase {
+			foundation, apply := withState(t, stateFile("a", 5))
+			return testCase{
+				foundation: foundation,
+				pushed:     foundations.State{Lineage: "a", Serial: 4},
+				expected:   nullUUID(apply.ID),
+				want:       foundations.StateSerialError{Previous: 5, Next: 4},
+			}
+		},
+		"AnotherLineage": func(t *testing.T) testCase {
+			foundation, apply := withState(t, stateFile("a", 5))
+			return testCase{
+				foundation: foundation,
+				pushed:     foundations.State{Lineage: "b", Serial: 6},
+				expected:   nullUUID(apply.ID),
+				want:       foundations.StateLineageError{Previous: "a", Next: "b"},
+			}
+		},
+		"ForcedPastLineageAndSerial": func(t *testing.T) testCase {
+			foundation, apply := withState(t, stateFile("a", 5))
+			return testCase{foundation: foundation, pushed: foundations.State{Lineage: "b", Serial: 1}, expected: nullUUID(apply.ID), force: true}
+		},
+		"ForcedWithStateOnAnotherBuildThanExpected": func(t *testing.T) testCase {
+			foundation, apply := withState(t, stateFile("a", 5))
+			return testCase{
+				foundation: foundation,
+				pushed:     foundations.State{Lineage: "a", Serial: 6},
+				force:      true,
+				want:       foundations.StateBuildChangedError{Expected: uuid.NullUUID{}, Current: nullUUID(apply.ID)},
+			}
+		},
+		"WhileApplyQueued": func(t *testing.T) testCase {
+			foundation, apply := withState(t, stateFile("a", 5))
+			queued := foundation.build(t, database.FoundationBuildTable{Action: actionApply}, queuedJob())
+			return testCase{
+				foundation:     foundation,
+				pushed:         foundations.State{Lineage: "a", Serial: 6},
+				expected:       nullUUID(apply.ID),
+				wantInProgress: queued.ID,
+			}
+		},
+		"ForcedWhileApplyQueued": func(t *testing.T) testCase {
+			foundation, apply := withState(t, stateFile("a", 5))
+			queued := foundation.build(t, database.FoundationBuildTable{Action: actionApply}, queuedJob())
+			return testCase{
+				foundation:     foundation,
+				pushed:         foundations.State{Lineage: "a", Serial: 6},
+				expected:       nullUUID(apply.ID),
+				force:          true,
+				wantInProgress: queued.ID,
+			}
+		},
+		"CurrentStateIsNoStateFile": func(t *testing.T) testCase {
+			foundation, apply := withState(t, []byte("not a state file"))
+			return testCase{foundation: foundation, pushed: foundations.State{Lineage: "a", Serial: 6}, expected: nullUUID(apply.ID), wantError: true}
+		},
+		"ForcedOverAStateThatIsNoStateFile": func(t *testing.T) testCase {
+			foundation, apply := withState(t, []byte("not a state file"))
+			return testCase{foundation: foundation, pushed: foundations.State{Lineage: "a", Serial: 6}, expected: nullUUID(apply.ID), force: true}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := f.asAdmin(testutil.Context(t, testutil.WaitShort))
+
+			tc := setup(t)
+			var got database.FoundationVersion
+			err := f.withLock(ctx, tc.foundation, policy.ActionApply, func(_ database.Store, locked *foundations.Locked) error {
+				var err error
+				got, err = locked.CheckStatePush(ctx, foundations.StatePush{
+					State:                tc.pushed,
+					ExpectedStateBuildID: tc.expected,
+					Force:                tc.force,
+					VersionID:            tc.version,
+				})
+				return err
+			})
+			switch {
+			case tc.wantError:
+				require.Error(t, err)
+				var invalid foundations.StateInvalidError
+				require.False(t, errors.As(err, &invalid), "the pushed state is not at fault")
+			case tc.wantInProgress != uuid.Nil:
+				var inProgress foundations.BuildInProgressError
+				require.ErrorAs(t, err, &inProgress)
+				require.Equal(t, tc.wantInProgress, inProgress.Build.ID)
+			case tc.want != nil:
+				// WithLock wraps the refusal, so compare what it unwraps to.
+				require.ErrorIs(t, err, tc.want)
+			default:
+				require.NoError(t, err)
+				wantVersion := tc.wantVersion
+				if wantVersion == uuid.Nil {
+					wantVersion = tc.foundation.version.ID
+				}
+				require.Equal(t, wantVersion, got.ID)
+			}
+		})
+	}
+}
+
+func TestLocked_CheckDelete(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	const (
+		managedResource = `{"mode": "managed", "type": "null_resource", "name": "a", "instances": []}`
+		dataSource      = `{"mode": "data", "type": "null_data_source", "name": "b", "instances": []}`
+	)
+	stateFile := func(resources string) []byte {
+		return []byte(fmt.Sprintf(`{"version": 4, "serial": 1, "lineage": "a", "resources": [%s]}`, resources))
+	}
+	// applied returns a foundation whose only build is an Apply that
+	// succeeded and holds the given state.
+	applied := func(t *testing.T, state []byte) testFoundation {
+		foundation := f.foundation(t, database.Foundation{})
+		foundation.build(t, database.FoundationBuildTable{
+			Action:           actionApply,
+			ProvisionerState: state,
+		}, succeededJob(minute(0), minute(1)))
+		return foundation
+	}
+	neverApplied := func(t *testing.T) testFoundation {
+		return f.foundation(t, database.Foundation{})
+	}
+	var (
+		orphan         = foundations.DeleteOverrides{Orphan: true}
+		force          = foundations.DeleteOverrides{Force: true}
+		orphanAndForce = foundations.DeleteOverrides{Orphan: true, Force: true}
+	)
+
+	type testCase struct {
+		foundation testFoundation
+		overrides  foundations.DeleteOverrides
+		// asDeleter runs the check for a caller who can read and delete the
+		// foundation, and nothing else. asApplier runs it for a caller who
+		// can read and apply the foundation, and nothing else.
+		// asDeleterWithAttach runs it for a caller who can read and delete
+		// the foundation and attach templates to it, and nothing else.
+		// asDeleterWithApply runs it for a caller who can read, delete and
+		// apply the foundation, and nothing else.
+		asDeleter           bool
+		asApplier           bool
+		asDeleterWithAttach bool
+		asDeleterWithApply  bool
+		// want is the refusal. nil means the foundation may be deleted.
+		want error
+		// wantInProgress is the build a BuildInProgressError names, and
+		// wantAttached the templates a TemplatesAttachedError lists.
+		wantInProgress uuid.UUID
+		wantAttached   []uuid.UUID
+		// wantUnauthorized and wantError are set when the answer is an error
+		// that is no refusal.
+		wantUnauthorized bool
+		wantError        bool
+	}
+	for name, setup := range map[string]func(ctx context.Context, t *testing.T) testCase{
+		"NeverApplied": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: neverApplied(t)}
+		},
+		"NeverAppliedByDeleter": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: neverApplied(t), asDeleter: true}
+		},
+		"StateHoldsNoResources": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: applied(t, stateFile(""))}
+		},
+		"StateHoldsOnlyDataSources": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: applied(t, stateFile(dataSource))}
+		},
+		"StateHoldsResources": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: applied(t, stateFile(dataSource+","+managedResource)), want: foundations.ErrStateHoldsResources}
+		},
+		"StateHoldsResourcesOrphan": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: applied(t, stateFile(managedResource)), overrides: orphan}
+		},
+		"StateHoldsResourcesForce": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: applied(t, stateFile(managedResource)), overrides: force, want: foundations.ErrStateHoldsResources}
+		},
+		// A foundation that has state: one caller may apply and not delete,
+		// one may delete and not apply, and the template admin may do both.
+		"StateByDeleter": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: applied(t, stateFile("")), asDeleter: true, want: foundations.ErrDeleteNeedsApply}
+		},
+		"StateByApplier": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: applied(t, stateFile("")), asApplier: true, wantUnauthorized: true}
+		},
+		"StateHoldsResourcesByDeleter": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: applied(t, stateFile(managedResource)), asDeleter: true, want: foundations.ErrDeleteNeedsApply}
+		},
+		"StateHoldsResourcesOrphanByDeleter": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: applied(t, stateFile(managedResource)), overrides: orphan, asDeleter: true, want: foundations.ErrDeleteNeedsApply}
+		},
+		"NeverAppliedOrphanByDeleter": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: neverApplied(t), overrides: orphan, asDeleter: true, want: foundations.ErrDeleteNeedsApply}
+		},
+		"ApplyFailedWithNoStateOrphanByDeleter": func(_ context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			foundation.build(t, database.FoundationBuildTable{Action: actionApply}, failedJob(minute(0), minute(1), ""))
+			return testCase{foundation: foundation, overrides: orphan, asDeleter: true, want: foundations.ErrDeleteNeedsApply}
+		},
+		// The permission is reported before a build in progress.
+		"ApplyQueuedByDeleter": func(_ context.Context, t *testing.T) testCase {
+			foundation := applied(t, stateFile(""))
+			foundation.build(t, database.FoundationBuildTable{Action: actionApply}, queuedJob())
+			return testCase{foundation: foundation, asDeleter: true, want: foundations.ErrDeleteNeedsApply}
+		},
+		// A forced delete of a foundation that no template is attached to,
+		// by a caller who may not attach. The permission is reported before
+		// a build in progress.
+		"ApplyQueuedForceByDeleter": func(_ context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			foundation.build(t, database.FoundationBuildTable{Action: actionApply}, queuedJob())
+			return testCase{foundation: foundation, overrides: force, asDeleter: true, want: foundations.ErrDeleteNeedsAttach}
+		},
+		"TemplateAttachedForceByDeleterWithAttach": func(ctx context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			foundation.attachTemplate(ctx, t)
+			return testCase{foundation: foundation, overrides: force, asDeleterWithAttach: true}
+		},
+		// apply is reported before attach.
+		"StateForceByDeleter": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: applied(t, stateFile("")), overrides: force, asDeleter: true, want: foundations.ErrDeleteNeedsApply}
+		},
+		"StateForceByDeleterWithApply": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: applied(t, stateFile("")), overrides: force, asDeleterWithApply: true, want: foundations.ErrDeleteNeedsAttach}
+		},
+		"StoredStateIsNoStateFile": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: applied(t, []byte("not a state file")), wantError: true}
+		},
+		"StoredStateIsNoStateFileOrphan": func(_ context.Context, t *testing.T) testCase {
+			return testCase{foundation: applied(t, []byte("not a state file")), overrides: orphan}
+		},
+		"ApplyFailedWithNoState": func(_ context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			foundation.build(t, database.FoundationBuildTable{Action: actionApply}, failedJob(minute(0), minute(1), ""))
+			return testCase{foundation: foundation, want: foundations.ErrStateMayBeIncomplete}
+		},
+		"ApplyFailedWithNoStateByDeleter": func(_ context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			foundation.build(t, database.FoundationBuildTable{Action: actionApply}, failedJob(minute(0), minute(1), ""))
+			return testCase{foundation: foundation, asDeleter: true, want: foundations.ErrStateMayBeIncomplete}
+		},
+		"ApplyFailedWithNoStateOrphan": func(_ context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			foundation.build(t, database.FoundationBuildTable{Action: actionApply}, failedJob(minute(0), minute(1), ""))
+			return testCase{foundation: foundation, overrides: orphan}
+		},
+		"TerraformKilled": func(_ context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			foundation.build(t, database.FoundationBuildTable{
+				Action:           actionApply,
+				ProvisionerState: stateFile(""),
+			}, failedJob(minute(0), minute(1), foundations.JobErrorCodeTerraformKilled))
+			return testCase{foundation: foundation, want: foundations.ErrStateMayBeIncomplete}
+		},
+		"TemplateAttached": func(ctx context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			first := foundation.attachTemplate(ctx, t)
+			second := foundation.attachTemplate(ctx, t)
+			attached := []uuid.UUID{first.ID, second.ID}
+			slices.SortFunc(attached, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+			return testCase{foundation: foundation, wantAttached: attached}
+		},
+		"TemplateAttachedOrphan": func(ctx context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			template := foundation.attachTemplate(ctx, t)
+			return testCase{foundation: foundation, overrides: orphan, wantAttached: []uuid.UUID{template.ID}}
+		},
+		"TemplateAttachedForce": func(ctx context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			foundation.attachTemplate(ctx, t)
+			return testCase{foundation: foundation, overrides: force}
+		},
+		// Attached templates are reported before the state.
+		"TemplateAttachedAndStateHoldsResources": func(ctx context.Context, t *testing.T) testCase {
+			foundation := applied(t, stateFile(managedResource))
+			template := foundation.attachTemplate(ctx, t)
+			return testCase{foundation: foundation, wantAttached: []uuid.UUID{template.ID}}
+		},
+		// Dependent workspaces are reported before attached templates.
+		"DependentWorkspaces": func(ctx context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			foundation.dependentWorkspace(ctx, t)
+			return testCase{foundation: foundation, want: foundations.ErrDestroyProtected}
+		},
+		// Neither override lifts dependent workspaces.
+		"DependentWorkspacesOrphanAndForce": func(ctx context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			foundation.dependentWorkspace(ctx, t)
+			return testCase{foundation: foundation, overrides: orphanAndForce, want: foundations.ErrDestroyProtected}
+		},
+		"DependentWorkspacesUnprotected": func(ctx context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			template := foundation.dependentWorkspace(ctx, t)
+			foundation.disableDestroyProtection(ctx, t)
+			return testCase{foundation: foundation, wantAttached: []uuid.UUID{template.ID}}
+		},
+		"DependentWorkspacesUnprotectedForce": func(ctx context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			foundation.dependentWorkspace(ctx, t)
+			foundation.disableDestroyProtection(ctx, t)
+			return testCase{foundation: foundation, overrides: force}
+		},
+		// A build in progress is reported before dependent workspaces, and
+		// neither override lifts it.
+		"ApplyQueued": func(ctx context.Context, t *testing.T) testCase {
+			foundation := neverApplied(t)
+			foundation.dependentWorkspace(ctx, t)
+			queued := foundation.build(t, database.FoundationBuildTable{Action: actionApply}, queuedJob())
+			return testCase{foundation: foundation, overrides: orphanAndForce, wantInProgress: queued.ID}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
+
+			tc := setup(ctx, t)
+			ctx = f.asAdmin(ctx)
+			if tc.asDeleter {
+				ctx = f.asDeleter(ctx)
+			}
+			if tc.asApplier {
+				ctx = f.as(ctx, policy.ActionRead, policy.ActionApply)
+			}
+			if tc.asDeleterWithAttach {
+				ctx = f.as(ctx, policy.ActionRead, policy.ActionDelete, policy.ActionAttach)
+			}
+			if tc.asDeleterWithApply {
+				ctx = f.as(ctx, policy.ActionRead, policy.ActionDelete, policy.ActionApply)
+			}
+			err := f.withLock(ctx, tc.foundation, policy.ActionDelete, func(_ database.Store, locked *foundations.Locked) error {
+				return locked.CheckDelete(ctx, tc.overrides)
+			})
+			var (
+				inProgress foundations.BuildInProgressError
+				attached   foundations.TemplatesAttachedError
+			)
+			switch {
+			case tc.wantUnauthorized:
+				require.True(t, httpapi.IsUnauthorizedError(err), "unexpected error: %v", err)
+			case tc.wantError:
+				require.Error(t, err)
+				require.False(t, httpapi.IsUnauthorizedError(err))
+				require.NotErrorIs(t, err, foundations.ErrStateHoldsResources)
+				var invalid foundations.StateInvalidError
+				require.False(t, errors.As(err, &invalid), "no state was pushed")
+			case tc.wantInProgress != uuid.Nil:
+				require.ErrorAs(t, err, &inProgress)
+				require.Equal(t, tc.wantInProgress, inProgress.Build.ID)
+			case tc.wantAttached != nil:
+				require.ErrorAs(t, err, &attached)
+				require.Equal(t, tc.wantAttached, attached.TemplateIDs)
+			case tc.want != nil:
+				require.ErrorIs(t, err, tc.want)
+			default:
+				require.NoError(t, err)
+			}
+		})
+	}
+}

@@ -1,0 +1,423 @@
+package foundations
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"github.com/google/uuid"
+	"golang.org/x/xerrors"
+
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/httpapi/httpapiconstraints"
+	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
+)
+
+// Locked is a foundation whose row is locked until the transaction ends. No
+// build of the foundation can be created while it is, so what its checks
+// read of the foundation's builds holds until the caller creates one.
+//
+// CheckDestroyProtection and CheckDelete also read the templates attached to
+// the foundation and the workspaces that depend on it. What they read of
+// those holds only against a writer that takes this lock too: the route that
+// attaches a template has to, and a workspace start has to lock the row,
+// which nothing does yet.
+//
+// A Locked comes from WithLock and is not used after it returns.
+type Locked struct {
+	tx         database.Store
+	auth       rbac.Authorizer
+	foundation database.Foundation
+}
+
+// isolationReadCommitted is how PostgreSQL names the isolation level that
+// the checks of Locked need.
+const isolationReadCommitted = "read committed"
+
+// WithLock runs fn in a read committed transaction that holds the lock on
+// the foundation's row. foundation is the foundation as the caller read it.
+//
+// Before it locks, WithLock asks auth whether the subject of ctx may do
+// action with the foundation. The error says that the caller is not
+// authorized when it may not. The error is sql.ErrNoRows when the foundation
+// does not exist, is deleted, or cannot be read by the caller.
+//
+// db must not be a transaction of another isolation level: the checks of
+// Locked would then read that transaction's snapshot. WithLock fails when
+// it is.
+func WithLock(ctx context.Context, db database.Store, auth rbac.Authorizer, foundation database.Foundation, action policy.Action, fn func(tx database.Store, locked *Locked) error) error {
+	if err := authorize(ctx, auth, policy.ActionRead, foundation); err != nil {
+		if isUnauthorized(err) {
+			return xerrors.Errorf("read foundation %s: %w", foundation.ID, sql.ErrNoRows)
+		}
+		return xerrors.Errorf("read foundation %s: %w", foundation.ID, err)
+	}
+	if err := authorize(ctx, auth, action, foundation); err != nil {
+		return xerrors.Errorf("%s foundation %s: %w", action, foundation.ID, err)
+	}
+	return db.InTx(func(tx database.Store) error {
+		locked, err := tx.GetFoundationByIDForUpdate(ctx, foundation.ID)
+		if err != nil {
+			if isNotFound(err) {
+				return xerrors.Errorf("lock foundation %s: %w", foundation.ID, sql.ErrNoRows)
+			}
+			return xerrors.Errorf("lock foundation %s: %w", foundation.ID, err)
+		}
+		if locked.Deleted {
+			return xerrors.Errorf("lock foundation %s: it is deleted: %w", foundation.ID, sql.ErrNoRows)
+		}
+		isolation, err := tx.GetTransactionIsolation(ctx)
+		if err != nil {
+			return xerrors.Errorf("get transaction isolation: %w", err)
+		}
+		if isolation != isolationReadCommitted {
+			return xerrors.Errorf("lock foundation %s: the transaction is %s, and the checks of a locked foundation need %s", foundation.ID, isolation, isolationReadCommitted)
+		}
+		return fn(tx, &Locked{tx: tx, auth: auth, foundation: locked})
+	}, &database.TxOptions{
+		Isolation:    sql.LevelReadCommitted,
+		TxIdentifier: "foundation_lock",
+	})
+}
+
+// authorize asks auth whether the subject of ctx may do action with the
+// foundation. The error says that the caller is not authorized when it may
+// not.
+func authorize(ctx context.Context, auth rbac.Authorizer, action policy.Action, foundation database.Foundation) error {
+	actor, ok := dbauthz.ActorFromContext(ctx)
+	if !ok {
+		return dbauthz.NotAuthorizedError{Err: dbauthz.ErrNoActor}
+	}
+	if err := auth.Authorize(ctx, actor, action, foundation.RBACObject()); err != nil {
+		return dbauthz.NotAuthorizedError{Err: err}
+	}
+	return nil
+}
+
+// Foundation returns the foundation as it was read when its row was locked.
+func (l *Locked) Foundation() database.Foundation {
+	return l.foundation
+}
+
+// Summary returns the foundation's summary.
+func (l *Locked) Summary(ctx context.Context) (Summary, error) {
+	return SummaryByID(ctx, l.tx, l.foundation.ID)
+}
+
+// CheckNoBuildInProgress refuses, with a BuildInProgressError, while an Apply
+// or a Destroy of the foundation has not finished.
+func (l *Locked) CheckNoBuildInProgress(ctx context.Context) error {
+	summary, err := l.Summary(ctx)
+	if err != nil {
+		return err
+	}
+	if summary.InProgress != nil {
+		return BuildInProgressError{Build: *summary.InProgress}
+	}
+	return nil
+}
+
+// CheckDestroyProtection refuses, with ErrDestroyProtected, while workspaces
+// depend on the foundation and prevent_destroy_with_workspaces is on.
+func (l *Locked) CheckDestroyProtection(ctx context.Context) error {
+	if !l.foundation.PreventDestroyWithWorkspaces {
+		return nil
+	}
+	hasDependents, err := l.tx.HasFoundationDependentWorkspaces(ctx, l.foundation.ID)
+	if err != nil {
+		return xerrors.Errorf("check for dependent workspaces: %w", err)
+	}
+	if hasDependents {
+		return ErrDestroyProtected
+	}
+	return nil
+}
+
+// version returns the version with the given ID. It refuses, with
+// ErrVersionNotFound, an ID that names no version that the caller can read
+// or a version of a deleted foundation, and with ErrVersionNotOfFoundation,
+// a version of another foundation.
+func (l *Locked) version(ctx context.Context, versionID uuid.UUID) (database.FoundationVersion, error) {
+	version, err := l.tx.GetFoundationVersionByID(ctx, versionID)
+	if err != nil {
+		if isNotFound(err) {
+			return database.FoundationVersion{}, ErrVersionNotFound
+		}
+		return database.FoundationVersion{}, xerrors.Errorf("get version %s: %w", versionID, err)
+	}
+	if version.FoundationID != l.foundation.ID {
+		notFound, err := l.foundationNotFound(ctx, version.FoundationID)
+		if err != nil {
+			return database.FoundationVersion{}, err
+		}
+		if notFound {
+			return database.FoundationVersion{}, ErrVersionNotFound
+		}
+		return database.FoundationVersion{}, ErrVersionNotOfFoundation
+	}
+	return version, nil
+}
+
+// foundationNotFound reports whether the foundation with the given ID does
+// not exist, cannot be read by the caller, or is deleted.
+func (l *Locked) foundationNotFound(ctx context.Context, foundationID uuid.UUID) (bool, error) {
+	foundation, err := l.tx.GetFoundationByID(ctx, foundationID)
+	if err != nil {
+		if isNotFound(err) {
+			return true, nil
+		}
+		return false, xerrors.Errorf("get foundation %s: %w", foundationID, err)
+	}
+	return foundation.Deleted, nil
+}
+
+// CheckRun returns the Plan with the given ID when it may be run as an Apply
+// or a Destroy, which is what action names. It refuses with:
+//   - ErrPlanBuildNotFound when the ID names no build that the caller can
+//     read, or a build of a deleted foundation.
+//   - ErrNotSucceededPlan when the build is not a Plan of the foundation
+//     that succeeded.
+//   - ErrPlanModeMismatch when an Apply is given a destroy Plan, or a Destroy
+//     a normal one.
+//   - ErrPlanFileMissing when the Plan's plan file is no longer stored.
+//   - BuildInProgressError while an Apply or a Destroy has not finished.
+//   - ErrPlanStale when the state changed, or an Apply or a Destroy ran,
+//     since the Plan started.
+//   - ErrDestroyProtected for a Destroy while workspaces depend on the
+//     foundation and prevent_destroy_with_workspaces is on.
+func (l *Locked) CheckRun(ctx context.Context, planBuildID uuid.UUID, action database.FoundationBuildAction) (database.FoundationBuild, error) {
+	plan, err := l.tx.GetFoundationBuildByID(ctx, planBuildID)
+	if err != nil {
+		if isNotFound(err) {
+			return database.FoundationBuild{}, ErrPlanBuildNotFound
+		}
+		return database.FoundationBuild{}, xerrors.Errorf("get plan build %s: %w", planBuildID, err)
+	}
+	if plan.FoundationID != l.foundation.ID {
+		notFound, err := l.foundationNotFound(ctx, plan.FoundationID)
+		if err != nil {
+			return database.FoundationBuild{}, err
+		}
+		if notFound {
+			return database.FoundationBuild{}, ErrPlanBuildNotFound
+		}
+	}
+	jobs, err := l.tx.GetProvisionerJobsByIDs(ctx, []uuid.UUID{plan.JobID})
+	if err != nil {
+		return database.FoundationBuild{}, xerrors.Errorf("get job of plan build %s: %w", plan.ID, err)
+	}
+	if len(jobs) != 1 {
+		return database.FoundationBuild{}, xerrors.Errorf("plan build %s has %d jobs", plan.ID, len(jobs))
+	}
+	summary, err := l.Summary(ctx)
+	if err != nil {
+		return database.FoundationBuild{}, err
+	}
+
+	if err := summary.checkRun(plan, jobs[0], action); err != nil {
+		return database.FoundationBuild{}, err
+	}
+	if action == database.FoundationBuildActionDestroy {
+		if err := l.CheckDestroyProtection(ctx); err != nil {
+			return database.FoundationBuild{}, err
+		}
+	}
+	return plan, nil
+}
+
+// StatePush is a request to replace the state of a foundation.
+type StatePush struct {
+	// State is what the pushed state file holds.
+	State State
+	// ExpectedStateBuildID is the build the pusher takes to hold the current
+	// state. It is not valid when the pusher takes the foundation to have
+	// none.
+	ExpectedStateBuildID uuid.NullUUID
+	// Force skips the comparison of the pushed state's lineage and serial
+	// with the current state's.
+	Force bool
+	// VersionID is the version that the Plan of the push runs. It is not
+	// valid when the push names none.
+	VersionID uuid.NullUUID
+}
+
+// CheckStatePush returns the version that the Plan of a state push runs. A
+// push that names no version gets the version of the build that holds the
+// current state. It refuses a push that may not replace the foundation's
+// current state, with:
+//   - BuildInProgressError while an Apply or a Destroy has not finished.
+//   - StateBuildChangedError when another build holds the current state than
+//     the push expects.
+//   - StateLineageError or StateSerialError when the pushed state does not
+//     continue the current state, unless the push is forced.
+//   - ErrStatePushNeedsVersion when the push names no version and the
+//     foundation has no state.
+//   - ErrVersionNotFound when the push names a version that does not exist
+//     or that the caller cannot read.
+//   - ErrVersionNotOfFoundation when the push names a version that is not a
+//     version of the foundation.
+func (l *Locked) CheckStatePush(ctx context.Context, push StatePush) (database.FoundationVersion, error) {
+	summary, err := l.Summary(ctx)
+	if err != nil {
+		return database.FoundationVersion{}, err
+	}
+	if summary.InProgress != nil {
+		return database.FoundationVersion{}, BuildInProgressError{Build: *summary.InProgress}
+	}
+	if summary.StateBuildID != push.ExpectedStateBuildID {
+		return database.FoundationVersion{}, StateBuildChangedError{Expected: push.ExpectedStateBuildID, Current: summary.StateBuildID}
+	}
+
+	versionID := push.VersionID
+	if summary.StateBuildID.Valid {
+		if !push.Force {
+			current, err := l.stateOfBuild(ctx, summary.StateBuildID.UUID)
+			if err != nil {
+				return database.FoundationVersion{}, err
+			}
+			if err := CheckStateContinues(&current, push.State); err != nil {
+				return database.FoundationVersion{}, err
+			}
+		}
+		if !versionID.Valid {
+			stateBuild, err := l.tx.GetFoundationBuildByID(ctx, summary.StateBuildID.UUID)
+			if err != nil {
+				return database.FoundationVersion{}, xerrors.Errorf("get state build %s: %w", summary.StateBuildID.UUID, err)
+			}
+			versionID = uuid.NullUUID{UUID: stateBuild.FoundationVersionID, Valid: true}
+		}
+	}
+	if !versionID.Valid {
+		return database.FoundationVersion{}, ErrStatePushNeedsVersion
+	}
+	return l.version(ctx, versionID.UUID)
+}
+
+// stateOfBuild reads the state that a build holds.
+func (l *Locked) stateOfBuild(ctx context.Context, buildID uuid.UUID) (State, error) {
+	row, err := l.tx.GetFoundationBuildProvisionerStateByID(ctx, buildID)
+	if err != nil {
+		return State{}, xerrors.Errorf("get state of build %s: %w", buildID, err)
+	}
+	state, err := ParseState(row.ProvisionerState)
+	if err != nil {
+		// Not wrapped: a StateInvalidError refuses a pushed state, and this
+		// is a stored one.
+		return State{}, xerrors.Errorf("parse state of build %s: %s", buildID, err.Error())
+	}
+	return state, nil
+}
+
+// DeleteOverrides are what a delete of a foundation is asked to go ahead
+// in spite of.
+type DeleteOverrides struct {
+	// Orphan deletes a foundation whose state holds resources, or may be
+	// incomplete, and leaves its resources in place. CheckDelete asks for
+	// apply when it is set.
+	Orphan bool
+	// Force deletes a foundation that templates are attached to.
+	// CheckDelete asks for attach when it is set.
+	Force bool
+}
+
+// CheckDelete refuses a delete of the foundation. It refuses, in this order,
+// with:
+//   - ErrDeleteNeedsApply when the delete is an orphan delete or the
+//     foundation has state, and the caller may not apply the foundation.
+//   - ErrDeleteNeedsAttach when the delete is forced and the caller may not
+//     attach templates to the foundation.
+//   - BuildInProgressError while an Apply or a Destroy has not finished.
+//   - ErrDestroyProtected while workspaces depend on the foundation and
+//     prevent_destroy_with_workspaces is on.
+//   - TemplatesAttachedError while templates are attached, unless the delete
+//     is forced.
+//   - ErrStateMayBeIncomplete or ErrStateHoldsResources, unless the delete is
+//     an orphan delete.
+//
+// The current state is read, to count its resources, when nothing before it
+// refuses, the delete is not an orphan delete and a build holds state.
+func (l *Locked) CheckDelete(ctx context.Context, overrides DeleteOverrides) error {
+	summary, err := l.Summary(ctx)
+	if err != nil {
+		return err
+	}
+	if err := l.checkDeleteNeedsApply(ctx, summary, overrides); err != nil {
+		return err
+	}
+	if err := l.checkDeleteNeedsAttach(ctx, overrides); err != nil {
+		return err
+	}
+	if summary.InProgress != nil {
+		return BuildInProgressError{Build: *summary.InProgress}
+	}
+	if err := l.CheckDestroyProtection(ctx); err != nil {
+		return err
+	}
+	if !overrides.Force {
+		templateIDs, err := l.tx.GetTemplateIDsByFoundationID(ctx, l.foundation.ID)
+		if err != nil {
+			return xerrors.Errorf("get attached templates: %w", err)
+		}
+		if len(templateIDs) > 0 {
+			return TemplatesAttachedError{TemplateIDs: templateIDs}
+		}
+	}
+	if overrides.Orphan {
+		return nil
+	}
+	if summary.StateMayBeIncomplete() {
+		return ErrStateMayBeIncomplete
+	}
+	if !summary.StateBuildID.Valid {
+		return nil
+	}
+	state, err := l.stateOfBuild(ctx, summary.StateBuildID.UUID)
+	if err != nil {
+		return err
+	}
+	if state.ManagedResources > 0 {
+		return ErrStateHoldsResources
+	}
+	return nil
+}
+
+// checkDeleteNeedsApply refuses, with ErrDeleteNeedsApply, a delete that
+// needs apply from a caller who may not apply the foundation. An orphan
+// delete needs apply, and so does a delete of a foundation that has state.
+func (l *Locked) checkDeleteNeedsApply(ctx context.Context, summary Summary, overrides DeleteOverrides) error {
+	if !overrides.Orphan && !summary.StateBuildID.Valid {
+		return nil
+	}
+	err := authorize(ctx, l.auth, policy.ActionApply, l.foundation)
+	if isUnauthorized(err) {
+		return ErrDeleteNeedsApply
+	}
+	return err
+}
+
+// checkDeleteNeedsAttach refuses, with ErrDeleteNeedsAttach, a forced delete
+// from a caller who may not attach templates to the foundation.
+func (l *Locked) checkDeleteNeedsAttach(ctx context.Context, overrides DeleteOverrides) error {
+	if !overrides.Force {
+		return nil
+	}
+	err := authorize(ctx, l.auth, policy.ActionAttach, l.foundation)
+	if isUnauthorized(err) {
+		return ErrDeleteNeedsAttach
+	}
+	return err
+}
+
+// isNotFound reports whether a read found no row that the caller can read.
+func isNotFound(err error) bool {
+	return errors.Is(err, sql.ErrNoRows) || isUnauthorized(err)
+}
+
+// isUnauthorized reports whether an error says that the caller is not
+// authorized.
+func isUnauthorized(err error) bool {
+	var unauthorized httpapiconstraints.IsUnauthorizedError
+	return errors.As(err, &unauthorized) && unauthorized.IsUnauthorized()
+}

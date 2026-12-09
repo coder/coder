@@ -1,0 +1,140 @@
+package foundations
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"golang.org/x/xerrors"
+)
+
+// The errors in this file are refusals: a request cannot go ahead because of
+// the condition the foundation is in, or because of what the request names.
+// The rules of this package return them, and so can a caller that decides a
+// refusal from a Summary.
+
+var (
+	// ErrPlanBuildNotFound refuses a plan build that does not exist, that
+	// the caller cannot read, or that is a build of a deleted foundation.
+	ErrPlanBuildNotFound = xerrors.New("plan build not found")
+	// ErrNotSucceededPlan refuses a build that is not a Plan of the
+	// foundation that succeeded.
+	ErrNotSucceededPlan = xerrors.New("build is not a plan of the foundation that succeeded")
+	// ErrPlanModeMismatch refuses an Apply of a destroy Plan and a Destroy
+	// of a normal Plan.
+	ErrPlanModeMismatch = xerrors.New("plan mode does not match the action")
+	// ErrPlanFileMissing refuses a Plan whose plan file is no longer stored.
+	ErrPlanFileMissing = xerrors.New("plan has no plan file")
+	// ErrPlanStale refuses a Plan after the state changed, or an Apply or a
+	// Destroy ran, since the Plan started.
+	ErrPlanStale = xerrors.New("plan is stale")
+	// ErrVersionNotOfFoundation refuses a version that is not a version of
+	// the foundation.
+	ErrVersionNotOfFoundation = xerrors.New("version is not a version of the foundation")
+	// ErrVersionNotFound refuses a version that does not exist, that the
+	// caller cannot read, or that is a version of a deleted foundation.
+	ErrVersionNotFound = xerrors.New("version not found")
+	// ErrStatePushNeedsVersion refuses a state push that names no version
+	// when the foundation has no state, and so no version to default to.
+	ErrStatePushNeedsVersion = xerrors.New("state push names no version and the foundation has no state")
+	// ErrDestroyProtected refuses a Destroy and a delete while workspaces
+	// depend on the foundation and prevent_destroy_with_workspaces is on.
+	ErrDestroyProtected = xerrors.New("workspaces depend on the foundation")
+	// ErrDeleteNeedsApply refuses an orphan delete, and a delete of a
+	// foundation that has state, from a caller who may not apply the
+	// foundation.
+	ErrDeleteNeedsApply = xerrors.New("delete needs apply")
+	// ErrDeleteNeedsAttach refuses a forced delete from a caller who may
+	// not attach templates to the foundation.
+	ErrDeleteNeedsAttach = xerrors.New("delete needs attach")
+	// ErrStateHoldsResources refuses a delete while the current state holds
+	// resources.
+	ErrStateHoldsResources = xerrors.New("state holds resources")
+	// ErrStateMayBeIncomplete refuses a delete while the current state may
+	// lack resources that Terraform created.
+	ErrStateMayBeIncomplete = xerrors.New("state may be incomplete")
+)
+
+// BuildInProgressError refuses a request while an Apply or a Destroy of the
+// foundation has not finished.
+type BuildInProgressError struct {
+	Build InProgressBuild
+}
+
+func (e BuildInProgressError) Error() string {
+	return fmt.Sprintf("%s build %d has not finished", e.Build.Action, e.Build.Number)
+}
+
+// StateInvalidError refuses bytes that are not a Terraform state file.
+type StateInvalidError struct {
+	Reason string
+}
+
+func (e StateInvalidError) Error() string {
+	return "state is not a terraform state file: " + e.Reason
+}
+
+// StateLineageError refuses a state whose lineage is not that of the state
+// before it.
+type StateLineageError struct {
+	Previous string
+	Next     string
+}
+
+func (e StateLineageError) Error() string {
+	return fmt.Sprintf("state has the lineage %q, the state before it has %q", e.Next, e.Previous)
+}
+
+// StateSerialError refuses a state whose serial is lower than that of the
+// state before it.
+type StateSerialError struct {
+	Previous int64
+	Next     int64
+}
+
+func (e StateSerialError) Error() string {
+	return fmt.Sprintf("state has the serial %d, the state before it has %d", e.Next, e.Previous)
+}
+
+// StateBuildChangedError refuses a state push that names another build than
+// the one that holds the current state.
+type StateBuildChangedError struct {
+	// Expected is the build the push named. It is not valid when the push
+	// named none.
+	Expected uuid.NullUUID
+	// Current is the build that holds the current state. It is not valid
+	// when the foundation has no state.
+	Current uuid.NullUUID
+}
+
+func (e StateBuildChangedError) Error() string {
+	return fmt.Sprintf("current state is on %s, expected %s", describeBuild(e.Current), describeBuild(e.Expected))
+}
+
+func describeBuild(id uuid.NullUUID) string {
+	if !id.Valid {
+		return "no build"
+	}
+	return "build " + id.UUID.String()
+}
+
+// DroppedOutputsError refuses a switch or a detach of a template that takes
+// away outputs its foundation publishes.
+type DroppedOutputsError struct {
+	// Outputs are the names of the outputs, in order.
+	Outputs []string
+}
+
+func (e DroppedOutputsError) Error() string {
+	return "outputs would be dropped: " + strings.Join(e.Outputs, ", ")
+}
+
+// TemplatesAttachedError refuses a delete while templates are attached to the
+// foundation.
+type TemplatesAttachedError struct {
+	TemplateIDs []uuid.UUID
+}
+
+func (e TemplatesAttachedError) Error() string {
+	return fmt.Sprintf("%d templates are attached to the foundation", len(e.TemplateIDs))
+}
