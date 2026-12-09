@@ -248,7 +248,9 @@ func (w *chatWorker) acquireCandidate(
 		ID:             chatID,
 		OwnerID:        candidate.OwnerID,
 		OrganizationID: candidate.OrganizationID,
-	})); err == nil {
+	})); err != nil {
+		w.opts.Logger.Debug(ctx, "failed to cache chat RBAC object", slogError(err))
+	} else {
 		updateCtx = rbacCtx
 	}
 	machine := chatstate.NewChatMachine(w.opts.Store, w.opts.Pubsub, chatID)

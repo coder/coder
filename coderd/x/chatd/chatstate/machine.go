@@ -210,9 +210,9 @@ func (m *ChatMachine) Update(
 		}
 		// Lets dbauthz authorize the transition's chat reads and writes
 		// without reading the chat again under the lock.
-		txCtx, err := dbauthz.WithChatRBAC(ctx, dbauthz.CacheableChatRBAC(locked))
-		if err != nil {
-			return xerrors.Errorf("cache chat rbac: %w", err)
+		txCtx := ctx
+		if rbacCtx, err := dbauthz.WithChatRBAC(ctx, dbauthz.CacheableChatRBAC(locked)); err == nil {
+			txCtx = rbacCtx
 		}
 		queue, err := LoadQueueState(txCtx, store, m.chatID)
 		if err != nil {

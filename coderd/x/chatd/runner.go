@@ -111,7 +111,9 @@ func (r *runner) bootstrap() bool {
 	}
 	// Every transition this runner performs derives from r.ctx, so they
 	// all authorize against this cached object instead of reading the chat.
-	if rbacCtx, err := dbauthz.WithChatRBAC(r.ctx, dbauthz.CacheableChatRBAC(chat)); err == nil {
+	if rbacCtx, err := dbauthz.WithChatRBAC(r.ctx, dbauthz.CacheableChatRBAC(chat)); err != nil {
+		r.opts.Logger.Debug(r.ctx, "failed to cache chat RBAC object", slogError(err))
+	} else {
 		r.ctx = rbacCtx
 	}
 	// Apply the database snapshot directly instead of routing it through
