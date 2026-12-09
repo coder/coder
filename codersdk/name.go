@@ -16,12 +16,6 @@ var (
 
 	templateVersionName = regexp.MustCompile(`^[a-zA-Z0-9]+(?:[_.-]{1}[a-zA-Z0-9]+)*$`)
 	templateDisplayName = regexp.MustCompile(`^[^\s](.*[^\s])?$`)
-
-	underscoreNameValidRegex = regexp.MustCompile("^[a-zA-Z0-9]+(?:[_-][a-zA-Z0-9]+)*$")
-
-	hostnameValidRegex = regexp.MustCompile("^[a-zA-Z0-9_](.?[a-zA-Z0-9_-])*$")
-
-	agentNameRegex = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
 )
 
 // UsernameFrom returns a best-effort username from the provided string.
@@ -61,56 +55,6 @@ func NameValid(str string) error {
 	matched := UsernameValidRegex.MatchString(str)
 	if !matched {
 		return xerrors.New("must be alphanumeric with hyphens")
-	}
-	return nil
-}
-
-// LegacyNameValid is a superset of NameValid that also allows underscores.
-func LegacyNameValid(str string) error {
-	if len(str) > 32 {
-		return xerrors.New("must be <= 32 characters")
-	}
-	if len(str) < 1 {
-		return xerrors.New("must be >= 1 character")
-	}
-	// Avoid conflicts with routes like /templates/new and /groups/create.
-	if str == "new" || str == "create" {
-		return xerrors.Errorf("cannot use %q as a name", str)
-	}
-	if !underscoreNameValidRegex.MatchString(str) {
-		return xerrors.New("must be alphanumeric with hyphens and underscores")
-	}
-	return nil
-}
-
-// AgentNameValid returns whether the input string is a valid agent name.  This
-// is less restrictive than the provisioner since precreated devcontainer agents
-// retain Terraform labels, including underscores.  The components must exclude
-// SSH syntax and doubled-hyphen delimiters.
-func AgentNameValid(str string) error {
-	if len(str) < 1 {
-		return xerrors.New("must be >= 1 character")
-	}
-	if !agentNameRegex.MatchString(str) {
-		return xerrors.New("must be alphanumeric with hyphens and underscores")
-	}
-	if strings.Contains(str, "--") {
-		return xerrors.New("must not contain repeating dashes")
-	}
-	return nil
-}
-
-// HostnameValid is a superset of LegacyNameValid and AgentNameValid that also
-// allows dots.
-func HostnameValid(str string) error {
-	if len(str) < 1 {
-		return xerrors.New("must be >= 1 character")
-	}
-	if !hostnameValidRegex.MatchString(str) {
-		return xerrors.New("must be alphanumeric with hyphens, underscores, and dots")
-	}
-	if strings.Contains(str, "--") {
-		return xerrors.New("must not contain repeating dashes")
 	}
 	return nil
 }

@@ -13,99 +13,9 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
-type nameOpts struct {
-	length      bool
-	periods     bool
-	underscores bool
-	terraform   bool
-}
-
-// Common name cases.
-func nameCases(allowed nameOpts) []struct {
-	Name  string
-	Valid bool
-} {
-	return []struct {
-		Name  string
-		Valid bool
-	}{
-		// Simple alphanumeric.
-		{"1", true},
-		{"12", true},
-		{"123", true},
-		{"12345678901234567890", true},
-		{"123456789012345678901", true},
-		{"a", true},
-		{"a1", true},
-		{"a1b2", true},
-		{"a1b2c3d4e5f6g7h8i9j0", true},
-		{"a1b2c3d4e5f6g7h8i9j0k", true},
-		{"aa", true},
-		{"abc", true},
-		{"abcdefghijklmnopqrst", true},
-		{"abcdefghijklmnopqrstu", true},
-
-		// Spaces.
-		{"", false},
-		{" ", false},
-		{" a", false},
-		{" a ", false},
-		{" 1", false},
-		{"1 ", false},
-		{" aa", false},
-		{"aa ", false},
-		{" 12", false},
-		{"12 ", false},
-		{" a1", false},
-		{"a1 ", false},
-		{" abcdefghijklmnopqrstu", false},
-		{"abcdefghijklmnopqrstu ", false},
-		{" 123456789012345678901", false},
-		{" a1b2c3d4e5f6g7h8i9j0k", false},
-		{"a1b2c3d4e5f6g7h8i9j0k ", false},
-
-		// Dots and dashes.
-		{"wow-test", true},
-		{"wow-this-test", true},
-		{".bananas", false},
-		{"bananas.", false},
-		{"bananas..wow", false},
-		{"-bananas", false},
-		{"--bananas", false},
-		{"bananas--", false},
-		{"bananas--wow", false},
-
-		// Underscores may be found in agent names and legacy workspace names.
-		{"bananas_wow", allowed.underscores},
-		{"bananas_wow_wow_wow", allowed.underscores},
-
-		// Repeating underscores and dashes/underscores at the start/end may be
-		// found in Terraform names, specifically agent names in precreated dev
-		// containers that are not subject to the usual regex found in the
-		// provisioner.
-		{"bananas__wow", allowed.terraform},
-		{"_bananas", allowed.terraform},
-		{"__bananas", allowed.terraform},
-		{"bananas_", allowed.terraform},
-		{"bananas__", allowed.terraform},
-		{"bananas-", allowed.terraform},
-		{"bananas-_-wow", allowed.terraform},
-
-		// Periods may be found in host names.
-		{"bananas.wow", allowed.periods},
-		{"dev.bananas.wow.alice", allowed.periods},
-		{"dev.bananas_wow.alice", allowed.periods && allowed.underscores},
-
-		// Length.
-		{"123456789012345678901234567890123", allowed.length},
-		{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", allowed.length},
-		{"123456789012345678901234567890123123456789012345678901234567890123", allowed.length},
-	}
-}
-
 func TestUsernameValid(t *testing.T) {
 	t.Parallel()
-	for _, testCase := range nameCases(nameOpts{}) {
+	for _, testCase := range testutil.NameCases(testutil.NameCaseOpts{}) {
 		t.Run(testCase.Name, func(t *testing.T) {
 			t.Parallel()
 			valid := codersdk.NameValid(testCase.Name)
@@ -368,50 +278,6 @@ func TestOAuth2AppNameValid(t *testing.T) {
 			if len(testCase.Name) > codersdk.OAuth2AppNameMaxBytes {
 				assert.EqualError(t, err, fmt.Sprintf("must be <= %d bytes", codersdk.OAuth2AppNameMaxBytes))
 			}
-		})
-	}
-}
-
-func TestLegacyNameValid(t *testing.T) {
-	t.Parallel()
-	for _, testCase := range nameCases(nameOpts{
-		underscores: true,
-	}) {
-		t.Run(testCase.Name, func(t *testing.T) {
-			t.Parallel()
-			valid := codersdk.LegacyNameValid(testCase.Name)
-			require.Equal(t, testCase.Valid, valid == nil)
-		})
-	}
-}
-
-func TestAgentNameValid(t *testing.T) {
-	t.Parallel()
-	for _, testCase := range nameCases(nameOpts{
-		terraform:   true,
-		length:      true,
-		underscores: true,
-	}) {
-		t.Run(testCase.Name, func(t *testing.T) {
-			t.Parallel()
-			valid := codersdk.AgentNameValid(testCase.Name)
-			require.Equal(t, testCase.Valid, valid == nil)
-		})
-	}
-}
-
-func TestHostnameValid(t *testing.T) {
-	t.Parallel()
-	for _, testCase := range nameCases(nameOpts{
-		terraform:   true,
-		length:      true,
-		periods:     true,
-		underscores: true,
-	}) {
-		t.Run(testCase.Name, func(t *testing.T) {
-			t.Parallel()
-			valid := codersdk.HostnameValid(testCase.Name)
-			require.Equal(t, testCase.Valid, valid == nil)
 		})
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/testutil"
 )
 
 func Test_sshConfigSplitOnCoderSection(t *testing.T) {
@@ -912,6 +913,50 @@ func Test_previousStartResources(t *testing.T) {
 				require.NoError(t, err)
 			}
 			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestLegacyNameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range testutil.NameCases(testutil.NameCaseOpts{
+		Underscores: true,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			valid := legacyNameValid(testCase.Name)
+			require.Equal(t, testCase.Valid, valid == nil)
+		})
+	}
+}
+
+func TestAgentNameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range testutil.NameCases(testutil.NameCaseOpts{
+		Terraform:   true,
+		Length:      true,
+		Underscores: true,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			valid := agentNameValid(testCase.Name)
+			require.Equal(t, testCase.Valid, valid == nil)
+		})
+	}
+}
+
+func TestHostnameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range testutil.NameCases(testutil.NameCaseOpts{
+		Terraform:   true,
+		Length:      true,
+		Periods:     true,
+		Underscores: true,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			valid := hostnameValid(testCase.Name)
+			require.Equal(t, testCase.Valid, valid == nil)
 		})
 	}
 }
