@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/promoauth"
 	"github.com/coder/quartz"
 )
 
@@ -356,7 +357,7 @@ func TestGitHubCachedProjection(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	provider, err := newGitHub(srv.URL, srv.Client(), quartz.NewMock(t))
+	provider, err := newGitHub(srv.URL, srv.Client(), quartz.NewMock(t), nil)
 	require.NoError(t, err)
 	github, ok := provider.(*githubProvider)
 	require.True(t, ok)
@@ -367,7 +368,7 @@ func TestGitHubCachedProjection(t *testing.T) {
 		var title struct {
 			Title string `json:"title"`
 		}
-		err := github.decodeJSON(t.Context(), srv.URL, "test-token", &title)
+		err := github.decodeJSON(t.Context(), srv.URL, "test-token", &title, promoauth.SourceGitProviderPullRequest)
 		require.NoError(t, err)
 		require.Equal(t, "example", title.Title)
 		require.Less(t, github.cache.usedBytes, 1024, "unused response fields must not count toward the byte limit")
