@@ -160,6 +160,11 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 		return nil, xerrors.Errorf("create DERP mesh TLS config: %w", err)
 	}
 
+	quotaMetrics, err := newQuotaCommitMetrics(options.PrometheusRegistry)
+	if err != nil {
+		return nil, xerrors.Errorf("register workspace quota metrics: %w", err)
+	}
+
 	var replicaManagerPtr atomic.Pointer[replicasync.Manager]
 	var api *API
 	resolveReplicaAddress := func(
@@ -198,7 +203,8 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 		licenseMetricsCollector: &license.MetricsCollector{
 			Entitlements: options.Entitlements,
 		},
-		quotaLocks: newQuotaLocks(),
+		quotaLocks:   newQuotaLocks(),
+		quotaMetrics: quotaMetrics,
 	}
 	// This must happen before coderd initialization!
 	options.PostAuthAdditionalHeadersFunc = api.writeEntitlementWarningsHeader
@@ -797,6 +803,12 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 		return nil, xerrors.Errorf("replica sync pubsub cannot be the NATS pubsub")
 	}
 
+	// Record this replica's quota commit protocol before it registers, so
+	// that other replicas never see it without one.
+	if err := api.advertiseQuotaCommitProtocol(ctx); err != nil {
+		return nil, err
+	}
+
 	// We always want to run the replica manager even if we don't have DERP
 	// enabled, since it's used to detect other coder servers for licensing,
 	// and NATS clustering for HA pubsub.
@@ -813,6 +825,13 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 		return nil, xerrors.Errorf("initialize replica: %w", err)
 	}
 	replicaManagerPtr.Store(api.replicaManager)
+	// Record again on every replica sync, in case another replica deleted
+	// the record while this replica's row was briefly gone.
+	api.replicaManager.SetCallback("quota_commit_protocol", func() {
+		if err := api.advertiseQuotaCommitProtocol(api.ctx); err != nil && api.ctx.Err() == nil {
+			api.Logger.Warn(api.ctx, "record workspace quota commit protocol", slog.Error(err))
+		}
+	})
 	if api.DERPServer != nil {
 		api.derpMesh = derpmesh.New(options.Logger.Named("derpmesh"), api.DERPServer, meshTLSConfig)
 	}
@@ -956,6 +975,8 @@ type API struct {
 	// organization. It lives here rather than on the committer because the
 	// committer is rebuilt when entitlements change.
 	quotaLocks *quotaLocks
+	// quotaMetrics records quota lock waits and timeouts for every committer.
+	quotaMetrics *quotaCommitMetrics
 }
 
 // writeEntitlementWarningsHeader writes the entitlement warnings to the response header
@@ -1078,13 +1099,7 @@ func (api *API) updateEntitlements(ctx context.Context) error {
 
 		if initial, changed, enabled := featureChanged(codersdk.FeatureTemplateRBAC); shouldUpdate(initial, changed, enabled) {
 			if enabled {
-				committer := committer{
-					Log:      api.Logger.Named("quota_committer"),
-					Database: api.Database,
-					Clock:    api.Clock,
-					Locks:    api.quotaLocks,
-				}
-				qcPtr := proto.QuotaCommitter(&committer)
+				qcPtr := proto.QuotaCommitter(api.newQuotaCommitter())
 				api.AGPL.QuotaCommitter.Store(&qcPtr)
 			} else {
 				api.AGPL.QuotaCommitter.Store(nil)

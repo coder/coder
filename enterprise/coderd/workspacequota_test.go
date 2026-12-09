@@ -23,6 +23,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/enterprise/coderd"
 	"github.com/coder/coder/v2/enterprise/coderd/coderdenttest"
 	"github.com/coder/coder/v2/enterprise/coderd/license"
 	"github.com/coder/coder/v2/provisioner/echo"
@@ -191,6 +192,12 @@ func TestWorkspaceQuota(t *testing.T) {
 
 		verifyQuota(ctx, t, client, user.OrganizationID.String(), 4, 4)
 		require.Equal(t, codersdk.WorkspaceStatusRunning, build.Status)
+
+		// The deployment's only replica implements the quota commit
+		// protocol, so the production committer ran every quota commit at
+		// READ COMMITTED.
+		require.Positive(t, quotaLockWaits(t, api, "read_committed"))
+		require.Zero(t, quotaLockWaits(t, api, "serializable"))
 	})
 
 	t.Run("StartStop", func(t *testing.T) {
@@ -1411,4 +1418,25 @@ func (c *committer) UpdateWorkspaceBuildCostByID(ctx context.Context, t *testing
 
 func (c *committer) Done() error {
 	return c.DBTx.Done()
+}
+
+// quotaLockWaits returns how many quota commits recorded a lock wait at the
+// given isolation level.
+func quotaLockWaits(t *testing.T, api *coderd.API, isolation string) uint64 {
+	t.Helper()
+	families, err := api.PrometheusRegistry.Gather()
+	require.NoError(t, err)
+	for _, family := range families {
+		if family.GetName() != "coderd_workspace_quota_lock_wait_seconds" {
+			continue
+		}
+		for _, metric := range family.GetMetric() {
+			for _, label := range metric.GetLabel() {
+				if label.GetName() == "isolation" && label.GetValue() == isolation {
+					return metric.GetHistogram().GetSampleCount()
+				}
+			}
+		}
+	}
+	return 0
 }

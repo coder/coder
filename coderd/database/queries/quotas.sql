@@ -43,3 +43,32 @@ WHERE
 	workspaces.owner_id = @owner_id AND
 	workspaces.organization_id = @organization_id
 ;
+
+-- name: GetQuotaConsumedForUserForShare :one
+-- Returns the same sum as GetQuotaConsumedForUser, for SERIALIZABLE quota
+-- commits, and also locks the latest build of each workspace FOR SHARE. Serializable isolation does not
+-- detect conflicts with READ COMMITTED transactions, so a commit whose
+-- snapshot predates a READ COMMITTED commit's cost update would otherwise read
+-- the stale cost. Locking a row that was updated after the snapshot fails with
+-- a serialization error instead, and the commit is retried.
+SELECT
+	coalesce(SUM(latest_build.daily_cost), 0)::BIGINT
+FROM
+	workspaces
+CROSS JOIN LATERAL (
+	SELECT
+		workspace_builds.daily_cost
+	FROM
+		workspace_builds
+	WHERE
+		workspace_builds.workspace_id = workspaces.id
+	ORDER BY
+		workspace_builds.build_number DESC
+	LIMIT 1
+	FOR SHARE
+) AS latest_build
+WHERE
+	NOT workspaces.deleted AND
+	workspaces.owner_id = @owner_id AND
+	workspaces.organization_id = @organization_id
+;

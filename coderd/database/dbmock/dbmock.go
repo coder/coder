@@ -1558,6 +1558,20 @@ func (mr *MockStoreMockRecorder) DeleteOrganizationSkillByOrganizationIDAndName(
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteOrganizationSkillByOrganizationIDAndName", reflect.TypeOf((*MockStore)(nil).DeleteOrganizationSkillByOrganizationIDAndName), ctx, arg)
 }
 
+// DeleteOrphanedReplicaQuotaCommitProtocols mocks base method.
+func (m *MockStore) DeleteOrphanedReplicaQuotaCommitProtocols(ctx context.Context) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteOrphanedReplicaQuotaCommitProtocols", ctx)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteOrphanedReplicaQuotaCommitProtocols indicates an expected call of DeleteOrphanedReplicaQuotaCommitProtocols.
+func (mr *MockStoreMockRecorder) DeleteOrphanedReplicaQuotaCommitProtocols(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteOrphanedReplicaQuotaCommitProtocols", reflect.TypeOf((*MockStore)(nil).DeleteOrphanedReplicaQuotaCommitProtocols), ctx)
+}
+
 // DeleteProjectSkillByProjectIDAndName mocks base method.
 func (m *MockStore) DeleteProjectSkillByProjectIDAndName(ctx context.Context, arg database.DeleteProjectSkillByProjectIDAndNameParams) (database.Skill, error) {
 	m.ctrl.T.Helper()
@@ -5995,6 +6009,21 @@ func (mr *MockStoreMockRecorder) GetQuotaConsumedForUser(ctx, arg any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetQuotaConsumedForUser", reflect.TypeOf((*MockStore)(nil).GetQuotaConsumedForUser), ctx, arg)
 }
 
+// GetQuotaConsumedForUserForShare mocks base method.
+func (m *MockStore) GetQuotaConsumedForUserForShare(ctx context.Context, arg database.GetQuotaConsumedForUserForShareParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetQuotaConsumedForUserForShare", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetQuotaConsumedForUserForShare indicates an expected call of GetQuotaConsumedForUserForShare.
+func (mr *MockStoreMockRecorder) GetQuotaConsumedForUserForShare(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetQuotaConsumedForUserForShare", reflect.TypeOf((*MockStore)(nil).GetQuotaConsumedForUserForShare), ctx, arg)
+}
+
 // GetRegularWorkspaceCreateMetrics mocks base method.
 func (m *MockStore) GetRegularWorkspaceCreateMetrics(ctx context.Context) ([]database.GetRegularWorkspaceCreateMetricsRow, error) {
 	m.ctrl.T.Helper()
@@ -6023,6 +6052,21 @@ func (m *MockStore) GetReplicaByID(ctx context.Context, id uuid.UUID) (database.
 func (mr *MockStoreMockRecorder) GetReplicaByID(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetReplicaByID", reflect.TypeOf((*MockStore)(nil).GetReplicaByID), ctx, id)
+}
+
+// GetReplicaQuotaCommitProtocols mocks base method.
+func (m *MockStore) GetReplicaQuotaCommitProtocols(ctx context.Context, stoppedAfter time.Time) (database.GetReplicaQuotaCommitProtocolsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetReplicaQuotaCommitProtocols", ctx, stoppedAfter)
+	ret0, _ := ret[0].(database.GetReplicaQuotaCommitProtocolsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetReplicaQuotaCommitProtocols indicates an expected call of GetReplicaQuotaCommitProtocols.
+func (mr *MockStoreMockRecorder) GetReplicaQuotaCommitProtocols(ctx, stoppedAfter any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetReplicaQuotaCommitProtocols", reflect.TypeOf((*MockStore)(nil).GetReplicaQuotaCommitProtocols), ctx, stoppedAfter)
 }
 
 // GetReplicasUpdatedAfter mocks base method.
@@ -13326,6 +13370,20 @@ func (m *MockStore) UpsertProvisionerDaemon(ctx context.Context, arg database.Up
 func (mr *MockStoreMockRecorder) UpsertProvisionerDaemon(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertProvisionerDaemon", reflect.TypeOf((*MockStore)(nil).UpsertProvisionerDaemon), ctx, arg)
+}
+
+// UpsertReplicaQuotaCommitProtocol mocks base method.
+func (m *MockStore) UpsertReplicaQuotaCommitProtocol(ctx context.Context, arg database.UpsertReplicaQuotaCommitProtocolParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertReplicaQuotaCommitProtocol", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertReplicaQuotaCommitProtocol indicates an expected call of UpsertReplicaQuotaCommitProtocol.
+func (mr *MockStoreMockRecorder) UpsertReplicaQuotaCommitProtocol(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertReplicaQuotaCommitProtocol", reflect.TypeOf((*MockStore)(nil).UpsertReplicaQuotaCommitProtocol), ctx, arg)
 }
 
 // UpsertRuntimeConfig mocks base method.

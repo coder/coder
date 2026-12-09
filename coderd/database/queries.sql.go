@@ -28588,6 +28588,63 @@ func (q *sqlQuerier) GetQuotaConsumedForUser(ctx context.Context, arg GetQuotaCo
 	return column_1, err
 }
 
+const getQuotaConsumedForUserForShare = `-- name: GetQuotaConsumedForUserForShare :one
+SELECT
+	coalesce(SUM(latest_build.daily_cost), 0)::BIGINT
+FROM
+	workspaces
+CROSS JOIN LATERAL (
+	SELECT
+		workspace_builds.daily_cost
+	FROM
+		workspace_builds
+	WHERE
+		workspace_builds.workspace_id = workspaces.id
+	ORDER BY
+		workspace_builds.build_number DESC
+	LIMIT 1
+	FOR SHARE
+) AS latest_build
+WHERE
+	NOT workspaces.deleted AND
+	workspaces.owner_id = $1 AND
+	workspaces.organization_id = $2
+`
+
+type GetQuotaConsumedForUserForShareParams struct {
+	OwnerID        uuid.UUID `db:"owner_id" json:"owner_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+}
+
+// Returns the same sum as GetQuotaConsumedForUser, for SERIALIZABLE quota
+// commits, and also locks the latest build of each workspace FOR SHARE. Serializable isolation does not
+// detect conflicts with READ COMMITTED transactions, so a commit whose
+// snapshot predates a READ COMMITTED commit's cost update would otherwise read
+// the stale cost. Locking a row that was updated after the snapshot fails with
+// a serialization error instead, and the commit is retried.
+func (q *sqlQuerier) GetQuotaConsumedForUserForShare(ctx context.Context, arg GetQuotaConsumedForUserForShareParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getQuotaConsumedForUserForShare, arg.OwnerID, arg.OrganizationID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const deleteOrphanedReplicaQuotaCommitProtocols = `-- name: DeleteOrphanedReplicaQuotaCommitProtocols :exec
+DELETE FROM site_configs
+WHERE
+	site_configs.key LIKE 'replica_quota_commit_protocol:%'
+	AND NOT EXISTS (
+		SELECT 1 FROM replicas
+		WHERE site_configs.key = 'replica_quota_commit_protocol:' || replicas.id::text
+	)
+`
+
+// Deletes the recorded quota commit protocols of replicas whose rows are gone.
+func (q *sqlQuerier) DeleteOrphanedReplicaQuotaCommitProtocols(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteOrphanedReplicaQuotaCommitProtocols)
+	return err
+}
+
 const deleteReplicasUpdatedBefore = `-- name: DeleteReplicasUpdatedBefore :exec
 DELETE FROM replicas WHERE updated_at < $1
 `
@@ -28620,6 +28677,41 @@ func (q *sqlQuerier) GetReplicaByID(ctx context.Context, id uuid.UUID) (Replica,
 		&i.ClusterHost,
 		&i.NATSPort,
 	)
+	return i, err
+}
+
+const getReplicaQuotaCommitProtocols = `-- name: GetReplicaQuotaCommitProtocols :one
+SELECT
+	COUNT(*) AS replicas,
+	COALESCE(MIN(
+		CASE WHEN site_configs.value ~ '^[0-9]{1,9}$' THEN site_configs.value::integer ELSE 0 END
+	), 0)::integer AS min_protocol
+FROM
+	replicas
+LEFT JOIN site_configs ON
+	site_configs.key = 'replica_quota_commit_protocol:' || replicas.id::text
+WHERE
+	(replicas.stopped_at IS NULL AND replicas."primary")
+	OR replicas.stopped_at > $1::timestamptz
+`
+
+type GetReplicaQuotaCommitProtocolsRow struct {
+	Replicas    int64 `db:"replicas" json:"replicas"`
+	MinProtocol int32 `db:"min_protocol" json:"min_protocol"`
+}
+
+// Summarizes the quota commit protocol of every replica that might still
+// commit workspace quota. A replica that recorded no protocol counts as 0.
+// Running primary replicas count even when they have stopped updating their
+// row, because a stalled replica can resume. A stopped replica marks itself
+// stopped before its process exits and may still finish a commit, so it
+// counts until stopped_after. Workspace proxies are not primary and never
+// commit quota, but a stopped proxy looks like a stopped coderd replica and
+// counts until stopped_after too.
+func (q *sqlQuerier) GetReplicaQuotaCommitProtocols(ctx context.Context, stoppedAfter time.Time) (GetReplicaQuotaCommitProtocolsRow, error) {
+	row := q.db.QueryRowContext(ctx, getReplicaQuotaCommitProtocols, stoppedAfter)
+	var i GetReplicaQuotaCommitProtocolsRow
+	err := row.Scan(&i.Replicas, &i.MinProtocol)
 	return i, err
 }
 
@@ -28799,6 +28891,28 @@ func (q *sqlQuerier) UpdateReplica(ctx context.Context, arg UpdateReplicaParams)
 		&i.NATSPort,
 	)
 	return i, err
+}
+
+const upsertReplicaQuotaCommitProtocol = `-- name: UpsertReplicaQuotaCommitProtocol :exec
+INSERT INTO site_configs (key, value)
+VALUES (
+	CONCAT('replica_quota_commit_protocol:', $1::uuid),
+	CAST($2::integer AS text)
+)
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+WHERE site_configs.value IS DISTINCT FROM EXCLUDED.value
+`
+
+type UpsertReplicaQuotaCommitProtocolParams struct {
+	ReplicaID uuid.UUID `db:"replica_id" json:"replica_id"`
+	Protocol  int32     `db:"protocol" json:"protocol"`
+}
+
+// Records the workspace quota commit protocol that a replica implements.
+// Replicas from before the protocol record nothing, which reads as 0.
+func (q *sqlQuerier) UpsertReplicaQuotaCommitProtocol(ctx context.Context, arg UpsertReplicaQuotaCommitProtocolParams) error {
+	_, err := q.db.ExecContext(ctx, upsertReplicaQuotaCommitProtocol, arg.ReplicaID, arg.Protocol)
+	return err
 }
 
 const customRoles = `-- name: CustomRoles :many

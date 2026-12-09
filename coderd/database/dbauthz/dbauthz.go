@@ -2709,6 +2709,13 @@ func (q *querier) DeleteOrganizationSkillByOrganizationIDAndName(ctx context.Con
 	return fetchAndQuery(q.log, q.auth, policy.ActionDelete, fetch, q.db.DeleteOrganizationSkillByOrganizationIDAndName)(ctx, arg)
 }
 
+func (q *querier) DeleteOrphanedReplicaQuotaCommitProtocols(ctx context.Context) error {
+	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceSystem); err != nil {
+		return err
+	}
+	return q.db.DeleteOrphanedReplicaQuotaCommitProtocols(ctx)
+}
+
 func (q *querier) DeleteProjectSkillByProjectIDAndName(ctx context.Context, arg database.DeleteProjectSkillByProjectIDAndNameParams) (database.Skill, error) {
 	if err := q.authorizeChatProjectConfig(ctx, policy.ActionUpdate, arg.ProjectID); err != nil {
 		return database.Skill{}, err
@@ -5095,6 +5102,14 @@ func (q *querier) GetQuotaConsumedForUser(ctx context.Context, params database.G
 	return q.db.GetQuotaConsumedForUser(ctx, params)
 }
 
+func (q *querier) GetQuotaConsumedForUserForShare(ctx context.Context, arg database.GetQuotaConsumedForUserForShareParams) (int64, error) {
+	err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceUserObject(arg.OwnerID))
+	if err != nil {
+		return -1, err
+	}
+	return q.db.GetQuotaConsumedForUserForShare(ctx, arg)
+}
+
 func (q *querier) GetRegularWorkspaceCreateMetrics(ctx context.Context) ([]database.GetRegularWorkspaceCreateMetricsRow, error) {
 	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceWorkspace.All()); err != nil {
 		return nil, err
@@ -5107,6 +5122,13 @@ func (q *querier) GetReplicaByID(ctx context.Context, id uuid.UUID) (database.Re
 		return database.Replica{}, err
 	}
 	return q.db.GetReplicaByID(ctx, id)
+}
+
+func (q *querier) GetReplicaQuotaCommitProtocols(ctx context.Context, stoppedAfter time.Time) (database.GetReplicaQuotaCommitProtocolsRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return database.GetReplicaQuotaCommitProtocolsRow{}, err
+	}
+	return q.db.GetReplicaQuotaCommitProtocols(ctx, stoppedAfter)
 }
 
 func (q *querier) GetReplicasUpdatedAfter(ctx context.Context, updatedAt time.Time) ([]database.Replica, error) {
@@ -9869,6 +9891,13 @@ func (q *querier) UpsertProvisionerDaemon(ctx context.Context, arg database.Upse
 		return database.ProvisionerDaemon{}, err
 	}
 	return q.db.UpsertProvisionerDaemon(ctx, arg)
+}
+
+func (q *querier) UpsertReplicaQuotaCommitProtocol(ctx context.Context, arg database.UpsertReplicaQuotaCommitProtocolParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
+		return err
+	}
+	return q.db.UpsertReplicaQuotaCommitProtocol(ctx, arg)
 }
 
 func (q *querier) UpsertRuntimeConfig(ctx context.Context, arg database.UpsertRuntimeConfigParams) error {

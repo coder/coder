@@ -253,6 +253,8 @@ type sqlcQuerier interface {
 	DeleteOrganizationMember(ctx context.Context, arg DeleteOrganizationMemberParams) error
 	DeleteOrganizationMemberDisabledSkill(ctx context.Context, arg DeleteOrganizationMemberDisabledSkillParams) error
 	DeleteOrganizationSkillByOrganizationIDAndName(ctx context.Context, arg DeleteOrganizationSkillByOrganizationIDAndNameParams) (Skill, error)
+	// Deletes the recorded quota commit protocols of replicas whose rows are gone.
+	DeleteOrphanedReplicaQuotaCommitProtocols(ctx context.Context) error
 	DeleteProjectSkillByProjectIDAndName(ctx context.Context, arg DeleteProjectSkillByProjectIDAndNameParams) (Skill, error)
 	DeleteProvisionerKey(ctx context.Context, id uuid.UUID) error
 	DeleteReplicasUpdatedBefore(ctx context.Context, updatedAt time.Time) error
@@ -913,10 +915,26 @@ type sqlcQuerier interface {
 	// read (for example a sequential scan of workspace_builds) is promoted to a
 	// relation lock, and then unrelated users' quota commits conflict.
 	GetQuotaConsumedForUser(ctx context.Context, arg GetQuotaConsumedForUserParams) (int64, error)
+	// Returns the same sum as GetQuotaConsumedForUser, for SERIALIZABLE quota
+	// commits, and also locks the latest build of each workspace FOR SHARE. Serializable isolation does not
+	// detect conflicts with READ COMMITTED transactions, so a commit whose
+	// snapshot predates a READ COMMITTED commit's cost update would otherwise read
+	// the stale cost. Locking a row that was updated after the snapshot fails with
+	// a serialization error instead, and the commit is retried.
+	GetQuotaConsumedForUserForShare(ctx context.Context, arg GetQuotaConsumedForUserForShareParams) (int64, error)
 	// Count regular workspaces: only those whose first successful 'start' build
 	// was not initiated by the prebuild system user.
 	GetRegularWorkspaceCreateMetrics(ctx context.Context) ([]GetRegularWorkspaceCreateMetricsRow, error)
 	GetReplicaByID(ctx context.Context, id uuid.UUID) (Replica, error)
+	// Summarizes the quota commit protocol of every replica that might still
+	// commit workspace quota. A replica that recorded no protocol counts as 0.
+	// Running primary replicas count even when they have stopped updating their
+	// row, because a stalled replica can resume. A stopped replica marks itself
+	// stopped before its process exits and may still finish a commit, so it
+	// counts until stopped_after. Workspace proxies are not primary and never
+	// commit quota, but a stopped proxy looks like a stopped coderd replica and
+	// counts until stopped_after too.
+	GetReplicaQuotaCommitProtocols(ctx context.Context, stoppedAfter time.Time) (GetReplicaQuotaCommitProtocolsRow, error)
 	GetReplicasUpdatedAfter(ctx context.Context, updatedAt time.Time) ([]Replica, error)
 	GetRunningPrebuiltWorkspaces(ctx context.Context) ([]GetRunningPrebuiltWorkspacesRow, error)
 	GetRuntimeConfig(ctx context.Context, key string) (string, error)
@@ -1918,6 +1936,9 @@ type sqlcQuerier interface {
 	UpsertOrganizationMemberSkillSettings(ctx context.Context, arg UpsertOrganizationMemberSkillSettingsParams) error
 	UpsertPrebuildsSettings(ctx context.Context, value string) error
 	UpsertProvisionerDaemon(ctx context.Context, arg UpsertProvisionerDaemonParams) (ProvisionerDaemon, error)
+	// Records the workspace quota commit protocol that a replica implements.
+	// Replicas from before the protocol record nothing, which reads as 0.
+	UpsertReplicaQuotaCommitProtocol(ctx context.Context, arg UpsertReplicaQuotaCommitProtocolParams) error
 	UpsertRuntimeConfig(ctx context.Context, arg UpsertRuntimeConfigParams) error
 	UpsertTailnetCoordinator(ctx context.Context, id uuid.UUID) (TailnetCoordinator, error)
 	UpsertTailnetPeer(ctx context.Context, arg UpsertTailnetPeerParams) (TailnetPeer, error)

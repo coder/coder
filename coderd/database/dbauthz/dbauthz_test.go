@@ -3408,6 +3408,12 @@ func (s *MethodTestSuite) TestUser() {
 		dbm.EXPECT().GetQuotaConsumedForUser(gomock.Any(), arg).Return(int64(0), nil).AnyTimes()
 		check.Args(arg).Asserts(u, policy.ActionRead).Returns(int64(0))
 	}))
+	s.Run("GetQuotaConsumedForUserForShare", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		u := testutil.Fake(s.T(), faker, database.User{})
+		arg := database.GetQuotaConsumedForUserForShareParams{OwnerID: u.ID, OrganizationID: uuid.New()}
+		dbm.EXPECT().GetQuotaConsumedForUserForShare(gomock.Any(), arg).Return(int64(0), nil).AnyTimes()
+		check.Args(arg).Asserts(u, policy.ActionRead).Returns(int64(0))
+	}))
 	s.Run("GetUserAISeatStates", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		a := testutil.Fake(s.T(), faker, database.User{})
 		b := testutil.Fake(s.T(), faker, database.User{})
@@ -5392,6 +5398,21 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		t := dbtime.Now().Add(-time.Hour)
 		dbm.EXPECT().GetReplicasUpdatedAfter(gomock.Any(), t).Return([]database.Replica{}, nil).AnyTimes()
 		check.Args(t).Asserts(rbac.ResourceSystem, policy.ActionRead)
+	}))
+	s.Run("UpsertReplicaQuotaCommitProtocol", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.UpsertReplicaQuotaCommitProtocolParams{ReplicaID: uuid.New(), Protocol: 1}
+		dbm.EXPECT().UpsertReplicaQuotaCommitProtocol(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionUpdate)
+	}))
+	s.Run("DeleteOrphanedReplicaQuotaCommitProtocols", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().DeleteOrphanedReplicaQuotaCommitProtocols(gomock.Any()).Return(nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceSystem, policy.ActionDelete)
+	}))
+	s.Run("GetReplicaQuotaCommitProtocols", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		t := dbtime.Now().Add(-time.Minute)
+		row := database.GetReplicaQuotaCommitProtocolsRow{Replicas: 1, MinProtocol: 1}
+		dbm.EXPECT().GetReplicaQuotaCommitProtocols(gomock.Any(), t).Return(row, nil).AnyTimes()
+		check.Args(t).Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(row)
 	}))
 	s.Run("GetUserCount", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		dbm.EXPECT().GetUserCount(gomock.Any(), false).Return(int64(0), nil).AnyTimes()

@@ -904,6 +904,14 @@ func (m queryMetricsStore) DeleteOrganizationSkillByOrganizationIDAndName(ctx co
 	return r0, r1
 }
 
+func (m queryMetricsStore) DeleteOrphanedReplicaQuotaCommitProtocols(ctx context.Context) error {
+	start := time.Now()
+	r0 := m.s.DeleteOrphanedReplicaQuotaCommitProtocols(ctx)
+	m.queryLatencies.WithLabelValues("DeleteOrphanedReplicaQuotaCommitProtocols").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "DeleteOrphanedReplicaQuotaCommitProtocols").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) DeleteProjectSkillByProjectIDAndName(ctx context.Context, arg database.DeleteProjectSkillByProjectIDAndNameParams) (database.Skill, error) {
 	start := time.Now()
 	r0, r1 := m.s.DeleteProjectSkillByProjectIDAndName(ctx, arg)
@@ -3192,6 +3200,14 @@ func (m queryMetricsStore) GetQuotaConsumedForUser(ctx context.Context, arg data
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetQuotaConsumedForUserForShare(ctx context.Context, arg database.GetQuotaConsumedForUserForShareParams) (int64, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetQuotaConsumedForUserForShare(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetQuotaConsumedForUserForShare").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetQuotaConsumedForUserForShare").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetRegularWorkspaceCreateMetrics(ctx context.Context) ([]database.GetRegularWorkspaceCreateMetricsRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetRegularWorkspaceCreateMetrics(ctx)
@@ -3205,6 +3221,14 @@ func (m queryMetricsStore) GetReplicaByID(ctx context.Context, id uuid.UUID) (da
 	r0, r1 := m.s.GetReplicaByID(ctx, id)
 	m.queryLatencies.WithLabelValues("GetReplicaByID").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetReplicaByID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetReplicaQuotaCommitProtocols(ctx context.Context, stoppedAfter time.Time) (database.GetReplicaQuotaCommitProtocolsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetReplicaQuotaCommitProtocols(ctx, stoppedAfter)
+	m.queryLatencies.WithLabelValues("GetReplicaQuotaCommitProtocols").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetReplicaQuotaCommitProtocols").Inc()
 	return r0, r1
 }
 
@@ -7087,6 +7111,14 @@ func (m queryMetricsStore) UpsertProvisionerDaemon(ctx context.Context, arg data
 	m.queryLatencies.WithLabelValues("UpsertProvisionerDaemon").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpsertProvisionerDaemon").Inc()
 	return r0, r1
+}
+
+func (m queryMetricsStore) UpsertReplicaQuotaCommitProtocol(ctx context.Context, arg database.UpsertReplicaQuotaCommitProtocolParams) error {
+	start := time.Now()
+	r0 := m.s.UpsertReplicaQuotaCommitProtocol(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpsertReplicaQuotaCommitProtocol").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpsertReplicaQuotaCommitProtocol").Inc()
+	return r0
 }
 
 func (m queryMetricsStore) UpsertRuntimeConfig(ctx context.Context, arg database.UpsertRuntimeConfigParams) error {
