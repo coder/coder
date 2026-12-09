@@ -1,6 +1,7 @@
-# Builds a pull request's docs/ tree with docs-engine's offline export and
-# publishes it as its own site on the preview-only domain in the repository
-# variable DOCS_PREVIEW_DOMAIN (docs.cdr-preview.dev, so PR 123's head is
+# Builds a pull request's docs/ tree and coderd/apidoc/swagger.json with
+# docs-engine's offline export and publishes it as its own site on the
+# preview-only domain in the repository variable DOCS_PREVIEW_DOMAIN
+# (docs.cdr-preview.dev, so PR 123's head is
 # https://pr-123.docs.cdr-preview.dev):
 #
 #   pr-<number>.<domain>             the PR head, re-aliased per build
@@ -201,8 +202,8 @@ jobs:
             echo "::error::docs/ must be a directory with no symbolic links in it." >&2
             exit 1
           fi
-          if [ -n "$(find "$CODERD_ROOT" -type l -print -quit 2>/dev/null)" ]; then
-            echo "::error::coderd/ must hold no symbolic links." >&2
+          if [ ! -f "$CODERD_ROOT/apidoc/swagger.json" ] || [ -n "$(find "$CODERD_ROOT" -type l -print -quit)" ]; then
+            echo "::error::coderd/apidoc/swagger.json must be a file, and coderd/ must hold no symbolic links." >&2
             exit 1
           fi
           pnpm turbo run build --filter=@coder/offlinedocs
