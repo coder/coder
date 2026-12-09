@@ -12264,9 +12264,9 @@ export interface UpdateUserPreferenceSettingsRequest {
 	readonly collapse_assistant_steps?: boolean;
 	readonly agent_chat_send_shortcut?: AgentChatSendShortcut;
 	/**
-	 * ChatOverviewSectionOrder replaces the stored order when set. Omitting
-	 * it (a nil slice) leaves the order unchanged, and an empty list resets
-	 * it to the default order.
+	 * Replaces the stored chat overview section order when set. Omitting it
+	 * leaves the order unchanged, and an empty list resets it to the default
+	 * order.
 	 */
 	readonly chat_overview_section_order?: readonly string[];
 }
@@ -12813,9 +12813,8 @@ export interface UserPreferenceSettings {
 	readonly collapse_assistant_steps: boolean;
 	readonly agent_chat_send_shortcut: AgentChatSendShortcut;
 	/**
-	 * ChatOverviewSectionOrder lists the chat overview section IDs in the
-	 * user's display order. It is empty, never null, when the user keeps
-	 * the default order.
+	 * The chat overview section IDs in the user's display order. Empty, never
+	 * null, when the user keeps the default order.
 	 */
 	readonly chat_overview_section_order: readonly string[];
 }
