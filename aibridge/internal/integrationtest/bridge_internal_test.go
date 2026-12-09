@@ -2520,7 +2520,16 @@ func TestErrorHandling(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "context_length_exceeded", gjson.GetBytes(body, "error.code").Str)
 			require.Equal(t, "invalid_request_error", gjson.GetBytes(body, "error.type").Str)
+			require.Equal(t, "messages", gjson.GetBytes(body, "error.param").Str)
 			require.Contains(t, gjson.GetBytes(body, "error.message").Str, "Input tokens exceed the configured limit")
+		}
+
+		googleResponseHandler := func(t *testing.T, resp *http.Response) {
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Equal(t, "INVALID_ARGUMENT", gjson.GetBytes(body, "error.code").Str)
+			require.Equal(t, "Please pass a valid API key", gjson.GetBytes(body, "error.message").Str)
 		}
 
 		cases := []struct {
@@ -2563,6 +2572,12 @@ func TestErrorHandling(t *testing.T) {
 				// The decoded error message, not the whole envelope.
 				expectedErrorType:    recorder.ErrorTypeBadRequest,
 				expectedErrorMessage: "Input tokens exceed the configured limit of 272000 tokens. Your messages resulted in 3148588 tokens. Please reduce the length of the messages.",
+			},
+			{
+				name:              config.ProviderOpenAI + "/google",
+				fixture:           fixtures.OaiChatGoogleNonStreamError,
+				path:              pathOpenAIChatCompletions,
+				responseHandlerFn: googleResponseHandler,
 			},
 		}
 

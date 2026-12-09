@@ -1,13 +1,16 @@
 package intercept
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/shared"
+	"github.com/tidwall/gjson"
 
 	"github.com/coder/coder/v2/aibridge/keypool"
 	"github.com/coder/coder/v2/aibridge/utils"
@@ -114,5 +117,17 @@ func ResponseErrorFromAPIError(err error) *ResponseError {
 	if !errors.As(err, &apiErr) {
 		return nil
 	}
-	return NewResponseError(apiErr.Message, apiErr.Type, apiErr.Code, apiErr.StatusCode, keypool.ParseRetryAfter(apiErr.Response))
+	respErr := NewResponseError(apiErr.Message, apiErr.Type, apiErr.Code, apiErr.StatusCode, keypool.ParseRetryAfter(apiErr.Response))
+	respErr.ErrorObject.Param = apiErr.Param
+	// Google's OpenAI-compatible endpoint wraps its error in a JSON array,
+	// which the SDK does not parse, so read the message from the body.
+	if respErr.ErrorObject.Message == "" && apiErr.Response != nil && apiErr.Response.Body != nil {
+		body, _ := io.ReadAll(apiErr.Response.Body)
+		apiErr.Response.Body = io.NopCloser(bytes.NewReader(body))
+		if msg := gjson.GetBytes(body, "0.error.message").Str; msg != "" {
+			respErr.ErrorObject.Message = msg
+			respErr.ErrorObject.Code = gjson.GetBytes(body, "0.error.status").Str
+		}
+	}
+	return respErr
 }
