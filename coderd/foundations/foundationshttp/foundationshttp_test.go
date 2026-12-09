@@ -1,0 +1,250 @@
+package foundationshttp_test
+
+import (
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
+
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/foundations"
+	"github.com/coder/coder/v2/coderd/foundations/foundationshttp"
+	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/testutil"
+)
+
+func TestWriteError(t *testing.T) {
+	t.Parallel()
+
+	var (
+		buildID     = uuid.MustParse("11111111-1111-1111-1111-111111111111")
+		otherID     = uuid.MustParse("22222222-2222-2222-2222-222222222222")
+		heartbeatAt = time.Date(2026, 12, 9, 10, 30, 0, 0, time.UTC)
+	)
+	for _, tc := range []struct {
+		name       string
+		err        error
+		wantStatus int
+		// wantMessage is the whole message. wantDetail lists what the
+		// detail must hold, and wantField is the field of the one
+		// validation, if any.
+		wantMessage string
+		wantDetail  []string
+		wantField   string
+	}{
+		{
+			name:        "NotSucceededPlan",
+			err:         foundations.ErrNotSucceededPlan,
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "The build is not a Plan of this foundation that succeeded.",
+			wantField:   "plan_build_id",
+		},
+		{
+			name:        "PlanBuildNotFound",
+			err:         foundations.ErrPlanBuildNotFound,
+			wantStatus:  http.StatusNotFound,
+			wantMessage: "The Plan does not exist.",
+			wantField:   "plan_build_id",
+		},
+		{
+			name:        "PlanModeMismatch",
+			err:         foundations.ErrPlanModeMismatch,
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "The Plan has the wrong plan mode.",
+			wantField:   "plan_build_id",
+		},
+		{
+			name:        "VersionNotOfFoundation",
+			err:         foundations.ErrVersionNotOfFoundation,
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "The version is not a version of this foundation.",
+			wantField:   "version_id",
+		},
+		{
+			name:        "VersionNotFound",
+			err:         foundations.ErrVersionNotFound,
+			wantStatus:  http.StatusNotFound,
+			wantMessage: "The version does not exist.",
+			wantField:   "version_id",
+		},
+		{
+			name:        "StatePushNeedsVersion",
+			err:         foundations.ErrStatePushNeedsVersion,
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "The foundation has no state, so the push has to name a version.",
+			wantField:   "version_id",
+		},
+		{
+			name:        "PlanFileMissing",
+			err:         foundations.ErrPlanFileMissing,
+			wantStatus:  http.StatusConflict,
+			wantMessage: "The Plan's plan file is no longer stored.",
+		},
+		{
+			name:        "PlanStale",
+			err:         foundations.ErrPlanStale,
+			wantStatus:  http.StatusConflict,
+			wantMessage: "The Plan is stale.",
+		},
+		{
+			name: "BuildRunning",
+			err: foundations.BuildInProgressError{Build: foundations.InProgressBuild{
+				ID: buildID, Number: 7, Action: database.FoundationBuildActionDestroy, PickedUp: true, LastHeartbeatAt: heartbeatAt,
+			}},
+			wantStatus:  http.StatusConflict,
+			wantMessage: "An Apply or a Destroy of this foundation has not finished.",
+			wantDetail:  []string{"Build 7", "destroy", buildID.String(), "2026-12-09T10:30:00Z"},
+		},
+		{
+			name: "BuildQueued",
+			err: foundations.BuildInProgressError{Build: foundations.InProgressBuild{
+				ID: buildID, Number: 8, Action: database.FoundationBuildActionApply,
+			}},
+			wantStatus:  http.StatusConflict,
+			wantMessage: "An Apply or a Destroy of this foundation has not finished.",
+			wantDetail:  []string{"Build 8", "apply", buildID.String(), "waiting for a provisioner"},
+		},
+		{
+			name:        "DestroyProtected",
+			err:         foundations.ErrDestroyProtected,
+			wantStatus:  http.StatusConflict,
+			wantMessage: "Workspaces depend on this foundation.",
+			wantDetail:  []string{"prevent_destroy_with_workspaces", "the number of dependent workspaces of each template", "plan_review"},
+		},
+		{
+			name:        "StateInvalid",
+			err:         foundations.StateInvalidError{Reason: "it has no lineage"},
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "The state is not a Terraform state file.",
+			wantField:   "state",
+		},
+		{
+			name:        "StateLineage",
+			err:         foundations.StateLineageError{Previous: "lineage-a", Next: "lineage-b"},
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "The state has another lineage than the current state.",
+			wantDetail:  []string{"lineage-a", "lineage-b", "force"},
+		},
+		{
+			name:        "StateSerial",
+			err:         foundations.StateSerialError{Previous: 12, Next: 9},
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "The state has a lower serial than the current state.",
+			wantDetail:  []string{"12", "9", "force"},
+		},
+		{
+			name: "StateBuildChanged",
+			err: foundations.StateBuildChangedError{
+				Expected: uuid.NullUUID{},
+				Current:  uuid.NullUUID{UUID: buildID, Valid: true},
+			},
+			wantStatus:  http.StatusConflict,
+			wantMessage: "The current state is not on the expected build.",
+			wantDetail:  []string{"names no build", "on build " + buildID.String()},
+		},
+		{
+			name:        "DroppedOutputs",
+			err:         foundations.DroppedOutputsError{Outputs: []string{"token", "vpc_id"}},
+			wantStatus:  http.StatusConflict,
+			wantMessage: "The template would lose outputs that its foundation publishes.",
+			wantDetail:  []string{"token, vpc_id", "Set force to true"},
+		},
+		{
+			name:        "TemplatesAttached",
+			err:         foundations.TemplatesAttachedError{TemplateIDs: []uuid.UUID{buildID, otherID}},
+			wantStatus:  http.StatusConflict,
+			wantMessage: "Templates are attached to this foundation.",
+			wantDetail:  []string{buildID.String() + ", " + otherID.String(), "Set force to true"},
+		},
+		{
+			name:        "StateHoldsResources",
+			err:         foundations.ErrStateHoldsResources,
+			wantStatus:  http.StatusConflict,
+			wantMessage: "The foundation's state holds resources.",
+			wantDetail:  []string{"set orphan to true"},
+		},
+		{
+			name:        "StateMayBeIncomplete",
+			err:         foundations.ErrStateMayBeIncomplete,
+			wantStatus:  http.StatusConflict,
+			wantMessage: "The foundation's state may be incomplete.",
+			wantDetail:  []string{"Set orphan to true"},
+		},
+		{
+			name:        "DeleteNeedsApply",
+			err:         foundations.ErrDeleteNeedsApply,
+			wantStatus:  http.StatusForbidden,
+			wantMessage: "Deleting this foundation needs the apply permission.",
+			wantDetail:  []string{"has state", "orphan"},
+		},
+		{
+			name:        "DeleteNeedsAttach",
+			err:         foundations.ErrDeleteNeedsAttach,
+			wantStatus:  http.StatusForbidden,
+			wantMessage: "Deleting this foundation with force needs the attach permission.",
+			wantDetail:  []string{"force is set"},
+		},
+		{
+			name:        "NotAuthorized",
+			err:         xerrors.Errorf("insert build: %w", dbauthz.NotAuthorizedError{Err: xerrors.New("denied")}),
+			wantStatus:  http.StatusForbidden,
+			wantMessage: httpapi.ResourceForbiddenResponse.Message,
+		},
+		{
+			name:        "NotFound",
+			err:         xerrors.Errorf("lock foundation: %w", sql.ErrNoRows),
+			wantStatus:  http.StatusNotFound,
+			wantMessage: httpapi.ResourceNotFoundResponse.Message,
+		},
+		{
+			name:        "AnythingElse",
+			err:         xerrors.New("connection reset"),
+			wantStatus:  http.StatusInternalServerError,
+			wantMessage: "Internal error.",
+			wantDetail:  []string{"connection reset"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			// A check of a locked foundation returns its refusal through the
+			// transaction, which wraps it.
+			for form, err := range map[string]error{
+				"Bare":    tc.err,
+				"Wrapped": xerrors.Errorf("execute transaction: %w", tc.err),
+			} {
+				t.Run(form, func(t *testing.T) {
+					t.Parallel()
+					ctx := testutil.Context(t, testutil.WaitShort)
+
+					rw := httptest.NewRecorder()
+					foundationshttp.WriteError(ctx, rw, err)
+
+					res := rw.Result()
+					defer res.Body.Close()
+					require.Equal(t, tc.wantStatus, res.StatusCode)
+					var response codersdk.Response
+					require.NoError(t, json.NewDecoder(res.Body).Decode(&response))
+					require.Equal(t, tc.wantMessage, response.Message)
+					for _, want := range tc.wantDetail {
+						require.Contains(t, response.Detail, want)
+					}
+					if tc.wantField == "" {
+						require.Empty(t, response.Validations)
+						return
+					}
+					require.Len(t, response.Validations, 1)
+					require.Equal(t, tc.wantField, response.Validations[0].Field)
+				})
+			}
+		})
+	}
+}

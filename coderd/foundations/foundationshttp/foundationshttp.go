@@ -1,0 +1,204 @@
+// Package foundationshttp turns the errors of coderd/foundations into HTTP
+// responses.
+package foundationshttp
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/coder/coder/v2/coderd/foundations"
+	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/codersdk"
+)
+
+// WriteError writes the response for an error of a Foundations request. A
+// refusal of coderd/foundations gets its own status and message. Of the
+// other errors, one that says the caller is not authorized gets 403,
+// sql.ErrNoRows gets 404, and the rest get 500.
+func WriteError(ctx context.Context, rw http.ResponseWriter, err error) {
+	if status, response, ok := refusal(err); ok {
+		httpapi.Write(ctx, rw, status, response)
+		return
+	}
+	if httpapi.IsUnauthorizedError(err) {
+		httpapi.Forbidden(rw)
+		return
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+		Message: "Internal error.",
+		Detail:  err.Error(),
+	})
+}
+
+// refusal returns the status and the response of a refusal.
+func refusal(err error) (int, codersdk.Response, bool) {
+	var (
+		inProgress        foundations.BuildInProgressError
+		stateInvalid      foundations.StateInvalidError
+		stateLineage      foundations.StateLineageError
+		stateSerial       foundations.StateSerialError
+		stateBuild        foundations.StateBuildChangedError
+		droppedOutputs    foundations.DroppedOutputsError
+		templatesAttached foundations.TemplatesAttachedError
+	)
+	switch {
+	case errors.Is(err, foundations.ErrNotSucceededPlan):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: "The build is not a Plan of this foundation that succeeded.",
+			Validations: []codersdk.ValidationError{{
+				Field:  "plan_build_id",
+				Detail: "Must be the ID of a Plan of this foundation that succeeded.",
+			}},
+		}, true
+	case errors.Is(err, foundations.ErrPlanBuildNotFound):
+		return http.StatusNotFound, codersdk.Response{
+			Message: "The Plan does not exist.",
+			Validations: []codersdk.ValidationError{{
+				Field:  "plan_build_id",
+				Detail: "Must be the ID of a Plan of this foundation.",
+			}},
+		}, true
+	case errors.Is(err, foundations.ErrPlanModeMismatch):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: "The Plan has the wrong plan mode.",
+			Detail:  "An Apply runs a normal Plan, and a Destroy runs a destroy Plan.",
+			Validations: []codersdk.ValidationError{{
+				Field:  "plan_build_id",
+				Detail: "Must be a normal Plan for an Apply, and a destroy Plan for a Destroy.",
+			}},
+		}, true
+	case errors.Is(err, foundations.ErrVersionNotOfFoundation):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: "The version is not a version of this foundation.",
+			Validations: []codersdk.ValidationError{{
+				Field:  "version_id",
+				Detail: "Must be the ID of a version of this foundation.",
+			}},
+		}, true
+	case errors.Is(err, foundations.ErrVersionNotFound):
+		return http.StatusNotFound, codersdk.Response{
+			Message: "The version does not exist.",
+			Validations: []codersdk.ValidationError{{
+				Field:  "version_id",
+				Detail: "Must be the ID of a version of this foundation.",
+			}},
+		}, true
+	case errors.Is(err, foundations.ErrStatePushNeedsVersion):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: "The foundation has no state, so the push has to name a version.",
+			Validations: []codersdk.ValidationError{{
+				Field:  "version_id",
+				Detail: "Is required when the foundation has no state.",
+			}},
+		}, true
+	case errors.Is(err, foundations.ErrPlanFileMissing):
+		return http.StatusConflict, codersdk.Response{
+			Message: "The Plan's plan file is no longer stored.",
+			Detail:  "Run a new Plan.",
+		}, true
+	case errors.Is(err, foundations.ErrPlanStale):
+		return http.StatusConflict, codersdk.Response{
+			Message: "The Plan is stale.",
+			Detail:  "The foundation's state changed, or an Apply or a Destroy ran, after the Plan started. Run a new Plan.",
+		}, true
+	case errors.As(err, &inProgress):
+		return http.StatusConflict, codersdk.Response{
+			Message: "An Apply or a Destroy of this foundation has not finished.",
+			Detail:  describeInProgress(inProgress.Build),
+		}, true
+	case errors.Is(err, foundations.ErrDestroyProtected):
+		return http.StatusConflict, codersdk.Response{
+			Message: "Workspaces depend on this foundation.",
+			Detail:  "prevent_destroy_with_workspaces is on. The foundation's templates give the number of dependent workspaces of each template, and so does the plan_review of a destroy Plan.",
+		}, true
+	case errors.As(err, &stateInvalid):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: "The state is not a Terraform state file.",
+			Validations: []codersdk.ValidationError{{
+				Field:  "state",
+				Detail: "Is not a Terraform state file: " + stateInvalid.Reason + ".",
+			}},
+		}, true
+	case errors.As(err, &stateLineage):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: "The state has another lineage than the current state.",
+			Detail:  fmt.Sprintf("The current state has the lineage %q, and the pushed state %q. Set force to push it anyway.", stateLineage.Previous, stateLineage.Next),
+		}, true
+	case errors.As(err, &stateSerial):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: "The state has a lower serial than the current state.",
+			Detail:  fmt.Sprintf("The current state has the serial %d, and the pushed state %d. Set force to push it anyway.", stateSerial.Previous, stateSerial.Next),
+		}, true
+	case errors.As(err, &stateBuild):
+		return http.StatusConflict, codersdk.Response{
+			Message: "The current state is not on the expected build.",
+			Detail:  fmt.Sprintf("expected_state_build_id names %s, and the current state is on %s.", describeBuild(stateBuild.Expected), describeBuild(stateBuild.Current)),
+		}, true
+	case errors.As(err, &droppedOutputs):
+		return http.StatusConflict, codersdk.Response{
+			Message: "The template would lose outputs that its foundation publishes.",
+			Detail:  fmt.Sprintf("Outputs: %s. Set force to true to go ahead anyway.", strings.Join(droppedOutputs.Outputs, ", ")),
+		}, true
+	case errors.As(err, &templatesAttached):
+		return http.StatusConflict, codersdk.Response{
+			Message: "Templates are attached to this foundation.",
+			Detail:  fmt.Sprintf("Templates: %s. Set force to true to delete the foundation and detach them.", joinIDs(templatesAttached.TemplateIDs)),
+		}, true
+	case errors.Is(err, foundations.ErrDeleteNeedsApply):
+		return http.StatusForbidden, codersdk.Response{
+			Message: "Deleting this foundation needs the apply permission.",
+			Detail:  "A delete needs apply when the foundation has state, and when orphan is set.",
+		}, true
+	case errors.Is(err, foundations.ErrDeleteNeedsAttach):
+		return http.StatusForbidden, codersdk.Response{
+			Message: "Deleting this foundation with force needs the attach permission.",
+			Detail:  "A delete needs attach when force is set.",
+		}, true
+	case errors.Is(err, foundations.ErrStateHoldsResources):
+		return http.StatusConflict, codersdk.Response{
+			Message: "The foundation's state holds resources.",
+			Detail:  "Destroy the foundation first, or set orphan to true to delete it and leave its resources in place.",
+		}, true
+	case errors.Is(err, foundations.ErrStateMayBeIncomplete):
+		return http.StatusConflict, codersdk.Response{
+			Message: "The foundation's state may be incomplete.",
+			Detail:  "Set orphan to true to delete the foundation and leave its resources in place.",
+		}, true
+	default:
+		return 0, codersdk.Response{}, false
+	}
+}
+
+func describeInProgress(build foundations.InProgressBuild) string {
+	if !build.PickedUp {
+		return fmt.Sprintf("Build %d (%s, %s) is waiting for a provisioner.", build.Number, build.Action, build.ID)
+	}
+	return fmt.Sprintf("Build %d (%s, %s) is running. Its provisioner was last heard from at %s.",
+		build.Number, build.Action, build.ID, build.LastHeartbeatAt.Format(time.RFC3339))
+}
+
+func describeBuild(id uuid.NullUUID) string {
+	if !id.Valid {
+		return "no build"
+	}
+	return "build " + id.UUID.String()
+}
+
+func joinIDs(ids []uuid.UUID) string {
+	names := make([]string, 0, len(ids))
+	for _, id := range ids {
+		names = append(names, id.String())
+	}
+	return strings.Join(names, ", ")
+}
