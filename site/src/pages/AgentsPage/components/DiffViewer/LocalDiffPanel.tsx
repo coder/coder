@@ -1,4 +1,5 @@
 import { useQuery } from "react-query";
+import { DetailedError } from "#/api/errors";
 import { checkAuthorization } from "#/api/queries/authCheck";
 import { chatDiffLocalFile } from "#/api/queries/chats";
 import type { WorkspaceAgentRepoChanges } from "#/api/typesGenerated";
@@ -14,6 +15,16 @@ type LocalDiffPanelProps = {
 	diffStyle: DiffStyle;
 	chatInputRef: React.RefObject<ChatMessageInputRef | null>;
 };
+
+function requireBlobID(objectId: string | undefined): string {
+	if (!objectId) {
+		throw new DetailedError(
+			"Cannot verify this file against the diff.",
+			"Refresh to load the latest changes.",
+		);
+	}
+	return objectId;
+}
 
 /** Shows workspace changes, with expansion gated by workspace SSH access. */
 export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
@@ -57,7 +68,7 @@ export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
 								workspaceId,
 								repoRoot,
 								path,
-								objectId,
+								objectId: requireBlobID(objectId),
 							})
 					: undefined
 			}

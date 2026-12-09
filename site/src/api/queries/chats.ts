@@ -11,11 +11,7 @@ import {
 	type ChatPlanModeOrClear,
 	type CreateChatMessageRequestWithClearablePlanMode,
 } from "#/api/api";
-import {
-	DetailedError,
-	getErrorStatus,
-	isWorkspaceNotFound,
-} from "#/api/errors";
+import { getErrorStatus, isWorkspaceNotFound } from "#/api/errors";
 import type * as TypesGen from "#/api/typesGenerated";
 import { ChatListSources } from "#/api/typesGenerated";
 import { authorizationKey } from "./authCheck";
@@ -2649,7 +2645,7 @@ export const chatDiffLocalFile = (
 		workspaceId: string;
 		repoRoot: string;
 		path: string;
-		objectId: string | undefined;
+		objectId: string;
 	},
 ) =>
 	queryOptions<TypesGen.ChatDiffFileContents>({
@@ -2661,19 +2657,12 @@ export const chatDiffLocalFile = (
 			path,
 			objectId,
 		],
-		queryFn: ({ signal }) => {
-			if (!objectId) {
-				throw new DetailedError(
-					"Cannot verify this file against the diff.",
-					"Refresh to load the latest changes.",
-				);
-			}
-			return API.experimental.getChatDiffLocalFile(
+		queryFn: ({ signal }) =>
+			API.experimental.getChatDiffLocalFile(
 				chatId,
 				{ repoRoot, path, objectId },
 				signal,
-			);
-		},
+			),
 	});
 
 const chatSystemPromptKey = [...chatConfigKey, "system-prompt"] as const;

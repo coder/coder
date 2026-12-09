@@ -150,20 +150,22 @@ const longGapDiff = createTwoFilesPatch(
 	`${longGapNew.join("\n")}\n`,
 );
 
+const longGapBlobID = "2222222";
+
 export const ExpandContextSplitLongGap: Story = {
 	render: () => (
 		<PatchDiffViewer
 			identity={["story-chat"]}
-			patch={`diff --git a/src/long.ts b/src/long.ts\nindex 1111111..2222222 100644\n${longGapDiff}`}
+			patch={`diff --git a/src/long.ts b/src/long.ts\nindex 1111111..${longGapBlobID} 100644\n${longGapDiff}`}
 			diffStyle="split"
 			isExpanded={false}
 			chatInputRef={{ current: null }}
-			getFileQuery={(path, objectId) =>
+			getFileQuery={(path) =>
 				chatDiffLocalFile("story-chat", {
 					workspaceId: "story-workspace",
 					repoRoot: "/home/coder/project",
 					path,
-					objectId,
+					objectId: longGapBlobID,
 				})
 			}
 		/>
