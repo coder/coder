@@ -32,6 +32,7 @@ func (api *API) registerExperimentalTemplateFoundationRoutes(r chi.Router, apiKe
 			httpmw.ExtractTemplateParam(api.Database),
 		)
 		r.Put("/", api.putTemplateFoundation)
+		r.Delete("/", api.deleteTemplateFoundation)
 	})
 }
 
@@ -106,6 +107,65 @@ func (api *API) putTemplateFoundation(rw http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = foundations.ErrFoundationNotFound
+	}
+	if err != nil {
+		writeTemplateFoundationError(ctx, rw, err)
+		return
+	}
+	aReq.New = updated
+
+	httpapi.Write(ctx, rw, http.StatusOK, api.convertTemplate(updated))
+}
+
+// @Summary Delete template foundation
+// @ID delete-template-foundation
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Templates
+// @Param template path string true "Template ID" format(uuid)
+// @Param force query boolean false "Detach although the foundation publishes outputs"
+// @Success 200 {object} codersdk.Template
+// @Router /api/experimental/templates/{template}/foundation [delete]
+// @x-apidocgen {"skip": true}
+func (api *API) deleteTemplateFoundation(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx               = r.Context()
+		template          = httpmw.TemplateParam(r)
+		auditor           = *api.Auditor.Load()
+		aReq, commitAudit = audit.InitRequest[database.Template](rw, &audit.RequestParams{
+			Audit:          auditor,
+			Log:            api.Logger,
+			Request:        r,
+			Action:         database.AuditActionWrite,
+			OrganizationID: template.OrganizationID,
+		})
+	)
+	defer commitAudit()
+	aReq.Old = template
+
+	if !api.Authorize(r, policy.ActionUpdate, template) {
+		httpapi.Forbidden(rw)
+		return
+	}
+
+	parser := httpapi.NewQueryParamParser()
+	force := parser.Boolean(r.URL.Query(), false, "force")
+	if len(parser.Errors) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Invalid query parameters.",
+			Validations: parser.Errors,
+		})
+		return
+	}
+
+	var before, updated database.Template
+	err := api.Database.InTx(func(tx database.Store) error {
+		var err error
+		before, updated, err = api.moveTemplate(r, tx, template.ID, uuid.NullUUID{}, force)
+		return err
+	}, nil)
+	if before.ID != uuid.Nil {
+		aReq.Old = before
 	}
 	if err != nil {
 		writeTemplateFoundationError(ctx, rw, err)

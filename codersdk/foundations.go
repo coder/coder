@@ -177,3 +177,12 @@ func templateFoundationPath(templateID uuid.UUID) string {
 func (c *ExperimentalClient) UpdateTemplateFoundation(ctx context.Context, templateID uuid.UUID, req UpdateTemplateFoundationRequest) (Template, error) {
 	return requestJSON[Template](ctx, c.Client, http.MethodPut, templateFoundationPath(templateID), http.StatusOK, req)
 }
+
+// DeleteTemplateFoundation detaches a template from its foundation.
+func (c *ExperimentalClient) DeleteTemplateFoundation(ctx context.Context, templateID uuid.UUID, opts DeleteTemplateFoundationOptions) (Template, error) {
+	var reqOpts []RequestOption
+	if opts.Force {
+		reqOpts = append(reqOpts, WithQueryParam("force", "true"))
+	}
+	return requestJSON[Template](ctx, c.Client, http.MethodDelete, templateFoundationPath(templateID), http.StatusOK, nil, reqOpts...)
+}

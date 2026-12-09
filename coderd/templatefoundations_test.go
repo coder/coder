@@ -3,6 +3,7 @@ package coderd_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -325,6 +326,114 @@ func TestPutTemplateFoundation(t *testing.T) {
 	})
 }
 
+func TestDeleteTemplateFoundation(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	// A caller who can read the organization's foundations and attach
+	// templates to them, and read and update its templates, and nothing
+	// else.
+	mover, moverID := ft.caller(t, append(onFoundations(policy.ActionRead, policy.ActionAttach), onTemplates(policy.ActionRead, policy.ActionUpdate)...))
+	detach := func(ctx context.Context, client *codersdk.ExperimentalClient, template database.Template) (codersdk.Template, error) {
+		return client.DeleteTemplateFoundation(ctx, template.ID, codersdk.DeleteTemplateFoundationOptions{})
+	}
+
+	t.Run("Detach", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		template := ft.attachedTemplate(ctx, t, foundation)
+
+		got, err := detach(ctx, mover, template)
+		require.NoError(t, err)
+		require.Equal(t, template.ID, got.ID)
+		require.Nil(t, got.FoundationID)
+		require.False(t, ft.templateFoundation(ctx, t, template).Valid)
+		require.True(t, ft.auditor.Contains(t, database.AuditLog{
+			Action:         database.AuditActionWrite,
+			ResourceType:   database.ResourceTypeTemplate,
+			ResourceID:     template.ID,
+			UserID:         moverID,
+			OrganizationID: ft.orgID,
+			StatusCode:     http.StatusOK,
+		}), "audit entry of the detach")
+		before, after := ft.auditedFoundations(t, template.ID)
+		require.Equal(t, uuid.NullUUID{UUID: foundation.ID, Valid: true}, before)
+		require.False(t, after.Valid)
+
+		// Detaching a template that is attached to no foundation changes
+		// nothing.
+		again, err := detach(ctx, mover, template)
+		require.NoError(t, err)
+		require.Nil(t, again.FoundationID)
+		require.WithinDuration(t, got.UpdatedAt, again.UpdatedAt, 0)
+	})
+
+	t.Run("DropsOutputs", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		ft.publish(t, foundation, "vpc_id")
+		template := ft.attachedTemplate(ctx, t, foundation)
+
+		_, err := detach(ctx, mover, template)
+		sdkErr := requireStatus(t, err, http.StatusConflict)
+		require.Equal(t, "The template would lose outputs that its foundation publishes.", sdkErr.Message)
+		require.Contains(t, sdkErr.Detail, "vpc_id")
+		require.Equal(t, uuid.NullUUID{UUID: foundation.ID, Valid: true}, ft.templateFoundation(ctx, t, template))
+
+		// A force with no value is read as not set.
+		res, err := mover.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/experimental/templates/%s/foundation?force", template.ID), nil)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		sdkErr = requireStatus(t, codersdk.ReadBodyAsError(res), http.StatusConflict)
+		require.Contains(t, sdkErr.Detail, "Set force to true")
+		require.Equal(t, uuid.NullUUID{UUID: foundation.ID, Valid: true}, ft.templateFoundation(ctx, t, template))
+
+		got, err := mover.DeleteTemplateFoundation(ctx, template.ID, codersdk.DeleteTemplateFoundationOptions{Force: true})
+		require.NoError(t, err)
+		require.Nil(t, got.FoundationID)
+		require.False(t, ft.templateFoundation(ctx, t, template).Valid)
+	})
+
+	t.Run("RefusedCallers", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// The foundation publishes an output, and no caller forces.
+		foundation := ft.foundation(t)
+		ft.publish(t, foundation, "vpc_id")
+		template := ft.attachedTemplate(ctx, t, foundation)
+
+		// A caller who can update the template and cannot attach templates
+		// to its foundation, and one who can attach and cannot update the
+		// template.
+		noAttach, _ := ft.caller(t, append(onFoundations(policy.ActionRead), onTemplates(policy.ActionRead, policy.ActionUpdate)...))
+		noUpdate, _ := ft.caller(t, append(onFoundations(policy.ActionRead, policy.ActionAttach), onTemplates(policy.ActionRead)...))
+		for _, client := range []*codersdk.ExperimentalClient{noAttach, noUpdate} {
+			_, err := detach(ctx, client, template)
+			requireStatus(t, err, http.StatusForbidden)
+		}
+		// The permission on the template is asked before the query is read.
+		invalid := fmt.Sprintf("/api/experimental/templates/%s/foundation?force=maybe", template.ID)
+		for client, status := range map[*codersdk.ExperimentalClient]int{mover: http.StatusBadRequest, noUpdate: http.StatusForbidden} {
+			res, err := client.Request(ctx, http.MethodDelete, invalid, nil)
+			require.NoError(t, err)
+			_ = res.Body.Close()
+			require.Equal(t, status, res.StatusCode)
+		}
+		// The others cannot see the template.
+		for _, client := range []*codersdk.ExperimentalClient{ft.attacher, ft.member, ft.otherOrgAdmin} {
+			_, err := detach(ctx, client, template)
+			requireStatus(t, err, http.StatusNotFound)
+		}
+
+		require.Equal(t, uuid.NullUUID{UUID: foundation.ID, Valid: true}, ft.templateFoundation(ctx, t, template))
+	})
+}
+
 func TestTemplateFoundationExperiment(t *testing.T) {
 	t.Parallel()
 
@@ -457,6 +566,47 @@ func TestPutTemplateFoundationTemplateDeletedMeanwhile(t *testing.T) {
 	require.NoError(t, testutil.TryReceive(ctx, t, holder))
 	sdkErr := requireStatus(t, testutil.TryReceive(ctx, t, request), http.StatusNotFound)
 	require.Equal(t, httpapi.ResourceNotFoundResponse.Message, sdkErr.Message)
+	require.False(t, ft.templateFoundation(ctx, t, template).Valid)
+}
+
+// A detach whose template was moved to another foundation after the detach
+// read it is refused, and the template stays where it was moved to.
+func TestDeleteTemplateFoundationChangedMeanwhile(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	from, movedTo := ft.foundation(t), ft.foundation(t)
+	template := ft.attachedTemplate(ctx, t, from)
+
+	err := ft.changedMeanwhile(ctx, t, template, uuid.NullUUID{UUID: from.ID, Valid: true}, uuid.NullUUID{UUID: movedTo.ID, Valid: true}, func() error {
+		_, err := ft.admin.DeleteTemplateFoundation(ctx, template.ID, codersdk.DeleteTemplateFoundationOptions{})
+		return err
+	}, nil)
+	sdkErr := requireStatus(t, err, http.StatusConflict)
+	require.Equal(t, "The template's foundation changed while the request ran.", sdkErr.Message)
+	require.Equal(t, uuid.NullUUID{UUID: movedTo.ID, Valid: true}, ft.templateFoundation(ctx, t, template))
+}
+
+// A detach whose template was detached after the detach read it answers with
+// the detached template.
+func TestDeleteTemplateFoundationDetachedMeanwhile(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	from := ft.foundation(t)
+	template := ft.attachedTemplate(ctx, t, from)
+
+	var got codersdk.Template
+	err := ft.changedMeanwhile(ctx, t, template, uuid.NullUUID{UUID: from.ID, Valid: true}, uuid.NullUUID{}, func() error {
+		var err error
+		got, err = ft.admin.DeleteTemplateFoundation(ctx, template.ID, codersdk.DeleteTemplateFoundationOptions{})
+		return err
+	}, nil)
+	require.NoError(t, err)
+	require.Equal(t, template.ID, got.ID)
+	require.Nil(t, got.FoundationID)
 	require.False(t, ft.templateFoundation(ctx, t, template).Valid)
 }
 
