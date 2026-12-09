@@ -12,8 +12,18 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/agent/agentcontext"
+	"github.com/coder/coder/v2/agent/usershell"
 	"github.com/coder/coder/v2/testutil"
 )
+
+type fixedHomeEnvInfo struct {
+	usershell.SystemEnvInfo
+	home string
+}
+
+func (e fixedHomeEnvInfo) HomeDir() (string, error) {
+	return e.home, nil
+}
 
 // TestMain points the test binary's HOME (and USERPROFILE on
 // Windows) at a fresh empty directory before any test runs.
@@ -617,4 +627,55 @@ func TestManager_WorkingDirScannedShallow(t *testing.T) {
 	// Only the working directory's own AGENTS.md is present: the
 	// ancestor root and the nested subdirectory are both excluded.
 	require.Equal(t, []string{filepath.Join(cwd, "AGENTS.md")}, sources)
+}
+
+func TestManager_EnvInfoHonoredForBuiltinRootsAndTildeSources(t *testing.T) {
+	t.Parallel()
+
+	injectedHome := testutil.TempDirResolved(t)
+	wd := testutil.TempDirResolved(t)
+
+	builtinAgents := filepath.Join(injectedHome, ".coder", "AGENTS.md")
+	mustWriteFile(t, builtinAgents, "injected builtin rules")
+
+	customDir := filepath.Join(injectedHome, "custom")
+	customAgents := filepath.Join(customDir, "AGENTS.md")
+	mustWriteFile(t, customAgents, "injected custom rules")
+
+	initialDir := filepath.Join(injectedHome, "initial")
+	initialAgents := filepath.Join(initialDir, "AGENTS.md")
+	mustWriteFile(t, initialAgents, "injected initial rules")
+
+	m := newTestManager(t, agentcontext.ManagerOptions{
+		EnvInfo:        fixedHomeEnvInfo{home: injectedHome},
+		WorkingDir:     func() string { return wd },
+		InitialSources: []agentcontext.Source{{Path: "~/initial"}},
+	})
+
+	gotInitial, ok := m.HasSource("~/initial")
+	require.True(t, ok)
+	require.Equal(t, initialDir, gotInitial)
+
+	// Default AllowedRoots ([~, ~/.coder, ~/.claude]) must expand against
+	// injectedHome so ~/custom is permitted without custom AllowedRoots.
+	added, err := m.AddSource(agentcontext.Source{Path: "~/custom"})
+	require.NoError(t, err)
+	require.Equal(t, customDir, added.Path)
+
+	snap, err := m.Resync(context.Background())
+	require.NoError(t, err)
+
+	var foundSources []string
+	for _, r := range snap.Resources {
+		if r.Kind == agentcontext.KindInstructionFile {
+			foundSources = append(foundSources, r.Source)
+		}
+	}
+	require.Contains(t, foundSources, builtinAgents)
+	require.Contains(t, foundSources, initialAgents)
+	require.Contains(t, foundSources, customAgents)
+
+	require.NoError(t, m.RemoveSource("~/custom"))
+	_, ok = m.HasSource("~/custom")
+	require.False(t, ok)
 }
