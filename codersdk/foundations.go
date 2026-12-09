@@ -186,3 +186,15 @@ func (c *ExperimentalClient) DeleteTemplateFoundation(ctx context.Context, templ
 	}
 	return requestJSON[Template](ctx, c.Client, http.MethodDelete, templateFoundationPath(templateID), http.StatusOK, nil, reqOpts...)
 }
+
+// DeleteFoundation deletes a foundation, which is named by its name or ID.
+func (c *ExperimentalClient) DeleteFoundation(ctx context.Context, organizationID uuid.UUID, foundation string, opts DeleteFoundationOptions) error {
+	var reqOpts []RequestOption
+	if opts.Orphan {
+		reqOpts = append(reqOpts, WithQueryParam("orphan", "true"))
+	}
+	if opts.Force {
+		reqOpts = append(reqOpts, WithQueryParam("force", "true"))
+	}
+	return requestNoContent(ctx, c.Client, http.MethodDelete, foundationPath(organizationID, foundation), nil, reqOpts...)
+}

@@ -2,8 +2,10 @@ package coderd_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +20,7 @@ import (
 	"github.com/coder/coder/v2/coderd/foundations/foundationstest"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -1020,4 +1023,324 @@ func TestPatchFoundationEditsAtOnce(t *testing.T) {
 		require.Equal(t, "At once.", row.Description)
 		require.Equal(t, "/emojis/1f310.png", row.Icon)
 	}
+}
+
+func TestDeleteFoundation(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	// A caller who can read, delete and apply the organization's
+	// foundations, and nothing else.
+	deleterWithApply, _ := ft.caller(t, onFoundations(policy.ActionRead, policy.ActionDelete, policy.ActionApply))
+	// A caller who can read and delete the organization's foundations and
+	// attach templates to them, and nothing else.
+	deleterWithAttach, _ := ft.caller(t, onFoundations(policy.ActionRead, policy.ActionDelete, policy.ActionAttach))
+	stateFile := func(resources string) []byte {
+		return []byte(fmt.Sprintf(`{"version": 4, "serial": 1, "lineage": "a", "resources": [%s]}`, resources))
+	}
+	// applied returns a foundation, with its version, whose only build is
+	// an Apply that succeeded and holds the given state.
+	applied := func(t *testing.T, state []byte) (database.Foundation, database.FoundationVersion) {
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		ft.build(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionApply,
+			ProvisionerState: state,
+		}, succeededFoundationJob(0))
+		return foundation, version
+	}
+	// requireDeleted requires that the foundation is stored as deleted, or
+	// as not deleted.
+	requireDeleted := func(ctx context.Context, t *testing.T, foundation database.Foundation, want bool) {
+		t.Helper()
+		stored, err := ft.db.GetFoundationByID(ctx, foundation.ID)
+		require.NoError(t, err)
+		require.Equal(t, want, stored.Deleted)
+	}
+
+	t.Run("NeverApplied", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		ft.version(t, foundation)
+
+		// A caller who can read and delete the foundation, and nothing
+		// else.
+		err := ft.deleter.DeleteFoundation(ctx, ft.orgID, foundation.Name, codersdk.DeleteFoundationOptions{})
+		require.NoError(t, err)
+		requireDeleted(ctx, t, foundation, true)
+		require.True(t, ft.auditor.Contains(t, database.AuditLog{
+			Action:         database.AuditActionDelete,
+			ResourceType:   database.ResourceTypeFoundation,
+			ResourceID:     foundation.ID,
+			OrganizationID: ft.orgID,
+			StatusCode:     http.StatusNoContent,
+		}), "audit entry of the delete")
+
+		// It is gone for the routes.
+		err = ft.deleter.DeleteFoundation(ctx, ft.orgID, foundation.ID.String(), codersdk.DeleteFoundationOptions{})
+		requireStatus(t, err, http.StatusNotFound)
+	})
+
+	t.Run("WithState", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// A state that holds no resources.
+		foundation, _ := applied(t, stateFile(""))
+
+		err := ft.deleter.DeleteFoundation(ctx, ft.orgID, foundation.Name, codersdk.DeleteFoundationOptions{})
+		sdkErr := requireStatus(t, err, http.StatusForbidden)
+		require.Equal(t, "Deleting this foundation needs the apply permission.", sdkErr.Message)
+		requireDeleted(ctx, t, foundation, false)
+
+		err = deleterWithApply.DeleteFoundation(ctx, ft.orgID, foundation.Name, codersdk.DeleteFoundationOptions{})
+		require.NoError(t, err)
+		requireDeleted(ctx, t, foundation, true)
+	})
+
+	t.Run("StateHoldsResources", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, _ := applied(t, stateFile(`{"mode": "managed", "type": "null_resource", "name": "a", "instances": []}`))
+
+		err := deleterWithApply.DeleteFoundation(ctx, ft.orgID, foundation.Name, codersdk.DeleteFoundationOptions{})
+		sdkErr := requireStatus(t, err, http.StatusConflict)
+		require.Equal(t, "The foundation's state holds resources.", sdkErr.Message)
+		// An orphan delete needs apply.
+		err = ft.deleter.DeleteFoundation(ctx, ft.orgID, foundation.Name, codersdk.DeleteFoundationOptions{Orphan: true})
+		sdkErr = requireStatus(t, err, http.StatusForbidden)
+		require.Equal(t, "Deleting this foundation needs the apply permission.", sdkErr.Message)
+		requireDeleted(ctx, t, foundation, false)
+
+		err = deleterWithApply.DeleteFoundation(ctx, ft.orgID, foundation.Name, codersdk.DeleteFoundationOptions{Orphan: true})
+		require.NoError(t, err)
+		requireDeleted(ctx, t, foundation, true)
+	})
+
+	t.Run("StateMayBeIncomplete", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// An Apply that failed and saved no state.
+		foundation := ft.foundation(t)
+		ft.build(t, ft.version(t, foundation), database.FoundationBuildTable{
+			Action: database.FoundationBuildActionApply,
+		}, failedFoundationJob(0))
+
+		err := ft.deleter.DeleteFoundation(ctx, ft.orgID, foundation.Name, codersdk.DeleteFoundationOptions{})
+		sdkErr := requireStatus(t, err, http.StatusConflict)
+		require.Equal(t, "The foundation's state may be incomplete.", sdkErr.Message)
+		requireDeleted(ctx, t, foundation, false)
+
+		err = deleterWithApply.DeleteFoundation(ctx, ft.orgID, foundation.Name, codersdk.DeleteFoundationOptions{Orphan: true})
+		require.NoError(t, err)
+		requireDeleted(ctx, t, foundation, true)
+	})
+
+	t.Run("BuildInProgress", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, version := applied(t, stateFile(""))
+		ft.build(t, version, database.FoundationBuildTable{
+			Action: database.FoundationBuildActionApply,
+		}, runningFoundationJob(2))
+
+		for _, opts := range []codersdk.DeleteFoundationOptions{{}, {Orphan: true, Force: true}} {
+			err := ft.admin.DeleteFoundation(ctx, ft.orgID, foundation.Name, opts)
+			sdkErr := requireStatus(t, err, http.StatusConflict)
+			require.Equal(t, "An Apply or a Destroy of this foundation has not finished.", sdkErr.Message)
+		}
+		requireDeleted(ctx, t, foundation, false)
+	})
+
+	t.Run("DependentWorkspaces", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		ft.dependentWorkspace(ctx, t, foundation)
+
+		for _, opts := range []codersdk.DeleteFoundationOptions{{}, {Orphan: true, Force: true}} {
+			err := ft.admin.DeleteFoundation(ctx, ft.orgID, foundation.Name, opts)
+			sdkErr := requireStatus(t, err, http.StatusConflict)
+			require.Equal(t, "Workspaces depend on this foundation.", sdkErr.Message)
+		}
+		requireDeleted(ctx, t, foundation, false)
+	})
+
+	t.Run("TemplatesAttached", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// A template with no workspace is attached.
+		foundation := ft.foundation(t)
+		template := ft.attachedTemplate(ctx, t, foundation)
+
+		err := ft.deleter.DeleteFoundation(ctx, ft.orgID, foundation.Name, codersdk.DeleteFoundationOptions{})
+		sdkErr := requireStatus(t, err, http.StatusConflict)
+		require.Equal(t, "Templates are attached to this foundation.", sdkErr.Message)
+		require.Contains(t, sdkErr.Detail, template.ID.String())
+		requireDeleted(ctx, t, foundation, false)
+		require.Equal(t, uuid.NullUUID{UUID: foundation.ID, Valid: true}, ft.templateFoundation(ctx, t, template))
+
+		// A force with no value is read as not set.
+		res, err := ft.deleter.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/experimental/organizations/%s/foundations/%s?force", ft.orgID, foundation.Name), nil)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		sdkErr = requireStatus(t, codersdk.ReadBodyAsError(res), http.StatusConflict)
+		require.Contains(t, sdkErr.Detail, "Set force to true")
+		requireDeleted(ctx, t, foundation, false)
+
+		// A forced delete needs attach.
+		err = ft.deleter.DeleteFoundation(ctx, ft.orgID, foundation.Name, codersdk.DeleteFoundationOptions{Force: true})
+		sdkErr = requireStatus(t, err, http.StatusForbidden)
+		require.Equal(t, "Deleting this foundation with force needs the attach permission.", sdkErr.Message)
+		requireDeleted(ctx, t, foundation, false)
+		require.Equal(t, uuid.NullUUID{UUID: foundation.ID, Valid: true}, ft.templateFoundation(ctx, t, template))
+
+		// A forced delete detaches it, and a second template with it. Its
+		// audit entry names both.
+		second := ft.attachedTemplate(ctx, t, foundation)
+		err = deleterWithAttach.DeleteFoundation(ctx, ft.orgID, foundation.Name, codersdk.DeleteFoundationOptions{Force: true})
+		require.NoError(t, err)
+		requireDeleted(ctx, t, foundation, true)
+		require.False(t, ft.templateFoundation(ctx, t, template).Valid)
+		require.False(t, ft.templateFoundation(ctx, t, second).Valid)
+		ids := []string{template.ID.String(), second.ID.String()}
+		slices.Sort(ids)
+		fields, err := json.Marshal(map[string][]string{"detached_template_ids": ids})
+		require.NoError(t, err)
+		require.True(t, ft.auditor.Contains(t, database.AuditLog{
+			Action:           database.AuditActionDelete,
+			ResourceType:     database.ResourceTypeFoundation,
+			ResourceID:       foundation.ID,
+			AdditionalFields: fields,
+			StatusCode:       http.StatusNoContent,
+		}), "audit entry of the forced delete")
+	})
+
+	t.Run("RefusedCallers", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+
+		// Callers who can read the foundation and cannot delete it.
+		for _, client := range []*codersdk.ExperimentalClient{ft.reader, ft.planner, ft.applier} {
+			err := client.DeleteFoundation(ctx, ft.orgID, foundation.Name, codersdk.DeleteFoundationOptions{})
+			requireStatus(t, err, http.StatusForbidden)
+		}
+		// The permission is asked before the query is read.
+		invalid := fmt.Sprintf("/api/experimental/organizations/%s/foundations/%s?orphan=maybe", ft.orgID, foundation.Name)
+		for client, status := range map[*codersdk.ExperimentalClient]int{ft.deleter: http.StatusBadRequest, ft.applier: http.StatusForbidden} {
+			res, err := client.Request(ctx, http.MethodDelete, invalid, nil)
+			require.NoError(t, err)
+			_ = res.Body.Close()
+			require.Equal(t, status, res.StatusCode)
+		}
+		// The others cannot see it.
+		for _, client := range []*codersdk.ExperimentalClient{ft.member, ft.otherOrgAdmin} {
+			err := client.DeleteFoundation(ctx, ft.orgID, foundation.Name, codersdk.DeleteFoundationOptions{})
+			requireStatus(t, err, http.StatusNotFound)
+		}
+
+		requireDeleted(ctx, t, foundation, false)
+	})
+
+	// Each round deletes a foundation and attaches a template to it at the
+	// same moment. Whichever comes first, the other is refused for it.
+	t.Run("AtOnceWithAnAttach", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		const rounds = 8
+		type round struct {
+			foundation database.Foundation
+			template   database.Template
+			deleted    chan error
+			attached   chan error
+		}
+		start := make(chan struct{})
+		all := make([]round, rounds)
+		for i := range all {
+			foundation, template := ft.foundation(t), ft.template(t)
+			all[i] = round{foundation: foundation, template: template, deleted: make(chan error, 1), attached: make(chan error, 1)}
+			go func() {
+				<-start
+				all[i].deleted <- ft.admin.DeleteFoundation(ctx, ft.orgID, foundation.ID.String(), codersdk.DeleteFoundationOptions{})
+			}()
+			go func() {
+				<-start
+				_, err := ft.admin.UpdateTemplateFoundation(ctx, template.ID, codersdk.UpdateTemplateFoundationRequest{FoundationID: foundation.ID})
+				all[i].attached <- err
+			}()
+		}
+		close(start)
+
+		for _, round := range all {
+			deleteErr := testutil.RequireReceive(ctx, t, round.deleted)
+			attachErr := testutil.RequireReceive(ctx, t, round.attached)
+			if deleteErr == nil {
+				// The delete came first, and the foundation is gone for
+				// the attach.
+				sdkErr := requireStatus(t, attachErr, http.StatusNotFound)
+				require.Equal(t, "The foundation was not found.", sdkErr.Message)
+				requireDeleted(ctx, t, round.foundation, true)
+				require.False(t, ft.templateFoundation(ctx, t, round.template).Valid)
+				continue
+			}
+			// The attach came first, and the delete is refused for the
+			// attached template.
+			require.NoError(t, attachErr)
+			sdkErr := requireStatus(t, deleteErr, http.StatusConflict)
+			require.Equal(t, "Templates are attached to this foundation.", sdkErr.Message)
+			requireDeleted(ctx, t, round.foundation, false)
+			require.Equal(t, uuid.NullUUID{UUID: round.foundation.ID, Valid: true}, ft.templateFoundation(ctx, t, round.template))
+		}
+	})
+}
+
+func TestDeleteFoundationWaitsForTheRowLock(t *testing.T) {
+	t.Parallel()
+
+	// A database of its own: the wait is looked for in all of it.
+	ft := newFoundationsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	foundation := ft.foundation(t)
+	template := ft.template(t)
+
+	// The holder locks the foundation's row and attaches a template to the
+	// foundation.
+	release, holder := ft.holdFoundationRow(ctx, t, foundation.ID, func(tx database.Store, _ database.Foundation) error {
+		_, err := tx.UpdateTemplateFoundationIDByID(ctx, database.UpdateTemplateFoundationIDByIDParams{
+			FoundationID:        uuid.NullUUID{UUID: foundation.ID, Valid: true},
+			UpdatedAt:           dbtime.Now(),
+			ID:                  template.ID,
+			CurrentFoundationID: uuid.NullUUID{},
+		})
+		return err
+	})
+
+	request := make(chan error, 1)
+	go func() {
+		request <- ft.deleter.DeleteFoundation(ctx, ft.orgID, foundation.Name, codersdk.DeleteFoundationOptions{})
+	}()
+	foundationstest.RequireWaitsForLock(ctx, t, ft.sqlDB)
+	select {
+	case err := <-request:
+		require.FailNow(t, "the request finished while the row lock was held", "error: %v", err)
+	default:
+	}
+
+	close(release)
+	require.NoError(t, testutil.TryReceive(ctx, t, holder))
+	sdkErr := requireStatus(t, testutil.TryReceive(ctx, t, request), http.StatusConflict)
+	require.Equal(t, "Templates are attached to this foundation.", sdkErr.Message)
+	stored, err := ft.db.GetFoundationByID(ctx, foundation.ID)
+	require.NoError(t, err)
+	require.False(t, stored.Deleted)
 }

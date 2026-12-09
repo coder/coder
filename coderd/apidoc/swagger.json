@@ -1694,6 +1694,52 @@
 			}
 		},
 		"/api/experimental/organizations/{organization}/foundations/{foundation}": {
+			"delete": {
+				"tags": ["Organizations"],
+				"summary": "Delete foundation",
+				"operationId": "delete-foundation",
+				"parameters": [
+					{
+						"type": "string",
+						"description": "Organization ID or name",
+						"name": "organization",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "Foundation ID or name",
+						"name": "foundation",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "boolean",
+						"description": "Delete a foundation whose state still holds resources, and leave them in place. It needs apply.",
+						"name": "orphan",
+						"in": "query"
+					},
+					{
+						"type": "boolean",
+						"description": "Delete a foundation that templates are attached to, and detach them. It needs attach.",
+						"name": "force",
+						"in": "query"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				],
+				"x-apidocgen": {
+					"skip": true
+				}
+			},
 			"patch": {
 				"consumes": ["application/json"],
 				"produces": ["application/json"],
