@@ -130,7 +130,7 @@ jobs:
               - "scripts/Dockerfile.base"
               - "scripts/helm.sh"
             ci:
-              - ".github/scripts/pg17-test-exec.py"
+              - ".github/scripts/pg-test-shards.py"
               - ".github/scripts/start-postgres.sh"
               - ".github/actions/**"
               - ".github/workflows/**"
@@ -917,12 +917,13 @@ jobs:
         env:
           PG_SOCKETS: ${{ runner.temp }}/pg-sockets
           GOTESTSUM_JUNITFILE: gotests.xml
-          TEST_EXEC: ${{ github.workspace }}/.github/scripts/pg17-test-exec.py
+          TEST_PG_SHARDS: "1"
         with:
           postgres-version: "17"
           # Other repository owners run on smaller GitHub-hosted runners.
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
-          # Cap test concurrency per binary on main, where one package can launch several shards.
+          # Keep the existing PR parallelism for whole packages so their cache keys still match.
+          # The shard runner caps concurrency within each shard separately.
           # See https://github.com/coder/coder/pull/33129 for the tuning rationale.
           test-parallelism-tests: ${{ github.ref == 'refs/heads/main' && '3' || (github.repository_owner == 'coder' && '16' || '8') }}
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
