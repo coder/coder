@@ -923,6 +923,198 @@ func TestPostFoundationDestroy(t *testing.T) {
 	})
 }
 
+func TestFoundationBuilds(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		first := ft.version(t, foundation)
+		second := ft.version(t, foundation)
+		// A Plan that succeeded with a summary, the Apply that ran it and
+		// holds state, and a Plan of the second version that waits for a
+		// provisioner.
+		plan := ft.finishedBuild(t, first, database.FoundationBuildTable{
+			Action:   database.FoundationBuildActionPlan,
+			PlanDiff: sql.NullString{String: "  + resource", Valid: true},
+			PlanSummary: pqtype.NullRawMessage{Valid: true, RawMessage: json.RawMessage(`{
+				"resource_changes": [{"address": "null_resource.a", "actions": ["create"]}, {"address": "null_resource.b", "actions": ["delete", "create"]}],
+				"output_changes": [{"name": "vpc_id", "actions": ["create"], "after_unknown": true}, {"name": "token", "actions": ["update"], "sensitive": true}]
+			}`)},
+		}, 0)
+		applied := ft.finishedBuild(t, first, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionApply,
+			PlanBuildID:      uuid.NullUUID{UUID: plan.ID, Valid: true},
+			ProvisionerState: foundationStateFile,
+			Outputs:          []byte(`{"vpc_id": {"type": "string", "sensitive": false, "value": "vpc-1"}}`),
+		}, 2)
+		// A provisioner's heartbeat moves the job's updated_at on from the
+		// time the job started.
+		require.NoError(t, ft.db.UpdateProvisionerJobByID(ctx, database.UpdateProvisionerJobByIDParams{
+			ID:        applied.JobID,
+			UpdatedAt: foundationJobBase.Add(150 * time.Second),
+		}))
+		queued := ft.build(t, second, database.FoundationBuildTable{
+			Action:            database.FoundationBuildActionPlan,
+			PlanMode:          database.NullFoundationPlanMode{FoundationPlanMode: database.FoundationPlanModeDestroy, Valid: true},
+			InputStateBuildID: uuid.NullUUID{UUID: applied.ID, Valid: true},
+		}, database.ProvisionerJob{})
+		// Builds of another foundation are not listed.
+		other := ft.foundation(t)
+		ft.finishedBuild(t, ft.version(t, other), database.FoundationBuildTable{}, 0)
+
+		// A caller who can only read the foundation gets the list.
+		builds, err := ft.reader.FoundationBuilds(ctx, ft.orgID, foundation.Name, codersdk.Pagination{})
+		require.NoError(t, err)
+		require.Len(t, builds, 3)
+
+		// Newest first.
+		got := builds[0]
+		require.Equal(t, queued.ID, got.ID)
+		require.EqualValues(t, 3, got.BuildNumber)
+		require.Equal(t, codersdk.FoundationBuildActionPlan, got.Action)
+		require.Equal(t, codersdk.FoundationPlanModeDestroy, got.PlanMode)
+		require.Equal(t, second.ID, got.FoundationVersionID)
+		require.Equal(t, second.Name, got.FoundationVersionName)
+		require.Equal(t, &applied.ID, got.InputStateBuildID)
+		require.Equal(t, codersdk.ProvisionerJobPending, got.Job.Status)
+		require.Nil(t, got.LastHeartbeatAt)
+		require.Nil(t, got.PlanSummary)
+		require.False(t, got.HasState)
+
+		got = builds[1]
+		require.Equal(t, applied.ID, got.ID)
+		require.Equal(t, codersdk.FoundationBuildActionApply, got.Action)
+		require.Empty(t, got.PlanMode)
+		require.Equal(t, &plan.ID, got.PlanBuildID)
+		require.Equal(t, first.Name, got.FoundationVersionName)
+		require.Equal(t, codersdk.ProvisionerJobSucceeded, got.Job.Status)
+		require.True(t, got.HasState)
+		appliedJob, err := ft.db.GetProvisionerJobByID(ctx, applied.JobID)
+		require.NoError(t, err)
+		require.NotNil(t, got.LastHeartbeatAt)
+		require.False(t, appliedJob.UpdatedAt.Equal(appliedJob.StartedAt.Time))
+		require.True(t, appliedJob.UpdatedAt.Equal(*got.LastHeartbeatAt), "the job was last updated at %s, got %s", appliedJob.UpdatedAt, got.LastHeartbeatAt)
+		require.Nil(t, got.PlanSummary)
+
+		got = builds[2]
+		require.Equal(t, plan.ID, got.ID)
+		require.EqualValues(t, 1, got.BuildNumber)
+		require.Equal(t, codersdk.FoundationPlanModeNormal, got.PlanMode)
+		require.Nil(t, got.PlanBuildID)
+		require.Nil(t, got.InputStateBuildID)
+		require.False(t, got.HasState)
+		require.Equal(t, &codersdk.FoundationPlanSummary{
+			ResourceChanges: []codersdk.FoundationResourceChange{
+				{Address: "null_resource.a", Actions: []string{"create"}},
+				{Address: "null_resource.b", Actions: []string{"delete", "create"}},
+			},
+			OutputChanges: []codersdk.FoundationOutputChange{
+				{Name: "vpc_id", Actions: []string{"create"}, AfterUnknown: true},
+				{Name: "token", Actions: []string{"update"}, Sensitive: true},
+			},
+		}, got.PlanSummary)
+		// The list holds nothing that only a single build carries.
+		for _, build := range builds {
+			require.Empty(t, build.PlanDiff)
+			require.Nil(t, build.PlanReview)
+			require.Empty(t, build.Outputs)
+		}
+	})
+
+	// The job of a build that waits carries its place in the queue.
+	t.Run("QueuePosition", func(t *testing.T) {
+		t.Parallel()
+
+		// A deployment of its own: the queue is the organization's.
+		ft := newFoundationsTest(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		dbgen.ProvisionerDaemon(t, ft.db, database.ProvisionerDaemon{
+			OrganizationID: ft.orgID,
+			Provisioners:   []database.ProvisionerType{database.ProvisionerTypeTerraform},
+			JobTypes:       []database.ProvisionerJobType{database.ProvisionerJobTypeFoundationBuild},
+			Tags:           database.StringMap{provisionersdk.TagScope: provisionersdk.ScopeOrganization, provisionersdk.TagOwner: ""},
+		})
+		foundation := ft.foundation(t)
+		ft.version(t, foundation)
+		for range 2 {
+			_, err := ft.admin.CreateFoundationPlan(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationPlanRequest{})
+			require.NoError(t, err)
+		}
+
+		builds, err := ft.reader.FoundationBuilds(ctx, ft.orgID, foundation.Name, codersdk.Pagination{})
+		require.NoError(t, err)
+		require.Len(t, builds, 2)
+		require.EqualValues(t, 2, builds[0].Job.QueuePosition)
+		require.EqualValues(t, 2, builds[0].Job.QueueSize)
+		require.EqualValues(t, 1, builds[1].Job.QueuePosition)
+		require.EqualValues(t, 2, builds[1].Job.QueueSize)
+	})
+
+	t.Run("NoBuilds", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		builds, err := ft.admin.FoundationBuilds(ctx, ft.orgID, foundation.ID.String(), codersdk.Pagination{})
+		require.NoError(t, err)
+		require.NotNil(t, builds)
+		require.Empty(t, builds)
+	})
+
+	t.Run("Pages", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		stored := make([]database.FoundationBuild, 5)
+		for i := range stored {
+			stored[i] = ft.finishedBuild(t, version, database.FoundationBuildTable{}, i)
+		}
+		other := ft.foundation(t)
+		otherBuild := ft.finishedBuild(t, ft.version(t, other), database.FoundationBuildTable{}, 0)
+
+		numbers := func(pagination codersdk.Pagination) []int32 {
+			builds, err := ft.admin.FoundationBuilds(ctx, ft.orgID, foundation.Name, pagination)
+			require.NoError(t, err)
+			got := make([]int32, 0, len(builds))
+			for _, build := range builds {
+				got = append(got, build.BuildNumber)
+			}
+			return got
+		}
+		require.Equal(t, []int32{5, 4, 3, 2, 1}, numbers(codersdk.Pagination{}))
+		require.Equal(t, []int32{5, 4}, numbers(codersdk.Pagination{Limit: 2}))
+		require.Equal(t, []int32{4, 3}, numbers(codersdk.Pagination{Limit: 2, Offset: 1}))
+		// The page after build 4 starts at build 3.
+		require.Equal(t, []int32{3, 2}, numbers(codersdk.Pagination{AfterID: stored[3].ID, Limit: 2}))
+
+		// A cursor has to be a build of this foundation.
+		for _, afterID := range []uuid.UUID{otherBuild.ID, uuid.New()} {
+			_, err := ft.admin.FoundationBuilds(ctx, ft.orgID, foundation.Name, codersdk.Pagination{AfterID: afterID})
+			requireStatus(t, err, http.StatusBadRequest)
+		}
+	})
+
+	t.Run("RefusedCallers", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		ft.finishedBuild(t, ft.version(t, foundation), database.FoundationBuildTable{}, 0)
+
+		_, err := ft.member.FoundationBuilds(ctx, ft.orgID, foundation.Name, codersdk.Pagination{})
+		requireStatus(t, err, http.StatusNotFound)
+		_, err = ft.otherOrgAdmin.FoundationBuilds(ctx, ft.orgID, foundation.Name, codersdk.Pagination{})
+		requireStatus(t, err, http.StatusNotFound)
+	})
+}
+
 // A request that creates a build waits while another transaction holds the
 // foundation's row lock, and then answers from what that transaction
 // committed.

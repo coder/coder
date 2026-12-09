@@ -272,3 +272,28 @@ func TestSummary_ReviewPlan(t *testing.T) {
 		})
 	}
 }
+
+func TestParsePlanSummary(t *testing.T) {
+	t.Parallel()
+
+	// A field that is false or empty may be left out.
+	summary, err := foundations.ParsePlanSummary([]byte(`{
+		"resource_changes": [{"address": "null_resource.a", "actions": ["delete", "create"]}],
+		"output_changes": [{"name": "token", "actions": ["update"], "sensitive": true}, {"name": "vpc_id", "after_unknown": true}]
+	}`))
+	require.NoError(t, err)
+	require.Equal(t, foundations.PlanSummary{
+		ResourceChanges: []foundations.PlanResourceChange{{Address: "null_resource.a", Actions: []string{"delete", "create"}}},
+		OutputChanges: []foundations.PlanOutputChange{
+			{Name: "token", Actions: []string{"update"}, Sensitive: true},
+			{Name: "vpc_id", AfterUnknown: true},
+		},
+	}, summary)
+
+	summary, err = foundations.ParsePlanSummary([]byte(`{}`))
+	require.NoError(t, err)
+	require.Equal(t, foundations.PlanSummary{}, summary)
+
+	_, err = foundations.ParsePlanSummary([]byte(`["null_resource.a"]`))
+	require.Error(t, err)
+}

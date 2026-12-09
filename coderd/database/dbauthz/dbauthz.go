@@ -4483,6 +4483,10 @@ func (q *querier) GetFoundationVersionsByFoundationID(ctx context.Context, arg d
 	return q.db.GetFoundationVersionsByFoundationID(ctx, arg)
 }
 
+func (q *querier) GetFoundationVersionsByIDs(ctx context.Context, ids []uuid.UUID) ([]database.FoundationVersion, error) {
+	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetFoundationVersionsByIDs)(ctx, ids)
+}
+
 func (q *querier) GetFoundationsByOrganizationID(ctx context.Context, arg database.GetFoundationsByOrganizationIDParams) ([]database.Foundation, error) {
 	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetFoundationsByOrganizationID)(ctx, arg)
 }

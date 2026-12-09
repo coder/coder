@@ -19587,6 +19587,51 @@ func (q *sqlQuerier) GetFoundationVersionsByFoundationID(ctx context.Context, ar
 	return items, nil
 }
 
+const getFoundationVersionsByIDs = `-- name: GetFoundationVersionsByIDs :many
+SELECT
+	id, version_number, foundation_id, organization_id, name, message, file_id, created_by, created_at
+FROM
+	foundation_versions
+WHERE
+	id = ANY($1 :: uuid[])
+ORDER BY
+	foundation_id ASC,
+	version_number DESC
+`
+
+func (q *sqlQuerier) GetFoundationVersionsByIDs(ctx context.Context, ids []uuid.UUID) ([]FoundationVersion, error) {
+	rows, err := q.db.QueryContext(ctx, getFoundationVersionsByIDs, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FoundationVersion
+	for rows.Next() {
+		var i FoundationVersion
+		if err := rows.Scan(
+			&i.ID,
+			&i.VersionNumber,
+			&i.FoundationID,
+			&i.OrganizationID,
+			&i.Name,
+			&i.Message,
+			&i.FileID,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertFoundationVersion = `-- name: InsertFoundationVersion :one
 INSERT INTO
 	foundation_versions (

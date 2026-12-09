@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
@@ -22,8 +24,113 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/tracing"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/codersdk/wsrelated"
 	"github.com/coder/coder/v2/provisionersdk"
 )
+
+// @Summary List foundation builds
+// @ID list-foundation-builds
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Organizations
+// @Param organization path string true "Organization ID or name"
+// @Param foundation path string true "Foundation ID or name"
+// @Param after_id query string false "After ID" format(uuid)
+// @Param limit query int false "Page limit"
+// @Param offset query int false "Page offset"
+// @Success 200 {array} codersdk.FoundationBuild
+// @Router /api/experimental/organizations/{organization}/foundations/{foundation}/builds [get]
+// @x-apidocgen {"skip": true}
+func (api *API) foundationBuilds(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx        = r.Context()
+		foundation = httpmw.FoundationParam(r)
+	)
+
+	pagination, ok := ParsePagination(rw, r)
+	if !ok {
+		return
+	}
+	if pagination.AfterID != uuid.Nil {
+		after, err := api.Database.GetFoundationBuildByID(ctx, pagination.AfterID)
+		if err != nil && !httpapi.Is404Error(err) {
+			foundationshttp.WriteError(ctx, rw, xerrors.Errorf("get build at after_id: %w", err))
+			return
+		}
+		if err != nil || after.FoundationID != foundation.ID {
+			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+				Message: fmt.Sprintf("Record at \"after_id\" (%q) does not exist.", pagination.AfterID.String()),
+			})
+			return
+		}
+	}
+
+	builds, err := api.Database.GetFoundationBuildsByFoundationID(ctx, database.GetFoundationBuildsByFoundationIDParams{
+		FoundationID: foundation.ID,
+		AfterID:      pagination.AfterID,
+		// #nosec G115 - Pagination offsets are small and fit in int32
+		OffsetOpt: int32(pagination.Offset),
+		// #nosec G115 - Pagination limits are small and fit in int32
+		LimitOpt: int32(pagination.Limit),
+	})
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, xerrors.Errorf("get foundation builds: %w", err))
+		return
+	}
+	apiBuilds, err := api.convertFoundationBuilds(ctx, builds)
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, err)
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, apiBuilds)
+}
+
+// convertFoundationBuilds converts builds with the jobs and the version
+// names they need, which it reads for all of them at once.
+func (api *API) convertFoundationBuilds(ctx context.Context, builds []database.FoundationBuild) ([]codersdk.FoundationBuild, error) {
+	jobIDs := make([]uuid.UUID, 0, len(builds))
+	versionIDs := make([]uuid.UUID, 0, len(builds))
+	for _, build := range builds {
+		jobIDs = append(jobIDs, build.JobID)
+		if !slices.Contains(versionIDs, build.FoundationVersionID) {
+			versionIDs = append(versionIDs, build.FoundationVersionID)
+		}
+	}
+	jobs, err := api.provisionerJobsByIDs(ctx, jobIDs, wsrelated.Job{QueuePosition: true})
+	if err != nil {
+		return nil, xerrors.Errorf("get provisioner jobs: %w", err)
+	}
+	jobsByID := make(map[uuid.UUID]database.GetProvisionerJobsByIDsWithQueuePositionRow, len(jobs))
+	for _, job := range jobs {
+		jobsByID[job.ProvisionerJob.ID] = job
+	}
+	versions, err := api.Database.GetFoundationVersionsByIDs(ctx, versionIDs)
+	if err != nil {
+		return nil, xerrors.Errorf("get foundation versions: %w", err)
+	}
+	versionNames := make(map[uuid.UUID]string, len(versions))
+	for _, version := range versions {
+		versionNames[version.ID] = version.Name
+	}
+
+	apiBuilds := make([]codersdk.FoundationBuild, 0, len(builds))
+	for _, build := range builds {
+		job, ok := jobsByID[build.JobID]
+		if !ok {
+			return nil, xerrors.Errorf("foundation build %s has no job", build.ID)
+		}
+		versionName, ok := versionNames[build.FoundationVersionID]
+		if !ok {
+			return nil, xerrors.Errorf("foundation build %s has no version", build.ID)
+		}
+		apiBuild, err := convertFoundationBuild(build, versionName, job)
+		if err != nil {
+			return nil, err
+		}
+		apiBuilds = append(apiBuilds, apiBuild)
+	}
+	return apiBuilds, nil
+}
 
 // @Summary Create foundation plan
 // @ID create-foundation-plan
@@ -85,12 +192,7 @@ func (api *API) postFoundationPlan(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	api.postFoundationBuildJob(ctx, created.Job)
-	httpapi.Write(ctx, rw, http.StatusCreated, convertFoundationBuild(created.Build, created.Version.Name, database.GetProvisionerJobsByIDsWithQueuePositionRow{
-		ProvisionerJob: created.Job,
-		QueuePosition:  0,
-		QueueSize:      0,
-	}))
+	api.writeCreatedFoundationBuild(ctx, rw, created)
 }
 
 // @Summary Create foundation apply
@@ -182,12 +284,7 @@ func (api *API) runFoundationPlan(rw http.ResponseWriter, r *http.Request, actio
 		return
 	}
 
-	api.postFoundationBuildJob(ctx, created.Job)
-	httpapi.Write(ctx, rw, http.StatusCreated, convertFoundationBuild(created.Build, created.Version.Name, database.GetProvisionerJobsByIDsWithQueuePositionRow{
-		ProvisionerJob: created.Job,
-		QueuePosition:  0,
-		QueueSize:      0,
-	}))
+	api.writeCreatedFoundationBuild(ctx, rw, created)
 }
 
 // newFoundationBuild is a build to create.
@@ -274,6 +371,22 @@ func insertFoundationBuild(ctx context.Context, tx database.Store, build newFoun
 	return createdFoundationBuild{Build: inserted, Job: job, Version: build.Version}, nil
 }
 
+// writeCreatedFoundationBuild tells provisioners that the build's job is
+// waiting and writes the build as the response.
+func (api *API) writeCreatedFoundationBuild(ctx context.Context, rw http.ResponseWriter, created createdFoundationBuild) {
+	api.postFoundationBuildJob(ctx, created.Job)
+	apiBuild, err := convertFoundationBuild(created.Build, created.Version.Name, database.GetProvisionerJobsByIDsWithQueuePositionRow{
+		ProvisionerJob: created.Job,
+		QueuePosition:  0,
+		QueueSize:      0,
+	})
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, err)
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusCreated, apiBuild)
+}
+
 // postFoundationBuildJob tells provisioners that a job is waiting.
 func (api *API) postFoundationBuildJob(ctx context.Context, job database.ProvisionerJob) {
 	if err := provisionerjobs.PostJob(api.Pubsub, job); err != nil {
@@ -283,7 +396,7 @@ func (api *API) postFoundationBuildJob(ctx context.Context, job database.Provisi
 	}
 }
 
-func convertFoundationBuild(build database.FoundationBuild, versionName string, job database.GetProvisionerJobsByIDsWithQueuePositionRow) codersdk.FoundationBuild {
+func convertFoundationBuild(build database.FoundationBuild, versionName string, job database.GetProvisionerJobsByIDsWithQueuePositionRow) (codersdk.FoundationBuild, error) {
 	apiBuild := codersdk.FoundationBuild{
 		ID:                    build.ID,
 		FoundationID:          build.FoundationID,
@@ -307,5 +420,32 @@ func convertFoundationBuild(build database.FoundationBuild, versionName string, 
 	if build.InputStateBuildID.Valid {
 		apiBuild.InputStateBuildID = &build.InputStateBuildID.UUID
 	}
-	return apiBuild
+	if job.ProvisionerJob.WorkerID.Valid {
+		apiBuild.LastHeartbeatAt = &job.ProvisionerJob.UpdatedAt
+	}
+	if build.PlanSummary.Valid {
+		summary, err := foundations.ParsePlanSummary(build.PlanSummary.RawMessage)
+		if err != nil {
+			return codersdk.FoundationBuild{}, xerrors.Errorf("foundation build %s: %w", build.ID, err)
+		}
+		apiBuild.PlanSummary = &codersdk.FoundationPlanSummary{
+			ResourceChanges: make([]codersdk.FoundationResourceChange, 0, len(summary.ResourceChanges)),
+			OutputChanges:   make([]codersdk.FoundationOutputChange, 0, len(summary.OutputChanges)),
+		}
+		for _, change := range summary.ResourceChanges {
+			apiBuild.PlanSummary.ResourceChanges = append(apiBuild.PlanSummary.ResourceChanges, codersdk.FoundationResourceChange{
+				Address: change.Address,
+				Actions: change.Actions,
+			})
+		}
+		for _, change := range summary.OutputChanges {
+			apiBuild.PlanSummary.OutputChanges = append(apiBuild.PlanSummary.OutputChanges, codersdk.FoundationOutputChange{
+				Name:         change.Name,
+				Actions:      change.Actions,
+				AfterUnknown: change.AfterUnknown,
+				Sensitive:    change.Sensitive,
+			})
+		}
+	}
+	return apiBuild, nil
 }

@@ -53,7 +53,8 @@ type FoundationBuild struct {
 	// LastHeartbeatAt is when a provisioner last updated the build's job.
 	LastHeartbeatAt *time.Time `json:"last_heartbeat_at,omitempty" format:"date-time"`
 
-	// PlanSummary is only set on a Plan that succeeded.
+	// PlanSummary is set on a Plan that stored one: a Plan that succeeded, or
+	// one that failed after Terraform wrote its plan.
 	PlanSummary *FoundationPlanSummary `json:"plan_summary,omitempty"`
 
 	// PlanDiff, PlanReview and Outputs are only set when a single build is
@@ -173,4 +174,10 @@ func (c *ExperimentalClient) CreateFoundationApply(ctx context.Context, organiza
 // foundation, which is named by its name or ID.
 func (c *ExperimentalClient) CreateFoundationDestroy(ctx context.Context, organizationID uuid.UUID, foundation string, req CreateFoundationDestroyRequest) (FoundationBuild, error) {
 	return requestJSON[FoundationBuild](ctx, c.Client, http.MethodPost, foundationPath(organizationID, foundation, "destroy"), http.StatusCreated, req)
+}
+
+// FoundationBuilds lists the builds of a foundation, which is named by its
+// name or ID, newest first.
+func (c *ExperimentalClient) FoundationBuilds(ctx context.Context, organizationID uuid.UUID, foundation string, pagination Pagination) ([]FoundationBuild, error) {
+	return requestJSON[[]FoundationBuild](ctx, c.Client, http.MethodGet, foundationPath(organizationID, foundation, "builds"), http.StatusOK, nil, pagination.asRequestOption())
 }

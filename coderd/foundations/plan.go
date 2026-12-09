@@ -1,12 +1,49 @@
 package foundations
 
 import (
+	"encoding/json"
 	"time"
 
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
 )
+
+// PlanSummary lists what a Plan changes, as a build stores it. It holds no
+// values.
+type PlanSummary struct {
+	ResourceChanges []PlanResourceChange `json:"resource_changes"`
+	OutputChanges   []PlanOutputChange   `json:"output_changes"`
+}
+
+// PlanResourceChange is a resource that a Plan changes.
+type PlanResourceChange struct {
+	// Address is the Terraform address of the resource.
+	Address string `json:"address"`
+	// Actions are Terraform's change actions, such as create or delete.
+	Actions []string `json:"actions"`
+}
+
+// PlanOutputChange is an output that a Plan changes.
+type PlanOutputChange struct {
+	Name string `json:"name"`
+	// Actions are Terraform's change actions, such as create or delete.
+	Actions []string `json:"actions"`
+	// AfterUnknown is true when the value is only known after the Apply.
+	AfterUnknown bool `json:"after_unknown"`
+	// Sensitive is true when the output is sensitive before or after the
+	// change.
+	Sensitive bool `json:"sensitive"`
+}
+
+// ParsePlanSummary decodes the summary a Plan stores.
+func ParsePlanSummary(raw []byte) (PlanSummary, error) {
+	var summary PlanSummary
+	if err := json.Unmarshal(raw, &summary); err != nil {
+		return PlanSummary{}, xerrors.Errorf("unmarshal plan summary: %w", err)
+	}
+	return summary, nil
+}
 
 // ReviewPlan returns the refusal that a request to run the Plan would get
 // now, or nil when the Plan can be run: as an Apply for a normal Plan, as a

@@ -3524,6 +3524,13 @@ func (s *MethodTestSuite) TestFoundation() {
 		dbm.EXPECT().GetFoundationVersionsByFoundationID(gomock.Any(), arg).Return([]database.FoundationVersion{a, b}, nil).AnyTimes()
 		check.Args(arg).Asserts(f, policy.ActionRead).Returns(slice.New(a, b))
 	}))
+	s.Run("GetFoundationVersionsByIDs", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		a := testutil.Fake(s.T(), faker, database.FoundationVersion{})
+		b := testutil.Fake(s.T(), faker, database.FoundationVersion{})
+		ids := []uuid.UUID{a.ID, b.ID}
+		dbm.EXPECT().GetFoundationVersionsByIDs(gomock.Any(), ids).Return([]database.FoundationVersion{a, b}, nil).AnyTimes()
+		check.Args(ids).Asserts(a, policy.ActionRead, b, policy.ActionRead).Returns(slice.New(a, b))
+	}))
 	s.Run("GetTemplateIDsByFoundationID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		f := testutil.Fake(s.T(), faker, database.Foundation{})
 		ids := []uuid.UUID{uuid.New(), uuid.New()}

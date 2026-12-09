@@ -44,6 +44,17 @@ FROM
 WHERE
 	id = @id :: uuid;
 
+-- name: GetFoundationVersionsByIDs :many
+SELECT
+	*
+FROM
+	foundation_versions
+WHERE
+	id = ANY(@ids :: uuid[])
+ORDER BY
+	foundation_id ASC,
+	version_number DESC;
+
 -- name: GetFoundationVersionByFoundationIDAndName :one
 SELECT
 	*

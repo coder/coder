@@ -23143,6 +23143,42 @@ func TestGetFoundationVersionsByFoundationID(t *testing.T) {
 	require.Equal(t, []int32{3, 2}, numbers(database.GetFoundationVersionsByFoundationIDParams{AfterID: versions[3].ID, LimitOpt: 2}))
 }
 
+func TestGetFoundationVersionsByIDs(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	user := dbgen.User(t, db, database.User{})
+	file := dbgen.File(t, db, database.File{CreatedBy: user.ID})
+	version := func(foundation database.Foundation) database.FoundationVersion {
+		return dbgen.FoundationVersion(t, db, database.FoundationVersion{FoundationID: foundation.ID, FileID: file.ID, CreatedBy: user.ID})
+	}
+	foundation := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+	other := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+	first, second, third := version(foundation), version(foundation), version(foundation)
+	otherFirst := version(other)
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	// An ID that is no version's gets no row, and an ID given twice gets
+	// one. Versions of one foundation come newest first.
+	got, err := db.GetFoundationVersionsByIDs(ctx, []uuid.UUID{first.ID, otherFirst.ID, uuid.New(), third.ID, first.ID})
+	require.NoError(t, err)
+	require.Len(t, got, 3)
+	byFoundation := make(map[uuid.UUID][]uuid.UUID)
+	for _, v := range got {
+		byFoundation[v.FoundationID] = append(byFoundation[v.FoundationID], v.ID)
+	}
+	require.Equal(t, []uuid.UUID{third.ID, first.ID}, byFoundation[foundation.ID])
+	require.Equal(t, []uuid.UUID{otherFirst.ID}, byFoundation[other.ID])
+	for _, v := range got {
+		require.NotEqual(t, second.ID, v.ID)
+	}
+
+	got, err = db.GetFoundationVersionsByIDs(ctx, nil)
+	require.NoError(t, err)
+	require.Empty(t, got)
+}
+
 func TestTemplateFoundationID(t *testing.T) {
 	t.Parallel()
 

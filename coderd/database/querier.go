@@ -774,6 +774,7 @@ type sqlcQuerier interface {
 	GetFoundationVersionByFoundationIDAndVersionNumber(ctx context.Context, arg GetFoundationVersionByFoundationIDAndVersionNumberParams) (FoundationVersion, error)
 	GetFoundationVersionByID(ctx context.Context, id uuid.UUID) (FoundationVersion, error)
 	GetFoundationVersionsByFoundationID(ctx context.Context, arg GetFoundationVersionsByFoundationIDParams) ([]FoundationVersion, error)
+	GetFoundationVersionsByIDs(ctx context.Context, ids []uuid.UUID) ([]FoundationVersion, error)
 	GetFoundationsByOrganizationID(ctx context.Context, arg GetFoundationsByOrganizationIDParams) ([]Foundation, error)
 	GetGitSSHKey(ctx context.Context, userID uuid.UUID) (GitSSHKey, error)
 	GetGroupAIBudget(ctx context.Context, groupID uuid.UUID) (GroupAIBudget, error)

@@ -2544,6 +2544,14 @@ func (m queryMetricsStore) GetFoundationVersionsByFoundationID(ctx context.Conte
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetFoundationVersionsByIDs(ctx context.Context, ids []uuid.UUID) ([]database.FoundationVersion, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationVersionsByIDs(ctx, ids)
+	m.queryLatencies.WithLabelValues("GetFoundationVersionsByIDs").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationVersionsByIDs").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetFoundationsByOrganizationID(ctx context.Context, arg database.GetFoundationsByOrganizationIDParams) ([]database.Foundation, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetFoundationsByOrganizationID(ctx, arg)

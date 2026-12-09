@@ -4780,6 +4780,21 @@ func (mr *MockStoreMockRecorder) GetFoundationVersionsByFoundationID(ctx, arg an
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationVersionsByFoundationID", reflect.TypeOf((*MockStore)(nil).GetFoundationVersionsByFoundationID), ctx, arg)
 }
 
+// GetFoundationVersionsByIDs mocks base method.
+func (m *MockStore) GetFoundationVersionsByIDs(ctx context.Context, ids []uuid.UUID) ([]database.FoundationVersion, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetFoundationVersionsByIDs", ctx, ids)
+	ret0, _ := ret[0].([]database.FoundationVersion)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetFoundationVersionsByIDs indicates an expected call of GetFoundationVersionsByIDs.
+func (mr *MockStoreMockRecorder) GetFoundationVersionsByIDs(ctx, ids any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationVersionsByIDs", reflect.TypeOf((*MockStore)(nil).GetFoundationVersionsByIDs), ctx, ids)
+}
+
 // GetFoundationsByOrganizationID mocks base method.
 func (m *MockStore) GetFoundationsByOrganizationID(ctx context.Context, arg database.GetFoundationsByOrganizationIDParams) ([]database.Foundation, error) {
 	m.ctrl.T.Helper()

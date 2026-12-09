@@ -6739,7 +6739,8 @@ export interface FoundationBuild {
 	 */
 	readonly last_heartbeat_at?: string;
 	/**
-	 * PlanSummary is only set on a Plan that succeeded.
+	 * PlanSummary is set on a Plan that stored one: a Plan that succeeded, or
+	 * one that failed after Terraform wrote its plan.
 	 */
 	readonly plan_summary?: FoundationPlanSummary;
 	/**

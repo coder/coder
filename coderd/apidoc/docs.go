@@ -1976,6 +1976,72 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/organizations/{organization}/foundations/{foundation}/builds": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "List foundation builds",
+                "operationId": "list-foundation-builds",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Foundation ID or name",
+                        "name": "foundation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "After ID",
+                        "name": "after_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page limit",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.FoundationBuild"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/organizations/{organization}/foundations/{foundation}/destroy": {
             "post": {
                 "consumes": [
@@ -28278,7 +28344,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.FoundationPlanReview"
                 },
                 "plan_summary": {
-                    "description": "PlanSummary is only set on a Plan that succeeded.",
+                    "description": "PlanSummary is set on a Plan that stored one: a Plan that succeeded, or\none that failed after Terraform wrote its plan.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.FoundationPlanSummary"
