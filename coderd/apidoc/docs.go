@@ -16773,6 +16773,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/workspace-schedule": {
             "get": {
+                "description": "Returns the schedule that the user's new workspaces get when created without one, or an empty schedule if none is saved.",
                 "produces": [
                     "application/json"
                 ],

@@ -1784,6 +1784,8 @@ curl -X GET http://coder-server:8080/api/v2/users/{user}/workspace-schedule \
 
 `GET /api/v2/users/{user}/workspace-schedule`
 
+Returns the schedule that the user's new workspaces get when created without one, or an empty schedule if none is saved.
+
 ### Parameters
 
 | Name   | In   | Type   | Required | Description          |

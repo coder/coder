@@ -36,6 +36,7 @@ func getDefaultWorkspaceSchedule(ctx context.Context, db database.Store, userID 
 }
 
 // @Summary Get user default workspace schedule
+// @Description Returns the schedule that the user's new workspaces get when created without one, or an empty schedule if none is saved.
 // @ID get-user-default-workspace-schedule
 // @Security CoderSessionToken
 // @Produce json
