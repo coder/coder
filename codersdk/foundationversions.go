@@ -36,3 +36,9 @@ type CreateFoundationVersionRequest struct {
 func (c *ExperimentalClient) FoundationVersions(ctx context.Context, organizationID uuid.UUID, foundation string, pagination Pagination) ([]FoundationVersion, error) {
 	return requestJSON[[]FoundationVersion](ctx, c.Client, http.MethodGet, foundationPath(organizationID, foundation, "versions"), http.StatusOK, nil, pagination.asRequestOption())
 }
+
+// FoundationVersion returns a version of a foundation. The foundation and the
+// version are each named by their name or ID.
+func (c *ExperimentalClient) FoundationVersion(ctx context.Context, organizationID uuid.UUID, foundation string, version string) (FoundationVersion, error) {
+	return requestJSON[FoundationVersion](ctx, c.Client, http.MethodGet, foundationPath(organizationID, foundation, "versions", version), http.StatusOK, nil)
+}

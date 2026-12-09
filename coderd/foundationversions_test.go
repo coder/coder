@@ -134,3 +134,94 @@ func TestFoundationVersions(t *testing.T) {
 		}
 	})
 }
+
+func TestFoundationVersion(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+
+	// Two versions of one foundation, and a version of another whose name
+	// the first foundation does not have.
+	foundation := ft.foundation(t)
+	first := dbgen.FoundationVersion(t, ft.db, database.FoundationVersion{
+		FoundationID: foundation.ID,
+		Name:         "first",
+		Message:      "The network.",
+		FileID:       dbgen.File(t, ft.db, database.File{CreatedBy: ft.userID, Hash: uuid.NewString()}).ID,
+		CreatedBy:    ft.plannerID,
+		CreatedAt:    dbtime.Now().Add(-time.Hour),
+	})
+	second := ft.version(t, foundation)
+	other := ft.foundation(t)
+	otherVersion := dbgen.FoundationVersion(t, ft.db, database.FoundationVersion{
+		FoundationID: other.ID,
+		Name:         "elsewhere",
+		FileID:       dbgen.File(t, ft.db, database.File{CreatedBy: ft.userID, Hash: uuid.NewString()}).ID,
+		CreatedBy:    ft.userID,
+	})
+
+	t.Run("ByNameAndByID", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		want := codersdk.FoundationVersion{
+			ID:            first.ID,
+			FoundationID:  foundation.ID,
+			VersionNumber: 1,
+			Name:          "first",
+			Message:       "The network.",
+			FileID:        first.FileID,
+			CreatedByID:   ft.plannerID,
+			CreatedAt:     first.CreatedAt,
+		}
+		// The reader holds read and nothing else.
+		for _, name := range []string{"first", first.ID.String()} {
+			got, err := ft.reader.FoundationVersion(ctx, ft.orgID, foundation.Name, name)
+			require.NoError(t, err)
+			requireFoundationVersionsEqual(t, []codersdk.FoundationVersion{want}, []codersdk.FoundationVersion{got})
+		}
+
+		got, err := ft.reader.FoundationVersion(ctx, ft.orgID, foundation.ID.String(), second.Name)
+		require.NoError(t, err)
+		require.Equal(t, second.ID, got.ID)
+		require.EqualValues(t, 2, got.VersionNumber)
+	})
+
+	t.Run("NotAVersionOfTheFoundation", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		for _, name := range []string{
+			// A version of another foundation, by its ID and by its name.
+			otherVersion.ID.String(),
+			"elsewhere",
+			// No version at all.
+			uuid.NewString(),
+			"nowhere",
+		} {
+			_, err := ft.reader.FoundationVersion(ctx, ft.orgID, foundation.Name, name)
+			requireStatus(t, err, http.StatusNotFound)
+		}
+
+		// The other foundation has it.
+		got, err := ft.reader.FoundationVersion(ctx, ft.orgID, other.Name, "elsewhere")
+		require.NoError(t, err)
+		require.Equal(t, otherVersion.ID, got.ID)
+	})
+
+	t.Run("NotAllowed", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// None of these callers can read the foundation.
+		for name, caller := range map[string]*codersdk.ExperimentalClient{
+			"member":        ft.member,
+			"creator":       ft.creator,
+			"otherOrgAdmin": ft.otherOrgAdmin,
+		} {
+			_, err := caller.FoundationVersion(ctx, ft.orgID, foundation.ID.String(), first.ID.String())
+			require.Error(t, err, name)
+			requireStatus(t, err, http.StatusNotFound)
+		}
+	})
+}

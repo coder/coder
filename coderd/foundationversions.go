@@ -70,6 +70,21 @@ func (api *API) foundationVersions(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusOK, apiVersions)
 }
 
+// @Summary Get foundation version
+// @ID get-foundation-version
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Organizations
+// @Param organization path string true "Organization ID or name"
+// @Param foundation path string true "Foundation ID or name"
+// @Param version path string true "Version ID or name"
+// @Success 200 {object} codersdk.FoundationVersion
+// @Router /api/experimental/organizations/{organization}/foundations/{foundation}/versions/{version} [get]
+// @x-apidocgen {"skip": true}
+func (*API) foundationVersion(rw http.ResponseWriter, r *http.Request) {
+	httpapi.Write(r.Context(), rw, http.StatusOK, convertFoundationVersion(httpmw.FoundationVersionParam(r)))
+}
+
 func convertFoundationVersion(version database.FoundationVersion) codersdk.FoundationVersion {
 	return codersdk.FoundationVersion{
 		ID:            version.ID,
