@@ -69,6 +69,7 @@ func (api *API) userDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.Req
 
 // @Summary Update user default workspace schedule
 // @Description Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.
+// @Description While apply_to_existing_workspaces is true, each save also copies the schedule onto the user's existing workspaces, except those in excluded_workspace_ids.
 // @ID update-user-default-workspace-schedule
 // @Security CoderSessionToken
 // @Accept json

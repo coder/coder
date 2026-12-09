@@ -1830,6 +1830,7 @@ curl -X PUT http://coder-server:8080/api/v2/users/{user}/workspace-schedule \
 `PUT /api/v2/users/{user}/workspace-schedule`
 
 Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.
+While apply_to_existing_workspaces is true, each save also copies the schedule onto the user's existing workspaces, except those in excluded_workspace_ids.
 
 > Body parameter
 
