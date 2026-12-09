@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -498,23 +497,6 @@ func countChannel(channels []string, channel string) int {
 	return c
 }
 
-// authzChatReadCountingStore counts chat row reads that reach the database.
-type authzChatReadCountingStore struct {
-	database.Store
-	reads *atomic.Int32
-}
-
-func (s *authzChatReadCountingStore) InTx(fn func(database.Store) error, opts *database.TxOptions) error {
-	return s.Store.InTx(func(tx database.Store) error {
-		return fn(&authzChatReadCountingStore{Store: tx, reads: s.reads})
-	}, opts)
-}
-
-func (s *authzChatReadCountingStore) GetChatByID(ctx context.Context, id uuid.UUID) (database.Chat, error) {
-	s.reads.Add(1)
-	return s.Store.GetChatByID(ctx, id)
-}
-
 // TestChatMachine_Update_AuthorizesFromCachedChatRBAC covers that dbauthz
 // authorizes a transition's chat reads and writes from the RBAC object
 // Update caches from the locked row, and the lock itself from a
@@ -535,7 +517,7 @@ func TestChatMachine_Update_AuthorizesFromCachedChatRBAC(t *testing.T) {
 		wantStatus database.ChatStatus
 		// Update's publication read always reads the chat; only the lock's
 		// authorization read depends on the caller's cache.
-		wantReads int32
+		wantReads int
 	}{
 		{name: "NoCallerCache", transition: finishTurn, wantStatus: database.ChatStatusWaiting, wantReads: 2},
 		{name: "CallerCache", callerCache: true, transition: finishTurn, wantStatus: database.ChatStatusWaiting, wantReads: 1},
@@ -583,9 +565,9 @@ func TestChatMachine_Update_AuthorizesFromCachedChatRBAC(t *testing.T) {
 			if tc.setup != nil {
 				tc.setup(t, f, chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID))
 			}
-			reads := &atomic.Int32{}
+			counts := &chatReadCounts{}
 			authzDB := dbauthz.New(
-				&authzChatReadCountingStore{Store: f.DB, reads: reads},
+				&chatReadCountingStore{Store: f.DB, counts: counts},
 				rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry()),
 				slogtest.Make(t, nil),
 				nil,
@@ -606,7 +588,7 @@ func TestChatMachine_Update_AuthorizesFromCachedChatRBAC(t *testing.T) {
 				return tc.transition(tx, snapshot, f)
 			})
 			require.NoError(t, err)
-			require.Equal(t, tc.wantReads, reads.Load())
+			require.Equal(t, tc.wantReads, counts.getChatByID)
 			require.Equal(t, tc.wantStatus, f.readChat(ctx, t, created.Chat.ID).Status)
 		})
 	}
@@ -617,9 +599,9 @@ func TestChatMachine_Update_AuthorizesFromCachedChatRBAC(t *testing.T) {
 func TestCreateChat_AuthorizesFromInsertedChat(t *testing.T) {
 	t.Parallel()
 	f := newTestFixture(t)
-	reads := &atomic.Int32{}
+	counts := &chatReadCounts{}
 	authzDB := dbauthz.New(
-		&authzChatReadCountingStore{Store: f.DB, reads: reads},
+		&chatReadCountingStore{Store: f.DB, counts: counts},
 		rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry()),
 		slogtest.Make(t, nil),
 		nil,
@@ -639,5 +621,5 @@ func TestCreateChat_AuthorizesFromInsertedChat(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Len(t, res.InitialMessages, 1)
-	require.Equal(t, int32(1), reads.Load())
+	require.Equal(t, 1, counts.getChatByID)
 }
