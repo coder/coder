@@ -78,8 +78,9 @@ func (s *ChatSnapshot) State() ExecutionState {
 	return ClassifyExecutionState(s.Chat, s.Queue, true)
 }
 
-// Ctx returns the context the surrounding [ChatMachine.Update] call
-// is using.
+// Ctx returns the context for store calls in the surrounding
+// [ChatMachine.Update] callback. It carries the locked chat's RBAC object,
+// so dbauthz authorizes those calls without reading the chat again.
 func (tx *Tx) Ctx() context.Context { return tx.ctx }
 
 // ChatID returns the chat ID this transaction is scoped to.
@@ -208,8 +209,6 @@ func (m *ChatMachine) Update(
 			}
 			return xerrors.Errorf("lock chat and bump snapshot: %w", err)
 		}
-		// Lets dbauthz authorize the transition's chat reads and writes
-		// without reading the chat again under the lock.
 		txCtx := ctx
 		if rbacCtx, err := dbauthz.WithChatRBAC(ctx, dbauthz.CacheableChatRBAC(locked)); err == nil {
 			txCtx = rbacCtx
