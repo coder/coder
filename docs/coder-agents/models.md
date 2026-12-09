@@ -1,5 +1,6 @@
 ---
 title: Models
+description: Configure the LLM providers and models that power Coder Agents from Admin settings.
 ---
 
 Administrators configure large language model (LLM) providers from **Admin settings** > **AI** and Coder Agents models from **Admin settings** > **AI** > **Models**.
@@ -53,7 +54,7 @@ A provider is deployment-wide, while the models that reference it are organizati
 
 After saving a provider, add an Agents model for it from **Admin settings** > **AI** > **Models**.
 Select the organization that should own the new model before you add it.
-For provider-specific setup, including AWS Bedrock, refer to [AI Gateway provider configuration](../ai-governance/ai-gateway/providers.md#provider-types).
+For provider-specific setup, including AWS Bedrock, refer to [AI Gateway provider configuration](../ai-governance/connect/providers.md#provider-types).
 
 ## Endpoint/base URL for OpenAI-compatible providers
 
@@ -93,7 +94,7 @@ See [Architecture](./architecture.md#no-api-keys-in-workspaces) for details on t
 Coder Agents use the AI providers configured by administrators.
 Provider API keys entered by administrators are centralized credentials for the deployment.
 
-BYOK for Coder Agents is controlled by the [global AI Gateway BYOK setting](../ai-governance/ai-gateway/auth.md#bring-your-own-key-byok), not by per-provider key policy flags.
+BYOK for Coder Agents is controlled by the [global AI Gateway BYOK setting](../ai-governance/connect/auth.md#bring-your-own-key-byok), not by per-provider key policy flags.
 When BYOK is enabled, users can save a personal API key for any enabled AI provider.
 When BYOK is disabled, saved user keys are ignored and users cannot add or update personal keys.
 
@@ -266,6 +267,13 @@ These fields appear dynamically in the admin UI when you select a provider.
 | Parallel Tool Calls   | Whether the model can call multiple tools at once.                                                                                                                                                                                                                                                                                                   |
 | Reasoning Mode        | Set to `pro` to use OpenAI's Pro reasoning mode. Supported from the GPT-5.6 Sol generation; requests fail on models that do not support it. Pro increases model work, latency, and token usage. It requires the Responses API and a reasoning model, so it is rejected when the **Use Responses API** or **Reasoning Model** override is set to Off. |
 
+#### Azure OpenAI
+
+Coder detects a reasoning model from the model identifier.
+For Azure OpenAI, the identifier is the Azure deployment name, so Coder can't detect a reasoning model that you deployed under a name such as `my-prod`.
+For that model, expand **Advanced** in the model form and set **Reasoning Model** to **On**.
+Otherwise, requests to the model might fail with `'max_tokens' is not supported with this model`.
+
 #### Google
 
 | Option           | Description                                         |
@@ -362,7 +370,7 @@ Computer use subagents reject explicit model selection and skip the chat's selec
 
 ## User API keys (BYOK)
 
-When [AI Gateway BYOK](../ai-governance/ai-gateway/auth.md#bring-your-own-key-byok) is enabled, developers can supply personal API keys for any enabled AI provider from the Agents settings page.
+When [AI Gateway BYOK](../ai-governance/connect/auth.md#bring-your-own-key-byok) is enabled, developers can supply personal API keys for any enabled AI provider from the Agents settings page.
 
 <a id="managing-personal-api-keys"></a>
 

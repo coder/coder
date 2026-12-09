@@ -143,7 +143,10 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 									<div className="flex">
 										<SelectableTableSelectAll
 											aria-label="Select all workspaces"
-											className="my-0"
+											// The invisible ::after widens the hit area to 48px. It is
+											// 40px tall so it stays inside the shorter header row and
+											// does not overlap the first workspace row.
+											className="my-0 after:absolute after:-inset-x-4 after:-inset-y-3 after:content-['']"
 										/>
 									</div>
 								</TooltipTrigger>
@@ -197,6 +200,9 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 									<SelectableTableCheckbox
 										data-testid={`checkbox-${workspace.id}`}
 										aria-label={`Select workspace ${workspace.name}`}
+										// The invisible ::after makes a 48x48 hit area without
+										// changing the checkbox's size or the layout.
+										className="after:absolute after:-inset-4 after:content-['']"
 									/>
 								</div>
 							</TableCell>
@@ -591,7 +597,10 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 
 				{abilities.canCancel && (
 					<PrimaryAction
-						onClick={() => setIsCancelConfirmOpen(true)}
+						onClick={(event) => {
+							setConfirmReturnFocusElement(event.currentTarget);
+							setIsCancelConfirmOpen(true);
+						}}
 						isLoading={cancelBuildMutation.isPending}
 						label="Cancel build"
 					>
@@ -666,6 +675,7 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 			<WorkspaceBuildCancelDialog
 				open={isCancelConfirmOpen}
 				onClose={() => setIsCancelConfirmOpen(false)}
+				onCloseAutoFocus={returnFocusFromConfirm}
 				onConfirm={() => {
 					cancelBuildMutation.mutate();
 					setIsCancelConfirmOpen(false);
@@ -679,7 +689,7 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 type PrimaryActionProps = React.PropsWithChildren<{
 	label: string;
 	isLoading?: boolean;
-	onClick: () => void;
+	onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }>;
 
 const PrimaryAction: React.FC<PrimaryActionProps> = ({

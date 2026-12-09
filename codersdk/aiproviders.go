@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -94,13 +95,11 @@ func IsAgentsUnsupportedProviderType(t AIProviderType) bool {
 // settings variants on AIProviderTypeAnthropic, which is why
 // ClaudePlatformAWS has no matching AIProviderType.
 type AIProviderSettings struct {
-	// Bedrock, when set, indicates this provider authenticates against
-	// AWS Bedrock instead of api.anthropic.com. Only meaningful for
-	// AIProviderTypeAnthropic.
+	// When set, indicates this provider authenticates against AWS Bedrock instead
+	// of api.anthropic.com. Only meaningful for AIProviderTypeAnthropic.
 	Bedrock *AIProviderBedrockSettings `json:"-"`
-	// ClaudePlatformAWS, when set, indicates this provider targets
-	// Anthropic's AWS-hosted Messages API. Only valid for
-	// AIProviderTypeAnthropic.
+	// When set, indicates this provider targets Anthropic's AWS-hosted Messages
+	// API. Only valid for AIProviderTypeAnthropic.
 	ClaudePlatformAWS *AIProviderClaudePlatformAWSSettings `json:"-"`
 }
 
@@ -245,13 +244,14 @@ type AIProvider struct {
 	DisplayName string             `json:"display_name"`
 	Icon        string             `json:"icon"`
 	Enabled     bool               `json:"enabled"`
+	Deleted     bool               `json:"deleted"`
 	BaseURL     string             `json:"base_url"`
 	APIKeys     []AIProviderKey    `json:"api_keys"`
 	Settings    AIProviderSettings `json:"settings"`
 	CreatedAt   time.Time          `json:"created_at" format:"date-time"`
 	UpdatedAt   time.Time          `json:"updated_at" format:"date-time"`
 
-	// Status carries runtime routing status; nil when empty.
+	// The runtime routing status, or nil when empty.
 	Status *AIProviderStatus `json:"status,omitempty"`
 }
 
@@ -674,9 +674,14 @@ func validateAIProviderKeyMutations(muts []AIProviderKeyMutation) []ValidationEr
 	return validations
 }
 
-// AIProviders lists all (non-deleted) AI providers.
-func (c *Client) AIProviders(ctx context.Context) ([]AIProvider, error) {
-	res, err := c.Request(ctx, http.MethodGet, "/api/v2/ai/providers", nil)
+type AIProvidersFilter struct {
+	IncludeDeleted bool `json:"include_deleted,omitempty"`
+}
+
+// AIProviders lists providers, omitting configuration the caller cannot read.
+func (c *Client) AIProviders(ctx context.Context, filter AIProvidersFilter) ([]AIProvider, error) {
+	res, err := c.Request(ctx, http.MethodGet, "/api/v2/ai/providers", nil,
+		WithQueryParam("include_deleted", strconv.FormatBool(filter.IncludeDeleted)))
 	if err != nil {
 		return nil, err
 	}

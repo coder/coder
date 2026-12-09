@@ -192,21 +192,18 @@ describe("theme CSS variables", () => {
 		});
 	});
 
-	for (const themeName of CONCRETE_THEMES) {
-		const selector = `.${themeName}`;
-		describe(selector, () => {
-			const block = extractBlock(css, selector);
-			const effectiveBlock = extractEffectiveBlock(css, selector);
+	describe.each(CONCRETE_THEMES.map((name) => `.${name}`))("%s", (selector) => {
+		const block = extractBlock(css, selector);
+		const effectiveBlock = extractEffectiveBlock(css, selector);
 
-			it("has a rule block in index.css", () => {
-				expect(block).not.toBeNull();
-			});
-
-			it.each(THEME_VARIABLES)("resolves %s", (variable) => {
-				expect(extractVariable(effectiveBlock ?? "", variable)).not.toBeNull();
-			});
+		it("has a rule block in index.css", () => {
+			expect(block).not.toBeNull();
 		});
-	}
+
+		it.each(THEME_VARIABLES)("resolves %s", (variable) => {
+			expect(extractVariable(effectiveBlock ?? "", variable)).not.toBeNull();
+		});
+	});
 
 	for (const selector of COLORBLIND_THEME_CLASSES) {
 		describe(`${selector} semantic separation`, () => {
@@ -261,20 +258,21 @@ describe("theme CSS variables", () => {
 			const base = extractEffectiveBlock(css, `.${baseModeFor(name)}`) ?? "";
 			for (const role of ["success", "error", "warning"]) {
 				for (const variable of [`--chart-${role}`, `--chart-${role}-border`]) {
-					expect(extractVariable(variant, variable), variable).not.toBe(
-						extractVariable(base, variable),
-					);
+					expect(
+						extractVariable(variant, variable),
+						`${name} should adapt ${variable} for colorblind users`,
+					).not.toBe(extractVariable(base, variable));
 				}
 			}
 		},
 	);
 
-	// --content-warning is text (WCAG 1.4.3, 4.5:1); --border-warning is icons
-	// and graphics (WCAG 1.4.11, 3:1).
-	describe("warning contrast", () => {
+	// Text tokens need 4.5:1 (WCAG 1.4.3) and --border-warning, used for icons
+	// and graphics, needs 3:1 (WCAG 1.4.11), on each surface they render on.
+	describe("semantic color contrast", () => {
 		it.each(
-			CONCRETE_THEMES.flatMap((themeName) =>
-				[
+			CONCRETE_THEMES.flatMap((themeName) => [
+				...[
 					"--surface-primary",
 					"--surface-secondary",
 					"--surface-orange",
@@ -282,15 +280,24 @@ describe("theme CSS variables", () => {
 					[themeName, "--content-warning", surface, 4.5] as const,
 					[themeName, "--border-warning", surface, 3] as const,
 				]),
-			),
+				...[
+					"--surface-primary",
+					"--surface-secondary",
+					"--surface-tertiary",
+					"--surface-red",
+				].map(
+					(surface) =>
+						[themeName, "--content-destructive", surface, 4.5] as const,
+				),
+			]),
 		)("%s keeps %s on %s at %d:1", (themeName, token, surface, minimum) => {
 			const block = extractEffectiveBlock(css, `.${themeName}`) ?? "";
-			const warning = extractVariable(block, token);
+			const color = extractVariable(block, token);
 			const background = extractVariable(block, surface);
-			expect(warning).not.toBeNull();
+			expect(color).not.toBeNull();
 			expect(background).not.toBeNull();
 			expect(
-				contrastRatio(warning ?? "", background ?? ""),
+				contrastRatio(color ?? "", background ?? ""),
 			).toBeGreaterThanOrEqual(minimum);
 		});
 	});

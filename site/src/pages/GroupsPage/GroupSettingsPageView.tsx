@@ -47,7 +47,7 @@ const validationSchema = Yup.object({
 const BudgetDocsLink: React.FC = () => (
 	<Link
 		href={docs(
-			"/ai-governance/ai-gateway/cost-controls#effective-group-resolution",
+			"/ai-governance/control/cost-controls#effective-group-resolution",
 		)}
 		target="_blank"
 		rel="noreferrer"
@@ -200,7 +200,6 @@ const UpdateGroupForm: React.FC<UpdateGroupFormProps> = ({
 							onChange={onChangeTrimmed(form)}
 							onBlur={nameField.onBlur}
 							autoComplete="name"
-							autoFocus
 							disabled={isEveryoneGroup(group)}
 							aria-invalid={nameField.error}
 						/>

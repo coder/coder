@@ -106,7 +106,7 @@ export const FormSection: React.FC<FormSectionProps> = ({
 					{alpha && <AlphaBadge />}
 					{deprecated && <DeprecatedBadge />}
 				</header>
-				<div className="m-0 text-sm leading-[160%] text-content-secondary">
+				<div className="text-sm leading-[160%] text-content-secondary">
 					{description}
 				</div>
 			</div>

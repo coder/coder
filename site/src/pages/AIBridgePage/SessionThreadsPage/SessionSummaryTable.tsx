@@ -202,7 +202,7 @@ export const SessionSummaryTable = ({
 								<Link
 									size="sm"
 									href={docs(
-										"/ai-governance/ai-gateway/request-organization#how-ai-gateway-chooses-the-organization",
+										"/ai-governance/control/request-organization#how-ai-gateway-chooses-the-organization",
 									)}
 									target="_blank"
 									rel="noreferrer"
@@ -266,7 +266,7 @@ export const SessionSummaryTable = ({
 							<Link
 								size="sm"
 								href={docs(
-									"/ai-governance/ai-gateway/cost-controls#how-spend-is-calculated",
+									"/ai-governance/control/cost-controls#how-spend-is-calculated",
 								)}
 								target="_blank"
 								rel="noreferrer"

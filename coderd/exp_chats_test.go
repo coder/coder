@@ -62,6 +62,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
+	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/x/agenthooks"
 	"github.com/coder/coder/v2/testutil"
@@ -4985,33 +4986,6 @@ func TestCreateChatModelConfig(t *testing.T) {
 		require.Equal(t, "AI provider is disabled.", sdkErr.Message)
 	})
 
-	t.Run("RejectsOpenRouterMisconfiguredAsOpenAI", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-
-		aiProvider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "openrouter",
-			Enabled: true,
-			BaseURL: "https://openrouter.ai/api/v1",
-			APIKeys: []string{"test-api-key"},
-		})
-		require.NoError(t, err)
-
-		contextLimit := int64(4096)
-		_, err = client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
-			AIProviderID: &aiProvider.ID,
-			Model:        "anthropic/claude-opus-4.6",
-			ContextLimit: &contextLimit,
-		})
-		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
-		require.Equal(t, "OpenRouter-like provider configured as type openai does not support slash-namespaced models.", sdkErr.Message)
-		require.Contains(t, sdkErr.Detail, "Change the AI provider type to openrouter or openai-compat.")
-	})
-
 	t.Run("ForbiddenForOrganizationMember", func(t *testing.T) {
 		t.Parallel()
 
@@ -5133,107 +5107,6 @@ func TestUpdateChatModel(t *testing.T) {
 		require.NotEqual(t, uuid.Nil, updated.AIProviderID)
 		require.Equal(t, modelConfig.AIProviderID, updated.AIProviderID)
 		require.Equal(t, "gpt-4o-mini-updated", updated.Model)
-	})
-
-	t.Run("RejectsOpenRouterMisconfiguredAsOpenAI", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-
-		aiProvider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "openrouter",
-			Enabled: true,
-			BaseURL: "https://openrouter.ai/api/v1",
-			APIKeys: []string{"test-api-key"},
-		})
-		require.NoError(t, err)
-
-		contextLimit := int64(4096)
-		modelConfig, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
-			AIProviderID: &aiProvider.ID,
-			Model:        "gpt-4o-mini",
-			ContextLimit: &contextLimit,
-		})
-		require.NoError(t, err)
-
-		_, err = client.UpdateChatModel(ctx, modelConfig.OrganizationID, modelConfig.ID, codersdk.UpdateChatModelRequest{
-			Model: "anthropic/claude-opus-4.6",
-		})
-		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
-		require.Equal(t, "OpenRouter-like provider configured as type openai does not support slash-namespaced models.", sdkErr.Message)
-		require.Contains(t, sdkErr.Detail, "Change the AI provider type to openrouter or openai-compat.")
-	})
-
-	t.Run("AllowsUnrelatedEditOnExistingMisconfiguredOpenAI", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		client, db := newChatClientWithDatabase(t)
-		_ = coderdtest.CreateFirstUser(t, client.Client)
-
-		aiProvider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "openrouter",
-			Enabled: true,
-			BaseURL: "https://openrouter.ai/api/v1",
-			APIKeys: []string{"test-api-key"},
-		})
-		require.NoError(t, err)
-
-		modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-			Model:        "anthropic/claude-opus-4.6",
-			AIProviderID: uuid.NullUUID{UUID: aiProvider.ID, Valid: true},
-		})
-
-		updated, err := client.UpdateChatModel(ctx, modelConfig.OrganizationID, modelConfig.ID, codersdk.UpdateChatModelRequest{
-			DisplayName: "Existing OpenRouter Config",
-		})
-		require.NoError(t, err)
-		require.Equal(t, "Existing OpenRouter Config", updated.DisplayName)
-		require.Equal(t, modelConfig.Model, updated.Model)
-	})
-
-	t.Run("RejectsProviderChangeToMisconfiguredOpenAI", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-
-		validProvider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenrouter,
-			Name:    "openrouter-valid",
-			Enabled: true,
-			BaseURL: "https://openrouter.ai/api/v1",
-			APIKeys: []string{"test-api-key"},
-		})
-		require.NoError(t, err)
-		misconfiguredProvider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "openrouter",
-			Enabled: true,
-			BaseURL: "https://openrouter.ai/api/v1",
-			APIKeys: []string{"test-api-key"},
-		})
-		require.NoError(t, err)
-
-		contextLimit := int64(4096)
-		modelConfig, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
-			AIProviderID: &validProvider.ID,
-			Model:        "anthropic/claude-opus-4.6",
-			ContextLimit: &contextLimit,
-		})
-		require.NoError(t, err)
-
-		_, err = client.UpdateChatModel(ctx, modelConfig.OrganizationID, modelConfig.ID, codersdk.UpdateChatModelRequest{
-			AIProviderID: &misconfiguredProvider.ID,
-		})
-		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
-		require.Equal(t, "OpenRouter-like provider configured as type openai does not support slash-namespaced models.", sdkErr.Message)
-		require.Contains(t, sdkErr.Detail, "Change the AI provider type to openrouter or openai-compat.")
 	})
 
 	t.Run("DisablePreservesRecordAndRejectsUseForMembers", func(t *testing.T) {
@@ -8487,7 +8360,7 @@ func TestSendMessageQueuesReasoningEffort(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitLong)
-	client, db := newChatClientWithDatabase(t)
+	client, db := newChatClientWithDatabase(t, withChatWorkerDisabled)
 	user := coderdtest.CreateFirstUser(t, client.Client)
 	modelConfig := createChatModel(t, client)
 
@@ -11220,9 +11093,10 @@ func TestChatOpenAIResponsesWebSearch(t *testing.T) {
 			ctx := testutil.Context(t, testutil.WaitLong)
 			webSearchID := "ws_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 
-			// The model turn waits until the test subscribes to the chat
-			// stream so the streamed parts cannot be missed.
-			streamReady := make(chan struct{})
+			// Keep the first response open until the web_search result
+			// is read. If the step commits before the chat stream sees
+			// the generation attempt, the stream never relays its parts.
+			streamedResultSeen := make(chan struct{})
 			var requestIncludes atomic.Pointer[[]string]
 			followUpBody := make(chan []byte, 1)
 			baseURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
@@ -11242,11 +11116,22 @@ func TestChatOpenAIResponsesWebSearch(t *testing.T) {
 				if err := json.Unmarshal(req.RawBody, &body); err == nil {
 					requestIncludes.Store(&body.Include)
 				}
-				select {
-				case <-streamReady:
-				case <-req.Context().Done():
-				}
-				resp := chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks(answer)...)
+				chunks := make(chan chattest.OpenAIChunk)
+				go func() {
+					defer close(chunks)
+					for _, chunk := range chattest.OpenAITextChunks(answer) {
+						select {
+						case chunks <- chunk:
+						case <-req.Context().Done():
+							return
+						}
+					}
+					select {
+					case <-streamedResultSeen:
+					case <-req.Context().Done():
+					}
+				}()
+				resp := chattest.OpenAIResponse{StreamingChunks: chunks}
 				webSearch := tt.webSearch
 				webSearch.ID = webSearchID
 				webSearch.Sources = tt.wantFound
@@ -11295,7 +11180,6 @@ func TestChatOpenAIResponsesWebSearch(t *testing.T) {
 			events, closer, err := client.StreamChat(ctx, chat.ID, nil)
 			require.NoError(t, err)
 			defer closer.Close()
-			close(streamReady)
 
 			// requireWebSearchParts checks what the UI renders for the
 			// search: the call with its action, the result that finishes
@@ -11350,6 +11234,7 @@ func TestChatOpenAIResponsesWebSearch(t *testing.T) {
 			}
 			// The search's found pages arrive before its result.
 			requireWebSearchParts(t, streamedCall, streamedResult, streamedFound)
+			close(streamedResultSeen)
 
 			settled := coderdtest.WaitForChatSettled(ctx, t, api, chat.ID)
 			require.Equal(t, database.ChatStatusWaiting, settled.Status)
@@ -15374,7 +15259,7 @@ func enableUserChatProviderKey(
 	t.Helper()
 
 	ctx := testutil.Context(t, testutil.WaitLong)
-	providers, err := adminClient.AIProviders(ctx)
+	providers, err := adminClient.AIProviders(ctx, codersdk.AIProvidersFilter{})
 	require.NoError(t, err)
 
 	var provider codersdk.AIProvider
@@ -15760,6 +15645,22 @@ If a workspace is needed, use list_templates before create_workspace and follow 
 
 		_, err = memberClient.GetChatSystemPrompt(ctx)
 		requireSDKError(t, err, http.StatusNotFound)
+	})
+
+	t.Run("AuditorCanReadButNotUpdate", func(t *testing.T) {
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		auditorClientRaw, _ := coderdtest.CreateAnotherUser(t, adminClient.Client, firstUser.OrganizationID, rbac.RoleAuditor())
+		auditorClient := codersdk.NewExperimentalClient(auditorClientRaw)
+
+		resp, err := auditorClient.GetChatSystemPrompt(ctx)
+		require.NoError(t, err)
+		require.Equal(t, getChatSystemPrompt(t, ctx), resp)
+
+		err = auditorClient.UpdateChatSystemPrompt(ctx, codersdk.UpdateChatSystemPromptRequest{
+			SystemPrompt: "This should fail.",
+		})
+		requireSDKError(t, err, http.StatusForbidden)
 	})
 
 	t.Run("UnauthenticatedFails", func(t *testing.T) {
@@ -16273,6 +16174,22 @@ func TestChatPlanModeInstructions(t *testing.T) {
 
 		_, err := memberClient.GetChatPlanModeInstructions(ctx)
 		requireSDKError(t, err, http.StatusNotFound)
+	})
+
+	t.Run("AuditorCanReadButNotUpdate", func(t *testing.T) {
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		auditorClientRaw, _ := coderdtest.CreateAnotherUser(t, adminClient.Client, firstUser.OrganizationID, rbac.RoleAuditor())
+		auditorClient := codersdk.NewExperimentalClient(auditorClientRaw)
+
+		resp, err := auditorClient.GetChatPlanModeInstructions(ctx)
+		require.NoError(t, err)
+		require.Equal(t, getChatPlanModeInstructions(t, ctx), resp)
+
+		err = auditorClient.UpdateChatPlanModeInstructions(ctx, codersdk.UpdateChatPlanModeInstructionsRequest{
+			PlanModeInstructions: "This should fail.",
+		})
+		requireSDKError(t, err, http.StatusForbidden)
 	})
 
 	t.Run("Audit", func(t *testing.T) {
@@ -18058,29 +17975,6 @@ func TestChatWorkspaceTTL(t *testing.T) {
 	require.Equal(t, int64(2_592_000_000), resp.WorkspaceTTLMillis, "overflowing value must not be stored")
 }
 
-func TestChatCreateWorkspace_BindFailureCreatesNoWorkspace(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitLong)
-	rawClient, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-	user := coderdtest.CreateFirstUser(t, rawClient)
-	tv := dbfake.TemplateVersion(t, api.Database).Seed(database.TemplateVersion{
-		OrganizationID: user.OrganizationID,
-		CreatedBy:      user.UserID,
-	}).Do()
-
-	// The chat does not exist, so the bind inside the create transaction fails.
-	_, _, err := coderd.ChatCreateWorkspace(api, ctx, user.UserID, uuid.New(), codersdk.CreateWorkspaceRequest{
-		TemplateID: tv.Template.ID,
-		Name:       "chat-bind-fails",
-	})
-	require.ErrorContains(t, err, "bind chat to workspace")
-
-	workspaces, err := rawClient.Workspaces(ctx, codersdk.WorkspaceFilter{Owner: codersdk.Me})
-	require.NoError(t, err)
-	require.Empty(t, workspaces.Workspaces)
-}
-
 //nolint:tparallel,paralleltest // Subtests share one auditor and coderdtest instance.
 func TestChatOperationalSettingsAuditDeniedWrites(t *testing.T) {
 	t.Parallel()
@@ -19394,6 +19288,55 @@ func TestPostChats_DynamicToolValidation(t *testing.T) {
 		require.Equal(t, "Duplicate dynamic tool name.", sdkErr.Message)
 	})
 
+	t.Run("ReservedToolName", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		values := coderdtest.DeploymentValues(t)
+		values.Experiments = serpent.StringArray{string(codersdk.ExperimentOpenPreview)}
+		client := newChatClientWithDeploymentValues(t, values)
+		user := coderdtest.CreateFirstUser(t, client.Client)
+		_ = createChatModel(t, client)
+
+		// Chat turns read dynamic tool names trimmed.
+		for _, name := range []string{chattool.OpenPreviewToolName, " " + chattool.OpenPreviewToolName} {
+			_, err := client.CreateChat(ctx, codersdk.CreateChatRequest{
+				OrganizationID: user.OrganizationID,
+				Content: []codersdk.ChatInputPart{{
+					Type: codersdk.ChatInputPartTypeText,
+					Text: "hello",
+				}},
+				UnsafeDynamicTools: []codersdk.DynamicTool{
+					{Name: name},
+				},
+			})
+			sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+			require.Equal(t, "Dynamic tool name is reserved.", sdkErr.Message, name)
+			require.Contains(t, sdkErr.Detail, chattool.OpenPreviewToolName, name)
+		}
+	})
+
+	t.Run("ToolNameFreeWithoutExperiment", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client := newChatClient(t)
+		user := coderdtest.CreateFirstUser(t, client.Client)
+		_ = createChatModel(t, client)
+
+		_, err := client.CreateChat(ctx, codersdk.CreateChatRequest{
+			OrganizationID: user.OrganizationID,
+			Content: []codersdk.ChatInputPart{{
+				Type: codersdk.ChatInputPartTypeText,
+				Text: "hello",
+			}},
+			UnsafeDynamicTools: []codersdk.DynamicTool{
+				{Name: chattool.OpenPreviewToolName},
+			},
+		})
+		require.NoError(t, err)
+	})
+
 	t.Run("CallerSuppliedToolsDisabled", func(t *testing.T) {
 		t.Parallel()
 
@@ -19433,96 +19376,6 @@ func TestPostChats_DynamicToolValidation(t *testing.T) {
 		sdkErr = requireSDKError(t, err, http.StatusForbidden)
 		require.Equal(t, "Caller-supplied tools are disabled on this deployment.", sdkErr.Message)
 	})
-}
-
-// requireActiveVersionStore always returns RequireActiveVersion: true so
-// tests can exercise relevant code paths without an enterprise license.
-type requireActiveVersionStore struct{}
-
-func (requireActiveVersionStore) GetTemplateAccessControl(_ database.Template) dbauthz.TemplateAccessControl {
-	return dbauthz.TemplateAccessControl{RequireActiveVersion: true}
-}
-
-func (requireActiveVersionStore) SetTemplateAccessControl(_ context.Context, _ database.Store, _ uuid.UUID, _ dbauthz.TemplateAccessControl) error {
-	return nil
-}
-
-func TestChatStartWorkspace_RequireActiveVersion(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitLong)
-	rawClient, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-	var store dbauthz.AccessControlStore = requireActiveVersionStore{}
-	api.AccessControlStore.Store(&store)
-	db := api.Database
-	user := coderdtest.CreateFirstUser(t, rawClient)
-
-	// Given: active template version v1 plus workspace stopped on v1.
-	wsResp := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-		OwnerID:        user.UserID,
-		OrganizationID: user.OrganizationID,
-	}).Seed(database.WorkspaceBuild{
-		Transition: database.WorkspaceTransitionStop,
-	}).Do()
-	tmplID := wsResp.Workspace.TemplateID
-	v1ID := wsResp.Build.TemplateVersionID
-
-	// Given: a new active version v2 is published.
-	v2Resp := dbfake.TemplateVersion(t, db).Seed(database.TemplateVersion{
-		TemplateID:     uuid.NullUUID{UUID: tmplID, Valid: true},
-		OrganizationID: user.OrganizationID,
-		CreatedBy:      user.UserID,
-	}).Do()
-	v2 := v2Resp.TemplateVersion
-	require.NotEqual(t, v1ID, v2.ID, "v2 must differ from v1")
-
-	// When: we start the workspace through chatStartWorkspace.
-	build, err := coderd.ChatStartWorkspace(api, ctx, user.UserID, wsResp.Workspace.ID,
-		codersdk.CreateWorkspaceBuildRequest{
-			Transition: codersdk.WorkspaceTransitionStart,
-		})
-
-	// Then: the build is auto-updated to the active version.
-	require.NoError(t, err)
-	require.Equal(t, v2.ID, build.TemplateVersionID, "build must be on the active version")
-	require.Nil(t, build.TemplateVersionPresetID, "no preset must be applied")
-}
-
-func TestChatStopWorkspace_BypassesRequireActiveVersion(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitLong)
-	rawClient, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-	var store dbauthz.AccessControlStore = requireActiveVersionStore{}
-	api.AccessControlStore.Store(&store)
-	db := api.Database
-	user := coderdtest.CreateFirstUser(t, rawClient)
-
-	wsResp := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-		OwnerID:        user.UserID,
-		OrganizationID: user.OrganizationID,
-	}).Seed(database.WorkspaceBuild{
-		Transition: database.WorkspaceTransitionStart,
-	}).Do()
-	v1ID := wsResp.Build.TemplateVersionID
-	tmplID := wsResp.Workspace.TemplateID
-
-	v2Resp := dbfake.TemplateVersion(t, db).Seed(database.TemplateVersion{
-		TemplateID:     uuid.NullUUID{UUID: tmplID, Valid: true},
-		OrganizationID: user.OrganizationID,
-		CreatedBy:      user.UserID,
-	}).Do()
-	v2 := v2Resp.TemplateVersion
-	require.NotEqual(t, v1ID, v2.ID, "v2 must differ from v1")
-
-	build, err := coderd.ChatStopWorkspace(api, ctx, user.UserID, wsResp.Workspace.ID,
-		codersdk.CreateWorkspaceBuildRequest{})
-
-	require.NoError(t, err)
-	require.Equal(t, codersdk.WorkspaceTransitionStop, build.Transition)
-	require.Equal(t, v1ID, build.TemplateVersionID,
-		"stop must not apply RequireActiveVersion start-only logic")
-	require.NotEqual(t, v2.ID, build.TemplateVersionID)
 }
 
 func TestGetChatMessages_Pagination(t *testing.T) {
