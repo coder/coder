@@ -719,54 +719,61 @@ const PrimaryAction: React.FC<PrimaryActionProps> = ({
 // The total number of apps that can be displayed in the workspace row
 const WORKSPACE_APPS_SLOTS = 4;
 
+// Built-ins are not deduplicated across agents, so a built-in that several
+// agents contribute is labeled with its agent's name.
+const builtinLabel = (
+	label: string,
+	agent: WorkspaceAgent,
+	isSharedAcrossAgents: boolean,
+) => (isSharedAcrossAgents ? `${label} (${agent.name})` : label);
+
 type WorkspaceAppsProps = {
 	workspace: Workspace;
 };
 
 const WorkspaceApps: React.FC<WorkspaceAppsProps> = ({ workspace }) => {
-	/**
-	 * Coder is pretty flexible and allows an enormous variety of use cases, such
-	 * as having multiple resources with many agents, but they are not common. The
-	 * most common scenario is to have one single compute resource with one single
-	 * agent containing all the apps. We get the apps from the first compute
-	 * resource (they are sorted to return the compute resource first).
-	 *
-	 * For multi-agent workspaces with sub-agents we show the apps from the parent
-	 * agent (the one without a `parent_id`). Sub-agents, such as those created by
-	 * devcontainers, are skipped so agent ordering does not determine which apps
-	 * appear.
-	 *
-	 * When a workspace has multiple parent-level agents we show the apps from the
-	 * first one only; aggregating apps across agents is tracked separately.
-	 */
-	const agent = workspace.latest_build.resources
+	// Includes sub-agents such as devcontainers. The API's agent and app order
+	// decides which shortcuts claim the slots.
+	const agents = workspace.latest_build.resources
 		.filter((r) => !r.hide)
-		.at(0)
-		?.agents?.find((a) => a.parent_id === null);
-	if (!agent) {
-		return null;
-	}
+		.flatMap((r) => r.agents ?? []);
 
-	const builtinApps = new Set(agent.display_apps);
-	builtinApps.delete("port_forwarding_helper");
-	builtinApps.delete("ssh_helper");
-
-	const remainingSlots = WORKSPACE_APPS_SLOTS - builtinApps.size;
-	const userApps = agent.apps
-		.filter(
-			(app) =>
-				(app.health === "healthy" || app.health === "disabled") && !app.hidden,
+	const builtinApps = agents
+		.flatMap((agent) =>
+			agent.display_apps
+				.filter(
+					(type) => type !== "port_forwarding_helper" && type !== "ssh_helper",
+				)
+				.map((type) => ({ type, agent })),
 		)
-		.slice(0, remainingSlots);
+		.slice(0, WORKSPACE_APPS_SLOTS);
+
+	const userApps = agents
+		.flatMap((agent) =>
+			agent.apps
+				.filter(
+					(app) =>
+						(app.health === "healthy" || app.health === "disabled") &&
+						!app.hidden,
+				)
+				.map((app) => ({ app, agent })),
+		)
+		.slice(0, WORKSPACE_APPS_SLOTS - builtinApps.length);
+
+	const vscodeApps = builtinApps.filter((b) => b.type === "vscode");
+	const vscodeInsidersApps = builtinApps.filter(
+		(b) => b.type === "vscode_insiders",
+	);
+	const terminalApps = builtinApps.filter((b) => b.type === "web_terminal");
 
 	const buttons: React.ReactNode[] = [];
 
-	if (builtinApps.has("vscode")) {
+	for (const { agent } of vscodeApps) {
 		buttons.push(
 			<VSCodeIconLink
-				key="vscode"
+				key={`vscode-${agent.id}`}
 				variant="vscode"
-				label="Open VSCode"
+				label={builtinLabel("Open VSCode", agent, vscodeApps.length > 1)}
 				owner={workspace.owner_name}
 				workspace={workspace.name}
 				agent={agent.name}
@@ -775,12 +782,16 @@ const WorkspaceApps: React.FC<WorkspaceAppsProps> = ({ workspace }) => {
 		);
 	}
 
-	if (builtinApps.has("vscode_insiders")) {
+	for (const { agent } of vscodeInsidersApps) {
 		buttons.push(
 			<VSCodeIconLink
-				key="vscode-insiders"
+				key={`vscode-insiders-${agent.id}`}
 				variant="vscode-insiders"
-				label="Open VSCode Insiders"
+				label={builtinLabel(
+					"Open VSCode Insiders",
+					agent,
+					vscodeInsidersApps.length > 1,
+				)}
 				owner={workspace.owner_name}
 				workspace={workspace.name}
 				agent={agent.name}
@@ -789,7 +800,7 @@ const WorkspaceApps: React.FC<WorkspaceAppsProps> = ({ workspace }) => {
 		);
 	}
 
-	for (const app of userApps) {
+	for (const { app, agent } of userApps) {
 		buttons.push(
 			<IconAppLink
 				key={app.id}
@@ -800,7 +811,7 @@ const WorkspaceApps: React.FC<WorkspaceAppsProps> = ({ workspace }) => {
 		);
 	}
 
-	if (builtinApps.has("web_terminal")) {
+	for (const { agent } of terminalApps) {
 		const href = getTerminalHref({
 			username: workspace.owner_name,
 			workspace: workspace.name,
@@ -808,20 +819,18 @@ const WorkspaceApps: React.FC<WorkspaceAppsProps> = ({ workspace }) => {
 		});
 		buttons.push(
 			<BaseIconLink
-				key="terminal"
+				key={`terminal-${agent.id}`}
 				href={href}
 				onClick={(e) => {
 					e.preventDefault();
 					openAppInNewWindow(href);
 				}}
-				label="Open terminal"
+				label={builtinLabel("Open terminal", agent, terminalApps.length > 1)}
 			>
 				<SquareTerminalIcon className="size-7!" />
 			</BaseIconLink>,
 		);
 	}
-
-	buttons.push();
 
 	return buttons;
 };
