@@ -1942,6 +1942,11 @@ func TestServer_InvalidSSHDeploymentConfig(t *testing.T) {
 			flag:    "--ssh-config-options=NoSeparatorOption",
 			wantErr: "parse ssh config options",
 		},
+		{
+			name:    "SSHOptionDisallowedKey",
+			flag:    "--ssh-config-options=ProxyCommand=ssh -W %h:%p bastion",
+			wantErr: `ssh config option "ProxyCommand" is not allowed`,
+		},
 	}
 
 	for _, tc := range testCases {

@@ -335,13 +335,6 @@ func Test_mergeSSHOptions_RejectsUnsafeServerConfig(t *testing.T) {
 			wantErr: "workspace hostname prefix",
 		},
 		{
-			name: "OptionNotAccepted",
-			coderd: codersdk.SSHConfigResponse{
-				SSHConfigOptions: map[string]string{"ProxyCommand": "ssh -W %h:%p bastion"},
-			},
-			wantErr: `ssh config options not accepted: ["ProxyCommand"]`,
-		},
-		{
 			name: "NewlineInValue",
 			coderd: codersdk.SSHConfigResponse{
 				SSHConfigOptions: map[string]string{"UserKnownHostsFile": "/tmp/known_hosts\nHost *"},
