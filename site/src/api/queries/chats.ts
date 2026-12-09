@@ -11,7 +11,11 @@ import {
 	type ChatPlanModeOrClear,
 	type CreateChatMessageRequestWithClearablePlanMode,
 } from "#/api/api";
-import { getErrorStatus, isWorkspaceNotFound } from "#/api/errors";
+import {
+	DetailedError,
+	getErrorStatus,
+	isWorkspaceNotFound,
+} from "#/api/errors";
 import type * as TypesGen from "#/api/typesGenerated";
 import { ChatListSources } from "#/api/typesGenerated";
 import { authorizationKey } from "./authCheck";
@@ -2631,6 +2635,48 @@ export const chatDiffContents = (
 		queryKey: chatDiffContentsKey(chatId, ref),
 		queryFn: ({ signal }) =>
 			API.experimental.getChatDiffContents(chatId, ref, signal),
+	});
+
+/** Diff file data with optional client-side metadata about blob verification. */
+export type ChatDiffFileQueryData = TypesGen.ChatDiffFileContents & {
+	/** When true, the server verified the returned text against the new-side blob ID. */
+	blobVerified?: boolean;
+};
+
+/**
+ * Reads the workspace file at `path` under `repoRoot`. The new-side blob ID
+ * keys the cache. A missing ID throws before the request. A mismatch returns 412.
+ */
+export const chatDiffLocalFile = (
+	chatId: string,
+	repoRoot: string,
+	path: string,
+	objectId: string | undefined,
+) =>
+	queryOptions<ChatDiffFileQueryData>({
+		queryKey: [
+			...chatEntityKey(chatId),
+			"diff-local-file",
+			repoRoot,
+			path,
+			objectId,
+		],
+		queryFn: async ({ signal }) => {
+			if (!objectId) {
+				throw new DetailedError(
+					"Cannot verify this file against the diff.",
+					"Refresh to load the latest changes.",
+				);
+			}
+			const file = await API.experimental.getChatDiffLocalFile(
+				chatId,
+				repoRoot,
+				path,
+				objectId,
+				signal,
+			);
+			return { ...file, blobVerified: true };
+		},
 	});
 
 const chatSystemPromptKey = [...chatConfigKey, "system-prompt"] as const;

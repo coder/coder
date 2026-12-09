@@ -27,6 +27,20 @@ export function dedupeFilesByName(
 	return unique;
 }
 
+// CodeView mutates cacheKey when context loads. Keep the original key
+// and blob IDs to detect changes even when the hunks are unchanged.
+const parsedPatchKeys = new WeakMap<FileDiffMetadata, string>();
+
+const patchKey = (file: FileDiffMetadata, cacheKey: string): string =>
+	JSON.stringify([
+		cacheKey,
+		file.type,
+		file.prevObjectId,
+		file.newObjectId,
+		file.prevMode,
+		file.mode,
+	]);
+
 /**
  * Parses a unified or git diff string into per-file metadata; empty input
  * yields []. Each file is keyed by a hash of its own render inputs so
@@ -38,17 +52,48 @@ export function parseDiffString(
 	if (!diffString) return [];
 	const files = parsePatchFiles(diffString).flatMap((p) => p.files);
 	for (const file of files) {
-		stampCacheKey(file);
+		parsedPatchKeys.set(file, patchKey(file, stampCacheKey(file)));
 	}
 	return dedupeFilesByName(files);
 }
 
 /**
- * Stamps `file.cacheKey` with a hash of the inputs the worker reads when
- * highlighting; callers that mutate a parsed file must restamp it.
+ * Reuses metadata for unchanged patches so the viewer retains expanded
+ * context. Returns the previous array when no file changed.
  */
-export function stampCacheKey(file: FileDiffMetadata): void {
-	file.cacheKey = getContentCacheKey(serializeRenderInputs(file));
+export function reparseDiffString(
+	previous: readonly FileDiffMetadata[],
+	diffString: string | undefined,
+): readonly FileDiffMetadata[] {
+	const previousByName = new Map(previous.map((file) => [file.name, file]));
+	const files = parseDiffString(diffString).map((file) => {
+		const previousFile = previousByName.get(file.name);
+		if (
+			previousFile &&
+			parsedPatchKeys.get(previousFile) === parsedPatchKeys.get(file)
+		) {
+			return previousFile;
+		}
+		return file;
+	});
+	if (
+		files.length === previous.length &&
+		files.every((file, i) => file === previous[i])
+	) {
+		return previous;
+	}
+	return files;
+}
+
+/**
+ * Stamps `file.cacheKey` with a hash of the inputs the worker reads when
+ * highlighting, and returns it. Callers that mutate a parsed file must
+ * restamp it.
+ */
+export function stampCacheKey(file: FileDiffMetadata): string {
+	const key = getContentCacheKey(serializeRenderInputs(file));
+	file.cacheKey = key;
+	return key;
 }
 
 // Everything the renderer walks when building the highlighted AST: equal
