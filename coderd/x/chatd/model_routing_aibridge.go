@@ -14,7 +14,6 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/aibridge"
-	"github.com/coder/coder/v2/coderd/aibridged"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatdebug"
 	"github.com/coder/coder/v2/coderd/x/chatd/chaterror"
@@ -169,31 +168,6 @@ func (t *aiGatewayRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 	return t.base.RoundTrip(cloned)
 }
 
-// ValidateAIGatewayProviderModel rejects slash-namespaced models when an
-// OpenRouter-like gateway is configured with the OpenAI provider type.
-func ValidateAIGatewayProviderModel(provider database.AIProvider, model string) error {
-	if provider.Type != database.AIProviderTypeOpenai {
-		return nil
-	}
-	if !isSlashNamespacedAIGatewayModel(model) || !isOpenRouterLikeAIGatewayProvider(provider) {
-		return nil
-	}
-	return xerrors.New("OpenRouter-like provider configured as type openai does not support slash-namespaced models")
-}
-
-func isSlashNamespacedAIGatewayModel(model string) bool {
-	prefix, suffix, ok := strings.Cut(strings.TrimSpace(model), "/")
-	return ok && strings.TrimSpace(prefix) != "" && strings.TrimSpace(suffix) != ""
-}
-
-func isOpenRouterLikeAIGatewayProvider(provider database.AIProvider) bool {
-	if strings.EqualFold(strings.TrimSpace(provider.Name), "openrouter") {
-		return true
-	}
-	host := aibridged.BaseURLHostname(provider.BaseUrl)
-	return host == "openrouter.ai" || strings.HasSuffix(host, ".openrouter.ai")
-}
-
 func (p *Server) newModel(
 	_ context.Context,
 	req modelClientRequest,
@@ -213,17 +187,6 @@ func (p *Server) newModel(
 				Kind:      codersdk.ChatErrorKindMissingKey,
 				Retryable: false,
 				Detail:    "If this error persists after resending, please report it as a bug.",
-			},
-		)
-	}
-
-	if err := ValidateAIGatewayProviderModel(route.Provider, req.ModelName); err != nil {
-		return chatprovider.Model{}, chaterror.WithClassification(
-			err,
-			chaterror.ClassifiedError{
-				Kind:      codersdk.ChatErrorKindConfig,
-				Retryable: false,
-				Detail:    "Ask an administrator to change the AI provider type to openrouter or openai-compat.",
 			},
 		)
 	}
@@ -270,20 +233,15 @@ func (p *Server) newModel(
 		force := true
 		openAIConfig.UseResponsesAPI = &force
 	}
-	switch route.Provider.Type {
-	case database.AIProviderTypeOpenai, database.AIProviderTypeBedrock, database.AIProviderTypeAzure:
-	default:
-		// The other provider types on the OpenAI-compatible client do not
-		// take the reasoning model override.
-		if openAIConfig != nil && openAIConfig.ReasoningModel != nil {
-			withoutOverride := *openAIConfig
-			withoutOverride.ReasoningModel = nil
-			openAIConfig = &withoutOverride
-		}
-	}
 	extraHeaders := mergeConfigBetaHeaders(req.ExtraHeaders, config.ProviderHint, req.CallConfig)
 	callConfig := req.CallConfig
 	callConfig.OpenAIConfig = openAIConfig
+	if !chatprovider.UsesOpenAIReasoningShape(route.Provider.Type, req.ModelName) {
+		// The OpenAI-compatible client would give every model with the
+		// override OpenAI's reasoning-model shape. Per-call options read
+		// the override from the caller's config, not from this copy.
+		callConfig.Capabilities.Reasoning = nil
+	}
 	model, err := newLanguageModel(
 		config.ProviderHint,
 		req.ModelName,

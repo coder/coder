@@ -106,6 +106,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
 	"github.com/coder/coder/v2/coderd/x/gitsync"
+	"github.com/coder/coder/v2/coderd/x/previewhost"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/drpcsdk"
 	"github.com/coder/coder/v2/codersdk/healthsdk"
@@ -735,6 +736,23 @@ func New(options *Options) *API {
 		AISeatTracker:               aiseats.Noop{},
 	}
 
+	api.previewsUnavailable = previewhost.CheckCookieConfig(options.DeploymentValues.HTTPCookies)
+	switch {
+	case !experiments.Enabled(codersdk.ExperimentOpenPreview):
+		// Without the experiment, preview hosts answer as main's app routing
+		// does.
+		api.previewsUnavailable = xerrors.New("the open-preview experiment is not enabled")
+	case api.previewsUnavailable != nil:
+		options.Logger.Warn(ctx, "workspace previews are unavailable", slog.Error(api.previewsUnavailable))
+	case options.AppHostname == "":
+		api.previewsUnavailable = xerrors.New("the deployment has no wildcard app hostname")
+	default:
+		api.previewHosts, err = previewhost.Strict(options.AppHostname, options.AccessURL, options.AccessURL)
+		if err != nil {
+			panic(xerrors.Errorf("create preview hosts: %w", err))
+		}
+	}
+
 	api.ExperimentEvaluator, err = experimentrules.New(
 		options.Logger.Named("experiments"),
 		experimentrules.NewDBStore(options.Database),
@@ -757,6 +775,7 @@ func New(options *Options) *API {
 		options.WorkspaceAppAuditSessionTimeout,
 		options.AppSigningKeyCache,
 		options.PrometheusRegistry,
+		experiments,
 	)
 
 	f := appearance.NewDefaultFetcher(options.Database, api.DeploymentValues.DocsURL.String())
@@ -953,6 +972,8 @@ func New(options *Options) *API {
 				AlwaysEnableDebugLogs:          options.DeploymentValues.AI.Chat.DebugLoggingEnabled.Value(),
 				StreamSilenceTimeout:           streamSilenceTimeout,
 				DisableCallerSuppliedTools:     options.DeploymentValues.DisableChatCallerSuppliedTools.Value(),
+				PreviewsUnavailable:            api.previewsUnavailable,
+				PreviewHosts:                   api.previewHosts,
 				Experiments:                    experiments,
 				AgentConn:                      api.agentProvider.AgentConn,
 				AgentInactiveDisconnectTimeout: api.AgentInactiveDisconnectTimeout,
@@ -1077,6 +1098,7 @@ func New(options *Options) *API {
 		AccessURL:     api.AccessURL,
 		Hostname:      api.AppHostname,
 		HostnameRegex: api.AppHostnameRegex,
+		PreviewHosts:  api.previewHosts,
 		RealIPConfig:  options.RealIPConfig,
 
 		SignedTokenProvider: api.WorkspaceAppsProvider,
@@ -1358,6 +1380,11 @@ func New(options *Options) *API {
 			r.Use(apiKeyMiddleware)
 			r.Put("/", api.putUserEmailExperimental)
 		})
+		r.Route("/workspaces/{workspace}/app-previews", func(r chi.Router) {
+			r.Use(apiKeyMiddleware, httpmw.ExtractWorkspaceParam(options.Database))
+			r.Post("/address", api.postAppPreviewAddress)
+			r.Post("/sign-in", api.postAppPreviewSignIn)
+		})
 
 		// NOTE(DanielleMaywood):
 		r.Route("/users/{user}/skills", func(r chi.Router) {
@@ -1422,6 +1449,9 @@ func New(options *Options) *API {
 			// so the callback URL cannot change for existing sessions without
 			// breaking token refresh and forcing a re-auth.
 			r.With(apiKeyMiddleware).Get("/servers/{mcpServer}/oauth2/callback", api.mcpServerOAuth2Callback)
+			// Authorization servers fetch this client ID metadata document
+			// without a session; the URL is the stored client ID.
+			r.Get("/servers/{mcpServer}/oauth2/client-metadata.json", api.mcpServerOAuth2ClientMetadata)
 			// MCP HTTP transport endpoint with mandatory authentication.
 			r.Route("/http", func(r chi.Router) {
 				r.Use(func(next http.Handler) http.Handler {
@@ -2253,6 +2283,10 @@ type API struct {
 
 	*Options
 	mcpHTTPClient *http.Client
+	// previewHosts is how this server hosts agent-authored previews. It is
+	// nil when previewsUnavailable says why not.
+	previewHosts        *previewhost.Hosts
+	previewsUnavailable error
 	// ID is a uniquely generated ID on initialization.
 	// This is used to associate objects with a specific
 	// Coder API instance, like workspace agents to a

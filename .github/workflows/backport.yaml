@@ -14,6 +14,10 @@
 #   2. When the PR merges (or if already merged), the workflow detects the
 #      target release/* branches and opens one cherry-pick PR per branch.
 #
+# Dependabot PRs that fix a Dependabot alert are labeled automatically when
+# they merge (.github/scripts/dependabot-alert-match.sh), which then starts the
+# backport.
+#
 # The created backport PRs follow existing repo conventions:
 #   - Branch:  backport/<pr>-to-<version>
 #   - Title:   <original PR title> (#<pr>)
@@ -41,12 +45,23 @@ jobs:
     name: Detect target branches
     permissions:
       contents: read
+      id-token: write # Cloud KMS signs the backporter App's JWT
+    # A merged PR is backported when it has the backport label. A merged
+    # Dependabot PR is also checked against Dependabot alerts and labeled when
+    # it fixed one. Adding the label with the App token starts a new run of
+    # this workflow, which does the backport.
     if: >
-      github.event.pull_request.merged == true &&
-      contains(github.event.pull_request.labels.*.name, 'backport')
+      github.event.pull_request.merged == true && (
+        contains(github.event.pull_request.labels.*.name, 'backport') ||
+        (
+          github.event.pull_request.user.login == 'dependabot[bot]' &&
+          github.event.pull_request.user.id == 49699333
+        )
+      )
     runs-on: ubuntu-latest
+    environment: main
     outputs:
-      branches: ${{ steps.find.outputs.branches }}
+      branches: ${{ steps.find.outputs.branches || '[]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,8 +69,45 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # GITHUB_TOKEN can't read Dependabot alerts, and a label added with it
+      # doesn't start the backport run. This only runs for Dependabot PRs that
+      # aren't labeled yet. The App's key is a non-exportable Cloud KMS key;
+      # only this workflow, in this environment, may sign with it.
+      - name: Generate alert App token
+        id: alert-token
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'backport') }}
+        uses: coder/github-app-token-action@00eaec58ee1bfea9c8b48655b7ab7470b07739e5 # main 2026-11-17
+        with:
+          client-id: ${{ secrets.BACKPORT_APP_ID }}
+          kms-key: ${{ secrets.BACKPORT_APP_KMS_KEY }}
+          workload-identity-provider: ${{ secrets.APP_KEYS_WORKLOAD_ID_PROVIDER }}
+          owner: coder
+          repositories: coder
+          permissions: |
+            pull_requests: write
+            issues: write
+            vulnerability_alerts: read
+
+      - name: Check Dependabot PR for backport
+        id: match
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'backport') }}
+        env:
+          GH_TOKEN: ${{ steps.alert-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        # The script comes from the checked-out base branch, never from the PR.
+        run: bash .github/scripts/dependabot-alert-match.sh
+
+      - name: Label Dependabot PR for backport
+        if: ${{ steps.match.outputs.matched == 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.alert-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        # Output is discarded because logs are public. To see the matched alerts, run dependabot-alert-match.sh locally (read-only).
+        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" -f 'labels[]=backport' >/dev/null
+
       - name: Find target release branches
         id: find
+        if: ${{ contains(github.event.pull_request.labels.*.name, 'backport') }}
         env:
           ESR_VERSIONS_FILE: scripts/release_channels/esr_versions.txt
         run: |
@@ -123,7 +175,13 @@ jobs:
       PR_TITLE: ${{ github.event.pull_request.title }}
       PR_URL: ${{ github.event.pull_request.html_url }}
       MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-      SENDER: ${{ github.event.sender.login }}
+      # Who owns the backport PRs: the person who added the label. In the Dependabot
+      # path the label comes from the backporter App, so use the person who merged
+      # the PR. Empty when both are bots.
+      # Unverified: that merged_by is set in the pull_request_target "labeled"
+      # payload. The API returns it, but no Dependabot run has used this path yet.
+      # If it's missing, OWNER is empty and the job warns that the PR has no assignee.
+      OWNER: ${{ (github.event.sender.type != 'Bot' && github.event.sender.login) || (github.event.pull_request.merged_by.type != 'Bot' && github.event.pull_request.merged_by.login) || '' }}
       BRANCH: ${{ matrix.branch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -226,12 +284,16 @@ jobs:
           fi
 
           TITLE="${PR_TITLE} (#${PR_NUMBER})"
+          REQUESTED_BY=""
+          if [ -n "$OWNER" ]; then
+            REQUESTED_BY="Requested by: @${OWNER}"
+          fi
           BODY=$(cat <<EOF
           Backport of ${PR_URL}
 
           Original PR: #${PR_NUMBER} — ${PR_TITLE}
           Merge commit: ${MERGE_SHA}
-          Requested by: @${SENDER}
+          ${REQUESTED_BY}
           EOF
           )
 
@@ -273,8 +335,12 @@ jobs:
           )
 
           gh pr edit "$NEW_PR_URL" --add-label "$BACKPORT_LABEL" || echo "::warning::Could not add label ${BACKPORT_LABEL} to ${NEW_PR_URL}."
-          gh pr edit "$NEW_PR_URL" --add-assignee "$SENDER" || echo "::warning::Could not assign @${SENDER} to ${NEW_PR_URL}."
-          gh pr edit "$NEW_PR_URL" --add-reviewer "$SENDER" || echo "::warning::Could not request review from @${SENDER} on ${NEW_PR_URL}."
+          if [ -n "$OWNER" ]; then
+            gh pr edit "$NEW_PR_URL" --add-assignee "$OWNER" || echo "::warning::Could not assign @${OWNER} to ${NEW_PR_URL}."
+            gh pr edit "$NEW_PR_URL" --add-reviewer "$OWNER" || echo "::warning::Could not request review from @${OWNER} on ${NEW_PR_URL}."
+          else
+            echo "::warning::Neither the label sender nor the merger of #${PR_NUMBER} is a person; ${NEW_PR_URL} has no assignee."
+          fi
 
           # Notify the requester on the original PR which backport was opened,
           # flagging conflicts that still need manual resolution. Best-effort:

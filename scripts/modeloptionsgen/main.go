@@ -21,6 +21,7 @@ type SchemaField struct {
 	Type                string   `json:"type"`
 	Description         string   `json:"description,omitempty"`
 	Label               string   `json:"label,omitempty"`
+	UnsetLabel          string   `json:"unset_label,omitempty"`
 	Required            bool     `json:"required"`
 	Enum                []string `json:"enum,omitempty"`
 	InputType           string   `json:"input_type"`
@@ -223,6 +224,7 @@ func extractFields(t reflect.Type, prefix string, skip map[string]bool, provider
 			Type:                typeName,
 			Description:         description,
 			Label:               label,
+			UnsetLabel:          f.Tag.Get("unset_label"),
 			Required:            required,
 			Enum:                enumValues,
 			InputType:           inputType,

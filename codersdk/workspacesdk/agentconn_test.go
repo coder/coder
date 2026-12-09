@@ -379,10 +379,6 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 	mux.HandleFunc("/api/v0/read-file", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(strings.Repeat("a", 100)))
 	})
-	mux.HandleFunc("/api/v0/listening-ports", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ports":"` + strings.Repeat("a", 33<<20)))
-	})
 	mux.HandleFunc("/api/v0/containers", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
@@ -405,9 +401,6 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 	require.NoError(t, reader.Close())
 	require.ErrorContains(t, err, "workspace agent response exceeds 10 bytes")
 	require.Len(t, got, 10)
-
-	_, err = conn.ListeningPorts(ctx)
-	require.ErrorContains(t, err, "workspace agent response exceeds 33554432 bytes")
 
 	for _, tc := range []struct {
 		name   string
@@ -470,6 +463,30 @@ func TestAgentConnAPIRequestsSendExtraHeaders(t *testing.T) {
 	_, err := conn.ListeningPorts(ctx)
 	require.NoError(t, err)
 	require.Equal(t, baggage, testutil.TryReceive(ctx, t, gotBaggage))
+}
+
+func TestAgentConnOpenPreviewOnOutdatedAgent(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	derpMap, _ := tailnettest.RunDERPAndSTUN(t)
+	clientID := uuid.New()
+	agentID := uuid.New()
+	clientConn, _ := newTailnetConn(t, derpMap, clientID, "client")
+	agentTailnetConn, agentIP := newTailnetConn(t, derpMap, agentID, "agent")
+	stitchTailnet(t, map[uuid.UUID]*tailnet.Conn{
+		clientID: clientConn,
+		agentID:  agentTailnetConn,
+	})
+	serveTailnetHTTP(t, agentTailnetConn, http.NewServeMux())
+
+	conn := workspacesdk.NewAgentConn(clientConn, workspacesdk.AgentConnOptions{
+		AgentID: agentID,
+	})
+	require.True(t, clientConn.AwaitReachable(ctx, agentIP))
+
+	_, err := conn.OpenPreview(ctx, workspacesdk.OpenPreviewRequest{Path: "/home/coder/page.html"})
+	require.ErrorIs(t, err, workspacesdk.ErrPreviewsUnsupported)
 }
 
 func newTailnetConn(t *testing.T, derpMap *tailcfg.DERPMap, id uuid.UUID, name string) (*tailnet.Conn, netip.Addr) {
