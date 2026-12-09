@@ -291,6 +291,9 @@ type UserPreferenceSettings struct {
 	CodeDiffDisplayMode    AgentDisplayMode      `json:"code_diff_display_mode"`
 	CollapseAssistantSteps bool                  `json:"collapse_assistant_steps"`
 	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut"`
+	// AgentChatOverviewOpen is whether the chat overview card shows when the
+	// chat has room for it. It is true until the user closes the card.
+	AgentChatOverviewOpen bool `json:"agent_chat_overview_open"`
 }
 
 type UpdateUserPreferenceSettingsRequest struct {
@@ -299,6 +302,7 @@ type UpdateUserPreferenceSettingsRequest struct {
 	CodeDiffDisplayMode    AgentDisplayMode      `json:"code_diff_display_mode,omitempty"`
 	CollapseAssistantSteps *bool                 `json:"collapse_assistant_steps,omitempty"`
 	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut,omitempty"`
+	AgentChatOverviewOpen  *bool                 `json:"agent_chat_overview_open,omitempty"`
 }
 
 type AgentChatSendShortcut string

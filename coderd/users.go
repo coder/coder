@@ -1530,12 +1530,22 @@ func (api *API) userPreferenceSettings(rw http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	agentChatOverviewOpen, err := api.Database.GetUserAgentChatOverviewOpen(ctx, user.ID)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Error reading user preference settings.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.UserPreferenceSettings{
 		ThinkingDisplayMode:    sanitizeThinkingDisplayMode(thinkingMode),
 		ShellToolDisplayMode:   sanitizeShellToolDisplayMode(shellToolMode),
 		CodeDiffDisplayMode:    sanitizeAgentDisplayMode(codeDiffMode),
 		CollapseAssistantSteps: collapseAssistantSteps,
 		AgentChatSendShortcut:  sanitizeAgentChatSendShortcut(agentChatSendShortcut),
+		AgentChatOverviewOpen:  agentChatOverviewOpen,
 	})
 }
 
@@ -1688,6 +1698,23 @@ func (api *API) putUserPreferenceSettings(rw http.ResponseWriter, r *http.Reques
 				return newUserPreferenceSettingsAPIError("Error reading agent chat send shortcut.", err)
 			}
 			settings.AgentChatSendShortcut = sanitizeAgentChatSendShortcut(stored)
+		}
+
+		if params.AgentChatOverviewOpen != nil {
+			updated, err := tx.UpdateUserAgentChatOverviewOpen(ctx, database.UpdateUserAgentChatOverviewOpenParams{
+				UserID:                user.ID,
+				AgentChatOverviewOpen: *params.AgentChatOverviewOpen,
+			})
+			if err != nil {
+				return newUserPreferenceSettingsAPIError("Internal error updating agent chat overview open.", err)
+			}
+			settings.AgentChatOverviewOpen = updated
+		} else {
+			stored, err := tx.GetUserAgentChatOverviewOpen(ctx, user.ID)
+			if err != nil {
+				return newUserPreferenceSettingsAPIError("Error reading agent chat overview open.", err)
+			}
+			settings.AgentChatOverviewOpen = stored
 		}
 		return nil
 	}, database.DefaultTXOptions().WithID("user_preference_settings"))

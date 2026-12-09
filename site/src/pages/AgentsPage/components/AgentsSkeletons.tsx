@@ -2,7 +2,7 @@ import { cn } from "cn";
 import { useState } from "react";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import { chatWidthClass, useChatFullWidth } from "../hooks/useChatFullWidth";
-import { getPersistedOverviewCardOpen } from "../utils/overviewCardStorage";
+import { useChatOverview } from "../hooks/useChatOverview";
 import {
 	ChatOverviewCardLoadingRows,
 	ChatOverviewCardShell,
@@ -11,7 +11,6 @@ import {
 	chatOverviewReserveClassName,
 } from "./ChatOverviewCardShell";
 import { loadPersistedLeftSidebarWidth } from "./ChatsSidebar/sidebarWidth";
-import { useEmbedContext } from "./EmbedContext";
 import {
 	RIGHT_PANEL_OPEN_KEY,
 	RIGHT_PANEL_WIDTH_KEY,
@@ -142,8 +141,12 @@ export const RightPanelSkeleton: React.FC = () => (
 	</div>
 );
 
-export const ChatOverviewCardSkeleton: React.FC<{ id?: string }> = ({ id }) => (
+export const ChatOverviewCardSkeleton: React.FC<{
+	ref?: React.Ref<HTMLElement>;
+	id?: string;
+}> = ({ ref, id }) => (
 	<ChatOverviewCardShell
+		ref={ref}
 		id={id}
 		isLoading
 		className={chatOverviewCardPositionClassName}
@@ -181,15 +184,14 @@ const ChatInputSkeleton: React.FC<{ fullWidth: boolean }> = ({ fullWidth }) => (
 export const AgentChatPageSkeleton: React.FC = () => {
 	const rightPanel = getRightPanelState();
 	const [chatFullWidth] = useChatFullWidth();
-	const { isEmbedded } = useEmbedContext();
-	const isOverviewCardShown =
-		!rightPanel.open &&
-		!chatFullWidth &&
-		!isEmbedded &&
-		getPersistedOverviewCardOpen();
+	// Nothing here opens the card on request, so it shows only docked.
+	const { overviewContainerRef, isOverviewCardDocked } = useChatOverview({
+		isRightPanelOpen: rightPanel.open,
+	});
 
 	return (
 		<div
+			ref={overviewContainerRef}
 			className={cn(
 				"relative flex h-full min-h-0 min-w-0 flex-1",
 				chatOverviewContainerClassName,
@@ -198,16 +200,16 @@ export const AgentChatPageSkeleton: React.FC = () => {
 			<div
 				className={cn(
 					"relative flex h-full min-h-0 min-w-0 flex-1 flex-col",
-					isOverviewCardShown && chatOverviewReserveClassName,
+					isOverviewCardDocked && chatOverviewReserveClassName,
 				)}
 			>
-				<div className="relative z-10 flex shrink-0 items-center gap-2 px-4 py-1.5">
+				<div className="relative z-10 flex shrink-0 items-center gap-2 px-4 py-1">
 					<Skeleton className="size-7 rounded" />
 					<Skeleton className="h-4 w-32" />
 					<div className="flex-1" />
-					<Skeleton className="size-7 rounded" />
-					<Skeleton className="size-7 rounded" />
-					{isOverviewCardShown && <ChatOverviewCardSkeleton />}
+					<Skeleton className="size-8 rounded-md" />
+					<Skeleton className="size-8 rounded-md" />
+					{isOverviewCardDocked && <ChatOverviewCardSkeleton />}
 				</div>
 				<div className="flex min-h-0 flex-1 flex-col overflow-hidden pr-[var(--chat-overview-reserve,0px)] scrollbar-gutter-stable scrollbar-thin">
 					<div className="px-4">

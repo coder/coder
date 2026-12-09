@@ -168,18 +168,28 @@ In either list, you can download the files, and open PNG, JPEG, GIF, and WebP im
 
 ### Chat overview
 
-On a wide screen, a chat shows an overview card in its top-right corner while the right panel is closed.
+A chat has an overview card.
 The card lists the chat's cost, the uncommitted changes in each repository, the pull requests, the subagents that are not idle, and the attachments.
 The cost appears when the deployment has the AI Gateway entitlement and the chat has sent at least one model request.
 A repository without uncommitted changes shows zero added and zero deleted lines, and you cannot select it.
 
-Select a row to open the matching tab in the right panel, or select a subagent to open its chat.
-The card returns when you close the right panel.
+To show or hide the card, select **Toggle overview** (the list icon) in the chat top bar.
+Where the card appears depends on the room the chat has:
 
-The card shows by default.
-To hide or show it, select **Toggle overview** (the list icon) in the chat top bar.
-Your browser remembers the choice for every chat.
-The card does not appear when the chat uses the full width.
+- **Beside the conversation.**
+  A wide chat with the right panel closed has room for the card beside the conversation, where the card covers nothing.
+  The card shows by default.
+  When you hide or show the card, Coder saves the choice to your account, so the choice applies to every chat in every browser.
+- **Over the conversation.**
+  A narrow chat, a chat with the right panel open, and a chat that uses the full width start with the card hidden.
+  **Toggle overview** shows the card over the conversation, which keeps its width.
+  To hide the card again, select **Toggle overview**, press <kbd>Esc</kbd>, or select anywhere outside the card.
+  Coder doesn't save this choice.
+
+Select a row to open the matching tab in the right panel, or select a subagent to open its chat.
+If the row opens the right panel, the card hides.
+A card beside the conversation returns when you close the right panel.
+If the right panel is already open, the card stays, so you can select another row.
 
 ## Security benefits of the control plane architecture
 

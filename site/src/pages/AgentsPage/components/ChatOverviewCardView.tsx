@@ -76,6 +76,7 @@ export type ChatOverview = {
 };
 
 type ChatOverviewCardViewProps = {
+	ref?: React.Ref<HTMLElement>;
 	id?: string;
 	overview: ChatOverview;
 	isLoading?: boolean;
@@ -93,6 +94,7 @@ type ChatOverviewCardViewProps = {
  * nothing to show for it.
  */
 export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
+	ref,
 	id,
 	overview,
 	isLoading = false,
@@ -110,7 +112,12 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 		!earlierAttachmentsRequest?.error;
 
 	return (
-		<ChatOverviewCardShell id={id} isLoading={isLoading} className={className}>
+		<ChatOverviewCardShell
+			ref={ref}
+			id={id}
+			isLoading={isLoading}
+			className={className}
+		>
 			{isEmpty &&
 				(isLoading ? <ChatOverviewCardLoadingRows /> : <EmptyChangesSection />)}
 

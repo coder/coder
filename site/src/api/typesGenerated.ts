@@ -12249,6 +12249,7 @@ export interface UpdateUserPreferenceSettingsRequest {
 	readonly code_diff_display_mode?: AgentDisplayMode;
 	readonly collapse_assistant_steps?: boolean;
 	readonly agent_chat_send_shortcut?: AgentChatSendShortcut;
+	readonly agent_chat_overview_open?: boolean;
 }
 
 // From codersdk/users.go
@@ -12792,6 +12793,11 @@ export interface UserPreferenceSettings {
 	readonly code_diff_display_mode: AgentDisplayMode;
 	readonly collapse_assistant_steps: boolean;
 	readonly agent_chat_send_shortcut: AgentChatSendShortcut;
+	/**
+	 * AgentChatOverviewOpen is whether the chat overview card shows when the
+	 * chat has room for it. It is true until the user closes the card.
+	 */
+	readonly agent_chat_overview_open: boolean;
 }
 
 // From codersdk/deployment.go

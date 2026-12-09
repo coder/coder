@@ -1359,6 +1359,7 @@ You can read your own settings, and reading another user's settings requires per
 
 ```json
 {
+  "agent_chat_overview_open": true,
   "agent_chat_send_shortcut": "enter",
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
@@ -1397,6 +1398,7 @@ You can update your own settings, and updating another user's settings requires 
 
 ```json
 {
+  "agent_chat_overview_open": true,
   "agent_chat_send_shortcut": "enter",
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
@@ -1418,6 +1420,7 @@ You can update your own settings, and updating another user's settings requires 
 
 ```json
 {
+  "agent_chat_overview_open": true,
   "agent_chat_send_shortcut": "enter",
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,

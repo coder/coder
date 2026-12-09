@@ -18474,6 +18474,7 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 
 ```json
 {
+  "agent_chat_overview_open": true,
   "agent_chat_send_shortcut": "enter",
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
@@ -18486,6 +18487,7 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 
 | Name                       | Type                                                             | Required | Restrictions | Description |
 |----------------------------|------------------------------------------------------------------|----------|--------------|-------------|
+| `agent_chat_overview_open` | boolean                                                          | false    |              |             |
 | `agent_chat_send_shortcut` | [codersdk.AgentChatSendShortcut](#codersdkagentchatsendshortcut) | false    |              |             |
 | `code_diff_display_mode`   | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |             |
 | `collapse_assistant_steps` | boolean                                                          | false    |              |             |
@@ -19361,6 +19363,7 @@ Deprecated: use `shareable_workspace_owners` instead|
 
 ```json
 {
+  "agent_chat_overview_open": true,
   "agent_chat_send_shortcut": "enter",
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
@@ -19371,13 +19374,14 @@ Deprecated: use `shareable_workspace_owners` instead|
 
 ### Properties
 
-| Name                       | Type                                                             | Required | Restrictions | Description |
-|----------------------------|------------------------------------------------------------------|----------|--------------|-------------|
-| `agent_chat_send_shortcut` | [codersdk.AgentChatSendShortcut](#codersdkagentchatsendshortcut) | false    |              |             |
-| `code_diff_display_mode`   | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |             |
-| `collapse_assistant_steps` | boolean                                                          | false    |              |             |
-| `shell_tool_display_mode`  | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |             |
-| `thinking_display_mode`    | [codersdk.ThinkingDisplayMode](#codersdkthinkingdisplaymode)     | false    |              |             |
+| Name                       | Type                                                             | Required | Restrictions | Description                                                                                                                                |
+|----------------------------|------------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| `agent_chat_overview_open` | boolean                                                          | false    |              | Agent chat overview open is whether the chat overview card shows when the chat has room for it. It is true until the user closes the card. |
+| `agent_chat_send_shortcut` | [codersdk.AgentChatSendShortcut](#codersdkagentchatsendshortcut) | false    |              |                                                                                                                                            |
+| `code_diff_display_mode`   | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                            |
+| `collapse_assistant_steps` | boolean                                                          | false    |              |                                                                                                                                            |
+| `shell_tool_display_mode`  | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                            |
+| `thinking_display_mode`    | [codersdk.ThinkingDisplayMode](#codersdkthinkingdisplaymode)     | false    |              |                                                                                                                                            |
 
 ## codersdk.UserQuietHoursScheduleConfig
 

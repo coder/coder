@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ArchiveIcon, TriangleAlertIcon } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import type { UrlTransform } from "streamdown";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { ChatMessagePart } from "#/api/typesGenerated";
@@ -29,10 +29,7 @@ import {
 import { QueuedForCapacityCallout } from "../components/ChatConversation/QueuedForCapacityCallout";
 import type { EditingTarget } from "../components/ChatConversation/types";
 import { DesktopPanelContext } from "../components/ChatElements/tools/DesktopPanelContext";
-import {
-	ChatOverviewCard,
-	type ChatOverviewToggleProps,
-} from "../components/ChatOverviewCard";
+import { ChatOverviewCard } from "../components/ChatOverviewCard";
 import {
 	chatOverviewContainerClassName,
 	chatOverviewReserveClassName,
@@ -46,7 +43,6 @@ import {
 	SidebarTabView,
 } from "../components/ChatsSidebar/tabs/SidebarTabView";
 import { ChatTopBar } from "../components/ChatTopBar";
-import { useEmbedContext } from "../components/EmbedContext";
 import { GitPanel } from "../components/GitPanel/GitPanel";
 import { AppPanel } from "../components/RightPanel/AppPanel";
 import { DebugPanel } from "../components/RightPanel/DebugPanel/DebugPanel";
@@ -58,10 +54,7 @@ import { getWorkspaceStatus, StatusIcon } from "../components/StatusIcon";
 import { ChatWorkspaceContext } from "../context/ChatWorkspaceContext";
 import { TerminalClientSessionContext } from "../context/TerminalClientSessionContext";
 import { chatWidthClass, useChatFullWidth } from "../hooks/useChatFullWidth";
-import {
-	getPersistedOverviewCardOpen,
-	savePersistedOverviewCardOpen,
-} from "../utils/overviewCardStorage";
+import { useChatOverview } from "../hooks/useChatOverview";
 import {
 	getPersistedDefaultTerminalHidden,
 	getPersistedRightPanelTabs,
@@ -245,24 +238,15 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	const isArchived = chat.archived;
 	const liveChatStatus =
 		useChatSelector(store, selectChatStatus) ?? chat.status;
-	const [chatFullWidth] = useChatFullWidth();
-	const { isEmbedded } = useEmbedContext();
-	const overviewCardId = useId();
-	const [isOverviewOpen, setIsOverviewOpen] = useState(
-		getPersistedOverviewCardOpen,
-	);
-	const canShowOverview = !showSidebarPanel && !chatFullWidth && !isEmbedded;
-	const isOverviewCardShown = canShowOverview && isOverviewOpen;
-	const overviewToggle: ChatOverviewToggleProps | undefined = canShowOverview
-		? {
-				isOpen: isOverviewOpen,
-				cardId: overviewCardId,
-				onToggle: () => {
-					savePersistedOverviewCardOpen(!isOverviewOpen);
-					setIsOverviewOpen(!isOverviewOpen);
-				},
-			}
-		: undefined;
+	const {
+		overviewContainerRef,
+		overviewCardRef,
+		overviewCardId,
+		overviewToggle,
+		isOverviewCardShown,
+		isOverviewCardDocked,
+		closeOverviewOverlay,
+	} = useChatOverview({ isRightPanelOpen: showSidebarPanel });
 	// A row opens the right panel and unmounts the focused row, so the panel
 	// focuses its active tab once per id, and clears it so a remount does not
 	// move focus again.
@@ -419,6 +403,11 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	};
 
 	const openOverviewTarget = (target: OverviewTarget) => {
+		// With the panel already open, a card on top of the transcript stays
+		// so the user can open another row.
+		if (!showSidebarPanel) {
+			closeOverviewOverlay();
+		}
 		setPanelFocusRequestId((id) => (id ?? 0) + 1);
 		activateRightPanelTab(target.tabId);
 	};
@@ -648,6 +637,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		<TerminalClientSessionContext value={clientSessionId}>
 			<DesktopPanelContext value={desktopPanelCtx}>
 				<div
+					ref={overviewContainerRef}
 					className={cn(
 						"relative flex h-full min-h-0 min-w-0 flex-1 sm:[--agents-chat-panel-min-width:360px]",
 						chatOverviewContainerClassName,
@@ -658,7 +648,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 							"relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden sm:min-w-(--agents-chat-panel-min-width,0px)",
 							visualExpanded && "hidden",
 							showSidebarPanel && "max-lg:hidden",
-							isOverviewCardShown && chatOverviewReserveClassName,
+							isOverviewCardDocked && chatOverviewReserveClassName,
 						)}
 					>
 						<div className="relative z-10 shrink-0 overflow-visible">
@@ -704,6 +694,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 							/>
 							{isOverviewCardShown && (
 								<ChatOverviewCard
+									ref={overviewCardRef}
 									id={overviewCardId}
 									chat={chat}
 									store={store}
@@ -1015,25 +1006,17 @@ export const AgentChatPageLoadingView: React.FC<
 	showRightPanel,
 }) => {
 	const [chatFullWidth] = useChatFullWidth();
-	const { isEmbedded } = useEmbedContext();
-	const overviewCardId = useId();
-	const [isOverviewOpen, setIsOverviewOpen] = useState(
-		getPersistedOverviewCardOpen,
-	);
-	const canShowOverview = !showRightPanel && !chatFullWidth && !isEmbedded;
-	const isOverviewCardShown = canShowOverview && isOverviewOpen;
-	const overviewToggle: ChatOverviewToggleProps | undefined = canShowOverview
-		? {
-				isOpen: isOverviewOpen,
-				cardId: overviewCardId,
-				onToggle: () => {
-					savePersistedOverviewCardOpen(!isOverviewOpen);
-					setIsOverviewOpen(!isOverviewOpen);
-				},
-			}
-		: undefined;
+	const {
+		overviewContainerRef,
+		overviewCardRef,
+		overviewCardId,
+		overviewToggle,
+		isOverviewCardShown,
+		isOverviewCardDocked,
+	} = useChatOverview({ isRightPanelOpen: showRightPanel });
 	return (
 		<div
+			ref={overviewContainerRef}
 			className={cn(
 				"relative flex h-full min-h-0 min-w-0 flex-1 sm:[--agents-chat-panel-min-width:360px]",
 				chatOverviewContainerClassName,
@@ -1042,19 +1025,22 @@ export const AgentChatPageLoadingView: React.FC<
 			<div
 				className={cn(
 					"relative flex h-full min-h-0 min-w-0 flex-1 flex-col sm:min-w-(--agents-chat-panel-min-width,0px)",
-					isOverviewCardShown && chatOverviewReserveClassName,
+					isOverviewCardDocked && chatOverviewReserveClassName,
 				)}
 			>
 				<div className="relative z-10 shrink-0">
 					<ChatTopBar
 						panel={{
-							showSidebarPanel: false,
+							showSidebarPanel: showRightPanel,
 							onToggleSidebar: () => {},
 						}}
 						overviewToggle={overviewToggle}
 					/>
 					{isOverviewCardShown && (
-						<ChatOverviewCardSkeleton id={overviewCardId} />
+						<ChatOverviewCardSkeleton
+							ref={overviewCardRef}
+							id={overviewCardId}
+						/>
 					)}
 				</div>
 				<div className="min-h-0 flex-1 overflow-y-auto pr-[var(--chat-overview-reserve,0px)] scrollbar-gutter-stable scrollbar-thin">

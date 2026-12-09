@@ -5,9 +5,9 @@ import {
 	ChevronRightIcon,
 	EllipsisVerticalIcon,
 	GitPullRequestArrowIcon,
+	ListIcon,
 	PanelLeftIcon,
-	PanelRightCloseIcon,
-	PanelRightOpenIcon,
+	PanelRightIcon,
 	Share2Icon,
 	UsersIcon,
 } from "lucide-react";
@@ -30,7 +30,7 @@ import {
 	unpinChat,
 } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
-import { Button } from "#/components/Button/Button";
+import { Button, type ButtonProps } from "#/components/Button/Button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -39,6 +39,11 @@ import {
 } from "#/components/DropdownMenu/DropdownMenu";
 import { Popover, PopoverTrigger } from "#/components/Popover/Popover";
 import { toast } from "#/components/Toaster/toast";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/components/Tooltip/Tooltip";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { prNumber } from "../utils/pullRequest";
@@ -50,10 +55,6 @@ import {
 	getArchiveBlockedReason,
 } from "./ChatActionsMenuItems";
 import { getParentChatID } from "./ChatConversation/chatHelpers";
-import {
-	ChatOverviewToggle,
-	type ChatOverviewToggleProps,
-} from "./ChatOverviewCard";
 import { ChatSharingPopoverContent } from "./ChatSharingPopover";
 import { useEmbedContext } from "./EmbedContext";
 import { PrStateIcon } from "./GitPanel/GitPanel";
@@ -69,6 +70,16 @@ type ChatSharingTopBarButtonProps = {
 	organizationId: string;
 };
 
+/** State and wiring for the button that shows and hides the overview card. */
+export type ChatOverviewToggleProps = {
+	/** True while the card shows, beside the transcript or on top of it. */
+	isOpen: boolean;
+	/** The card's `id`, named in `aria-controls` while the card shows. */
+	cardId: string;
+	buttonRef: React.Ref<HTMLButtonElement>;
+	onToggle: () => void;
+};
+
 type ChatTopBarProps = {
 	chat?: TypesGen.Chat;
 	liveChatStatus?: TypesGen.ChatStatus | null;
@@ -76,6 +87,40 @@ type ChatTopBarProps = {
 	/** Leave it out to hide the overview toggle. */
 	overviewToggle?: ChatOverviewToggleProps;
 };
+
+/** Stays filled while what it opens shows. */
+const TopBarActionButton: React.FC<
+	Omit<ButtonProps, "variant" | "size" | "className">
+> = (props) => (
+	<Button
+		{...props}
+		variant="outline"
+		size="icon"
+		className="aria-expanded:bg-surface-tertiary aria-expanded:hover:bg-surface-tertiary"
+	/>
+);
+
+const ChatOverviewToggle: React.FC<ChatOverviewToggleProps> = ({
+	isOpen,
+	cardId,
+	buttonRef,
+	onToggle,
+}) => (
+	<Tooltip>
+		<TooltipTrigger asChild>
+			<TopBarActionButton
+				ref={buttonRef}
+				onClick={onToggle}
+				aria-label="Toggle overview"
+				aria-expanded={isOpen}
+				aria-controls={isOpen ? cardId : undefined}
+			>
+				<ListIcon />
+			</TopBarActionButton>
+		</TooltipTrigger>
+		<TooltipContent side="bottom">Toggle overview</TooltipContent>
+	</Tooltip>
+);
 
 const ChatSharingTopBarButton: React.FC<ChatSharingTopBarButtonProps> = ({
 	chatId,
@@ -95,14 +140,9 @@ const ChatSharingTopBarButton: React.FC<ChatSharingTopBarButtonProps> = ({
 	return (
 		<Popover open={isChatSharingOpen} onOpenChange={handleOpenChange}>
 			<PopoverTrigger asChild>
-				<Button
-					variant="subtle"
-					size="icon"
-					className="size-7 text-content-secondary hover:text-content-primary"
-					aria-label="Share chat"
-				>
-					<Share2Icon className="size-4" />
-				</Button>
+				<TopBarActionButton aria-label="Share chat">
+					<Share2Icon />
+				</TopBarActionButton>
 			</PopoverTrigger>
 			<ChatSharingPopoverContent
 				key={contentGeneration}
@@ -222,7 +262,7 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 	const hasMultiplePRs = prStatuses.length > 1;
 
 	return (
-		<div className="flex shrink-0 items-center gap-2 px-4 py-1.5">
+		<div className="flex shrink-0 items-center gap-2 px-4 py-1">
 			{/* Mobile back button */}
 			{!isEmbedded && (
 				<Button
@@ -372,20 +412,13 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 				)}
 				{overviewToggle && <ChatOverviewToggle {...overviewToggle} />}
 				{!isEmbedded && (
-					<Button
-						variant="subtle"
-						size="icon"
+					<TopBarActionButton
 						onClick={panel.onToggleSidebar}
-						className="size-7 text-content-secondary hover:text-content-primary"
 						aria-label="Toggle panel"
 						aria-expanded={panel.showSidebarPanel}
 					>
-						{panel.showSidebarPanel ? (
-							<PanelRightCloseIcon className="size-4" />
-						) : (
-							<PanelRightOpenIcon className="size-4" />
-						)}
-					</Button>
+						<PanelRightIcon />
+					</TopBarActionButton>
 				)}
 			</div>
 		</div>

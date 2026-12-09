@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { preferenceSettingsKey } from "#/api/queries/users";
+import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import { chatFullWidthStorageKey } from "../hooks/useChatFullWidth";
-import { overviewCardOpenStorageKey } from "../utils/overviewCardStorage";
 import {
 	AgentChatPageSkeleton,
 	AgentsPageLayoutSkeleton,
@@ -10,6 +11,9 @@ import { EmbedContext } from "./EmbedContext";
 const meta: Meta<typeof AgentsPageLayoutSkeleton> = {
 	title: "pages/AgentsPage/AgentsSkeletons",
 	component: AgentsPageLayoutSkeleton,
+	parameters: {
+		queries: [{ key: preferenceSettingsKey, data: MockUserPreferenceSettings }],
+	},
 	decorators: [
 		(Story) => (
 			<div style={{ height: 600, width: "100%" }}>
@@ -31,9 +35,8 @@ export const Detail: Story = {
 	),
 };
 
-const resetOverviewCardStorage = () => {
+const resetChatFullWidthStorage = () => {
 	const reset = () => {
-		localStorage.removeItem(overviewCardOpenStorageKey);
 		localStorage.removeItem(chatFullWidthStorageKey);
 	};
 	reset();
@@ -47,7 +50,7 @@ const OverviewCardReserveFrame: React.FC<React.PropsWithChildren> = ({
 );
 
 export const DetailOverviewCardReservesTranscript: Story = {
-	beforeEach: resetOverviewCardStorage,
+	beforeEach: resetChatFullWidthStorage,
 	render: () => (
 		<OverviewCardReserveFrame>
 			<AgentChatPageSkeleton />
@@ -57,7 +60,7 @@ export const DetailOverviewCardReservesTranscript: Story = {
 
 /** An embedded chat never shows the overview card, at any width. */
 export const DetailEmbedded: Story = {
-	beforeEach: resetOverviewCardStorage,
+	beforeEach: resetChatFullWidthStorage,
 	render: () => (
 		<EmbedContext value={{ isEmbedded: true }}>
 			<OverviewCardReserveFrame>
