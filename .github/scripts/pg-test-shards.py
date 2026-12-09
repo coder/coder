@@ -84,8 +84,8 @@ def main():
     tags = "-tags=testsmallbatch"
     # Several Go drivers and linkers run concurrently. Cap each driver's GC
     # workers independently of the number of packages it can schedule.
-    uncached = options.count is not None
-    if uncached:
+    direct = options.count is not None and sys.platform == "linux"
+    if direct:
         os.environ.setdefault("GOMAXPROCS", str(min(4, options.p)))
         os.environ.setdefault("GOGC", "175")
     listing = subprocess.run(
@@ -128,7 +128,7 @@ def main():
             return process.wait()
 
     link_flags = "-ldflags=-w"
-    if uncached and shutil.which("ld.lld"):
+    if direct and shutil.which("ld.lld"):
         link_flags += " -extldflags=-fuse-ld=lld"
 
     def run(arguments):
@@ -153,7 +153,9 @@ def main():
 
                 def shard(selection):
                     return emit([
-                        converter, "-t", "-p", imports[directory], str(binary),
+                        converter, "-t", "-p", imports[directory],
+                        # test2json ignores these signals before starting its child.
+                        "env", "--default-signal=INT,QUIT", str(binary),
                         "-test.v=test2json", "-test.paniconexit0",
                         f"-test.timeout={options.timeout}", f"-test.count={options.count}",
                         f"-test.parallel={SHARD_PARALLELISM}", "-test." + selection.lstrip("-"),
@@ -187,12 +189,12 @@ def main():
         tempfile.TemporaryDirectory(dir=os.getenv("GOTMPDIR")) as tool_dir,
         ThreadPoolExecutor(max_workers=options.p) as pool,
     ):
-        tools = pool.submit(build_tools, tool_dir) if uncached and split_packages else None
+        tools = pool.submit(build_tools, tool_dir) if direct and split_packages else None
         runs = []
         if whole_packages:
             whole_slots = max(1, options.p - len(split_packages))
             runs.append(pool.submit(
-                run, [*([link_flags] if uncached else []), f"-p={whole_slots}", f"-parallel={options.parallel}", *whole_packages],
+                run, [*([link_flags] if direct else []), f"-p={whole_slots}", f"-parallel={options.parallel}", *whole_packages],
             ))
         for package, filters in split_packages:
             runs.append(pool.submit(run_shards, package, filters, tools))

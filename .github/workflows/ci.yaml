@@ -874,9 +874,17 @@ jobs:
       PG17_TEST_COUNT: ${{ (github.ref == 'refs/heads/main' || inputs.pg17_only) && '1' || '' }}
       PG_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
-      - name: Prefetch Go modules during checkout
-        if: env.PG17_TEST_COUNT != '' && github.server_url == 'https://github.com' && github.event.repository.visibility == 'public'
+      - name: Prefetch test dependencies during checkout
+        if: env.PG17_TEST_COUNT != ''
+        env:
+          PUBLIC_GITHUB: ${{ github.server_url == 'https://github.com' && github.event.repository.visibility == 'public' }}
         run: |
+          # The CLI container tests and the pubsub disconnect test start these
+          # images on demand. Let those pulls overlap checkout and compilation.
+          for image in busybox:latest us-docker.pkg.dev/coder-v2-images-public/public/postgres:13; do
+            docker pull --quiet "$image" > /dev/null 2>&1 < /dev/null &
+          done
+          [[ "$PUBLIC_GITHUB" == true ]] || exit 0
           # The setup step verifies the download with the checked-out module files.
           (
             cd "$(mktemp -d)"
