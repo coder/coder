@@ -794,7 +794,10 @@ func TestWorkspaceQuota(t *testing.T) {
 		const (
 			userWorkspaces      = 10
 			otherUserWorkspaces = 2
-			buildsPerWorkspace  = 60
+			// With fewer than about 5 builds per workspace the table spans
+			// only a page or two and the planner scans it sequentially even
+			// for the latest-build lookup. 20 leaves a wide margin.
+			buildsPerWorkspace = 20
 		)
 		// Alternate owners so that their workspaces, and later their builds,
 		// are interleaved.
@@ -806,13 +809,31 @@ func TestWorkspaceQuota(t *testing.T) {
 			}
 		}
 		// Create builds round-robin, one build number at a time across every
-		// workspace.
-		for n := int32(1); n <= buildsPerWorkspace; n++ {
-			for i := range workspaces {
-				workspaces[i] = dbfake.WorkspaceBuild(t, db, workspaces[i]).Seed(database.WorkspaceBuild{
-					BuildNumber: n,
-					DailyCost:   1,
-				}).Do().Workspace
+		// workspace. dbfake creates each workspace with its template and first
+		// build; later builds only need a provisioner job and the build row.
+		versionIDs := make([]uuid.UUID, len(workspaces))
+		for i := range workspaces {
+			resp := dbfake.WorkspaceBuild(t, db, workspaces[i]).Seed(database.WorkspaceBuild{
+				BuildNumber: 1,
+				DailyCost:   1,
+			}).Do()
+			workspaces[i] = resp.Workspace
+			versionIDs[i] = resp.Build.TemplateVersionID
+		}
+		for n := int32(2); n <= buildsPerWorkspace; n++ {
+			for i, ws := range workspaces {
+				job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+					OrganizationID: org.ID,
+					InitiatorID:    ws.OwnerID,
+				})
+				dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{
+					WorkspaceID:       ws.ID,
+					TemplateVersionID: versionIDs[i],
+					BuildNumber:       n,
+					InitiatorID:       ws.OwnerID,
+					JobID:             job.ID,
+					DailyCost:         1,
+				})
 			}
 		}
 
