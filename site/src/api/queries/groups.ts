@@ -42,6 +42,18 @@ export const groupsByOrganization = (organization: string) => {
 	} satisfies UseQueryOptions<Group[]>;
 };
 
+/** Lists group summaries with empty member arrays for the picker's group check. */
+export const groupSummariesByOrganization = (organization: string) => {
+	return {
+		queryKey: [...getGroupsByOrganizationQueryKey(organization), "summaries"],
+		queryFn: async () => {
+			// Unpaged requests support callers with per-group read permissions.
+			const { groups } = await API.getOrganizationPaginatedGroups(organization);
+			return groups.map((group) => ({ ...group, members: [] }));
+		},
+	} satisfies UseQueryOptions<Group[]>;
+};
+
 const getOrganizationGroupsAISpendQueryKey = (
 	organization: string,
 	groupIds: readonly string[],

@@ -4,7 +4,6 @@ import { API } from "#/api/api";
 import type { WorkspaceACL } from "#/api/typesGenerated";
 import {
 	MockGroup,
-	MockOrganizationMember,
 	MockUserMember,
 	MockWorkspace,
 } from "#/testHelpers/entities";
@@ -228,12 +227,11 @@ describe("AddWorkspaceUserOrGroup", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("submits the selected member and role", async () => {
-		vi.spyOn(API, "getGroupsByOrganization").mockResolvedValue([]);
-		vi.spyOn(API, "getOrganizationPaginatedMembers").mockResolvedValue({
-			members: [MockOrganizationMember],
-			count: 1,
-		});
+	it("submits a group from the unpaged summary list with the selected role", async () => {
+		const { members: _members, ...mockSummary } = MockGroup;
+		const getGroups = vi
+			.spyOn(API, "getOrganizationPaginatedGroups")
+			.mockResolvedValue({ groups: [mockSummary], count: 1 });
 		const onSubmit = vi.fn();
 		render(
 			<AddWorkspaceUserOrGroup
@@ -249,17 +247,18 @@ describe("AddWorkspaceUserOrGroup", () => {
 		await user.click(trigger);
 		await user.click(
 			await screen.findByRole("option", {
-				name: new RegExp(MockOrganizationMember.username),
+				name: new RegExp(MockGroup.display_name),
 			}),
 		);
 		expect(trigger).toHaveAccessibleName(
-			`User or group ${MockOrganizationMember.email}`,
+			`User or group ${MockGroup.display_name}`,
 		);
 		await user.click(screen.getByRole("combobox", { name: /^Role/ }));
 		await user.click(await screen.findByRole("option", { name: "Admin" }));
 		await user.click(screen.getByRole("button", { name: "Add member" }));
+		expect(getGroups).toHaveBeenCalledWith(MockWorkspace.organization_id);
 		expect(onSubmit).toHaveBeenCalledWith(
-			expect.objectContaining({ user_id: MockOrganizationMember.user_id }),
+			expect.objectContaining({ id: MockGroup.id, members: [] }),
 			"admin",
 			expect.any(Function),
 		);
