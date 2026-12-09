@@ -10,7 +10,7 @@ import { restoreDiffFiles } from "./restoreDiffFiles";
 export type GetFileQuery = (
 	path: string,
 	newObjectId: string | undefined,
-) => FetchQueryOptions<ChatDiffFileContents>;
+) => FetchQueryOptions<ChatDiffFileContents> | undefined;
 
 // File APIs follow symlinks or refuse non-regular files. Use the link target
 // or submodule commit recorded in the patch instead.
@@ -23,23 +23,45 @@ export async function loadDiffFile(
 	getFileQuery: GetFileQuery,
 	getItem: CodeViewHandle<string, undefined>["getItem"],
 ) {
-	try {
-		if (file.mode && patchOnlyModes.has(file.mode)) {
-			return restoreDiffFiles(file, file.additionLines.join(""));
-		}
-		const { contents } = await queryClient.fetchQuery({
-			...getFileQuery(file.name, file.newObjectId),
-			gcTime: 0,
-			retry: false,
-		});
-		return restoreDiffFiles(file, contents);
-	} catch (error) {
+	const keepCollapsed = (error: unknown) => {
+		const message = getErrorMessage(error, "Failed to load the file.");
 		const current = getItem(file.name);
 		if (current?.type === "diff" && current.fileDiff === file) {
-			toast.error(getErrorMessage(error, "Failed to load the file."), {
-				description: getErrorDetail(error),
+			toast.error(message, { description: getErrorDetail(error) });
+		}
+		// CodeView hydrates every fulfilled load and has no skip result.
+		return Promise.reject(error instanceof Error ? error : new Error(message));
+	};
+
+	let contents: string;
+	if (patchOnlyModes.has(file.mode ?? "")) {
+		contents = file.additionLines.join("");
+	} else {
+		const query = getFileQuery(file.name, file.newObjectId);
+		if (!query) {
+			return keepCollapsed({
+				message: "Cannot verify this file against the diff.",
+				detail: "Refresh to load the latest changes.",
 			});
 		}
-		throw error;
+		try {
+			({ contents } = await queryClient.fetchQuery({
+				...query,
+				gcTime: 0,
+				retry: false,
+			}));
+		} catch (error) {
+			return keepCollapsed(error);
+		}
 	}
+
+	const files = restoreDiffFiles(file, contents);
+	if (!files) {
+		return keepCollapsed({
+			message: "The file does not match this diff.",
+			detail:
+				"The diff could not be applied to the file contents. Refresh to load the latest changes.",
+		});
+	}
+	return files;
 }

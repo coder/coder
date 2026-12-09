@@ -3,19 +3,12 @@ import {
 	type FileDiffMetadata,
 	SPLIT_WITH_NEWLINES,
 } from "@pierre/diffs";
-import { DetailedError } from "#/api/errors";
 
-const diffMismatch = () =>
-	new DetailedError(
-		"The file does not match this diff.",
-		"The diff could not be applied to the file contents. Refresh to load the latest changes.",
-	);
-
-/** Reverses the hunks at their exact positions against the complete new file. */
+/** Reverses the hunks at their exact positions, or returns undefined on a mismatch. */
 export const restoreDiffFiles = (
 	fileDiff: FileDiffMetadata,
 	newContents: string,
-): FileDiffLoadedFiles => {
+): FileDiffLoadedFiles | undefined => {
 	const newLines = newContents ? newContents.split(SPLIT_WITH_NEWLINES) : [];
 	const oldLines: string[] = [];
 	let newCursor = 0;
@@ -30,7 +23,7 @@ export const restoreDiffFiles = (
 			hunk.deletionCount === 0 ? hunk.deletionStart : hunk.deletionStart - 1;
 		const gap = newStart - newCursor;
 		if (gap < 0 || oldStart - oldCursor !== gap || newStart > newLines.length) {
-			throw diffMismatch();
+			return undefined;
 		}
 		// Spreading a large slice into push can throw a RangeError.
 		for (let i = newCursor; i < newStart; i++) {
@@ -47,7 +40,7 @@ export const restoreDiffFiles = (
 					newLines[newCursor + i] !==
 					fileDiff.additionLines[content.additionLineIndex + i]
 				) {
-					throw diffMismatch();
+					return undefined;
 				}
 			}
 			newCursor += additions;

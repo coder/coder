@@ -63,11 +63,11 @@ describe("restoreDiffFiles", () => {
 
 		const files = restoreDiffFiles(file, newContents);
 
-		expect(files.oldFile).toEqual({
+		expect(files?.oldFile).toEqual({
 			name: "old.ts",
 			contents: numberedLines(10),
 		});
-		expect(files.newFile.name).toBe("new.ts");
+		expect(files?.newFile.name).toBe("new.ts");
 	});
 
 	it.each([
@@ -83,7 +83,7 @@ describe("restoreDiffFiles", () => {
 
 			const files = restoreDiffFiles(file, newContents);
 
-			expect(files.oldFile?.contents).toBe(oldContents);
+			expect(files?.oldFile?.contents).toBe(oldContents);
 		},
 	);
 
@@ -94,7 +94,7 @@ describe("restoreDiffFiles", () => {
 
 		const files = restoreDiffFiles(file, newContents);
 
-		expect(files.oldFile?.contents).toBe(oldContents);
+		expect(files?.oldFile?.contents).toBe(oldContents);
 	});
 
 	it("keeps CRLF line endings", () => {
@@ -104,7 +104,7 @@ describe("restoreDiffFiles", () => {
 
 		const files = restoreDiffFiles(file, newContents);
 
-		expect(files.oldFile?.contents).toBe(oldContents);
+		expect(files?.oldFile?.contents).toBe(oldContents);
 	});
 
 	it("rejects line ending mismatches instead of normalizing the file", () => {
@@ -112,9 +112,9 @@ describe("restoreDiffFiles", () => {
 		const newContents = oldContents.replace("line 9\n", "LINE 9\n");
 		const file = parseChange("win.txt", oldContents, newContents);
 
-		expect(() =>
+		expect(
 			restoreDiffFiles(file, newContents.replaceAll("\n", "\r\n")),
-		).toThrow("The file does not match this diff.");
+		).toBeUndefined();
 	});
 
 	it.each([
@@ -129,9 +129,7 @@ describe("restoreDiffFiles", () => {
 			.replace("line 19\n", "LINE 19\n");
 		const file = parseChange("src/app.ts", oldContents, newContents);
 
-		expect(() => restoreDiffFiles(file, mutate(newContents))).toThrow(
-			"The file does not match this diff.",
-		);
+		expect(restoreDiffFiles(file, mutate(newContents))).toBeUndefined();
 	});
 
 	it.each([8, 1])(
@@ -145,9 +143,7 @@ describe("restoreDiffFiles", () => {
 			);
 			const truncated = remaining === 1 ? "" : numberedLines(5);
 
-			expect(() => restoreDiffFiles(file, truncated)).toThrow(
-				"The file does not match this diff.",
-			);
+			expect(restoreDiffFiles(file, truncated)).toBeUndefined();
 		},
 	);
 });

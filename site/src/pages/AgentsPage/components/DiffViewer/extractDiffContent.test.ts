@@ -1,5 +1,5 @@
 import { hydratePartialDiff } from "@pierre/diffs";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { extractDiffContent } from "../DiffViewer/CommentableDiffViewer";
 import { parseDiffString as parse } from "../DiffViewer/parseDiff";
 import { restoreDiffFiles } from "../DiffViewer/restoreDiffFiles";
@@ -185,6 +185,7 @@ describe("extractDiffContent", () => {
 			"zzz;",
 		].join("\n");
 		const loaded = restoreDiffFiles(file, newContents);
+		assert(loaded);
 		const hydrated = hydratePartialDiff("clone", file, loaded);
 
 		const result = extractDiffContent(
