@@ -4671,6 +4671,112 @@
 				]
 			}
 		},
+		"/api/v2/chats/{chat}/diff/file": {
+			"get": {
+				"description": "Reads path at commit sha in the chat's repository using the caller's external auth token.\nTo expand the diff, pass the diff's head_sha as sha.\nRate limit responses include a Retry-After header.",
+				"produces": ["application/json"],
+				"tags": ["Chats"],
+				"summary": "Get a file from a chat's remote diff",
+				"operationId": "get-a-file-from-a-chats-remote-diff",
+				"parameters": [
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "Chat ID",
+						"name": "chat",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "Remote origin selecting the ref",
+						"name": "origin",
+						"in": "query"
+					},
+					{
+						"type": "string",
+						"description": "Git branch selecting the ref",
+						"name": "branch",
+						"in": "query"
+					},
+					{
+						"type": "string",
+						"description": "Full lowercase hex commit SHA",
+						"name": "sha",
+						"in": "query",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "File path relative to the repository root",
+						"name": "path",
+						"in": "query",
+						"required": true
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.ChatDiffFileContents"
+						}
+					},
+					"400": {
+						"description": "Invalid query parameters",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"403": {
+						"description": "Missing or rejected external auth token, or insufficient API key permissions",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"404": {
+						"description": "Untracked ref, or file absent or hidden from the caller",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"413": {
+						"description": "File exceeds the size limit",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"422": {
+						"description": "File contents are not valid UTF-8, Git LFS file, submodule, directory, unsupported provider, or unresolved repository",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"429": {
+						"description": "Git provider rate limited the request",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"502": {
+						"description": "Other git provider read failure",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				]
+			}
+		},
 		"/api/v2/chats/{chat}/diff/local-file": {
 			"get": {
 				"description": "Requires workspace SSH access. Paths and symlinks that leave the caller-selected repo_root are refused.",
