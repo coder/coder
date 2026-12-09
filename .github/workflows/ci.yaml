@@ -922,6 +922,8 @@ jobs:
           postgres-version: "17"
           # Other repository owners run on smaller GitHub-hosted runners.
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '24' || '8' }}
+          # Cap test concurrency per binary on main, where one package can launch several shards.
+          # See https://github.com/coder/coder/pull/33129 for the tuning rationale.
           test-parallelism-tests: ${{ github.ref == 'refs/heads/main' && '3' || (github.repository_owner == 'coder' && '16' || '8') }}
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.

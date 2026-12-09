@@ -10,7 +10,8 @@ import sys
 import tempfile
 
 
-# The disjoint prefixes group top-level tests by their measured runtime.
+# The disjoint prefixes balance the estimated cost of top-level tests.
+# See https://github.com/coder/coder/pull/33129 for the calculation.
 # A final batch always includes the complement, including examples and fuzz seeds.
 INITIALS = {
     "coderd": ["W", "P", "C", "O", "AV", "TE", "UNFB", "GRL", "MD_"],
