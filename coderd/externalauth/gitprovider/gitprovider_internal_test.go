@@ -123,6 +123,17 @@ func TestParseRetryAfter(t *testing.T) {
 		d := parseRetryAfter(h, "X-Ratelimit-Reset", "X-Ratelimit-Remaining", clk)
 		assert.Equal(t, 60*time.Second, d)
 	})
+
+	t.Run("ZeroRetryAfterUsesReset", func(t *testing.T) {
+		t.Parallel()
+		future := clk.Now().Add(120 * time.Second)
+		h := http.Header{}
+		h.Set("Retry-After", "0")
+		h.Set("X-Ratelimit-Reset", strconv.FormatInt(future.Unix(), 10))
+		h.Set("X-Ratelimit-Remaining", "0")
+		d := parseRetryAfter(h, "X-Ratelimit-Reset", "X-Ratelimit-Remaining", clk)
+		assert.WithinDuration(t, future, clk.Now().Add(d), time.Second)
+	})
 }
 
 func TestResponseCacheStore(t *testing.T) {

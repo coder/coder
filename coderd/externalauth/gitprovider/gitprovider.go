@@ -224,13 +224,13 @@ func New(providerType string, apiBaseURL string, httpClient *http.Client, opts .
 	}
 }
 
-// parseRetryAfter returns Retry-After seconds, falling back to resetHeader
-// when remainingHeader is "0". Returns zero if neither supplies a delay.
-// Parsed delays can be negative.
+// parseRetryAfter returns a positive Retry-After in seconds, falling back to
+// resetHeader when remainingHeader is "0". Returns zero if neither supplies a
+// delay. Delays from resetHeader can be negative.
 func parseRetryAfter(h http.Header, resetHeader, remainingHeader string, clk quartz.Clock) time.Duration {
 	// Retry-After header: seconds until retry.
 	if ra := h.Get("Retry-After"); ra != "" {
-		if secs, err := strconv.Atoi(ra); err == nil {
+		if secs, err := strconv.Atoi(ra); err == nil && secs > 0 {
 			return time.Duration(secs) * time.Second
 		}
 	}
