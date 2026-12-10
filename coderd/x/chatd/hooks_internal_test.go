@@ -44,13 +44,27 @@ func TestSessionStartTrackerRetriesIncompleteDispatch(t *testing.T) {
 	require.False(t, claimed)
 }
 
-func TestSessionStartDispatchFailureFinishesGeneration(t *testing.T) {
-	t.Parallel()
+func setupAcquiredRunningChat(t *testing.T) (*workerTestFixture, database.Chat, chatWorkerTaskStartInput) {
+	t.Helper()
 	f := newWorkerTestFixture(t)
 	chat := f.createRunningChat(t)
 	workerID := uuid.New()
 	runnerID := uuid.New()
 	chat = acquireChat(t, f, chat.ID, workerID, runnerID)
+	input := chatWorkerTaskStartInput{
+		ChatID:            chat.ID,
+		WorkerID:          workerID,
+		RunnerID:          runnerID,
+		HistoryVersion:    chat.HistoryVersion,
+		GenerationAttempt: chat.GenerationAttempt,
+		Status:            database.ChatStatusRunning,
+	}
+	return f, chat, input
+}
+
+func TestSessionStartDispatchFailureFinishesGeneration(t *testing.T) {
+	t.Parallel()
+	f, chat, input := setupAcquiredRunningChat(t)
 	consumer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
@@ -71,17 +85,9 @@ func TestSessionStartDispatchFailureFinishesGeneration(t *testing.T) {
 	ctx := testutil.Context(t, testutil.WaitLong)
 	debugTurn := newRunnerDebugTurn(starter.opts.Logger)
 	defer debugTurn.Finalize(ctx)
-	err := starter.StartGeneration(ctx, chatWorkerTaskStartInput{
-		ChatID:            chat.ID,
-		WorkerID:          workerID,
-		RunnerID:          runnerID,
-		HistoryVersion:    chat.HistoryVersion,
-		GenerationAttempt: chat.GenerationAttempt,
-		Status:            database.ChatStatusRunning,
-		DebugTurn:         debugTurn,
-		SessionStart:      &sessionStartTracker{},
-	})
-	require.NoError(t, err)
+	input.DebugTurn = debugTurn
+	input.SessionStart = &sessionStartTracker{}
+	require.NoError(t, starter.StartGeneration(ctx, input))
 	updated, err := f.db.GetChatByID(ctx, chat.ID)
 	require.NoError(t, err)
 	require.Equal(t, database.ChatStatusError, updated.Status)
@@ -94,19 +100,8 @@ func TestSessionStartDispatchFailureFinishesGeneration(t *testing.T) {
 
 func TestApplySessionStartResponse(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	chat = acquireChat(t, f, chat.ID, workerID, runnerID)
+	f, chat, input := setupAcquiredRunningChat(t)
 	ctx := testutil.Context(t, testutil.WaitLong)
-	input := chatWorkerTaskStartInput{
-		ChatID:         chat.ID,
-		WorkerID:       workerID,
-		RunnerID:       runnerID,
-		HistoryVersion: chat.HistoryVersion,
-		Status:         database.ChatStatusRunning,
-	}
 	_, err := applySessionStartResponse(
 		ctx,
 		chatstate.NewChatMachine(f.db, f.pubsub, chat.ID),

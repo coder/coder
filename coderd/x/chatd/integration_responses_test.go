@@ -120,6 +120,21 @@ func (e *responsesEnv) sendAndWait(chatID uuid.UUID, text string, opts ...func(*
 	e.requireWaiting(chatID)
 }
 
+func requireNoReasoningInPrompt(t *testing.T, prompt []interface{}, forbiddenBlob string) {
+	t.Helper()
+	require.NotEmpty(t, prompt)
+	require.NotContains(t, promptItemTypes(prompt), "reasoning")
+	if forbiddenBlob != "" {
+		encoded, err := json.Marshal(prompt)
+		require.NoError(t, err)
+		require.NotContains(t, string(encoded), forbiddenBlob)
+	}
+}
+
+func requireOpenAIReasoningItem(id, blob string) *chattest.OpenAIReasoningItem {
+	return &chattest.OpenAIReasoningItem{ID: id, EncryptedContent: blob}
+}
+
 // TestOpenAIResponsesNoStaleWebSearchReplay checks that a follow-up sends
 // no web search ID or item_reference and sends the search inline instead.
 // OpenAI cannot resolve them after an unstored turn, and a stored search
@@ -211,21 +226,12 @@ func TestOpenAIResponsesStatelessReasoningReplay(t *testing.T) {
 		blob        = "encrypted-stateless"
 	)
 	env := newResponsesEnv(t, func(n int, _ *chattest.OpenAIRequest) chattest.OpenAIResponse {
-		switch n {
-		case 1:
-			resp := chattest.OpenAIStreamingResponse(
-				chattest.OpenAIToolCallChunk("list_templates", `{}`),
-			)
-			resp.Reasoning = &chattest.OpenAIReasoningItem{
-				ID:               reasoningID,
-				EncryptedContent: blob,
-			}
+		if n == 1 {
+			resp := chattest.OpenAIStreamingResponse(chattest.OpenAIToolCallChunk("list_templates", `{}`))
+			resp.Reasoning = requireOpenAIReasoningItem(reasoningID, blob)
 			return resp
-		default:
-			return chattest.OpenAIStreamingResponse(
-				chattest.OpenAITextChunks("done")...,
-			)
 		}
+		return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("done")...)
 	})
 
 	chat := env.startChat("stateless-reasoning", "list the templates")
@@ -284,10 +290,7 @@ func TestOpenAIResponsesReasoningNotReplayedAfterModelConfigChange(t *testing.T)
 			env := newResponsesEnv(t, func(n int, _ *chattest.OpenAIRequest) chattest.OpenAIResponse {
 				resp := chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("answer")...)
 				if n == 1 {
-					resp.Reasoning = &chattest.OpenAIReasoningItem{
-						ID:               reasoningID,
-						EncryptedContent: blob,
-					}
+					resp.Reasoning = requireOpenAIReasoningItem(reasoningID, blob)
 				}
 				return resp
 			})
@@ -320,12 +323,8 @@ func TestOpenAIResponsesReasoningNotReplayedAfterModelConfigChange(t *testing.T)
 			requests := env.recorder.all()
 			require.Len(t, requests, 2)
 			followup := requests[1]
-			require.NotEmpty(t, followup.Prompt)
-			require.NotContains(t, promptItemTypes(followup.Prompt), "reasoning")
+			requireNoReasoningInPrompt(t, followup.Prompt, blob)
 			requireNoResponsesProviderItemReplay(t, followup.Prompt, reasoningID)
-			encoded, err := json.Marshal(followup.Prompt)
-			require.NoError(t, err)
-			require.NotContains(t, string(encoded), blob)
 		})
 	}
 }
@@ -389,9 +388,7 @@ func TestOpenAIResponsesRetriesWithoutRejectedEncryptedReasoning(t *testing.T) {
 			requests := env.recorder.all()
 			require.Len(t, requests, 5)
 			requireInlineReasoningItem(t, requests[1].Prompt, staleID, staleBlob, "")
-			retry := requests[2]
-			require.NotEmpty(t, retry.Prompt)
-			require.NotContains(t, promptItemTypes(retry.Prompt), "reasoning")
+			requireNoReasoningInPrompt(t, requests[2].Prompt, "")
 			// requests[3] is the step after the tool call; requests[4] is
 			// the next turn on the fresh server.
 			for i, request := range requests[3:] {
@@ -473,15 +470,10 @@ func TestOpenAIResponsesAdvisorPromptOmitsReasoning(t *testing.T) {
 		switch n {
 		case 1:
 			resp := chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("answer")...)
-			resp.Reasoning = &chattest.OpenAIReasoningItem{
-				ID:               reasoningID,
-				EncryptedContent: blob,
-			}
+			resp.Reasoning = requireOpenAIReasoningItem(reasoningID, blob)
 			return resp
 		case 2:
-			return chattest.OpenAIStreamingResponse(
-				chattest.OpenAIToolCallChunk("advisor", `{"question":"what next?"}`),
-			)
+			return chattest.OpenAIStreamingResponse(chattest.OpenAIToolCallChunk("advisor", `{"question":"what next?"}`))
 		case 3:
 			return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("advice")...)
 		default:
@@ -501,12 +493,10 @@ func TestOpenAIResponsesAdvisorPromptOmitsReasoning(t *testing.T) {
 	require.Len(t, requests, 4)
 	requireInlineReasoningItem(t, requests[1].Prompt, reasoningID, blob, "")
 	advisorRequest := requests[2]
-	require.NotEmpty(t, advisorRequest.Prompt)
-	require.NotContains(t, promptItemTypes(advisorRequest.Prompt), "reasoning")
+	requireNoReasoningInPrompt(t, advisorRequest.Prompt, blob)
 	encoded, err := json.Marshal(advisorRequest.Prompt)
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), "what next?")
-	require.NotContains(t, string(encoded), blob)
 	requireInlineReasoningItem(t, requests[3].Prompt, reasoningID, blob, "")
 }
 

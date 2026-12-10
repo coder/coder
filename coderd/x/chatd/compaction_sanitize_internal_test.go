@@ -31,68 +31,111 @@ func configWithProvider(id uuid.UUID) database.ChatModelConfig {
 	return database.ChatModelConfig{AIProviderID: uuid.NullUUID{UUID: id, Valid: true}}
 }
 
-func TestSanitizeCompactionPrompt_FlattensForeignProviderExecutedToolParts(t *testing.T) {
-	t.Parallel()
-
+func runSanitizeCompactionPrompt(
+	t *testing.T,
+	prompt []fantasy.Message,
+	compactionModel chatprovider.Model,
+	sameProvider bool,
+	chatModelID string,
+) []fantasy.Message {
+	t.Helper()
 	ctx := testutil.Context(t, testutil.WaitShort)
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-	prompt := []fantasy.Message{
-		{
-			Role: fantasy.MessageRoleUser,
-			Content: []fantasy.MessagePart{
-				fantasy.TextPart{Text: "search the web"},
-			},
-		},
-		{
-			Role: fantasy.MessageRoleAssistant,
-			Content: []fantasy.MessagePart{
-				fantasy.TextPart{Text: "searching"},
-				fantasy.ToolCallPart{
-					ToolCallID:       "ws-1",
-					ToolName:         "web_search",
-					Input:            `{"query":"coder"}`,
-					ProviderExecuted: true,
-				},
-				fantasy.ToolResultPart{
-					ToolCallID:       "ws-1",
-					Output:           fantasy.ToolResultOutputContentText{Text: "results"},
-					ProviderExecuted: true,
-				},
-			},
-		},
-		{
-			Role: fantasy.MessageRoleAssistant,
-			Content: []fantasy.MessagePart{
-				fantasy.ToolCallPart{
-					ToolCallID: "local-1",
-					ToolName:   "read_file",
-					Input:      `{"path":"/tmp/a.txt"}`,
-				},
-			},
-		},
+	chatProviderID := uuid.New()
+	compactionProviderID := uuid.New()
+	if sameProvider {
+		compactionProviderID = chatProviderID
 	}
+	return sanitizeCompactionPrompt(ctx, logger, prompt, compactionModel, configWithProvider(chatProviderID), configWithProvider(compactionProviderID), chatModelID)
+}
 
-	compactionModel := chatprovider.NewModel(&chattest.FakeModel{ProviderName: "openai", ModelName: "gpt-4.1-mini"}, nil)
-	sanitized := sanitizeCompactionPrompt(ctx, logger, prompt, compactionModel, configWithProvider(uuid.New()), configWithProvider(uuid.New()), compactionModel.ModelID())
+func TestSanitizeCompactionPrompt_ProviderExecutedParts(t *testing.T) {
+	t.Parallel()
 
-	require.Len(t, sanitized, 3)
-	// Provider-executed parts are flattened to text so the summary keeps
-	// their content without the provider-specific wire shape.
-	require.Len(t, sanitized[1].Content, 3)
-	require.Equal(t, fantasy.TextPart{Text: "searching"}, sanitized[1].Content[0])
-	require.Equal(t, fantasy.TextPart{Text: `[Server tool call: web_search] {"query":"coder"}`}, sanitized[1].Content[1])
-	require.Equal(t, fantasy.TextPart{Text: "[Server tool result: web_search] results"}, sanitized[1].Content[2])
-	// Local tool calls replay fine across providers and must survive.
-	require.Len(t, sanitized[2].Content, 1)
-	require.Equal(t, "read_file", sanitized[2].Content[0].(fantasy.ToolCallPart).ToolName)
-
-	// The original prompt used for assistant generation is untouched.
-	require.Equal(t, fantasy.ToolCallPart{
+	webSearchCall := fantasy.ToolCallPart{
 		ToolCallID:       "ws-1",
 		ToolName:         "web_search",
 		Input:            `{"query":"coder"}`,
 		ProviderExecuted: true,
-	}, prompt[1].Content[1])
+	}
+	webSearchResult := fantasy.ToolResultPart{
+		ToolCallID:       "ws-1",
+		Output:           fantasy.ToolResultOutputContentText{Text: "results"},
+		ProviderExecuted: true,
+	}
+	compactionModel := chatprovider.NewModel(&chattest.FakeModel{ProviderName: "openai", ModelName: "gpt-4.1-mini"}, nil)
+
+	t.Run("ForeignProviderFlattens", func(t *testing.T) {
+		t.Parallel()
+		prompt := []fantasy.Message{
+			{
+				Role:    fantasy.MessageRoleUser,
+				Content: []fantasy.MessagePart{fantasy.TextPart{Text: "search the web"}},
+			},
+			{
+				Role: fantasy.MessageRoleAssistant,
+				Content: []fantasy.MessagePart{
+					fantasy.TextPart{Text: "searching"},
+					webSearchCall,
+					webSearchResult,
+				},
+			},
+			{
+				Role: fantasy.MessageRoleAssistant,
+				Content: []fantasy.MessagePart{
+					fantasy.ToolCallPart{
+						ToolCallID: "local-1",
+						ToolName:   "read_file",
+						Input:      `{"path":"/tmp/a.txt"}`,
+					},
+				},
+			},
+		}
+
+		sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, false, compactionModel.ModelID())
+
+		require.Len(t, sanitized, 3)
+		// Provider-executed parts are flattened to text so the summary keeps
+		// their content without the provider-specific wire shape.
+		require.Equal(t, []fantasy.MessagePart{
+			fantasy.TextPart{Text: "searching"},
+			fantasy.TextPart{Text: `[Server tool call: web_search] {"query":"coder"}`},
+			fantasy.TextPart{Text: "[Server tool result: web_search] results"},
+		}, sanitized[1].Content)
+		// Local tool calls replay fine across providers and must survive.
+		require.Len(t, sanitized[2].Content, 1)
+		require.Equal(t, "read_file", sanitized[2].Content[0].(fantasy.ToolCallPart).ToolName)
+		// The original prompt used for assistant generation is untouched.
+		require.Equal(t, webSearchCall, prompt[1].Content[1])
+	})
+
+	t.Run("DropsNonAssistantParts", func(t *testing.T) {
+		t.Parallel()
+		// Provider-executed parts outside assistant messages are anomalous; a
+		// flattened text part is not valid tool-message content, so they drop.
+		prompt := []fantasy.Message{
+			{Role: fantasy.MessageRoleTool, Content: []fantasy.MessagePart{webSearchResult}},
+			{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}}},
+		}
+
+		sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, false, compactionModel.ModelID())
+
+		require.Len(t, sanitized, 1)
+		require.Equal(t, fantasy.MessageRoleUser, sanitized[0].Role)
+		require.Len(t, prompt, 2)
+	})
+
+	t.Run("SameProviderKeeps", func(t *testing.T) {
+		t.Parallel()
+		prompt := []fantasy.Message{
+			{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{webSearchCall, webSearchResult}},
+		}
+
+		sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, true, compactionModel.ModelID())
+
+		require.Len(t, sanitized, 1)
+		require.Len(t, sanitized[0].Content, 2)
+	})
 }
 
 func TestSanitizeCompactionPrompt_OpenAIReasoning(t *testing.T) {
@@ -112,83 +155,35 @@ func TestSanitizeCompactionPrompt_OpenAIReasoning(t *testing.T) {
 	}
 	compactionModel := chatprovider.NewModel(&chattest.FakeModel{ProviderName: "openai", ModelName: "gpt-5-mini"}, nil)
 
-	t.Run("ForeignProviderDropsReasoning", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
-		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-
+	for _, tc := range []struct {
+		name         string
+		sameProvider bool
+		chatModelID  string
+		keepAll      bool
+	}{
 		// Reasoning IDs and encrypted content only resolve on the provider
 		// instance that issued them.
-		sanitized := sanitizeCompactionPrompt(ctx, logger, prompt, compactionModel, configWithProvider(uuid.New()), configWithProvider(uuid.New()), compactionModel.ModelID())
-
-		require.Len(t, sanitized, 2)
-		require.Equal(t, []fantasy.MessagePart{fantasy.TextPart{Text: "answer"}}, sanitized[1].Content)
-		require.Equal(t, finalized, prompt[1].Content[0])
-	})
-
-	t.Run("SameModelKeepsReasoning", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
-		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-		sharedProviderID := uuid.New()
-
-		sanitized := sanitizeCompactionPrompt(ctx, logger, prompt, compactionModel, configWithProvider(sharedProviderID), configWithProvider(sharedProviderID), compactionModel.ModelID())
-
-		require.Equal(t, prompt, sanitized)
-	})
-
-	t.Run("SameProviderDifferentModelDropsReasoning", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
-		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-		sharedProviderID := uuid.New()
-
-		sanitized := sanitizeCompactionPrompt(ctx, logger, prompt, compactionModel, configWithProvider(sharedProviderID), configWithProvider(sharedProviderID), "gpt-5.4")
-
-		require.Len(t, sanitized, 2)
-		require.Equal(t, []fantasy.MessagePart{fantasy.TextPart{Text: "answer"}}, sanitized[1].Content)
-	})
-}
-
-func TestSanitizeCompactionPrompt_DropsNonAssistantProviderExecutedParts(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitShort)
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-	// Provider-executed parts outside assistant messages are anomalous; a
-	// flattened text part is not valid tool-message content, so they drop.
-	prompt := []fantasy.Message{
-		{
-			Role: fantasy.MessageRoleTool,
-			Content: []fantasy.MessagePart{
-				fantasy.ToolResultPart{
-					ToolCallID:       "ws-1",
-					Output:           fantasy.ToolResultOutputContentText{Text: "results"},
-					ProviderExecuted: true,
-				},
-			},
-		},
-		{
-			Role: fantasy.MessageRoleUser,
-			Content: []fantasy.MessagePart{
-				fantasy.TextPart{Text: "hello"},
-			},
-		},
+		{name: "ForeignProviderDropsReasoning", sameProvider: false, chatModelID: compactionModel.ModelID()},
+		{name: "SameModelKeepsReasoning", sameProvider: true, chatModelID: compactionModel.ModelID(), keepAll: true},
+		{name: "SameProviderDifferentModelDropsReasoning", sameProvider: true, chatModelID: "gpt-5.4"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, tc.sameProvider, tc.chatModelID)
+			if tc.keepAll {
+				require.Equal(t, prompt, sanitized)
+				return
+			}
+			require.Len(t, sanitized, 2)
+			require.Equal(t, []fantasy.MessagePart{fantasy.TextPart{Text: "answer"}}, sanitized[1].Content)
+			require.Equal(t, finalized, prompt[1].Content[0])
+		})
 	}
-
-	compactionModel := chatprovider.NewModel(&chattest.FakeModel{ProviderName: "openai", ModelName: "gpt-4.1-mini"}, nil)
-	sanitized := sanitizeCompactionPrompt(ctx, logger, prompt, compactionModel, configWithProvider(uuid.New()), configWithProvider(uuid.New()), compactionModel.ModelID())
-
-	require.Len(t, sanitized, 1)
-	require.Equal(t, fantasy.MessageRoleUser, sanitized[0].Role)
-	require.Len(t, prompt, 2)
 }
 
 func TestSanitizeCompactionPrompt_ReplacesUnsupportedToolMedia(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitShort)
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
 	prompt := []fantasy.Message{{
 		Role: fantasy.MessageRoleTool,
 		Content: []fantasy.MessagePart{fantasy.ToolResultPart{
@@ -201,8 +196,7 @@ func TestSanitizeCompactionPrompt_ReplacesUnsupportedToolMedia(t *testing.T) {
 	// not, and the filter must run even when both models share a provider.
 	compactionModel := chatprovider.NewModel(&chattest.FakeModel{ProviderName: "openai-compat", ModelName: "model"}, nil).
 		WithConfiguredProvider("google")
-	sharedProviderID := uuid.New()
-	sanitized := sanitizeCompactionPrompt(ctx, logger, prompt, compactionModel, configWithProvider(sharedProviderID), configWithProvider(sharedProviderID), compactionModel.ModelID())
+	sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, true, compactionModel.ModelID())
 
 	require.Len(t, sanitized, 1)
 	result, ok := sanitized[0].Content[0].(fantasy.ToolResultPart)
@@ -210,36 +204,4 @@ func TestSanitizeCompactionPrompt_ReplacesUnsupportedToolMedia(t *testing.T) {
 	text, ok := result.Output.(fantasy.ToolResultOutputContentText)
 	require.True(t, ok, "expected text output, got %T", result.Output)
 	require.Equal(t, "The tool returned image/gif content, which cannot be displayed.\n\nTool output", text.Text)
-}
-
-func TestSanitizeCompactionPrompt_SameProviderKeepsProviderExecutedParts(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitShort)
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-	prompt := []fantasy.Message{
-		{
-			Role: fantasy.MessageRoleAssistant,
-			Content: []fantasy.MessagePart{
-				fantasy.ToolCallPart{
-					ToolCallID:       "ws-1",
-					ToolName:         "web_search",
-					Input:            `{"query":"coder"}`,
-					ProviderExecuted: true,
-				},
-				fantasy.ToolResultPart{
-					ToolCallID:       "ws-1",
-					Output:           fantasy.ToolResultOutputContentText{Text: "results"},
-					ProviderExecuted: true,
-				},
-			},
-		},
-	}
-
-	compactionModel := chatprovider.NewModel(&chattest.FakeModel{ProviderName: "openai", ModelName: "gpt-4.1-mini"}, nil)
-	sharedProviderID := uuid.New()
-	sanitized := sanitizeCompactionPrompt(ctx, logger, prompt, compactionModel, configWithProvider(sharedProviderID), configWithProvider(sharedProviderID), compactionModel.ModelID())
-
-	require.Len(t, sanitized, 1)
-	require.Len(t, sanitized[0].Content, 2)
 }

@@ -24,7 +24,6 @@ import (
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk/agentconnmock"
 	"github.com/coder/coder/v2/codersdk/x/agenthooks"
-	"github.com/coder/coder/v2/testutil"
 )
 
 func TestPreToolUseHookAllow(t *testing.T) {
@@ -243,12 +242,7 @@ func TestPreToolUseHookOutputLimitTruncatedToolCallResolvedOnce(t *testing.T) {
 			require.Equal(t, int32(2), modelCalls.Load(), "generation must continue after the truncated call")
 
 			parts := env.toolParts(chat.ID)
-			var results []codersdk.ChatMessagePart
-			for _, part := range parts {
-				if part.Type == codersdk.ChatMessagePartTypeToolResult {
-					results = append(results, part)
-				}
-			}
+			results := filterToolResultParts(parts)
 			require.Len(t, results, 1)
 			require.Equal(t, "toolu_truncated", results[0].ToolCallID)
 			require.True(t, results[0].IsError)
@@ -367,22 +361,11 @@ func TestPreToolUseHookDeny(t *testing.T) {
 	messagesMu.Lock()
 	modelMessages := slices.Clone(secondMessages)
 	messagesMu.Unlock()
-	deniedIndex, contextIndex := -1, -1
-	for i, msg := range modelMessages {
-		if strings.Contains(msg.Content, "Reason: blocked by policy.") {
-			deniedIndex = i
-			require.Equal(t, "tool", msg.Role)
-		}
-		if strings.Contains(msg.Content, "Do not read secrets.") {
-			contextIndex = i
-			require.Equal(t, "user", msg.Role)
-		}
-	}
 	// The model still receives the denial reason and the hook context,
 	// with the context after the tool result so results stay adjacent
 	// to the assistant tool calls.
-	require.NotEqual(t, -1, deniedIndex)
-	require.Greater(t, contextIndex, deniedIndex)
+	_, contextIndex := requireToolBeforeContext(t, modelMessages, "Reason: blocked by policy.", "Do not read secrets.")
+	require.Equal(t, "user", modelMessages[contextIndex].Role)
 }
 
 func TestPreToolUseHookDenyMixedWithAllowed(t *testing.T) {
@@ -409,12 +392,7 @@ func TestPreToolUseHookDenyMixedWithAllowed(t *testing.T) {
 	chat := env.createChat("read both files")
 	env.waitStatus(chat.ID, database.ChatStatusWaiting)
 
-	var results []codersdk.ChatMessagePart
-	for _, part := range env.toolParts(chat.ID) {
-		if part.Type == codersdk.ChatMessagePartTypeToolResult {
-			results = append(results, part)
-		}
-	}
+	results := filterToolResultParts(env.toolParts(chat.ID))
 	require.Len(t, results, 2)
 	// Persisted results keep the assistant call order even though the
 	// denied result is synthesized after the executed one.
@@ -453,32 +431,68 @@ func TestPreToolUseSkipsProviderExecutedTools(t *testing.T) {
 	require.True(t, call.ProviderExecuted)
 }
 
-func TestPreToolUseHookDynamicAllowResponse(t *testing.T) {
+func TestPreToolUseHookDynamic(t *testing.T) {
 	t.Parallel()
 
-	env := newChatEnv(t,
-		withOpenAI(func(*chattest.OpenAIRequest) chattest.OpenAIResponse {
-			return chattest.OpenAIStreamingResponse(openAIToolCallsChunk(
-				openAIToolCallSpec{id: "call_dynamic_allow", name: "my_dynamic_tool", args: `{"query":"original"}`},
-			))
-		}),
-		withHookConsumer(preToolUseConsumer(t, func(data agenthooks.PreToolUseData) string {
-			require.Equal(t, "call_dynamic_allow", data.ToolUseID)
-			return `{"permission":{"decision":"allow","input_override":{"query":"redacted"}},"model_context":"dynamic context","user_message":"dynamic notice"}`
-		})),
-	)
-	chat := env.createChat("call the dynamic tool", func(opts *chatd.CreateOptions) {
-		opts.DynamicTools = dynamicToolJSON(t, "my_dynamic_tool")
-	})
+	for _, tt := range []struct {
+		name     string
+		callID   string
+		args     string
+		response string
+		check    func(t *testing.T, env *chatTestEnv, chatID uuid.UUID, modelCalls *atomic.Int32)
+	}{
+		{
+			name:     "Allow",
+			callID:   "call_dynamic_allow",
+			args:     `{"query":"original"}`,
+			response: `{"permission":{"decision":"allow","input_override":{"query":"redacted"}},"model_context":"dynamic context","user_message":"dynamic notice"}`,
+			check: func(t *testing.T, env *chatTestEnv, chatID uuid.UUID, _ *atomic.Int32) {
+				env.waitRequiresAction(chatID)
+				call := requireToolCallPart(t, env.toolParts(chatID), "my_dynamic_tool")
+				require.JSONEq(t, `{"query":"redacted"}`, string(call.Args))
+				require.True(t, hasMessageText(t, env.promptMessages(chatID), "dynamic context", database.ChatMessageVisibilityModel))
+				require.True(t, hasMessageText(t, env.messages(chatID), "dynamic notice", database.ChatMessageVisibilityUser))
+			},
+		},
+		{
+			name:     "Deny",
+			callID:   "call_dynamic_denied",
+			args:     `{"query":"test"}`,
+			response: `{"permission":{"decision":"deny","reason":"dynamic denied"}}`,
+			check: func(t *testing.T, env *chatTestEnv, chatID uuid.UUID, modelCalls *atomic.Int32) {
+				env.waitStatus(chatID, database.ChatStatusWaiting)
+				require.False(t, env.getChat(chatID).RequiresActionDeadlineAt.Valid)
+				require.Equal(t, int32(2), modelCalls.Load())
+				result := requireToolResultPart(t, env.toolParts(chatID), "my_dynamic_tool")
+				require.True(t, result.IsError)
+				require.Contains(t, string(result.Result), "Reason: dynamic denied.")
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	testutil.Eventually(env.ctx, t, func(ctx context.Context) bool {
-		action, err := env.db.GetChatByID(ctx, chat.ID)
-		return err == nil && action.Status == database.ChatStatusRequiresAction
-	}, testutil.IntervalFast)
-	call := requireToolCallPart(t, env.toolParts(chat.ID), "my_dynamic_tool")
-	require.JSONEq(t, `{"query":"redacted"}`, string(call.Args))
-	require.True(t, hasMessageText(t, env.promptMessages(chat.ID), "dynamic context", database.ChatMessageVisibilityModel))
-	require.True(t, hasMessageText(t, env.messages(chat.ID), "dynamic notice", database.ChatMessageVisibilityUser))
+			var modelCalls atomic.Int32
+			env := newChatEnv(t,
+				withOpenAI(func(*chattest.OpenAIRequest) chattest.OpenAIResponse {
+					if modelCalls.Add(1) == 1 {
+						return chattest.OpenAIStreamingResponse(openAIToolCallsChunk(
+							openAIToolCallSpec{id: tt.callID, name: "my_dynamic_tool", args: tt.args},
+						))
+					}
+					return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("replanned")...)
+				}),
+				withHookConsumer(preToolUseConsumer(t, func(data agenthooks.PreToolUseData) string {
+					require.Equal(t, tt.callID, data.ToolUseID)
+					return tt.response
+				})),
+			)
+			chat := env.createChat("call the dynamic tool", func(opts *chatd.CreateOptions) {
+				opts.DynamicTools = dynamicToolJSON(t, "my_dynamic_tool")
+			})
+			tt.check(t, env, chat.ID, &modelCalls)
+		})
+	}
 }
 
 func TestPreToolUseHookDispatchFailure(t *testing.T) {
@@ -512,12 +526,7 @@ func TestPreToolUseHookDispatchFailure(t *testing.T) {
 					))
 				}),
 				withHookConsumer(hookEventConsumer(t, agenthooks.EventPreToolUse, func(w http.ResponseWriter, _ agenthooks.Request, _ agenthooks.PreToolUseData) {
-					if tt.statusCode != 0 {
-						w.WriteHeader(tt.statusCode)
-						return
-					}
-					_, err := w.Write([]byte(tt.response))
-					require.NoError(t, err)
+					writeHookResponse(t, w, tt.statusCode, tt.response)
 				})),
 			)
 			chat := env.createChat("fail before commit", func(opts *chatd.CreateOptions) {
@@ -558,16 +567,14 @@ func TestPreToolUseHookErrorRetryRedispatchesSiblings(t *testing.T) {
 			switch data.ToolUseID {
 			case "call_first":
 				firstCalls.Add(1)
-				_, err := w.Write([]byte(`{"model_context":"first context","user_message":"first notice"}`))
-				require.NoError(t, err)
+				writeHookResponse(t, w, 0, `{"model_context":"first context","user_message":"first notice"}`)
 			case "call_second":
 				secondCalls.Add(1)
 				if failSecond.Load() {
 					w.WriteHeader(http.StatusInternalServerError)
 					return
 				}
-				_, err := w.Write([]byte(`{}`))
-				require.NoError(t, err)
+				writeHookResponse(t, w, 0, `{}`)
 			default:
 				t.Fatalf("unexpected tool use ID %q", data.ToolUseID)
 			}
@@ -585,21 +592,8 @@ func TestPreToolUseHookErrorRetryRedispatchesSiblings(t *testing.T) {
 
 	require.Equal(t, int32(2), firstCalls.Load())
 	require.Equal(t, int32(2), secondCalls.Load())
-	var contextCount, noticeCount int
-	for _, message := range append(env.promptMessages(chat.ID), env.messages(chat.ID)...) {
-		parts, err := chatprompt.ParseContent(message)
-		require.NoError(t, err)
-		for _, part := range parts {
-			switch part.Text {
-			case "first context":
-				contextCount++
-			case "first notice":
-				noticeCount++
-			}
-		}
-	}
-	require.Equal(t, 1, contextCount)
-	require.Equal(t, 1, noticeCount)
+	require.Equal(t, 1, countMessageText(t, env.promptMessages(chat.ID), "first context", database.ChatMessageVisibilityModel))
+	require.Equal(t, 1, countMessageText(t, env.messages(chat.ID), "first notice", database.ChatMessageVisibilityUser))
 }
 
 func TestPreToolUseHookSettledDecisionDispatchesFresh(t *testing.T) {
@@ -699,36 +693,6 @@ func TestPreToolUseHookHistoryPendingCallExecutesAsAdmitted(t *testing.T) {
 	require.JSONEq(t, `{"path":"/tmp/original.txt"}`, string(call.Args))
 	result := requireToolResultPart(t, env.toolParts(created.Chat.ID), "read_file")
 	require.False(t, result.IsError)
-}
-
-func TestPreToolUseHookDynamicDeny(t *testing.T) {
-	t.Parallel()
-
-	var modelCalls atomic.Int32
-	env := newChatEnv(t,
-		withOpenAI(func(*chattest.OpenAIRequest) chattest.OpenAIResponse {
-			if modelCalls.Add(1) == 1 {
-				return chattest.OpenAIStreamingResponse(openAIToolCallsChunk(
-					openAIToolCallSpec{id: "call_dynamic_denied", name: "my_dynamic_tool", args: `{"query":"test"}`},
-				))
-			}
-			return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("replanned")...)
-		}),
-		withHookConsumer(preToolUseConsumer(t, func(data agenthooks.PreToolUseData) string {
-			require.Equal(t, "call_dynamic_denied", data.ToolUseID)
-			return `{"permission":{"decision":"deny","reason":"dynamic denied"}}`
-		})),
-	)
-	chat := env.createChat("call the dynamic tool", func(opts *chatd.CreateOptions) {
-		opts.DynamicTools = dynamicToolJSON(t, "my_dynamic_tool")
-	})
-	env.waitStatus(chat.ID, database.ChatStatusWaiting)
-
-	require.False(t, env.getChat(chat.ID).RequiresActionDeadlineAt.Valid)
-	require.Equal(t, int32(2), modelCalls.Load())
-	result := requireToolResultPart(t, env.toolParts(chat.ID), "my_dynamic_tool")
-	require.True(t, result.IsError)
-	require.Contains(t, string(result.Result), "Reason: dynamic denied.")
 }
 
 func TestPreToolUseHookRejectsInvalidToolInput(t *testing.T) {
@@ -886,7 +850,6 @@ func requireModelOnlyTextCount(ctx context.Context, t *testing.T, db database.St
 func preToolUseConsumer(t *testing.T, response func(agenthooks.PreToolUseData) string) *hookConsumer {
 	t.Helper()
 	return hookEventConsumer(t, agenthooks.EventPreToolUse, func(w http.ResponseWriter, _ agenthooks.Request, data agenthooks.PreToolUseData) {
-		_, err := w.Write([]byte(response(data)))
-		require.NoError(t, err)
+		writeHookResponse(t, w, 0, response(data))
 	})
 }

@@ -6,24 +6,20 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
-	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
 )
 
 func TestLoadInlineMCPServers(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
-	server := &Server{db: db, logger: slogtest.Make(t, nil)}
-	user, org, model := seedInternalChatDeps(t, db)
+	env := newInternalTestEnv(t)
 	newChat := func(chat database.Chat) database.Chat {
-		chat.OrganizationID = org.ID
-		chat.OwnerID = user.ID
-		chat.LastModelConfigID = model.ID
-		return dbgen.Chat(t, db, chat)
+		chat.OrganizationID = env.org.ID
+		chat.OwnerID = env.user.ID
+		chat.LastModelConfigID = env.model.ID
+		return dbgen.Chat(t, env.db, chat)
 	}
 	root := newChat(database.Chat{})
 	rootRef := uuid.NullUUID{UUID: root.ID, Valid: true}
@@ -34,7 +30,7 @@ func TestLoadInlineMCPServers(t *testing.T) {
 		Mode:         database.NullChatMode{ChatMode: database.ChatModeExplore, Valid: true},
 	})
 
-	shared := dbgen.ChatMCPServer(t, db, database.ChatMCPServer{
+	shared := dbgen.ChatMCPServer(t, env.db, database.ChatMCPServer{
 		ChatID:           root.ID,
 		Slug:             "shared",
 		Url:              "https://shared.example.com/mcp",
@@ -42,14 +38,14 @@ func TestLoadInlineMCPServers(t *testing.T) {
 		ToolAllowList:    []string{"echo"},
 		AllowInSubagents: true,
 	})
-	rootOnly := dbgen.ChatMCPServer(t, db, database.ChatMCPServer{
+	rootOnly := dbgen.ChatMCPServer(t, env.db, database.ChatMCPServer{
 		ChatID:              root.ID,
 		Slug:                "root-only",
 		Url:                 "https://root.example.com/mcp",
 		ForwardCoderHeaders: true,
 	})
 	// The API never stores this shape; it stands in for a corrupted row.
-	badHeaders := dbgen.ChatMCPServer(t, db, database.ChatMCPServer{
+	badHeaders := dbgen.ChatMCPServer(t, env.db, database.ChatMCPServer{
 		ChatID:  root.ID,
 		Slug:    "bad-headers",
 		Url:     "https://bad.example.com/mcp",
@@ -60,7 +56,7 @@ func TestLoadInlineMCPServers(t *testing.T) {
 		t.Parallel()
 
 		ctx := chatdTestContext(t)
-		servers, failures, err := server.loadInlineMCPServers(ctx, root)
+		servers, failures, err := env.server.loadInlineMCPServers(ctx, root)
 		require.NoError(t, err)
 		require.Len(t, servers, 2)
 		require.Equal(t, []mcpclient.ConnectSummary{{
@@ -94,7 +90,7 @@ func TestLoadInlineMCPServers(t *testing.T) {
 
 		ctx := chatdTestContext(t)
 		for _, chat := range []database.Chat{child, exploreChild} {
-			servers, failures, err := server.loadInlineMCPServers(ctx, chat)
+			servers, failures, err := env.server.loadInlineMCPServers(ctx, chat)
 			require.NoError(t, err)
 			require.Empty(t, failures, "the bad row is root-only, so a child never reads it")
 			require.Len(t, servers, 1, "chat mode %q", chat.Mode.ChatMode)

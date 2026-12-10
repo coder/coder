@@ -1,7 +1,6 @@
 package chatd_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -12,11 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
 	"github.com/coder/coder/v2/codersdk/workspacesdk/agentconnmock"
 	"github.com/coder/coder/v2/codersdk/x/agenthooks"
-	"github.com/coder/coder/v2/testutil"
 )
 
 func TestCompactionHooksHintAndPostCommitResponses(t *testing.T) {
@@ -40,10 +37,8 @@ func TestCompactionHooksHintAndPostCommitResponses(t *testing.T) {
 		},
 	)
 
-	testutil.Eventually(fixture.env.ctx, t, func(ctx context.Context) bool {
-		updated, err := fixture.env.db.GetChatByID(ctx, fixture.chat.ID)
-		return err == nil && updated.Status == database.ChatStatusWaiting && !updated.Archived
-	}, testutil.IntervalFast)
+	updated := fixture.env.waitWaiting(fixture.chat.ID)
+	require.False(t, updated.Archived)
 	// post_compact runs before its effects commit with the compaction step.
 	require.False(t, postSawCommitted.Load())
 	require.Equal(t, int32(1), fixture.compactionCalls.Load())
@@ -58,49 +53,63 @@ func TestCompactionHooksHintAndPostCommitResponses(t *testing.T) {
 	require.False(t, hasMessageText(t, promptMessages, "preserve deployment constraints", database.ChatMessageVisibilityModel))
 }
 
-func TestPreCompactHookFailureAbortsCompaction(t *testing.T) {
+func TestCompactionHookFailure(t *testing.T) {
 	t.Parallel()
 
-	fixture := startCompactionHookChat(t,
-		func(_ *testing.T, _ database.Store, request agenthooks.Request) (int, string) {
-			if request.Type == agenthooks.EventPreCompact {
-				return http.StatusInternalServerError, ""
-			}
-			return http.StatusOK, `{}`
+	for _, tt := range []struct {
+		name            string
+		failEvent       agenthooks.EventType
+		wantCompactions int32
+		wantRows        bool
+		wantPostCalls   int32
+		wantErr         string
+	}{
+		{
+			name:            "PreCompactAborts",
+			failEvent:       agenthooks.EventPreCompact,
+			wantCompactions: 0,
+			wantRows:        false,
+			wantPostCalls:   0,
+			wantErr:         "hook dispatch failed: pre_compact: http_error",
 		},
-		func(t *testing.T, _ string) {
-			require.FailNow(t, "compaction model called after pre_compact failure")
+		{
+			name:            "PostCompactKeepsCompaction",
+			failEvent:       agenthooks.EventPostCompact,
+			wantCompactions: 1,
+			wantRows:        true,
+			wantPostCalls:   1,
+			wantErr:         "hook dispatch failed: post_compact: http_error",
 		},
-	)
-	failed := fixture.env.waitStatus(fixture.chat.ID, database.ChatStatusError)
-	require.Equal(t, int32(0), fixture.compactionCalls.Load())
-	require.False(t, hasCompactionRows(t, fixture.env.db, fixture.chat.ID))
-	require.Equal(t, int32(1), fixture.preCompactCalls.Load())
-	require.Zero(t, fixture.postCompactCalls.Load())
-	require.Contains(t, chatLastErrorMessage(failed.LastError), "hook dispatch failed: pre_compact: http_error")
-}
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-func TestPostCompactHookFailureKeepsCompaction(t *testing.T) {
-	t.Parallel()
-
-	var postSawCommitted atomic.Bool
-	fixture := startCompactionHookChat(t,
-		func(t *testing.T, db database.Store, request agenthooks.Request) (int, string) {
-			if request.Type == agenthooks.EventPostCompact {
-				postSawCommitted.Store(hasCompactionRows(t, db, request.Meta.ChatID))
-				return http.StatusInternalServerError, ""
-			}
-			return http.StatusOK, `{}`
-		},
-		func(*testing.T, string) {},
-	)
-	failed := fixture.env.waitStatus(fixture.chat.ID, database.ChatStatusError)
-	require.False(t, postSawCommitted.Load())
-	require.Equal(t, int32(1), fixture.compactionCalls.Load())
-	require.True(t, hasCompactionRows(t, fixture.env.db, fixture.chat.ID))
-	require.Equal(t, int32(1), fixture.preCompactCalls.Load())
-	require.Equal(t, int32(1), fixture.postCompactCalls.Load())
-	require.Contains(t, chatLastErrorMessage(failed.LastError), "hook dispatch failed: post_compact: http_error")
+			var postSawCommitted atomic.Bool
+			fixture := startCompactionHookChat(t,
+				func(t *testing.T, db database.Store, request agenthooks.Request) (int, string) {
+					if request.Type == tt.failEvent {
+						if tt.failEvent == agenthooks.EventPostCompact {
+							postSawCommitted.Store(hasCompactionRows(t, db, request.Meta.ChatID))
+						}
+						return http.StatusInternalServerError, ""
+					}
+					return http.StatusOK, `{}`
+				},
+				func(t *testing.T, _ string) {
+					if tt.wantCompactions == 0 {
+						require.FailNow(t, "compaction model called after pre_compact failure")
+					}
+				},
+			)
+			failed := fixture.env.waitStatus(fixture.chat.ID, database.ChatStatusError)
+			require.False(t, postSawCommitted.Load())
+			require.Equal(t, tt.wantCompactions, fixture.compactionCalls.Load())
+			require.Equal(t, tt.wantRows, hasCompactionRows(t, fixture.env.db, fixture.chat.ID))
+			require.Equal(t, int32(1), fixture.preCompactCalls.Load())
+			require.Equal(t, tt.wantPostCalls, fixture.postCompactCalls.Load())
+			require.Contains(t, chatLastErrorMessage(failed.LastError), tt.wantErr)
+		})
+	}
 }
 
 func TestManualCompactionPostCompactEffects(t *testing.T) {
@@ -149,8 +158,7 @@ func TestManualCompactionPostCompactEffects(t *testing.T) {
 					}, "assistant answer")...)
 				}),
 				withHookConsumer(hookEventConsumer(t, agenthooks.EventPostCompact, func(w http.ResponseWriter, _ agenthooks.Request, _ agenthooks.PostCompactData) {
-					_, err := w.Write([]byte(test.postCompact))
-					require.NoError(t, err)
+					writeHookResponse(t, w, 0, test.postCompact)
 				})),
 			)
 			env.model = updateChatModelCompressionThreshold(t, env.db, env.model, 100, 70)
@@ -208,11 +216,7 @@ func startCompactionHookChat(
 			postCompactCalls.Add(1)
 		}
 		status, body := hookResponse(t, env.db, request)
-		w.WriteHeader(status)
-		if body != "" {
-			_, err := w.Write([]byte(body))
-			require.NoError(t, err)
-		}
+		writeHookResponse(t, w, status, body)
 	})
 	env = newChatEnv(t,
 		withRawAnthropic(func(req *chattest.AnthropicRequest) chattest.AnthropicResponse {
@@ -265,12 +269,5 @@ func hasCompactionRows(t *testing.T, db database.Store, chatID uuid.UUID) bool {
 
 func hasMessageText(t *testing.T, messages []database.ChatMessage, text string, visibility database.ChatMessageVisibility) bool {
 	t.Helper()
-	for _, message := range messages {
-		parts, err := chatprompt.ParseContent(message)
-		require.NoError(t, err)
-		if message.Visibility == visibility && len(parts) == 1 && parts[0].Text == text {
-			return true
-		}
-	}
-	return false
+	return countMessageText(t, messages, text, visibility) > 0
 }

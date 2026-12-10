@@ -150,6 +150,18 @@ func (e *authzSkillEnv) runTurn(
 	return chatID, e.recorder.recorded()[before:]
 }
 
+func (e *authzSkillEnv) insertOrgSkill(name, description string, groupACL database.ChatACL, content string) database.Skill {
+	e.t.Helper()
+	return dbgen.OrganizationSkill(e.t, e.db, database.Skill{
+		OrganizationID: uuid.NullUUID{UUID: e.org.ID, Valid: true},
+		Name:           name,
+		Description:    description,
+		Content:        content,
+		GroupACL:       groupACL,
+		UserACL:        database.ChatACL{},
+	})
+}
+
 func skillMarkdown(name, description, body string) string {
 	return "---\nname: " + name + "\ndescription: " + description + "\n---\n\n" + body + "\n"
 }
@@ -165,26 +177,13 @@ func TestOrganizationSkillsFollowChatOwnerAccess(t *testing.T) {
 	dbgen.GroupMember(t, env.db, database.GroupMemberTable{UserID: member.ID, GroupID: team.ID})
 
 	everyone := database.ChatACL{env.org.ID.String(): {Permissions: []policy.Action{policy.ActionRead}}}
-	teamOnly := dbgen.OrganizationSkill(t, env.db, database.Skill{
-		OrganizationID: uuid.NullUUID{UUID: env.org.ID, Valid: true},
-		Name:           "team-review",
-		Description:    "Team review process",
-		Content:        skillMarkdown("team-review", "Team review process", "Team review instructions."),
-		GroupACL:       database.ChatACL{team.ID.String(): {Permissions: []policy.Action{policy.ActionRead}}},
-		UserACL:        database.ChatACL{},
-	})
+	teamOnly := env.insertOrgSkill("team-review", "Team review process", database.ChatACL{team.ID.String(): {Permissions: []policy.Action{policy.ActionRead}}}, skillMarkdown("team-review", "Team review process", "Team review instructions."))
 	for _, s := range []struct{ name, description string }{
 		{"org-wide", "Org-wide process"},
 		{"org-disabled", "Disabled org process"},
 		{"org-manual", "Manual org process"},
 	} {
-		dbgen.OrganizationSkill(t, env.db, database.Skill{
-			OrganizationID: uuid.NullUUID{UUID: env.org.ID, Valid: true},
-			Name:           s.name,
-			Description:    s.description,
-			GroupACL:       everyone,
-			UserACL:        database.ChatACL{},
-		})
+		env.insertOrgSkill(s.name, s.description, everyone, "")
 	}
 	_, err := env.db.UpdateOrganizationSkillByOrganizationIDAndName(env.ctx, database.UpdateOrganizationSkillByOrganizationIDAndNameParams{
 		Enabled:        sql.NullBool{Bool: false, Valid: true},
@@ -269,17 +268,8 @@ func TestOrganizationSkillsFollowMemberPreferences(t *testing.T) {
 	dbgen.OrganizationMember(t, env.db, database.OrganizationMember{UserID: other.ID, OrganizationID: env.org.ID})
 
 	everyone := database.ChatACL{env.org.ID.String(): {Permissions: []policy.Action{policy.ActionRead}}}
-	orgSkill := func(name string) database.Skill {
-		return dbgen.OrganizationSkill(t, env.db, database.Skill{
-			OrganizationID: uuid.NullUUID{UUID: env.org.ID, Valid: true},
-			Name:           name,
-			Description:    "Process " + name,
-			GroupACL:       everyone,
-			UserACL:        database.ChatACL{},
-		})
-	}
-	optedOut := orgSkill("opted-out")
-	orgSkill("kept")
+	optedOut := env.insertOrgSkill("opted-out", "Process opted-out", everyone, "")
+	env.insertOrgSkill("kept", "Process kept", everyone, "")
 	require.NoError(t, env.db.InsertOrganizationMemberDisabledSkill(env.ctx, database.InsertOrganizationMemberDisabledSkillParams{
 		OrganizationID: env.org.ID,
 		UserID:         member.ID,
@@ -320,7 +310,7 @@ func TestOrganizationSkillsFollowMemberPreferences(t *testing.T) {
 		UserID:            member.ID,
 		AllSkillsDisabled: true,
 	}))
-	orgSkill("added-later")
+	env.insertOrgSkill("added-later", "Process added-later", everyone, "")
 	_, calls = env.runTurn(member.ID, uuid.Nil, "hello")
 	require.Len(t, calls, 1)
 	for _, name := range []string{"opted-out", "kept", "added-later"} {

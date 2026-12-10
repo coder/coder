@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -42,17 +43,13 @@ func TestSendMessageUserPromptSubmitHook(t *testing.T) {
 		}
 		env := newChatEnv(t,
 			withPassiveServer(),
-			withHookConsumer(newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
-				var request agenthooks.Request
-				require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
-				data := decodeHookData[agenthooks.UserPromptSubmitData](t, request)
+			withHookConsumer(hookEventConsumer(t, agenthooks.EventUserPromptSubmit, func(w http.ResponseWriter, request agenthooks.Request, data agenthooks.UserPromptSubmitData) {
 				require.Equal(t, "before /personal/notes", data.Prompt)
 				var hookParts []codersdk.ChatMessagePart
 				require.NoError(t, json.Unmarshal(data.Parts, &hookParts))
 				require.Equal(t, submitted, hookParts, "hook payload must carry non-text parts without skill bodies")
 				require.NotNil(t, request.Meta.TurnID)
-				_, err := w.Write([]byte(`{"permission":{"decision":"allow","input_override":{"prompt":"after"}},"model_context":"model only","user_message":"user only"}`))
-				require.NoError(t, err)
+				writeHookResponse(t, w, 0, `{"permission":{"decision":"allow","input_override":{"prompt":"after"}},"model_context":"model only","user_message":"user only"}`)
 			})),
 		)
 		chat := env.dbChat(database.Chat{})
@@ -90,8 +87,7 @@ func TestSendMessageUserPromptSubmitHook(t *testing.T) {
 		env := newChatEnv(t,
 			withPassiveServer(),
 			withHookConsumer(newHookConsumer(t, func(w http.ResponseWriter, _ *http.Request) {
-				_, err := w.Write([]byte(`{"permission":{"decision":"deny"},"user_message":"blocked"}`))
-				require.NoError(t, err)
+				writeHookResponse(t, w, 0, `{"permission":{"decision":"deny"},"user_message":"blocked"}`)
 			})),
 		)
 		chat := env.dbChat(database.Chat{})
@@ -165,9 +161,7 @@ func TestHookDispatcherRequiresExperiment(t *testing.T) {
 	result := env.sendMessage(chat.ID, "hello", func(opts *chatd.SendMessageOptions) {
 		opts.ModelConfigID = uuid.Nil
 	})
-	parts, err := chatprompt.ParseContent(result.Message)
-	require.NoError(t, err)
-	require.Equal(t, []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")}, parts)
+	require.Equal(t, "hello", hookMessageText(t, result.Message))
 	require.Zero(t, hookRequests.Load())
 }
 
@@ -179,8 +173,7 @@ func TestSendMessageUserPromptSubmitPassthrough(t *testing.T) {
 		withPassiveServer(),
 		withHookConsumer(newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&received))
-			_, err := w.Write([]byte(`{}`))
-			require.NoError(t, err)
+			writeHookResponse(t, w, 0, `{}`)
 		})),
 	)
 	chat := env.dbChat(database.Chat{})
@@ -205,8 +198,7 @@ func TestSendMessageUserPromptSubmitQueue(t *testing.T) {
 		withPassiveServer(),
 		withHookConsumer(newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&received))
-			_, err := w.Write([]byte(`{"permission":{"decision":"allow","input_override":{"prompt":"queued override"}},"model_context":"queued context","user_message":"queued notice"}`))
-			require.NoError(t, err)
+			writeHookResponse(t, w, 0, `{"permission":{"decision":"allow","input_override":{"prompt":"queued override"}},"model_context":"queued context","user_message":"queued notice"}`)
 		})),
 	)
 	chat := env.dbChat(database.Chat{Status: database.ChatStatusRunning})
@@ -264,11 +256,7 @@ func TestSendMessageUserPromptSubmitQueuedRejections(t *testing.T) {
 			env := newChatEnv(t,
 				withPassiveServer(),
 				withHookConsumer(newHookConsumer(t, func(w http.ResponseWriter, _ *http.Request) {
-					w.WriteHeader(test.statusCode)
-					if test.response != "" {
-						_, err := w.Write([]byte(test.response))
-						require.NoError(t, err)
-					}
+					writeHookResponse(t, w, test.statusCode, test.response)
 				})),
 			)
 			chat := env.dbChat(database.Chat{Status: database.ChatStatusRunning})
@@ -302,8 +290,7 @@ func TestSubagentSpawnHookDispatchFailureFailsTurn(t *testing.T) {
 				w.WriteHeader(http.StatusInternalServerError)
 				return
 			}
-			_, err := w.Write([]byte(`{}`))
-			require.NoError(t, err)
+			writeHookResponse(t, w, 0, `{}`)
 		})),
 	)
 	chat := env.createChat("spawn a child")
@@ -390,13 +377,7 @@ func TestEditMessageUserPromptSubmitHook(t *testing.T) {
 		})),
 	)
 	chat := env.dbChat(database.Chat{})
-	content, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{codersdk.ChatMessageText("original")})
-	require.NoError(t, err)
-	inserted, err := env.db.InsertChatMessages(env.ctx, singleChatMessageInsertParams(
-		chat.ID, database.ChatMessageRoleUser, content, env.model.ID, env.user.ID,
-	))
-	require.NoError(t, err)
-	require.Len(t, inserted, 1)
+	inserted := insertUserTextMessage(t, env.db, chat.ID, env.user.ID, env.model.ID, "original")
 
 	chatFile, err := env.db.InsertChatFile(env.ctx, database.InsertChatFileParams{
 		OwnerID:        env.user.ID,
@@ -411,7 +392,7 @@ func TestEditMessageUserPromptSubmitHook(t *testing.T) {
 	result, err := env.server.EditMessage(env.ctx, chatd.EditMessageOptions{
 		ChatID:          chat.ID,
 		CreatedBy:       env.user.ID,
-		EditedMessageID: inserted[0].ID,
+		EditedMessageID: inserted.ID,
 		Content: []codersdk.ChatMessagePart{
 			reference,
 			codersdk.ChatMessageText("edited original"),
@@ -454,13 +435,7 @@ func TestEditMessageUserPromptSubmitHook(t *testing.T) {
 		}
 	}
 	require.True(t, foundNotice)
-	var foundContext bool
-	for _, row := range env.promptMessages(chat.ID) {
-		if row.Visibility == database.ChatMessageVisibilityModel && hookMessageText(t, row) == "clear context" {
-			foundContext = true
-		}
-	}
-	require.True(t, foundContext)
+	require.True(t, hasMessageText(t, env.promptMessages(chat.ID), "clear context", database.ChatMessageVisibilityModel))
 }
 
 // seedErroredChatWithQueuedMessage returns an errored chat (E1) with one
@@ -468,17 +443,7 @@ func TestEditMessageUserPromptSubmitHook(t *testing.T) {
 func seedErroredChatWithQueuedMessage(t *testing.T, env *chatTestEnv, text string) (database.Chat, database.ChatQueuedMessage) {
 	t.Helper()
 	chat := env.dbChat(database.Chat{Status: database.ChatStatusError})
-	content, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{codersdk.ChatMessageText(text)})
-	require.NoError(t, err)
-	queued, err := env.db.InsertChatQueuedMessageWithCreator(env.ctx, database.InsertChatQueuedMessageWithCreatorParams{
-		ChatID:        chat.ID,
-		Content:       content.RawMessage,
-		ModelConfigID: uuid.NullUUID{UUID: env.model.ID, Valid: true},
-		CreatedBy:     env.user.ID,
-		BusyBehavior:  database.ChatBusyBehaviorQueue,
-	})
-	require.NoError(t, err)
-	return chat, queued
+	return chat, insertQueuedTextMessage(t, env, chat.ID, text)
 }
 
 func queuedMessageParts(t *testing.T, queued database.ChatQueuedMessage) []codersdk.ChatMessagePart {
@@ -495,65 +460,67 @@ func queuedMessageParts(t *testing.T, queued database.ChatQueuedMessage) []coder
 func TestEditQueuedMessageUserPromptSubmitHook(t *testing.T) {
 	t.Parallel()
 
-	t.Run("override", func(t *testing.T) {
-		t.Parallel()
-		var received agenthooks.Request
-		env := newChatEnv(t,
-			withPassiveServer(),
-			withHookConsumer(newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
-				require.NoError(t, json.NewDecoder(r.Body).Decode(&received))
-				_, err := w.Write([]byte(`{"permission":{"decision":"allow","input_override":{"prompt":"queued edit override"}},"model_context":"edit context","user_message":"edit notice"}`))
+	for _, tt := range []struct {
+		name        string
+		response    string
+		editText    string
+		wantDenied  string
+		wantParts   []codersdk.ChatMessagePart
+		wantPartMsg string
+	}{
+		{
+			name:     "override",
+			response: `{"permission":{"decision":"allow","input_override":{"prompt":"queued edit override"}},"model_context":"edit context","user_message":"edit notice"}`,
+			editText: "edited",
+			wantParts: []codersdk.ChatMessagePart{
+				codersdk.ChatMessageText("queued edit override"),
+				{Type: codersdk.ChatMessagePartTypeHookContext, Text: "edit context"},
+				{Type: codersdk.ChatMessagePartTypeHookNotice, Text: "edit notice"},
+			},
+		},
+		{
+			name:        "deny",
+			response:    `{"permission":{"decision":"deny"},"user_message":"blocked"}`,
+			editText:    "blocked edit",
+			wantDenied:  "blocked",
+			wantParts:   []codersdk.ChatMessagePart{codersdk.ChatMessageText("original")},
+			wantPartMsg: "a denied edit leaves the queued content unchanged",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var received agenthooks.Request
+			env := newChatEnv(t,
+				withPassiveServer(),
+				withHookConsumer(newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
+					require.NoError(t, json.NewDecoder(r.Body).Decode(&received))
+					writeHookResponse(t, w, 0, tt.response)
+				})),
+			)
+			chat, queued := seedErroredChatWithQueuedMessage(t, env, "original")
+
+			err := env.server.EditQueuedMessage(env.ctx, chatd.EditQueuedMessageOptions{
+				ChatID:          chat.ID,
+				QueuedMessageID: queued.ID,
+				Content:         []codersdk.ChatMessagePart{codersdk.ChatMessageText(tt.editText)},
+			})
+			if tt.wantDenied != "" {
+				var denied *chathooks.UserPromptDeniedError
+				require.ErrorAs(t, err, &denied)
+				require.Equal(t, tt.wantDenied, denied.UserMessage)
+			} else {
 				require.NoError(t, err)
-			})),
-		)
-		chat, queued := seedErroredChatWithQueuedMessage(t, env, "original")
-
-		require.NoError(t, env.server.EditQueuedMessage(env.ctx, chatd.EditQueuedMessageOptions{
-			ChatID:          chat.ID,
-			QueuedMessageID: queued.ID,
-			Content:         []codersdk.ChatMessagePart{codersdk.ChatMessageText("edited")},
-		}))
-		require.Equal(t, agenthooks.EventUserPromptSubmit, received.Type)
-		require.Equal(t, "edited", decodeHookData[agenthooks.UserPromptSubmitData](t, received).Prompt)
-		stored, err := env.db.GetChatQueuedMessageByID(env.ctx, database.GetChatQueuedMessageByIDParams{
-			ID:     queued.ID,
-			ChatID: chat.ID,
+				require.Equal(t, agenthooks.EventUserPromptSubmit, received.Type)
+				require.Equal(t, tt.editText, decodeHookData[agenthooks.UserPromptSubmitData](t, received).Prompt)
+			}
+			stored, err := env.db.GetChatQueuedMessageByID(env.ctx, database.GetChatQueuedMessageByIDParams{
+				ID:     queued.ID,
+				ChatID: chat.ID,
+			})
+			require.NoError(t, err)
+			require.Equal(t, tt.wantParts, queuedMessageParts(t, stored), tt.wantPartMsg)
 		})
-		require.NoError(t, err)
-		require.Equal(t, []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("queued edit override"),
-			{Type: codersdk.ChatMessagePartTypeHookContext, Text: "edit context"},
-			{Type: codersdk.ChatMessagePartTypeHookNotice, Text: "edit notice"},
-		}, queuedMessageParts(t, stored))
-	})
-
-	t.Run("deny", func(t *testing.T) {
-		t.Parallel()
-		env := newChatEnv(t,
-			withPassiveServer(),
-			withHookConsumer(newHookConsumer(t, func(w http.ResponseWriter, _ *http.Request) {
-				_, err := w.Write([]byte(`{"permission":{"decision":"deny"},"user_message":"blocked"}`))
-				require.NoError(t, err)
-			})),
-		)
-		chat, queued := seedErroredChatWithQueuedMessage(t, env, "original")
-
-		err := env.server.EditQueuedMessage(env.ctx, chatd.EditQueuedMessageOptions{
-			ChatID:          chat.ID,
-			QueuedMessageID: queued.ID,
-			Content:         []codersdk.ChatMessagePart{codersdk.ChatMessageText("blocked edit")},
-		})
-		var denied *chathooks.UserPromptDeniedError
-		require.ErrorAs(t, err, &denied)
-		require.Equal(t, "blocked", denied.UserMessage)
-		stored, err := env.db.GetChatQueuedMessageByID(env.ctx, database.GetChatQueuedMessageByIDParams{
-			ID:     queued.ID,
-			ChatID: chat.ID,
-		})
-		require.NoError(t, err)
-		require.Equal(t, []codersdk.ChatMessagePart{codersdk.ChatMessageText("original")}, queuedMessageParts(t, stored),
-			"a denied edit leaves the queued content unchanged")
-	})
+	}
 }
 
 // TestEditQueuedMessageUserPromptSubmitDispatchFailure: the hook
@@ -604,8 +571,7 @@ func TestEditMessageInvalidTargetSkipsHooks(t *testing.T) {
 		withPassiveServer(),
 		withHookConsumer(newHookConsumer(t, func(w http.ResponseWriter, _ *http.Request) {
 			dispatched.Add(1)
-			_, err := w.Write([]byte(`{}`))
-			require.NoError(t, err)
+			writeHookResponse(t, w, 0, `{}`)
 		})),
 	)
 	chat := env.dbChat(database.Chat{})
@@ -679,27 +645,17 @@ func TestPromptHooksAdmissionPreflight(t *testing.T) {
 		})
 		require.ErrorIs(t, err, chatd.ErrInvalidModelConfigID)
 
-		content, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{codersdk.ChatMessageText("original")})
-		require.NoError(t, err)
-		inserted, err := env.db.InsertChatMessages(env.ctx, singleChatMessageInsertParams(
-			chat.ID, database.ChatMessageRoleUser, content, env.model.ID, env.user.ID,
-		))
-		require.NoError(t, err)
-		require.Len(t, inserted, 1)
+		inserted := insertUserTextMessage(t, env.db, chat.ID, env.user.ID, env.model.ID, "original")
 		_, err = env.server.EditMessage(env.ctx, chatd.EditMessageOptions{
 			ChatID:          chat.ID,
 			CreatedBy:       env.user.ID,
-			EditedMessageID: inserted[0].ID,
+			EditedMessageID: inserted.ID,
 			Content:         []codersdk.ChatMessagePart{codersdk.ChatMessageText("bad model edit")},
 			ModelConfigID:   uuid.New(),
 		})
 		require.ErrorIs(t, err, chatd.ErrInvalidModelConfigID)
 
-		select {
-		case request := <-received:
-			t.Fatalf("admission-rejected prompt dispatched %s", request.Type)
-		default:
-		}
+		require.Empty(t, received, "admission-rejected prompt must not dispatch hooks")
 	})
 
 	queueTests := []struct {
@@ -717,17 +673,8 @@ func TestPromptHooksAdmissionPreflight(t *testing.T) {
 			env, received := newPreflightEnv(t, tt.limits)
 			busy := env.dbChat(database.Chat{Status: database.ChatStatusRunning})
 
-			queuedContent, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{codersdk.ChatMessageText("queued")})
-			require.NoError(t, err)
 			for range tt.maxQueued - 1 {
-				_, err = env.db.InsertChatQueuedMessageWithCreator(env.ctx, database.InsertChatQueuedMessageWithCreatorParams{
-					ChatID:        busy.ID,
-					Content:       queuedContent.RawMessage,
-					ModelConfigID: uuid.NullUUID{UUID: env.model.ID, Valid: true},
-					CreatedBy:     env.user.ID,
-					BusyBehavior:  database.ChatBusyBehaviorQueue,
-				})
-				require.NoError(t, err)
+				insertQueuedTextMessage(t, env, busy.ID, "queued")
 			}
 
 			result := env.sendMessage(busy.ID, "last free slot", func(opts *chatd.SendMessageOptions) {
@@ -738,19 +685,14 @@ func TestPromptHooksAdmissionPreflight(t *testing.T) {
 			request := testutil.RequireReceive(env.ctx, t, received)
 			require.Equal(t, agenthooks.EventUserPromptSubmit, request.Type)
 
-			_, err = env.server.SendMessage(env.ctx, chatd.SendMessageOptions{
+			_, err := env.server.SendMessage(env.ctx, chatd.SendMessageOptions{
 				ChatID:  busy.ID,
 				Content: []codersdk.ChatMessagePart{codersdk.ChatMessageText("queue full")},
 			})
 			var queueFull *chatstate.MessageQueueFullError
 			require.ErrorAs(t, err, &queueFull)
 			require.EqualValues(t, tt.maxQueued, queueFull.Max)
-
-			select {
-			case request := <-received:
-				t.Fatalf("admission-rejected prompt dispatched %s", request.Type)
-			default:
-			}
+			require.Empty(t, received, "admission-rejected prompt must not dispatch hooks")
 		})
 	}
 }
@@ -765,6 +707,75 @@ func TestSendMessageHooksDisabled(t *testing.T) {
 		opts.ModelConfigID = uuid.Nil
 	})
 	require.Equal(t, "unchanged", hookMessageText(t, result.Message))
+}
+
+func writeHookResponse(t *testing.T, w http.ResponseWriter, status int, body string) {
+	t.Helper()
+	if status != 0 {
+		w.WriteHeader(status)
+	}
+	if body != "" {
+		_, err := w.Write([]byte(body))
+		require.NoError(t, err)
+	}
+}
+
+func requireToolBeforeContext(t *testing.T, messages []chattest.OpenAIMessage, toolSubstr, contextSubstr string) (int, int) {
+	t.Helper()
+	toolIndex, contextIndex := -1, -1
+	for i, msg := range messages {
+		if msg.Role == "tool" && strings.Contains(msg.Content, toolSubstr) {
+			toolIndex = i
+		}
+		if strings.Contains(msg.Content, contextSubstr) {
+			contextIndex = i
+		}
+	}
+	require.NotEqual(t, -1, toolIndex)
+	require.NotEqual(t, -1, contextIndex)
+	require.Less(t, toolIndex, contextIndex)
+	return toolIndex, contextIndex
+}
+
+func filterToolResultParts(parts []codersdk.ChatMessagePart) []codersdk.ChatMessagePart {
+	var results []codersdk.ChatMessagePart
+	for _, part := range parts {
+		if part.Type == codersdk.ChatMessagePartTypeToolResult {
+			results = append(results, part)
+		}
+	}
+	return results
+}
+
+func insertQueuedTextMessage(t *testing.T, env *chatTestEnv, chatID uuid.UUID, text string) database.ChatQueuedMessage {
+	t.Helper()
+	content, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{codersdk.ChatMessageText(text)})
+	require.NoError(t, err)
+	queued, err := env.db.InsertChatQueuedMessageWithCreator(env.ctx, database.InsertChatQueuedMessageWithCreatorParams{
+		ChatID:        chatID,
+		Content:       content.RawMessage,
+		ModelConfigID: uuid.NullUUID{UUID: env.model.ID, Valid: true},
+		CreatedBy:     env.user.ID,
+		BusyBehavior:  database.ChatBusyBehaviorQueue,
+	})
+	require.NoError(t, err)
+	return queued
+}
+
+func countMessageText(t *testing.T, messages []database.ChatMessage, text string, visibility database.ChatMessageVisibility) int {
+	t.Helper()
+	count := 0
+	for _, message := range messages {
+		if message.Visibility != visibility {
+			continue
+		}
+		parts, err := chatprompt.ParseContent(message)
+		require.NoError(t, err)
+		if len(parts) == 1 && parts[0].Text == text {
+			count++
+		}
+	}
+	return count
 }
 
 func hookMessageText(t *testing.T, message database.ChatMessage) string {

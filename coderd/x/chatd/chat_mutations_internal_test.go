@@ -18,27 +18,26 @@ import (
 func TestUpdateChat(t *testing.T) {
 	t.Parallel()
 
-	setup := func(t *testing.T) (*workerTestFixture, database.Chat, *recordingPubsub, *Server) {
+	setup := func(t *testing.T) (*workerTestFixture, database.Chat, *Server) {
+		t.Helper()
 		fixture := newWorkerTestFixture(t)
 		chat := dbgen.Chat(t, fixture.db, database.Chat{
 			OrganizationID:    fixture.org.ID,
 			OwnerID:           fixture.user.ID,
 			LastModelConfigID: fixture.model.ID,
 		})
-		recorder := newRecordingPubsub(fixture.pubsub)
-		return fixture, chat, recorder, &Server{db: fixture.db, pubsub: recorder, logger: slogtest.Make(t, nil)}
-	}
-	requestCompaction := func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
-		_, err := tx.RequestCompaction(chatstate.RequestCompactionInput{Snapshot: snapshot})
-		return err
+		return fixture, chat, &Server{db: fixture.db, pubsub: fixture.pubsub, logger: slogtest.Make(t, nil)}
 	}
 
 	t.Run("ReturnsAndPublishesPostTransitionChat", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		fixture, chat, recorder, server := setup(t)
+		fixture, chat, server := setup(t)
 
-		updated, err := server.updateChat(ctx, chat.ID, requestCompaction)
+		updated, err := server.updateChat(ctx, chat.ID, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
+			_, err := tx.RequestCompaction(chatstate.RequestCompactionInput{Snapshot: snapshot})
+			return err
+		})
 		require.NoError(t, err)
 		stored, err := fixture.db.GetChatByID(ctx, chat.ID)
 		require.NoError(t, err)
@@ -46,15 +45,13 @@ func TestUpdateChat(t *testing.T) {
 		require.Greater(t, updated.SnapshotVersion, chat.SnapshotVersion)
 		require.Equal(t, database.ChatStatusRunning, updated.Status)
 
-		events := recorder.watchEvents(t)
+		events := fixture.pubsub.watchEvents(t)
 		require.Len(t, events, 1)
 		require.Equal(t, codersdk.ChatWatchEventKindStatusChange, events[0].Kind)
 		require.Equal(t, codersdk.ChatStatus(updated.Status), events[0].Chat.Status)
 		// The watch event follows the state update the transaction published.
-		recorder.mu.Lock()
-		defer recorder.mu.Unlock()
 		stateIndex, watchIndex := -1, -1
-		for i, event := range recorder.events {
+		for i, event := range fixture.pubsub.published() {
 			switch event.channel {
 			case coderdpubsub.ChatStateUpdateChannel(chat.ID):
 				stateIndex = i
@@ -69,7 +66,7 @@ func TestUpdateChat(t *testing.T) {
 	t.Run("FailureRollsBackAndPublishesNothing", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		fixture, chat, recorder, server := setup(t)
+		fixture, chat, server := setup(t)
 		wantErr := xerrors.New("transition failed")
 
 		_, err := server.updateChat(ctx, chat.ID, func(*chatstate.Tx, database.Store, *chatstate.ChatSnapshot) error {
@@ -79,6 +76,6 @@ func TestUpdateChat(t *testing.T) {
 		stored, err := fixture.db.GetChatByID(ctx, chat.ID)
 		require.NoError(t, err)
 		require.Equal(t, chat.SnapshotVersion, stored.SnapshotVersion)
-		require.Empty(t, recorder.watchEvents(t))
+		require.Empty(t, fixture.pubsub.watchEvents(t))
 	})
 }

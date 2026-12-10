@@ -30,6 +30,7 @@ import (
 	"github.com/coder/coder/v2/coderd/webpush"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
@@ -347,6 +348,43 @@ func (e *chatTestEnv) startEchoMCP(slug string, opts ...func(*database.MCPServer
 	return e.insertMCPServer(slug, mcpTS.URL, opts...)
 }
 
+func (e *chatTestEnv) submitToolResult(chatID, modelConfigID uuid.UUID, toolCallID, output string) error {
+	e.t.Helper()
+	return e.server.SubmitToolResults(e.ctx, chatd.SubmitToolResultsOptions{
+		ChatID:        chatID,
+		UserID:        e.user.ID,
+		ModelConfigID: modelConfigID,
+		Results: []codersdk.ToolResult{{
+			ToolCallID: toolCallID,
+			Output:     json.RawMessage(output),
+		}},
+	})
+}
+
+func (e *chatTestEnv) finishChatError(chatID uuid.UUID, msg string) database.Chat {
+	e.t.Helper()
+	machine := chatstate.NewChatMachine(e.db, e.ps, chatID)
+	_, err := machine.Update(e.ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+		_, err := tx.FinishError(chatstate.FinishErrorInput{
+			LastError: mustChatLastErrorRawMessage(e.t, codersdk.ChatError{
+				Message: msg,
+				Kind:    codersdk.ChatErrorKindGeneric,
+			}),
+		})
+		return err
+	})
+	require.NoError(e.t, err)
+	return e.getChat(chatID)
+}
+
+func (e *chatTestEnv) subscribeSnapshot(chatID uuid.UUID, afterMessageID int64) []codersdk.ChatStreamEvent {
+	e.t.Helper()
+	snapshot, _, cancel, ok := e.server.Subscribe(e.ctx, chatID, nil, afterMessageID, 0)
+	require.True(e.t, ok)
+	cancel()
+	return snapshot
+}
+
 func (e *chatTestEnv) waitChatTurnDebugRun(chatID uuid.UUID, minSteps int) (database.ChatDebugRun, []database.ChatDebugStep) {
 	e.t.Helper()
 	require.NoError(e.t, e.server.Close())
@@ -488,6 +526,30 @@ func expectReadFile(conn *agentconnmock.MockAgentConn, path any, times int) {
 			Content:    "1\tpackage main",
 		}, nil).
 		Times(times)
+}
+
+func withAnthropicCompaction(
+	t *testing.T,
+	onCompaction func(*chattest.AnthropicRequest, string) chattest.AnthropicResponse,
+	onStream func(*chattest.AnthropicRequest, string) chattest.AnthropicResponse,
+) envOpt {
+	return withRawAnthropic(func(req *chattest.AnthropicRequest) chattest.AnthropicResponse {
+		body := anthropicRequestBody(t, *req)
+		if strings.Contains(body, "You are performing a context compaction") {
+			return onCompaction(req, body)
+		}
+		if !req.Stream {
+			return chattest.AnthropicNonStreamingResponse("title")
+		}
+		return onStream(req, body)
+	})
+}
+
+func anthropicContinuedAfterCompaction(inputTokens int, text string) chattest.AnthropicResponse {
+	return chattest.AnthropicStreamingResponse(chattest.AnthropicTextChunksWithCacheUsage(chattest.AnthropicUsage{
+		InputTokens:  inputTokens,
+		OutputTokens: 5,
+	}, text)...)
 }
 
 func waitForDebugRun(

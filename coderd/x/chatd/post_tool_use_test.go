@@ -1,11 +1,9 @@
 package chatd_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,13 +14,11 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/x/agenthooks/dispatch"
 	"github.com/coder/coder/v2/coderd/x/chatd"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk/agentconnmock"
 	"github.com/coder/coder/v2/codersdk/x/agenthooks"
-	"github.com/coder/coder/v2/testutil"
 )
 
 func TestPostToolUseHookResponsesCommitWithResults(t *testing.T) {
@@ -45,8 +41,7 @@ func TestPostToolUseHookResponsesCommitWithResults(t *testing.T) {
 		if index == 1 {
 			body = `{"model_context":"lint feedback","user_message":"tool notice"}`
 		}
-		_, err := w.Write([]byte(body))
-		require.NoError(t, err)
+		writeHookResponse(t, w, 0, body)
 	})
 	env = newChatEnv(t,
 		withOpenAI(func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
@@ -56,19 +51,7 @@ func TestPostToolUseHookResponsesCommitWithResults(t *testing.T) {
 					openAIToolCallSpec{id: "call_second", name: "read_file", args: `{"path":"/tmp/second.txt"}`},
 				))
 			}
-			toolResultIndex := -1
-			contextIndex := -1
-			for i, message := range req.Messages {
-				if message.Role == "tool" && strings.Contains(message.Content, "package main") {
-					toolResultIndex = i
-				}
-				if strings.Contains(message.Content, "lint feedback") {
-					contextIndex = i
-				}
-			}
-			require.NotEqual(t, -1, toolResultIndex)
-			require.NotEqual(t, -1, contextIndex)
-			require.Less(t, toolResultIndex, contextIndex)
+			requireToolBeforeContext(t, req.Messages, "package main", "lint feedback")
 			return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("done")...)
 		}),
 		withWorkspace(func(conn *agentconnmock.MockAgentConn) {
@@ -89,30 +72,16 @@ func TestPostToolUseHookResponsesCommitWithResults(t *testing.T) {
 	require.Empty(t, receivedSnapshot[0].ToolError)
 	require.Contains(t, string(receivedSnapshot[0].ToolResponse), "package main")
 
-	var toolResults, userMessages int
-	for _, message := range env.messages(chat.ID) {
-		parts, err := chatprompt.ParseContent(message)
-		require.NoError(t, err)
+	userMessages := env.messages(chat.ID)
+	var toolResults int
+	for _, message := range userMessages {
 		if message.Role == database.ChatMessageRoleTool {
 			toolResults++
 		}
-		if len(parts) == 1 && parts[0].Text == "tool notice" {
-			userMessages++
-			require.Equal(t, database.ChatMessageVisibilityUser, message.Visibility)
-		}
-	}
-	var modelContexts int
-	for _, message := range env.promptMessages(chat.ID) {
-		parts, err := chatprompt.ParseContent(message)
-		require.NoError(t, err)
-		if len(parts) == 1 && parts[0].Text == "lint feedback" {
-			modelContexts++
-			require.Equal(t, database.ChatMessageVisibilityModel, message.Visibility)
-		}
 	}
 	require.Equal(t, 2, toolResults)
-	require.Equal(t, 1, modelContexts)
-	require.Equal(t, 1, userMessages)
+	require.Equal(t, 1, countMessageText(t, env.promptMessages(chat.ID), "lint feedback", database.ChatMessageVisibilityModel))
+	require.Equal(t, 1, countMessageText(t, userMessages, "tool notice", database.ChatMessageVisibilityUser))
 }
 
 func TestPostToolUseHookDynamicResult(t *testing.T) {
@@ -127,19 +96,7 @@ func TestPostToolUseHookDynamicResult(t *testing.T) {
 					openAIToolCallSpec{id: "call_dynamic_result", name: "my_dynamic_tool", args: `{"query":"value"}`},
 				))
 			}
-			resultIndex := -1
-			contextIndex := -1
-			for i, message := range req.Messages {
-				if message.Role == "tool" && strings.Contains(message.Content, "answer") {
-					resultIndex = i
-				}
-				if strings.Contains(message.Content, "dynamic feedback") {
-					contextIndex = i
-				}
-			}
-			require.NotEqual(t, -1, resultIndex)
-			require.NotEqual(t, -1, contextIndex)
-			require.Less(t, resultIndex, contextIndex)
+			requireToolBeforeContext(t, req.Messages, "answer", "dynamic feedback")
 			return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("done")...)
 		}),
 		withHookConsumer(hookEventConsumer(t, agenthooks.EventPostToolUse, func(w http.ResponseWriter, _ agenthooks.Request, data agenthooks.PostToolUseData) {
@@ -147,17 +104,13 @@ func TestPostToolUseHookDynamicResult(t *testing.T) {
 			require.Equal(t, "call_dynamic_result", data.ToolUseID)
 			require.Equal(t, "my_dynamic_tool", data.ToolName)
 			require.JSONEq(t, `{"answer":42}`, string(data.ToolResponse))
-			_, err := w.Write([]byte(`{"model_context":"dynamic feedback","user_message":"dynamic notice"}`))
-			require.NoError(t, err)
+			writeHookResponse(t, w, 0, `{"model_context":"dynamic feedback","user_message":"dynamic notice"}`)
 		})),
 	)
 	chat := env.createChat("call the dynamic tool", func(opts *chatd.CreateOptions) {
 		opts.DynamicTools = dynamicToolJSON(t, "my_dynamic_tool")
 	})
-	testutil.Eventually(env.ctx, t, func(ctx context.Context) bool {
-		updated, err := env.db.GetChatByID(ctx, chat.ID)
-		return err == nil && updated.Status == database.ChatStatusRequiresAction
-	}, testutil.IntervalFast)
+	env.waitRequiresAction(chat.ID)
 
 	submitOpts := chatd.SubmitToolResultsOptions{
 		ChatID:        chat.ID,
@@ -174,13 +127,7 @@ func TestPostToolUseHookDynamicResult(t *testing.T) {
 
 	require.Error(t, env.server.SubmitToolResults(env.ctx, submitOpts))
 	require.Equal(t, int32(1), postCalls.Load())
-	var notices int
-	for _, message := range env.messages(chat.ID) {
-		if hookMessageText(t, message) == "dynamic notice" {
-			notices++
-		}
-	}
-	require.Equal(t, 1, notices)
+	require.Equal(t, 1, countMessageText(t, env.messages(chat.ID), "dynamic notice", database.ChatMessageVisibilityUser))
 }
 
 func TestPostToolUseHookDynamicFailureRejectsSubmission(t *testing.T) {
@@ -201,17 +148,13 @@ func TestPostToolUseHookDynamicFailureRejectsSubmission(t *testing.T) {
 				w.WriteHeader(http.StatusInternalServerError)
 				return
 			}
-			_, err := w.Write([]byte(`{}`))
-			require.NoError(t, err)
+			writeHookResponse(t, w, 0, `{}`)
 		})),
 	)
 	chat := env.createChat("call the dynamic tool", func(opts *chatd.CreateOptions) {
 		opts.DynamicTools = dynamicToolJSON(t, "my_dynamic_tool")
 	})
-	testutil.Eventually(env.ctx, t, func(ctx context.Context) bool {
-		updated, err := env.db.GetChatByID(ctx, chat.ID)
-		return err == nil && updated.Status == database.ChatStatusRequiresAction
-	}, testutil.IntervalFast)
+	env.waitRequiresAction(chat.ID)
 
 	submitOpts := chatd.SubmitToolResultsOptions{
 		ChatID:        chat.ID,
@@ -229,10 +172,7 @@ func TestPostToolUseHookDynamicFailureRejectsSubmission(t *testing.T) {
 	unchanged := env.getChat(chat.ID)
 	require.Equal(t, database.ChatStatusRequiresAction, unchanged.Status)
 	require.False(t, unchanged.LastError.Valid)
-	for _, part := range env.toolParts(chat.ID) {
-		require.NotEqual(t, codersdk.ChatMessagePartTypeToolResult, part.Type,
-			"rejected submission must not commit tool results")
-	}
+	require.Empty(t, filterToolResultParts(env.toolParts(chat.ID)), "rejected submission must not commit tool results")
 	require.Equal(t, int32(1), postCalls.Load())
 
 	failPostToolUse.Store(false)
@@ -308,8 +248,7 @@ func TestSubagentSpawnHookDispatchFailureCommitsSiblingResults(t *testing.T) {
 				postToolUseIDs = append(postToolUseIDs, data.ToolUseID)
 				mu.Unlock()
 			}
-			_, err := w.Write([]byte(`{}`))
-			require.NoError(t, err)
+			writeHookResponse(t, w, 0, `{}`)
 		})),
 	)
 	chat := env.createChat("read a file and spawn a child")
@@ -361,8 +300,7 @@ func TestPostToolUseHookFailureDispatchesRemainingResults(t *testing.T) {
 				w.WriteHeader(http.StatusInternalServerError)
 				return
 			}
-			_, err := w.Write([]byte(`{}`))
-			require.NoError(t, err)
+			writeHookResponse(t, w, 0, `{}`)
 		})),
 	)
 	chat := env.createChat("read both files")

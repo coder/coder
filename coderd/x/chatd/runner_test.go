@@ -13,13 +13,24 @@ import (
 	"github.com/coder/quartz"
 )
 
-func TestRunner_IgnoresDuplicateStateNotifications(t *testing.T) {
-	t.Parallel()
+func setupRunnerTest(t *testing.T, ignoreCancel bool, modifyOpts ...func(*chatWorkerOptions)) (*workerTestFixture, database.Chat, *recordingTaskStarter, taskCall) {
+	t.Helper()
 	f := newWorkerTestFixture(t)
 	chat := f.createRunningChat(t)
-	starter := newBlockingTaskStarter(false)
-	startWorker(t, testOptions(t, f, starter))
-	starter.waitCall(t, taskKindGeneration, chat.ID)
+	starter := newBlockingTaskStarter(ignoreCancel)
+	opts := testOptions(t, f, starter)
+	for _, mod := range modifyOpts {
+		mod(&opts)
+	}
+	startWorker(t, opts)
+	t.Cleanup(starter.releaseAll)
+	first := starter.waitCall(t, taskKindGeneration, chat.ID)
+	return f, chat, starter, first
+}
+
+func TestRunner_IgnoresDuplicateStateNotifications(t *testing.T) {
+	t.Parallel()
+	f, chat, starter, _ := setupRunnerTest(t, false)
 	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
 	require.NoError(t, err)
 
@@ -30,11 +41,7 @@ func TestRunner_IgnoresDuplicateStateNotifications(t *testing.T) {
 
 func TestRunner_CancelsActiveTaskWhenHistoryChanges(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	starter := newBlockingTaskStarter(false)
-	startWorker(t, testOptions(t, f, starter))
-	first := starter.waitCall(t, taskKindGeneration, chat.ID)
+	f, chat, starter, first := setupRunnerTest(t, false)
 
 	updated := commitAssistantStep(t, f, chat.ID, "first step")
 	require.Greater(t, updated.HistoryVersion, first.input.HistoryVersion)
@@ -47,11 +54,7 @@ func TestRunner_CancelsActiveTaskWhenHistoryChanges(t *testing.T) {
 
 func TestRunner_CancelsActiveTaskWhenStatusChanges(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	starter := newBlockingTaskStarter(false)
-	startWorker(t, testOptions(t, f, starter))
-	first := starter.waitCall(t, taskKindGeneration, chat.ID)
+	f, chat, starter, first := setupRunnerTest(t, false)
 
 	updated := interruptChat(t, f, chat.ID)
 	require.Equal(t, database.ChatStatusInterrupting, updated.Status)
@@ -62,12 +65,7 @@ func TestRunner_CancelsActiveTaskWhenStatusChanges(t *testing.T) {
 
 func TestRunner_SerializesReplacementTasksForSameHistoryAndStatus(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	starter := newBlockingTaskStarter(true)
-	defer starter.releaseAll()
-	startWorker(t, testOptions(t, f, starter))
-	first := starter.waitCall(t, taskKindGeneration, chat.ID)
+	f, chat, starter, first := setupRunnerTest(t, true)
 
 	forceExecutionStateAndPublish(t, f, chat.ID, database.ChatStatusInterrupting, false)
 	starter.waitCall(t, taskKindInterrupt, chat.ID)
@@ -81,12 +79,7 @@ func TestRunner_SerializesReplacementTasksForSameHistoryAndStatus(t *testing.T) 
 
 func TestRunner_AllowsReplacementForDifferentHistoryOrStatus(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	starter := newBlockingTaskStarter(true)
-	defer starter.releaseAll()
-	startWorker(t, testOptions(t, f, starter))
-	first := starter.waitCall(t, taskKindGeneration, chat.ID)
+	f, chat, starter, first := setupRunnerTest(t, true)
 
 	updated := commitAssistantStep(t, f, chat.ID, "different history")
 	second := starter.waitCall(t, taskKindGeneration, chat.ID)
@@ -107,13 +100,13 @@ func TestRunner_TaskTimeoutRetries(t *testing.T) {
 	opts.TaskRetryMaxBackoff = time.Minute
 	startWorker(t, opts)
 
-	timeoutTrap.MustWait(testutil.Context(t, testutil.WaitLong)).MustRelease(testutil.Context(t, testutil.WaitLong))
+	ctx := testutil.Context(t, testutil.WaitLong)
+	timeoutTrap.MustWait(ctx).MustRelease(ctx)
 	timeoutTrap.Close()
 	first := starter.waitCall(t, taskKindGeneration, chat.ID)
 	retryTrap := clock.Trap().NewTimer("chatworker", "task-retry-generation")
 	defer retryTrap.Close()
 
-	ctx := testutil.Context(t, testutil.WaitLong)
 	clock.Advance(defaultTaskTimeout).MustWait(ctx)
 	retryTrap.MustWait(ctx).MustRelease(ctx)
 	require.ErrorIs(t, context.Cause(first.ctx), errTaskTimeout)
@@ -124,15 +117,11 @@ func TestRunner_TaskTimeoutRetries(t *testing.T) {
 
 func TestWorker_RoutesDatabaseSyncStateToActiveRunner(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
 	clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
-	starter := newBlockingTaskStarter(false)
-	opts := testOptions(t, f, starter)
-	opts.Clock = clock
-	opts.RunnerSyncInterval = time.Minute
-	startWorker(t, opts)
-	first := starter.waitCall(t, taskKindGeneration, chat.ID)
+	f, chat, starter, first := setupRunnerTest(t, false, func(opts *chatWorkerOptions) {
+		opts.Clock = clock
+		opts.RunnerSyncInterval = time.Minute
+	})
 
 	forceExecutionState(t, f, chat.ID, database.ChatStatusInterrupting, false)
 	clock.Advance(time.Minute).MustWait(testutil.Context(t, testutil.WaitLong))
@@ -142,11 +131,7 @@ func TestWorker_RoutesDatabaseSyncStateToActiveRunner(t *testing.T) {
 
 func TestWorker_CleanupStopsRoutingAndCancelsTasks(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	starter := newBlockingTaskStarter(false)
-	startWorker(t, testOptions(t, f, starter))
-	first := starter.waitCall(t, taskKindGeneration, chat.ID)
+	f, chat, starter, first := setupRunnerTest(t, false)
 
 	latest := acquireChat(t, f, chat.ID, uuid.New(), uuid.New())
 	requireTaskCanceled(t, first)
