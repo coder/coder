@@ -3,6 +3,8 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -164,7 +166,7 @@ func runSuite(patterns, args []string, parallelPackages, parallelTests int) erro
 	if len(whole) != 0 {
 		wholeSlots := max(1, parallelPackages-len(sharded))
 		runs.Go(func() error {
-			return runner.run(append([]string{fmt.Sprintf("-p=%d", wholeSlots), fmt.Sprintf("-parallel=%d", parallelTests)}, whole...)...)
+			return runner.run(runner.writeLine, append([]string{fmt.Sprintf("-p=%d", wholeSlots), fmt.Sprintf("-parallel=%d", parallelTests)}, whole...)...)
 		})
 	}
 	for _, pkg := range sharded {
@@ -189,7 +191,7 @@ func (r *testRunner) runShards(pkg shardedPackage, buildSlots int) error {
 	binary := filepath.Join(dir, binaryName)
 	// Match the usual temporary test binary (no DWARF). Up to four build
 	// and vet workers let shards start sooner than a single worker.
-	if err := r.run("-ldflags=-w", fmt.Sprintf("-p=%d", buildSlots), "-c", "-o", binary, pkg.path); err != nil {
+	if err := r.run(r.writeLine, "-ldflags=-w", fmt.Sprintf("-p=%d", buildSlots), "-c", "-o", binary, pkg.path); err != nil {
 		return xerrors.Errorf("build test binary for %s: %w", pkg.path, err)
 	}
 
@@ -202,16 +204,50 @@ func (r *testRunner) runShards(pkg shardedPackage, buildSlots int) error {
 			return xerrors.Errorf("link test binary for %s: %w", pkg.path, err)
 		}
 	}
+	// A later package pass or skip clears an earlier package failure in the
+	// failure report. Emit successful package results only if every shard passed.
+	successes := make([][]byte, 0, len(pkg.filters))
+	var successesMu sync.Mutex
 	var shards errgroup.Group
 	for i, filter := range pkg.filters {
 		shards.Go(func() error {
-			return r.run("-ldflags=-w", "-p=1", fmt.Sprintf("-parallel=%d", shardParallelism), "-o", outputs[i], filter, pkg.path)
+			writeLine := func(line []byte) error {
+				if isPackageSuccess(line) {
+					successesMu.Lock()
+					successes = append(successes, line)
+					successesMu.Unlock()
+					return nil
+				}
+				return r.writeLine(line)
+			}
+			return r.run(writeLine, "-ldflags=-w", "-p=1", fmt.Sprintf("-parallel=%d", shardParallelism), "-o", outputs[i], filter, pkg.path)
 		})
 	}
-	return shards.Wait()
+	if err := shards.Wait(); err != nil {
+		return err
+	}
+	for _, line := range successes {
+		if err := r.writeLine(line); err != nil {
+			return xerrors.Errorf("stream package result: %w", err)
+		}
+	}
+	return nil
 }
 
-func (r *testRunner) run(args ...string) error {
+func isPackageSuccess(line []byte) bool {
+	// Most lines are test output. Decode only possible pass or skip events.
+	if !bytes.Contains(line, []byte(`"Action":"pass"`)) && !bytes.Contains(line, []byte(`"Action":"skip"`)) {
+		return false
+	}
+	var event struct {
+		Action  string
+		Package string
+		Test    string
+	}
+	return json.Unmarshal(line, &event) == nil && event.Package != "" && event.Test == "" && (event.Action == "pass" || event.Action == "skip")
+}
+
+func (r *testRunner) run(writeLine func([]byte) error, args ...string) error {
 	//nolint:gosec // The program and subcommand are fixed, with no shell involved.
 	cmd := exec.Command("go", slices.Concat(r.args, args)...)
 	cmd.Stderr = os.Stderr
@@ -222,7 +258,7 @@ func (r *testRunner) run(args ...string) error {
 	if err := cmd.Start(); err != nil {
 		return xerrors.Errorf("start go test: %w", err)
 	}
-	if err := r.copyOutput(stdout); err != nil {
+	if err := copyOutput(stdout, writeLine); err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		return xerrors.Errorf("stream go test output: %w", err)
@@ -233,16 +269,20 @@ func (r *testRunner) run(args ...string) error {
 	return nil
 }
 
-func (r *testRunner) copyOutput(stdout io.Reader) error {
+func (r *testRunner) writeLine(line []byte) error {
+	// Keep each JSON event together for gotestsum.
+	r.outputMu.Lock()
+	defer r.outputMu.Unlock()
+	_, err := r.output.Write(line)
+	return err
+}
+
+func copyOutput(stdout io.Reader, writeLine func([]byte) error) error {
 	reader := bufio.NewReader(stdout)
 	for {
 		line, readErr := reader.ReadBytes('\n')
 		if len(line) != 0 {
-			// Keep each JSON event together for gotestsum.
-			r.outputMu.Lock()
-			_, err := r.output.Write(line)
-			r.outputMu.Unlock()
-			if err != nil {
+			if err := writeLine(line); err != nil {
 				return err
 			}
 		}
