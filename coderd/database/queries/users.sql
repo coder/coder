@@ -282,9 +282,11 @@ SELECT
 	COALESCE((
 		SELECT value = 'true'
 		FROM user_configs
-		WHERE user_id = @user_id
+		WHERE user_id = users.id
 			AND key = 'chat_debug_logging_enabled'
-	), false) :: boolean AS debug_logging_enabled;
+	), false) :: boolean AS debug_logging_enabled
+FROM users
+WHERE id = @user_id;
 
 -- name: UpsertUserChatDebugLoggingEnabled :exec
 INSERT INTO user_configs (user_id, key, value)
