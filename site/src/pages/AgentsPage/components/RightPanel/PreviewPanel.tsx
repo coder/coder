@@ -7,7 +7,7 @@ import { getPreviewUnavailableMessage } from "./previewAvailability";
 
 type PreviewPanelProps = {
 	workspace: Workspace;
-	agent: WorkspaceAgent;
+	agent: WorkspaceAgent | undefined;
 	tab: Extract<UserRightPanelTab, { kind: "preview" }>;
 	/** Changing it loads the preview again. */
 	reloadCount: number;
@@ -30,7 +30,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
 
 	const unavailableMessage = getPreviewUnavailableMessage({
 		workspaceStatus: workspace.latest_build.status,
-		agentStatus: agent.status,
+		agentStatus: agent?.status,
 	});
 	if (unavailableMessage) {
 		return (

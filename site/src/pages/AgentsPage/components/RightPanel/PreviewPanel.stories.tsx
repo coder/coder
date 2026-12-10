@@ -78,3 +78,17 @@ export const AgentDisconnected: Story = {
 		agent: { ...MockWorkspaceAgent, status: "disconnected" },
 	},
 };
+
+export const WorkspaceStopped: Story = {
+	args: {
+		workspace: {
+			...MockWorkspace,
+			latest_build: {
+				...MockWorkspace.latest_build,
+				status: "stopped",
+				resources: [],
+			},
+		},
+		agent: undefined,
+	},
+};

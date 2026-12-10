@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -767,7 +766,6 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 		return nil
 	}
 	if isPreview {
-		proxy.ErrorHandler = previewConnectionRefusedErrorHandler(port, proxy.ErrorHandler)
 		s.PreviewHosts.WrapProxy(proxy)
 	}
 
@@ -812,39 +810,6 @@ func removeCoderdAgentHeaders(h http.Header) {
 	h.Del(workspacesdk.CoderChatIDHeader)
 	h.Del(workspacesdk.CoderToolCallIDHeader)
 	h.Del(workspacesdk.CoderAncestorChatIDsHeader)
-}
-
-// previewConnectionRefusedErrorHandler returns a reverse proxy ErrorHandler
-// that renders a clearer 502 page for TCP connection-refused errors on preview
-// hosts, delegating all other errors to fallback.
-func previewConnectionRefusedErrorHandler(
-	port string,
-	fallback func(http.ResponseWriter, *http.Request, error),
-) func(http.ResponseWriter, *http.Request, error) {
-	return func(rw http.ResponseWriter, r *http.Request, err error) {
-		// gVisor netstack reports "connection was refused" rather than syscall.ECONNREFUSED.
-		msg := strings.ToLower(err.Error())
-		if errors.Is(err, syscall.ECONNREFUSED) ||
-			strings.Contains(msg, "connection refused") ||
-			strings.Contains(msg, "connection was refused") {
-			desc := "Nothing is listening on the application port in the workspace. Make sure the server is running and try again."
-			if port != "" {
-				desc = fmt.Sprintf("Nothing is listening on port %s in the workspace. Make sure the server is running and try again.", port)
-			}
-			site.RenderStaticErrorPage(rw, r, site.ErrorPageData{
-				Status:      http.StatusBadGateway,
-				Title:       "Bad Gateway",
-				Description: desc,
-				Actions:     []site.Action{{Text: "Retry"}},
-			})
-			return
-		}
-		if fallback != nil {
-			fallback(rw, r, err)
-			return
-		}
-		rw.WriteHeader(http.StatusBadGateway)
-	}
 }
 
 // workspaceAgentPTY spawns a PTY and pipes it over a WebSocket.

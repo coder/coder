@@ -5,10 +5,12 @@ import {
 } from "#/api/typesGenerated";
 import { getPreviewUnavailableMessage } from "./previewAvailability";
 
+const allAgentStatuses = [...WorkspaceAgentStatuses, undefined] as const;
+
 describe("getPreviewUnavailableMessage", () => {
 	it("returns undefined only when workspace is running and agent is connected", () => {
 		for (const workspaceStatus of WorkspaceStatuses) {
-			for (const agentStatus of WorkspaceAgentStatuses) {
+			for (const agentStatus of allAgentStatuses) {
 				const message = getPreviewUnavailableMessage({
 					workspaceStatus,
 					agentStatus,
@@ -25,7 +27,7 @@ describe("getPreviewUnavailableMessage", () => {
 
 	it("only mentions reconnecting when the workspace is running and the agent is disconnected", () => {
 		for (const workspaceStatus of WorkspaceStatuses) {
-			for (const agentStatus of WorkspaceAgentStatuses) {
+			for (const agentStatus of allAgentStatuses) {
 				const message = getPreviewUnavailableMessage({
 					workspaceStatus,
 					agentStatus,
@@ -45,7 +47,7 @@ describe("getPreviewUnavailableMessage", () => {
 				continue;
 			}
 			const messages = new Set(
-				WorkspaceAgentStatuses.map((agentStatus) =>
+				allAgentStatuses.map((agentStatus) =>
 					getPreviewUnavailableMessage({ workspaceStatus, agentStatus }),
 				),
 			);
@@ -56,6 +58,26 @@ describe("getPreviewUnavailableMessage", () => {
 			const [message] = messages;
 			expect(message).not.toContain("workspace agent");
 		}
+	});
+
+	it("uses transition-neutral copy for queued builds", () => {
+		const message = getPreviewUnavailableMessage({
+			workspaceStatus: "pending",
+			agentStatus: undefined,
+		});
+		expect(message).toBe(
+			"The preview is unavailable while the workspace build is queued.",
+		);
+	});
+
+	it("indicates a timed-out agent may still connect", () => {
+		const message = getPreviewUnavailableMessage({
+			workspaceStatus: "running",
+			agentStatus: "timeout",
+		});
+		expect(message).toBe(
+			"The preview will be available once the workspace agent connects. It is taking longer than expected. If it does not connect, try restarting the workspace.",
+		);
 	});
 
 	it("supports custom subject for port previews", () => {

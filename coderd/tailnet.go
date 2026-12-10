@@ -233,6 +233,19 @@ func (s *ServerTailnet) ReverseProxy(targetURL, dashboardURL *url.URL, agentID u
 			actions        = []site.Action{}
 		)
 
+		preview, isPreview := appurl.ParsePreviewSlug(app.AppSlugOrPort)
+		if isPreview && preview.Port != 0 {
+			// gVisor netstack returns an untyped "connection was refused" error.
+			msg := strings.ToLower(theErr.Error())
+			if strings.Contains(msg, "connection refused") || strings.Contains(msg, "connection was refused") {
+				desc = fmt.Sprintf(
+					"Could not connect to port %d in the workspace. The server may have stopped or is not listening on localhost. Ask the agent to start it and try again.",
+					preview.Port,
+				)
+				additionalInfo = theErr.Error()
+			}
+		}
+
 		var tlsError tls.RecordHeaderError
 		if (errors.As(theErr, &tlsError) && tlsError.Msg == "first record does not look like a TLS handshake") ||
 			errors.Is(theErr, http.ErrSchemeMismatch) {
@@ -258,19 +271,23 @@ func (s *ServerTailnet) ReverseProxy(targetURL, dashboardURL *url.URL, agentID u
 			}
 		}
 
+		actions = append(actions, site.Action{
+			Text: "Retry",
+		})
+		// The preview wrapper's frame-src CSP allows only the preview origin,
+		// so a link to the dashboard would be blocked inside the frame.
+		if !isPreview {
+			actions = append(actions, site.Action{
+				URL:  dashboardURL.String(),
+				Text: "Back to site",
+			})
+		}
+
 		site.RenderStaticErrorPage(w, r, site.ErrorPageData{
-			Status:      http.StatusBadGateway,
-			Title:       "Bad Gateway",
-			Description: desc,
-			Actions: append(actions, []site.Action{
-				{
-					Text: "Retry",
-				},
-				{
-					URL:  dashboardURL.String(),
-					Text: "Back to site",
-				},
-			}...),
+			Status:         http.StatusBadGateway,
+			Title:          "Bad Gateway",
+			Description:    desc,
+			Actions:        actions,
 			AdditionalInfo: additionalInfo,
 		})
 	}

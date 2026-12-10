@@ -4,8 +4,8 @@ import type {
 } from "#/api/typesGenerated";
 
 /**
- * Returns why a preview cannot load for the given workspace and agent state,
- * or undefined when the workspace is running and the agent is connected.
+ * Returns why a preview cannot load, or undefined when the workspace is
+ * running and the agent is connected.
  */
 export function getPreviewUnavailableMessage({
 	workspaceStatus,
@@ -13,15 +13,16 @@ export function getPreviewUnavailableMessage({
 	subject = "The preview",
 }: {
 	workspaceStatus: WorkspaceStatus;
-	agentStatus: WorkspaceAgentStatus;
+	agentStatus: WorkspaceAgentStatus | undefined;
 	subject?: string;
 }): string | undefined {
 	switch (workspaceStatus) {
 		case "stopped":
 			return `${subject} will be available once the workspace is started.`;
 		case "starting":
-		case "pending":
 			return `${subject} will be available once the workspace finishes starting.`;
+		case "pending":
+			return `${subject} is unavailable while the workspace build is queued.`;
 		case "stopping":
 			return `${subject} is unavailable while the workspace is stopping.`;
 		case "canceling":
@@ -42,6 +43,10 @@ export function getPreviewUnavailableMessage({
 		}
 	}
 
+	if (!agentStatus) {
+		return `${subject} is unavailable because the workspace has no agent.`;
+	}
+
 	switch (agentStatus) {
 		case "connected":
 			return undefined;
@@ -50,7 +55,7 @@ export function getPreviewUnavailableMessage({
 		case "disconnected":
 			return `${subject} will be available once the workspace agent reconnects.`;
 		case "timeout":
-			return `${subject} is unavailable because the workspace agent timed out while connecting.`;
+			return `${subject} will be available once the workspace agent connects. It is taking longer than expected. If it does not connect, try restarting the workspace.`;
 		default: {
 			const _exhaustive: never = agentStatus;
 			return _exhaustive;

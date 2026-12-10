@@ -9,7 +9,11 @@ import {
 } from "#/modules/apps/apps";
 import { findWorkspaceAppWithAgent } from "#/modules/apps/workspaceApps";
 import { canShowPortForwarding } from "#/modules/resources/usePortsData";
-import { findWorkspaceAgent, getMatchingAgentOrFirst } from "#/utils/workspace";
+import {
+	findWorkspaceAgent,
+	getMatchingAgentOrFirst,
+	getWorkspaceAgents,
+} from "#/utils/workspace";
 
 /**
  * Built-in panels that the user shows or hides from the add-tab dropdown.
@@ -162,11 +166,14 @@ export function validateUserRightPanelTabs(
 			return false;
 		}
 
+		const hasAgents = getWorkspaceAgents(workspace).length > 0;
+
 		if (tab.kind === "preview") {
 			return (
 				openPreviewEnabled &&
 				tab.workspaceId === workspace.id &&
-				getMatchingAgentOrFirst(workspace, tab.agentName) !== undefined
+				(!hasAgents ||
+					getMatchingAgentOrFirst(workspace, tab.agentName) !== undefined)
 			);
 		}
 
@@ -178,6 +185,10 @@ export function validateUserRightPanelTabs(
 				app.slug !== AGENT_BROWSER_APP_SLUG &&
 				isWorkspaceAppEmbeddable(app)
 			);
+		}
+
+		if (!hasAgents) {
+			return wildcardHostname.trim() !== "";
 		}
 
 		// Mirror the add-menu gate so a persisted port tab disappears when

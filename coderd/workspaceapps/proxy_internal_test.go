@@ -3,14 +3,12 @@ package workspaceapps
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -265,69 +263,6 @@ func Test_stripQueryParam(t *testing.T) {
 			got, removed := stripQueryParam(tc.rawQuery, key)
 			require.Equal(t, tc.want, got)
 			require.Equal(t, tc.wantRemoved, removed)
-		})
-	}
-}
-
-func Test_previewConnectionRefusedErrorHandler(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name            string
-		err             error
-		port            string
-		wantBodyContain string
-		wantFallback    bool
-	}{
-		{
-			name:            "SyscallECONNREFUSEDWithPort",
-			err:             syscall.ECONNREFUSED,
-			port:            "3000",
-			wantBodyContain: "Nothing is listening on port 3000 in the workspace.",
-		},
-		{
-			name:            "NetstackConnectionWasRefused",
-			err:             errors.New("dial context: connect tcp [fd7a::1]:5173: connection was refused"),
-			port:            "5173",
-			wantBodyContain: "Nothing is listening on port 5173 in the workspace.",
-		},
-		{
-			name:            "ConnectionRefusedWithoutPort",
-			err:             errors.New("dial tcp 127.0.0.1: connect: connection refused"),
-			port:            "",
-			wantBodyContain: "Nothing is listening on the application port in the workspace.",
-		},
-		{
-			name:         "OtherErrorDelegatesToFallback",
-			err:          errors.New("agent is unreachable"),
-			port:         "3000",
-			wantFallback: true,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			var fallbackCalled bool
-			handler := previewConnectionRefusedErrorHandler(tc.port, func(rw http.ResponseWriter, _ *http.Request, _ error) {
-				fallbackCalled = true
-				rw.WriteHeader(http.StatusBadGateway)
-			})
-
-			rw := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodGet, "https://preview.example.com/", nil)
-			handler(rw, req, tc.err)
-
-			require.Equal(t, http.StatusBadGateway, rw.Code)
-			require.Equal(t, tc.wantFallback, fallbackCalled)
-			if tc.wantFallback {
-				return
-			}
-			body := rw.Body.String()
-			require.Contains(t, body, tc.wantBodyContain)
-			require.NotContains(t, body, "agent is unreachable")
-			require.NotContains(t, body, "Back to site")
 		})
 	}
 }
