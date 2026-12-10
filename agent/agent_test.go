@@ -4367,7 +4367,10 @@ done
 			},
 		},
 		0,
-		func(cl *agenttest.Client, _ *agent.Options) {
+		func(cl *agenttest.Client, opts *agent.Options) {
+			// Each script line is verified through the API below. Formatting a second
+			// debug log for each line can stall the script output pipe.
+			opts.Logger = opts.Logger.Leveled(slog.LevelInfo)
 			cl.SetLogsChannel(logsCh)
 		},
 	)
