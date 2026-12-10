@@ -377,6 +377,7 @@ const OverviewListSection = <T,>({
 				<Button
 					variant="outline"
 					size="sm"
+					aria-expanded={showAll}
 					onClick={() => setShowAll(!showAll)}
 					className="mx-1.5 mt-1 border-border-secondary"
 				>

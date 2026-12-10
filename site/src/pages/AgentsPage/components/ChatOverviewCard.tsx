@@ -34,7 +34,7 @@ import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
 import {
 	getPersistedCollapsedSections,
-	savePersistedCollapsedSections,
+	setPersistedSectionCollapsed,
 } from "../utils/overviewCardStorage";
 import {
 	type OverviewSectionId,
@@ -139,11 +139,12 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	// The next state comes from what the card shows, not from storage, which
 	// another tab may have changed since.
 	const toggleSection = (section: OverviewSectionId) => {
-		const next = collapsedSections.includes(section)
+		const wasCollapsed = collapsedSections.includes(section);
+		const next = wasCollapsed
 			? collapsedSections.filter((collapsed) => collapsed !== section)
 			: [...collapsedSections, section];
 		setCollapsedSections(next);
-		savePersistedCollapsedSections(chat.id, next);
+		setPersistedSectionCollapsed(chat.id, section, !wasCollapsed);
 	};
 	const queryClient = useQueryClient();
 	const preferencesQuery = useQuery(preferenceSettings());

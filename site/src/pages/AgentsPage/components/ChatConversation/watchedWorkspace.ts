@@ -30,6 +30,7 @@ export const isWatchedWorkspaceViewUnchanged = (
 		prev.latest_build.id === next.latest_build.id &&
 		prev.latest_build.status === next.latest_build.status &&
 		prev.latest_build.deadline === next.latest_build.deadline &&
+		prev.latest_build.max_deadline === next.latest_build.max_deadline &&
 		prev.latest_build.job.logs_overflowed ===
 			next.latest_build.job.logs_overflowed &&
 		prev.health.healthy === next.health.healthy &&
