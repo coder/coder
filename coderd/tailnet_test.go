@@ -384,10 +384,10 @@ func TestServerTailnet_ReverseProxy_TCPDialFailure(t *testing.T) {
 func TestServerTailnet_ReverseProxy_PreviewTCPDialFailure(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitMedium)
 	agents, serverTailnet := setupServerTailnetAgent(t, 1)
 	a := agents[0]
 
+	ctx := testutil.Context(t, testutil.WaitMedium)
 	port := closedPort(ctx, t)
 	u, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", port))
 	require.NoError(t, err)
@@ -395,12 +395,12 @@ func TestServerTailnet_ReverseProxy_PreviewTCPDialFailure(t *testing.T) {
 	t.Run("PortPreview", func(t *testing.T) {
 		t.Parallel()
 
-		ctx := testutil.Context(t, testutil.WaitMedium)
 		rp := serverTailnet.ReverseProxy(u, u, a.id, appurl.ApplicationURL{
 			AppSlugOrPort: fmt.Sprintf("preview--%d", port),
 		}, "")
 
 		rw := httptest.NewRecorder()
+		ctx := testutil.Context(t, testutil.WaitMedium)
 		req := httptest.NewRequest(http.MethodGet, u.String(), nil).WithContext(ctx)
 
 		rp.ServeHTTP(rw, req)
@@ -417,12 +417,12 @@ func TestServerTailnet_ReverseProxy_PreviewTCPDialFailure(t *testing.T) {
 	t.Run("FilePreview", func(t *testing.T) {
 		t.Parallel()
 
-		ctx := testutil.Context(t, testutil.WaitMedium)
 		rp := serverTailnet.ReverseProxy(u, u, a.id, appurl.ApplicationURL{
 			AppSlugOrPort: "preview--0123abcd",
 		}, "")
 
 		rw := httptest.NewRecorder()
+		ctx := testutil.Context(t, testutil.WaitMedium)
 		req := httptest.NewRequest(http.MethodGet, u.String(), nil).WithContext(ctx)
 
 		rp.ServeHTTP(rw, req)
