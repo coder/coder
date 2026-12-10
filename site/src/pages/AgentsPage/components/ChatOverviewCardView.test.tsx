@@ -230,41 +230,26 @@ describe("ChatOverviewCardView", () => {
 		expect(onOpenTarget).not.toHaveBeenCalled();
 	});
 
-	it("lists at most 5 subagents, the ones that need the user first", () => {
+	it("lists at most 5 subagents: the ones that need the user first, the idle ones last", () => {
 		renderCard(
 			withSubagentStatuses([
-				"running",
 				"waiting",
-				"running",
-				"interrupting",
 				"running",
 				"error",
 				"waiting",
 				"requires_action",
+				"waiting",
+				"waiting",
 			]),
 		);
 
 		const section = screen.getByRole("region", {
-			name: "Subagents · 6 of 8 not idle",
+			name: "Subagents · 3 of 7 not idle",
 		});
 		const links = within(section).getAllByRole("link");
 		expect(links.map((link) => link.textContent)).toEqual(
-			[5, 7, 0, 2, 3].map((index) => `Subagent ${index}`),
+			[2, 4, 1, 0, 3].map((index) => `Subagent ${index}`),
 		);
-	});
-
-	it("lists idle subagents after the ones that are not idle", () => {
-		renderCard(withSubagentStatuses(["waiting", "running", "waiting"]));
-
-		const section = screen.getByRole("region", {
-			name: "Subagents · 1 of 3 not idle",
-		});
-		const links = within(section).getAllByRole("link");
-		expect(links.map((link) => link.textContent)).toEqual([
-			"Subagent 1",
-			"Subagent 0",
-			"Subagent 2",
-		]);
 	});
 
 	it("shows a truncated row's full label in a tooltip on hover", async () => {
