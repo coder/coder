@@ -96,10 +96,9 @@ const (
 
 // runCmd runs the given command, retrying on any non-zero exit. The provider
 // cache population commands hit the network and intermittently fail with
-// transient registry/GitHub 5xx errors; retrying is safe because `terraform
-// init` and `terraform providers mirror` are idempotent. The backoff window is
-// wide because registry incidents last seconds to minutes, and the wait is
-// only incurred on a cache miss (see DownloadTFProviders).
+// transient registry/GitHub 5xx errors. Terraform's module and provider
+// installation commands are idempotent. The backoff window allows for registry
+// incidents lasting minutes and only applies on a cache miss.
 func runCmd(t *testing.T, dir string, args ...string) {
 	t.Helper()
 
@@ -148,7 +147,6 @@ func GetTestTFCacheDir(t *testing.T, rootDir string, testName string, templateFi
 }
 
 // DownloadTFProviders ensures Terraform providers are downloaded and cached locally in a unique directory for the test.
-// Uses `terraform init` then `mirror` to populate the cache if needed.
 // Returns the cache directory path.
 func DownloadTFProviders(t *testing.T, rootDir string, testName string, templateFiles map[string]string) string {
 	t.Helper()
@@ -160,9 +158,7 @@ func DownloadTFProviders(t *testing.T, rootDir string, testName string, template
 	}
 	filesDir := filepath.Join(dir, cacheTemplateFilesDirName)
 	defer func() {
-		// The files dir will contain a copy of terraform providers generated
-		// by the terraform init command. We don't want to persist them since
-		// we already have a registry mirror in the providers dir.
+		// Only the provider mirror is needed after setup.
 		if err := os.RemoveAll(filesDir); err != nil {
 			t.Logf("failed to remove files dir %s: %s", filesDir, err)
 		}
@@ -187,23 +183,15 @@ func DownloadTFProviders(t *testing.T, rootDir string, testName string, template
 	providersDir := filepath.Join(dir, cacheProvidersDirName)
 	require.NoError(t, os.MkdirAll(providersDir, 0o700))
 
-	// We need to run init because if a test uses modules in its template,
-	// the mirror command will fail without it.
-	runCmd(t, filesDir, "terraform", "init")
-	// Now, mirror the providers into `providersDir`. We use this explicit mirror
-	// instead of relying only on the standard Terraform plugin cache.
-	//
-	// Why? Because this mirror, when used with the CLI config from `WriteCliConfig`,
-	// prevents Terraform from hitting the network registry during `plan`. This cuts
-	// down on network calls, making CI tests less flaky.
-	//
-	// In contrast, the standard cache *still* contacts the registry for metadata
-	// during `init`, even if the plugins are already cached locally - see link below.
-	//
-	// Ref: https://developer.hashicorp.com/terraform/cli/config/config-file#provider-plugin-cache
-	// > When a plugin cache directory is enabled, the terraform init command will
-	// > still use the configured or implied installation methods to obtain metadata
-	// > about which plugins are available
+	// The mirror needs modules installed to discover their providers. With
+	// no lock file, it can select and download those providers itself.
+	// If the template supplies a lock file, let init reconcile it first.
+	if _, err := os.Stat(filepath.Join(filesDir, ".terraform.lock.hcl")); os.IsNotExist(err) {
+		runCmd(t, filesDir, "terraform", "get")
+	} else {
+		require.NoError(t, err)
+		runCmd(t, filesDir, "terraform", "init")
+	}
 	runCmd(t, filesDir, "terraform", "providers", "mirror", providersDir)
 
 	return dir
