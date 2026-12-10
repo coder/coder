@@ -489,6 +489,48 @@ func TestAgentConnOpenPreviewOnOutdatedAgent(t *testing.T) {
 	require.ErrorIs(t, err, workspacesdk.ErrPreviewsUnsupported)
 }
 
+func TestAgentConn_ToolCallIDHeader(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	derpMap, _ := tailnettest.RunDERPAndSTUN(t)
+	clientID, agentID := uuid.New(), uuid.New()
+	clientConn, _ := newTailnetConn(t, derpMap, clientID, "client")
+	agentTailnetConn, agentIP := newTailnetConn(t, derpMap, agentID, "agent")
+	stitchTailnet(t, map[uuid.UUID]*tailnet.Conn{
+		clientID: clientConn,
+		agentID:  agentTailnetConn,
+	})
+
+	toolCallID := uuid.New()
+	gotHeaders := make(chan string, 2)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v0/processes/proc-1/signal", func(w http.ResponseWriter, r *http.Request) {
+		gotHeaders <- r.Header.Get(workspacesdk.CoderToolCallIDHeader)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"message":"ok"}`))
+	})
+	mux.HandleFunc("/api/v0/mcp/call-tool", func(w http.ResponseWriter, r *http.Request) {
+		gotHeaders <- r.Header.Get(workspacesdk.CoderToolCallIDHeader)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"content":[{"type":"text","text":"ok"}]}`))
+	})
+	serveTailnetHTTP(t, agentTailnetConn, mux)
+
+	conn := workspacesdk.NewAgentConn(clientConn, workspacesdk.AgentConnOptions{
+		AgentID: agentID,
+	})
+	require.True(t, clientConn.AwaitReachable(ctx, agentIP))
+
+	toolCtx := workspacesdk.WithToolCallID(ctx, toolCallID)
+	require.NoError(t, conn.SignalProcess(toolCtx, "proc-1", "terminate"))
+	require.Equal(t, toolCallID.String(), testutil.RequireReceive(ctx, t, gotHeaders))
+
+	_, err := conn.CallMCPTool(toolCtx, workspacesdk.CallMCPToolRequest{ToolName: "srv__tool"})
+	require.NoError(t, err)
+	require.Equal(t, toolCallID.String(), testutil.RequireReceive(ctx, t, gotHeaders))
+}
+
 func newTailnetConn(t *testing.T, derpMap *tailcfg.DERPMap, id uuid.UUID, name string) (*tailnet.Conn, netip.Addr) {
 	t.Helper()
 

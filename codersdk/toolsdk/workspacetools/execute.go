@@ -168,6 +168,9 @@ func Execute(ctx context.Context, conn workspacesdk.AgentConn, req ExecuteReques
 		if err != nil {
 			return ExecuteResult{}, xerrors.Errorf("invalid timeout %q: %w", *req.Timeout, err)
 		}
+		if parsed < time.Millisecond {
+			return ExecuteResult{}, xerrors.New("timeout must be at least 1ms; use run_in_background=true for non-blocking starts")
+		}
 		timeout = parsed
 	}
 	if req.MaxTimeout > 0 && timeout > req.MaxTimeout {

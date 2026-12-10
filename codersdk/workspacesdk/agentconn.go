@@ -1645,7 +1645,7 @@ func (c *agentConn) ContextConfig(ctx context.Context) (ContextConfigResponse, e
 func (c *agentConn) CallMCPTool(ctx context.Context, req CallMCPToolRequest) (CallMCPToolResponse, error) {
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
-	res, err := c.apiRequest(ctx, http.MethodPost, "/api/v0/mcp/call-tool", req)
+	res, err := c.toolCallRequest(ctx, http.MethodPost, "/api/v0/mcp/call-tool", req)
 	if err != nil {
 		return CallMCPToolResponse{}, xerrors.Errorf("do request: %w", err)
 	}
@@ -1684,7 +1684,7 @@ func (c *agentConn) ProcessOutput(ctx context.Context, id string, opts *ProcessO
 func (c *agentConn) SignalProcess(ctx context.Context, id string, signal string) error {
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
-	res, err := c.apiRequest(ctx, http.MethodPost, "/api/v0/processes/"+id+"/signal", SignalProcessRequest{Signal: signal})
+	res, err := c.toolCallRequest(ctx, http.MethodPost, "/api/v0/processes/"+id+"/signal", SignalProcessRequest{Signal: signal})
 	if err != nil {
 		return xerrors.Errorf("do request: %w", err)
 	}
